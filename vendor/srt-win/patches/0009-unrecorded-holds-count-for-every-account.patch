@@ -1,0 +1,116 @@
+From: MOSS Windows lane <moss@example.com>
+Date: Wed, 2 Dec 2026 00:00:00 +0000
+Subject: [PATCH] The deny of a hold with no recorded account stands for every account while its holder lives
+
+---
+
+Upstream: anthropics/sandbox-runtime, tag v0.0.81 (c40cf14), after 0001-0007.
+Reason: patch 0007 counted a hold with no account row (an older launcher's) only for the setup-record account. During an upgrade, with an OLD engine still
+alive and holding an unrecorded DENY for another pool account on a path, a converge for that account could lift it under a running command. Now `recompose_at`
+(through `converge_rows`) counts unrecorded DENY holds ('deny', 'deny_fdc', 'deny_delete') for EVERY account (strict while a legacy holder lives); an unrecorded GRANT
+stays the setup-record account's alone, exactly as before (it is never widened to another account). Recovery of the dead holder still releases both (patch 0007).
+Adds two unit tests: a live legacy deny counts for every account and a legacy grant does not; recovery for one confirmed account keeps the other's rows.
+
+diff --git a/src/state_db.rs b/src/state_db.rs
+index 3a1ca95..023b7a2 100644
+--- a/src/state_db.rs
++++ b/src/state_db.rs
+@@ -1555,13 +1555,15 @@ impl Locked {
+ /// The set is that ACCOUNT's own: the MAX mask per kind over the holds that stand for
+ /// `sandbox_sid` ([`ace_hold_sids`]), never another account's. Holds with no account recorded
+ /// (an older launcher's rows) stand for the machine's setup-record account only, the one every
+-/// older release and recovery used. The caller's `sandbox_sid` never comes from a row.
++/// older release and recovery used, EXCEPT their denies: an unrecorded deny stands for every
++/// account while its holder lives (see [`converge_rows`]). The caller's `sandbox_sid` never
++/// comes from a row.
+ fn recompose_at(conn: &Connection, canon: &str, sandbox_sid: &str) -> Result<()> {
+     let setup = crate::install::read_setup().ok().flatten();
+     let legacy_owner = setup
+         .as_ref()
+         .is_some_and(|s| s.sandbox_user_sid == sandbox_sid);
+-    let rows = ace_rows_of(conn, canon, sandbox_sid, legacy_owner)?;
++    let rows = converge_rows(conn, canon, sandbox_sid, legacy_owner)?;
+     let mut set = acl::SbAceSet::default();
+     for ace in &rows {
+         match *ace {
+@@ -1587,6 +1589,40 @@ fn recompose_at(conn: &Connection, canon: &str, sandbox_sid: &str) -> Result<()>
+         .with_context(|| format!("recompose '{canon}' ({set:?})"))
+ }
+ 
++/// What a converge of `canon` for `sid` leaves standing: the account's own rows, plus the holds with
++/// no account row ONLY as follows. For the setup-record account (`legacy_owner`) all of them, as
++/// before. For any other account only the DENY kinds (`deny`, `deny_fdc`, `deny_delete`): an older
++/// launcher's unrecorded deny must survive another account's converge while its holder lives
++/// (strict), but an unrecorded GRANT was one account's allow and is never widened to another.
++fn converge_rows(
++    conn: &Connection,
++    canon: &str,
++    sid: &str,
++    legacy_owner: bool,
++) -> Result<Vec<SbAce>> {
++    let mut rows = ace_rows_of(conn, canon, sid, legacy_owner)?;
++    if !legacy_owner {
++        let denies: Vec<(String, String)> = query_vec(
++            conn,
++            "SELECT h.kind, h.want_mask FROM ace_holders h \
++             WHERE h.canonical_path = ?1 AND h.kind IN ('deny', 'deny_fdc', 'deny_delete') \
++             AND NOT EXISTS (SELECT 1 FROM ace_hold_sids s \
++                             WHERE s.canonical_path = h.canonical_path \
++                             AND s.kind = h.kind AND s.pid = h.pid)",
++            params![canon],
++            |r| Ok((r.get(0)?, r.get(1)?)),
++        )?;
++        for (k, m) in &denies {
++            let ace = SbAce::parse(k, m)?;
++            match rows.iter_mut().find(|b| b.kind() == ace.kind()) {
++                Some(b) => *b = (*b).max(ace),
++                None => rows.push(ace),
++            }
++        }
++    }
++    Ok(rows)
++}
++
+ /// The ACEs of `canon` that stand for `sid`: per kind the MAX mask over the account's rows, plus
+ /// (`with_unrecorded`) the holds with no account row. Kept-grant, profile and satisfied-deny
+ /// holds are not ACEs and are left out.
+@@ -3334,4 +3370,39 @@ mod tests {
+             assert_eq!(aside, vec!["-1".to_string()]);
+         });
+     }
++    /// A live older holder's unrecorded DENY survives a converge for ANY account (not only the setup-record one);
++    /// an unrecorded GRANT does not: it stands for the setup-record account alone, exactly as before.
++    #[test]
++    fn holds_a_live_legacy_deny_counts_for_every_account_but_a_legacy_grant_does_not() {
++        with_mem_db(|db| {
++            let c = &db.conn;
++            seed(c, 940, PATH_P, "deny", "denyRead"); // no account recorded
++            seed(c, 941, PATH_P, "grant", "modify"); // no account recorded
++            // The setup-record account sees both; another account sees the deny alone.
++            let owner = converge_rows(c, PATH_P, ACC_A, true).unwrap();
++            assert_eq!(owner.len(), 2);
++            let other = converge_rows(c, PATH_P, ACC_B, false).unwrap();
++            assert_eq!(other.len(), 1);
++            assert!(matches!(other[0], SbAce::Deny(_)), "{other:?}");
++        });
++    }
++
++    /// The engine was killed while A and B stood on one path; the new engine's recovery lifts what its caller names:
++    /// when only B's reap is confirmed, B's rows come off and A's stay (recovery for one account at a time).
++    #[test]
++    fn holds_recovery_for_one_confirmed_account_keeps_the_others() {
++        with_mem_db(|db| {
++            let c = &db.conn;
++            seed_acct(c, 950, PATH_P, ACC_A);
++            seed_acct(c, 950, PATH_P, ACC_B);
++            let disk = recording_disk(|pid, _| pid != 950);
++            // `acl restore --holder-pid 950 --sandbox-user-sid B` as the engine's start does for a confirmed account.
++            release_hold(c, Some(950), PATH_P, "deny", ACC_B, &disk, false).unwrap();
++            assert_eq!(
++                rows_of(c, "SELECT sid FROM ace_hold_sids"),
++                vec![ACC_A.to_string()]
++            );
++            assert_eq!(counts(c), (1, 1, 1));
++        });
++    }
+ }

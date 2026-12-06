@@ -5,7 +5,9 @@
 // with its own sections; a plugin adds one there.
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { IconClose, IconPlugin, IconSearch, SECTION_ICONS } from "./icons";
+import { OpenSourceRow } from "./OpenSource";
 import { qrEncode, qrPath } from "./qr";
+import { SandboxRow } from "./SandboxRow";
 import { S } from "./strings";
 import type { OneAtATimeView, RelayChoice, SettingsDevice, SettingsModalProps, SettingsSection, ToolAvailability, ToolPermission, ToolsView } from "./types";
 
@@ -412,6 +414,22 @@ function Page({ props }: { props: SettingsModalProps }) {
               </button>
             </Row>
           ) : null}
+          <SandboxRow />
+          {props.onDeleteAccount ? (
+            <Row label={S.deleteAccount} detail={S.deleteAccountDetail}>
+              <button type="button" className="cl-settings__button" data-delete-account onClick={props.onDeleteAccount}>
+                {S.deleteAccountButton}
+              </button>
+            </Row>
+          ) : null}
+          {props.onEraseEverything ? (
+            <Row label={S.eraseEverything} detail={S.eraseEverythingDetail}>
+              <button type="button" className="cl-settings__button" data-erase-everything onClick={props.onEraseEverything}>
+                {S.eraseEverythingButton}
+              </button>
+            </Row>
+          ) : null}
+          <OpenSourceRow {...(props.onOpenLink !== undefined ? { onOpenLink: props.onOpenLink } : {})} />
         </>
       );
     case "appearance":
@@ -539,7 +557,7 @@ function Page({ props }: { props: SettingsModalProps }) {
           <h3 className="cl-settings__subhead">{S.devices}</h3>
           <p className="cl-settings__note">{S.devicesDetail}</p>
           {values.devices.map((d) => (
-            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d)].filter(Boolean).join(" · ")}>
+            <Row key={d.id} label={d.name} mark={marks(props.item, d.id)} detail={[S.kind[d.kind], d.here ? S.thisDevice : "", d.main ? S.mainDevice : "", last(d), ...(d.keys ?? []).map((k) => S.keyWords(k.program, k.words))].filter(Boolean).join(" · ")}>
               {d.kind === "computer" && !d.main && props.onMakeMain && (
                 <button type="button" className="cl-settings__button" aria-label={S.makeMain(d.name)} onClick={() => props.onMakeMain?.(d.id)}>
                   {S.makeMainLabel}

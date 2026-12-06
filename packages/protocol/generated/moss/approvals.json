@@ -187,6 +187,8 @@
                     "agent-unsandboxed",
                     "core-setting",
                     "answer-key-rotate",
+                    "peer-answer-key",
+                    "answer-key-lost",
                     "agent-adapter",
                     "bot-provider",
                     "plugin-remove",
@@ -195,7 +197,11 @@
                     "plugin-index-remove",
                     "plugin-update",
                     "plugin-confirm-adult",
-                    "home-copy"
+                    "home-copy",
+                    "account-delete",
+                    "session-delete",
+                    "bot-delete",
+                    "home-erase"
                   ]
                 },
                 "binds": {
@@ -621,6 +627,8 @@
                   "agent-unsandboxed",
                   "core-setting",
                   "answer-key-rotate",
+                  "peer-answer-key",
+                  "answer-key-lost",
                   "agent-adapter",
                   "bot-provider",
                   "plugin-remove",
@@ -629,7 +637,11 @@
                   "plugin-index-remove",
                   "plugin-update",
                   "plugin-confirm-adult",
-                  "home-copy"
+                  "home-copy",
+                  "account-delete",
+                  "session-delete",
+                  "bot-delete",
+                  "home-erase"
                 ]
               },
               "binds": {
@@ -1450,6 +1462,8 @@
                   "agent-unsandboxed",
                   "core-setting",
                   "answer-key-rotate",
+                  "peer-answer-key",
+                  "answer-key-lost",
                   "agent-adapter",
                   "bot-provider",
                   "plugin-remove",
@@ -1458,7 +1472,11 @@
                   "plugin-index-remove",
                   "plugin-update",
                   "plugin-confirm-adult",
-                  "home-copy"
+                  "home-copy",
+                  "account-delete",
+                  "session-delete",
+                  "bot-delete",
+                  "home-erase"
                 ]
               },
               "binds": {

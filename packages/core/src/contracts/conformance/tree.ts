@@ -17,7 +17,7 @@ import { FakeClock } from "../fakes/clock";
 import { FakeDeviceRegistry, makeFakeDevice, makeFakePhone, toBase64 } from "../fakes/device-registry";
 import { FakeFence } from "../fakes/fence";
 import { type FakeTree } from "../fakes/tree";
-import { RESERVED_COMPUTER_NAMES, isReservedComputerName, memoryTreeRest, splitTreePath, transferBinding, transferChange, transferEndsHold, treeCallBinding, type TreeWatchEvent } from "../tree";
+import { RESERVED_COMPUTER_NAMES, isReservedComputerName, memoryTreeRest, splitTreePath, transferBinding, transferChange, transferEndsHold, treeCallBinding, type TreeCallOptions, type TreeWatchEvent } from "../tree";
 
 /** What the suite drives: the contract and the fake's own drivers (what a test does to the world around it),
  *  as public members, so a real implementation's harness can provide them. */
@@ -29,7 +29,14 @@ export type TreeFactory = (...args: ConstructorParameters<typeof FakeTree>) => T
  *  holder's reviewer, J-M2) and `r15` (one answer for a move between computers, J-M2). The fake meets them all. */
 export type TreePendingCase = "r1" | "r15";
 
-export function runTreeConformance(make: TreeFactory, opts: { pending?: readonly TreePendingCase[] } = {}): void {
+export function runTreeConformance(make: TreeFactory, opts: {
+  pending?: readonly TreePendingCase[];
+  /** What a bot's call carries in-process besides `as`: a real tree's holder serves a session only with this
+   *  computer's own judgement of the call (lane XC's C, `tree/here-judge.ts`); the suite tests the holder's own rules
+   *  under one that passes every path. */
+  botCall?: Partial<TreeCallOptions>;
+} = {}): void {
+  const BOT_EXTRA = opts.botCall ?? {};
   const pendingOr = (key: TreePendingCase) => (opts.pending?.includes(key) ? test.todo : test);
   const BOT: Caller = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" };
   const USER: Caller = { kind: "user", client: "app" };
@@ -136,7 +143,7 @@ export function runTreeConformance(make: TreeFactory, opts: { pending?: readonly
       expect(splitTreePath("home/Studio/../x")).toBeNull();
       // A call that doesn't say whom it is for is refused, never run unfenced.
       expect(isContractError(await rejection(tree.write("home/Laptop1/.moss/settings/settings.json", utf8("{}"), {} as never)), "invalid")).toBe(true);
-      expect(isContractError(await rejection(tree.write("bots/alpha/../../settings/x.json", utf8("{}"), { as: BOT })), "invalid")).toBe(true);
+      expect(isContractError(await rejection(tree.write("bots/alpha/../../settings/x.json", utf8("{}"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA })), "invalid")).toBe(true);
     });
 
     test("files are read, written, listed, stat'ed and removed on the computer that holds them", async () => {
@@ -182,20 +189,20 @@ export function runTreeConformance(make: TreeFactory, opts: { pending?: readonly
 
     test("a bot's call meets the fence of the computer that holds the files; the user's doesn't", async () => {
       const { tree } = setup();
-      const err = await rejection(tree.write("home/Laptop1/.moss/settings/settings.json", utf8("{}"), { as: BOT }));
+      const err = await rejection(tree.write("home/Laptop1/.moss/settings/settings.json", utf8("{}"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA }));
       expect(isContractError(err, "fenced")).toBe(true);
       expect((err as { detail: unknown }).detail).toEqual({ computer: "Laptop1", reason: "settings" });
       // The secrets file, both key files, and the previous copy and the note (lane SF): a bot reads none of them through the tree.
       for (const name of ["secrets.enc", "secrets.key", "secrets.key.cred", "credentials/secrets.enc.bak", "credentials/secrets-file.made"]) {
-        expect([name, isContractError(await rejection(tree.read(`home/Laptop1/.moss/${name}`, { as: BOT })), "fenced")]).toEqual([name, true]);
+        expect([name, isContractError(await rejection(tree.read(`home/Laptop1/.moss/${name}`, { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA })), "fenced")]).toEqual([name, true]);
       }
       await tree.write("home/Laptop1/.moss/settings/settings.json", utf8("{}"), { as: USER });
       // The installed plugins folder is fenced too (#197's check 2), and the rest of the MOSS home with it (the home
       // default-deny), but for the bot's own ways in: its own routines are its to write, another bot's aren't.
-      expect(isContractError(await rejection(tree.write("home/Laptop1/.moss/plugins/luna/moss.json", utf8("{}"), { as: BOT })), "fenced")).toBe(true);
-      await tree.write("home/Laptop1/.moss/routines/alpha/morning.md", utf8("# Morning\n"), { as: BOT });
-      expect(isContractError(await rejection(tree.write("home/Laptop1/.moss/routines/luna/morning.md", utf8("# Morning\n"), { as: BOT })), "fenced")).toBe(true);
-      await tree.write("bots/alpha/memory/MEMORY.md", utf8("# Memory\n"), { as: BOT });
+      expect(isContractError(await rejection(tree.write("home/Laptop1/.moss/plugins/luna/moss.json", utf8("{}"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA })), "fenced")).toBe(true);
+      await tree.write("home/Laptop1/.moss/routines/alpha/morning.md", utf8("# Morning\n"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA });
+      expect(isContractError(await rejection(tree.write("home/Laptop1/.moss/routines/luna/morning.md", utf8("# Morning\n"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA })), "fenced")).toBe(true);
+      await tree.write("bots/alpha/memory/MEMORY.md", utf8("# Memory\n"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA });
     });
 
     test("move works across computers, and refuses to clobber", async () => {
@@ -209,7 +216,7 @@ export function runTreeConformance(make: TreeFactory, opts: { pending?: readonly
       await tree.move("home/Studio/b.txt", "home/Studio/c.txt", { as: USER });
       await tree.write("home/Studio/d.txt", utf8("d"), { as: USER });
       expect(isContractError(await rejection(tree.move("home/Studio/d.txt", "home/Studio/c.txt", { as: USER })), "conflict")).toBe(true);
-      expect(isContractError(await rejection(tree.move("home/Studio/c.txt", "home/Laptop1/.moss/levels/c.txt", { as: BOT })), "fenced")).toBe(true);
+      expect(isContractError(await rejection(tree.move("home/Studio/c.txt", "home/Laptop1/.moss/levels/c.txt", { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA })), "fenced")).toBe(true);
     });
 
     test("glob and grep run where the files are and return tree paths", async () => {
@@ -312,7 +319,7 @@ export function runTreeConformance(make: TreeFactory, opts: { pending?: readonly
       expect(judged).toEqual(["tree.write Studio peer", "tree.write Studio peer"]);
       // A delete at ask-risky still asks, reviewer or not; and the holder's own sessions never meet the peer rule.
       expect(await code(tree.remove("home/Studio/notes.md", { as: PEER, level: "automatic" }))).toBe("refused");
-      expect(await code(tree.write("home/Studio/run.sh", utf8("x"), { as: BOT }))).toBe("ok");
+      expect(await code(tree.write("home/Studio/run.sh", utf8("x"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA }))).toBe("ok");
       expect(judged).toHaveLength(2);
     });
 
@@ -326,7 +333,7 @@ export function runTreeConformance(make: TreeFactory, opts: { pending?: readonly
       const settle = async (done: () => boolean, ms = 15_000) => {
         for (const end = Date.now() + ms; !done() && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
       };
-      const stop = await tree.watch("home/Laptop1/p", { as: BOT }, (e) => seen.push(e));
+      const stop = await tree.watch("home/Laptop1/p", { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA }, (e) => seen.push(e));
       await tree.write("home/Laptop1/p/b.txt", utf8("b"), { as: USER });
       await tree.write("home/Laptop1/elsewhere.txt", utf8("c"), { as: USER });
       await tree.remove("home/Laptop1/p/a.txt", { as: USER });
@@ -337,8 +344,8 @@ export function runTreeConformance(make: TreeFactory, opts: { pending?: readonly
       await tree.write("home/Laptop1/p/c.txt", utf8("c"), { as: USER });
       await settle(() => false, 200);
       expect(seen.length).toBe(before);
-      expect(isContractError(await rejection(tree.watch("home/Laptop1/.moss/run", { as: BOT }, () => {})), "fenced")).toBe(true);
-      expect(isContractError(await rejection(tree.watch("home/Laptop1/nowhere", { as: BOT }, () => {})), "not_found")).toBe(true);
+      expect(isContractError(await rejection(tree.watch("home/Laptop1/.moss/run", { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA }, () => {})), "fenced")).toBe(true);
+      expect(isContractError(await rejection(tree.watch("home/Laptop1/nowhere", { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA }, () => {})), "not_found")).toBe(true);
       // Never a whole home, for anyone (#179's review).
       for (const whole of ["home/Laptop1", "home/Laptop1/", "home/OldLaptop"]) {
         expect([whole, isContractError(await rejection(tree.watch(whole, { as: USER }, () => {})), "invalid")]).toEqual([whole, true]);
@@ -352,10 +359,10 @@ export function runTreeConformance(make: TreeFactory, opts: { pending?: readonly
         for (const rel of [".moss/RULES/allow.json", ".moss/Settings/settings.json", ".moss/LEVELS/computer.json",
           ".moss/\u017Fettings/settings.json", ".moss/tru\u017Ft/x.json", ".moss/plugins-state/o\u212As/x.json", ".moss/\u00DFettings/x.json"]) {
           const path = `home/${computer}/${rel}`;
-          expect([path, isContractError(await rejection(tree.write(path, utf8("{}"), { as: BOT })), "fenced")]).toEqual([path, true]);
+          expect([path, isContractError(await rejection(tree.write(path, utf8("{}"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA })), "fenced")]).toEqual([path, true]);
         }
       }
-      await tree.write("home/Studio/.moss/bots/alpha/memory/\u65E5\u8A18.md", utf8("x"), { as: BOT });
+      await tree.write("home/Studio/.moss/bots/alpha/memory/\u65E5\u8A18.md", utf8("x"), { as: BOT, ...BOT_EXTRA, ...BOT_EXTRA });
     });
 
     test("computersFor lists the computers an action touches", () => {

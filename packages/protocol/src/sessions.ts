@@ -338,13 +338,35 @@ export const SetupState = z.object({
   /** The default model the settings name, kept while its provider isn't signed in (`missing` has `default-provider`):
    *  it is the default again once the key or the sign-in is back. */
   signedOut: utf16(200, 1).optional(),
+  /** Why `signedOut`'s provider isn't there, when it isn't a sign-in: `not-running`, a local server asked and found
+   *  silent (2026-11-24: said as "isn't running", never as signed out). */
+  signedOutWhy: z.enum(["not-running"]).optional(),
   /** Each added provider's recommended default, its family's (a model and its effort), where it has one (the guide's
    *  pre-filled pick). */
   recommended: z.record(utf16(128, 1), z.object({ model: utf16(200, 1), effort: utf16(32, 1).optional() })).optional(),
+  /** The local servers that answered (2026-11-24: each is a provider the person has), with how many models each lists:
+   *  0 is a server running with no model yet (the guide says to pull one). */
+  local: z.record(utf16(128, 1), z.number().int().nonnegative().max(100_000)).optional(),
   /** The person skipped the guide: it doesn't open by itself again (it stays reachable from Settings). */
   dismissed: z.boolean(),
 });
 export type SetupState = z.infer<typeof SetupState>;
+
+/** Where the Windows sandbox stands for bots' commands (`sandbox.state`): the guide's Windows step and the Settings row read it. The sentences are the engine's,
+ *  in plain words; an app draws them as they are. */
+export const SandboxFirstRun = z.object({
+  /** Windows only: any other system shows nothing. */
+  supported: z.boolean(),
+  kind: z.enum(["ready", "missing", "needs-update", "unavailable", "unsupported"]),
+  say: Text,
+  /** The button's words when there is one to press (`Set up`, `Set up again`, `Repair`). */
+  button: utf16(32, 1).optional(),
+  /** The person's permission prompt and the setup behind it are going now: ask again in a few seconds. */
+  working: z.boolean(),
+  /** How the last run ended since the engine started: a No stays said until the next press. */
+  last: z.object({ result: z.enum(["done", "declined", "failed"]), say: Text }).optional(),
+});
+export type SandboxFirstRun = z.infer<typeof SandboxFirstRun>;
 
 /** At most this many open questions are answered by `session.openQuestions` (a session asks one at a time; more is a bug, and the answer fits a phone link's frame). */
 export const OPEN_QUESTIONS_MAX = 4;
@@ -489,9 +511,11 @@ export const SESSIONS_METHODS = {
       id: SessionId, callId: utf16(128, 1),
       answers: z.record(z.string(), utf16(10_000)),
       notes: z.record(z.string(), utf16(10_000)).optional(),
+      /** The person skips a bot's open question: no answers, and the bot is told it was skipped. Only the person (never a plugin) may skip or answer an open one. */
+      skipped: z.boolean().optional(),
     }),
     result: Ok,
-    doc: "Answers an `AskUserQuestion`, which plugins may read and show in any form (§5.5).",
+    doc: "Answers an `AskUserQuestion`, which plugins may read and show in any form (§5.5). A bot's question does not wait for the answer: it stays open until the person answers or skips it (`skipped`), and the answer reaches the bot as the person's message; only the person may answer such a question.",
   }),
   sessionSetModel: defineMethod({
     name: "session.setModel", owner: "D", roles: ["app", "cli", "remote"], userOnly: true,
@@ -615,6 +639,18 @@ export const SESSIONS_METHODS = {
     result: SetupState,
     doc: "The person skipped the setup guide (`dismissed: true`: it no longer opens by itself, in either app), or asked for it back.",
   }),
+  sandboxState: defineMethod({
+    name: "sandbox.state", owner: "A", roles: ["app", "cli"],
+    params: z.object({}),
+    result: SandboxFirstRun,
+    doc: "Windows only: whether the sandbox that keeps a bot's commands in their protected area is set up for this person, and the plain sentence and button for where they stand. Reads a few files; asks nothing.",
+  }),
+  sandboxSetup: defineMethod({
+    name: "sandbox.setup", owner: "A", roles: ["app"], userOnly: true, windowOnly: true, noSessions: true,
+    params: z.object({}),
+    result: SandboxFirstRun,
+    doc: "Windows only: the person pressed the setup button. Asks Windows for its one permission prompt and sets the sandbox up from the installed app; answers at once with `working` (the setup takes minutes: read `sandbox.state`). A No leaves everything else working.",
+  }),
   sessionCompact: defineMethod({
     name: "session.compact", owner: "D", roles: ["app", "cli"], userOnly: true,
     params: SessionParams, result: Ok,
@@ -700,6 +736,16 @@ export const SESSIONS_METHODS = {
     }),
     doc: "A previous-app session's transcript, read-only; it never becomes a bot's history.",
   }),
+  sessionDelete: defineMethod({
+    /** The person only (the deletion lane, item 3; the standing rule: sessions are deleted only by the person): from an
+     *  app the engine raises its sealed card naming what goes, and deletes on its yes alone; in their own terminal
+     *  `confirm: true` is the CLI's typed confirmation. Never a bot, an agent, a plugin, a routine, a phone, the web
+     *  page or another computer. A bot's conversation deleted starts again empty; the bot stays. */
+    name: "session.delete", owner: "D", roles: ["app", "cli"], userOnly: true, change: "sensitive",
+    params: z.object({ id: SessionId, confirm: z.literal(true).optional() }),
+    result: ChangeResult,
+    doc: "Deletes a session or a bot's conversation on this computer, with the sessions it started: its transcript, staged and received files, outputs, agent transcripts, runtime state and logs. `session_removed` follows for each.",
+  }),
 } as const;
 
 // -------------------------------------------------------------------------------------------------
@@ -710,6 +756,7 @@ export const BotChangedEvent = coreEvent("bot_changed", { bot: BotView });
 export const BotRemovedEvent = coreEvent("bot_removed", { id: BotId });
 export const BotsPausedEvent = coreEvent("bots_paused", { paused: z.boolean() });
 export const SessionChangedEvent = coreEvent("session_changed", { session: SessionView });
+export const SessionRemovedEvent = coreEvent("session_removed", { id: SessionId });
 export const RoutinesChangedEvent = coreEvent("routines_changed", { bot: BotId.optional() });
 
 /** The envelope of MOSS's session events: the inherited one (`seq`, `sessionId`, `ts`, `late`), plus the lease epoch
@@ -812,6 +859,11 @@ export const SESSIONS_EVENTS = {
       session: { id: "s_agent_1", kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Desktop1", status: "prompting", startedAt: 1781269990000, updatedAt: 1781270000000, backend: "claude-code", root: "home/Desktop1/project1" },
     },
     doc: "A session started, changed state or ended.",
+  }),
+  sessionRemoved: defineEvent({
+    type: "session_removed", owner: "D", roles: READERS, capability: "conversation.*", schema: SessionRemovedEvent,
+    fixture: { type: "session_removed", ts: 1781270000000, id: "s_code_1" },
+    doc: "The person deleted a session (`session.delete`): it is gone from this computer; a list drops it.",
   }),
   sessionLink: defineEvent({
     type: "session_link", owner: "CG", roles: READERS, capability: "conversation.*", transient: true, schema: SessionLinkEvent,

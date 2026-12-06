@@ -31,6 +31,8 @@ function electron(): string {
   return createRequire(join(root, "package.json"))("electron") as string;
 }
 
+/** How many runs of the real Electron the cases are shared among (see the test). */
+const SHARDS = 4;
 const TOKEN = "t".repeat(43);
 const LABELS: Record<string, string> = {
   allow: "Allow", deny: "Deny", once: "Allow once", session: "Allow for this session", always: "Always allow", approve: "Approve",
@@ -70,14 +72,23 @@ describe.if(enabled)("a sealed page never overflows its frame and never shows a 
     try {
       // Both apps' copies of the sealed pages (MOSS keeps its own, apps/moss/src/main/sealed-pages.ts).
       const all = [...cases("MOSS Code", codePages), ...cases("MOSS", mossPages as unknown as typeof codePages)];
-      const input = join(dir, "in.json");
-      const out = join(dir, "out.json");
-      writeFileSync(input, JSON.stringify({ cases: all, own: { width: 440, minHeight: 190, maxHeight: 560 } }));
-      const env: NodeJS.ProcessEnv = { ...process.env, MOSS_LAYOUT_IN: input, MOSS_LAYOUT_OUT: out };
-      delete env.ELECTRON_RUN_AS_NODE;
-      const r = spawnSync(electron(), [`--user-data-dir=${join(dir, "user-data")}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 240_000 });
-      expect(existsSync(out), `${r.stdout ?? ""}${r.stderr ?? ""}`.slice(-3000)).toBe(true);
-      const got = JSON.parse(readFileSync(out, "utf8")) as Measured[];
+      // The cases go to the real Electron in SHARDS runs of their own, each with the whole time a run of all of them used to have: the work is about 180 s
+      // on a healthy runner (a Linux one, run 46885691807), so one process with 240 s was out of time on a loaded macOS one (runs 46834244436 and
+      // 46885691807: "timed out" at 240 s, the output file never written, the tail of the log all GPU lines). Every case is measured as before; a shard that
+      // is not done says its exit status and the first and last of what it printed, without the GPU lines.
+      const got: Measured[] = [];
+      for (let i = 0; i < SHARDS; i++) {
+        const mine = all.filter((_, j) => j % SHARDS === i);
+        const input = join(dir, `in${i}.json`);
+        const out = join(dir, `out${i}.json`);
+        writeFileSync(input, JSON.stringify({ cases: mine, own: { width: 440, minHeight: 190, maxHeight: 560 } }));
+        const env: NodeJS.ProcessEnv = { ...process.env, MOSS_LAYOUT_IN: input, MOSS_LAYOUT_OUT: out };
+        delete env.ELECTRON_RUN_AS_NODE;
+        const r = spawnSync(electron(), [`--user-data-dir=${join(dir, `user-data${i}`)}`, join(import.meta.dir, "sealed-layout", "main.mjs")], { env, encoding: "utf8", timeout: 240_000 });
+        const printed = `${r.stdout ?? ""}${r.stderr ?? ""}`.split("\n").filter((l) => !/shared_image_manager|ProduceMemory/.test(l)).join("\n");
+        expect(existsSync(out), `shard ${i + 1} of ${SHARDS}: status ${String(r.status)}, signal ${String(r.signal)}${r.error !== undefined ? `, ${r.error.message}` : ""}\n${printed.length > 3000 ? `${printed.slice(0, 1200)}\n...\n${printed.slice(-1800)}` : printed}`).toBe(true);
+        got.push(...(JSON.parse(readFileSync(out, "utf8")) as Measured[]));
+      }
       expect(got).toHaveLength(all.length * 2);
       const faults: string[] = [];
       for (const m of got) {
@@ -96,5 +107,5 @@ describe.if(enabled)("a sealed page never overflows its frame and never shows a 
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 300_000);
+  }, SHARDS * 240_000 + 60_000);
 });

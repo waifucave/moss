@@ -1,7 +1,7 @@
 // What the page and the computer share, checked in Bun: invites, the pairing derivations, and the link over data
 // channels (node-datachannel on both ends, joined in-process).
 
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { cleanup } from "node-datachannel";
 import { RTCPeerConnection } from "node-datachannel/polyfill";
 
@@ -23,6 +23,12 @@ import {
 } from "../protocol";
 import type { ChannelLike } from "../protocol/rtc-link";
 
+// A row's first connection pays libdatachannel's start (its threads, the DTLS certificate, ICE on loopback): on a cold
+// macOS runner that alone passed 5 s once (run 46814202338). And a row that ends early must not leave a peer half-open:
+// `cleanup()` then waits on it and reports a deadlock. So the rows get 20 s, and every peer is closed after its row.
+setDefaultTimeout(20_000);
+const peers: { close(): void }[] = [];
+afterEach(() => { for (const p of peers.splice(0)) { try { p.close(); } catch { /* already closed */ } } });
 afterAll(() => cleanup());
 
 const invite = {
@@ -108,6 +114,7 @@ async function linkedPair(options: { computerFirst?: (computer: RtcLink) => void
   // Bound to loopback, so a runner's own interfaces play no part (companion-web's e2e.test.ts says why).
   const a = new RTCPeerConnection({ iceServers: [], bindAddress: "127.0.0.1" } as never);
   const b = new RTCPeerConnection({ iceServers: [], bindAddress: "127.0.0.1" } as never);
+  peers.push(a, b);
   a.onicecandidate = (e) => void (e.candidate && b.addIceCandidate(e.candidate));
   b.onicecandidate = (e) => void (e.candidate && a.addIceCandidate(e.candidate));
   const control = a.createDataChannel("control") as unknown as ChannelLike;

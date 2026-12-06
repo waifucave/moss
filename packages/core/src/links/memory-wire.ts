@@ -13,6 +13,8 @@ const pairKey = (a: string, b: string) => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 interface PairState {
   cut: boolean;
+  /** Set while the pair is muted: what was sent and not yet delivered. */
+  muted?: (() => void)[];
   path: PathInfo;
 }
 
@@ -40,6 +42,27 @@ export class MemoryNetwork {
     if (b === undefined) this.#isolated.add(toHex(a));
     else this.#pair(toHex(a), toHex(b)).cut = true;
     this.#dropUnreachable();
+  }
+
+  /** Goes silent between `a` and `b` without closing anything: what each side sends stays in the path and arrives,
+   *  in order, when `unmute` lets it (a stall), or never (a dropped forward, a computer asleep). Tests of how soon a
+   *  quiet link is noticed. */
+  mute(a: Uint8Array, b: Uint8Array): void {
+    this.#pair(toHex(a), toHex(b)).muted = [];
+  }
+
+  unmute(a: Uint8Array, b: Uint8Array): void {
+    const p = this.#pair(toHex(a), toHex(b));
+    const held = p.muted;
+    p.muted = undefined;
+    for (const fn of held ?? []) queueMicrotask(fn);
+  }
+
+  /** @internal Delivers `fn` to the other end of a stream between `a` and `b`, or holds it while the pair is muted. */
+  deliver(a: string, b: string, fn: () => void): void {
+    const p = this.#pair(a, b);
+    if (p.muted) p.muted.push(fn);
+    else queueMicrotask(fn);
   }
 
   heal(a: Uint8Array, b?: Uint8Array): void {
@@ -189,6 +212,7 @@ class MemoryConn implements WireConn {
   readonly closed: Promise<WireClose>;
   other?: MemoryConn;
   readonly #local: MemoryEndpoint;
+  readonly #net: MemoryNetwork;
   readonly #streams = new Set<MemoryStream>();
   readonly #onStream = new Listeners<WireStream>();
   readonly #pending: MemoryStream[] = [];
@@ -197,7 +221,8 @@ class MemoryConn implements WireConn {
   #resolveClosed!: (c: WireClose) => void;
   #isClosed = false;
 
-  constructor(id: string, local: MemoryEndpoint, peer: MemoryEndpoint, alpn: string, outbound: boolean, path: PathInfo, _net: MemoryNetwork) {
+  constructor(id: string, local: MemoryEndpoint, peer: MemoryEndpoint, alpn: string, outbound: boolean, path: PathInfo, net: MemoryNetwork) {
+    this.#net = net;
     this.id = id;
     this.#local = local;
     this.peerKey = peer.publicKey;
@@ -224,17 +249,18 @@ class MemoryConn implements WireConn {
   }
 
   openStream(priority: number, _opts?: { window?: number }): WireStream {
-    const mine = new MemoryStream(priority);
+    const route = (fn: () => void) => this.#net.deliver(this.localHex, this.peerHex, fn);
+    const mine = new MemoryStream(priority, route);
     if (this.#isClosed || !this.other) {
       mine.lose();
       return mine;
     }
-    const theirs = new MemoryStream(priority);
+    const theirs = new MemoryStream(priority, route);
     mine.other = theirs;
     theirs.other = mine;
     this.#streams.add(mine);
     const other = this.other;
-    queueMicrotask(() => other.incoming(theirs));
+    route(() => other.incoming(theirs));
     return mine;
   }
 
@@ -296,8 +322,11 @@ class MemoryStream implements WireStream {
   #gotFin = false;
   #resetCode: number | undefined;
 
-  constructor(priority: number) {
+  readonly #route: (fn: () => void) => void;
+
+  constructor(priority: number, route: (fn: () => void) => void = queueMicrotask) {
     this.priority = priority;
+    this.#route = route;
   }
 
   async write(chunk: Uint8Array): Promise<void> {
@@ -305,14 +334,14 @@ class MemoryStream implements WireStream {
     if (this.#finished) throw new Error("the stream is finished");
     const copy = chunk.slice();
     const other = this.other;
-    queueMicrotask(() => other?.receive(copy));
+    this.#route(() => other?.receive(copy));
   }
 
   finish(): void {
     if (this.#finished || this.#resetCode !== undefined) return;
     this.#finished = true;
     const other = this.other;
-    queueMicrotask(() => other?.receiveFin());
+    this.#route(() => other?.receiveFin());
   }
 
   reset(code: number): void {
@@ -320,7 +349,7 @@ class MemoryStream implements WireStream {
     this.#resetCode = code;
     this.#buffered.length = 0;
     const other = this.other;
-    queueMicrotask(() => other?.receiveReset(code));
+    this.#route(() => other?.receiveReset(code));
   }
 
   onData(fn: (chunk: Uint8Array) => void): Unsubscribe {

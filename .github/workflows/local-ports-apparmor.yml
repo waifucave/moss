@@ -1,0 +1,74 @@
+name: local-ports-apparmor
+
+# Local ports on a person's STOCK Ubuntu 24.04 (packages/core/test/fence/local-ports.apparmor.test.ts): AppArmor's restriction on unprivileged user
+# namespaces left ON (its sysctl at the runner's default, asserted to read 1), and only what MOSS's deb installs for AppArmor loaded: the profile for
+# /usr/bin/bwrap, put there by the package's own script (packaging/linux/after-install.sh, the section between its markers, run as root). Runs on a
+# Runs on a push to an integration or lane branch that touches its paths, weekly, and by hand; in no gate, called by no other workflow. Every mount, namespace and profile is made on GitHub's disposable runner.
+on:
+  schedule:
+    - cron: "23 5 * * 1"   # weekly: Ubuntu's own AppArmor changes
+  workflow_dispatch:
+  push:
+    # The integration branches and any lane's branch: a push that touches the feature's code, its packaging, its runtime pin or a lockfile (a runtime pin moves in the
+    # lockfiles) runs it, as `deb mount` does for the launcher.
+    branches: ["main", "lane-int/**", "lane/**"]
+    paths: ["packages/core/test/fence/local-ports.apparmor.test.ts", "packages/core/src/fence/session-network.ts", "packages/core/src/runtime-sdk/versions.ts", "packaging/linux/**", "bun.lock", "pnpm-lock.yaml", ".github/workflows/local-ports-apparmor.yml"]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: local-ports-apparmor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stock-ubuntu-24-04:
+    name: stock ${{ matrix.runner }} · the restriction on · MOSS's own entry only
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # AppArmor's behaviour is not per architecture, but the nested user namespace and `nsenter` on the arm image are worth their own row.
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: bubblewrap, and MOSS's AppArmor entry for it exactly as the package installs it (the sysctl is NOT touched)
+        run: |
+          set -e
+          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap python3
+          echo "machine: $(uname -m), kernel $(uname -r); apparmor enabled: $(cat /sys/module/apparmor/parameters/enabled 2>&1)"
+          missing=""
+          for t in bwrap nsenter readlink aa-status unshare; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done
+          [ -x /bin/sh ] || missing="$missing /bin/sh"
+          if [ -n "$missing" ]; then echo "::error::this image lacks:$missing (the row stops here)"; exit 1; fi
+          echo "tools: bwrap $(bwrap --version), nsenter $(nsenter --version | head -1), $(sudo aa-status --version 2>&1 | head -1)"
+          echo "kernel.apparmor_restrict_unprivileged_userns = $(sysctl -n kernel.apparmor_restrict_unprivileged_userns)"
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          sed -n '/^APPARMOR_DIR=/,/^# --- bwrap_profile end/p' packaging/linux/after-install.sh > "$RUNNER_TEMP/bwp.sh"
+          grep -q '^bwrap_profile_reconcile()' "$RUNNER_TEMP/bwp.sh"
+          sudo bash -c "source '$RUNNER_TEMP/bwp.sh' && bwrap_profile_reconcile"
+          test -f /etc/apparmor.d/moss-bwrap
+          sudo aa-status | grep -E 'moss|bwrap'
+          echo "---- /etc/apparmor.d/moss-bwrap ----"; cat /etc/apparmor.d/moss-bwrap
+
+      - name: The rows (the holder, the stage, bubblewrap, the command's user id)
+        working-directory: packages/core
+        run: MOSS_APPARMOR_ROW=1 bun test test/fence/local-ports.apparmor.test.ts
+
+      - name: AppArmor's and the kernel's denial lines, if any
+        if: always()
+        run: |
+          echo "---- dmesg ----"; sudo dmesg 2>&1 | grep -iE 'apparmor|userns|DENIED' | tail -60 || true
+          echo "---- journal (kernel) ----"; sudo journalctl -k --no-pager 2>&1 | grep -iE 'apparmor|DENIED' | tail -60 || true

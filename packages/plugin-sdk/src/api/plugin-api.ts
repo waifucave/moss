@@ -679,6 +679,9 @@ export interface ApprovalsApi {
  *  honour it, so the call is refused (`unsupported`) rather than sent. */
 export interface FilesApi {
   stat(path: string, opts?: { noFollow?: boolean }): Promise<FileStat | null>;
+  /** The file as text: UTF-8 with no NUL byte, or the call fails `invalid` with reason `not_text` (never a string with
+   *  bytes it couldn't decode turned into U+FFFD). The same rule for a tree path and a picked file (`grant:`). A part
+   *  (`offset`, `length`) may start or end inside a character. Use `readBytes` for anything else. */
   readText(path: string, opts?: { offset?: number; length?: number; noFollow?: boolean }): Promise<string>;
   readBytes(path: string, opts?: { offset?: number; length?: number; noFollow?: boolean }): Promise<Uint8Array>;
   write(path: string, data: string | Uint8Array, opts?: { createDirs?: boolean }): Promise<void>;
@@ -820,8 +823,9 @@ export interface TerminalApi {
   /** In a folder of the tree on that computer (its home folder by default); `session` shows it in that panel. */
   open(opts: { computer: string; cwd?: string; session?: string; cols: number; rows: number }): Promise<{ terminalId: string }>;
   input(terminalId: string, event: TerminalInputEvent): Promise<void>;
-  /** Output as it comes, and `exited` once the shell ends. */
-  onData(terminalId: string, fn: (data: string, exited?: { code: number | null }) => void): Unsubscribe;
+  /** Output as it comes, and `exited` once the shell ends. `pipes` is true once, with no data, when the shell runs on pipes
+   *  instead of a console (Windows without its pseudo-console helper): no colours or full-screen programs there. */
+  onData(terminalId: string, fn: (data: string, exited?: { code: number | null }, pipes?: boolean) => void): Unsubscribe;
   resize(terminalId: string, cols: number, rows: number): Promise<void>;
   close(terminalId: string): Promise<void>;
 }

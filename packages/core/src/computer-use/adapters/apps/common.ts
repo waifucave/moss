@@ -8,6 +8,7 @@
 import { homedir } from "node:os";
 import { normalize } from "node:path";
 import { asFile, asString } from "../dict";
+import { localReadRefusal } from "../../local-reads";
 
 const bad = (message: string): TypeError => Object.assign(new TypeError(message), { name: "TypeError" });
 
@@ -66,14 +67,20 @@ export function posixFile(path: string): string {
 }
 
 /** A path argument: a string, absolute or `~/…`, normalised (no `..` left), no control characters. */
-export function pathArg(v: unknown, what: string): string {
+export function pathArg(v: unknown, what: string, o: { read?: boolean } = {}): string {
   if (typeof v !== "string" || v.trim().length === 0) throw bad(`${what} takes a path`);
   const raw = v.trim();
   if (/[\u0000-\u001f\u007f]/.test(raw)) throw bad(`${what}: a path may not hold control characters`);
   const expanded = raw === "~" ? homedir() : raw.startsWith("~/") ? `${homedir()}/${raw.slice(2)}` : raw;
   if (!expanded.startsWith("/")) throw bad(`${what} takes an absolute path (or ~/…)`);
   const p = normalize(expanded);
-  return p.length > 1 ? p.replace(/\/+$/, "") : p;
+  const path = p.length > 1 ? p.replace(/\/+$/, "") : p;
+  // The person's read rules: an app is not told to open or show a ruled-out place for a bot to read.
+  if (o.read === true) {
+    const ruledOut = localReadRefusal(path);
+    if (ruledOut !== undefined) throw bad(ruledOut);
+  }
+  return path;
 }
 
 /** An optional options object (the extras' second argument). */
@@ -103,6 +110,10 @@ export function urlArg(v: unknown, what: string): string {
   let u: URL;
   try { u = new URL(v); } catch { throw bad(`${what}: "${v.slice(0, 80)}" is not a URL`); }
   if (u.protocol !== "http:" && u.protocol !== "https:" && u.protocol !== "file:") throw bad(`${what} opens http, https and file URLs only`);
+  if (u.protocol === "file:") {
+    const ruledOut = localReadRefusal(v);
+    if (ruledOut !== undefined) throw bad(ruledOut);
+  }
   return v;
 }
 

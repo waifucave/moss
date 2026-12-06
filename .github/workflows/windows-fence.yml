@@ -4,7 +4,15 @@ name: windows-fence
 # lane WS jobs. ci.yml calls this workflow (`windows-fence`); a push to a `lane/ws-*` branch runs it alone, so the lane
 # can iterate on the Windows legs without the whole CI.
 on:
+  # From ci.yml: `only: e2e` runs the end-to-end job alone (the lane gate's fence guard, lane WS11); `skip_e2e` leaves it to that guard.
   workflow_call:
+    inputs:
+      only:
+        type: string
+        default: ""
+      skip_e2e:
+        type: boolean
+        default: false
   push:
     branches: ["lane/ws-*"]
 
@@ -19,8 +27,9 @@ jobs:
   # (packages/core/test/fence/win-fenced.e2e.test.ts), then `sandbox remove` (twice) and a check that nothing is left.
   e2e:
     name: windows fence · setup, Bash and PowerShell, remove
+    if: ${{ inputs.skip_e2e != true }}
     runs-on: windows-latest
-    timeout-minutes: 100
+    timeout-minutes: 180
     defaults:
       run:
         shell: pwsh
@@ -54,20 +63,25 @@ jobs:
         run: bun scripts/build-daemon.ts --target windows-x64
 
       - name: sandbox setup, from the protected copy, twice
-        timeout-minutes: 40
+        timeout-minutes: 60
         run: scripts/ci/windows-fence/setup.ps1
 
       - name: Where a fenced command's time goes (the launcher's logon, the shells, the reset, the read grant; the delete-child guard)
         timeout-minutes: 20
         run: scripts/ci/windows-fence/timing.ps1
 
+      # The step's cap (85 min) is above the suite's own limit (4800 s): a suite that outgrows it is ended by the script, which says so in
+      # one line ("was ended by its time limit after N s; no row failed before it"). A slow runner has needed 45 to 60 minutes (the same 62 rows ran
+      # in 2727 s on one runner and past 3500 s on another, whose pool resets were about 18% slower at the median).
       - name: Bash and PowerShell under the fence, end to end
-        timeout-minutes: 40
+        timeout-minutes: 85
         working-directory: packages/core
         run: |
           $env:MOSS_WIN_FENCE_E2E = "1"
           $env:MOSS_WIN_FENCE_TIMING = "1"
-          bun test --timeout 900000 test/fence/win-fenced.e2e.test.ts
+          . "$env:GITHUB_WORKSPACE/scripts/ci/windows-fence/lib.ps1"
+          $code = Invoke-Streamed "the e2e suite" (Get-Command bun).Source @("test", "--timeout", "900000", "test/fence/win-fenced.e2e.test.ts") 4800
+          if ($code -ne 0) { exit 1 }
 
       - name: sandbox remove, twice, and nothing left
         if: ${{ !cancelled() }}
@@ -83,18 +97,71 @@ jobs:
         run: |
           cargo test --locked --lib acl::
           $unit = $LASTEXITCODE
+          cargo test --locked --lib state_db::tests::holds_
+          $holds = $LASTEXITCODE
           cargo test --locked --test persistent_grant_access_check
           $access = $LASTEXITCODE
-          Write-Output "acl unit tests: exit $unit; access-check tests: exit $access"
-          if ($unit -ne 0 -or $access -ne 0) { exit 1 }
+          # Patch 0008 (lane PW): `profile grant --refresh-children`, its unit test and its flag's parse.
+          cargo test --locked --lib a_refresh_grants_what_is_new_in_the_containers_and_nothing_else -- --nocapture
+          $refresh = $LASTEXITCODE
+          cargo test --locked --lib profile_subcommands_parse
+          $parse = $LASTEXITCODE
+          # Patch 0010 (lane PW): `acl stamp`'s `denyDelete` input. Patch 0011 (lane PW): a launch as one account is checked against that account's own recorded loopback mode.
+          cargo test --locked --lib acl_stamp_input_takes_deny_delete
+          $deleteDeny = $LASTEXITCODE
+          cargo test --locked --lib one_account_closed_does_not_close_another_s_launch
+          $mode = $LASTEXITCODE
+          Write-Output "acl unit tests: exit $unit; hold-record unit tests: exit $holds; access-check tests: exit $access; refresh: exit $refresh; profile parse: exit $parse; denyDelete input: exit $deleteDeny; loopback mode: exit $mode"
+          if ($unit -ne 0 -or $holds -ne 0 -or $access -ne 0 -or $refresh -ne 0 -or $parse -ne 0 -or $deleteDeny -ne 0 -or $mode -ne 0) { exit 1 }
+
+  # The first-run setup, from what a person has after the installer (the engine and the launcher in the install's folder, no protected copy): the
+  # product's own button sets the sandbox up through Windows' own prompt and a bot's Bash and PowerShell then run; a No leaves the sentence that
+  # names the button; an update that changes nothing the sandbox must match asks nothing, one whose launcher differs asks again; Repair runs the
+  # step again (packages/core/test/fence/win-first-run.e2e.test.ts). Then `sandbox remove` and nothing left. A real click on the prompt is not
+  # made here: the runner's account is an administrator without the consent screen.
+  first-run:
+    name: windows fence · first-run setup from the installed layout
+    if: ${{ inputs.only != 'e2e' }}
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - *checkout
+      - *bun
+      - *where
+      - *launcher
+      - *install
+      - *daemon
+      - name: The product's own first-run step, then a bot's Bash and PowerShell
+        timeout-minutes: 100
+        run: scripts/ci/windows-fence/first-run.ps1
+
+      - name: sandbox remove, twice, and nothing left
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: scripts/ci/windows-fence/remove.ps1
 
   # The daemon as it runs for real: a standard user's, started by its password startup task, so in Session 0 with a
   # password logon. The user's unelevated setup refuses with exit 2; an administrator sets the sandbox up for it from
-  # the user's protected copy; the same end-to-end suite runs inside the user's task; the administrator removes it.
+  # the user's protected copy; the same end-to-end suite runs inside the user's task; the administrator removes it. The pass in the administrator's own
+  # session (every launch fails closed there) is the next job, in parallel: each pass is 25-30 minutes on the shared runner,
+  # and together they outgrew one 60-minute step (94f6dda49 and 216da6fce, every test passed, the removal cut off).
+  # Three parts, each on a runner of its own (matrix `part`): "rows-a" (no-placeholders, new-folders, automatic-level), "rows-b" (win-path,
+  # read-rules) and "suite" (win-fenced). One task that ran all of them ended at its 5400 s limit with every row so far passing (run
+  # 46834363881: 5249 s of row time, 15 rows to go); then two parts ("rows" 3,742 to 3,987 s, "suite" 2,541 s, 5,016 s with a sixth file) left
+  # every run waiting for the slowest, an hour or more. Each part has its own setup, its own 5400 s task and its own removal, and prints a
+  # "[part]" line with its total: about 1,500, 2,200 and 2,500 s.
   standard-user:
-    name: windows fence · a standard user's startup task (Session 0)
+    name: windows fence · a standard user's startup task (Session 0) · ${{ matrix.part }}
+    if: ${{ inputs.only != 'e2e' }}
     runs-on: windows-latest
-    timeout-minutes: 75
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [rows-a, rows-b, suite]
     defaults:
       run:
         shell: pwsh
@@ -106,8 +173,28 @@ jobs:
       - *install
       - *daemon
       - name: Set up, run the fenced suite as the user's task, remove
-        timeout-minutes: 60
-        run: scripts/ci/windows-fence/standard-user.ps1
+        timeout-minutes: 130  # lane PW: the user's task runs the PATH proof (npm, cargo, go builds, the roots' rows) before the suite
+        run: scripts/ci/windows-fence/standard-user.ps1 -Pass session0 -Part ${{ matrix.part }}
+
+
+  standard-user-interactive:
+    name: windows fence · a standard user's own session (fails closed)
+    if: ${{ inputs.only != 'e2e' }}
+    runs-on: windows-latest
+    timeout-minutes: 150
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - *checkout
+      - *bun
+      - *where
+      - *launcher
+      - *install
+      - *daemon
+      - name: Set up, run the fenced suite as the user's task, remove
+        timeout-minutes: 130
+        run: scripts/ci/windows-fence/standard-user.ps1 -Pass interactive
 
   # Windows on Arm (lane WS7): what runs on GitHub's arm64 Windows image (`windows-11-arm`, free for public
   # repositories). The launcher is built natively for arm64 with MOSS's patches and its digest compared with the arm64
@@ -115,6 +202,7 @@ jobs:
   # has no arm64 Windows target yet); the fence's unit tests run.
   arm64:
     name: windows fence · arm64 (launcher, Bun, unit)
+    if: ${{ inputs.only != 'e2e' }}
     runs-on: windows-11-arm
     timeout-minutes: 60
     defaults:
@@ -141,12 +229,13 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Core · the Windows fence's unit tests (arm64)
         working-directory: packages/core
-        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts
+        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts
 
   # The Windows fence's own unit tests, which no other job ran (the core suite's Windows run doesn't exist; the Linux
   # shards skip them): the named pipe, the job object and the launcher's pure half.
   unit:
     name: windows fence · unit
+    if: ${{ inputs.only != 'e2e' }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -158,6 +247,10 @@ jobs:
         with:
           bun-version-file: .bun-version
 
+      - name: Where the job runs (the launch-restriction fact)
+        shell: pwsh
+        run: scripts/ci/windows-fence/probe-env.ps1
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
         env:
@@ -165,10 +258,20 @@ jobs:
 
       - name: Core · the Windows fence's unit tests
         working-directory: packages/core
-        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts
+        run: bun test --timeout 30000 test/platform/win-pipe.test.ts test/platform/win-job.test.ts test/fence/win-sandbox.test.ts test/fence/win-fenced.test.ts test/fence/fold-paths.test.ts test/fence/long-path.test.ts test/tree/windows-shell.test.ts test/fence/spelling.test.ts test/fence/win-sddl-alias.test.ts test/fence/win-file-tools-fence.test.ts test/plugins/hook-runner-windows-shell.test.ts
 
-      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.85)
+      - name: Core · the plugin host's link, the plugin guard, the secrets store and the ACL read-back on Windows
+        working-directory: packages/core
+        run: bun test --timeout 60000 src/plugin-host/tests/process.test.ts src/plugin-host/tests/windows-link.test.ts src/registry/tests/plugin-guard-windows.test.ts src/registry/tests/remove-busy.test.ts src/secrets/tests/windows-store.test.ts test/platform/win-acl.test.ts test/platform/caller-probe.test.ts test/platform/one-shot-pipes-windows.test.ts
+
+      - name: Core · a bot session on the embedded runtime, the fenced shell tools swapped in (agent SDK 0.0.107)
         working-directory: packages/core
         run: |
           $env:MOSS_WIN_RUNTIME_E2E = "1"
           bun test --timeout 300000 test/fence/win-driver.e2e.test.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Lane BR: the person's read rules through the runtime's own rule matcher on a Windows home (`//C:\...`), nothing of MOSS's hook in front.
+          bun test --timeout 300000 test/fence/person-reads-windows.e2e.test.ts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Lane WS8: MOSS's coding agent's real turn on Windows, its Bash MOSS's.
+          bun test --timeout 300000 src/agents/tests/moss-code.test.ts -t "a real agent turn on Windows"

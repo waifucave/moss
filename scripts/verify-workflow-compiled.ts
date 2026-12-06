@@ -59,7 +59,10 @@ import type { BridgeRequest, WorkerInit } from "../packages/core/src/workflows/b
 
 const SCRIPTS_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = join(SCRIPTS_DIR, "..");
-const DIST_BINARY = join(REPO_ROOT, "dist", "moss-core");
+/** `--binary <path>`: check an engine a job already built (the Windows leg uses the sealed-core job's), instead of compiling one. */
+const binaryFlag = process.argv.indexOf("--binary");
+const GIVEN_BINARY = binaryFlag >= 0 ? process.argv[binaryFlag + 1] : undefined;
+const DIST_BINARY = GIVEN_BINARY ?? join(REPO_ROOT, "dist", "moss-core");
 /** Generous margin: the spike found the round-trip fast (sub-second); this only guards against a
  *  genuine hang (e.g. the reply never reaching the child) rather than normal cold-start variance. */
 const ROUNDTRIP_TIMEOUT_MS = 30_000;
@@ -72,7 +75,33 @@ function fail(message: string): never {
   process.exit(1);
 }
 
+/** Windows: the engine has no workflow sandbox there (`sandboxAvailable()` is macOS-only; the worker's guard allows the macOS sandbox
+ *  or the Linux confinement), so what a compiled Windows engine can show is the ROUTE: each workflow worker subcommand starts from
+ *  inside the compiled binary and reaches its own guard, which refuses with its own line. The failure this catches is the one from
+ *  before `isCompiledBinary` knew `B:\~BUN\root`: a module that cannot be resolved. */
+function verifyWindowsRoute(): never {
+  log("=== compiled-binary workflow worker routes, Windows ===");
+  log(`binary: ${DIST_BINARY}`);
+  if (!existsSync(DIST_BINARY)) fail(`no engine at ${DIST_BINARY}`);
+  const initLine = `${JSON.stringify({ source: "phase('must-not-run'); return 1;", args: null, concurrency: 1 })}\n`;
+  const workers: Array<[string, string[]]> = [["__workflow-worker", ["__workflow-worker"]], ["__runtime-workflow-worker --bridge", ["__runtime-workflow-worker", "--bridge"]]];
+  const checks: Array<[string, boolean]> = [];
+  for (const [label, argv] of workers) {
+    const r = spawnSync(DIST_BINARY, argv, { input: initLine, encoding: "utf8", timeout: ROUNDTRIP_TIMEOUT_MS, windowsHide: true });
+    const err = r.stderr ?? "";
+    log(`  ${label}: exit=${r.status} signal=${r.signal ?? "none"} stdout=${JSON.stringify((r.stdout ?? "").slice(0, 120))} stderr=${JSON.stringify(err.trim().slice(0, 300))}${r.error ? ` spawn-error=${r.error.message}` : ""}`);
+    checks.push([`${label} starts from the compiled engine and reaches its own guard (no module error)`, !/ModuleNotFound|Cannot find module|resolving/i.test(err) && err.includes("refuses to run")]);
+    checks.push([`${label} refuses with exit ${77} and writes nothing to stdout (no workflow sandbox on Windows)`, r.status === 77 && (r.stdout ?? "") === ""]);
+  }
+  log("\n--- Assertions ---");
+  for (const [name, ok] of checks) log(`  [${ok ? "PASS" : "FAIL"}] ${name}`);
+  if (!checks.every(([, ok]) => ok)) fail("a workflow worker route of the compiled Windows engine did not behave as above");
+  log("\nRESULT: PASS — the compiled Windows engine starts both workflow worker subcommands and each reaches its guard (a workflow run itself is macOS/Linux only).");
+  process.exit(0);
+}
+
 async function main(): Promise<void> {
+  if (process.platform === "win32") verifyWindowsRoute();
   log("=== Task A-verify: compiled-binary workflow end-to-end ===");
   log(`repo root   : ${REPO_ROOT}`);
   log(`dist binary : ${DIST_BINARY}`);
@@ -84,6 +113,7 @@ async function main(): Promise<void> {
   }
 
   // ---- Step 1: compile the REAL Release artifact -----------------------------------------------
+  if (GIVEN_BINARY === undefined) {
   log("\n--- Step 1: compiling dist/moss-core (bun run --filter '@waifucave/moss-cli' compile:core) ---");
   const compileStart = Date.now();
   const compile = spawnSync(
@@ -98,6 +128,8 @@ async function main(): Promise<void> {
   if (compile.error) fail(`compile:core failed to spawn: ${compile.error.message}`);
   if (compile.status !== 0) fail(`compile:core exited ${compile.status ?? `signal ${compile.signal}`} — see output above`);
   if (!existsSync(DIST_BINARY)) fail(`compile:core reported success but ${DIST_BINARY} was not produced`);
+  }
+  if (!existsSync(DIST_BINARY)) fail(`no engine at ${DIST_BINARY}`);
 
   const st = statSync(DIST_BINARY);
   log(`binary produced: ${DIST_BINARY} (${st.size} bytes, mtime ${st.mtime.toISOString()})`);

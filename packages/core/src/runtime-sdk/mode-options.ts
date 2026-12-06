@@ -1,11 +1,13 @@
 import { homedir, tmpdir } from "node:os";
-import { realpathSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { readdirSync, realpathSync } from "node:fs";
+import { sessionScratchDir } from "../bots/paths";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { pluginLoadFoldersOf } from "./plugin-load-folders";
-import { agentConfigPaths, autoRunPaths, pluginLoadDenies } from "../contracts/fence";
-import { runLaterExtras } from "../fence/run-later";
+import { agentConfigPaths, pluginLoadDenies } from "../contracts/fence";
+import { autoRunEntriesNow, runLaterExtras } from "../fence/run-later";
 import { linksOnTheWay } from "../fence/canonical";
-import { makeHolderFolders } from "../fence/holder-folders";
+import { linkHoldGlob } from "../fence/sandbox-settings";
+import { makeAllowedHomeFolders } from "../fence/home-record";
 import { underTest } from "../auth/test-isolation";
 import type {
   AgentDefinition, CanUseTool, CredentialRef, EffortLevel, McpServerConfig, Options, PermissionMode, ProviderConnectionConfig,
@@ -16,10 +18,11 @@ import {
 } from "@waifucave/clover-agent-sdk";
 import { escapeRulePath, escapeSandboxGlobPath, PROTECTED_ITEM_DIRS, RESUME_STAGING_PREFIX, type CredentialPresence } from "./host";
 import { EXA_API_KEY_SECRET } from "../agent/exa-key";
-import { approvedProjectRulesDir, homeCacheDir, sdkHomeFor, storeHomeFor, trustRecordFile } from "../agent/paths";
+import { approvedProjectRulesDir, homeCacheDir, sdkHomeFor, storeHomeFor, storeProjectsDir, trustRecordFile } from "../agent/paths";
 import { memoryProjectKeyFor, repoRootFor } from "../agent/memory-dir";
 import { projectWalk } from "./project-walk";
-import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, ownHomeConfigDenies } from "./turn-loop/home-deny";
+import { CONFIG_COPY_FILES, configCopyDenies, homeDenyRead, homeLinuxWriteDenies, homeNamedDenials, homeWriteExcept, ownHomeConfigDenies, strictlyInside, type HomeReadSandbox } from "./turn-loop/home-deny";
+import { linuxAllowBindModeHere } from "@waifucave/clover-agent-runtime/sandbox";
 import { compatibilityKeys } from "@waifucave/clover-agent-sdk";
 import { projectScopeRootFor, projectScopeTrusted } from "./run-home-input";
 import { parseRule } from "../agent/permission-rules";
@@ -31,6 +34,8 @@ import type { Mode as SessionMode } from "../agent/tools/registry";
 import { CONTROL_PLANE_FILENAMES } from "./control-plane";
 import { hostStorageReadPatterns, hostStorageWriteRoots, type HostStorageFenceOptions } from "./host-storage-fence";
 import { providerFor, testProviderNameFor } from "./provider-selection";
+import { isLocalServerProvider } from "./model-plugins/local-servers";
+import { activeCatalog } from "./model-plugins/catalog-source";
 import { runtimeModelId, splitTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
 import { MOSS_ADVERTISED_TOOLS_0_0_4, MOSS_OWN_TOOL_NAMES } from "./tool-names";
 import type { CapabilityServerKey } from "../capabilities/names";
@@ -348,6 +353,8 @@ export interface MossOptionsInput {
    * whether to build one; this builder never constructs `SessionHooksDeps` itself.
    */
   hooks?: Options["hooks"];
+  /** The shell the runtime's command hooks run in (`hook-shell.ts`: Windows, from runtime 0.0.105). */
+  hookShellPath?: string;
   /**
    * P8d-8 (D30): the MOSS leg's own advisor target model, ALREADY RESOLVED by the caller
    * (`session-driver.ts`'s `optionsFor`, from `mossOptionsFromSettings(settings()).advisorModel ??
@@ -966,7 +973,7 @@ export function selfGrantDenyWrite(home: string, options?: HostStorageFenceOptio
  *  agents meet them as the fence's `login-start` and `agent-installs` items, refused outright. */
 export function persistencePaths(userHome: string = homedir(), platform: NodeJS.Platform = process.platform): string[] {
   const os = platform === "darwin" ? "macos" : platform === "win32" ? "windows" : "linux";
-  const listed = [...autoRunPaths(os, userHome, platform === process.platform ? runLaterExtras(os, userHome) : {}), ...agentConfigPaths(os, userHome)];
+  const listed = [...autoRunEntriesNow(os, userHome, platform === process.platform ? runLaterExtras(os, userHome) : {}).map((e) => e.path), ...agentConfigPaths(os, userHome)];
   if (platform !== process.platform) return listed; // another OS's list: strings only, nothing on this disk is read
   // Each by its real path too: a sandbox judges a write where it lands, so a dotfiles manager's linked `~/.gitconfig`
   // or `~/.gitconfig.local` is denied at its target as well (#392's review).
@@ -989,8 +996,7 @@ export function persistenceLinkHolds(userHome: string = homedir()): string[] {
     try { links = linksOnTheWay(p); } catch { continue; }
     for (const l of links) {
       if (!l.startsWith(home)) continue; // outside the home (a /nix/store link): nothing to hold
-      const name = basename(l);
-      out.add(join(dirname(l), `${name.slice(0, -1)}?`));
+      out.add(linkHoldGlob(l));
     }
   }
   return [...out];
@@ -1004,7 +1010,7 @@ function sessionSandbox(input: MossOptionsInput): SandboxSettingsConfig {
   if (!underTest()) {
     const userHome = homedir();
     const os = process.platform === "darwin" ? "macos" : "linux";
-    try { makeHolderFolders(autoRunPaths(os, userHome, runLaterExtras(os, userHome)), [userHome], undefined, agentConfigPaths(os, userHome)); } catch { /* best effort: the deny stands either way */ }
+    try { makeAllowedHomeFolders(userHome, input.home); } catch { /* best effort: the deny stands either way */ } // mq-18: only `~/.config`, `~/.local`, `~/.local/share`, recorded in the MOSS home
   }
   return childSandboxConfigFor(input.home, input.cwd, input.extraDirs, input.outputsDir === undefined ? {} : { outputsDir: input.outputsDir });
 }
@@ -1029,12 +1035,21 @@ export function protectedHomeDenyWrite(home: string, userHome?: string): string[
   for (const base of new Set([sdkHomeFor(home), storeHomeFor(home)])) {
     for (const kind of PROTECTED_ITEM_DIRS) out.push(join(base, kind));
     out.push(join(base, "MOSS.md"));
+    // The controller's ruling on lane XC's inventory: what the runtime keeps in its home and loads later, which a
+    // session's Bash has no business writing (reachable when a working directory holds the MOSS home): the workflows
+    // (code the runtime runs later, under the workflow worker's profile), and its tasks and teams state. The memories
+    // (`agent-memory`, `projects/<key>/memory`) stay writable, as designed.
+    out.push(...HOME_RUNTIME_STATE_DIRS.map((d) => join(base, d)));
   }
   // The #301 review's ruling: shell start files, login items, SSH's rc and keys, and the coding agents' sandbox
   // settings: a sandboxed Bash never writes them; a write tool gets the protected card (`persistencePaths`).
   out.push(...persistencePaths(userHome), ...persistenceLinkHolds(userHome));
   return out;
 }
+
+/** The runtime's own state in its home that a session's Bash never writes (`protectedHomeDenyWrite`; the escape floor
+ *  refuses them in a write-shaped position too, `HOME_WRITE_ONLY_FENCED`). */
+export const HOME_RUNTIME_STATE_DIRS = ["workflows", "tasks", "teams"] as const;
 
 /** The project half of the sandbox's `denyWrite` (WS-21 §7.1/§7.2): for the cwd and — when they differ —
  *  its project roots, the `.moss/` MCP list, claude's two settings tiers, the agent definitions and the
@@ -1156,6 +1171,9 @@ export function sandboxConfigFor(home: string, cwd?: string | null, options?: Ho
 export interface CodeSessionOwnFolders {
   outputsDir?: string;
   runDir?: string;
+  /** Who the session is, for the one place inside the MOSS home it may work in: its own scratch folder
+   *  (`sessionScratchDir`: a bot's session its bot's, any other `scratch/_/<id>`). */
+  session?: { id: string; bot?: string };
 }
 
 /** The project keys a coding session's store entries are under (`<store>/projects/<key>`): its transcripts' (the cwd's)
@@ -1184,15 +1202,36 @@ export function codeSessionProjectKeys(cwd?: string | null, home?: string): stri
  * Never the bots' folders, scratch or conversations, the sessions' logs, another session's outputs, transcript or run
  * folder, the secrets file, or the config copies that carry keys: its own run folder's (`ownHomeConfigDenies`, the top
  * ones spelled exactly so the runtime still loads its own MCP list) and every staging root's (`configCopyDenies`). The
- * siblings are denied by pattern (`homeDenyRead`), bounded by the kept names' length, never one entry per session.
+ * home is denied whole and these folders allowed inside it (`homeDenyRead`): a sibling made later, during a command
+ * too, is denied from the start.
  */
-export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}): string[] {
+export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}, platform: NodeJS.Platform = process.platform): HomeReadSandbox {
   const store = storeHomeFor(home);
+  // Linux (the controller's ruling A on lane XC's run 46682368566): an allowed folder is bound back REAL, and inside a
+  // write root (a session started in the person's home) writable but for the write denies, which there hold only the
+  // names that exist when a command starts, so a name made in it during a command reached disk (`sdk/new-sdk`). So on
+  // Linux no folder on the way to the session's own places is allowed whole: `sdk/` is allowed entry by entry as it is
+  // at spawn (not `projects/`), and of `projects/` only each own key's `memory/` (its transcripts stay unread by
+  // Bash). Every folder on the way stays under the read mask, where a name made later lands in the throwaway tmpfs.
+  // The cost: a folder the runtime makes in `sdk/` during a session isn't readable by that session's Bash until its next
+  // spawn (the file tools read it). macOS: unchanged (its patterns hold names made later).
+  const linux = platform === "linux";
+  const sdkKeep = (dir: string): string[] => {
+    if (!linux) return [dir];
+    // A store that IS the home (a router without run homes): its entries would be the whole home's top. None.
+    if (resolve(dir) === resolve(home)) return [];
+    let names: string[] = [];
+    try { names = readdirSync(dir); } catch { /* not there yet */ }
+    return names.filter((n) => n !== "projects").map((n) => join(dir, n));
+  };
+  const keys = codeSessionProjectKeys(cwd, home);
   return homeDenyRead({
     home,
-    keep: [sdkHomeFor(home), store, homeCacheDir(home), join(home, "plugins"), ...(own.outputsDir ? [own.outputsDir] : []), ...(cwd ? [cwd] : []), ...extraDirs],
+    platform,
+    keep: [...new Set([...sdkKeep(sdkHomeFor(home)), ...sdkKeep(store)]), homeCacheDir(home), join(home, "plugins"), ...(own.outputsDir ? [own.outputsDir] : []), ...(cwd ? [cwd] : []), ...extraDirs,
+      ...(linux && store !== home ? keys.map((k) => join(store, "projects", k, "memory")) : [])],
     only: [
-      ...(store === home ? [] : [{ parent: join(store, "projects"), names: codeSessionProjectKeys(cwd, home) }]),
+      ...(store === home || linux ? [] : [{ parent: join(store, "projects"), names: keys }]),
       { parent: join(homeCacheDir(home), "runs"), names: own.runDir ? [basename(own.runDir)] : [] },
     ],
     // Every other run folder is denied whole above; its own run folder's config copies, and every staging root's.
@@ -1219,6 +1258,9 @@ export function codeSessionHomeDenyRead(home: string, cwd?: string | null, extra
 export function childSandboxConfigFor(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}): SandboxSettingsConfig {
   const literal = sandboxConfigFor(home, cwd);
   const fs = literal.filesystem ?? {};
+  // The home's default-deny (`codeSessionHomeDenyRead`): one deny, already in the glob grammar, and the session's own
+  // folders allowed inside it (plain paths: the runtime takes an allow only as one).
+  const homeRead = codeSessionHomeDenyRead(home, cwd, extraDirs, own);
   // R.3 I-4: the ANY-DEPTH project fence — `<dir>/**/.moss/<kind>` for the five kinds a later session
   // loads (the protected item dirs and the agent definitions), for the cwd and each extra working
   // directory. A glob-shaped deny renders as a recursive regex on both runtimes (`**/` matches zero or
@@ -1229,18 +1271,145 @@ export function childSandboxConfigFor(home: string, cwd?: string | null, extraDi
   // the glob's own. Child-only: the literal list feeds the fences that compare real paths.
   const anyDepth = [...new Set([...(cwd ? [cwd] : []), ...extraDirs])]
     .flatMap((dir) => ANY_DEPTH_PROJECT_KINDS.map((kind) => `${escapeSandboxGlobPath(dir)}/**/.moss/${kind}`));
+  // Every session's transcripts in the project store (the controller's ruling: a Bash whose working directory holds the
+  // MOSS home could forge ANOTHER session's history, loaded as real conversation on resume). By pattern, so each key's
+  // `memory/` stays writable; the runtime writes its own transcript outside the sandbox. macOS matches it live; Linux's
+  // runtime holds the transcripts there when the command starts (one made during the command isn't held: a new
+  // session's, never one a session already has).
+  const transcripts = [`${escapeSandboxGlobPath(storeProjectsDir(home))}/**/*.jsonl`];
+  // A working directory that HOLDS the MOSS home (the person's home, `/`) puts the whole home in the shell's write roots.
+  // Taken out as a bot's is (`homeWriteExcept`): every entry denied but the way to the session's own places (its outputs
+  // folder, its own project keys' memory, its working directories inside the home). Release blocker (lane XC's trace):
+  // before this, such a shell could write levels/, plugins-state/, trust/, connectors/, devices/, credentials/, every
+  // bot's files. A working directory elsewhere never had the home in its roots: nothing changes there.
+  // Computed for every coding session whatever its working directories and settings say (the security review of
+  // d230d57a7: a write root MOSS doesn't see, a settings tier's `additionalDirectories`, must find the home denied too);
+  // unused where no write root holds the home. The fenced set by name is always in it.
+  const homeOut = codeSessionHomeWriteDenies(home, cwd, extraDirs, own);
   return {
     ...literal,
     filesystem: {
       ...fs,
-      ...(fs.denyWrite === undefined ? {} : { denyWrite: [...new Set([...fs.denyWrite.map(escapeSandboxGlobPath), ...anyDepth])] }),
+      ...(fs.denyWrite === undefined ? {} : { denyWrite: [...new Set([...fs.denyWrite.map(escapeSandboxGlobPath), ...anyDepth, ...transcripts, ...homeOut])] }),
       ...(fs.denyRead === undefined ? {} : { denyRead: [...new Set([...fs.denyRead.map(escapeSandboxGlobPath),
         ...hostStorageReadPatterns(home).filter(({ tail }) => tail !== "**").map(({ root, tail }) => `${escapeSandboxGlobPath(root)}/${tail}`),
-        // The home's default-deny (`codeSessionHomeDenyRead`), already in the glob grammar. Child-only, like the
-        // any-depth fence: the literal list above feeds the fences that compare real paths.
-        ...codeSessionHomeDenyRead(home, cwd, extraDirs, own)])] }),
+        // The home's default-deny, child-only like the any-depth fence: the literal list above feeds the fences that
+        // compare real paths.
+        ...homeRead.denyRead])] }),
+      ...(fs.denyRead === undefined || homeRead.allowRead.length === 0 ? {} : { allowRead: [...new Set([...(fs.allowRead ?? []), ...homeRead.allowRead])] }),
     },
   };
+}
+
+/** What a coding session's shell may still write in the MOSS home when a working directory holds it
+ *  (`homeWriteExcept`): its own outputs folder, its own project keys' `memory` folders (its transcripts' and its
+ *  memory's key; never the shared buckets), and its working directories that lie inside the home. */
+export function codeSessionOwnWritePlaces(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}): string[] {
+  const keys = codeSessionProjectKeys(cwd, home).filter((k) => k !== "_global" && k !== "_assistant");
+  // A working directory inside the home counts only where work is meant to happen (`workDirInHomeRefusal`); never a
+  // fenced item, or a folder holding one (`homeWriteExcept` and `homeWriteDenial` filter those again).
+  const inHome = [...(cwd ? [cwd] : []), ...extraDirs].filter((d) => strictlyInside(resolve(d), resolve(home)) && workDirInHomeRefusal(home, [d], own.session) === undefined);
+  const named = homeNamedDenials(home);
+  return [...(own.outputsDir ? [own.outputsDir] : []), ...keys.map((k) => join(storeProjectsDir(home), k, "memory")), ...inHome]
+    .filter((p) => !named.some((n) => resolve(n) === resolve(p) || strictlyInside(resolve(p), resolve(n)) || strictlyInside(resolve(n), resolve(p))));
+}
+
+/**
+ * The MOSS home's write denies for a coding session's shell (drawn for every session: unused where no write root holds
+ * the home). macOS: every name but the way to the own places, as live patterns (`homeWriteExcept`). Linux: every folder
+ * on the way is under the read mask (`codeSessionHomeDenyRead`), so only what is bound back real and isn't an own place
+ * needs a write deny, literally (`homeLinuxWriteDenies`): no complement patterns for the per-command walk.
+ */
+export function codeSessionHomeWriteDenies(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}, platform: NodeJS.Platform = process.platform): string[] {
+  const ownPlaces = codeSessionOwnWritePlaces(home, cwd, extraDirs, own);
+  return platform === "linux"
+    ? homeLinuxWriteDenies(home, codeSessionHomeDenyRead(home, cwd, extraDirs, own, platform).allowRead, ownPlaces)
+    : homeWriteExcept(home, ownPlaces, platform);
+}
+
+/**
+ * A coding session's working directory or extra directory at or inside the MOSS home is refused (the security review
+ * of d230d57a7), except the one place there meant for its work: its OWN scratch folder (`sessionScratchDir`: a bot's
+ * session its bot's `scratch/<bot>`, any other session `scratch/_/<id>`; never another bot's or session's). Whose
+ * session it is comes from the caller (`session`: the store's id, and its bot where it has one); without it nothing in
+ * the home is a place to work. A directory HOLDING the home is fine (its commands get `homeWriteExcept`). Judged on the
+ * literal and the real spelling. Returns the refusal, or undefined.
+ */
+export function workDirInHomeRefusal(home: string, dirs: readonly string[], session?: { id: string; bot?: string }): string | undefined {
+  const h = resolve(home);
+  const mine = session === undefined ? undefined : resolve(sessionScratchDir(h, session));
+  for (const d of dirs) {
+    const spellings = [resolve(d)];
+    try { spellings.push(realpathSync(d)); } catch { /* not there yet */ }
+    for (const s of spellings) {
+      if (s !== h && !strictlyInside(s, h)) continue;
+      if (mine !== undefined && (s === mine || strictlyInside(s, mine))) continue;
+      return `${d} is MOSS's own folder (${home}), not a place to work in: a coding session works in a folder of yours${mine === undefined ? "" : `, or in its own scratch folder ${mine}`}`;
+    }
+  }
+  return undefined;
+}
+
+/** The allows the runtime leaves out of a coding session's shell on this machine (agent runtime 0.0.97: on a bubblewrap
+ *  that binds by path, `path-recheck`, an allowed folder with ANY ancestor in a write root under no write deny is not
+ *  mounted; the runtime names it per command, `allowReadLeftOut`): the folders its Bash can't read here, said to the
+ *  daemon's log at the spawn. Its working directories are its write roots; an ancestor write-denied whole is skipped
+ *  (the runtime's own test). The file tools and the source reads still read them. */
+let bindModeForTests: "descriptor" | "path-recheck" | null | undefined;
+/** @internal Test seam, not for callers: the bind mode `homeAllowsLeftOut` takes for this machine (undefined: as the
+ *  runtime probes it). */
+export function setAllowBindModeForTests(mode: "descriptor" | "path-recheck" | null | undefined): void { bindModeForTests = mode; }
+const allowBindModeHere = (): "descriptor" | "path-recheck" | null | undefined => bindModeForTests !== undefined ? bindModeForTests : linuxAllowBindModeHere();
+
+export function homeAllowsLeftOut(home: string, cwd?: string | null, extraDirs: readonly string[] = [], own: CodeSessionOwnFolders = {}, mode: "descriptor" | "path-recheck" | null | undefined = allowBindModeHere(), moreRoots: readonly string[] = []): string[] {
+  if (mode !== "path-recheck") return [];
+  const all = codeSessionHomeDenyRead(home, cwd, extraDirs, own).allowRead;
+  // Its write roots: its working directories, and any the settings add (`moreRoots`: the tiers' `additionalDirectories`).
+  const roots = [...(cwd ? [cwd] : []), ...extraDirs, ...moreRoots].map((r) => resolve(r));
+  const denied = (childSandboxConfigFor(home, cwd, extraDirs, own).filesystem?.denyWrite ?? []).filter((d) => !/[*?[]/.test(d)).map((d) => resolve(d));
+  const writable = (p: string) => roots.some((r) => p === r || strictlyInside(p, r)) && !denied.some((d) => p === d || strictlyInside(p, d));
+  // Its outputs folder is a write root of its own (bound writable as a root, not as an allow): never left out.
+  const outputs = own.outputsDir === undefined ? undefined : resolve(own.outputsDir);
+  return all.filter((a) => {
+    if (outputs !== undefined && (resolve(a) === outputs || strictlyInside(resolve(a), outputs))) return false;
+    for (let p = dirname(resolve(a)); ; p = dirname(p)) {
+      if (writable(p)) return true;
+      if (dirname(p) === p) return false;
+    }
+  });
+}
+
+/** The settings tiers' `permissions.additionalDirectories` as the runtime takes them (a run folder's effective settings):
+ *  absolute paths, `~` and `~/…` the user's home. */
+export function settingsAdditionalDirectories(settings: Record<string, unknown> | undefined, userHome: string = homedir()): string[] {
+  const perms = settings?.["permissions"];
+  const dirs = perms !== null && typeof perms === "object" ? (perms as { additionalDirectories?: unknown }).additionalDirectories : undefined;
+  if (!Array.isArray(dirs)) return [];
+  return dirs.filter((d): d is string => typeof d === "string" && d.length > 0)
+    .map((d) => (d === "~" ? userHome : d.startsWith("~/") ? join(userHome, d.slice(2)) : d))
+    .filter((d) => isAbsolute(d));
+}
+
+/** What the model and the person are told when the runtime leaves a coding session's own folders out of its shell
+ *  (`homeAllowsLeftOut` non-empty: a bubblewrap that binds by path, the MOSS home in a working directory): the model
+ *  once, in its standing instructions; the person in one engine notice (the same notice said again is the same one).
+ *  Undefined when nothing is left out. */
+export function shellLeftOutNote(leftOut: readonly string[], outputsDir?: string): { model: string; notice: { kind: string; text: string } } | undefined {
+  if (leftOut.length === 0) return undefined;
+  return {
+    model: `# The shell on this computer\nThis computer's sandbox (a bubblewrap without the 2024 security update) can't give your shell the session's own folders inside MOSS's folder while your working directory holds it: ${leftOut.join(", ")}. Your shell can't read them, and what it writes there doesn't persist (the command sees an empty folder). Use the Read tool there; write only in your outputs folder${outputsDir === undefined ? "" : ` (${outputsDir})`} and your memory, with the Write tool.`,
+    notice: {
+      kind: "shell-own-folders-unavailable",
+      text: "On this computer a session started in your home folder can't use its own folders from the shell: start it in a project folder, or update bubblewrap (this one lacks its 2024 security update).",
+    },
+  };
+}
+
+/** `moss doctor`'s line: how this machine binds a sandbox allow inside a denied folder (agent runtime 0.0.97). */
+export function sandboxBindModeLine(mode: "descriptor" | "path-recheck" | null | undefined = linuxAllowBindModeHere(), platform: NodeJS.Platform = process.platform): string {
+  if (mode === "descriptor") return "descriptor (bubblewrap binds each allowed folder by its descriptor)";
+  if (mode === "path-recheck") return "path-recheck (a bubblewrap without the 2024 security update, --bind-fd: an allowed folder is bound by path and re-checked; one with any folder above it that a command may write is left out of the shell)";
+  return platform === "linux" ? "none (no bubblewrap found)" : "not used here (macOS's Seatbelt matches each allow when it is read)";
 }
 
 /** R.3 I-4: the `.moss/` kinds a later session loads from ANY directory on its walk — the four protected
@@ -1264,10 +1433,13 @@ export function disallowedToolsFor(
   mode: SessionMode,
   exposure: ToolExposure = {},
   capabilityTools: Readonly<Record<string, { modes: readonly SessionMode[]; plainName?: string }>> = CAPABILITY_TOOL_MODES,
+  platform: NodeJS.Platform = process.platform,
 ): string[] {
   const out = Object.entries(capabilityTools)
     .filter(([, v]) => !v.modes.includes(mode))
     .map(([name, v]) => v.plainName ?? name);
+  // A workflow worker runs only under the macOS sandbox or the Linux confinement; on Windows every call would be refused, so the model is not offered it.
+  if (platform === "win32") out.push("Workflow");
   const allowed = toolsFor(mode, exposure);
   if (allowed !== undefined) out.push(...KNOWN_RUNTIME_BUILTINS.filter((name) => !allowed.includes(name)));
   return [...new Set(out)].sort();
@@ -1368,7 +1540,16 @@ export function buildMossOptions(input: MossOptionsInput): Options {
     // the id the child's transcript will be written under. Never both.
     ...(input.resume ? { resume: input.sessionId } : { sessionId: input.sessionId }),
     cwd: input.cwd,
+    // The outputs folder becomes one of the shell's write roots (the agent SDK binds it writable). A root under the MOSS
+    // home is bound by path: safe only while no sandboxed caller can rename a folder on the way (the home, `outputs/`):
+    // row "no command renames or replaces the MOSS home or its outputs folder" (home-write-e2e, both bind modes;
+    // driver.e2e for a bot's command).
     ...(input.outputsDir === undefined ? {} : { outputsDir: input.outputsDir }),
+    // The session's OTHER working directories are the runtime's `additionalDirectories`: its own file tools at accept edits (and its shell) write freely in the
+    // working directories and nowhere else (the owner's ruling of 2026-12-01: tie the file tools to the shell's write roots). The shell's roots are the cwd, the outputs
+    // folder and these; naming them here makes the file tools' roots the same list. A working folder added to the running session (session.addDir/setDirs) is in neither the shell's roots nor this list until the session
+    // starts again (the runtime has no setter for it today): its edits there ask on a card. A bot's RequestAccess grant is not this case: a bot's file tools are judged by MOSS's own check against the live sandbox.
+    ...(input.extraDirs !== undefined && input.extraDirs.length > 0 ? { additionalDirectories: [...input.extraDirs] } : {}),
     permissionMode: permissionModeFor(input.policy),
     canUseTool: input.canUseTool,
     abortController: input.abort,
@@ -1460,6 +1641,8 @@ export function buildMossOptions(input: MossOptionsInput): Options {
     // holding `[` as a glob since agent SDK round 11, so the literal list under a `[`-named home or project
     // would fence nothing.
     sandbox: sessionSandbox(input),
+    // Agent runtime 0.0.95 and later: this sandbox is the host's own (MOSS built it), so its `allowRead` re-opens inside its denies.
+    sandboxFromHost: true,
     // Agent SDK 0.0.16 defaults a spawn to BACKGROUND (claude's own default), which means a finished
     // child re-enters the model on a turn NOBODY PUSHED — a second `system/init`, an assistant
     // stream and its own `result`, with no `user` frame. The projector opens a turn only from
@@ -1501,6 +1684,8 @@ export function buildMossOptions(input: MossOptionsInput): Options {
     settingSources: input.runHomeApplied === true ? ["user"] : [],
   };
   if (input.spawn.spawnClaudeCodeProcess) options.spawnClaudeCodeProcess = input.spawn.spawnClaudeCodeProcess;
+  // Not in `Options` before runtime 0.0.105: the caller names it only for a runtime that takes it.
+  if (input.hookShellPath !== undefined) (options as Options & { hookShellPath?: string }).hookShellPath = input.hookShellPath;
   // WS-20 (§0.1 Spawn boundary): the MOSS leg's `Options.model` is the BARE modelId, split from
   // the tag once, right here — the moss-test double is the one exception, passed through WHOLE
   // (it is not a tag at all, and splitting it would strip its own "winter-test/" identity).
@@ -1568,7 +1753,12 @@ export function buildMossOptions(input: MossOptionsInput): Options {
       }
     }
   }
-  if (provider) options.provider = input.connection === undefined ? provider : { ...provider, connection: input.connection };
+  if (provider) {
+    // A local server's own model names reach its runtime (2026-11-24: its live models are the ones listed,
+    // `local-servers.ts`); the runtime takes an unlisted id only where the provider's catalog isn't authoritative.
+    const local = isLocalServerProvider(activeCatalog(), provider.providerId) ? { allowUnlisted: true } : {};
+    options.provider = input.connection === undefined ? { ...provider, ...local } : { ...provider, ...local, connection: input.connection };
+  }
   // P8b-36: the session's own servers, spread under their own names (see `capabilities` above).
   if (input.capabilities !== undefined) options.mcpServers = { ...input.capabilities };
   // `toolAliases` is deliberately absent (the R4 measurement: none needed in 8b — the capability

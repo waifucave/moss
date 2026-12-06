@@ -19,6 +19,7 @@
 //   none: such a call stays refused.
 // * Not here: the fence (the daemon's one MossFence, passed in the node options, which the spawner is built on) and
 //   MCP (lane A's host).
+import type { Level } from "@waifucave/moss-protocol";
 import type { Caller, Os, TurnOrigin } from "@waifucave/moss-protocol";
 import type { ReviewInput, ReviewVerdict } from "../agent/reviewer";
 import type { MossApprovalRequest } from "../approvals/broker";
@@ -32,7 +33,8 @@ import { FileAnswerLedger, usedAnswersPath } from "./store";
 import type { FencedSpawner } from "../fence/spawn";
 import type { PeerReviewer } from "../tree/judge";
 import { hostOs } from "../tree/names";
-import { fencedExecutor } from "./fenced-executor";
+import { fencedExecutor, type HolderNoticeAbout } from "./fenced-executor";
+import { levelShellRoots, type PeerFloorOptions, type PeerWriteFolder } from "../fence/peer-floor";
 import type { ComputerNodeOptions } from "./node";
 
 /** MOSS's own words for the paste card. */
@@ -70,8 +72,9 @@ export function pasteCardRequest(text: string, o: { computer: string; terminalId
 }
 
 /** The terminals' `confirmPaste` through the broker: true only when the person approved the card. */
-export function confirmPasteVia(broker: Pick<ApprovalBroker, "request">, computer: () => string): (text: string, terminalId: string) => Promise<boolean> {
-  return async (text, terminalId) => (await broker.request(pasteCardRequest(text, { computer: computer(), terminalId }))).allowed;
+export function confirmPasteVia(broker: Pick<ApprovalBroker, "request">, computer: () => string): (text: string, terminalId: string, signal?: AbortSignal) => Promise<boolean> {
+  // The card comes down with `signal` (the terminal ended, the link lost, the caller cancelled).
+  return async (text, terminalId, signal) => (await broker.request(pasteCardRequest(text, { computer: computer(), terminalId }), signal === undefined ? undefined : { signal })).allowed;
 }
 
 /** What the reviewer needs: the daemon's `BashReviewer` (agent/reviewer.ts), or anything with its `review`. */
@@ -130,17 +133,33 @@ export function nodeParts(o: {
   approvals?: Pick<ApprovalBroker, "request" | "get">;
   reviewer?: SafetyReviewer;
   /** Lane C's fenced process on this computer (`fencedSpawner({ fence })`) and the user's home: the node's Bash. */
-  bash?: { spawner: FencedSpawner; home: string; temp?: string; mossHome?: string; os?: Os };
+  bash?: { spawner: FencedSpawner; home: string; temp?: string; mossHome?: string; os?: Os;
+    /** Another computer's command: the fenced process for its own write root (`peerFence`); none, refused. */
+    peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
+    /** What a peer's folder is judged against (step 3b); without it a peer's command writes only its temp folder. */
+    peerFloor?: PeerFloorOptions & { pathFolders: () => readonly string[] };
+    /** The calling computer's name from its device, for the holder's notice (this computer's registry). */
+    computerName?: (device: string) => string | undefined };
   /** This computer's paired devices and its MOSS home: the node takes another computer's signed answers. */
   answers?: { devices: AnswerDevices; mossHome: string; clock: Pick<Clock, "now"> };
+  /** Whether any of the person's devices can sign an answer to another computer's card (`brokerAsker`'s `canSign`). */
+  canSign?: () => boolean;
   log?: (line: string) => void;
-}): Pick<ComputerNodeOptions, "terminals" | "reviewer" | "cardRecord" | "executor" | "answers" | "askUser"> {
+  /** The engine's notice for the person here (shown in the apps), for a peer's folder the end left unchecked. Always
+   *  kept in the log too. */
+  holderNotice?: (text: string, about: HolderNoticeAbout) => void;
+}): Pick<ComputerNodeOptions, "terminals" | "reviewer" | "cardRecord" | "executor" | "answers" | "askUser" | "peerEditRoots"> {
   const approvals = o.approvals;
+  const holderNotice = o.holderNotice === undefined && o.log === undefined ? undefined : (text: string, about: HolderNoticeAbout) => {
+    o.log?.(`[computers] notice for the person here: ${text}`);
+    o.holderNotice?.(text, about);
+  };
   const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
   return {
-    ...(approvals && typeof approvals.get === "function" ? { askUser: brokerAsker({ broker: approvals, ...(o.log ? { log: o.log } : {}) }) } : {}),
+    ...(approvals && typeof approvals.get === "function" ? { askUser: brokerAsker({ broker: approvals, ...(o.canSign ? { canSign: o.canSign } : {}), ...(o.log ? { log: o.log } : {}) }) } : {}),
     ...(o.answers ? { answers: { devices: o.answers.devices, ledger: new FileAnswerLedger(usedAnswersPath(o.answers.mossHome), o.answers.clock), render: callCardRenderer(sha256) } } : {}),
-    ...(o.bash ? { executor: fencedExecutor({ spawner: o.bash.spawner, home: o.bash.home, ...(o.bash.temp === undefined ? {} : { temp: o.bash.temp }), ...(o.bash.mossHome === undefined ? {} : { mossHome: o.bash.mossHome }), os: o.bash.os ?? hostOs() }) } : {}),
+    ...(o.bash ? { executor: fencedExecutor({ spawner: o.bash.spawner, home: o.bash.home, ...(o.bash.temp === undefined ? {} : { temp: o.bash.temp }), ...(o.bash.mossHome === undefined ? {} : { mossHome: o.bash.mossHome }), ...(o.bash.peerSpawner === undefined ? {} : { peerSpawner: o.bash.peerSpawner }), ...(o.bash.peerFloor === undefined ? {} : { peerFloor: o.bash.peerFloor }), ...(o.bash.computerName === undefined ? {} : { computerName: o.bash.computerName }), ...(holderNotice === undefined ? {} : { holderNotice }), ...(o.log === undefined ? {} : { log: o.log }), os: o.bash.os ?? hostOs() }) } : {}),
+    ...(o.bash?.peerFloor === undefined ? {} : { peerEditRoots: (level: Level) => levelShellRoots(level, { ...o.bash!.peerFloor!, pathFolders: o.bash!.peerFloor!.pathFolders() }) }),
     terminals: approvals ? { confirmPaste: confirmPasteVia(approvals, o.computer) } : {},
     reviewer: peerReviewer(o.reviewer, o.log),
     // A broker (or a late-bound proxy for one) without `get` finds no card: a clean "no such card", not a TypeError.

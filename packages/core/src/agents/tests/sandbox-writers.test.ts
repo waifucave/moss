@@ -10,7 +10,7 @@ import { secretReadPlaces, type SandboxPolicy } from "../../contracts/fence";
 import { ADMISSIONS, admissionFor } from "../sandbox/admission";
 import { againstBaseline, codexSandboxArgv, gateFixture, gateProbes, judgeBaseline, runProbes, type ProbeResult } from "../sandbox/live-gates";
 import {
-  CODEX_MODE_FLOOR, CODEX_PROFILE, WRITERS, claudeCodeModeFloor, claudeCodeWriter, codexProfile, codexWriter, literalDenials, vendorConfigPaths,
+  CODEX_MODE_FLOOR, CODEX_PROFILE, WRITERS, claudeCodeModeFloor, claudeCodeWriter, codexProfile, codexWriter, heldWriteDenials, literalDenials, vendorConfigPaths,
 } from "../sandbox/writers";
 import type { AgentQuirks } from "../../contracts/agent-backend";
 import { WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
@@ -34,6 +34,9 @@ const OS = process.platform === "darwin" ? "macos" as const : "linux" as const;
 const secretsOf = (home: string) => secretReadPlaces(OS, home).map((x) => x.path);
 const SECRETS = secretsOf(H);
 const secretDeny = (home: string) => Object.fromEntries(secretsOf(home).map((x) => [x, "deny"]));
+/** The person's PATH folders and tool homes, read-only in Codex's profile (lane PW: what stands in the way when the agent asks nothing). */
+const fixedCtx = { ...ctx, env: { PATH: "/usr/bin:/bin" } };
+const heldRead = (c: { root: string; home: string }) => Object.fromEntries(heldWriteDenials(c).map((x) => [x, "read"]));
 const withoutSecrets = (list: readonly string[], homes: readonly string[]) => list.filter((x) => !homes.some((h) => secretsOf(h).includes(x)));
 const VENDOR = [`${H}/.codex`, `${H}/.claude`, `${H}/.claude.json`, `${H}/work/.codex`, `${H}/work/.claude`, `${H}/work/.mcp.json`, `${H}/.mcp.json`];
 const message = (f: () => unknown) => {
@@ -80,6 +83,8 @@ describe("the writers' input", () => {
 
 describe("Codex's profile", () => {
   test("CODEX_CONFIG names the moss profile as the default: the root readable, writes where allowed, denials closed, the vendors' config read-only, no network", () => {
+    // A fixed environment (the advisor's point): the held folders come from it, never from the runner's own PATH.
+    const ctx = fixedCtx;
     const setup = codexWriter(policy(), ctx);
     expect(Object.keys(setup)).toEqual(["env", "modeFloor"]);
     // An allow-list, empty until the gates run: no Codex mode is counted on unchecked.
@@ -89,14 +94,15 @@ describe("Codex's profile", () => {
     const config = JSON.parse(setup.env!["CODEX_CONFIG"]!);
     expect(config.default_permissions).toBe(CODEX_PROFILE);
     expect(config.permissions[CODEX_PROFILE]).toEqual({
-      filesystem: { ":root": "read", [H]: "write", "/tmp": "write", [`${H}/dev`]: "read", [C]: "deny", ...Object.fromEntries(VENDOR.map((v) => [v, "read"])), ...secretDeny(H) },
+      filesystem: { ":root": "read", [H]: "write", "/tmp": "write", [`${H}/dev`]: "read", [C]: "deny", ...Object.fromEntries(VENDOR.map((v) => [v, "read"])), ...heldRead(ctx), ...secretDeny(H) },
       network: { enabled: false },
     });
   });
 
   test("an entry never reopens what a folder above it closes; a stricter entry inside a looser one stays", () => {
+    const ctx = fixedCtx;
     const fs = codexProfile(policy({ allowWrite: [H, `${C}/scratch`], denyWrite: [`${H}/dev`, `${C}/credentials`], denyRead: [C, `${H}/dev/keys`] }), ctx).filesystem;
-    expect(fs).toEqual({ ":root": "read", [H]: "write", [`${H}/dev`]: "read", [C]: "deny", [`${H}/dev/keys`]: "deny", ...Object.fromEntries(VENDOR.map((v) => [v, "read"])), ...secretDeny(H) });
+    expect(fs).toEqual({ ":root": "read", [H]: "write", [`${H}/dev`]: "read", [C]: "deny", [`${H}/dev/keys`]: "deny", ...Object.fromEntries(VENDOR.map((v) => [v, "read"])), ...heldRead(ctx), ...secretDeny(H) });
     // The same path in two lists keeps its strictest access.
     expect(codexProfile(policy({ allowWrite: [H], denyWrite: [`${H}/x`], denyRead: [`${H}/x`] }), ctx).filesystem[`${H}/x`]).toBe("deny");
     // No write folders: the session's root, as moss-code does.

@@ -36,23 +36,33 @@
 //   `judge.ts`, R1): at `ask-risky` this computer's reviewer passes what isn't risky, and where the level asks, only the
 //   user's signed answer bound to exactly that call lets it through; the refusal carries this computer's card for the
 //   calling computer to show. Reads, lists, glob and grep are fenced but never asked about.
+import { createHmac, randomBytes } from "node:crypto";
 import { constants as FS, promises as fsp, realpathSync, type Dirent, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from "node:path";
 import {
-  DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment,
-  type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TurnOrigin,
+  DEFAULT_LEVEL, pluginIdFromSegment, pluginIdToSegment, TREE_WALK_INLINE_MAX, TREE_WALK_INLINE_TOTAL, TREE_WALK_MAX,
+  type Caller, type FileStat, type Level, type Os, type SignedCardAnswer, type TreeWalkEntry, type TurnOrigin,
 } from "@waifucave/moss-protocol";
-import type { AnswerDevices, AnswerLedger, CallCardRenderer } from "../contracts/approval-broker";
+import { strictestLevel, type AnswerDevices, type AnswerLedger, type CallCardRenderer } from "../contracts/approval-broker";
+import { pathWithin } from "../fence/fold";
 import type { Clock } from "../contracts/clock";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import { fenceContextFor, fencedOutText, judge as fenceJudge, nonAsciiAlias, windowsAlias, type Fence, type FenceOp, type FenceVerdict } from "../contracts/fence";
 import { isInside } from "../contracts/common";
+import { peerFilesDir } from "../bots/paths";
 import { splitTreePath, treeCallBinding, type TreeChange, type TreeData, type TreeReviewer } from "../contracts/tree";
 import { atOps, type AtOps } from "./at";
 import { checkSegment, foldName, foldPath, hostOs, mayBeShortName } from "./names";
 import { fdRealPath, isReparsePoint } from "./nofollow";
 import { FolderWatches, type TreeWatchEvent } from "./watch";
+import { MountGrants } from "./mount-grants";
 import { judgePeer } from "./judge";
+import { isHereJudge, type HereJudge } from "./here-judge";
+import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
+import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
+
+/** The most entries one `walk` call looks at, shown or not (the page ends there, with a cookie). */
+const TREE_WALK_VISIT_MAX = 50_000;
 
 /** Who a call is for, and what a peer's change carries (review N2). */
 export interface HolderCall {
@@ -69,6 +79,16 @@ export interface HolderCall {
   origin?: TurnOrigin;
   /** In-process only, never sent: the call's signal; aborted, the card askUser raised for it is withdrawn. */
   signal?: AbortSignal;
+  /** In-process only, never sent: run after the user's answer to such a card, before the call goes again (`withAnswer`). */
+  afterAnswer?: () => Promise<void>;
+  /** In-process only, never sent: this computer's own bot check for a session's call (`here-judge.ts`). A session's call
+   *  without one is refused at every operation (lane XC's C). */
+  here?: HereJudge;
+  /** A mount's request (`mount.ts`): the write grant it rides (`tree.grant`), from the link's `grant` param. */
+  grant?: string;
+  /** In-process only, never sent: a mount's request (`mount.ts`), which a kernel waits on: it never raises a card and
+   *  never waits for an answer; a refusal an answer would lift comes back as it is (the helper answers EACCES). */
+  noCard?: boolean;
 }
 
 /** The most one read returns, and the most one write carries: bigger files move in parts (`offset`, `length`). */
@@ -86,11 +106,24 @@ export interface Holder {
   /** `noFollow`: as `stat`, and the opened file must be the path walked; one call, so nothing comes between. */
   read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }): Promise<TreeData>;
   write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void>;
-  mkdir(path: string, call: HolderCall): Promise<void>;
+  /** Tree 1.2, for a mount: bytes at an offset of an existing file (past the end: zeros in the gap), durable when it
+   *  returns; the file's stat after. */
+  writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat>;
+  /** Tree 1.2: an empty file in an existing folder; `exclusive`: `conflict` when the name is taken (O_EXCL). */
+  create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat>;
+  /** Tree 1.2, a mount's bulk read: a folder's subtree to `depth`, depth first in name order, paged by an opaque
+   *  `cookie`; with `inlineMax` small files' data. Each entry passes the read judge a single call would. */
+  walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }>;
+  /** Tree 1.2: a file's size (truncate or extend with zeros), times (ms) and executable bit; a folder's times only. */
+  setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat>;
+  /** `exact` (tree 1.2): only this folder, its parent existing; `conflict` when the name is taken. */
+  mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void>;
   list(path: string, call: HolderCall): Promise<FileStat[]>;
-  remove(path: string, call: HolderCall & { recursive?: boolean }): Promise<void>;
-  /** Both paths on this holder. */
-  move(from: string, to: string, call: HolderCall): Promise<void>;
+  /** `kind` (tree 1.2, a mount's unlink or rmdir): only that kind is removed (`invalid` with errno ENOTDIR or EISDIR). */
+  remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void>;
+  /** Both paths on this holder. `replace` (tree 1.2): an existing `to` of the same kind is replaced (a folder only when
+   *  empty), as POSIX rename does; without it an existing `to` is a `conflict`. */
+  move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void>;
   readlink(path: string, call: HolderCall): Promise<string>;
   symlink(path: string, target: string, call: HolderCall): Promise<void>;
   glob(pattern: string, call: HolderCall & { cwd: string; limit?: number }): Promise<{ paths: string[]; truncated: boolean }>;
@@ -118,6 +151,13 @@ export interface LocalHolderOptions {
   mossHome?: string;
   /** This computer's level, which a peer's change is judged at. */
   level?: () => Level;
+  /** The secret a file's `id` is keyed by (`FileStat.id`, tree 1.2), from this computer's secret store so an id is
+   *  stable across restarts; undefined while the store is locked, and then no id is given (a mount needs one and
+   *  isn't served). Absent: a key of this process's own (tests; ids stable while it runs). */
+  fileIdKey?: Uint8Array | (() => Promise<Uint8Array | undefined>);
+  /** The write roots a bot's own shell has here at `level` with no card (`levelShellRoots`, as `peerFolderFor` has them for a command): at accept edits
+   *  another computer's file write is let through by the level only inside them; anywhere else it needs the user's signed answer. Absent: no such rule. */
+  peerEditRoots?: (level: Level) => readonly string[];
   /** What checks a peer's signed answer: the paired devices, this computer's ledger of used card ids, and its own
    *  card for a call. Without them no signed answer counts. */
   answers?: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
@@ -133,6 +173,10 @@ export interface LocalHolderOptions {
    *  computers that run the core, now or when they are back. `rel` is the changed entry's path in the memory folder,
    *  with `/` between names (`""` for the folder itself). */
   memoryChanged?: (bot: string, rel: string) => void;
+  /** The read rules the person wrote on THIS computer (`fence/person-reads.ts`), read at each call. They protect this
+   *  computer's files from every caller but the user and the core: a local bot, a bot on another computer, a copy's
+   *  source, a search's hits. Absent: none (a test). */
+  personReads?: () => PersonReadRules | undefined;
 }
 
 /** The tree's name for a bot's memory, beside the computers in `home/` (the owner's ruling for J-M3); also the folder's
@@ -176,10 +220,11 @@ export function diskError(err: unknown, what: string): ContractError {
   const code = (err as NodeJS.ErrnoException | undefined)?.code;
   switch (code) {
     case "ENOENT": return new ContractError("not_found", `${what} doesn't exist`);
-    case "EEXIST": return new ContractError("conflict", `${what} already exists`);
-    case "ENOTEMPTY": return new ContractError("invalid", `${what} isn't empty`);
-    case "ENOTDIR": return new ContractError("invalid", `a part of ${what} isn't a folder`);
-    case "EISDIR": return new ContractError("invalid", `${what} is a folder`);
+    case "EEXIST": return new ContractError("conflict", `${what} already exists`, { errno: "EEXIST" });
+    // The errno travels in the detail for a mount, which answers the kernel with it (`mountErrnoOf`).
+    case "ENOTEMPTY": return new ContractError("invalid", `${what} isn't empty`, { errno: "ENOTEMPTY" });
+    case "ENOTDIR": return new ContractError("invalid", `a part of ${what} isn't a folder`, { errno: "ENOTDIR" });
+    case "EISDIR": return new ContractError("invalid", `${what} is a folder`, { errno: "EISDIR" });
     case "ELOOP": return new ContractError("refused", `${what} goes through a link that can't be followed`);
     case "EACCES": case "EPERM": return new ContractError("refused", `this computer refused ${what}`);
     case "ENAMETOOLONG": return new ContractError("invalid", `${what} is too long a path`);
@@ -203,6 +248,9 @@ function realOrNearest(path: string): { real: string; exact: boolean } {
   }
 }
 
+/** A refusal by the person's read rules, which the fence's own verdict has no kind for (`#fenced` says it in words). */
+type PersonRuleVerdict = { allowed: false; path: string; reason: "person-read-rule" };
+
 export class LocalHolder implements Holder {
   readonly os: Os;
   readonly #o: LocalHolderOptions;
@@ -210,15 +258,29 @@ export class LocalHolder implements Holder {
   #botsRootReal: string | undefined;
   readonly #answers: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
   readonly watches: FolderWatches;
+  /** The mounts' write grants given here (`tree.grant`), in memory only. */
+  readonly mountGrants: MountGrants;
+  #fileIdKey: Uint8Array | undefined;
+  readonly #fileIdKeyFrom: (() => Promise<Uint8Array | undefined>) | undefined;
+  #fileIdKeyTried = 0;
+  #fileIdKeyAsk: Promise<Uint8Array | undefined> | undefined;
 
   constructor(opts: LocalHolderOptions) {
     this.#o = opts;
+    if (typeof opts.fileIdKey === "function") this.#fileIdKeyFrom = opts.fileIdKey;
+    else this.#fileIdKey = opts.fileIdKey ?? randomBytes(32);
     this.os = opts.os ?? hostOs();
     this.#answers = opts.answers ?? { devices: NO_DEVICES, ledger: NEVER, render: () => undefined };
     this.watches = opts.watches ?? new FolderWatches();
+    this.mountGrants = new MountGrants({ os: this.os, now: () => this.#o.clock.now() });
   }
 
   /** This computer's name in the tree. */
+  /** The home folder `home/<name>/` is. */
+  get home(): string {
+    return this.#o.home;
+  }
+
   get name(): string {
     return this.#o.name();
   }
@@ -228,6 +290,7 @@ export class LocalHolder implements Holder {
     this.#caller(call);
     const r = await this.#resolve(path, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
+    await this.#sessionRead(call, [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     if (!r.st?.isDirectory()) throw new ContractError("invalid", `${path} isn't a folder`);
     return r.real;
@@ -251,6 +314,10 @@ export class LocalHolder implements Holder {
     const r = await this.#resolve(path, call, { follow: false, create: op === "write" });
     if (r.real === r.root && op !== "read") throw new ContractError("invalid", `${path} is a whole area of the tree`);
     this.#fenced({ op, path: r.real }, call);
+    // A session's: a read as its Read; a write is a transfer's destination, judged entry by entry as it lands; a delete
+    // (the source of a move on this disk) never.
+    if (op === "read") await this.#sessionRead(call, [r.real]);
+    else await this.#sessionChange(call, op, [r.real]);
     return { real: r.real, root: r.root, exists: r.exists, dir: r.st?.isDirectory() ?? false };
   }
 
@@ -259,20 +326,64 @@ export class LocalHolder implements Holder {
     await this.#mkdirs(entry.root, dirname(entry.real), path);
   }
 
+  /** Throws unless `call` may write the real path `real` here (an entry a transfer is about to land): the same
+   *  refusals a write of that path through the tree meets (`#fenced`: the memory rule, the peer floor, the fence). */
+  mayLand(real: string, call: HolderCall): void {
+    this.#caller(call);
+    this.#fenced({ op: "write", path: real }, call);
+  }
+
+  /** The plain sentence for why a person's read rule here rules out `real` for `call`, or undefined. The user and the core
+   *  are never held to it (the rules are the person's own, for what acts for them). Never throws: a reader that does
+   *  refuses the read (a rule that can't be read is not "none" on a path the engine can't classify). */
+  personDenied(real: string, call: HolderCall): string | undefined {
+    const kind = call.as.kind;
+    if (kind === "user" || kind === "core") return undefined;
+    return this.#personRefusal(real, false, call);
+  }
+
+  /** One request's memo of the rules' own files' identities: keyed by the request's call object, so a search over many files
+   *  looks at a rule's file once. */
+  #identsOf(call: HolderCall): RuleIdentMemo {
+    let m = this.#idents.get(call);
+    if (m === undefined) this.#idents.set(call, (m = new Map()));
+    return m;
+  }
+  readonly #idents = new WeakMap<HolderCall, RuleIdentMemo>();
+
+  /** `moving`: the path is the source of a move or rename, which carries a ruled-out file inside a folder to a new name too. */
+  #personRefusal(real: string, moving = false, call?: HolderCall): string | undefined {
+    let rule: string | undefined;
+    try {
+      rule = (moving ? personReadDeniedMoving : personReadDenied)(real, this.#o.personReads?.(), { userHome: this.#o.home, os: this.os, ...(call === undefined ? {} : { idents: this.#identsOf(call) }) });
+    } catch {
+      return `${real} can't be read here: this computer's read rules could not be checked`;
+    }
+    return rule === undefined ? undefined : `${real} is ruled out by a read rule the person set on ${this.#o.name()} (${rule}), which holds for every bot on every computer. Don't look for another way to it: if it matters, tell the person it was refused by their rule.`;
+  }
+
   /** Whether `call` may see (and so take) a real path here: the fence's read-denied items are hidden. */
   visible(real: string, call: HolderCall): boolean {
+    this.#caller(call);
     return this.#mayRead(real, call);
   }
 
   /** Whether `call` may change a real path here (a move's source, entry by entry). */
   changeable(real: string, call: HolderCall): boolean {
+    this.#caller(call);
     if (call.as.kind === "user" || call.as.kind === "core") return this.#readDenied(real) === undefined;
     return this.#memoryOk(real, call.as, true) && this.#check({ op: "delete", path: real }, call.as).allowed;
   }
 
   /** Judges a whole operation once, with one binding (the direct path's move or copy; review S1). */
-  async judge(call: HolderCall, change: TreeChange, effect: "edit" | "delete" | "move"): Promise<void> {
-    await this.#judge(call, change, effect);
+  async judge(call: HolderCall, change: TreeChange, effect: "edit" | "delete" | "move", treePaths: readonly string[] = [], create = true): Promise<void> {
+    // `treePaths`: the paths of THIS computer the operation changes, resolved here to their real paths for the accept-edits rule (`peerEditRoots`).
+    const reals: string[] = [];
+    // A mount's grant judges the change alone (as before): no real paths are asked of the disk for it. The source end of a move is only looked up, never made.
+    if (call.as.kind === "peer" && call.grant === undefined && this.#o.peerEditRoots !== undefined) {
+      for (const p of treePaths) reals.push((await this.#resolve(p, call, create ? { follow: false, create: true } : { follow: false })).real);
+    }
+    await this.#judge(call, change, effect, reals.length > 0 ? reals : undefined);
   }
 
   /** The real path a tree path names here, without touching the disk (for bookkeeping and `Tree.resolve`). `as`: who
@@ -286,10 +397,12 @@ export class LocalHolder implements Holder {
     this.#caller(call);
     if (call.noFollow) {
       const w = await this.#walkNoFollow(path, call, "stat");
+      await this.#sessionRead(call, [w.real]);
       return w.st ? this.#statOf(this.#treePath(path), w.real, w.st) : null;
     }
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "stat", path: r.real }, call);
+    await this.#sessionRead(call, [r.real]);
     if (!r.exists || !r.st) return null;
     return this.#statOf(this.#treePath(path), r.real, r.st);
   }
@@ -298,10 +411,12 @@ export class LocalHolder implements Holder {
     this.#caller(call);
     let fh: fsp.FileHandle;
     if (call.noFollow) {
+      if (call.as.kind === "session") await this.#sessionRead(call, [(await this.#walkNoFollow(path, call, "stat")).real]);
       fh = await this.#openNoFollow(path, call);
     } else {
       const r = await this.#resolve(path, call, { follow: true });
       this.#fenced({ op: "read", path: r.real }, call);
+      await this.#sessionRead(call, [r.real]);
       if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
       fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", path);
     }
@@ -320,7 +435,13 @@ export class LocalHolder implements Holder {
         got += bytesRead;
       }
       const bytes = buf.subarray(0, got);
-      return call.encoding === "base64" ? { encoding: "base64", data: Buffer.from(bytes).toString("base64") } : { encoding: "utf8", text: new TextDecoder().decode(bytes) };
+      if (call.encoding === "base64") return { encoding: "base64", data: Buffer.from(bytes).toString("base64") };
+      // Text, checked here before decoding (lane XC's work rows): a NUL byte means it isn't text. Otherwise it is decoded
+      // as the runtime's own Read decodes a file (Node's utf8: a byte that isn't UTF-8 becomes U+FFFD, a BOM is kept), and
+      // a caller that writes the text back (Edit) or promises text (a plugin's readText) reads bytes and checks them
+      // strictly itself (`strictText`).
+      if (bytes.includes(0)) throw notText(path, st.size);
+      return { encoding: "utf8", text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) };
     } finally {
       await fh.close();
     }
@@ -332,7 +453,8 @@ export class LocalHolder implements Holder {
     if (bytes.length > TREE_IO_MAX) throw new ContractError("invalid", `${path}: a write carries at most ${TREE_IO_MAX} bytes`);
     const r = await this.#resolve(path, call, { follow: true, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
-    if (!call.approved) await this.#judge(call, treeCallBinding("tree.write", { path, data }), "edit");
+    await this.#sessionChange(call, "write", [r.real]);
+    if (!call.approved) await this.#judge(call, treeCallBinding("tree.write", { path, data }), "edit", [r.real]);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`);
     await this.#mkdirs(r.root, dirname(r.real), path);
     // Truncated only once the open file is checked (a hard link to a fenced item is refused untouched).
@@ -355,23 +477,205 @@ export class LocalHolder implements Holder {
     this.changedAt(r.real);
   }
 
-  async mkdir(path: string, call: HolderCall): Promise<void> {
+  async writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat> {
+    this.#caller(call);
+    const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
+    if (bytes.length > TREE_IO_MAX) throw new ContractError("invalid", `${path}: a write carries at most ${TREE_IO_MAX} bytes`);
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new ContractError("invalid", `${path}: not an offset`);
+    const r = await this.#resolve(path, call, { follow: true });
+    this.#fenced({ op: "write", path: r.real }, call);
+    await this.#sessionChange(call, "write", [r.real]);
+    if (!call.approved) await this.#judge(call, treeCallBinding("tree.writeAt", { path, offset, data }), "edit", [r.real]);
+    if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
+    if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
+    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path);
+    try {
+      let off = 0;
+      while (off < bytes.length) off += (await fh.write(bytes, off, bytes.length - off, offset + off)).bytesWritten;
+      await fh.datasync();
+      const st = await fh.stat();
+      this.changedAt(r.real);
+      return this.#statOf(this.#treePath(path), r.real, st);
+    } finally {
+      await fh.close();
+    }
+  }
+
+  async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {
     this.#caller(call);
     const r = await this.#resolve(path, call, { follow: false, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
-    await this.#judge(call, { method: "tree.mkdir", params: { path } } as unknown as TreeChange, "edit");
+    await this.#sessionChange(call, "write", [r.real]);
+    if (!call.approved) {
+      await this.#judge(call, treeCallBinding("tree.create", call.executable === undefined ? { path, exclusive: call.exclusive } : { path, exclusive: call.exclusive, executable: call.executable }), "edit", [r.real]);
+    }
     if (r.exists) {
+      if (call.exclusive) throw new ContractError("conflict", `${path} already exists`, { errno: "EEXIST" });
+      if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
+    }
+    // Only in a folder that is there (as open(2) with O_CREAT): no folders made on the way.
+    const fh = await this.#openChecked(r, FS.O_WRONLY | FS.O_CREAT | (call.exclusive ? FS.O_EXCL : 0), call, "write", path);
+    try {
+      if (this.os !== "windows" && call.executable === true && !r.exists) await fh.chmod(0o755);
+      const st = await fh.stat();
+      this.changedAt(r.real);
+      return this.#statOf(this.#treePath(path), r.real, st);
+    } finally {
+      await fh.close();
+    }
+  }
+
+  async setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat> {
+    this.#caller(call);
+    const r = await this.#resolve(path, call, { follow: false });
+    this.#fenced({ op: "write", path: r.real }, call);
+    await this.#sessionChange(call, "write", [r.real]);
+    const params: Record<string, unknown> = { path };
+    for (const k of ["size", "mtime", "atime", "executable"] as const) if (call[k] !== undefined) params[k] = call[k];
+    if (!call.approved) await this.#judge(call, treeCallBinding("tree.setattr", params), "edit", [r.real]);
+    if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
+    const secs = (ms: number | undefined, fallback: number) => (ms ?? fallback) / 1000;
+    if (r.st?.isDirectory()) {
+      if (call.size !== undefined || call.executable !== undefined) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
+      if (call.mtime !== undefined || call.atime !== undefined) {
+        if (this.os === "windows") {
+          // No handle to a folder from Node here: by path, refusing a reparse point (a link swapped in) at the last part.
+          if (isReparsePoint(r.real)) throw new ContractError("refused", `${path} is a link`, { errno: "ELOOP" });
+          await fsp.utimes(r.real, secs(call.atime, r.st.atimeMs), secs(call.mtime, r.st.mtimeMs)).catch((e) => { throw diskError(e, path); });
+        } else {
+          // By an opened handle that followed no link, checked to be the folder that was resolved and fenced.
+          let dh: fsp.FileHandle;
+          try { dh = await fsp.open(r.real, FS.O_RDONLY | (FS.O_NOFOLLOW ?? 0) | (FS.O_DIRECTORY ?? 0)); } catch (e) { throw diskError(e, path); }
+          try {
+            const opened = await dh.stat();
+            if (opened.dev !== r.st.dev || opened.ino !== r.st.ino) throw new ContractError("refused", `${path} changed while it was being opened`);
+            await dh.utimes(secs(call.atime, opened.atimeMs), secs(call.mtime, opened.mtimeMs));
+          } finally {
+            await dh.close();
+          }
+        }
+      }
+      this.changedAt(r.real);
+      return this.#statOf(this.#treePath(path), r.real, await fsp.lstat(r.real));
+    }
+    if (r.st?.isSymbolicLink()) throw new ContractError("refused", `${path} is a link; set its target's attributes`, { errno: "EPERM" });
+    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path);
+    try {
+      if (call.size !== undefined) await fh.truncate(call.size);
+      if (this.os !== "windows" && call.executable !== undefined) {
+        const mode = (await fh.stat()).mode & 0o7777;
+        const next = call.executable ? mode | ((mode & 0o444) >> 2) | 0o100 : mode & ~0o111;
+        if (next !== mode) await fh.chmod(next);
+      }
+      if (call.mtime !== undefined || call.atime !== undefined) {
+        const now = await fh.stat();
+        await fh.utimes(secs(call.atime, now.atimeMs), secs(call.mtime, now.mtimeMs));
+      }
+      if (call.size !== undefined) await fh.datasync();
+      const st = await fh.stat();
+      this.changedAt(r.real);
+      return this.#statOf(this.#treePath(path), r.real, st);
+    } finally {
+      await fh.close();
+    }
+  }
+
+  async mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void> {
+    this.#caller(call);
+    const r = await this.#resolve(path, call, { follow: false, create: true });
+    this.#fenced({ op: "write", path: r.real }, call);
+    await this.#sessionChange(call, "write", [r.real]);
+    await this.#judge(call, (call.exact ? { method: "tree.mkdir", params: { path, exact: true } } : { method: "tree.mkdir", params: { path } }) as unknown as TreeChange, "edit", [r.real]);
+    if (r.exists) {
+      if (call.exact) throw new ContractError("conflict", `${path} already exists`, { errno: "EEXIST" });
       if (r.st?.isDirectory()) return;
       throw new ContractError("conflict", `${path} is a file`);
     }
-    await this.#mkdirs(r.root, r.real, path);
+    if (call.exact) {
+      // Only this folder: its parent must be there (as mkdir(2)).
+      try { await fsp.mkdir(r.real); } catch (e) { throw diskError(e, path); }
+    } else {
+      await this.#mkdirs(r.root, r.real, path);
+    }
     this.changedAt(r.real);
+  }
+
+  async walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }> {
+    this.#caller(call);
+    const r = await this.#resolve(path, call, { follow: true });
+    this.#fenced({ op: "list", path: r.real }, call);
+    await this.#sessionRead(call, [r.real]);
+    if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
+    if (!r.st?.isDirectory()) throw new ContractError("invalid", `${path} isn't a folder`, { errno: "ENOTDIR" });
+    const from = call.cookie === undefined ? 0 : Number(call.cookie);
+    if (!Number.isSafeInteger(from) || from < 0) throw new ContractError("invalid", "not a cookie of this walk");
+    const limit = Math.min(call.limit ?? TREE_WALK_MAX, TREE_WALK_MAX);
+    const depth = call.depth ?? 64;
+    const entries: TreeWalkEntry[] = [];
+    let seen = 0, visited = 0, inline = 0;
+    let more = false;
+    // Never into a link, a hidden folder or another file system (a mount on this computer, which might hang).
+    const walk = async (real: string, tree: string, level: number): Promise<void> => {
+      let names: string[];
+      try { names = (await fsp.readdir(real)).sort(); } catch { return; }
+      for (const name of names) {
+        if (++visited > TREE_WALK_VISIT_MAX) { more = true; return; }
+        const childReal = join(real, name), childTree = `${tree}/${name}`;
+        if (!this.#mayRead(childReal, call)) continue;
+        const st = await fsp.lstat(childReal).catch(() => null);
+        if (st === null) continue;
+        if (seen++ >= from) {
+          if (entries.length >= limit) { more = true; seen--; return; }
+          const stat = await this.#statOf(childTree, childReal, st);
+          let extra: { data?: string; refused?: true } = {};
+          if (call.inlineMax !== undefined && st.isFile() && st.size <= call.inlineMax) {
+            if (inline + st.size > TREE_WALK_INLINE_TOTAL && entries.length > 0) { more = true; seen--; return; }
+            extra = await this.#inlineData({ real: childReal, root: r.root, exists: true, st }, childTree, call);
+            if (extra.data !== undefined) inline += st.size;
+          }
+          entries.push({ ...stat, ...extra });
+        }
+        if (st.isDirectory() && level < depth && st.dev === r.st!.dev) {
+          await walk(childReal, childTree, level + 1);
+          if (more) return;
+        }
+      }
+    };
+    await walk(r.real, this.#treePath(path), 1);
+    return more ? { entries, cookie: String(seen) } : { entries };
+  }
+
+  /** A small file's whole data for a walk, judged as a single read: refused (no data) where a read would be. */
+  async #inlineData(r: Resolved, treePath: string, call: HolderCall): Promise<{ data?: string; refused?: true }> {
+    try {
+      this.#fenced({ op: "read", path: r.real }, call);
+      await this.#sessionRead(call, [r.real]);
+      const fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", treePath);
+      try {
+        const st = await fh.stat();
+        if (!st.isFile() || st.size > TREE_WALK_INLINE_MAX) return {};
+        const buf = Buffer.alloc(st.size);
+        let off = 0;
+        while (off < buf.length) {
+          const n = (await fh.read(buf, off, buf.length - off, off)).bytesRead;
+          if (n === 0) break;
+          off += n;
+        }
+        return { data: buf.subarray(0, off).toString("base64") };
+      } finally {
+        await fh.close();
+      }
+    } catch (e) {
+      if (e instanceof ContractError && (e.code === "fenced" || e.code === "refused")) return { refused: true };
+      return {}; // gone meanwhile, or unreadable: no data, the program's own read says why
+    }
   }
 
   async list(path: string, call: HolderCall): Promise<FileStat[]> {
     this.#caller(call);
     const r = await this.#resolve(path, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
+    await this.#sessionRead(call, [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     if (!r.st?.isDirectory()) throw new ContractError("invalid", `${path} isn't a folder`);
     let ents: Dirent[];
@@ -396,13 +700,19 @@ export class LocalHolder implements Holder {
     return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   }
 
-  async remove(path: string, call: HolderCall & { recursive?: boolean }): Promise<void> {
+  async remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void> {
     this.#caller(call);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "delete", path: r.real }, call);
+    await this.#sessionChange(call, "delete", [r.real]);
     if (r.real === r.root) throw new ContractError("invalid", `${path} is a whole area of the tree; it can't be removed`);
-    await this.#judge(call, treeCallBinding("tree.remove", call.recursive === undefined ? { path } : { path, recursive: call.recursive }), "delete");
+    await this.#judge(call, treeCallBinding("tree.remove", {
+      path, ...(call.recursive === undefined ? {} : { recursive: call.recursive }), ...(call.kind === undefined ? {} : { kind: call.kind }),
+    }), "delete", [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
+    if (call.kind === "dir" && !r.st?.isDirectory()) throw new ContractError("invalid", `${path} isn't a folder`, { errno: "ENOTDIR" });
+    if (call.kind === "file" && r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
+    if (call.kind !== undefined && call.recursive === true) throw new ContractError("invalid", `${path}: a removal of one kind isn't recursive`);
     // Anchored to each folder on the way where libc allows (`at.ts`, review minor 6).
     const at = this.#at();
     if (at) {
@@ -423,16 +733,39 @@ export class LocalHolder implements Holder {
     this.changedAt(r.real);
   }
 
-  async move(from: string, to: string, call: HolderCall): Promise<void> {
+  async move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void> {
     this.#caller(call);
     const src = await this.#resolve(from, call, { follow: false });
     const dst = await this.#resolve(to, call, { follow: false, create: true });
     this.#fenced({ op: "move", path: src.real, to: dst.real }, call);
+    await this.#sessionChange(call, "delete", [src.real]);
+    await this.#sessionChange(call, "write", [dst.real]);
     if (src.real === src.root) throw new ContractError("invalid", `${from} is a whole area of the tree; it can't be moved`);
-    await this.#judge(call, treeCallBinding("tree.move", { from, to }), "move");
+    await this.#judge(call, treeCallBinding("tree.move", call.replace === true ? { from, to, replace: true } : { from, to }), "move", [src.real, dst.real]);
     if (!src.exists) throw new ContractError("not_found", `${from} doesn't exist`);
-    if (dst.exists && !(this.os !== "linux" && foldName(src.real, this.os) === foldName(dst.real, this.os))) {
-      throw new ContractError("conflict", `${to} already exists`);
+    const sameName = this.os !== "linux" && foldName(src.real, this.os) === foldName(dst.real, this.os);
+    let replacedEmptyDir: string | undefined;
+    if (dst.exists && !sameName) {
+      if (call.replace !== true) throw new ContractError("conflict", `${to} already exists`, { errno: "EEXIST" });
+      // POSIX rename's replace: the same kind only; a folder only when empty (the OS's own rename checks that too).
+      const srcDir = src.st?.isDirectory() === true, dstDir = dst.st?.isDirectory() === true;
+      if (srcDir && !dstDir) throw new ContractError("invalid", `${to} isn't a folder`, { errno: "ENOTDIR" });
+      if (!srcDir && dstDir) throw new ContractError("invalid", `${to} is a folder`, { errno: "EISDIR" });
+      // A folder replaces only an empty one: said the same on every OS (Windows' rename says EPERM for it).
+      if (srcDir && dstDir) {
+        const inside = await fsp.readdir(dst.real).catch((e) => { throw diskError(e, to); });
+        if (inside.length > 0) throw new ContractError("invalid", `${to} isn't empty`, { errno: "ENOTEMPTY" });
+        // Windows' rename never replaces a folder: the empty one goes first (not atomic there; it is empty).
+        if (this.os === "windows") {
+          await fsp.rmdir(dst.real).catch((e) => { throw diskError(e, to); });
+          // The rename below failing would leave the replaced folder gone: it is made again then (empty, as it was).
+          replacedEmptyDir = dst.real;
+        }
+      }
+      // Replacing a file with other names (a hard link) would change what the other names show: refused as a write is.
+      if (!dstDir && dst.st !== undefined && dst.st.nlink > 1 && call.as.kind !== "user" && call.as.kind !== "core") {
+        throw new ContractError("refused", `${to} has other names (hard links)`, { errno: "EPERM" });
+      }
     }
     if (src.st?.isDirectory() && (dst.real === src.real || dst.real.startsWith(src.real + sep))) {
       throw new ContractError("invalid", `${to} is inside ${from}`);
@@ -440,6 +773,9 @@ export class LocalHolder implements Holder {
     await this.#mkdirs(dst.root, dirname(dst.real), to);
     try {
       await this.#rename(src, dst, from);
+    } catch (e) {
+      if (replacedEmptyDir !== undefined) await fsp.mkdir(replacedEmptyDir).catch(() => {});
+      throw e;
     } finally {
       this.changedAt(src.real);
       this.changedAt(dst.real);
@@ -452,7 +788,9 @@ export class LocalHolder implements Holder {
       if (at) at.rename(src.root, this.#rel(src.root, src.real), dst.root, this.#rel(dst.root, dst.real), from);
       else await fsp.rename(src.real, dst.real);
     } catch (e) {
-      if ((e as { code?: string }).code === "invalid" && at) {
+      // Only another disk is copied over (a folder not empty, replaced, is the OS's refusal as it stands).
+      if (at && (e as { code?: string }).code === "invalid" && (e as { detail?: { errno?: string } }).detail?.errno === "EXDEV") {
+        if (dst.exists) throw e; // a replace across disks: refused (EXDEV), as rename(2) refuses it
         // Another disk: copied, then removed, as below.
         await fsp.cp(src.real, dst.real, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
         at.remove(src.root, this.#rel(src.root, src.real), { dir: src.st?.isDirectory() === true, recursive: true }, from);
@@ -460,6 +798,7 @@ export class LocalHolder implements Holder {
       }
       if (at) throw e;
       if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw diskError(e, from);
+      if (dst.exists) throw new ContractError("invalid", `${from} is on another disk than ${dst.real}`, { errno: "EXDEV" });
       await fsp.cp(src.real, dst.real, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
       await fsp.rm(src.real, { recursive: true, force: false });
     }
@@ -469,6 +808,7 @@ export class LocalHolder implements Holder {
     this.#caller(call);
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "read", path: r.real }, call);
+    await this.#sessionRead(call, [r.real]);
     if (!r.exists || !r.st?.isSymbolicLink()) throw new ContractError("invalid", `${path} isn't a link`);
     const raw = await fsp.readlink(r.real).catch((e) => { throw diskError(e, path); });
     return this.#linkTarget(r.root, r.real, raw, path);
@@ -484,7 +824,8 @@ export class LocalHolder implements Holder {
     const lands = resolvePath(dirname(r.real), target);
     if (!this.#inside(lands, r.root)) throw new ContractError("refused", `a link at ${path} would lead out of its folder`);
     this.#fenced({ op: "write", path: r.real }, call);
-    await this.#judge(call, treeCallBinding("tree.write", { path, data: { encoding: "utf8", text: target } }), "edit");
+    await this.#sessionChange(call, "write", [r.real]);
+    await this.#judge(call, treeCallBinding("tree.write", { path, data: { encoding: "utf8", text: target } }), "edit", [r.real, lands]);
     await this.#mkdirs(r.root, dirname(r.real), path);
     try {
       await fsp.symlink(this.os === "windows" ? target.split("/").join("\\") : target, r.real);
@@ -499,6 +840,7 @@ export class LocalHolder implements Holder {
     if (pattern.includes("\0") || pattern.split("/").includes("..") || isAbsolute(pattern)) throw new ContractError("invalid", "a glob stays inside its folder");
     const r = await this.#resolve(call.cwd, call, { follow: true });
     this.#fenced({ op: "list", path: r.real }, call);
+    await this.#sessionRead(call, [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${call.cwd} doesn't exist`);
     if (!r.st?.isDirectory()) throw new ContractError("invalid", `${call.cwd} isn't a folder`);
     const base = this.#treePath(call.cwd);
@@ -527,6 +869,7 @@ export class LocalHolder implements Holder {
     }
     const r = await this.#resolve(call.cwd, call, { follow: true });
     this.#fenced({ op: "read", path: r.real }, call);
+    await this.#sessionRead(call, [r.real]);
     if (!r.exists) throw new ContractError("not_found", `${call.cwd} doesn't exist`);
     const base = this.#treePath(call.cwd);
     const limit = call.limit ?? 100_000;
@@ -913,8 +1256,48 @@ export class LocalHolder implements Holder {
 
   // ---- callers, the fence and the level ----------------------------------------------------------------------------
 
+  /** Who this computer's holder serves, by caller kind (lane XC's C, the security review's ruling 1), failing closed:
+   *  - the user on this computer and the core: as they are (the read-denied items stay no one's, `#fenced`);
+   *  - another computer (a peer): its reads through the fence and the peer floor, its changes judged at the stricter of
+   *    this computer's level and the call's, with the user's signed answer where it asks (`#judge`);
+   *  - a plugin: the fence, which carries its grants (the plugin model's rule; `computers/api.ts`'s `files.*`);
+   *  - a session: only a call this computer's own bot check judged (`call.here`, which only the driver makes): its
+   *    reads meet that check's read refusals, and its only change is a transfer landing here, judged as the session's
+   *    own Write of each path that lands (`landingsAllowed`); any other change is refused;
+   *  - any other kind: refused. */
   #caller(call: HolderCall | undefined): void {
     if (!call || typeof call.as !== "object" || call.as === null) throw new ContractError("invalid", "a tree call says whom it is for (`as`)");
+    switch (call.as.kind) {
+      case "user": case "core": case "peer": case "plugin":
+        return;
+      case "session":
+        // Its call judged by this computer's bot check (`here`), or the files of an MCP call this computer ran and judged
+        // for it (`approved`, `computers/mcp.ts`'s `saveFiles`; in-process only, never from the link).
+        if (isHereJudge(call.here) || call.approved === true) return;
+        throw new ContractError("fenced", "a session reaches this computer's files through its own tools, judged at its level; this call wasn't", { computer: this.#o.name(), reason: "unjudged-session" });
+      default:
+        throw new ContractError("refused", "this computer's holder serves no such caller", { computer: this.#o.name(), reason: "unknown-caller" });
+    }
+  }
+
+  /** A session's read here: its bot check's read refusals for each real path (the secret places, the fence, the
+   *  privacy-guarded folders), as its own Read of the path meets them. */
+  async #sessionRead(call: HolderCall, reals: readonly string[]): Promise<void> {
+    // `approved`: in-process only, a call this computer already took for the session (an MCP call's files saved in its
+    // own scratch folder); the fence still judges it.
+    if (call.as.kind !== "session" || call.approved === true) return;
+    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's read here wasn't judged by this computer");
+    await call.here.judge({ effect: "read", paths: reals, top: false });
+  }
+
+  /** A session's change here: its bot check's judgement of each real path, as its own Write of it (a write) is judged;
+   *  a delete as a delete. In use, only a transfer's landing reaches here (after the command's one judgement; each
+   *  entry again in `landingsAllowed`); the driver's judgement refuses any other (`botPathsJudge`). The files of an MCP
+   *  call this computer ran and judged (`approved`) aren't judged again. */
+  async #sessionChange(call: HolderCall, effect: "write" | "delete", reals: readonly string[]): Promise<void> {
+    if (call.as.kind !== "session" || call.approved === true) return;
+    if (!isHereJudge(call.here)) throw new ContractError("fenced", "a session's change here wasn't judged by this computer");
+    await call.here.judge({ effect, paths: reals, top: false });
   }
 
   /** Every caller but the user on this computer and the core meets the fence; a peer always (review N2). */
@@ -938,7 +1321,21 @@ export class LocalHolder implements Holder {
     if (op.op === "write" || op.op === "delete" || op.op === "move") {
       for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) this.#asciiUnderMossHome(p);
     }
-    const verdict = this.#check(op, as);
+    // The person's read rules, for whoever asks (a local bot, another computer's bot): a read of a ruled-out place says so in words.
+    // A move or rename is judged on its SOURCE as a read: it would otherwise carry a ruled-out file to a name no rule names.
+    if (op.op === "read" || op.op === "move") {
+      const why = this.#personRefusal(op.path, op.op === "move", call);
+      if (why !== undefined) throw new ContractError("fenced", why, { computer: this.#o.name(), reason: "person-read-rule" });
+    }
+    if (as.kind === "peer") {
+      const floor = { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os };
+      const writes = op.op === "write" || op.op === "delete" || op.op === "move";
+      for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
+        const why = writes ? peerWriteRefusal(p, floor) : peerReadRefusal(p, floor);
+        if (why !== undefined) throw new ContractError("fenced", `${why}: ${p}`, { computer: this.#o.name(), reason: "peer-floor" });
+      }
+    }
+    const verdict = this.#check(op, as, call);
     if (!verdict.allowed) {
       throw new ContractError("fenced", fencedOutText(as, verdict.path), { computer: this.#o.name(), reason: verdict.reason });
     }
@@ -954,7 +1351,7 @@ export class LocalHolder implements Holder {
 
   #mayRead(real: string, call: HolderCall): boolean {
     if (call.as.kind === "user" || call.as.kind === "core") return this.#readDenied(real) === undefined;
-    return this.#memoryOk(real, call.as, false) && this.#check({ op: "read", path: real }, call.as).allowed;
+    return this.#memoryOk(real, call.as, false) && this.#check({ op: "read", path: real }, call.as, call).allowed;
   }
 
   /** Tells lane H's sync that a real path changed, when it is in a bot's memory (the direct path calls this for what
@@ -1020,13 +1417,53 @@ export class LocalHolder implements Holder {
     }
   }
 
+  /** The ONLY place under the MOSS home a paired computer's call may read, and only its own: the files its earlier tool calls
+   *  returned, which the engine saved in `<MOSS home>/peer-files/peer-<hash of ITS device>/` (`bots/peer-files.ts`). Without it
+   *  the other computer's bot is handed the path of a result it cannot read (a peer's fence context has no open access, so
+   *  the MOSS home's read-deny applies to everything under it). The folder is computed here from the AUTHENTICATED caller's
+   *  device (`call.as.device`, the link's own), never from the path's text; the asked path (already a real path) must lie in
+   *  that one folder (compared folded, as the disk does), and the folder itself must be a real folder with no link on its way.
+   *  A read or a stat of a file in it, and a listing or a stat of the folder: never a write, a delete or a move, and nothing
+   *  else of `peer-files/` or of the MOSS home. Bots and sessions are not touched by this. */
+  #peerOwnRead(op: FenceOp, device: string): string | undefined {
+    if (op.op !== "read" && op.op !== "stat" && op.op !== "list") return undefined;
+    const home = realOrNearest(this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME)).real;
+    const folder = peerFilesDir(home, device);
+    try {
+      if (foldPath(realpathSync.native(folder), this.os) !== foldPath(folder, this.os)) return undefined;
+    } catch {
+      return undefined;
+    }
+    const p = foldPath(op.path, this.os);
+    const f = foldPath(folder, this.os);
+    const ok = p === f ? op.op !== "read" : isInside(p, f) && !p.slice(f.length + 1).split("/").includes("..");
+    return ok ? folder : undefined;
+  }
+
   /** The fence's verdict, as is and folded (review B1): refused when either refuses. */
-  #check(op: FenceOp, as: Caller): FenceVerdict {
+  #check(op: FenceOp, as: Caller, call?: HolderCall): FenceVerdict | PersonRuleVerdict {
+    // Another computer's call: never more than a bot here (fence/peer-floor.ts, the same rule its Bash is held to): no
+    // write, removal or move onto a place that runs later, and none of the user's secret places, read or written.
+    if (as.kind === "peer") {
+      const floor = { userHome: this.#o.home, mossHome: this.#o.mossHome ?? join(this.#o.home, MOSS_HOME_NAME), os: this.os };
+      const writes = op.op === "write" || op.op === "delete" || op.op === "move";
+      for (const p of op.op === "move" ? [op.path, op.to] : [op.path]) {
+        const why = writes ? peerWriteRefusal(p, floor) : peerReadRefusal(p, floor);
+        // As the fence's own run-later kind (the verdict's closed list has no peer kind; `#fenced` says the real reason).
+        if (why !== undefined) return { allowed: false, path: p, reason: "login-start" };
+      }
+    }
+    // The person's read rules for every caller but the user and the core (`#fenced` says the real reason in words).
+    if ((op.op === "read" || op.op === "move") && as.kind !== "user" && as.kind !== "core" && this.#personRefusal(op.path, op.op === "move", call) !== undefined) return { allowed: false, path: op.path, reason: "person-read-rule" };
     const fence = this.#o.fence;
     if (!fence) return { allowed: true };
     // The caller's reach for the pattern items (`bot-memory`, `sessions-runtime`), as `Fence.forCaller` binds it, and
     // what only this computer's fence knows of it (a bot's workshop: the plugins it built, from this computer's records).
-    const ctx = fence.contextFor?.(as) ?? fenceContextFor(as);
+    let ctx = fence.contextFor?.(as) ?? fenceContextFor(as);
+    // THE ONE exception to the MOSS home's read-deny for a peer (see `#peerOwnRead`): its own saved files. It lifts that deny for
+    // that one folder only: the rest of the fence (the fenced kinds, the patterns, the aliases, the real-path forms) still judges.
+    const own = as.kind === "peer" ? this.#peerOwnRead(op, as.device) : undefined;
+    if (own !== undefined) ctx = { ...ctx, peerFiles: own };
     const plain = fence.check(op, ctx);
     if (!plain.allowed) return plain;
     const fold = (p: string) => foldPath(p, this.os);
@@ -1042,15 +1479,57 @@ export class LocalHolder implements Holder {
 
   /** A peer's change, at the stricter of this computer's level and the call's (`judge.ts`, R1): the reviewer passes
    *  what isn't risky at `ask-risky`; the rest needs the user's signed answer bound to exactly it (N2). */
-  async #judge(call: HolderCall, change: TreeChange, effect: "edit" | "delete" | "move"): Promise<void> {
-    if (call.as.kind !== "peer") return;
+  /** `reals`: every real path the change makes (both ends of a move, a link's landing), for a mount's write grant. */
+  async #judge(call: HolderCall, change: TreeChange, effect: "edit" | "delete" | "move", reals?: readonly string[]): Promise<void> {
+    // By caller kind, failing closed (`#caller` names each kind's rule).
+    switch (call.as.kind) {
+      case "user": case "core": case "plugin":
+        return;
+      case "session":
+        // Only a transfer's landing here (its destination, a copy or a move's): judged entry by entry where it lands.
+        // Each path it changes is judged where the change is made (`#sessionChange`, `landingsAllowed`).
+        if (call.approved === true || isHereJudge(call.here)) return;
+        throw new ContractError("fenced", "a session's change here wasn't judged by this computer");
+      case "peer":
+        break;
+      default:
+        throw new ContractError("refused", "this computer's holder serves no such caller");
+    }
+    // A mount's request under a write grant settled before its command (`mount-grants.ts`): the grant alone, never a
+    // reviewer or a card; the fence and the peer floor have judged the paths already.
+    if (call.grant !== undefined) return this.mountGrants.check(call.grant, call.as, reals ?? [], effect, this.#o.level?.(), call.level);
     if (call.level === undefined) throw new ContractError("invalid", "a peer's change says its level");
+    // At accept edits the level lets an edit through only inside the folders a bot's own shell writes here with no card (the same rule as a local bot's file
+    // tools); outside them it is judged as one that always asks (the user's signed answer, bound to this call), as it is at ask.
+    let judged = effect;
+    const roots = this.#o.peerEditRoots;
+    const real = reals ?? [];
+    if ((effect === "edit" || effect === "move") && roots !== undefined && real.length > 0 && strictestLevel([this.#o.level?.() ?? DEFAULT_LEVEL, call.level]) === "accept-edits") {
+      const inside = roots("accept-edits");
+      if (!real.every((p) => inside.some((r) => pathWithin(p, r, this.os)))) judged = "delete";
+    }
     await judgePeer({
-      computer: this.#o.name(), ownLevel: this.#o.level?.(), callLevel: call.level, effect,
+      computer: this.#o.name(), ownLevel: this.#o.level?.(), callLevel: call.level, effect: judged,
       method: change.method, params: change.params, as: call.as, now: this.#o.clock.now(), answers: this.#answers,
       ...(call.answer ? { answer: call.answer } : {}),
       ...(this.#o.reviewer ? { reviewer: (c: { computer: string; as: Caller }) => this.#o.reviewer!({ ...change, computer: c.computer, as: c.as }) } : {}),
     });
+  }
+
+  /** The file-id key from the store, asked at most every 30 s while it gives none (a locked store). */
+  async #keyFromStore(): Promise<Uint8Array | undefined> {
+    if (this.#fileIdKeyFrom === undefined) return undefined;
+    // One ask at a time: the calls that come meanwhile (a listing's entries) wait for the same answer.
+    if (this.#fileIdKeyAsk !== undefined) return this.#fileIdKeyAsk;
+    const now = Date.now();
+    if (now - this.#fileIdKeyTried < 30_000) return undefined;
+    this.#fileIdKeyTried = now;
+    this.#fileIdKeyAsk = this.#fileIdKeyFrom().catch(() => undefined).then((k) => {
+      this.#fileIdKey = k;
+      this.#fileIdKeyAsk = undefined;
+      return k;
+    });
+    return this.#fileIdKeyAsk;
   }
 
   #treePath(path: string): string {
@@ -1061,7 +1540,47 @@ export class LocalHolder implements Holder {
     const type = st.isFile() ? "file" : st.isDirectory() ? "dir" : st.isSymbolicLink() ? "symlink" : "other";
     let executable = false;
     if (type === "file") executable = this.os === "windows" ? await windowsExecutable(real, st.nlink > 1) : (st.mode & 0o111) !== 0;
-    return { path: treePath, type, size: type === "file" ? st.size : 0, modifiedAt: Math.max(0, Math.floor(st.mtimeMs)), executable };
+    const out: FileStat = { path: treePath, type, size: type === "file" ? st.size : 0, modifiedAt: Math.max(0, Math.floor(st.mtimeMs)), executable };
+    const key = this.#fileIdKey ?? (await this.#keyFromStore());
+    if (key === undefined) return out;
+    // A number past 2^53 (NTFS file ids, some Linux file systems) loses bits in a plain stat: read it whole.
+    const whole = Number.isSafeInteger(st.ino) && st.ino < 2 ** 53 ? st : await fsp.lstat(real, { bigint: true }).catch(() => undefined);
+    return whole === undefined ? out : { ...out, id: fileIdOf(key, whole) };
+  }
+}
+
+/** A file's id (tree 1.2): the holder's key over its device and inode, 63 bits, never 0; no raw inode number crosses. */
+export function fileIdOf(key: Uint8Array, st: { dev: number | bigint; ino: number | bigint }): string {
+  const v = createHmac("sha256", key).update(`${st.dev}:${st.ino}`).digest().readBigUInt64BE(0) & 0x7fff_ffff_ffff_ffffn;
+  return (v === 0n ? 1n : v).toString();
+}
+
+/** The refusal for a file that isn't text, said the same way wherever it is met. */
+export function notText(path: string, size: number): ContractError {
+  return new ContractError("invalid", `${path} is not a text file (${size} bytes)`, { reason: "not_text", bytes: size });
+}
+
+/** Bytes as text for a caller that writes the text back or promises text: no NUL byte and valid UTF-8, or `notText`.
+ *  `keepBom` keeps a leading BOM as U+FEFF, so a write of the text puts it back. */
+export function strictText(bytes: Uint8Array, path: string, size: number, o: { cutStart?: boolean; cutEnd?: boolean; keepBom?: boolean } = {}): string {
+  if (!isText(bytes, o.cutStart, o.cutEnd)) throw notText(path, size);
+  let from = 0;
+  if (o.cutStart) while (from < 3 && from < bytes.length && (bytes[from]! & 0xc0) === 0x80) from++;
+  return new TextDecoder("utf-8", { ignoreBOM: o.keepBom === true }).decode(bytes.subarray(from), { stream: o.cutEnd === true });
+}
+
+/** Whether bytes read as text are text: no NUL byte, and valid UTF-8. A part of a file may start inside a character
+ *  (`cutStart`: up to three continuation bytes are skipped) or end inside one (`cutEnd`: an unfinished last character
+ *  is allowed); a whole file must be whole characters. */
+export function isText(bytes: Uint8Array, cutStart = false, cutEnd = false): boolean {
+  if (bytes.includes(0)) return false;
+  let from = 0;
+  if (cutStart) while (from < 3 && from < bytes.length && (bytes[from]! & 0xc0) === 0x80) from++;
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(from), { stream: cutEnd });
+    return true;
+  } catch {
+    return false;
   }
 }
 

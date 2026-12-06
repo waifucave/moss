@@ -26,6 +26,8 @@ import { readJsonFile, writeJsonFile } from "../devices/json-file";
 
 /** How far a hand-over's `at` may be from now (as for the single key's, `ANSWER_KEY_ROTATE_MAX_SKEW_MS`). */
 export const PROGRAM_KEY_HAND_OVER_SKEW_MS = 5 * 60 * 1000;
+/** How long the person's terminal reset for a lost key stays open (lane XC, xc-6b). */
+export const PROGRAM_KEY_RESET_MS = 10 * 60 * 1000;
 
 export interface ProgramKeyInput {
   device: string;
@@ -48,6 +50,9 @@ export type HandOverRefusal = "no-current-key" | "same-key" | "not-current" | "s
 
 interface Stored extends ProgramKey {
   registration: string;
+  /** The hand-overs that led to this key, each signed by the key it replaced (at most 16): sent to the paired computers
+   *  with the key, so each takes the rotation without a card (lane XC, xc-6). */
+  handOvers?: { from: string; to: string; at: number; signature: string }[];
 }
 
 interface FileShape {
@@ -75,6 +80,8 @@ export class ProgramKeyTable implements ProgramAnswerKeys {
   readonly #now: () => number;
   readonly #listeners = new Listeners<{ device: string; key: ProgramKey }>();
   #state: FileShape;
+  /** Each program's open terminal reset (xc-6b): until when its next registration may replace a lost key. */
+  readonly #resets = new Map<string, number>();
 
   constructor(opts: ProgramKeyTableOptions = {}) {
     this.#file = opts.file;
@@ -104,21 +111,50 @@ export class ProgramKeyTable implements ProgramAnswerKeys {
     }
   }
 
-  #set(input: ProgramKeyInput): void {
-    const record: Stored = { program: input.program, publicKey: input.publicKey, held: input.held, ...(input.alg !== undefined ? { alg: input.alg } : {}), registration: input.signature };
+  #set(input: ProgramKeyInput, handOvers?: Stored["handOvers"]): void {
+    const record: Stored = {
+      program: input.program, publicKey: input.publicKey, held: input.held, ...(input.alg !== undefined ? { alg: input.alg } : {}), registration: input.signature,
+      ...(handOvers !== undefined && handOvers.length > 0 ? { handOvers } : {}),
+    };
     const keys = (this.#state.keys[input.device] ??= {});
     keys[input.program] = record;
     this.#save();
     this.#listeners.emit({ device: input.device, key: strip(record) });
   }
 
+  /** The person's terminal reset for a key lost here (lane XC, xc-6b): the next registration of `program` within
+   *  `PROGRAM_KEY_RESET_MS` replaces the held key with no hand-over, once. In memory only: a restart closes it. */
+  openReset(device: string, program: Program): void {
+    this.#resets.set(`${device}\n${program}`, this.#now() + PROGRAM_KEY_RESET_MS);
+  }
+
+  /** Takes `input` in place of the held key with no hand-over (lane XC, xc-6b): after the person's yes on the lost-key
+   *  card, or by the terminal's reset. Every check of the key itself again; the hand-over chain starts anew (the paired
+   *  computers each ask on their own card). MOSS Code's single key has its own door. */
+  async adoptLost(input: ProgramKeyInput): Promise<void> {
+    await this.#provesItself(input);
+    if (input.program === "code" && this.#legacy?.(input.device) !== undefined) throw new ContractError("refused", "MOSS Code's key is this device's single answer key: device.answerKey.set replaces it");
+    this.#resets.delete(`${input.device}\n${input.program}`);
+    this.#set(input);
+  }
+
   async register(input: ProgramKeyInput): Promise<ProgramKeyResult> {
     await this.#provesItself(input);
     const held = this.keyOf(input.device, input.program);
-    if (held !== undefined && held.publicKey !== input.publicKey) return { applied: false, card: true };
+    if (held !== undefined && held.publicKey !== input.publicKey) {
+      // The person's terminal opened a reset for this program: this registration takes the place of the lost key, once.
+      const slot = `${input.device}\n${input.program}`;
+      const until = this.#resets.get(slot);
+      if (until !== undefined && this.#now() <= until && !(input.program === "code" && this.#legacy?.(input.device) !== undefined)) {
+        this.#resets.delete(slot);
+        this.#set(input);
+        return { applied: true, reset: true };
+      }
+      return { applied: false, card: true };
+    }
     // The same key again, or the device's single key named again as `code`'s: nothing to keep twice.
     if (held !== undefined && input.program === "code" && this.#legacy?.(input.device) !== undefined) return { applied: true };
-    if (held === undefined || held.held !== input.held || (held.alg ?? "ed25519") !== (input.alg ?? "ed25519")) this.#set(input);
+    if (held === undefined || held.held !== input.held || (held.alg ?? "ed25519") !== (input.alg ?? "ed25519")) this.#set(input, this.#state.keys[input.device]?.[input.program]?.handOvers);
     return { applied: true };
   }
 
@@ -145,7 +181,9 @@ export class ProgramKeyTable implements ProgramAnswerKeys {
     const why = await this.checkHandOver(input, handOver);
     if (why !== "ok") throw new ContractError("refused", `the hand-over doesn't hold (${why})`);
     if (input.program === "code" && this.#legacy?.(input.device) !== undefined) throw new ContractError("refused", "MOSS Code's key is this device's single answer key: device.answerKey.set replaces it");
-    this.#set(input);
+    // The chain so far and this step (lane XC, xc-6): the paired computers take the new key by it, with no card.
+    const before = this.#state.keys[input.device]?.[input.program]?.handOvers ?? [];
+    this.#set(input, [...before, { from: handOver.from, to: input.publicKey, at: handOver.at, signature: handOver.signature }].slice(-16));
   }
 
   /** Whether MOSS Code's key on `device` is the device's single answer key (which `device.answerKey.set` replaces). */
@@ -166,6 +204,20 @@ export class ProgramKeyTable implements ProgramAnswerKeys {
   list(device: string): ProgramKey[] {
     if (this.#gone(device)) return [];
     return MOSS_PROGRAMS.map((p) => this.keyOf(device, p)).filter((k): k is ProgramKey => k !== undefined);
+  }
+
+  /** The keys registered here for `device`, each with its own registration signature, as this computer sends them to its
+   *  peers (lane XC, `device.programKeys`), with the hand-overs that led to it (xc-6). MOSS Code's single key travels as
+   *  the device's `answerKey` already. */
+  registrations(device: string): { program: Program; publicKey: string; held: AnswerKeyHolder; alg?: AnswerKeyAlg; registration: string; handOvers?: Stored["handOvers"] }[] {
+    if (this.#gone(device)) return [];
+    const out: { program: Program; publicKey: string; held: AnswerKeyHolder; alg?: AnswerKeyAlg; registration: string; handOvers?: Stored["handOvers"] }[] = [];
+    for (const p of MOSS_PROGRAMS) {
+      if (p === "code" && this.#legacy?.(device) !== undefined) continue;
+      const k = this.#state.keys[device]?.[p];
+      if (k !== undefined) out.push({ ...strip(k), registration: k.registration, ...(k.handOvers !== undefined ? { handOvers: k.handOvers.map((h) => ({ ...h })) } : {}) });
+    }
+    return out;
   }
 
   async verify(device: string, program: Program, data: Uint8Array, signature: Uint8Array): Promise<boolean> {

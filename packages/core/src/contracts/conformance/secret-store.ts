@@ -152,6 +152,14 @@ export function runSecretStoreConformance(make: SecretStoreFactory): void {
       expect(secretKeySourceFor(linux({ secretService: "locked", systemdCreds: true, tpm: true }))).toEqual({ source: "systemd-creds", tpm: true });
       expect(secretKeySourceFor(linux({ systemdCreds: true }))).toEqual({ source: "systemd-creds", tpm: false });
       expect(secretKeySourceFor(linux({}))).toEqual({ source: "key-file", tpm: false });
+      // The case that used to slip past: a keyring there but locked, no session that could unlock it, systemd older than 256 (Ubuntu 24.04's 255, no
+      // TPM). The engine must still start: the key file, as for no keyring, with the reason recorded (fresh home or an older one). The real chooser
+      // is held to this function on every combination by test/secrets/headless-keyring.test.ts.
+      expect(secretKeySourceFor(linux({ secretService: "locked", fresh: true }))).toEqual({ source: "key-file", tpm: false, headless: "fresh" });
+      expect(secretKeySourceFor(linux({ secretService: "locked", fresh: false }))).toEqual({ source: "key-file", tpm: false, headless: "kept" });
+      expect(secretKeySourceFor(linux({ secretService: "locked" }))).toEqual({ source: "key-file", tpm: false, headless: "kept" });
+      // Someone who can unlock it (a display) still gets the wait, never the key file.
+      expect(secretKeySourceFor(linux({ secretService: "locked", interactive: true, fresh: true }))).toHaveProperty("locked");
       // The label reaches Settings through the status (ComputerView.secrets).
       expect(encryptedFileStatus("key-file")).toEqual({ backend: "encrypted-file", keySource: "key-file", plaintext: true, state: "unlocked" });
       expect(encryptedFileStatus("systemd-creds", true)).toEqual({ backend: "encrypted-file", keySource: "systemd-creds", tpm: true, plaintext: false, state: "unlocked" });

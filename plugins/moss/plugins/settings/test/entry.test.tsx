@@ -30,6 +30,9 @@ let setupFails = false;
 let uiAppearance: "light" | "dark" | "system" | undefined;
 let relayNow: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
 let relaySetFails = false;
+/** The Windows sandbox's state as the engine answers it; undefined: an engine that has no answer. */
+let sandboxNow: Record<string, unknown> | undefined;
+const sandboxCalls: string[] = [];
 
 async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown> } = {}) {
   uiAppearance = undefined;
@@ -55,11 +58,16 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
     "device.relay.get": () => relayNow,
     "device.relay.set": (p) => { if (relaySetFails) throw new Error("refused"); relayNow = p as typeof relayNow; return relayNow; },
     "app.openSetup": () => { if (setupFails) throw new Error("refused"); return { opened: true }; },
+    // The deletion lane: from a page each is the engine's card.
+    "sandbox.state": () => { sandboxCalls.push("state"); if (sandboxNow === undefined) throw new Error("not served"); return sandboxNow; },
+    "sandbox.setup": () => { sandboxCalls.push("setup"); return { ...sandboxNow, working: true, say: "Setting up.", button: undefined }; },
+    "account.delete": () => ({ applied: false, card: "card-5" }),
+    "home.erase": () => ({ applied: false, card: "card-6" }),
   });
   const api = fakeApi({
     ...(extra.seed ? { settings: extra.seed } : {}),
     computers: { list: async () => [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
-    devices: { list: async () => [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
+    devices: { list: async () => [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true, keys: [{ program: "moss", words: ["cedar", "quill", "basin", "otter"] }] }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
     bots: { list: async () => [{ id: "alpha", name: "Alpha", model: "m", userLayer: [], state: "idle", mainSession: "s" }], get: async () => { throw new Error("x"); }, watch: () => () => undefined },
   });
   // A read the page asked for before a press and that is answered after it (a slow runner's first read): the value as it was asked.
@@ -92,6 +100,30 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
 }
 
 describe("settings on the runtime", () => {
+  test("the Windows sandbox's row: the engine's sentence and its button; a press asks the engine once; nothing where it has no answer or it isn't Windows", async () => {
+    sandboxNow = { supported: true, kind: "missing", say: "Bots can't run commands on this computer yet.", button: "Set up", working: false, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } };
+    const { core } = await mount({ section: "account" });
+    await act(() => settle());
+    const row = document.querySelector("[data-sandbox]") as HTMLElement;
+    expect(row.textContent).toContain("Bash for bots");
+    expect(row.textContent).toContain("Bots can't run commands on this computer yet.");
+    expect(row.querySelector("[data-sandbox-last=declined]")?.textContent).toContain("You said no");
+    fireEvent.click(row.querySelector("[data-sandbox-button]") as HTMLElement);
+    await act(() => settle());
+    expect(sandboxCalls.filter((c) => c === "setup")).toHaveLength(1);
+    expect((document.querySelector("[data-sandbox]") as HTMLElement).dataset.sandbox).toBe("working");
+    expect(core.calls.some((c) => c.method === "sandbox.state")).toBe(true);
+    cleanup();
+    sandboxNow = { supported: false, kind: "unsupported", say: "", working: false };
+    await mount({ section: "account" });
+    expect(document.querySelector("[data-sandbox]")).toBeNull();
+    cleanup();
+    sandboxNow = undefined;
+    await mount({ section: "account" });
+    expect(document.querySelector("[data-sandbox]")).toBeNull();
+    sandboxCalls.length = 0;
+  });
+
   test("a plugin's OKs read in plain words", () => {
     expect(okWords({ capabilities: ["conversation.read", "call:tarot", "network:x.example", "something.new"], networkHosts: ["x.example"] })).toEqual([
       "Reads your bots' conversations", "Runs tarot's commands", "something.new", "Reaches x.example",
@@ -127,17 +159,28 @@ describe("settings on the runtime", () => {
     expect(routes).toEqual([{ route: "plugins", params: {} }]);
   });
 
-  test("a computer's level and making a computer main are not offered; no bare call is made for them", async () => {
+  test("a computer's level is not offered; Make main is, and opening the page calls neither", async () => {
     const lv = await mount({ section: "levels" });
     const select = screen.getAllByRole("combobox")[0] as HTMLSelectElement;
     expect(select.value).toBe("ask-risky");
     expect(select.disabled).toBe(true);
     cleanup();
     const dv = await mount({ section: "devices" });
-    expect(screen.queryByRole("button", { name: "Make Laptop the main computer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();
+    // The main one has no such button.
+    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
     for (const { core } of [lv, dv]) expect(core.calls.some((c) => /^(computer\.setLevel|main\.set)/.test(c.method))).toBe(false);
     // Opening the page starts nothing: no pairing, no removal, until the user presses a control.
     expect(dv.core.calls.some((c) => /^device\.(pair|revoke)/.test(c.method))).toBe(false);
+  });
+
+  test("Devices: Make main asks the engine (main.set for that computer), which comes back its sealed card; the page applies nothing", async () => {
+    const { core } = await mount({ section: "devices" });
+    fireEvent.click(screen.getByRole("button", { name: "Make Laptop the main computer" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "main.set").map((c) => c.params)).toEqual([{ device: "d2" }]);
+    // Until the card is answered, Studio is still the main one.
+    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
   });
 
   test("appearance: the theme plugin through `ui.set`; light or dark only as the core's `appearance` (the one main applies), the text size as this plugin's setting; the language", async () => {
@@ -314,6 +357,9 @@ describe("settings on the runtime", () => {
     expect(row("Studio").textContent).toContain("Computer");
     expect(row("Studio").textContent).toContain("Online now");
     expect(row("iPhone").textContent).toContain("Phone");
+    // A computer's answer keys as four words, read-only (lane XC, xc-6): what a "new key" card on another computer shows.
+    expect(row("Studio").textContent).toContain("MOSS key: cedar quill basin otter");
+    expect(row("Laptop").textContent).not.toContain("key:");
     await act(() => settle());
     // The engine's choice, read when the page opens.
     expect(core.calls.some((c) => c.method === "device.relay.get")).toBe(true);
@@ -383,6 +429,20 @@ describe("settings on the runtime", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tarot" }));
     await act(() => settle()); // the section's spot resolves through the layer, as in the app
     expect(screen.getByText("Tarot settings")).toBeTruthy();
+  });
+
+  test("Account: Delete account and Erase everything each ask the engine once on the person's press (its card decides), and Settings steps aside", async () => {
+    const { core, closed } = await mount({ section: "account" });
+    expect(core.calls.some((c) => c.method === "account.delete" || c.method === "home.erase")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Delete account…" }));
+    await act(() => settle());
+    expect(core.calls.filter((c) => c.method === "account.delete")).toHaveLength(1);
+    expect(closed()).toBe(1);
+    cleanup();
+    const again = await mount({ section: "account" });
+    fireEvent.click(screen.getByRole("button", { name: "Erase everything…" }));
+    await act(() => settle());
+    expect(again.core.calls.filter((c) => c.method === "home.erase")).toHaveLength(1);
   });
 
   test("Account has a way back to the setup guide (the app menu's item is macOS only): one press asks the app to open it, Settings steps aside; a refusal says so and stays", async () => {

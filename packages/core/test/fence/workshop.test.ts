@@ -19,6 +19,7 @@ import { botSandbox } from "../../src/runtime-sdk/turn-loop/driver";
 import { LocalHolder } from "../../src/tree/holder";
 import { hostOs } from "../../src/tree/names";
 import { darwinDescribe, darwinTest } from "../helpers/darwin-only";
+import { JUDGED } from "../tree/here-support";
 
 const LUNA: Caller = { kind: "session", sessionId: "s_luna", sessionKind: "bot", bot: "luna" };
 const LUNA_SIDE: Caller = { kind: "session", sessionId: "s_luna2", sessionKind: "side-thread", bot: "luna" };
@@ -173,16 +174,16 @@ describe("the workshop on the holder (every computer's tree)", () => {
     const utf8 = (text: string) => ({ encoding: "utf8" as const, text });
     const code = async (p: Promise<unknown>) => ((await p.then(() => undefined, (e: unknown) => e)) as { code?: string } | undefined)?.code ?? "ok";
     for (const as of [LUNA, LUNA_SIDE]) {
-      await h.write(at("src/main.ts"), utf8("export {}"), { as });
+      await h.write(at("src/main.ts"), utf8("export {}"), { as, here: JUDGED });
       expect(readFileSync(join(cutter, "src/main.ts"), "utf8")).toBe("export {}");
-      await h.move(at("src/main.ts"), at("src/index.ts"), { as });
-      await h.remove(at("src/index.ts"), { as });
+      await h.move(at("src/main.ts"), at("src/index.ts"), { as, here: JUDGED });
+      await h.remove(at("src/index.ts"), { as, here: JUDGED });
       expect(existsSync(join(cutter, "src/index.ts"))).toBe(false);
     }
-    expect(await code(h.write(at(".git/config"), utf8("x"), { as: LUNA }))).toBe("fenced");
-    expect(await code(h.remove("home/Studio/.moss/plugins/luna-cutter", { as: LUNA, recursive: true }))).toBe("fenced");
-    expect(await code(h.write("home/Studio/.moss/plugins/fish-audio/index.ts", utf8("x"), { as: LUNA }))).toBe("fenced");
-    for (const as of [SOL, LUNA_AGENT, CODING]) expect([as, await code(h.write(at("src/x.ts"), utf8("x"), { as }))]).toEqual([as, "fenced"]);
+    expect(await code(h.write(at(".git/config"), utf8("x"), { as: LUNA, here: JUDGED }))).toBe("fenced");
+    expect(await code(h.remove("home/Studio/.moss/plugins/luna-cutter", { as: LUNA, here: JUDGED, recursive: true }))).toBe("fenced");
+    expect(await code(h.write("home/Studio/.moss/plugins/fish-audio/index.ts", utf8("x"), { as: LUNA, here: JUDGED }))).toBe("fenced");
+    for (const as of [SOL, LUNA_AGENT, CODING]) expect([as, await code(h.write(at("src/x.ts"), utf8("x"), { as, here: JUDGED }))]).toEqual([as, "fenced"]);
     expect(existsSync(join(cutter, "manifest.json"))).toBe(true);
   });
 });

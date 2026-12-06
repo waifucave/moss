@@ -48,6 +48,25 @@ import { recordToolDefs } from "./records-tools";
 import { botSource, type BotSource } from "./source";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
+import { brokerCardOpener, type CardOpener } from "../devices/rpc";
+import { sessionDeletionMethods } from "../deletion/session-rpc";
+import { botDeletionMethods } from "../deletion/bot-rpc";
+import { finishSessionDeletions } from "../deletion/session-files";
+import { mossSessions } from "../runtime-sdk/sessions";
+import { activeCatalog } from "../runtime-sdk/model-plugins/catalog-source";
+import { localModelOffer, notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
+
+/** The engine's cards for the person's deletions; without a broker that raises cards, an app's ask is refused (the
+ *  person's own terminal still works). */
+function deletionCards(approvals: { request?: ApprovalBroker["request"]; watch?: ApprovalBroker["watch"] } | undefined): CardOpener {
+  if (approvals?.request !== undefined && approvals.watch !== undefined) return brokerCardOpener({ request: approvals.request.bind(approvals), watch: approvals.watch.bind(approvals) });
+  return async () => ({ allowed: Promise.resolve(false) });
+}
+
+/** What a deleted session's files need beyond the home: its runtime transcript, by the backend id. */
+function deletionFiles(home: string) {
+  return { deleteRuntimeTranscript: (backendId: string) => mossSessions(home).deleteSession(backendId) };
+}
 
 /** Lane K's side of the bot side's hooks (`AgentManager.sessionHooks()`). */
 export interface AgentHooks {
@@ -78,6 +97,8 @@ export interface BotSideOptions {
   pluginSettings?: BotPluginSettingsPort & Partial<Pick<PluginBotSettings, "views">>;
   /** This computer's name in the folder tree. */
   computer: string;
+  /** Whether a bot's shell here has the other computers' files as a live folder (lane XC's mount). */
+  canMount?: () => boolean;
   clock: Clock;
   registry: PluginRegistry;
   drivers: DriverFactory;
@@ -121,6 +142,7 @@ export interface BotSideOptions {
   defaultModel: BotServiceOptions["defaultModel"];
   hasKeyFor?: BotServiceOptions["hasKeyFor"];
   modelOffer?: BotServiceOptions["modelOffer"];
+  refreshModels?: BotServiceOptions["refreshModels"];
   bundledChoice?: BotServiceOptions["bundledChoice"];
   assetUrl?: BotServiceOptions["assetUrl"];
   warn?: (message: string) => void;
@@ -264,6 +286,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const bots = new BotService({
     source, ...(records === undefined ? {} : { records }), ...(o.defaultBot === undefined ? {} : { defaultBot: o.defaultBot }),
     home: o.home, computer: o.computer, registry: o.registry, host, gate, drivers: o.drivers, clock: o.clock,
+    ...(o.canMount === undefined ? {} : { canMount: o.canMount }),
     providerConsent: o.providerConsent ?? new BotProviderConsent(grants === undefined ? {} : { grants }),
     defaultModel: o.defaultModel, cacheCold: (id) => compaction.cacheCold(id),
     ...(o.relay === undefined ? {} : { relay: o.relay }),
@@ -271,6 +294,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.userHome === undefined ? {} : { userHome: o.userHome }),
     ...(o.hasKeyFor === undefined ? {} : { hasKeyFor: o.hasKeyFor }),
     ...(o.modelOffer === undefined ? {} : { modelOffer: o.modelOffer }),
+    ...(o.refreshModels === undefined ? {} : { refreshModels: o.refreshModels }),
     ...(o.bundledChoice === undefined ? {} : { bundledChoice: o.bundledChoice }),
     ...(o.assetUrl === undefined ? {} : { assetUrl: o.assetUrl }),
     ...(o.warn === undefined ? {} : { warn: o.warn }),
@@ -352,7 +376,14 @@ export function createBotSide(o: BotSideOptions): BotSide {
       if (records !== undefined && bot !== undefined && records.has(bot) && host.get(sessionId)?.kind !== "agent") {
         defs.push(...recordToolDefs({
           bots, host, ...(o.approvals?.request === undefined ? {} : { approvals: { request: o.approvals.request.bind(o.approvals) } }),
-          setUp: (model) => (o.hasKeyFor?.(model) ?? true) && o.modelOffer?.(model) !== "absent",
+          // A local server's model takes no key: set up while its server isn't known silent (2026-11-24).
+          setUp: (model) => {
+            const offer = o.modelOffer?.(model);
+            if (offer === "absent" || offer === "not-running") return false;
+            return localModelOffer(activeCatalog(), model) === "offered" || (o.hasKeyFor?.(model) ?? true);
+          },
+          ...(o.refreshModels === undefined ? {} : { refreshModels: o.refreshModels }),
+          unavailable: (model) => (o.modelOffer?.(model) === "not-running" ? notRunningReason(model) : undefined),
           // As the approval check reads it: a computer whose level isn't known is read-only.
           readOnly: () => {
             const computer = host.get(sessionId)?.computer ?? o.computer;
@@ -392,10 +423,21 @@ export function createBotSide(o: BotSideOptions): BotSide {
       ...(routines === undefined ? {} : routineMethods({ routines })),
       // Bots as engine data (lane BT): `bot.move.status` always; the record methods with records as the source.
       ...botRecordMethods({ bots, host, capHome: { home: o.home, now: () => o.clock.now() }, ...(deps.phoneMay === undefined ? {} : { phoneMay: deps.phoneMay }), ...(o.pluginSettings?.views === undefined ? {} : { pluginSettingViews: o.pluginSettings.views.bind(o.pluginSettings) }) }),
+      // The deletion lane: the person deletes a session or a bot's conversation (`session.delete`).
+      ...sessionDeletionMethods({ home: o.home, host, bots, computer: () => o.computer, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) }),
+      // And a bot, listed or archived (`bot.delete`), beside the archive.
+      ...botDeletionMethods({
+        home: o.home, now: () => o.clock.now(), openCard: deletionCards(o.approvals), files: deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}),
+        bots: { nameOf: (id) => bots.deletableName(id), deleteBot: (id, before) => bots.deleteBot(id, before), sessionRemoved: (id) => bots.sessionRemoved(id) },
+      }),
       };
     },
     start: async () => {
+      // A session deletion a stop cut short is finished before anything opens (the deletion lane).
+      await finishSessionDeletions({ home: o.home, ...deletionFiles(o.home), ...(o.warn ? { log: o.warn } : {}) });
       await bots.start();
+      // An answer the person gave that was recorded but not yet sent when the engine stopped is sent now, once.
+      for (const id of bots.botsRunHere()) await questions.replayUnsent(bots.mainSession(id)).catch((err: unknown) => o.warn?.(`${id}: replaying an unsent answer failed: ${err instanceof Error ? err.message : String(err)}`));
       await routines?.start();
       if (o.routines?.ingress?.poll !== false) ingress?.start();
     },

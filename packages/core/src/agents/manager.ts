@@ -62,6 +62,8 @@ import type { ExchangeDepths } from "../sessions/exchange-depth";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
 import { agentPolicyOf, homeReach, withHomeDenied, withSecretsDenied } from "./memory";
+import { withPersonLiterals } from "../fence/person-fence";
+import type { PersonReadRules } from "../fence/person-reads";
 import { type DaemonAgentRecord, readAgentRecord, removeAgentRecord, writeAgentRecord } from "./records";
 import { AgentTranscript, type AgentRecordFile } from "./transcript";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
@@ -69,7 +71,8 @@ import type { StallWatchdog } from "./watchdog";
 import { StepTimer } from "./start-timing";
 import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { secretPlaceOf } from "../fence/secret-reads";
-import { runLaterByName } from "../fence/sandbox-settings";
+import { rootCovered, runLaterByName } from "../fence/sandbox-settings";
+import { writable } from "./sandbox/writers";
 import { UNCLASSIFIED_TOOL_KIND } from "../contracts/agent-backend";
 import { titleWithName } from "../approvals/title-name";
 
@@ -90,6 +93,11 @@ export interface AgentManagerOptions {
   /** The user's home: an agent's read or search of one of its secret places (`SECRET_READ_PLACES`) is refused with no
    *  card. None without it. */
   userHome?: string;
+  /** The read rules the person wrote (`fence/person-reads.ts`): their plain places go to a fenced agent's sandbox writer,
+   *  and an agent MOSS has not admitted a sandbox for is said not to be held to them (its OK card, `readRulesGap`). */
+  readRules?: () => PersonReadRules | undefined;
+  /** Called once per agent backend that starts without a sandbox MOSS admitted while the person has read rules. */
+  readRulesGap?: (backend: string) => void;
   /** This computer's name in the folder tree. */
   computer: string;
   host: SessionHost;
@@ -882,6 +890,16 @@ export class AgentManager {
     return entry;
   }
 
+  /** Whether every path is inside the folders the agent's sandbox writes (`writable`: its policy's, or its root), by real
+   *  paths. Fails closed: false when they can't be worked out. */
+  #insideWriteRoots(e: Entry, paths: readonly string[]): boolean {
+    try {
+      const real = (p: string) => { try { return realpathSync.native(p); } catch { return p; } };
+      const roots = writable(agentPolicyOf(this.#o.fence.policy()), e.rootPath).map(real);
+      return paths.length > 0 && paths.every((p) => rootCovered(p, roots, hostOsOf()));
+    } catch { return false; }
+  }
+
   /** The level the session's permission requests are judged at: the stricter of its own (a routine's) and its
    *  computer's level now. A routine started at `automatic` drops with its computer (INT, #292 review S1): another
    *  computer's routine level, and this computer's own, count only when they aren't above the computer's (remote.ts). */
@@ -1105,7 +1123,7 @@ export class AgentManager {
       effect: "other",
       fields: {
         // The agent's name comes from a plugin or a registry entry, so it is a row of its own (a name), never a word of the engine's sentence.
-        title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Download ${n}'s adapter?`, "Download an adapter for an agent?") },
+        title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Download ${n}'s adapter?`, "Download an agent's adapter from npm?") },
         what: { type: "text", text: "The agent below doesn't speak ACP itself, so MOSS runs an adapter for it: the package named below, from npm. It is code from npm that MOSS will run on this computer to talk to the agent, not MOSS's own. MOSS checks each download against a fingerprint its plugin names before anything is unpacked or run. Nothing is downloaded unless you say yes." },
         computer: { type: "text", text: e.computer },
         source: { type: "rows", rows: [
@@ -1152,8 +1170,8 @@ export class AgentManager {
       computers: [e.computer],
       effect: "other",
       fields: {
-        title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Start ${n}?`, "Start an agent?") },
-        what: { type: "text", text: `The agent below needs an adapter that MOSS doesn't have yet. If you say yes, MOSS downloads the package named below from npm (code from npm that MOSS will run, not MOSS's own) and starts the agent${facts.sandboxed ? "" : " without a sandbox"}. ${risk}While it runs, it could read MOSS's logins and approve its own cards. Nothing is downloaded unless you say yes, and nothing is started.` },
+        title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => `Start ${n}?`, "Start an agent with code downloaded from npm?") },
+        what: { type: "text", text: `The agent below needs an adapter that MOSS doesn't have yet. If you say yes, MOSS downloads the package named below from npm (code from npm that MOSS will run, not MOSS's own) and starts the agent${facts.sandboxed ? "" : " without a sandbox"}. ${risk}While it runs, it could read MOSS's logins and approve its own cards.${facts.sandboxed || !this.#readRulesHeld() ? "" : " It is not held to your read rules either: it can read a file you ruled out. Once started, the bot can keep sending it requests while it runs."} Nothing is downloaded unless you say yes, and nothing is started.` },
         computer: { type: "text", text: e.computer },
         source: { type: "rows", rows: [
           { label: "Agent's name", value: label, name: true },
@@ -1191,6 +1209,7 @@ export class AgentManager {
     if (!d.versionOk) why.push(`its version ${d.version ?? "(unknown)"} is outside the versions MOSS was tested with`);
     const admitted = { path: d.path ?? "", ...(d.version === undefined ? {} : { version: d.version }) };
     e.sandboxHeld = why.length === 0;
+    if (!e.sandboxHeld && this.#readRulesHeld()) { try { this.#o.readRulesGap?.(e.backend.id); } catch { /* a notice is never a reason to refuse a start */ } }
     // Nothing was asked and nothing waited on the person: `start` takes this detection as its own (it would run the same
     // checks, a program probe and its signature, on the same file a moment later). After a card, it looks again.
     if (why.length === 0) return { admitted, ...(asked ? {} : { detected: d }) };
@@ -1249,7 +1268,7 @@ export class AgentManager {
       // The user's secret places too (`SECRET_READ_PLACES`), so an agent's own commands and file tools read none.
       // An agent a bot started writes with its commands no more than its bot does: not the user's home (a bot's own
       // commands write its working folder and temp), only temp; its file tools ask at the bot's level, as the bot's do.
-      fence: withSecretsDenied(withHomeDenied(e.bot === undefined ? agentPolicyOf(this.#o.fence.policy()) : botChildPolicy(agentPolicyOf(this.#o.fence.policy()), e.rootPath, this.#o.userHome), this.#o.home), this.#o.userHome, hostOsOf()),
+      fence: withPersonLiterals(withSecretsDenied(withHomeDenied(e.bot === undefined ? agentPolicyOf(this.#o.fence.policy()) : botChildPolicy(agentPolicyOf(this.#o.fence.policy()), e.rootPath, this.#o.userHome), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules),
       ...(reattach ? { reattach } : {}),
       ...(this.#levelOf(e) === "read-only" ? { readOnly: true } : {}),
       level: this.#levelOf(e),
@@ -1301,11 +1320,18 @@ export class AgentManager {
 
   /** The OK for an agent `#admit` doesn't let through (no admitted sandbox, or a version outside the tested ones):
    *  asked once per backend, version and computer, as a change card. Tests may skip it. */
+  /** Whether the person has read rules that hold a place (so an agent outside MOSS's sandbox is said not to be held to them). */
+  #readRulesHeld(): boolean {
+    try { const r = this.#o.readRules?.(); return r !== undefined && (r.held.length > 0 || r.unreadable !== undefined); } catch { return false; }
+  }
+
   async #requireOk(e: Entry, program: { version: string; path: string; sha256: string }, reason: string, sandboxed: boolean, warm = false): Promise<void> {
     if (this.#o.startUnsandboxedForTests === true) return;
     const { version } = program;
     const key = { backend: e.backend.id, computer: e.computer, ...program };
-    if (this.#oks.has(key)) return;
+    // While the person has read rules, a bot's start of an agent outside MOSS's sandbox asks at EACH start (an OK given before the
+    // rules were written, or for an earlier start, doesn't stand): the agent can read what the rules rule out.
+    if (this.#oks.has(key) && !(e.bot !== undefined && this.#readRulesHeld())) return;
     if (warm) throw warmNeedsCard(e);
     const signal = e.driver.currentSignal();
     const decision = await this.#o.approvals.request({
@@ -1318,9 +1344,9 @@ export class AgentManager {
       effect: "other",
       fields: {
         title: { type: "text", text: sandboxed ? "Start an agent MOSS hasn't tested?" : "Start an agent without a sandbox?" },
-        what: { type: "text", text: sandboxed
+        what: { type: "text", text: `${sandboxed
           ? "This version of the agent is outside the ones MOSS was tested with, so its sandbox may not hold. While it runs, it could read MOSS's logins and approve its own cards."
-          : "This agent has no sandbox MOSS can count on here. While it runs, it could read MOSS's logins and approve its own cards." },
+          : "This agent has no sandbox MOSS can count on here. While it runs, it could read MOSS's logins and approve its own cards."}${this.#readRulesHeld() ? " It is not held to your read rules either: it can read a file you ruled out, so a bot's start of it asks every time. Once started, the bot can keep sending it requests while it runs." : ""}` },
         computer: { type: "text", text: e.computer },
         source: { type: "rows", rows: [
           { label: "Agent", value: sealedText(e.backend.id, 4000) },
@@ -1429,8 +1455,13 @@ export class AgentManager {
     // bot holds the child's root (a grant covering it), asked now: a grant withdrawn mid-run cards again. Fails closed.
     // A built-in tool the in-process backend can't classify: a card every time, for every agent (never "other").
     const alwaysCard = ask.toolKind === UNCLASSIFIED_TOOL_KIND || (e.bot !== undefined && effect === "execute" && !this.#childCommandsHeld(e));
-    const req: ApprovalRequest & { pathsUnresolved?: boolean; pathsUnlisted?: boolean; cardAlways?: boolean } = {
+    // At accept edits a coding session's file edit is free only where its sandbox writes (the owner's ruling, 2026-12-01):
+    // a path outside those folders asks on a card (the broker, `outsideWriteRoots`). A bot's OWN coding agent is judged the same way,
+    // against its sandbox's write folders (`writable`: its policy's, or its root), as the owner's "tie them" ruling reaches it too.
+    const outsideRoots = effect === "edit" && !unlisted && ask.paths.length > 0 && this.#levelOf(e) === "accept-edits" && !this.#insideWriteRoots(e, ask.paths);
+    const req: ApprovalRequest & { pathsUnresolved?: boolean; pathsUnlisted?: boolean; cardAlways?: boolean; outsideWriteRoots?: boolean } = {
       ...(unlisted ? { pathsUnresolved: true, pathsUnlisted: true } : {}),
+      ...(outsideRoots ? { outsideWriteRoots: true } : {}),
       ...(alwaysCard ? { cardAlways: true } : {}),
       kind: "agent-permission",
       session: e.id,
@@ -1505,7 +1536,7 @@ export class AgentManager {
     try {
       if (this.#o.userHome !== undefined && runLaterByName(path, { os: hostOsOf(), userHome: this.#o.userHome, mossHome: this.#o.home })) return true;
       if (this.#o.childRunsLater === undefined || e.bot === undefined) return false;
-      const fence = withSecretsDenied(withHomeDenied(botChildPolicy(agentPolicyOf(this.#o.fence.policy()), e.rootPath, this.#o.userHome), this.#o.home), this.#o.userHome, hostOsOf());
+      const fence = withPersonLiterals(withSecretsDenied(withHomeDenied(botChildPolicy(agentPolicyOf(this.#o.fence.policy()), e.rootPath, this.#o.userHome), this.#o.home), this.#o.userHome, hostOsOf()), this.#o.readRules);
       return this.#o.childRunsLater({ bot: e.bot, rootPath: e.rootPath, level: this.#levelOf(e), fence }, path);
     } catch {
       return true;

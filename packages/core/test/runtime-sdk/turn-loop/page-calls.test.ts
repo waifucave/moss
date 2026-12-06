@@ -13,7 +13,6 @@ function setup(o: { pre?: Record<string, unknown>; verdict?: unknown; post?: Rec
   const doors: PageCallDoors = {
     preTool: async (raw, id) => { seen.pre.push({ raw: raw as Record<string, unknown>, id }); return o.pre ?? {}; },
     postTool: async (raw) => { seen.post.push(raw); return o.post ?? {}; },
-    dropCallId: (name, id) => { seen.dropped.push(`${name}@${id}`); },
     canUse: (c) => (async (tool, input, opts) => { seen.canUse.push({ ctx: c as unknown as Record<string, unknown>, tool, input, opts: opts as unknown as Record<string, unknown> }); return ("verdict" in o ? o.verdict : { behavior: "allow" }) as never; }) as CanUseTool,
   };
   const runner = { run: async (_s: string, tool: string, args: unknown) => { seen.ran.push({ tool, args }); return { result: { content: [{ type: "text", text: "ok" }], isError: false }, computer: "Studio" }; } };
@@ -27,7 +26,6 @@ describe("a page's call to a bot's tool", () => {
     const v = await calls.approve("refresh", { n: 1 }, signal, "app-c1-1");
     expect(v.allowed).toBe(true);
     expect(seen.pre).toEqual([{ raw: { tool_name: "mcp__charts__refresh", tool_input: { n: 1 }, tool_use_id: "app-c1-1" }, id: "app-c1-1" }]);
-    expect(seen.dropped).toEqual(["mcp__charts__refresh@app-c1-1"]);
     expect(seen.canUse[0]!.ctx["pageAsking"]).toEqual({ plugin: "acme/charts" });
     expect(seen.canUse[0]!.tool).toBe("mcp__charts__refresh");
     expect(seen.canUse[0]!.opts["signal"]).toBe(signal);

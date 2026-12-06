@@ -120,11 +120,17 @@ export interface ClusterOptions {
   /** The calling computer's side of R1: shows the user another computer's card and signs their answer. */
   askUser?: (name: string) => AnswerAsker | undefined;
   reviewer?: (name: string) => PeerReviewer | undefined;
+  /** A computer's own executor in place of the plain shell (step 3b's tests: the folder a peer's command gets). */
+  executor?: (name: string, home: string) => ToolExecutor | undefined;
   terminals?: (name: string) => { launch?: ShellLauncher; confirmPaste?: (text: string, terminalId: string) => Promise<boolean> } | undefined;
   mcp?: (name: string) => ComputerNodeOptions["mcp"] | undefined;
   lease?: (name: string) => ComputerNodeOptions["lease"] | undefined;
   cloud?: (name: string) => ComputerNodeOptions["cloud"] | undefined;
   memoryChanged?: (name: string) => ComputerNodeOptions["memoryChanged"] | undefined;
+  /** The read rules the person wrote on a computer (`fence/person-reads.ts`): they protect its files from every bot, its own and another computer's. */
+  personReads?: (name: string, home: string) => ComputerNodeOptions["personReads"] | undefined;
+  /** A computer's own fence in place of the fake one (the real `MossFence` over its home, for the rows that prove what the holder refuses). */
+  fence?: (name: string, home: string, mossHome: string) => Pick<Fence, "check" | "fencedSet"> | undefined;
 }
 
 export class Cluster {
@@ -168,7 +174,8 @@ export class Cluster {
     const lease = opts.lease?.(name);
     const cloud = opts.cloud?.(name);
     const memoryChanged = opts.memoryChanged?.(name);
-    const fence = posixFence(new FakeFence({ os: hostOs(), home: posix(home), mossHome: posix(mossHome) }));
+    const personReads = opts.personReads?.(name, join(this.#root, name, "home"));
+    const fence = opts.fence?.(name, home, mossHome) ?? posixFence(new FakeFence({ os: hostOs(), home: posix(home), mossHome: posix(mossHome) }));
     const node = startComputerNode({
       clock,
       transport: this.net.endpoint(device),
@@ -176,7 +183,7 @@ export class Cluster {
       home,
       mossHome,
       fence,
-      executor: shellExecutor,
+      executor: opts.executor?.(name, home) ?? shellExecutor,
       bots: () => bots,
       devices,
       ...(answers ? { answers } : {}),
@@ -187,6 +194,7 @@ export class Cluster {
       lease: lease ?? null,
       ...(cloud ? { cloud } : {}),
       ...(memoryChanged ? { memoryChanged } : {}),
+      ...(personReads ? { personReads } : {}),
     });
     const c: TestComputer = { name, device, home, mossHome, node, bots, fence };
     this.computers.set(name, c);

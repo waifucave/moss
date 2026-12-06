@@ -8,7 +8,7 @@
 // device) comes back as a sealed card, and the window closes Settings while it waits (the shell's `cardPending`).
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
-import { type CoreClient, Spot, useCore, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
+import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useRef, useState } from "react";
@@ -138,6 +138,7 @@ async function load(core: CoreClient): Promise<Loaded> {
 export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   const api = usePluginApi();
   const core = useCore();
+  const openLink = useOpenLink();
   // `languages` opens the language chooser over Appearance (the welcome guide's and the gallery's door).
   const start = props.params?.section;
   const [section, setSection] = useState<SettingsSection | string>(start && start !== "languages" ? start : "appearance");
@@ -324,7 +325,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       { id: "accept-edits", label: "Accept edits" },
       { id: "automatic", label: "Fully automatic" },
     ],
-    devices: devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}) })),
+    devices: devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),
   };
 
   const onChange = (path: string, value: unknown) => {
@@ -382,6 +383,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   return (
     <SettingsModal
       {...(failure !== undefined ? { failure } : {})}
+      onOpenLink={(url) => void openLink(url)}
       saves={{ busy, failed }}
       section={section}
       onSection={(s) => {
@@ -398,6 +400,9 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         ? {
             // The setup guide is the app's own page over the window: Settings steps aside for it.
             onOpenSetup: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("app.openSetup", {}).then(() => props.close?.(), () => setFailure(S.setupGuideFailed)),
+            // The deletion lane: the person's press asks; the engine's sealed card decides (Settings steps aside for it).
+            ...(loaded?.account !== undefined ? { onDeleteAccount: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("account.delete", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)) } : {}),
+            onEraseEverything: () => void (core.call as (m: string, p: unknown) => Promise<unknown>)("home.erase", {}).then(() => props.close?.(), () => setFailure(S.deletionFailed)),
           }
         : {})}
       {...(props.navigate ? { onOpenPlugin: (id: string) => props.navigate!({ route: "plugins", params: { id } }), onOpenPluginManager: () => props.navigate!({ route: "plugins", params: {} }) } : {})}
@@ -405,8 +410,12 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         ? {
             onOpenPluginLogs: (id: string) =>
               void core.call("plugin.logs", { id, lines: 200 }).then((r) => setLogs({ name: values.plugins.find((p) => p.id === id)?.name ?? id, lines: r.lines })),
-            // A computer's level and making one the main are not offered here yet (backlog); pairing and removing a device are
-            // (`devices.manage`), each ending in the engine's own sealed card.
+            // A computer's level is not offered here yet (backlog); pairing, removing a device and making a computer the main
+            // one are (`devices.manage`), each ending in the engine's own sealed card (lane XC 5c: after a main computer
+            // restarts with its peer off, this is how the person takes the bots back).
+            onMakeMain: (id: string) => {
+              void pairCall("main.set", { device: id }).then(() => refreshDevices(), () => setFailure(S.choiceFailed(S.section.devices)));
+            },
             onPairBegin: () => {
               void pairCall("device.pair.begin", {}).then(
                 (r: { pairingId: string; code?: string; qr?: string; expiresAt?: number }) => {

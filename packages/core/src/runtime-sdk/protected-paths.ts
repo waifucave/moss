@@ -19,6 +19,7 @@
 // The sdk tier is anchored at `sdkHomeFor(home)` — `<home>/sdk`, literally the router's `sdkHome` — not
 // at `storeHomeFor(home)`: the set is the router's, and on a build whose router applies no run home
 // the store still lives at `<home>` and nothing loads `<home>/sdk/skills` (DECISION 11).
+import { UNJUDGEABLE, foldedSpelling } from "../fence/spelling";
 import { realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, isAbsolute, join, resolve } from "node:path";
@@ -129,18 +130,63 @@ export function protectedWriteDeniedMessage(toolName: string, path: string, mode
 
 /** Every spelling of a directory this module compares against: literal and realpath, lowercased. */
 function spellings(dir: string): string[] {
-  const out = new Set<string>([resolve(dir).toLowerCase()]);
-  try { out.add(realpathSync(dir).toLowerCase()); } catch { /* not created yet: the literal spelling stands */ }
-  try { out.add(canonicalizeForWrite(resolve(dir)).toLowerCase()); } catch { /* ditto */ }
+  const out = new Set<string>([foldedSpelling(resolve(dir))]);
+  try { out.add(foldedSpelling(realpathSync(dir))); } catch { /* not created yet: the literal spelling stands */ }
+  try { out.add(foldedSpelling(canonicalizeForWrite(resolve(dir)))); } catch { /* ditto */ }
   return [...out];
 }
 
 /** A target's raw and canonical spellings, lowercased. */
 function targetSpellings(path: string, cwd: string): string[] {
   const raw = isAbsolute(path) ? resolve(path) : resolve(cwd || "/", path);
-  const out = new Set<string>([raw.toLowerCase()]);
-  try { out.add(canonicalizeForWrite(resolveLeafSymlinks(raw)).toLowerCase()); } catch { /* the raw spelling is still tested */ }
+  const out = new Set<string>([foldedSpelling(raw)]);
+  try { out.add(foldedSpelling(canonicalizeForWrite(resolveLeafSymlinks(raw)))); } catch { /* the raw spelling is still tested */ }
   return [...out];
+}
+
+/**
+ * The MOSS home is MOSS's own folder: a session's write-class tools (Write, Edit, NotebookEdit, and the rest
+ * `WRITE_CLASS_TOOL_NAMES` names) write nothing in it but the session's own places (`own`: its outputs folder, its own
+ * project keys' memory folders, a working directory of its own inside the home), at every level and from every working
+ * directory (lane XC's trace: before this, at fully automatic a Write reached `levels/`, `plugins-state/`,
+ * `connectors/`, `devices/`, `credentials/`, `user-layers/`, `transcripts/` and every bot's folder). The protected
+ * kinds (`protected`: skills, commands, rules, output styles, MOSS.md) are left to their card
+ * (`protectedWriteDecision`). Judged on every spelling of the target (literal, links resolved, case folded) against
+ * every spelling of the home; a target that can't be judged is refused. Returns the refusal, or `undefined`.
+ */
+export function homeWriteDenial(toolName: string, input: unknown, ctx: { home: string; cwd?: string; own: readonly string[]; protected: readonly string[] }): string | undefined {
+  if (!WRITE_CLASS_TOOL_NAMES.has(toolName)) return undefined;
+  const homes = spellings(ctx.home);
+  // The allow side (own places, and the protected kinds that get a card instead of a refusal) compared in the file
+  // system's own case: folded only on macOS and Windows (case-insensitive, as `pathKey` does for write roots), so on
+  // Linux a write to `OUTPUTS/s_1` isn't the own `outputs/s_1`, another project's key differing only by case isn't
+  // this session's memory, and `sdk/SKILLS/x` is refused, not carded.
+  const fold = process.platform === "darwin" || process.platform === "win32";
+  const exact = (p: string): string[] => { const out = new Set([resolve(p)]); try { out.add(realpathSync(p)); } catch { /* not there */ } try { out.add(canonicalizeForWrite(resolve(p))); } catch { /* ditto */ } return [...out]; };
+  const own = fold ? ctx.own.flatMap((o) => spellings(o)) : ctx.own.flatMap(exact);
+  const ownTargets = (p: string): string[] => {
+    if (fold) return targetSpellings(p, ctx.cwd ?? "");
+    const raw = isAbsolute(p) ? resolve(p) : resolve(ctx.cwd || "/", p);
+    const out = new Set([raw]);
+    try { out.add(canonicalizeForWrite(resolveLeafSymlinks(raw))); } catch { /* the raw spelling stands */ }
+    return [...out];
+  };
+  const { dirs, files } = targetsOf(ctx.protected);
+  const allowSpell = (p: string): string[] => (process.platform === "darwin" || process.platform === "win32" ? spellings(p) : (() => { const out = new Set([resolve(p)]); try { out.add(realpathSync(p)); } catch { /* not there */ } return [...out]; })());
+  const prot = [...dirs.flatMap(allowSpell).map((d) => ({ d, dir: true })), ...files.flatMap(allowSpell).map((d) => ({ d, dir: false }))];
+  const under = (t: string, d: string) => t === d || t.startsWith(`${d}/`);
+  for (const p of writeTargetPathsIn(input)) {
+    for (const t of targetSpellings(p, ctx.cwd ?? "")) {
+      if (t === UNJUDGEABLE) return `${toolName} was not run — ${p} is a spelling that can't be judged against MOSS's own folder, so it is refused.`;
+      if (!homes.some((h) => under(t, h))) continue;
+      // Own only when every spelling of the target lies in an own place.
+      if (ownTargets(p).every((u) => own.some((o) => under(u, o)))) continue;
+      if (ownTargets(p).every((u) => prot.some(({ d, dir }) => (dir ? under(u, d) : u === d)))) continue;
+      const mine = ctx.own.length === 0 ? "nothing" : ctx.own.join(", ");
+      return `${toolName} was not run — ${p} is inside MOSS's own folder (${ctx.home}), which this session's tools don't write; there it may write only ${mine}.`;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -157,6 +203,9 @@ export function storeWriteDenial(toolName: string, input: unknown, ctx: { home: 
   for (const p of writeTargetPathsIn(input)) {
     for (const t of targetSpellings(p, ctx.cwd ?? "")) {
       // A claude resume staging root (spec §7.1's last write row): another generation's staged payload.
+      if (t === UNJUDGEABLE) {
+        return `${toolName} was not run — ${p} is a spelling that can't be judged against the runtimes' stores, so it is refused.`;
+      }
       if (staging.some((re) => re.test(t))) {
         return `${toolName} was not run — ${p} is inside a claude resume staging root, which only the runtime writes.`;
       }
@@ -207,7 +256,8 @@ export function protectedReadDenial(toolName: string, input: unknown, ctx: { hom
   const isGrep = tool === "grep";
   for (const p of targets) {
     for (const t of targetSpellings(p, ctx.cwd ?? "")) {
-      const denied = sdkHomes.some((s) => t === `${s}/.moss.json`)
+      const denied = t === UNJUDGEABLE
+        || sdkHomes.some((s) => t === `${s}/.moss.json`)
         || containers.some((c) => new RegExp(`${c.source}/((${files})$|backups(/|$))`).test(t))
         || (isGrep && (sdkHomes.includes(t) || containers.some((c) => new RegExp(`${c.source}/?$`).test(t))));
       if (denied) {

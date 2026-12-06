@@ -25,6 +25,11 @@ export interface ProviderView {
   /** The provider's terms, shown before sign-in: a link, or a short text. */
   terms?: { url: string } | { text: string };
   auth: { index: number; method: PluginAuthView["method"]; state: PluginAuthView["state"]; account?: string; help?: string }[];
+  /** The catalog providers the plugin serves (its manifest's `models[].provider`): added when setup counts one of them
+   *  (2026-11-24: a local server that answers, which takes no key). */
+  providers?: string[];
+  /** A local server's plugin: whether it answers now, and how many models it lists that can chat. */
+  local?: { running: boolean; models: number };
 }
 
 interface ModelEntry {
@@ -42,15 +47,18 @@ export async function listProviders(client: PageClient, lang: string): Promise<P
   for (const id of ids) {
     const [detail, auth] = await Promise.all([
       client.request<{ plugin: { name: unknown; manifest: Record<string, unknown> } }>("plugin.get", { id }),
-      client.request<{ auth: PluginAuthView[] }>("plugin.auth.list", { id }).catch(() => ({ auth: [] as PluginAuthView[] })),
+      client.request<{ auth: PluginAuthView[]; local?: { running: boolean; models: number } }>("plugin.auth.list", { id }).catch(() => ({ auth: [] as PluginAuthView[] })),
     ]);
     const entries = ((detail.plugin.manifest.contributes as { models?: ModelEntry[] } | undefined)?.models ?? []) as ModelEntry[];
     const first = entries[0];
     const helps = entries.flatMap((e) => e.auth ?? []).map((a) => (typeof a.help === "string" ? a.help : undefined));
     const terms = typeof first?.terms === "string" ? (/^https:\/\//.test(first.terms) ? { url: first.terms } : { text: first.terms }) : undefined;
+    const providers = [...new Set(entries.map((e) => (e as { provider?: unknown }).provider).filter((x): x is string => typeof x === "string"))];
     out.push({
       id,
       name: textIn(first?.name ?? detail.plugin.name, lang) || id,
+      ...(providers.length > 0 ? { providers } : {}),
+      ...("local" in auth && auth.local !== undefined ? { local: { running: auth.local.running === true, models: Number(auth.local.models) || 0 } } : {}),
       ...(terms !== undefined ? { terms } : {}),
       auth: auth.auth.map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
     });
@@ -157,7 +165,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -206,6 +214,12 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
   }
   const client = deps.client();
   if (client === undefined) throw new Error("MOSS Code isn't running");
+  // The engine's notices (the root's small pill): the person's own window, on the app's connection. An id is a short plain string; none means every notice.
+  if (name === "notices.list") return client.request("notices.list", {});
+  if (name === "notices.seen" || name === "notices.dismiss") {
+    const nid = typeof p.id === "string" && p.id.length > 0 && p.id.length <= 64 ? p.id : undefined;
+    return client.request(name, nid === undefined ? {} : { id: nid });
+  }
   if (name === "welcome.skip") {
     // The engine's: it doesn't open by itself again in either app (Settings opens it again).
     await client.request("setup.dismiss", { dismissed: true });
@@ -220,6 +234,9 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
     const lang = deps.lang();
     return { ...state, signedOutAs: { model: row === undefined ? state.signedOut : textIn(row.name, lang) || state.signedOut, provider: row === undefined ? (state.signedOut.split("/")[0] ?? state.signedOut) : textIn(row.providerName, lang) || row.provider } };
   }
+  // The Windows sandbox for bots' commands (the guide's Windows step, Settings): where it stands, and the person's press on its button.
+  if (name === "welcome.sandbox") return client.request("sandbox.state", {});
+  if (name === "welcome.sandboxSetup") return client.request("sandbox.setup", {});
   if (name === "welcome.models") return { models: await signedInModels(client, deps.lang()) };
   if (name === "welcome.relay") {
     const relay = await client.request<Record<string, unknown>>("device.relay.get", {});

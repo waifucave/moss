@@ -2,10 +2,10 @@ import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld,
 import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun-install";
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, mkdirSync, realpathSync } from "node:fs";
-import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, splitTag, sdkLocalMcpServers, installMossProcessIdentity, loginEnable, loginDisable, loginRemove, loginStatus, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, type LoginSpec, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE } from "@waifucave/moss-core";
+import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, splitTag, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, runErase, dropMossOsItems, openMossSecretStore, keychainService, tombstoneProblem } from "@waifucave/moss-core";
 import type { CredentialRow, SecretStore, Settings } from "@waifucave/moss-core";
 import { METHODS, type ApprovalPolicy, type Task } from "@waifucave/moss-protocol";
 import { POLICY_ORDER } from "./tui/policy-order";
@@ -1536,6 +1536,24 @@ async function stopRunningDaemon(spec: LoginSpec): Promise<string> {
  *  installer invokes the installed binary, and passes the app's path with `--app` so the daemon can
  *  start the app (spec §3.1). `disable` turns off only the login trigger: the running pair keeps
  *  running and either side can still start the other. `remove` is for an uninstaller. */
+/** `moss account|session|bot delete` (delete-cli.ts): typed DELETE in the person's terminal, then the engine's method. */
+async function runPersonDelete(argv: readonly string[]): Promise<number> {
+  const { runDelete } = await import("./delete-cli");
+  if (!(await endpointAnswers(socketPath()))) { console.error("MOSS isn't running on this computer: start it, then try again"); return 1; }
+  const c = await connect("cli-delete");
+  const lines = (async function* () { for await (const l of console) yield l; })();
+  try {
+    return await runDelete(argv, {
+      request: (method, params) => c.request(method, params),
+      interactive: process.stdin.isTTY === true,
+      readLine: async () => { const n = await lines.next(); return n.done ? null : String(n.value); },
+      out: (l) => console.log(l), err: (l) => console.error(l),
+    });
+  } finally {
+    c.close();
+  }
+}
+
 async function runAutostartCommand(sub: string | undefined, rest: readonly string[] = []): Promise<void> {
   // A test-marked build (scripts/test-build.ts) never registers a login item or starts anything through the OS.
   if (typeof __MOSS_TEST_BUILD__ === "string") { console.error(TEST_BUILD_NO_OS_START); process.exitCode = 1; return; }
@@ -1548,7 +1566,11 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
   const base = currentLoginSpec(app);
   // Windows: the task and its logon trigger name this user by SID.
   const winUser = base.os === "win32" ? await windowsUserSid(bunRunner) : undefined;
-  const spec: LoginSpec = winUser ? { ...base, winUser } : base;
+  const withUser: LoginSpec = winUser ? { ...base, winUser } : base;
+  // Windows and Linux: the host's on-demand task or unit runs the host executable the apps' records name (host-exe.ts's one rule);
+  // written again by every enable and disable, so an upgrade or another install moves it.
+  const hostBin = (sub === "enable" || sub === "disable") && isDefaultMossHome(withUser.home, withUser.profile) ? hostExecutable(withUser.home, withUser.os) : undefined;
+  const spec: LoginSpec = hostBin ? { ...withUser, host: { bin: hostBin.bin } } : withUser;
   // One login unit per profile, serving the profile's default home: a unit for another home would
   // take over the profile's label.
   if (sub !== "status" && sub !== undefined && !isDefaultMossHome(spec.home, spec.profile)) {
@@ -1656,6 +1678,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     userStatusArgs,
     installedPool,
     parseSrtStatus,
+    filtersAsExpected,
+    filtersUnreadFromHere,
+    statusText,
     setupExitMessage,
     NET_SESSION_PROBE,
     currentUserSid,
@@ -1685,11 +1710,13 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     minimalChildEnv,
     deleteProfileArgs,
     registerResetTaskArgs,
-    unregisterResetTaskArgs,
-    endAccountProcessesArgs,
+    endResetTask,
+    TASKLIST_ARGS,
+    accountPids,
     endAccountUntilGone,
     netUserState,
     SRT_SESSIONS_RUNNING_EXIT,
+    retryWhileBusy,
     PROFILE_IN_USE_EXIT,
     remakeProfileArgs,
     poolStateDir,
@@ -1698,10 +1725,12 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
     poolDirAclArgs,
     poolFileAclArgs,
     createWindowsLockStore,
+    WINFSP_BLOCK, winfspCliStep, ensureWinFsp, winfspSetupLine, winfspStatus,
+    dcomEditArgs, settleDcomEdit, dcomStatePath, dcomProbeArgs, dcomQueryArgs, dcomProblem, parseRegValue, regBinary, registerReapTaskArgs, reapTaskName, reapFile, reapedFile, reapConfirmed, psEncodedArgs, DCOM_SPECS, DCOM_OLE_KEY, DCOM_POLICY_KEY,
   } = await import("@waifucave/moss-core");
   /** A profile generation: what the reset writes each time it remakes a principal's profile (`isFreshGeneration`). */
   const newGeneration = async () => (await import("node:crypto")).randomBytes(16).toString("hex");
-  const usage = "usage: moss-core sandbox setup [--force]|remove|forget|reset|status [--json]";
+  const usage = "usage: moss-core sandbox setup [--force]|first-run --owner <SID>|remove|forget|reset|reap|status [--json]";
   if (process.platform !== "win32") {
     console.error("sandbox setup runs on Windows only");
     process.exitCode = 1;
@@ -1713,24 +1742,43 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
   const targetSid = installerTargetSid();
   const arch = srtWinArch();
   const childEnv = minimalChildEnv();
-  const run = async (argv: readonly string[]): Promise<{ code: number; out: string }> => {
+  /** Lane WS8: the most a child of `remove` or `status` may take, the code it then answers, and the most `remove` takes
+   *  before it stops between accounts (each step is idempotent: running it again goes on from there). */
+  const SANDBOX_STEP_TIMEOUT_MS = 120_000;
+  const SANDBOX_CHILD_TIMED_OUT = 124;
+  const SANDBOX_REMOVE_DEADLINE_MS = 10 * 60_000;
+  // `timeoutMs` (lane WS8; `remove` and `status`, run 45450396166: one PowerShell child of `status` never returned and
+  // `remove`'s second round still ran after 7 minutes): past it the child and everything it started are ended
+  // (`taskkill /T /F`), and the call answers `SANDBOX_CHILD_TIMED_OUT` saying so, so neither ever waits for ever.
+  const run = async (argv: readonly string[], timeoutMs?: number): Promise<{ code: number; out: string }> => {
     try {
       const proc = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, env: childEnv });
+      let timedOut = false;
+      const timer = timeoutMs === undefined ? null : setTimeout(() => {
+        timedOut = true;
+        try { Bun.spawnSync(["taskkill", "/T", "/F", "/PID", String(proc.pid)], { stdout: "ignore", stderr: "ignore", windowsHide: true, env: childEnv }); } catch { /* gone */ }
+        try { proc.kill(); } catch { /* gone */ }
+      }, timeoutMs);
       const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
-      return { code: await proc.exited, out: out + err };
+      const code = await proc.exited;
+      if (timer !== null) clearTimeout(timer);
+      if (timedOut) return { code: SANDBOX_CHILD_TIMED_OUT, out: `${out}${err}\n(${(argv[0] ?? "").split(/[\\/]/).pop()} didn't finish in ${timeoutMs! / 1000} s and was ended)` };
+      return { code, out: out + err };
     } catch (e) {
       return { code: 1, out: (e as Error).message };
     }
   };
+  /** A child of `remove` or `status`, ended past `SANDBOX_STEP_TIMEOUT_MS`. */
+  const runT = (argv: readonly string[]) => run(argv, SANDBOX_STEP_TIMEOUT_MS);
   // A known folder without environment variables (should-fix).
   const knownFolder = async (kind: "System" | "CommonStartup" | "CommonApplicationData"): Promise<string | null> => {
-    const r = await run([...knownFolderArgs(kind)]);
+    const r = await runT([...knownFolderArgs(kind)]);
     const v = r.out.trim();
     return r.code === 0 && v !== "" ? v : null;
   };
   // A pool member's live SID, from `srt-win user status --user`.
   const memberSid = async (launcherPath: string, principal: string): Promise<{ exists: boolean; sid: string | null }> => {
-    const r = await run([...userStatusArgs(launcherPath, principal)]);
+    const r = await runT([...userStatusArgs(launcherPath, principal)]);
     if (r.code !== 0) return { exists: false, sid: null };
     try {
       const u = (JSON.parse(r.out) as { user?: { exists?: unknown; user?: { exists?: unknown; sid?: unknown }; sid?: unknown } }).user;
@@ -1744,7 +1792,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
   };
   // A principal's profile root by SID, or null when it cannot be resolved.
   const memberProfile = async (principalSid: string): Promise<string | null> => {
-    const reg = await run([...profileQueryArgs(principalSid)]);
+    const reg = await runT([...profileQueryArgs(principalSid)]);
     if (reg.code !== 0) return null;
     return parseProfileImagePath(reg.out);
   };
@@ -1759,13 +1807,17 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       // setup and remove run from the installer's protected copy (Addendum 8): the per-user install
       // folder is user-writable, so running from there could launch a swapped binary (TOCTOU).
       if (!fromProtected || targetSid === null) {
-        console.error("sandbox setup runs from the protected copy %ProgramFiles%\\MOSS Sandbox\\<your SID>\\moss-core.exe (lane M's installer puts it there)");
+        console.error("sandbox setup runs from the protected copy %ProgramFiles%\\MOSS Sandbox\\<your SID>\\moss-core.exe (`moss-core sandbox first-run`, which the app's setup button runs, puts it there)");
         process.exitCode = 1;
         return;
       }
       const ownerSid = targetSid;
       const pool = installedPool(ownerSid);
       const launcher = srtWinPath();
+      // Where setup's time goes, one line per phase (seconds since the last).
+      const setupStarted = Date.now();
+      let phaseAt = setupStarted;
+      const phase = (name: string): void => { const now = Date.now(); console.log(`sandbox setup: phase ${name}: ${((now - phaseAt) / 1000).toFixed(1)} s`); phaseAt = now; };
       const problem = launcherProblem(launcher, arch);
       if (problem !== null) {
         console.error(`sandbox setup refused: ${problem}`);
@@ -1778,6 +1830,16 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         process.exitCode = 1;
         return;
       }
+      // A group policy COM value overrides the local one and is never edited: refuse at once, before any account is made.
+      for (const spec of DCOM_SPECS) {
+        const pol = await run([...dcomQueryArgs(DCOM_POLICY_KEY, spec.name)]);
+        if (pol.code === 0 && parseRegValue(pol.out, spec.name) !== null) {
+          console.error(`sandbox setup refused: a group policy value ${spec.name} is in force and overrides the COM block MOSS needs; MOSS does not edit a policy value. Ask whoever manages this computer's policy to remove it.`);
+          process.exitCode = 1;
+          return;
+        }
+      }
+      phase("group policy check");
       // Cross-owner force is refused: another user's install is theirs to remove (ruling 3).
       const { readFile, writeFile, mkdir } = await import("node:fs/promises");
       const { dirname, join } = await import("node:path");
@@ -1794,6 +1856,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           return;
         }
       }
+      phase("secure the markers folder");
       const markerFile = installMarkerPath(programData, ownerSid);
       const existing = await readFile(markerFile, "utf8").then((t) => parseInstallMarker(t), () => null);
       const gate = markerAllowsSetup(existing, ownerSid);
@@ -1828,7 +1891,11 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         const { principal, sublayer } = slot;
         const fail = (msg: string) => { console.error(`sandbox setup: ${principal}: ${msg}`); process.exitCode = 1; failed = true; };
         // The escape account gets the network but the cloud metadata address (srt-win patch 0003, `escapeMember`).
-        const { code, out } = await run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true }), ...(force ? ["--force"] : [])]);
+        // A command that ended seconds ago still has its stamps on the account until its reset (20-30 s): srt-win answers busy (22/24)
+        // and setup waits for it (up to five minutes: a reset is slow on a busy machine).
+        const { result: { code, out } } = await retryWhileBusy(
+          () => run([...setupArgs(launcher, sublayer, principal, ownerSid, { networkOpen: slot.network === true, allowLoopback: slot.network !== true }), ...(force ? ["--force"] : [])]),
+          { say: (line) => console.error(`sandbox setup: ${principal}: ${line}`) });
         const message = setupExitMessage(code);
         if (message !== null) { fail(`${message}${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}`); break; }
         // Finish the profile work in the same call (brief item 5): stamp the owner SID, warm up
@@ -1839,10 +1906,16 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // makes a fresh one: the pool starts with every principal remade and unused (its generation, below).
         const before = await memberSid(launcher, principal);
         if (before.sid !== null) {
-          const gone = await run([...deleteProfileArgs(before.sid)]);
+          // A command of an earlier run on this account may still be ending, or its reset be taking the profile down: the delete is asked again
+          // for up to two minutes (said once) before the account is given up on.
+          let gone = await run([...deleteProfileArgs(before.sid)]);
+          if (gone.code !== 0) {
+            console.error(`sandbox setup: ${principal}: its old profile is in use; waiting for it (up to two minutes)`);
+            for (const until = Date.now() + 120_000; gone.code !== 0 && Date.now() < until; ) { await new Promise((r) => setTimeout(r, 3_000)); gone = await run([...deleteProfileArgs(before.sid)]); }
+          }
           if (gone.code !== 0) { fail(`its old profile couldn't be deleted (exit ${gone.code}); a command may be running as it`); break; }
         }
-        const warm = await run([...warmUpArgs({ launcher, systemRoot, user: principal })]);
+        const warm = await run([...warmUpArgs({ launcher, systemRoot, user: principal, allowLoopback: slot.network !== true })]);
         if (warm.code !== 0) { fail(`the first logon failed (exit ${warm.code})${warm.out.trim() ? `\n${warm.out.trim().slice(0, 2000)}` : ""}`); break; }
         const { sid: principalSid } = await memberSid(launcher, principal);
         if (principalSid === null) { fail("the principal's SID isn't reported; set up again"); break; }
@@ -1862,6 +1935,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         }
         if (failed) break;
         members.push({ principal, principalSid, sublayer, ...(slot.network === true ? { network: true } : {}) });
+        phase(`account ${principal}`);
       }
       if (failed) return;
       // The pool's state (`poolStateDir`): administrators' folder, the owner may only read it and read or write the
@@ -1873,6 +1947,23 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         const r = await run([...claim]);
         if (r.code !== 0) { console.error(`sandbox setup: cannot secure ${dir} (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 500)}` : ""}`); process.exitCode = 1; return; }
       }
+      phase("pool state folder");
+      // `<principal>.reap`: the cutoff a command's end writes before it starts the reap task (processes of the account older than it are
+      // ended by SYSTEM), the owner's to write like `.used`.
+      for (const m of members) {
+        const rf = reapFile(poolDir, m.principal);
+        try { await writeFile(rf, "", { flag: "a" }); } catch (e) { console.error(`sandbox setup: ${rf} can't be written (${(e as Error).message})`); process.exitCode = 1; return; }
+        const r = await run([...poolFileAclArgs(rf, ownerSid, true)]);
+        if (r.code !== 0) { console.error(`sandbox setup: ${rf} can't be opened to its owner (exit ${r.code})`); process.exitCode = 1; return; }
+        // `<principal>.reaped`: the word the SYSTEM task writes when no process of the account remains. Made HERE with the owner's read: the
+        // folder's own list is not inherited, so a file the task made fresh would be unreadable to the daemon (run 46584212304: every reap
+        // timed out at 20 s). The task overwrites it in place, which keeps this list.
+        const df = reapedFile(poolDir, m.principal);
+        try { await writeFile(df, "", { flag: "a" }); } catch (e) { console.error(`sandbox setup: ${df} can't be written (${(e as Error).message})`); process.exitCode = 1; return; }
+        const r2 = await run([...poolFileAclArgs(df, ownerSid, false)]);
+        if (r2.code !== 0) { console.error(`sandbox setup: ${df} can't be opened to its owner (exit ${r2.code})`); process.exitCode = 1; return; }
+      }
+      phase("reap and word files");
       for (const m of members) {
         const files = poolStateFiles(poolDir, m.principal);
         try {
@@ -1885,9 +1976,10 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           if (r.code !== 0) { console.error(`sandbox setup: ${file} can't be opened to its owner (exit ${r.code})`); process.exitCode = 1; return; }
         }
       }
-      // Record this install for the next setup/remove (ruling 3): owner plus every pool member.
+      phase("lock, used and generation files");
+      // Record this install for the next setup/remove (ruling 3): owner plus every pool member. `ports`: this setup gave the pool its local ports (loopback open).
       await mkdir(dirname(markerFile), { recursive: true });
-      await writeFile(markerFile, formatInstallMarker({ version: 2, ownerSid, members }), "utf8");
+      await writeFile(markerFile, formatInstallMarker({ version: 2, ownerSid, members, ports: true }), "utf8");
       // The markers folder is administrators' alone (claimed above); the owner's daemon reads its own marker, never
       // writes it: read for the owner on this one file (lane WS: a standard user's daemon was refused for want of it).
       const readable = await run(["icacls", markerFile, "/grant", `*${ownerSid}:R`]);
@@ -1904,18 +1996,85 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         process.exitCode = 1;
         return;
       }
+      phase("marker, reset task");
+      // The COM block's edit is a PowerShell of its own (~12 s to start): begun now, beside the reap task's registration (another ~14 s), and
+      // awaited below, so the two cold starts overlap. The probe after it needs the block in place, and the reap round needs the task.
+      const statePath = dcomStatePath(poolDir);
+      const prior = await readFile(statePath, "utf8").then((t) => JSON.parse(t) as import("@waifucave/moss-core").DcomState, () => null);
+      const addedPending = run([...dcomEditArgs("add", prior)]);
+      // The edit is a child that writes HKLM whenever it gets there: whatever setup does next, it is awaited, and the moment it has succeeded its
+      // record (dcom.json) is written, so a setup that stops early never leaves our deny in the machine's value without a record `remove` can use.
+      let edited: ReturnType<typeof settleDcomEdit> | null = null;
+      const settleEdit = () => (edited ??= settleDcomEdit(addedPending, async (state) => {
+        try {
+          await writeFile(statePath, JSON.stringify(state), "utf8");
+          await run(["icacls", statePath, "/grant", `*${ownerSid}:R`]);
+        } catch (e) { console.error(`sandbox setup: the COM block's record can't be written (${(e as Error).message}); run remove, then set up again`); process.exitCode = 1; }
+      }));
+      const reapTask = await run([...registerReapTaskArgs({ exe: process.execPath, ownerSid })]);
+      if (reapTask.code !== 0) {
+        await settleEdit();
+        console.error(`sandbox setup: registering the reap task failed (exit ${reapTask.code})${reapTask.out.trim() ? `\n${reapTask.out.trim().slice(0, 2000)}` : ""}`);
+        process.exitCode = 1;
+        return;
+      }
+      // One reap round, asked for and answered, before setup reports success: a reap that can never confirm (the task missing or disabled, its
+      // word file unreadable) would cost 20 s a command and then leave every account out of the pool.
+      {
+        const fsSync = await import("node:fs");
+        const t0 = Date.now();
+        const answered = await reapConfirmed({
+          ownerSid, leasesDir: poolDir,
+          exec: async (argv) => ({ code: (await run(argv)).code }),
+          readFile: (f) => { try { return fsSync.readFileSync(f, "utf8"); } catch { return null; } },
+          writeFile: (f, t) => { try { fsSync.writeFileSync(f, t); return true; } catch { return false; } },
+        }, members[0]!.principal, 90_000);
+        if (!answered) { await settleEdit(); console.error("sandbox setup: the reap task did not answer its first request; Bash stays off until it does (is the \"MOSS Sandbox Reap\" task disabled?)"); process.exitCode = 1; return; }
+        console.log(`sandbox setup: the reap task answered its first request in ${Date.now() - t0} ms`);
+      }
+      phase("reap task registration and its first answer");
+      // The COM block (`win-dcom.ts`): a DENY for the sandbox group, first, in the machine's launch and access restrictions, so a sandbox
+      // account can't start or call a COM server outside its job. Then the probe: a pool account tries to start one and must be refused.
+      const { added, edit } = await settleEdit();
+      if (added.code !== 0 || !edit.ok || edit.state === undefined) {
+        console.error(`sandbox setup: the COM block couldn't be put in place (${edit.reason ?? `exit ${added.code}`}); Bash stays off until it is${added.code !== 0 && !edit.reason ? `\n${added.out.trim().slice(0, 1500)}` : ""}`);
+        process.exitCode = 1;
+        return;
+      }
+      phase("COM block edit");
+      const probeUser = members.find((m) => m.network !== true)!.principal;
+      const probe = await run([...dcomProbeArgs({ launcher, systemRoot, user: probeUser, allowLoopback: true })]);
+      const probed: import("@waifucave/moss-core").DcomState["probe"] = /\bREFUSED\b/.test(probe.out) ? "refused" : /\bACTIVATED\b/.test(probe.out) ? "activated" : "not-run";
+      phase("COM probe");
+      const dcomState = { ...edit.state, probe: probed };
+      await writeFile(statePath, JSON.stringify(dcomState), "utf8");
+      const stateReadable = await run(["icacls", statePath, "/grant", `*${ownerSid}:R`]);
+      if (stateReadable.code !== 0) { console.error(`sandbox setup: the COM block's record can't be made readable to its owner (exit ${stateReadable.code})`); process.exitCode = 1; return; }
+      console.log(`sandbox setup: COM block in place; the attempt to start a COM server as the pool account ${probeUser} (whose token carries the sandbox group the deny names): ${probed}`);
+      console.log(`sandbox setup: total ${((Date.now() - setupStarted) / 1000).toFixed(1)} s`);
+      if (probed !== "refused") {
+        console.error(`sandbox setup: the COM block did not stop a pool account from starting a COM server (${probed}; ${probe.out.trim().slice(0, 600)}); Bash stays off until it does`);
+        process.exitCode = 1;
+        return;
+      }
+      // WinFsp's block (win-winfsp.ts): off until the Windows mount is wired.
+      if (WINFSP_BLOCK) { const w = await winfspCliStep("add", { run, poolDir: poolStateDir(programData, ownerSid), ownerSid, systemRoot }); console.log(`sandbox setup: ${w.message}`); }
+      // WinFsp for live folders (mount/winfsp-setup.ts): installed when absent or older, never failing setup.
+      console.log(`sandbox setup: ${winfspSetupLine(await ensureWinFsp({ run, logPath: join(poolStateDir(programData, ownerSid), "winfsp-install.log") }))}`);
       console.log("Bash is set up under MOSS's fence");
       return;
     }
+    // The elevated step of the app's setup button (fence/win-first-run.ts): the protected copy, then its `setup`.
+    case "first-run": process.exitCode = await (await import("./sandbox-first-run")).runSandboxFirstRun(rest); return;
     case "remove": {
-      const elevated = (await run([...NET_SESSION_PROBE])).code === 0;
+      const elevated = (await runT([...NET_SESSION_PROBE])).code === 0;
       if (!elevated) {
         console.error("sandbox remove needs elevation; run it as administrator");
         process.exitCode = SANDBOX_EXIT.NOT_ELEVATED;
         return;
       }
       if (!fromProtected || targetSid === null) {
-        console.error("sandbox remove runs from the protected copy %ProgramFiles%\\MOSS Sandbox\\<your SID>\\moss-core.exe (lane M's installer puts it there)");
+        console.error("sandbox remove runs from the protected copy %ProgramFiles%\\MOSS Sandbox\\<your SID>\\moss-core.exe (`moss-core sandbox first-run`, which the app's setup button runs, puts it there)");
         process.exitCode = 1;
         return;
       }
@@ -1929,7 +2088,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // Refuse only if something is actually installed: probe every pool member.
         let anyPresent = false;
         for (const slot of pool) {
-          if ((await run(["net", "user", slot.principal])).code === 0) { anyPresent = true; break; }
+          if ((await runT(["net", "user", slot.principal])).code === 0) { anyPresent = true; break; }
         }
         if (!anyPresent) {
           console.log("Bash's fence is removed");
@@ -1958,7 +2117,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           process.exitCode = 1;
           return;
         }
-        const ownerReg = await run([...profileQueryArgs(ownerSid)]);
+        const ownerReg = await runT([...profileQueryArgs(ownerSid)]);
         const realUserProfile = ownerReg.code === 0 ? parseProfileImagePath(ownerReg.out) : null;
         const commonStartup = await knownFolder("CommonStartup");
         let failed = false;
@@ -1968,11 +2127,43 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // starts; a run already going is waited for member by member under the lock the reset takes (`<p>.lock`),
         // and the reset remakes no account that is gone (`sandbox reset`); what a late rebuild still left is swept
         // after the loop.
-        const task = await run([...unregisterResetTaskArgs(ownerSid)]);
+        // Ended first, then unregistered (lane WS8): a remake already running is stopped, not waited out under the
+        // accounts' locks below.
+        const removeStarted = Date.now();
+        const task = await endResetTask(runT, ownerSid);
         if (task.code !== 0) {
-          console.error(`sandbox remove: the reset task couldn't be unregistered (exit ${task.code})${task.out.trim() ? `\n${task.out.trim().slice(0, 2000)}` : ""}`);
+          console.error(`sandbox remove: the reset task couldn't be ended and unregistered${task.out.trim() ? `\n${task.out.trim().slice(0, 2000)}` : ""}`);
           process.exitCode = 1;
           return;
+        }
+        // WinFsp's block (win-winfsp.ts; off until the Windows mount is wired): put back while the group and its record still exist.
+        if (WINFSP_BLOCK) {
+          const w = await winfspCliStep("remove", { run, poolDir: poolStateDir(programData, ownerSid), ownerSid, systemRoot: process.env.SystemRoot ?? "C:\\Windows" });
+          if (!w.ok) { console.error(`sandbox remove: ${w.message}; nothing else was removed`); process.exitCode = 1; return; }
+          console.error(`sandbox remove: ${w.message}`);
+        }
+        // The COM block (setup's, win-dcom.ts): exactly our entry comes out of the machine's launch restriction, the value put back as it was
+        // before setup (or deleted when there was none), while the pool's record of it (dcom.json) still exists; then the reap task. A block
+        // that can't be taken out stops the remove here: nothing else is removed, run it again.
+        {
+          const { readFile: readState } = await import("node:fs/promises");
+          const comState = await readState(dcomStatePath(poolStateDir(programData, ownerSid)), "utf8").then((t) => JSON.parse(t) as import("@waifucave/moss-core").DcomState, () => null);
+          const out = await runT([...dcomEditArgs("remove", comState)]);
+          let ok = false;
+          let why = `exit ${out.code}`;
+          try {
+            const j = JSON.parse(out.out.trim().split(/\r?\n/).filter((l) => l.startsWith("{")).pop() ?? "{}") as { ok?: boolean; reason?: string };
+            ok = out.code === 0 && j.ok === true;
+            if (j.reason !== undefined) why = j.reason;
+          } catch { /* not JSON: refused below */ }
+          if (!ok) {
+            console.error(`sandbox remove: the COM block couldn't be taken out of the machine's launch restriction (${why}); nothing else was removed, run it again`);
+            process.exitCode = 1;
+            return;
+          }
+          console.error("sandbox remove: the COM block is out of the machine's launch restriction");
+          const reap = await endResetTask(runT, ownerSid, reapTaskName(ownerSid));
+          if (reap.code !== 0) { console.error(`sandbox remove: the reap task couldn't be ended and unregistered${reap.out.trim() ? `\n${reap.out.trim().slice(0, 1000)}` : ""}`); process.exitCode = 1; return; }
         }
         // The install marker next (the WS4 reviewer's item 3): a running daemon reads it at every command, so from here
         // on it leases no account (it refuses every command, "set up Bash"), and no account is leased after it is
@@ -1997,7 +2188,7 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
          *  between its scan and its kill), so it is run again, up to three times a second apart; any other failure
          *  counts as not ended too. False: a process of the account still lives, and the account is not removed. */
         const endAccount = (principal: string): Promise<boolean> =>
-          endAccountUntilGone(run, principal, { sleep: (ms) => Bun.sleep(ms), say: (l) => console.error(`sandbox remove: ${l}`) });
+          endAccountUntilGone(runT, principal, { sleep: (ms) => Bun.sleep(ms), say: (l) => console.error(`sandbox remove: ${l}`) });
         /** Under the account's lock nothing starts as it (the daemon and the reset both take that lock first, and the marker
          *  is gone), so the processes ended and checked HERE, right before the uninstall, stay ended: a process that still
          *  lives refuses the member as a lock held for 3 minutes does. */
@@ -2017,32 +2208,47 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         // srt-win refuses to uninstall ANY member while a sandbox session of this machine is live (exit 22, "Nothing was
         // changed": a daemon's command holds grants), so every pool account's commands are ended before the first
         // member is removed, not only that member's (`endAll`).
+        // One look at the process list for every account, one kill (lane WS8: native `tasklist` and `taskkill`, where a
+        // PowerShell per account per try had made this the slow part).
         const endAll = async () => {
-          for (const slot of pool) {
-            const ended = await run([...endAccountProcessesArgs(slot.principal)]);
-            console.error(`sandbox remove: ${slot.principal}: ${ended.code === 0 ? "" : "its processes couldn't all be ended: "}${ended.out.trim().slice(0, 300)}`);
-          }
+          const list = await runT(TASKLIST_ARGS);
+          if (list.code !== 0) { console.error(`sandbox remove: the process list couldn't be read (exit ${list.code}); each account is checked on its own below`); return; }
+          const pids = pool.flatMap((slot) => accountPids(list.out, slot.principal));
+          if (pids.length > 0) await runT(["taskkill", "/F", ...pids.flatMap((p) => ["/PID", String(p)])]);
+          for (const slot of pool) console.error(`sandbox remove: ${slot.principal}: ended ${accountPids(list.out, slot.principal).length}`);
         };
         await endAll();
         const sids: string[] = [];
         for (const slot of pool) {
           const { principal, sublayer } = slot;
+          // A bound on the whole (lane WS8): past it remove stops where it is and says so, rather than keep a person
+          // waiting; what is left is removed by running it again (each step below is idempotent).
+          if (Date.now() - removeStarted > SANDBOX_REMOVE_DEADLINE_MS) { fail(`it has taken more than ${SANDBOX_REMOVE_DEADLINE_MS / 60_000} minutes and stopped before ${principal}; run it again (or restart Windows first)`); break; }
+          const memberStarted = Date.now();
+          // Each step's time (lane WS9: the first round's time moved from 36 to 213 s between runs; this says where it goes).
+          const steps: string[] = [];
+          let stepAt = Date.now();
+          const step = (name: string) => { const now = Date.now(); steps.push(`${name} ${((now - stepAt) / 1000).toFixed(1)}`); stepAt = now; };
           const { exists: principalExists, sid: liveSid } = await memberSid(launcher, principal);
           const principalSid = liveSid ?? marker?.members.find((m) => m.principal === principal)?.principalSid ?? null;
           if (principalExists) {
-            const desc = await run([...getDescriptionArgs(principal)]);
+            const desc = await runT([...getDescriptionArgs(principal)]);
             if (!(desc.code === 0 && descriptionMatches(desc.out, ownerSid))) {
               fail(`${principal} belongs to another user`); break;
             }
           }
           if (principalSid !== null) sids.push(principalSid);
+          step("look");
           // Held while this member is removed: a reset remaking it finishes first, and none starts on it meanwhile.
-          const held = await memberLock(principal);
+          // An account that is gone runs nothing and is remade by no reset: nothing to end or wait for.
+          const held = principalExists ? await memberLock(principal) : "free";
+          step("lock");
           if (held === "held") { fail(`${principal} is still in use (a command of MOSS's or the profile reset after 3 minutes, or a process of the account that couldn't be ended); stop MOSS (or restart Windows) and run remove again`); break; }
           const guard = held === "free" ? null : held;
           try {
           // The profile for the reset below, resolved before the uninstall.
           const profileRoot = principalSid !== null ? await memberProfile(principalSid) : null;
+          step("profile path");
           // Full remove (principal + filters) for this member.
           // A session still ending (its daemon revokes its grants only when its broker has returned) makes srt-win
           // refuse with exit 22 and change nothing: every account's commands are ended again and the uninstall tried
@@ -2050,52 +2256,63 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           // The wait stays inside this member's lock: let go, a reset still running from before the task was
           // unregistered could take the account and start a process as it, which would have to be ended again; the
           // marker is gone, so no daemon can lease it either way. Before each try this account is checked once more.
-          let { code, out } = await run([...removeArgs(launcher, sublayer, principal)]);
+          let { code, out } = await runT([...removeArgs(launcher, sublayer, principal)]);
+          let retries = 0;
           for (let i = 0; code === SRT_SESSIONS_RUNNING_EXIT && i < 12; i++) {
+            retries++;
             await endAll();
             await Bun.sleep(5_000);
             if (!(await endAccount(principal))) break;
-            ({ code, out } = await run([...removeArgs(launcher, sublayer, principal)]));
+            ({ code, out } = await runT([...removeArgs(launcher, sublayer, principal)]));
           }
+          step(retries === 0 ? "srt-win uninstall" : `srt-win uninstall (${retries} retries)`);
           if (code !== 0) {
-            fail(`${principal}: remove failed (exit ${code})${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}`); break;
+            // Ended at its bound (lane WS8, the reviewer's nit): srt-win may have taken part of the account (its filters, or
+            // the principal) and not the rest; running remove again finishes it (each step skips what is gone).
+            const cut = code === SANDBOX_CHILD_TIMED_OUT ? "\nsrt-win was ended at its time limit, so this account's removal may be half done; run `moss-core sandbox remove` again to finish it." : "";
+            fail(`${principal}: remove failed (exit ${code})${out.trim() ? `\n${out.trim().slice(0, 2000)}` : ""}${cut}`); break;
           }
           // Undo what setup did outside srt-win (best effort: the uninstall already took the account).
           // A temporary profile is shared and keyless: never delete it or its (absent) key.
           if (profileRoot !== null && principalSid !== null && !isTemporaryProfile(profileRoot)) {
             // The profile as Windows deletes one (hive, ProfileList key and folder; its junctions never followed).
-            const gone = await run([...deleteProfileArgs(principalSid)]);
+            const gone = await runT([...deleteProfileArgs(principalSid)]);
+            step(gone.code === 0 ? "profile delete" : "profile delete (failed)");
             if (gone.code !== 0) {
-              await run(["reg", "unload", `HKU\\${principalSid}`]);
-              await run(["reg", "delete", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${principalSid}`, "/f"]);
-              await run([...removeDirArgs(profileRoot)]);
+              await runT(["reg", "unload", `HKU\\${principalSid}`]);
+              await runT(["reg", "delete", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${principalSid}`, "/f"]);
+              await runT([...removeDirArgs(profileRoot)]);
+              step("profile by hand");
             }
             if (realUserProfile !== null && commonStartup !== null) {
               const startups = startupFolders({ profileRoot, realUserProfile, commonStartup });
-              for (const path of startups) await run([...icaclsRemoveDenyArgs(path, principalSid)]);
+              for (const path of startups) await runT([...icaclsRemoveDenyArgs(path, principalSid)]);
+              step("startup folders");
             }
           }
           } finally { guard?.release(); }
+          console.error(`sandbox remove: ${principal}: removed in ${((Date.now() - memberStarted) / 1000).toFixed(1)} s (${steps.join(", ")} s)`);
         }
         if (failed) return;
         // The sweep: a profile a rebuild made for a member after its account went (its ProfileList entry and folder,
         // never a temporary profile) is deleted, so remove leaves nothing of a sandbox account behind.
         for (const sid of sids) {
           const root = await memberProfile(sid);
-          const listed = (await run(["reg", "query", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`])).code === 0;
+          const listed = (await runT(["reg", "query", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`])).code === 0;
           if (root === null && !listed) continue;
           if (root !== null && isTemporaryProfile(root)) continue;
-          const gone = await run([...deleteProfileArgs(sid)]);
+          const gone = await runT([...deleteProfileArgs(sid)]);
           if (gone.code !== 0) {
-            await run(["reg", "unload", `HKU\\${sid}`]);
-            await run(["reg", "delete", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`, "/f"]);
-            if (root !== null) await run([...removeDirArgs(root)]);
+            await runT(["reg", "unload", `HKU\\${sid}`]);
+            await runT(["reg", "delete", `HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\ProfileList\\${sid}`, "/f"]);
+            if (root !== null) await runT([...removeDirArgs(root)]);
           }
           console.error(`sandbox remove: swept a profile left for ${sid} by a late rebuild`);
         }
         await unlink(markerFile).catch(() => {});
         // The pool's state goes with it (its folder is administrators', made by setup).
         await (await import("node:fs/promises")).rm(poolStateDir(programData, ownerSid), { recursive: true, force: true }).catch(() => {});
+        console.error(`sandbox remove: done in ${((Date.now() - removeStarted) / 1000).toFixed(1)} s`);
         console.log("Bash's fence is removed");
         return;
       }
@@ -2187,6 +2404,9 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
             const state = netUserState(acct.code, acct.out);
             if (state === "gone") { say(`${m.principal}: no such account, left`); continue; }
             if (state === "unknown") { say(`${m.principal}: the account couldn't be checked (net user exit ${acct.code}), left for the next pass`); continue; }
+            // No process of this account remains before its profile is remade and a new generation written (a COM server a command started
+            // outside its job would otherwise carry into the next session): ended here, and checked.
+            if (!(await endAccountUntilGone(run, m.principal, { say }))) { failed++; say(`${m.principal}: a process of it still runs, the account is not handed over`); continue; }
             const r = await run([...remakeProfileArgs(m.principalSid, m.principal)]);
             if (r.code === PROFILE_IN_USE_EXIT) { say(`${m.principal}: its profile is still loaded, left for the next pass`); continue; }
             if (r.code !== 0) { failed++; say(`${m.principal}: its profile couldn't be remade (exit ${r.code})${r.out.trim() ? `\n${r.out.trim().slice(0, 1000)}` : ""}`); continue; }
@@ -2200,15 +2420,83 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
       process.exitCode = failed === 0 ? SANDBOX_EXIT.OK : SANDBOX_EXIT.FAILED;
       await keepLog(); return;
     }
+    case "reap": {
+      // The SYSTEM task, ON DEMAND ONLY (`registerReapTaskArgs`: no trigger, nothing runs it while no engine does): the engine asks for it at its start,
+      // before its first command, for every account (`reapAllConfirmed`), and setup asks once. The engine does NOT ask at a command's end (the account's reset ends
+      // its processes then); a build that binds an account across commands must wire `reapConfirmed` at a bound command's end, before `restoreStanding`. It ends what a
+      // command left running outside its job (a COM server started through the COM service). An account NO command holds (its `.lock` is
+      // free, and held by this task while it works, so none starts meanwhile) loses every process; an account kept bound between commands
+      // (its lock held) loses only those created before the cutoff its last command wrote (`<principal>.reap`, epoch ms). Containment is the
+      // COM block's job; this is the clean-up.
+      const started = Date.now();
+      const startupMs = Math.round(process.uptime() * 1000); // what the task's own start cost before this line (the 157 MB binary, bun's init)
+      const said: string[] = [];
+      const say = (line: string) => { said.push(line); console.error(line); };
+      const elevated = (await run([...NET_SESSION_PROBE])).code === 0;
+      if (!elevated || !fromProtected || targetSid === null) { say("sandbox reap runs elevated from the protected copy"); process.exitCode = 1; return; }
+      const programData = await knownFolder("CommonApplicationData");
+      if (programData === null) { say("sandbox reap: ProgramData can't be resolved"); process.exitCode = 1; return; }
+      const { readFile } = await import("node:fs/promises");
+      const marker = await readFile(installMarkerPath(programData, targetSid), "utf8").then((t) => parseInstallMarker(t), () => null);
+      if (marker === null || marker.ownerSid !== targetSid) { say("nothing to reap: Bash isn't set up for this user"); return; }
+      const poolDir = poolStateDir(programData, targetSid);
+      let store: ReturnType<typeof createWindowsLockStore>;
+      try { store = createWindowsLockStore(poolDir, { poolState: true }); } catch (e) { say(`sandbox reap: the pool's state can't be locked (${(e as Error).message})`); process.exitCode = 1; return; }
+      let ended = 0;
+      const { writeFile } = await import("node:fs/promises");
+      // ONE process list for all the accounts (the runner measured 3 to 10 s a request when each account listed on its own); a second
+      // list is read only for an account something was ended in.
+      const listedAt = Date.now();
+      const first = await run([...TASKLIST_ARGS]);
+      const listMs = Date.now() - listedAt;
+      if (first.code !== 0) { say(`the process list couldn't be read (exit ${first.code})`); process.exitCode = 1; return; }
+      for (const m of marker.members) {
+        const files = poolStateFiles(poolDir, m.principal);
+        const cutoff = (await readFile(reapFile(poolDir, m.principal), "utf8").catch(() => "")).trim();
+        const confirmed = (await readFile(reapedFile(poolDir, m.principal), "utf8").catch(() => "")).trim();
+        const pending = cutoff !== "" && cutoff !== confirmed; // a command's end is waiting for this account's word
+        // An account no command holds loses every process; one a command holds (the lock) only when its command's end asked (the daemon waits
+        // for the answer, so no newer command of it runs meanwhile).
+        const guard = store.tryLock(files.lock);
+        try {
+          // The shared list serves the idle sweep; an account whose command's end is WAITING gets its own list, taken after its cutoff was read
+          // (a process made after the shared list was taken must not be missed before the word is written).
+          const before = pending ? await run([...TASKLIST_ARGS]) : first;
+          if (before.code !== 0) { say(`${m.principal}: the process list couldn't be read (exit ${before.code})`); continue; }
+          const pids = accountPids(before.out, m.principal);
+          if ((guard !== null || pending) && pids.length > 0) {
+            await run(["taskkill", "/F", ...pids.flatMap((p) => ["/PID", String(p)])]);
+            ended += pids.length;
+            say(`${m.principal}: ended ${pids.length} process(es) ${guard !== null ? "of an idle account" : "left after a command"}`);
+          }
+          if (pending) {
+            const after = pids.length === 0 ? before : await run([...TASKLIST_ARGS]);
+            if (after.code === 0 && accountPids(after.out, m.principal).length === 0) await writeFile(reapedFile(poolDir, m.principal), cutoff);
+            else say(`${m.principal}: a process of it still runs after the kill`);
+          }
+        } finally { guard?.release(); }
+      }
+      say(`sandbox reap: ${ended} ended in ${Date.now() - started} ms`);
+      // One line per run, kept for the runner's look at where the time goes (the task's own start, the first process list, the whole): trimmed at 64 KB.
+      try {
+        const { appendFile, stat: statF, rm: rmF } = await import("node:fs/promises");
+        const logFile = join(programData, "MOSS Sandbox", `reap-${targetSid}.log`);
+        if (((await statF(logFile).catch(() => null))?.size ?? 0) > 65_536) await rmF(logFile, { force: true });
+        await appendFile(logFile, `${new Date().toISOString()} startup ${startupMs} ms, first list ${listMs} ms, whole ${Date.now() - started} ms, ended ${ended}\n`);
+      } catch { /* a log that can't be written is not a failed reap */ }
+      return;
+    }
     case "status": {
+      // Each child of status at most 30 s (lane WS8): a look, never a wait.
+      const runS = (argv: readonly string[]) => run(argv, 30_000);
       // status works from either location; the launcher is the protected copy's when we run from there,
       // else the copy the installer recorded for this user (missing copy reads as missing launcher).
       const protectedPath = fromProtected ? process.execPath : await protectedCopyPath();
       const launcher = srtWinPath(fromProtected ? undefined : protectedPath);
       const problem = launcherProblem(launcher, arch);
       if (problem !== null) {
-        if (rest.includes("--json")) console.log(JSON.stringify({ ready: false, reason: "launcher-missing-or-unpinned" }));
-        else console.log("Bash isn't set up under MOSS's fence: the launcher is missing or unpinned");
+        if (rest.includes("--json")) console.log(JSON.stringify({ ready: false, reason: "launcher-missing-or-unpinned", liveFolders: { available: winfspStatus().available } }));
+        else console.log(`Bash isn't set up under MOSS's fence: the launcher is missing or unpinned\n${winfspStatus().line}`);
         process.exitCode = SANDBOX_EXIT.HASH_MISMATCH;
         return;
       }
@@ -2218,12 +2506,16 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         process.exitCode = 1;
         return;
       }
+      // What needs administrator rights to look at (the network filters, the reap task) is never reported as missing from an account without them:
+      // it is named as not checked, and the rest is reported from what can be read.
+      const elevatedHere = (await runS([...NET_SESSION_PROBE])).code === 0;
+      const unchecked: string[] = [];
       // Every pool member reports: per-principal user status plus its slot's WFP filters.
       const pool = installedPool(ownerSid);
       const members: { principal: string; ready: boolean; reason: string | null }[] = [];
       let firstUser: unknown = null;
       for (const slot of pool) {
-        const ust = await run([...userStatusArgs(launcher, slot.principal)]);
+        const ust = await runS([...userStatusArgs(launcher, slot.principal)]);
         if (ust.code !== 0) {
           members.push({ principal: slot.principal, ready: false, reason: `user status failed (exit ${ust.code})` });
           continue;
@@ -2233,19 +2525,24 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
         try {
           user = JSON.parse(ust.out);
         } catch { /* not ready below */ }
-        const st = await run([...statusArgs(launcher, slot.sublayer)]);
+        const st = await runS([...statusArgs(launcher, slot.sublayer)]);
         if (st.code === 0) {
           try {
             wfp = (JSON.parse(st.out) as { wfp?: unknown }).wfp ?? null;
           } catch { /* not ready below */ }
         }
         if (members.length === 0) firstUser = user;
-        const merged = JSON.stringify({ user, wfp });
-        const base = parseSrtStatus(merged, { launcher, arch });
+        let merged = JSON.stringify({ user, wfp });
+        let base = parseSrtStatus(merged, { launcher, arch, loopback: slot.network === true ? "closed" : "open" });
+        if (base.reason === "the network filters aren't installed" && filtersUnreadFromHere({ elevated: elevatedHere, installed: false })) {
+          if (!unchecked.includes("the network filters")) unchecked.push("the network filters");
+          merged = JSON.stringify({ user, wfp: filtersAsExpected(slot.network !== true) });
+          base = parseSrtStatus(merged, { launcher, arch, loopback: slot.network === true ? "closed" : "open" });
+        }
         // The owner-SID check (Addendum 9): the principal's description must name this user.
         let owned: boolean | null = null;
         if (base.user?.exists === true) {
-          const desc = await run([...getDescriptionArgs(slot.principal)]);
+          const desc = await runS([...getDescriptionArgs(slot.principal)]);
           owned = desc.code === 0 && descriptionMatches(desc.out, ownerSid);
         }
         // The profile check (brief item 7): resolved by SID; a temporary one fails closed. None is ready (the reset
@@ -2261,19 +2558,60 @@ async function runSandboxCommand(sub: string | undefined, rest: readonly string[
           if (owned === false) {
             verdict = { ...base, ready: false, reason: `${slot.principal} belongs to another user; set it up again`, exit: SANDBOX_EXIT.FAILED };
           } else {
-            verdict = parseSrtStatus(merged, { launcher, arch, profile, profileChecked: true });
+            verdict = parseSrtStatus(merged, { launcher, arch, profile, profileChecked: true, loopback: slot.network === true ? "closed" : "open" });
           }
         }
         members.push({ principal: slot.principal, ready: verdict.ready, reason: verdict.reason });
       }
-      const ready = members.length === pool.length && members.every((m) => m.ready);
-      const reason = ready ? null : (members.find((m) => !m.ready)?.reason ?? "a pool member isn't set up");
+      // The COM block (win-dcom.ts) is part of "set up": the launch list carries the sandbox group's deny first, no policy value overrides it,
+      // and setup's activation probe was refused. Read the way the engine reads it at every start.
+      let comReason: string | null = null;
+      try {
+        const programDataS = await knownFolder("CommonApplicationData");
+        let comState: import("@waifucave/moss-core").DcomState | null = null;
+        if (programDataS !== null) {
+          const { readFile: rf } = await import("node:fs/promises");
+          comState = await rf(dcomStatePath(poolStateDir(programDataS, ownerSid)), "utf8").then((t) => JSON.parse(t) as import("@waifucave/moss-core").DcomState, () => null);
+        }
+        const policy: (string | null)[] = [];
+        const local: (Uint8Array | null)[] = [];
+        for (const spec of DCOM_SPECS) {
+          const pol = await runS([...dcomQueryArgs(DCOM_POLICY_KEY, spec.name)]);
+          policy.push(pol.code === 0 && parseRegValue(pol.out, spec.name) !== null ? parseRegValue(pol.out, spec.name)!.data : null);
+          const loc = await runS([...dcomQueryArgs(DCOM_OLE_KEY, spec.name)]);
+          local.push(loc.code === 0 ? regBinary(parseRegValue(loc.out, spec.name)) : null);
+        }
+        comReason = dcomProblem(comState, { policy, local });
+      } catch (e) { comReason = `the COM block couldn't be checked (${e instanceof Error ? e.message : String(e)})`; }
+      // The reap task (win-dcom.ts) must exist and be enabled, and the word file of the first account readable to the caller.
+      let reapReason: string | null = null;
+      try {
+        const st = await runS([...psEncodedArgs(`(Get-ScheduledTask -TaskName "${reapTaskName(ownerSid)}" -ErrorAction Stop).State`)]);
+        const state = st.out.trim().split(/\r?\n/).pop() ?? "";
+        if (st.code !== 0 || state === "") { if (elevatedHere) reapReason = "the reap task is missing; run `moss-core sandbox setup` again"; else unchecked.push("the reap task"); }
+        else if (/disabled/i.test(state)) reapReason = "the reap task is disabled; run `moss-core sandbox setup` again";
+        else if (pool.length > 0) {
+          const programDataR = await knownFolder("CommonApplicationData");
+          if (programDataR !== null) {
+            const fsR = await import("node:fs");
+            try { fsR.readFileSync(reapedFile(poolStateDir(programDataR, ownerSid), pool[0]!.principal), "utf8"); } catch { reapReason = "the reap task's answer file can't be read; run `moss-core sandbox setup` again"; }
+          }
+        }
+      } catch (e) { reapReason = `the reap task couldn't be checked (${e instanceof Error ? e.message : String(e)})`; }
+      const ready = members.length === pool.length && members.every((m) => m.ready) && comReason === null && reapReason === null;
+      const reason = ready ? null : (members.find((m) => !m.ready)?.reason ?? comReason ?? reapReason ?? "a pool member isn't set up");
       process.exitCode = ready ? SANDBOX_EXIT.OK : SANDBOX_EXIT.FAILED;
+      // Rule 8d's layer 1: an item of this home no bot may read that is a link (never followed, so not protected). Said, never a refusal.
+      let itemLinks: string[] = [];
+      try { itemLinks = homeItemLinksWin(resolveMossHome()); } catch { /* the home can't be read: nothing to say here */ }
+      const liveFolders = winfspStatus();
       if (rest.includes("--json")) {
-        console.log(JSON.stringify({ ready, reason, user: firstUser, members }));
+        console.log(JSON.stringify({ ready, reason, unchecked, user: firstUser, members, itemLinks, liveFolders: { available: liveFolders.available } }));
         return;
       }
-      console.log(ready ? "Bash is set up under MOSS's fence" : `Bash isn't set up under MOSS's fence: ${reason ?? "unknown"}`);
+      console.log(statusText({ ready, reason, unchecked }));
+      console.log(liveFolders.line);
+      for (const l of itemLinks) console.log(linkAdvice(l));
       return;
     }
     default:
@@ -2362,8 +2700,19 @@ if (import.meta.main) {
     const raw = DIST_BUILD ? rawEnvironment() ?? [] : [];
     // A test-marked build (scripts/test-build.ts, compile-time only) takes a test's keychain file and temp home where a
     // release refuses them, and refuses to start without them; a real build compiles this branch out.
-    const keychain = typeof __MOSS_TEST_BUILD__ === "string" ? testBuildStartRefusal(process.env, raw) : homeRefusal() ?? testKeychainRefusal(process.env, raw);
-    const refusal = tlsEnvRefusal(process.env, undefined, raw) ?? keychain ?? dyldRefusal(raw);
+    // `hook-shim` (an exact positional match; `-p hook-shim`, `--version` and `daemon run` are still audited whole) skips the TLS-environment
+    // check and the home check ONLY: it opens no TLS connection and reads no key or keychain (core's test/hook-shim-exemption.test.ts pins
+    // that), so those two guard nothing in it, while a company CA in Claude Code's settings `env`, or a project's `.claude/settings.json`
+    // setting such a variable or HOME, would otherwise switch off every plugin deny hook silently (exit 78 is no block: it fails open).
+    // The dyld check stays.
+    const hookShimStart = process.argv[2] === "hook-shim";
+    // A test-marked build's own Linux fence stages (`fence/linux-fence-args.ts`: the sandbox shim and the bus relay, started by the engine with a
+    // command's environment, which carries no test keychain) open no keychain and read no home of the engine's: its start check, which
+    // refuses a process without the test's keychain file, is the engine's own and was already passed. Without this every fenced command of a
+    // test-marked engine (a peer's command, `cd home/<Computer>/…`) was refused as "did not report that it started".
+    const fenceStageStart = process.argv[2] === "__linux-sandbox-shim" || process.argv[2] === "__linux-bus-relay";
+    const keychain = typeof __MOSS_TEST_BUILD__ === "string" ? (fenceStageStart ? undefined : testBuildStartRefusal(process.env, raw)) : (hookShimStart ? undefined : homeRefusal()) ?? testKeychainRefusal(process.env, raw);
+    const refusal = (hookShimStart ? undefined : tlsEnvRefusal(process.env, undefined, raw)) ?? keychain ?? dyldRefusal(raw);
     if (refusal !== undefined) {
       process.stderr.write(`${refusal}\n`);
       process.exit(TLS_ENV_REFUSAL_EXIT);
@@ -2422,6 +2771,24 @@ if (import.meta.main) {
   if (process.argv[2] === "bridge") {
     const { bridgeMain } = await import("./bridge-entry");
     await bridgeMain();
+  }
+  // The Linux fence's own programs in the COMPILED binary (`fence/linux-fence-args.ts`): the engine starts `<moss-core> __linux-sandbox-shim
+  // <bwrap> ...` and `<moss-core> __linux-bus-relay <in> <out> <command...>` (from source it names their .ts files). Each runs and exits.
+  // POSITIONAL, like the workers here. What they do is run bubblewrap (or the relay) as the user who started them, which any local
+  // program can do without them. A first argument that names no command exits 2 below, never 0.
+  if (process.argv[2] === "__linux-sandbox-shim") {
+    await import("../../core/src/fence/linux-sandbox-shim"); // runs the shim and exits with its status
+    await new Promise(() => {});
+  }
+  if (process.argv[2] === "__linux-bus-relay") {
+    await import("../../core/src/fence/linux-bus-relay");
+    await new Promise(() => {});
+  }
+  // Claude Code's hooks: it starts `<moss-core> hook-shim --timeout <ms> -- <command> [args...]` (`hookShimCommand()`); without this a
+  // compiled binary printed its help and the hook "passed".
+  if (process.argv[2] === "hook-shim") {
+    const { hookShimMain } = await import("../../core/src/agents/claude-code/hook-shim");
+    process.exit(await hookShimMain(process.argv.slice(3)));
   }
   // K-M3b: MOSS's coding agent for an outside ACP client (Zed and others), which starts `<moss-core> code-agent`
   // as its agent server: a relay of ACP lines between its stdio and the daemon's endpoint. POSITIONAL, like `bridge`.
@@ -2517,11 +2884,13 @@ if (import.meta.main) {
   // M1: bun:ffi in the compiled binary on every OS (./ffi-probe.ts), and the bridge's peer-pid check through it;
   // `build:daemon --smoke` runs both.
   if (process.argv[2] === "__ffi-probe") {
-    const { runFfiProbe, runPeerPidProbe } = await import("./ffi-probe");
+    const { runFfiProbe, runPeerPidProbe, runNsOwnerProbe, runNsParkProbe } = await import("./ffi-probe");
     const r = runFfiProbe();
     const peer = r.ok ? await runPeerPidProbe() : { ok: false, line: "peer-pid: not run" };
-    process.stdout.write(`${r.line}\n${peer.line}\n`);
-    process.exit(r.ok && peer.ok ? 0 : 1);
+    const owner = r.ok ? runNsOwnerProbe() : { ok: false, line: "ns-owner: not run" };
+    const park = r.ok ? runNsParkProbe() : { ok: false, line: "ns-park: not run" };
+    process.stdout.write(`${r.line}\n${peer.line}\n${owner.line}\n${park.line}\n`);
+    process.exit(r.ok && peer.ok && owner.ok && park.ok ? 0 : 1);
   }
   // #234's checks 4 and 5: a plugin host started inside the compiled core runs on `moss-plugin-bun`, guarded
   // (`scripts/verify-fd-receiver-compiled.ts`, step 3d). argv[3]: an empty scratch folder; touches nothing else. Only in a
@@ -2580,8 +2949,9 @@ if (import.meta.main) {
   }
   // Lane M: a compiled Worker entry resolves in this binary, on every OS (scripts/build-daemon.ts runs it).
   if (process.argv[2] === "__worker-entry-probe") {
-    const { runWorkerEntryProbe } = await import("./worker-entry-probe");
-    const result = await runWorkerEntryProbe();
+    const { runWorkerEntryProbe, PROBED_WORKER_ENTRIES, PROBED_WORKER_ENTRY } = await import("./worker-entry-probe");
+    const wanted = process.argv[3]; // one of the named entries, else the fd receiver's
+    const result = await runWorkerEntryProbe(wanted !== undefined && PROBED_WORKER_ENTRIES.includes(wanted) ? wanted : PROBED_WORKER_ENTRY);
     process.stdout.write(`${JSON.stringify(result)}\n`);
     process.exit(result.ok ? 0 : 1);
   }
@@ -2673,6 +3043,50 @@ if (import.meta.main) {
     process.exit(await runEngineInstall(process.argv.slice(4), { home: resolveMossHome(), out: (l) => console.log(l), err: (l) => console.error(l) }));
     break;
   }
+  case "erase": {
+    // `moss-core erase` (the deletion lane): the person erases everything MOSS keeps on this computer, in their own
+    // terminal, with MOSS quit; it asks them to type ERASE. The login item goes first (`autostart remove`).
+    const home = resolveMossHome();
+    const service = keychainService(resolveMossProfile(), home);
+    const lines = (async function* () { for await (const l of console) yield l; })();
+    process.exit(await runErase({
+      home, interactive: process.stdin.isTTY === true,
+      readLine: async () => { const n = await lines.next(); return n.done ? null : String(n.value); },
+      out: (l) => console.log(l), err: (l) => console.error(l),
+      openSecrets: () => openMossSecretStore({ home, service, interactive: true }),
+      dropOsItems: dropMossOsItems(service),
+      removeLoginItem: async () => { await runAutostartCommand("remove", []); },
+    }));
+    break;
+  }
+  case "quarantine": {
+    // `moss-core quarantine list|restore <id>|empty --days <n> [--dry-run]`: the PERSON's commands over what the engine put away from their home. A terminal only: no RPC, no tool, never offered
+    // to a session or a bot. Nothing is ever emptied on its own, on a timer or at a start.
+    const { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, quoted, QUARANTINE_USAGE } = await import("@waifucave/moss-core");
+    const home = resolveMossHome();
+    const rest = process.argv.slice(4);
+    if (sub !== "list" && process.stdin.isTTY !== true) { console.error("moss-core quarantine restore and empty are for you to run in your own terminal."); process.exit(2); }
+    if (sub === "list") { for (const l of quarantineDoctorLines(home)) console.log(l); process.exit(0); }
+    if (sub === "restore" && rest.length === 1) {
+      const e = livePutAways(home).find((x) => x.id === rest[0]);
+      if (e === undefined) { console.error(restorePutAway(home, rest[0]!).line); process.exit(1); }
+      const name = basename(e.original);
+      console.log(`${quoted(e.original)}\n  made by ${quoted(e.by)}\n  ${e.place}\n  put away ${e.at}`);
+      process.stdout.write(`Type the name ${quoted(name)} to put it back (anything else cancels): `);
+      const typed = await (async () => { for await (const l of console) return String(l).trim(); return ""; })();
+      const r = restorePutAway(home, e.id, typed); (r.ok ? console.log : console.error)(r.line); process.exit(r.ok ? 0 : 1);
+    }
+    if (sub === "empty") {
+      const i = rest.indexOf("--days"); const days = i === -1 ? NaN : Number(rest[i + 1]);
+      if (!Number.isFinite(days) || days < 0) { console.error(QUARANTINE_USAGE); process.exit(2); }
+      const r = emptyPutAways(home, days, new Date(), rest.includes("--dry-run"));
+      for (const l of r.lines) console.log(l);
+      console.log(`${r.removed.length} ${rest.includes("--dry-run") ? "would be removed" : "removed"}, ${r.kept.length} kept`);
+      process.exit(0);
+    }
+    console.error(QUARANTINE_USAGE); process.exit(2);
+    break;
+  }
   case "autostart": {
     // `moss-core autostart enable|disable|remove|start|status` — login start on this OS (spec §3.1).
     // Lane M's install hooks run `enable` and `disable`, the app runs `status --json` and `start`;
@@ -2743,8 +3157,24 @@ if (import.meta.main) {
   }
   case "sandbox": {
     // `moss-core sandbox setup|remove|status`: Windows Bash under the fence (lane C, C-M2 part 2).
-    // Lane M's per-user NSIS installer runs `setup` via runas at install; the app's Set up Bash
-    // action runs the same command. Exit codes: 0 done, 2 not elevated, 3 launcher hash mismatch.
+    // The per-user NSIS installers run nothing elevated: the app's setup button (Settings, and the guide's Windows step) asks Windows for one
+    // permission prompt and runs `first-run`, which writes the protected copy and runs its `setup` (fence/win-first-run.ts). Exit codes: 0 done, 2 not elevated, 3 launcher hash mismatch.
+    // Linux has no setup (its sandbox is bubblewrap, a package dependency): `status` runs one command through the fence and says
+    // whether it ran or why not (lane MQ, mq-15; packages/cli/src/linux-sandbox-check.ts).
+    // macOS has no setup either (its sandbox is Seatbelt): `status` says whether this Mac can have other computers' live
+    // folders (the mount switch, and the helper beside this engine), in Linux's field, and which helper.
+    if (process.platform === "darwin" && (sub === undefined || sub === "status")) {
+      const { liveFoldersStatusLine, macosHelperPath, thisComputerMountSupport } = await import("@waifucave/moss-core");
+      const helper = macosHelperPath();
+      console.log(liveFoldersStatusLine(thisComputerMountSupport("macos", { macos: () => helper })));
+      if (helper !== undefined) console.log(`sandbox: mountHelper: ${helper}`);
+      process.exit(0);
+    }
+    if (process.platform === "linux") {
+      const { runLinuxSandboxStatus, SANDBOX_STATUS_USAGE } = await import("./linux-sandbox-check");
+      if (sub !== undefined && sub !== "status") { console.error(SANDBOX_STATUS_USAGE); process.exit(2); }
+      process.exit(await runLinuxSandboxStatus(process.argv.slice(sub === undefined ? 3 : 4)));
+    }
     await runSandboxCommand(sub, process.argv.slice(4));
     process.exit(process.exitCode ?? 0);
     break;
@@ -2854,7 +3284,7 @@ if (import.meta.main) {
     // A test build only (compiled out of a real one): the acceptance's capped-stop step cuts the bound short, so the
     // process ends while the stop's tail still runs.
     const budget = typeof __MOSS_TEST_BUILD__ === "string" ? Number(process.env.MOSS_TEST_STOP_BUDGET_MS) : Number.NaN;
-    const shutdown = async () => { await stopWithin(daemon, Number.isFinite(budget) && budget > 0 ? budget : undefined); bootWasGood(home, serverBin ?? process.execPath); process.exit(0); };
+    const shutdown = async () => { await stopWithin(daemon, Number.isFinite(budget) && budget > 0 ? budget : undefined); bootWasGood(home, serverBin ?? process.execPath); await daemon.afterStop(); process.exit(0); };
     // A newer app brought its engine in (RL, `release.bring`): stop as for a signal and exit so `moss-core supervise` starts the installed copy.
     void daemon.releaseRestart.then(async () => { clearTimeout(goodBoot); await stopWithin(daemon, undefined, { keepApp: true }); process.exit(UPDATE_RESTART_EXIT_CODE); });
     // A server install (`<home>/install.json` says server, and this is its binary) updates itself.
@@ -3057,9 +3487,25 @@ if (import.meta.main) {
       // the daemon logs at boot. Named, never touched.
       const legacyLine = legacyFilesDoctorLine(home);
       if (legacyLine !== undefined) console.log(`${AQUA}${legacyLine}${RESET}`);
+      // The deletion lane: a damaged record of what was deleted here (sync is refused until it is fixed).
+      const deletedProblem = (() => { try { return tombstoneProblem(home); } catch { return undefined; } })();
+      if (deletedProblem !== undefined) console.log(`${AQUA}${deletedProblem}${RESET}`);
       // WS-21 (spec §8): the shared runtime home — Migration C, the settings split, quarantined roots,
       // untranslated rules, leftover approved-rules entries, the last run-folder sweep.
       for (const line of sdkHomeDoctorSection(home)) console.log(`${AQUA}${line}${RESET}`);
+      // The fence's look at the shell start files and `~/.ssh/config` is capped: when a cap was hit, which file and how many names were not looked for.
+      try {
+        const { runLaterNotes } = await import("@waifucave/moss-core");
+        const { userInfo } = await import("node:os");
+        const os = process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux";
+        if (os === "linux") {
+          const { probeSandboxMode } = await import("@waifucave/moss-core");
+          const m = probeSandboxMode();
+          console.log(`${AQUA}fence:${RESET} sandbox mode: ${m.mode === "names" ? "names (nothing is made in your home; the supervisor holds every protected name; a command's own Unix sockets work inside its own scratch and temp folders and nowhere else)" : "placeholders (the older mode: empty folders and files are made first; every Unix socket a command tries to make is refused, so a browser cannot start in the sandbox)"}: ${m.why}`);
+        }
+        { const { quarantineDoctorLines } = await import("@waifucave/moss-core"); for (const l of quarantineDoctorLines(home)) console.log(`${AQUA}fence:${RESET} ${l}`); }
+        for (const note of runLaterNotes(os, userInfo().homedir)) console.log(`${AQUA}fence:${RESET} ${note}: what was found stays held, the rest is not looked for`);
+      } catch { /* the diagnostic never fails on this */ }
     };
     // Winter Phase 10a (O7, P10a-2): IN-PROCESS like the two sections above — a plain filesystem
     // presence check (`anthropicConsoleProfileExists`'s own daemon-side equivalent, without
@@ -3113,6 +3559,11 @@ if (import.meta.main) {
       await printRuntimesSection();
       await printMigrationSection();
       await printAnthropicConsoleSection();
+      // How this machine's sandbox binds an allowed folder inside a denied one (agent runtime 0.0.97).
+      try {
+        const { sandboxBindModeLine } = await import("@waifucave/moss-core");
+        console.log(`${AQUA}sandbox allow binding:${RESET} ${sandboxBindModeLine()}`);
+      } catch { /* doctor never crashes on a diagnostic */ }
       await printCredentialsSection();
       break;
     }
@@ -3445,6 +3896,30 @@ if (import.meta.main) {
     console.error("usage: moss mcp [list] | get <name> | login <name> [--yes] [--confirm-issuer-change] | logout <name> [--forget-client] | set-secret <name> [--from-clipboard [--issuer <issuer>]] | add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...] | add-json [-s local|user|project] <name> <json> | remove <name> [-s local|user|project] | rename <old> <new> [-s local|user|project] | permissions <server> [<tool> | '*'] [allow|ask|deny|default]");
     process.exit(1);
   }
+  case "device": {
+    // `moss device` (device-cli.ts, lane XC): pairing a computer from the user's own terminal (a computer with only the
+    // engine has no app to pair in), the device list, and removing one. The running daemon, as the CLI: never one this
+    // command starts.
+    const dcli = await import("./device-cli");
+    const emit = (run: { code: number; output: string }): never => {
+      (run.code === 0 ? console.log : console.error)(run.output);
+      process.exit(run.code);
+    };
+    const args = process.argv.slice(3);
+    if (args.length === 0 || !["pair", "list", "revoke", "main", "folders", "key"].includes(args[0]!)) emit({ code: 2, output: dcli.DEVICE_USAGE });
+    if (!(await endpointAnswers(socketPath()))) emit({ code: 1, output: "MOSS isn't running on this computer: start it, then try again" });
+    const token = await new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined);
+    if (!token) emit({ code: 1, output: "this terminal can't reach MOSS: its token isn't readable" });
+    const conn = await dcli.openDeviceConn(socketPath(), token!);
+    // The person's own typing, in this terminal only (its input and its output a terminal): with none there is nothing to
+    // ask, and a pairing is refused.
+    const ask = process.stdin.isTTY && process.stdout.isTTY ? async (question: string): Promise<string | undefined> => {
+      const { createInterface } = await import("node:readline/promises");
+      const rl = createInterface({ input: process.stdin, output: process.stdout });
+      try { return await rl.question(question); } finally { rl.close(); }
+    } : undefined;
+    emit(await dcli.runDevice(args, conn, { print: (line) => console.log(line), ...(ask === undefined ? {} : { ask }) }));
+  }
   case "plugin": {
     // `moss plugin` is MOSS's plugin registry (spec §5.6, moss-plugin-cli.ts): list, info, install, wrap, enable,
     // disable, remove, update, pin, unpin, restart, index, dev, logs, new, validate.
@@ -3748,7 +4223,14 @@ if (import.meta.main) {
     console.error(routinesUsage);
     process.exit(1);
   }
+  case "account":
+  case "session": {
+    // The deletion lane: `moss account delete`, `moss session delete <id>` (delete-cli.ts), the person's own terminal.
+    process.exit(await runPersonDelete(argv));
+    break;
+  }
   case "bot": {
+    if (process.argv[3] === "delete") process.exit(await runPersonDelete(argv));
     // usage: moss bot avatar <bot> <folder|zip|file>: the user's own model, copied into the user's folder. What a model
     // may be is the installed renderers' (`bot.avatarFormats`), said after the usage line when the daemon answers.
     const botUsage = "usage: moss bot avatar <bot id> <a folder, a .zip or a model file of a format an installed renderer draws>";
@@ -4549,7 +5031,11 @@ if (import.meta.main) {
     process.exit(code);
   }
   default:
-    console.log(`moss ${CORE_VERSION} — commands:
+    // Bare `moss` on a non-TTY (and `help`, `--auto`, `--plan`) prints the usage and succeeds; any other first word is not a command: the usage goes to
+    // stderr and the exit is 2, so a script (or a program that started this binary by a path that is not a command) never reads help as success.
+    const unknown = cmdKey !== "" && cmdKey !== "help" && cmdKey !== "--help" && cmdKey !== "-h" && cmdKey !== "--auto" && cmdKey !== "--plan";
+    if (unknown) console.error(`moss: unknown command "${cmdKey}"`);
+    (unknown ? console.error : console.log)(`moss ${CORE_VERSION} — commands:
   daemon run | daemon start | daemon stop | daemon check-server --image <path> [--json] | autostart enable|disable [--stop]|stop|remove|start|status [--json] [--app <path>] (daemon install|uninstall|status are aliases) | supervise
   ping | sessions | status | quota | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
   steer <sessionId> <text> | interrupt <sessionId> | compact <sessionId>
@@ -4559,6 +5045,9 @@ if (import.meta.main) {
   trust <dir> [--list] | trust list | trust remove <path>
   skills                                          list discovered skills for this directory
   mcp                                              list configured MCP servers and their tools
+  device pair [--join] | list | revoke <name>   pair this computer from its terminal (you type the four words), list or remove devices
+  device main [set <name>]                     which computer is the main one; make one the main (this one at once, another on its card)
+  device key reset <moss|code|host>   let an app here whose answer key was lost register a new one
   plugin validate [<folder>] [--json] [--upgrade]   a plugin folder's class, contributions, hosts and OK text; non-zero on an error
   plugin list | install <git-url> [name] | enable <name> | disable <name> | remove <name> | restart <name>
   bg list <session> | bg peek <session> <taskId> | bg kill <session> <taskId>
@@ -4575,5 +5064,6 @@ if (import.meta.main) {
   migrate --cowork-schema --rollback [--home <dir>] [--yes]  roll back unused Cowork tables to v7; keep the SDK layout
   migrate-project [dir] [--yes]                   convert one project's legacy instructions file / project dir to MOSS.md/.moss
   -p "<prompt>" [--auto|--plan] [--trust|--no-trust] [--model <providerId>/<modelId>]   headless agent turn (asks for tool approval unless --auto/--plan; --model picks this one session's model; \`moss model\` lists them)`);
+    if (unknown) process.exit(2);
   }
 }

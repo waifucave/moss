@@ -10,8 +10,9 @@
 // methods (`peer.*`, `sync.*`) ride the link and aren't here.
 import {
   MOSS_ERR, DEVICES_METHODS, ERR, PhoneApp,
-  type AccountView, type Caller, type ChangeResult, type DeviceView, type LinkView, type MethodSpec,
+  type AccountView, type Caller, type ChangeResult, type DeviceView, type LinkView, type MethodSpec, type Program,
 } from "@waifucave/moss-protocol";
+import { answerKeyWords } from "../identity/sas";
 import type { z } from "zod";
 import type { ApprovalBroker, ApprovalRequest } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
@@ -24,6 +25,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { AccountClient } from "../identity/account";
 import type { PairingService, PairingState } from "../links/pairing";
 import { cleanName, nameProblem } from "./names";
+import { terminalChangeWords, type TerminalChange, type TerminalChanges } from "./terminal-changes";
 import { type RevokeOptions, revokeDevice } from "./account-devices";
 import type { FileDeviceRegistry } from "./registry";
 import { ANSWER_KEY_ROTATE_MAX_SKEW_MS, type AnswerKeyRotationRefusal, rotateOwnAnswerKey } from "../approvals/answer-key-rotation";
@@ -51,7 +53,7 @@ function toMethodError(err: unknown): MethodError {
   return new MethodError(ERR.INTERNAL, err instanceof Error ? err.message : "failed");
 }
 
-function handler<S extends MethodSpec>(spec: S, impl: (params: z.output<S["params"]>, ctx: MethodContext) => Promise<z.input<S["result"]>> | z.input<S["result"]>): MethodHandler {
+export function handler<S extends MethodSpec>(spec: S, impl: (params: z.output<S["params"]>, ctx: MethodContext) => Promise<z.input<S["result"]>> | z.input<S["result"]>): MethodHandler {
   return async (raw, ctx) => {
     const parsed = spec.params.safeParse(raw);
     if (!parsed.success) throw new MethodError(ERR.INVALID_PARAMS, `${spec.name}: ${parsed.error.issues.map((i) => i.message).join("; ")}`);
@@ -76,7 +78,7 @@ export const UNNAMED_CARD = "card:unnamed";
 /** Opens a sealed card and hands back its id with the decision still to come. */
 /** Opens a card. `checked` is the children the answer checked, for a card with a checkbox per child (the group's
  *  cards: the computers to invite, the keys to keep). */
-export type CardOpener = (req: ApprovalRequest, opts?: { signal?: AbortSignal }) => Promise<{ card?: string; allowed: Promise<boolean>; checked?: Promise<readonly string[]> }>;
+export type CardOpener = (req: ApprovalRequest, opts?: { signal?: AbortSignal }) => Promise<{ card?: string; allowed: Promise<boolean>; checked?: Promise<readonly string[]>; answered?: Promise<boolean> }>;
 
 /** The opener over lane C's broker: the card's id comes from its `requested` event, the checked children from its
  *  `resolved` one. */
@@ -95,19 +97,23 @@ export function brokerCardOpener(broker: Pick<ApprovalBroker, "request" | "watch
       }
     });
     let allowed: Promise<boolean> = Promise.resolve(false);
-    allowed = broker.request(req, {
+    // Whether the person answered on the card itself (yes or no), not an expiry, a withdrawal or a cancel (lane XC).
+    let answered: Promise<boolean> = Promise.resolve(false);
+    const decided = broker.request(req, {
       ...(opts?.signal ? { signal: opts.signal } : {}),
       onCard: (id) => {
         if (settled) return;
         settled = true;
         cardId = id;
-        resolve({ card: id, allowed, checked });
+        resolve({ card: id, allowed, checked, answered });
       },
-    }).then((d) => d.allowed);
+    });
+    allowed = decided.then((d) => d.allowed);
+    answered = decided.then((d) => d.by === "card", () => false);
     void allowed.finally(() => {
       if (!settled) {
         settled = true;
-        resolve({ allowed, checked });
+        resolve({ allowed, checked, answered });
       }
       // A card decided without a resolved event that names it (a level, a rule) checked nothing.
       setTimeout(() => {
@@ -120,6 +126,8 @@ export function brokerCardOpener(broker: Pick<ApprovalBroker, "request" | "watch
 
 export interface DevicesMethodsDeps {
   registry: FileDeviceRegistry;
+  /** This computer's program answer keys (lane RT's table), shown as four words each on its own row (lane XC, xc-6). */
+  programKeys?: { registrations(device: string): readonly { program: Program; publicKey: string }[] };
   pairing: PairingService;
   transport: Pick<LinkTransport, "links" | "watch" | "connect">;
   /** The main computer (the links' `main`); without it `main.*` answer that there's no lease here. */
@@ -136,11 +144,22 @@ export interface DevicesMethodsDeps {
   /** `false`: `device.answerKey.set` is served elsewhere, from before the links start (the daemon's `answerKeyMethods`
    *  over the registry as soon as it opens): a device's own answer key is local state and never waits on a link. */
   answerKey?: false;
+  /** Lane XC: whether one of the person's apps or phones is connected to this engine now. While one is, a pairing or a
+   *  removal made in a terminal also raises the engine's own card there and waits for its answer (the typed words stay);
+   *  the terminal alone suffices only when none is (a server's case). Without it: as if none is. */
+  personAt?: () => boolean;
+  /** Where a change made in a terminal with no app or phone connected is kept until one connects and is shown it once
+   *  (`terminal-changes.ts`); with `log`, the one plain line the engine writes for it. */
+  terminalChanges?: TerminalChanges;
+  log?: (line: string) => void;
 }
 
 /** How long a replacement's card waits for the user: then it is cancelled, and the app asks again with a new hand-over.
  *  With the hand-over's own bound (`ANSWER_KEY_ROTATE_MAX_SKEW_MS`), a yes never applies one older than both. */
 export const ANSWER_KEY_ROTATION_CARD_MS = 10 * 60 * 1000;
+
+/** How often a kept terminal change looks for one of the person's apps or phones (only while one waits). */
+export const TERMINAL_CHANGE_LOOK_MS = 2_000;
 
 /** Why a replacement of this desktop's answer key wasn't taken, for the app. */
 const ROTATION_REFUSED: Record<AnswerKeyRotationRefusal, string> = {
@@ -162,7 +181,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
   const { registry, pairing } = deps;
   /** A device's card (§5.5): the engine's own title and sentence, and what a device calls itself only as the value of a row of its
    *  own, never inside a sentence, so no character in a name can close or continue what the engine says. */
-  const changeCard = (change: "device-add" | "device-revoke", title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: { askedBy?: string }): ApprovalRequest => ({
+  const changeCard = (change: "device-add" | "device-revoke" | "main-computer", title: string, what: string | undefined, rows: { label: string; value: string; name?: true }[], aboutDevice?: string, computersOnly?: { askedBy?: string }): ApprovalRequest => ({
     kind: "change", origin: "user", computers: [], effect: "other", change, ...(aboutDevice === undefined ? {} : { aboutDevice }), ...(computersOnly === undefined ? {} : { computersOnly }),
     fields: { title: { type: "text", text: title }, ...(what === undefined ? {} : { what: { type: "text", text: what } }), detail: { type: "rows", rows } },
   });
@@ -207,7 +226,8 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     asked.set(pairingId, once);
     // A failed ask is not kept. The pairing is over, or it never reached its words, or its card could not be built: then it is
     // ended here, at once and with a reason, never left at the words step with no card to press.
-    once.catch(() => {
+    once.catch((e: unknown) => {
+      deps.log?.(`[devices] a pairing ended at its words step: its add card couldn't be shown (${e instanceof Error ? e.message : String(e)})`);
       asked.delete(pairingId);
       pairing.abort(pairingId, "the card to add the device couldn't be shown");
       withdraw.delete(pairingId);
@@ -244,10 +264,74 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
     if (pairing.get(id)?.status === "words") void askToAdd(id).catch(() => undefined);
   };
 
+  /** A name kept on disk, drawn or logged: through the one name rule and clamped again, whatever the file says. */
+  const shownName = (n: unknown): string => (typeof n === "string" && cleanName(n.slice(0, 63)) ? n.slice(0, 63) : "(a device whose name can't be shown)");
+  /** A change made in a terminal with no app or phone connected: one plain line in the engine's log, and kept to show. */
+  const noteTerminal = (c: TerminalChange): void => {
+    deps.log?.(`[devices] ${terminalChangeWords(c)}: ${shownName(c.name)}`);
+    if (deps.terminalChanges === undefined) return;
+    deps.terminalChanges.add(c);
+    watchArrivals();
+  };
+  /** Shown when one of the person's apps or phones connects: each kept change as the engine's own card, until the person
+   *  answers it (Remove it or Keep it; OK for a removal). A card that expires or is dismissed keeps its change, and it comes
+   *  back at the next connection (each time an app or phone arrives where none was), never in a loop while one stays open.
+   *  A paired device's card asks whether to keep it (Remove revokes it). Watched only while a change waits. */
+  let arrivals: ReturnType<typeof setInterval> | undefined;
+  let wasPresent = false;
+  const showing = new Set<TerminalChange>();
+  const watchArrivals = (): void => {
+    if (arrivals !== undefined || deps.terminalChanges === undefined || deps.personAt === undefined) return;
+    wasPresent = false;
+    const look = (): void => {
+      const present = deps.personAt?.() === true;
+      const arrived = present && !wasPresent;
+      wasPresent = present;
+      const waiting = deps.terminalChanges!.pending();
+      if (waiting.length === 0 && showing.size === 0) {
+        if (arrivals !== undefined) { clearInterval(arrivals); arrivals = undefined; }
+        return;
+      }
+      if (!arrived) return;
+      for (const c of waiting) {
+        if (showing.has(c)) continue;
+        showing.add(c);
+        void showTerminalChange(c).catch(() => false).then((done) => {
+          showing.delete(c);
+          if (done) deps.terminalChanges!.remove(c);
+        });
+      }
+    };
+    arrivals = setInterval(look, TERMINAL_CHANGE_LOOK_MS);
+    (arrivals as { unref?: () => void }).unref?.();
+    look();
+  };
+  /** One change's card; true once the person has answered it. */
+  const showTerminalChange = async (c: TerminalChange): Promise<boolean> => {
+    const d = registry.get(c.device);
+    const still = c.kind === "paired" && d !== undefined && d.revokedAt === undefined && c.device !== registry.self().id;
+    const name = shownName(c.name);
+    // A computer made the main one from a terminal (lane XC 5c): said, OK only (making another one the main is the way back).
+    const req = c.kind === "main"
+      ? changeCard("main-computer", terminalChangeWords(c), undefined, [{ label: "This computer", value: name, name: true }])
+      : changeCard("device-revoke", terminalChangeWords(c), still ? "Remove it if it isn't yours." : undefined, [
+        { label: "The device", value: name, name: true },
+      ], c.device);
+    if (!still) req.options = [{ id: "approve", kind: "approve", label: "OK" }];
+    else req.options = [{ id: "approve", kind: "approve", label: "Remove it" }, { id: "deny", kind: "deny", label: "Keep it" }];
+    const opened = await deps.openCard(req);
+    const yes = await opened.allowed;
+    const answered = opened.answered === undefined ? yes : await opened.answered;
+    if (answered && still && yes) await revokeDevice({ registry, ...deps.revoke }, c.device, "removed by the user after a pairing made in a terminal");
+    return answered;
+  };
+  if ((deps.terminalChanges?.pending().length ?? 0) > 0) watchArrivals();
+
   return {
     [M.deviceList.name]: handler(M.deviceList, () => {
       const main = deps.main?.lease.state().main ?? null;
-      return { devices: registry.list().map((d) => deviceView(d, registry.self().id, linkOf(deps.transport, d.id), d.id === main)) };
+      const self = registry.self().id;
+      return { devices: registry.list().map((d) => deviceView(d, self, linkOf(deps.transport, d.id), d.id === main, deps.programKeys?.registrations(self))) };
     }),
 
     [M.deviceRename.name]: handler(M.deviceRename, async (p, ctx): Promise<ChangeResult> => {
@@ -277,8 +361,12 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       if (!d || d.revokedAt !== undefined) throw new MethodError(ERR.NOT_FOUND, `no device ${p.id}`);
       if (p.id === registry.self().id) throw new MethodError(ERR.INVALID_REQUEST, "this device can't revoke itself");
       const run = () => revokeDevice({ registry, ...deps.revoke }, p.id, "revoked by the user");
-      if (inTerminal(ctx)) {
+      // From a terminal with none of the person's apps or phones connected: at once, logged and kept to show; with one
+      // connected, the card below, as for every other caller (a process the OS started for an approved command can't
+      // quietly unpair the person's phone).
+      if (inTerminal(ctx) && deps.personAt?.() !== true) {
         await run();
+        noteTerminal({ kind: "removed", device: p.id, name: d.name, at: deps.clock.now() });
         return { applied: true };
       }
       const opened = await deps.openCard(changeCard("device-revoke", "Revoke this device?", undefined, [
@@ -318,8 +406,12 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       requireUser(ctx, "pair a device");
       const state = pairing.get(p.pairingId);
       if (!state) throw new MethodError(ERR.NOT_FOUND, `no pairing ${p.pairingId}`);
-      if (inTerminal(ctx)) {
+      // From a terminal with none of the person's apps or phones connected (a server's case): the typed words alone, logged
+      // and kept to show. With one connected, the same as an app's: the words checked here, then the engine's own card.
+      if (inTerminal(ctx) && deps.personAt?.() !== true) {
         await pairing.confirm(p.pairingId, p.words, { terminal: true });
+        const peer = state.peer;
+        noteTerminal({ kind: "paired", device: peer?.id ?? p.pairingId, name: peer?.name ?? "(no name)", at: deps.clock.now() });
         return { applied: true };
       }
       // Words that aren't the pairing's end it at once, and withdraw its card: one guess per pairing, so this is no oracle on the words
@@ -378,7 +470,13 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
           throw err;
         }
       }
-      return chooseHere(main, deps.openCard, d.name, inTerminal(ctx));
+      // The terminal's choice for this computer follows the pairing and removal rule (lane XC 5c, the review's nit): while
+      // one of the person's apps or phones is connected it raises this computer's card too; with none, it applies at once
+      // and is kept as a terminal change, shown when an app or phone next connects.
+      const atOnce = inTerminal(ctx) && deps.personAt?.() !== true;
+      const r = await chooseHere(main, deps.openCard, d.name, atOnce);
+      if (atOnce && r.applied) noteTerminal({ kind: "main", device: d.id, name: d.name, at: deps.clock.now() });
+      return r;
     }),
 
     [M.mainHandOver.name]: handler(M.mainHandOver, async (_p, ctx) => {
@@ -538,16 +636,28 @@ function linkOf(t: Pick<LinkTransport, "links">, id: string): LinkView | undefin
   return t.links().find((l) => l.peer === id);
 }
 
-export function deviceView(d: DeviceRecord, self: string, link: LinkView | undefined, isMain = false): DeviceView {
+export function deviceView(d: DeviceRecord, self: string, link: LinkView | undefined, isMain = false, ownKeys?: readonly { program: Program; publicKey: string }[]): DeviceView {
   // A phone that names no answer key answers with its own device key; how its OS holds that isn't recorded yet.
   // A phone answers with its own answer key only, never its link key (item 91).
   const answers = answerKeyOf(d) === undefined || (d.kind === "phone" && d.answerKey === undefined) ? undefined : { held: d.answerKey?.held ?? ("none" as const) };
+  const keys = d.kind === "desktop" ? keyWordsOf(d, d.id === self ? ownKeys : undefined) : [];
   return {
     id: d.id, name: d.name, kind: d.kind, runsCore: d.runsCore, online: d.id === self || link?.up === true, isThis: d.id === self, isMain, addedAt: d.addedAt,
     ...(d.os ? { os: d.os } : {}), ...(d.computer ? { computer: d.computer } : {}), ...(d.hasDisplay !== undefined ? { hasDisplay: d.hasDisplay } : {}),
     ...(d.kind === "phone" && PhoneApp.safeParse(d.app).success ? { app: d.app } : {}),
     ...(link ? { link } : {}), ...(d.lastSeenAt !== undefined ? { lastSeenAt: d.lastSeenAt } : {}), ...(answers ? { answers } : {}),
+    ...(keys.length > 0 ? { keys } : {}),
   };
+}
+
+/** A computer's answer keys as four words each (lane XC, xc-6): MOSS Code's single key and each program key, this
+ *  computer's own from its own table (`own`), a paired computer's as this computer holds them. */
+function keyWordsOf(d: DeviceRecord, own: readonly { program: Program; publicKey: string }[] | undefined): { program: Program; words: string[] }[] {
+  const byProgram = new Map<Program, string>();
+  for (const [program, k] of Object.entries(d.answerKeys ?? {}) as [Program, { publicKey: string } | undefined][]) if (k !== undefined) byProgram.set(program, k.publicKey);
+  for (const k of own ?? []) byProgram.set(k.program, k.publicKey);
+  if (d.answerKey !== undefined) byProgram.set("code", d.answerKey.publicKey);
+  return (["moss", "code", "host"] as const).flatMap((p) => (byProgram.has(p) ? [{ program: p, words: answerKeyWords(byProgram.get(p)!) }] : []));
 }
 
 /** The devices area's events, from the registry, the links, the pairings and the account. */

@@ -40,7 +40,8 @@ export const AskUserQuestionInput = z.object({
     // In UTF-16 units under any zod (`utf16`), the strictest count: a header this takes is one the executor takes.
     header: utf16(12, 1),
     options: z.array(z.object({
-      label: z.string().min(1),
+      // One line: a label is written into the person's answer message, so a newline or control character in it is refused at ask time.
+      label: z.string().min(1).refine((l) => !/[\u0000-\u001f\u007f\u0085\u2028\u2029\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/.test(l), { message: "an option's label is one line: no newline, control, invisible or direction-changing character" }),
       description: z.string().optional(),
       preview: z.string().optional(),
     })).max(4).refine((options) => options.length !== 1, {
@@ -80,6 +81,43 @@ export interface AskUserQuestionDeps {
    *  `DISPATCH_CHILD_APPROVAL_TIMEOUT_MS`) — decided PER QUESTION through the getter form, since one a
    *  person's own turn raises is not (`dispatchCardTimeoutMs`); the getter answering `undefined` means "no bound". */
   timeoutMs?: number | (() => number | undefined);
+}
+
+/** A call's `questions` as the wire carries them, or the refusal the model can act on. A malformed question is the model's bug, not
+ *  the human's: it is refused with a message the model can act on rather than thrown (a throw becomes an opaque runtime deny).
+ *
+ *  MOSS's `QuestionSchema` requires `multiSelect`; the descriptor makes it optional, so the default is `false` (a single choice).
+ *  `options` is ALWAYS emitted (`[]` for a free-text question): a shipped Swift client decodes it as a required array. */
+export function askedQuestions(input: unknown): { ok: true; questions: Question[] } | { ok: false; message: string } {
+  const parsed = AskUserQuestionInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, message: `${ASK_USER_QUESTION_TOOL} input was not valid: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}` };
+  }
+  const questions: Question[] = parsed.data.questions.map((q) => {
+    const placeholder = clampPlaceholder(q.placeholder);
+    return {
+      question: q.question,
+      header: q.header,
+      options: (q.options ?? []).map((o) => ({
+        label: o.label,
+        ...(o.description ? { description: o.description } : {}),
+        ...(o.preview ? { preview: o.preview } : {}),
+      })),
+      // A free-text question is never multiple-choice (the runtime forces it false too).
+      multiSelect: (q.options ?? []).length > 0 && (q.multiSelect ?? false),
+      ...(placeholder ? { placeholder } : {}),
+    };
+  });
+  // An answer is keyed by its question's text: two questions with one text would share one answer (the second lost),
+  // so such a call is refused here, at ask time, in words the model can act on.
+  const seen = new Set<string>();
+  for (const q of questions) {
+    if (seen.has(q.question)) {
+      return { ok: false, message: `${ASK_USER_QUESTION_TOOL}: each question needs its own text ("${q.question.slice(0, 80)}" is asked twice). Ask it once, or word the questions differently.` };
+    }
+    seen.add(q.question);
+  }
+  return { ok: true, questions };
 }
 
 /**
@@ -147,34 +185,12 @@ export function askUserQuestionBridge(deps: AskUserQuestionDeps): AskUserQuestio
       return { behavior: "deny", message: `${ASK_USER_QUESTION_TOOL} was not answered — the turn was aborted before the question could be asked.` };
     }
 
-    const parsed = AskUserQuestionInput.safeParse(input);
-    if (!parsed.success) {
-      // A malformed question is the model's bug, not the human's: refuse it with a message the
-      // model can act on rather than throwing (a throw becomes an opaque runtime deny).
+    const asked = askedQuestions(input);
+    if (!asked.ok) {
       log?.info(`AskUserQuestion: deny session=${sessionId} call=${callId} reason=invalid-input`);
-      return { behavior: "deny", message: `${ASK_USER_QUESTION_TOOL} input was not valid: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}` };
+      return { behavior: "deny", message: asked.message };
     }
-    const raw = parsed.data;
-
-    // MOSS's `QuestionSchema` requires `multiSelect`; MOSS's descriptor makes it optional. The
-    // default is `false` — a single-choice question, which is what an omitted flag means.
-    // `options` is ALWAYS emitted (`[]` for a free-text question): a shipped Swift client decodes it
-    // as a required array (see the protocol's `QuestionSchema`).
-    const questions: Question[] = raw.questions.map((q) => {
-      const placeholder = clampPlaceholder(q.placeholder);
-      return {
-        question: q.question,
-        header: q.header,
-        options: (q.options ?? []).map((o) => ({
-          label: o.label,
-          ...(o.description ? { description: o.description } : {}),
-          ...(o.preview ? { preview: o.preview } : {}),
-        })),
-        // A free-text question is never multiple-choice (the runtime forces it false too).
-        multiSelect: (q.options ?? []).length > 0 && (q.multiSelect ?? false),
-        ...(placeholder ? { placeholder } : {}),
-      };
-    });
+    const questions = asked.questions;
 
     // Supersede guard — the same defect the approval side guards, and the same ordering rule.
     //

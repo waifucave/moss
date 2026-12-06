@@ -27,7 +27,51 @@ data class BotSummary(val id: String, val last: Last? = null, val unread: Boolea
     enum class From { user, bot, note }
 }
 
-enum class MessageRole { user, bot, note, agent }
+enum class MessageRole { user, bot, note, agent, question }
+
+/**
+ * A question asked in the conversation, drawn where it was asked with how it ended. Its state comes from the core's
+ * `QuestionEnd`, decided once there so every phone draws it the same.
+ */
+data class AskedQuestion(
+    val callId: String,
+    val header: String? = null,
+    val text: String,
+    val options: List<String> = emptyList(),
+    val state: QuestionState = QuestionState.Open,
+    /** This record only closes a question asked earlier (a `question_resolved`): its state goes onto that question's row. */
+    val closing: Boolean = false,
+)
+
+/** How an asked question stands. */
+sealed class QuestionState {
+    data object Open : QuestionState()
+    /** Answered by the person (here or on another device). */
+    data object Answered : QuestionState()
+    /** Answered by a plugin: a real answer, not the person's. `plugin` is its id, cleaned by the core. */
+    data class AnsweredByPlugin(val plugin: String) : QuestionState()
+    /** The person skipped a bot's open question: nothing was chosen. */
+    data object Skipped : QuestionState()
+    /** It ended with no answer, by one of the engine's endings: the turn ended or was stopped. */
+    data object Withdrawn : QuestionState()
+    /** The engine went away while it waited (a stop, an update's restart, a crash), not the person. */
+    data object EngineStopped : QuestionState()
+    /** Closed by something this phone doesn't know (a newer engine): neither answered nor withdrawn. */
+    data object Closed : QuestionState()
+
+    /** The row's status line, the phone's own words: a title, and the plugin's id (small, plain) when a plugin answered. */
+    data class Status(val title: String, val detail: String? = null)
+    val status: Status?
+        get() = when (this) {
+            Open -> null
+            Answered -> Status("Answered")
+            is AnsweredByPlugin -> Status("Answered by a plugin", plugin)
+            Skipped -> Status("Skipped")
+            Withdrawn -> Status("Withdrawn")
+            EngineStopped -> Status("Ended: your computer stopped")
+            Closed -> Status("Closed")
+        }
+}
 
 data class ChatFile(val name: String, /** "12 pages · 1.2 MB": what the engine says about the file. */ val detail: String)
 
@@ -42,7 +86,27 @@ data class ChatMessage(
     val device: String? = null,
     /** A file the message carries, drawn as its own card. */
     val file: ChatFile? = null,
+    /** For a `question` row: the question and how it ended. */
+    val question: AskedQuestion? = null,
 )
+
+/**
+ * Messages as a conversation shows them: a record that closes a question (a `question_resolved`) sets the state of the row
+ * where that question was asked, and is not a row of its own; one whose question isn't in these messages (asked before
+ * the page) stays as a row with its state only.
+ */
+fun foldQuestions(messages: List<ChatMessage>): List<ChatMessage> {
+    val out = ArrayList<ChatMessage>(messages.size)
+    for (m in messages) {
+        val q = m.question
+        if (q != null && q.closing) {
+            val i = out.indexOfLast { o -> o.question?.let { it.callId == q.callId && !it.closing } == true }
+            if (i >= 0) { out[i] = out[i].copy(question = out[i].question!!.copy(state = q.state)); continue }
+        }
+        out.add(m)
+    }
+    return out
+}
 
 // Sessions
 
@@ -98,6 +162,8 @@ sealed class SealedValue {
     data class ListOf(val items: List<String>) : SealedValue()
     data class Rows(val rows: List<Row>) : SealedValue()
     data class Row(val label: String, val value: String)
+    /** A value of a kind this build can't draw: the card is answered on the computer, never here. */
+    data object Unsupported : SealedValue()
 }
 
 /** A sealed button. The label is a plain string or a map by language on the wire; the phone keeps the one it shows. */
@@ -118,10 +184,33 @@ data class Card(
     val hash: String,
     val fields: Map<String, SealedValue>,
     val options: List<CardOption>,
+    /**
+     * A plugin OK's checkboxes (`children`), one per child plugin: drawn on the card, and the ticked ones go with an approve
+     * (signed with it), as the desktop's card does. `checked` is the engine's own default.
+     */
+    val children: List<CardChild> = emptyList(),
 ) {
     val title: String get() = text("title") ?: "Needs your answer"
     val what: String? get() = text("what")
     private fun text(name: String): String? = (fields[name] as? SealedValue.Text)?.text
+    /** The checkboxes ticked when the card arrived (the engine's own defaults). */
+    val checkedByDefault: Set<String> get() = children.filter { it.checked }.map { it.id }.toSet()
+}
+
+/** One checkbox of a plugin OK card: its id (what an answer carries), its label, and whether the engine ticks it. */
+data class CardChild(val id: String, val label: String, val checked: Boolean) {
+    companion object {
+        /**
+         * A checkbox's label as one line: every line break (and line or paragraph separator) shown as a visible ⏎, so a
+         * label can never draw what looks like a second checkbox under the first.
+         */
+        fun oneLine(label: String): String = buildString {
+            for (ch in label) when (ch.code) {
+                0x0A, 0x0B, 0x0C, 0x0D, 0x85, 0x2028, 0x2029 -> append(" ⏎ ")
+                else -> append(ch)
+            }
+        }
+    }
 }
 
 // Pairing and events
@@ -144,6 +233,8 @@ sealed class EngineEvent {
     /** A turn's one status line for a bot or session; `null` when the turn ended. */
     data class StatusLine(val subject: String, val line: String?) : EngineEvent()
     data class Message(val subject: String, val message: ChatMessage) : EngineEvent()
+    /** A question was asked or closed in this session: an open conversation reads its open question again. */
+    data class QuestionChanged(val subject: String) : EngineEvent()
     data class SessionChanged(val session: SessionRow) : EngineEvent()
     data class CardRequested(val card: Card) : EngineEvent()
     data class CardResolved(val id: String) : EngineEvent()
@@ -238,16 +329,66 @@ class StagedImage(val path: String, val thumbnail: ByteArray) {
     override fun hashCode() = path.hashCode()
 }
 
-/** An `AskUserQuestion` waiting in a conversation (`session.answer` answers it). */
-data class AskQuestion(
-    val callId: String,
-    val header: String? = null,
-    val text: String,
-    val options: List<Option>,
-    val multiSelect: Boolean = false,
-) {
-    data class Option(val label: String, val detail: String? = null)
+/**
+ * An `AskUserQuestion` call waiting in a conversation (`session.answer` answers it): one to four questions, drawn whole and
+ * answered together, as the desktop's card does. Each answer is keyed by its question's text.
+ */
+data class AskQuestion(val callId: String, val questions: List<Part>) {
+    /** A call of one question. */
+    constructor(callId: String, header: String? = null, text: String, options: List<Option>, multiSelect: Boolean = false) :
+        this(callId, listOf(Part(header, text, options, multiSelect)))
+
+    /** One question of the call: its header, its text, its options. */
+    data class Part(val header: String? = null, val text: String, val options: List<Option>, val multiSelect: Boolean = false)
+
+    /** `detail` is the option's description and `preview` its preview (a snippet drawn beside it): the computer's text, plain. */
+    data class Option(val label: String, val detail: String? = null, val preview: String? = null)
     val id: String get() = callId
+
+    /**
+     * Each answer is keyed by its question's text, so two questions with one text would share one answer: such a call (an
+     * older engine may still send one; a new one refuses it when asked) is answered on the computer, never here.
+     */
+    val answerableHere: Boolean get() = questions.isNotEmpty() && questions.map { it.text }.toSet().size == questions.size
+}
+
+/**
+ * What the person has chosen so far for one question call: per question, the options picked and the words typed in its
+ * "Something else" box. [answers] is there only once every question has one.
+ */
+data class QuestionDraft(
+    val question: AskQuestion,
+    /** Per question (its index in the call): the options picked, by index. */
+    val picked: Map<Int, Set<Int>> = emptyMap(),
+    /** Per question: the words typed instead of (or as well as) an option. */
+    val other: Map<Int, String> = emptyMap(),
+) {
+    fun isPicked(option: Int, part: Int): Boolean = picked[part]?.contains(option) == true
+
+    /** Picks or unpicks an option: one question's pick never touches another's. A single-choice question keeps one. */
+    fun toggle(option: Int, part: Int): QuestionDraft {
+        val p = question.questions.getOrNull(part) ?: return this
+        if (option !in p.options.indices) return this
+        val set = picked[part] ?: emptySet()
+        val next = if (p.multiSelect) (if (option in set) set - option else set + option) else (if (option in set) emptySet() else setOf(option))
+        return copy(picked = picked + (part to next))
+    }
+
+    fun typed(part: Int, words: String): QuestionDraft = if (part in question.questions.indices) copy(other = other + (part to words)) else this
+
+    /** One question's answer as the engine takes it: the picked labels in their order, then the typed words. */
+    fun answer(part: Int): String {
+        val p = question.questions.getOrNull(part) ?: return ""
+        val labels = (picked[part] ?: emptySet()).sorted().filter { it in p.options.indices }.map { p.options[it].label }
+        return (labels + listOfNotNull(other[part]?.trim()?.ifEmpty { null })).joinToString(", ")
+    }
+
+    /** How many of the call's questions still have no answer. */
+    val unanswered: Int get() = question.questions.indices.count { answer(it).isEmpty() }
+
+    /** Every question's answer, keyed by its own text exactly as the engine sent it; `null` while one has none. */
+    val answers: Map<String, String>?
+        get() = if (unanswered == 0 && question.answerableHere) question.questions.withIndex().associate { (i, p) -> p.text to answer(i) } else null
 }
 
 /** A file staged for the next message: what the engine wrote, and how it reads in the chip. */

@@ -1,5 +1,6 @@
-import { embeddedHostPathProtection, withWorkshopOpen, embeddedFileProtectionSupported, embeddedContextProtectionSupported, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "./embedded-path-protection";
+import { embeddedHostPathProtection, validWalkStop, withWorkshopOpen, embeddedFileProtectionSupported, embeddedContextProtectionSupported, type EmbeddedHostPathProtection, type EmbeddedProtectionCapability } from "./embedded-path-protection";
 import * as embeddedHostApi from "@waifucave/clover-agent-runtime/embedded-host";
+import { isCompiledBinary } from "../build-kind";
 import { hostStorageFloorDescriptor, registerHostStoragePolicyConsumer } from "./host-storage-fence";
 // WS-23 (ruling R1): CHAT AND DISPATCH RUN THE MOSS RUNTIME EMBEDDED — one Bun Worker per session,
 // inside `moss-core`. A-M1 (spec §3.3): CODE SESSIONS DO TOO. No session spawns the `winter` binary
@@ -71,10 +72,11 @@ export const COMPILED_EMBEDDED_WORKER_ENTRY = "./embedded-worker.ts";
  */
 export const RUNTIME_WORKFLOW_WORKER_ARG = "__runtime-workflow-worker";
 
-/** True inside `bun build --compile`'s single-file binary — the SDK's own test, applied to this module. */
-export function isCompiledDaemon(): boolean {
+/** True inside `bun build --compile`'s single-file binary — the SDK's own test, applied to this module — or a binary
+ *  whose main lives where a compiled one's does on any system (`isCompiledBinary`: `/$bunfs/`, or `B:\~BUN\` on Windows). */
+export function isCompiledDaemon(main: string = typeof Bun !== "undefined" && typeof Bun.main === "string" ? Bun.main : ""): boolean {
   if (import.meta.url.includes("$bunfs")) return true;
-  return typeof Bun !== "undefined" && typeof Bun.main === "string" && Bun.main.includes("$bunfs");
+  return isCompiledBinary(main);
 }
 
 /** Where to construct an embedded session's Worker from: the compiled entry, or this package's own file in dev. */
@@ -155,7 +157,7 @@ export interface EmbeddedSessionHost {
    * `kill()` aborts (process groups first, then the turn, then the engine unwinds) and ends stdin;
    * `terminate()` follows after a grace; `exited` settles when the Worker closes; `pid` is `null`.
    */
-  spawn(options: SpawnRuntimeOptions): SpawnedRuntimeProcess;
+  spawn(options: SpawnRuntimeOptions, perCommand?: EmbeddedPerCommand): SpawnedRuntimeProcess;
   /** True only for a versioned SDK contract covering both file tools and context readers. */
   supportsProtectedPaths?(): boolean;
   /** Trusted host control: acknowledge subsequent file checks; false means context remains uncovered. */
@@ -210,14 +212,23 @@ export interface EmbeddedSessionHostDeps {
   processStartedAt?: (pid: number) => string | null;
   /** Test seam over how often the ledger follows the live Workers' groups. Default `LEDGER_REFRESH_MS`. */
   ledgerRefreshMs?: number;
+  /** Tests: the waits before each new try of a Worker's path-policy update (default `PROTECTED_PATH_RETRY_MS`). */
+  protectedPathRetryMs?: readonly number[];
   /** The plugins bots built, every bot's (`provenance {by: "bot", bot}` in the registry's records), read at each Worker's
    *  start: a session whose own sandbox names one as a write root gets it opened in its host protection
    *  (`withWorkshopOpen`). Default none. */
   workshopFolders?: () => readonly string[];
+  /** The engine's live mount points (lane XC), and nothing else: each Worker's host protection names them as walk stops, and the agent runtime
+   *  holds NOTHING in a write root at or under one (the other computer's holder judges what is served there). So a stop is policy: only a
+   *  folder the engine itself made and holds live (`LiveMounts.points()`), never a name from a listing or a folder anyone else can fill. A
+   *  change is pushed to every live Worker (`refreshProtectedPaths`, called on `LiveMounts`' change). Default none. */
+  walkStops?: (roots: readonly string[]) => readonly string[];
 }
 
 /** How often, while any Worker is live, the process-group ledger follows the Workers' reports (A-M1 review S2). */
 export const LEDGER_REFRESH_MS = 1000;
+/** The waits before each new try of a Worker's path-policy update; after the last, its session is ended. */
+export const PROTECTED_PATH_RETRY_MS: readonly number[] = [100, 300, 900];
 
 // --- WS-24: process groups a Worker leaves behind ------------------------------------------------------
 //
@@ -310,6 +321,10 @@ export function installedEmbeddedProtectionCapability(): EmbeddedProtectionCapab
 type ProtectedWorker = EmbeddedWorkerProcess & { updateHostCodeProtection?(policy: EmbeddedHostPathProtection): Promise<number> };
 type ProtectedWorkerOptions = SpawnEmbeddedWorkerOptions & { hostCodeProtection?: EmbeddedHostPathProtection };
 
+/** A session's per-command sandbox (agent runtime 0.0.99's `sandboxFor` across the embedded Worker): the whole settings
+ *  for one shell spawn, asked of the host before it, and the hook that runs once its spawn is over. */
+export type EmbeddedPerCommand = Pick<SpawnEmbeddedWorkerOptions, "sandboxFor" | "sandboxForEnded" | "sandboxForTimeoutMs">;
+
 
 export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): EmbeddedSessionHost {
   const log = deps.log ?? ((): void => {});
@@ -319,13 +334,25 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
   // One revision counter for every policy handed out; each session's last policy by its content, so a Worker's update is
   // the same revision for the same paths and a higher one for any change (a bot's workshop opened or closed).
   let policyRevision = 0;
+  let stopsDropped = false;
   const policyKeys = new Map<string, { key: string; revision: number }>();
   const currentPolicy = (sessionId = "", roots: readonly string[] = []): EmbeddedHostPathProtection | undefined => {
     if (!deps.home || !fileProtection) return undefined;
     let workshop: readonly string[] = [];
     try { workshop = deps.workshopFolders?.() ?? []; } catch { workshop = []; } // the records can't be read: none opened
-    const paths = withWorkshopOpen(embeddedHostPathProtection(deps.home, 0), deps.home, roots, workshop);
-    const key = JSON.stringify([paths.denyReadPaths, paths.denyWritePaths]);
+    const base = withWorkshopOpen(embeddedHostPathProtection(deps.home, 0), deps.home, roots, workshop);
+    let stops: string[] = [];
+    // The runtime refuses the WHOLE policy (every deny with it, and a session's start) over one stop it can't take: each is checked, and one it
+    // can't take is left out (fewer stops is the safe direction: the runtime then holds its write roots as usual). The stops are the engine's
+    // live mount points only (`daemon.ts`), never a name a bot can make.
+    try {
+      const named = [...new Set(deps.walkStops?.(roots) ?? [])];
+      const taken = named.filter(validWalkStop);
+      if (taken.length < named.length && !stopsDropped) { stopsDropped = true; log(`walk stops: ${named.length - taken.length} of ${named.length} left out (a spelling the agent runtime refuses)`); }
+      stops = taken.sort();
+    } catch { stops = []; } // none named: the runtime holds its write roots as usual
+    const paths = stops.length === 0 ? base : { ...base, walkStops: Object.freeze(stops) };
+    const key = JSON.stringify([paths.denyReadPaths, paths.denyWritePaths, stops]);
     const last = policyKeys.get(sessionId);
     let revision = last?.revision ?? 0;
     if (last?.key !== key) {
@@ -364,15 +391,38 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
   const newest = new Map<string, EmbeddedWorkerProcess>();
   let spawned = 0;
   let shuttingDown: Promise<void> | undefined;
+  /** Sends each live Worker its current policy. A Worker that does not take it (its acknowledgment late, refused or mismatched) is asked again a
+   *  few times with a short back-off, each time with the policy as it is THEN; one that still does not is ENDED (`kill()`, the session resumes on its
+   *  next turn with the policy as it is): a Worker never goes on under a policy the engine no longer intends. Each Worker takes an update whole or
+   *  keeps its old one whole. The call rejects when any Worker had to be ended. */
   const refreshProtectedPaths = async (): Promise<boolean> => {
     if (!currentPolicy()) return false;
+    const backoff = deps.protectedPathRetryMs ?? PROTECTED_PATH_RETRY_MS;
+    const failed: unknown[] = [];
     await Promise.all([...live.keys()].map(async proc => {
-      const policy = currentPolicy(live.get(proc), rootsOf.get(proc))!;
       const update = (proc as ProtectedWorker).updateHostCodeProtection;
       if (typeof update !== "function") throw new EmbeddedRuntimeUnavailable("embedded host path-policy channel unavailable");
-      const applied = await update.call(proc, policy);
-      if (applied !== policy.revision) throw new EmbeddedRuntimeUnavailable("embedded host path-policy acknowledgment mismatched");
+      for (let attempt = 0; ; attempt++) {
+        if (!live.has(proc)) return; // it ended meanwhile
+        try {
+          const policy = currentPolicy(live.get(proc), rootsOf.get(proc))!;
+          const applied = await update.call(proc, policy);
+          if (applied !== policy.revision) throw new EmbeddedRuntimeUnavailable("embedded host path-policy acknowledgment mismatched");
+          return;
+        } catch (err) {
+          const wait = backoff[attempt];
+          if (wait === undefined) {
+            log(`a Worker didn't take its path policy after ${attempt + 1} tries (${err instanceof Error ? err.message : String(err)}): its session is ended rather than left on an old one`);
+            proc.kill();
+            failed.push(err);
+            return;
+          }
+          await sleep(wait);
+        }
+      }
     }));
+    // The Workers that took it are updated and the one that did not is ended; the refresh still says it failed (never "installed").
+    if (failed.length > 0) throw failed[0];
     return contextProtection;
   };
   const unregisterStoragePolicyConsumer = deps.home ? registerHostStoragePolicyConsumer(async () => {
@@ -399,7 +449,7 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
       throw new EmbeddedRuntimeUnavailable("protected Cowork storage requires complete embedded file/context policy coverage; this embedded host is unavailable");
     }
   };
-  const workerProcess = (options: SpawnRuntimeOptions): EmbeddedWorkerProcess => {
+  const workerProcess = (options: SpawnRuntimeOptions, perCommand?: EmbeddedPerCommand): EmbeddedWorkerProcess => {
     assertUnprotectedSpawn(options);
     const sessionId = sessionIdOf(options.args);
     const worker = ++spawned;
@@ -426,6 +476,11 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
       killGraceMs: deps.killGraceMs ?? EMBEDDED_KILL_GRACE_MS,
       ...(startAfter !== undefined ? { startAfter } : {}),
       ...(policy ? { hostCodeProtection: policy } : {}),
+      // The session's per-command sandbox (lane XC's mounts; agent runtime 0.0.99 across the Worker): its callback, and
+      // its end hook, run here in the host.
+      ...(perCommand?.sandboxFor !== undefined ? { sandboxFor: perCommand.sandboxFor } : {}),
+      ...(perCommand?.sandboxForEnded !== undefined ? { sandboxForEnded: perCommand.sandboxForEnded } : {}),
+      ...(perCommand?.sandboxForTimeoutMs !== undefined ? { sandboxForTimeoutMs: perCommand.sandboxForTimeoutMs } : {}),
     };
     const proc = (deps.spawnWorker ?? spawnEmbeddedWorker)(prepared);
     live.set(proc, sessionId);
@@ -477,13 +532,13 @@ export function createEmbeddedSessionHost(deps: EmbeddedSessionHostDeps = {}): E
   return {
     supportsProtectedPaths: () => contextProtection,
     refreshProtectedPaths,
-    spawn(options: SpawnRuntimeOptions): SpawnedRuntimeProcess {
+    spawn(options: SpawnRuntimeOptions, perCommand?: EmbeddedPerCommand): SpawnedRuntimeProcess {
       if (shuttingDown !== undefined) {
         // `create.ts`'s `trackQuery` already aborts a session started during shutdown; this is the
         // belt for the spawn itself, which would otherwise start a Worker nobody will ever end.
         throw new EmbeddedRuntimeUnavailable("the daemon is shutting down; no embedded session can start");
       }
-      return workerProcess(options);
+      return workerProcess(options, perCommand);
     },
     live(): string[] {
       return [...live.values()];

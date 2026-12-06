@@ -201,9 +201,15 @@ export async function islandUsageText(cdp: Cdp, shoot?: (name: string) => Promis
     const selector = `[role=tab][aria-label=${JSON.stringify(thirdParty.label)}]`;
     let lastCheck = Date.now();
     let rechosen = 0;
+    // A tab's frame that does not answer a listing is not drawn yet, or not drawn at all: it is never read as "no words" and never passes. Each listing
+    // that left it out is counted, and the failure line says so (run 46883659371: the frame was silent for 24 s, the listing stalled with it, and the
+    // line only said the words did not show).
+    let silentListings = 0;
     await until("the third-party tab's own words", 20_000, async () => {
       // Its own plugin's layer draws it: a document of its own, not the island's or the moss tree's.
-      for (const d of (await cdp.documents()).filter((x) => x.url.startsWith("moss-plugin://acceptance-tab/"))) {
+      const listed = await cdp.documents();
+      if (cdp.silent.some((f) => f.url.startsWith("moss-plugin://acceptance-tab/"))) silentListings++;
+      for (const d of listed.filter((x) => x.url.startsWith("moss-plugin://acceptance-tab/"))) {
         const v = await cdp.evaluate(d.session, "document.body ? document.body.innerText : ''").catch(() => "");
         if (typeof v === "string" && v.includes(thirdParty.words)) return true;
       }
@@ -217,7 +223,7 @@ export async function islandUsageText(cdp: Cdp, shoot?: (name: string) => Promis
     }, async () => {
       const seen: string[] = [];
       for (const d of await cdp.documents()) if (/surface=island|moss-plugin:\/\/(acceptance-tab|moss)\//.test(d.url)) seen.push(`${d.url.slice(0, 55)}: ${String(await cdp.evaluate(d.session, "(() => { const p = document.querySelector('[role=tabpanel]'); return p ? 'PANEL ' + p.getAttribute('aria-label') + ' ' + p.innerHTML.replace(/\\s+/g, ' ').slice(0, 260) : (document.body ? document.body.innerText.replace(/\\s+/g, ' ').slice(0, 80) : ''); })()").catch(() => "")).slice(0, 320)}`);
-      return seen.join(" | ");
+      return `${silentListings > 0 ? `the tab's frame did not answer ${silentListings} listing(s) (it is silent, not empty); ` : "the tab's frame answered every listing; "}${seen.join(" | ")}`;
     });
     await shoot?.("5-open-third-party");
   }
@@ -251,7 +257,7 @@ export async function islandUsageText(cdp: Cdp, shoot?: (name: string) => Promis
     }, async () => `the island's lines read ${JSON.stringify(await drawn())}`);
     if (second.bar !== "66") throw new Error(`the updated line's progress reads ${second.bar}`);
     await say({});
-    await until("the line removed", 40_000, async () => ((await drawn()) === undefined ? true : undefined), async () => `the island's lines read ${JSON.stringify(await drawn())}`);
+    await until("the line removed", 40_000, async () => (((await drawn()) === undefined && !cdp.silent.some((f) => /[?&]surface=island/.test(f.url) || f.url.startsWith("moss-plugin://moss/"))) ? true : undefined), async () => `the island's lines read ${JSON.stringify(await drawn())}`);
     lineNote = `\n[line] ${first.from} | ${first.text} (${first.bar}%) -> ${second.text} (${second.bar}%) -> removed`;
   }
   return `${text}\n[devices] ${rows.slice(0, 300)}${lineNote}`;

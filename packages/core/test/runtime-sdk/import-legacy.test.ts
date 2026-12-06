@@ -116,8 +116,8 @@ describe("importEngineEraSession", () => {
   test("converts, appends via the compat store, and patches the SAME record — never a new one", async () => {
     await withTempHome(async (home) => {
       const store = new SessionStore(home);
-      mkdirSync(join(home, "work"), { recursive: true });
-      const cwd = join(home, "work", "proj");
+      mkdirSync(join(`${home}-work`), { recursive: true });
+      const cwd = join(`${home}-work`, "proj");
       mkdirSync(cwd, { recursive: true });
       const sid = store.createSession("work", { cwd, model: "gpt-5.4" });
       store.append(sid, { type: "user_message", sessionId: sid, threadId: "main", text: "hello", clientName: "cli" });
@@ -158,8 +158,8 @@ describe("importEngineEraSession", () => {
   test("m2 (whole-branch review): two concurrent imports of the SAME session run the conversion ONCE", async () => {
     await withTempHome(async (home) => {
       const store = new SessionStore(home);
-      mkdirSync(join(home, "work-m2"), { recursive: true });
-      const cwd = join(home, "work-m2", "proj");
+      mkdirSync(join(`${home}-work-m2`), { recursive: true });
+      const cwd = join(`${home}-work-m2`, "proj");
       mkdirSync(cwd, { recursive: true });
       const sid = store.createSession("work-m2", { cwd, model: "gpt-5.4" });
       store.append(sid, { type: "user_message", sessionId: sid, threadId: "main", text: "hello", clientName: "cli" });
@@ -214,7 +214,7 @@ describe("importEngineEraSession", () => {
   test("refuses a session that is already on the MOSS or official leg", async () => {
     await withTempHome(async (home) => {
       const store = new SessionStore(home);
-      const cwd = join(home, "work2");
+      const cwd = `${home}-work2`;
       mkdirSync(cwd, { recursive: true });
       const sid = store.createSession("work2", { cwd });
       const rs = openRuntimeStateDb(home);

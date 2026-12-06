@@ -63,3 +63,25 @@ describe("computer.* for the app", () => {
     expect(await code(call("computer.rename", { name: "Studio", to: "Desk" }, bot))).toBe(MOSS_ERR.NOT_THE_USER);
   });
 });
+
+describe("computer.peerFolders (lane PW): a Windows holder's unchecked folders, the person's own terminal only", () => {
+  test("listed and cleared from the terminal; refused to the app and to a bot; none on a computer with no list", async () => {
+    const registry = new CoreComputerRegistry({ clock, self: { name: "Studio", device: "studio00000000000000" } });
+    const list = [{ path: "C:\\Users\\me\\proj", why: "x couldn't be moved aside", at: 5 }];
+    const m = computerMethods({ registry, peerFolders: { unchecked: () => list, clearUnchecked: (p) => { const had = list.some((u) => u.path === p); list.splice(0); return had; } } });
+    const call = (method: string, params: unknown, caller: Caller) => m[method]!(params, { caller });
+    const code = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e as { code?: number }).code);
+    expect(await call("computer.peerFolders", {}, cli)).toEqual({ unchecked: [{ path: "C:\\Users\\me\\proj", why: "x couldn't be moved aside", at: 5 }], readable: true });
+    for (const who of [app, bot]) {
+      expect(await code(call("computer.peerFolders", {}, who))).toBe(ERR.UNAUTHORIZED);
+      expect(await code(call("computer.peerFolders.clear", { path: "C:\\Users\\me\\proj" }, who))).toBe(ERR.UNAUTHORIZED);
+    }
+    expect(await call("computer.peerFolders.clear", { path: "C:\\Users\\me\\proj" }, cli)).toEqual({ cleared: true });
+    expect(await call("computer.peerFolders", {}, cli)).toEqual({ unchecked: [], readable: true });
+    const none = computerMethods({ registry });
+    expect(await none["computer.peerFolders"]!({}, { caller: cli })).toEqual({ unchecked: [], readable: true });
+    // An unreadable record says so (no folder is given then).
+    const unread = computerMethods({ registry, peerFolders: { unchecked: () => null, clearUnchecked: () => false } });
+    expect(await unread["computer.peerFolders"]!({}, { caller: cli })).toEqual({ unchecked: [], readable: false });
+  });
+});

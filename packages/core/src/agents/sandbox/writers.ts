@@ -28,11 +28,13 @@ import { dirname, isAbsolute, join, relative } from "node:path";
 import type { Level } from "@waifucave/moss-protocol";
 import { ContractError } from "../../contracts/common";
 import { secretReadPlaces, type SandboxPolicy } from "../../contracts/fence";
+import "../../fence/nuget-config"; // registers the "nuget-credentials" condition the secret places carry
 
 const hostOs = () => (process.platform === "darwin" ? "macos" as const : process.platform === "win32" ? "windows" as const : "linux" as const);
 import type { ModeFloor } from "../acp/session";
 import { agentPolicyOf, fileToolDenials, realPathOf } from "../memory";
 import type { SandboxContext, SandboxWriter } from "./admission";
+import { heldDenies, personHeldFolders } from "../../approvals/held-folders";
 
 /** The Codex permissions profile MOSS's writer names. */
 export const CODEX_PROFILE = "moss";
@@ -89,7 +91,7 @@ function checked(policy: SandboxPolicy): SandboxPolicy {
 }
 
 /** The writable folders: the policy's, or the session's root where the policy names none (as moss-code does). */
-function writable(policy: SandboxPolicy, root: string): string[] {
+export function writable(policy: SandboxPolicy, root: string): string[] {
   return policy.allowWrite.length > 0 ? policy.allowWrite.map(trimEnd) : [root];
 }
 
@@ -123,12 +125,21 @@ function withRealForms(paths: readonly string[]): string[] {
 }
 
 /** A writer's denials: the policy's as literal folders, the vendors' config write-denied, each with its real path. */
+/** The person's PATH folders and tool homes an agent's own rules deny writes to (`heldDenies` for its root). */
+export function heldWriteDenials(ctx: Pick<SandboxContext, "root" | "home" | "env">): string[] {
+  return withRealForms(heldDenies(personHeldFolders(hostOs(), ctx.home, ctx.env ?? process.env), hostOs(), ctx.home, [ctx.root]));
+}
+
 export function writerDenials(p: SandboxPolicy, ctx: Pick<SandboxContext, "root" | "home" | "env">): { denyRead: string[]; denyWrite: string[] } {
   const { denyRead, denyWrite } = literalDenials(p);
   // The user's secret places (`SECRET_READ_PLACES`), whatever the policy says: no agent's commands or file tools read or
   // change them (the manager's policy carries them too; a writer never relies on that).
   const secrets = secretReadPlaces(hostOs(), ctx.home).map((s) => s.path);
-  return { denyRead: withRealForms([...denyRead, ...secrets]), denyWrite: withRealForms([...denyWrite, ...vendorConfigPaths(ctx), ...secrets]) };
+  // The person's PATH folders and tool homes (`personHeldFolders`, lane PW): an agent whose own mode asks nothing (Claude
+  // Code in acceptEdits at fully automatic, inside its project) is refused by its own rules there, never one at or above
+  // the home or the agent's root.
+  const held = heldWriteDenials(ctx);
+  return { denyRead: withRealForms([...denyRead, ...secrets]), denyWrite: [...new Set(withRealForms([...denyWrite, ...vendorConfigPaths(ctx), ...secrets, ...held]))] };
 }
 
 /** A path for comparing: its real path, `/`-separated and case-folded, so neither a link nor a case variant of a

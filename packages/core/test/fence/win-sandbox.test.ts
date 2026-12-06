@@ -56,11 +56,15 @@ import {
   leasesDirAccessProblem,
   minimalChildEnv,
   execArgs,
+  warmUpArgs,
   profileQueryArgs,
   poolPrincipalName,
   poolSublayerGuid,
   sandboxPool,
-  endAccountProcessesArgs,
+  endAccountProcesses,
+  accountPids,
+  TASKLIST_ARGS,
+  endResetTask,
   endAccountUntilGone,
   netUserState,
   userStatusArgs,
@@ -101,8 +105,8 @@ describe("the pinned launcher", () => {
   });
 
   test("the launcher has Authenticode digest pins for x64 and arm64", () => {
-    expect(SRT_WIN_PINS.x64).toBe("b73f8f0afaea29757068363b7a4fab197dc6f8e3153b07a1842e160812fa14be"); // re-measured 2026-11-24 with patches 0001-0004 (windows-launcher.ts)
-    expect(SRT_WIN_PINS.arm64).toBe("0d52667a4d22750405bd086b47a541e81890c4c3b89f97d4122cb6aed15ea8e0"); // measured natively on windows-11-arm, 2026-11-24
+    expect(SRT_WIN_PINS.x64).toBe("9d3e4ab1b12967d1b0a18da16992414f33165005e714d694cb187c5d470f5cfe"); // re-measured 2026-12-04 with patches 0001-0013 (run 47414034505) (windows-launcher.ts)
+    expect(SRT_WIN_PINS.arm64).toBe("aa9d481f7ec9b522c5d053c42d2cf4eaa0a438fdd6f997a0a4c214421eae7f14"); // measured natively on windows-11-arm, 2026-12-04 (run 47414034505)
   });
 
   test("a missing launcher is missing, and only the exact digest pins", () => {
@@ -125,11 +129,25 @@ describe("the pinned launcher", () => {
 });
 
 describe("the sandbox command's args", () => {
-  test("setup provisions the principal under MOSS's sublayer, loopback closed", () => {
+  test("setup provisions the principal under MOSS's sublayer; a pool account's filters also permit loopback, the escape account's are the network-open ones", () => {
     // The principal and owner are required: no bare-prefix default.
     const a = setupArgs("C:\\MOSS\\srt-win.exe", MOSS_WFP_SUBLAYER, "moss-sb-f41c96d1", "S-1-5-21-1");
     expect(a).toEqual(["C:\\MOSS\\srt-win.exe", "install", "--sandbox-user", "moss-sb-f41c96d1", "--sublayer-guid", MOSS_WFP_SUBLAYER, "--owner-sid", "S-1-5-21-1"]);
     expect(a.join(" ")).not.toContain("allow-loopback");
+    const pool = setupArgs("C:\\MOSS\\srt-win.exe", MOSS_WFP_SUBLAYER, "moss-sb-f41c96d1-1", "S-1-5-21-1", { allowLoopback: true });
+    expect(pool.slice(-1)).toEqual(["--allow-loopback"]);
+    expect(pool.join(" ")).not.toContain("network-open");
+    const escape = setupArgs("C:\\MOSS\\srt-win.exe", MOSS_WFP_SUBLAYER, "moss-sb-f41c96d1-e", "S-1-5-21-1", { networkOpen: true });
+    expect(escape.slice(-1)).toEqual(["--network-open"]);
+    expect(escape.join(" ")).not.toContain("allow-loopback");
+  });
+
+  test("exec and the warm-up name the session's loopback mode for a pool account (srt-win checks it against the install's), not for the escape account", () => {
+    const o = { launcher: "s", shell: ["bash"], denyRead: [], denyWrite: [], env: {}, writeRoots: [], user: "moss-sb-a-1" };
+    expect(execArgs({ ...o, allowLoopback: true }).slice(0, 7)).toEqual(["s", "exec", "--quiet", "--user", "moss-sb-a-1", "--allow-loopback", "--write-restricted-token"]);
+    expect(execArgs(o)).not.toContain("--allow-loopback");
+    expect(warmUpArgs({ launcher: "s", systemRoot: "C:\\Windows", user: "moss-sb-a-1", allowLoopback: true })).toContain("--allow-loopback");
+    expect(warmUpArgs({ launcher: "s", systemRoot: "C:\\Windows", user: "moss-sb-a-e" })).not.toContain("--allow-loopback");
   });
 
   test("remove undoes everything; status never elevates", () => {
@@ -176,13 +194,20 @@ describe("the status verdict", () => {
     const file = join(dir, "srt-win.exe");
     writeFileSync(file, bytes);
     const pins = { x64: authenticodeDigest(bytes), arm64: authenticodeDigest(bytes) };
-    const parse = (u: unknown) => parseSrtStatus(JSON.stringify({
+    const parse = (u: unknown, o: { loopback?: "open" | "closed"; open?: boolean } = {}) => parseSrtStatus(JSON.stringify({
       user: u,
-      wfp: { state: "installed", filters: 4, allow_loopback: false },
-    }), { launcher: file, pins });
+      wfp: { state: "installed", filters: 4, allow_loopback: o.open ?? true },
+    }), { launcher: file, pins, ...(o.loopback === undefined ? {} : { loopback: o.loopback }) });
     const ready = parse({ exists: true, marker_version: 3, setup_version: 3, seclogon: "ok", owner_sid: "S-1-5-21-1" });
     expect(ready.ready).toBe(true);
     expect(ready.exit).toBe(SANDBOX_EXIT.OK);
+    // Loopback: a pool account's filters must permit it, the escape account's must not carry the permit; the other way is "set it up again".
+    const user = { exists: true, marker_version: 3, setup_version: 3, seclogon: "ok", owner_sid: "S-1-5-21-1" };
+    const closed = parse(user, { open: false });
+    expect(closed.ready).toBe(false);
+    expect(closed.reason).toContain("keep loopback closed");
+    expect(parse(user, { open: false, loopback: "closed" }).ready).toBe(true);
+    expect(parse(user, { open: true, loopback: "closed" }).ready).toBe(false);
     // A marker from another build is still refused, numeric or string.
     expect(parse({ exists: true, marker_version: "2", setup_version: "3", seclogon: "ok", owner_sid: "S-1-5-21-1" }).ready).toBe(false);
     expect(parse({ exists: true, marker_version: "3", setup_version: "3", seclogon: "ok", owner_sid: "S-1-5-21-1" }).ready).toBe(true);
@@ -222,9 +247,9 @@ describe("the status verdict", () => {
   });
 
   test("the refusal offers Set up Bash", () => {
-    expect(setupBashRefusal("Bash isn't set up yet")).toContain("Set up Bash");
-    expect(setupBashRefusal("Bash isn't set up yet")).toContain("sandbox setup");
-    expect(setupBashRefusal(null)).toContain("Set up Bash");
+    expect(setupBashRefusal("Bash isn't set up yet")).toContain("setup button");
+    expect(setupBashRefusal("Bash isn't set up yet")).toContain("MOSS's Settings");
+    expect(setupBashRefusal(null)).toContain("setup button");
   });
 });
 
@@ -276,6 +301,18 @@ describe("the per-launch allow/deny plan (Addendum 3: default-deny home)", () =>
     expect(plan.denyWrite).toContain(at("sessions-runtime"));
     expect(plan.ownMemory).toBe(at("bots\\luna\\memory"));
     expect(plan.grantWrite).toContain(at("routines\\luna"));
+  });
+
+  test("a bot's commands write in every bot's scratch folder and never in `scratch\\_` (the folder of the sessions without a bot); it reads there as everywhere in the home", () => {
+    const entries = (dir: string) => (dir.endsWith("\\scratch") ? ["luna", "sol", "_"] : []);
+    const plan = winLaunchPlan({ policy, mossHome: home, caller: { kind: "session", sessionId: "s1", sessionKind: "bot", bot: "luna" }, bots: ["luna", "sol"], entries });
+    const at = (rel: string) => `C:\\Users\\me\\.moss\\${rel}`;
+    for (const rel of ["scratch\\luna", "scratch\\sol"]) expect(plan.grantWrite).toContain(at(rel));
+    expect(plan.grantWrite).not.toContain(at("scratch\\_"));
+    expect(plan.denyWrite).toContain(at("scratch\\_"));
+    expect(plan.protectDelete).toContain(at("scratch\\_"));
+    expect(plan.grantRead).toContain(home);
+    expect(plan.denyRead).not.toContain(at("scratch\\_"));
   });
 
   test("a coding session with no bot owns no memory and no runtime grant", () => {
@@ -693,6 +730,13 @@ describe("the install marker (ruling 3)", () => {
     expect(parseInstallMarker("{}")).toBeNull();
     expect(parseInstallMarker(JSON.stringify({ ...m, version: 9 }))).toBeNull();
   });
+  test("the ports field survives a round trip, and its absence is the old shape", () => {
+    expect(parseInstallMarker(formatInstallMarker({ ...m, ports: true }))).toEqual({ ...m, ports: true });
+    expect(parseInstallMarker(formatInstallMarker(m))?.ports).toBeUndefined();
+    expect(formatInstallMarker(m)).not.toContain("ports");
+    // Only the literal true counts.
+    expect(parseInstallMarker(JSON.stringify({ ...m, ports: "yes" }))?.ports).toBeUndefined();
+  });
   test("a version-1 single-principal marker reads as a one-member pool", () => {
     const v1 = JSON.stringify({ version: 1, ownerSid: owner, principal: "moss-sb-abc", principalSid: null, sublayer: "g" });
     expect(parseInstallMarker(v1)).toEqual({ ...m, members: [{ principal: "moss-sb-abc", principalSid: null, sublayer: "g" }] });
@@ -928,17 +972,45 @@ describe("the pool's state (lane WS2: profiles remade ahead)", () => {
 });
 
 describe("sandbox remove's helpers (the WS4 reviewer's item 1 and nit)", () => {
-  const decode = (argv: readonly string[]) => Buffer.from(argv[argv.length - 1]!, "base64").toString("utf16le");
-  test("ending an account's processes names exactly that pool account, never a pattern", () => {
-    for (const p of ["moss-sb-3d34c3-1", "moss-sb-3d34c3-e", "moss-sb-abcdef-12"]) {
-      const script = decode(endAccountProcessesArgs(p));
-      expect(script).toContain(`$who = [Environment]::MachineName + "\\${p}"`);
-      expect(script).not.toContain("$env:");
-      expect(script).toContain("$_.UserName -eq $who");
-      expect(script).toContain("Stop-Process -Id $p.Id -Force");
-      expect(script).toContain("exit 4");
-    }
-    for (const bad of ["moss-sb-*", "moss-sb-3d34c3-1*", "Administrator", "moss-sb-3d34c3-1' ; x", "moss-sb-3D34C3-1"]) expect(() => endAccountProcessesArgs(bad)).toThrow();
+  // `tasklist /V /FO CSV /NH`: image, PID, session, session#, memory, status, user, CPU time, window title.
+  const row = (user: string, pid: number, title = "N/A") => `"bash.exe","${pid}","Services","0","1,024 K","Unknown","${user}","0:00:00","${title}"`;
+  test("an account's processes are picked from one native list by its exact name, never a pattern (lane WS8)", () => {
+    const out = [
+      row("RUNNERVM\\moss-sb-3d34c3-1", 10), row("runnervm\\MOSS-SB-3D34C3-1", 11), row("RUNNERVM\\moss-sb-3d34c3-12", 12),
+      row("RUNNERVM\\xmoss-sb-3d34c3-1", 13), row("NT AUTHORITY\\SYSTEM", 14), row("RUNNERVM\\moss-sb-3d34c3-1", 15, 'a ""quoted"", title'),
+      row("moss-sb-3d34c3-1", 16), row("CORP\\moss-sb-3d34c3-1", 17), "INFO: No tasks are running which match the specified criteria.", "",
+    ].join("\r\n");
+    // This computer's account only: `CORP\…` (a domain's of the same name) is not it.
+    expect(accountPids(out, "moss-sb-3d34c3-1", "RunnerVM")).toEqual([10, 11, 15, 16]);
+    expect(accountPids(out, "moss-sb-3d34c3-1", "")).toEqual([16]);
+    expect(TASKLIST_ARGS).toEqual(["tasklist", "/V", "/FO", "CSV", "/NH"]);
+  });
+  test("ending them: the list, taskkill by PID, the list again; 4 while one is left, 1 when the list can't be read; a bad name throws", async () => {
+    const seen: (readonly string[])[] = [];
+    const lists = [[row("PC\\moss-sb-3d34c3-1", 7), row("PC\\moss-sb-3d34c3-2", 8), row("PC\\moss-sb-3d34c3-1", 9)], []];
+    const run = async (argv: readonly string[]) => { seen.push(argv); return argv[0] === "tasklist" ? { code: 0, out: lists.shift()!.join("\r\n") } : { code: 0, out: "" }; };
+    expect(await endAccountProcesses(run, "moss-sb-3d34c3-1", "PC")).toEqual({ code: 0, out: "ended 2, left 0" });
+    expect(seen).toEqual([TASKLIST_ARGS, ["taskkill", "/F", "/PID", "7", "/PID", "9"], TASKLIST_ARGS]);
+    const stays = async (argv: readonly string[]) => (argv[0] === "tasklist" ? { code: 0, out: row("PC\\moss-sb-3d34c3-1", 7) } : { code: 0, out: "" });
+    expect((await endAccountProcesses(stays, "moss-sb-3d34c3-1", "PC")).code).toBe(4);
+    expect((await endAccountProcesses(async () => ({ code: 1, out: "Access denied" }), "moss-sb-3d34c3-1")).code).toBe(1);
+    const none: (readonly string[])[] = [];
+    expect(await endAccountProcesses(async (argv) => { none.push(argv); return { code: 0, out: "INFO: none" }; }, "moss-sb-3d34c3-1")).toEqual({ code: 0, out: "ended 0, left 0" });
+    expect(none).toEqual([TASKLIST_ARGS]); // nothing to kill: one look
+    for (const bad of ["moss-sb-*", "moss-sb-3d34c3-1*", "Administrator", "moss-sb-3d34c3-1' ; x", "moss-sb-3D34C3-1"]) await expect(endAccountProcesses(run, bad)).rejects.toThrow();
+  });
+  test("the reset task: ended, then deleted, then looked for again; gone or never there is 0, still there is 1 (lane WS8)", async () => {
+    const sid = "S-1-5-21-1-2-3-1001";
+    const name = `MOSS Sandbox Reset ${sid}`;
+    const calls: (readonly string[])[] = [];
+    let there = true;
+    const run = async (argv: readonly string[]) => { calls.push(argv); if (argv[1] === "/Delete") there = false; return { code: argv[1] === "/Query" && !there ? 1 : 0, out: "" }; };
+    expect((await endResetTask(run, sid)).code).toBe(0);
+    expect(calls).toEqual([["schtasks", "/Query", "/TN", name], ["schtasks", "/End", "/TN", name], ["schtasks", "/Delete", "/TN", name, "/F"], ["schtasks", "/Query", "/TN", name]]);
+    const absent: (readonly string[])[] = [];
+    expect((await endResetTask(async (a) => { absent.push(a); return { code: 1, out: "" }; }, sid)).code).toBe(0);
+    expect(absent).toHaveLength(1);
+    expect((await endResetTask(async () => ({ code: 0, out: "" }), sid)).code).toBe(1);
   });
   test("net user: gone only for 'user name could not be found' (2221); other failures are unknown", () => {
     expect(netUserState(0, "User name moss-sb-1")).toBe("present");
@@ -949,17 +1021,93 @@ describe("sandbox remove's helpers (the WS4 reviewer's item 1 and nit)", () => {
 });
 
 describe("an account whose process can't be ended is not removed (the WS5 reviewer's should-fix 1)", () => {
-  const runs = (codes: number[]) => { const seen: number[] = []; return { seen, run: async () => { const c = codes[seen.length] ?? codes[codes.length - 1]!; seen.push(c); return { code: c, out: `ended 1, left ${c === 4 ? 1 : 0}` }; } }; };
+  const row = (pid: number) => `"bash.exe","${pid}","Services","0","1 K","Unknown","PC\\moss-sb-abcdef-1","0:00:00","N/A"`;
+  /** Each try is a look, a kill and a look; `left[i]` says whether the account still has a process at try i's second look. */
+  const machine = (left: boolean[], listFails = false) => {
+    let tries = 0, looks = 0;
+    return { tries: () => tries, run: async (argv: readonly string[]) => {
+      if (argv[0] !== "tasklist") return { code: 0, out: "" };
+      if (listFails) return { code: 1, out: "" };
+      const second = looks++ % 2 === 1;
+      if (!second) { tries++; return { code: 0, out: row(7) }; }
+      return { code: 0, out: left[tries - 1] ? row(7) : "" };
+    } };
+  };
   const sleep = async () => {};
-  test("exit 4 (a process still lives after the kill) is tried again, and still alive after three tries is false", async () => {
-    const a = runs([4, 4, 4]);
-    expect(await endAccountUntilGone(a.run, "moss-sb-abcdef-1", { sleep })).toBe(false);
-    expect(a.seen).toEqual([4, 4, 4]);
-    const b = runs([4, 0]);
-    expect(await endAccountUntilGone(b.run, "moss-sb-abcdef-1", { sleep })).toBe(true);
-    expect(b.seen).toEqual([4, 0]);
-    const c = runs([1, 1, 1]); // PowerShell itself failed: never read as ended
-    expect(await endAccountUntilGone(c.run, "moss-sb-abcdef-1", { sleep })).toBe(false);
-    expect(await endAccountUntilGone(runs([0]).run, "moss-sb-abcdef-1", { sleep })).toBe(true);
+  test("one still alive after the kill is tried again, and still alive after three tries is false", async () => {
+    const a = machine([true, true, true]);
+    expect(await endAccountUntilGone(a.run, "moss-sb-abcdef-1", { sleep, computer: "PC" })).toBe(false);
+    expect(a.tries()).toBe(3);
+    const b = machine([true, false]);
+    expect(await endAccountUntilGone(b.run, "moss-sb-abcdef-1", { sleep, computer: "PC" })).toBe(true);
+    expect(b.tries()).toBe(2);
+    // The list itself unreadable: never read as ended.
+    expect(await endAccountUntilGone(machine([], true).run, "moss-sb-abcdef-1", { sleep, computer: "PC" })).toBe(false);
+    expect(await endAccountUntilGone(machine([false]).run, "moss-sb-abcdef-1", { sleep, computer: "PC" })).toBe(true);
+  });
+});
+
+describe("retryWhileBusy", () => {
+  test("a busy answer (24 or 22) is tried again, said once in one line, and a success ends it without a second try after it", async () => {
+    const codes = [24, 22, 0];
+    const said: string[] = [];
+    const { retryWhileBusy } = await import("../../src/fence/win-sandbox");
+    const r = await retryWhileBusy(async () => ({ code: codes.shift()! }), { pollMs: 1, say: (l) => said.push(l), sleep: async () => undefined });
+    expect(r).toEqual({ result: { code: 0 }, tries: 3 });
+    expect(said.length).toBe(1);
+  });
+  test("setup waits for a slow reset: a busy answer that lasts two minutes still ends in a success, and the default wait is five minutes", async () => {
+    const { retryWhileBusy, SRT_BUSY_BUDGET_MS } = await import("../../src/fence/win-sandbox");
+    expect(SRT_BUSY_BUDGET_MS).toBe(300_000);
+    let clock = 0;
+    const realNow = Date.now;
+    Date.now = () => clock;
+    try {
+      const r = await retryWhileBusy(async () => ({ code: clock >= 120_000 ? 0 : 24 }), { sleep: async (ms) => { clock += ms; } });
+      expect(r.result.code).toBe(0);
+      expect(r.tries).toBeGreaterThan(30);
+    } finally { Date.now = realNow; }
+  });
+  test("another failure is not retried, and the wait is bounded", async () => {
+    const { retryWhileBusy } = await import("../../src/fence/win-sandbox");
+    let n = 0;
+    const r = await retryWhileBusy(async () => { n++; return { code: 13 }; }, { sleep: async () => undefined });
+    expect(r.tries).toBe(1);
+    n = 0;
+    const b = await retryWhileBusy(async () => { n++; return { code: 24 }; }, { budgetMs: 30, pollMs: 10 });
+    expect(b.result.code).toBe(24);
+    expect(n).toBeGreaterThan(1);
+  });
+});
+
+describe("sandbox status from an account that cannot read everything", () => {
+  test("what needs administrator rights is named as not checked, never called not set up; the rest is still said", async () => {
+    const { statusText, filtersUnreadFromHere, filtersAsExpected, parseSrtStatus } = await import("../../src/fence/win-sandbox");
+    expect(filtersUnreadFromHere({ elevated: false, installed: false })).toBe(true);
+    expect(filtersUnreadFromHere({ elevated: true, installed: false })).toBe(false); // an administrator's "not installed" is believed
+    expect(filtersUnreadFromHere({ elevated: false, installed: true })).toBe(false);
+    const line = statusText({ ready: true, reason: null, unchecked: ["the network filters"] });
+    expect(line).toBe("Bash is set up under MOSS's fence as far as this account can see; the network filters can't be checked from this account (run this as administrator to check it)");
+    expect(line).not.toContain("isn't set up");
+    expect(statusText({ ready: true, reason: null, unchecked: ["the network filters", "the reap task"] })).toContain("the network filters and the reap task can't be checked from this account (run this as administrator to check them)");
+    expect(statusText({ ready: true, reason: null, unchecked: [] })).toBe("Bash is set up under MOSS's fence");
+    // What can be read still counts: a principal that is missing is "isn't set up" whoever asks.
+    expect(statusText({ ready: false, reason: "Bash isn't set up yet", unchecked: ["the network filters"] })).toContain("isn't set up");
+    // The stand-in lets the rest of the parse run: a good principal with the filters unread reads "not installed" (what an account without rights
+    // would have been told), and with the stand-in it reads ready, while a missing principal still reads missing.
+    const buf = new ArrayBuffer(0x200);
+    const view = new DataView(buf);
+    view.setUint16(0, 0x5a4d, true); view.setUint32(0x3c, 0x40, true); view.setUint32(0x40, 0x00004550, true); view.setUint16(0x44, 0x8664, true);
+    view.setUint16(0x54, 0xf0, true); view.setUint16(0x56, 0x02, true); view.setUint16(0x58, 0x20b, true); view.setUint32(0xc4, 16, true);
+    const bytes = new Uint8Array(buf);
+    const dir = mkdtempSync(join(tmpdir(), "moss-srt-"));
+    const file = join(dir, "srt-win.exe");
+    writeFileSync(file, bytes);
+    const pins = { x64: authenticodeDigest(bytes), arm64: authenticodeDigest(bytes) };
+    const user = { exists: true, marker_version: 3, setup_version: 3, seclogon: "ok", owner_sid: "S-1-5-21-1" };
+    const read = (wfp: unknown, u: unknown = user) => parseSrtStatus(JSON.stringify({ user: u, wfp }), { launcher: file, pins });
+    expect(read(null).reason).toBe("the network filters aren't installed");
+    expect(read(filtersAsExpected(true)).ready).toBe(true);
+    expect(read(filtersAsExpected(true), { exists: false }).reason).toBe("Bash isn't set up yet");
   });
 });

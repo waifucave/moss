@@ -19,10 +19,22 @@ export class ConnWriter {
   /** The backlog a bulk run left behind, on top of the cap. It only ever SHRINKS (as the client
    *  drains), so it is a one-time allowance for that backlog, never extra room for live traffic. */
   private allowance = 0;
+  /** What the queue went through (a heartbeat silence or a late event is read against them): the most bytes it held, the
+   *  drains it took, and the longest it stayed non-empty. */
+  private peak = 0;
+  private drainCount = 0;
+  private backlogSince: number | undefined;
+  private longestMs = 0;
 
   constructor(private readonly socket: WritableSocket, private readonly capBytes = 4 * 1024 * 1024) {}
 
   get bufferedBytes(): number { return this.buffered; }
+
+  /** The queue's history so far: its peak in bytes, its drains, and its longest backlog in ms (the one still open included). */
+  stats(now = Date.now()): { peakBytes: number; drains: number; longestBacklogMs: number } {
+    const open = this.backlogSince === undefined ? 0 : now - this.backlogSince;
+    return { peakBytes: this.peak, drains: this.drainCount, longestBacklogMs: Math.max(this.longestMs, open) };
+  }
 
   /**
    * A bounded burst the caller is producing synchronously — an attach REPLAY of a session's whole
@@ -45,13 +57,27 @@ export class ConnWriter {
   enqueue(buf: Uint8Array): boolean {
     if (this.dead) return false;
     if (this.buffered === 0) {
-      const n = this.socket.write(buf);
+      let n: number;
+      try { n = this.socket.write(buf); } catch (err) { return this.gone(err); } // Windows: a pipe whose client has left throws EPIPE from write; the connection is over, the daemon is not
       if (n >= buf.length) return true;
       buf = buf.subarray(Math.max(0, n));
     }
+    if (this.buffered === 0) this.backlogSince = Date.now();
     this.buffered += buf.length;
+    if (this.buffered > this.peak) this.peak = this.buffered;
     this.queue.push(buf);
     return this.bulk ? true : this.checkCap();
+  }
+
+  /** The socket cannot be written to any more: nothing more is queued for it, and the socket is closed. */
+  private gone(err?: unknown): false {
+    // Said once per connection: the thrown error's code (EPIPE and the like), so a Windows pipe's end is told from a fault.
+    if (!this.dead) console.error(`conn-writer: a write failed (${(err as { code?: string } | undefined)?.code ?? "no code"}); the connection is closed`);
+    this.dead = true;
+    this.queue.length = 0;
+    this.buffered = 0;
+    try { this.socket.end(); } catch { /* already gone */ }
+    return false;
   }
 
   /** False (and the socket ended) when the backlog is past the cap plus any bulk allowance. */
@@ -67,9 +93,11 @@ export class ConnWriter {
   /** Wire to the socket's drain handler. */
   onDrain(): void {
     if (this.dead) return;
+    this.drainCount++;
     while (this.queue.length > 0) {
       const head = this.queue[0]!;
-      const n = this.socket.write(head);
+      let n: number;
+      try { n = this.socket.write(head); } catch (err) { this.gone(err); return; }
       const written = Math.max(0, n);
       this.buffered -= written;
       // A drained byte of the bulk backlog is never room again.
@@ -79,6 +107,10 @@ export class ConnWriter {
         return; // still blocked; wait for next drain
       }
       this.queue.shift();
+    }
+    if (this.backlogSince !== undefined) {
+      this.longestMs = Math.max(this.longestMs, Date.now() - this.backlogSince);
+      this.backlogSince = undefined;
     }
   }
 }

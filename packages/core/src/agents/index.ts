@@ -60,6 +60,7 @@ import { AgentPeers, type AgentPeersOptions } from "./remote";
 import { inProcessAgentBackend, type BotChildSandbox, type InProcessBackendDeps } from "../runtime-sdk/turn-loop/subagent-backend";
 import { botChildFor, botChildRunsLater, grantsCover, type BotChildHomes } from "./bot-child";
 import { hostOsOf } from "../runtime-sdk/turn-loop/home-deny";
+import { sessionScratchDir } from "../bots/paths";
 import { homedir } from "node:os";
 
 export { AcpAgentSession, onceOnly, type WireTap } from "./acp/session";
@@ -130,7 +131,7 @@ export interface AgentsOptions {
   pause?: AgentPauseGate;
   /** MOSS's own coding agent (`moss-code`) on the embedded runtime: lane A's embedded-session seam
    *  (`embeddedSessionOptions`, `fillProvider`) and the user's default model. Without it the backend isn't offered. */
-  mossCode?: Pick<MossCodeDeps, "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks">;
+  mossCode?: Pick<MossCodeDeps, "baseOptions" | "fillProvider" | "defaultModel" | "defaultEffort" | "query" | "tasks" | "windowsShell" | "sandboxReady" | "readRules">;
   /** Agents on other computers (K-M3, remote.ts), over lane J's link: the transport, the computers' devices, who may
    *  call, and this computer's lease fence (#237). Without it, an agent runs only here. */
   peers?: Pick<AgentPeersOptions, "transport" | "computer" | "mayCall" | "fence">;
@@ -141,6 +142,9 @@ export interface AgentsOptions {
   /** The user's home folder, which `home/<Computer>/` names (the OS's by default): where an outside ACP client's folder
    *  is placed in the tree (`moss-core code-agent`). */
   userHome?: string;
+  /** The person's read rules, and what is said when an agent starts outside MOSS's sandbox while they hold (the manager's). */
+  readRules?: AgentManagerOptions["readRules"];
+  readRulesGap?: AgentManagerOptions["readRulesGap"];
   /** Each agent or coding session's turn as it starts (the manager's `turnStarted`). */
   turnStarted?: AgentManagerOptions["turnStarted"];
   /** The host's exchange depths, shared with the bots' `SendMessage` (`DurableSessionHost.depths`). */
@@ -202,6 +206,8 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   const manager: AgentManager = new AgentManager({
     home: o.home, computer: o.computer, host: o.host, approvals: o.approvals, tree: o.tree, fence: o.fence, clock: o.clock, tokens,
     ...(o.userHome === undefined ? {} : { userHome: o.userHome }),
+    ...(o.readRules ? { readRules: o.readRules } : {}),
+    ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
     backends: () => backends(),
     bridge: { ...bridgeCommand(), socketPath },
     watchdog: new StallWatchdog({ clock: o.clock }),
@@ -257,7 +263,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
   const cache = new ContributedBackendCache(build);
   // Core backends: MOSS's own coding agent and lane A's in-process subagents.
   const core: AgentBackend[] = [
-    ...(o.mossCode ? [new MossCodeBackend({ ...o.mossCode, clock: o.clock, wire, selections, pause: o.pause ?? OPEN_PAUSE_GATE, botChild, ...(o.log ? { log: o.log } : {}) })] : []),
+    ...(o.mossCode ? [new MossCodeBackend({ ...o.mossCode, home: o.home, clock: o.clock, wire, selections, pause: o.pause ?? OPEN_PAUSE_GATE, botChild, socketRoots: (s) => [sessionScratchDir(o.home, { id: s.shellSession, ...(s.bot !== undefined ? { bot: s.bot } : {}) })], ...(o.log ? { log: o.log } : {}) })] : []),
     ...(o.inProcess ? [inProcessBackend({ ...(o.log ? { log: o.log } : {}), ...o.inProcess, botChild }, { home: o.home, ...(o.pause ? { pause: o.pause } : {}) })] : []),
   ];
   if (o.backends) {

@@ -26,6 +26,7 @@ import { deviceIdFor, type DeviceChange, type DeviceRecord } from "../contracts/
 import { LINK_PRIORITIES, type Link, type LinkPriority, type LinkRequestOptions, type LinkStream, type LinkTransport } from "../contracts/link-transport";
 import { decode, encode } from "./codec";
 import { FrameReader, frame } from "./frames";
+import { LEGACY_IDLE_TIMEOUT_MS, LEGACY_KEEPALIVE_MS, LINK_IDLE_TIMEOUT_MS, LINK_KEEPALIVE_MS } from "./timings";
 import {
   ALPN_LINK, CLOSE_PROTOCOL, LIVE_STREAM_WINDOW, STREAM_WINDOW, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED, type DialTarget,
   type PathInfo, RESET_ABORTED, RESET_CONN_LOST, RESET_NOT_FOUND, WIRE_PRIORITY, type WireConn, type WireEndpoint,
@@ -74,8 +75,20 @@ export interface LinkTransportOptions {
   relayLabel?: (url: string) => string | undefined;
   dialTimeoutMs?: number;
   failFastMs?: number;
+  /** Settles once this engine's parts (its computer node, the bots, the agents) are up: until then a call to a method
+   *  nothing serves yet is answered "still starting" (`startingUntil`). Given at construction, so no call that comes
+   *  before the links are handed over is told anything else. */
+  startingUntil?: Promise<unknown>;
+  /** The probe interval and idle timeout of every link but a direct one between two computers (a phone's, a browser's, a
+   *  relay-carried one): `timings.ts`'s LEGACY pair. A test naming them names them for every link. */
   keepaliveMs?: number;
   idleTimeoutMs?: number;
+  /** The same for a direct link between two computers (default `timings.ts`'s short pair; else `keepaliveMs` and
+   *  `idleTimeoutMs` when those are named). */
+  directKeepaliveMs?: number;
+  directIdleTimeoutMs?: number;
+  /** Told when a link is closed for silence, with how long it had been quiet. */
+  log?: (line: string) => void;
   helloTimeoutMs?: number;
   retireGraceMs?: number;
   redialBackoffMs?: readonly number[];
@@ -87,15 +100,15 @@ export interface LinkTransportOptions {
 const DEFAULTS = {
   dialTimeoutMs: 5_000,
   failFastMs: 2_000,
-  keepaliveMs: 5_000,
-  idleTimeoutMs: 20_000,
+  keepaliveMs: LEGACY_KEEPALIVE_MS,
+  idleTimeoutMs: LEGACY_IDLE_TIMEOUT_MS,
   helloTimeoutMs: 5_000,
   retireGraceMs: 5_000,
   redialBackoffMs: [0, 250, 1_000, 2_000, 5_000, 10_000, 30_000] as readonly number[],
   unpairedGraceMs: 60_000,
 };
 
-type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch">;
+type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "log">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "log">;
 
 const PRIORITY_OF: Record<number, LinkPriority> = { 3: "control", 2: "tokens", 1: "screenshots", 0: "files" };
 
@@ -112,7 +125,13 @@ const RETIRE_LINGER_MS = 250;
 
 type Handler = (params: unknown, from: string) => unknown | Promise<unknown>;
 
+/** How many different reasons for failed dials one outage says, at most (each once). */
+const SAID_KINDS = 8;
+/** How often a link says its liveness check ran late. */
+const LATE_SAID_EVERY_MS = 60_000;
 const offline = (peer: string) => new ContractError("offline", `${peer} can't be reached`, { peer });
+/** A call that was sent when the link was closed as silent: the peer may have run it (`offlineAs`, tree/remote.ts, words it so). */
+const lostInFlight = (peer: string) => new ContractError("offline", `the link to ${peer} was lost while a call was in flight`, { peer, lostInFlight: true });
 
 function errorToWire(err: unknown): { code: string; message: string; detail?: unknown } {
   if (err instanceof ContractError) return err.toJSON();
@@ -130,13 +149,20 @@ export class MossLinkTransport implements LinkTransport {
   readonly #offs: Unsubscribe[] = [];
   #tick: TimerHandle | undefined;
   #closed = false;
+  /** While this engine's parts (its computer node, the bots, the agents) are still coming up: a call to a method no
+   *  part serves yet is answered "still starting", retryable, never "serves no" (which reads as an older build). */
+  #starting = false;
   networkChanges = 0;
 
   constructor(opts: LinkTransportOptions) {
     this.self = opts.self;
+    if (opts.startingUntil !== undefined) this.startingUntil(opts.startingUntil);
     this.#o = {
       planner: ONE_DIAL, features: [], ...DEFAULTS, ...opts,
     } as ResolvedLinkOptions;
+    // A direct link between two computers takes the short pair; a test that names the probe and idle times names them for all.
+    this.#o.directKeepaliveMs = opts.directKeepaliveMs ?? opts.keepaliveMs ?? LINK_KEEPALIVE_MS;
+    this.#o.directIdleTimeoutMs = opts.directIdleTimeoutMs ?? opts.idleTimeoutMs ?? LINK_IDLE_TIMEOUT_MS;
     this.#offs.push(opts.wire.onIncoming(ALPN_LINK, (conn) => void this.#accept(conn)));
     this.#offs.push(opts.registry.watch((c) => {
       if (c.type === "revoked") this.#revoked(c.id);
@@ -155,7 +181,8 @@ export class MossLinkTransport implements LinkTransport {
     const d = this.#o.registry.get(peer);
     if (!d || d.revokedAt !== undefined) throw new ContractError("refused", `${peer} isn't a paired device`, { peer });
     const link = this.#link(peer);
-    link.wanted = true;
+    // A peer that told this device it was revoked is not wanted again by anything but a new pairing: `ready` below answers so.
+    if (!link.revokedByPeer) link.wanted = true;
     await link.ready(opts.signal);
     return link;
   }
@@ -193,7 +220,7 @@ export class MossLinkTransport implements LinkTransport {
   recentlyHeard(peer: string): boolean {
     const l = this.#links.get(peer);
     if (!l) return false;
-    for (const s of l.sessions) if (s.silentFor() <= 2 * this.#o.keepaliveMs) return true;
+    for (const s of l.sessions) if (s.silentFor() <= 2 * s.liveness().keepaliveMs) return true;
     return false;
   }
 
@@ -228,6 +255,7 @@ export class MossLinkTransport implements LinkTransport {
     const d = this.#o.registry.get(peer);
     if (this.#closed || !d || d.revokedAt !== undefined) return;
     const link = this.#link(peer);
+    if (link.revokedByPeer) return; // told it was revoked there: nothing is dialled again
     link.wanted = true;
     link.redialNow();
   }
@@ -249,9 +277,22 @@ export class MossLinkTransport implements LinkTransport {
     this.#watchers.emit(view);
   }
 
+  /** The links answer before the engine's parts do (`startDaemonLinks` runs first): until `ready` settles, a call to a
+   *  method nothing serves yet is told this computer is still starting, a "busy" the caller can retry, instead of the
+   *  "serves no" an older build gets. */
+  startingUntil(ready: Promise<unknown>): void {
+    this.#starting = true;
+    const done = () => { this.#starting = false; };
+    void ready.then(done, done);
+  }
+
   /** @internal */
   async serve(method: string, params: unknown, from: string): Promise<unknown> {
     const fn = this.#handlers.get(method);
+    if (!fn && this.#starting) {
+      const me = this.#o.registry.get(this.self);
+      throw new ContractError("busy", `${me?.computer ?? me?.name ?? "the other computer"} is still starting; try again in a moment`, { reason: "starting" });
+    }
     if (!fn) throw new ContractError("not_found", `${this.self} serves no \`${method}\``);
     return fn(params, from);
   }
@@ -264,6 +305,11 @@ export class MossLinkTransport implements LinkTransport {
   /** @internal */
   streamHandler(label: string): ((stream: LinkStream, meta: unknown, from: string) => void) | undefined {
     return this.#streamHandlers.get(label);
+  }
+
+  /** @internal When this device's record of `peer` was made (a new pairing makes a new record), undefined when there is none. */
+  pairingOf(peer: string): number | undefined {
+    return this.#o.registry.get(peer)?.addedAt;
   }
 
   /** @internal */
@@ -293,7 +339,8 @@ export class MossLinkTransport implements LinkTransport {
     }
     const link = this.#link(peer);
     // A computer that dials in is worth keeping a link to; a phone or a browser dials in again by itself.
-    if (d.runsCore) link.wanted = true;
+    // (Not for a link the peer told this device it was revoked on: a connection that was already on its way in when it said so must not make the link wanted again.)
+    if (d.runsCore && !link.revokedByPeer) link.wanted = true;
     const s = new Session(conn, link, this);
     s.start();
   }
@@ -319,10 +366,14 @@ export class MossLinkTransport implements LinkTransport {
 
   #schedule(): void {
     if (this.#closed) return;
+    const every = Math.max(250, Math.floor(Math.min(this.#o.keepaliveMs, this.#o.directKeepaliveMs) / 2));
+    const due = this.#o.clock.monotonic() + every;
     this.#tick = this.#o.clock.setTimeout(() => {
-      for (const l of this.#links.values()) l.tick();
+      // How late this check itself ran: after a stall of THIS engine's loop the peer's bytes may sit unread.
+      const late = Math.max(0, this.#o.clock.monotonic() - due);
+      for (const l of this.#links.values()) l.tick(late);
       this.#schedule();
-    }, Math.max(250, Math.floor(this.#o.keepaliveMs / 2)));
+    }, every);
   }
 }
 
@@ -349,10 +400,24 @@ class PeerLink implements Link {
   #attempt = 0;
   #since: number | undefined;
   #lastView = "";
+  /** Dials to this peer failing since (monotonic ms), and the kind of the last failure said (`dialFailureKind`):
+   *  one line when the first fails, one for each new kind of reason, one when the link is back. Never one per attempt. */
+  #failingSince: number | undefined;
+  /** The kinds of failure already said in this outage (at most `SAID_KINDS`): each is said once, so two reasons that
+   *  alternate (a timeout, then no path) don't print a line per attempt. */
+  readonly #saidKinds = new Set<string>();
+  #failures = 0;
   wanted = false;
   revoked = false;
-  /** The peer told this device it was revoked there: nothing is dialled again, and calls answer so. */
-  revokedByPeer = false;
+  /** The pairing the peer's "revoked" was about: the `addedAt` of its record here when it said so. */
+  #revokedMark: number | undefined;
+  /** The peer told this device it was revoked there: nothing is dialled again, and calls answer so. It holds for THAT pairing only: a record of the peer made later (this device was paired with it again, by the
+   *  local registry's own add, which needs the pairing's proof) is a new pairing, and the old "revoked" says nothing about it. Nothing the peer sends can change this: only the local registry's record does. */
+  get revokedByPeer(): boolean {
+    if (this.#revokedMark === undefined) return false;
+    if ((this.#t.pairingOf(this.peer) ?? -1) !== this.#revokedMark) { this.#revokedMark = undefined; return false; }
+    return true;
+  }
   /** The highest connection sequence number seen or proposed with this peer. */
   lastSeq = 0;
 
@@ -465,6 +530,13 @@ class PeerLink implements Link {
     for (const x of this.sessions) if (x !== best && x.isReady && !x.retiring) x.retire();
     this.#best = best;
     this.#attempt = 0;
+    if (best && this.#failingSince !== undefined) {
+      const s = ((this.#t.opts.clock.monotonic() - this.#failingSince) / 1000).toFixed(1);
+      this.#t.opts.log?.(`links: ${this.peer}: online again (${best.dialler === this.#t.self ? "this side's dial" : "the peer dialled in"}) after ${this.#failures} failed dial${this.#failures === 1 ? "" : "s"} over ${s} s`);
+      this.#failingSince = undefined;
+      this.#saidKinds.clear();
+      this.#failures = 0;
+    }
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
       this.#redialTimer = undefined;
@@ -506,7 +578,7 @@ class PeerLink implements Link {
     // A connection that has heard nothing for a while is likely stale after a network change: close it first, since
     // iroh dials a peer slowly while a stale connection to it is still open (S1, network changes, point 5).
     // Two keep-alive intervals: the peer's ping is due every interval, and the tick that sends it runs every half.
-    for (const s of this.sessions) if (s.silentFor() > 2 * this.#t.opts.keepaliveMs) s.close(CLOSE_SUPERSEDED, "stale after a network change");
+    for (const s of this.sessions) if (s.silentFor() > 2 * s.liveness().keepaliveMs) s.close(CLOSE_SUPERSEDED, "stale after a network change");
     // A fresh dial, even with one in flight: that one may be headed for an address the peer has left.
     void this.#dial(true).catch(() => undefined);
   }
@@ -527,7 +599,7 @@ class PeerLink implements Link {
 
   /** The peer said this device is revoked there (its door, or its close): stop wanting the link. */
   peerRevoked(): void {
-    this.revokedByPeer = true;
+    this.#revokedMark = this.#t.pairingOf(this.peer) ?? -1;
     this.wanted = false;
     if (this.#redialTimer) {
       this.#t.opts.clock.clearTimeout(this.#redialTimer);
@@ -556,6 +628,7 @@ class PeerLink implements Link {
         // Past the grace, a peer that still doesn't know this device has unpaired it: stop dialling it.
         if (isContractError(err) && err.detail?.unpaired === true && !unpaired) this.wanted = false;
         if (!unpaired) this.#lastDialFailedAt = this.#t.opts.clock.monotonic();
+        if (!this.#best) this.#dialFailed(err);
         // A link someone wants keeps trying, unless the peer revoked this device.
         if (this.wanted && !revoked && !this.revoked && !this.#t.closedFlag && !this.#best) this.#scheduleRedial();
         throw isContractError(err) ? err : offline(this.peer);
@@ -563,6 +636,23 @@ class PeerLink implements Link {
     );
     this.#dialing = p;
     return p;
+  }
+
+  /** Says a failed dial: its reason the first time, and again only for a kind of reason not said yet in this outage. */
+  #dialFailed(err: unknown): void {
+    this.#failures++;
+    const kind = dialFailureKind(err);
+    const why = dialErrorText(err);
+    if (this.#failingSince === undefined) {
+      this.#failingSince = this.#t.opts.clock.monotonic();
+      this.#saidKinds.add(kind);
+      this.#t.opts.log?.(`links: ${this.peer}: a dial failed (${why}); dialling again with backoff, said again only for a new reason or when the link is back`);
+      return;
+    }
+    if (this.#saidKinds.has(kind) || this.#saidKinds.size >= SAID_KINDS) return;
+    this.#saidKinds.add(kind);
+    const s = ((this.#t.opts.clock.monotonic() - this.#failingSince) / 1000).toFixed(1);
+    this.#t.opts.log?.(`links: ${this.peer}: dials now fail differently (${why}), ${this.#failures} failed over ${s} s`);
   }
 
   async #runDial(): Promise<Session> {
@@ -582,8 +672,8 @@ class PeerLink implements Link {
   }
 
   /** Called on the transport's timer: keep-alives and idle checks. */
-  tick(): void {
-    for (const s of this.sessions) s.tick();
+  tick(lateMs = 0): void {
+    for (const s of this.sessions) s.tick(lateMs);
   }
 
   shutdown(code: number, reason: string): void {
@@ -616,12 +706,14 @@ export async function runPlan(wire: WireEndpoint, target: DialTarget, steps: rea
   return new Promise<WireConn>((resolve, reject) => {
     let won: WireConn | undefined;
     let failed = 0;
+    /** The wire's own words for the last step that failed (the link process's `dialFailed`), so the failure says why. */
+    let why: string | undefined;
     const timers: TimerHandle[] = [];
     const ctl = new AbortController();
     const deadline = clock.setTimeout(() => {
       if (!won) {
         ctl.abort();
-        reject(new ContractError("offline", "no path answered in time"));
+        reject(new ContractError("offline", `no path answered in time${why === undefined ? "" : ` (${why})`}`));
       }
     }, timeoutMs);
     const start = (step: DialStep) => {
@@ -637,11 +729,12 @@ export async function runPlan(wire: WireEndpoint, target: DialTarget, steps: rea
           clock.clearTimeout(deadline);
           resolve(conn);
         },
-        () => {
+        (e: unknown) => {
           failed++;
+          why = dialErrorText(e);
           if (failed === steps.length && !won) {
             clock.clearTimeout(deadline);
-            reject(new ContractError("offline", "no path reached the peer"));
+            reject(new ContractError("offline", `no path reached the peer (${why})`));
           }
         },
       );
@@ -651,6 +744,18 @@ export async function runPlan(wire: WireEndpoint, target: DialTarget, steps: rea
       else timers.push(clock.setTimeout(() => start(step), step.atMs));
     }
   });
+}
+
+/** A dial error's text, one line, bounded (it goes into a log line and an error message). */
+function dialErrorText(e: unknown): string {
+  const text = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim();
+  return (text.length > 0 ? text : "no reason given").slice(0, 200);
+}
+
+/** A failure's reason as the dial log compares it: the same kind of failure reads alike whatever numbers it carries
+ *  (addresses, ports, timings), so a line is said when the kind changes, never once per attempt. */
+export function dialFailureKind(e: unknown): string {
+  return dialErrorText(e).toLowerCase().replace(/\[[0-9a-f:.]*\]|[0-9a-f]{16,}|\d+(\.\d+)*/g, "#");
 }
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: TimerHandle };
@@ -671,6 +776,10 @@ class Session {
   #rejectReady!: (e: Error) => void;
   readonly readyPromise: Promise<Session>;
   #lastIn: number;
+  /** Set when `tick` closes the link as silent: what was in flight then fails as `lostInFlight`, not as plain offline. */
+  #lostInFlight = false;
+  /** When `tick` last said it ran late (`LATE_SAID_EVERY_MS`). */
+  #lateSaidAt: number | undefined;
   #lastOut: number;
   #helloTimer: TimerHandle | undefined;
   retiring = false;
@@ -790,18 +899,47 @@ class Session {
     this.close(CLOSE_PROTOCOL, e.message);
   }
 
+  /** The probe interval and idle timeout this link keeps now: the short pair for a direct link between two computers (a
+   *  peer that runs moss-core and isn't a phone or a browser, on a path that isn't a relay's), the legacy pair for every
+   *  other. Read at each check, since a path can change from a relay's to a direct one while the link stays. */
+  liveness(): { keepaliveMs: number; idleTimeoutMs: number; direct: boolean } {
+    const o = this.#t.opts;
+    const d = o.registry.get(this.#link.peer);
+    const computer = d !== undefined && d.runsCore && d.kind !== "phone" && d.kind !== "browser";
+    let path: string | undefined;
+    try { path = this.conn.path().kind; } catch { path = undefined; }
+    if (computer && path !== undefined && path !== "relay") return { keepaliveMs: o.directKeepaliveMs, idleTimeoutMs: o.directIdleTimeoutMs, direct: true };
+    return { keepaliveMs: o.keepaliveMs, idleTimeoutMs: o.idleTimeoutMs, direct: false };
+  }
+
   silentFor(): number {
     return this.#t.opts.clock.monotonic() - this.#lastIn;
   }
 
-  tick(): void {
+  tick(lateMs = 0): void {
     if (!this.#ready || this.#ended) return;
     const now = this.#t.opts.clock.monotonic();
-    if (now - this.#lastIn > this.#t.opts.idleTimeoutMs) {
+    const { keepaliveMs, idleTimeoutMs, direct } = this.liveness();
+    // This check ran more than a probe interval late: this engine's own loop was stalled, and the peer's bytes (which prove it is
+    // alive) may sit unread, `lastIn` only moving when this engine reads them. No decision about silence this time: the next check
+    // follows the I/O that has had its turn.
+    if (lateMs > keepaliveMs) {
+      // This side's probe still goes: a late check must not also cost the peer its view of us.
+      if (now - this.#lastOut >= keepaliveMs) void this.#send("control", ["p"]).catch(() => undefined);
+      // Said at most once a minute per link, not at every check while the loop lags.
+      if (this.#lateSaidAt === undefined || now - this.#lateSaidAt >= LATE_SAID_EVERY_MS) {
+        this.#lateSaidAt = now;
+        this.#t.opts.log?.(`links: ${this.#link.peer}: the liveness check ran ${(lateMs / 1000).toFixed(1)} s late (this engine was stalled); the decision on silence waits for the next check`);
+      }
+      return;
+    }
+    if (now - this.#lastIn > idleTimeoutMs) {
+      this.#lostInFlight = true;
+      this.#t.opts.log?.(`links: ${this.#link.peer} heard nothing for ${((now - this.#lastIn) / 1000).toFixed(1)} s (limit ${idleTimeoutMs / 1000} s, ${direct ? "direct link between computers" : "phone, browser or relay-carried link"}); closed as silent`);
       this.close(CLOSE_SUPERSEDED, "nothing heard from the peer");
       return;
     }
-    if (now - this.#lastOut >= this.#t.opts.keepaliveMs) void this.#send("control", ["p"]).catch(() => undefined);
+    if (now - this.#lastOut >= keepaliveMs) void this.#send("control", ["p"]).catch(() => undefined);
     this.#closeWhenIdle();
   }
 
@@ -818,7 +956,7 @@ class Session {
   #armRetireGrace(): void {
     this.#t.opts.clock.setTimeout(() => {
       if (this.#ended) return;
-      if (this.#streams.size > 0 && this.silentFor() < this.#t.opts.idleTimeoutMs) {
+      if (this.#streams.size > 0 && this.silentFor() < this.liveness().idleTimeoutMs) {
         this.#armRetireGrace();
         return;
       }
@@ -852,7 +990,7 @@ class Session {
   close(code: number, reason: string): void {
     if (this.#ended) return;
     this.conn.close(code, reason);
-    this.#end(code === CLOSE_REVOKED ? new ContractError("refused", `${this.#link.peer} was revoked`) : offline(this.#link.peer));
+    this.#end(code === CLOSE_REVOKED ? new ContractError("refused", `${this.#link.peer} was revoked`) : this.#lostInFlight ? lostInFlight(this.#link.peer) : offline(this.#link.peer));
   }
 
   #end(err: Error): void {
@@ -886,6 +1024,7 @@ class Session {
 
   async #send(priority: LinkPriority, msg: unknown[]): Promise<void> {
     if (this.#ended) throw offline(this.#link.peer);
+    // Framed before the write: a message past one frame is refused as that (`frame`), never read as the peer gone.
     const bytes = frame(encode(msg));
     this.#lastOut = this.#t.opts.clock.monotonic();
     try {
@@ -899,10 +1038,11 @@ class Session {
     if (this.#ended) throw offline(this.#link.peer);
     // The params were encoded once by the caller; splice them in as the last element of the message array.
     const headBytes = encode(head);
-    const msg = spliceLast(headBytes, payload);
+    // Framed before the write: a message past one frame is refused as that (`frame`), never read as the peer gone.
+    const bytes = frame(spliceLast(headBytes, payload));
     this.#lastOut = this.#t.opts.clock.monotonic();
     try {
-      await this.#lane(priority).write(frame(msg));
+      await this.#lane(priority).write(bytes);
     } catch {
       throw offline(this.#link.peer);
     }

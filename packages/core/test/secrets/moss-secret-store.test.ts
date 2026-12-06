@@ -90,9 +90,12 @@ describe("what the disk holds", () => {
     const absent: Vault = { get: async () => null, set: async () => { throw new Error("org.freedesktop.DBus.Error.ServiceUnknown: The name org.freedesktop.secrets was not provided by any .service files"); }, delete: async () => false };
     expect((await openMossSecretStore({ home: home(), service: "svc", os: "linux", vault: () => absent, interactive: false, systemdCreds: null })).status()).toMatchObject({ keySource: "key-file", plaintext: true });
     expect((await openMossSecretStore({ home: home(), service: "svc", os: "linux", vault: () => absent, interactive: false, systemdCreds: { args: ["--user"], tpm: true } })).status()).toMatchObject({ keySource: "systemd-creds", tpm: true, plaintext: false });
-    // A keyring that is there but refuses (no login collection, as on the VM over SSH): never the plaintext file (#205 S3).
+    // A keyring that is there but refuses (no login collection, as on the VM over SSH), with a display: the person can unlock it, so it waits
+    // (#205 S3). With no display and no systemd-creds nothing in the session can unlock it, and the engine must still start: the key file,
+    // chosen over the locked keyring and recorded as such (test/secrets/headless-keyring.test.ts holds every combination).
     const odd: Vault = { ...absent, set: async () => { throw new Error("Object does not exist at path /org/freedesktop/secrets/collection/login"); } };
-    expect((await openMossSecretStore({ home: home(), service: "svc", os: "linux", vault: () => odd, interactive: false, systemdCreds: null })).status()).toMatchObject({ keySource: "secret-service", state: "locked" });
+    expect((await openMossSecretStore({ home: home(), service: "svc", os: "linux", vault: () => odd, interactive: true, systemdCreds: null })).status()).toMatchObject({ keySource: "secret-service", state: "locked" });
+    expect((await openMossSecretStore({ home: home(), service: "svc", os: "linux", vault: () => odd, interactive: false, systemdCreds: null })).status()).toMatchObject({ keySource: "key-file", plaintext: true, state: "unlocked" });
     expect((await openMossSecretStore({ home: home(), service: "svc", os: "linux", vault: () => odd, interactive: false, systemdCreds: { args: ["--user"], tpm: false } })).status()).toMatchObject({ keySource: "systemd-creds" });
     const locked: Vault = { ...absent, set: async () => { throw new Error("the collection is locked"); } };
     expect((await openMossSecretStore({ home: home(), service: "svc", os: "linux", vault: () => locked, interactive: true })).status()).toMatchObject({ state: "locked" });

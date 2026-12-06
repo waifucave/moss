@@ -54,10 +54,23 @@ $PinnedPatches = @{
   "0002-session-0-named-objects.patch" = "60497de7a7c50a166eb73ff03e91e4cbe6389453d6f73fcfc9e06e029c0b3f81"
   "0003-network-open-principal.patch" = "4c12672bfdc91edd85c88a3b677b502a6c0eb0bf9a5d972fbeee803be7b1cfb9"
   "0004-delete-child-deny-on-the-parent-alone.patch" = "e3f2aa3b836f7af4a3d7e0ddc543f09b7b0de3ec1f19bd7fd62d4809da26dea8"
+  "0005-cwd-unusable-is-not-a-mapped-drive.patch" = "251bb4f8f1279b9a99421e601a7f45a45ffc1467f7c673bddef640ba7185af8b"
+  "0006-no-placeholder-folders-in-the-profile.patch" = "7c9140ed46f103e80865c1dcef18f001833652e215fc0d31768c880ceeb079bf"
+  "0007-one-holder-several-accounts.patch" = "54223db0194fe3e61e5452c75141401bbede2c35810ed68cd240171b5c1e423c"
+  "0008-profile-grant-refresh-children.patch" = "fca57f31ad5b3b79bd38d84f4c8918f0dc3cf85fbaf4837289d9d1f70b285b40"
+  "0009-unrecorded-holds-count-for-every-account.patch" = "37a56d6f683e6cafb0984ecc41d2fecd7b96bc26d5894d55e9e3d29415a5a494"
+  "0010-stamp-deny-delete-on-the-folders-above-a-target.patch" = "5a7d0fbd62cece1cc5b300a76db2da307f0c4a0ab89b6ca5b6a1be47b0181695"
+  "0012-stamp-delete-child-deny-with-the-delete-deny.patch" = "d096c2545ffb47f8157c01ab12605dbc700868760e5f7380ea3f51732b47b64c"
+  "0011-launch-checks-its-own-sublayers-loopback-mode.patch" = "cab1dfe4eda4a517998dadcc014b556e4c2433d7e4a7daa4cc241f2393dbdd01"
+  "0013-a-replaced-file-takes-the-deny-of-its-path.patch" = "f7259fc26eb18b1365e3a97e89727b3f21c31ece7817747461965eb9f47114ad"
 }
 
 # What the pinned patch set must change (per-principal records; session 0's named objects; a network-open principal;
-# the delete-child deny on a denied target's parent alone). After
+# the delete-child deny on a denied target's parent alone; a cwd seclogon turned down is a mapped drive only when it is remote;
+# no placeholder folders in the person's profile; a hold record names the sandbox account it stands for;
+# `profile grant --refresh-children`, what is new in the grant's containers; a launch as one account checks the loopback mode
+# recorded for that account's own sublayer; `acl stamp` `denyDelete`, a DELETE deny on the folders above a denied target; a held
+# file replaced at its path takes the deny of its path). After
 # applying, the tree must show exactly these files with this shape, or
 # the build stops: a patch that applies cleanly but changes nothing
 # (wrong -p level, already-applied upstream, CRLF damage) must fail
@@ -70,10 +83,14 @@ $ExpectedPatchFiles = @(
   "vendor/srt-win-src/src/winsta.rs",
   "vendor/srt-win-src/src/wfp.rs",
   "vendor/srt-win-src/src/acl.rs",
+  "vendor/srt-win-src/src/logon.rs",
+  "vendor/srt-win-src/src/profile_plan.rs",
+  "vendor/srt-win-src/src/profile.rs",
+  "vendor/srt-win-src/src/state_db.rs",
   "vendor/srt-win-src/tests/persistent_grant_access_check.rs"
 )
-$ExpectedPatchAdded = 628
-$ExpectedPatchDeleted = 59
+$ExpectedPatchAdded = 2302
+$ExpectedPatchDeleted = 120
 
 function Check-Tools {
   foreach ($t in @("git", "cargo") ) {

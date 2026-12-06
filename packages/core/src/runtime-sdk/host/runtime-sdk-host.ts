@@ -37,6 +37,7 @@ import { RunHomeError } from "./run-home/errors";
 import { applyWinterRunHome, assertNoRunHomeDecidedOptions, assertRunHomeApplicable, observeQueryEnd } from "./run-home/apply";
 import { reconcileRootForRecovery, type RecoveryReport } from "./run-home/exit";
 import { defaultEndpointResolver } from "./default-endpoint-resolver";
+import { protectHomeFilesWin } from "../../fence/win-home-registry";
 import { sdkHomeOf, type RunHome, type RunHomeFor, type RunHomeOutcome } from "./run-home/types";
 
 /** The agent SDK as the host uses it: its module namespace. Production passes nothing (the real one). */
@@ -176,13 +177,17 @@ export function createRuntimeSdkHost(opts: RuntimeSdkHostOptions): RuntimeSdkHos
         forwarded = fillBrand ? { ...callerOptions, brand } : callerOptions;
       }
       const query = sdk.query({ prompt: args.prompt, options: forwarded });
-      if (runHome === undefined) return query;
+      // Windows (rule 8d's layer 1): what the runtime writes in the home that no bot may read gets its own list back right after
+      // its child starts and when its query ends (`protectHomeFilesWin`; a no-op elsewhere and when the lists are right).
+      if (home !== undefined) protectHomeFilesWin(home);
+      if (runHome === undefined) return home === undefined || process.platform !== "win32" ? query : observeQueryEnd(query, () => protectHomeFilesWin(home));
       // `pending` while the generation runs, `safe` only once it ENDS: the session reads the run folder
       // for as long as it runs, and a host disposes on `safe`.
       const runId = runHome.runId;
       runHomeOutcomes.set(runId, "pending");
       return observeQueryEnd(query, () => {
         runHomeOutcomes.set(runId, "safe");
+        if (home !== undefined) protectHomeFilesWin(home);
       });
     },
     runHomeOutcome(runId) {

@@ -141,12 +141,27 @@ function fieldsFor(computer: string, method: string, params: unknown): { kind: C
         computer: text(named(str(p.name), plainOf(computer))),
       } };
     }
+    case "tree.grant": {
+      // A mount's write grants (lane XC's slice b; tree 1.3): the command runs on the other computer, and through the live
+      // folder it may change files here (create, change, rename, delete) until it ends, in each folder below, WHOLE (a
+      // path it names opens its containing folder). ONE card per command and computer (the coordinator's ruling: never a
+      // card per folder), small: the command, then "may change files in:" and the folders, with this computer's name.
+      const folders = Array.isArray(p.folders) ? p.folders.map((f) => str(f)) : [undefined];
+      return { kind: "tool", fields: {
+        title: text("Let a command from another computer change files here"),
+        // Per BOT, not per session (the coordinator's item 5): the bot's live folder is one for all its sessions, and a
+        // change through it uses the narrowest live grant of any of them (`EngineGrants.forChange`).
+        what: text(`While this command runs on the other computer, the bot that runs it (its conversation and its side threads) may change files in ${folders.length === 1 ? "this folder" : `these ${folders.length} folders`} on ${named(computer, "this computer")}, each whole; never the folders around them, a .git or settings that run later. Allow it?`),
+        computer: on, ...codeOr(str(p.command) ?? "", "Command"), paths: pathsField(folders),
+      } };
+    }
     case "tool.run": {
       const tool = named(str(p.tool), "(no tool)");
       const input = (typeof p.input === "object" && p.input !== null ? p.input : {}) as { command?: unknown; cwd?: unknown };
       if (p.tool === "Bash" && typeof input.command === "string") {
         return { kind: "tool", fields: {
-          title: text("Run a command from another computer"), what: text("Run this command?"), computer: on,
+          // A yes lets the command write the folder it runs in (lane XC step 3b, fence/peer-floor.ts), the card says so.
+          title: text("Run a command from another computer"), what: text("Run this command? It can change files only in the folder below, not in the folders around it, and never its .git or settings that run later."), computer: on,
           ...codeOr(input.command, "Command"), ...(typeof input.cwd === "string" ? { paths: pathsField([input.cwd]) } : {}),
         } };
       }

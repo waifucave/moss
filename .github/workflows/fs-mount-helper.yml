@@ -1,0 +1,274 @@
+name: fs-mount-helper
+
+# Lane FS: the cross-computer mount helper (docs/research/cross-computer-mount-facts.md). Runs only on a push to the
+# lane's own branch; in no gate, called by no other workflow. Every mount, server and AppArmor profile is made on
+# GitHub's disposable runners, driven as a standard account the job creates.
+on:
+  push:
+    # lane/fs-mount-macos-helper runs the macOS job alone, beside a Linux run on the lane's own branch;
+    # lane/fs-mount-refusal runs the install-for-tests job alone; lane/fs-mount-bwrap-paths runs it with the bubblewrap
+    # rule's rows, and the Linux end to end (the launcher's exec changed); lane/fs-linked-home runs it with the
+    # linked-home rows.
+    branches: ["lane/fs-mount-helper", "lane/fs-mount-macos-helper", "lane/fs-mount-refusal", "lane/fs-mount-bwrap-paths", "lane/fs-linked-home"]
+    paths: ["spikes/fs-mount-probe/**", "native/mount/**", ".github/workflows/fs-mount-helper.yml", "packaging/**", "scripts/**", "apps/*/electron-builder.yml", ".github/workflows/ci.yml"]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: fs-mount-helper-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MOSS_FS_MOUNT_PROBE: "1"
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
+
+jobs:
+  # macOS: the macOS moss-mount (native/mount/macos, one Go binary) end to end against lane XC's fake holder, as the
+  # ordinary user. (The fmount probe's own rows run on lane/fs-mount-macos-probe.)
+  macos-helper:
+    if: ${{ github.ref_name != 'lane/fs-mount-refusal' && github.ref_name != 'lane/fs-mount-bwrap-paths' && github.ref_name != 'lane/fs-linked-home' }}
+    name: macos · ${{ matrix.runner }} · moss-mount end to end
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-26]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      # The mount contract and the fake holder are lane-int's own (packages/protocol/src/mount.ts, packages/core/src/mount).
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build moss-mount for macOS (go.mod and go.sum as committed; every linked module listed in CRATES.md)
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+        run: |
+          set -e
+          cd native/mount/macos
+          go version
+          # The committed go.mod and go.sum are what a tidy would make (printed for the record, and checked).
+          GOFLAGS= go mod tidy
+          echo "::group::go.mod"; cat go.mod; echo "::endgroup::"; echo "::group::go.sum"; cat go.sum; echo "::endgroup::"
+          git diff --exit-code go.mod go.sum
+          go vet ./...
+          CGO_ENABLED=1 go build -trimpath -o "$RUNNER_TEMP/moss-mount" .
+          go version -m "$RUNNER_TEMP/moss-mount"
+          # Every module linked into the binary is named in CRATES.md.
+          for m in $(go version -m "$RUNNER_TEMP/moss-mount" | awk '$1=="dep"{print $2}'); do grep -q "| $m |" ../CRATES.md || { echo "::error::$m is linked but not in CRATES.md"; exit 1; }; done
+          # The rows' own build (SIGUSR1 closes the helper's connections), never a release one: the shipped build's
+          # recorded build settings carry no tags (the release build's argv is MOUNT_MAC_BUILD, held by packaging.test.ts).
+          go vet -tags testhooks ./...
+          CGO_ENABLED=1 go build -trimpath -tags testhooks -o "$RUNNER_TEMP/moss-mount-hooks" .
+          echo "shipped build settings: $(go version -m "$RUNNER_TEMP/moss-mount" | grep -E '^\s+build\s+-tags' || echo 'no -tags')"
+          ! go version -m "$RUNNER_TEMP/moss-mount" | grep -qE '^\s+build\s+-tags' || { echo "::error::the shipped build carries build tags"; exit 1; }
+          go version -m "$RUNNER_TEMP/moss-mount-hooks" | grep -qE '^\s+build\s+-tags=testhooks' || { echo "::error::the hooks build lacks its tag"; exit 1; }
+      # Signed as a release signs it (scripts/release/lib.ts: the hardened runtime, its own identifier, no
+      # entitlements), ad hoc: the kernel and dyld apply the runtime flag to any signer, so the end to end below runs
+      # the binary under the rules a Developer ID build has. What this can't show: notarization and the Developer ID
+      # chain, which only the owner's signed build has.
+      - name: Sign ad hoc with the hardened runtime, and the signature check verify.sh makes (scripts/mount-helper-signature.sh)
+        run: |
+          set -e
+          codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$RUNNER_TEMP/moss-mount"
+          codesign -dvvv "$RUNNER_TEMP/moss-mount" 2>&1 | grep -E '^(Identifier|CodeDirectory)'
+          bash scripts/mount-helper-signature.sh "$RUNNER_TEMP/moss-mount"
+          codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$RUNNER_TEMP/moss-mount-hooks"
+      - name: End to end
+        run: bash native/mount/macos/ci/e2e.sh "$RUNNER_TEMP/moss-mount" "$(command -v bun)" "$RUNNER_TEMP/moss-mount-hooks"
+
+  # The packaging slice's own tests (the files it touches and their direct readers), before the lane is offered.
+  packaging-tests:
+    if: ${{ github.ref_name == 'lane/fs-mount-helper' }}
+    name: packaging · the launcher in the packages (tests and typecheck)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # What ci.yml gives the release tests on Linux: xmllint and bsdtar (the name scan).
+      - run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends libxml2-utils libarchive-tools
+      - run: bun test scripts/packaging.test.ts scripts/ci-changes.test.ts scripts/bundled-binaries.test.ts scripts/release/release.test.ts scripts/dev-daemon.test.ts packages/core/test/update/
+      - run: bun run typecheck:core
+      - run: bun scripts/build-packages.ts --dry-run --arch x64
+      - run: bun run typecheck:scripts
+
+
+  # moss-mount (native/mount) end to end against lane XC's fake holder, under the bot's fence, on stock Ubuntu.
+  linux-e2e:
+    if: ${{ github.ref_name == 'lane/fs-mount-helper' || github.ref_name == 'lane/fs-mount-bwrap-paths' }}
+    name: linux · ${{ matrix.runner }} · ${{ matrix.fence }} fence · moss-mount end to end
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-26.04]
+        fence: [runtime, moss]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      # The mount contract and the fake holder are lane-int's own (packages/protocol/src/mount.ts, packages/core/src/mount).
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build moss-mount
+        run: |
+          set -e
+          cd native/mount
+          cargo test --release --locked
+          cargo build --release --locked
+          sudo install -d /opt/fsprobe/bin
+          sudo install -m 0755 -o root -g root target/release/moss-mount /opt/fsprobe/bin/moss-mount
+          # The panic row's own build (the test-panic feature, never packaged), at a path of its own.
+          cargo build --release --locked --features test-panic --target-dir target-panic
+          sudo install -d /opt/fsprobe/panic
+          sudo install -m 0755 -o root -g root target-panic/release/moss-mount /opt/fsprobe/panic/moss-mount
+      - name: bubblewrap, its profile as the packages install it, and moss-mount's AppArmor entry
+        run: |
+          set -e
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap gdb >/dev/null
+          sed -n '/^APPARMOR_DIR=/,/^# --- bwrap_profile end/p' packaging/linux/after-install.sh > "$RUNNER_TEMP/bwp.sh"
+          sudo bash -c "source '$RUNNER_TEMP/bwp.sh' && bwrap_profile_reconcile"
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-mount /opt/fsprobe/bin/moss-mount flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/moss-mount >/dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/moss-mount
+          printf '%s\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile moss-mount-panic /opt/fsprobe/panic/moss-mount flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/moss-mount-panic >/dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/moss-mount-panic
+          sudo aa-status | grep -E 'moss|bwrap' || true
+      - name: A standard account (no sudo), and the far disk (a tmpfs the runner, as the engine, owns)
+        run: |
+          set -e
+          sudo useradd -m -s /bin/bash fsprobe
+          sudo mkdir -p /mnt/fsprobe-far && sudo mount -t tmpfs -o size=1200m tmpfs /mnt/fsprobe-far && sudo chown "$USER" /mnt/fsprobe-far
+      - name: End to end
+        run: FSP_BUN="$(command -v bun)" bash native/mount/ci/linux-e2e.sh
+        timeout-minutes: 75
+        env:
+          FSP_FENCE: ${{ matrix.fence }}
+          FSP_ACTOR: fsprobe
+          FSP_ACTOR_HOME: /home/fsprobe
+          FSP_FAR: /mnt/fsprobe-far
+          FSP_MM: /opt/fsprobe/bin/moss-mount
+          FSP_MM_PANIC: /opt/fsprobe/panic/moss-mount
+          FSP_HOLDER: packages/core/src/mount/fake-holder.ts
+
+  # native/mount/ci/install-for-tests.sh as core · linux calls it (a bare runner: bubblewrap installed, nothing else of
+  # MOSS), its last line taken as MOSS_TEST_MOUNT_LAUNCHER; then a second call over the first (it must be idempotent).
+  install-for-tests:
+    if: ${{ github.ref_name == 'lane/fs-mount-refusal' || github.ref_name == 'lane/fs-mount-bwrap-paths' || github.ref_name == 'lane/fs-linked-home' }}
+    name: linux · ${{ matrix.runner }} · install-for-tests
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-26.04]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: bubblewrap
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap >/dev/null
+      # The guard every sudo script here sources (native/mount/ci/ci-only.sh): with GITHUB_ACTIONS unset on purpose,
+      # each refuses at once with its one line and exit 2, before it builds or changes anything.
+      - name: the CI-only guard refuses outside a runner
+        run: |
+          set -u
+          for s in install-for-tests.sh bwrap-paths-check.sh installed-check.sh linux-e2e.sh aa-loaded.sh linked-home-check.sh; do
+            rc=0; out="$(env -u GITHUB_ACTIONS bash "native/mount/ci/$s" /nonexistent 2>&1)" || rc=$?
+            echo "$s: rc=$rc: $out"
+            [ "$rc" = 2 ] && [ "$out" = "$s: refused: it changes the machine with sudo, so it runs only on a GitHub Actions Linux runner (CI=true, GITHUB_ACTIONS=true, Linux)" ] || { echo "::error::$s did not refuse outside a runner"; exit 1; }
+          done
+          test ! -e /usr/libexec/moss-test-mount/moss-mount
+      - name: install-for-tests.sh, twice
+        run: |
+          set -e
+          mm="$(bash native/mount/ci/install-for-tests.sh | tail -1)"
+          echo "MOSS_TEST_MOUNT_LAUNCHER=$mm" | tee -a "$GITHUB_ENV"
+          test "$mm" = /usr/libexec/moss-test-mount/moss-mount
+          test "$(bash native/mount/ci/install-for-tests.sh | tail -1)" = "$mm"
+          "$mm" --bwrap-paths
+      - name: the variable reaches a later step
+        run: test -x "$MOSS_TEST_MOUNT_LAUNCHER" && echo "MOSS_TEST_MOUNT_LAUNCHER=$MOSS_TEST_MOUNT_LAUNCHER"
+      # The rule for which bubblewrap the launcher starts (native/mount/src/linux/bwrap.rs), row by row.
+      - name: bwrap-paths rows
+        if: ${{ hashFiles('native/mount/ci/bwrap-paths-check.sh') != '' }}
+        run: bash native/mount/ci/bwrap-paths-check.sh "$MOSS_TEST_MOUNT_LAUNCHER"
+      # A home reached through a symlink (as on Fedora Atomic): the literal scratch path refused (ELOOP), the canonical
+      # one mounted (native/mount/ci/linked-home-check.sh, its rows in linked-home-rows.sh).
+      - name: linked-home rows
+        if: ${{ hashFiles('native/mount/ci/linked-home-check.sh') != '' }}
+        run: bash native/mount/ci/linked-home-check.sh "$MOSS_TEST_MOUNT_LAUNCHER"
+
+  linux-settle:
+    if: ${{ contains(github.event.head_commit.message, '[fsh-settle]') }}
+    name: linux · ${{ matrix.runner }} · namespace mount on stock Ubuntu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-26.04]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: spikes/fs-mount-probe/go/go.mod
+          cache: false
+      - name: bubblewrap (as the packages depend on it), and the launcher
+        run: |
+          set -e
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          sudo apt-get update -qq && sudo apt-get install -y -qq bubblewrap >/dev/null
+          BIN=/opt/fsprobe/bin
+          sudo mkdir -p "$BIN" && sudo chown "$USER" "$BIN"
+          cd spikes/fs-mount-probe/go && go mod tidy
+          CGO_ENABLED=0 go build -o "$BIN/fused" ./cmd/fused
+          sudo chown -R root:root "$BIN" && sudo chmod 755 "$BIN" "$BIN/fused"
+          echo "FSP_BIN=$BIN" >> "$GITHUB_ENV"
+      - name: A standard account (no sudo) and the far disk (a tmpfs, its root group root)
+        run: |
+          set -e
+          sudo useradd -m -s /bin/bash fsprobe
+          sudo mkdir -p /mnt/fsprobe-far && sudo mount -t tmpfs -o size=200m tmpfs /mnt/fsprobe-far && sudo chown fsprobe /mnt/fsprobe-far
+          echo "FSP_FAR=/mnt/fsprobe-far" >> "$GITHUB_ENV"
+      - name: Settle
+        run: bash spikes/fs-mount-probe/probe/linux-settle.sh
+        env:
+          FSP_ACTOR: fsprobe
+          FSP_ACTOR_HOME: /home/fsprobe

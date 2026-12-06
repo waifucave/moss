@@ -28,8 +28,9 @@ function view(over: Partial<MossView> = {}): MossView {
   };
 }
 
+let noticeCalls: string[] = [];
 let retried: string[] = [];
-let answered: { bot: string; callId: string; answers: Record<string, string>; notes?: Record<string, string> }[] = [];
+let answered: { bot: string; callId: string; answers: Record<string, string>; notes?: Record<string, string>; skipped?: true }[] = [];
 let answerWhy: string | undefined;
 let stopped: string[] = [];
 let opened: string[] = [];
@@ -51,10 +52,12 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
     botSettings: async () => ({ waiting: true }), setBotSetting: async () => false, setLevel: async () => false, relay: async () => ({ mode: "n0" as const }), setRelay: async (c) => ({ ok: true as const, relay: c }), pairBegin: async () => ({ ok: true }), pairJoin: async () => ({ ok: true }), pairCancel: async () => true, removeDevice: async () => false,
     setPermission: async () => false, signIn: async () => ({ ok: false, why: "no" }), signOut: async () => false,
     botRecord: async () => ({ waiting: true }), botInstructions: async () => ({ waiting: true }), editBot: async () => false, models: async () => ({ waiting: true }),
-    setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false,
-    archiveBot: async () => false, archivedBots: async () => [], restoreBot: async () => false, retry: async (bot) => { retried.push(bot); return { ok: true }; }, pictureInput: () => {},
+    setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), openTerms: async () => false, setDefaultModel: async () => ({ ok: false, why: "no" }), skipSetup: async () => false, sandbox: async () => ({ waiting: true }), setUpSandbox: async () => ({ waiting: true }),
+    archiveBot: async () => false, deleteBot: async () => false, deleteConversation: async () => false, deleteAccount: async () => false, eraseEverything: async () => false, archivedBots: async () => [], restoreBot: async () => false, retry: async (bot) => { retried.push(bot); return { ok: true }; }, pictureInput: () => {},
+    skipQuestion: async (bot, callId) => { answered.push({ bot, callId, answers: {}, skipped: true }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     answer: async (bot, callId, answers, notes) => { answered.push({ bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }); return answerWhy === undefined ? { ok: true } : { ok: false, why: answerWhy }; },
     stop: async (bot) => { stopped.push(bot); return { ok: true }; }, openLink: async (url) => { opened.push(url); return true; },
+    noticesSeen: async (id) => { noticeCalls.push(`seen:${id ?? "*"}`); return true; }, noticesDismiss: async (id) => { noticeCalls.push(`dismiss:${id ?? "*"}`); return true; },
   };
 }
 
@@ -186,7 +189,7 @@ describe("MOSS's window", () => {
   });
 
   const QTEXT = "Which model should the Codex agent use?";
-  const question = (state: "pending" | "answered" | "expired" | "withdrawn" = "pending", extra: object = {}): import("../src/shared/view").Message => ({
+  const question = (state: "pending" | "answered" | "skipped" | "expired" | "withdrawn" = "pending", extra: object = {}): import("../src/shared/view").Message => ({
     id: "s:qcall_1", from: "question", text: "", at: Date.now(),
     question: {
       callId: "call_1", state, ...extra,
@@ -251,6 +254,20 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
+  test("Skip on an open card skips it through the bridge, once; it then reads as skipped and offers nothing more", async () => {
+    answered = []; answerWhy = undefined; messageTo = [];
+    const r = await drawKite(view(), [question()]);
+    const skip = r.container.querySelector<HTMLButtonElement>("[data-question-skip]")!;
+    await press(skip);
+    expect(answered).toEqual([{ bot: "kite", callId: "call_1", answers: {}, skipped: true }]);
+    await act(async () => { for (const f of messageTo) f("kite", question("skipped")); });
+    const done = r.container.querySelector("[data-kind=question]")!;
+    expect(done.getAttribute("data-state")).toBe("skipped");
+    expect(done.textContent).toContain("You skipped this question");
+    expect(done.querySelector("button, input")).toBeNull();
+    r.unmount();
+  });
+
   test("a typed answer of the person's own is sent as it is; a refusal says why and gives the card back", async () => {
     answered = []; answerWhy = "That question isn't waiting any more.";
     const r = await drawKite(view(), [question()]);
@@ -281,19 +298,22 @@ describe("MOSS's window", () => {
     r.unmount();
   });
 
-  test("while a turn runs or waits on a question the composer offers Stop; an idle bot has none; Stop reaches the bridge for that bot", async () => {
+  test("while a turn runs the composer offers Stop; an idle bot has none, and an open question (it waits for no turn) is no turn to stop; Stop reaches the bridge for that bot", async () => {
     stopped = [];
     const idle = await drawKite(view({ bots: [{ id: "kite", name: "Kite", mood: "idle", unread: false }] }), []);
     expect(idle.container.querySelector("[data-stop]")).toBeNull();
     idle.unmount();
-    for (const mood of ["thinking", "working", "asking"] as const) {
+    const open = await drawKite(view({ bots: [{ id: "kite", name: "Kite", mood: "asking", unread: false }] }), [question()]);
+    expect(open.container.querySelector("[data-stop]")).toBeNull();
+    open.unmount();
+    for (const mood of ["thinking", "working"] as const) {
       const r = await drawKite(view({ bots: [{ id: "kite", name: "Kite", mood, unread: false }] }), [question()]);
       const button = r.container.querySelector<HTMLButtonElement>("[data-composer] [data-stop]");
       expect(button?.getAttribute("aria-label")).toBe("Stop");
       await press(button!);
       r.unmount();
     }
-    expect(stopped).toEqual(["kite", "kite", "kite"]);
+    expect(stopped).toEqual(["kite", "kite"]);
   });
 
   test("a conversation the engine doesn't serve yet says so", async () => {
@@ -489,6 +509,43 @@ describe("the setup guide (2026-11-20)", () => {
     skipped.unmount();
   });
 
+  test("a local server the engine counts (it answers) is added, with no key: Next on; one that doesn't answer is not; one with no model says so (2026-11-24)", async () => {
+    const OLLAMA = { pluginId: "moss/model-ollama-local", name: "Ollama (local)", providers: ["ollama-local"], auth: [] };
+    // Only Ollama answers: the engine counts it, so the guide does.
+    const has = { ...NOT_SET, missing: [] as ("provider" | "model")[], ready: true, providers: ["ollama-local"], local: { "ollama-local": 2 }, default: { model: "ollama-local/qwen3:8b", source: "chosen" as const } };
+    const r = await withGuide(view({ setup: NOT_SET }), { setupProviders: async () => [OLLAMA], setup: async () => has });
+    expect((r.container.querySelector("[data-setup=next]") as HTMLButtonElement).disabled).toBe(false);
+    expect(r.container.querySelector("[data-setup-ready]")?.getAttribute("data-setup-ready")).toBe("1");
+    expect(r.container.querySelector("[data-setup-provider='moss/model-ollama-local'] .chip--on")).not.toBeNull();
+    expect(r.container.querySelector("[data-setup-local-empty]")).toBeNull();
+    r.unmount();
+    // A fresh install: nothing answers, nothing is counted, Next stays off.
+    const fresh = await withGuide(view({ setup: NOT_SET }), { setupProviders: async () => [OLLAMA], setup: async () => NOT_SET });
+    expect((fresh.container.querySelector("[data-setup=next]") as HTMLButtonElement).disabled).toBe(true);
+    expect(fresh.container.querySelector("[data-setup-ready]")?.getAttribute("data-setup-ready")).toBe("0");
+    fresh.unmount();
+    // Running with no model pulled: counted, and the guide says to pull one.
+    const empty = { ...NOT_SET, missing: ["model"] as ("provider" | "model")[], providers: ["ollama-local"], local: { "ollama-local": 0 } };
+    const e = await withGuide(view({ setup: NOT_SET }), { setupProviders: async () => [OLLAMA], setup: async () => empty });
+    expect(e.container.querySelector("[data-setup-local-empty]")?.textContent).toBe("Ollama (local) is running but has no model yet: pull one, then come back.");
+    e.unmount();
+  });
+
+  test("a local server that isn't running: the row says so with Check again, which asks again; a default on it reads isn't running, not signed out (2026-11-24)", async () => {
+    let asked = 0;
+    const OLLAMA = { pluginId: "moss/model-ollama-local", name: "Ollama (local)", providers: ["ollama-local"], local: { running: false, models: 0 }, auth: [] };
+    const OUT = { ...NOT_SET, missing: ["default-provider"] as ("default-provider")[], signedOut: "ollama-local/qwen3:8b", signedOutWhy: "not-running" as const };
+    const r = await withGuide(view({ setup: OUT }), { setupProviders: async () => { asked++; return [OLLAMA]; }, setup: async () => OUT, models: async () => [] });
+    expect(r.container.querySelector("[data-setup-local-stopped]")?.textContent).toContain("Ollama (local) isn't running: start it, then check again.");
+    const before = asked;
+    await act(async () => { (r.container.querySelector("[data-setup=check-again]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect(asked).toBe(before + 1);
+    expect(r.container.querySelector("[data-setup-signed-out]")?.textContent).toBe("Your default model, ollama-local/qwen3:8b, is on ollama-local, which isn't running: start it.");
+    expect(r.container.querySelector("[data-setup=sign-in]")).toBeNull();
+    r.unmount();
+  });
+
+
   test("a home that works, or a guide skipped before, doesn't show it", async () => {
     for (const setup of [{ ...NOT_SET, ready: true, missing: [] }, { ...NOT_SET, dismissed: true }]) {
       const r = await withGuide(view({ setup }), {});
@@ -551,5 +608,119 @@ describe("the setup guide (2026-11-20)", () => {
     await act(async () => { (r.container.querySelector("[data-setup=start]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 80)); });
     expect(r.container.querySelector("[data-setup-step]")).toBeNull();
     r.unmount();
+  });
+});
+
+describe("the engine's notices in the window", () => {
+  const now = Date.now();
+  const notices = (over: Partial<NonNullable<MossView["notices"]>> = {}): MossView["notices"] => ({
+    unseen: 2,
+    items: [
+      { id: "n-2", text: `A command from Studio made more in /work/app than MOSS could check. ${EVIL}`, where: "Studio · /work/app", at: now - 120_000, count: 3, seen: false },
+      { id: "n-1", text: "Two relays are on, so MOSS keeps no mail for your computers that are off. Turn one off.", at: now - 3_600_000, count: 1, seen: false },
+    ],
+    ...over,
+  });
+
+  test("none: no row at all", async () => {
+    const r = await draw(view(), { waiting: true });
+    expect(r.container.querySelector("[data-notices]")).toBeNull();
+    r.unmount();
+  });
+
+  test("unseen ones show a small count on a quiet row; the list is closed until it is pressed", async () => {
+    noticeCalls = [];
+    const r = await draw(view({ notices: notices() }), { waiting: true });
+    expect(r.container.querySelector("[data-notices-count]")?.textContent).toBe("2");
+    expect(r.container.querySelector("[data-notices-list]")).toBeNull();
+    expect(noticeCalls).toEqual([]);
+    r.unmount();
+  });
+
+  test("pressing the row opens the short list (sentence, where, repeats and time as text) and counts what is there as seen", async () => {
+    noticeCalls = [];
+    const r = await draw(view({ notices: notices() }), { waiting: true });
+    await act(async () => { (r.container.querySelector("[data-notices-row]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    const items = [...r.container.querySelectorAll("[data-notice-id]")];
+    expect(items.map((i) => i.getAttribute("data-notice-id"))).toEqual(["n-2", "n-1"]);
+    expect(items[0]!.querySelector(".notices__text")!.textContent).toContain("A command from Studio");
+    expect(items[0]!.querySelector(".notices__meta")!.textContent).toContain("Studio · /work/app · said 3 times");
+    // Whatever a sentence holds is text: no element, no script.
+    expect(r.container.querySelectorAll("[data-notices-list] img, [data-notices-list] b, [data-notices-list] script").length).toBe(0);
+    expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+    expect(noticeCalls).toEqual(["seen:*"]);
+    r.unmount();
+  });
+
+  test("a dismiss button removes one, Dismiss all removes every one, Escape closes the list", async () => {
+    noticeCalls = [];
+    const r = await draw(view({ notices: notices({ unseen: 0 }) }), { waiting: true });
+    await act(async () => { (r.container.querySelector("[data-notices-row]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect(noticeCalls).toEqual([]); // nothing unseen: opening asks for nothing
+    await act(async () => { (r.container.querySelector("[data-notice-id=n-1] [data-notice-dismiss]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    await act(async () => { (r.container.querySelector("[data-notices-dismiss-all]") as HTMLElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect(noticeCalls).toEqual(["dismiss:n-1", "dismiss:*"]);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); await new Promise((res) => setTimeout(res, 10)); });
+    expect(r.container.querySelector("[data-notices-list]")).toBeNull();
+    r.unmount();
+  });
+});
+
+describe("the Windows sandbox's button (the guide's Windows step and the Settings row)", () => {
+  const MISSING = { supported: true, kind: "missing" as const, say: "Bots can't run commands on this computer yet.", button: "Set up", working: false };
+  async function panel(first: unknown, press: unknown[]) {
+    let asked = 0;
+    const calls: string[] = [];
+    (window as unknown as { moss: Partial<MossBridge> }).moss = {
+      sandbox: async () => { calls.push("state"); return first as never; },
+      setUpSandbox: async () => { asked++; return press.shift() as never; },
+    };
+    const { SandboxPanel } = await import("../src/window/setup/SandboxPanel");
+    const r = render(h(SandboxPanel));
+    await act(async () => { await new Promise((res) => setTimeout(res, 20)); });
+    return { r, asked: () => asked, calls };
+  }
+
+  test("a computer where it isn't set up shows the sentence and the button; pressing asks the engine once and shows it working", async () => {
+    const p = await panel(MISSING, [{ ...MISSING, working: true, say: "Setting up.", button: undefined }]);
+    expect(p.r.container.querySelector("[data-sandbox=missing]")?.textContent).toContain("Bots can't run commands");
+    await act(async () => { (p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect(p.asked()).toBe(1);
+    expect(p.r.container.querySelector("[data-sandbox=working]")?.textContent).toContain("Setting up.");
+    expect(p.r.container.querySelector("[data-sandbox-button]")).toBeNull();
+    p.r.unmount();
+  });
+
+  test("a No at Windows' prompt leaves the sentence and the button", async () => {
+    const p = await panel(MISSING, [{ ...MISSING, last: { result: "declined", say: "You said no, so bots can't run commands on this computer." } }]);
+    await act(async () => { (p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
+    expect(p.r.container.querySelector("[data-sandbox-last=declined]")?.textContent).toContain("You said no");
+    expect((p.r.container.querySelector("[data-sandbox-button]") as HTMLButtonElement).textContent).toBe("Set up");
+    p.r.unmount();
+  });
+
+  test("the guide has a fourth step for it on a Windows computer that needs it, with Next always open (a No is allowed), and three steps elsewhere", async () => {
+    (window as unknown as { moss: Partial<MossBridge> }).moss = { sandbox: async () => MISSING, setUpSandbox: async () => MISSING, setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), models: async () => ({ waiting: true }) };
+    const { SetupGuide } = await import("../src/window/setup/SetupGuide");
+    const r = render(h(SetupGuide, { setup: undefined, botName: "Juniper", initialStep: "sandbox", onClose: () => {}, onDone: () => {} }));
+    await act(async () => { await new Promise((res) => setTimeout(res, 20)); });
+    expect(r.container.querySelector("[data-setup-step=sandbox]")?.textContent).toContain("Step 3 of 4");
+    expect(r.container.querySelector("[data-sandbox=missing]")).not.toBeNull();
+    expect((r.container.querySelector("[data-setup=next]") as HTMLButtonElement).disabled).toBe(false);
+    r.unmount();
+    (window as unknown as { moss: Partial<MossBridge> }).moss = { sandbox: async () => ({ supported: false, kind: "unsupported" as const, say: "", working: false }), setup: async () => ({ waiting: true }), setupProviders: async () => ({ waiting: true }), models: async () => ({ waiting: true }) };
+    const other = render(h(SetupGuide, { setup: undefined, botName: "Juniper", initialStep: "done", onClose: () => {}, onDone: () => {} }));
+    await act(async () => { await new Promise((res) => setTimeout(res, 20)); });
+    expect(other.container.textContent).toContain("Step 3 of 3");
+    other.unmount();
+  });
+
+  test("another system, or an engine that doesn't answer: nothing is drawn", async () => {
+    const off = await panel({ supported: false, kind: "unsupported", say: "", working: false }, []);
+    expect(off.r.container.querySelector("[data-sandbox]")).toBeNull();
+    off.r.unmount();
+    const waiting = await panel({ waiting: true }, []);
+    expect(waiting.r.container.querySelector("[data-sandbox]")).toBeNull();
+    waiting.r.unmount();
   });
 });

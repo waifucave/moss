@@ -3,7 +3,7 @@
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export const SIDECAR_NAMES = ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-plugin-bun.exe", "moss-link.exe"] as const;
+export const SIDECAR_NAMES = ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount", "moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe"] as const;
 
 /** Writes each stand-in into `daemonDir`, its content naming `tag` (so a test can tell one bundle's from another's). */
 export function writeSidecars(daemonDir: string, tag = "sidecar"): void {

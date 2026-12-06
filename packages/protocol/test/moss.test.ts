@@ -677,8 +677,8 @@ describe("the tree protocol version (lane J's noFollow, #225)", () => {
     expect(M.get("tree.stat")!.params.safeParse({ path: "home/Studio/a", noFollow: true }).success).toBe(true);
     expect(M.get("tree.read")!.params.safeParse({ path: "home/Studio/a", noFollow: true }).success).toBe(true);
     expect(M.get("tree.read")!.params.safeParse({ path: "home/Studio/a", noFollow: "yes" }).success).toBe(false);
-    expect(TREE_PROTOCOL).toEqual({ major: 1, minor: 1 });
-    expect(treeFeature()).toBe("tree/1.1");
+    expect(TREE_PROTOCOL).toEqual({ major: 1, minor: 3 });
+    expect(treeFeature()).toBe("tree/1.3");
     expect(treeProtocolOf(undefined)).toEqual({ major: 1, minor: 0 });
     expect(treeProtocolOf(["x", "tree/1.1", "tree/1.0"])).toEqual({ major: 1, minor: 1 });
     expect(treeProtocolOf(["tree/1.x", "tree/"])).toEqual({ major: 1, minor: 0 });
@@ -689,6 +689,32 @@ describe("the tree protocol version (lane J's noFollow, #225)", () => {
     expect(peerTakesTreeCall("tree.read", { path: "a", noFollow: true }, ["tree/2.0"])).toBe(false);
     expect(peerTakesTreeCall("tree.read", { path: "a" }, [])).toBe(true);
     expect(peerTakesTreeCall("tree.list", { path: "a", noFollow: true }, [])).toBe(true);
+  });
+
+  test("tree 1.2, for a mount: writeAt, create and setattr, and replace on move and exact on mkdir, need a 1.2 peer", async () => {
+    const { MOSS_METHODS: M, peerTakesTreeCall } = await import("../src/index");
+    for (const m of ["tree.writeAt", "tree.create", "tree.setattr"]) {
+      expect([m, peerTakesTreeCall(m, { path: "a" }, ["tree/1.1"]), peerTakesTreeCall(m, { path: "a" }, ["tree/1.2"])]).toEqual([m, false, true]);
+    }
+    expect(peerTakesTreeCall("tree.move", { from: "a", to: "b", replace: true }, ["tree/1.1"])).toBe(false);
+    expect(peerTakesTreeCall("tree.move", { from: "a", to: "b" }, ["tree/1.1"])).toBe(true);
+    expect(peerTakesTreeCall("tree.mkdir", { path: "a", exact: true }, ["tree/1.1"])).toBe(false);
+    expect(M.get("tree.writeAt")!.params.safeParse({ path: "home/Studio/a", offset: 3, data: { encoding: "base64", data: "AA==" } }).success).toBe(true);
+    expect(M.get("tree.writeAt")!.params.safeParse({ path: "home/Studio/a", offset: -1, data: { encoding: "base64", data: "AA==" } }).success).toBe(false);
+    expect(M.get("tree.create")!.params.safeParse({ path: "home/Studio/a" }).success).toBe(false); // exclusive is said
+  });
+
+  test("tree 1.3: a command's write grant takes its folders together (one card), at most four, and needs a 1.3 peer", async () => {
+    const { MOSS_METHODS: M, peerTakesTreeCall, TREE_GRANT_FOLDERS_MAX } = await import("../src/index");
+    const p = (folders: string[]) => M.get("tree.grant")!.params.safeParse({ folders, command: "make" }).success;
+    expect(p(["home/Studio/a", "home/Studio/b"])).toBe(true);
+    expect(p([])).toBe(false);
+    expect(p(Array.from({ length: TREE_GRANT_FOLDERS_MAX + 1 }, (_, i) => `home/Studio/f${i}`))).toBe(false);
+    expect(M.get("tree.grant")!.params.safeParse({ folder: "home/Studio/a", command: "make" }).success).toBe(false);
+    expect(peerTakesTreeCall("tree.grant", { folders: ["home/Studio/a"], command: "make" }, ["tree/1.2"])).toBe(false);
+    expect(peerTakesTreeCall("tree.grant", { folders: ["home/Studio/a"], command: "make" }, ["tree/1.3"])).toBe(true);
+    expect(peerTakesTreeCall("tree.ungrant", { grant: "g" }, ["tree/1.2"])).toBe(true);
+    expect(M.get("tree.grant")!.result.safeParse({ grants: [{ grant: "g1", folder: "home/Studio/a", expiresAt: 1 }] }).success).toBe(true);
   });
 });
 

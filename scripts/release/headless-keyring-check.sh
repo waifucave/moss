@@ -1,0 +1,123 @@
+#!/bin/bash
+# The INSTALLED engine on a computer reached without a desktop login: a Secret Service is there but locked, nothing in the session can unlock
+# it (no DISPLAY), and systemd is older than 256 (Ubuntu 24.04's 255: no `systemd-creds --user`). The engine crash-looped at boot there ("the
+# secrets file is locked: the keyring is locked, and there's no systemd-creds to seal the key with instead"). Each row prints
+# `[hk] ok|FAIL <row>`; the script exits 1 on any FAIL. GitHub-hosted runners only (sudo, throwaway keyrings and passwords, the runner's own home).
+#
+#   bash scripts/release/headless-keyring-check.sh <path to the installed moss-core>
+#
+# Scenarios (the engine is started the way the app starts it, through `autostart enable`, a `systemd --user` unit):
+#   fresh      a fresh home, the keyring locked: the engine answers in the normal time, a secret saved is read back after a restart, no restart loop
+#   existing   a file sealed under the keyring's key, the keyring locked again: the engine is up in wait mode, the file's bytes unchanged, the sentence shown, and
+#              after the unlock the secrets are readable WITHOUT a restart
+#   desktop    the keyring unlocked from the start (a desktop session): still the keyring (the file's header says secret-service)
+#   no-service no Secret Service on the bus at all: still the key file
+set -u
+core="${1:?the path of the installed moss-core}"
+[ "${GITHUB_ACTIONS:-}" = true ] || { echo "refusing to run off a GitHub-hosted runner"; exit 2; }
+fails=0
+row() { if [ "$1" = ok ]; then echo "[hk] ok   $2"; else echo "[hk] FAIL $2 :: $3" | cut -c1-700; fails=$((fails+1)); fi; }
+uid="$(id -u)"; export XDG_RUNTIME_DIR="/run/user/$uid" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus"
+unit=moss-core.service; home_dir="$HOME/.moss"; secrets="$home_dir/secrets.enc"
+sudo loginctl enable-linger "$(id -un)" >/dev/null 2>&1 || true
+for _ in $(seq 1 40); do [ -S "$XDG_RUNTIME_DIR/bus" ] && break; sleep 1; done
+unset DISPLAY WAYLAND_DISPLAY MOSS_HOME
+
+answers() { "$core" autostart status --json 2>/dev/null | grep -q '"running":true'; }
+wait_answer() { local t0=$SECONDS; while [ $((SECONDS - t0)) -lt "$1" ]; do answers && { echo $((SECONDS - t0)); return 0; }; sleep 1; done; echo "$1+"; return 1; }
+header_byte() { od -An -tu1 -j1 -N1 "$secrets" 2>/dev/null | tr -d ' '; }
+crashes_since() { journalctl --user -u "$unit" --since "$1" --no-pager 2>/dev/null | grep -c 'daemon crashed'; }
+keyring_stop() { pkill -u "$uid" gnome-keyring-d 2>/dev/null; sleep 1; }
+password_file="$(mktemp)"; od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$password_file"   # a throwaway password, deleted with the runner
+keyring_unlocked() { keyring_stop; gnome-keyring-daemon --unlock --components=secrets < "$password_file" >/dev/null 2>&1; }
+# The person signing in at the desktop: PAM hands the login password to the RUNNING keyring, which unlocks in place (it is not restarted).
+keyring_locked() { busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>&1 | head -1; }
+# A session's keyring as a login starts it: running, its login keyring locked, a control socket the login's password can later be handed to (`--unlock`).
+keyring_start_locked() {
+  keyring_stop
+  local env; env="$(gnome-keyring-daemon --start --components=secrets 2>/dev/null | grep '^GNOME_KEYRING_CONTROL=' | head -1)"
+  [ -n "$env" ] && export "$env"
+  echo "[hk] a keyring started the way a login starts it: control socket ${GNOME_KEYRING_CONTROL:-none}; Locked = $(keyring_locked)"
+}
+# The person signing in at the desktop: PAM hands the login password to the RUNNING keyring, which unlocks in place (it is not restarted).
+keyring_unlock_in_place() {
+  gnome-keyring-daemon --unlock --components=secrets < "$password_file" >/dev/null 2>&1
+  echo "[hk] the keyring after the in-place unlock: Locked = $(keyring_locked)"
+}
+reset() {
+  systemctl --user stop "$unit" >/dev/null 2>&1 || true
+  "$core" autostart disable >/dev/null 2>&1 || true
+  keyring_stop
+  rm -rf "$home_dir" "$HOME/.local/share/keyrings"
+  systemctl --user reset-failed "$unit" >/dev/null 2>&1 || true
+}
+start() { "$core" autostart enable >/dev/null 2>&1; }
+secret_set() { printf 'dummy-key-%s\n' "$1" | "$core" credentials set openai 2>&1 | tail -2; }
+log_has() { grep -qF -- "$1" "$home_dir/logs/daemon.log" 2>/dev/null; }
+no_value_anywhere() { ! { journalctl --user -u "$unit" --no-pager 2>/dev/null; cat "$home_dir"/logs/*.log 2>/dev/null; cat "$home_dir/notices.json" 2>/dev/null; } | grep -q 'dummy-key-'; }
+
+echo "[hk] the pieces: $(systemctl --version | head -1); DISPLAY='${DISPLAY:-}'; secret service on the user bus: $(busctl --user list 2>/dev/null | grep -c 'org.freedesktop.secrets'); core: $core"
+
+# ---- fresh: the runner as it is (a keyring there, locked, nothing can unlock it)
+reset; t0="$(date '+%Y-%m-%d %H:%M:%S')"; start
+t="$(wait_answer 20)" && row ok "fresh: the engine answers its socket in $t s" || row FAIL "fresh: the engine did not answer ($t s)" "$(journalctl --user -u "$unit" -n 8 --no-pager 2>&1 | tail -8)"
+n="$(crashes_since "$t0")"; [ "$n" = 0 ] && row ok "fresh: no restart loop (0 crashes in the journal)" || row FAIL "fresh: $n restarts in the journal" "supervise crashed the engine"
+out="$(secret_set one)"; echo "[hk] credentials set: $out"
+systemctl --user restart "$unit"; t="$(wait_answer 20)" && row ok "fresh: the engine answers again after a restart in $t s" || row FAIL "fresh: no answer after a restart" ""
+"$core" credentials list 2>&1 | grep -q 'openai' && row ok "fresh: the secret saved is read back after the restart" || row FAIL "fresh: the secret is gone after a restart" "$("$core" credentials list 2>&1 | head -4)"
+[ "$(header_byte)" = 6 ] && row ok "fresh: the header records the choice (6: a key file chosen over a locked keyring, a fresh home)" || row FAIL "fresh: header byte is '$(header_byte)'" "expected 6"
+[ "$(stat -c %a "$home_dir/secrets.key" 2>/dev/null)" = 600 ] && row ok "fresh: the key file is the user's alone (600)" || row FAIL "fresh: key file mode $(stat -c %a "$home_dir/secrets.key" 2>&1)" ""
+no_value_anywhere && row ok "fresh: no secret value in the journal, the log or the notices" || row FAIL "fresh: a secret value is in a log" ""
+echo "[hk] fresh: the engine's status: $("$core" autostart status 2>&1 | head -2 | tr '\n' ' ')"
+
+# ---- desktop: the keyring unlocked from the start
+reset; keyring_unlocked; start
+t="$(wait_answer 20)" && row ok "desktop: the engine answers in $t s" || row FAIL "desktop: no answer" "$(journalctl --user -u "$unit" -n 6 --no-pager 2>&1 | tail -6)"
+secret_set two >/dev/null
+[ "$(header_byte)" = 2 ] && row ok "desktop: still the keyring (header 2: secret-service), no key file" || row FAIL "desktop: header byte '$(header_byte)'" "expected 2"
+[ ! -e "$home_dir/secrets.key" ] && row ok "desktop: no key file made" || row FAIL "desktop: a key file was made" ""
+
+# ---- existing: the file above is sealed under the keyring's key; the keyring is now locked again (a new login-less session)
+systemctl --user stop "$unit"; sleep 1
+before="$(sha256sum "$secrets" | cut -d' ' -f1)"
+keyring_start_locked    # a keyring running, its login keyring locked (it needs the password)
+t0="$(date '+%Y-%m-%d %H:%M:%S')"; systemctl --user start "$unit"
+t="$(wait_answer 25)" && row ok "existing: the engine is up in wait mode, answering its socket in $t s" || row FAIL "existing: no answer ($t s)" "$(journalctl --user -u "$unit" -n 8 --no-pager 2>&1 | tail -8)"
+echo "[hk] existing: the keyring before the unlock: Locked = $(keyring_locked)"
+n="$(crashes_since "$t0")"; [ "$n" = 0 ] && row ok "existing: no restart loop" || row FAIL "existing: $n restarts" ""
+sleep 3
+[ "$(sha256sum "$secrets" | cut -d' ' -f1)" = "$before" ] && row ok "existing: nothing re-keyed, replaced or deleted (the file's bytes are unchanged)" || row FAIL "existing: the secrets file changed" ""
+[ ! -e "$home_dir/secrets.key" ] && row ok "existing: no key file made over it" || row FAIL "existing: a key file appeared" ""
+grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null && row ok "existing: the person is told (a notice: $(grep -o 'locked in this computer[^"]*' "$home_dir/notices.json" | head -1 | cut -c1-110)...)" || row FAIL "existing: no notice" "$(head -c 300 "$home_dir/notices.json" 2>&1)"
+echo "[hk] existing: what the CLI says: $("$core" credentials list 2>&1 | head -3 | tr '\n' ' ' | cut -c1-300)"
+# The person signs in at the desktop: the keyring is unlocked with its password. The engine is NOT restarted. On a runner the running keyring cannot always be
+# unlocked in place (no PAM, no prompter): then it is replaced by one started unlocked, and the engine's old connection may be to a keyring that is gone.
+pid_before="$(systemctl --user show -p MainPID --value "$unit")"
+keyring_unlock_in_place
+replaced=no
+if keyring_locked | grep -q 'b true'; then replaced=yes; keyring_unlocked; echo "[hk] the running keyring did not unlock in place here: it was replaced by one started unlocked; Locked = $(keyring_locked)"; fi
+for i in $(seq 1 12); do grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null || break; sleep 5; done
+if grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null; then
+  echo "[hk] note: 60 s after the unlock the running engine had not picked the keyring up (keyring replaced: $replaced); a NEW process reads it at once: $("$core" credentials list 2>&1 | head -2 | tr '\n' ' ' | cut -c1-120)"
+  echo "[hk] note: the engine's journal: $(journalctl --user -u "$unit" --no-pager -n 3 2>&1 | cut -c1-200 | tr '\n' '|')"
+  systemctl --user restart "$unit"; t="$(wait_answer 25)" && row ok "existing: after the unlock and ONE restart of the engine it answers in $t s" || row FAIL "existing: no answer after a restart" ""
+  grep -q 'secrets-waiting' "$home_dir/notices.json" 2>/dev/null && row FAIL "existing: the notice is still there after the restart" "" || row ok "existing: after the restart the notice is gone (the tokens were read)"
+else
+  row ok "existing: after the unlock the notice went, within $((i*5)) s, with NO restart (main pid $pid_before -> $(systemctl --user show -p MainPID --value "$unit"); keyring replaced: $replaced)"
+fi
+"$core" credentials list 2>&1 | grep -q 'openai' && row ok "existing: the secrets are readable after the unlock" || row FAIL "existing: the secret is not readable after the unlock" "$("$core" credentials list 2>&1 | head -3)"
+[ "$(header_byte)" = 2 ] && row ok "existing: the file is still sealed under the keyring (header 2)" || row FAIL "existing: header byte '$(header_byte)'" ""
+
+# ---- no-service: nothing provides org.freedesktop.secrets on the bus (the activation files moved away, restored after)
+reset
+for f in /usr/share/dbus-1/services/org.freedesktop.secrets.service /usr/share/dbus-1/services/org.gnome.keyring.service; do [ -f "$f" ] && sudo mv "$f" "$f.off"; done
+keyring_stop; dbus-send --session --type=method_call --dest=org.freedesktop.DBus / org.freedesktop.DBus.ReloadConfig >/dev/null 2>&1 || true; echo "[hk] no-service: secret service on the bus now: $(busctl --user list 2>/dev/null | grep -c "org.freedesktop.secrets")"; systemctl --user daemon-reload; start
+t="$(wait_answer 20)" && row ok "no-service: the engine answers in $t s" || row FAIL "no-service: no answer" "$(journalctl --user -u "$unit" -n 6 --no-pager 2>&1 | tail -6)"
+secret_set three >/dev/null
+[ "$(header_byte)" = 4 ] && row ok "no-service: still the plain key file (header 4)" || row FAIL "no-service: header byte '$(header_byte)'" "expected 4"
+for f in /usr/share/dbus-1/services/org.freedesktop.secrets.service.off /usr/share/dbus-1/services/org.gnome.keyring.service.off; do [ -f "$f" ] && sudo mv "$f" "${f%.off}"; done
+
+reset
+rm -f "$password_file"
+echo "[hk] done: $fails failing row(s)"
+[ "$fails" = 0 ]

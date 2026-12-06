@@ -17,13 +17,16 @@
 // time and never matches or saves a rule for them (the controller's ruling on #267).
 import { lstatSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, win32 } from "node:path";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
+import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
+import { getLongPathName } from "../platform/long-name";
 import { LEVELS, canonicalJson, type Level, type Os, type SealedValue, type TurnOrigin } from "@waifucave/moss-protocol";
 import type { ActionEffect, ApprovalBroker } from "../contracts/approval-broker";
-import { WRITE_EFFECTS } from "../contracts/approval-broker";
+import { ContractError } from "../contracts/common";
+import { DECISION_RANK, WRITE_EFFECTS, levelDecision } from "../contracts/approval-broker";
 import { fenceContextFor, type Fence } from "../contracts/fence";
-import type { MossApprovalRequest } from "./broker";
+import { FOLDER_OPTION_ID, type MossApprovalRequest } from "./broker";
 import type { BotSessionContext } from "../bots/service";
 import { FETCHES_PER_DOMAIN, FETCHES_PER_TURN, normalUrl, type FetchBudget } from "./seen-urls";
 import { browserActionWords, type ReadElement } from "./browser-words";
@@ -149,6 +152,92 @@ export function runsLaterPlace(path: string, denyWrite: readonly string[], o: { 
 }
 
 /** Why a bot's file write to a run-later place is refused (no card is raised for it). */
+/** Whether a shell call is a read-only command by the runtime's own rule (`isReadOnlyShellCommand`, agent SDK 0.0.86:
+ *  the decision its default-mode pre-approval makes for its own Bash; a substitution, a redirection, a writer anywhere in
+ *  a chain, a here-document that runs one, or anything it can't parse is not), for a call that stays in the sandbox.
+ *  Bash only: no such rule exists for PowerShell, whose every call keeps reaching MOSS's own check. Lane WS9. */
+export function fencedReadOnlyCommand(tool: string, input: unknown): boolean {
+  if (tool !== "Bash" || input === null || typeof input !== "object" || Array.isArray(input)) return false;
+  const i = input as Record<string, unknown>;
+  if (i.dangerouslyDisableSandbox !== undefined && i.dangerouslyDisableSandbox !== false) return false;
+  if (typeof i.command !== "string" || i.command.trim() === "") return false;
+  // Read as bash joins the lines (a backslash-newline outside single quotes is gone). A command that VISIBLY names a share
+  // gets no allowance (`namesNetworkPath`). One that builds a path while it runs (`$HOME/x`, `${x:-/}/host`, `~-/x`) is
+  // allowed as on macOS (lane WS11, the controller's ruling): the fence itself refuses a fenced command's share open,
+  // by name and by address, before anything is sent, which the fence e2e's guard holds ("MEASURE (lane WS10)" in
+  // win-fenced.e2e.test.ts fails if a fenced share open sends a packet or isn't refused).
+  return !namesNetworkPath(withoutLineJoins(i.command)) && isReadOnlyShellCommand(i.command);
+}
+
+/** Whether a `$'…'` (ANSI-C quoting) opens anywhere: a `$` outside single and double quotes, not escaped, followed by
+ *  `'`. A `$'` that only ends a single-quoted span (`grep 'foo$' f`) is a literal dollar and a closing quote, not one. */
+function opensAnsiCQuote(command: string): boolean {
+  let single = false, double = false;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (single) { if (c === "'") single = false; continue; }
+    if (c === "\\") { i++; continue; }
+    if (c === '"') { double = !double; continue; }
+    if (c === "$" && !double && command[i + 1] === "'") return true;
+    if (c === "'" && !double) single = true;
+  }
+  return false;
+}
+
+/** A command line with every backslash-newline outside single quotes removed, as bash joins the lines before it reads the
+ *  words (inside single quotes the pair is literal). Lane WS9. */
+export function withoutLineJoins(command: string): string {
+  let out = "", single = false, double = false;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (single) { if (c === "'") single = false; out += c; continue; }
+    if (c === '"') { double = !double; out += c; continue; }
+    if (c === "'" && !double) { single = true; out += c; continue; }
+    if (c === "\\" && command[i + 1] === "\n") { i++; continue; }
+    if (c === "\\" && i + 1 < command.length) { out += c + command[i + 1]!; i++; continue; }
+    out += c;
+  }
+  return out;
+}
+
+/** Whether a command line names a network path on Windows (the WS9 reviewer's finding): a word starting with two slashes
+ *  of either kind (`//host/share`, `\\\\host\\share`, `/\\host`, `\\/host`, the device forms `//./pipe/x` and `//?/UNC/…`,
+ *  `\\\\host@SSL\\x` for WebDAV) at the start of the line, after a space, a quote, `=` (`--file=//host/x`), `,`, a
+ *  bracket or brace, or a shell operator. Git for Windows' bash hands such a word to Windows as a share: naming one makes
+ *  Windows resolve the host and connect to it, which no card would have shown. A doubled slash inside a path
+ *  (`./a//b`) is not a word's start. Text only and cautious: it may hold back a command that never reaches a share
+ *  (a quoted `//` in a pattern), which then only asks, as a writing command does.
+ *
+ *  Pessimistic against what the shell removes or expands before the path exists (the controller's hardening): each
+ *  word is taken as the shell splits it (unquoted spaces, tabs, newlines and operators), and from it is deleted all that
+ *  can vanish or is only syntax: both quote characters, a backslash before a newline, every `$name` and `${…}`, and the
+ *  braces and commas of a brace expansion. If what is left (of the word, or of its part after an `=` or a `,`) begins
+ *  with two slashes of either kind, the command names a network path; and any `$'…'` (ANSI-C quoting, which can spell
+ *  a slash as `\057`) counts as one. A false positive (`ls $HOME//x` asks) is fine; a miss is not. A `:` is not a word's
+ *  start (`http://x` in a pattern, `C://x`, which Windows takes as a drive path). */
+export function namesNetworkPath(command: string): boolean {
+  if (opensAnsiCQuote(command)) return true;
+  if (/(^|[\s'"=,({[`;|&<>])[\\/]{2}/.test(command)) return true;
+  const words: string[] = [];
+  let word = "";
+  let quote: "'" | '"' | null = null;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i]!;
+    if (quote === "'") { if (c === "'") quote = null; word += c; continue; }
+    if (c === "\\" && i + 1 < command.length) { word += c + command[i + 1]!; i++; continue; }
+    if (quote === '"') { if (c === '"') quote = null; word += c; continue; }
+    if (c === "'" || c === '"') { quote = c; word += c; continue; }
+    if (/[\s;|&<>()`]/.test(c)) { if (word !== "") words.push(word); word = ""; continue; }
+    word += c;
+  }
+  if (word !== "") words.push(word);
+  const residue = (w: string) => w.replace(/\\\n/g, "").replace(/\$\{[^}]*\}?/g, "").replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, "").replace(/\$[0-9@*#?$!-]/g, "").replace(/['"{},]/g, "");
+  return words.some((w) => {
+    const parts = [w, ...[...w.matchAll(/[=,]/g)].map((m) => w.slice(m.index! + 1))];
+    return parts.some((p) => /^[\\/]{2}/.test(residue(p)));
+  });
+}
+
 export function runLaterFileRefusal(tool: string, path: string): string {
   return `${tool} was refused: ${path} is a place whose files run or apply later outside any sandbox (git's own files, an editor's or a coding agent's project settings, a shell's start files, credentials, an app, a folder of programs), so no bot's file tools write there. Give the user the change to make themselves, or, if they asked you for it, run it as a command outside the sandbox: its card shows them the exact command.`;
 }
@@ -218,6 +307,51 @@ export function realFileWriteInput(tool: string, input: Record<string, unknown>,
   if (typeof given !== "string" || given.trim() === "") return input;
   const real = resolveSessionPath(given.trim(), cwd, home);
   return real === given ? input : { ...input, [key]: real };
+}
+
+/** The path a file tool reads or writes, by tool (lane WS9). */
+const FILE_TOOL_PATH_KEY: ReadonlyMap<string, string> = new Map([["Read", "file_path"], ["Edit", "file_path"], ["Write", "file_path"], ["NotebookRead", "notebook_path"], ["NotebookEdit", "notebook_path"]]);
+
+/** A file tool's path with its 8.3 short names expanded and its case as the disk has it, and NO link followed: the nearest existing parent's long form with the
+ *  rest as given. A junction or a symlink inside the path stays as the model wrote it, because a rule on the link (a deny on `.claude/**` where `.claude` is a
+ *  junction) is matched on that spelling; the target's own spelling is judged by the fence separately. `~` expanded and made absolute against `cwd`, as `resolveSessionPath`. */
+export function longNameOf(path: string, cwd: string, o: { home?: string; long?: (path: string) => string | null } = {}): string {
+  const home = o.home ?? homedir();
+  const long = o.long ?? getLongPathName;
+  const expanded = path === "~" ? home : path.startsWith("~/") || path.startsWith("~\\") ? win32.join(home, path.slice(2)) : path;
+  const abs = win32.isAbsolute(expanded) ? win32.resolve(expanded) : win32.resolve(cwd, expanded);
+  const rest: string[] = [];
+  let at = abs;
+  for (;;) {
+    const found = long(at);
+    if (found !== null) return rest.length === 0 ? found : win32.join(found, ...rest.reverse());
+    const up = win32.dirname(at);
+    if (up === at) return abs;
+    rest.push(win32.basename(at));
+    at = up;
+  }
+}
+
+/**
+ * Windows (lane WS9, the workshop row of a Windows acceptance run): a file tool's path in the one spelling the disk
+ * gives it (`resolveSessionPath`: `realpathSync.native`, so 8.3 short names come back long, `/` becomes `\`, a `\\?\`
+ * prefix goes, the case is the disk's, and a link or junction is where it really is), or undefined when it is already
+ * that. The runtime keys the files a session has read (its read-before-edit check) by the JS `realpath`, which keeps a
+ * short name and the case as written, while MOSS hands an Edit or a Write its real path (`withRealPaths`,
+ * `realFileWriteInput`): a Read of `C:\Users\RUNNER~1\…\index.ts` then never counted for the Edit of
+ * `C:\Users\runneradmin\…\index.ts`. Given to every file tool's call in this spelling, the read and the edit of one file
+ * are one key, and two files that only look alike stay two. A path starting with `~` is left as written (the runtime
+ * doesn't expand it). Off Windows, undefined: there the JS `realpath` already gives one spelling.
+ */
+export function windowsFileToolInput(tool: string, input: unknown, cwd: string, o: { os?: Os; real?: (path: string, cwd: string) => string } = {}): Record<string, unknown> | undefined {
+  if ((o.os ?? hostOsOf()) !== "windows") return undefined;
+  const key = FILE_TOOL_PATH_KEY.get(tool);
+  if (key === undefined || input === null || typeof input !== "object" || Array.isArray(input)) return undefined;
+  const i = input as Record<string, unknown>;
+  const given = i[key];
+  if (typeof given !== "string" || given.trim() === "" || given.trim().startsWith("~")) return undefined;
+  const real = (o.real ?? ((p, c) => longNameOf(p, c)))(given.trim(), cwd);
+  return real === given ? undefined : { ...i, [key]: real };
 }
 
 /** Each rule key starts with its kind (#267's check 2): a built-in's never shares a key with another tool's, even one
@@ -359,6 +493,9 @@ export const OUTSIDE_SANDBOX_SENTENCE = "It runs as you, with the network and ev
  *  the cloud metadata address (the escape account, srt-win patch 0003; the controller's ruling). */
 export const OUTSIDE_SANDBOX_SENTENCE_WINDOWS = "It reaches the network, and can write the folders in your home, but not MOSS's own settings or your dot-folders.";
 
+/** Added to that sentence when the person has read rules: outside the sandbox nothing holds a command to them. */
+export const OUTSIDE_SANDBOX_READ_RULES_SENTENCE = "Your read rules won't hold for it.";
+
 /** MOSS's words after the bot's name on the card for a command that leaves the sandbox (`headlineByBot`). */
 export const OUTSIDE_SANDBOX_HEADLINE_WORDS = "wants to run a command outside the sandbox";
 
@@ -432,9 +569,16 @@ export function botApprovalCheck(
     /** A bot's commands always ask on a card (no level, rule or reviewer answers them) while its Bash sandbox isn't
      *  drawn from this computer's fence (#353's S3; lane C's `sandboxSettingsOf`, #356, wires it). */
     commandsAlwaysCard?: boolean;
+    /** Windows (lane WS9): whether MOSS's fence holds every command of a bot's Bash here (the daemon's: Windows, the fence
+     *  set up). Then a read-only one (`fencedReadOnlyCommand`) runs with no card, as the runtime's Bash does elsewhere.
+     *  Absent: nothing of the kind (macOS and Linux, whose runtime decides it before this check). */
+    fencedReadOnlyCommands?: () => boolean;
     /** A bot's commands run in a sandbox drawn from this computer's fence (#356, #362: no network, writes only to the
      *  level's roots, never outside it): each is contained, so at ask for risky actions it runs without asking. */
     commandsSandboxed?: boolean;
+    /** Whether the person has read rules that bind bots (`fence/person-reads.ts`): the card of a command outside the
+     *  sandbox then says in one line that they won't hold for it (nothing outside the sandbox can be held to them). */
+    readRulesHeld?: () => boolean;
     /** A plugin's tool whose class MOSS holds to: a web search or a page fetch its manifest declares (`webSearch`,
      *  `webFetch`) on the tree the user OK'd or the build's copy, or the bundled Browser tool (its staged,
      *  digest-checked manifest). Anything else a plugin serves is judged as a tool, whatever it says of itself. */
@@ -496,6 +640,9 @@ export function botApprovalCheck(
      *  undefined. Default: looked up on this computer's disk. */
     unreachable?: (path: string) => string | undefined;
     shellRoots?: (ctx: BotSessionContext) => readonly string[];
+    /** The folders a person let the bot's FILE tools work in at accept edits (the card's "Let it work in <folder>", `EditFolderGrants`): `has` (a real path lies in one), `offer` (the folder
+     *  the card offers for an edit outside the shell's folders, or undefined) and `grant` (the person said yes to it). Absent: a card for every edit outside the shell's folders. */
+    editFolders?: { has(ctx: BotSessionContext, real: string): boolean; offer(ctx: BotSessionContext, real: string): string | undefined; grant(ctx: BotSessionContext, folder: string): void };
     /** How a bot's `Agent` call starts (`agentStartPolicy`, the controller's ruling): MOSS's own sandboxed backend runs
      *  with no card at every level (the child holds to its bot's level and fence, never more); any other asks on a card
      *  at each start, at every level a card can answer, showing the backend and the whole task, with no "always"; or
@@ -697,13 +844,22 @@ export function botApprovalCheck(
       // The headline names the bot as the user sees it: the broker writes it from the bot side, never from here.
       req.headlineByBot = OUTSIDE_SANDBOX_HEADLINE_WORDS;
       req.fields.command = { type: "code", code: shownCode(command), language: tool === "PowerShell" ? "powershell" : "sh" };
-      req.fields.reason = { type: "text", text: process.platform === "win32" ? OUTSIDE_SANDBOX_SENTENCE_WINDOWS : OUTSIDE_SANDBOX_SENTENCE };
+      const rulesHold = opts.readRulesHeld?.() === true;
+      req.fields.reason = { type: "text", text: `${process.platform === "win32" ? OUTSIDE_SANDBOX_SENTENCE_WINDOWS : OUTSIDE_SANDBOX_SENTENCE}${rulesHold ? ` ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : ""}` };
       // The call's own time limit, when it carries one (validated above): one plain line MOSS builds, sealed like
       // the other card fields. When absent, no line. The bot's `description` is never shown as a fact: the bot wrote it.
       if (typeof input.timeout === "number") req.fields.detail = { type: "text", text: outsideSandboxTimeoutLine(input.timeout) };
     } else if (opts.commandsAlwaysCard && builtin && COMMAND_TOOLS.has(tool)) req.cardAlways = true;
     // A command that stays in the sandbox (`dangerouslyDisableSandbox` absent or `false`) is contained, as before.
     else if (opts.commandsSandboxed === true && builtin && BUILTIN_EFFECTS.get(tool) === "execute" && input.dangerouslyDisableSandbox !== true) req.contained = true;
+    // Windows (lane WS9): a read-only command of MOSS's fenced Bash runs with no card, as the runtime's own Bash does on
+    // macOS and Linux (its default-mode pre-approval, which since agent SDK 0.0.86 no host tool of that name gets). Only
+    // where the daemon says the fence holds every such command (`fencedReadOnlyCommands`: Windows, its fence set up),
+    // the command sandboxed by this computer's fence (`commandsSandboxed`, never `commandsAlwaysCard`), and judged by the
+    // runtime's own rule (`fencedReadOnlyCommand`); at every level, as there. Nothing anywhere else changes.
+    if (escape === "off" && builtin && opts.commandsSandboxed === true && opts.commandsAlwaysCard !== true && opts.fencedReadOnlyCommands?.() === true && fencedReadOnlyCommand(tool, input)) {
+      return { behavior: "allow", updatedInput: input };
+    }
     // What runs is what was shown: the allow carries the canonical judged input the card showed (stable key order),
     // and an input that changed meanwhile is refused instead.
     const shown = escape === "escape" ? canonicalJson(input) : undefined;
@@ -718,6 +874,24 @@ export function botApprovalCheck(
         return { behavior: "allow", updatedInput: input };
       }
     }
+    // The file tools at accept edits write freely only where the bot's shell does (the owner's ruling, 2026-12-01; lane XC's
+    // finding of 11-30): a path outside the shell's drawn write roots (`shellRoots`: at this level the home's ordinary
+    // top-level folders, the temp and the bot's own folders, what `RequestAccess` granted) goes to the broker marked, and
+    // asks on a small card. The run-later places, the secret places, the MOSS home's fence and the held folders above
+    // (and the broker's own rules for them) keep what they had. Roots that can't be read: every path is outside.
+    if (builtin && BUILTIN_EFFECTS.get(tool) === "edit" && !req.pathsUnresolved && req.paths !== undefined && req.paths.length > 0 && opts.shellRoots !== undefined
+      && (ctx.level ?? opts.levelOf?.(ctx.computer)) === "accept-edits") {
+      let roots: string[] | undefined;
+      try { roots = opts.shellRoots(ctx).map(realFolder); } catch { roots = undefined; }
+      const os = hostOsOf();
+      const letIn = (p: string): boolean => opts.editFolders !== undefined && opts.editFolders.has(ctx, p);
+      if (roots === undefined || req.paths.some((p) => !rootCovered(p, roots!, os) && !letIn(p))) {
+        req.outsideWriteRoots = true;
+        // The card's first answer lets the bot work in the file's folder from here on (one card instead of one per edit): offered for a single path whose folder qualifies.
+        const offer = req.paths.length === 1 ? opts.editFolders?.offer(ctx, req.paths[0]!) : undefined;
+        if (offer !== undefined) req.folderOffer = offer;
+      }
+    }
     let decision: Awaited<ReturnType<typeof broker.request>> | undefined;
     try {
       decision = await broker.request(req, { signal: call.signal });
@@ -727,6 +901,8 @@ export function botApprovalCheck(
       if (known.budget !== undefined && (decision === undefined || !decision.allowed || decision.by === "card")) known.budget.release();
     }
     if (decision.allowed) {
+      // The person's "let it work in this folder": the file tools write there with no card for the rest of the session.
+      if (decision.by === "card" && decision.optionId === FOLDER_OPTION_ID && req.folderOffer !== undefined && opts.editFolders !== undefined) opts.editFolders.grant(ctx, req.folderOffer);
       // An outside-the-sandbox command runs as its card showed it: the judged input, unchanged since, or a new card.
       if (shown !== undefined) {
         if (canonicalJson(input) !== shown) {
@@ -741,6 +917,7 @@ export function botApprovalCheck(
       : decision.by === "expired" ? "no one answered its card in time"
       : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped"
       : decision.by === "fence" ? "a file written there runs or applies later outside any sandbox (shell start files, login items, coding agents' settings), so no bot writes there"
+      : decision.by === "held" ? "that folder is one your shells run programs from by name (on the PATH) or a tool's own home, so a change there asks the person each time, and this turn wasn't started by the person, so nobody can answer"
       : "the person declined it";
     return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: ${why}.` };
   };
@@ -901,4 +1078,109 @@ function realFolder(folder: string): string {
   } catch {
     return folder;
   }
+}
+
+/** What a transfer through the folder tree does on this computer's disk for a bot's session (lane XC's C, the
+ *  reviewer's block): `read` the paths that leave, or `write` the paths that land. `top` is the command's judgement
+ *  (the level and its one card, naming every path); after it, the same command's other paths (each entry of a folder
+ *  as it lands) meet the per-path refusals only. */
+export interface PathsJudgeOp {
+  /** A delete (a move's source here) is judged as the bot's Write of each path. */
+  effect: "read" | "write" | "delete";
+  /** Real paths on this computer. */
+  paths: readonly string[];
+  /** The command, shown on the card. */
+  command: string;
+  top: boolean;
+}
+
+/** The bot's own file tools' judgement for paths a transfer reads or writes here: each path as the runtime's Read (a
+ *  read) or Write (a write) of it would be judged by `botApprovalCheck` with the same options (the secret places, the
+ *  fence, the run-later places, the privacy-guarded folders, read-only), with the broker held back; then, for a top
+ *  write, ONE request to the broker for the whole command (the level, the reviewer, the card), with no saved rule
+ *  applied (its key names one file). A write after the top judgement needs that judgement's yes. Throws the refusal. */
+export function botPathsJudge(
+  broker: Pick<ApprovalBroker, "request">,
+  opts: Parameters<typeof botApprovalCheck>[1] = {},
+): (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: PathsJudgeOp) => Promise<void> {
+  return (ctx, origin, signal) => {
+    let decided = false;
+    /** How much the level let a write through at the command's judgement (`DECISION_RANK`). */
+    let rankAtTop = -1;
+    /** The session's level now: its own (a routine's), else its computer's, read at each call. */
+    const levelNow = (): Level | undefined => ctx.level ?? opts.levelOf?.(ctx.computer);
+    return async (op) => {
+      if (op.paths.length === 0) return;
+      const held: MossApprovalRequest[] = [];
+      const probe: Pick<ApprovalBroker, "request"> = { request: async (req) => { held.push(req as MossApprovalRequest); return { allowed: true, by: "level" }; } };
+      const check = botApprovalCheck(probe, opts)(ctx, origin);
+      // A removal (the source of a move) is judged as the bot's Write of each path, as the ruling has it.
+      const tool = op.effect === "read" ? "Read" : "Write";
+      for (const path of op.paths) {
+        const r = await check(tool, op.effect === "read" ? { file_path: path } : { file_path: path, content: "" }, { signal: signal ?? new AbortController().signal, toolUseID: "tree-transfer" } as Parameters<CanUseTool>[2]);
+        if (r === null || r.behavior !== "allow") throw new ContractError("refused", r !== null && "message" in r && typeof r.message === "string" ? r.message : `${tool} of ${path} was refused`);
+      }
+      if (op.effect === "read") return;
+      if (!op.top) {
+        if (!decided) throw new ContractError("refused", "a transfer's write here wasn't judged for its command first");
+        // The level read again at each landing (the review's should-fix 2): lowered during a long transfer, the rest
+        // that the lower level wouldn't let through without asking doesn't land.
+        const now = levelNow();
+        if (now !== undefined && DECISION_RANK[levelDecision(now, "edit")] < rankAtTop) {
+          throw new ContractError("refused", `this computer's level changed to ${now} while the transfer ran; the rest wasn't written`);
+        }
+        return;
+      }
+      if (held.length > 0) {
+        const req: MossApprovalRequest = { ...held[0]!, effect: "edit", paths: [...op.paths] };
+        delete req.ruleKey;
+        delete req.contained;
+        req.fields = {
+          ...req.fields,
+          title: { type: "text", text: op.effect === "delete" ? TITLES.move : TITLES.edit },
+          what: { type: "text", text: "Bash" },
+          command: { type: "code", code: clip(shownCode(op.command)), language: "sh" },
+          paths: { type: "code", code: op.paths.slice(0, PATHS_MAX).map(plainOf).join("\n") + (op.paths.length > PATHS_MAX ? `\n… and ${op.paths.length - PATHS_MAX} more` : "") },
+        };
+        delete req.fields.detail;
+        const d = await broker.request(req, signal === undefined ? {} : { signal });
+        if (!d.allowed) {
+          throw new ContractError("refused", `the command was refused: ${d.by === "level" ? "this computer's level doesn't allow it" : d.by === "expired" ? "no one answered its card in time" : d.by === "withdrawn" || d.by === "cancelled" ? "the turn was stopped" : "the person declined it"}`);
+        }
+      }
+      decided = true;
+      const top = levelNow();
+      rankAtTop = top === undefined ? -1 : DECISION_RANK[levelDecision(top, "edit")];
+    };
+  };
+}
+
+/** The options of `botApprovalCheck` that judge a file tool's path (the user's home for the secret places, the fence,
+ *  the MOSS home, the level, the run-later places): ONE builder, which the daemon's check for the session's own file
+ *  tools spreads and a test of `botPathsJudge` uses too, so "the same options as the file tools" holds there as well. */
+export function fileToolCheckOptions(o: {
+  /** The user's home, as the daemon names it. */
+  userHome: string;
+  /** Its real path, for the run-later names. */
+  userHomeReal: string;
+  mossHome: string;
+  localComputer: string;
+  fence: Pick<Fence, "check">;
+  os: Os;
+  levelOf: (computer: string) => Level | undefined;
+  /** The session's sandbox `denyWrite` now (`botSandboxSettings`); a throw refuses. */
+  denyWriteOf: (ctx: BotSessionContext) => readonly string[];
+  /** The class of paths on the disk (`pathsClassOnDisk`). */
+  folderClass: (paths: readonly string[]) => string;
+}): Pick<NonNullable<Parameters<typeof botApprovalCheck>[1]>, "home" | "localComputer" | "fence" | "mossHome" | "levelOf" | "runsLaterByName" | "runsLater"> {
+  const homes = { os: o.os, userHome: o.userHomeReal, mossHome: o.mossHome };
+  return {
+    home: o.userHome, localComputer: o.localComputer, fence: o.fence, mossHome: o.mossHome, levelOf: o.levelOf,
+    runsLaterByName: (_ctx, path) => runLaterByName(path, homes),
+    // Fails closed: a sandbox that can't be drawn refuses.
+    runsLater: (ctx, path) => {
+      const at = isAbsolute(path) ? path : resolve(ctx.paths.scratch, path);
+      try { return runsLaterPlace(at, o.denyWriteOf(ctx), homes, o.folderClass); } catch { return true; }
+    },
+  };
 }

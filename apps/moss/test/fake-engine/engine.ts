@@ -39,6 +39,9 @@ export interface FakeEngineOptions {
   home: string;
   /** Pieces this engine doesn't serve (their methods answer "not served yet"). */
   drop?: readonly FakePiece[];
+  /** The first N reads of these methods fail with an internal error (an engine just started, its bot side not made yet:
+   *  the app's read times out), then answer. */
+  failFirst?: Record<string, number>;
   /** The engine's release: a hello naming an older one is refused as behind, a newer one is served the release door only
    *  (`ahead`, as the real engine's hello is). Default: the hello's own. */
   release?: string;
@@ -57,6 +60,8 @@ export interface FakeEngineOptions {
   /** A tool call running on a bot's main session: sent as a `tool_call` event when MOSS attaches to that session (the
    *  status line takes a file's base name or a site's host from its input; the conversation never draws it). */
   running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>;
+  /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
+  noCards?: boolean;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
@@ -110,6 +115,8 @@ export interface FakeEngine {
   devicesEvent(e: Record<string, unknown>): void;
   /** Ends every connection (the engine went away, as a release switch does). */
   dropAll(): void;
+  /** Starts serving a piece that was dropped (the engine's bot side came up). */
+  serve(p: FakePiece): void;
   close(): Promise<void>;
 }
 
@@ -193,7 +200,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     pub.frame(o.picturePng);
     pictureId = pub.id;
   }
-  const cards = new Map<string, Card>(cardsAt(now).map((c) => [c.id, c]));
+  const cards = new Map<string, Card>((o.noCards === true ? [] : cardsAt(now)).map((c) => [c.id, c]));
   for (const c of cards.values()) router.pending({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}) });
 
   const conns = new Map<number, Conn>();
@@ -210,6 +217,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
 
   const notServed = (method: string) => new RpcError(-32601, `${method} is not served yet`);
   const piece = (p: FakePiece, method: string) => { if (drop.has(p)) throw notServed(method); };
+  const failing = new Map(Object.entries(o.failFirst ?? {}));
+  const failFirst = (method: string) => { const n = failing.get(method) ?? 0; if (n > 0) { failing.set(method, n - 1); throw new RpcError(-32603, `${method}: the engine is not ready`); } };
 
   async function serve(c: Conn, method: string, params: Record<string, unknown>): Promise<unknown> {
     if (method === "protocol.prove") {
@@ -248,6 +257,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       const p = params as { release: string; bundlePath: string; now?: boolean };
       return { state: o.bring?.(p) ?? (p.now === true ? "switching" : "waiting") };
     }
+    if (method !== "events.subscribe") failFirst(method);
     switch (method) {
       case "events.subscribe":
         for (const a of (params.areas as string[]) ?? []) c.areas.add(a);
@@ -432,7 +442,11 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         const events = bot === undefined ? [] : talk.get(bot) ?? [];
         const asked = events.find((x) => x.type === "question_asked" && x.callId === params.callId);
         if (bot === undefined || asked === undefined || events.some((x) => x.type === "question_resolved" && x.callId === params.callId)) throw new RpcError(-32004, `no question ${String(params.callId)} is waiting`, { code: "not_found" });
-        say(bot, { type: "question_resolved", callId: params.callId, answers: params.answers, ...(params.notes !== undefined ? { notes: params.notes } : {}), by: "user" });
+        say(bot, { type: "question_resolved", callId: params.callId, answers: params.skipped === true ? {} : params.answers, ...(params.notes !== undefined ? { notes: params.notes } : {}), ...(params.skipped === true ? { skipped: true } : {}), by: "user" });
+        // The answer (or the skip) reaches the bot as a message from the person, as the real engine does.
+        const q = (asked.questions as { question?: string }[] | undefined)?.[0]?.question ?? "";
+        const pick = Object.values((params.answers ?? {}) as Record<string, string>)[0] ?? "";
+        say(bot, { type: "user_message", text: params.skipped === true ? `I skipped your question "${q}". Carry on without an answer.` : `My answer to your question "${q}": ${pick}` });
         return { ok: true };
       }
       case "session.interrupt":
@@ -479,6 +493,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "bot.archived":
         piece("bots", method);
         return { bots: bots.archived() };
+      // The deletion lane: from an app each answers with the engine's own card, as the real engine does; nothing is deleted
+      // until the person's yes there (which the fake never gives).
+      case "bot.delete":
+      case "session.delete":
+      case "account.delete":
+      case "home.erase":
+        return { applied: false, card: "card_delete_00001" };
       case "bot.remove":
         piece("bots", method);
         await bots.remove(String(params.id));
@@ -569,6 +590,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         if (msg.method === undefined && typeof msg.id === "number") { waiting.get(msg.id)?.(msg.error ?? msg.result); waiting.delete(msg.id); continue; }
         if (msg.method === undefined) continue;
         const method = msg.method;
+        // Windows: a client asks the well-known pipe for its own (a rendezvous); this fake takes every connection on its one pipe, so it answers with that pipe.
+        if (method === "protocol.rendezvous") { if (msg.id !== undefined) write(c, { jsonrpc: "2.0", id: msg.id, result: { pipe: endpoint, ttlMs: 5000 } }); continue; }
         const params = (msg.params ?? {}) as Record<string, unknown>;
         const { token: _t, ...shown } = params;
         log.push({ method, params: shown, conn: c.id });
@@ -607,6 +630,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),
+    serve: (p) => { drop.delete(p); },
     dropAll: () => { for (const c of conns.values()) c.socket.destroy(); },
     ask: async (method, params = {}) => Promise.all([...conns.values()].filter((c) => c.authed).map((c) => new Promise((resolve) => {
       const id = nextReq++;

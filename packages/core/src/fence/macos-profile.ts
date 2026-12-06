@@ -48,15 +48,35 @@ const rx = (p: string) => p.replace(/[\\^$.|?*+()[\]{}]/g, "\\$&").replace(/"/g,
 const inside = (p: string, root: string) => p === root || p.startsWith(root.endsWith("/") ? root : `${root}/`);
 
 /** An SBPL path filter for a deny entry: a subpath, or for a glob (`*` any one name, `*.x` any name ending `.x`, as the
- *  policy's patterns are) a regex. */
-const filterOf = (d: string): string => (d.includes("*")
-  ? `(regex #"^${d.split("/").map((seg) => rx(seg).replace(/\\\*/g, "[^/]*")).join("/")}(/|$)")`
+ *  policy's patterns are) a regex. A glob with a `**` segment (any folders or none) is the bot sandbox's dialect
+ *  (`shellRunLaterDenies`, drawn for another computer's command in its folder: fence/peer-floor.ts), whose closed `[…]`
+ *  is a class too. */
+export const filterOf = (d: string): string => (d.split("/").includes("**")
+  ? `(regex #"^${deepGlob(d)}(/|$)")`
+  : d.includes("*")
+  // `[[]` is the runtime's escape for a literal `[` (`mountHomePatterns`'s MOSS home): read back as that `[`.
+  ? `(regex #"^${d.split("/").map((seg) => seg.split("[[]").map((piece) => rx(piece).replace(/\\\*/g, "[^/]*")).join("\\[")).join("/")}(/|$)")`
   : `(subpath ${q(d)})`);
+
+/** A `**` glob as a regex body: `**` any folders or none, `*` within one name, a closed `[…]` of letters a class, the
+ *  rest literal. */
+function deepGlob(d: string): string {
+  const segs = d.split("/");
+  let out = "";
+  segs.forEach((seg, i) => {
+    if (i > 0 && segs[i - 1] !== "**") out += "/";
+    if (seg === "**") { out += "(.*/)?"; return; }
+    out += seg.replace(/\[[A-Za-z]+\]|\*|[^*[]+|\[/g, (t) => (t === "*" ? "[^/]*" : /^\[[A-Za-z]+\]$/.test(t) ? t : rx(t)));
+  });
+  return out;
+}
 
 /** The folders a rename would move a fenced item with: each one between a writable root and the item. */
 function holders(denied: readonly string[], writable: readonly string[]): string[] {
   const out = new Set<string>();
   for (const d of denied) {
+    // A `**` glob's regex holds its names wherever they are moved to: no folder holds it.
+    if (d.split("/").includes("**")) continue;
     for (let p = dirname(d); p !== dirname(p); p = dirname(p)) {
       if (writable.some((w) => inside(p, w))) out.add(p);
       else break;
@@ -78,6 +98,8 @@ export function macFenceProfile(input: MacProfileInput): string {
   // make the whole folder writable).
   const naming = new Set<string>();
   for (const d of policy.denyWrite) {
+    // A `**` glob names no one folder: it holds by its regex wherever its names land.
+    if (d.split("/").includes("**")) continue;
     if (!inside(d, input.mossHome) && d !== input.mossHome) {
       const parent = dirname(d);
       if (!inside(parent, input.mossHome) && !inside(input.mossHome, parent) && !writable.some((w) => w === parent)
@@ -152,7 +174,8 @@ export function macFenceProfile(input: MacProfileInput): string {
     // read and write (the folders themselves never written over); the denies inside come again below.
     if (c.botAccess !== null) {
       lines.push(`(allow file-read* (subpath ${q(c.botAccess.home)}))`);
-      lines.push(`(allow file-read* file-write* (regex #"^${rx(c.botAccess.scratch)}/[^/]+/"))`);
+      // Every BOT's scratch folder, never `_` (a session without a bot's, written only by that session).
+      lines.push(`(allow file-read* file-write* (regex #"^${rx(c.botAccess.scratch)}/([^/_][^/]*|_[^/]+)/"))`);
       lines.push(`(deny file-write* (regex #"^${rx(c.botAccess.scratch)}/[^/]+$"))`);
       // …and inside every bot's memory (the owner's amendment), the memory folder itself never written over.
       lines.push(`(allow file-read* file-write* (regex #"^${rx(c.botAccess.bots)}/[^/]+/memory/"))`);
@@ -164,10 +187,15 @@ export function macFenceProfile(input: MacProfileInput): string {
     const own = [c.ownOutputs, c.ownScratch, c.ownRoutines, c.ownPluginData, c.ownMemory, c.ownBot, ...(c.ownPlugins ?? [])].filter((p): p is string => p !== null);
     const readOpen = [...own, ...(c.botAccess === null ? [] : [c.botAccess.home])];
     const writeOpen = [...own, ...(c.botAccess === null ? [] : [c.botAccess.scratch, c.botAccess.bots])];
-    const innerW = policy.denyWrite.filter((d) => writeOpen.some((o) => d !== o && inside(d, o)));
-    const innerR = policy.denyRead.filter((d) => readOpen.some((o) => d !== o && inside(d, o)));
+    // A pattern spells a literal `[` as `[[]` (the runtime's escape): compared as the path it stands for.
+    const plain = (d: string) => d.replace(/\[\[\]/g, "[");
+    const innerW = policy.denyWrite.filter((d) => writeOpen.some((o) => d !== o && inside(plain(d), o)));
+    const innerR = policy.denyRead.filter((d) => readOpen.some((o) => d !== o && inside(plain(d), o)));
     if (innerW.length > 0) lines.push(`(deny file-write* ${innerW.map(filterOf).join(" ")})`);
     if (innerR.length > 0) lines.push(`(deny file-read* ${innerR.map(filterOf).join(" ")})`);
+    // Its own live folders (lane XC): every scratch's `home/` is read-denied above; the runner's own scratch's comes
+    // back for reads only (writes there stay denied for everyone: nothing it runs swaps or renames a point).
+    if (c.ownScratch !== null && policy.denyRead.some((d) => d.endsWith("/scratch/*/home"))) lines.push(`(allow file-read* (regex #"^${rx(c.ownScratch)}/home(/|$)"))`);
   }
   // A hook planted in any repo under the home runs later, outside the sandbox (spec item 1116): refused everywhere
   // under it, after the caller's own allows (a runner's own folders may hold a repo too). Bare repos (`*.git`)

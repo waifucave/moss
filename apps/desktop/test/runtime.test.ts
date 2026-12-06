@@ -19,10 +19,10 @@ function frame(url: string, parent: FrameRef | null = null, osPid = ++pid): Fram
   return { processId: osPid, routingId: ++pid, url, osPid, parent };
 }
 
-function setup(extra: UiPlugin[] = [], opts: { safeMode?: boolean; now?: () => number; log?: (line: string) => void; render?: boolean } = {}) {
+function setup(extra: UiPlugin[] = [], opts: { safeMode?: boolean; now?: () => number; log?: (line: string) => void; render?: boolean; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void } = {}) {
   const sent: { to: string; m: LayerMessage }[] = [];
   let n = 0;
-  const rt = new UiRuntime({ os: "macos", platform: "darwin", ...(opts.safeMode ? { safeMode: true } : {}), ...(opts.now ? { now: opts.now } : {}), ...(opts.log ? { log: opts.log } : {}), token: () => `t${++n}`, send: (f, m) => sent.push({ to: `${f.processId}:${f.routingId}`, m }) });
+  const rt = new UiRuntime({ os: "macos", platform: "darwin", ...(opts.safeMode ? { safeMode: true } : {}), ...(opts.now ? { now: opts.now } : {}), ...(opts.log ? { log: opts.log } : {}), ...(opts.windowChanged ? { windowChanged: opts.windowChanged } : {}), ...(opts.later ? { later: opts.later } : {}), token: () => `t${++n}`, send: (f, m) => sent.push({ to: `${f.processId}:${f.routingId}`, m }) });
   const plugins = [...readUiPlugins([...mossViews(), alphaView()] as never), ...extra];
   rt.setRegistry(plugins);
   rt.openWindow(WIN, { material: "vibrancy", ...(opts.render ? { render: true } : {}) });
@@ -567,7 +567,7 @@ describe("what a conversation's inner spots need is the data's own kind (spec re
 });
 
 describe("sleeping frames, surfaces, and the brokers' part of the runtime", () => {
-  function withFixtureFrame(o: { now?: () => number } = {}) {
+  function withFixtureFrame(o: { now?: () => number; windowChanged?: (windowId: number, closed: boolean) => void; later?: (fn: () => void, ms: number) => void } = {}) {
     const s = setup(composerFixture(), o);
     const shell = mountShell(s);
     const tab = s.rt.resolve(shell.shellFrame, shell.info.mount, "main", "agent").items[0]!;
@@ -667,7 +667,8 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
 
   test("a document loaded again for a changed module is sent its address once: a load of the address it replaced, a moment later, sends it no second time (the parent would load the spent one twice)", () => {
     let t = 2_000_000;
-    const { s, item } = withFixtureFrame({ now: () => t });
+    const waits: unknown[] = [];
+    const { s, item } = withFixtureFrame({ now: () => t, later: (fn) => waits.push(fn) });
     const old = new URL(item.url).searchParams.get("mount")!;
     s.sent.length = 0;
     const built = composerFixture().map((p) => ({ ...p, clientEntry: undefined, clientBuild: { base: "/x", file: "index.js", sha256: "cd".repeat(32) } }));
@@ -677,6 +678,95 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     s.sent.length = 0;
     s.rt.serveDocument("fixture-composer", old);
     expect(s.sent.filter((x) => x.m.type === "child-reload")).toEqual([]);
+    // A stale address is nothing to wait for: no fresh address is promised for the end of the second (a stale frame can't make a loop).
+    expect(waits).toEqual([]);
+  });
+
+  function reloadedFixture() {
+    let t = 2_000_000;
+    const later: (() => void)[] = [];
+    const f = withFixtureFrame({ now: () => t, later: (fn) => later.push(fn) });
+    f.s.sent.length = 0;
+    const built = (sha: string) => composerFixture().map((p) => ({ ...p, clientEntry: undefined, clientBuild: { base: "/x", file: "index.js", sha256: sha.repeat(32) } }));
+    f.s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...built("cd")]);
+    const reload = () => f.s.sent.filter((x) => x.m.type === "child-reload");
+    const token = new URL((reload()[0]!.m as { url: string }).url).searchParams.get("mount")!;
+    expect(f.s.rt.serveDocument("fixture-composer", token)).toBeDefined();
+    t += 100;
+    expect(f.s.rt.serveDocument("fixture-composer", token)).toBeUndefined();
+    expect(later).toHaveLength(1);
+    return { ...f, t: () => t, advance: (ms: number) => { t += ms; }, later, reload, built };
+  }
+
+  test("a mount dropped while its wait runs gets no address when the wait ends (its parent is still there)", () => {
+    const f = reloadedFixture();
+    // Only the frame's mount goes (its parent stays): without the wait's own check the parent would be sent a document for it.
+    (f.s.rt as unknown as { drop(id: string): void }).drop(f.item.mount);
+    f.advance(1_100);
+    f.later.shift()!();
+    expect(f.reload()).toHaveLength(1);
+  });
+
+  test("a mount given a newer address while its wait runs gets no second one when the wait ends", () => {
+    const f = reloadedFixture();
+    f.advance(300);
+    f.s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...f.built("ef")]);
+    expect(f.reload()).toHaveLength(2);
+    f.advance(1_100);
+    f.later.shift()!();
+    expect(f.reload()).toHaveLength(2);
+  });
+
+  test("a window closing, and one of its documents loading again, are told to the app (it places a card again): once each", () => {
+    const told: [number, boolean][] = [];
+    const { s } = withFixtureFrame({ now: () => 2_000_000, windowChanged: (w, closed) => told.push([w, closed]) });
+    const built = composerFixture().map((p) => ({ ...p, clientEntry: undefined, clientBuild: { base: "/x", file: "index.js", sha256: "cd".repeat(32) } }));
+    s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...built]);
+    expect(told).toEqual([[WIN, false]]);
+    s.rt.closeWindow(WIN);
+    expect(told).toEqual([[WIN, false], [WIN, true]]);
+  });
+
+  test("a frame that loads its CURRENT address a second time (the first document is replaced by the refused one) is sent a fresh address when the second is over, not left blank; a few times at most", () => {
+    let t = 2_000_000;
+    const later: { fn: () => void; ms: number }[] = [];
+    const { s } = withFixtureFrame({ now: () => t, later: (fn, ms) => later.push({ fn, ms }) });
+    s.sent.length = 0;
+    const built = composerFixture().map((p) => ({ ...p, clientEntry: undefined, clientBuild: { base: "/x", file: "index.js", sha256: "cd".repeat(32) } }));
+    s.rt.setRegistry([...readUiPlugins([...mossViews(), alphaView()] as never), ...built]);
+    const reload = () => s.sent.filter((x) => x.m.type === "child-reload");
+    let round = 0;
+    const loadTwice = () => {
+      const url = (reload().at(-1)!.m as { url: string }).url;
+      const token = new URL(url).searchParams.get("mount")!;
+      expect(s.rt.serveDocument("fixture-composer", token)).toBeDefined(); // the first load draws
+      t += 100;
+      expect(s.rt.serveDocument("fixture-composer", token)).toBeUndefined(); // the second, refused, replaces it
+      round++;
+    };
+    loadTwice();
+    // Nothing is sent inside the second; a wait is set for its end.
+    expect(reload()).toHaveLength(1);
+    expect(later).toHaveLength(1);
+    expect(later[0]!.ms).toBeGreaterThan(800);
+    t += 1_100;
+    later.shift()!.fn();
+    expect(reload()).toHaveLength(2);
+    // The new address is not the old one.
+    expect((reload()[1]!.m as { url: string }).url).not.toBe((reload()[0]!.m as { url: string }).url);
+    loadTwice();
+    t += 1_100;
+    later.shift()!.fn();
+    expect(reload()).toHaveLength(3);
+    loadTwice();
+    t += 1_100;
+    later.shift()!.fn();
+    expect(reload()).toHaveLength(4);
+    // A fourth time in 30 s: no more chances, no loop.
+    loadTwice();
+    expect(later).toHaveLength(0);
+    expect(round).toBe(4);
+    expect(reload()).toHaveLength(4);
   });
 
   test("the microphone follows the capability for a frame already open: the plugin stays listed, its live frame loads again with the new policy (withdrawn and given)", () => {

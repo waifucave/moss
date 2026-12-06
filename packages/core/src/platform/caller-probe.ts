@@ -53,7 +53,10 @@ function advapi32(): Lib | null {
 }
 
 function ntdll(): Lib | null {
-  return open("ntdll", "ntdll.dll", { NtQueryInformationProcess: { args: ["u64", "i32", "ptr", "u32", "ptr"], returns: "i32" } });
+  return open("ntdll", "ntdll.dll", {
+    NtQueryInformationProcess: { args: ["u64", "i32", "ptr", "u32", "ptr"], returns: "i32" },
+    NtQueryInformationFile: { args: ["u64", "ptr", "ptr", "u32", "i32"], returns: "i32" },
+  });
 }
 
 function libSystemExtra(): Lib | null {
@@ -327,6 +330,40 @@ function connectedServerEnds(handles: readonly OwnHandle[], name: string | null)
   return out;
 }
 
+/** FILE_PIPE_LOCAL_INFORMATION's NamedPipeState: 1 disconnected, 2 listening, 3 connected, 4 closing. */
+function pipeEndState(h: bigint): number | null {
+  const n = ntdll();
+  if (!n) return null;
+  const iosb = Buffer.alloc(16), info = Buffer.alloc(40);
+  if (((n.NtQueryInformationFile!(h, ptr(iosb), ptr(info), info.length, 24 /* FilePipeLocalInformation */) as number) >>> 0) !== 0) return null;
+  return info.readUInt32LE(32);
+}
+
+/** EVERY server end of the one pipe `endpoint` that is not merely listening (`used`: a connected end, one whose client has gone, one closing, one whose
+ *  state could not be read), and the client pids that could be read of them. A one-shot pipe (`ipc/one-shot-pipes.ts`) is named only when `used` is one and
+ *  its pid was read: an end whose client already left must still count, or the end that remains is taken for this connection's own. null: the daemon's
+ *  handles could not be read. */
+export function pipeEndsOf(endpoint: string): { used: number; pids: number[] } | null {
+  const handles = ownHandles();
+  const k = kernel32();
+  if (handles === null || !k) return null;
+  const name = pipeEndName(endpoint);
+  let used = 0;
+  const pids: number[] = [];
+  for (const h of handles.filter((x) => (x.access & WRITE_DAC) !== 0)) {
+    if ((k.GetFileType!(h.handle) as number) !== 3) continue;
+    const flags = new Uint32Array(1);
+    if ((k.GetNamedPipeInfo!(h.handle, ptr(flags), null, null, null) as number) === 0 || (flags[0]! & 1) === 0) continue;
+    if (pipeHandleName(h.handle) !== name) continue;
+    const state = pipeEndState(h.handle);
+    if (state === 2) continue; // listening: no client yet, never anyone's
+    used++;
+    const pid = new Uint32Array(1);
+    if ((k.GetNamedPipeClientProcessId!(h.handle, ptr(pid)) as number) !== 0 && pid[0]! > 0) pids.push(pid[0]!);
+  }
+  return { used, pids };
+}
+
 /** WRITE_DAC: libuv creates its named pipe server ends with it (measured: 0x1e019f for the first
  *  instance, 0x16019f after), and the daemon's files and anonymous pipes don't ask for it. */
 const WRITE_DAC = 0x40000;
@@ -355,6 +392,15 @@ export class WindowsPipePeers {
     this.early = new Set(handles === null ? [] : connectedServerEnds(handles.filter((h) => (h.access & WRITE_DAC) !== 0), this.name).keys());
   }
 
+  /** Why the last `opened` named no pid (for the daemon's log: a connection closed unnamed is refused, and this says what the scan saw). */
+  why = "";
+
+  /** A connection the one-shot pipe proved (its single end's client pid): named without a scan. */
+  adopt(socket: object, pid: number, connectedAt: number = Date.now()): void { this.bySocket.set(socket, { handle: -1n, pid }); this.connectedAt.set(socket, connectedAt); }
+  private readonly connectedAt = new WeakMap<object, number>();
+  /** When an adopted socket's connection was made (ms), for the pid-reuse check. */
+  connectedAtOf(socket: object): number | undefined { return this.connectedAt.get(socket); }
+
   /** Whether this socket's connection was made before the DACL was locked down. */
   isEarly(socket: object): boolean {
     const e = this.bySocket.get(socket);
@@ -364,11 +410,17 @@ export class WindowsPipePeers {
   /** The listener's `open(socket)`: the client pid of this connection, or null. */
   opened(socket: object): number | null {
     const handles = ownHandles();
-    if (handles === null) return null;
+    if (handles === null) { this.why = "the daemon's handle list could not be read"; return null; }
     const ends = connectedServerEnds(handles.filter((h) => (h.access & WRITE_DAC) !== 0), this.name);
     for (const h of [...this.owner.keys()]) if (!ends.has(h)) this.owner.delete(h);
+    // A connected end that is no socket's own is a candidate like any other: never left out, so one that lingers (a client that has not let go of a
+    // connection the engine closed) makes the scan ambiguous and the connection is refused, never named by what is left.
+    for (const h of [...this.early]) if (!ends.has(h)) this.early.delete(h);
     const fresh = [...ends].filter(([h]) => !this.owner.has(h)).sort((a, b) => (a[0] < b[0] ? -1 : 1));
-    if (fresh.length === 0 || new Set(fresh.map(([, e]) => e.pid)).size !== 1) return null;
+    if (fresh.length === 0 || new Set(fresh.map(([, e]) => e.pid)).size !== 1) {
+      this.why = `${handles.length} handles, ${ends.size} connected ends of this pipe [${[...ends].map(([h, e]) => `${h.toString(16)}:${e.pid}${this.owner.has(h) ? "*" : ""}`).join(" ")}], ${fresh.length} not owned by an open socket, by ${new Set(fresh.map(([, e]) => e.pid)).size} process(es)`;
+      return null;
+    }
     const [handle, end] = fresh[0]!;
     this.owner.set(handle, socket);
     this.bySocket.set(socket, { handle, pid: end.pid });
@@ -378,7 +430,7 @@ export class WindowsPipePeers {
   /** The listener's `close(socket)`. */
   closed(socket: object): void {
     const e = this.bySocket.get(socket);
-    if (e && this.owner.get(e.handle) === socket) this.owner.delete(e.handle);
+    if (e && this.owner.get(e.handle) === socket) { this.owner.delete(e.handle); this.early.delete(e.handle); }
     this.bySocket.delete(socket);
   }
 

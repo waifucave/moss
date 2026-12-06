@@ -48,7 +48,59 @@ public struct BotSummary: Codable, Hashable, Sendable {
     public init(id: String, last: Last? = nil, unread: Bool = false) { self.id = id; self.last = last; self.unread = unread }
 }
 
-public enum MessageRole: String, Codable, Sendable { case user, bot, note, agent }
+public enum MessageRole: String, Codable, Sendable { case user, bot, note, agent, question }
+
+/// A question asked in the conversation, drawn where it was asked, with how it ended. Its answer, when the person's
+/// message carries it, is drawn from this record (the choice), never from that message's words.
+public struct AskedQuestion: Hashable, Sendable {
+    public enum State: Hashable, Sendable {
+        case open
+        /// Answered by the person (here or on another device); their answer is the message that names it.
+        case answered
+        /// Answered by a plugin (its id, cleaned by the core): a real answer, not the person's.
+        case answeredByPlugin(String)
+        /// The person skipped it (here or on another device): nothing was chosen.
+        case skipped
+        /// It ended without an answer: the turn ended or was stopped.
+        case withdrawn
+        /// The engine went away while it waited (a stop, an update's restart, a crash), not the person.
+        case engineStopped
+        /// Closed by something this phone doesn't know (a newer engine): neither answered nor withdrawn.
+        case closed
+
+        /// The question row's status line, the phone's own words: a title, and the plugin's id (small, plain) when a plugin
+        /// answered. `nil` while it is open.
+        public var status: (title: String, symbol: String, detail: String?)? {
+            switch self {
+            case .open: return nil
+            case .answered: return ("Answered", "checkmark.circle", nil)
+            case .answeredByPlugin(let id): return ("Answered by a plugin", "puzzlepiece.extension", id)
+            case .skipped: return ("Skipped", "forward", nil)
+            case .withdrawn: return ("Withdrawn", "xmark.circle", nil)
+            case .engineStopped: return ("Ended: your computer stopped", "power", nil)
+            case .closed: return ("Closed", "circle.slash", nil)
+            }
+        }
+    }
+    /// One question of the call, as asked.
+    public struct Part: Hashable, Sendable {
+        public var header: String?
+        public var text: String
+        public var options: [String]
+        public init(header: String? = nil, text: String, options: [String]) { self.header = header; self.text = text; self.options = options }
+    }
+    public var callId: String
+    /// Every question of the call (up to four).
+    public var parts: [Part]
+    public var state: State
+    /// The first question's text: what an answer's caption names the call by.
+    public var text: String { parts.first?.text ?? "" }
+    public init(callId: String, parts: [Part], state: State = .open) { self.callId = callId; self.parts = parts; self.state = state }
+    /// A call asking one question.
+    public init(callId: String, header: String? = nil, text: String, options: [String], state: State = .open) {
+        self.init(callId: callId, parts: [Part(header: header, text: text, options: options)], state: state)
+    }
+}
 
 /// One message of a conversation, already read out of the session's events by the client.
 public struct ChatFile: Hashable, Sendable {
@@ -68,8 +120,16 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var device: String?
     /// A file the message carries, drawn as its own card.
     public var file: ChatFile?
-    public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil) {
+    /// A question asked here (`role == .question`), with how it ended.
+    public var question: AskedQuestion?
+    /// The person's message is their answer to (or skip of) this question (its `callId`).
+    public var answersQuestion: String?
+    /// That question's words, when the client knows them (from any page it read, or one it read back for them).
+    public var answersQuestionText: String?
+    public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
+                question: AskedQuestion? = nil, answersQuestion: String? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
+        self.question = question; self.answersQuestion = answersQuestion
     }
 }
 
@@ -222,16 +282,121 @@ public struct Card: Identifiable, Codable, Hashable, Sendable {
     public var hash: String
     public var fields: [String: SealedValue]
     public var options: [CardOption]
+    /// A plugin OK's checkboxes (`children`), one per child plugin (and its parts beside its bot): drawn on the card, and
+    /// the ticked ones go with the answer (signed with it), as the desktop's card does.
+    public var children: [Child]?
+    public struct Child: Codable, Hashable, Sendable {
+        public var id: String
+        public var label: String
+        public var checked: Bool
+        public init(id: String, label: String, checked: Bool) { self.id = id; self.label = label; self.checked = checked }
+        /// A checkbox's label as one line: every line break (and line or paragraph separator) shown as a visible ⏎, so
+        /// a label can never draw what looks like a second checkbox under the first ("Calendar\n☐ Send email as you").
+        public static func oneLine(_ label: String) -> String {
+            var out = ""
+            for s in label.unicodeScalars {
+                switch s.value {
+                case 0x0A, 0x0B, 0x0C, 0x0D, 0x85, 0x2028, 0x2029: out += " ⏎ "
+                default: out.unicodeScalars.append(s)
+                }
+            }
+            return out
+        }
+        /// How two labels are compared for reading the same: as drawn (one line, the visible-text rule), spaces and line
+        /// breaks at either end dropped.
+        static func compared(_ label: String) -> String {
+            oneLine(Sealed.visible(label).trimmingCharacters(in: .whitespacesAndNewlines)).trimmingCharacters(in: .whitespaces)
+        }
+        private enum Keys: String, CodingKey { case id, label, checked }
+        /// The label is the protocol's `Text`: a string, or one per language (English first, else the first in order).
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Keys.self)
+            id = try c.decode(String.self, forKey: .id)
+            checked = try c.decode(Bool.self, forKey: .checked)
+            if let s = try? c.decode(String.self, forKey: .label) { label = s }
+            else {
+                let byLanguage = try c.decode([String: String].self, forKey: .label)
+                guard let s = byLanguage["en"] ?? byLanguage.keys.sorted().first.flatMap({ byLanguage[$0] }) else {
+                    throw DecodingError.dataCorruptedError(forKey: .label, in: c, debugDescription: "a label with no text")
+                }
+                label = s
+            }
+        }
+    }
 
     public init(id: String, kind: String, computer: String? = nil, session: String? = nil, bot: String? = nil,
                 origin: String? = nil, issuedAt: Int64, expiresAt: Int64, hash: String,
-                fields: [String: SealedValue], options: [CardOption]) {
+                fields: [String: SealedValue], options: [CardOption], children: [Child]? = nil) {
         self.id = id; self.kind = kind; self.computer = computer; self.session = session; self.bot = bot
         self.origin = origin; self.issuedAt = issuedAt; self.expiresAt = expiresAt; self.hash = hash
-        self.fields = fields; self.options = options
+        self.fields = fields; self.options = options; self.children = children
     }
 
     public var title: String { text("title") ?? "Needs your answer" }
+    /// The protocol's sealed field names (`CARD_FIELD_NAMES`, approvals.ts), in its order: a card is drawn with every one it carries.
+    public static let fieldNames = ["title", "what", "command", "computer", "risk", "reason", "source", "host", "paths", "detail", "expires", "rule"]
+    /// The fields drawn under the heading (title and what), in the protocol's order.
+    public static var bodyFields: [String] { fieldNames.filter { $0 != "title" && $0 != "what" } }
+    /// The phone can draw all of it: every field it carries is one the phone draws, the heading's two are text, each
+    /// checkbox has a label and its own id, and it isn't too large to read on a phone. Otherwise it is answered on the
+    /// computer (no buttons here). An unknown sealed field is never drawn: such a card always goes to the computer.
+    public var drawnWhole: Bool {
+        fields.keys.allSatisfy(Card.fieldNames.contains)
+            && fields["title"].map { if case .text = $0 { return true } else { return false } } ?? true
+            && fields["what"].map { if case .text = $0 { return true } else { return false } } ?? true
+            && (children ?? []).allSatisfy { !$0.id.isEmpty && !$0.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            && Set((children ?? []).map(\.id)).count == (children ?? []).count
+            // Two checkboxes that read the same can't be told apart on the phone (spaces at either end don't tell them
+            // apart either): answered on the computer.
+            && Set((children ?? []).map { Card.Child.compared($0.label) }).count == (children ?? []).count
+            // A label too long to be on screen whole at the largest text size: answered on the computer.
+            && (children ?? []).allSatisfy { Card.Child.oneLine(Sealed.visible($0.label)).count <= Cut.checkboxLabel }
+            && characters <= Card.tooLargeCharacters
+    }
+
+    /// How much a field shows before it is cut (and says so, offering the rest in place).
+    public enum Cut {
+        public static let text = 600
+        public static let code = 800
+        public static let items = 8
+        /// A checkbox's label, drawn whole (never cut): at the largest text size about 120 characters still fit on a
+        /// phone's screen with the box; a longer one sends the card to the computer.
+        public static let checkboxLabel = 120
+    }
+    /// A card with more text than this is too long to read on a phone: answered on the computer.
+    public static let tooLargeCharacters = 40_000
+    var characters: Int {
+        fields.values.reduce(0) { n, v in
+            switch v {
+            case .text(let t): return n + t.count
+            case .code(let c, _): return n + c.count
+            case .list(let i): return n + i.reduce(0) { $0 + $1.count }
+            case .rows(let r): return n + r.reduce(0) { $0 + $1.label.count + $1.value.count }
+            }
+        } + (children ?? []).reduce(0) { $0 + $1.label.count }
+    }
+    /// The fields shown cut, which the person must open once before the card can be answered: what is approved is what was on screen.
+    public var cutFields: Set<String> {
+        var out = Set<String>()
+        for name in Card.bodyFields {
+            guard let v = fields[name] else { continue }
+            switch v {
+            case .text(let t): if name != "computer", Sealed.visible(t).count > Cut.text { out.insert(name) }
+            case .code(let c, _): if Sealed.visible(c).count > Cut.code { out.insert(name) }
+            case .list(let i): if i.count > Cut.items { out.insert(name) }
+            case .rows(let r): if r.count > Cut.items { out.insert(name) }
+            }
+        }
+        // The heading's `what` is cut like the rest (the title is short by its nature and drawn whole).
+        if case .text(let t)? = fields["what"], Sealed.visible(t).count > Cut.text { out.insert("what") }
+        // A plugin OK's checkboxes are cut like a list: more than eight, and the rest is opened and read before Allow.
+        if (children?.count ?? 0) > Cut.items { out.insert(Card.childrenField) }
+        return out
+    }
+    /// The name the checkboxes go by where a field's name would (opening them, reading them to their end).
+    public static let childrenField = "children"
+    /// The checkboxes ticked when the card arrived (the engine's own defaults).
+    public var checkedByDefault: Set<String> { Set((children ?? []).filter(\.checked).map(\.id)) }
     public var what: String? { text("what") }
     private func text(_ name: String) -> String? {
         if case .text(let t)? = fields[name] { return t }
@@ -271,6 +436,14 @@ public enum EngineEvent: Hashable, Sendable {
     case cardRequested(Card)
     case cardResolved(id: String)
     case connection(ConnectionState)
+    /// A question was asked or closed (answered or skipped, here or on another device) in this session: re-read what is open.
+    case questionChanged(subject: String)
+    /// A question in this session closed: how (the conversation updates the question where it was asked).
+    case questionResolved(subject: String, callId: String, state: AskedQuestion.State)
+    /// The person deleted a bot (`bot_removed`) or a session or bot's conversation (`session_removed`): lists drop it, and an
+    /// open conversation says it is gone.
+    case botRemoved(id: String)
+    case sessionRemoved(id: String)
 }
 
 
@@ -290,7 +463,17 @@ public enum PhoneApp: String, Hashable, Sendable { case moss, code }
 public enum CardAnswerError: Error, Equatable, Sendable {
     case expired
     case answeredElsewhere
+    /// The card changed on the computer since it was drawn: the new one is drawn in its place.
+    case changed
+    /// The computer turned the answer away for another reason, in its own (cleaned) words.
+    case refused(String)
+    /// The phone can't draw the card whole (or the person hasn't opened every cut field): answered on the computer.
+    case notShownWhole
 }
+
+/// A create (a bot, a session) whose answer never came: it may have been made. The client looked and found none, so the
+/// person may try again knowing that.
+public struct MayHaveReached: Error, Equatable, Sendable { public init() {} }
 
 /// An agent backend a person can start a session with (`agent.backends`, `userStartable` only).
 public struct AgentBackend: Identifiable, Hashable, Sendable {
@@ -410,21 +593,38 @@ public struct StagedImage: Identifiable, Hashable, Sendable {
     public init(path: String, thumbnail: Data) { self.path = path; self.thumbnail = thumbnail }
 }
 
-/// An `AskUserQuestion` waiting in a conversation (`session.answer` answers it).
+/// An `AskUserQuestion` waiting in a conversation (`session.answer` answers it): one call, with every question it asks
+/// (up to four, as the desktop's card draws them). They are answered, or skipped, together.
 public struct AskQuestion: Identifiable, Hashable, Sendable {
     public struct Option: Hashable, Sendable {
         public var label: String
         public var detail: String?
-        public init(label: String, detail: String? = nil) { self.label = label; self.detail = detail }
+        /// A preview the option carries (a diff, a scheme): the computer's text, drawn in its own box.
+        public var preview: String?
+        public init(label: String, detail: String? = nil, preview: String? = nil) { self.label = label; self.detail = detail; self.preview = preview }
+    }
+    /// One question of the call. Its `text` keys its answer, exactly as the engine sent it.
+    public struct Part: Hashable, Sendable {
+        public var header: String?
+        public var text: String
+        public var options: [Option]
+        public var multiSelect: Bool
+        public init(header: String? = nil, text: String, options: [Option], multiSelect: Bool = false) {
+            self.header = header; self.text = text; self.options = options; self.multiSelect = multiSelect
+        }
     }
     public var callId: String
-    public var header: String?
-    public var text: String
-    public var options: [Option]
-    public var multiSelect: Bool
+    public var questions: [Part]
     public var id: String { callId }
+    /// The first question's text: what a caption or a log line names the call by.
+    public var text: String { questions.first?.text ?? "" }
+    /// Each answer is keyed by its question's text, so two questions with one text would share one answer: such a call
+    /// (an older engine may still send one) is answered on the computer, never here.
+    public var answerableHere: Bool { !questions.isEmpty && Set(questions.map(\.text)).count == questions.count }
+    public init(callId: String, questions: [Part]) { self.callId = callId; self.questions = questions }
+    /// A call asking one question.
     public init(callId: String, header: String? = nil, text: String, options: [Option], multiSelect: Bool = false) {
-        self.callId = callId; self.header = header; self.text = text; self.options = options; self.multiSelect = multiSelect
+        self.init(callId: callId, questions: [Part(header: header, text: text, options: options, multiSelect: multiSelect)])
     }
 }
 

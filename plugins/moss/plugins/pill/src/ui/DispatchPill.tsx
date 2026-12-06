@@ -78,6 +78,8 @@ const FADE_OUT = PILL.contentFadeOut;
 /** How long a new agent's pill takes to rise out of the main one. */
 const ENTRANCE = 0.38;
 const LINE_HEIGHT = 20;
+/** The longest a pointer is taken to be down with no release heard (a context menu or the system can swallow it). */
+const PRESS_HOLD_MAX_MS = 1_000;
 const NO_AGENTS: readonly ChildItem[] = [];
 const NO_CARDS: readonly PillCard[] = [];
 const NO_THROWS: readonly PlumeThrow[] = [];
@@ -131,6 +133,68 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(new Set());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [hovered, setHovered] = useState(false);
+  // The pill's shape never changes between a press and its release: a press on the Send circle also moves the focus (into or out of the
+  // field), and the focus handlers widen or fold the pill, which moves the circle from under the pointer before the click it was
+  // aimed at (the click lands on nothing and the words stay). A change the focus asks for while a pointer is down waits for the release
+  // and the click that comes with it, then goes ahead.
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const pointerHeld = useRef(false);
+  /** A widening or folding the focus asked for while the pointer was down: it is decided again, on what is true then, when the pointer is up. */
+  const reconcileLater = useRef(false);
+  const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const live = useRef({ draft: "", menu: null as BarMenu, working: false });
+  const whenReleased = (change: () => void) => {
+    if (pointerHeld.current) reconcileLater.current = true;
+    else change();
+  };
+  /** What the field's focus says the shape should be, read now: focused and compact widens; blurred with no draft and no menu folds. */
+  const reconcile = () => {
+    const field = inputRef.current;
+    const focused = field !== null && field.ownerDocument.activeElement === field;
+    const { draft: d, menu: m, working } = live.current;
+    if (focused && !working) setPresentation((p) => (p === "compact" ? "expanded" : p));
+    else if (!focused && d.length === 0 && m === null) setPresentation((p) => (p === "expanded" ? "compact" : p));
+  };
+  useEffect(() => {
+    const doc = stageRef.current?.ownerDocument;
+    const win = doc?.defaultView;
+    if (!doc || !win) return;
+    // The pointer is up (or can no longer be said to be down): after the click that follows a release, a timer decides what focus asked.
+    const up = () => {
+      if (holdTimer.current !== undefined) { clearTimeout(holdTimer.current); holdTimer.current = undefined; }
+      if (!pointerHeld.current && !reconcileLater.current) return;
+      pointerHeld.current = false;
+      setTimeout(() => {
+        if (pointerHeld.current || !reconcileLater.current) return;
+        reconcileLater.current = false;
+        reconcile();
+      }, 0);
+    };
+    const down = () => {
+      pointerHeld.current = true;
+      // A release a context menu or the system swallowed never comes: the hold is bounded. The bound ends only the "held" state, and
+      // leaves what is owed undecided: a person still holding the button gets no widening under the pointer; it is decided at the real
+      // release or at the next event that says the pointer is up (a key, a move with no button, a cancel, a blur, the next press).
+      if (holdTimer.current !== undefined) clearTimeout(holdTimer.current);
+      holdTimer.current = setTimeout(() => { holdTimer.current = undefined; pointerHeld.current = false; }, PRESS_HOLD_MAX_MS);
+    };
+    const move = (e: Event) => { if ((e as PointerEvent).buttons === 0) up(); };
+    doc.addEventListener("pointerdown", down, true);
+    doc.addEventListener("pointerup", up, true);
+    doc.addEventListener("pointercancel", up, true);
+    doc.addEventListener("pointermove", move, true);
+    doc.addEventListener("keydown", up, true);
+    win.addEventListener("blur", up);
+    return () => {
+      if (holdTimer.current !== undefined) clearTimeout(holdTimer.current);
+      doc.removeEventListener("pointerdown", down, true);
+      doc.removeEventListener("pointerup", up, true);
+      doc.removeEventListener("pointercancel", up, true);
+      doc.removeEventListener("pointermove", move, true);
+      doc.removeEventListener("keydown", up, true);
+      win.removeEventListener("blur", up);
+    };
+  }, []);
   const cardHeights = useRef(new Map<string, number>());
   const [replyHeight, setReplyHeight] = useState<number | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -326,6 +390,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   };
 
   const send = () => {
+    reconcileLater.current = false;
     const text = draft.trim();
     if (text.length === 0) return;
     const sent = props.onSend?.(text);
@@ -338,6 +403,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   };
 
   const collapse = () => {
+    reconcileLater.current = false;
     if (menu) {
       setMenu(null);
       return;
@@ -379,6 +445,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   // What the bar shows, and what the shape holds now.
   const drawn = swap.current.shown;
   const look = barLook(presentation === "expanded", running, draft, card !== null, t("moss.pill.placeholder", { name: targetLabel(target) }), verb ?? t("moss.pill.working", { name: targetLabel(target) }));
+  live.current = { draft, menu, working: look.working };
   const now = timers.now();
   const fade = swap.current.fadeStart === null ? 1 : Math.max(0, 1 - (now - swap.current.fadeStart) / (FADE_OUT * 1000));
   // Only a swap's new content is revealed as the shape arrives; the same content resizing stays as it is.
@@ -390,7 +457,7 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
   const shownPreview = drawn.startsWith("preview:") ? turnPreview(exchanges, Number(drawn.slice(8))) : null;
 
   return (
-    <div className="clp-stage" data-hovered={hovered && !reducedMotion ? "true" : undefined} data-presentation={presentation} data-running={running || undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+    <div ref={stageRef} className="clp-stage" data-hovered={hovered && !reducedMotion ? "true" : undefined} data-presentation={presentation} data-running={running || undefined} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <div className="clp-stack">
         <Children
           items={agents}
@@ -443,10 +510,10 @@ export function DispatchPill(props: DispatchPillProps): ReactElement {
             onSend={send}
             onStop={props.onStop}
             onFocus={() => {
-              if (presentation === "compact" && !look.working) setPresentation("expanded");
+              if (presentation === "compact" && !look.working) whenReleased(() => setPresentation((p) => (p === "compact" ? "expanded" : p)));
             }}
             onBlur={() => {
-              if (draft.length === 0 && menu === null) setPresentation("compact");
+              if (draft.length === 0 && menu === null) whenReleased(() => setPresentation((p) => (p === "expanded" ? "compact" : p)));
             }}
             onEscape={collapse}
             onOpen={() => {

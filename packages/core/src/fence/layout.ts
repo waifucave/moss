@@ -20,7 +20,7 @@
 //   transcripts            sessions/ (sessions' records) and transcripts/ (every session's event log)
 //   usage                  usage/ (the usage ledger)
 //   sessions-runtime       sessions-runtime/ (the bot driver's state per session)
-//   run-folder             run/ (read-denied)
+//   run-folder             run/ and remote-reads/ (read-denied)
 //   secrets-file, key-file secrets.enc, secrets.key and (headless Linux's systemd-creds-sealed key)
 //                          secrets.key.cred, on Windows and Linux only (read-denied); macOS's Keychain holds them
 //   dev-folders            wherever the user keeps them
@@ -32,13 +32,15 @@
 // the folders that come ahead on PATH, and the desktop's autostart, systemd and session-script folders.
 // Kinds the fence enforces ahead of B's contract naming them live in `pendingFenced` below.
 import { lstatSync, readdirSync, readFileSync } from "node:fs";
+import { haveEntryRecords, isPlainFolder, recordedNames } from "../mount/entry-records";
 import { isAbsolute, join, posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
-import { agentConfigEntries, autoRunEntries, type FencedKind, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
+import { agentConfigEntries, type FencedKind, type RunLaterEntry, type RunLaterExtras } from "../contracts/fence";
 import { linkedRouterSupportsRunHome } from "../runtime-sdk/run-home-support";
+import { pathKey, pathWithin } from "./fold";
 import { parseGitConfigWatched } from "./git-config";
 import { SECRETS_FILE_NAME, SECRETS_KEY_FILE_NAME, SECRETS_SEALED_KEY_FILE_NAME } from "../secrets/secret-files";
-import { runLaterExtras } from "./run-later";
+import { autoRunEntriesNow, runLaterExtras } from "./run-later";
 
 export type LaidOutKind = Exclude<FencedKind, "dev-folders" | "bot-memory" | "login-start" | "browser-profiles" | "agent-installs">;
 
@@ -70,7 +72,9 @@ export function fenceLayout(mossHome: string, os: Os): Record<LaidOutKind, strin
     transcripts: [h("sessions"), h("transcripts")],
     usage: [h("usage")],
     "sessions-runtime": [h("sessions-runtime")],
-    "run-folder": [h("run")],
+    // The engine's copies of other computers' pictures and PDFs (lane XC): engine state like run/, never a bot's to read
+    // or write through the fence; a session's runtime reads its own copies by its sandbox settings alone.
+    "run-folder": [h("run"), h("remote-reads")],
     "secrets-file": offMac(h(SECRETS_FILE_NAME)),
     "key-file": offMac(h(SECRETS_KEY_FILE_NAME), h(SECRETS_SEALED_KEY_FILE_NAME)),
   };
@@ -113,7 +117,7 @@ export function loginStartPaths(home: string, mossHome: string, os: Os): string[
   // listed is that folder's.
   const own = ownLoginStartPaths(home, mossHome, os);
   const mine = new Set(own);
-  return [...own, ...withoutNested(autoRunEntries(os, home, extrasHere(os, home)).map((e) => e.path).filter((x) => !mine.has(x)), os, loginStartFolderSet(home, mossHome, os))];
+  return [...own, ...withoutNested(autoRunEntriesNow(os, home, extrasHere(os, home)).map((e) => e.path).filter((x) => !mine.has(x)), os, loginStartFolderSet(home, mossHome, os))];
 }
 
 /** The user's own additions to the persistence list (git's dirs, ZDOTDIR, PYTHONSTARTUP, a moved Documents), read
@@ -128,17 +132,21 @@ function loginStartFolderSet(home: string, mossHome: string, os: Os): Set<string
   const files = new Set([...loginStartSafeFilesOwn(home, os), ...loginStartUnsafeFilesOwn(home, os),
     pathFor(os, home).join(home, "Library", "LaunchAgents", "com.waifucave.moss.core.plist"), pathFor(os, mossHome).join(mossHome, "login")]);
   const out = new Set(ownLoginStartPaths(home, mossHome, os).filter((x) => !files.has(x)));
-  for (const e of autoRunEntries(os, home, extrasHere(os, home))) if (!e.file) out.add(e.path);
+  for (const e of autoRunEntriesNow(os, home, extrasHere(os, home))) if (!e.file) out.add(e.path);
   return out;
 }
 
 /** `paths` without duplicates and without any inside one of `folders` (other than itself). */
 function withoutNested(paths: readonly string[], os: Os, folders: ReadonlySet<string>): string[] {
-  const sep = os === "windows" ? "\\" : "/";
+  // By fold.ts's one comparison (lane WS8): a `/` spelling on Windows is inside too. Each key is made once and the ancestors of a path are looked up in a set
+  // (the list grew past the point where comparing every path with every folder cost milliseconds at each draw).
+  const folderKeys = new Set([...folders].map((f) => pathKey(f, os)));
   const out: string[] = [];
   for (const x of new Set(paths)) {
-    if ([...folders].some((f) => f !== x && x.startsWith(`${f}${sep}`))) continue;
-    out.push(x);
+    const k = pathKey(x, os);
+    let nested = false;
+    for (let i = k.lastIndexOf("/"); i > 0 && !nested; i = k.lastIndexOf("/", i - 1)) nested = folderKeys.has(k.slice(0, i));
+    if (!nested) out.push(x);
   }
   return out;
 }
@@ -148,7 +156,7 @@ function withoutNested(paths: readonly string[], os: Os, folders: ReadonlySet<st
 function sharedUnsafeFiles(home: string, os: Os): string[] {
   const own = new Set([...loginStartSafeFilesOwn(home, os), ...loginStartUnsafeFilesOwn(home, os)]);
   const folders = loginStartFolderSet(home, "/nonexistent-moss-home", os);
-  return withoutNested(autoRunEntries(os, home, extrasHere(os, home)).filter((e: RunLaterEntry) => e.file && !own.has(e.path)).map((e) => e.path), os, folders);
+  return withoutNested(autoRunEntriesNow(os, home, extrasHere(os, home)).filter((e: RunLaterEntry) => e.file && !own.has(e.path)).map((e) => e.path), os, folders);
 }
 
 /** The coding agents' settings (#308's `agentConfigEntries`) as the Linux sandbox meets them: folders made empty and
@@ -229,8 +237,8 @@ export function loginStartSafeFiles(home: string, os: Os): string[] {
 
 function loginStartSafeFilesOwn(home: string, os: Os): string[] {
   const u = (...parts: string[]) => pathFor(os, home).join(home, ...parts);
-  const shells = [".zshrc", ".zprofile", ".zshenv", ".zlogin", ".bashrc", ".profile", ".bash_aliases", ".zlogout", ".logout"];
-  const configs = [".npmrc", ".gitconfig", ".bunfig.toml", ".cargo/config.toml", ".cargo/config",
+  const shells = [".zprofile", ".zshenv", ".zlogin", ".bashrc", ".profile", ".bash_aliases", ".zlogout", ".logout"];
+  const configs = [".npmrc", ".bunfig.toml", ".cargo/config.toml",
     ".gnupg/gpg.conf", ".gnupg/gpg-agent.conf", ".gnupg/dirmngr.conf"];
   if (os === "macos") return [...shells, ...configs].map((f) => u(f));
   if (os === "linux") return [...shells, ".pam_environment", ".xprofile", ".xsessionrc", ...configs, ".config/mimeapps.list"].map((f) => u(f));
@@ -240,15 +248,17 @@ function loginStartSafeFilesOwn(home: string, os: Os): string[] {
 /** The fenced login-start FILES that are never created empty: an empty one still changes behavior — `.bash_profile`
  *  and `.bash_login` shadow the user's `.profile`, an empty `.xinitrc` replaces the default X startup, an empty
  *  `.vimrc`/`.emacs` replaces the editor's defaults, and an empty loginwindow plist is not a plist the login
- *  window wrote. The Linux supervisor refuses them (spec item 1116); macOS refuses them by static deny. */
+ *  window wrote; lane MQ's audit (mq-17) added three more the tip made empty: `.zshrc` (an empty one suppresses zsh's first-run
+ *  setup), `.gitconfig` (`git config --global` then writes there instead of `~/.config/git/config`) and `.cargo/config` (cargo
+ *  uses the file WITHOUT the extension and ignores a person's later `config.toml`). The Linux supervisor refuses them (spec item 1116); macOS refuses them by static deny. */
 export function loginStartUnsafeFiles(home: string, os: Os): string[] {
   return os === "windows" ? [] : [...loginStartUnsafeFilesOwn(home, os), ...sharedUnsafeFiles(home, os)];
 }
 
 function loginStartUnsafeFilesOwn(home: string, os: Os): string[] {
   const u = (...parts: string[]) => pathFor(os, home).join(home, ...parts);
-  if (os === "macos") return [".bash_profile", ".bash_login", ".vimrc", ".emacs", "Library/Preferences/com.apple.loginwindow.plist"].map((f) => u(...f.split("/")));
-  if (os === "linux") return [".bash_profile", ".bash_login", ".xinitrc", ".vimrc", ".emacs"].map((f) => u(...f.split("/")));
+  if (os === "macos") return [".bash_profile", ".bash_login", ".vimrc", ".emacs", ".zshrc", ".gitconfig", ".cargo/config", "Library/Preferences/com.apple.loginwindow.plist"].map((f) => u(...f.split("/")));
+  if (os === "linux") return [".bash_profile", ".bash_login", ".xinitrc", ".vimrc", ".emacs", ".zshrc", ".gitconfig", ".cargo/config"].map((f) => u(...f.split("/")));
   return [];
 }
 
@@ -291,6 +301,9 @@ export function selfUpdateFiles(mossHome: string, os: Os): string[] {
 
 /** The folder names under `<home>/bots/` on this computer, read each time a command's policy is built. */
 export function botFolders(mossHome: string): string[] {
+  // Where the engine draws from its records (`mount/entry-records.ts`): `bots/` is a folder a bot can fill, and this runs for
+  // every command's policy, so the recorded bots' folders (those there as folders), never a listing.
+  if (haveEntryRecords()) return recordedNames().bots.filter((b) => isPlainFolder(join(mossHome, "bots", b)));
   try { return readdirSync(join(mossHome, "bots"), { withFileTypes: true }).filter((d) => d.isDirectory() || d.isSymbolicLink()).map((d) => d.name); }
   catch { return []; }
 }

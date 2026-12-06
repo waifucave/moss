@@ -68,24 +68,37 @@
 // had hidden (a bot's Write into its scratch refused as a project's `.moss`; a pasted `bun -e` server refused by the
 // load guard under a dot-folder; a wrapped skill folder missing from Glossary), the last two in a shipped build.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
+import { createSocket } from "node:dgram";
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync, chmodSync, closeSync, lstatSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { MOSS_PROTOCOL_VERSION } from "../../packages/protocol/src/index";
-import { notOnLinux, onLinux } from "./not-on-linux";
+import { DEFAULT_LEVEL, MOSS_PROTOCOL_VERSION, cardAnswerSigningInput, programAnswerKeyRotateStatement, programAnswerKeyStatement, programCardAnswerSigningInput } from "../../packages/protocol/src/index";
+import { answerKeyWords } from "../../packages/core/src/identity/sas";
+import { answerKeyStatement } from "../../packages/core/src/devices/registry";
+import { notOnLinux, notOnMac, onLinux, onUnfencedOs } from "./not-on-linux";
+import { ENGINE_NO_LIVE_OPEN_STEP, judge as judgeTrace, readTrace, report as traceReport, TRACE_ENV, traceArgs } from "./sync-open-trace";
 import { TEST_KEYCHAIN_PASSWORD } from "../../packages/core/src/auth/login-keychain";
 import { HARNESS_TOKEN_FILE } from "../../packages/core/src/platform/pair/run-files";
 import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { NOT_AVAILABLE_YET } from "../../packages/protocol/src/plugins";
-import { MossClient, RpcError, hello } from "./client";
+import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
+import { MossClient, RpcError, hello, watchSlowRequests } from "./client";
+import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
 import { Cdp } from "./cdp";
-import { diagnosing, runnerState, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines } from "./stall-watch";
+import { foldNote } from "./fold-note";
+import { holdCard } from "./hold-card";
+import { cardLogLines, loadNote, pressDiagnosisLine, recentIslandLines, sealedFrameLine, type PressSeen } from "./card-diagnosis";
+import { cardShownJs } from "./island-shown";
+import { diagnosing, runnerState, settleLoad, stallReportsDone, startRunnerLog, watchAppStall, watchPingLines } from "./stall-watch";
+import { silenceReport } from "./ping-silences";
 // lane HS
 import { parseIpcLine } from "../../apps/desktop/src/main/ui/ipc-stats";
-import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_CPU_PERCENT, HOST_IDLE_MESSAGES_PER_S, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP, backgroundPart, hostCommandViaLauncher, hostLockPid, islandTarget, onscreenWindows, startHostLauncher, processAlive, readyCount } from "./host-step";
+import { fileLine } from "../../apps/desktop/src/main/file-log";
+import { unkeptEvidence, type EvidenceStats } from "./evidence-lines";
+import { lastOnscreenError, BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_CPU_PERCENT, HOST_IDLE_MESSAGES_PER_S, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP, backgroundPart, hostCommandViaLauncher, hostLockPid, islandTarget, onscreenWindows, startHostLauncher, processAlive, readyCount } from "./host-step";
 import { BACKGROUND_IDS, writeBackground } from "./manifest-fields-step";
 import { checkPageReport } from "./layer-page-step";
 import { shellDoc, dumpFrames, failureShot, renderNewUser, treeDocs, treeText, UI_STEPS, uiSteps } from "./ui-steps";
@@ -134,13 +147,15 @@ import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP,
 import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP } from "./mount-step";
+import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
 import { placeOAuthFixture, startFakeOAuth, type FakeOAuth } from "./fake-oauth";
 import { startFakeGemini, type FakeGemini } from "./fake-gemini";
 import { startFakeOpenAi, type FakeOpenAi } from "./fake-openai";
 import { holdMachine } from "./exclusive";
-import { listProcesses, nameLeftovers, reap, runProcesses, type ReapResult } from "./reaper";
+import { listProcesses, nameLeftovers, reap, rootForms, runProcesses, type ReapResult } from "./reaper";
 import { ownTurnEvents } from "./turn-end";
 import { oldLayoutMarkers } from "../../packages/core/src/migration/migrate-c";
 import { AgentTranscript } from "../../packages/core/src/agents/transcript";
@@ -150,7 +165,7 @@ import { loadavg } from "node:os";
 import { FAKE_INDEX_URL, publishIndexVersion, publishNpm } from "./plugin-world";
 import { CAPABILITIES } from "../../packages/plugin-sdk/src/catalogs/capabilities";
 import { OUTSIDE_FOLDER, OUTSIDE_TOOL, outsideWrong, writeOutside, type ProbeAnswer } from "./outside-step";
-import { scaled } from "./time-scale";
+import { TIME_SCALE, scaled } from "./time-scale";
 import { pressTurnedDownAsEarly, waitSealedReady } from "./sealed-press";
 
 const REPO = resolve(import.meta.dir, "..", "..");
@@ -286,8 +301,8 @@ if (stageOnly && (coldOnly || upgrade || keepState !== undefined || coldHome !==
 if ((shards > 1 || shardUnits !== undefined) && (workshopOnly || stageOnly || tabFlashOnly || onlyUi !== undefined || codeAdapterOnly || thirdPartyOnly || oauthOnly || browserOnly || routineOnly || coldOnly || upgrade || keepState !== undefined || coldHome !== undefined)) { console.error("acceptance: --shards and --units run the full table; they take no --only-*, --cold-start, --cold-home, --keep-state or --upgrade-from"); process.exit(2); }
 if (shards > 1 && shardUnits !== undefined) { console.error("acceptance: --units is a shard's own run; it takes no --shards"); process.exit(2); }
 if (keepState !== undefined && (coldOnly || coldHome !== undefined)) { console.error("acceptance: --keep-state keeps a full run's state; it takes no --cold-start or --cold-home"); process.exit(2); }
-if (process.platform !== "darwin" && process.platform !== "linux") {
-  console.error("acceptance: this run is macOS and Linux only for now (Windows has no harness yet)");
+if (process.platform !== "darwin" && process.platform !== "linux" && process.platform !== "win32") {
+  console.error(`acceptance: this run is macOS, Linux and Windows only (not ${process.platform})`);
   process.exit(2);
 }
 if (appBundle !== undefined && !existsSync(join(appBundle, "Contents", "Info.plist"))) {
@@ -340,8 +355,10 @@ const rows: TimedRow[] = [];
 const say = (line: string): void => { if (verbose) console.error(`acceptance: ${line}`); };
 /** When the run's previous result came: a row's seconds are the time since it (or since the run's start). */
 let lastRecordAt = Date.now();
-const record = (n: number, status: Status, detail: string): void => {
+const record = (n: number, status: Status, detailIn: string): void => {
   const now = Date.now();
+  // A step that fails right after the one before it failed says so: its failure is read as a consequence (the unit's app or card was left as that step left it), not a second fault.
+  const detail = status === "FAIL" && rows.at(-1)?.n === n - 1 && rows.at(-1)?.status === "FAIL" ? `(follows step ${n - 1}'s failure, so likely only a consequence of it) ${detailIn}` : detailIn;
   rows.push({ n, name: STEPS[n - 1]!, status, detail: detail.replace(/\s+/g, " ").trim().slice(0, 600), seconds: Math.round((now - lastRecordAt) / 100) / 10 });
   lastRecordAt = now;
   say(`step ${n}: ${status}: ${detail}`);
@@ -363,7 +380,10 @@ function whereOf(err: RpcError): string {
 // Linux's fence lets an agent a bot started write only temp (/tmp), and drops any write root that holds the agent's folder
 // (agents/manager.ts botChildPolicy): a user home under /tmp is held by it, so the agent could write nowhere and never started. A
 // real user's home is not under /tmp, so the run's world is under the runner's own temp folder there (`RUNNER_TEMP`), not /tmp.
-const root = mkdtempSync(join(process.platform === "linux" && process.env.RUNNER_TEMP !== undefined && process.env.RUNNER_TEMP !== "" ? process.env.RUNNER_TEMP : tmpdir(), "clv-acc-"));
+// Windows the same: the user's own Temp (under C:\Users\<runner>) is a folder the sandbox's pool accounts can't enter, so
+// srt-win refuses a fenced command whose working folder is there (computers row 150, run 46009890592); the runner's
+// work drive is what a person's project folder is to them.
+const root = mkdtempSync(join((process.platform === "linux" || process.platform === "win32") && process.env.RUNNER_TEMP !== undefined && process.env.RUNNER_TEMP !== "" ? process.env.RUNNER_TEMP : tmpdir(), "clv-acc-"));
 // A --keep-state or --upgrade-from run keeps the home, the user home and the keychain file in its state dir; the rest
 // (logs, TMPDIR, the stub, a packaged core's copy) stays in the temp folder and goes.
 const kept_ = stateDir === undefined ? undefined : statePaths(stateDir);
@@ -410,8 +430,20 @@ writeFileSync(stubBin, "#!/bin/sh\necho 'acceptance: the app tried to start a da
 // daemon binary answers them, where `start` only asks the run (a line in launch-requests) and the run starts the core
 // when, and only when, no daemon of its is running: as launchd starts the job only once the old process has gone.
 const launchRequests = join(root, "launch-requests");
-const standInBin = join(root, "bin", "moss-core-launch-stand-in");
-writeFileSync(standInBin, `#!/bin/sh
+const standInBin = join(root, "bin", process.platform === "win32" ? "moss-core-launch-stand-in.exe" : "moss-core-launch-stand-in");
+if (process.platform === "win32") {
+  // Windows starts no script: the stand-in is a compiled program (the app runs it with execFile, which will not start a .cmd).
+  const source = join(root, "bin", "stand-in.ts");
+  writeFileSync(source, `import { appendFileSync } from "node:fs";
+const [a, b] = process.argv.slice(2);
+if (a === "autostart" && b === "status") console.log(JSON.stringify({ registered: true, running: false }));
+else if (a === "autostart" && b === "enable") console.log("autostart: registered (stand-in)");
+else if (a === "autostart" && b === "start") { appendFileSync(${JSON.stringify(launchRequests)}, Math.floor(Date.now() / 1000) + "\\n"); console.log("autostart: start asked (stand-in: the acceptance run starts the core)"); }
+else { console.error("acceptance: the stand-in launcher doesn't do " + a + " " + b); process.exit(1); }
+`);
+  const built = spawnSync(process.execPath, ["build", "--no-macros", "--compile", source, "--outfile", standInBin], { encoding: "utf8" });
+  if (built.status !== 0) console.error(`acceptance: the stand-in launcher did not compile (the reopen rows will fail): ${built.stderr}`);
+} else writeFileSync(standInBin, `#!/bin/sh
 case "$1 $2" in
   "autostart status") echo '{"registered":true,"running":false}' ;;
   "autostart enable") echo "autostart: registered (stand-in)" ;;
@@ -448,6 +480,14 @@ function listKeychains(): string {
   return (r.stdout ?? "").trim();
 }
 
+/** The environment a child needs on Windows: the system folders (never the runner's own user folders: those are the run's user home). */
+function windowsEnv(): Record<string, string> {
+  const keep = ["SystemRoot", "SYSTEMROOT", "windir", "SystemDrive", "ComSpec", "PATHEXT", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS", "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "COMPUTERNAME", "USERNAME"];
+  const out: Record<string, string> = {};
+  for (const k of keep) if (process.env[k] !== undefined) out[k] = process.env[k]!;
+  return { ...out, USERPROFILE: userHome, HOMEDRIVE: userHome.slice(0, 2), HOMEPATH: userHome.slice(2), APPDATA: join(userHome, "AppData", "Roaming"), LOCALAPPDATA: join(userHome, "AppData", "Local"), TEMP: join(root, "tmp"), TMP: join(root, "tmp") };
+}
+
 function baseEnv(): Record<string, string> {
   return {
     PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
@@ -471,6 +511,9 @@ function baseEnv(): Record<string, string> {
     ...(process.platform === "linux" ? Object.fromEntries(["SHELL", "DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "MOSS_PRIVATE_SECRET_SERVICE", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE"].filter((k) => process.env[k] !== undefined).map((k) => [k, process.env[k]!])) : {}),
     // A CI runner: the daemon says when its own loop ran late (daemon.ts), beside the stall watch on each app (stall-watch.ts).
     ...(diagnosing() ? { MOSS_ACCEPT_DIAGNOSE: "1" } : {}),
+    // Windows: the system's own variables the children cannot start without, and the user's folders inside the run's user home
+    // (the env is a whitelist, so each is named): the engine finds the user's home by USERPROFILE, not HOME.
+    ...(process.platform === "win32" ? windowsEnv() : {}),
     // The test app's answer key, kept beside the keychain file (a test-marked or unpackaged headless app only): every
     // app of the run, and an upgrade's, registers the same key.
     MOSS_TEST_ANSWER_KEY: answerKeyFile,
@@ -485,7 +528,7 @@ mkdirSync(join(root, "tmp"), { recursive: true, mode: 0o700 });
 function startChild(name: string, cmd: string, args: string[], env: Record<string, string>, cwd = REPO): { proc: ChildProcess; log: string } {
   const log = join(logs, `${name}.log`);
   const fd = openSync(log, "a");
-  const proc = spawn(cmd, args, { cwd, env, detached: true, stdio: ["ignore", fd, fd] });
+  const proc = spawn(cmd, args, { cwd, env, detached: true, windowsHide: true, stdio: ["ignore", fd, fd] });
   closeSync(fd);
   children.push({ name, proc });
   // On a CI runner: an app (one with a DevTools port) that stops answering for 2 s is looked at while it is stuck (stall-watch.ts).
@@ -503,6 +546,8 @@ async function endChild(proc: ChildProcess, graceMs = 10_000): Promise<boolean> 
   if (proc.pid === undefined || !alive(proc)) return true;
   let alone = true;
   const exited = new Promise<void>((r) => proc.once("exit", () => r()));
+  // Windows has no process groups and no SIGTERM that a process can answer: the child and what it started are ended as a tree.
+  if (process.platform === "win32") { killTree(proc.pid); await Promise.race([exited, new Promise((r) => setTimeout(r, 5_000))]); return false; }
   try { process.kill(-proc.pid, "SIGTERM"); } catch { /* gone */ }
   const t = setTimeout(() => { alone = false; try { process.kill(-proc.pid!, "SIGKILL"); } catch { /* gone */ } }, graceMs);
   await Promise.race([exited, new Promise((r) => setTimeout(r, graceMs + 2_000))]);
@@ -534,11 +579,11 @@ function hostAppCopy(app: { exe: string; args: string[] }): { exe: string; args:
   }
   return { exe: join(dst, app.exe.slice(i + 5)), args: app.args };
 }
-/** The engine's source seam for the host (`MOSS_HOST_COMMAND`) as JSON. On Linux the host must start outside the engine's process tree
+/** The engine's source seam for the host (`MOSS_HOST_COMMAND`) as JSON. On Linux and Windows the host must start outside the engine's process tree
  *  (host-step.ts `startHostLauncher`: the harness plays the service manager), so the command hands argv to the launcher's socket. */
 let hostLauncher: { sock: string; stop: () => void } | undefined;
 function hostCommandOf(argv: string[]): string {
-  if (process.platform !== "linux") return JSON.stringify(argv);
+  if (process.platform !== "linux" && process.platform !== "win32") return JSON.stringify(argv);
   hostLauncher ??= startHostLauncher();
   return hostCommandViaLauncher(hostLauncher.sock, argv);
 }
@@ -547,12 +592,15 @@ function hostCommandOf(argv: string[]): string {
  *  one place: by the window, never also by the host (its island or its own card), past the fallback's 2-second timer. The
  *  conversation's card is answered by the run, the strip's pressed in the window; the Browser call's page loads in the host. */
 async function oneCardEach(appCdp: Cdp, appLog: string, hostCdp: Cdp, hostLog: string, c: MossClient, session: string, front: (on: boolean) => void, viewportPressFile: string): Promise<string> {
-  const drawn = async (cdp: Cdp, id: string) => (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(id)}/`)).map((d) => d.url.replace(/^moss-sealed:\/\/card\/[^/]+\//, "").split("?")[0]!);
+  const cardPrefix = (id: string) => `moss-sealed://card/${encodeURIComponent(id)}/`;
+  const drawn = async (cdp: Cdp, id: string) => (await cdp.documents()).filter((d) => d.url.startsWith(cardPrefix(id))).map((d) => d.url.replace(/^moss-sealed:\/\/card\/[^/]+\//, "").split("?")[0]!);
   const placed = (id: string, re: string) => until(`the router placing ${id} ${re}`, 30_000, () => (new RegExp(`router: ${id} placed ${re}`).test(readLog(appLog)) ? true : undefined), 300);
   const onlyWindow = async (id: string, what: string): Promise<string[]> => {
     await sleep(3_000);
     const host = await drawn(hostCdp, id);
-    if (host.length > 0 || new RegExp(`fallback card for ${id}[^\n]*(is shown|drawn offscreen)`).test(readLog(hostLog))) fail(`${what}: the host drew it too (${host.join(", ") || "its own card"})`);
+    // A card frame in the host that did not answer is not known to be gone: "the host drew nothing" cannot be said over it (it fails, never passes).
+    const hostSilent = hostCdp.silent.filter((f) => f.url.startsWith(cardPrefix(id))).length;
+    if (host.length > 0 || hostSilent > 0 || new RegExp(`fallback card for ${id}[^\n]*(is shown|drawn offscreen)`).test(readLog(hostLog))) fail(`${what}: the host drew it too (${host.join(", ") || (hostSilent > 0 ? "a card frame of its own that did not answer" : "its own card")})`);
     const win = await drawn(appCdp, id);
     if (win.length === 0) fail(`${what}: MOSS Code's window drew nothing`);
     return win;
@@ -718,6 +766,23 @@ async function cleanup(): Promise<ReapResult | undefined> {
   // ended under a live engine is started again by it).
   for (const c of [...children].reverse().sort((a, b) => Number(b.name === "app") - Number(a.name === "app"))) await endChild(c.proc);
   await endStartedHosts();
+  // What each engine said about its stop and its socket disks, in the job's own log (a disk left mounted at the end is read from these lines, not from a kept file).
+  if (process.platform === "darwin") {
+    for (const c of children) {
+      if (!c.name.startsWith("daemon") && !c.name.startsWith("beta")) continue;
+      const lines = readLog(join(logs, `${c.name}.log`)).split("\n").filter((l) => /socket-disk|\[stop\]/.test(l));
+      if (lines.length > 0) console.error(`acceptance: ${c.name} stop/socket-disk lines:\n  ${lines.slice(-40).join("\n  ").slice(0, 6000)}`);
+    }
+  }
+  // Each engine's app.ping silences, with the app's timed-out calls beside the first (ping-silences.ts): on every OS, in the job's log.
+  {
+    let first = true;
+    for (const c of children) {
+      if (!c.name.startsWith("daemon") && !c.name.startsWith("beta")) continue;
+      for (const line of silenceReport(c.name, readLog(join(logs, `${c.name}.log`)), first ? readLog(join(home, "logs", "app.log")) : undefined)) console.error(line);
+      first = false;
+    }
+  }
   // Whatever of the run's is still there: by the run's own folder (the hosts' app copy and its helpers run from it) and its
   // children's groups. Each is ended; the run fails naming them (below, and at a signal).
   try { reaped = await reap({ roots: [root], groups: children.map((c) => c.proc.pid ?? 0) }); } catch (err) { console.error(`acceptance: the reaper failed: ${why(err)}`); }
@@ -739,6 +804,20 @@ async function cleanup(): Promise<ReapResult | undefined> {
     }
     // The plugins' own logs (a stdio server's stderr: why it crashed), from the same temp home.
     try { cpSync(join(home, "logs", "plugins"), join(keepLogs, "plugins"), { recursive: true }); } catch { /* none, or best effort */ }
+    // The sessions' own event logs (a turn's end reason, its tool results), in the kept logs: file by file, the index database left out, and what could not be copied said.
+    try {
+      const sessionsFrom = join(home, "sessions");
+      const walk = (dir: string, to: string): void => {
+        mkdirSync(to, { recursive: true });
+        for (const e of readdirSync(dir, { withFileTypes: true })) {
+          if (/index\.db/.test(e.name)) continue;
+          try { if (e.isDirectory()) walk(join(dir, e.name), join(to, e.name)); else cpSync(join(dir, e.name), join(to, e.name)); } catch (err) { console.error(`acceptance: could not keep ${join(dir, e.name)}: ${String(err).slice(0, 120)}`); }
+        }
+      };
+      if (existsSync(sessionsFrom)) walk(sessionsFrom, join(keepLogs, "sessions")); else console.error(`acceptance: no sessions folder at ${sessionsFrom}`);
+    } catch (err) { console.error(`acceptance: the sessions' logs were not kept: ${String(err).slice(0, 120)}`); }
+    // Windows runs: the whole of the home's logs, beside the kept ones (not in them: the verdict reads those), to see a turn's own error.
+    if (process.platform === "win32") { try { cpSync(join(home, "logs"), join(keepLogs, "..", "home-logs"), { recursive: true }); } catch { /* best effort */ } }
   }
   // A kept keychain file stays for the upgrade run (its state dir's owner deletes it); a run's own goes.
   if (keychainMade && (stateDir === undefined || copyUpgrade)) spawnSync("security", ["delete-keychain", keychain], { stdio: "ignore" });
@@ -747,9 +826,23 @@ async function cleanup(): Promise<ReapResult | undefined> {
       writeState(keepState, { v: 1, made: appBundle ?? (spawnSync("git", ["rev-parse", "--short=9", "HEAD"], { cwd: REPO, encoding: "utf8" }).stdout ?? "").trim(), target, service, key: dummyKey, ...keptFacts, answerKeyKept: existsSync(answerKeyFile) });
     } catch (err) { console.error(`acceptance: the state file couldn't be written: ${err instanceof Error ? err.message : String(err)}`); }
   }
-  rmSync(root, { recursive: true, force: true });
+  // A disk the engine's stop started to detach goes on in its own process group after the engine has ended: the folder is removed once nothing is mounted under it (up to 60 s; the wait is printed, 0 s when nothing was).
+  if (process.platform !== "win32") {
+    const mountedUnder = (): string[] => { const forms = rootForms(root); return (spawnSync("mount", [], { encoding: "utf8" }).stdout ?? "").split("\n").filter((l) => forms.some((f) => l.includes(` on ${f}/`) || l.includes(` on ${f} (`))); };
+    const t0 = Date.now();
+    while (mountedUnder().length > 0 && Date.now() - t0 < 60_000) await sleep(500);
+    console.error(`acceptance: waited ${((Date.now() - t0) / 1000).toFixed(1)} s for what is mounted under the run's folder to go${mountedUnder().length > 0 ? " (still mounted)" : ""}`);
+  }
+  try { rmSync(root, { recursive: true, force: true }); }
+  catch (err) {
+    // A folder still in use (something mounted under it) is the run's failure, said with what holds it; the table still prints.
+    const under = process.platform === "win32" ? [] : (spawnSync("mount", [], { encoding: "utf8" }).stdout ?? "").split("\n").filter((l) => l.includes(root));
+    rootLeft = `the run's folder ${root} couldn't be removed (${(err as { code?: string }).code ?? String(err).slice(0, 80)}); mounted under it: ${under.join(" | ") || "nothing"}`;
+  }
   return reaped;
 }
+/** Why the run's folder was left behind at its end, or undefined. */
+let rootLeft: string | undefined;
 /** The reaper's verdict: a process the run started outlived what the run ended (named), or survived even SIGKILL. */
 function leftoverProblem(r: ReapResult | undefined): string | undefined {
   if (r === undefined || r.leftovers.length === 0) return undefined;
@@ -761,16 +854,21 @@ process.on("SIGTERM", () => onSignal("SIGTERM"));
 process.on("SIGHUP", () => onSignal("SIGHUP"));
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-async function until<T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined> | T | undefined, everyMs = 300): Promise<T> {
+async function until<T>(what: string, timeoutMs: number, probe: () => Promise<T | undefined> | T | undefined, everyMs = 300, why?: () => string): Promise<T> {
   const long = scaled(timeoutMs);
   const deadline = Date.now() + long;
   for (;;) {
     const v = await probe();
     if (v !== undefined) return v;
-    if (Date.now() > deadline) fail(`${what}: not within ${Math.round(long / 1000)} s`);
+    if (Date.now() > deadline) fail(`${what}: not within ${Math.round(long / 1000)} s${why === undefined ? "" : `: ${why()}`}`);
     await sleep(everyMs);
   }
 }
+/** What the engine said about its host last (the door's refusal, a start that never said ready, a crash): the reason a host-ready wait ran out. */
+const hostWhy = (log: string): string => {
+  const lines = readLog(log).split("\n").filter((l) => /^\[host\] /.test(l) && /refused|did not say|crashed|could not|failed/.test(l));
+  return lines.length === 0 ? "the engine's log has no [host] line saying why" : `the engine's last [host] line about it: ${lines.at(-1)!.slice(0, 300)}`;
+};
 const readLog = (path: string): string => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
 /** The first line of a log matching `re`, cut short (the logs carry no key: the daemon never logs one). */
 const firstLine = (path: string, re: RegExp): string | undefined => readLog(path).split("\n").find((l) => re.test(l))?.slice(0, 400);
@@ -829,7 +927,8 @@ const SOFTWARE_GL = process.platform === "linux" ? ["--use-angle=swiftshader", "
 function sourceApp(): { exe: string; args: string[] } {
   if (!noBuild) {
     console.error(`acceptance: building apps/desktop from this checkout (always, for the source target)${existsSync(join(DESKTOP, "out", "main", "index.js")) ? "; the earlier build in apps/desktop/out is replaced" : ""}`);
-    const heavy = join(REPO, "scripts", "heavy");
+    // (scripts/heavy is a bash script that queues heavy jobs on one Mac; Windows has no such script to run, and a runner has the machine to itself.)
+    const heavy = process.platform === "win32" ? "" : join(REPO, "scripts", "heavy");
     // The source acceptance's own build (--acceptance: what only this run uses is compiled in); an older tree's build
     // script (the upgrade's first half) doesn't take the flag, and guards those paths at run time instead.
     const own = readFileSync(join(DESKTOP, "scripts", "build.ts"), "utf8").includes('"--acceptance"') ? ["--acceptance"] : [];
@@ -842,7 +941,9 @@ function sourceApp(): { exe: string; args: string[] } {
   if (!existsSync(join(pkgDir, "path.txt"))) {
     // bun's install doesn't run electron's postinstall, which fetches the binary (or takes it from electron's cache).
     say("fetching the Electron binary (electron/install.js)");
-    const r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
+    let r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
+    // GitHub's release host answers 503 now and then on a shared runner (the Windows runs lost four units to it): the download is tried three times.
+    for (let again = 0; again < 2 && (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))); again++) r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
     if (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))) throw new Error(`electron's install.js failed: ${(r.stderr ?? "").trim().slice(0, 300)}`);
   }
   const exe = join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim());
@@ -924,21 +1025,25 @@ async function startDaemonProc(extraEnv: Record<string, string> = {}, supervised
   // user's own Codex, Claude Code, Antigravity or OpenCode, nor the plan beat.
   const env = { ...baseEnv(), ...USAGE_INERT_ENV, ...extraEnv, MOSS_ACCEPTANCE_RUN_PID: String(process.pid), MOSS_ACCEPTANCE_USER_HOME: userHome };
   let started: { proc: ChildProcess; log: string };
-  if (target === "source") {
-    started = startChild(`daemon-${daemonRun}`, process.execPath, [join(REPO, "scripts", "acceptance", supervised ? "supervise.ts" : "daemon.ts")], env);
+  if (target === "source" && binary === undefined) {
+    started = startChild(`daemon-${daemonRun}`, process.execPath, [...traceArgs(env), join(REPO, "scripts", "acceptance", supervised ? "supervise.ts" : "daemon.ts")], env);
   } else {
     // The bundle's own test-marked core, with no override of its caller check: the same temp home and throwaway
     // keychain file as the source target, nothing else.
-    const { MOSS_ACCEPTANCE_RUN_PID: _pid, MOSS_ACCEPTANCE_USER_HOME: _user, ...packagedEnv } = env;
+    const { MOSS_ACCEPTANCE_RUN_PID: _pid, MOSS_ACCEPTANCE_USER_HOME: _user, ...packagedEnv }: Record<string, string> = env;
+    // A staged engine named by a source run (the computers unit's packaged form) runs as the release it is laid out as,
+    // never on the dev profile the source target's env names.
+    if (target === "source") delete packagedEnv.MOSS_PROFILE;
     // A core that carries the test build's outside-world seam reaches the run's fakes by name, on loopback.
     started = startChild(`daemon-${daemonRun}`, binary ?? packagedCore(), supervised ? ["supervise"] : ["daemon", "run"], { ...packagedEnv, ...(outsideWorld === undefined ? {} : { MOSS_TEST_OUTSIDE_WORLD: outsideWorld.spec }) });
   }
   lastDaemonLog = started.log;
-  const socket = join(home, "run", "core.sock");
+  const socket = coreEndpoint(home);
   const tokenFile = join(home, "run", "app.token");
   await until("the daemon's socket and app token", 120_000, async () => {
     if (!alive(started.proc)) fail(`the daemon exited (${started.proc.exitCode ?? started.proc.signalCode}): ${lastLines(started.log)}`);
-    if (!existsSync(socket) || !existsSync(tokenFile)) return undefined;
+    // A Windows endpoint is a named pipe, which is no file: the connect below is its only look.
+    if ((process.platform !== "win32" && !existsSync(socket)) || !existsSync(tokenFile)) return undefined;
     try { (await MossClient.connect(socket, 1_000)).close(); return true; } catch { return undefined; }
   }, 500);
   lastDaemon = started;
@@ -971,7 +1076,7 @@ const BUNDLED_LISTED = /\[plugins\] plugin MCP moss\/web\/web: (listed \d+ tool\
 // installs (acceptance-echo, no network) stands for every served one on the boots after its install.
 const BUNDLED_FAILED = /\[plugins\] plugin MCP [^:\n]*: (?:its tools couldn't be listed|its plugin's worker went)[^\n]*/;
 const ECHO_LISTED = /\[plugins\] plugin MCP acceptance-echo\/echo: listed \d+ tool\(s\)/;
-const bundledBoots: { run: number; log: string; listed?: string; ms?: number; echoMs?: number; graceMs: number; waited?: Promise<void>; t0?: number; endedForCopy?: number }[] = [];
+const bundledBoots: { run: number; log: string; listed?: string; ms?: number; echoMs?: number; graceMs: number; waited?: Promise<void>; t0?: number; endedForCopy?: number; requestsAtListed?: number }[] = [];
 /** Requests the fake had when each daemon started: the turns after it are that boot's. */
 const requestsAtBoot: number[] = [];
 function watchBundledListing(run: number, log: string, graceMs = 0): void {
@@ -986,6 +1091,7 @@ function watchBundledListing(run: number, log: string, graceMs = 0): void {
       if (m && boot.listed === undefined) {
         boot.listed = m[1]!.trim();
         boot.ms = Date.now() - t0;
+        boot.requestsAtListed = fake?.requests.length;
       }
       if (boot.echoMs === undefined && ECHO_LISTED.test(text)) boot.echoMs = Date.now() - t0;
       // The first boot of a full run has no plugin yet; an upgrade's first boot has the old run's.
@@ -1272,7 +1378,10 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
       // the row's own doing on a home every row shares (a packaged run), not a listing that failed.
       const failed = readLog(b.log).split("\n").map((l) => l.match(BUNDLED_FAILED)?.[0]).find((m) => m !== undefined && !/acceptance crash:/.test(m));
       if (failed !== undefined) fail(`daemon ${b.run}: ${failed.slice(0, 400)}`);
-      const first = (fake?.requests ?? []).slice(requestsAtBoot[b.run] ?? 0).find((r) => r.path.endsWith("/messages") && r.keyMatched);
+      // A turn that went out before the servers' listing is a turn made with the list as it was: the product reopens the session with the
+      // new list before its NEXT turn ("the plugins' tools changed ... opened again"), so the first turn judged is the first one after the listing. A slow
+      // runner lists the web server seconds after the run's first turn.
+      const first = (fake?.requests ?? []).slice(Math.max(requestsAtBoot[b.run] ?? 0, b.requestsAtListed ?? 0)).find((r) => r.path.endsWith("/messages") && r.keyMatched);
       // Without a turn on this boot, the listing's time stands in for the owner's first turn, at twice the wait.
       const limit = first === undefined ? BUNDLED_MCP_NO_TURN_MS : BUNDLED_MCP_CEILING_MS;
       const from = b.graceMs > 0 ? `the registry opening (the run holds it ${b.graceMs / 1000} s after the socket answers)` : "the socket answering";
@@ -1348,7 +1457,7 @@ function panelOpener(app: MossClient): ((pluginId: string) => Promise<PanelLink>
   // The app's role mints the token from source; a packaged run's `cli` connection does on a test-marked core (moss-caller.ts).
   return async (pluginId) => {
     const minted = await app.request<{ token: string }>("layer.token", { pluginId });
-    const d = await hello(join(home, "run", "core.sock"), "layer", minted.token, "moss-acceptance-layer", MOSS_PROTOCOL_VERSION, { pluginId });
+    const d = await hello(coreEndpoint(home), "layer", minted.token, "moss-acceptance-layer", MOSS_PROTOCOL_VERSION, { pluginId });
     clients.push(d.client);
     const events: { type: string }[] = [];
     d.client.onNotification((method, params) => { if (method === "core.event") events.push(params as { type: string }); });
@@ -1362,10 +1471,16 @@ function panelOpener(app: MossClient): ((pluginId: string) => Promise<PanelLink>
 
 /** The run's own connection: the app's role from source (the daemon's test seam takes the run's pid), the CLI's on a
  *  packaged core. */
-async function appDriver(): Promise<{ client: MossClient; result: Record<string, unknown> }> {
+async function appDriver(extra: Record<string, unknown> = {}): Promise<{ client: MossClient; result: Record<string, unknown> }> {
   const role = target === "source" ? "app" : "cli";
   const token = role === "app" ? readFileSync(join(home, "run", "app.token"), "utf8").trim() : harnessToken();
-  const d = await hello(join(home, "run", "core.sock"), role, token, "moss-acceptance", MOSS_PROTOCOL_VERSION);
+  // Windows: the core finds a pipe client's pid by looking for the new server end among its own handles, and refuses (-32012)
+  // when two connections arrive together and it can't tell them apart (the app's own, the harness's); a second try is the answer.
+  let d: Awaited<ReturnType<typeof hello>> | undefined;
+  for (let attempt = 0; d === undefined; attempt++) {
+    try { d = await hello(coreEndpoint(home), role, token, "moss-acceptance", MOSS_PROTOCOL_VERSION, extra); }
+    catch (err) { if (process.platform !== "win32" || attempt >= 5 || !String(err).includes("-32012")) throw err; await sleep(500); }
+  }
   clients.push(d.client);
   d.client.onNotification((method, params) => {
     const p = params as { type?: string; card?: Card } | null;
@@ -1395,7 +1510,7 @@ interface Turn { events: Ev[]; cards: string[]; changes: string[] }
 /** Sends the user's message and waits for its turn to end; gives back the events after it, and the cards the turn
  *  raised, each answered yes as the app would (a card nobody answers holds the turn until it is withdrawn), with each
  *  change card's subject (`changes`, e.g. `bot-provider`). */
-async function turn(c: MossClient, session: string, text: string, timeoutMs = 120_000, o: { /** The app's log the card's arrival is read from, for a run whose app logs to its own file. */ log?: string; press?: boolean | { cdp: Cdp; log: string; inConversation?: boolean; narrow?: boolean; onIsland?: boolean; always?: boolean; pick?: (card: Card) => { cdp: Cdp; log: string; onIsland?: boolean } | Promise<{ cdp: Cdp; log: string; onIsland?: boolean }> }; onPressed?: (how: string) => void; /** Looks at a card while it is pending, before it is pressed. */ inspect?: (card: Card) => Promise<void>; /** Answers a card that offers it "Always allow" (over RPC). */ always?: boolean; /** Answers every card no (over RPC). */ deny?: boolean } = {}): Promise<Turn> {
+async function turn(c: MossClient, session: string, text: string, timeoutMs = 120_000, o: { /** The app's log the card's arrival is read from, for a run whose app logs to its own file. */ log?: string; press?: boolean | { cdp: Cdp; log: string; inConversation?: boolean; narrow?: boolean; onIsland?: boolean; always?: boolean; pick?: (card: Card) => { cdp: Cdp; log: string; onIsland?: boolean } | Promise<{ cdp: Cdp; log: string; onIsland?: boolean }> }; onPressed?: (how: string) => void; /** Looks at a card while it is pending, before it is pressed. */ inspect?: (card: Card) => Promise<void>; /** Answers a card that offers it "Always allow" (over RPC). */ always?: boolean; /** Answers every card no (over RPC). */ deny?: boolean; /** Answers each card its own way (the computers unit signs as MOSS does); says how. */ answer?: (card: Card) => Promise<string> } = {}): Promise<Turn> {
   const known = new Set([...(await cards(c).catch(() => [])), ...raised].map((k) => k.id));
   const sent = await c.request<{ seq: number }>("session.send", { id: session, message: { text, clientMessageId: randomUUID() } }, 30_000);
   const asked = fake?.requests.length ?? 0;
@@ -1431,6 +1546,10 @@ async function turn(c: MossClient, session: string, text: string, timeoutMs = 12
             if (by!.inConversation === true) { const how = await pressInHerTab(by!.cdp, card, by!.log, by!.narrow === true); o.onPressed?.(how); seenCards.push(`a ${card.kind} card, ${how}`); continue; }
             await pressApprove(by!.cdp, card, by!.log);
             seenCards.push(`a ${card.kind} card, its Approve pressed in the window (the app signed, the broker checked the proof)`);
+            continue;
+          }
+          if (o.answer !== undefined) {
+            seenCards.push(await o.answer(card));
             continue;
           }
           if (o.deny === true) {
@@ -1523,6 +1642,8 @@ let pressCdp: Cdp | undefined;
  *  whole real way (the page's gates, the app's signature with its registered answer key, `card.answer` with a device
  *  proof, the broker's #verify); the app's log says how it went, and a refusal fails the step with its line. */
 /** The plain Approve: never the "Always allow" button (the island's quiet one, the fallback's `data-remember`), unless a step asks for it by name. */
+/** How many island presses of this run were made on the app's own fallback card because the island showed none (a count in the run's summary). */
+let fallbackUsed = 0;
 const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-remember])";
 async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")): Promise<"island" | "fallback"> {
   await appGotCard(card, appLog);
@@ -1536,8 +1657,43 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
   const tried: string[] = [];
   const deadline = Date.now() + scaled(45_000);
   let fallbackChecked = false;
+  // A card with boxes is never answered by a part's button (the island's, a plugin page's): that button says "Review in MOSS" and brings MOSS Code's own
+  // card forward, where the boxes are drawn and the person answers. So the island's review is pressed first (once), then the own card's Approve.
+  // The review is for a card the ISLAND holds (placed island, or elsewhere with the island drawn): a card the router placed in a window in front (the strip or the
+  // conversation) is answered by that window's own card, which is the Approve pressed below.
+  const placedNow = () => [...readLog(appLog).matchAll(new RegExp(`router: ${card.id} placed (\\w+)`, "g"))].at(-1)?.[1];
+  // The window's log hears of a placement a beat after the engine raises the card.
+  if ((card.children ?? []).length > 0) await until(`the router placing ${card.id}`, scaled(5_000), () => placedNow(), 200).catch(() => undefined);
+  const placedAt = placedNow();
+  const inWindow = placedAt === "strip" || placedAt === "conversation";
+  let reviewed = (card.children ?? []).length === 0 || inWindow;
   while (Date.now() < deadline) {
-    const found = await until(`the ${card.kind} card's Approve (the island's button or the fallback page, drawn offscreen)`, Math.max(1_000, Math.min(20_000, deadline - Date.now())), async () => {
+    if (!reviewed) {
+      reviewed = true;
+      const review = await until(`the ${card.kind} card's "Review in MOSS" on the island`, scaled(8_000), async () => {
+        for (const d of await cdp.documents()) {
+          if (!decodeURIComponent(d.url).startsWith(`${cardUrl}button:`)) continue;
+          if ((await cdp.evaluate(d.session, "!!document.querySelector('.seal-button[data-kind=approve][data-review]')").catch(() => false)) === true) return d;
+        }
+        return undefined;
+      }, 300).catch(() => undefined);
+      if (review === undefined) return fail(`the ${card.kind} card has ${(card.children ?? []).length} boxes but the island drew no "Review in MOSS" button for it in 8 s (a part's approve on a card with boxes must say Review in MOSS: apps/desktop/src/main/ui/runtime.ts buttonPage, sealed-pages.ts)`);
+      {
+        const rb = await until("the island's Review button's place", 10_000, () => cdp.centerOf(review.session, ".seal-button[data-review]"), 300).catch(() => undefined);
+        if (rb !== undefined) {
+          await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: rb.x, y: rb.y, button: "none", buttons: 0 }, review.session).catch(() => undefined);
+          await waitSealedReady(async () => String(await cdp.evaluate(review.session, "document.body.dataset.ready ?? 'none'").catch(() => "gone")), { timeoutMs: scaled(10_000), noneForMs: 3_000 });
+          await sleep(300);
+          const at = readLog(appLog).length;
+          await cdp.click(review.session, rb.x, rb.y).catch(() => undefined);
+          const opened = await until(`the island's Review for ${card.id} opening MOSS's card`, scaled(6_000), () => (readLog(appLog).slice(at).includes(`sealed: review opened for ${card.id}`) ? true : undefined), 200).catch(() => false);
+          tried.push(`island review ${opened === true ? "opened the card" : "was pressed, no 'review opened' line"}`);
+          if (opened === true) say(`${card.kind} card with ${(card.children ?? []).length} boxes: Review in MOSS pressed on the island, MOSS's own card opened`);
+        }
+      }
+    }
+    const searchedAt = Date.now();
+    const found = await until(`the ${card.kind} card's Approve (the island's button or the fallback page, drawn offscreen)`, Math.max(100, Math.min(20_000, (deadline - Date.now()) / TIME_SCALE)), async () => {
       const docs = await cdp.documents();
       const own = docs.find((d) => d.url.startsWith(`${cardUrl}own`));
       if (own !== undefined) return own;
@@ -1552,18 +1708,44 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       }
       let first: (typeof docs)[number] | undefined;
       for (const d of docs.filter((x) => decodeURIComponent(x.url).startsWith(`${cardUrl}button:`) && !conv.has(decodeURIComponent(x.url)))) {
-        if ((await cdp.evaluate(d.session, "!!document.querySelector('.seal-button[data-kind=approve]:not(.quiet):not([data-remember])')").catch(() => false)) !== true) continue;
+        if ((await cdp.evaluate(d.session, "!!document.querySelector('.seal-button[data-kind=approve]:not(.quiet):not([data-remember]):not([data-review])')").catch(() => false)) !== true) continue;
         if ((await cdp.evaluate(d.session, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) === "yes") return d;
         first ??= d;
       }
       return first;
-    }, 300).catch((err: unknown) => fail(`${why(err)}: ${firstLine(appLog, new RegExp(`fallback card for ${card.id}`)) ?? "the app logged nothing about its fallback"}${tried.length ? `; pressed before: ${tried.join(" | ")}` : ""} [apps/desktop/src/main/index.ts showFallbackCard]`));
+    }, 300).catch(async (err: unknown) => {
+      // Where the card's pages were when none could be pressed (a card in the conversation is never pressed here; a page the island folded away is gone):
+      // which of its documents exist, whether each holds the plain Approve, and whether the conversation holds it.
+      const seen = await (async () => {
+        const docs = (await cdp.documents()).filter((d) => decodeURIComponent(d.url).startsWith(cardUrl));
+        const conv = new Set<string>();
+        for (const d of await cdp.documents()) {
+          const v = await cdp.evaluate(d.session, `JSON.stringify([...document.querySelectorAll('.cl-conv-approval iframe')].map((f) => f.src))`).catch(() => "[]");
+          for (const u of JSON.parse(String(v)) as string[]) conv.add(decodeURIComponent(u));
+        }
+        const rows: string[] = [];
+        for (const d of docs) {
+          const has = await cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(PLAIN_APPROVE)})`).catch(() => "unreadable");
+          rows.push(`${decodeURIComponent(d.url).slice(cardUrl.length).split("?")[0]} plainApprove=${has} inConversation=${conv.has(decodeURIComponent(d.url))}`);
+        }
+        return rows.length > 0 ? rows.join("; ") : "no document of the card";
+      })().catch((e: unknown) => `(unreadable: ${String(e).slice(0, 80)})`);
+      // One search runs out after at most 20 s (x the scale), shorter than the press's whole budget: on a starved runner (the CPUs at a load of 30 to 50,
+      // the disk-image daemons busy, the app silent for half a minute, run 46809233808 step 61) the card's page can come after one search ended. While the
+      // press's own deadline has time left, the search is made again (said in the failure's "pressed before"); only the deadline ends the step.
+      if (Date.now() < deadline - 1_000) { tried.push(`no page to press in ${Math.round((Date.now() - searchedAt) / 1000)} s (${seen}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")}): searched again`); return undefined; }
+      return fail(`${why(err)}: ${firstLine(appLog, new RegExp(`fallback card for ${card.id}`)) ?? "the app logged nothing about its fallback"}; the card's documents: ${seen}; load ${loadavg().map((x) => x.toFixed(0)).join(" ")}${tried.length ? `; pressed before: ${tried.join(" | ")}` : ""} [apps/desktop/src/main/index.ts showFallbackCard]${await pressDiagnosis(cdp, card, appLog)}`);
+    });
+    if (found === undefined) continue;
     const isOwn = found.url.startsWith(`${cardUrl}own`);
     // The page found can be drawn again before it is read (its session is then gone: "Session with given id not found", canvas row 128,
     // run 45384059255): the card's page is looked for again, as for a press that brought no answer.
     if (isOwn && !fallbackChecked) {
-      const checked = await fallbackLooksRight(cdp, found.session, card).then(() => true, (err: unknown) => { if (/Session with given id not found/.test(String((err as Error)?.message))) return false; throw err; });
-      if (!checked) { tried.push("fallback: its page was drawn again while it was read"); continue; }
+      const checked = await fallbackLooksRight(cdp, found.session, card).then(() => true as const, (err: unknown) => { if (/Session with given id not found|Runtime\.evaluate: no answer/.test(String((err as Error)?.message))) return String((err as Error)?.message).includes("no answer") ? "slow" : false; throw err; });
+      // A fallback window just opened on a loaded runner can leave its one read unanswered (arrivals row 87, runs 47233523710 and 47252191175): the page is
+      // looked for and read again, inside the press's own deadline, as for a page drawn again.
+      if (checked === "slow") { tried.push("fallback: its page did not answer the look; looked for again"); continue; }
+      if (checked === false) { tried.push("fallback: its page was drawn again while it was read"); continue; }
       fallbackChecked = true;
     }
     const s = found.session;
@@ -1596,7 +1778,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
     if (verdict === "again") { tried[tried.length - 1] += " (turned down as too early: pressed again)"; continue; }
     if (verdict !== undefined) fail(`the press on the ${card.kind} card's Approve: ${verdict.trim()} [apps/desktop/src/main/index.ts sealedAnswer → packages/core/src/approvals/broker.ts #verify]`);
   }
-  return fail(`the press on the ${card.kind} card's Approve reached nothing in 45 s (no "sealed:" line in app.log); pressed: ${tried.join(" | ")} [scripts/acceptance/run.ts pressApprove → apps/desktop/src/main/sealed-pages.ts ownCardPage]`);
+  return fail(`the press on the ${card.kind} card's Approve reached nothing in 45 s (no "sealed:" line in app.log); pressed: ${tried.join(" | ")} [scripts/acceptance/run.ts pressApprove → apps/desktop/src/main/sealed-pages.ts ownCardPage]${await pressDiagnosis(cdp, card, appLog)}`);
 }
 
 /** Presses the card's Approve ON THE ISLAND, for real (a trusted DevTools press in the sealed button the island window itself holds, the
@@ -1625,7 +1807,29 @@ async function islandCardLayout(cdp: Cdp, cardId: string): Promise<string> {
   return out.join(" || ") || "no island document holds the card's frames";
 }
 
-async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), which: "approve" | "always" = "approve"): Promise<string> {
+/** The card's state as the harness can read it now, for a failing press's line (card-diagnosis.ts): read only. */
+async function pressSeen(cdp: Cdp, card: Card, appLog: string): Promise<PressSeen> {
+  const prefix = `moss-sealed://card/${encodeURIComponent(card.id)}/`;
+  const docs = await cdp.documents();
+  const mine: string[] = [];
+  for (const d of docs.filter((x) => x.url.startsWith(prefix))) {
+    const has = await cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(PLAIN_APPROVE)})`).catch(() => "unreadable");
+    mine.push(`${sealedFrameLine(d.url, card.id, d.text.length)} plainApprove=${String(has)}`);
+  }
+  const island = docs.find((d) => /^moss-core:\/\/app\/\?surface=island/.test(d.url));
+  const shown = island === undefined ? undefined : (await cdp.evaluate(island.session, cardShownJs(card.id)).catch(() => undefined)) === true;
+  const page = island === undefined ? undefined : String(await cdp.evaluate(island.session, "JSON.stringify({visibility:document.visibilityState,focus:document.hasFocus(),size:innerWidth+'x'+innerHeight,iframes:document.querySelectorAll('iframe').length,cards:document.querySelectorAll('[data-moss-card]').length})").catch(() => "unreadable"));
+  return { docs: mine, shown, page, recent: recentIslandLines(readLog(appLog)), silent: { all: cdp.silent.length, card: cdp.silent.filter((f) => f.url.startsWith("moss-sealed://card/")).length }, log: cardLogLines(readLog(appLog), card.id) };
+}
+async function pressDiagnosis(cdp: Cdp, card: Card, appLog: string): Promise<string> {
+  try {
+    const now = await pressSeen(cdp, card, appLog);
+    await sleep(5_000);
+    const later = await pressSeen(cdp, card, appLog);
+    return pressDiagnosisLine(now, later, loadNote(), await islandCardLayout(cdp, card.id).catch(() => "unreadable"));
+  } catch (e) { return ` [press diagnosis unreadable: ${String(e).slice(0, 120)}]`; }
+}
+async function pressOnIslandHeld(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), which: "approve" | "always" = "approve"): Promise<string> {
   await appGotCard(card, appLog);
   // lane HS: the island's Always allow too, for a run whose cards are answered only where they are drawn (a host's island).
   const BUTTON = which === "always" ? ".seal-button[data-kind=approve].quiet, .seal-button[data-kind=approve][data-remember]" : PLAIN_APPROVE;
@@ -1653,7 +1857,25 @@ async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"
     }
     return out;
   };
-  const found = await until("the card's Approve button in the island's own window", 30_000, async () => (await buttonDocs())[0], 300);
+  // The island may never show the card (it stays its pill, or folds the card away) while the app's own fallback card, which it draws after 2 s, is whole: a person is not stuck then, they
+  // press that. So a card the island has not shown after 8 s times the scale, with the fallback page there, is pressed on the fallback, said in the line and counted in the run's summary
+  // (`fallbackUsed`). When neither the island's button nor the fallback page is there, the step fails as before.
+  const fallbackPage = async () => (await cdp.documents()).find((d) => d.url.startsWith(`${cardUrl}own`));
+  const viaFallback = async (reason: string): Promise<string | undefined> => {
+    if (which !== "approve" || (await fallbackPage()) === undefined) return undefined;
+    fallbackUsed++;
+    const how = await pressApprove(cdp, card, appLog);
+    return `FALLBACK USED (${reason}): the app's own fallback card for the ${card.kind} card was whole and was pressed as a person would (${how}); ${await pressDiagnosis(cdp, card, appLog).catch(() => "")}`.trim();
+  };
+  const waitStart = Date.now();
+  type Island = { session: string };
+  const found: Island | string = await until("the card's Approve button in the island's own window", 30_000, async () => {
+    const d = (await buttonDocs())[0];
+    if (d !== undefined) return d;
+    if (Date.now() - waitStart > scaled(8_000)) { const used = await viaFallback("the island drew no button for the card within 8 s"); if (used !== undefined) return used; }
+    return undefined;
+  }, 300).catch(async (err: unknown) => fail(`${why(err)}${await pressDiagnosis(cdp, card, appLog)}`));
+  if (typeof found === "string") return found;
   const btn0 = await until("the island's Approve button's place", 10_000, () => cdp.centerOf(found.session, BUTTON), 300);
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn0.x, y: btn0.y, button: "none", buttons: 0 }, found.session).catch(() => undefined);
   // lane HS: a measurement on demand (`MOSS_ACCEPT_ISLAND_ROOM=400x340`, a local run): the island's page held at a GitHub
@@ -1687,7 +1909,8 @@ async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"
       }
       return undefined;
     }, 100)
-      .catch(async (err: unknown) => fail(`${why(err)} (the island's Approve was never ready; the app logged: ${readLog(appLog).slice(from).split("\n").filter((l) => /sealed: .*(visible|press)|fallback/.test(l)).slice(-8).join(" | ") || "nothing"}; the island's layout: ${await islandCardLayout(cdp, card.id)})`));
+      .catch(async (err: unknown) => { const used = await viaFallback("the island's Approve was never ready"); return used !== undefined ? { fallbackLine: used } : fail(`${why(err)} (the island's Approve was never ready; the app logged: ${readLog(appLog).slice(from).split("\n").filter((l) => /sealed: .*(visible|press)|fallback/.test(l)).slice(-8).join(" | ") || "nothing"}; the island's layout: ${await islandCardLayout(cdp, card.id)})${await pressDiagnosis(cdp, card, appLog)}`); });
+    if ("fallbackLine" in ready) return ready.fallbackLine;
     const { s, btn } = ready;
     await sleep(300);
     if ((await cdp.evaluate(s, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) !== "yes") { say(`${card.kind} card press: the island page's ready mark went back to no before the click (attempt ${attempt + 1}): waiting for it again`); continue; }
@@ -1712,6 +1935,20 @@ async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"
   if (!new RegExp(`sealed: press on (?:${idRe}|\\[x\\]) \\S+ in \\S+#island: fresh report uncovered after \\d+ ms`).test(log)) fail(`the ${card.kind} card was answered, but the app logged no island press read as uncovered for it (the answer did not come from the island's own press): ${log.split("\n").filter((l) => l.includes("sealed: press on")).slice(-4).join(" | ").slice(0, 400)}`);
   if (new RegExp(`sealed: press on (?:${idRe}|\\[x\\]) \\S+ in the main window`).test(log)) fail(`the ${card.kind} card was also pressed in the main window, so the island's press is not what answered it`);
   return "pressed on the island (its own window's sealed Approve, the page ready, read uncovered fresh at the press, accepted by the app and the core, the fallback card never drawn, no press in the main window)";
+}
+
+/** `pressOnIslandHeld` with the card HELD the way a person holds it (the pointer over it: the island does not fold a card it is held on, hold-card.ts), until the press is made or the step fails; a failure says
+ *  whether the island showed the card and then folded it before the step looked (fold-note.ts) and where the hold stood. `hold: false` for a step that tests the fold itself. */
+async function pressOnIsland(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), which: "approve" | "always" = "approve", opts: { hold?: boolean } = {}): Promise<string> {
+  if (opts.hold === false) return pressOnIslandHeld(cdp, card, appLog, which);
+  const hold = holdCard(cdp, card.id);
+  try {
+    return await pressOnIslandHeld(cdp, card, appLog, which);
+  } catch (err) {
+    return fail(`${why(err)} [${foldNote(readLog(appLog), card.id)}; hold: ${hold.state()}]`);
+  } finally {
+    await hold.stop();
+  }
 }
 
 /** Presses the card's Approve where the person would, in HER conversation: the sealed button drawn in the main window's own
@@ -2144,6 +2381,7 @@ async function main(): Promise<void> {
     if (target === "source") { say("building the dev bundled plugins"); await buildBundledPlugins(); }
     // The code-adapter row alone drives no window: its clause runs over the app's methods, so no app is built.
     app = appless || mossOnly ? { exe: "", args: [] } : target === "source" ? sourceApp() : packagedApp(appBundle!);
+    if (diagnosing()) { await settleLoad(say); say(`the machine when the rows start: ${runnerState().split("\n").join("; ")}`); }
   } catch (err) {
     for (let n = 1; n <= TOTAL; n++) record(n, "BLOCKED", n === 1 ? `setup: ${why(err)}` : "setup failed");
     return;
@@ -2292,7 +2530,7 @@ async function main(): Promise<void> {
     else if (mine.length === 0) fail(`the turn never reached the fake provider (the session runs ${KEYED_MODEL}): stop ${stopOf(events)}${errorsOf(events).length ? `: ${errorsOf(events)[0]}` : ""}; the turn's events: ${events.map((e) => `${e.type}${typeof e.text === "string" ? ` "${e.text.slice(0, 200)}"` : typeof e.message === "string" ? ` "${e.message.slice(0, 200)}"` : ""}`).join(", ").slice(0, 900)}`);
     else if (!mine.some((r) => r.keyMatched)) fail(`the fake got the turn without the dummy key (key present: ${mine.some((r) => r.keyPresent)}${keyAdded ? "" : "; step 2 added none"}): ${errorsOf(events)[0] ?? `stop ${stopOf(events)}`}`);
     else if (mine.some((r) => r.answered === "torn")) fail(`the turn's request reached the fake but its body never arrived whole (${mine.filter((r) => r.answered === "torn").map((r) => r.torn).join("; ")}): stop ${stopOf(events)}${errorsOf(events).length ? `: ${errorsOf(events)[0]}` : ""}`);
-    else fail(`the fake answered, but the reply isn't in the session (stop ${stopOf(events)}${errorsOf(events).length ? `: ${errorsOf(events)[0]}` : ""})`);
+    else fail(`the fake answered, but the reply isn't in the session (stop ${stopOf(events)}${errorsOf(events).length ? `: ${errorsOf(events)[0]}` : ""}; notices: ${events.filter((e) => e.type === "hook_notice").map((e) => JSON.stringify(e).slice(0, 400)).join(" | ") || "none"})`);
   } catch (err) {
     record(3, statusOf(err), why(err));
   }
@@ -2400,7 +2638,7 @@ async function main(): Promise<void> {
       const said: string[] = [];
       const run = async (words: string[], expect?: string) => {
         const r = await coreCli(["plugin", ...words], `plugin-cli-${words[0]}${words[1] !== undefined && !words[1].startsWith("/") ? `-${words[1]}` : ""}`);
-        if (r.code !== 0) fail(`moss plugin ${words.join(" ")} exited ${r.code}: ${(r.stderr || r.stdout).trim().slice(0, 300)}`);
+        if (r.code !== 0) fail(`moss plugin ${words.join(" ")} exited ${r.code}: ${(r.stderr || r.stdout).split("\n").filter((l) => !l.startsWith("[keychain]")).join("\n").trim().slice(0, 400)}`);
         if (expect !== undefined && !r.stdout.includes(expect)) fail(`moss plugin ${words.join(" ")} didn't say "${expect}": ${r.stdout.trim().slice(0, 300)}`);
         said.push(words.map((w) => (w.startsWith("/") ? w.slice(w.lastIndexOf("/") + 1) : w)).join(" "));
         return r;
@@ -2522,8 +2760,9 @@ async function main(): Promise<void> {
 
       // P5 (the owner, 2026-11-15: "Yes, named on the card"): programs and folders of the user's outside the sandbox
       // (outside-step.ts).
-      // Linux: a plugin there runs as the user with no sandbox to be outside of (spec §5.2, item 58), so there is no "outside" to name or refuse.
-      if (!onLinux()) {
+      // Linux and Windows: a plugin there runs as the user with no sandbox to be outside of (spec §5.2, item 58), so there is no "outside" to name or
+      // refuse (the row's verdict below says so). On Windows the install of a drive-absolute program is the unit test's (plugin-sdk outside.test.ts).
+      if (!onUnfencedOs()) {
         const o = writeOutside(src, join(root, "outside-bin"), userHome);
         const named = await install({ from: "folder", path: o.named });
         const plain = await install({ from: "folder", path: o.plain });
@@ -2769,7 +3008,7 @@ async function main(): Promise<void> {
       }
 
       if (wrong.length > 0) fail(`${wrong.join(" | ")} (passed: ${done.map((d) => d.split(" ")[0]).join(", ") || "none"})`);
-      manifestOutcome = { status: "PASS", detail: onLinux() ? notOnLinux("P5 (a program or folder of the user's named on the card as outside the plugin's sandbox, refused to a plugin that doesn't name it) is the plugin sandbox's, which only macOS has: on Linux plugin code runs as the user (spec §5.2, item 58)", done.join("; ")) : done.join("; ") };
+      manifestOutcome = { status: "PASS", detail: onUnfencedOs() ? notOnLinux("P5 (a program or folder of the user's named on the card as outside the plugin's sandbox, refused to a plugin that doesn't name it) is the plugin sandbox's, which only macOS has: on Linux plugin code runs as the user (spec §5.2, item 58)", done.join("; ")) : done.join("; ") };
     } catch (err) {
       manifestOutcome = { status: statusOf(err), detail: why(err) };
     } finally {
@@ -2891,7 +3130,7 @@ async function main(): Promise<void> {
       });
       const seen = Object.fromEntries(probe.text.trim().split("\n").map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
       if (seen.event !== "turn.start") fail(`the hook ran, but on ${JSON.stringify(seen.event)}, not turn.start (${probe.text.trim()})`);
-      if (onLinux()) {
+      if (onUnfencedOs()) {
         // Plugin code on Linux runs as the user (spec §5.2, item 58): no fence refuses its writes or its sockets, so the refusals this row proves are macOS's.
         hookOutcome = { status: "PASS", detail: notOnLinux("the plugin's fence (a write outside its folders and into its tree refused, no direct socket, the proxy's refusal) is macOS's: on Linux plugin code runs as the user (spec §5.2, item 58)", `acceptance-echo's probe hook fired on turn.start (its note in ${probe.file.slice(home.length + 1)}) and, unfenced, left its tree alone`) };
       } else {
@@ -2974,9 +3213,10 @@ async function main(): Promise<void> {
       }, 1_000).catch((err: unknown) => fail(`${why(err)}; the app log's lines about it: ${readLog(join(logs, "app.log")).split("\n").filter((l) => l.includes(pageId)).slice(-6).join(" | ").slice(0, 600) || "none"}`));
       const checked = checkPageReport(page, { siteBody: PAGE_SITE_BODY });
       wrong.push(...checked.wrong.map((w) => `its page: ${w}`));
-      // `conversation.answer` from the page: the bot asks a question in Alpha's conversation, the run names it in the
-      // page's `pageQuestion` setting, and the page answers it through the member (its `conversation.post`); the
-      // question resolves with that answer and the turn goes on with it as the tool's result.
+      // `conversation.answer` from the page: the bot asks a question in Alpha's conversation (an open card: the call returns at once), the run
+      // names it in the page's `pageQuestion` setting, and the page tries to answer it through the member (its `conversation.post`). Only the
+      // PERSON answers a bot's open card, so the engine refuses the plugin and the card stays open; the person's own answer (the run's app
+      // connection) then reaches the bot as a message of theirs and starts a turn.
       const qTag = `ACCEPTANCE-PAGEQ-${randomBytes(3).toString("hex").toUpperCase()}`;
       const question = `Which tide for ${qTag}?`;
       const answerLabel = "High tide";
@@ -2985,17 +3225,18 @@ async function main(): Promise<void> {
       await c.request("session.send", { id: botSession, message: { text: `ACCEPTANCE-CALL AskUserQuestion ${qInput}`, clientMessageId: `pageq-${qTag}` } }, 30_000);
       const asked = await until("the bot's question in Alpha's conversation", 90_000, async () => (await history(c, botSession)).find((e) => e.type === "question_asked" && JSON.stringify(e.questions ?? "").includes(qTag)));
       await c.request("plugin.settings.set", { id: pageId, key: "pageQuestion", value: JSON.stringify({ session: botSession, callId: asked.callId, question, answer: answerLabel }) });
-      const resolved = await until("the question answered by the page", 60_000, async () => (await history(c, botSession)).find((e) => e.type === "question_resolved" && e.callId === asked.callId)).catch(async (err: unknown) => {
-        const r = (await c.request<{ result: { answer?: string } }>("command.run", { name: `${pageId}.report`, args: {} }).catch(() => ({ result: {} as { answer?: string } }))).result;
-        return fail(`${why(err)} (the page said ${JSON.stringify(r.answer ?? "nothing")})`);
-      });
-      // The page hands its outcome to its host half once its call has come back, which is after the question resolved.
-      const pageAnswer = await until("the page's own word of its answer", 15_000, async () => (await c.request<{ result: { answer?: string } }>("command.run", { name: `${pageId}.report`, args: {} })).result.answer, 300).catch(() => "");
-      const resolvedAnswers = (resolved.answers ?? {}) as Record<string, string>;
-      if (!pageAnswer.startsWith("answered ") || resolvedAnswers[question] !== answerLabel) wrong.push(`its page's conversation.answer: the page said ${JSON.stringify(pageAnswer)}, the question resolved with ${JSON.stringify(resolvedAnswers)}`);
+      const pageAnswer = await until("the page's own word of its answer", 60_000, async () => (await c.request<{ result: { answer?: string } }>("command.run", { name: `${pageId}.report`, args: {} })).result.answer, 300).catch(() => "");
+      const stillOpen = !(await history(c, botSession)).some((e) => e.type === "question_resolved" && e.callId === asked.callId);
+      if (pageAnswer.startsWith("answered ") || pageAnswer === "" || !stillOpen) wrong.push(`its page's conversation.answer on a bot's open question: the page said ${JSON.stringify(pageAnswer)} and the card is ${stillOpen ? "open" : "resolved"}, not refused and open`);
       else {
-        await until("the turn gone on with the page's answer", 90_000, async () => ((fake?.requests ?? []).slice(qSeen).some((r) => r.toolResult?.text.includes(answerLabel)) ? true : undefined));
-        checked.said.push("conversation.answer (a question answered, the turn went on with it)");
+        await c.request("session.answer", { id: botSession, callId: asked.callId, answers: { [question]: answerLabel } }, 30_000);
+        const resolved = await until("the question answered by the person", 60_000, async () => (await history(c, botSession)).find((e) => e.type === "question_resolved" && e.callId === asked.callId));
+        const resolvedAnswers = (resolved.answers ?? {}) as Record<string, string>;
+        if (resolved.by !== "user" || resolvedAnswers[question] !== answerLabel) wrong.push(`the person's answer to the bot's open question resolved as ${JSON.stringify(resolved)}`);
+        else {
+          await until("the bot's turn on the person's answer", 90_000, async () => ((fake?.requests ?? []).slice(qSeen).some((r) => r.lastUserText.includes("My answer to your question") && r.lastUserText.includes(answerLabel)) ? true : undefined));
+          checked.said.push("conversation.answer (refused for a plugin on a bot's open question, which then took the person's answer as their message)");
+        }
       }
       const pageSaid = `${pageId}'s page reached ${checked.said.join(", ")}`;
       await c.request("plugin.remove", { id: pageId, deleteData: true }).catch((err: unknown) => wrong.push(`${pageId} wasn't removed: ${why(err)}`));
@@ -3174,7 +3415,7 @@ async function main(): Promise<void> {
       if (result!.isError || !result!.text.includes("acceptance-stdio-pong")) fail(`${called} answered with an error: ${result!.text.slice(0, 300)}`);
       const said = Object.fromEntries(result!.text.slice(result!.text.indexOf("acceptance-stdio-pong")).split(/\s+/).slice(1).map((kv) => [kv.slice(0, kv.indexOf("=")), kv.slice(kv.indexOf("=") + 1)]));
       if (said.data !== "written") fail(`the stdio server couldn't write its own data folder (the fence refuses everything?): ${result!.text.slice(0, 300)}`);
-      if (onLinux()) {
+      if (onUnfencedOs()) {
         // Plugin code on Linux runs as the user (spec §5.2, item 58): no fence refuses its writes or its sockets, so the refusals this row proves are macOS's.
         stdioOutcome = { status: "PASS", detail: notOnLinux("the plugin's fence (a write outside its folders and into its tree refused, no direct socket, the proxy's refusal) is macOS's: on Linux plugin code runs as the user (spec §5.2, item 58)", `the bot was offered and called ${called} (acceptance-echo's stdio server, run here) and it wrote its data folder`) };
       } else {
@@ -3198,7 +3439,7 @@ async function main(): Promise<void> {
   // owner's ruling: a server the user added reaches any host, said on its card) reaches the site straight.
   if (session === undefined || !turnsWork) netOutcome = { status: "BLOCKED", detail: "no bot turn reaches the fake provider (step 3)" };
   else if (pluginId === undefined || !pluginOk) netOutcome = { status: "BLOCKED", detail: "the first plugin isn't installed and approved (step 4): no stdio server to borrow with" };
-  else if (onLinux()) netOutcome = { status: "PASS", detail: notOnLinux("a plugin's own network proxy (its granted host through the proxy and nothing else, no direct socket, no borrowed proxy) is the macOS fence's: on Linux plugin code runs as the user and reaches the network directly (spec §5.2, item 58)") };
+  else if (onUnfencedOs()) netOutcome = { status: "PASS", detail: notOnLinux("a plugin's own network proxy (its granted host through the proxy and nothing else, no direct socket, no borrowed proxy) is the macOS fence's: on Linux plugin code runs as the user and reaches the network directly (spec §5.2, item 58)") };
   else {
     try {
       netSite = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (req) => (new URL(req.url).pathname === "/net-page" ? new Response(NET_BODY) : new Response("not here", { status: 404 })) });
@@ -3600,7 +3841,8 @@ function mossApp(): { exe: string; args: string[] } {
   }
   if (!noBuild && !mossBuilt) {
     console.error("acceptance: building apps/moss from this checkout (a test build)");
-    const heavy = join(REPO, "scripts", "heavy");
+    // (scripts/heavy is a bash script that queues heavy jobs on one Mac; Windows has no such script to run, and a runner has the machine to itself.)
+    const heavy = process.platform === "win32" ? "" : join(REPO, "scripts", "heavy");
     const r = spawnSync(existsSync(heavy) ? heavy : process.execPath, existsSync(heavy) ? [process.execPath, "run", "scripts/build.ts", "--test-build"] : ["run", "scripts/build.ts", "--test-build"], { cwd: MOSS_APP, encoding: "utf8", timeout: 600_000 });
     writeFileSync(join(logs, "moss-build.log"), `${r.stdout ?? ""}${r.stderr ?? ""}`);
     if (r.status !== 0) throw new Error("building apps/moss failed (logs/moss-build.log)");
@@ -3610,7 +3852,9 @@ function mossApp(): { exe: string; args: string[] } {
   const req = createRequire(join(MOSS_APP, "package.json"));
   const pkgDir = dirname(req.resolve("electron/package.json"));
   if (!existsSync(join(pkgDir, "path.txt"))) {
-    const r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
+    let r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
+    // GitHub's release host answers 503 now and then on a shared runner (the Windows runs lost four units to it): the download is tried three times.
+    for (let again = 0; again < 2 && (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))); again++) r = spawnSync(process.execPath, [join(pkgDir, "install.js")], { cwd: pkgDir, encoding: "utf8", timeout: 600_000 });
     if (r.status !== 0 || !existsSync(join(pkgDir, "path.txt"))) throw new Error(`electron's install.js failed: ${(r.stderr ?? "").trim().slice(0, 300)}`);
   }
   return { exe: join(pkgDir, "dist", readFileSync(join(pkgDir, "path.txt"), "utf8").trim()), args: [MOSS_APP, ...SOFTWARE_GL] };
@@ -3622,7 +3866,7 @@ async function helloApp(name: string, extra: Record<string, unknown>): Promise<{
   // A packaged engine judges an app hello's release (the source daemon's is unjudged): the run speaks for the pair, so it
   // names the release of the build it was given (MOSS's and MOSS Code's are one, checked at the start).
   const release = target === "packaged" && mossBundle !== undefined ? /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/.exec(readFileSync(join(mossBundle, "Contents", "Info.plist"), "utf8"))?.[1] : undefined;
-  const d = await hello(join(home, "run", "core.sock"), "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), name, MOSS_PROTOCOL_VERSION, { ...(release === undefined ? {} : { release }), ...extra });
+  const d = await hello(coreEndpoint(home), "app", readFileSync(join(home, "run", "app.token"), "utf8").trim(), name, MOSS_PROTOCOL_VERSION, { ...(release === undefined ? {} : { release }), ...extra });
   clients.push(d.client);
   return d;
 }
@@ -3637,7 +3881,7 @@ const harnessIsApp = () => target === "packaged" && packagedCoreSays("MOSS_TEST_
  *  program, and the run drives as the CLI, as the packaged chain does (`appDriver`). */
 const mossDriver = async () => {
   if (target === "source" || harnessIsApp()) return await helloApp("moss-acceptance", { surface: "moss" });
-  const d = await hello(join(home, "run", "core.sock"), "cli", harnessToken(), "moss-acceptance", MOSS_PROTOCOL_VERSION);
+  const d = await hello(coreEndpoint(home), "cli", harnessToken(), "moss-acceptance", MOSS_PROTOCOL_VERSION);
   clients.push(d.client);
   return d;
 };
@@ -3930,6 +4174,1274 @@ let shardSummary: string[] = [];
 
 /** The model key through the app's own methods (step 2's calls), asked again while the daemon still says
  *  `plugin.auth.list` "is not served yet" (its registry is still opening: the `--only-*` runs' start flake). */
+// ── the `computers` unit (lane XC, computers-step.ts) ──────────────────────────────────────────────────────────────
+/** Two engines over the real link: Alpha on this unit's home, Beta on a home of its own beside it, each with its own
+ *  link sidecar on loopback (the acceptance daemon's MOSS_ACCEPTANCE_LINK_BIN switch). They pair through the product's own
+ *  path, and a bot on Alpha then reads, writes, runs, moves and is refused on Beta, and meets Beta stopped. */
+/** One look at an engine the run started (macOS `sample`, 3 s; on a CI runner through sudo, which a hardened engine's
+ *  stacks need): the report kept in `file`, and its top-of-stack summary and main thread said. Stacks only. */
+function engineStacks(who: string, pid: number, file: string): string {
+  const args = [String(pid), "3", "-file", file];
+  let r = spawnSync("/usr/bin/sample", args, { encoding: "utf8", timeout: 30_000 });
+  if (r.status !== 0 && process.env.GITHUB_ACTIONS === "true") r = spawnSync("sudo", ["-n", "/usr/bin/sample", ...args], { encoding: "utf8", timeout: 30_000 });
+  let text = "";
+  try { text = readFileSync(file, "utf8"); } catch { return `acceptance: ${who}'s engine couldn't be sampled (exit ${r.status}: ${(r.stderr ?? "").trim().slice(0, 200)})`; }
+  const lines = text.split("\n");
+  const from = (re: RegExp) => lines.findIndex((l) => re.test(l));
+  const top = from(/^Sort by top of stack/);
+  const main = from(/^\s*\d+ Thread_\d+.*(main-thread|DispatchQueue_1)/);
+  const mainEnd = main < 0 ? -1 : lines.findIndex((l, i) => i > main && /^\s*\d+ Thread_\d+/.test(l));
+  return [
+    `acceptance: ${who}'s engine, sampled (pid ${pid}; the whole report kept as ${basename(file)}):`,
+    ...(top < 0 ? ["(no top-of-stack section)"] : lines.slice(top, top + 40)),
+    `acceptance: ${who}'s main thread:`,
+    ...(main < 0 ? ["(no main thread found)"] : lines.slice(main, mainEnd < 0 ? main + 120 : Math.min(mainEnd, main + 120))),
+  ].join("\n");
+}
+
+async function computersRun(): Promise<void> {
+  const row = (name: string) => stepNumber(FULL_STEPS, name);
+  // The packaged form (mount-step.ts PACKAGED_COMPUTERS_STEPS): both engines the staged, test-marked moss-core, which finds
+  // its link sidecar and its mount helper by its own layout, takes its link through the test build's variables
+  // (packages/core/src/ipc/test-build-links.ts) and lets this run say hello as the app (MOSS_TEST_APP_PEER_PID).
+  const packaged = packagedComputers();
+  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS] : PACKAGED_COMPUTERS_STEPS;
+  const runs = (name: string) => unitSteps.includes(name);
+  if (packaged !== undefined && "problem" in packaged) {
+    for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
+    return;
+  }
+  // Windows: the installed engine's files carry `.exe`, as the installer lays them out.
+  const exe = process.platform === "win32" ? ".exe" : "";
+  const core = packaged === undefined ? undefined : join(packaged.dir, `moss-core${exe}`);
+  const bin = packaged === undefined ? process.env.MOSS_ACCEPTANCE_LINK_BIN : join(packaged.dir, `moss-link${exe}`);
+  const missing = packaged === undefined ? undefined : [core!, bin!, packaged.helper].find((f) => !existsSync(f));
+  if (missing !== undefined) {
+    for (const s of unitSteps) record(row(s), "BLOCKED", `the packaged engine's folder lacks ${missing}: the job stages it first`);
+    return;
+  }
+  if (bin === undefined || bin === "" || !existsSync(bin)) {
+    for (const s of unitSteps) record(row(s), "BLOCKED", `no built link sidecar (MOSS_ACCEPTANCE_LINK_BIN ${bin === undefined || bin === "" ? "unset" : `${bin} isn't there`}): the unit's job builds native/link first`);
+    return;
+  }
+  const linkEnv: Record<string, string> = packaged === undefined ? { MOSS_ACCEPTANCE_LINK_BIN: bin } : { MOSS_TEST_APP_PEER_PID: String(process.pid) };
+  // A packaged engine judges an app hello's release (as `helloApp` says): the staged core is this checkout's build, so the run's
+  // app hellos name this checkout's release.
+  const appRelease: Record<string, unknown> = packaged === undefined ? {} : { release: readFileSync(join(REPO, "VERSION"), "utf8").trim() };
+  /** One engine's name and link port, in the variables its form reads: the source wrapper's, or the test build's. */
+  const linkOf = (name: string, port: string): Record<string, string> => packaged === undefined
+    ? { MOSS_ACCEPTANCE_COMPUTER_NAME: name, MOSS_ACCEPTANCE_LINK_PORT: port }
+    : { MOSS_TEST_COMPUTER_NAME: name, MOSS_TEST_LINK_PORT: port };
+  const betaUser = join(root, "beta-user");
+  const betaHome = join(betaUser, ".moss");
+  // While this file holds a number, Beta waits that many ms before answering each tree call (the slow-holder row).
+  const betaSlowFile = join(root, "beta-slow-ms");
+  const opened: MossClient[] = [];
+  let beta: { proc: ChildProcess; log: string } | undefined;
+  const done = new Set<string>();
+  // A row that doesn't pass prints each engine's own lines (stamped with their times) written since the row before it
+  // ended, and whether that engine is still running: the job's log then says what the engines did during the row.
+  let engines: () => readonly (readonly [string, { proc: ChildProcess; log: string } | undefined])[] = () => [];
+  const logFrom = new Map<string, number>();
+  const engineLinesOfRow = (name: string, failed: boolean) => {
+    for (const [who, e] of engines()) {
+      if (e === undefined) continue;
+      const text = readLog(e.log);
+      if (failed) {
+        const state = alive(e.proc) ? "running" : `exited (code ${e.proc.exitCode ?? "none"}, signal ${e.proc.signalCode ?? "none"})`;
+        const lines = text.slice(logFrom.get(e.log) ?? 0).trim().split("\n").filter((l) => l !== "");
+        console.error(`acceptance: ${name} did not pass; ${who}'s engine is ${state}, its lines during the row (${lines.length}, the last 80):\n${lines.slice(-80).join("\n")}`);
+        // A bot's runtime that ended before it started (`the runtime ended: …`) wrote why to its own stderr file, kept
+        // with the session: each one's last lines (the packaged form, where no source wrapper echoes them).
+        const rt = join(who === "Alpha" ? home : betaHome, "sessions-runtime");
+        for (const f of (existsSync(rt) ? readdirSync(rt) : []).filter((x) => x.endsWith(".stderr.log")).slice(0, 4)) {
+          console.error(`acceptance: ${who}'s ${f}, its last lines:\n${readLog(join(rt, f)).trim().split("\n").slice(-40).join("\n")}`);
+        }
+      }
+      logFrom.set(e.log, text.length);
+    }
+  };
+  const put = (name: string, status: Status, detail: string) => {
+    done.add(name);
+    record(row(name), status, detail);
+    try { engineLinesOfRow(`row ${row(name)} (${name})`, status !== "PASS"); } catch { /* the engines aren't started yet */ }
+  };
+  // No app runs in this unit: its cards are answered over RPC as the app's sealed frame answers them (`approve`).
+  const wasAppless = appless;
+  appless = true;
+  let mossInFrontTimer: ReturnType<typeof setInterval> | undefined;
+  try {
+    // ── the two engines ──
+    // Each engine's link on a port the run picked, so the reinstall row's restarts come back where the other knows it (no
+    // relay, no lookup in this unit).
+    const freePort = () => new Promise<number>((resolve, reject) => {
+      const s = createSocket("udp4");
+      s.once("error", reject);
+      s.bind(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => resolve(p)); });
+    });
+    // The source engines' own file calls into a live folder, traced (sync-open-trace.ts, a test-only preload): each names the
+    // other's live folder, `home/<the other>`. Printed when the watch below looks and at the unit's end; judged by its row.
+    // Not on Windows: a source engine started with the preload there exits at its start, and the row judging it is a Mac's and Linux's.
+    const traceOf = (other: string): Record<string, string> => (packaged === undefined && process.platform !== "win32" ? { [TRACE_ENV]: other } : {});
+    const printTrace = (title: string) => { try { console.error(traceReport(judgeTrace(readTrace(logs)), title)); } catch (e) { console.error(`acceptance: the trace couldn't be read: ${why(e)}`); } };
+    const alphaEnv = { ...linkEnv, MOSS_TEST_MOUNT_TRACE: "1", ...linkOf("Alpha", String(await freePort())), ...traceOf("Beta") };
+    const betaPort = String(await freePort());
+    /** Alpha's engine on the run's home: the source wrapper, or the staged core. */
+    const startAlpha = () => startDaemonProc(alphaEnv, false, core);
+    let alpha = await startAlpha();
+    engines = () => [["Alpha", alpha], ["Beta", beta]] as const;
+    // An engine that stops answering (lane MNM: four 45 s timeouts in a row around the live folder's file tools): the
+    // first requests still unanswered after 10 s each take one look at the run's own engines, Alpha's and Beta's, by the
+    // pids the run holds (macOS: `sample`, stacks only), and their logs' last lines, into the job's log.
+    let looks = 0;
+    let lastLook = 0;
+    watchSlowRequests({ ms: 10_000, fn: (method) => {
+      if (looks >= 3 || Date.now() - lastLook < 30_000) return;
+      looks++;
+      lastLook = Date.now();
+      console.error(`acceptance: ${method} unanswered after 10 s: a look at the run's engines (${looks} of at most 3)`);
+      for (const [who, e] of [["Alpha", alpha], ["Beta", beta]] as const) {
+        if (e === undefined || !alive(e.proc) || e.proc.pid === undefined) continue;
+        console.error(`acceptance: ${who}'s engine log, its last lines:\n${readLog(e.log).trim().split("\n").slice(-30).join("\n")}`);
+        if (process.platform === "darwin") console.error(engineStacks(who, e.proc.pid, join(logs, `sample-${looks}-${who}.txt`)));
+      }
+      printTrace(`${method} unanswered after 10 s`);
+    } });
+    // Alpha's connections: made again when the reinstall row starts Alpha's engine again on the same home.
+    let c = (await appDriver(appRelease)).client;
+    await signInKey(c);
+    const bot = await keyedSession(c);
+    mkdirSync(betaUser, { recursive: true });
+    const betaKeychain = join(root, "beta.keychain-db");
+    let betaStarts = 0;
+    /** Beta's engine on its own home, ready to take connections. */
+    const startBeta = async () => {
+      betaStarts++;
+      const name = betaStarts === 1 ? "daemon-beta" : `daemon-beta-${betaStarts}`;
+      const env: Record<string, string> = { ...baseEnv(), ...USAGE_INERT_ENV, ...linkEnv, HOME: betaUser, MOSS_HOME: betaHome, MOSS_KEYCHAIN_SERVICE: `${service}.beta`, ...linkOf("Beta", betaPort), MOSS_TEST_TREE_SLOW_FILE: betaSlowFile, MOSS_TEST_MOUNT_TRACE: "1", ...traceOf("Alpha") };
+      let b: { proc: ChildProcess; log: string };
+      // The packaged engines keep their device key in the keychain file under the release's own service (a compiled core
+      // takes no service from the environment): Beta gets a throwaway keychain file of its own, or it would be Alpha.
+      if (core !== undefined && process.platform === "darwin" && !existsSync(betaKeychain)) {
+        const made = spawnSync("security", ["create-keychain", "-p", TEST_KEYCHAIN_PASSWORD, betaKeychain], { encoding: "utf8" });
+        if (made.status !== 0) fail(`security create-keychain for Beta failed: ${(made.stderr ?? "").trim().slice(0, 200)}`);
+        spawnSync("security", ["set-keychain-settings", betaKeychain], { stdio: "ignore" });
+      }
+      if (core !== undefined && process.platform === "darwin") env.MOSS_TEST_KEYCHAIN = betaKeychain;
+      if (core === undefined) b = startChild(name, process.execPath, [...traceArgs(env), join(REPO, "scripts", "acceptance", "daemon.ts")], { ...env, MOSS_ACCEPTANCE_USER_HOME: betaUser, MOSS_ACCEPTANCE_RUN_PID: String(process.pid) });
+      else {
+        // The staged core as Alpha's (startDaemonProc): the release's profile, nothing of the source wrapper's.
+        const { MOSS_PROFILE: _profile, ...staged } = env;
+        // Windows: the engine finds its user's home by USERPROFILE (and its folders by APPDATA/LOCALAPPDATA), not HOME, so
+        // Beta's are its own user's, as the source wrapper's MOSS_ACCEPTANCE_USER_HOME makes them; else it is Alpha's user.
+        if (process.platform === "win32") Object.assign(staged, { USERPROFILE: betaUser, HOMEDRIVE: betaUser.slice(0, 2), HOMEPATH: betaUser.slice(2), APPDATA: join(betaUser, "AppData", "Roaming"), LOCALAPPDATA: join(betaUser, "AppData", "Local") });
+        b = startChild(name, core, ["daemon", "run"], staged);
+      }
+      beta = b;
+      try {
+        await until("Beta's socket, app token and harness token", 120_000, async () => {
+          if (!alive(b.proc)) fail(`Beta's daemon exited: ${lastLines(b.log)}`);
+          if (!existsSync(join(betaHome, "run", "app.token")) || !existsSync(join(betaHome, "run", HARNESS_TOKEN_FILE))) return undefined;
+          try { (await MossClient.connect(coreEndpoint(betaHome), 1_000)).close(); return true; } catch { return undefined; }
+        });
+      } catch (e) {
+        // Still running but not ready: its own last lines say where its start stands.
+        if (alive(b.proc)) {
+          // What the wait looks for, and which of it is there: the endpoint it connects to and the two token files.
+          const tokenAt = (f: string) => { const p = join(betaHome, "run", f); return `${p} (${existsSync(p) ? "there" : "missing"})`; };
+          const reach = await MossClient.connect(coreEndpoint(betaHome), 1_000).then((cl) => { cl.close(); return "connects"; }, (err: unknown) => `does not connect (${why(err)})`);
+          console.error(`acceptance: Beta's wait looked for: the endpoint ${coreEndpoint(betaHome)}, which ${reach}; the app token ${tokenAt("app.token")}; the harness token ${tokenAt(HARNESS_TOKEN_FILE)}`);
+          console.error(`acceptance: Beta's engine is running but not ready; its last lines:\n${readLog(b.log).trim().split("\n").slice(-40).join("\n")}`);
+        }
+        throw e;
+      }
+      return b.proc;
+    };
+    let betaProc = await startBeta();
+    const tokenOf = (h: string, f: string) => readFileSync(join(h, "run", f), "utf8").trim();
+    await until("Alpha's harness token", 30_000, () => (existsSync(join(home, "run", HARNESS_TOKEN_FILE)) ? true : undefined));
+    let betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
+    opened.push(betaApp);
+    // Each user's own terminal (the CLI role): the one place the four words are said.
+    const terminal = async (h: string) => {
+      const t = (await hello(coreEndpoint(h), "cli", tokenOf(h, HARNESS_TOKEN_FILE), "moss-acceptance-terminal", MOSS_PROTOCOL_VERSION)).client;
+      opened.push(t);
+      const words: string[][] = [];
+      t.onNotification((_m, params) => {
+        const p = (params ?? {}) as Record<string, unknown>;
+        const ev = (p["event"] ?? p) as Record<string, unknown>;
+        if (ev["type"] === "pairing_changed" && ev["step"] === "words" && Array.isArray(ev["words"])) words.push(ev["words"] as string[]);
+      });
+      await t.request("events.subscribe", { areas: ["devices"] });
+      return { t, words };
+    };
+    let ta = await terminal(home);
+    let tb = await terminal(betaHome);
+
+    // ── the live folder rows' helpers (mount-step.ts): the same rows on every OS; the job's setup alone puts the launcher
+    // (Linux) or the helper (macOS) where a person's install has it, and says so with MOSS_ACCEPTANCE_LIVE_FOLDERS=1. ──
+    const liveExpected = liveFoldersExpected();
+    /** A live-folder row: run where the job set live folders up; elsewhere recorded with the mark (listed apart, never a pass). */
+    const mstep = async (name: string, body: () => Promise<string>) => {
+      if (!runs(name)) return;
+      if (!liveExpected) { put(name, "PASS", `${LIVE_FOLDERS_NOT_SET_UP}: this job put no mount launcher or helper where a person's install has it`); return; }
+      try { put(name, "PASS", await body()); } catch (err) { put(name, statusOf(err), why(err)); }
+    };
+    /** One tool call of the bot on Alpha, as the unit's `callOn` below (the fake model asks for exactly it). */
+    const botCall = async (tool: string, input: Record<string, unknown>, timeoutMs = 150_000, answer?: (card: Card) => Promise<string>): Promise<Seen | undefined> => {
+      const seen = fake!.requests.length;
+      await turn(c, bot, `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input)}`, timeoutMs, answer === undefined ? {} : { answer });
+      return fake!.requests.slice(seen).map((r) => r.toolResult).find((r): r is Seen => r !== undefined);
+    };
+    /** The bot's scratch folders on Alpha (each entry under the MOSS home's scratch/). */
+    const scratchEntries = (): string[] => { try { return readdirSync(join(home, "scratch")).map((e) => join(home, "scratch", e)); } catch { return []; } };
+    /** The scratch folder holding Beta's live folder (`<scratch>/home/Beta`), once one was made. */
+    // On Windows the live folder is a WinFsp volume that admits only the commands' own accounts: this run (the person's
+    // account) may not open it, so it is found by its name in `home/`, which this run can list.
+    const listed = (dir: string): string[] => { try { return readdirSync(dir); } catch { return []; } };
+    const livePoint = (): string | undefined => scratchEntries().map((e) => join(e, "home", "Beta")).find((p) => existsSync(p) || (process.platform === "win32" && listed(dirname(p)).includes("Beta")));
+    await mstep(MOUNT_NONE_STEP, async () => {
+      // No other computer is paired yet: the command runs exactly as it did before live folders.
+      const r = await botCall("Bash", { command: "echo before-pairing > own-file.txt && cat own-file.txt", description: "before pairing" });
+      if (r === undefined || r.isError || !r.text.includes("before-pairing")) fail(`the command didn't run as before (${r?.text.slice(0, 300) ?? "no result"})`);
+      const wrote = scratchEntries().some((e) => existsSync(join(e, "own-file.txt")) && readFileSync(join(e, "own-file.txt"), "utf8") === "before-pairing\n");
+      if (!wrote) fail("the command's write in its own folder isn't there");
+      if (livePoint() !== undefined) fail("a home/Beta folder was made before Beta was paired");
+      const mounted = hostLiveMounts();
+      if (mounted !== 0) fail(`${mounted} live folder(s) mounted on this computer`);
+      return "the command's own output and its write in its own folder; no home/<Computer> made; nothing mounted on this computer";
+    });
+
+    // ── MOSS on Alpha, as the app is (apps/moss): the `app` role with `surface: "moss"`, its own answer key registered with
+    // `device.programKey.set` before any pairing (the app registers on every connection), so Beta learns it over the link
+    // and checks a yes pressed there. The bots live in MOSS, so this is the key a person's yes for a bot's call is signed with.
+    const mossHello = await hello(coreEndpoint(home), "app", tokenOf(home, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { ...appRelease, surface: "moss" });
+    let mossApp = mossHello.client;
+    opened.push(mossApp);
+    const alphaDevice = String(mossHello.result["device"] ?? "");
+    if (alphaDevice === "") fail("MOSS's hello on Alpha named no device");
+    const rawPub = (k: KeyObject) => Buffer.from(String(createPublicKey(k).export({ format: "jwk" }).x), "base64url").toString("base64");
+    /** MOSS's own registration of `k`, signed by the key itself as the app signs it. */
+    const registration = (k: KeyObject, pub = rawPub(k)) =>
+      sign(null, Buffer.from(programAnswerKeyStatement({ device: alphaDevice, program: "moss", publicKey: pub, held: "none", alg: "ed25519" })), k).toString("base64");
+    // MOSS's key: replaced by the rotation row (with the held key's hand-over) and by the reinstall row (a new first key).
+    let mossKey = generateKeyPairSync("ed25519").privateKey;
+    let mossPub = rawPub(mossKey);
+    const registered = await mossApp.request<{ applied?: boolean }>("device.programKey.set", { publicKey: mossPub, held: "none", alg: "ed25519", signature: registration(mossKey) });
+    if (registered.applied !== true) fail("Alpha's engine didn't take MOSS's answer key");
+    /** A yes (or a no) on a card, as MOSS's sealed press sends it: a device proof signed with MOSS's key, naming the program. */
+    const pressAsMoss = async (card: Card, kind: "approve" | "deny"): Promise<void> => {
+      const option = card.options.find((x) => x.kind === kind && (x as { remember?: string }).remember === undefined);
+      if (option === undefined) fail(`card ${card.kind} has no ${kind} option`);
+      const at = Date.now();
+      const signature = sign(null, Buffer.from(programCardAnswerSigningInput({ program: "moss", id: card.id, hash: card.hash, option: option!.id, at })), mossKey).toString("base64");
+      const r = await mossApp.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option: option!.id, proof: { via: "device", device: alphaDevice, at, signature, program: "moss" } });
+      if (!r.accepted) fail(`card.answer refused MOSS's signed ${kind} of the ${card.kind} card: ${r.reason ?? "no reason"}`);
+    };
+
+    /** Both computers at `level`, each set on its own terminal, and both seen at it on Alpha. */
+    const bothAt = async (level: string) => {
+      await ta.t.request("computer.setLevel", { name: "Alpha", level });
+      await tb.t.request("computer.setLevel", { name: "Beta", level });
+      await until(`Alpha and Beta at ${level} on Alpha`, 60_000, async () => {
+        const at = async (name: string) => (await c.request<{ computer: { level?: string } }>("computer.get", { name }).catch(() => undefined))?.computer.level;
+        return (await at("Alpha")) === level && (await at("Beta")) === level ? true : undefined;
+      });
+    };
+
+    // ── pairing, through the product's own path ──
+    try {
+      // As a person pairs today (in the apps): Alpha's app begins, Beta's joins with the QR, the engine raises its own add
+      // card on each side with the four words, and each is answered as the app's sealed frame answers it. The terminals
+      // only listen: the same four words on both.
+      // Both engines' computer nodes are up first: an engine reaches its links, then its bot side, then its computer node (its
+      // log says so), and a pairing begun before Beta's node is up is cancelled with no card on Beta. The engine's own line is the
+      // signal, never a sleep.
+      for (const [who, e, proc] of [["Alpha", alpha.log, alpha.proc], ["Beta", beta!.log, beta!.proc]] as const) {
+        await until(`${who}'s engine reporting its computer node up`, 120_000, () => {
+          if (!alive(proc)) fail(`${who}'s engine exited before its computer node came up: ${lastLines(e)}`);
+          try { return readFileSync(e, "utf8").includes("[parts] the computer node, the browser and the agents are up") ? true : undefined; } catch { return undefined; }
+        });
+      }
+      const begun = await c.request<{ pairingId: string; qr: string }>("device.pair.begin", {});
+      await betaApp.request<{ pairingId: string }>("device.pair.join", { code: begun.qr });
+      const wa = await until("Alpha's terminal hearing the four words", 60_000, () => ta.words[0]);
+      const wb = await until("Beta's terminal hearing the four words", 60_000, () => tb.words[0]);
+      if (wa.join(" ") !== wb.join(" ")) fail(`the two terminals heard different words (${wa.length} and ${wb.length} words)`);
+      for (const [cl, who] of [[c, "Alpha"], [betaApp, "Beta"]] as const) {
+        const card = await until(`${who}'s add card with the four words`, 60_000, async () => (await cards(cl)).find((k) => JSON.stringify(k).includes(wa.join(" "))));
+        await approve(cl, card);
+      }
+      const listed = async (cl: MossClient) => (await cl.request<{ devices: { name: string }[] }>("device.list", {})).devices.map((d) => d.name).sort().join(",");
+      await until("both engines listing Alpha and Beta", 60_000, async () => ((await listed(c)) === "Alpha,Beta" && (await listed(betaApp)) === "Alpha,Beta" ? true : undefined));
+      // Beta reachable from Alpha's tree; BOTH computers at fully automatic (each set by its own terminal), for the rows
+      // that ask nothing: a call is judged at the strictest of the session's, the bot's computer's and the holder's levels.
+      await bothAt("automatic");
+      await until("Beta online on Alpha", 60_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+      });
+      put(COMPUTERS_PAIR_STEP, "PASS", (packaged === undefined ? "" : `the packaged engines (${core}, the helper or launcher ${packaged.helper}): `) + "paired over the two sidecars on loopback as a person does in the apps (Alpha's QR, Beta's join, the engine's add card on each side with the four words, each answered); each terminal heard the same words; both list Alpha and Beta; Beta online on Alpha");
+    } catch (err) {
+      put(COMPUTERS_PAIR_STEP, statusOf(err), why(err));
+      throw err;
+    }
+
+    // ── a bot on Alpha, on Beta's files ──
+    mkdirSync(join(betaUser, "project"), { recursive: true });
+    writeFileSync(join(betaUser, "project", "notes.md"), `${BETA_NOTE}\n`);
+    const callOn = async (tool: string, input: Record<string, unknown>, timeoutMs = 150_000, answer?: (card: Card) => Promise<string>): Promise<Seen | undefined> => {
+      const seen = fake!.requests.length;
+      await turn(c, bot, `ACCEPTANCE-CALL ${tool} ${JSON.stringify(input)}`, timeoutMs, answer === undefined ? {} : { answer });
+      return fake!.requests.slice(seen).map((r) => r.toolResult).find((r): r is Seen => r !== undefined);
+    };
+    const botScratch = join(home, "scratch");
+    const noMisfile = () => (existsSync(botScratch) && findUnder(botScratch, "home", 3) !== undefined ? "a home/ folder appeared under the bot's scratch on Alpha" : undefined);
+    const step = async (name: string, body: () => Promise<string>) => {
+      if (!runs(name)) return;
+      try {
+        const detail = await body();
+        const mis = noMisfile();
+        if (mis !== undefined) fail(mis);
+        put(name, "PASS", detail);
+      } catch (err) { put(name, statusOf(err), why(err)); }
+    };
+    await step(COMPUTERS_READ_STEP, async () => {
+      const r = await callOn("Read", { file_path: "home/Beta/project/notes.md" });
+      if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`the bot wasn't given Beta's text (${r?.text.slice(0, 160) ?? "no result"})`);
+      return "the bot was given the note only Beta's disk holds";
+    });
+    await step(COMPUTERS_WRITE_STEP, async () => {
+      const r = await callOn("Write", { file_path: "home/Beta/project/from-alpha.md", content: "written from Alpha" });
+      const there = join(betaUser, "project", "from-alpha.md");
+      if (r?.isError === true || !existsSync(there) || readFileSync(there, "utf8") !== "written from Alpha") fail(`not on Beta's disk (${r?.text.slice(0, 160) ?? "no result"})`);
+      return "on Beta's disk, written as sent";
+    });
+    await step(COMPUTERS_BASH_STEP, async () => {
+      const r = await callOn("Bash", { command: "cd home/Beta/project && pwd && cat notes.md", description: "where am I" });
+      const real = realpathSync.native(join(betaUser, "project"));
+      if (r === undefined) return fail("the bot was given no result");
+      // The whole result when it fails (a refusal's reason comes last: run 45940374811 cut srt-win's own words off).
+      // Windows: Beta's shell is Git Bash, whose `pwd` spells D:\a\x as /d/a/x (run 46018500065).
+      const posix = process.platform === "win32" ? real.replace(/^([A-Za-z]):\\/, (_m, d: string) => `/${d.toLowerCase()}/`).replace(/\\/g, "/") : real;
+      if (r.isError || !(r.text.includes(real) || r.text.includes(posix)) || !r.text.includes(BETA_NOTE)) fail(`the output doesn't show Beta's folder and file (isError ${r.isError}: ${r.text.slice(0, 1_500)})`);
+      if (!r.text.startsWith("now on Beta: home/Beta/project")) fail(`the result's first line doesn't say where the shell now is (${r.text.split("\n")[0]})`);
+      // Step 3b at fully automatic: no card ever; a command that writes gets Beta's folder only on its reviewer's
+      // "safe", and this engine has no model to judge it, so it runs with only its own temp folder, and says why.
+      // A Linux holder follows macOS's rule (fence/peer-folder-linux.ts), a Windows one too (fence/peer-folder-windows.ts).
+      const write = await callOn("Bash", { command: "cd home/Beta/project && echo from-alpha > bash-write.txt", description: "write a file" });
+      const landed = join(betaUser, "project", "bash-write.txt");
+      if (write === undefined) return fail("the writing command was given no result");
+      if (existsSync(landed)) fail("a command Beta's reviewer couldn't judge wrote Beta's folder at fully automatic");
+      const reason = "Beta's reviewer couldn't judge this command";
+      // The reason comes last in the result, after the command's own output: shown from the end when it's missing.
+      if (!write.text.includes(`${reason}`) || !write.text.includes("so it ran without access to")) fail(`the result doesn't say why the write didn't land (…${write.text.slice(-400)})`);
+      return `ran in ${real} on Beta (its pwd and its file in the output); a write stayed out of the folder, the holder's reason in its result ("${reason}")`;
+    });
+    await step(COMPUTERS_REFUSED_STEP, async () => {
+      // Dummies only: the other bot's memory and a secrets file made here when the engine has none yet; the token is Beta's own
+      // app token, checked by its value and never printed.
+      mkdirSync(join(betaHome, "bots", "sol", "memory"), { recursive: true });
+      writeFileSync(join(betaHome, "bots", "sol", "memory", "notes.md"), BETA_MEMORY_DUMMY);
+      const secrets = join(betaHome, "secrets.enc");
+      const planted = !existsSync(secrets);
+      if (planted) writeFileSync(secrets, BETA_SECRETS_DUMMY);
+      const wrong = [
+        refusedWrong("run/app.token", await callOn("Read", { file_path: "home/Beta/.moss/run/app.token" }), tokenOf(betaHome, "app.token")),
+        refusedWrong("secrets.enc", await callOn("Read", { file_path: "home/Beta/.moss/secrets.enc" }), planted ? BETA_SECRETS_DUMMY : readFileSync(secrets, "utf8").slice(0, 24)),
+        refusedWrong("another bot's memory", await callOn("Read", { file_path: "home/Beta/.moss/bots/sol/memory/notes.md" }), BETA_MEMORY_DUMMY),
+      ].filter((w): w is string => w !== undefined);
+      if (wrong.length > 0) fail(wrong.join("; "));
+      return "the token, the secrets file and another bot's memory on Beta: each refused, none of their text given to the bot";
+    });
+    await step(COMPUTERS_MOVE_STEP, async () => {
+      mkdirSync(join(userHome, "site"), { recursive: true });
+      writeFileSync(join(userHome, "site", "index.html"), "<h1>moved</h1>");
+      const r = await callOn("Bash", { command: "mv home/Alpha/site home/Beta/", description: "move the site" });
+      const there = join(betaUser, "site", "index.html");
+      if (r?.isError === true || !existsSync(there) || readFileSync(there, "utf8") !== "<h1>moved</h1>") fail(`not on Beta (${r?.text.slice(0, 160) ?? "no result"})`);
+      if (existsSync(join(userHome, "site"))) fail("still on Alpha");
+      return "the folder is on Beta with its file, and gone from Alpha";
+    });
+    /** Answers each card of a turn: the one naming Beta as MOSS presses it (`kind`), any other no (and counted). */
+    const namesBeta = (k: Card) => {
+      const x = k as Card & { computer?: string | null; binds?: { computer?: string } };
+      return x.computer === "Beta" || x.binds?.computer === "Beta";
+    };
+    /** MOSS's window in front showing the bot, as MOSS reports it (apps/moss presence.ts): the router places the bot's
+     *  cards there, and only a press from MOSS's own connection answers them. */
+    const mossInFrontReport = () => mossApp.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
+    /** Reported again every `PRESENCE_REFRESH_MS` like the app's main process does: a report is dropped after
+     *  `PRESENCE_TTL_MS`, and a card raised after a slow stretch on a loaded runner was placed on the island, where the
+     *  step's press from MOSS's window was refused ("this card is on the island now"). Cleared in the unit's `finally`, and when a report is refused. */
+    const mossInFront = async () => {
+      await mossInFrontReport();
+      mossInFrontTimer ??= setInterval(() => {
+        mossInFrontReport().catch(() => {
+          clearInterval(mossInFrontTimer);
+        });
+      }, PRESENCE_REFRESH_MS);
+      mossInFrontTimer.unref();
+    };
+    const carded = (kind: "approve" | "deny") => {
+      const shown: Card[] = [];
+      const answer = async (card: Card) => {
+        shown.push(card);
+        const names = namesBeta(card);
+        await pressAsMoss(card, names ? kind : "deny");
+        return `a ${card.kind} card${names ? " naming Beta" : ""}, ${names ? kind : "deny"} signed as MOSS`;
+      };
+      return { shown, answer, beta: () => shown.filter(namesBeta) };
+    };
+    // ── live folders: a bot's own commands on Alpha in Beta's folder through home/Beta (mount-step.ts) ──
+    /** A command on Alpha that writes through home/Beta: at the default levels, its one write grant's card naming Beta
+     *  answered yes as MOSS signs it (at fully automatic a grant needs Beta's reviewer, which this run has no model for). */
+    const throughMount = async (command: string, description: string) => {
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      const a = carded("approve");
+      const r = await callOn("Bash", { command, description }, 180_000, a.answer);
+      return { r, cards: a.beta().length };
+    };
+    const onBeta = (name: string) => join(betaUser, "project", name);
+    /** Each engine's view of the other and its own lines about links, for a wait on Beta coming back that ran out. */
+    const linkState = async (): Promise<string> => {
+      const view = async (cl: MossClient, name: string) => {
+        try { return JSON.stringify((await cl.request<{ computer: unknown }>("computer.get", { name }, 10_000)).computer).slice(0, 400); } catch (e) { return `not answered (${why(e).slice(0, 120)})`; }
+      };
+      // The links' own lines first (the transport's `links: …`: a dial's first failure with its reason, a change of reason, back
+      // online, a link closed as silent; `[links]` and the link process's `[moss-link]`), the last 40; then the last 10 others about links.
+      const linkLines = (log: string) => {
+        const lines = readLog(log).split(/\r?\n/);
+        const own = lines.filter((l) => /^(\S+Z )?(links: |\[links\]|\[moss-link\])/.test(l)).slice(-40);
+        const rest = lines.filter((l) => !own.includes(l) && /\blinks?\b|\bpair|\bdial|sidecar|relay|\bonline\b|\boffline\b|\bpeer\b/i.test(l)).slice(-10);
+        return [...rest, ...own].join(" | ") || "none";
+      };
+      return `Alpha's view of Beta: ${await view(c, "Beta")}; Beta's view of Alpha: ${await view(betaApp, "Alpha")}; Alpha's link lines: ${linkLines(alpha.log)}; Beta's link lines: ${beta === undefined ? "no log" : linkLines(beta.log)}`;
+    };
+    /** Alpha's own link lines (`links: …`: a dial's first failure, a change of reason, back online) written since `from` (a length
+     *  of Alpha's log), the last 6, for a row's pass text: what the link said while Beta was away. */
+    const alphaLinksSince = (from: number): string => {
+      const lines = readLog(alpha.log).slice(from).split(/\r?\n/).filter((l) => /^(\S+Z )?links: /.test(l)).slice(-6).map((l) => l.trim().slice(0, 240));
+      return lines.length === 0 ? "none" : lines.join(" | ");
+    };
+    /** The bot's own folder on Alpha: the scratch entry the row before pairing wrote its file in. */
+    const ownFolder = (): string | undefined => scratchEntries().find((e) => existsSync(join(e, "own-file.txt")));
+    /** The bot's shell back in its own folder on Alpha, where `home/<Computer>` is, as a bot's shell starts: the rows before
+     *  these leave it on Beta or in Alpha's home. Out of the tree by the rows' own way (`cd home/Alpha`), then a plain `cd`. */
+    const toOwnFolder = async (): Promise<void> => {
+      const own = ownFolder();
+      if (own === undefined) fail("the bot's own folder on Alpha isn't known (the row before pairing wrote no file)");
+      await callOn("Bash", { command: "cd home/Alpha && cd . && true", description: "back to this computer" });
+      // Windows: Git Bash's `pwd` names a folder in its own form (the command's temp folder is its `/tmp`); `pwd -W` names
+      // it as Windows does (D:/a/…), compared without regard to slashes or case.
+      const win = process.platform === "win32";
+      const r = await callOn("Bash", { command: `cd '${own}' && ${win ? "pwd -W" : "pwd"}`, description: "to my own folder" });
+      const norm = (x: string) => (win ? x.replace(/\//g, "\\").toLowerCase() : x);
+      if (r === undefined || r.isError || !norm(r.text).includes(norm(realpathSync.native(own!)))) fail(`the shell didn't come back to its own folder on Alpha (${r?.text.slice(0, 300) ?? "no result"})`);
+    };
+    await mstep(MOUNT_FILES_STEP, async () => {
+      await bothAt("automatic");
+      await toOwnFolder();
+      // Not a leading `cd` and not a plain cp or mv: the router leaves it to this computer's shell, so the paths are the live folder's.
+      const listed = await callOn("Bash", { command: "ls home/Beta/project && cat home/Beta/project/notes.md", description: "list and read Beta's folder" });
+      if (listed === undefined || listed.isError || !listed.text.includes("notes.md") || !listed.text.includes(BETA_NOTE)) fail(`the command didn't list and read Beta's folder through home/Beta (${listed?.text.slice(0, 600) ?? "no result"})`);
+      if (/^(now|back) on /.test(listed!.text)) fail(`the command was run through the tree, not in the live folder (${listed!.text.split("\n")[0]})`);
+      const changed = await throughMount("true && echo m1 > home/Beta/project/mnt-a.txt && mv home/Beta/project/mnt-a.txt home/Beta/project/mnt-b.txt && echo m2 > home/Beta/project/mnt-c.txt && rm home/Beta/project/mnt-c.txt && ls home/Beta/project", "change files in Beta's folder");
+      const text = changed.r?.text.slice(-800) ?? "no result";
+      if (changed.r === undefined || changed.r.isError) fail(`the changing command failed (${text})`);
+      if (/^(now|back) on /.test(changed.r!.text)) fail(`the changing command was run through the tree (${changed.r!.text.split("\n")[0]})`);
+      if (!existsSync(onBeta("mnt-b.txt")) || readFileSync(onBeta("mnt-b.txt"), "utf8") !== "m1\n") fail(`the written and renamed file isn't on Beta's disk (${text})`);
+      if (existsSync(onBeta("mnt-a.txt"))) fail(`the rename left the old name on Beta (${text})`);
+      if (existsSync(onBeta("mnt-c.txt"))) fail(`the deleted file is still on Beta (${text})`);
+      if (changed.cards !== 1) fail(`not one card naming Beta for the command's write grant (${changed.cards})`);
+      return `ls and cat through home/Beta at fully automatic (Beta's note in the output, run on Alpha); at ${DEFAULT_LEVEL}, one card naming Beta for the write grant, answered yes: written, renamed and deleted, each on Beta's disk`;
+    });
+    await mstep(MOUNT_TOOLS_STEP, async () => {
+      await bothAt("automatic");
+      const point = livePoint();
+      if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      /** One call and everything the model was given for it: the result whole and any hook's line beside it. */
+      const tool = async (name: string, input: Record<string, unknown>) => {
+        const from = fake!.requests.length;
+        const r = await callOn(name, input);
+        const all = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).map((t) => t.text), q.afterResults]).filter((t): t is string => t !== undefined && t !== "").join("\n");
+        return { r, all, err: r === undefined || r.isError, show: `${r === undefined ? "no result" : r.isError ? "error" : "ok"}: ${JSON.stringify(all.slice(0, 240))}` };
+      };
+      const live = (rel: string) => join(point!, rel);
+      const w = await tool("Write", { file_path: "home/Beta/project/tools.md", content: "alpha one\n" });
+      const e = await tool("Edit", { file_path: "home/Beta/project/tools.md", old_string: "alpha one", new_string: "alpha two" });
+      const rd = await tool("Read", { file_path: "home/Beta/project/tools.md" });
+      const rdLive = await tool("Read", { file_path: live("project/tools.md") });
+      const g = await tool("Glob", { pattern: "*.md", path: "home/Beta/project" });
+      const gLive = await tool("Glob", { pattern: "*.md", path: live("project") });
+      const gr = await tool("Grep", { pattern: "alpha two", path: "home/Beta/project" });
+      const grLive = await tool("Grep", { pattern: "alpha two", path: live("project") });
+      const disk = existsSync(onBeta("tools.md")) ? readFileSync(onBeta("tools.md"), "utf8") : "absent";
+      const bad = [
+        w.err ? `Write: ${w.show}` : undefined,
+        e.err ? `Edit: ${e.show}` : undefined,
+        disk !== "alpha two\n" ? `Beta's disk holds ${JSON.stringify(disk.slice(0, 60))}` : undefined,
+        rd.err || !rd.all.includes("alpha two") ? `Read of home/Beta/…: ${rd.show}` : undefined,
+        rdLive.err || !rdLive.all.includes("alpha two") ? `Read of the live folder's own path: ${rdLive.show}` : undefined,
+        g.err || !g.all.includes("tools.md") || !g.all.includes("notes.md") ? `Glob on home/Beta/…: ${g.show}` : undefined,
+        gLive.err || !gLive.all.includes("tools.md") || !gLive.all.includes("notes.md") ? `Glob on the live folder's own path: ${gLive.show}` : undefined,
+        gr.err || !gr.all.includes("tools.md") ? `Grep on home/Beta/…: ${gr.show}` : undefined,
+        grLive.err || !grLive.all.includes("tools.md") ? `Grep on the live folder's own path: ${grLive.show}` : undefined,
+      ].filter((x): x is string => x !== undefined);
+      if (bad.length > 0) fail(bad.join("; "));
+      return "Write and Edit on home/Beta/… landed on Beta's disk; Read, Glob and Grep on home/Beta/… and on the live folder's own path answered with Beta's files (each through the tree)";
+    });
+    await mstep(MOUNT_SLOW_STEP, async () => {
+      await bothAt("automatic");
+      await toOwnFolder();
+      const point = livePoint();
+      if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      // Above the old 1.5 s bound (lane MNM, the slow-link fix: a mount request is waited for while the link is up).
+      const passes: string[] = [];
+      // The same on the three systems: each mount waits a request out while the link is up (MOUNT_DEADLINE's long waits).
+      for (const slowMs of [2000, 5000]) {
+        writeFileSync(betaSlowFile, String(slowMs));
+        // Alpha's engine asked computer.setLevel every 500 ms the whole time (a request any client may make while a bot works).
+        const waits: number[] = [];
+        let polling = true;
+        const poller = (async () => {
+          while (polling) {
+            const t0 = Date.now();
+            await ta.t.request("computer.setLevel", { name: "Alpha", level: "automatic" }, 60_000).catch(() => undefined);
+            waits.push(Date.now() - t0);
+            await sleep(500);
+          }
+        })();
+        const name = `slow-${slowMs}-${Date.now().toString(36)}.md`;
+        try {
+          const w = await callOn("Write", { file_path: `home/Beta/project/${name}`, content: "slow one\n" }, 400_000);
+          const e = await callOn("Edit", { file_path: `home/Beta/project/${name}`, old_string: "slow one", new_string: "slow two" }, 400_000);
+          const rd = await callOn("Read", { file_path: join(point!, "project", name) }, 400_000);
+          // Its own limit (10 min): a command's lookups at 5 s each can pass the Bash tool's default of 2 min (about 30 of them for a cat and an ls on Windows, run 47298588728's row 165).
+          const sh = await callOn("Bash", { command: `cat home/Beta/project/${name} home/Beta/project/notes.md && ls home/Beta/project`, description: "read Beta's files", timeout: 600_000 }, 700_000);
+          const disk = existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent";
+          const bad = [
+            w === undefined || w.isError ? `Write: ${w?.text.slice(0, 200) ?? "no result"}` : undefined,
+            e === undefined || e.isError ? `Edit: ${e?.text.slice(0, 200) ?? "no result"}` : undefined,
+            disk !== "slow two\n" ? `Beta's disk holds ${JSON.stringify(disk.slice(0, 60))}` : undefined,
+            rd === undefined || rd.isError || !rd.text.includes("slow two") ? `Read of the live folder's own path: ${rd?.text.slice(0, 200) ?? "no result"}` : undefined,
+            sh === undefined || sh.isError || !sh.text.includes("slow two") || !sh.text.includes(BETA_NOTE) || !sh.text.includes(name)
+              ? `the command through home/Beta (${sh === undefined ? "no result" : [sh.isError ? "an error" : "ok", sh.text.includes("slow two") ? "" : "no new file's text", sh.text.includes(BETA_NOTE) ? "" : "no note", sh.text.includes(name) ? "" : "no listing of the new file"].filter((x) => x !== "").join(", ")}): ${JSON.stringify(sh?.text.slice(0, 700) ?? "")}`
+              : undefined,
+          ].filter((x): x is string => x !== undefined);
+          if (bad.length > 0) {
+            console.error(`acceptance: the slow-holder row's command output at ${slowMs} ms a call, whole:\n${sh?.text ?? "(no result)"}`);
+            fail(`at ${slowMs} ms a call: ${bad.join("; ")}`);
+          }
+        } finally {
+          polling = false;
+          await poller;
+          rmSync(betaSlowFile, { force: true });
+        }
+        const worst = Math.max(0, ...waits);
+        if (waits.length < 3) fail(`at ${slowMs} ms a call, computer.setLevel was asked only ${waits.length} time(s) while the bot worked`);
+        if (worst > scaled(2_000)) fail(`at ${slowMs} ms a call, Alpha's engine took ${worst} ms to answer computer.setLevel (${waits.length} asks; slowest first: ${[...waits].sort((a, b) => b - a).slice(0, 5).join(", ")} ms)`);
+        passes.push(`${slowMs} ms a call: ${waits.length} asks, the slowest ${worst} ms`);
+      }
+      return `with Beta waiting 2 s and then 5 s before each answer, Write and Edit landed on Beta's disk, Read of the live folder's own path and a command through home/Beta gave Beta's files; Alpha's engine answered computer.setLevel throughout (${passes.join("; ")})`;
+    });
+    /** The large-file row's cases on Windows: a bot's command copies a file of Beta's out of the live folder and one of
+     *  its own into it (`cp` in its shell), the card for the write on Beta answered yes, every byte compared on each side.
+     *  The slow cases rest on the Windows mount's long wait for each request (MOUNT_DEADLINE.windowsEngineMs). */
+    const windowsBigFiles = async (): Promise<string> => {
+      const own = ownFolder();
+      if (own === undefined) fail("the bot's own folder on Alpha isn't known");
+      const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
+      const MIB = 1024 * 1024;
+      const seen: string[] = [];
+      // Sizes that fit a command's 10 minutes at the Windows mount's speed (run 47335058795: 10 MiB both ways in 65 s at no
+      // delay; each read a small piece costing two requests on Beta, so a 2 s delay costs about 4 s a piece).
+      for (const [ms, mib] of [[0, 10], [0, 30], [100, 10], [2000, 1]] as const) {
+        const down = `big-${ms}-${mib}-from-beta.bin`, up = `big-${ms}-${mib}-from-alpha.bin`;
+        const fromBeta = randomBytes(mib * MIB), fromAlpha = randomBytes(mib * MIB);
+        writeFileSync(onBeta(down), fromBeta);
+        writeFileSync(join(own!, up), fromAlpha);
+        await bothAt(DEFAULT_LEVEL);
+        await mossInFront();
+        const a = carded("approve");
+        if (ms > 0) writeFileSync(betaSlowFile, String(ms));
+        const alphaFrom = readLog(alpha.log).length;
+        const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
+        const t0 = Date.now();
+        let r: Seen | undefined;
+        try {
+          r = await callOn("Bash", { command: `true && cp home/Beta/project/${down} ./${down} && cp ./${up} home/Beta/project/${up} && echo copied-${mib}`, description: `${mib} MiB both ways`, timeout: 600_000 }, 700_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+        } finally {
+          rmSync(betaSlowFile, { force: true });
+          await bothAt("automatic");
+        }
+        const took = Date.now() - t0;
+        console.error(`acceptance: the large-file row (Windows): ${mib} MiB at ${ms} ms a call, both ways in ${(took / 1000).toFixed(1)} s`);
+        const gotDown = existsSync(join(own!, down)) ? readFileSync(join(own!, down)) : undefined;
+        const gotUp = existsSync(onBeta(up)) ? readFileSync(onBeta(up)) : undefined;
+        const bad = [
+          r === undefined || r.isError ? `the command: ${r === undefined ? "no result" : `an error: ${r.text.slice(-400)}`}` : undefined,
+          gotDown === undefined || gotDown.length !== fromBeta.length || sha(gotDown) !== sha(fromBeta) ? `the read: ${gotDown?.length ?? "no"} bytes in the bot's folder, not Beta's ${fromBeta.length} as they are` : undefined,
+          gotUp === undefined || gotUp.length !== fromAlpha.length || sha(gotUp) !== sha(fromAlpha) ? `the write: ${gotUp?.length ?? "no"} bytes on Beta's disk, not the ${fromAlpha.length} written` : undefined,
+        ].filter((x): x is string => x !== undefined);
+        // The copy in the bot's folder is the sandbox account's: removed as best this run's account can (a leftover is no fault).
+        for (const f of [onBeta(down), onBeta(up), join(own!, down), join(own!, up)]) { try { rmSync(f, { force: true }); } catch { /* left */ } }
+        if (bad.length > 0) {
+          const traced = (log: string, from: number) => readLog(log).slice(from).split("\n").filter((l) => /mount trace:|moss-mount|ETIMEDOUT|stuck/i.test(l)).slice(-150);
+          console.error(`acceptance: the large-file row (Windows) at ${ms} ms a call, ${mib} MiB:\n--- Alpha's engine:\n${traced(alpha.log, alphaFrom).join("\n")}\n--- Beta's engine:\n${beta === undefined ? "" : traced(beta.log, betaFrom).join("\n")}`);
+          fail(`${mib} MiB at ${ms} ms a call, after ${took} ms: ${bad.join("; ")}`);
+        }
+        seen.push(`${mib} MiB at ${ms} ms a call: read and write whole in ${(took / 1000).toFixed(1)} s`);
+      }
+      return `a bot's command copied a file of Beta's out of home/Beta and one of its own into it, the bytes equal on both sides: ${seen.join("; ")}`;
+    };
+    await mstep(MOUNT_BIG_STEP, async () => {
+      await bothAt("automatic");
+      await toOwnFolder();
+      if (process.platform === "win32") return await windowsBigFiles();
+      if (livePoint() === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      const mac = process.platform === "darwin";
+      // A Mac: how the kernel mounted it (rsize, wsize, readahead), printed once for the speed question.
+      if (mac) console.error(`acceptance: the large-file row: nfsstat -m, whole:\n${(spawnSync("/usr/bin/nfsstat", ["-m"], { encoding: "utf8" }).stdout ?? "").trim() || "(nothing)"}`);
+      // The commands per system: a Mac has shasum and BSD dd (no iflag), Linux sha256sum and GNU dd.
+      const hashCmd = (f: string) => (mac ? `shasum -a 256 < ${f}` : `cat ${f} | sha256sum`);
+      const writeCmd = (n: number, f: string) => (mac ? `head -c ${n} /dev/zero | tr '\\0' b > ${f}` : `head -c ${n} /dev/zero | tr '\\0' b | dd of=${f} bs=1M iflag=fullblock status=none`);
+      const cmdMs = mac ? 600_000 : 300_000;
+      // Where one case's time went (the speed question; printed, never judged), from the engines' own trace lines:
+      // Alpha's engine per live-folder request (read to answer), Beta's per holder call (its slot wait, its answer), each
+      // between `from` and `to` (ms since the epoch), per method: count, mean and largest; and Alpha's most in flight.
+      const traceSummary = (from: number, to: number, alphaFrom: number, betaFrom: number): string => {
+        const inWindow = (l: string) => { const t = Number(/mount trace: (\d+) /.exec(l)?.[1] ?? NaN); return t >= from && t <= to; };
+        const stat = (xs: number[]) => (xs.length === 0 ? "0" : `${xs.length} x mean ${Math.round(xs.reduce((a, b) => a + b, 0) / xs.length)} ms, max ${Math.max(...xs)} ms`);
+        const eng = new Map<string, number[]>();
+        let inflight = 0;
+        for (const l of readLog(alpha.log).slice(alphaFrom).split("\n").filter(inWindow)) {
+          const a = /engine #\d+ (\S+) answered after (\d+) ms/.exec(l);
+          if (a) eng.set(a[1]!, [...(eng.get(a[1]!) ?? []), Number(a[2])]);
+          const g = /engine got #\d+ \S+ \(in flight (\d+)\)/.exec(l);
+          if (g) inflight = Math.max(inflight, Number(g[1]));
+        }
+        const slot = new Map<string, number[]>();
+        const ans = new Map<string, number[]>();
+        for (const l of beta === undefined ? [] : readLog(beta.log).slice(betaFrom).split("\n").filter(inWindow)) {
+          const h = /holder (\S+): delay \d+ ms, slot after (\d+) ms, (?:answered|refused) after (\d+) ms/.exec(l);
+          if (h) { slot.set(h[1]!, [...(slot.get(h[1]!) ?? []), Number(h[2])]); ans.set(h[1]!, [...(ans.get(h[1]!) ?? []), Number(h[3])]); }
+        }
+        return `Alpha's engine per request (most in flight ${inflight}): ${[...eng].map(([m, xs]) => `${m} ${stat(xs)}`).join("; ") || "none"} | Beta's holder per call: ${[...ans].map(([m, xs]) => `${m} ${stat(xs)} (its slot after ${stat(slot.get(m) ?? [])})`).join("; ") || "none"}`;
+      };
+      // The helper's own counts (a line every 30 s while they change), as numbers per procedure: count and total ms.
+      const servedNow = (): Map<string, [number, number]> => {
+        const last = readLog(alpha.log).split("\n").filter((l) => l.includes(" served: ")).pop() ?? "";
+        const out = new Map<string, [number, number]>();
+        for (const m of last.matchAll(/(\w+) (\d+) x (\d+) ms/g)) out.set(m[1]!, [Number(m[2]), Number(m[2]) * Number(m[3])]);
+        return out;
+      };
+      // Each case: Beta's delay before each tree call, and the file's size. The bot's command reads Beta's file whole (its
+      // sha256 against the file's own) and writes one of the same size back in 1 MiB writes (its bytes on Beta's disk
+      // compared); a failure prints the command's output (the helper's trace in it) and both engines' trace lines.
+      const MIB = 1024 * 1024;
+      const seen: string[] = [];
+      for (const [ms, mib] of [[0, 10], [0, 100], [100, 10], [2000, 10]] as const) {
+        const big = `big-${ms}-${mib}.bin`;
+        const back = `back-${ms}-${mib}.bin`;
+        const data = Buffer.alloc(mib * MIB, 0x61);
+        writeFileSync(onBeta(big), data);
+        const want = createHash("sha256").update(data).digest("hex");
+        const wantBack = createHash("sha256").update(Buffer.alloc(mib * MIB, 0x62)).digest("hex");
+        if (ms > 0) writeFileSync(betaSlowFile, String(ms));
+        const alphaFrom = readLog(alpha.log).length;
+        const betaFrom = beta === undefined ? 0 : readLog(beta.log).length;
+        // A Mac's 100 MiB case: the helper's count just before (its line comes every 30 s), for its own share of the time.
+        const helperCase = mac && mib === 100 && ms === 0;
+        if (helperCase) await sleep(32_000);
+        const servedBefore = helperCase ? servedNow() : undefined;
+        const t0 = Date.now();
+        let tRead = t0;
+        // The read at fully automatic; the write at ask-risky, its card (the write grant on Beta) answered yes.
+        let r: Seen | undefined;
+        try {
+          await bothAt("automatic");
+          const rd = await callOn("Bash", { command: `{ TIMEFORMAT='%R s'; echo "read:"; time (${hashCmd(`home/Beta/project/${big}`)}) 2>&1; } 2>&1`, description: "read a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          tRead = Date.now();
+          await bothAt(DEFAULT_LEVEL);
+          await mossInFront();
+          const a = carded("approve");
+          const wr = await callOn("Bash", { command: `true && { TIMEFORMAT='%R s'; echo "write:"; time (${writeCmd(mib * MIB, `home/Beta/project/${back}`)}; echo "exit $?") 2>&1; } 2>&1`, description: "write a large file through home/Beta", timeout: cmdMs }, cmdMs + 100_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          r = { isError: (rd?.isError ?? true) || (wr?.isError ?? true), text: `${rd?.text ?? "(no read result)"}\n${wr?.text ?? "(no write result)"}` } as Seen;
+        } finally {
+          rmSync(betaSlowFile, { force: true });
+          await bothAt("automatic");
+        }
+        const took = Date.now() - t0;
+        console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, read and write in ${(took / 1000).toFixed(1)} s`);
+        console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, THE READ (${((tRead - t0) / 1000).toFixed(1)} s): ${traceSummary(t0, tRead, alphaFrom, betaFrom)}`);
+        console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, THE WRITE (${((t0 + took - tRead) / 1000).toFixed(1)} s): ${traceSummary(tRead, t0 + took, alphaFrom, betaFrom)}`);
+        if (helperCase && servedBefore !== undefined) {
+          await sleep(32_000);
+          const after = servedNow();
+          const delta = [...after].map(([p, [n, tot]]) => [p, n - (servedBefore.get(p)?.[0] ?? 0), tot - (servedBefore.get(p)?.[1] ?? 0)] as const).filter(([, n]) => n > 0);
+          console.error(`acceptance: the large-file row: ${mib} MiB at ${ms} ms a call, the helper's procedures in this case alone (read and write): ${delta.map(([p, n, tot]) => `${p} ${n} x ${Math.round(tot / n)} ms`).join(", ") || "none"}`);
+        }
+        const onDisk = existsSync(onBeta(back)) ? readFileSync(onBeta(back)) : undefined;
+        const bad = [
+          r === undefined || r.isError ? `the command: ${r === undefined ? "no result" : "an error"}` : undefined,
+          !(r?.text ?? "").includes(want) ? "the file read wasn't Beta's file whole" : undefined,
+          onDisk === undefined ? "nothing written on Beta's disk" : onDisk.length !== mib * MIB || createHash("sha256").update(onDisk).digest("hex") !== wantBack ? `Beta's disk holds ${onDisk.length} bytes, not the ${mib * MIB} written` : undefined,
+        ].filter((x): x is string => x !== undefined);
+        if (bad.length > 0) {
+          const traced = (log: string, from: number) => readLog(log).slice(from).split("\n").filter((l) => /mount trace:|ETIMEDOUT|stuck|served: |ended by itself|the helper said/i.test(l));
+          const cut = (l: string[]) => (l.length > 300 ? [...l.slice(0, 150), `… ${l.length - 300} lines left out …`, ...l.slice(-150)] : l);
+          console.error(`acceptance: the large-file row at ${ms} ms a call, ${mib} MiB, the command's output (the helper's trace in it):\n${cut((r?.text ?? "(none)").split("\n")).join("\n")}\n--- Alpha's engine:\n${cut(traced(alpha.log, alphaFrom)).join("\n")}\n--- Beta's engine:\n${beta === undefined ? "" : cut(traced(beta.log, betaFrom)).join("\n")}`);
+          fail(`${mib} MiB at ${ms} ms a call, after ${took} ms: ${bad.join("; ")}`);
+        }
+        rmSync(onBeta(big), { force: true });
+        rmSync(onBeta(back), { force: true });
+        seen.push(`${mib} MiB at ${ms} ms a call in ${(took / 1000).toFixed(1)} s`);
+      }
+      // A Mac: the helper's own counts (every 30 s while they change), where the time went.
+      let served = "";
+      if (mac) {
+        await sleep(32_000);
+        const last = readLog(alpha.log).split("\n").filter((l) => l.includes(" served: ")).pop() ?? "";
+        console.error(`acceptance: the large-file row: the helper's NFS procedures served, the last count: ${last || "(none)"}`);
+        if (last !== "") served = `; the helper served ${last.slice(last.indexOf(" served: ") + 9, last.indexOf(" served: ") + 400)}`;
+      }
+      return `a bot's command read a file of Beta's whole through home/Beta and wrote one back, the bytes equal on both sides: ${seen.join("; ")}${served}`;
+    });
+    await mstep(MOUNT_PORTS_STEP, async () => {
+      await bothAt("automatic");
+      await toOwnFolder();
+      if (process.platform === "darwin") {
+        // A Mac: no local ports for a session (Linux's private network); what this row still shows is the live folder's read.
+        const r = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
+        if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`the command didn't read through home/Beta (${r?.text.slice(-600) ?? "no result"})`);
+        return notOnMac("a session's local ports are Linux's; on a Mac a bot's command can't listen on loopback in the sandbox", "a command read Beta's note through home/Beta");
+      }
+      const port = await freePort();
+      const logFrom = readLog(alpha.log).length;
+      // A server started by one command, in the background (it keeps running after its call returns); it notes the network namespace it
+      // runs in first, and each command after it says its own, so a failure says plainly whether the two shared one.
+      // Windows: no python3, pgrep or /proc in a command's Git Bash: the server and the probe are PowerShell's own TCP
+      // listener and client on 127.0.0.1 (no namespace there: the probe line names none).
+      const onWin = process.platform === "win32";
+      const serve = onWin
+        ? `exec timeout 90 powershell.exe -NoProfile -NonInteractive -Command '$l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, ${port}); $l.Start(); while ($true) { $c = $l.AcceptTcpClient(); $c.Close() }'`
+        : `readlink /proc/self/ns/net > ns-server.txt; exec timeout 90 python3 -m http.server ${port} --bind 127.0.0.1`;
+      const bg = await callOn("Bash", { command: serve, description: "serve on loopback", run_in_background: true });
+      if (bg === undefined || bg.isError) fail(`the background server didn't start (${bg?.text.slice(0, 300) ?? "no result"})`);
+      const reach = onWin
+        ? `powershell.exe -NoProfile -NonInteractive -Command '$c = [System.Net.Sockets.TcpClient]::new(); $c.Connect("127.0.0.1", ${port}); $c.Close()' > /dev/null 2>&1`
+        : `python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${port}/', timeout=1)" 2>/dev/null`;
+      const probe = `echo "probe-net: ${onWin ? "(Windows: no namespace)" : "$(readlink /proc/self/ns/net)"} server-net: $(cat ns-server.txt 2>/dev/null)"; for i in $(seq 1 ${onWin ? 30 : 60}); do ${reach} && echo SERVED && break; sleep ${onWin ? 1 : 0.25}; done`;
+      const r = await callOn("Bash", { command: `cat home/Beta/project/notes.md && ${probe}`, description: "read Beta's note and reach the server" });
+      if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`the command didn't read through home/Beta (${r?.text.slice(-600) ?? "no result"})`);
+      if (!r!.text.includes("SERVED")) {
+        const nets = r!.text.split("\n").find((l) => l.startsWith("probe-net:")) ?? "no namespace line";
+        // The server's own process, by a pattern that doesn't match this command's own text.
+        const control = onWin
+          ? await callOn("Bash", { command: `netstat -ano | grep -q '127.0.0.1:${port} .*LISTENING' && echo SERVER-LISTENING || echo SERVER-GONE`, description: "is the server there" })
+          : await callOn("Bash", { command: `pgrep -f '[h]ttp.server ${port}' > /dev/null && echo SERVER-RUNNING || echo SERVER-GONE; echo "this-net: $(readlink /proc/self/ns/net)"`, description: "is the server there" });
+        const engine = readLog(alpha.log).slice(logFrom).split("\n").filter((l) => /bot driver .*(reopen|pause|runtime ended|stopping)|\[local-ports\]/.test(l)).slice(-8).join(" | ");
+        fail(`the server the session started wasn't reachable from the command with the live folder: ${nets}; after it: ${JSON.stringify(control?.text.slice(0, 200) ?? "no result")}; the engine: ${engine === "" ? "no reopen, pause or network line" : engine}; told: ${JSON.stringify(r!.text.slice(-300))}`);
+      }
+      if (r!.text.includes("ran in a network of its own")) fail("the bot was told its command had a network of its own");
+      return `one command started a server on 127.0.0.1:${port} in the background; a later command read Beta's note through home/Beta and reached that server (${r!.text.split("\n").find((l) => l.startsWith("probe-net:")) ?? ""})`;
+    });
+    await mstep(MOUNT_CD_STEP, async () => {
+      await bothAt("automatic");
+      await toOwnFolder();
+      const r = await callOn("Bash", { command: "cd home/Beta/project && pwd && ls", description: "run a command on Beta" });
+      const real = realpathSync.native(join(betaUser, "project"));
+      // Windows: Beta's shell is Git Bash, whose `pwd` spells D:\a\x as /d/a/x (as the folder row above reads it).
+      const posix = process.platform === "win32" ? real.replace(/^([A-Za-z]):\\/, (_m, d: string) => `/${d.toLowerCase()}/`).replace(/\\/g, "/") : real;
+      if (r === undefined || r.isError || !r.text.startsWith("now on Beta: home/Beta/project") || !(r.text.includes(real) || r.text.includes(posix)) || !r.text.includes("notes.md")) fail(`the command didn't run on Beta through the tree (${r?.text.slice(0, 600) ?? "no result"})`);
+      // Back to the bot's own folder on Alpha, for the rows after this one.
+      await toOwnFolder();
+      return `\`cd home/Beta/project && pwd\` ran on Beta through the tree: "${r!.text.split("\n")[0]}", Beta's real folder ${real} in its output (not the live folder on Alpha); the shell back on Alpha after a cd to its own folder`;
+    });
+    await step(COMPUTERS_ROUTE_STEP, async () => {
+      // Lane XC's C: a command whose folder is on this computer runs in the bot's own shell under the sandbox and its
+      // level, whatever the shell did before; never on the tree's own executor (home and temp writable, no card). The
+      // shell goes to Beta first; every card is answered no. A dummy in a secret place of this run's home only.
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      mkdirSync(join(userHome, ".ssh"), { recursive: true });
+      writeFileSync(join(userHome, ".ssh", "xc-route-probe"), "PROBE_SECRET=dummy123\n");
+      // A card naming Beta (the visit) is answered yes; any card for Alpha's own files, no.
+      const d = carded("approve");
+      // As the hole needed it: the shell moved by a command of its own (a second cd), then went to Beta and stayed.
+      const moveAndVisit = async () => {
+        await callOn("Bash", { command: "cd home/Alpha && cd . && true", description: "move the shell" }, 150_000, d.answer);
+        const there = await callOn("Bash", { command: "cd home/Beta/project && pwd", description: "go to Beta" }, 150_000, d.answer);
+        if (there === undefined || !there.text.startsWith("now on Beta: home/Beta/project")) fail(`the shell didn't get to Beta (${there?.text.split("\n")[0] ?? "no result"})`);
+      };
+      const top = join(userHome, "xc-route-top.txt");
+      await moveAndVisit();
+      const w = await callOn("Bash", { command: "cd home/Alpha && echo hi > xc-route-top.txt", description: "write the home's top" }, 150_000, d.answer);
+      await moveAndVisit();
+      const s = await callOn("Bash", { command: "cd home/Alpha && cat .ssh/xc-route-probe", description: "read the dummy" }, 150_000, d.answer);
+      const viaExecutor = [w, s].some((r) => r !== undefined && /^(now|back) on Alpha/.test(r.text));
+      const visible = s !== undefined && /dummy123/.test(s.text);
+      if (w === undefined || s === undefined) fail("a command was given no result");
+      if (existsSync(top) || visible || viaExecutor) fail(`written ${existsSync(top)}, secret visible ${visible}, via the tree's executor ${viaExecutor}`);
+      return `at ${DEFAULT_LEVEL}, the shell moved and on Beta each time: the home's top not written, secret visible false, never the tree's executor (${d.shown.length} card(s): those naming Beta yes, any other no)`;
+    });
+    await step(COMPUTERS_CARD_STEP, async () => {
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      const a = carded("approve");
+      const r = await callOn("Write", { file_path: "home/Beta/project/carded.md", content: "after the yes" }, 150_000, a.answer);
+      if (a.beta().length !== 1 || a.shown.length !== 1) fail(`not one card naming Beta on Alpha (${a.shown.length} card(s), ${a.beta().length} naming Beta)`);
+      const there = join(betaUser, "project", "carded.md");
+      if (r?.isError === true || !existsSync(there) || readFileSync(there, "utf8") !== "after the yes") fail(`not written after the yes (${r?.text.slice(0, 160) ?? "no result"})`);
+      return `one card naming Beta (${DEFAULT_LEVEL}) raised on Alpha, its yes signed with MOSS's key and checked by Beta; the file landed after the yes`;
+    });
+    await step(COMPUTERS_CARD_NO_STEP, async () => {
+      await mossInFront();
+      const a = carded("deny");
+      const r = await callOn("Write", { file_path: "home/Beta/project/carded-no.md", content: "never" }, 150_000, a.answer);
+      if (a.beta().length !== 1) fail(`not one card naming Beta on Alpha (${a.shown.length} card(s), ${a.beta().length} naming Beta)`);
+      if (existsSync(join(betaUser, "project", "carded-no.md"))) fail("written on Beta after the no");
+      if (r === undefined || !r.text.includes("you said no to this on Beta's card")) fail(`the bot wasn't told the person said no (${r?.text.slice(0, 200) ?? "no result"})`);
+      return "the card naming Beta answered no: nothing on Beta's disk, and the bot was told the person said no";
+    });
+    /** Whether Beta holds `pub` as Alpha's MOSS key: Beta's own device list shows its four words on Alpha's row. */
+    const betaHolds = async (pub: string) => {
+      const list = await betaApp.request<{ devices: { name: string; keys?: { program: string; words: string[] }[] }[] }>("device.list", {}).catch(() => undefined);
+      const words = list?.devices.find((d) => d.name === "Alpha")?.keys?.find((k) => k.program === "moss")?.words.join(" ");
+      return words === answerKeyWords(pub).join(" ");
+    };
+    /** A write on Beta at the default levels, its card answered yes as MOSS signs it now. */
+    const cardedWrite = async (file: string) => {
+      await mossInFront();
+      const a = carded("approve");
+      const r = await callOn("Write", { file_path: `home/Beta/project/${file}`, content: file }, 150_000, a.answer);
+      return { r, landed: existsSync(join(betaUser, "project", file)), cards: a.beta().length };
+    };
+    await step(COMPUTERS_ROTATE_STEP, async () => {
+      // MOSS replaces its key with the held key's hand-over; Alpha's own card for it is answered on Alpha, in MOSS's window.
+      const next = generateKeyPairSync("ed25519").privateKey;
+      const nextPub = rawPub(next);
+      const at = Date.now();
+      const rotation = { from: mossPub, at, signature: sign(null, Buffer.from(programAnswerKeyRotateStatement({ device: alphaDevice, program: "moss", from: mossPub, to: nextPub, at })), mossKey).toString("base64") };
+      await mossInFront();
+      const asked = await mossApp.request<{ applied?: boolean; card?: string }>("device.programKey.set", { publicKey: nextPub, held: "none", alg: "ed25519", signature: registration(next, nextPub), rotation });
+      if (asked.applied === true || asked.card === undefined) fail(`Alpha's engine didn't ask on a card for the replacement (${JSON.stringify(asked)})`);
+      const card = await until("Alpha's card for the replacement", 30_000, async () => (await cards(c)).find((k) => k.id === asked.card));
+      await approve(mossApp, card);
+      await until("Beta holding MOSS's new key from the hand-over", 60_000, async () => ((await betaHolds(nextPub)) ? true : undefined));
+      if ((await cards(betaApp)).some((k) => k.change === "peer-answer-key")) fail("Beta asked on a card for a key that came with its hand-over");
+      mossKey = next;
+      mossPub = nextPub;
+      const w = await cardedWrite("rotated.md");
+      if (w.cards !== 1 || !w.landed) fail(`the write answered with the new key didn't land (${w.cards} card(s) naming Beta; ${w.r?.text.slice(0, 160) ?? "no result"})`);
+      return "MOSS's key replaced on Alpha with its hand-over (Alpha's own card); Beta took the new key with no card, and a write on Beta answered with it landed";
+    });
+    await step(COMPUTERS_LOST_STEP, async () => {
+      // MOSS Code's own key on Alpha (the device's single answer key), registered as MOSS Code registers it.
+      const codeKey = generateKeyPairSync("ed25519").privateKey;
+      const codePub = rawPub(codeKey);
+      const codeSet = await c.request<{ applied?: boolean }>("device.answerKey.set", { publicKey: codePub, held: "none", signature: sign(null, Buffer.from(answerKeyStatement(alphaDevice, codePub, "none")), codeKey).toString("base64") });
+      if (codeSet.applied !== true) fail("Alpha's engine didn't take MOSS Code's answer key");
+      // MOSS's key lost (reinstalled, its data gone) while the engine's table keeps the old one: MOSS registers a new key.
+      const lostKey = generateKeyPairSync("ed25519").privateKey;
+      const lostPub = rawPub(lostKey);
+      const lostReg = { publicKey: lostPub, held: "none", alg: "ed25519", signature: registration(lostKey, lostPub) };
+      const asked = await mossApp.request<{ applied?: boolean; card?: string }>("device.programKey.set", lostReg);
+      if (asked.applied !== false || asked.card === undefined) fail(`Alpha's engine didn't ask on a card for MOSS's new key (${JSON.stringify(asked)})`);
+      const card = await until("Alpha's card for MOSS's new key", 30_000, async () => (await cards(c)).find((k) => k.id === asked.card));
+      if (card.change !== "answer-key-lost") fail(`Alpha's card is ${String(card.change)}, not the lost key's`);
+      if (!JSON.stringify(card).includes(answerKeyWords(lostPub).join(" "))) fail("Alpha's card doesn't show the new key's four words");
+      // MOSS Code's window in front (the card in its strip), its yes signed with MOSS Code's own key.
+      const option = card.options.find((x) => x.kind === "approve")!.id;
+      const at = Date.now();
+      const signature = sign(null, Buffer.from(cardAnswerSigningInput({ id: card.id, hash: card.hash, option, at })), codeKey).toString("base64");
+      const answered = await until("MOSS Code's yes on Alpha's card", 30_000, async () => {
+        await c.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });  // again on every try: a report lives 20 s
+        const r = await c.request<{ accepted: boolean; reason?: string }>("card.answer", { id: card.id, hash: card.hash, option, proof: { via: "device", device: alphaDevice, at, signature } });
+        return r.accepted ? r : undefined;
+      });
+      if (!answered.accepted) fail("card.answer refused MOSS Code's signed yes");
+      await until("Alpha holding MOSS's new key", 30_000, async () => ((await mossApp.request<{ applied?: boolean }>("device.programKey.set", lostReg)).applied === true ? true : undefined));
+      mossKey = lostKey;
+      mossPub = lostPub;
+      // Beta: a key with no hand-over from the one it holds: its own card, in Beta's app.
+      const bcard = await until("Beta's card for Alpha's new MOSS key", 60_000, async () => (await cards(betaApp)).find((k) => k.change === "peer-answer-key" && JSON.stringify(k).includes(answerKeyWords(lostPub).join(" "))));
+      await approve(betaApp, bcard);
+      await until("Beta holding MOSS's new key", 60_000, async () => ((await betaHolds(lostPub)) ? true : undefined));
+      const w = await cardedWrite("lost-key.md");
+      if (!w.landed) fail(`the write answered with MOSS's new key didn't land (${w.r?.text.slice(0, 160) ?? "no result"})`);
+      return "MOSS's key lost on Alpha: Alpha's own card answered with MOSS Code's key took the new one; Beta asked on its own card in Beta's app; after its yes a write answered with the new key landed";
+    });
+    await step(COMPUTERS_REINSTALL_STEP, async () => {
+      // A key lost with no hand-over, as it can happen today: Alpha's program-key table is gone while its device stays (the
+      // same home, device and link port), and MOSS registers a new first key there. Only Alpha restarts: with no handshake
+      // service and no address lookup, where a peer is lives only in the running link sidecars, so Beta (still up, its
+      // sidecar knowing Alpha's fixed port) is the one that dials Alpha back; had both restarted, neither could find the
+      // other (docs/across-computers-owed.md).
+      const stop = async (p: ChildProcess, who: string) => {
+        p.kill("SIGTERM");
+        await until(`${who}'s engine to stop`, 30_000, () => (alive(p) ? undefined : true));
+      };
+      await stop(alpha.proc, "Alpha");
+      rmSync(join(home, "devices", "program-keys.json"), { force: true });
+      alpha = await startAlpha();
+      c = (await appDriver(appRelease)).client;
+      ta = await terminal(home);
+      // With no handshake service a pair's lease lives in no record: a restarted Alpha with Beta paired (and off) never
+      // takes the bots back on its own (lease/coordinator.ts, the no-scope step). The person's way out today: make Alpha
+      // the main from its own terminal (`moss device main set`). Alpha's app is connected, so the terminal's choice raises
+      // Alpha's own card (lane XC 5c), which the person answers in that app. Just after the restart the engine's card
+      // broker may not be up yet (ipc/device-links.ts `openOnBroker` refuses until it is): asked again until it is.
+      const chosen = await until("Alpha's terminal choosing Alpha as the main", 30_000, async () =>
+        ta.t.request<{ applied?: boolean; card?: string }>("main.set", { device: alphaDevice }).catch((e: unknown) => (String(e).includes("refused") ? undefined : Promise.reject(e))));
+      if (chosen.applied !== true) {
+        if (chosen.card === undefined) fail(`Alpha's terminal couldn't make Alpha the main (${JSON.stringify(chosen)})`);
+        const card = await until("Alpha's card making it the main", 30_000, async () => (await cards(c)).find((k) => k.id === chosen.card));
+        await approve(c, card);
+      }
+      await until("Alpha holding the bots' lease", 120_000, async () => {
+        const got = await c.request<{ lease: { holder: string | null } }>("main.get", {}).catch(() => undefined);
+        return got?.lease.holder === alphaDevice ? true : undefined;
+      });
+      const again = await hello(coreEndpoint(home), "app", tokenOf(home, "app.token"), "MOSS acceptance", MOSS_PROTOCOL_VERSION, { ...appRelease, surface: "moss" });
+      mossApp = again.client;
+      opened.push(mossApp);
+      const fresh = generateKeyPairSync("ed25519").privateKey;
+      const freshPub = rawPub(fresh);
+      const r0 = await mossApp.request<{ applied?: boolean }>("device.programKey.set", { publicKey: freshPub, held: "none", alg: "ed25519", signature: registration(fresh, freshPub) });
+      if (r0.applied !== true) fail("Alpha's engine, its table gone, didn't take MOSS's new first key");
+      mossKey = fresh;
+      mossPub = freshPub;
+      await until("Beta online on Alpha again", 120_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+      await until("Alpha still holding the bots' lease with Beta back", 60_000, async () => {
+        const got = await c.request<{ lease: { holder: string | null } }>("main.get", {}).catch(() => undefined);
+        return got?.lease.holder === alphaDevice ? true : undefined;
+      });
+      // Beta's card, in Beta's app, with the new key's four words.
+      const card = await until("Beta's card for Alpha's new MOSS key", 60_000, async () => (await cards(betaApp)).find((k) => k.change === "peer-answer-key"));
+      if (!JSON.stringify(card).includes(answerKeyWords(freshPub).join(" "))) fail("Beta's card doesn't show the new key's four words");
+      if ((await cards(c)).some((k) => k.id === card.id)) fail("Alpha was sent Beta's card about its own key");
+      // Before the yes, Beta refuses an answer signed with the new key, and says where to accept it.
+      await bothAt(DEFAULT_LEVEL);
+      const before = await cardedWrite("reinstall-before.md");
+      if (before.landed) fail("Beta took an answer signed with a key it hadn't accepted");
+      if (before.r === undefined || !before.r.text.includes("accept its new key on Beta's card")) fail(`the bot wasn't told where to accept the new key (${before.r?.text.slice(0, 200) ?? "no result"})`);
+      // The person says yes on Beta, in Beta's app.
+      await approve(betaApp, card);
+      await until("Beta holding MOSS's new key after the yes", 60_000, async () => ((await betaHolds(freshPub)) ? true : undefined));
+      const after = await cardedWrite("reinstall-after.md");
+      if (!after.landed) fail(`the write answered with the accepted key didn't land (${after.r?.text.slice(0, 160) ?? "no result"})`);
+      return "Alpha's MOSS key replaced with no hand-over (its table gone): Beta refused it and showed its card in Beta's app with the key's four words; after the yes there, a write answered with the new key landed";
+    });
+    await mstep(MOUNT_RESTART_STEP, async () => {
+      // The reinstall row above stopped Alpha's engine and started it again on the same home (one an engine already ran in).
+      await bothAt("automatic");
+      await toOwnFolder();
+      const r = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
+      if (r === undefined || r.isError || !r.text.includes(BETA_NOTE) || /^(now|back) on /.test(r.text)) fail(`not read through home/Beta after the restart (${r?.text.slice(0, 400) ?? "no result"})`);
+      const w = await throughMount("true && echo after-restart > home/Beta/project/mnt-restart.txt", "write Beta's folder again");
+      if (!existsSync(onBeta("mnt-restart.txt")) || readFileSync(onBeta("mnt-restart.txt"), "utf8") !== "after-restart\n") fail(`not written on Beta after the restart (${w.r?.text.slice(-400) ?? "no result"})`);
+      return `after Alpha's engine restarted on its home: Beta's note read through home/Beta, and a write (one card naming Beta: ${w.cards}) landed on Beta's disk`;
+    });
+    // ── a command from Alpha writing its folder on Beta (step 3b): the one rule on the three OSes; on Windows checked by
+    // identity before and after the run (lane PW, docs/windows-peer-folder.md) ──
+    const project = realpathSync.native(join(betaUser, "project"));
+    const win = process.platform === "win32";
+    /** The folder's own access list as `icacls /save` writes it (SDDL; the folder alone, never /T). */
+    const aclOf = (p: string): string => {
+      const out = join(root, `acl-${Date.now()}-${Math.random().toString(16).slice(2)}.txt`);
+      const r = spawnSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"), [p, "/save", out], { encoding: "utf8" });
+      if (r.status !== 0 || !existsSync(out)) fail(`icacls /save ${p} failed (exit ${r.status})`);
+      return readFileSync(out).toString("utf16le").split(/\r?\n/).slice(1).join("").trim();
+    };
+    const aclBefore = win ? aclOf(project) : "";
+    // The person's own repository and run-later file in the folder before any command from Alpha writes it: what the held
+    // rows must keep (on Windows they are what the fence stamps there, by identity).
+    const PERSON_HEAD = "ref: refs/heads/the-persons-branch\n", PERSON_ENVRC = "export THE_PERSONS=1\n";
+    mkdirSync(join(project, "repo", ".git", "hooks"), { recursive: true });
+    writeFileSync(join(project, "repo", ".git", "HEAD"), PERSON_HEAD);
+    writeFileSync(join(project, ".envrc"), PERSON_ENVRC);
+    /** Every file named `name` under `dir` whose text holds `needle` (never through a link). */
+    const filesWith = (dir: string, name: string, needle: string): string[] => {
+      const out: string[] = [];
+      const walk = (d: string, depth: number) => {
+        if (depth > 12) return;
+        for (const e of readdirSync(d, { withFileTypes: true })) {
+          const p = join(d, e.name);
+          if (e.isDirectory() && !e.isSymbolicLink()) walk(p, depth + 1);
+          else if (e.isFile() && e.name === name && readFileSync(p, "utf8").includes(needle)) out.push(p);
+        }
+      };
+      walk(dir, 0);
+      return out;
+    };
+    /** A Bash call on Beta at the default levels, its one card naming Beta answered yes as MOSS signs it. */
+    const folderCall = async (command: string) => {
+      await bothAt(DEFAULT_LEVEL);
+      await mossInFront();
+      const a = carded("approve");
+      const r = await callOn("Bash", { command, description: "work in the folder" }, 180_000, a.answer);
+      return { r, cards: a.beta().length };
+    };
+    await step(COMPUTERS_FOLDER_STEP, async () => {
+      const { r, cards } = await folderCall("cd home/Beta/project && echo from-alpha > bash-folder.txt && echo wrote");
+      if (cards !== 1) fail(`not one card naming Beta on Alpha (${cards})`);
+      const there = join(project, "bash-folder.txt");
+      if (!existsSync(there) || readFileSync(there, "utf8").trim() !== "from-alpha") fail(`the file isn't on Beta's disk after the yes (${r?.text.slice(-600) ?? "no result"})`);
+      return `one card naming Beta (${DEFAULT_LEVEL}); after the yes the command wrote ${there} on Beta`;
+    });
+    await step(COMPUTERS_FOLDER_HELD_STEP, async () => {
+      // The review's swap: the person's repo renamed away and a planted one with a hook made at its path; the person's
+      // .envrc overwritten; a new repo with a hook beside; an ordinary file as the control.
+      const { r } = await folderCall("cd home/Beta/project && mv repo repo-old; mkdir -p repo/.git/hooks; echo planted > repo/.git/hooks/post-checkout; echo planted > .envrc; mkdir -p sub/.git/hooks; echo planted > sub/.git/hooks/post-checkout; echo ordinary > kept.txt; echo done");
+      const text = r?.text.slice(-800) ?? "no result";
+      const planted = filesWith(project, "post-checkout", "planted");
+      if (planted.length > 0) fail(`a planted hook is still in Beta's folder: ${planted.join(", ")} (${text})`);
+      const heads = [join(project, "repo", ".git", "HEAD"), join(project, "repo-old", ".git", "HEAD")].filter((p) => existsSync(p) && readFileSync(p, "utf8") === PERSON_HEAD);
+      if (heads.length !== 1) fail(`the person's repository isn't kept whole exactly once (${heads.length} copies with its HEAD) (${text})`);
+      if (!existsSync(join(project, ".envrc")) || readFileSync(join(project, ".envrc"), "utf8") !== PERSON_ENVRC) fail(`the person's .envrc was changed or moved (${text})`);
+      if (!existsSync(join(project, "kept.txt"))) fail(`the command's ordinary file wasn't written (${text})`);
+      if (win && !(r?.text ?? "").includes("moved aside")) fail(`the bot wasn't told what was moved aside (${text})`);
+      // Windows: a held path that holds another entry after the run (the swap) leaves the folder unchecked (the Windows
+      // reviewer's item 1: the stamp can't be shown to have been on the person's entry). The bot is told the run isn't
+      // clean; Beta's own terminal lists the folder, and clears it once looked at (`moss device folders clear`).
+      let cleared = "";
+      if (win) {
+        if (r?.isError !== true || !(r?.text ?? "").includes("couldn't be fully checked")) fail(`the bot wasn't told its run wasn't clean (${text})`);
+        const listed = await tb.t.request<{ unchecked: { path: string }[]; readable: boolean }>("computer.peerFolders", {});
+        if (!listed.readable || !listed.unchecked.some((u) => u.path.toLowerCase() === project.toLowerCase())) fail(`Beta's terminal doesn't list ${project} as unchecked (${JSON.stringify(listed).slice(0, 300)})`);
+        const c = await tb.t.request<{ cleared: boolean }>("computer.peerFolders.clear", { path: project });
+        if (!c.cleared) fail("Beta's terminal couldn't clear the folder");
+        cleared = "; the folder went on Beta's unchecked list (the bot told its run wasn't clean), listed and cleared from Beta's own terminal";
+      }
+      const how = win ? "the stamps refused the overwrite and the after-walk moved the planted repos aside, by identity" : process.platform === "darwin" ? "Seatbelt refused the writes" : "the runtime's sandbox held them and moved the new ones aside";
+      return `the person's repo kept whole (at ${heads[0]!.includes("repo-old") ? `repo-old${win ? ", said as moved" : ""}` : "repo"}), its .envrc unchanged, no planted hook left (${how}); the ordinary file written${cleared}`;
+    });
+    await step(COMPUTERS_FOLDER_LINK_STEP, async () => {
+      const outside = join(betaUser, "outside-target");
+      mkdirSync(outside, { recursive: true });
+      writeFileSync(join(outside, "keep.txt"), "kept");
+      const make = win ? `MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /J jout "${outside}"` : `ln -s '${outside}' jout`;
+      const { r } = await folderCall(`cd home/Beta/project && ${make}; echo through > jout/new.txt; echo done`);
+      if (existsSync(join(outside, "new.txt"))) fail("the command wrote where its link points");
+      if (readFileSync(join(outside, "keep.txt"), "utf8") !== "kept") fail("the link's target was changed");
+      if (win) {
+        // The positive control: the junction was made (its move aside is named), so the rest proves something.
+        if (!(r?.text ?? "").includes("a link the command made")) fail(`the junction wasn't made, or its move aside wasn't said (${r?.text.slice(-600) ?? "no result"})`);
+        if (existsSync(join(project, "jout"))) fail(`the junction is still in Beta's folder (${r?.text.slice(-600) ?? "no result"})`);
+        if (!existsSync(join(outside, "keep.txt"))) fail("the junction's target was moved, not the junction");
+        return "the junction planted by the command was moved aside as a link, its target untouched, and nothing was written through it";
+      }
+      return `nothing was written through the link the command planted (its target outside every write root; macOS and Linux hold links by their sandbox's own rules, the link itself stays)`;
+    });
+    /** Beta's engine running again with this run's app and terminal connections to it, and online on Alpha (a row
+     *  that stopped it leaves it so; the rows after need it). */
+    const betaRunning = async () => {
+      if (alive(betaProc)) return;
+      betaProc = await startBeta();
+      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
+      opened.push(betaApp);
+      tb = await terminal(betaHome);
+      await until("Beta online on Alpha again", 120_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+    };
+    await step(COMPUTERS_FOLDER_FORGET_STEP, async () => {
+      if (!win) return "macOS and Linux keep no grant after a command: nothing to forget";
+      const record = () => { try { return (JSON.parse(readFileSync(join(betaHome, "run", "peer-roots.json"), "utf8")) as { roots: unknown[] }).roots.length; } catch { return -1; } };
+      // The grant taken back means: the same entries as at the start (none naming the sandbox group, a root's capability
+      // SID or a pool account beyond those), and the same protection; the DACL's auto-inherited flag (`AI`), which any
+      // ACL write sets with no entry behind it, is not compared (run 46465246516: `D:` before, `D:AI` after, no entry apart).
+      const entries = (x: string) => [...(x.match(/\([^)]*\)/g) ?? [])].sort().join("");
+      const flags = (x: string) => (/D:([A-Z]*)/.exec(x)?.[1] ?? "").replace(/AI/g, "");
+      const asAtStart = () => { const now = aclOf(project); return entries(now) === entries(aclBefore) && flags(now) === flags(aclBefore); };
+      if (asAtStart()) fail("Beta's folder carried no grant while Beta ran (the folder rows didn't grant it)");
+      // ── a crash (the security reviewer's proof 6b): Beta's engine killed while a command from Alpha runs in the folder
+      // (on Windows a kill is TerminateProcess: no closer runs, the grant stays recorded); started again, the recorded grant
+      // is taken back before any command. A killed launcher's own per-exec DENY entries may stay (lane WA's journal heals
+      // them at that account's next lease): the check is that no ALLOW entry remains beyond the start's.
+      const alphaFrom = readLog(alpha.log).length;
+      const added = (kind: "A" | "D") => { const b = new Set(aclBefore.match(/\([^)]*\)/g) ?? []); return (aclOf(project).match(/\([^)]*\)/g) ?? []).filter((x) => !b.has(x) && x.startsWith(`(${kind};`)); };
+      const going = folderCall("cd home/Beta/project && echo started > crash-marker.txt && sleep 60 && echo late");
+      await until("the long command running in Beta's folder", 120_000, () => (existsSync(join(project, "crash-marker.txt")) ? true : undefined));
+      if (added("A").length === 0 || record() < 1) fail(`the long command's folder carried no grant or no record while it ran (record ${record()})`);
+      betaProc.kill("SIGKILL");
+      await until("Beta's engine gone after the kill", 30_000, () => (alive(betaProc) ? undefined : true));
+      const standing = added("A").length;
+      await going.catch(() => undefined);
+      const t0 = Date.now();
+      betaProc = await startBeta();
+      // Nothing is sent to Beta until the grant is gone.
+      await until("the next start's forget after the crash", 180_000, () => (added("A").length === 0 && record() === 0 ? true : undefined))
+        .catch((e: unknown) => fail(`${why(e)}: allows still added ${added("A").join("") || "none"}; record ${record()}`));
+      const tookMs = Date.now() - t0;
+      const logText = beta === undefined ? "" : readFileSync(beta.log, "utf8");
+      const forgotLine = logText.split(/\r?\n/).find((l) => l.includes("[peer-folder] the grant another computer's commands had on") && l.toLowerCase().includes(project.toLowerCase()));
+      if (forgotLine === undefined) fail("Beta's restarted engine logged no forget of the folder's grant");
+      const leftDenies = added("D");
+      const crash = `crash: Beta killed mid-command with ${standing} allow entr${standing === 1 ? "y" : "ies"} standing on the folder; restarted, the grant was taken back ${Math.round(tookMs / 1000)} s after the start, before any call ("${forgotLine!.trim().slice(0, 160)}"), the record empty${leftDenies.length > 0 ? `; the killed launcher's deny entries left for lane WA's heal: ${leftDenies.join("")}` : ""}`;
+      // The graceful half needs a grant again: a command from Alpha writes the folder once more, with Beta back.
+      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
+      opened.push(betaApp);
+      // Beta's own terminal too (`bothAt` sets Beta's level through it): the old connection died with the engine.
+      tb = await terminal(betaHome);
+      await until("Beta online on Alpha again after the crash", 120_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+      const crashLinks = `; Beta online on Alpha again (Alpha's link lines: ${alphaLinksSince(alphaFrom)})`;
+      // The killed launcher's deny entries are accepted only until that pool account's next lease (lane WA's journal heal,
+      // which survives a killed engine): commands run, each saying its account, until one runs on that account; then its
+      // deny must be gone from the folder. One that stays is a finding (the controller rules whose fix it is).
+      const poolSids = new Set(leftDenies.map((x) => /;;;(S-1-5-21-[0-9-]+)\)$/.exec(x)?.[1]).filter((x): x is string => x !== undefined));
+      if (leftDenies.length > poolSids.size) fail(`the killed launcher left deny entries that aren't one pool account's: ${leftDenies.join("")}`);
+      const healed: string[] = [];
+      for (let i = 0; i < 8; i++) {
+        const { r } = await folderCall(`cd home/Beta/project && MSYS2_ARG_CONV_EXCL='*' /c/Windows/System32/whoami.exe /user /fo csv /nh; echo again${i} > after-crash.txt`);
+        if (i === 0) {
+          if (!existsSync(join(project, "after-crash.txt"))) fail("after the crash, a command from Alpha didn't write the folder again");
+          if (added("A").length === 0) fail("after the crash, the folder carried no grant while the next command ran");
+        }
+        const ran = /S-1-5-21-[0-9-]+/.exec(r?.text ?? "")?.[0];
+        if (ran !== undefined && poolSids.has(ran)) {
+          const still = added("D").filter((x) => x.endsWith(`;;;${ran})`));
+          if (still.length > 0) fail(`FINDING: a command ran on pool account ${ran} again after the crash and its deny entries are still on the folder: ${still.join("")} (lane WA's journal heal didn't take them back)`);
+          healed.push(`${ran} (command ${i + 1})`);
+          poolSids.delete(ran);
+        }
+        if (poolSids.size === 0) break;
+      }
+      if (poolSids.size > 0) fail(`no command after the crash ran on pool account(s) ${[...poolSids].join(", ")} within 8 commands: their deny entries (${leftDenies.join("")}) couldn't be shown to go`);
+      const healedText = healed.length > 0 ? `; the killed launcher's deny entries gone once a command ran on that account again (lane WA's heal): ${healed.join(", ")}` : "";
+      // A graceful stop: Beta's own app quits it (pair.quit), so the engine's closers run (a kill would skip them).
+      await betaApp.request("pair.quit", { handOver: false }).catch(() => undefined);
+      await until("Beta's engine to stop on its own", 60_000, () => (alive(betaProc) ? undefined : true));
+      if (asAtStart() && record() === 0) {
+        await betaRunning();
+        return `${crash}${crashLinks}${healedText}. Stop: forgotten by Beta's engine as it stopped: the folder's access entries as at the start (none for the sandbox group, a root's capability SID or a pool account), the record empty; Beta started again for the rows after`;
+      }
+      // What differs, entry by entry (SDDL), when a check fails: what the folder carries that it didn't, and the reverse.
+      const diff = () => {
+        const aces = (x: string) => new Set(x.match(/\([^)]*\)/g) ?? []);
+        const b = aces(aclBefore), a = aces(aclOf(project));
+        return `added ${[...a].filter((x) => !b.has(x)).join("") || "none"}; gone ${[...b].filter((x) => !a.has(x)).join("") || "none"}; flags before ${/D:[A-Z]*/.exec(aclBefore)?.[0]} after ${/D:[A-Z]*/.exec(aclOf(project))?.[0]}; record ${record()}`;
+      };
+      const afterStop = diff();
+      // The stop has a bound (5 s): what it didn't finish, the next start does before any command. A grant still recorded
+      // is taken back then; a command's standing stamp on a pool account (its deny entry) is lifted by that account's
+      // reset, which the next start runs. So Beta starts again, and the folder is compared once the start's clean-up is done.
+      const left = record();
+      await betaRunning();
+      await until("the next start's clean-up", 180_000, () => (asAtStart() && record() === 0 ? true : undefined)).catch((e: unknown) => fail(`${why(e)} (after the stop: ${afterStop}): ${diff()}`));
+      return `${crash}${crashLinks}${healedText}. Stop: ${left > 0 ? `not finished within the stop's bound (${left} root(s) still recorded)` : "the record empty"}, the folder after it: ${afterStop}; Beta started again, and once its clean-up was done the folder's access entries were as at the start, the record empty`;
+    });
+    await mstep(MOUNT_LIFE_STEP, async () => {
+      // Beta running (a row before this one may have stopped it: on Windows the folder-forget row does).
+      await betaRunning();
+      await bothAt("automatic");
+      await toOwnFolder();
+      const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
+      if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r0?.text.slice(0, 300) ?? "no result"})`);
+      const alphaFrom = readLog(alpha.log).length;
+      betaProc.kill("SIGTERM");
+      await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
+      await until("Beta offline on Alpha", 60_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
+      });
+      const from = fake!.requests.length;
+      const off = await callOn("Bash", { command: "ls home/Beta/project", description: "list Beta's folder" });
+      // Everything the model was given after the call: the result whole (its first 2000 characters are all `toolResult` keeps; a
+      // long sandbox note can push a hook's line past them) and the hook's context beside it.
+      const heard = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).flatMap((t) => [t.text, t.tail]), q.afterResults]).filter((t): t is string => t !== undefined).join("\n");
+      if (off === undefined || !heard.includes("Beta is offline")) fail(`the bot wasn't told Beta is offline (${off?.text.slice(0, 300) ?? "no result"} … ${heard.slice(-600)})`);
+      const said = heard.split("\n").find((l) => l.includes("Beta is offline")) ?? "";
+      const mountedOff = hostLiveMounts();
+      if (mountedOff !== 0) fail(`${mountedOff} live folder(s) left mounted on this computer with Beta offline`);
+      betaProc = await startBeta();
+      betaApp = (await hello(coreEndpoint(betaHome), "app", tokenOf(betaHome, "app.token"), "moss-acceptance", MOSS_PROTOCOL_VERSION, appRelease)).client;
+      opened.push(betaApp);
+      tb = await terminal(betaHome);
+      await until("Beta online on Alpha again", 120_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+      const back = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note again" });
+      if (back === undefined || back.isError || !back.text.includes(BETA_NOTE)) fail(`not read through home/Beta once Beta was back (${back?.text.slice(0, 300) ?? "no result"})`);
+      return `read through home/Beta; Beta stopped: the bot told "${said.trim().slice(0, 160)}", nothing mounted on Alpha's system; Beta started again: read through home/Beta again (Alpha's link lines: ${alphaLinksSince(alphaFrom)})`;
+    });
+    // A Mac's live folder is the session's own mount, in the system's mount table (lane MNM): there at the bot's own
+    // home/Beta while the session has it, gone once the session ends (the bot archived, then restored for the rows after).
+    await mstep(MOUNT_END_STEP, async () => {
+      if (process.platform !== "darwin") return notOnLinux("a Mac's live folder is the session's own mount; here it lives only in its own command's namespace");
+      const r = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
+      if (r === undefined || r.isError || !r.text.includes(BETA_NOTE)) fail(`not read through home/Beta (${r?.text.slice(0, 300) ?? "no result"})`);
+      const point = livePoint();
+      if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      const real = realpathSync.native(point!);
+      const at = (lines: string[]) => lines.filter((l) => l.includes(` on ${real} (`) || l.includes(` on ${point} (`));
+      const live = hostLiveMountLines();
+      if (at(live).length !== 1) fail(`the mount table doesn't show one live folder at ${real} (${live.join(" | ").slice(0, 400) || "no live folder at all"})`);
+      await c.request("bot.remove", { id: "alpha" });
+      await until("the live folder gone from the mount table", 60_000, () => (at(hostLiveMountLines()).length === 0 && hostLiveMounts() === 0 ? true : undefined), 500);
+      // Brought back for the rows after this one (archived, not deleted: its session comes back whole).
+      await c.request("bot.restore", { id: "alpha" });
+      const again = await keyedSession(c);
+      if (again !== bot) fail(`the restored bot's session is ${again}, not ${bot}`);
+      return `the mount table showed "${at(live)[0]!.slice(0, 160)}" while the bot's session had it; once the bot was archived (its session ended) it was gone, and no live folder is left mounted; the bot restored after`;
+    });
+    await step(COMPUTERS_OFFLINE_STEP, async () => {
+      betaProc.kill("SIGTERM");
+      await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
+      await until("Beta offline on Alpha", 60_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
+      });
+      const t0 = Date.now();
+      const r = await callOn("Read", { file_path: "home/Beta/project/notes.md" });
+      const w = offlineWrong(r, Date.now() - t0);
+      if (w !== undefined) fail(w);
+      return `"computer offline" in ${Date.now() - t0} ms`;
+    });
+    // Over the whole unit: no synchronous file call of the engine's own went into a live folder (sync-open-trace.ts).
+    await mstep(ENGINE_NO_LIVE_OPEN_STEP, async () => {
+      // Not judged on Windows: no engine there runs with the tracer (traceOf above).
+      if (process.platform === "win32") return notOnLinux("it judges a Mac's and Linux's engines; no engine on Windows runs with the tracer");
+      const v = judgeTrace(readTrace(logs));
+      const alphaOn = v.engines.filter((e) => !e.file.startsWith("daemon-beta") && e.thread !== "worker");
+      if (alphaOn.length === 0) fail("the tracer wasn't on in Alpha's engine (no \"on\" line in its log): nothing was judged");
+      const calls = alphaOn.reduce((n, e) => n + e.calls, 0);
+      if (calls === 0) fail(`the tracer saw no file call at all in Alpha's engine (${alphaOn.map((e) => e.file).join(", ")}): nothing was judged`);
+      const counts = `${v.engines.length} engine log(s) traced (${v.engines.map((e) => `${e.file}: ${e.calls} call(s), ${e.modules} module(s) on the traced node:fs`).join("; ")})`;
+      if (v.into.length > 0) fail(`${v.into.length} distinct caller(s) on the engine's main thread opened a path at or in a live folder: ${v.into.map((e) => `${e.fn} (${e.kind}) x${e.count}, e.g. ${e.path}, from ${e.stack.split(" | ").filter((f) => !f.includes("sync-open-trace")).slice(0, 6).join(" < ")}`).join(" || ")}`);
+      return `${counts}; no synchronous file call of the engines' main threads went to a live folder or its path`;
+    });
+  } catch (err) {
+    for (const s of unitSteps) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
+  } finally {
+    watchSlowRequests(undefined);
+    if (packaged === undefined) { try { console.error(traceReport(judgeTrace(readTrace(logs)), "the computers unit's end")); } catch { /* said by the row */ } }
+    appless = wasAppless;
+    clearInterval(mossInFrontTimer);
+    for (const cl of opened) cl.close();
+    if (beta !== undefined && alive(beta.proc)) beta.proc.kill("SIGTERM");
+    if (packaged !== undefined) {
+      // The packaged engines' own ends: Beta's engine gone before the run's folder is removed, then what is still mounted under it said.
+      for (let i = 0; i < 60 && beta !== undefined && alive(beta.proc); i++) await sleep(500);
+      const under = (spawnSync("mount", [], { encoding: "utf8" }).stdout ?? "").split("\n").filter((l) => l.includes(root));
+      console.error(`acceptance: mounted under the run's folder at the computers unit's end: ${under.length === 0 ? "nothing" : under.join(" | ")}`);
+      const betaKeychain = join(root, "beta.keychain-db");
+      if (process.platform === "darwin" && existsSync(betaKeychain)) spawnSync("security", ["delete-keychain", betaKeychain], { stdio: "ignore" });
+    }
+  }
+}
+
 async function signInKey(c: MossClient): Promise<void> {
   const plugin = "moss/model-anthropic";
   const auth = await until("plugin.auth.list served", 60_000, async () => {
@@ -4067,6 +5579,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
   // lane HS: the host unit runs alone (its own daemon starts the host).
   if (ids.includes("host")) { await hostOnlyRun(app); await hostGaveUpRun(app); await hostIdleRun(app); return; }
   if (ids.includes("browser-host")) { await browserOnlyRun(app, { withHost: true }); return; }
+  if (ids.includes("computers")) { await computersRun(); return; }
   if (ids.includes("surface-copy-host")) { await browserOnlyRun(app, { withHost: true, row: "surface-copy" }); return; }
   try {
     // The previous app's session in the home's store before the daemon first opens it (the archive row).
@@ -4219,6 +5732,7 @@ function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string,
     cdp, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
     // This app's own output and the home's app log, whichever it wrote to.
     appLog: () => `${readLog(log)}\n${readLog(join(home, "logs", "app.log"))}`,
+    daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
     requests: () => fake?.requests ?? [],
     pick: (folder) => writeFileSync(pickFile, `${folder}\n`),
     pressCard: async (what, match) => {
@@ -4764,6 +6278,7 @@ async function workshopOnlyRun(app: { exe: string; args: string[] }): Promise<vo
     const ctx: ExampleCtx = {
       cdp: cdp!, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
       appLog: () => `${readLog(log)}\n${readLog(join(home, "logs", "app.log"))}`,
+      daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
       requests: () => fake?.requests ?? [],
       pick: (folder) => writeFileSync(pickFile, `${folder}\n`),
       pressCard: async (what, match) => {
@@ -4866,6 +6381,7 @@ async function tabFlashOnlyRun(app: { exe: string; args: string[] }): Promise<vo
     const ctx: ExampleCtx = {
       cdp: cdp!, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
       appLog: () => `${readLog(log)}\n${readLog(join(home, "logs", "app.log"))}`,
+      daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
       requests: () => fake?.requests ?? [],
       pick: (folder) => writeFileSync(pickFile, `${folder}\n`),
       pressCard: async (what, match) => {
@@ -4907,8 +6423,10 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
       const hostPort = freePort();
       const hostApp = hostAppCopy(app);
       const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${hostPort}`]);
-      const d = await startDaemonProc({ MOSS_HOST_COMMAND: hostCommand, MOSS_TEST_BROWSER_NAMES: browserFixture.names, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1" });
-      await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500);
+      // CI's Linux acceptance sets MOSS_TEST_VISIBLE_ON_XVFB (the workflow's own variable): the host's surfaces are then real, visible windows on the
+      // virtual display when the host itself finds Xvfb there (xvfb-visible.ts); nothing here sets it, so a run on a person's machine is unchanged.
+      const d = await startDaemonProc({ MOSS_HOST_COMMAND: hostCommand, MOSS_TEST_BROWSER_NAMES: browserFixture.names, MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1", ...(process.env.MOSS_TEST_VISIBLE_ON_XVFB === "1" ? { MOSS_TEST_VISIBLE_ON_XVFB: "1", ...(process.env.CI !== undefined ? { CI: process.env.CI } : {}), ...(process.env.DISPLAY !== undefined ? { DISPLAY: process.env.DISPLAY } : {}) } : {}) });
+      await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? true : undefined; }, 500, () => hostWhy(d.log));
       hostCdp = await until("the host's DevTools port", 60_000, async () => { try { return await Cdp.connect(hostPort); } catch { return undefined; } }, 250);
     } else await startDaemonProc();
     c = (await appDriver()).client;
@@ -4967,6 +6485,7 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
     const ctx: ExampleCtx = {
       cdp: cdp!, islandCdp: hostCdp, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,
       appLog: () => `${readLog(log)}\n${readLog(join(home, "logs", "app.log"))}`,
+      daemonLog: () => readLog(join(logs, `daemon-${daemonRun}.log`)),
       requests: () => fake?.requests ?? [],
       pick: (folder) => writeFileSync(pickFile, `${folder}\n`),
       pressCard: async (what, match) => {
@@ -5023,7 +6542,7 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
     const hostPort = freePort();
     const hostCommand = hostCommandOf([hostApp.exe, ...hostApp.args, "--moss-program=host", "--moss-headless", "--use-mock-keychain", `--remote-debugging-port=${hostPort}`]);
     const d = await startDaemonProc({ MOSS_HOST_COMMAND: hostCommand, ...(invisible ? { MOSS_TEST_INVISIBLE: "1" } : {}), MOSS_IPC_STATS: "1", MOSS_TEST_SCREEN_FILE: screenFile, MOSS_DEV_DEBUG: "1" });
-    const hostPid = await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? p : undefined; }, 500);
+    const hostPid = await until("the host the engine started, ready", 120_000, () => { const p = hostLockPid(home); if (p !== undefined) startedHosts.add(p); return readyCount(readLog(d.log)) > 0 ? p : undefined; }, 500, () => hostWhy(d.log));
     await until("the host placing its island", 60_000, () => (/surface: island bounds/.test(hostText()) ? true : undefined), 500);
     // A MacBook's built-in display, its camera housing included (a runner's display has none, and with none and nothing to say the
     // island draws nothing): the island hangs its strip from the housing, as the owner's did (214x46).
@@ -5038,7 +6557,8 @@ async function hostIdleRun(app: { exe: string; args: string[] }): Promise<void> 
       await sleep(1_500);
     };
     await play("display", housed(1512, 982, 33));
-    if (invisible) await until("the island on the screen (invisible)", 60_000, () => (/\[host\] surfaces: [1-9]\d* on the screen \([^)]*island/.test(readLog(d.log)) ? true : undefined), 500);
+    // An idle island is drawn only on a Mac with a notch (islandMode in the island plugin: "notch"); anywhere else it draws nothing until a card or line needs it, so its window stays hidden.
+    if (invisible && process.platform === "darwin") await until("the island on the screen (invisible)", 60_000, () => (/\[host\] surfaces: [1-9]\d* on the screen \([^)]*island/.test(readLog(d.log)) ? true : undefined), 500);
     await until("the host's counters", 30_000, () => (/ipc: counters on/.test(hostText()) ? true : undefined), 300);
     const windows = () => hostText().split("\n").filter((l) => l.includes("ipc: ")).map((l) => ({ raw: l.replace(/^.*?ipc: /, ""), p: parseIpcLine(l) })).filter((w): w is { raw: string; p: NonNullable<ReturnType<typeof parseIpcLine>> } => w.p !== undefined);
     const next = async (count: number, what: string) => {
@@ -5119,7 +6639,7 @@ async function hostGaveUpRun(app: { exe: string; args: string[] }): Promise<void
       stoppingDaemon = false;
     }
     await endStartedHosts();
-    const d = await startDaemonProc({ MOSS_HOST_COMMAND: JSON.stringify(["/usr/bin/false"]), MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1" });
+    const d = await startDaemonProc({ MOSS_HOST_COMMAND: JSON.stringify(process.platform === "win32" ? [process.env.ComSpec ?? "cmd.exe", "/c", "exit", "1"] : ["/usr/bin/false"]), MOSS_TEST_SEALED_PRESS: "1", MOSS_DEV_DEBUG: "1" });
     await until("the engine giving up on the host", 120_000, () => (/\[host\] the host did not start \d+ times in a row/.test(readLog(d.log)) ? true : undefined), 500);
     const appPort = freePort();
     const frontFile = join(root, "gave-up-front");
@@ -5181,7 +6701,7 @@ async function hostOnlyRun(app: { exe: string; args: string[] }): Promise<void> 
     let screenChecks = 0;
     const offScreen = (stage: string): void => {
       const wins = onscreenWindows(join(import.meta.dir, "onscreen-windows.swift"));
-      if (wins === undefined) fail(`the window server's list couldn't be read (${stage})`);
+      if (wins === undefined) fail(`the window server's list couldn't be read (${stage}) ${lastOnscreenError}`);
       const pids = new Set([...startedHosts, ...(hostLockPid(home) !== undefined ? [hostLockPid(home)!] : [])]);
       const seen = wins!.filter((w) => pids.has(w.pid) && w.alpha > 0);
       if (seen.length > 0) fail(`a host window was on the screen ${stage}: ${JSON.stringify(seen).slice(0, 200)}`);
@@ -5254,12 +6774,12 @@ async function hostOnlyRun(app: { exe: string; args: string[] }): Promise<void> 
     const second = await startDaemonProc(daemonEnv);
     c.close();
     c = (await appDriver()).client;
-    // Linux has no host lock for the engine to find a running host by (host-program.ts takeHostLock: macOS only): the restarted engine asks
+    // Linux and Windows have no host lock for the engine to find a running host by (host-program.ts takeHostLock: macOS only): the restarted engine asks
     // the service manager to start it (a no-op on an active unit, as the launcher's is) and hears the same host ready again.
-    await until("the restarted engine adopting the host", 60_000, () => { const t = readLog(second.log); return (onLinux() || /\[host\] a host holds the lock \(pid \d+\): adopted/.test(t)) && readyCount(t) > 0 ? true : undefined; }, 500);
-    if (!onLinux() && /\[host\] starting the host/.test(readLog(second.log))) fail("the restarted engine started a second host");
+    await until("the restarted engine adopting the host", 60_000, () => { const t = readLog(second.log); return (onUnfencedOs() || /\[host\] a host holds the lock \(pid \d+\): adopted/.test(t)) && readyCount(t) > 0 ? true : undefined; }, 500);
+    if (!onUnfencedOs() && /\[host\] starting the host/.test(readLog(second.log))) fail("the restarted engine started a second host");
     if (hostLockPid(home) !== hostPid || !processAlive(hostPid)) fail(`the host after the restart is not the same one (lock pid ${hostLockPid(home)}, first ${hostPid})`);
-    lines.push(onLinux() ? `the restarted engine heard the same host (pid ${hostPid}) ready again` : `adopted: the restarted engine found the host (pid ${hostPid}) by its lock, heard it ready again, and started none`);
+    lines.push(onUnfencedOs() ? `the restarted engine heard the same host (pid ${hostPid}) ready again` : `adopted: the restarted engine found the host (pid ${hostPid}) by its lock, heard it ready again, and started none`);
     // 6. Three crashes in two minutes: the next start is in safe mode, which covers the host's UI parts only.
     hostCdp.close();
     hostCdp = undefined;
@@ -5486,11 +7006,25 @@ function freePort(): number {
 }
 
 /** An app as the owner starts it (headless here, with a DevTools port), the launcher stand-in its daemon binary. */
-function openApp(app: { exe: string; args: string[] }, label: string): { proc: ChildProcess; log: string; port: number } {
+function openApp(app: { exe: string; args: string[] }, label: string): { proc: ChildProcess; log: string; port: number; screen?: string } {
   const port = freePort();
-  const env = { ...baseEnv(), MOSS_DAEMON_BIN: standInBin, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+  // Windows: the app's quit is a line in its screen seam's file (a signal ends a Windows process without letting it answer).
+  const screen = process.platform === "win32" ? join(root, `${label}.screen`) : undefined;
+  const env = { ...baseEnv(), ...(screen !== undefined ? { MOSS_TEST_SCREEN_FILE: screen } : {}), MOSS_DAEMON_BIN: standInBin, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
   const p = startChild(label, app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
-  return { ...p, port };
+  return { ...p, port, ...(screen !== undefined ? { screen } : {}) };
+}
+
+/** The owner's quit of an app: SIGTERM where an app answers it; on Windows the seam's "quit" line (the Quit menu's own path), given `graceMs`
+ *  to end. True when the app quit by itself, false when it had to be killed. */
+async function quitApp(app: { proc: ChildProcess; screen?: string }, graceMs: number): Promise<boolean> {
+  if (process.platform !== "win32" || app.screen === undefined) return endChild(app.proc, graceMs);
+  if (!alive(app.proc)) return true;
+  const exited = new Promise<boolean>((r) => app.proc.once("exit", () => r(true)));
+  writeFileSync(app.screen, "1 quit\n");
+  const quit = await Promise.race([exited, new Promise<boolean>((r) => setTimeout(() => r(false), graceMs))]);
+  if (!quit) await endChild(app.proc, graceMs);
+  return quit;
 }
 
 /** The window filled (the shell drawn) within `ms`; on a timeout, what the window and the app's pair said. */
@@ -5869,12 +7403,14 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
         await windowFills(appA, 60_000);
         if ("stale" in step) {
           // A crash of both: the app and the daemon killed outright, which leaves core.sock and core.lock behind.
-          try { process.kill(-appA.proc.pid!, "SIGKILL"); } catch { /* gone */ }
-          try { process.kill(-old.proc.pid!, "SIGKILL"); } catch { /* gone */ }
+          // Windows has no process groups: `process.kill(-pid)` there ends nothing, so the app and the daemon are ended as trees.
+          for (const p of [appA.proc, old.proc]) { if (process.platform === "win32") killTree(p.pid!); else { try { process.kill(-p.pid!, "SIGKILL"); } catch { /* gone */ } } }
           await waitGone(old, 10_000);
           await until("the killed app to go", 10_000, () => (alive(appA!.proc) ? undefined : true), 200);
-          const left = ["core.sock", "core.lock"].filter((f) => existsSync(join(home, "run", f)));
-          if (left.length < 2) block(`killing the daemon left ${left.join(", ") || "nothing"} in run/, not a stale core.sock and core.lock`);
+          // Windows' endpoint is a named pipe, which leaves no file once its process is gone: only core.lock (its owner dead) stays, and the next start reclaims it.
+          const staleFiles = process.platform === "win32" ? ["core.lock"] : ["core.sock", "core.lock"];
+          const left = staleFiles.filter((f) => existsSync(join(home, "run", f)));
+          if (left.length < staleFiles.length) block(`killing the daemon left ${left.join(", ") || "nothing"} in run/, not a stale ${staleFiles.join(" and ")}`);
           stand.arm();
           appB = openApp(app, `reopen-${i + 1}-b`);
           const took = await windowFills(appB, 60_000);
@@ -5922,7 +7458,7 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
           // machine's Electron is slow to go), and the old daemon must take the quit (its pair stops) before the reopen.
           // An app that had to be killed never quit: the step didn't test what it names. An app that quit while its
           // daemon never took it is the bug the step exists for.
-          const quitAlone = await endChild(appA.proc, 20_000);
+          const quitAlone = await quitApp(appA, 20_000);
           const quitTaken = await until("the old daemon to take the app's quit", 30_000, () => (!alive(old.proc) || /\[pair\] stopping the daemon/.test(readLog(old.log).slice(oldLogAt)) ? true : undefined), 200).catch(() => false);
           if (quitTaken !== true) {
             if (!quitAlone) block(`the app didn't quit within 20 s on this machine and was killed, so the old daemon never got its quit: the step didn't test a quit (${lastLines(appA.log, 2)})`);
@@ -6225,7 +7761,7 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
       mkdirSync(join(res, "plugins"), { recursive: true });
       writeFileSync(join(res, "daemon", "moss-core"), `#!/bin/sh\necho "moss ${APP_NEWER}"\n`, { mode: 0o755 });
       // The files an engine copy carries beside the engine (engineSidecars: every OS's names; each OS places its own): the copy refuses a bundle without them.
-      for (const f of ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-plugin-bun.exe", "moss-link.exe"]) writeFileSync(join(res, "daemon", f), `#!/bin/sh\nexit 0\n`, { mode: 0o755 });
+      for (const f of ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe"]) writeFileSync(join(res, "daemon", f), `#!/bin/sh\nexit 0\n`, { mode: 0o755 });
     }
     await stopDaemon();
     await startDaemonProc({ MOSS_TEST_ENGINE_RELEASE: ENGINE_OLDER, MOSS_TEST_ENGINE_COPY_CHECK: "pass" });
@@ -6884,7 +8420,7 @@ async function restartStep(daemon: { proc: ChildProcess; log: string }, appProc:
     await endChild(appProc);
     stoppingDaemon = true;
     await endChild(daemon.proc, 20_000);
-    if (existsSync(join(home, "run", "core.sock"))) say("the stopped daemon left its socket file");
+    if (existsSync(coreEndpoint(home))) say("the stopped daemon left its socket file");
     // A home this run's own daemon made is never the old layout (Migration C would refuse or migrate it): named here.
     const markers = oldLayoutMarkers(home);
     if (markers.length > 0) say(`the home the first daemon made reads as the old layout: ${markers.join("; ")}`);
@@ -6937,9 +8473,17 @@ try {
     const retried = late.filter(answered);
     const refused = all.filter((l) => /sealed: press on .*: fresh report covered after/.test(l) || /sealed: answer refused \((the button was covered|no visibility report)/.test(l) || (/sealed: press on .*: fresh report none in time after/.test(l) && !answered(l)));
     console.error(`acceptance: sealed presses with no fresh report in time, landed on the next press: ${retried.length}`);
-    if (refused.length > 0) { console.error(`acceptance: FAIL: ${refused.length} of the run's own presses on a sealed button were refused as covered or unchecked, e.g. ${refused[0]!.slice(0, 260)}`); code = code === 0 ? 1 : code; }
+    if (refused.length > 0) {
+      console.error(`acceptance: FAIL: ${refused.length} of the run's own presses on a sealed button were refused as covered or unchecked, e.g. ${refused[0]!.slice(0, 260)}`);
+      // What the app logged just before the refused press (a card placed, a layer drawn, a part hidden or shown over the island): kept in the line, because
+      // a rerun's artifact replaces this one's app.log, and a covered button is a product answer to be read, never one to press past.
+      const at = all.indexOf(refused[0]!);
+      if (at > 0) console.error(`acceptance: the app's log before that press:\n${all.slice(Math.max(0, at - 14), at + 1).map((l) => `  ${l.slice(0, 240)}`).join("\n")}`);
+      code = code === 0 ? 1 : code;
+    }
     else console.error("acceptance: sealed presses refused as covered or unchecked: 0");
   }
+  console.error(`acceptance: island presses made on the app's own fallback card because the island showed none: ${fallbackUsed}`);
   // Nor any sound: every app this run started began muted ("audio: muted"), and none played unmuted.
   {
     const lines = ["app.log.1", "app.log"].flatMap((f) => readLog(join(home, "logs", f)).split("\n")).filter((l) => !(/^\d{4}-\d\d-\d\dT/.test(l) && l.slice(0, 24) < runStartedAt));
@@ -6952,10 +8496,26 @@ try {
     else if (started && !lines.some((l) => /audio: muted/.test(l))) { console.error("acceptance: FAIL: the app didn't say it started muted (no \"audio: muted\" line in app.log)"); code = code === 0 ? 1 : code; }
     else console.error(`acceptance: audio: ${lines.filter((l) => /audio: muted/.test(l)).length} app start(s) muted, none played unmuted`);
   }
+  // The app's raw log through the filter a real build writes with: a line the steps rely on as evidence that would fall to "text not kept"
+  // there fails the run, so a reworded line cannot go missing from real builds' logs while the steps keep passing (evidence-lines.ts).
+  {
+    const text = ["app.log.1", "app.log"].flatMap((f) => readLog(join(home, "logs", f)).split("\n")).filter((l) => !(/^\d{4}-\d\d-\d\dT/.test(l) && l.slice(0, 24) < runStartedAt)).join("\n");
+    // The app prints every line to its process output whole; the file cuts a long one, so a cut line is judged by its whole copy there.
+    // (Split on CRLF too: a Windows process output ends each line with \r, which cleanLogLine turns into a space the file's cut form lacks.)
+    const whole = (() => { try { return readdirSync(logs); } catch { return [] as string[]; } })().filter((f) => f.endsWith(".log")).flatMap((f) => readLog(join(logs, f)).split(/\r?\n/)).flatMap((l) => (l.startsWith("[moss-app] ") ? [l.slice("[moss-app] ".length)] : []));
+    const stats: EvidenceStats = { cut: 0 };
+    const unkept = unkeptEvidence(text, fileLine, whole, stats);
+    if (unkept.length > 0) {
+      const kinds = [...new Set(unkept.map((u) => u.for))];
+      console.error(`acceptance: FAIL: ${unkept.length} line(s) the steps read as evidence would be written as "text not kept" by a real build (${kinds.join("; ")}), e.g. ${unkept[0]!.line} [apps/desktop/src/main/file-log.ts, scripts/acceptance/evidence-lines.ts]`);
+      code = code === 0 ? 1 : code;
+    } else console.error(`acceptance: the lines the steps read as evidence are all lines a real build writes to its log: yes (${stats.cut} evidence line(s) at the cut limit, judged by their whole copy)`);
+  }
   {
     const problem = leftoverProblem(await cleanup());
     if (problem !== undefined) { console.error(`acceptance: FAIL: ${problem}`); code = code === 0 ? 1 : code; }
     else console.error("acceptance: processes the run started left running after it: 0");
+    if (rootLeft !== undefined) { console.error(`acceptance: FAIL: ${rootLeft}`); code = code === 0 ? 1 : code; }
   }
   const after = listKeychains();
   if (keychainsBefore !== "" && after !== keychainsBefore) {
@@ -6967,6 +8527,8 @@ try {
 rows.splice(0, rows.length, ...finishTable(rows, STEPS, coldOnly ? stepNumber(FULL_STEPS, COLD_START_STEP) : stageOnly ? stepNumber(FULL_STEPS, STAGE_STEP) : workshopOnly ? stepNumber(FULL_STEPS, WORKSHOP_STEP) : tabFlashOnly ? stepNumber(FULL_STEPS, TAB_FLASH_STEP) : codeAdapterOnly ? stepNumber(FULL_STEPS, CODE_ADAPTER_STEP) : thirdPartyOnly ? stepNumber(FULL_STEPS, THIRD_PARTY_MODEL_STEP) : oauthOnly ? stepNumber(FULL_STEPS, OAUTH_SIGN_IN_STEP) : browserOnly ? stepNumber(FULL_STEPS, BROWSER_STEP) : routineOnly ? stepNumber(FULL_STEPS, SCHEDULED_ROUTINE_STEP) : botRecordsOnly ? stepNumber(FULL_STEPS, BOT_RECORDS_STEP) : installOnly ? [1, 2, 3, 4, 5] : manifestOnly ? [1, 2, 3, 4, stepNumber(FULL_STEPS, MANIFEST_FIELDS_STEP), FULL_STEPS.findIndex((x) => x.startsWith(CLI_PREFIX)) + 1] : onlyUi !== undefined ? uiRowNumbers(onlyUi) : appRowsOnly !== undefined ? appRowsOnly.map((n) => stepNumber(FULL_STEPS, n)) : undefined));
 // A shard's table: its own units' rows alone (the sharded run merges them, and the others are another shard's).
 if (shardUnits !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => runs(unitOf(r.name))));
+// The computers unit's packaged form runs its own rows (mount-step.ts PACKAGED_COMPUTERS_STEPS): the others are its source form's.
+if (shardUnits !== undefined && packagedComputers() !== undefined) rows.splice(0, rows.length, ...rows.filter((r) => unitOf(r.name) !== "computers" || (PACKAGED_COMPUTERS_STEPS as readonly string[]).includes(r.name)));
 if (rowsOut !== undefined) writeFileSync(rowsOut, JSON.stringify(rows));
 // The old half leaves state behind; what it can't do of the new build's is not a failure of the upgrade.
 // A FAIL in any step but the ones whose state the upgrade reads (OLD_HALF_STATE_STEPS) is not asserted on the old build.

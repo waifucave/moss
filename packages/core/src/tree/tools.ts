@@ -12,12 +12,17 @@
 //   takes the tree's direct path instead (the owner's item 89): the files go holder to holder.
 // * A computer that is off answers `computer_offline` at once.
 import { fenceParam, type ActFence } from "./fencing";
+import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import type { HereJudge } from "./here-judge";
+import { secretReadPlaces } from "../contracts/fence";
+import { pathWithin } from "../fence/fold";
 import type { Caller, Level, SessionKind, SignedCardAnswer } from "@waifucave/moss-protocol";
 import { strictestLevel } from "../contracts/approval-broker";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
 import { splitTreePath, type TreeData } from "../contracts/tree";
-import type { LocalHolder } from "./holder";
+import { notText, strictText, type LocalHolder } from "./holder";
 import { offlineAs } from "./remote";
 import { runKey, type ToolExecutor } from "./service";
 import { withAnswer, type AnswerAsker } from "./judge";
@@ -25,7 +30,7 @@ import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { CoreTree, TreeDirectory } from "./tree";
 
 /** The tools this layer runs on tree paths. */
-export const TREE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "LS", "Bash"] as const;
+export const TREE_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash"] as const;
 export type TreeToolName = (typeof TREE_TOOLS)[number];
 
 /** Whom a call is for and how it reaches the holder. */
@@ -41,6 +46,8 @@ export interface TreeToolContext {
   level?: Level;
   /** The user's signed answer bound to this call, where the holder's level asks (review N2). */
   answer?: SignedCardAnswer;
+  /** Run after the user answered a holder's card, before the call goes again with the answer; it throws to stop it. */
+  afterAnswer?: () => Promise<void>;
   /** The lease epoch the call was made under (§6.4). */
   epoch?: number;
   /** What started the session's turn, for a card shown here when another computer needs the user's answer; left
@@ -49,6 +56,9 @@ export interface TreeToolContext {
   signal?: AbortSignal;
   /** A running Bash call's output, as it comes. */
   onOutput?(chunk: string, stream: "stdout" | "stderr"): void;
+  /** In-process only: this computer's own bot check for the call (`here-judge.ts`, the driver's). Without it nothing
+   *  of a session's call touches this computer's files. */
+  here?: HereJudge;
 }
 
 export interface TreeToolResult {
@@ -76,6 +86,28 @@ export interface TreeToolsOptions {
 
 const READ_LIMIT = 2000;
 const LINE_MAX = 2000;
+/** The most characters one Read shows, under the 100,000 a tool's answer carries (driver.ts `TREE_ANSWER_MAX`), so the
+ *  line that says the read was cut is never cut itself. */
+const READ_CHARS_MAX = 99_000;
+/** The most one write to another computer carries: one link message (`links/frames.ts` MAX_FRAME, 16 MiB) less room for
+ *  the call around the text (its path, session, level and a signed answer are well under 64 KiB). */
+export const REMOTE_WRITE_MAX = 16 * 1024 * 1024 - 64 * 1024;
+/** One part of a picture's or a PDF's bytes fetched for Read: its base64 (a third larger) well inside one link message. */
+export const FETCH_PART = 8 * 1024 * 1024;
+/** The largest file a Read decodes here from its bytes (their base64, a third larger, inside one link message). */
+export const READ_BYTES_DECODED_HERE = 12 * 1024 * 1024;
+
+/** Bytes as the runtime's Read decodes them (UTF-8, a byte that isn't shown as U+FFFD, a BOM kept), and in the same
+ *  pass how many U+FFFD stand for bytes that weren't UTF-8 (the file's own U+FFFD, EF BF BD, not counted). */
+export function decodeCounting(raw: Uint8Array): { text: string; replaced: number } {
+  const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(raw);
+  let shown = 0;
+  for (let k = 0; k < text.length; k++) if (text.charCodeAt(k) === 0xfffd) shown++;
+  if (shown === 0) return { text, replaced: 0 };
+  let own = 0;
+  for (let k = 0; k + 2 < raw.length; k++) if (raw[k] === 0xef && raw[k + 1] === 0xbf && raw[k + 2] === 0xbd) own++;
+  return { text, replaced: Math.max(0, shown - own) };
+}
 
 /** Whether a tool call's path is a tree path, which this layer runs. */
 export function isTreePath(path: unknown): path is string {
@@ -111,22 +143,105 @@ export function bashTarget(command: string, cwd: string | undefined): { cwd: str
   return { cwd: folder, command: rest ? rest : null };
 }
 
-/** A plain `mv A B` or `cp [-r] A B` between tree paths: no globs, no variables, no options but -r, -R, -a, -f. */
-export function transferCommand(command: string, cwd: string): { move: boolean; recursive: boolean; from: string; to: string } | null {
-  const tok = '("([^"$`\\\\]+)"|\'([^\']+)\'|([^\\s;&|<>()"\'$`\\\\*?[\\]{}~]+))';
-  const m = new RegExp(`^\\s*(mv|cp)((?:\\s+-[rRaf]+)*)\\s+${tok}\\s+${tok}\\s*$`).exec(command);
-  if (!m) return null;
-  const move = m[1] === "mv";
-  const flags = m[2]!.replace(/[\s-]/g, "");
-  if (move && /[rRa]/.test(flags)) return null;
+/** A `cp` or `mv` between tree paths, as one simple command: its flags and its paths. */
+export interface Transfer {
+  move: boolean;
+  recursive: boolean;
+  /** `-f`: an existing file at the destination is replaced. */
+  force: boolean;
+  /** `-n` (and `-i`, which nobody is there to answer): an existing file at the destination is left as it is. */
+  noClobber: boolean;
+  /** `-v`: each file said as it goes. */
+  verbose: boolean;
+  /** The flags as given, all of them ones it takes (for the same command on this computer's real paths). */
+  flags: string;
+  /** The sources as tree paths; `glob`: the last part has `*`, `?` or `[…]`, expanded on the computer that holds it. */
+  sources: { path: string; glob: boolean }[];
+  to: string;
+}
+
+/** The flags a transfer between computers takes, each with what it does there. */
+const TRANSFER_FLAGS = new Set(["r", "R", "a", "f", "p", "n", "i", "v"]);
+
+/** A command as words, when it is ONE simple command: quoted words ('…', or "…" without $, ` or \) kept whole, and
+ *  whether each unquoted word has glob characters. Undefined when it has anything a shell would read as more than a
+ *  list of words (a pipe, a redirect, `;`, `&`, a subshell, a substitution, a backslash). */
+export function simpleWords(command: string): { text: string; quoted: boolean }[] | undefined {
+  const words: { text: string; quoted: boolean }[] = [];
+  const re = /\s*(?:"([^"$`\\]*)"|'([^']*)'|([^\s"';&|<>()`\\]+))(?=\s|$)/y;
+  let at = 0;
+  const rest = command.trimEnd();
+  // A newline (or any control character but a tab) ends a shell command: never one simple command, even inside quotes
+  // (the review's should-fix 5: `cp a b⏎rm -rf c` is two commands, not one cp with three sources).
+  if (/[\u0000-\u0008\u000a-\u001f\u007f\u2028\u2029]/.test(rest)) return undefined;
+  while (at < rest.length) {
+    re.lastIndex = at;
+    const m = re.exec(rest);
+    if (m === null) return undefined;
+    words.push(m[3] !== undefined ? { text: m[3], quoted: false } : { text: m[1] ?? m[2]!, quoted: true });
+    at = re.lastIndex;
+    while (at < rest.length && /\s/.test(rest[at]!)) at++;
+  }
+  return words;
+}
+
+/** A `cp` or `mv` naming the tree, as one simple command: what it moves, or why it can't go between computers (a flag
+ *  it doesn't take, `~` or `$`, too few paths), or null when it isn't one (another command, a shell construct, no
+ *  tree path in it: then it runs as any command does). Relative paths are `cwd`'s. */
+export function transferParse(command: string, cwd: string): Transfer | { refused: string } | null {
+  const words = simpleWords(command);
+  if (words === undefined || words.length === 0 || words[0]!.quoted || (words[0]!.text !== "cp" && words[0]!.text !== "mv")) return null;
+  const verb = words[0]!.text;
+  const flags = new Set<string>();
+  const operands: { text: string; quoted: boolean }[] = [];
+  let ended = false;
+  for (const w of words.slice(1)) {
+    if (!ended && !w.quoted && w.text === "--") ended = true;
+    else if (!ended && !w.quoted && w.text.startsWith("-") && w.text.length > 1) for (const f of w.text.slice(1)) flags.add(f);
+    else operands.push(w);
+  }
+  const tree = (t: string) => { try { treePathFor(t, cwd); return true; } catch { return false; } };
+  // Only a command whose every path is a tree path is a transfer (as before: an end written otherwise, `..` in it, a
+  // path of this computer's own, is the shell's); `~` and `$` are refused by name below, as no tree path has them.
+  const plain = (o: { text: string; quoted: boolean }) => !o.quoted && (o.text.startsWith("~") || o.text.includes("$") || /[{}]/.test(o.text));
+  if (operands.length === 0 || !operands.some((o) => !plain(o) && tree(o.text.replace(/[*?[].*$/, "x")))) return null;
+  if (!operands.every((o) => plain(o) || tree(o.text.replace(/[*?[].*$/, "x")))) return null;
+  const unknown = [...flags].filter((f) => !TRANSFER_FLAGS.has(f));
+  if (unknown.length > 0) return { refused: `${verb} between computers takes -r, -a, -f, -p, -n, -i and -v; not ${unknown.map((f) => `-${f}`).join(", ")}` };
+  if (verb === "mv" && ["r", "R", "a"].some((f) => flags.has(f))) return { refused: "mv takes no -r: it moves a folder as it is" };
+  for (const o of operands) {
+    if (!o.quoted && o.text.startsWith("~")) return { refused: `${verb} between computers doesn't expand ~: write the path out (home/<Computer>/…)` };
+    if (!o.quoted && o.text.includes("$")) return { refused: `${verb} between computers doesn't expand $ variables: write the path out` };
+    if (!o.quoted && /[{}]/.test(o.text)) return { refused: `${verb} between computers doesn't expand {…}: name each path` };
+  }
+  if (operands.length < 2) return { refused: `${verb}: a source and a destination, as tree paths (home/<Computer>/…)` };
+  const to = operands.at(-1)!;
+  if (!to.quoted && /[*?[]/.test(to.text)) return { refused: `${verb}: the destination can't be a pattern` };
   try {
-    const from = treePathFor(m[4] ?? m[5] ?? m[6]!, cwd);
-    const to = treePathFor(m[8] ?? m[9] ?? m[10]!, cwd);
-    return { move, recursive: /[rRa]/.test(flags), from, to };
-  } catch {
-    return null;
+    const sources = operands.slice(0, -1).map((o) => {
+      const glob = !o.quoted && /[*?[]/.test(o.text);
+      if (glob && /[*?[]/.test(o.text.slice(0, o.text.lastIndexOf("/") + 1))) throw new ContractError("invalid", "only the last part of a source may be a pattern");
+      const slash = o.text.lastIndexOf("/");
+      return { path: glob ? `${treePathFor(slash < 0 ? "." : o.text.slice(0, slash), cwd)}/${o.text.slice(slash + 1)}` : treePathFor(o.text, cwd), glob };
+    });
+    return {
+      move: verb === "mv", recursive: ["r", "R", "a"].some((f) => flags.has(f)), force: flags.has("f"),
+      noClobber: flags.has("n") || flags.has("i"), verbose: flags.has("v"), flags: [...flags].join(""), sources, to: treePathFor(to.text, cwd),
+    };
+  } catch (e) {
+    return { refused: `${verb} between computers: ${e instanceof Error ? e.message : String(e)}` };
   }
 }
+
+/** A plain `mv A B` or `cp [-r] A B` between tree paths (`transferParse` with one source and no pattern). */
+export function transferCommand(command: string, cwd: string): { move: boolean; recursive: boolean; from: string; to: string } | null {
+  const t = transferParse(command, cwd);
+  if (t === null || "refused" in t || t.sources.length !== 1 || t.sources[0]!.glob) return null;
+  return { move: t.move, recursive: t.recursive, from: t.sources[0]!.path, to: t.to };
+}
+
+/** The most files one pattern in a cp or mv between computers brings. */
+export const TRANSFER_GLOB_MAX = 1000;
 
 export class TreeTools {
   readonly #o: TreeToolsOptions;
@@ -165,19 +280,72 @@ export class TreeTools {
   async run(tool: string, input: unknown, ctx: TreeToolContext): Promise<TreeToolResult> {
     const i = (input ?? {}) as Record<string, unknown>;
     const as: Caller = { kind: "session", sessionId: ctx.session, sessionKind: ctx.sessionKind, ...(ctx.bot === undefined ? {} : { bot: ctx.bot }) };
-    const opts = { as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }) };
+    const opts = {
+      as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
+      // In-process only (the card askUser raises on this computer for a holder's ask, and what runs after its answer).
+      ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+      // In-process only: this computer's judgement for what the call does on this disk (never sent to a holder elsewhere).
+      ...(ctx.here === undefined ? {} : { here: ctx.here }),
+    };
     const tree = this.#o.tree;
     const where = (p: string) => tree.computersFor([p])[0]!;
     try {
       switch (tool as TreeToolName) {
         case "Read": {
           const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
-          const data = await tree.readPart(path, { ...opts, encoding: "utf8" });
-          return { output: numbered(text(data), num(i.offset), num(i.limit)), isError: false, computer: where(path) };
+          // A picture or a PDF: the runtime's own Read shows these from this computer's disk (an image as an image, a PDF
+          // as its note), by the file's extension; that code isn't reachable for another computer's bytes yet, so the
+          // bot is told how to bring the file here, where Read shows it as it shows its own.
+          const kind = shownLocallyAs(path);
+          if (kind !== undefined) {
+            const st = await tree.stat(path, opts);
+            if (!st) throw new ContractError("not_found", `${path} doesn't exist`);
+            const self = this.#o.directory.self();
+            throw new ContractError("invalid", `${path} is ${kind} (${st.size} bytes) on ${where(path)}; Read shows ${kind === "a PDF" ? "a PDF" : "a picture"} only from this computer's own disk for now. Copy it here with Bash: cp ${path} home/${self}/… and Read the copy.`, { reason: "shown_locally", bytes: st.size });
+          }
+          // Not text (a NUL byte): said with the way that does copy it.
+          const notTextHere = (e: unknown): never => {
+            if (isContractError(e) && /is not a text file \(\d+ bytes\)$/.test(e.message)) {
+              throw new ContractError("invalid", `${e.message}. To copy it to another computer use Bash: cp ${path} home/<Computer>/…`, e.detail);
+            }
+            throw e;
+          };
+          // One read of the file. Up to `READ_BYTES_DECODED_HERE` its bytes come and are decoded here, as the holder and
+          // the runtime's own Read decode (Node's utf8, a BOM kept), counting in that one decode the bytes shown as U+FFFD
+          // (the review's nit: no second read). A bigger file comes as the holder's text, and the count is the text's own
+          // (an upper bound: the file's own U+FFFD counted too).
+          const st = await tree.stat(path, opts);
+          let body: string;
+          let raw: Buffer | undefined;
+          if (st && st.type === "file" && st.size <= READ_BYTES_DECODED_HERE) {
+            raw = Buffer.from(base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })), "base64");
+            body = decodeCounting(raw).text;
+          } else {
+            body = text(await tree.readPart(path, { ...opts, encoding: "utf8" }).catch(notTextHere));
+          }
+          const shown = numbered(body, path, num(i.offset), num(i.limit));
+          if (shown.isError) return { output: shown.text, isError: true, computer: where(path) };
+          // As the runtime's own Read (agent SDK 0.0.93) judges a file of this computer's: on the bytes of the lines
+          // shown, a NUL byte refuses the file in its words; bytes not valid UTF-8 are shown decoded leniently, and one
+          // closing line in its words counts them (only within the text shown).
+          let unshown = 0;
+          if (raw !== undefined) {
+            const [from, to] = lineByteRange(raw, shown.start - 1, shown.end);
+            if (raw.subarray(from, to).includes(0)) notTextHere(notText(path, raw.length));
+            unshown = invalidBytesShown(raw, from, shown.start - 1, shown.end, body.split("\n"));
+          } else {
+            // The holder's text (a file past what one message carries as bytes): the shown text's own U+FFFD, an upper bound.
+            for (const ch of shown.text) if (ch === "\uFFFD") unshown++;
+          }
+          const note = unshown > 0 ? `\n[${unshown} byte${unshown === 1 ? "" : "s"} of ${path.slice(path.lastIndexOf("/") + 1)} could not be shown as text]` : "";
+          return { output: shown.text + note, isError: false, computer: where(path) };
         }
         case "Write": {
           const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
-          await tree.write(path, { encoding: "utf8", text: str(i.content, "content", true) }, opts);
+          const content = str(i.content, "content", true);
+          this.#fitsOneMessage(path, content);
+          await tree.write(path, { encoding: "utf8", text: content }, opts);
           return { output: `Wrote ${path}`, isError: false, computer: where(path) };
         }
         case "Edit": {
@@ -185,11 +353,21 @@ export class TreeTools {
           const oldS = str(i.old_string, "old_string", true);
           const newS = str(i.new_string, "new_string", true);
           if (oldS === newS) throw new ContractError("invalid", "old_string and new_string are the same");
-          const before = text(await tree.readPart(path, { ...opts, encoding: "utf8" }));
+          // The bytes, checked strictly here: an Edit never rewrites bytes it couldn't decode (a NUL, or not UTF-8), and a
+          // leading BOM is kept as U+FEFF, so the write puts it back.
+          const raw = await tree.readPart(path, { ...opts, encoding: "base64" });
+          const before = editableText(raw, path);
           const count = oldS === "" ? 0 : before.split(oldS).length - 1;
           if (count === 0) throw new ContractError("invalid", `old_string isn't in ${path}`);
           if (count > 1 && i.replace_all !== true) throw new ContractError("invalid", `old_string is in ${path} ${count} times; give more of it, or replace_all`);
           const after = i.replace_all === true ? before.split(oldS).join(newS) : before.replace(oldS, () => newS);
+          // A read, then a separate write (lane XC's review): the file is read once more right before the write, and a
+          // change made meanwhile refuses the edit rather than being lost. A change in the instant between that read
+          // and the write is still possible (the holder has no conditional write yet): said here, not hidden.
+          if (base64Of(await tree.readPart(path, { ...opts, encoding: "base64" })) !== base64Of(raw)) {
+            throw new ContractError("conflict", `${path} changed since it was read; read it again and redo the edit`);
+          }
+          this.#fitsOneMessage(path, after);
           await tree.write(path, { encoding: "utf8", text: after }, opts);
           return { output: `Edited ${path} (${i.replace_all === true ? count : 1} replacement${count > 1 && i.replace_all === true ? "s" : ""})`, isError: false, computer: where(path) };
         }
@@ -208,11 +386,6 @@ export class TreeTools {
           });
           return { output: res, isError: false, computer: where(cwd) };
         }
-        case "LS": {
-          const path = treePathFor(typeof i.path === "string" ? i.path : (ctx.cwd ?? ""), ctx.cwd);
-          const entries = await tree.list(path, opts);
-          return { output: entries.map((e) => ({ name: e.path.slice(e.path.lastIndexOf("/") + 1), type: e.type, size: e.size })), isError: false, computer: where(path) };
-        }
         case "Bash":
           return await this.#bash(i, ctx, as);
         default:
@@ -221,6 +394,58 @@ export class TreeTools {
     } catch (e) {
       if (isContractError(e)) return { output: { error: e.code, message: e.message, ...(e.detail ? { detail: e.detail } : {}) }, isError: true, computer: safeWhere(where, i, ctx) };
       throw e;
+    }
+  }
+
+  /** A Read of a picture or a PDF on another computer (the extensions the runtime's own Read shows as something other
+   *  than text, `shownLocallyAs`): its bytes, fetched from the holder in parts and handed to `sink` part by part, for
+   *  the runtime's own Read to show from a copy here (runtime-sdk/turn-loop/driver.ts `#treeHandOff`). Undefined for
+   *  any other Read. `begin` gets the file's extension once its size is known, before any byte. The holder says the size first: past `max` nothing is fetched and the refusal names cp. The holder
+   *  is trusted for nothing but bytes of the file asked for: never more than it said, never past `max`, never more
+   *  than a part asked for. The call is the same tree read a Read makes (fenced and judged there as a Read). */
+  async fetchShownLocally(input: unknown, ctx: TreeToolContext, max: number, sink: { begin(ext: string): Promise<void>; part(bytes: Uint8Array): Promise<void> }): Promise<{ path: string; ext: string; kind: "an image" | "a PDF"; bytes: number } | undefined> {
+    const i = (input ?? {}) as Record<string, unknown>;
+    const path = treePathFor(str(i.file_path, "file_path"), ctx.cwd);
+    const kind = shownLocallyAs(path);
+    if (kind === undefined) return undefined;
+    const as: Caller = { kind: "session", sessionId: ctx.session, sessionKind: ctx.sessionKind, ...(ctx.bot === undefined ? {} : { bot: ctx.bot }) };
+    const opts = {
+      as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
+      ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+    };
+    const tree = this.#o.tree;
+    const computer = tree.computersFor([path])[0]!;
+    const st = await tree.stat(path, opts);
+    if (!st) throw new ContractError("not_found", `${path} doesn't exist`);
+    if (st.type !== "file") throw new ContractError("invalid", `${path} isn't a file`);
+    if (st.size > max) {
+      throw new ContractError("invalid", `${path} is ${kind} (${st.size} bytes) on ${computer}, past the ${max} bytes Read brings from another computer. Copy it here with Bash: cp ${path} home/${this.#o.directory.self()}/… and Read the copy.`, { reason: "too_large", bytes: st.size, max });
+    }
+    const ext = path.slice(path.lastIndexOf(".")).toLowerCase();
+    await sink.begin(ext);
+    let got = 0;
+    while (got < st.size) {
+      if (ctx.signal?.aborted) throw new ContractError("cancelled", "the read was cancelled");
+      const want = Math.min(FETCH_PART, st.size - got);
+      const d = await tree.readPart(path, { ...opts, encoding: "base64", offset: got, length: want });
+      const part = Buffer.from(base64Of(d), "base64");
+      if (part.length > want) throw new ContractError("invalid", `${computer} sent more of ${path} than was asked for`);
+      if (part.length === 0) break; // the file got shorter since its size was said: what came is what there is
+      await sink.part(part);
+      got += part.length;
+    }
+    return { path, ext, kind, bytes: got };
+  }
+
+
+  /** A write to another computer goes in one link message: past what one carries it is refused here, before anything
+   *  is sent, in the holder's own words for its limit and with the way that carries big files (cp). */
+  #fitsOneMessage(path: string, text: string): void {
+    if (this.#o.tree.computersFor([path])[0] === this.#o.directory.self()) return;
+    const bytes = Buffer.byteLength(text, "utf8");
+    if (bytes > REMOTE_WRITE_MAX) {
+      throw new ContractError("invalid", `${path}: a write carries at most ${REMOTE_WRITE_MAX} bytes to another computer (this one is ${bytes}). To carry a big file there, write it on this computer and use Bash: cp <that file> ${path}`, { reason: "too_large", max: REMOTE_WRITE_MAX, bytes });
     }
   }
 
@@ -234,31 +459,26 @@ export class TreeTools {
       await this.#o.tree.list(cwd, { as, ...(ctx.level === undefined ? {} : { level: ctx.level }) });
       return { output: "", isError: false, computer: loc.computer, cwd };
     }
-    const direct = transferCommand(command, cwd);
-    if (direct) {
-      const ends = [direct.from, direct.to].map((p) => this.#o.tree.computersFor([p])[0]!);
-      if (ends[0] !== ends[1] || ends[0] !== loc.computer) return this.#transfer(direct, ctx, as, loc.computer, cwd);
+    const direct = transferParse(command, cwd);
+    if (direct !== null && "refused" in direct) return { output: direct.refused, isError: true, computer: loc.computer, cwd };
+    if (direct !== null) {
+      const ends = [...direct.sources.map((x) => x.path), direct.to].map((p) => this.#o.tree.computersFor([p])[0]!);
+      if (ends.some((e) => e !== loc.computer)) return this.#transfer(direct, ctx, as, loc.computer, cwd);
     }
     const timeoutMs = num(i.timeout);
     const input = { command, cwd, ...(timeoutMs === undefined ? {} : { timeoutMs }) };
     const output = ctx.onOutput ?? (() => {});
+    // A command in this computer's folders is never run here for a session: it runs in the session's own shell, under
+    // the runtime's sandbox and the approval check (tree/route.ts routes it there). The node's executor serves only
+    // another computer's judged calls (tree/service.ts); reaching it here would skip the level and the secret places.
     if (loc.computer === this.#o.directory.self()) {
-      const local = this.#o.local;
-      if (!local) throw new ContractError("refused", "this computer has no executor for Bash on the folder tree");
-      const real = await local.holder.realFolder(cwd, { as });
-      const abort = new AbortController();
-      const off = ctx.signal ? onAbort(ctx.signal, () => abort.abort()) : () => {};
-      try {
-        const r = await local.executor.run("Bash", input, { as, session: ctx.session, callId: ctx.callId, cwd: real, treeCwd: cwd, signal: abort.signal, output });
-        return { ...r, computer: loc.computer, cwd };
-      } finally {
-        off();
-      }
+      throw new ContractError("refused", `a command in this computer's folders (${cwd}) runs in the session's own shell, not through the folder tree; run it again`);
     }
     // Another computer: `tool.run` over the link, at the calling computer's level for it.
     const device = this.#o.deviceOf(loc.computer);
     if (!device) throw new ContractError("computer_offline", `${loc.computer} can't be reached`, { computer: loc.computer });
-    const level = ctx.level ?? strictestLevel([c.level])!;
+    // A level the caller passes only ever tightens it (lane XC).
+    const level = strictestLevel([c.level, ...(ctx.level === undefined ? [] : [ctx.level])])!;
     const key = runKey(device, ctx.session, ctx.callId);
     this.#outputs.set(key, output);
     let link: Awaited<ReturnType<LinkTransport["connect"]>>;
@@ -270,7 +490,7 @@ export class TreeTools {
     }
     const off = ctx.signal ? onAbort(ctx.signal, () => { void link.request("tool.cancel", { session: ctx.session, callId: ctx.callId, ...fenceParam(this.#o.fence) }).catch(() => {}); }) : () => {};
     try {
-      const askCtx = { as, ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }) };
+      const askCtx = { as, ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }) };
       const r = await withAnswer(ctx.answer === undefined ? this.#o.ask : undefined, askCtx, (answer) => link.request<{ output: unknown; isError: boolean }>("tool.run", {
         session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: "Bash", input, level, ...fenceParam(this.#o.fence),
         ...((answer ?? ctx.answer) === undefined ? {} : { answer: answer ?? ctx.answer }),
@@ -283,22 +503,172 @@ export class TreeTools {
       this.#outputs.delete(key);
     }
   }
-  /** `mv` or `cp` between computers by the direct path, answering the way the shell would. */
-  async #transfer(d: { move: boolean; recursive: boolean; from: string; to: string }, ctx: TreeToolContext, as: Caller, computer: string, cwd: string): Promise<TreeToolResult> {
+  /** `mv` or `cp` between computers by the direct path, answering the way the shell would: a pattern expanded on the
+   *  computer that holds it, several sources into a folder, an existing file kept unless `-f` (skipped with `-n`). */
+  async #transfer(d: Transfer, ctx: TreeToolContext, as: Caller, computer: string, cwd: string): Promise<TreeToolResult> {
     const tree = this.#o.tree;
-    const opts = { as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }) };
+    const opts = {
+      as, ...(ctx.level === undefined ? {} : { level: ctx.level }), ...(ctx.answer === undefined ? {} : { answer: ctx.answer }),
+      // In-process only (the card askUser raises on this computer for a holder's ask, and what runs after its answer).
+      ...(ctx.origin === undefined ? {} : { origin: ctx.origin }), ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+      ...(ctx.afterAnswer === undefined ? {} : { afterAnswer: ctx.afterAnswer }),
+      ...(ctx.here === undefined ? {} : { here: ctx.here }),
+    };
     const verb = d.move ? "mv" : "cp";
-    const src = await tree.stat(d.from, opts);
-    if (!src) return { output: `${verb}: ${d.from}: No such file or directory`, isError: true, computer, cwd };
-    if (!d.move && src.type === "dir" && !d.recursive) return { output: `cp: ${d.from} is a directory (not copied)`, isError: true, computer, cwd };
-    // Into a folder that's there, under the same name, as the shell does.
-    let to = d.to;
-    const there = await tree.stat(to, opts);
-    if (there?.type === "dir") to = `${to}/${d.from.slice(d.from.lastIndexOf("/") + 1)}`;
-    else if (there) return { output: `${verb}: ${d.to} already exists; the direct path between computers doesn't replace files`, isError: true, computer, cwd };
-    if (d.move) await tree.move(d.from, to, opts);
-    else await tree.copy(d.from, to, opts);
-    return { output: "", isError: false, computer, cwd };
+    const fail = (output: string): TreeToolResult => ({ output, isError: true, computer, cwd });
+    const self = this.#o.directory.self();
+    const onSelf = (p: string) => tree.computersFor([p])[0] === self;
+    const hereTo = onSelf(d.to);
+    const local = this.#o.local;
+    // The sources, each pattern expanded where its files are.
+    const from: string[] = [];
+    for (const s of d.sources) {
+      if (!s.glob) { from.push(s.path); continue; }
+      const dir = s.path.slice(0, s.path.lastIndexOf("/"));
+      const found = await tree.globAll(s.path.slice(dir.length + 1), { ...opts, cwd: dir, limit: TRANSFER_GLOB_MAX + 1 });
+      if (found.paths.length === 0) return fail(`${verb}: ${s.path}: No such file or directory (the pattern matched nothing)`);
+      if (found.paths.length > TRANSFER_GLOB_MAX || found.truncated) return fail(`${verb}: ${s.path} matches more than ${TRANSFER_GLOB_MAX} files; copy their folder with -r, or narrow the pattern`);
+      from.push(...[...found.paths].sort());
+    }
+    // Both ends on this computer: the session's own shell runs it (tree/route.ts), under its sandbox and level; never here.
+    if (as.kind === "session" && hereTo && from.length > 0 && from.every(onSelf)) {
+      return fail(`${verb}: both ends are on this computer; it runs in the session's own shell, not through the folder tree. Run it again`);
+    }
+    // Some sources here and some away, into this computer: the ones here go in the session's own shell, so in a command
+    // of their own (the route sends this whole command back here otherwise).
+    if (as.kind === "session" && hereTo && from.some(onSelf)) {
+      return fail(`${verb}: some sources are on this computer and the destination is too: copy this computer's sources in a separate command (nothing was copied)`);
+    }
+    // A session's sources here (the security review's ruling): every path that leaves is judged as the bot's own Read of
+    // it, and for a move its removal as the bot's Write of it (the command's one judgement, with its card). The peer
+    // judgement each source then meets as the destination's stream stays too: the stricter wins.
+    const fromHere = from.filter(onSelf);
+    if (fromHere.length > 0 && as.kind === "session") {
+      if (ctx.here === undefined || local === undefined) return fail(`${verb}: this computer can't judge a read here for this call`);
+      const leaving: string[] = [];
+      for (const f of fromHere) {
+        const under = pathsUnder(local.holder.realPathOf(f, as));
+        if (under === undefined) return fail(`${verb}: ${f} holds more than ${TRANSFER_WALK_MAX} entries; move or copy its folders one by one`);
+        // A FIFO, a socket or a device: never opened (opening a FIFO blocks), never judged as a file; the transfer's own
+        // walk refuses it too.
+        if ("special" in under) return fail(`${verb}: ${under.special} isn't a file, folder or link (nothing was sent)`);
+        leaving.push(...under.paths);
+        if (leaving.length > TRANSFER_WALK_MAX) return fail(`${verb}: the sources hold more than ${TRANSFER_WALK_MAX} entries; move or copy them in parts`);
+      }
+      // The person's read rules, before anything is asked or sent: a source they rule out is never copied or moved away
+      // (the engine reads it outside any sandbox; the holder's own walk refuses it again).
+      for (const p of leaving) {
+        const why = local.holder.personDenied(p, { as });
+        if (why !== undefined) return fail(`${verb}: ${why}`);
+      }
+      await ctx.here.judge({ effect: "read", paths: leaving, top: false });
+      if (d.move) await ctx.here.judge({ effect: "delete", paths: leaving, top: true });
+    }
+    // This computer's secret places (keys, cloud credentials, sign-ins): never read or changed by a bot's transfer, as
+    // its own shell and file tools can't (the sandbox's secret reads, the file fence); the holder judges only a peer.
+    if (local !== undefined) {
+      const places = secretReadPlaces(local.holder.os, local.holder.home).map((p) => p.path);
+      for (const end of [...from, d.to]) {
+        if (!onSelf(end)) continue;
+        // A path the holder can't name throws its own refusal here: never a skipped check.
+        const real = local.holder.realPathOf(end, as);
+        // Through any link on the way, as the holder's read would follow it (a path not there yet: its nearest folder
+        // that is, with the rest joined on).
+        const resolved = realNearest(real);
+        const os = local.holder.os;
+        const inside = places.find((p) => pathWithin(real, p, os) || pathWithin(resolved, p, os) || pathWithin(resolved, realOr(p), os));
+        if (inside !== undefined) return fail(`${verb}: ${end} is in a place no bot reads or changes on this computer (${inside})`);
+        // A source folder that holds one (`cp -r home/<This> …`) would carry it away whole.
+        const holds = end !== d.to ? places.find((p) => existsSync(p) && (pathWithin(p, real, os) || pathWithin(realOr(p), resolved, os))) : undefined;
+        if (holds !== undefined) return fail(`${verb}: ${end} holds a place no bot reads on this computer (${holds}); copy the folders inside it you need instead`);
+      }
+    }
+    const there = await tree.stat(d.to, opts);
+    if (from.length > 1 && there?.type !== "dir") return fail(`${verb}: target ${d.to} is not a directory (several sources go into a folder that's there)`);
+    // The plan first: each source's place there, as the shell would answer, before anything moves.
+    const plan: { from: string; to: string }[] = [];
+    for (const f of from) {
+      const src = await tree.stat(f, opts);
+      if (!src) return fail(`${verb}: ${f}: No such file or directory`);
+      if (!d.move && src.type === "dir" && !d.recursive) return fail(`cp: ${f} is a directory (not copied; add -r)`);
+      // Into a folder that's there, under the same name, as the shell does.
+      const to = there?.type === "dir" ? `${d.to}/${f.slice(f.lastIndexOf("/") + 1)}` : d.to;
+      const existing = to === d.to ? there : await tree.stat(to, opts);
+      if (existing) {
+        if (d.noClobber) continue;
+        // Never remove-then-copy between computers (the review's should-fix 3): a failure between the two would lose
+        // the file there. -f doesn't replace a file across computers.
+        if (d.force) return fail(`${verb}: ${to} already exists; -f doesn't replace a file between computers: remove it there first`);
+        return fail(`${verb}: ${to} already exists; remove it there first`);
+      }
+      plan.push({ from: f, to });
+    }
+    // A session's writes here (lane XC's C): judged as its own Write of each path, once for the command (the level and
+    // its one card); each entry is judged again as it lands (`transfer.ts`'s `landingsAllowed`).
+    if (hereTo && as.kind === "session" && plan.length > 0) {
+      if (ctx.here === undefined || local === undefined) return fail(`${verb}: this computer can't judge a write here for this call`);
+      await ctx.here.judge({ effect: "write", paths: plan.map((x) => local.holder.realPathOf(x.to, as)), top: true });
+    }
+    const said: string[] = [];
+    const done: string[] = [];
+    for (const x of plan) {
+      try {
+        if (d.move) await tree.move(x.from, x.to, opts);
+        else await tree.copy(x.from, x.to, opts);
+      } catch (e) {
+        // Part-way through several sources (the review's should-fix 4): what was done, and where it stopped and why.
+        const why = e instanceof Error ? e.message : String(e);
+        if (done.length === 0) throw e;
+        return fail(`${verb}: done: ${done.join(", ")}; stopped at ${x.from}: ${why}`);
+      }
+      done.push(x.from);
+      if (d.verbose) said.push(`${x.from} -> ${x.to}`);
+    }
+    return { output: said.join("\n"), isError: false, computer, cwd };
+  }
+}
+
+/** The most entries a transfer's source here is judged by, path by path. */
+export const TRANSFER_WALK_MAX = 100_000;
+
+/** `root` and everything under it, links not followed (a link is one entry, as it travels), by lstat only (nothing is
+ *  opened); undefined past `TRANSFER_WALK_MAX`; the first FIFO, socket or device as `special`. A root that isn't there
+ *  is itself. */
+function pathsUnder(root: string): { paths: string[] } | { special: string } | undefined {
+  const out: string[] = [];
+  let special: string | undefined;
+  const visit = (p: string): boolean => {
+    if (out.length >= TRANSFER_WALK_MAX) return false;
+    out.push(p);
+    let st;
+    try { st = lstatSync(p); } catch { return true; }
+    if (!st.isDirectory() && !st.isFile() && !st.isSymbolicLink()) { special = p; return false; }
+    if (!st.isDirectory()) return true;
+    let names: string[] = [];
+    try { names = readdirSync(p); } catch { return true; }
+    for (const n of names.sort()) if (!visit(join(p, n))) return false;
+    return true;
+  };
+  const whole = visit(root);
+  if (special !== undefined) return { special };
+  return whole ? { paths: out } : undefined;
+}
+
+/** A path's real path, or the path when it isn't there. */
+function realOr(p: string): string {
+  try { return realpathSync.native(p); } catch { return p; }
+}
+
+/** A path's real path; when it isn't there, its nearest existing folder's real path with the rest joined on. */
+function realNearest(p: string): string {
+  const rest: string[] = [];
+  for (let at = p; ;) {
+    try { return join(realpathSync.native(at), ...rest.reverse()); } catch {
+      const up = dirname(at);
+      if (up === at) return p;
+      rest.push(basename(at));
+      at = up;
+    }
   }
 }
 
@@ -311,22 +681,73 @@ function num(v: unknown): number | undefined {
   return typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.floor(v) : undefined;
 }
 
+function base64Of(d: TreeData): string {
+  return d.encoding === "base64" ? d.data : Buffer.from(d.text, "utf8").toString("base64");
+}
+
+/** A file's bytes as text an Edit may write back, or the refusal that says why not. */
+function editableText(d: TreeData, path: string): string {
+  const bytes = Buffer.from(base64Of(d), "base64");
+  try {
+    return strictText(bytes, path, bytes.length, { keepBom: true });
+  } catch {
+    throw new ContractError("invalid", `${path} isn't valid UTF-8 text (${bytes.includes(0) ? "it has a NUL byte" : "some of its bytes aren't UTF-8"}); an Edit would rewrite bytes it couldn't decode, so it is refused`, { reason: "not_text" });
+  }
+}
+
 function text(d: TreeData): string {
   return d.encoding === "utf8" ? d.text : Buffer.from(d.data, "base64").toString("utf8");
 }
 
-/** A file's lines numbered from 1, as the runtime's own Read shows them (`cat -n`): `offset` is the first line. */
-function numbered(body: string, offset?: number, limit?: number): string {
+/** A file's lines numbered from 1 (`cat -n`): `offset` is the first line. A Read that shows fewer lines than the file
+ *  has says so on its last line, in the runtime's own Read's words (agent runtime `read.ts`, `readPlainText`): the
+ *  2,000-line window and the character limit alike; a line past 2,000 characters is cut and that is said too. An
+ *  explicit `limit` whose lines pass the character limit is refused, as there. */
+function numbered(body: string, path: string, offset?: number, limit?: number): { text: string; isError: boolean; start: number; end: number } {
   const lines = body.split("\n");
   if (lines.at(-1) === "") lines.pop();
+  const total = lines.length;
+  const name = path.slice(path.lastIndexOf("/") + 1);
   const start = Math.max(1, offset ?? 1);
-  const end = Math.min(lines.length, start - 1 + (limit ?? READ_LIMIT));
+  // Just past the last line is an empty read, as the runtime's own Read gives it; further is an error in its words.
+  if (start === total + 1) return { text: "", isError: false, start, end: start - 1 };
+  if (start > total + 1) {
+    return { text: `Error: offset ${start} is beyond ${name}'s ${total} line${total === 1 ? "" : "s"}`, isError: true, start, end: start - 1 };
+  }
+  const end = Math.min(total, start - 1 + (limit ?? READ_LIMIT));
   const out: string[] = [];
+  let size = 0, shownEnd = end, cutLine = false;
   for (let n = start; n <= end; n++) {
     const line = lines[n - 1]!;
-    out.push(`${String(n).padStart(6)}\t${line.length > LINE_MAX ? `${line.slice(0, LINE_MAX)}…` : line}`);
+    const long = line.length > LINE_MAX;
+    const row = `${String(n).padStart(6)}\t${long ? `${line.slice(0, LINE_MAX)}…[line truncated]` : line}`;
+    if (size + row.length + 1 > READ_CHARS_MAX) {
+      if (limit !== undefined) {
+        return { text: `Error: the requested range (offset ${start}, limit ${limit}) is more than ${READ_CHARS_MAX} characters, exceeding the ${READ_CHARS_MAX}-character limit per read -- reduce limit and retry`, isError: true, start, end: start - 1 };
+      }
+      shownEnd = n - 1;
+      break;
+    }
+    cutLine ||= long;
+    out.push(row);
+    size += row.length + 1;
   }
-  return out.join("\n");
+  let text = out.join("\n");
+  if (limit === undefined && shownEnd < total) {
+    text += `\n\n[PARTIAL: showing lines ${start}-${shownEnd} of ${total} total lines in ${name}. Call again with offset=${shownEnd + 1} to continue.]`;
+  }
+  if (cutLine) text += `\n[one or more lines exceeded ${LINE_MAX} characters and were truncated]`;
+  return { text, isError: false, start, end: shownEnd };
+}
+
+/** The extensions the runtime's own Read shows as something other than text (agent runtime `read.ts`: `IMAGE_MIME`,
+ *  and `.pdf`), and what it shows them as. */
+const IMAGE_EXTS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tiff", ".tif", ".heic"]);
+export function shownLocallyAs(path: string): "an image" | "a PDF" | undefined {
+  const name = path.slice(path.lastIndexOf("/") + 1).toLowerCase();
+  const dot = name.lastIndexOf(".");
+  const ext = dot <= 0 ? "" : name.slice(dot);
+  return IMAGE_EXTS.has(ext) ? "an image" : ext === ".pdf" ? "a PDF" : undefined;
 }
 
 function onAbort(signal: AbortSignal, fn: () => void): Unsubscribe {
@@ -348,4 +769,66 @@ function safeWhere(where: (p: string) => string, i: Record<string, unknown>, ctx
     }
   }
   return "";
+}
+
+/** The byte range of lines [startLine, endLine) (0-based) in `raw`, cut at "\n" as the text is (agent runtime 0.0.93
+ *  read.ts `lineByteRange`: 0x0A is never inside a longer UTF-8 sequence). */
+function lineByteRange(raw: Uint8Array, startLine: number, endLine: number): [number, number] {
+  let pos = 0;
+  for (let line = 0; line < startLine && pos < raw.length; line++) {
+    const nl = raw.indexOf(0x0a, pos);
+    pos = nl === -1 ? raw.length : nl + 1;
+  }
+  const from = pos;
+  for (let line = startLine; line < endLine; line++) {
+    const nl = raw.indexOf(0x0a, pos);
+    if (nl === -1) return [from, raw.length];
+    if (line === endLine - 1) return [from, nl];
+    pos = nl + 1;
+  }
+  return [from, from];
+}
+
+/** How many bytes of the lines shown are not valid UTF-8, each ill-formed sequence counting the bytes the decoder drops
+ *  for it ("maximal subpart"), within what is shown of each line (its first `LINE_MAX` characters), as the runtime's
+ *  own Read counts them (0.0.93 read.ts `invalidUtf8BytesWithin`). */
+function invalidBytesShown(raw: Uint8Array, from: number, startLine: number, endLine: number, lines: readonly string[]): number {
+  let total = 0;
+  let pos = from;
+  for (let k = startLine; k < endLine; k++) {
+    const nl = raw.indexOf(0x0a, pos);
+    const lineEnd = nl === -1 ? raw.length : nl;
+    const line = lines[k] ?? "";
+    const shownUnits = Math.min(line.length, LINE_MAX);
+    if (line.slice(0, shownUnits).includes("\uFFFD")) total += invalidUtf8BytesWithin(raw.subarray(pos, lineEnd), shownUnits);
+    pos = lineEnd + 1;
+  }
+  return total;
+}
+
+function invalidUtf8BytesWithin(bytes: Uint8Array, shownUnits: number): number {
+  let bad = 0;
+  let i = 0;
+  let unit = 0;
+  while (i < bytes.length && unit < shownUnits) {
+    const b = bytes[i]!;
+    if (b < 0x80) { i++; unit++; continue; }
+    let need = 0;
+    let lo = 0x80;
+    let hi = 0xbf;
+    if (b >= 0xc2 && b <= 0xdf) need = 1;
+    else if (b >= 0xe0 && b <= 0xef) { need = 2; if (b === 0xe0) lo = 0xa0; else if (b === 0xed) hi = 0x9f; }
+    else if (b >= 0xf0 && b <= 0xf4) { need = 3; if (b === 0xf0) lo = 0x90; else if (b === 0xf4) hi = 0x8f; }
+    else { bad++; i++; unit++; continue; }
+    let k = 1;
+    for (; k <= need; k++) {
+      const c = bytes[i + k];
+      if (c === undefined || c < lo || c > hi) break;
+      lo = 0x80;
+      hi = 0xbf;
+    }
+    if (k > need) { i += need + 1; unit += need === 3 ? 2 : 1; }
+    else { bad += k; i += k; unit++; }
+  }
+  return bad;
 }

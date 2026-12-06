@@ -71,7 +71,7 @@ export function releaseMarkerProblems(what: string, bytes: Uint8Array, release: 
 
 /** What only the test-only code of the app reads: the environment variables that pick the kept test answer key and
  *  allow the offscreen press. A real build's app code carries none of them (nor the acceptance label). */
-export const TEST_ONLY_APP_STRINGS = ["MOSS_TEST_MAIN_FRONT_FILE", "MOSS_TEST_WINDOW_FILE", "MOSS_TEST_ANSWER_KEY", "MOSS_TEST_SEALED_PRESS", "MOSS_TEST_PICK", "MOSS_TEST_PICK_FILES", "MOSS_TEST_APPEARANCE_FILE", "MOSS_TEST_WINDOW_SIZE_FILE", "MOSS_TEST_KEY_FILE", "MOSS_TEST_SLEEP_AFTER_MS", "MOSS_TEST_APP_RELEASE", "MOSS_TEST_APP_BUNDLE", "MOSS_TEST_UPDATE_OUTCOME", "MOSS_TEST_RELEASE_RETRY_MS", "MOSS_SMOKE_SEALED_CLICK", "MOSS_SMOKE_SEALED_FALLBACK", "MOSS_SMOKE_DROP_FRESH", "MOSS_SMOKE_PIN_VISIBLE", "MOSS_TEST_VIEWPORT_PRESS_FILE", "MOSS_TEST_HOST_ENGINE_GONE_MS", "MOSS_TEST_SCREEN_FILE"] as const;
+export const TEST_ONLY_APP_STRINGS = ["MOSS_TEST_MAIN_FRONT_FILE", "MOSS_TEST_WINDOW_FILE", "MOSS_TEST_ANSWER_KEY", "MOSS_TEST_SEALED_PRESS", "MOSS_TEST_VISIBLE_ON_XVFB", "MOSS_TEST_PICK", "MOSS_TEST_PICK_FILES", "MOSS_TEST_APPEARANCE_FILE", "MOSS_TEST_WINDOW_SIZE_FILE", "MOSS_TEST_KEY_FILE", "MOSS_TEST_SLEEP_AFTER_MS", "MOSS_TEST_APP_RELEASE", "MOSS_TEST_APP_BUNDLE", "MOSS_TEST_UPDATE_OUTCOME", "MOSS_TEST_RELEASE_RETRY_MS", "MOSS_SMOKE_SEALED_CLICK", "MOSS_SMOKE_SEALED_FALLBACK", "MOSS_SMOKE_DROP_FRESH", "MOSS_SMOKE_PIN_VISIBLE", "MOSS_TEST_VIEWPORT_PRESS_FILE", "MOSS_TEST_HOST_ENGINE_GONE_MS", "MOSS_TEST_SCREEN_FILE"] as const;
 
 /** The same for MOSS's own app (`apps/moss`): names only ITS test-only code reads. MOSS Code's test build reads none of
  *  them, so they are a list of their own (`apps/moss/test/main-markers.test.ts` holds it to MOSS's real and test builds);
@@ -79,9 +79,11 @@ export const TEST_ONLY_APP_STRINGS = ["MOSS_TEST_MAIN_FRONT_FILE", "MOSS_TEST_WI
 export const TEST_ONLY_MOSS_APP_STRINGS = ["MOSS_TEST_BOT", "MOSS_TEST_CARDS", "MOSS_TEST_FRONT", "MOSS_TEST_PRESSES", "MOSS_RENDER_MEASURE", "MOSS_RENDER_SCENES", "MOSS_TEST_GLASS"] as const;
 
 /** The `bun build --define` argument for a shell line: `false` in a real build (no quotes, so cmd.exe takes it), the
- *  label as a JSON string in a test build (macOS only, /bin/sh). */
-export function testBuildDefineArg(test: boolean): string {
-  return test ? `'${TEST_BUILD_DEFINE_NAME}="${TEST_BUILD_LABEL}"'` : `${TEST_BUILD_DEFINE_NAME}=false`;
+ *  label as a JSON string in a test build: single-quoted for /bin/sh, and on Windows (cmd.exe, which keeps quotes) in
+ *  the program's own argument quoting, `"name=\"label\""`. */
+export function testBuildDefineArg(test: boolean, platform: NodeJS.Platform = process.platform): string {
+  if (!test) return `${TEST_BUILD_DEFINE_NAME}=false`;
+  return platform === "win32" ? `"${TEST_BUILD_DEFINE_NAME}=\\"${TEST_BUILD_LABEL}\\""` : `'${TEST_BUILD_DEFINE_NAME}="${TEST_BUILD_LABEL}"'`;
 }
 
 /** `Bun.build`'s `define` entry. */

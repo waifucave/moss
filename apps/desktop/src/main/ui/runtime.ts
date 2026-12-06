@@ -10,7 +10,7 @@
 // Electron-free: the Electron glue (ipc.ts) hands frames in as `FrameRef`s and delivers what `send` produces, so the
 // tests drive the whole runtime under Bun.
 import { randomBytes } from "node:crypto";
-import { dataKindOfSession, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
+import { dataKindOfSession, isSecondaryApprove, kindCapability, type SessionKind } from "@waifucave/moss-protocol";
 import type { LayerMessage, LocaleValue, MountContext, MountInfo, PendingQuestion, SpotEntryView, SpotItem, SpotView, StringTable, ThemeSheet } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import type { Appearance, TokenValue } from "@waifucave/moss-plugin-sdk";
 import { STOCK_KEYS, spotInfo } from "@waifucave/moss-plugin-sdk";
@@ -24,7 +24,7 @@ import { builtClientUrl } from "./files";
 import { StringStore, stringTable } from "./strings";
 import { CORE_STRINGS } from "./core-strings";
 import { isSealedLookAllowed } from "@waifucave/moss-plugin-sdk";
-import { fieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf } from "../sealed-pages";
+import { fieldPage, buttonPage, ownCardPage, placeholderPage, summaryFieldPage, labelOf, REVIEW_IN_MOSS_TEXT } from "../sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "../card-summary";
 import { homedir } from "node:os";
 import { sealHeaders } from "./documents";
@@ -132,6 +132,11 @@ export interface RuntimeOptions {
   log?: (line: string) => void;
   now?: () => number;
   token?: () => string;
+  /** A window's documents are gone (it closed), or one of its documents is loaded again (a layer or module changed): what its
+   *  frames last said (a card's buttons showing) no longer holds. The app places a pending card again. */
+  windowChanged?: (windowId: number, closed: boolean, document?: { processId: number; routingId: number }) => void;
+  /** Runs `fn` after `ms` (a test's own clock); a timer that doesn't hold the process open by default. */
+  later?: (fn: () => void, ms: number) => void;
   /** The most children one part may hold (`MAX_PART_CHILDREN` by default; a test lowers it). */
   maxPartChildren?: number;
   /** Delivers a message to a bound document. */
@@ -191,6 +196,10 @@ export class UiRuntime {
   private readonly spentTokens = new Map<string, string>();
   /** When each mount's frame was last sent a fresh address for a load it couldn't get (one per second at most). */
   private readonly reloadedAt = new Map<string, number>();
+  /** Mounts with a fresh address waiting for the end of the second (a refused load of their current address), and how many such
+   *  waits each has had lately: a frame that loads every address twice is given a few chances, never a loop. */
+  private readonly retrying = new Set<string>();
+  private readonly retries = new Map<string, number[]>();
   private readonly byFrame = new Map<string, string>();
   private readonly windows = new Map<number, WindowInfo>();
   private appearance: Appearance = "light";
@@ -489,6 +498,7 @@ export class UiRuntime {
   closeWindow(windowId: number): void {
     for (const m of [...this.mounts.values()]) if (m.windowId === windowId) this.drop(m.id);
     this.windows.delete(windowId);
+    this.opts.windowChanged?.(windowId, true);
     for (const [id, p] of this.#placeholders) if (p.windowId === windowId) this.#placeholders.delete(id);
   }
 
@@ -609,17 +619,21 @@ export class UiRuntime {
       this.log(`layers: refused a document load (an address no mount holds)`);
       return;
     }
-    if (m.token === token) this.sendFreshAddress(m, "its frame loaded its address again");
+    if (m.token === token) this.sendFreshAddress(m, "its frame loaded its address again", true, true);
     else if (m.tokenState === "issued") this.sendFreshAddress(m, "its frame loaded an address it had replaced", false);
     else this.log(`layers: ${m.id} (${m.plugin?.id ?? "core"}): refused a load of an address it replaced (its frame has the newer one)`);
   }
 
   /** Sends a mount's parent the address to load now: a new one (`fresh`), or the current unspent one again. At most once a second
    *  per mount, so a parent that can't load it is never sent one in a loop. */
-  private sendFreshAddress(m: Mount, why: string, fresh = true): void {
+  private sendFreshAddress(m: Mount, why: string, fresh = true, current = false): void {
     const at = this.reloadedAt.get(m.id);
     if (at !== undefined && this.now() - at < 1_000) {
       this.log(`layers: ${m.id} (${m.plugin?.id ?? "core"}): refused a document load (${why}; a fresh address went less than a second ago)`);
+      // The load that was refused is the frame's CURRENT address loaded a second time: it replaced the document the first load
+      // drew, so the frame now shows a refused page and nothing else is coming (a blank window). Its parent is sent a fresh
+      // address once the second is over (a few times at most), so the frame is never left without a document.
+      if (current) this.retryAfterGuard(m, 1_000 - (this.now() - at) + 25, why);
       return;
     }
     this.reloadedAt.set(m.id, this.now());
@@ -633,7 +647,30 @@ export class UiRuntime {
     const parentDoc = parent === undefined ? undefined : this.docOf(parent);
     if (parentDoc === undefined) return;
     this.log(`layers: ${m.id} loads again (${why})`);
+    this.opts.windowChanged?.(m.windowId, false, m.frame);
     this.post(parentDoc.id, { type: "child-reload", child: m.id, url: this.frameUrl(m), ...this.frameFlags(m) });
+  }
+
+  private retryAfterGuard(m: Mount, ms: number, why: string): void {
+    if (this.retrying.has(m.id)) return;
+    const recent = (this.retries.get(m.id) ?? []).filter((t) => this.now() - t < 30_000);
+    if (recent.length >= 3) {
+      this.log(`layers: ${m.id} (${m.plugin?.id ?? "core"}): not sent another address (its frame has loaded its address twice three times in 30 s)`);
+      return;
+    }
+    this.retrying.add(m.id);
+    const token = m.token;
+    const run = () => {
+      this.retrying.delete(m.id);
+      // The mount may have been dropped, or given a newer address meanwhile by something else: nothing to add then.
+      if (this.mounts.get(m.id) !== m || m.token !== token) return;
+      recent.push(this.now());
+      this.retries.set(m.id, recent);
+      if (this.retries.size > 1024) this.retries.delete(this.retries.keys().next().value!);
+      this.sendFreshAddress(m, `${why}, and its document was replaced by the second load`);
+    };
+    if (this.opts.later !== undefined) this.opts.later(run, ms);
+    else { const t = setTimeout(run, ms); t.unref?.(); }
   }
 
   /** Every layer the registry has, by its origin label: what a document served now may frame. */
@@ -654,6 +691,7 @@ export class UiRuntime {
     // drawing" once the shell's frame did this: acceptance window-3 and plugin-app).
     this.reloadedAt.set(doc.id, this.now());
     this.log(`layers: ${doc.id} loads again ${why === "to frame a layer installed after it was served" ? why : `(${why})`}`);
+    this.opts.windowChanged?.(doc.windowId, false, doc.frame);
     // The frame's flags go with it: a parent that builds the frame again (the core root) gives the new one the same `allow`.
     this.post(parentDoc.id, { type: "child-reload", child: doc.id, url, ...this.frameFlags(doc) });
   }
@@ -1492,12 +1530,13 @@ export class UiRuntime {
     if (element.startsWith("button:")) {
       const option = card.options.find((o) => o.id === element.slice("button:".length));
       if (option === undefined) return undefined;
-      return buttonPage({ cardId: card.id, token, option: option.id, label: labelOf(option.label), kind: option.kind, ...(look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), tokens });
+      const review = option.kind === "approve" && (card.children?.length ?? 0) > 0;
+      return buttonPage({ cardId: card.id, token, option: option.id, label: review ? REVIEW_IN_MOSS_TEXT : labelOf(option.label), kind: option.kind, ...(review ? { review: true, look: "open" as const } : look !== undefined ? { look } : {}), ...(option.remember === "always" ? { remember: "always" as const } : {}), ...(isSecondaryApprove(card.options, option.id) ? { secondary: true } : {}), tokens });
     }
     if (element === "own") {
       const summary = this.summaryOf(card);
       const always = this.alwaysOf(card);
-      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}) });
+      return ownCardPage({ cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, tokens, options: card.options, computer: card.computer, ...(card.children !== undefined ? { children: card.children } : {}), ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}), ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : {}), ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}) });
     }
     return undefined;
   }

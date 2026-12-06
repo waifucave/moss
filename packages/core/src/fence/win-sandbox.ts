@@ -149,11 +149,13 @@ export const SANDBOX_EXIT = { OK: 0, FAILED: 1, NOT_ELEVATED: 2, HASH_MISMATCH: 
 
 /** `srt-win install`: one elevated step provisioning the principal and its WFP filters (the launcher
  *  self-elevates via UAC; idempotent — re-running rotates the password and refreshes the filters).
- *  Loopback stays closed (the default): Bash gets no network, as on macOS and Linux.
+ *  A pool account's network is its filter's: every connection is blocked except the loopback (`allowLoopback`: srt-win's own
+ *  `--allow-loopback`, one PERMIT of 127.0.0.0/8 and ::1 over the BLOCK, so a command may reach a program on this computer
+ *  and nothing else). The escape account is installed `networkOpen` (its filter blocks the metadata addresses alone).
  *  The principal is required: the bare prefix is not an account. `ownerSid` is recorded on the
  *  install (`--owner-sid`) and gates later use to that owner (admins/SYSTEM excepted). */
-export function setupArgs(launcher: string, sublayer: string, principal: string, ownerSid: string, o: { networkOpen?: boolean } = {}): readonly string[] {
-  return [launcher, "install", "--sandbox-user", principal, "--sublayer-guid", sublayer, "--owner-sid", ownerSid, ...(o.networkOpen === true ? ["--network-open"] : [])];
+export function setupArgs(launcher: string, sublayer: string, principal: string, ownerSid: string, o: { networkOpen?: boolean; allowLoopback?: boolean } = {}): readonly string[] {
+  return [launcher, "install", "--sandbox-user", principal, "--sublayer-guid", sublayer, "--owner-sid", ownerSid, ...(o.networkOpen === true ? ["--network-open"] : []), ...(o.allowLoopback === true ? ["--allow-loopback"] : [])];
 }
 
 /** `srt-win uninstall`: undoes everything (`--keep-user` is never passed: remove removes all of it).
@@ -171,36 +173,79 @@ export function statusArgs(launcher: string, sublayer: string): readonly string[
   return [launcher, "status", "--sublayer-guid", sublayer];
 }
 
-/** `sandbox remove`'s first step for an account (the WS4 reviewer's item 1): every process running as that pool
- *  account ended, elevated, by exact `<computer>\<name>`, so no command of it keeps a token past the removal of its
- *  network filter. The name is checked first (a pool name, never a pattern). Exit 0 whether or not one ran; prints
- *  how many were ended. */
-export function endAccountProcessesArgs(principal: string): readonly string[] {
-  if (!/^moss-sb-[0-9a-f]{6}-(?:[1-9][0-9]?|e)$/.test(principal)) throw new Error(`not a pool account: ${principal}`);
-  return psEncodedArgs([
-    // The machine's name from .NET, never `$env:COMPUTERNAME`: moss-core runs its children with a minimal
-    // environment, where that variable isn't set.
-    `$who = [Environment]::MachineName + "\\${principal}"`,
-    `$ps = @(Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -eq $who })`,
-    `foreach ($p in $ps) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }`,
-    `$left = @(Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -eq $who })`,
-    `"ended $($ps.Count), left $($left.Count)"`,
-    `if ($left.Count -gt 0) { exit 4 }; exit 0`,
-  ].join("; "));
+/** A pool account's name, checked before it is used to pick processes (a pool name, never a pattern). */
+const POOL_ACCOUNT_RE = /^moss-sb-[0-9a-f]{6}-(?:[1-9][0-9]?|e)$/;
+
+/** Every process of the computer with its user, as one native call (`sandbox remove`, lane WS8): `tasklist /V` in CSV
+ *  with no header, read by `accountPids`. It replaced a PowerShell `Get-Process -IncludeUserName` per account and per
+ *  try (run 45450396166: PowerShell children of remove and status slowed past minutes and one never returned). */
+export const TASKLIST_ARGS: readonly string[] = ["tasklist", "/V", "/FO", "CSV", "/NH"];
+
+/** One CSV row of `tasklist`'s output, its quoted fields (a window title may hold commas). */
+function csvFields(line: string): string[] {
+  const out: string[] = [];
+  let i = 0;
+  while (i < line.length) {
+    if (line[i] !== '"') return out;
+    let v = "";
+    i++;
+    while (i < line.length) {
+      if (line[i] === '"' && line[i + 1] === '"') { v += '"'; i += 2; continue; }
+      if (line[i] === '"') { i++; break; }
+      v += line[i++];
+    }
+    out.push(v);
+    if (line[i] === ",") i++;
+  }
+  return out;
 }
 
-/** `sandbox remove`'s check that an account's processes are all ended (the WS5 reviewer's should-fix 1): the ending
- *  script run up to `tries` times, `pauseMs` apart, until it exits 0; it exits 4 while a process of the account still
- *  runs after its `Stop-Process` (one outside the launcher's kill-on-close job, or one started between its scan and its
- *  kill), and any other failure counts as not ended too. False: a process still lives, and the account must not be
- *  removed. Each try's output goes to `say`. */
+/** The PIDs `tasklist` (`TASKLIST_ARGS`) lists for exactly this account: its user column is `<computer>\<name>` (this
+ *  computer's name, `COMPUTERNAME`: a pool account is local) or the bare name, compared whole and case-blind, so no
+ *  other account's process is ever picked: not a domain's account of the same name (`CORP\<name>`). A line that isn't a
+ *  row (the "no tasks" note, in any language) is skipped. */
+export function accountPids(tasklistOut: string, principal: string, computer: string | undefined = process.env.COMPUTERNAME): number[] {
+  const want = principal.toLowerCase();
+  const local = computer === undefined || computer === "" ? undefined : `${computer.toLowerCase()}\\${want}`;
+  const pids: number[] = [];
+  for (const line of tasklistOut.split(/\r?\n/)) {
+    const f = csvFields(line.trim());
+    if (f.length < 7) continue;
+    const user = f[6]!.toLowerCase();
+    const pid = Number(f[1]);
+    if (!Number.isInteger(pid) || pid <= 0) continue;
+    if (user === want || (local !== undefined && user === local)) pids.push(pid);
+  }
+  return pids;
+}
+
+/** `sandbox remove`'s first step for an account (the WS4 reviewer's item 1): every process running as that pool
+ *  account ended, elevated, so no command of it keeps a token past the removal of its network filter. Native calls
+ *  only (lane WS8): `tasklist` to find them (`accountPids`), `taskkill /F` by PID, `tasklist` again. Exit 0 when none
+ *  is left, 4 when one still runs after the kill (one outside the launcher's kill-on-close job, or one started between
+ *  the look and the kill), 1 when the list couldn't be read; the text says how many were ended. */
+export async function endAccountProcesses(run: (argv: readonly string[]) => Promise<{ code: number; out: string }>, principal: string, computer: string | undefined = process.env.COMPUTERNAME): Promise<{ code: number; out: string }> {
+  if (!POOL_ACCOUNT_RE.test(principal)) throw new Error(`not a pool account: ${principal}`);
+  const before = await run(TASKLIST_ARGS);
+  if (before.code !== 0) return { code: 1, out: `the process list couldn't be read (tasklist exit ${before.code}): ${before.out.trim().slice(0, 200)}` };
+  const pids = accountPids(before.out, principal, computer);
+  if (pids.length > 0) await run(["taskkill", "/F", ...pids.flatMap((p) => ["/PID", String(p)])]);
+  const after = pids.length === 0 ? before : await run(TASKLIST_ARGS);
+  if (after.code !== 0) return { code: 1, out: `the process list couldn't be read again (tasklist exit ${after.code})` };
+  const left = accountPids(after.out, principal, computer);
+  return { code: left.length > 0 ? 4 : 0, out: `ended ${pids.length}, left ${left.length}` };
+}
+
+/** `sandbox remove`'s check that an account's processes are all ended (the WS5 reviewer's should-fix 1):
+ *  `endAccountProcesses` up to `tries` times, `pauseMs` apart, until it says none is left; any failure counts as not
+ *  ended. False: a process still lives, and the account must not be removed. Each try's line goes to `say`. */
 export async function endAccountUntilGone(
   run: (argv: readonly string[]) => Promise<{ code: number; out: string }>, principal: string,
-  o: { tries?: number; pauseMs?: number; sleep?: (ms: number) => Promise<void>; say?: (line: string) => void } = {},
+  o: { tries?: number; pauseMs?: number; sleep?: (ms: number) => Promise<void>; say?: (line: string) => void; computer?: string } = {},
 ): Promise<boolean> {
   const tries = o.tries ?? 3;
   for (let i = 0; i < tries; i++) {
-    const ended = await run(endAccountProcessesArgs(principal));
+    const ended = await endAccountProcesses(run, principal, o.computer ?? process.env.COMPUTERNAME);
     o.say?.(`${principal}: ${ended.code === 0 ? "" : "its processes couldn't all be ended: "}${ended.out.trim().slice(0, 300)}`);
     if (ended.code === 0) return true;
     if (i + 1 < tries) await (o.sleep ?? ((ms) => new Promise<void>((r) => setTimeout(r, ms))))(o.pauseMs ?? 1_000);
@@ -211,6 +256,32 @@ export async function endAccountUntilGone(
 /** `srt-win uninstall`'s exit while a sandbox session or command of this machine is live (its holders listed on stdout):
  *  nothing was changed. */
 export const SRT_SESSIONS_RUNNING_EXIT = 22;
+/** srt-win's exit when a profile grant refresh is refused because a session still holds grants (a command's engine-held stamp counts as one). */
+export const SRT_GRANT_BUSY_EXIT = 24;
+/** How long setup (Repair too) waits for a command's reset to let go of its stamps before it gives up. */
+export const SRT_BUSY_BUDGET_MS = 300_000;
+
+/** Runs `attempt` again while srt-win answers busy (22 or 24: a session of this machine still holds grants or a stamp, which come off when
+ *  the account's reset has ended it, 20-30 s after a command, a minute or two on a busy machine: 31-109 s were seen on a loaded runner), for up to
+ *  `budgetMs` (default 5 minutes: a person who pressed Repair just after a bot's command is never answered "busy" for a reset that is only slow),
+ *  saying once in one line what it waits for. */
+export async function retryWhileBusy<T extends { code: number }>(
+  attempt: () => Promise<T>,
+  o: { budgetMs?: number; pollMs?: number; say?: (line: string) => void; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<{ result: T; tries: number }> {
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const end = Date.now() + (o.budgetMs ?? SRT_BUSY_BUDGET_MS);
+  let result = await attempt();
+  let tries = 1;
+  let said = false;
+  while ((result.code === SRT_GRANT_BUSY_EXIT || result.code === SRT_SESSIONS_RUNNING_EXIT) && Date.now() < end) {
+    if (!said) { o.say?.("waiting for a command of MOSS's that ended a moment ago to let go of its stamps (it can take a minute or two)"); said = true; }
+    await sleep(o.pollMs ?? 3_000);
+    result = await attempt();
+    tries++;
+  }
+  return { result, tries };
+}
 
 /** What `net user <name>` says of an account: `gone` only for Windows' "user name could not be found" (NERR_UserNotFound,
  *  2221), `present` on exit 0, and `unknown` for any other failure (the reset then leaves the account for its next pass
@@ -247,8 +318,11 @@ export function execArgs(o: {
   /** The pool principal to launch as (patched launcher `--user`): the launch names its identity. */
   user: string;
   heldBy?: number;
+  /** The session's loopback mode, which srt-win checks against the install's (`wfp_loopback_mismatch`): true for a pool account
+   *  (installed `--allow-loopback`), false for the escape account. */
+  allowLoopback?: boolean;
 }): readonly string[] {
-  const a: string[] = [o.launcher, "exec", "--quiet", "--user", o.user, "--write-restricted-token"];
+  const a: string[] = [o.launcher, "exec", "--quiet", "--user", o.user, ...(o.allowLoopback === true ? ["--allow-loopback"] : []), "--write-restricted-token"];
   for (const p of o.denyRead) a.push("--deny-read", p);
   for (const p of o.denyWrite) a.push("--deny-write", p);
   for (const r of o.writeRoots) a.push("--write-root", r);
@@ -315,10 +389,10 @@ export function sessionRestoreArgs(launcher: string): readonly string[] {
 }
 
 /** A warm-up launch: the principal's first logon creates its profile. Nothing is written. */
-export function warmUpArgs(o: { launcher: string; systemRoot: string; user?: string }): readonly string[] {
+export function warmUpArgs(o: { launcher: string; systemRoot: string; user?: string; allowLoopback?: boolean }): readonly string[] {
   // `--user`: the principal just installed. Without it the machine-wide record's user logs on, which is the last
   // install's, so a setup run again (each install then changes nothing) would warm only the last pool member up.
-  return [o.launcher, "exec", "--quiet", ...(o.user === undefined ? [] : ["--user", o.user]), "--", win32.join(o.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"];
+  return [o.launcher, "exec", "--quiet", ...(o.user === undefined ? [] : ["--user", o.user]), ...(o.allowLoopback === true ? ["--allow-loopback"] : []), "--", win32.join(o.systemRoot, "System32", "cmd.exe"), "/d", "/c", "exit 0"];
 }
 
 /** `reg query HKLM\…\ProfileList\<sid> /v ProfileImagePath`: the principal's profile, resolved by SID. */
@@ -424,9 +498,21 @@ export function minimalChildEnv(env: NodeJS.ProcessEnv = process.env): Record<st
   return out;
 }
 
+/** The last folders of every Startup path (the user's own, every user's): setup denies each pool principal these (`icaclsDenyArgs`, a
+ *  STANDING deny that stays between commands), so nothing that takes a principal's denies off (the heal in win-fenced.ts) may touch one. */
+export const STARTUP_SEGMENTS = ["Start Menu", "Programs", "Startup"] as const;
+
+/** Whether a path is a Startup folder or lies inside one, by its names (case folded, either separator). */
+export function isStartupPath(path: string): boolean {
+  const names = path.split(/[\\/]+/).filter((n) => n !== "").map((n) => n.toLowerCase());
+  const tail = STARTUP_SEGMENTS.map((n) => n.toLowerCase());
+  for (let i = 0; i + tail.length <= names.length; i++) if (tail.every((n, k) => names[i + k] === n)) return true;
+  return false;
+}
+
 /** The three Startup folders the fence denies the principal: its own, the real user's and all users'. */
 export function startupFolders(o: { profileRoot: string; realUserProfile: string; commonStartup: string }): readonly string[] {
-  const under = (root: string) => win32.join(root, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
+  const under = (root: string) => win32.join(root, "AppData", "Roaming", "Microsoft", "Windows", ...STARTUP_SEGMENTS);
   return [under(o.profileRoot), under(o.realUserProfile), o.commonStartup];
 }
 
@@ -446,6 +532,10 @@ export interface InstallMarker {
   readonly version: 2;
   readonly ownerSid: string;
   readonly members: readonly PoolMemberRecord[];
+  /** Set by a setup that gave the pool its local ports: loopback open in a pool account's filters (`setupArgs` `allowLoopback`). A marker
+   *  without it is from before: the filters are closed, a command is launched without `--allow-loopback`, and the engine says at start
+   *  that `sandbox setup --force` brings the local ports (`windowsPortsNotice`). */
+  readonly ports?: true;
 }
 
 /** Where the install marker for this owner lives. */
@@ -459,6 +549,7 @@ export function formatInstallMarker(m: InstallMarker): string {
     version: 2,
     ownerSid: m.ownerSid,
     members: m.members.map((x) => ({ principal: x.principal, principalSid: x.principalSid, sublayer: x.sublayer, ...(x.network === true ? { network: true } : {}) })),
+    ...(m.ports === true ? { ports: true } : {}),
   });
 }
 
@@ -476,7 +567,7 @@ export function parseInstallMarker(text: string | null): InstallMarker | null {
           (e.principalSid !== null && typeof e.principalSid !== "string")) return null;
         members.push({ principal: e.principal, principalSid: e.principalSid, sublayer: e.sublayer, ...(e.network === true ? { network: true } : {}) });
       }
-      return { version: 2, ownerSid: o.ownerSid, members };
+      return { version: 2, ownerSid: o.ownerSid, members, ...(o.ports === true ? { ports: true as const } : {}) };
     }
     if (o.version === 1 && typeof o.principal === "string" && typeof o.sublayer === "string" &&
       (o.principalSid === null || typeof o.principalSid === "string")) {
@@ -908,9 +999,16 @@ export function registerResetTaskArgs(o: { exe: string; ownerSid: string }): rea
   return psEncodedArgs(script);
 }
 
-/** Unregister the reset task (`sandbox remove`); exits 0 when it isn't there. */
-export function unregisterResetTaskArgs(ownerSid: string): readonly string[] {
-  return psEncodedArgs(`$t = Get-ScheduledTask -TaskName '${resetTaskName(ownerSid)}' -ErrorAction SilentlyContinue; if ($t) { Unregister-ScheduledTask -TaskName '${resetTaskName(ownerSid)}' -Confirm:$false -ErrorAction Stop }; exit 0`);
+/** The reset task ended and unregistered (`sandbox remove`), with native `schtasks` (lane WS8): a run already going is
+ *  ended first (`/End`), so remove never waits out a remake under an account's lock (up to 3 minutes each before); then
+ *  the task is deleted, and looked for once more. Code 0 when it is gone (or never was), 1 when it is still there. */
+export async function endResetTask(run: (argv: readonly string[]) => Promise<{ code: number; out: string }>, ownerSid: string, taskName?: string): Promise<{ code: number; out: string }> {
+  const name = taskName ?? resetTaskName(ownerSid);
+  if ((await run(["schtasks", "/Query", "/TN", name])).code !== 0) return { code: 0, out: "" };
+  const ended = await run(["schtasks", "/End", "/TN", name]);
+  const deleted = await run(["schtasks", "/Delete", "/TN", name, "/F"]);
+  if ((await run(["schtasks", "/Query", "/TN", name])).code !== 0) return { code: 0, out: "" };
+  return { code: 1, out: `${ended.out.trim()}\n${deleted.out.trim()}`.trim() };
 }
 
 /** Start the reset task (the daemon, unelevated, as its owner). */
@@ -1081,6 +1179,9 @@ export function parseSrtStatus(
     pins?: Readonly<Record<SrtWinArch, string>>;
     profile?: { sid: string; path: string } | null;
     profileChecked?: boolean;
+    /** What the member's filters must say of loopback: `open` for a pool account (default), `closed` for the escape account, whose
+     *  filter is the network-open one (it has no loopback PERMIT of its own to report). */
+    loopback?: "open" | "closed";
   },
 ): SandboxStatus {
   const arch = o.arch ?? srtWinArch();
@@ -1105,7 +1206,8 @@ export function parseSrtStatus(
   if (user.hiddenFromLogon === false) return no("the principal is visible at logon; set it up again", SANDBOX_EXIT.FAILED);
   if (user.seclogon !== undefined && user.seclogon !== "ok") return no("Secondary Logon isn't running", SANDBOX_EXIT.FAILED);
   if (wfp === null || wfp.state !== "installed") return no("the network filters aren't installed", SANDBOX_EXIT.FAILED);
-  if (wfp.allowLoopback) return no("the network filters open loopback; set it up again", SANDBOX_EXIT.FAILED);
+  const wantLoopback = (o.loopback ?? "open") === "open";
+  if (wfp.allowLoopback !== wantLoopback) return no(wantLoopback ? "the network filters keep loopback closed; set it up again in MOSS's Settings" : "the network filters open loopback on an account that must not have it; set it up again", SANDBOX_EXIT.FAILED);
   if (user.sid !== undefined && wfp.userSid !== undefined && wfp.userSid !== user.sid)
     return no("the network filters belong to another principal; set it up again", SANDBOX_EXIT.FAILED);
   // No profile is the ready state: each command logs on to a principal whose profile the reset deleted (a fresh one
@@ -1115,10 +1217,27 @@ export function parseSrtStatus(
   return { ...base, ready: true, reason: null, exit: SANDBOX_EXIT.OK };
 }
 
+/** What `sandbox status` may not conclude from an account that cannot look: the network filters (and the reap task) are read with administrator rights.
+ *  Called when the account is NOT elevated and the filters didn't read as installed: the filters stand in as "installed, as expected" so the rest
+ *  of the check (the principal, its owner, its profile) still runs, and the line says they couldn't be checked from this account. */
+export function filtersUnreadFromHere(o: { elevated: boolean; installed: boolean }): boolean {
+  return !o.elevated && !o.installed;
+}
+/** The stand-in `wfp` for a filter read this account could not make (the expected loopback only: no SID to compare). */
+export function filtersAsExpected(loopbackOpen: boolean): { state: string; filters: number; allow_loopback: boolean } {
+  return { state: "installed", filters: 0, allow_loopback: loopbackOpen };
+}
+/** What `sandbox status` prints. It never says "isn't set up" for what it merely could not look at: those are named, with what to do. */
+export function statusText(o: { ready: boolean; reason: string | null; unchecked: readonly string[] }): string {
+  if (!o.ready) return `Bash isn't set up under MOSS's fence: ${o.reason ?? "unknown"}`;
+  if (o.unchecked.length === 0) return "Bash is set up under MOSS's fence";
+  return `Bash is set up under MOSS's fence as far as this account can see; ${o.unchecked.join(" and ")} can't be checked from this account (run this as administrator to check ${o.unchecked.length === 1 ? "it" : "them"})`;
+}
+
 /** The refusal when the principal or its filters are missing: Bash never runs without the fence. */
 export function setupBashRefusal(reason: string | null): string {
   const why = reason ? `${reason}. ` : "";
-  return `${why}Bash isn't set up under MOSS's fence on this computer yet. Set up Bash: run \`moss-core sandbox setup\` as administrator.`;
+  return `${why}Bash isn't set up under MOSS's fence on this computer yet. Open MOSS's Settings and press the setup button under Bash for bots; Windows asks for your permission once.`;
 }
 
 /** Whether `net session` (admin-only) succeeded: the elevation check for `setup` and `remove`. */
@@ -1243,7 +1362,14 @@ export function winCallerRules(o: {
   }
   for (const name of entries(scratch)) {
     const p = win32.join(scratch, name);
-    if (open) { protect.add(p); if (ownScratch === null || fold(p) !== fold(ownScratch)) grantWrite.push(p); continue; }
+    if (open) {
+      protect.add(p);
+      // `_` is no bot's: the sessions without a bot (MOSS Code, chat, dispatch) keep their folders there (`_\\<session id>`), each written only by its own session. It is
+      // never a write root of a bot's command: the boundary is "no write root" (the deny stamped on the folder is a second line, not the first); the home's reads (granted above) are unchanged.
+      if (fold(name) === "_") { denyWrite.push(p); continue; }
+      if (ownScratch === null || fold(p) !== fold(ownScratch)) grantWrite.push(p);
+      continue;
+    }
     if (ownScratch === null || fold(p) !== fold(ownScratch)) { denyRead.push(p); denyWrite.push(p); }
   }
   // The caller's own ways back in (read and write), exactly `ownFoldersOf`: outputs, scratch, routines,

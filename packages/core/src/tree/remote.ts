@@ -5,9 +5,9 @@
 //
 // A computer that is off answers `computer_offline` at once: the link fails a request fast when no path reaches the
 // peer, and a request in flight when the link drops fails the same way, never after a hang.
-import type { FileStat } from "@waifucave/moss-protocol";
+import type { FileStat, TreeWalkEntry } from "@waifucave/moss-protocol";
 import { fenceParam, type ActFence } from "./fencing";
-import { ContractError, type Unsubscribe } from "../contracts/common";
+import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkPriority, LinkTransport } from "../contracts/link-transport";
 import type { TreeData } from "../contracts/tree";
 import type { Holder, HolderCall } from "./holder";
@@ -22,20 +22,30 @@ export interface TreeChangedNotice {
 }
 
 /** What travels with every call: whose session it is for, and for a change, the level and the answer. */
-export function viaPeer(call: HolderCall): { session?: string; level?: HolderCall["level"]; answer?: HolderCall["answer"] } {
+export function viaPeer(call: HolderCall): { session?: string; level?: HolderCall["level"]; answer?: HolderCall["answer"]; grant?: string } {
   const as = call.as;
   const session = as.kind === "session" ? as.sessionId : as.kind === "peer" ? as.sessionId : undefined;
   return {
     ...(session === undefined ? {} : { session }),
     ...(call.level === undefined ? {} : { level: call.level }),
     ...(call.answer === undefined ? {} : { answer: call.answer }),
+    ...(call.grant === undefined ? {} : { grant: call.grant }),
   };
 }
 
-/** A link failure as the tree's: a peer that can't be reached is a computer that is offline. */
+/** A link failure as the tree's: a peer that can't be reached is a computer that is offline. A call too large for one
+ *  link message (`links/frames.ts` `frame`) is said as that, with the limit: the computer is still there. */
 export function offlineAs(computer: string, err: unknown): unknown {
+  // A call that was already sent when the link was closed as silent: the computer may have run it. Never worded as "offline" (which reads as not run).
+  if (err instanceof ContractError && err.code === "offline" && (err.detail as { lostInFlight?: unknown } | undefined)?.lostInFlight === true) {
+    return new ContractError("computer_offline", `the link to ${computer} was lost while the command ran; it may have run there; check before running it again`, { computer, lostInFlight: true });
+  }
   if (err instanceof ContractError && (err.code === "offline" || err.code === "closed" || err.code === "computer_offline")) {
     return new ContractError("computer_offline", `${computer} is offline`, { computer });
+  }
+  const frameMax = err instanceof ContractError && err.code === "refused" ? /^a frame is at most (\d+) bytes$/.exec(err.message)?.[1] : undefined;
+  if (frameMax !== undefined) {
+    return new ContractError("invalid", `the call to ${computer} is larger than one link message carries (${frameMax} bytes); nothing was sent`, { computer, reason: "too_large", max: Number(frameMax) });
   }
   return err;
 }
@@ -47,7 +57,12 @@ interface RemoteWatch {
   /** The holder's id for it, while subscribed. */
   id?: string;
   closed: boolean;
+  /** A subscription is being asked for now. */
+  subscribing?: boolean;
 }
+
+/** A watch's subscription turned away with one of these waits and asks again; any other refusal ends the watch. */
+const WATCH_WAITS = ["busy", "computer_offline", "offline", "closed", "timeout"] as const;
 
 export class RemoteHolder implements Holder {
   readonly #transport: LinkTransport;
@@ -56,6 +71,7 @@ export class RemoteHolder implements Holder {
   readonly #watches = new Set<RemoteWatch>();
   #offNotify: Unsubscribe | null = null;
   #offLink: Unsubscribe | null = null;
+  #offHello: Unsubscribe | null = null;
   #wasUp = true;
 
   readonly #ask: AnswerAsker | undefined;
@@ -77,7 +93,8 @@ export class RemoteHolder implements Holder {
     this.#watches.clear();
     this.#offNotify?.();
     this.#offLink?.();
-    this.#offNotify = this.#offLink = null;
+    this.#offHello?.();
+    this.#offNotify = this.#offLink = this.#offHello = null;
   }
 
   async watch(path: string, call: HolderCall, fn: (e: TreeWatchEvent) => void): Promise<Unsubscribe> {
@@ -120,9 +137,33 @@ export class RemoteHolder implements Holder {
       }
       if (this.#wasUp) return;
       this.#wasUp = true;
-      for (const w of [...this.#watches]) {
-        void this.#subscribe(w).then(() => { if (!w.closed) w.fn({ type: "resync" }); }, () => { if (!w.closed) w.fn({ type: "resync" }); });
+      for (const w of [...this.#watches]) this.#again(w);
+    });
+    // The link comes up before the other computer's folder tree does (its engine restarting: its links start before
+    // its computer node), so a subscription asked for at the link-up can be turned away ("still starting"). Its
+    // computer node says hello once it is up: a watch left without a subscription asks again then.
+    this.#offHello = this.#transport.onNotify("computer.hello", (_params, from) => {
+      if (from !== this.#device) return;
+      for (const w of [...this.#watches]) if (w.id === undefined) this.#again(w);
+    });
+  }
+
+  /** Subscribes a watch again, once at a time, and tells it to resync either way (what changed meanwhile was never reported). */
+  #again(w: RemoteWatch): void {
+    if (w.closed || w.subscribing === true) return;
+    w.subscribing = true;
+    const done = () => { w.subscribing = false; if (!w.closed) w.fn({ type: "resync" }); };
+    void this.#subscribe(w).then(done, (e: unknown) => {
+      // Turned away for good (the folder is gone, or the holder refuses it now): the watch ends here, and its last
+      // resync has the watcher list the folder again, which says why (the events are `changed` and `resync` alone, the
+      // plugin API's too). Only a wait (still starting, offline) keeps it, to ask again at the next hello or link-up.
+      w.subscribing = false;
+      if (w.closed) return;
+      if (!WATCH_WAITS.some((code) => isContractError(e, code))) {
+        w.closed = true;
+        this.#watches.delete(w);
       }
+      w.fn({ type: "resync" });
     });
   }
 
@@ -169,23 +210,55 @@ export class RemoteHolder implements Holder {
   }
 
   async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void> {
-    await this.#call("tree.write", { ...viaPeer(call), path, data, createDirs: true, ...(call.executable === undefined ? {} : { executable: call.executable }) }, "files", askContextOf(call));
+    await this.#call("tree.write", { ...viaPeer(call), path, data, createDirs: true, ...(call.executable === undefined ? {} : { executable: call.executable }) }, "files", (call.noCard ? undefined : askContextOf(call)));
   }
 
-  async mkdir(path: string, call: HolderCall): Promise<void> {
-    await this.#call("tree.mkdir", { ...viaPeer(call), path }, "control", askContextOf(call));
+  // Tree 1.2, for a mount (`mount.ts`): a peer on 1.1 or older is never sent these (`unsupported`, `peerTakesTreeCall`).
+  // A kernel waits on each, so none raises a card or waits for an answer (no ask context).
+  async writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat> {
+    return (await this.#call<{ stat: FileStat }>("tree.writeAt", { ...viaPeer(call), path, offset, data }, "files")).stat;
+  }
+
+  /** A mount's write grants for one command's folders here (`tree.grant`, tree 1.3): settled BEFORE the command, so this
+   *  is where the holder's one card for them may be shown and answered (an ask context), never during a kernel request. */
+  async grant(folders: readonly string[], command: string, call: HolderCall & { ttlMs?: number }): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }> {
+    return this.#call("tree.grant", { ...viaPeer(call), folders: [...folders], command, ...(call.ttlMs === undefined ? {} : { ttlMs: call.ttlMs }) }, "control", askContextOf(call));
+  }
+
+  async ungrant(grant: string): Promise<void> {
+    await this.#call("tree.ungrant", { grant }, "control");
+  }
+
+  async walk(path: string, call: HolderCall & { depth?: number; cookie?: string; limit?: number; inlineMax?: number }): Promise<{ entries: TreeWalkEntry[]; cookie?: string }> {
+    const extra: Record<string, unknown> = {};
+    for (const k of ["depth", "cookie", "limit", "inlineMax"] as const) if (call[k] !== undefined) extra[k] = call[k];
+    return this.#call("tree.walk", { ...viaPeer(call), path, ...extra }, "files");
+  }
+
+  async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {
+    return (await this.#call<{ stat: FileStat }>("tree.create", { ...viaPeer(call), path, exclusive: call.exclusive, ...(call.executable === undefined ? {} : { executable: call.executable }) }, "control")).stat;
+  }
+
+  async setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat> {
+    const extra: Record<string, unknown> = {};
+    for (const k of ["size", "mtime", "atime", "executable"] as const) if (call[k] !== undefined) extra[k] = call[k];
+    return (await this.#call<{ stat: FileStat }>("tree.setattr", { ...viaPeer(call), path, ...extra }, "control")).stat;
+  }
+
+  async mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void> {
+    await this.#call("tree.mkdir", { ...viaPeer(call), path, ...(call.exact === true ? { exact: true } : {}) }, "control", (call.noCard ? undefined : askContextOf(call)));
   }
 
   async list(path: string, call: HolderCall): Promise<FileStat[]> {
     return (await this.#call<{ entries: FileStat[] }>("tree.list", { ...viaPeer(call), path })).entries;
   }
 
-  async remove(path: string, call: HolderCall & { recursive?: boolean }): Promise<void> {
-    await this.#call("tree.remove", { ...viaPeer(call), path, ...(call.recursive === undefined ? {} : { recursive: call.recursive }) }, "control", askContextOf(call));
+  async remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void> {
+    await this.#call("tree.remove", { ...viaPeer(call), path, ...(call.recursive === undefined ? {} : { recursive: call.recursive }), ...(call.kind === undefined ? {} : { kind: call.kind }) }, "control", (call.noCard ? undefined : askContextOf(call)));
   }
 
-  async move(from: string, to: string, call: HolderCall): Promise<void> {
-    await this.#call("tree.move", { ...viaPeer(call), from, to }, "control", askContextOf(call));
+  async move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void> {
+    await this.#call("tree.move", { ...viaPeer(call), from, to, ...(call.replace === true ? { replace: true } : {}) }, "control", (call.noCard ? undefined : askContextOf(call)));
   }
 
   async readlink(path: string, call: HolderCall): Promise<string> {
@@ -193,7 +266,7 @@ export class RemoteHolder implements Holder {
   }
 
   async symlink(path: string, target: string, call: HolderCall): Promise<void> {
-    await this.#call("tree.symlink", { ...viaPeer(call), path, target }, "control", askContextOf(call));
+    await this.#call("tree.symlink", { ...viaPeer(call), path, target }, "control", (call.noCard ? undefined : askContextOf(call)));
   }
 
   async glob(pattern: string, call: HolderCall & { cwd: string; limit?: number }): Promise<{ paths: string[]; truncated: boolean }> {

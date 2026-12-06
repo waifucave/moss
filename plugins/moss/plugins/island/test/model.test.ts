@@ -491,6 +491,15 @@ describe("sealed buttons (lane B: one per option)", () => {
     expect(sealedButtons({ kind: "link", options: [{ id: "open", kind: "approve" }, { id: "no", kind: "deny" }] }).map((b) => b.look)).toEqual(["cross", "open"]);
   });
 
+  test("no two buttons look the same: two plain approves are both labelled, the first option (the primary one) last, the ✕ just before it", () => {
+    const options = [{ id: "once", kind: "approve" as const }, { id: "folder", kind: "approve" as const }, { id: "deny", kind: "deny" as const }];
+    expect(sealedButtons({ kind: "approval", options })).toEqual([
+      { approve: true, option: "folder", look: "label" },
+      { approve: false, option: "deny", look: "cross" },
+      { approve: true, option: "once", look: "label" },
+    ]);
+  });
+
   test("no options listed: the first of each kind", () => {
     expect(sealedButtons({ kind: "approval" })).toEqual([
       { approve: false, look: "cross" },

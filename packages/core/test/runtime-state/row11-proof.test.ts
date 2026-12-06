@@ -46,7 +46,7 @@ describe("WS-17 row 11 — the session index is disposable, strong form", () => 
       const store = new SessionStore(home);
       const created: Array<{ sessionId: string; uuid: string }> = [];
       for (const n of [1, 2, 3]) {
-        const sessionId = store.createSession("work", { cwd: join(home, "work", `p${n}`), model: `model-${n}` });
+        const sessionId = store.createSession("work", { cwd: join(`${home}-work`, `p${n}`), model: `model-${n}` });
         store.append(sessionId, { type: "user_message", sessionId, threadId: "main", text: `hello ${n}`, clientName: "test" });
         store.append(sessionId, { type: "turn_completed", sessionId, threadId: "main", stopReason: "end_turn", inputTokens: n, outputTokens: n });
         created.push({ sessionId, uuid: `11111111-0000-4000-8000-00000000000${n}` });
@@ -122,9 +122,9 @@ describe("WS-17 row 11 — the session index is disposable, strong form", () => 
     // live there.
     await withTempHome(async (home) => {
       const store = new SessionStore(home);
-      const sessionId = store.createSession("work", { cwd: join(home, "work", "p"), model: "model-1" });
+      const sessionId = store.createSession("work", { cwd: join(`${home}-work`, "p"), model: "model-1" });
       store.append(sessionId, { type: "user_message", sessionId, threadId: "main", text: "hi", clientName: "test" });
-      expect(store.meta(sessionId).cwd).toBe(join(home, "work", "p"));
+      expect(store.meta(sessionId).cwd).toBe(join(`${home}-work`, "p"));
 
       rmSync(join(home, "sessions", "index.db"), { force: true });
       const rebuilt = new SessionStore(home);

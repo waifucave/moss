@@ -110,6 +110,16 @@ export const MOSS_ALLOWLIST: readonly AllowlistEntry[] = [
     why: "the key (`_meta[\"clover/load\"]`) the agent SDK reads from a host tool's result to load deferred tools: the SDK defines it",
   },
   {
+    id: "sdk-tool-use-id-key",
+    regex: /(?<=["`'])clover\/toolUseId(?=["`'\]])/g,
+    files: [
+      "packages/core/src/runtime-sdk/turn-loop/servers.ts",
+      "packages/core/src/runtime-sdk/versions.ts",
+      "packages/core/test/runtime-sdk/tool-display.test.ts",
+    ],
+    why: "the key (`_meta[\"clover/toolUseId\"]`) the agent SDK (0.0.93) puts a tool call's own id under in an MCP tools/call: the SDK defines it",
+  },
+  {
     id: "ios-app",
     regex: /(?<![A-Za-z0-9_.])clover-ios(?![A-Za-z0-9_])/g,
     why: "the iOS app's own repo (`waifucave/clover-ios`), which that repo defines",

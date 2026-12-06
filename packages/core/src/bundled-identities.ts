@@ -48,17 +48,40 @@ export const PROCESS_HOLDER_IDENTIFIER = { dist: "com.waifucave.moss.core.proces
 export const LINK_FILE = "moss-link";
 export const LINK_IDENTIFIER = { dist: "com.waifucave.moss.core.link", dev: "com.waifucave.moss.core.link.dev" } as const;
 
+/** The cross-computer mount helper on macOS (native/mount/macos, lane FS): beside the core, the engine starts it for a
+ *  session's live folder of another computer (`mount/helper-starter.ts`). Signed under its own identifier by the release
+ *  build (`RESOURCE_BINARIES`). On Linux the launcher is the installed package's own root-owned copy, never one beside a
+ *  copied engine, so it is not a Linux sidecar here. */
+export const MOUNT_FILE = "moss-mount";
+export const MOUNT_IDENTIFIER = { dist: "com.waifucave.moss.core.mount", dev: "com.waifucave.moss.core.mount.dev" } as const;
+
+/** The terminal's pseudo-console helper on Windows (native/conpty), beside the core: the engine starts the terminal panel's
+ *  shell through it (`tree/conpty.ts`). Windows only; the identifier is the set's shape, no macOS build carries it. */
+export const CONPTY_FILE = "moss-conpty";
+export const CONPTY_IDENTIFIER = { dist: "com.waifucave.moss.core.conpty", dev: "com.waifucave.moss.core.conpty.dev" } as const;
+
 /** The files a MOSS app bundle ships in its `daemon/` folder besides `moss-core`, each with the identifier it is signed
  *  under (dist, dev): the set the engine copy places beside the engine (`update/engine-copy.ts`) and the set
- *  `scripts/try/verify.sh` holds a build's `Resources/daemon/` to. The process holder is macOS's alone. `.exe` names on
- *  Windows. A file that is in the bundle and not here is a file the copy would not place: the verify check says so. */
-export function engineSidecars(platform: NodeJS.Platform = process.platform): { file: string; identifier: { readonly dist: string; readonly dev: string } }[] {
+ *  `scripts/try/verify.sh` holds a build's `Resources/daemon/` to. The process holder is macOS's alone, the terminal's
+ *  pseudo-console helper Windows'. `.exe` names on Windows. A file that is in the bundle and not here is a file the copy would not place: the verify check says so. */
+export function engineSidecars(platform: NodeJS.Platform = process.platform): { file: string; identifier: { readonly dist: string; readonly dev: string }; optional?: true }[] {
   const exe = platform === "win32" ? ".exe" : "";
   return [
     { file: `${PLUGIN_BUN_FILE}${exe}`, identifier: PLUGIN_BUN_IDENTIFIER },
     { file: `${LINK_FILE}${exe}`, identifier: LINK_IDENTIFIER },
     ...(platform === "darwin" ? [{ file: PROCESS_HOLDER_FILE, identifier: PROCESS_HOLDER_IDENTIFIER }] : []),
+    // OPTIONAL for a copy (a dev build or a quick install has none: that Mac has no live folders of other computers, and
+    // the engine says so); a release build can't be made without it (scripts/release/build.ts).
+    ...(platform === "darwin" ? [{ file: MOUNT_FILE, identifier: MOUNT_IDENTIFIER, optional: true as const }] : []),
+    // OPTIONAL: carried when the bundle has it, never a reason to refuse one without it (a bundle built before it existed, a
+    // quick install, a dev build). The terminal runs its shell on pipes without it.
+    ...(platform === "win32" ? [{ file: `${CONPTY_FILE}.exe`, identifier: CONPTY_IDENTIFIER, optional: true as const }] : []),
   ];
+}
+
+/** Whether `file` is a sidecar an engine copy carries when present and does without when absent (`engineSidecars`' `optional`). */
+export function isOptionalSidecar(file: string, platform: NodeJS.Platform = process.platform): boolean {
+  return engineSidecars(platform).some((s) => s.file === file && s.optional === true);
 }
 
 /** The designated requirement a shipped plugin Bun must satisfy on macOS: Apple's anchor, MOSS's team, its own

@@ -77,10 +77,22 @@ export function sealedButtons(card: { kind: "approval" | "link"; options?: reado
   const accept: SealedButtonPlan["look"] = card.kind === "link" ? "open" : "check";
   const options = card.options ?? [];
   if (options.length === 0) return [{ approve: false, look: "cross" }, { approve: true, look: accept }];
+  // No two buttons on a card look the same: more than one plain approve (a ✓ each) is drawn as its own label, never as identical glyphs. The one order for such a card is the
+  // protocol's `orderCardOptions` (apps/desktop/test/card-order.test.ts holds this copy to it): every other approve, then ✕, then the primary (the first plain approve, the
+  // narrow answer) LAST, at the trailing end where the reflex press lands. The core draws the others quiet.
+  const plain = options.filter((o) => o.kind === "approve" && o.remember !== "always");
+  if (plain.length > 1) {
+    const primary = plain[0]!;
+    return [
+      ...options.filter((o) => o.kind === "approve" && o !== primary).map((o) => ({ approve: true, option: o.id, look: "label" as const })),
+      ...options.filter((o) => o.kind === "deny").map((o) => ({ approve: false, option: o.id, look: "cross" as const })),
+      { approve: true, option: primary.id, look: "label" as const },
+    ];
+  }
   return [
     ...options.filter((o) => o.kind === "approve" && o.remember === "always").map((o) => ({ approve: true, option: o.id, look: "label" as const })),
     ...options.filter((o) => o.kind === "deny").map((o) => ({ approve: false, option: o.id, look: "cross" as const })),
-    ...options.filter((o) => o.kind === "approve" && o.remember !== "always").map((o) => ({ approve: true, option: o.id, look: accept })),
+    ...plain.map((o) => ({ approve: true, option: o.id, look: accept })),
   ];
 }
 

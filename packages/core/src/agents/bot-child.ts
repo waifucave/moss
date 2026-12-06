@@ -20,6 +20,8 @@ import type { SandboxPolicy } from "../contracts/fence";
 import type { AgentStartSpec } from "../contracts/agent-backend";
 import { botSandboxSettings, rootCovered, runLaterByName } from "../fence/sandbox-settings";
 import { pathFolders as pathFoldersOf, pathsClassOnDisk } from "../approvals/ordinary-paths";
+import { latestPersonPathValue } from "../fence/win-tool-env";
+import { personHeldFolders } from "../approvals/held-folders";
 
 export interface BotChildHomes {
   /** The MOSS home. */
@@ -33,7 +35,21 @@ export interface BotChildHomes {
 
 /** The PATH's folders as the bot's sandbox reads them. */
 export function hostPathFolders(os: Os): readonly string[] {
+  // Windows (lane PW): the person's machine and user PATH from the registry, the same read a fenced command's PATH comes
+  // from (fence/win-tool-env.ts `personEnvNow`, shared and awaited, never on the event loop: this draw takes its latest
+  // answer and starts a new read when it is stale), so what a command runs and what is write-denied by name agree; the
+  // daemon's own PATH until a read has answered, or when the registry can't be read.
+  if (os === "windows" && process.platform === "win32") return pathFoldersOf(latestPersonPathValue() ?? process.env.Path ?? process.env.PATH, os);
   return pathFoldersOf(os === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, os);
+}
+
+/** What a bot's shell holds by name on macOS and Linux: its PATH folders, and the person's PATH folders and tool homes as
+ *  their shell last answered (`personHeldFolders`): a tool home is never a write root, nor anything in it (the same as
+ *  Windows, where the fence holds them itself). Windows: the PATH folders. */
+export function hostShellHeldFolders(os: Os, userHome: string): readonly string[] {
+  if (os === "windows") return hostPathFolders(os);
+  const held = personHeldFolders(os, userHome);
+  return [...new Set([...hostPathFolders(os), ...held.pathFolders, ...held.toolHomes])];
 }
 
 /** A bot's child's command sandbox, by the bot's builder: before `botSandbox()`, which the backend puts on last. Its
@@ -41,7 +57,7 @@ export function hostPathFolders(os: Os): readonly string[] {
 export function botChildSandboxSettings(policy: SandboxPolicy, o: BotChildHomes & { root: string; level: Level | undefined }): SandboxSettingsConfig {
   return botSandboxSettings(policy, {
     mossHome: o.mossHome, userHome: o.userHome, level: o.level, ownFolders: [o.root],
-    pathFolders: (o.pathFolders ?? (() => hostPathFolders(o.os)))(),
+    pathFolders: (o.pathFolders ?? (() => hostShellHeldFolders(o.os, o.userHome)))(),
     ...(o.os === "windows" ? { windows: true } : {}),
   });
 }
@@ -56,7 +72,7 @@ export function botChildRunsLater(policy: SandboxPolicy, o: BotChildHomes & { ro
     if (runLaterByName(path, homes) || runLaterByName(real, homes)) return true;
     const deny = botChildSandboxSettings(policy, o).filesystem?.denyWrite ?? [];
     if (rootCovered(real, deny, o.os)) return true;
-    const folders = (o.pathFolders ?? (() => hostPathFolders(o.os)))();
+    const folders = (o.pathFolders ?? (() => hostShellHeldFolders(o.os, o.userHome)))();
     return pathsClassOnDisk([real], { home: o.userHome, os: o.os, mossHome: o.mossHome, pathFolders: folders }) === "card";
   } catch {
     return true;
@@ -70,7 +86,7 @@ export function botChildRunsLater(policy: SandboxPolicy, o: BotChildHomes & { ro
 export function botShellWriteRoots(botPolicy: SandboxPolicy, o: BotChildHomes & { level: Level | undefined; grants: readonly string[]; ownFolders: readonly string[] }): string[] {
   const drawn = botSandboxSettings(botPolicy, {
     mossHome: o.mossHome, userHome: o.userHome, level: o.level, grantedWrite: o.grants, ownFolders: o.ownFolders,
-    pathFolders: (o.pathFolders ?? (() => hostPathFolders(o.os)))(), ...(o.os === "windows" ? { windows: true } : {}),
+    pathFolders: (o.pathFolders ?? (() => hostShellHeldFolders(o.os, o.userHome)))(), ...(o.os === "windows" ? { windows: true } : {}),
   });
   return [...o.grants, ...(drawn.filesystem?.allowWrite ?? [])];
 }

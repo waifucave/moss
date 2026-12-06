@@ -50,8 +50,10 @@ export interface ExampleCtx {
   /** The run's throwaway keychain file (its path is the value of the variable a test-marked core needs to start). */
   keychainFile: string;
   appLog(): string;
+  /** The engine's own log (this run's `daemon-<n>.log`), when the run hands it over: a wait that runs out quotes its lines. */
+  daemonLog?(): string;
   /** The fake's requests: `body` is the request as sent (its prompt, never a key). */
-  requests(): { lastUserText: string; toolUse?: string; toolResult?: { text: string; isError: boolean; images?: number }; tools: string[]; body?: unknown }[];
+  requests(): { lastUserText: string; toolUse?: string; toolResult?: { text: string; isError: boolean; images?: number }; tools: string[]; body?: unknown; answered?: string; refused?: unknown }[];
   /** The user's own `moss-core app <words>` (the target's CLI), where the run has it. */
   appCli?(words: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
   /** Points main's picker (the test build's) at a folder for the next pick. */
@@ -103,6 +105,8 @@ export const treeDocs = async (cdp: Cdp) => (await cdp.documents()).filter((d) =
 /** The window's own sidebar's items: the stock sidebar is beside every tab, Alpha's too (Bots doesn't offer a bot the sidebar). */
 export const SIDEBAR_ITEMS = ".cl-sidebar button, .cl-sidebar a, .cl-sidebar [role=link]";
 export const layerDocs = async (cdp: Cdp, id: string) => (await cdp.documents()).filter((d) => d.url.startsWith(`moss-plugin://${id}/`));
+/** True when NO frame of the plugin's layer is drawn: none listed and none that failed to answer (a silent frame is not known to be gone). */
+export const layerGone = (cdp: Cdp, id: string) => cdp.absent((u) => u.startsWith(`moss-plugin://${id}/`));
 export const frames = async (cdp: Cdp) => (await cdp.documents()).map((d) => `${d.url.slice(0, 50)}: ${d.text.replace(/\s+/g, " ").slice(0, 80)}`).join(" || ");
 
 async function clickIn(cdp: Cdp, what: string, docs: () => Promise<{ session: string }[]>, selector: string, text?: string, ms = 20_000): Promise<void> {
@@ -181,7 +185,7 @@ export async function pluginsPage(cdp: Cdp, tab: "Add" | "Installed"): Promise<v
  *  read before it is pressed; then presses it in the window. */
 export async function installFromPage(ctx: ExampleCtx, folder: string, id: string): Promise<{ card: string; text: string }> {
   const { cdp, rpc } = ctx;
-  const name = folder.split("/").pop()!;
+  const name = folder.split(/[\\/]/).pop()!;
   // The window's document loads again when a plugin's layer was installed after it was served ("layers: mN loads again", about a second after the
   // approval of the plugin installed just before, and a second time for its client), which drops the Add tab and what it had chosen. It can come
   // between the page opening and the picker's answer, or after the chosen folder's name stood and before the Install press landed (`cards` row 58,
@@ -247,6 +251,40 @@ async function turnOffAndRemove(ctx: ExampleCtx, id: string, name: string): Prom
   return removal;
 }
 
+/** The plugins that list `tool` to the bots now (the engine's own listing, the Tools tab's: `tool.permissions`). A bundled
+ *  plugin's host lists its tools a moment after the engine starts, and the first turn after a start is held for that only
+ *  MCP_FIRST_TURN_BUNDLED_WAIT_MS (3 s, packages/core/src/runtime-sdk/turn-loop/plugin-mcp.ts) before it goes ahead without
+ *  them: on a loaded runner a row's first call of a bundled plugin's tool reached a turn that was not offered it. */
+export async function pluginsListing(ctx: Pick<ExampleCtx, "rpc">, tool: string): Promise<string[]> {
+  const r = await ctx.rpc.request<{ plugins: { pluginId: string; tools: { name: string }[] }[] }>("tool.permissions", {});
+  return r.plugins.filter((p) => p.tools.some((t) => t.name === tool)).map((p) => p.pluginId);
+}
+
+/** Waits until a plugin lists `tool` (the real condition for a turn to be offered it), before the row's first turn that calls it. */
+export async function waitToolListed(ctx: Pick<ExampleCtx, "rpc" | "daemonLog">, tool: string): Promise<void> {
+  await until(`a plugin to list ${tool} to the bots (tool.permissions)`, 90_000, async () => ((await pluginsListing(ctx, tool).catch(() => [])).length > 0 ? true : undefined),
+    async () => `the engine's plugin listing lines: ${pluginListingLines(ctx)}`);
+}
+
+/** The engine's own lines about its plugins' listings (`plugin MCP <plugin>/<server>: …`, which end in "; trying again in N s",
+ *  "(after K tries)" or "it isn't tried again by itself now"), the last 12, for a wait on a listing that ran out. */
+export function pluginListingLines(ctx: Pick<ExampleCtx, "daemonLog">): string {
+  if (ctx.daemonLog === undefined) return "the run gave no engine log here";
+  const lines = ctx.daemonLog().split(/\r?\n/).filter((l) => /plugin MCP \S+\//.test(l)).slice(-12).map((l) => l.trim().slice(0, 300));
+  return lines.length === 0 ? "none" : lines.join(" | ");
+}
+
+/** What to add to "no <tool> was called": whether the engine lists the tool now, so a tool that was not offered to the turn
+ *  (listed since: the turn started before the listing) reads differently from one that was offered and not called. */
+export async function listedNote(ctx: Pick<ExampleCtx, "rpc">, tool: string): Promise<string> {
+  try {
+    const by = await pluginsListing(ctx, tool);
+    return by.length > 0 ? `${tool} is listed by ${by.join(", ")} now, so the turn started before the listing reached it` : `no plugin lists ${tool} now`;
+  } catch {
+    return "the engine's listing could not be read";
+  }
+}
+
 /** One turn on a session: its one tool call (the fake's ACCEPTANCE-CALL) and its result, and the cards it raised. */
 export async function callTurn(ctx: ExampleCtx, session: string, tool: string, input: Record<string, unknown>, opts: { always?: boolean } = {}): Promise<{ called: string; result: { text: string; isError: boolean }; cards: string[]; changes: string[]; events: Ev[] }> {
   const seen = ctx.requests().length;
@@ -257,8 +295,11 @@ export async function callTurn(ctx: ExampleCtx, session: string, tool: string, i
   const mine = ctx.requests().slice(seen);
   const called = mine.map((r) => r.toolUse).filter((x): x is string => x !== undefined).find((x) => toolNamed(x, tool));
   const result = mine.map((r) => r.toolResult).filter((x): x is { text: string; isError: boolean } => x !== undefined).at(-1);
-  const said = () => `events: ${[...new Set(t.events.map((e) => String(e.type)))].join(", ") || "none"}; errors: ${t.events.filter((e) => /error/.test(String(e.type)) || e.stopReason === "error").map((e) => String(e.message ?? e.error ?? e.text ?? JSON.stringify(e)).slice(0, 200)).join(" | ") || "none"}; ${mine.length} request(s) reached the model`;
-  if (called === undefined) fail(`no ${tool} was called (offered: ${(mine.find((r) => r.tools.length > 0)?.tools ?? []).filter((x) => toolNamed(x, tool)).join(", ") || "not it"}; ${said()})`);
+  const said = () => `events: ${[...new Set(t.events.map((e) => String(e.type)))].join(", ") || "none"}; notices: ${t.events.filter((e) => e.type === "hook_notice").map((e) => JSON.stringify(e).slice(0, 400)).join(" | ") || "none"}; errors: ${t.events.filter((e) => /error/.test(String(e.type)) || e.stopReason === "error").map((e) => String(e.message ?? e.error ?? e.text ?? JSON.stringify(e)).slice(0, 200)).join(" | ") || "none"}; ${mine.length} request(s) reached the model (answered ${mine.map((r) => `${r.answered}${r.refused !== undefined ? ` ${String(r.refused).slice(0, 120)}` : ""}, ${r.tools.length} tools`).join("; ") || "none"})`;
+  if (called === undefined) {
+    const offered = (mine.find((r) => r.tools.length > 0)?.tools ?? []).filter((x) => toolNamed(x, tool)).join(", ");
+    fail(`no ${tool} was called (offered: ${offered || "not it"}${offered === "" ? `; ${await listedNote(ctx, tool)}` : ""}; ${said()})`);
+  }
   if (result === undefined) fail(`${called} gave no result (cards: ${t.cards.join("; ") || "none"})`);
   return { called: called!, result: result!, cards: t.cards, changes: t.changes, events: t.events };
 }
@@ -486,7 +527,7 @@ async function notesSteps(ctx: ExampleCtx, session: string): Promise<string> {
   await openDetail(cdp, "Notes");
   await clickTree(cdp, "Turn off", "button", "Turn off");
   await until(`${id} off`, 20_000, async () => ((await stateOf(rpc, id)) === "off" ? true : undefined));
-  await until("its frames out of the window", 20_000, async () => ((await layerDocs(cdp, id)).length === 0 ? true : undefined), () => frames(cdp));
+  await until("its frames out of the window", 20_000, async () => ((await layerGone(cdp, id)) ? true : undefined), () => frames(cdp));
   await until("its layer's connection closed", 15_000, async () => ((ctx.appLog().match(new RegExp(`layers: ${id}'s layer connection closed`, "g")) ?? []).length > closedBefore ? true : undefined));
   await clickTree(cdp, "Remove…", "button", "Remove");
   const removal = await ctx.pressCard(`${id}'s removal card`, (c) => c.kind === "change" && c.change === "plugin-remove");

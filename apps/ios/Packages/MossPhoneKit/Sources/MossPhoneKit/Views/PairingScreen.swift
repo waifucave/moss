@@ -38,8 +38,10 @@ public struct PairingScreen: View {
                     VStack(spacing: 10) {
                         Image(systemName: "qrcode.viewfinder").font(.system(size: 64, weight: .thin)).dynamicTypeSize(...DynamicTypeSize.accessibility1).foregroundStyle(.secondary)
                         Text("No camera here.").font(.footnote).foregroundStyle(.secondary)
+                        #if DEBUG
                         Button("Use a sample code") { Task { await model.scanned("moss-pair:sample") } }
                             .buttonStyle(.bordered).tint(Theme.accent)
+                        #endif
                     }
                 } else {
                     CameraScanner { code in Task { await model.scanned(code) } }
@@ -82,8 +84,15 @@ public struct PairingScreen: View {
             VStack(spacing: 10) {
                 Button { Task { await model.confirm() } } label: { Text("They match").frame(maxWidth: .infinity).foregroundStyle(Color(uiColor: .systemBackground)) }
                     .buttonStyle(.borderedProminent).tint(Theme.accent).controlSize(.large)
-                Button { Task { await model.cancel() } } label: { Text("They don't match").frame(maxWidth: .infinity) }
-                    .buttonStyle(.bordered).tint(.secondary).controlSize(.large)
+                // An opaque fill of its own, the size and shape of the large bordered button it replaces: the bordered
+                // fill is see-through, and over the bar's material the audit can't read the label against it.
+                Button { Task { await model.cancel() } } label: {
+                    Text("They don't match").font(.body).foregroundStyle(.primary)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Theme.quietButtonFill, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(UndimmedButtonStyle())
             }
             .padding(.horizontal, 24).padding(.vertical, 12).background(.bar)
         }

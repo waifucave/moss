@@ -5,7 +5,8 @@
 //
 // Methods served (`peer` role). Those marked * are lane J's additions, requested of lane B for the protocol:
 //   tree.stat (+ `noFollow`*, echoed), tree.read (+ `noFollow`*, echoed), tree.write (+ `executable`*), tree.list, tree.remove, tree.move, tree.glob,
-//   tree.grep (+ `ignoreCase`*), tree.mkdir*, tree.readlink*, tree.symlink*, tree.watch*, tree.unwatch*,
+//   tree.grep (+ `ignoreCase`*), tree.mkdir* (+ `exact`), tree.readlink*, tree.symlink*, tree.watch*, tree.unwatch*,
+//   tree 1.2 for a mount: tree.writeAt, tree.create, tree.setattr, `replace` on tree.move,
 //   tool.run, tool.cancel (+ `session`*); every one with the calling computer's fencing token (`fence`, `fencing.ts`)
 // Notifications sent: `tree.changed`* (a watch's changes), `tool_output` (a running call's output, + `session`*).
 //
@@ -24,11 +25,15 @@ import type { LinkTransport } from "../contracts/link-transport";
 import { checkNoFollow } from "../contracts/tree";
 import { TREE_IO_MAX, type HolderCall, type LocalHolder } from "./holder";
 import type { TreeChangedNotice } from "./remote";
-import { judgePeer, type PeerReviewer } from "./judge";
+import { judgePeer, needsAnswer, type PeerPass, type PeerReviewer } from "./judge";
+import { fencedReadOnlyCommand } from "../approvals/bot-check";
+import { pathKey } from "../fence/fold";
+import type { PeerFolderDecision, PeerPassBy } from "../fence/peer-floor";
 import { checkActFence, type ActFence } from "./fencing";
+import { mountTrace, mountTraceOn } from "../mount/trace";
 
 const M = COMPUTERS_METHODS;
-const Via = { session: SessionId.optional(), level: Level.optional(), answer: SignedCardAnswer.optional(), fence: FencingToken.optional() };
+const Via = { session: SessionId.optional(), level: Level.optional(), answer: SignedCardAnswer.optional(), fence: FencingToken.optional(), grant: z.string().min(1).max(64).optional() };
 const Fence = { fence: FencingToken.optional() };
 
 /** What each served method takes: lane B's params, with lane J's additions marked in the header. */
@@ -39,9 +44,15 @@ export const TREE_PEER_PARAMS = {
   "tree.list": M.treeList.params,
   "tree.remove": M.treeRemove.params,
   "tree.move": M.treeMove.params,
+  "tree.writeAt": M.treeWriteAt.params,
+  "tree.create": M.treeCreate.params,
+  "tree.setattr": M.treeSetattr.params,
+  "tree.walk": M.treeWalk.params,
+  "tree.grant": M.treeGrant.params,
+  "tree.ungrant": M.treeUngrant.params,
   "tree.glob": M.treeGlob.params,
   "tree.grep": M.treeGrep.params.extend({ ignoreCase: z.boolean().optional() }),
-  "tree.mkdir": z.object({ ...Via, path: TreePath }),
+  "tree.mkdir": z.object({ ...Via, path: TreePath, exact: z.boolean().optional() }),
   "tree.readlink": z.object({ ...Via, path: TreePath }),
   "tree.symlink": z.object({ ...Via, path: TreePath, target: z.string().min(1).max(4096) }),
   "tree.watch": z.object({ ...Via, path: TreePath }),
@@ -53,7 +64,7 @@ export const TREE_PEER_PARAMS = {
 /** Bulk calls one computer runs here at once, and how many more may wait. */
 export const BULK_PER_DEVICE = 4;
 const BULK_QUEUE = 32;
-const BULK_METHODS = new Set(["tree.read", "tree.write", "tree.glob", "tree.grep"]);
+const BULK_METHODS = new Set(["tree.read", "tree.write", "tree.writeAt", "tree.walk", "tree.glob", "tree.grep"]);
 /** The longest base64 text one write may carry. */
 const WRITE_BASE64_MAX = Math.ceil(TREE_IO_MAX / 3) * 4;
 
@@ -69,12 +80,17 @@ export interface ToolRunContext {
   signal: AbortSignal;
   /** Output as it comes; it streams to the calling computer as `tool_output`. */
   output(chunk: string, stream: "stdout" | "stderr"): void;
+  /** What the folder it runs in gets (step 3b, `peerFolder`): write access, or none with why (the tool result says
+   *  it). Absent: none, as before. */
+  write?: { folder: string } | { why?: string };
 }
 
 /** What runs a tool call on this computer. In the daemon it is the runtime's own Bash under this computer's sandbox
  *  (lanes A and C); tests give a plain one. There is no default: nothing here runs a command unsandboxed. */
 export interface ToolExecutor {
   run(tool: string, input: unknown, ctx: ToolRunContext): Promise<{ output: unknown; isError: boolean }>;
+  /** What the folder a peer's command runs in gets here (fence/peer-floor.ts `peerFolderFor`); absent, none. */
+  peerFolder?(o: { holder: string; folder: string; by: PeerPassBy; level: PeerPass["level"]; readOnly: boolean; verdict?: "safe" | "risky" | "unavailable" }): PeerFolderDecision;
 }
 
 /** What a Bash call's input says, for the holder: its command, and the folder it runs in. */
@@ -87,6 +103,8 @@ export const BashInput = z.object({
 
 
 export interface TreeServiceOptions {
+  /** Test builds only (the acceptance's slow-holder row): how long to wait before answering each call, read per call. */
+  answerDelay?: () => number;
   /** This computer's guard for the fencing token on every call asked of it (`fencing.ts`). */
   fence?: ActFence;
   transport: LinkTransport;
@@ -163,12 +181,32 @@ export class TreeService {
         if (!parsed.success) throw new ContractError("invalid", `${method}: ${parsed.error.issues[0]?.message ?? "bad params"}`);
         // The calling computer's fencing token, against this computer's own lease (`fencing.ts`).
         checkActFence(opts.fence, (parsed.data as { fence?: unknown }).fence, method);
-        const p = parsed.data as { session?: string; level?: Level; answer?: z.infer<typeof SignedCardAnswer> };
+        const p = parsed.data as { session?: string; level?: Level; answer?: z.infer<typeof SignedCardAnswer>; grant?: string };
         // The receiver stamps who the call is for (review N2): a peer, for the session it names, never the user.
         const as: Caller = { kind: "peer", device: from, ...(p.session === undefined ? {} : { sessionId: p.session }) };
-        const call: HolderCall = { as, ...(p.level === undefined ? {} : { level: p.level }), ...(p.answer === undefined ? {} : { answer: p.answer }) };
-        if (BULK_METHODS.has(method)) return this.#bulk.run(from, async () => fn(parsed.data as never, call, from));
-        return fn(parsed.data as never, call, from);
+        const call: HolderCall = {
+          as, ...(p.level === undefined ? {} : { level: p.level }), ...(p.answer === undefined ? {} : { answer: p.answer }),
+          // A mount's change rides its write grant; never on the grant call itself (that is what settles one).
+          ...(p.grant === undefined || method === "tree.ungrant" ? {} : { grant: p.grant }),
+        };
+        const delay = opts.answerDelay?.() ?? 0;
+        const t0 = Date.now();
+        if (delay > 0) await new Promise((r) => setTimeout(r, delay));
+        if (!mountTraceOn) {
+          if (BULK_METHODS.has(method)) return this.#bulk.run(from, async () => fn(parsed.data as never, call, from));
+          return fn(parsed.data as never, call, from);
+        }
+        let slotAt = Date.now();
+        try {
+          const r = BULK_METHODS.has(method)
+            ? await this.#bulk.run(from, async () => { slotAt = Date.now(); return fn(parsed.data as never, call, from); })
+            : await fn(parsed.data as never, call, from);
+          mountTrace(`holder ${method}: delay ${delay} ms, slot after ${slotAt - t0} ms, answered after ${Date.now() - t0} ms`);
+          return r;
+        } catch (e) {
+          mountTrace(`holder ${method}: delay ${delay} ms, slot after ${slotAt - t0} ms, refused after ${Date.now() - t0} ms: ${e instanceof ContractError ? e.code : "error"}`);
+          throw e;
+        }
       }));
     };
     const h = opts.holder;
@@ -193,20 +231,40 @@ export class TreeService {
     });
     serve("tree.list", async (p, call) => ({ entries: await h.list(p.path, call) satisfies FileStat[] }));
     serve("tree.remove", async (p, call) => {
-      await h.remove(p.path, { ...call, ...(p.recursive === undefined ? {} : { recursive: p.recursive }) });
+      await h.remove(p.path, { ...call, ...(p.recursive === undefined ? {} : { recursive: p.recursive }), ...(p.kind === undefined ? {} : { kind: p.kind }) });
       return { ok: true };
     });
     serve("tree.move", async (p, call) => {
-      await h.move(p.from, p.to, call);
+      await h.move(p.from, p.to, { ...call, ...(p.replace === true ? { replace: true } : {}) });
       return { ok: true };
     });
+    // Tree 1.2, for a mount (`mount.ts`).
+    serve("tree.writeAt", async (p, call) => {
+      if (p.data.encoding === "base64" ? p.data.data.length > WRITE_BASE64_MAX : p.data.text.length > TREE_IO_MAX) {
+        throw new ContractError("invalid", `${p.path}: a write carries at most ${TREE_IO_MAX} bytes`);
+      }
+      return { stat: await h.writeAt(p.path, p.offset, p.data, call) };
+    });
+    serve("tree.grant", (p, call, from) => this.#grant(p, call, from));
+    serve("tree.ungrant", (p, _call, from) => (h.mountGrants.drop(p.grant, from), { ok: true }));
+    serve("tree.walk", (p, call) => h.walk(p.path, {
+      ...call, ...(p.depth === undefined ? {} : { depth: p.depth }), ...(p.cookie === undefined ? {} : { cookie: p.cookie }),
+      ...(p.limit === undefined ? {} : { limit: p.limit }), ...(p.inlineMax === undefined ? {} : { inlineMax: p.inlineMax }),
+    }));
+    serve("tree.create", async (p, call) => ({ stat: await h.create(p.path, { ...call, exclusive: p.exclusive, ...(p.executable === undefined ? {} : { executable: p.executable }) }) }));
+    serve("tree.setattr", async (p, call) => ({
+      stat: await h.setattr(p.path, {
+        ...call, ...(p.size === undefined ? {} : { size: p.size }), ...(p.mtime === undefined ? {} : { mtime: p.mtime }),
+        ...(p.atime === undefined ? {} : { atime: p.atime }), ...(p.executable === undefined ? {} : { executable: p.executable }),
+      }),
+    }));
     serve("tree.glob", (p, call) => h.glob(p.pattern, { ...call, cwd: p.cwd, ...(p.limit === undefined ? {} : { limit: p.limit }) }));
     serve("tree.grep", (p, call) => h.grep(p.pattern, {
       ...call, cwd: p.cwd, ...(p.glob === undefined ? {} : { glob: p.glob }),
       ...(p.ignoreCase === undefined ? {} : { ignoreCase: p.ignoreCase }), ...(p.limit === undefined ? {} : { limit: p.limit }),
     }));
     serve("tree.mkdir", async (p, call) => {
-      await h.mkdir(p.path, call);
+      await h.mkdir(p.path, { ...call, ...(p.exact === true ? { exact: true } : {}) });
       return { ok: true };
     });
     serve("tree.readlink", async (p, call) => ({ target: await h.readlink(p.path, call) }));
@@ -244,6 +302,8 @@ export class TreeService {
     // A link that goes down takes its watches with it; the caller subscribes again when it comes back.
     this.#off.push(t.watch((view) => {
       if (view.up) return;
+      // A link that goes down takes its mounts' write grants with it.
+      h.mountGrants.dropDevice(view.peer);
       for (const [id, w] of this.#watches) {
         if (w.device !== view.peer) continue;
         w.stop();
@@ -273,7 +333,11 @@ export class TreeService {
     if (!input.success) throw new ContractError("invalid", `Bash: ${input.error.issues[0]?.message ?? "bad input"}`);
     // Where it runs: a folder of this computer's tree, fenced as the peer.
     const cwd = await this.#o.holder.realFolder(input.data.cwd, call);
-    await this.#judge(p, call);
+    // The bot check's own read-only rule (a local bot's `ls` asks nothing at ask for risky actions): on the command
+    // alone, never on anything else the caller sent.
+    const readOnly = fencedReadOnlyCommand("Bash", { command: input.data.command });
+    const pass = await this.#judge(p, call, readOnly);
+    const write = await this.#folder(p, call, pass, cwd, readOnly, tools);
     const key = runKey(from, p.session, p.callId);
     if (this.#running.has(key)) throw new ContractError("conflict", `the call ${p.callId} is already running`);
     const abort = new AbortController();
@@ -284,6 +348,7 @@ export class TreeService {
     try {
       return await tools.run(p.tool, input.data, {
         as: call.as, session: p.session, callId: p.callId, cwd, treeCwd: input.data.cwd, signal: abort.signal,
+        ...(write === undefined ? {} : { write }),
         output: (chunk, stream) => {
           const send = (l: NonNullable<typeof link>) => l.notify("tool_output", { session: p.session, callId: p.callId, chunk, stream }, { priority: "tokens" });
           if (link) send(link);
@@ -314,13 +379,83 @@ export class TreeService {
   /** A peer's tool call, at the stricter of this computer's level and the call's (`judge.ts`, R1): the reviewer
    *  passes what isn't risky at `ask-risky`; the rest needs the user's answer bound to `tool.run` with its tool and
    *  input. */
-  async #judge(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall): Promise<void> {
-    await judgePeer({
+  async #judge(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall, readOnly = false): Promise<PeerPass> {
+    return judgePeer({
       computer: this.#o.holder.name, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
       method: "tool.run", params: toolCallBinding(p.tool, p.input), as: call.as, now: this.#o.clock.now(),
       ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer ? { reviewer: this.#o.reviewer } : {}),
+      ...(this.#o.answers ? { answers: this.#o.answers } : {}), readOnly,
+    });
+  }
+
+  /** A mount's write grants (`mount-grants.ts`, tree 1.3): one command's folders on this computer judged ONCE together
+   *  (one card naming them all, one answer), as this command running in each folder here would be (`tool.run` at the
+   *  stricter level, then `peerFolderFor` on each folder), each grant bound to the caller's device and session. A folder
+   *  the command wouldn't be let write gets no grant; with none let, the call is refused. */
+  async #grant(p: z.infer<(typeof TREE_PEER_PARAMS)["tree.grant"]>, call: HolderCall, from: string): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }> {
+    if (call.as.kind !== "peer" || call.as.sessionId === undefined || p.session === undefined) throw new ContractError("invalid", "a write grant is for one session's command");
+    if (p.level === undefined) throw new ContractError("invalid", "a peer's grant says its level");
+    if (p.grant !== undefined) throw new ContractError("invalid", "a grant isn't asked under another grant");
+    const tools = this.#o.tools;
+    if (tools?.peerFolder === undefined) throw new ContractError("refused", "this computer gives no write grants to other computers' commands");
+    const holder = this.#o.holder.name;
+    const reals: string[] = [];
+    for (const folder of p.folders) reals.push(await this.#o.holder.realFolder(folder, call));
+    // Repeated or nested, judged on the folders themselves: their real paths (a link resolved), compared as this disk
+    // compares names (`Proj` is `proj` where the volume folds case).
+    const keys = reals.map((r) => pathKey(r, this.#o.holder.os));
+    const sep = this.#o.holder.os === "windows" ? "\\" : "/";
+    if (new Set(keys).size !== keys.length || keys.some((a) => keys.some((b) => a !== b && a.startsWith(b.endsWith(sep) ? b : `${b}${sep}`)))) {
+      throw new ContractError("invalid", "a grant's folders repeat or one is inside another");
+    }
+    if (fencedReadOnlyCommand("Bash", { command: p.command })) {
+      throw new ContractError("refused", "a read-only command needs no write grant", { reason: "read_only" });
+    }
+    const params = { folders: p.folders, command: p.command };
+    const pass = await judgePeer({
+      computer: holder, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
+      method: "tree.grant", params, as: call.as, now: this.#o.clock.now(),
+      ...(call.answer ? { answer: call.answer } : {}), ...(this.#o.reviewer ? { reviewer: this.#o.reviewer } : {}),
       ...(this.#o.answers ? { answers: this.#o.answers } : {}),
     });
+    let verdict: "safe" | "risky" | "unavailable" | undefined;
+    if (pass.by === "level") {
+      try {
+        verdict = this.#o.reviewer ? await this.#o.reviewer({ computer: holder, method: "tree.grant", params, as: call.as, effect: "execute" }) : "unavailable";
+      } catch { verdict = "unavailable"; }
+    }
+    const ds = reals.map((real) => tools.peerFolder!({ holder, folder: real, by: pass.by, level: pass.level, readOnly: false, ...(verdict === undefined ? {} : { verdict }) }));
+    // One folder that needs the person: the one card, naming every folder, and their one answer for them all.
+    const ask = ds.find((d) => "ask" in d);
+    if (ask !== undefined && "ask" in ask) throw needsAnswer(holder, "tree.grant", params, this.#o.answers?.render, ask.ask);
+    const grants: { grant: string; folder: string; expiresAt: number }[] = [];
+    let why: string | undefined;
+    ds.forEach((d, i) => {
+      if (!("folder" in d)) { if ("why" in d) why ??= d.why; return; }
+      const g = this.#o.holder.mountGrants.add({ device: from, session: p.session!, real: d.folder, folder: p.folders[i]!, level: pass.level }, p.ttlMs);
+      grants.push({ grant: g.id, folder: p.folders[i]!, expiresAt: g.expiresAt });
+    });
+    if (grants.length === 0) throw new ContractError("refused", why ?? `${holder} gives this command no write grant`, { reason: "not_granted" });
+    return { grants };
+  }
+
+  /** What the folder a peer's command runs in gets (step 3b): the executor's rule (`peerFolderFor`) on how the call
+   *  was let through. At fully automatic, where no card is ever raised, the reviewer is asked here for it (a command
+   *  that isn't read-only); one that throws is taken as unable to judge. The card for the folder is the call's own
+   *  card, so the person's answer to it lets the call through as `answer`. */
+  async #folder(p: z.infer<(typeof TREE_PEER_PARAMS)["tool.run"]>, call: HolderCall, pass: PeerPass, cwd: string, readOnly: boolean, tools: ToolExecutor): Promise<ToolRunContext["write"]> {
+    if (tools.peerFolder === undefined || call.as.kind !== "peer") return undefined;
+    const holder = this.#o.holder.name;
+    const params = toolCallBinding(p.tool, p.input);
+    let verdict: "safe" | "risky" | "unavailable" | undefined;
+    if (pass.by === "level" && !readOnly) {
+      try {
+        verdict = this.#o.reviewer ? await this.#o.reviewer({ computer: holder, method: "tool.run", params, as: call.as, effect: "execute" }) : "unavailable";
+      } catch { verdict = "unavailable"; }
+    }
+    const d = tools.peerFolder({ holder, folder: cwd, by: pass.by, level: pass.level, readOnly, ...(verdict === undefined ? {} : { verdict }) });
+    if ("ask" in d) throw needsAnswer(holder, "tool.run", params, this.#o.answers?.render, d.ask);
+    return d;
   }
 }
 

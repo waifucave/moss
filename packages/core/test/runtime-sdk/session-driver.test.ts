@@ -19,7 +19,8 @@ import { setRunHomeSupportForTests } from "../../src/runtime-sdk/run-home-suppor
 import { recordedRunHomes } from "../helpers/run-homes";
 import { toolsGatedNoneRow } from "../helpers/tools-refused-catalog-row";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { setAllowBindModeForTests } from "../../src/runtime-sdk/mode-options";
 import type { Options, Query } from "@waifucave/clover-agent-sdk";
 import * as moss from "@waifucave/clover-agent-sdk";
 import { createInMemoryRuntimeDirectoryStore, createRuntimeSdkHost, RunHomeError } from "../../src/runtime-sdk/host";
@@ -111,7 +112,7 @@ function table(overrides: Partial<MossLegDeps> = {}, runtimeExtra: Record<string
   const checkpoints = new ProjectionCheckpoints(rs);
   const queries: FakeQuery[] = [];
   const sdk = createRuntimeSdkHost({
-    sdk: { ...moss, query: (({ prompt, options }: { prompt: AsyncIterable<string>; options: Options }) => { const q = new FakeQuery(prompt, options); queries.push(q); return q as unknown as Query; }) as unknown as typeof moss.query },
+    sdk: { ...moss, query: (({ prompt, options }: { prompt: AsyncIterable<string>; options: Options }) => { const q = new FakeQuery(prompt, options); queries.push(q); options.spawnClaudeCodeProcess?.({} as never); return q as unknown as Query; }) as unknown as typeof moss.query },
     brand: CORE_BRAND,
     directoryStore: createInMemoryRuntimeDirectoryStore(),
     home,
@@ -232,7 +233,7 @@ describe("createMossSessionDrivers — the table", () => {
   for (const mode of ["chat", "dispatch"] as const) test(`reviewed live protection retains an ongoing ${mode} incarnation during activation`, async () => {
     const t = table({}, { protectedEmbeddedPathsAvailable: () => true }), coordination = mkdtempSync(join(tmpdir(), "moss-reviewed-live-coordination-")); let unregister: (() => void) | undefined;
     try {
-      const cwd = join(t.home, "fixture-source"); mkdirSync(cwd);
+      const cwd = realpathSync(mkdtempSync(join(tmpdir(), "moss-fixture-source-"))); // The working directory beside the MOSS home, never in it (`workDirInHomeRefusal`).
       const session = await t.drivers.create(t.store.createSession("t", { mode, model: "winter-test/echo", cwd }));
       await session.send("running", "fixture"); await Bun.sleep(0);
       const existing = t.q(), backend = session.backendSessionId;
@@ -539,7 +540,7 @@ describe("createMossSessionDrivers — the table", () => {
     const approvals = new ApprovalBroker();
     const t = table({ approvals });
     try {
-      const sid = t.store.createSession("t", { mode: "code", model: "winter-test/echo", cwd: t.home, approvalPolicy: "ask" });
+      const sid = t.store.createSession("t", { mode: "code", model: "winter-test/echo", cwd: realpathSync(mkdtempSync(join(tmpdir(), "moss-work-"))), approvalPolicy: "ask" }); // a working directory outside the MOSS home (`workDirInHomeRefusal`)
       const session = await t.drivers.create(sid);
       await session.send("fetch it", "cli");
       const input = { command: "curl https://example.com", dangerouslyDisableSandbox: true };
@@ -764,6 +765,27 @@ describe("WS-23 live-gate fix: Console sessions select on the Console bearer, an
 // the stored cwd first and refuses typed (`session_cwd_unavailable`), naming the path, before any child
 // — and never falls back to another directory.
 // ════════════════════════════════════════════════════════════════════════════════════════════════
+describe("on a bubblewrap that binds by path, a session whose write root holds the MOSS home: the model and the person are told", () => {
+  test("its working directory holds the home: the paragraph in its system prompt, one engine notice; by descriptor: neither", async () => {
+    for (const mode of ["path-recheck", "descriptor"] as const) {
+      const notices: { kind: string }[] = [];
+      // Its outputs folder elsewhere (the table's default is the home itself, which would hold every allow).
+      const outputs = mkdtempSync(join(tmpdir(), "moss-note-outputs-"));
+      const t = table({ assembler: { assemble: () => "BASE PROMPT" }, outDirOf: () => outputs, notice: (n: { kind: string; text: string }) => { notices.push(n); } } as unknown as Partial<MossLegDeps>);
+      setAllowBindModeForTests(mode);
+      try {
+        const cwd = dirname(t.home); // holds the MOSS home
+        const session = await t.drivers.create(t.store.createSession("t", { mode: "code", model: "winter-test/echo", cwd }));
+        const prompt = String(t.q().options.systemPrompt ?? "");
+        expect([mode, prompt.startsWith("BASE PROMPT")]).toEqual([mode, true]);
+        expect([mode, prompt.includes("Use the Read tool there; write only in your outputs folder")]).toEqual([mode, mode === "path-recheck"]);
+        expect([mode, notices.map((n) => n.kind)]).toEqual([mode, mode === "path-recheck" ? ["shell-own-folders-unavailable"] : []]);
+        await session.end();
+      } finally { setAllowBindModeForTests(undefined); t.close(); }
+    }
+  });
+});
+
 describe("a session whose working directory is gone refuses typed, before any child (session_cwd_unavailable)", () => {
   const freshDir = (): string => realpathSync(mkdtempSync(join(tmpdir(), "moss-cwd-gone-")));
 
@@ -784,6 +806,20 @@ describe("a session whose working directory is gone refuses typed, before any ch
       expect(t.queries).toHaveLength(0);
       expect(t.drivers.get(sid)).toBeUndefined();
     } finally { t.close(); rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  test("create: a working directory inside MOSS's own folder is refused typed, its sentence kept (workDirInHomeRefusal)", async () => {
+    const t = table();
+    try {
+      const dir = join(t.home, "levels");
+      mkdirSync(dir, { recursive: true });
+      const sid = t.store.createSession("t", { mode: "code", model: "winter-test/echo", cwd: dir });
+      const refused = await refusalOf(() => t.drivers.create(sid));
+      expect(refused.code).toBe("session_cwd_unavailable");
+      expect(refused.message).toContain("is MOSS's own folder");
+      expect(refused.message).toContain(dir);
+      expect(t.queries).toHaveLength(0);
+    } finally { t.close(); }
   });
 
   test("resume: a cwd deleted while the session was resumable is refused at the next open — and restoring it resumes", async () => {
@@ -1150,7 +1186,7 @@ describe("open()'s replay passes the pre-turn credential gate (N2)", () => {
       await secrets.set("openai:default", JSON.stringify({ kind: "api-key", key }));
       await secrets.set("harness-token", key);
       for (const mode of ["chat", "code"] as const) {
-        const session = await t.drivers.create(t.store.createSession(`t-${mode}`, { mode, ...(mode === "code" ? { cwd: t.home } : {}) }));
+        const session = await t.drivers.create(t.store.createSession(`t-${mode}`, { mode, ...(mode === "code" ? { cwd: realpathSync(mkdtempSync(join(tmpdir(), "moss-work-"))) } : {}) }));
         const options = t.q().options;
         expect(typeof options.onCredentialResolve).toBe("function");
         expect(typeof options.onMcpOAuthRefresh).toBe("function");
@@ -2515,5 +2551,126 @@ describe("createMossSessionDrivers — a stored cowork row is refused, never rea
       expect(t.queries).toHaveLength(1);
       await session.end();
     } finally { t.close(); }
+  });
+});
+
+describe("Linux: a coding session's shell gets the session's one private network namespace (the runtime's sandbox, as the query sees it)", () => {
+  const LAUNCHER = { outer: [{ argv: ["/usr/bin/nsenter", "--user=/proc/self/fd/{fd:0}", "--net=/proc/self/fd/{fd:1}"], fds: [7, 8] }], bwrap: "/usr/bin/bwrap", networkNamespace: "joined" };
+  /** A fake namespace holder that tells its story; a "lease" is a hold, and the namespace stops when the last is given back. */
+  function world(makeGate?: Promise<void>) {
+    const events: string[] = [];
+    const leases = new Set<unknown>();
+    let n = 0;
+    const gates: (() => void)[] = [];
+    const localNetwork = {
+      open: async (_s: string, lease?: unknown) => { leases.add(lease); events.push("namespace:open"); if (makeGate !== undefined) await makeGate; events.push("namespace:made"); return { launcher: LAUNCHER }; },
+      close: (_s: string, lease?: unknown) => { if (!leases.delete(lease)) return; events.push(`namespace:lease-back(${leases.size} left)`); if (leases.size === 0) events.push("namespace:stopped"); },
+    };
+    /** The runtime's spawn hook (the harness calls it inside `query`, as the SDK does): its process's `exited` settles only when the test says so. */
+    const spawnProc = () => {
+      const k = ++n;
+      let open!: () => void; const gate = new Promise<void>((r) => { open = r; });
+      gates[k] = open;
+      events.push(`runtime${k}:started`);
+      return { exited: gate.then(() => { events.push(`runtime${k}:exited`); return { code: 0, signal: null }; }), kill: () => {}, terminate: () => {} };
+    };
+    return { events, leases, localNetwork, gates, runtimeExtra: { spawnHookFor: () => ({ pathToClaudeCodeExecutable: "moss-fake", spawnClaudeCodeProcess: spawnProc }) } };
+  }
+  const settle = (ms = 40) => Bun.sleep(ms);
+  const code = (t: ReturnType<typeof table>) => { const cwd = mkdtempSync(join(tmpdir(), "moss-ports-cwd-")); return t.store.createSession("t", { mode: "code", model: "winter-test/echo", cwd }); };
+
+  test("a code session's sandbox carries the launcher; the namespace goes back only when the runtime's process has exited, once", async () => {
+    const w = world(), t = table({ localNetwork: w.localNetwork }, w.runtimeExtra);
+    try {
+      const sid = code(t);
+      const session = await t.drivers.create(sid);
+      await session.send("first", "fixture"); await Bun.sleep(0);
+      expect(t.q().options.sandbox?.launcher).toEqual(LAUNCHER as never);
+      expect(t.q().options.sandbox?.network).toBeUndefined();
+      expect(t.q().options.sandbox?.filesystem?.denyRead).toBeDefined(); // the rest of the session's sandbox is still there
+      t.q().emit(result()); await session.idle();
+      await t.drivers.endAll(); await settle();
+      expect(w.leases.size).toBe(1);                 // the child's iteration ended, but its process has not exited: nothing is given back
+      w.gates[1]!(); await settle();
+      console.log(`[local-ports] a code session's sandbox: launcher=${JSON.stringify(t.q().options.sandbox?.launcher)}; ${w.events.join(" > ")}`);
+      expect(w.events.filter((e) => e === "namespace:stopped").length).toBe(1);
+      expect(w.events.indexOf("namespace:stopped")).toBeGreaterThan(w.events.indexOf("runtime1:exited"));
+    } finally { t.close(); }
+  });
+
+  test("evict, resume and evict again: each runtime holds for itself; the namespace stops only after every runtime process has exited, once", async () => {
+    const w = world(), t = table({ localNetwork: w.localNetwork }, w.runtimeExtra);
+    try {
+      const sid = code(t);
+      const first = await t.drivers.create(sid);
+      await first.send("one", "fixture"); await Bun.sleep(0);
+      t.q().emit(result()); await first.idle();
+      const evicting = t.drivers.evict(sid);                  // the first driver leaves the table
+      const second = await t.drivers.ensure(sid);            // and a resume builds the next at once
+      await evicting; await settle();
+      await second!.send("two", "fixture"); await Bun.sleep(0);
+      t.q().emit(result()); await second!.idle();
+      await t.drivers.evict(sid); await settle();
+      expect(w.leases.size).toBe(Math.max(0, [1, 2].filter((k) => w.events.includes(`runtime${k}:started`)).length));   // no runtime has exited yet
+      expect(w.events).not.toContain("namespace:stopped");
+      for (const g of w.gates) g?.();
+      await settle();
+      console.log(`[local-ports] evict, resume, evict: ${w.events.join(" > ")}`);
+      expect(w.leases.size).toBe(0);
+      expect(w.events.filter((e) => e === "namespace:stopped").length).toBe(1);
+      expect(w.events.lastIndexOf("namespace:stopped")).toBeGreaterThan(w.events.lastIndexOf("runtime2:exited"));
+    } finally { t.close(); }
+  });
+
+  test("a coding session's open that outlives end()'s budget starts no runtime: its hold goes back when that open settles (once), not when end() gives up", async () => {
+    let gate!: () => void; const wait = new Promise<void>((r) => { gate = r; });
+    const w = world(wait), t = table({ localNetwork: w.localNetwork }, w.runtimeExtra);
+    try {
+      const sid = code(t);
+      const creating = t.drivers.create(sid).catch(() => undefined);   // its first open parks in the namespace's make
+      while (!w.events.includes("namespace:open")) await Bun.sleep(1);
+      await t.drivers.evict(sid);                                       // end() gives up on the slow open after its budget and returns
+      w.events.push("evict:returned");
+      await Bun.sleep(80);                                              // well past the budget: nothing gone back yet
+      expect(w.leases.size).toBe(1);
+      gate();
+      await creating; await settle();
+      console.log(`[local-ports] a coding session's open that outlives end()'s budget: ${w.events.join(" > ")}; runtimes started ${t.queries.length}`);
+      expect(t.queries.length).toBe(0);
+      expect(w.events.filter((e) => e === "namespace:stopped").length).toBe(1);
+      expect(w.events.indexOf("namespace:stopped")).toBeGreaterThan(w.events.indexOf("namespace:made"));
+      expect(w.leases.size).toBe(0);
+    } finally { t.close(); }
+  });
+
+  test("a coding session's runtime that outlives end()'s abort: the namespace stays held until its PROCESS has exited, then goes back once", async () => {
+    const w = world(), t = table({ localNetwork: w.localNetwork }, w.runtimeExtra);
+    try {
+      const sid = code(t);
+      const session = await t.drivers.create(sid);
+      await session.send("first", "fixture"); await Bun.sleep(0);
+      await t.drivers.evict(sid);
+      w.events.push("evict:returned");
+      await Bun.sleep(120);                                           // far past the end budget and the abort
+      expect(w.leases.size).toBe(1);
+      w.gates[1]!(); await settle();
+      console.log(`[local-ports] a coding session's runtime that outlives end(): ${w.events.join(" > ")}`);
+      expect(w.events.filter((e) => e === "namespace:stopped").length).toBe(1);
+      expect(w.events.indexOf("namespace:stopped")).toBeGreaterThan(w.events.indexOf("runtime1:exited"));
+    } finally { t.close(); }
+  });
+
+  test("no namespace made, no namespaces given, and a chat session: the sandbox carries no launcher", async () => {
+    for (const [mode, over] of [["code", { open: async () => undefined, close: () => {} }], ["code", undefined], ["chat", world().localNetwork]] as const) {
+      const w = world();
+      const t = table(over === undefined ? {} : { localNetwork: over as never }, w.runtimeExtra);
+      try {
+        const cwd = mkdtempSync(join(tmpdir(), "moss-ports-cwd-"));
+        const session = await t.drivers.create(t.store.createSession("t", { mode, model: "winter-test/echo", cwd }));
+        await session.send("first", "fixture"); await Bun.sleep(0);
+        expect(t.q().options.sandbox?.launcher).toBeUndefined();
+        t.q().emit(result()); await session.idle(); await t.drivers.endAll();
+      } finally { t.close(); }
+    }
   });
 });

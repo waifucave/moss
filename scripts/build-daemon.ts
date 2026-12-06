@@ -5,15 +5,17 @@
 //   bun run build:daemon                                  this machine's target
 //   bun run build:daemon --target linux-x64[,…] | --all   cross-compile (Bun fetches the other targets' runtimes)
 //   bun run build:daemon --smoke                          also run the host binary's `--version` on a temp home, its
-//                                                         `__ffi-probe` (bun:ffi, and the bridge's peer-pid check) and
+//                                                         `__ffi-probe` (bun:ffi, the bridge's peer-pid check and, on Linux, the session namespace's owner call) and
 //                                                         `bridge` (an MCP initialize, K-M1's dispatch), and
 //                                                         `__verify-feed` (the update feed's check refuses a bad file)
 //   bun run build:daemon --dry-run                        print the commands, build nothing
 //   bun run build:daemon --plugins-manifest <file>        embed the bundled plugins' manifest (#259: the release
 //                                                         builds measure the staged tree; packages/core/src/
 //                                                         bundled-plugins-dir.ts). Without one the core bundles none
-//   bun run build:daemon --test-build                     a test-marked core (scripts/test-build.ts; macOS only):
-//                                                         scripts/release/build.ts --test-build's
+//   bun run build:daemon --test-build                     a test-marked core (scripts/test-build.ts; macOS's, for
+//                                                         scripts/release/build.ts --test-build, and linux-x64's,
+//                                                         for the Linux compiled-engine acceptance job; never packaged:
+//                                                         build-packages.ts's package gate refuses it)
 //
 // Every `bun build` step gets `--define __MOSS_DIST__=true` (packages/core/src/build-kind.ts: a dist build ignores
 // the environment's choice of programs to run) and the test-build define (`__MOSS_TEST_BUILD__=false`, or the label
@@ -40,6 +42,7 @@ import { BUNDLED_MANIFEST_FILE, parseBundledManifest } from "../packages/core/sr
 import { HOST_BUNDLE_FILES } from "../packages/core/src/plugin-host/bundles";
 import { bunPinProblem, thisBunFirst } from "./bun-pin";
 import { bundledFiles, buildHolder, HOLDER_FILE, stagePluginBun } from "./bundled-binaries";
+import { GATE_SKIPPED, gateMayRun, internalEntriesLine } from "./internal-entries";
 import { sealFile } from "./seal-bun-doors";
 import { TEST_BUILD_LABEL, testBuildDefineArg, testBuildMarkerProblems } from "./test-build";
 
@@ -86,8 +89,13 @@ export const MANIFEST_EMBED = `.build/${BUNDLED_MANIFEST_FILE}`;
  * same for every target. Throws when the script no longer has the shape this relies on: update this file, don't
  * guess around it.
  */
+/** The targets a test-marked core is built for: macOS's (the test twin), linux-x64's (the Linux compiled-engine
+ *  acceptance job, which lays it out as the deb does) and windows-x64's (the packaged Windows computers job, which lays
+ *  it out as the per-user install does). */
+export const TEST_BUILD_TARGETS: readonly DaemonTarget[] = ["darwin-arm64", "linux-x64", "windows-x64"];
+
 export function daemonCompileCommand(compileCoreScript: string, target: DaemonTarget, embedManifest = false, testBuild = false, buildStamp?: string): string {
-  if (testBuild && target !== "darwin-arm64") throw new Error("a test-marked core is macOS's (darwin-arm64) only");
+  if (testBuild && !TEST_BUILD_TARGETS.includes(target)) throw new Error(`a test-marked core is built for ${TEST_BUILD_TARGETS.join(" and ")} only, not ${target}`);
   if (buildStamp !== undefined && !/^\d{14}$/.test(buildStamp)) throw new Error(`a build stamp is 14 digits (UTC YYYYMMDDHHMMSS), not ${JSON.stringify(buildStamp)}`);
   if (compileCoreScript.split(COMPILE).length !== 2) throw new Error(`compile:core no longer has exactly one \`${COMPILE}\` — update scripts/build-daemon.ts`);
   if (compileCoreScript.split(COMPILE_CORE_OUTFILE).length !== 2) throw new Error(`compile:core no longer writes ${COMPILE_CORE_OUTFILE} — update scripts/build-daemon.ts`);
@@ -112,7 +120,7 @@ export interface BuildDaemonArgs {
   dryRun: boolean;
   /** The bundled plugins' manifest to embed (a path), when the build ships bundled plugins. */
   pluginsManifest?: string;
-  /** A test-marked core (scripts/test-build.ts): macOS only. */
+  /** A test-marked core (scripts/test-build.ts): `TEST_BUILD_TARGETS` only. */
   testBuild?: boolean;
 }
 
@@ -145,7 +153,7 @@ export function parseBuildDaemonArgs(argv: readonly string[], host: DaemonTarget
     targets = [host];
   }
   if (smoke && (host === undefined || !targets.includes(host))) throw new Error("--smoke runs the host's own binary: include this machine's target");
-  if (testBuild && targets.some((t) => t !== "darwin-arm64")) throw new Error("--test-build makes macOS's core (darwin-arm64) only");
+  if (testBuild && targets.some((t) => !TEST_BUILD_TARGETS.includes(t))) throw new Error(`--test-build makes a core for ${TEST_BUILD_TARGETS.join(" and ")} only (not ${targets.filter((t) => !TEST_BUILD_TARGETS.includes(t)).join(", ")})`);
   return { targets, smoke, dryRun, ...(pluginsManifest === undefined ? {} : { pluginsManifest }), ...(testBuild ? { testBuild } : {}) };
 }
 
@@ -202,11 +210,13 @@ async function smokeBridge(binary: string, env: NodeJS.ProcessEnv): Promise<stri
 
 /** The environment a built binary's probes run with: a temp home, and none of a test's keychain variables (a release
  *  refuses them at startup, startup-guard.ts). A test-marked core refuses to start WITHOUT them, so its probes get
- *  HOME and MOSS_HOME in the temp folder and a keychain file named there (never made: no probe opens a keychain). */
+ *  HOME (and USERPROFILE on Windows) and MOSS_HOME in the temp folder and a keychain file named there (never made: no
+ *  probe opens a keychain). */
 function probeEnv(home: string, testBuild = false): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home };
   for (const k of ["MOSS_PROFILE", "MOSS_KEYCHAIN_SERVICE", "MOSS_TEST_KEYCHAIN", "WINTER_TEST_KEYCHAIN"]) delete env[k];
-  if (testBuild) Object.assign(env, { HOME: home, MOSS_TEST_KEYCHAIN: join(home, "probe.keychain-db") });
+  // On Windows the account's home is also USERPROFILE, which a test-marked core refuses as well.
+  if (testBuild) Object.assign(env, { HOME: home, MOSS_TEST_KEYCHAIN: join(home, "probe.keychain-db"), ...(process.platform === "win32" ? { USERPROFILE: home } : {}) });
   return env;
 }
 
@@ -230,7 +240,7 @@ async function smoke(binary: string, version: string, testBuild = false): Promis
     // bun:ffi inside the compiled binary (the bridge's peer-pid check, the Keychain): the C library's pid is this one.
     const ffi = spawnSync(binary, ["__ffi-probe"], { env, encoding: "utf8", timeout: 60_000 });
     const ffiOut = (ffi.stdout ?? "").trim();
-    if (ffi.status !== 0 || !/^ffi: ok/m.test(ffiOut) || !/^peer-pid: (ok|none on Windows)/m.test(ffiOut)) {
+    if (ffi.status !== 0 || !/^ffi: ok/m.test(ffiOut) || !/^peer-pid: (ok|none on Windows)/m.test(ffiOut) || !/^ns-owner: (ok|none on )/m.test(ffiOut) || !/^ns-park: (ok|none on )/m.test(ffiOut)) {
       throw new Error(`${binary} __ffi-probe: exit ${ffi.status ?? ffi.signal}, printed ${JSON.stringify(ffiOut)}${ffi.stderr ? `\n${ffi.stderr.slice(0, 2000)}` : ""}`);
     }
     for (const line of ffiOut.split("\n")) console.log(`build:daemon: smoke: ${line}`);
@@ -336,16 +346,18 @@ export function embeddedHostBundlesLine(binary: string, testBuild = false): stri
 }
 
 /** `__worker-entry-probe` (no home, Keychain or daemon) on a built core: a compiled Worker entry
- *  (`./fd-receiver-worker.ts`, named as `./embedded-worker.ts` is) loads inside the binary, on every OS. Throws when not. */
+ *  (`./fd-receiver-worker.ts` and `./linux-supervisor-worker.ts`, named as `./embedded-worker.ts` is) load inside the binary, on every OS. Throws when not. */
 export function workerEntryLine(binary: string, testBuild = false): string {
   const home = mkdtempSync(join(tmpdir(), "moss-build-daemon-worker-"));
   try {
-    const r = spawnSync(binary, ["__worker-entry-probe"], { env: probeEnv(home, testBuild), encoding: "utf8", timeout: 60_000 });
-    const out = (r.stdout ?? "").trim().split("\n").at(-1) ?? "";
-    let ok = false;
-    try { ok = (JSON.parse(out) as { ok?: unknown }).ok === true; } catch { ok = false; }
-    if (r.status !== 0 || !ok) throw new Error(`${binary} __worker-entry-probe: exit ${r.status ?? r.signal}, printed ${JSON.stringify(out.slice(0, 300))}${r.stderr ? ` (stderr: ${r.stderr.trim().slice(0, 600)})` : ""}: a compiled Worker entry doesn't resolve (is compile:core's \`--root src\` still there?)`);
-    return "Worker entries resolve (the worker-entry probe loaded ./fd-receiver-worker.ts)";
+    for (const entry of ["./fd-receiver-worker.ts", "./linux-supervisor-worker.ts"]) {
+      const r = spawnSync(binary, ["__worker-entry-probe", entry], { env: probeEnv(home, testBuild), encoding: "utf8", timeout: 60_000 });
+      const out = (r.stdout ?? "").trim().split("\n").at(-1) ?? "";
+      let ok = false;
+      try { ok = (JSON.parse(out) as { ok?: unknown }).ok === true; } catch { ok = false; }
+      if (r.status !== 0 || !ok) throw new Error(`${binary} __worker-entry-probe ${entry}: exit ${r.status ?? r.signal}, printed ${JSON.stringify(out.slice(0, 300))}${r.stderr ? ` (stderr: ${r.stderr.trim().slice(0, 600)})` : ""}: a compiled Worker entry doesn't resolve (is compile:core's \`--root src\` still there?)`);
+    }
+    return "Worker entries resolve (the worker-entry probe loaded ./fd-receiver-worker.ts and ./linux-supervisor-worker.ts)";
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -428,6 +440,13 @@ async function buildTargets(args: BuildDaemonArgs, root: string, cliDir: string,
         // The core's Worker entries resolve inside the binary that ships: an embedded file outside src/ once moved
         // every entry's name (Bun names entries by their common root; compile:core pins `--root src`).
         console.log(`build:daemon: ${target}: ${workerEntryLine(output, testBuild)}`);
+        // Every internal entry the binary routes (a worker, a shim, the hook wrapper) starts instead of answering with its usage text,
+        // and the hook wrapper behaves as Claude Code needs (scripts/internal-entries.ts): proven on this OS's binary.
+        // Only on GitHub Actions (gateMayRun): a release refuses test-keychain variables, so its environment can't be
+        // redirected to a throwaway Keychain; the gate isolates by construction instead (seatbelt / no bus) but it is never run on a person's Mac.
+        if (gateMayRun()) {
+          console.log(`build:daemon: ${target}: ${internalEntriesLine(output, root, (home) => probeEnv(home, testBuild), !testBuild)}`);
+        } else console.log(`build:daemon: ${target}: internal entries: ${GATE_SKIPPED}`);
       } catch (err) {
         console.error(`build:daemon: ${target}: ${(err as Error).message}`);
         return 1;

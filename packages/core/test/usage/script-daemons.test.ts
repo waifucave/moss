@@ -43,6 +43,11 @@ const CARRIES_INERT = /\bUSAGE_INERT_ENV\b|\bUSAGE_INERT\b|\busage\s*:\s*\{[^}]*
  *  spawn shape the call scan below does not know is still caught. */
 const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
   "scripts/dev-daemon.ts": "the developer's own dev daemon — real, on purpose",
+  "scripts/internal-entries.ts": "starts a compiled moss-core's internal entries once each, isolated from every Keychain and in a throwaway home, never a daemon",
+  "scripts/release/internal-entries-check.ts": "starts a compiled moss-core's internal entries once each (scripts/internal-entries.ts), in a throwaway home, never a daemon",
+  "scripts/release/headless-keyring-check.sh": "CI only, on a disposable GitHub runner (it refuses elsewhere): starts the installed moss-core through its own login item (`autostart enable`) in the runner's own home, to see it boot with a locked keyring, then removes it; the runner has no Codex, Claude Code or other usage to read",
+  "scripts/release/local-ports-label.sh": "CI only, on a disposable GitHub runner (it refuses elsewhere): asks the installed moss-core's `autostart` to start its login item once, to read the label the app's engine gets, then disables and stops it; the runner has no Codex, Claude Code or other usage to read",
+  "scripts/release/installed-core-sandbox-check.sh": "runs the installed moss-core's `sandbox status` (one fenced command in a throwaway home, then it exits), never a daemon",
   "scripts/acceptance/ui-steps.ts": "the window steps over DevTools; names the app's `moss-core://app/` page URL (for a screenshot), starts no daemon",
   "scripts/acceptance/setup-step.ts": "the setup unit's rows over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",
   "scripts/acceptance/canvas-app-step.ts": "the canvas-app unit's rows over DevTools; names MOSS Code's `moss-core://app/` page, starts no daemon (run.ts starts the unit's)",
@@ -57,6 +62,9 @@ const NO_DAEMON_OF_ITS_OWN: Record<string, string> = {
   "scripts/cu-live/build.ts": "compiles and signs moss-core-live; runs it never",
   "scripts/build-daemon.ts": "compiles moss-core for each target; runs only the host binary's `--version` and `__ffi-probe` (each prints and exits, no daemon)",
   "scripts/build-packages.ts": "builds the Linux packages with the daemon in them and lists their files; runs no daemon",
+  "scripts/ci/stage-packaged-linux.ts": "builds the test-marked moss-core and stages it with its helpers as the deb lays them out, for the packaged acceptance job; runs no daemon (scripts/acceptance/run.ts starts the staged one, usage-inert)",
+  "scripts/ci/stage-packaged-windows.ts": "builds the test-marked moss-core.exe and stages it with its helpers as the per-user Windows install lays them out, for the packaged Windows computers job; runs no daemon (scripts/acceptance/run.ts starts the staged one, usage-inert)",
+  "scripts/ci/stage-packaged-mac.ts": "builds the test-marked moss-core, stages it with its helpers as the app lays them out and signs them ad hoc, for the packaged acceptance job; runs no daemon (scripts/acceptance/run.ts starts the staged one, usage-inert)",
   "scripts/packaging.test.ts": "checks the installers' hooks and the package check against fixtures; runs a stand-in moss-core script, never a daemon",
   "scripts/release/lib.ts": "names the daemon's file and signing identifier for the release; runs nothing",
   "scripts/release/build.ts": "builds and stages the daemon for a release build and signs the file; never runs it",

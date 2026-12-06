@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { processTree, runnerState, stallReportsDone, watchAppStall, watchPingLines } from "./stall-watch";
+import { cpuBusy, processTree, runnerState, settleLoad, stallReportsDone, watchAppStall, watchPingLines } from "./stall-watch";
 
 test("an app whose target list never comes back is reported once, with a report file; one that answers is not", async () => {
   const dir = mkdtempSync(join(tmpdir(), "stall-watch-"));
@@ -50,3 +50,20 @@ test("the daemon's line about an app not answering app.ping looks at each runnin
     rmSync(dir, { recursive: true, force: true });
   }
 }, 20_000);
+
+test("the settle wait ends when the CPUs are quiet three times running, is bounded, and never fails", async () => {
+  const said: string[] = [];
+  let t = 0;
+  const base = { sleep: async (ms: number) => { t += ms; }, now: () => t, load: () => 70 };
+  const seq = [0.9, 0.8, 0.2, 0.9, 0.1, 0.2, 0.3];
+  const r = await settleLoad((l) => said.push(l), { ...base, busy: async () => seq.shift() ?? 0 });
+  expect(r.waitedMs).toBe(12_000); // quiet only counts when it runs three samples without a busy one between
+  expect(said.at(-1)).toContain("the rows start after 12 s");
+  t = 0;
+  const stuck = await settleLoad((l) => said.push(l), { ...base, maxMs: 20_000, busy: async () => 0.95 });
+  expect(stuck.waitedMs).toBe(20_000);
+  expect(said.at(-1)).toContain("still busy");
+  t = 0;
+  expect((await settleLoad(() => {}, { ...base, busy: async () => 0.1 })).waitedMs).toBe(4_000);
+  expect(await cpuBusy(50)).toBeGreaterThanOrEqual(0);
+});

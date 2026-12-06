@@ -14,7 +14,7 @@ import { pendingDiffSessions, takeFileDiff } from "../../src/runtime-sdk/diff-at
 import { takeReviewerCleared } from "../../src/runtime-sdk/bridge-common";
 import { SHIPPED_DANGEROUS_DOMAINS } from "../../src/agent/dangerous-domains";
 import { escapeFloorHit, sessionHooksFor, type HookFacadeLike, type SessionHooksDeps } from "../../src/runtime-sdk/hooks";
-import { sandboxConfigFor } from "../../src/runtime-sdk/mode-options";
+import { persistenceLinkHolds, sandboxConfigFor } from "../../src/runtime-sdk/mode-options";
 
 const abortSignal = () => new AbortController().signal;
 
@@ -605,7 +605,8 @@ describe("sessionHooksFor — the escape control-plane floor", () => {
     const deps: SessionHooksDeps = { ...baseDeps, home: HOME, policy: () => "bypass" };
     const denyWrite = sandboxConfigFor(HOME).filesystem?.denyWrite ?? [];
     expect(denyWrite.length).toBeGreaterThan(0);
-    for (const dir of denyWrite) {
+    // (A link held under its own name is a glob of that name, `linkHoldGlob`: the floor judges the places the link leads to, which are literal entries here.)
+    for (const dir of denyWrite.filter((d) => !persistenceLinkHolds().includes(d))) {
       const tilde = dir.startsWith(homedir()) ? `~${dir.slice(homedir().length)}` : dir;
       for (const spelled of [dir, tilde]) {
         expect({ spelled, decision: decision(await run(deps, `cp x ${spelled}/f`)) }).toEqual({ spelled, decision: "deny" });

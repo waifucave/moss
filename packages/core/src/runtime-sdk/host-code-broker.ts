@@ -395,6 +395,11 @@ export class HostCodeExecutionService {
     this.embeddedSpawns.set(guarded, protectedPathsAvailable);
     return guarded;
   }
+  /** A function that wraps a trusted embedded spawn (and only calls it) is registered as the same one, so `assertQueryOptions`' early refusal still sees it. */
+  carryEmbeddedTrust(from: SpawnClaudeCodeProcess | undefined, to: SpawnClaudeCodeProcess): void {
+    const available = from === undefined ? undefined : this.embeddedSpawns.get(from);
+    if (available !== undefined) this.embeddedSpawns.set(to, available);
+  }
   assertAuthority(authority: HostCodeAuthority | undefined): void {
     this.assertReady(this.home);
     // Canonical SDK permissions/hooks own ordinary Code authority, regardless of Cowork storage.

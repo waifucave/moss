@@ -33,3 +33,19 @@ export function deniedBy(list: readonly string[], path: string, platform: NodeJS
     return f(path) === f(literal) || f(path).startsWith(`${f(literal)}/`);
   });
 }
+
+/** Whether `path` is unreadable under `denyRead` with `allowRead` (agent runtime 0.0.94): a pattern deny always denies;
+ *  under the plain denies the deepest rule wins, and an allow counts only strictly inside a plain deny (every deny here
+ *  is the host's own). */
+export function deniedWithAllows(denyRead: readonly string[], allowRead: readonly string[] | undefined, path: string, platform: NodeJS.Platform = process.platform): boolean {
+  const fold = platform === "darwin";
+  const f = (s: string) => (fold ? s.toLowerCase() : s);
+  const under = (p: string, r: string) => f(p) === f(r) || f(p).startsWith(`${f(r)}/`);
+  if (denyRead.some((e) => isGlob(e) && globToRegex(e, fold).test(path))) return true;
+  const plain = denyRead.filter((e) => !isGlob(e)).map((e) => e.replace(/\[\[\]/g, "["));
+  const deepestDeny = Math.max(-1, ...plain.filter((d) => under(path, d)).map((d) => d.length));
+  if (deepestDeny < 0) return false;
+  const counted = (allowRead ?? []).filter((a) => !isGlob(a) && plain.some((d) => under(a, d) && f(a) !== f(d)));
+  const deepestAllow = Math.max(-1, ...counted.filter((a) => under(path, a)).map((a) => a.length));
+  return deepestAllow <= deepestDeny;
+}

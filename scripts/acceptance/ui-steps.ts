@@ -15,7 +15,9 @@ import type { MossClient } from "./client";
 import { BOT_PARTS_BOT, BOT_PARTS_CLIENT, BOT_PARTS_SETTINGS, BACKGROUND_IDS, FIELDS_IDS, MIC_IDS, OFFICE_ID, OFFICE_REFUSAL, writeBackground, writeBotParts, writeMicrophone, writeOfficePanels } from "./manifest-fields-step";
 import { ACTIVE_IDS, ACTIVE_NAMES, ACTIVE_POINT, ACTIVE_TITLE, activeWrong, writeActiveOne, type ActiveSeen } from "./active-one-step";
 import { FIGURE_PACK_STEP, FIGURE_REACTS_STEP, FIGURE_RENDERER_STEP, GENERAL_POINTS_STEP, figurePackStep, figureReactsStep, figureRendererStep, generalPointsStep, type FigureCtx } from "./figure-steps";
+import { cardLogLines, laterPictures, loadNote, sealedFrameLine } from "./card-diagnosis";
 import { cardShownJs } from "./island-shown";
+import { holdCard } from "./hold-card";
 import { linesSince } from "./log-since";
 import { scaled } from "./time-scale";
 import { MEASURED_ON_MAC_ONLY, MEASURED_ROWS, measuredOnMacOnly } from "./measured";
@@ -782,6 +784,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     if (idle > IDLE_MAX) fail(`${idle} surface requests in ${IDLE_MS / 1000} s with nothing happening (at most ${IDLE_MAX}) [plugins/moss/plugins/island/src/ui/coalesce.ts, plugins/moss/plugins/island/src/ui/IslandSurface.tsx]`);
     let said = "";
     await ctx.cardTurn(async (card) => {
+      // Held as a person holds a card they read (the pointer over it): the island folds an untouched card into the strip after 12 s, and these reads (words, picture) come late on a loaded runner.
+      const hold = holdCard(cdp, card.id);
+      try {
       // The island's own part draws in a frame of the island's surface page; its card is the element that carries the card's id.
       const surfacePage = await until("the island's surface page", 20_000, async () => (await cdp.documents()).find((d) => /[?&]surface=island/.test(d.url)), undefined);
       const dumpIsland = async () => `island surface text: "${surfacePage.text.slice(0, 120)}"`;
@@ -796,9 +801,36 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         return undefined;
       }, dumpIsland);
       const frames = part.n;
-      const mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
-      const words = mine.filter((d) => decodeURIComponent(d.url).includes("/field:")).map((d) => d.text).join(" ").trim();
-      if (words === "") fail(`the island's card frames hold no words (${frames} frames, ${mine.length} sealed documents)`);
+      // The island holds the card hidden until its sealed frames are whole (see island-shown.ts), and a sealed frame's words and its picture are of what
+      // it then shows: nothing is read before the card is shown. On a runner at a load of 30 to 100 on 3 cores (the first minutes of a fresh macOS job) the
+      // card was whole 2 to 8 s after the frames were placed, and a read before that found no words, or the line without its "Always allow" (window-1 step 17,
+      // 6 of 12 fresh jobs, run 46883102241; the picture 2 s after the failing read held 11 to 13 colours). The failure line of a card that is never shown says
+      // how it stood.
+      // What a failing line says besides the failure: the card's own log lines, the runner's load, each sealed frame as the island holds it and as
+      // its document reads, and the island's picture again seconds later (a card that is whole by then was only late; one that is not is empty).
+      const diagnose = async (): Promise<string> => {
+        const state = (await cdp.evaluate(part.session, `[...document.querySelectorAll(${JSON.stringify(`[data-moss-card="${card.id}"] iframe[data-moss-sealed]`)})].map((f) => { const r = f.getBoundingClientRect(); return Math.round(r.width) + "x" + Math.round(r.height) + " " + getComputedStyle(f).visibility; })`).catch(() => undefined)) as string[] | undefined;
+        const docs = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
+        const silent = cdp.silent.filter((f) => f.url.startsWith("moss-sealed://card/")).length;
+        const shots: { afterMs: number; colours: number }[] = [];
+        const t0 = Date.now();
+        for (const wait of [2_000, 6_000]) {
+          await sleep(Math.max(0, wait - (Date.now() - t0)));
+          try { shots.push({ afterMs: Date.now() - t0, colours: distinctColours(Buffer.from(((await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string }).data, "base64")).colours }); } catch { /* a page that cannot be captured */ }
+        }
+        return ` [diagnosis: ${loadNote()}; frames in the island: ${state === undefined ? "not readable" : state.join(", ") || "none"}; sealed documents: ${docs.map((d) => sealedFrameLine(d.url, card.id, d.text.length)).join(", ") || "none"}; ${silent} sealed frame(s) silent; the island's picture ${laterPictures(shots)}; the app's lines about the card: ${cardLogLines(ctx.appLog(), card.id).join(" | ") || "none"}]`;
+      };
+      await until("the island to show the card (not held back)", 30_000, async () => ((await cdp.evaluate(part.session, cardShownJs(card.id)).catch(() => false)) === true ? true : undefined), async () => `${await dumpIsland()}${await diagnose()}`);
+      // A listing leaves out a frame that does not answer within its time (cdp.documents), so under load a field document can be missing while the card is
+      // whole: the read is asked again, within 10 s times the scale, until the fields' words are there. A card still without words then fails.
+      let mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
+      let words = mine.filter((d) => decodeURIComponent(d.url).includes("/field:")).map((d) => d.text).join(" ").trim();
+      for (const end = Date.now() + scaled(10_000); words === "" && Date.now() < end;) {
+        await sleep(500);
+        mine = (await cdp.documents()).filter((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(card.id)}/`));
+        words = mine.filter((d) => decodeURIComponent(d.url).includes("/field:")).map((d) => d.text).join(" ").trim();
+      }
+      if (words === "") fail(`the island's card frames hold no words (${frames} frames, ${mine.length} sealed documents)${await diagnose()}`);
       // The line names the file the core resolved and sealed into the card, whole (its folder and its name), never only a name.
       const got = await rpc.request<{ card: { fields?: { paths?: { code?: string } } } }>("card.get", { id: card.id }).catch(() => undefined);
       const resolved = got?.card.fields?.paths?.code?.split("\n")[0];
@@ -812,13 +844,12 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       if (raw !== null) fail(`the island's card shows raw JSON: "${words.slice(Math.max(0, raw.index - 20), raw.index + 40).replace(/\n/g, " ")}"`);
       // The picture of the island: more than one colour in it (a black or empty rectangle is one), measured over the whole
       // page the app drew (the island's window, which is transparent outside the card).
-      // The island holds the card hidden until its sealed frames are whole (see island-shown.ts); the picture is of what it then shows.
-      await until("the island to show the card (not held back)", 30_000, async () => ((await cdp.evaluate(part.session, cardShownJs(card.id)).catch(() => false)) === true ? true : undefined), dumpIsland);
       await sleep(600);
       const shot = (await cdp.send("Page.captureScreenshot", { format: "png" }, surfacePage.session)) as { data: string };
       const { colours, width, height } = distinctColours(Buffer.from(shot.data, "base64"));
-      if (colours < 3) fail(`the island's picture (${width}x${height}) has ${colours} colour(s): an empty or one-colour card [plugins/moss/plugins/island/src/ui/CardContent.tsx, apps/desktop/src/layer/moss/hosts.tsx APP_KIT]`);
+      if (colours < 3) fail(`the island's picture (${width}x${height}) has ${colours} colour(s): an empty or one-colour card [plugins/moss/plugins/island/src/ui/CardContent.tsx, apps/desktop/src/layer/moss/hosts.tsx APP_KIT]${await diagnose()}`);
       said = `${frames} sealed frames, words "${words.replace(/\s+/g, " ").slice(0, 70)}", ${colours} colours in a ${width}x${height} picture; idle ${idle} surface requests in ${IDLE_MS / 1000} s`;
+      } finally { await hold.stop(); }
     });
     if (/window: shown while headless/.test(ctx.appLog())) fail("a window was shown while headless");
     return said === "" ? fail("the card turn ended with no card inspected") : said;
@@ -917,16 +948,28 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
   // (the OS cannot be flipped headless) follows the emulation under it.
   await step(11, async () => {
     if (ctx.cardTurn === undefined) return fail("no card turn can run here (the run has no plugin tool turn to press)");
-    const darkOf = async (session: string) => (await cdp.evaluate(session, "window.matchMedia('(prefers-color-scheme: dark)').matches").catch(() => undefined)) as boolean | undefined;
-    const schemes = async (cardId: string): Promise<{ main?: boolean; seen: { what: string; dark: boolean }[] }> => {
-      const seen: { what: string; dark: boolean }[] = [];
+    // A card page draws in the scheme the app tells it (`data-scheme` on its root, sealed-scheme.ts), the media query only before that;
+    // any other page reads its media query.
+    const darkOf = async (session: string) => (await cdp.evaluate(session, "(() => { const s = document.documentElement.getAttribute('data-scheme'); return s === 'dark' || s === 'light' ? s === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches; })()").catch(() => undefined)) as boolean | undefined;
+    const schemes = async (cardId: string): Promise<{ main?: boolean; seen: { what: string; dark: boolean; url?: string; drawnDark?: boolean; island?: boolean; under?: string[] }[] }> => {
+      const seen: { what: string; dark: boolean; url?: string; drawnDark?: boolean; island?: boolean; under?: string[] }[] = [];
       let main: boolean | undefined;
-      for (const d of await cdp.documents()) {
+      const docs = await cdp.documents();
+      for (const d of docs) {
         const what = d.url.startsWith(`moss-sealed://card/${encodeURIComponent(cardId)}/`) ? "card page" : /[?&]surface=(island|pill)/.test(d.url) ? `${/surface=island/.test(d.url) ? "island" : "pill"} page` : d.url.startsWith("moss-plugin://moss/") ? "main window" : d.url.startsWith("moss-core://") ? "core page" : undefined;
         if (what === undefined) continue;
         const dark = await darkOf(d.session);
         if (dark === undefined) continue;
-        seen.push({ what, dark });
+        // What a person sees on a card page: the colour its text is DRAWN in (the page's body), light text on a dark card and dark on a light one.
+        // Where it is drawn: the addresses of the frames that hold it, the nearest first (its target's parents), cut to what names the window.
+        const under = what === "card page" ? (await cdp.ancestry(d.session).catch(() => [])).map((u) => u.replace(/[?#].*$/, (q) => (/surface=[^&#]*/.exec(q)?.[0] !== undefined ? `?${/surface=[^&#]*/.exec(q)![0]}` : "")).slice(0, 70)) : [];
+        // A card frame held under the ISLAND's page draws the island's own colours in either scheme: light text on its black. That is specified,
+        // not accepted because it was seen: `island.text` has no light form (packages/plugin-sdk/src/catalogs/tokens.ts: "The island's words", #FFFFFF,
+        // no dark variant) and the island's sealed UI hands its frames `card.text` from it (plugins/moss/plugins/island/src/ui/sealed.tsx, ISLAND_CARD_SOURCES).
+        // Every other card frame draws the chosen scheme's colours.
+        const onIsland = under.some((u) => /surface=island/.test(u));
+        const drawn = what === "card page" ? await cdp.evaluate(d.session, "(() => { const m = /rgba?\\((\\d+), (\\d+), (\\d+)/.exec(getComputedStyle(document.body).color); return m ? (0.2126 * +m[1] + 0.7152 * +m[2] + 0.0722 * +m[3]) / 255 > 0.5 : null; })()").catch(() => undefined) : undefined;
+        seen.push({ what, dark, ...(what === "card page" ? { url: d.url.replace(/[?#].*/, "").replace(/se_[0-9a-f]+/g, "se_").slice(0, 90) } : {}), ...(typeof drawn === "boolean" ? { drawnDark: drawn, ...(onIsland ? { island: true } : {}) } : {}), ...(under.length > 0 ? { under } : {}) });
         if (what === "main window") main = dark;
       }
       return { ...(main === undefined ? {} : { main }), seen };
@@ -979,8 +1022,9 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
           const r = await schemes(card.id);
           return r.seen.some((x) => x.what === "card page") ? r : undefined;
         });
-        const wrong = got.seen.filter((x) => x.dark !== dark);
-        if (wrong.length > 0) fail(`with ${word} chosen, ${wrong.map((x) => x.what).join(", ")} read ${dark ? "light" : "dark"} (${JSON.stringify(got.seen)})`);
+        // The value that arrived AND the colours drawn: a card page whose text is drawn in the other scheme's colour is wrong whatever it was told.
+        const wrong = got.seen.filter((x) => x.dark !== dark || (x.drawnDark !== undefined && x.drawnDark !== (x.island === true ? true : dark)));
+        if (wrong.length > 0) fail(`with ${word} chosen, ${wrong.length} card/window document(s) drew the other scheme: ${wrong.map((x) => `${x.what}${x.url !== undefined ? ` ${decodeURIComponent(x.url.split("/").pop() ?? "")}` : ""} says ${x.dark ? "dark" : "light"}, drew ${x.drawnDark === undefined ? "-" : x.drawnDark ? "light text" : "dark text"}${x.island === true ? " (island)" : ""}${x.under !== undefined ? ` under ${x.under.join(" > ")}` : ""}`).join("; ")} (all: ${JSON.stringify(got.seen).slice(0, 1800)})`);
         note = `${got.seen.filter((x) => x.what === "card page").length} card page doc(s)`;
       });
       return note;
@@ -1051,7 +1095,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     if (page === undefined) fail(`the Plugins page didn't open from the sidebar (frames: ${await dumpFrames(cdp)})`);
     await clickText("the Add tab", "[role=tab]", "Add");
     await clickText("Choose a folder…", "button", "Choose a folder");
-    await waitText("the chosen folder's name", `Chosen: ${pick!.path.split("/").pop()}`);
+    await waitText("the chosen folder's name", `Chosen: ${pick!.path.split(/[\\/]/).pop()}`);
     const shownPath = await cdp.evaluate(page!.session, `document.body.innerText.includes(${JSON.stringify(pick!.path)})`);
     if (shownPath === true) fail("the page shows the picked folder's path: it should hold only a token and the name");
     // The reload this install makes is the first one after the app's log says the plugin's OK card was answered: a reload
@@ -1066,7 +1110,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     };
     // The document showing now is marked, so the check after the install reads the one loaded again, never this one.
     await cdp.evaluate(page!.session, "window.__acceptanceServedBefore = true");
-    await clickText("the chosen folder's Install", "button", `Install ${pick!.path.split("/").pop()}`);
+    await clickText("the chosen folder's Install", "button", `Install ${pick!.path.split(/[\\/]/).pop()}`);
     const okCard = await ctx.pressCard!("its OK card", (c) => c.kind === "plugin-ok" && c.pluginId === pick!.id);
     const running = await until(`${pick!.id} approved`, 30_000, async () => {
       const r = await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: pick!.id }).catch(() => undefined);
@@ -1178,7 +1222,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       });
       // A file the user picked for it in its own page (main's register call, the app's role): a real file in a temp folder.
       // Packaged, the run's connection is the CLI's, which may not register a grant: that clause is then not driven.
-      grantedPath = join(realpathSync(mkdtempSync(join(tmpdir(), "e7a-grant-"))), "notes.txt");
+      grantedPath = join(realpathSync.native(mkdtempSync(join(tmpdir(), "e7a-grant-"))), "notes.txt");
       writeFileSync(grantedPath, "a file the plugin may open\n");
       const grantToken = `grant:${crypto.randomUUID()}`;
       const granted = await rpc.request("plugin.grant.add", { pluginId: pick!.id, token: grantToken, path: grantedPath, kind: "file", access: "read" }).then(() => true, (err: unknown) => { grantSkipped = String((err as Error).message ?? err); return false; });
@@ -1252,7 +1296,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       const devDir = makePlugin(devId, "Acceptance dev plugin", {}, {});
       ctx.setPick!(devDir);
       const devList = async () => (await rpc.request<{ folders: { path: string; pluginId?: string; addedAt: number; expiresAt: number; lastReloadAt?: number }[] }>("plugin.dev.list")).folders;
-      const mine = async () => (await devList()).find((f) => f.path.endsWith(`/${devId}`));
+      const mine = async () => (await devList()).find((f) => f.path.replace(/\\/g, "/").endsWith(`/${devId}`));
       // The window's document can load again just after a plugin with a layer goes (the removal above), which wipes the page's
       // state, so the pick is made again until its Add button stands.
       const addLabel = `Add ${devId} as a development folder`;
@@ -1330,7 +1374,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       // nothing is confirmed before the press on the card.
       const ageCard = await ctx.pressCard!("the age card", (c) => c.kind === "change" && c.change === "plugin-confirm-adult");
       await until("plugin.list adultConfirmed true", 20_000, async () => ((await adultOf()) ? true : undefined));
-      await until("the adult section gone", 15_000, async () => ((await treeText(cdp)).includes("I am 18 or older") ? undefined : true), () => dumpFrames(cdp));
+      await until("the adult section gone", 15_000, async () => (((await treeText(cdp)).includes("I am 18 or older") || cdp.silent.some((f) => f.url.startsWith("moss-plugin://moss/") || f.url.startsWith("moss-plugin://alpha"))) ? undefined : true), () => dumpFrames(cdp));
       said.push(`adult: ${adultId} (adult:true, OK card ${adultCard}) showed the confirm until "I am 18 or older" was pressed and its sealed card ${ageCard} answered (plugin.list adultConfirmed true)`);
       await clickScrolled("Remove…", "button", "Remove");
       await ctx.pressCard!("its removal card", (c) => c.kind === "change" && c.change === "plugin-remove" && (c.pluginId === undefined || c.pluginId === adultId));
@@ -1509,7 +1553,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await clickText("Open Acceptance UI", `button[aria-label=${JSON.stringify("Open Acceptance UI")}]`, undefined);
       await clickText("Turn off", "button", "Turn off");
       await until(`${id} off`, 20_000, async () => ((await stateOf()) === "off" ? true : undefined));
-      await until("its frames out of the window", 20_000, async () => ((await layerDocs()).length === 0 ? true : undefined), () => dumpFrames(cdp));
+      await until("its frames out of the window", 20_000, async () => ((await cdp.absent((u) => u.startsWith(`moss-plugin://${id}/`))) ? true : undefined), () => dumpFrames(cdp));
       await until("its layer's connection closed", 15_000, async () => (ctx.appLog().includes(`layers: ${id}'s layer connection closed`) ? true : undefined));
       summary13 = `${keyed}; ${id} installed from its folder as it is (a TSX client, no react shipped; built by the registry at load), OK'd on its card ${ok}, its page (opened from its sidebar button) in ${frames} frame(s) of its own layer, answered by the core; Turn off in the Plugins page: off, no frame of its layer left, and main closed its layer's connection`;
     } finally {
@@ -1939,7 +1983,12 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
     await sleep(6_000); // what opening her tab starts (her room's few ticks, the stage loading) is not idle
     const logBefore = ctx.appLog();
     await sleep(IDLE_MS);
-    const raw = linesSince(logBefore, ctx.appLog()).filter((l) => l.startsWith("ipc: ") || l.includes(" ipc: "));
+    // The log the row reads is the app's process output (each line whole, `[moss-app] ` before it) and the app.log file (each line again,
+    // with a time before it, cut at 300 characters: a cut counters line loses the windows' CPU at its end, or does not parse at all).
+    // A window is counted once, from the whole copy; the file's copy is read only when the unit has no process output.
+    const ipcLines = linesSince(logBefore, ctx.appLog()).filter((l) => l.startsWith("ipc: ") || l.includes(" ipc: "));
+    const whole = ipcLines.filter((l) => l.startsWith("[moss-app] "));
+    const raw = whole.length > 0 ? whole : ipcLines;
     const lines = raw.flatMap((l) => { const p = parseIpcLine(l); return p === undefined ? [] : [p]; });
     if (lines.length < 2) fail(`the app said ${lines.length} ipc line(s) in ${IDLE_MS / 1000} s (it says one every 5 s when MOSS_IPC_STATS=1) [apps/desktop/src/main/ui/ipc-stats.ts]`);
     const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -2062,7 +2111,7 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       }, () => dumpFrames(cdp));
       await clickIn("the Installed tab", "[role=tab]", "Installed");
       await clickIn("Open Acceptance media", `button[aria-label=${JSON.stringify("Open Acceptance media")}]`, undefined);
-      const takeBack = `button[aria-label^="Take back "][aria-label$=${JSON.stringify(`/${picks.video.split("/").pop()}`)}]`;
+      const takeBack = `button[aria-label^="Take back "][aria-label$=${JSON.stringify(`${process.platform === "win32" ? "" : "/"}${picks.video.split(/[\\/]/).pop()}`)}]`;
       const shownGrants = async () => Number((await inTree<number>(cdp, `(() => { const n = document.querySelectorAll(${JSON.stringify(takeBack)}).length; return n > 0 ? n : null; })()`))?.value ?? 0);
       const grantsBefore = await until("its picked file under Files it may open", 20_000, async () => { const n = await shownGrants(); return n > 0 ? n : undefined; }, async () => `${(await treeText(cdp)).replace(/\s+/g, " ").slice(0, 300)}`);
       await clickIn("Take back on the video's grant", takeBack, undefined);
@@ -2201,7 +2250,16 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       // A read-only tool of the plugin's own runs with no card where its host is fenced (macOS); where it is not (Linux: plugin code
       // runs as the user, spec §5.2 item 58) the registry cannot forecast it contained, so the tool asks and the card is pressed.
       const carded = process.platform === "darwin" ? "a read-only tool of its own: it ran with no card" : "a tool of its own that asks where its host is unfenced: its card pressed";
-      if (process.platform !== "darwin") await ctx.pressCard!("its tool card (its host is unfenced here, so even a read-only tool asks)", (c) => c.kind === "tool" && c.session === session);
+      if (process.platform !== "darwin") {
+        try {
+          await ctx.pressCard!("its tool card (its host is unfenced here, so even a read-only tool asks)", (c) => c.kind === "tool" && c.session === session);
+        } catch (err) {
+          // No card came: say what the session itself said (a hook notice, an error), so a turn the engine refused is told from one that never ran.
+          const log = (await rpc.request<{ events: Record<string, unknown>[] }>("session.history", { id: session, limit: 40 }).catch(() => ({ events: [] }))).events;
+          const notes = log.filter((e) => e.type === "hook_notice" || /error/.test(String(e.type))).map((e) => String(e.text ?? e.message ?? e.type).slice(0, 200));
+          throw new Error(`${(err as Error).message}${notes.length > 0 ? ` (the session said: ${notes.join(" | ")})` : ""}`);
+        }
+      }
       await until("the tool's result in the model's next request", 90_000, async () => ctx.requests().find((r) => r.toolResult?.text.includes(`acceptance-window-pong: ${tag}`)),
         async () => `${carded}; the provider's last requests: ${JSON.stringify(ctx.requests().slice(-3).map((r) => ({ said: r.lastUserText.slice(0, 80), answered: r.answered?.slice(0, 80), result: r.toolResult?.text.slice(0, 80) })))}`);
       // 1.83 composer.action: its button is in the composer of Alpha's tab, pressed in the window.
@@ -2335,7 +2393,18 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       await press("remount", '[data-acceptance-window="remount"]');
       await sleep(600);
       const kept = (await find('[data-acceptance-window="kept"]'))?.attrs["data-count"];
-      if (kept !== "2") fail(`useKept lost its count over a remount: ${String(kept)}`);
+      if (kept !== "2") {
+        // Say whether the count was late or lost, and where each document of the plugin's layer held it (the one `find` reads is the first listed).
+        const sample = async () => (await Promise.all((await layerDocs()).map(async (d) => {
+          const v = await cdp.evaluate(d.session, `(() => { const e = document.querySelector('[data-acceptance-window="kept"]'); const kept = Object.keys(sessionStorage).filter((k) => k.startsWith("moss.kept")).map((k) => k.slice(-40) + "=" + String(sessionStorage.getItem(k)).slice(0, 60)); return JSON.stringify({ count: e ? e.getAttribute("data-count") : null, state: document.visibilityState, kept }); })()`).catch(() => undefined);
+          return `${d.url.split("?")[0]!.slice(0, 70)} ${typeof v === "string" ? v : "no answer"}`;
+        }))).join(" | ") + ` | ${cdp.silent.filter((f) => f.url.startsWith(`moss-plugin://${id}/`)).length} frame(s) of the layer silent in that listing`;
+        const first = await sample();
+        const t0 = Date.now();
+        let later: number | undefined;
+        for (; Date.now() - t0 < 10_000 && later === undefined;) { await sleep(250); if ((await find('[data-acceptance-window="kept"]'))?.attrs["data-count"] === "2") later = Date.now() - t0; }
+        fail(`useKept lost its count over a remount: ${String(kept)} at 600 ms; ${later !== undefined ? `the count read 2 again ${later} ms later (it arrived late)` : "it never read 2 in 10 s more (lost)"}; the layer's documents at 600 ms: ${first}; after: ${await sample()}`);
+      }
       // useDrag: offer then claim returns the text.
       await press("drag", '[data-acceptance-window="drag"]');
       const dragged = await until("the drag's claim", 15_000, async () => { const v = await attrOf("drag"); return v !== "" ? v : undefined; });

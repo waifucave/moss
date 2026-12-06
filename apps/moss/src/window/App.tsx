@@ -17,7 +17,7 @@ import type { MossView } from "../shared/view";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
-const EMPTY: MossView = { connection: { kind: "connecting" }, pieces: {}, bots: [], cards: [] };
+const EMPTY: MossView = { connection: { kind: "connecting" }, pieces: {}, botsLoading: true, bots: [], cards: [] };
 
 const CONNECTION_WORDS: Record<MossView["connection"]["kind"], string> = {
   connecting: "Connecting to MOSS's engine…",
@@ -97,12 +97,12 @@ export function App() {
       <div className="middle">
         {banner !== "" ? <p className="banner" role="status">{view.connection.reason ?? banner}</p> : null}
         {/* The default model's provider is signed out and the guide isn't up (skipped before): one plain line, with the way in. */}
-        {view.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={view.setup.signedOut} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
+        {view.setup?.signedOut !== undefined && guide !== "open" ? <div className="banner" data-signed-out-banner><SignedOutLine tag={view.setup.signedOut} notRunning={view.setup.signedOutWhy === "not-running"} onSignIn={() => { setGuideStep("providers"); setGuide("open"); }} /></div> : null}
         {view.notice !== undefined ? <p className="banner banner--notice" role="status" data-notice>{view.notice}</p> : null}
         {shown !== undefined && "page" in shown && shown.page === "plugins" ? <PluginsPage strip={strip} />
           : shown !== undefined && "page" in shown && shown.page === "settings" ? <SettingsPage bots={view.bots} strip={strip} pairing={view.pairing} devicesRev={view.devicesRev ?? 0} onSetupGuide={() => { setGuideStep("providers"); setGuide("open"); }} {...(settingsBot !== undefined ? { bot: settingsBot } : {})} />
           : bot !== undefined ? <Conversation bot={bot} cards={inConversation} strip={strip} panelOpen={panel} onPanel={() => setPanel((p) => !p)} {...(view.talk !== undefined ? { talk: view.talk } : {})} />
-          : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{view.pieces.bots === "waiting" ? "Waiting for the engine's bots." : "Make a bot with + to start."}</p></main>}
+          : <main className="conversation conversation--empty" data-col="conversation">{strip}<p className="muted">{view.pieces.bots === "waiting" ? "Waiting for the engine's bots." : view.botsLoading === true ? "Loading your bots…" : "Make a bot with + to start."}</p></main>}
       </div>
       {guide === "open" ? (
         // A card waiting in this window (an approval, a plugin's OK, the old home's copy) comes first: the guide, which

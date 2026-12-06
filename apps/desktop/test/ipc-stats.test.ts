@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { IpcStats, cpuMeter, ipcLine, ipcStatsOn, parseIpcLine, startIpcStats } from "../src/main/ui/ipc-stats";
+import { IpcStats, NAMED_EVENTS, cpuMeter, ipcLine, ipcStatsOn, parseIpcLine, startIpcStats } from "../src/main/ui/ipc-stats";
 
 describe("the IPC counter", () => {
   test("counts by channel and message type, and a take starts a fresh window", () => {
@@ -66,5 +66,21 @@ describe("the IPC counter", () => {
     expect(r.map((p) => [p.type, Math.round(p.percent * 10) / 10])).toEqual([["Browser", 5], ["Tab", 66]]);
     const line = ipcLine(new IpcStats().take(2), r);
     expect(parseIpcLine(line)?.cpu.map((c) => c.percent)).toEqual([5, 66]);
+  });
+});
+
+describe("the call detail", () => {
+  test("names only the app's own fixed method and event names, after the cpu words, and the line still parses", () => {
+    const stats = new IpcStats();
+    for (let i = 0; i < 5; i++) stats.detail("plugin.layer.call:points.entries", true);
+    stats.detail("ev:plugin_changed", NAMED_EVENTS.has("plugin_changed"));
+    stats.detail("a b/c id=secret", false); // a name the app did not fix: counted as `other`, its text dropped
+    stats.detail("ev:my_plugin_chose_this", NAMED_EVENTS.has("my_plugin_chose_this"));
+    const line = ipcLine(stats.take(5), [{ type: "Browser", percent: 1 }]);
+    expect(line).toContain("calls (plugin.layer.call:points.entries 5");
+    expect(line).toContain("other 2");
+    expect(line).not.toContain("secret");
+    expect(line).not.toContain("my_plugin_chose_this");
+    expect(parseIpcLine(line)).toMatchObject({ seconds: 5, cpu: [{ type: "Browser", percent: 1 }] });
   });
 });

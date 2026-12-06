@@ -1,0 +1,178 @@
+name: deb mount
+
+# The REAL moss-code deb (built here as the packages job builds it) installed with apt on every Debian-family release the
+# packages claim, and what the install did to AppArmor and whether the mount launcher then mounts. Stock Ubuntu 24.04
+# and 26.04 on their runners (the restriction on); Debian 12 and Ubuntu 22.04 (AppArmor 3, which can't read the
+# entry's `abi <abi/4.0>`) as VMs under KVM on a runner: a runner's container shares the runner's kernel and proves
+# nothing about another release. Each row prints "[deb:<label>] key=value" lines (the install's exit, the entry's state,
+# the mount rows); native/mount/ci/deb-install-check.sh says which of them fail the job.
+# Where it runs: by hand before a release (workflow_dispatch), weekly, and on pushes that touch the launcher or the packaging.
+
+on:
+  schedule:
+    - cron: "41 5 * * 2"
+  workflow_dispatch:
+  push:
+    branches: ["main", "lane-int/moss", "lane/fs2-mount-distros"]
+    paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/deb-mount.yml", "scripts/release/headless-keyring-check.sh", "packages/core/src/secrets/**", "packages/core/src/contracts/secret-store.ts", "scripts/release/local-ports-label.sh", "packages/core/test/fence/local-ports.apparmor.test.ts", "packages/core/src/fence/session-network.ts", "packages/core/src/runtime-sdk/versions.ts", "bun.lock", "pnpm-lock.yaml"]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: deb-mount-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build-deb:
+    name: the deb, built
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            native/link -> target
+            native/mount -> target
+      - name: Dependencies and the debs
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          bun install --frozen-lockfile
+          bun scripts/build-packages.ts --arch x64 --formats deb
+          ls -la apps/desktop/out/dist/*.deb
+          # The newest glibc symbol version the launcher asks of the system it runs on (an older system than this runner's
+          # 24.04 must offer it).
+          echo "[deb] launcherNeedsGlibc=$(objdump -T native/mount/target/release/moss-mount | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+          echo "[deb] launcherSymbols>=2.34: $(objdump -T native/mount/target/release/moss-mount | grep -E 'GLIBC_2\.(3[4-9]|[4-9][0-9])' | awk '{print $NF, $(NF-1)}' | tr '\n' ';')"
+          echo "[deb] linkSidecarSymbols>=2.34: $(objdump -T native/link/target/release/moss-link | grep -E 'GLIBC_2\.(3[4-9]|[4-9][0-9])' | awk '{print $NF, $(NF-1)}' | tr '\n' ';')"
+          # The floor the packages claim (Debian 12 has glibc 2.36, Ubuntu 22.04 2.35): nothing newer than 2.34 (native/mount/build.rs).
+          need="$(objdump -T native/mount/target/release/moss-mount | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1)"
+          [ "$(printf '%s\n' "$need" GLIBC_2.34 | sort -V | tail -1)" = GLIBC_2.34 ] || { echo "::error::the launcher needs $need; the floor is GLIBC_2.34"; exit 1; }
+          echo "[deb] launcherDynamic=$(file -b native/mount/target/release/moss-mount | cut -c1-160)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mount-deb
+          path: |
+            apps/desktop/out/dist/moss-code_*_amd64.deb
+            apps/desktop/out/dist/moss_*_amd64.deb
+          retention-days: 1
+          if-no-files-found: error
+
+  runner:
+    name: linux · ${{ matrix.runner }} · the deb installed, the launcher mounts
+    needs: build-deb
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-26.04]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mount-deb
+          path: ${{ runner.temp }}/deb
+      - name: The deb, as apt installs it (the restriction stays on)
+        run: |
+          set -o pipefail
+          sudo apt-get update -qq
+          deb="$(ls "$RUNNER_TEMP"/deb/moss-code_*_amd64.deb)"
+          sudo env CI=true GITHUB_ACTIONS=true bash native/mount/ci/deb-install-check.sh "$deb" "${{ matrix.runner }}" "$(ls "$RUNNER_TEMP"/deb/moss_*_amd64.deb)" | tee "$RUNNER_TEMP/deb.txt"
+          grep -q 'result=ok$' "$RUNNER_TEMP/deb.txt"
+      # A computer reached without a desktop login (a Secret Service there but locked, systemd 255): the installed engine starts, answers, keeps a saved secret
+      # across a restart, and waits (never re-keys) for a keyring that holds its file's key (scripts/release/headless-keyring-check.sh). Ubuntu 24.04 only.
+      - name: The installed engine on a computer with a locked keyring and no desktop login
+        if: matrix.runner == 'ubuntu-24.04'
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus-user-session >/dev/null 2>&1 || true
+          bash scripts/release/headless-keyring-check.sh /opt/moss/resources/daemon/moss-core
+      # Local ports on this stock Ubuntu with the deb installed: the engine's label is the one a `systemd --user` unit's process has (the app starts the engine through the OS,
+      # never as its child), and the local-ports row runs as such a process (scripts/release/local-ports-label.sh). Ubuntu 24.04 only: 26.04 has Ubuntu's own profile for bwrap.
+      - name: Local ports under the label the app's engine has
+        if: matrix.runner == 'ubuntu-24.04'
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Dependencies for the local-ports row
+        if: matrix.runner == 'ubuntu-24.04'
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: The row, as the engine's unit would run it
+        if: matrix.runner == 'ubuntu-24.04'
+        run: bash scripts/release/local-ports-label.sh "$GITHUB_WORKSPACE"
+      - name: AppArmor's and the kernel's denial lines, if any
+        if: always() && matrix.runner == 'ubuntu-24.04'
+        run: |
+          echo "---- dmesg ----"; sudo dmesg 2>&1 | grep -iE 'apparmor="DENIED"' | tail -60 || true
+          echo "---- journal (kernel) ----"; sudo journalctl -k --no-pager 2>&1 | grep -iE 'apparmor="DENIED"' | tail -60 || true
+
+  vm:
+    name: linux · ${{ matrix.name }} VM · the deb installed, the launcher mounts
+    needs: build-deb
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Debian 12, label: debian-12, url: "https://cloud.debian.org/images/cloud/bookworm/latest/debian-12-generic-amd64.qcow2", sums: "https://cloud.debian.org/images/cloud/bookworm/latest/SHA512SUMS", alg: sha512 }
+          - { name: Ubuntu 22.04, label: ubuntu-22.04, url: "https://cloud-images.ubuntu.com/jammy/current/jammy-server-cloudimg-amd64.img", sums: "https://cloud-images.ubuntu.com/jammy/current/SHA256SUMS", alg: sha256 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mount-deb
+          path: ${{ runner.temp }}/deb
+      - name: Boot the cloud image under KVM (checksum checked)
+        run: bash native/mount/ci/vm-boot.sh "${{ matrix.url }}" "${{ matrix.sums }}" "${{ matrix.alg }}"
+      - name: Send the deb and the scripts in
+        run: |
+          set -e
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
+          $S ci@127.0.0.1 'sudo cloud-init status --wait >/dev/null || true; mkdir -p /tmp/ci; sudo apt-get update -qq'
+          $C "$(ls "$RUNNER_TEMP"/deb/moss-code_*_amd64.deb)" ci@127.0.0.1:/tmp/moss-code.deb
+          $C "$(ls "$RUNNER_TEMP"/deb/moss_*_amd64.deb)" ci@127.0.0.1:/tmp/moss.deb
+          $C native/mount/ci/{deb-install-check.sh,deb-mount-row.sh,ci-only.sh,aa-loaded.sh,linked-home-check.sh,linked-home-rows.sh,mini-holder.py} ci@127.0.0.1:/tmp/ci/
+          $S ci@127.0.0.1 'chmod 644 /tmp/moss-code.deb /tmp/moss.deb; chmod 755 /tmp/ci; chmod 644 /tmp/ci/*'
+      - name: The stock image
+        run: |
+          set -o pipefail
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          $S ci@127.0.0.1 "sudo env CI=true GITHUB_ACTIONS=true bash /tmp/ci/deb-install-check.sh /tmp/moss-code.deb ${{ matrix.label }} /tmp/moss.deb" | tee "$RUNNER_TEMP/stock.txt"
+          grep -q 'result=ok$' "$RUNNER_TEMP/stock.txt"
+      # A desktop install of Debian has AppArmor's tools and profiles (a cloud image may not): the same deb again with them.
+      - name: With AppArmor's tools and profiles installed, as a desktop has them
+        run: |
+          set -o pipefail
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          $S ci@127.0.0.1 "set -e
+            sudo DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq moss moss-code >/dev/null
+            echo '[deb:${{ matrix.label }}] afterPurge appProfile='\$([ -e /etc/apparmor.d/moss-code ] && echo LEFT || echo gone)' bwrapProfile='\$([ -e /etc/apparmor.d/moss-bwrap ] && echo LEFT || echo gone)
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq apparmor apparmor-utils >/dev/null
+            sudo systemctl restart apparmor || true" | tee "$RUNNER_TEMP/apparmor-add.txt"
+          $S ci@127.0.0.1 "sudo env CI=true GITHUB_ACTIONS=true bash /tmp/ci/deb-install-check.sh /tmp/moss-code.deb ${{ matrix.label }}+apparmor /tmp/moss.deb" | tee "$RUNNER_TEMP/withaa.txt"
+          grep -q 'result=ok$' "$RUNNER_TEMP/withaa.txt"
+          grep -q 'afterPurge appProfile=gone bwrapProfile=gone' "$RUNNER_TEMP/apparmor-add.txt"

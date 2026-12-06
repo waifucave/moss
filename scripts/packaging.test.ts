@@ -3,16 +3,18 @@
 // build-packages.ts's pure parts. The packages themselves are built and opened by CI's packages job.
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { AUTOSTART_SUBCOMMAND, INSTALLER_HOOKS, LAUNCHD_LABEL, autostartArgs } from "../packaging/installer-hooks";
+import { BWRAP_ATTACH } from "../packages/core/src/fence/linux-userns-hint";
 import { linkBinaryName } from "../packages/core/src/links/sidecar-binary";
-import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, LINK_BUILD, LINK_OUTPUT, packageArchNames, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
+import { AFTER_INSTALL_MARK, checkPackage, electronBuilderArgs, executablesOf, goProblem, LINK_BUILD, LINK_OUTPUT, MOUNT_BUILD, MOUNT_MAC_BUILD, MOUNT_OUTPUT, mountMacEnv, packageArchNames, packagedCoreProblems, parseBuildPackagesArgs, parseListing, REQUIRED_FILES, requiredFiles } from "./build-packages";
 import { caskFrom } from "./release-lib";
 import { windowsInstallFolder } from "./release/install-check";
 import { BUNDLED_PLUGIN_IDS, BUNDLED_PLUGINS_DIR, STAGED_PLUGINS } from "./release/bundled-plugins";
 import { renderWinget, wingetInstallerUrl } from "./winget";
+import { TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "./test-build";
 
 const ROOT = join(import.meta.dir, "..");
 const DESKTOP = join(ROOT, "apps", "desktop");
@@ -144,6 +146,135 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     expect(remove).toContain("apparmor_parser --remove");
   });
 
+  test("the bot sandbox's bubblewrap gets Ubuntu's restricted AppArmor profile under our names, shared by both packages, never over another profile for bwrap", () => {
+    const install = renderLinux("packaging/linux/after-install.sh");
+    expect(install).toContain("APPARMOR_DIR='/etc/apparmor.d'");
+    expect(install).toContain('BWRAP_PROFILE_TARGET="$APPARMOR_DIR/moss-bwrap"');
+    // Only where the restriction reads 1; the effect probe reads the label inside bwrap.
+    expect(install).toContain("USERNS_SYSCTL_FILE='/proc/sys/kernel/apparmor_restrict_unprivileged_userns'");
+    expect(install).toContain("/proc/self/attr/apparmor/current");
+    // The shape: bwrap sets its namespace up; what it starts is stacked into a child that has no capabilities. Never `unconfined`.
+    expect(install).toContain("profile moss-bwrap /usr/bin/bwrap flags=(attach_disconnected,mediate_deleted) {");
+    expect(install).toContain("allow pix /** -> &moss-bwrap//&moss-unpriv-bwrap,");
+    expect(install).toContain("profile moss-unpriv-bwrap flags=(attach_disconnected,mediate_deleted) {");
+    expect(install).toContain("audit deny capability,");
+    expect(install.slice(install.indexOf("BWRAP_PROFILE'") , install.indexOf("\nBWRAP_PROFILE\n"))).not.toContain("unconfined");
+    // Built in a private folder and installed whole: never a `.new` file inside /etc/apparmor.d.
+    expect(install).toContain("mktemp -d /run/moss-bwrap.XXXXXX");
+    expect(install).toContain('install -m 0644 "$work/moss-bwrap" "$BWRAP_PROFILE_TARGET"');
+    expect(install).not.toContain('.new"');
+    // A dpkg trigger runs the script again as `triggered`.
+    expect(install).toContain('if [ "${1:-}" = triggered ]; then');
+    const remove = renderLinux("packaging/linux/after-remove.sh");
+    // Removed with the last MOSS package only.
+    expect(remove).toContain("BWRAP_PROFILE_DEST='/etc/apparmor.d/moss-bwrap'");
+    expect(remove).toContain("OTHER_INSTALLED=1");
+  });
+
+  test("the docs' security page carries the same profile text, to save by hand, and the disclosure sentence", () => {
+    const install = renderLinux("packaging/linux/after-install.sh");
+    const body = install.slice(install.indexOf("<<'BWRAP_PROFILE'\n") + "<<'BWRAP_PROFILE'\n".length, install.indexOf("\nBWRAP_PROFILE\n  if apparmor_parser"));
+    expect(body.length).toBeGreaterThan(500);
+    const page = readFileSync(join(ROOT, "services", "site", "content", "docs", "security.md"), "utf8");
+    expect(page).toContain(body);
+    expect(page).toContain("On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this computer, and it is removed when the last MOSS package is removed.");
+    for (const file of ["apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]) {
+      const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { description: string }; rpm: { description: string } };
+      for (const d of [cfg.deb.description, cfg.rpm.description]) expect(d.replace(/\s+/g, " ")).toContain("On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this computer, and it is removed when the last MOSS package is removed.");
+    }
+  });
+
+  test("the deb watches /etc/apparmor.d (a dpkg trigger), for both apps", () => {
+    for (const file of ["apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]) {
+      const cfg = Bun.YAML.parse(readFileSync(join(ROOT, file), "utf8")) as { deb: { fpm?: string[] } };
+      expect(cfg.deb.fpm, file).toContain("--deb-interest-noawait=/etc/apparmor.d");
+    }
+  });
+
+  test("the shell's test for 'another profile attaches to bwrap' and the engine's agree on every line", () => {
+    if (process.platform === "win32") return;
+    const install = renderLinux("packaging/linux/after-install.sh");
+    const re = /BWRAP_ATTACH_RE='([^\n]*)'\n/.exec(install)![1]!;
+    const lines = [
+      "profile bwrap /usr/bin/bwrap flags=(attach_disconnected,mediate_deleted) {", "/usr/bin/bwrap {", "/usr/bin/bwrap flags=(unconfined) {",
+      "profile x /{,usr/}bin/bwrap {", "  profile moss @{bin}/bwrap flags=(complain) {", 'profile x "/usr/bin/bwrap" {', "\t/usr/bin/bwrap",
+      "  /usr/bin/bwrap ix,", "  /usr/bin/bwrap Px -> flatpak,", "# profile x /usr/bin/bwrap {", "profile bwrap {", "profile x /usr/bin/bwrapper {", "profile x /usr/bin/other flags=(unconfined) {",
+    ];
+    for (const line of lines) {
+      const shell = spawnSync("grep", ["-qE", re], { input: `${line}\n`, encoding: "utf8" }).status === 0;
+      expect(shell, line).toBe(BWRAP_ATTACH.test(`${line}\n`));
+    }
+  });
+
+  /** The profile part of after-install.sh, run against a throwaway /etc/apparmor.d, a fake bwrap, a fake sysctl and fake apparmor tools. */
+  function reconcile(o: { sysctl?: "1" | "0" | "none"; probe: "unconfined" | "attached" | "variable" | "fails"; files?: Record<string, string>; ours?: boolean }) {
+    const install = renderLinux("packaging/linux/after-install.sh");
+    const block = install.slice(install.indexOf("# --- bwrap_profile begin"), install.indexOf("# --- bwrap_profile end"));
+    const re = /BWRAP_ATTACH_RE='([^\n]*)'\n/.exec(install)![1]!;
+    const dir = mkdtempSync(join(tmpdir(), "mq15-aa-"));
+    try {
+      const aa = join(dir, "aa"), bin = join(dir, "bin");
+      mkdirSync(aa); mkdirSync(bin);
+      const log = join(dir, "parser.log");
+      writeFileSync(log, "");
+      const tool = (name: string, body: string) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755); };
+      tool("apparmor_status", "exit 0");
+      tool("apparmor_parser", `echo "$*" >> '${log}'; exit 0`);
+      // The fake bwrap runs what it is given with the label the case wants: `unconfined`, a stacked profile's, or fails with nothing read.
+      const label = { unconfined: "unconfined", attached: "bwrap//&unpriv_bwrap (enforce)", variable: "bwrap-var//&unpriv-var (enforce)", fails: "" }[o.probe];
+      tool("fakebwrap", o.probe === "fails" ? "echo 'bwrap: loopback: Failed RTM_NEWADDR' >&2; exit 1" : `echo '${label}'`);
+      const sysctl = join(dir, "sysctl");
+      if ((o.sysctl ?? "1") !== "none") writeFileSync(sysctl, `${o.sysctl ?? "1"}\n`);
+      for (const [name, text] of Object.entries(o.files ?? {})) writeFileSync(join(aa, name), text);
+      if (o.ours) writeFileSync(join(aa, "moss-bwrap"), "profile moss-bwrap /usr/bin/bwrap {\n}\n");
+      const script = `APPARMOR_DIR='${aa}'\nBWRAP_BIN='${join(bin, "fakebwrap")}'\nUSERNS_SYSCTL_FILE='${sysctl}'\nBWRAP_PROFILE_TARGET='${aa}/moss-bwrap'\nBWRAP_ATTACH_RE='${re}'\n${block}\nbwrap_profile_reconcile`;
+      const r = spawnSync("bash", ["-c", script], { encoding: "utf8", env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+      return { status: r.status, stderr: r.stderr, installed: existsSync(join(aa, "moss-bwrap")), body: existsSync(join(aa, "moss-bwrap")) ? readFileSync(join(aa, "moss-bwrap"), "utf8") : "", parser: readFileSync(log, "utf8"), left: readdirOf(aa) };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  const readdirOf = (d: string): string[] => (spawnSync("ls", [d], { encoding: "utf8" }).stdout ?? "").split("\n").filter((x) => x !== "").sort();
+
+  test("the shell's look for another profile skips our own file and backups, and sees Ubuntu's by its header", () => {
+    if (process.platform === "win32") return;
+    expect(reconcile({ probe: "fails", files: { chromium: "profile chromium /usr/bin/chromium {\n  /usr/bin/bwrap ix,\n}\n", "bwrap.dpkg-old": "profile x /usr/bin/bwrap {\n}\n" }, ours: true }).installed).toBe(true);
+    expect(reconcile({ probe: "fails", files: { "bwrap-userns-restrict": "abi <abi/4.0>,\nprofile bwrap /usr/bin/bwrap flags=(attach_disconnected) {\n}\n" } }).installed).toBe(false);
+  });
+
+  test("installs ONLY where the restriction reads 1; where it reads 0 or is missing nothing is installed and ours is removed", () => {
+    if (process.platform === "win32") return;
+    const on = reconcile({ sysctl: "1", probe: "unconfined" });
+    expect(on.installed).toBe(true);
+    expect(on.body).toContain("profile moss-bwrap /usr/bin/bwrap");
+    expect(on.parser).toContain("--replace");
+    for (const sysctl of ["0", "none"] as const) {
+      const off = reconcile({ sysctl, probe: "unconfined", ours: true });
+      expect(off.installed, sysctl).toBe(false);
+      expect(off.parser, sysctl).toContain("--remove");
+      expect(reconcile({ sysctl, probe: "unconfined" }).installed, sysctl).toBe(false);
+    }
+  });
+
+  test("another profile is told by its EFFECT: a label other than `unconfined` inside bwrap means one attaches, whatever the files say", () => {
+    if (process.platform === "win32") return;
+    // Attached through a variable: no file names bwrap, the label does.
+    const variable = reconcile({ probe: "variable", files: { "apparmor.d-style": "@{exec_path} = /usr/bin/bwrap\nprofile bwrap-var @{exec_path} {\n}\n" }, ours: true });
+    expect(variable.installed).toBe(false);
+    expect(variable.parser).toContain("--remove");
+    expect(reconcile({ probe: "attached" }).installed).toBe(false);
+    // Nothing attaches (the label is `unconfined`): ours is installed, though some file has the word.
+    expect(reconcile({ probe: "unconfined", files: { flatpak: "profile flatpak /usr/bin/flatpak {\n  /usr/bin/bwrap Px,\n}\n" } }).installed).toBe(true);
+  });
+
+  test("a probe that cannot run says nothing about a profile: it is not 'attached'; the files decide", () => {
+    if (process.platform === "win32") return;
+    // Probe fails, no file names bwrap: nothing attaches, install.
+    expect(reconcile({ probe: "fails" }).installed).toBe(true);
+    // Probe fails, a file does name it: attached, don't.
+    expect(reconcile({ probe: "fails", files: { x: "profile x /usr/bin/bwrap {\n}\n" } }).installed).toBe(false);
+  });
+
   test("the bundled plugins go in every app's resources/plugins (the registry's bundledDirs), beside resources/daemon, from the staged tracked files", () => {
     expect(builder.extraResources).toHaveLength(2);
     const plugins = builder.extraResources[1];
@@ -163,12 +294,30 @@ describe("the Linux packages (electron-builder.yml and packaging/linux)", () => 
     expect(profile).toContain("  userns,");
   });
 
+  test("and to the mount launcher at its one installed path, named per app (both apps' profiles load side by side)", () => {
+    const profile = renderLinux("packaging/linux/apparmor-profile");
+    expect(profile).toContain("profile moss-code-mount /opt/moss-code/resources/daemon/moss-mount flags=(unconfined) {");
+    const names = [...profile.matchAll(/^profile (\S+) /gm)].map((m) => m[1] ?? "");
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.every((n) => n.startsWith(MACROS.executable!))).toBe(true);
+  });
+
   test("the daemon and its link sidecar go in every package's resources, side by side, from where build-packages.ts stages them", () => {
-    expect(builder.extraResources[0]).toEqual({ from: "out/daemon", to: "daemon", filter: ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder"] });
+    const daemon = ["moss-core", "moss-core.exe", "moss-link", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-plugin-bun", "moss-plugin-bun.exe", "moss-process-holder", "moss-mount", "moss-mount.exe", "winfsp-2.2.26323.msi"];
+    expect(builder.extraResources[0]).toEqual({ from: "out/daemon", to: "daemon", filter: daemon });
+    expect(mossBuilder.extraResources[0]).toEqual({ from: "../desktop/out/daemon", to: "daemon", filter: daemon });
     // Beside the daemon, where the core looks for it (packages/core/src/links/sidecar-binary.ts).
     expect(REQUIRED_FILES as readonly string[]).toContain(`/opt/moss-code/resources/daemon/${linkBinaryName("linux")}`);
     expect(LINK_OUTPUT.endsWith(`/${linkBinaryName("linux")}`)).toBe(true);
     expect(LINK_BUILD.join(" ")).toBe("cargo build --release --locked --manifest-path native/link/Cargo.toml");
+    // The mount launcher: beside the daemon, root's and 0755 in both apps' packages.
+    expect(MOUNT_BUILD.join(" ")).toBe("cargo build --release --locked --manifest-path native/mount/Cargo.toml");
+    expect(MOUNT_OUTPUT).toBe("native/mount/target/release/moss-mount");
+    for (const app of ["code", "moss"] as const) {
+      const at = `/opt/${app === "code" ? "moss-code" : "moss"}/resources/daemon/moss-mount`;
+      expect(requiredFiles(app)).toContain(at);
+      expect(executablesOf(app)).toContain(at);
+    }
   });
 
   test("the deb's and the rpm's launcher entry carries Quit, which runs the app with --quit (no tray on stock GNOME)", () => {
@@ -229,6 +378,12 @@ describe("the Homebrew cask", () => {
 });
 
 describe("build-packages.ts", () => {
+  test("a test-marked core is refused by the package gate; a real one passes it", () => {
+    const bytes = (t: string) => new TextEncoder().encode(t);
+    expect(packagedCoreProblems(bytes("an engine with neither mark"))).toEqual([]);
+    expect(packagedCoreProblems(bytes(`x ${TEST_BUILD_LABEL} y ${TEST_BUILD_SENTINEL} z`)).join("\n")).toContain("a package never carries a test-marked core");
+    expect(packagedCoreProblems(bytes(`x ${TEST_BUILD_LABEL} y`))).toHaveLength(1);
+  });
   test("arguments: the host's architecture by default, every format, and nothing unknown", () => {
     expect(parseBuildPackagesArgs([], "x64")).toEqual({ arches: ["x64"], formats: ["deb", "rpm", "AppImage"], channel: "latest", check: false, dryRun: false });
     expect(parseBuildPackagesArgs(["--arch", "arm64", "--formats=deb", "--channel", "beta", "--check"], "arm64")).toEqual({ arches: ["arm64"], formats: ["deb"], channel: "beta", check: true, dryRun: false });
@@ -255,6 +410,7 @@ describe("build-packages.ts", () => {
       "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-core",
       "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-link",
       "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-plugin-bun",
+      "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-mount",
       "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/apparmor-profile",
       "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/plugins/moss/moss.json",
       "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/plugins/alpha/moss.json",
@@ -268,7 +424,7 @@ describe("build-packages.ts", () => {
       "-rw-r--r--    1 root     root          100 Nov  5 12:00 /opt/moss-code/resources/apparmor-profile",
     ].join("\n");
     expect(checkPackage("rpm", rpmListing, scripts)).toEqual(["rpm: /opt/moss-code/resources/daemon/moss-core is missing", "rpm: /opt/moss-code/resources/daemon/moss-link is missing", "rpm: /opt/moss-code/resources/daemon/moss-plugin-bun is missing",
-      "rpm: /opt/moss-code/resources/plugins/moss/moss.json is missing", "rpm: /opt/moss-code/resources/plugins/alpha/moss.json is missing"]);
+      "rpm: /opt/moss-code/resources/daemon/moss-mount is missing", "rpm: /opt/moss-code/resources/plugins/moss/moss.json is missing", "rpm: /opt/moss-code/resources/plugins/alpha/moss.json is missing"]);
     expect(checkPackage("deb", debListing, "ln -sf /opt/moss-code/moss-code /usr/bin/moss")).toEqual([
       `deb: its after-install script is not packaging/linux/after-install.sh (no ${AFTER_INSTALL_MARK})`,
       "deb: its scripts never load the AppArmor profile",
@@ -284,6 +440,7 @@ describe("build-packages.ts", () => {
       "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-plugin-bun",
       "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/plugins/moss/moss.json",
       "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/plugins/alpha/moss.json",
+      "-rwxr-xr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-mount",
     ];
     const scripts = `CLI='${AFTER_INSTALL_MARK}'\napparmor_parser --replace x`;
     const swap = (i: number, line: string) => base.map((l, j) => (j === i ? line : l)).join("\n");
@@ -293,6 +450,9 @@ describe("build-packages.ts", () => {
       .toEqual(["deb: /opt/moss-code/moss-code is -rwxr-xr-x builder/builder, not -rwxr-xr-x root/root"]);
     expect(checkPackage("deb", swap(3, "-rw-r--r-- root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-link"), scripts))
       .toEqual(["deb: /opt/moss-code/resources/daemon/moss-link is -rw-r--r-- root/root, not -rwxr-xr-x root/root"]);
+    // The mount launcher writable by its group: a command could rewrite what runs before its own sandbox.
+    expect(checkPackage("deb", swap(7, "-rwxrwxr-x root/root 100 2026-11-05 12:00 ./opt/moss-code/resources/daemon/moss-mount"), scripts))
+      .toEqual(["deb: /opt/moss-code/resources/daemon/moss-mount is -rwxrwxr-x root/root, not -rwxr-xr-x root/root"]);
     expect(checkPackage("deb", [...base, "-rw-rw-rw- root/root 1 2026-11-05 12:00 ./opt/moss-code/resources/app.asar"].join("\n"), scripts))
       .toEqual(["deb: /opt/moss-code/resources/app.asar is world-writable (-rw-rw-rw-)"]);
     expect(checkPackage("deb", [...base, "-rwsr-xr-x root/root 1 2026-11-05 12:00 ./opt/moss-code/chrome-sandbox"].join("\n"), scripts))
@@ -309,6 +469,7 @@ describe("build-packages.ts", () => {
     ].join("\n");
     expect(parseListing("rpm", rpm).map((e) => e.path)).toEqual(["/opt/moss-code/moss-code", "/opt/moss-code/resources/daemon/moss-core", "/opt/moss-code/resources/daemon/moss-link", "/opt/moss-code/resources/daemon/moss-plugin-bun", "/opt/moss-code/resources/apparmor-profile", "/opt/moss-code/libvk.so", "/opt/moss-code/helper"]);
     const plugins = ["moss", "alpha"].map((id) => `-rw-r--r--    1 root     root          100 Nov  5 12:00 /opt/moss-code/resources/plugins/${id}/moss.json`);
+    plugins.push("-rwxr-xr-x    1 root     root          100 Nov  5  2026 /opt/moss-code/resources/daemon/moss-mount");
     expect(checkPackage("rpm", [rpm, ...plugins].join("\n"), scripts)).toEqual(["rpm: /opt/moss-code/helper is set-user-ID or set-group-ID (-rwxr-sr-x)"]);
   });
 
@@ -426,10 +587,12 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
   test("the AppArmor profile grants user namespaces to the app's executable and to the host MOSS carries", () => {
     const profile = renderLinux("packaging/linux/apparmor-profile");
     expect(profile).toContain("profile moss-code-host /opt/moss-code/resources/host/moss-host flags=(unconfined) {");
-    expect(profile.match(/userns,/g)?.length).toBe(2);
+    // The app, the host, and the cross-computer mount launcher: nothing else gets a user namespace.
+    expect(profile.match(/userns,/g)?.length).toBe(3);
     const forMoss = read("packaging/linux/apparmor-profile").replaceAll("${executable}", "moss-app").replaceAll("${sanitizedProductName}", "moss");
     expect(forMoss).toContain("profile moss-app /opt/moss/moss-app flags=(unconfined) {");
     expect(forMoss).toContain("profile moss-app-host /opt/moss/resources/host/moss-host flags=(unconfined) {");
+    expect(forMoss).toContain("profile moss-app-mount /opt/moss/resources/daemon/moss-mount flags=(unconfined) {");
   });
 });
 
@@ -480,5 +643,21 @@ describe("MOSS's Windows installer and Homebrew cask: removing one app leaves th
     expect([...zap.matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(["~/Library/Caches/@waifucavemoss-moss-updater", "~/Library/Caches/com.waifucave.moss", "~/Library/Caches/com.waifucave.moss.ShipIt", "~/Library/Logs/MOSS", "~/Library/Preferences/com.waifucave.moss.plist"]);
     expect(zap).not.toContain("LaunchAgents");
     expect(zap).not.toContain("~/.moss");
+  });
+});
+
+describe("the macOS mount helper's build (native/mount/macos)", () => {
+  const goMod = "module mossmount/macos\n\ngo 1.25.0\n";
+  test("a machine without Go, or with one older than go.mod's, is refused with a plain line; the same or newer builds", () => {
+    expect(goProblem(undefined, goMod)).toContain("no `go` is on this machine's PATH");
+    expect(goProblem("go version go1.24.9 darwin/arm64", goMod)).toBe("the macOS mount helper needs Go 1.25.0 or newer (native/mount/macos/go.mod); this machine has 1.24.9");
+    expect(goProblem("go version go1.25.0 darwin/arm64", goMod)).toBeUndefined();
+    expect(goProblem("go version go1.27.0 darwin/arm64", goMod)).toBeUndefined();
+    expect(goProblem("go version go1.25 darwin/arm64", goMod)).toBeUndefined();
+    expect(goProblem("go version go1.25.0", "module x\n")).toBe("native/mount/macos/go.mod names no Go version");
+  });
+  test("built as committed: go.sum read-only, the installed toolchain only, cgo on, no local paths", () => {
+    expect([...MOUNT_MAC_BUILD]).toEqual(["go", "build", "-mod=readonly", "-trimpath", "-o", "moss-mount", "."]);
+    expect(mountMacEnv({ PATH: "/p" })).toEqual({ PATH: "/p", CGO_ENABLED: "1", GOTOOLCHAIN: "local", GOFLAGS: "-mod=readonly" });
   });
 });

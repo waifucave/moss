@@ -41,9 +41,26 @@ export interface CardRow {
   place: "conversation" | "strip";
 }
 
+/** One of the engine's notices (`notices.list`), as the window's list shows it: the sentence, where it is about as one plain
+ *  line, when it was last said and how often. The sentence is drawn as text, never as markup. */
+export interface NoticeRow {
+  id: string;
+  text: string;
+  /** The computer, folder, file and bot it is about, each as a quoted name shortened in the middle, joined in one line; absent when it names none. */
+  where?: string;
+  /** How many more of the same kind from the same computer were folded into this one. */
+  more?: number;
+  at: number;
+  count: number;
+  seen: boolean;
+}
+
 export interface MossView {
   connection: { kind: ConnectionKind; reason?: string };
   pieces: Partial<Record<Piece, PieceState>>;
+  /** The bots list has not been read yet on this connection (the engine is slow to answer, or not ready): the window says
+   *  it is loading, never that there are no bots. Absent once the list has answered. */
+  botsLoading?: true;
   bots: BotRow[];
   cards: CardRow[];
   /** Whether the microphone can run the voice plugin's talk command now, and why not when it can't. */
@@ -61,6 +78,9 @@ export interface MossView {
    *  its list again when this moves). Absent until the person starts a pairing, and until a device changes. */
   pairing?: PairingRow;
   devicesRev?: number;
+  /** The engine's notices for the person, newest first, and how many are unseen. Absent while there are none (or while the engine
+   *  has none to give). The window shows a small count and a short list; the island shows the newest one when no window is in front. */
+  notices?: { unseen: number; items: NoticeRow[] };
 }
 
 /** The relay this computer's device links use (`device.relay.get`): n0's public relays by default, none, or the person's own server. */
@@ -92,6 +112,17 @@ export interface PairingRow {
 }
 
 /** The engine's answer to "is this home set up for a first reply" (`setup.state`). */
+/** Where the Windows sandbox for bots' commands stands (the engine's `sandbox.state`): the sentence and the button are the engine's, drawn as they are.
+ *  `supported` is false off Windows, and then nothing is shown. */
+export interface SandboxRow {
+  supported: boolean;
+  kind: "ready" | "missing" | "needs-update" | "unavailable" | "unsupported";
+  say: string;
+  button?: string;
+  working: boolean;
+  last?: { result: "done" | "declined" | "failed"; say: string };
+}
+
 export interface SetupRow {
   ready: boolean;
   missing: ("provider" | "model" | "default-provider")[];
@@ -100,8 +131,12 @@ export interface SetupRow {
   default?: { model: string; source: "chosen" | "computed"; effort?: string };
   /** The default model the settings name while its provider isn't signed in (`missing` has `default-provider`). */
   signedOut?: string;
+  /** `not-running`: `signedOut`'s provider is a local server that isn't running (said so, never as signed out). */
+  signedOutWhy?: "not-running";
   /** Each added provider's recommended default (its family's model and effort), where it has one. */
   recommended?: Record<string, { model: string; effort?: string }>;
+  /** The local servers that answered, each one the person has, with how many models it lists (0: none pulled yet). */
+  local?: Record<string, number>;
   dismissed: boolean;
 }
 
@@ -110,6 +145,10 @@ export interface SetupRow {
 export interface ProviderRow {
   pluginId: string;
   name: string;
+  /** The catalog providers the plugin serves (its manifest's `models[].provider`): added when setup counts one of them. */
+  providers?: string[];
+  /** A local server's plugin: whether it answers now, and how many models it lists that can chat. */
+  local?: { running: boolean; models: number };
   terms?: { link: true } | { text: string };
   auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; help?: string }[];
 }
@@ -131,12 +170,12 @@ export interface QuestionView {
   placeholder?: string;
 }
 
-/** A bot's question in its conversation: pending while it waits for the person, then answered (with what was chosen),
- *  expired (no answer in time) or withdrawn (its turn ended). */
+/** A bot's question in its conversation: open until the person answers it (with what was chosen) or skips it; it waits for no turn, so it stays
+ *  open across turns, a quit and a restart. Expired and withdrawn are how an older engine ended one. */
 export interface QuestionState {
   callId: string;
   questions: QuestionView[];
-  state: "pending" | "answered" | "expired" | "withdrawn";
+  state: "pending" | "answered" | "skipped" | "expired" | "withdrawn";
   /** Keyed by the question's text. */
   answers?: Record<string, string>;
   notes?: Record<string, string>;
@@ -152,6 +191,8 @@ export interface Message {
   text: string;
   at: number;
   files?: Attachment[];
+  /** The question this bubble answers or skips (the person's answer to a bot's question), drawn small under the words. */
+  quoted?: string;
   /** A note that a turn ended in an error: the conversation offers Try again while it is the last thing there. */
   failed?: true;
   /** A routine's run that failed: its note says why, marked as a failure. */
@@ -369,6 +410,14 @@ export interface MossBridge {
   /** Archives a bot after the person's press (nothing is deleted); `archivedBots` lists them and `restoreBot` brings one
    *  back with its conversation whole. */
   archiveBot(id: string): Promise<boolean>;
+  /** The deletion lane: each asks the engine, which raises its own sealed card naming what goes and what stays; only the
+   *  person's yes there deletes. `false` when the engine didn't take the ask. A bot, listed or archived (`bot.delete`); a
+   *  bot's conversation (`session.delete` of its main session: it starts again empty); the account (`account.delete`);
+   *  and everything MOSS keeps here (`home.erase`: the apps quit, then the engine erases). */
+  deleteBot(id: string): Promise<boolean>;
+  deleteConversation(bot: string): Promise<boolean>;
+  deleteAccount(): Promise<boolean>;
+  eraseEverything(): Promise<boolean>;
   archivedBots(): Promise<{ id: string; name: string }[] | { waiting: true }>;
   restoreBot(id: string): Promise<boolean>;
   /** Try again on the bot's failed latest turn (`session.resend`): the engine sends the same words once more, after the
@@ -377,6 +426,8 @@ export interface MossBridge {
   /** Answers the bot's waiting question (`session.answer`), after the person's own press: the answers are keyed by the
    *  question's text, and a question that no longer waits is refused in plain words. */
   answer(bot: string, callId: string, answers: Record<string, string>, notes?: Record<string, string>): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** Skips the bot's open question (`session.answer` with `skipped`), after the person's own press; the bot is told it was skipped. */
+  skipQuestion(bot: string, callId: string): Promise<{ ok: true } | { ok: false; why: string }>;
   /** Stops the bot's turn now (`session.interrupt`, background tasks keep running), after the person's own press; a question
    *  waiting in it is withdrawn. */
   stop(bot: string): Promise<{ ok: true } | { ok: false; why: string }>;
@@ -392,10 +443,39 @@ export interface MossBridge {
   openTerms(pluginId: string): Promise<boolean>;
   setDefaultModel(model: string): Promise<{ ok: true; setup: SetupRow } | { ok: false; why: string }>;
   skipSetup(): Promise<boolean>;
+  /** The Windows sandbox for bots' commands (the guide's Windows step and a Settings row): where it stands, and the person's press on its button
+   *  (Windows asks for its one permission prompt; the answer comes at once, and `working` says the setup is going: ask again). */
+  sandbox(): Promise<SandboxRow | { waiting: true }>;
+  setUpSandbox(): Promise<SandboxRow | { waiting: true }>;
   /** The guide's relay page (spec §8.3): which relay this computer's links use, and the person's choice of another (their own
    *  press); the engine's why on a refusal. */
   relay(): Promise<RelayRow | { waiting: true }>;
   setRelay(choice: RelayRow): Promise<{ ok: true; relay: RelayRow } | { ok: false; why: string }>;
+  /** The engine's notices: one seen or dismissed, or every one when `id` is left out. `false` when the engine didn't take it. */
+  noticesSeen(id?: string): Promise<boolean>;
+  noticesDismiss(id?: string): Promise<boolean>;
+}
+
+/** The notices' words (the window's list), in one place. */
+export const NOTICE_WORDS = {
+  row: "Notices",
+  title: "From MOSS",
+  dismiss: "Dismiss",
+  dismissAll: "Dismiss all",
+  repeats: "said {} times",
+  more: "and {} more",
+  unseen: "{} unseen",
+} as const;
+
+/** A name shown as a value: in quotes, cut in the middle past `max` characters. Control characters and newlines become a
+ *  space and a backslash or quote inside it is escaped, so a name that comes from another computer or folder (one containing
+ *  `" was removed. "`) always reads as ONE quoted name. (Kept the same in apps/moss/src/shared/view.ts and
+ *  apps/desktop/src/core/notices.ts: the two packages share no module.) */
+export function asName(value: string, max = 40): string {
+  const plain = value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ");
+  const chars = [...plain];
+  const cut = chars.length <= max ? plain : `${chars.slice(0, Math.ceil((max - 1) / 2)).join("")}…${chars.slice(chars.length - Math.floor((max - 1) / 2)).join("")}`;
+  return `"${cut.replace(/[\\"]/g, "\\$&")}"`;
 }
 
 /** A mood in words, said beside every face (the kit's README: "a mood is shown by motion alone"). */

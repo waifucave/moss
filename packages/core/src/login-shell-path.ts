@@ -40,8 +40,10 @@
 // LOGGING. One line, from `describeLoginShellPath`: the source, the shell, and the directories it
 // ADDED. PATH entries are directory names; no other environment value and none of the shell's own
 // output is ever logged.
-import { existsSync } from "node:fs";
-import { basename, isAbsolute } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, isAbsolute, join } from "node:path";
+import { START_FILES } from "./fence/run-later";
+import { TOOL_HOME_VARS } from "./fence/win-tool-env";
 
 /** The env seam: `off` / `0` / `false` (any case) disables resolution (the test preloads set it). */
 export const LOGIN_SHELL_PATH_ENV = "MOSS_LOGIN_SHELL_PATH";
@@ -59,6 +61,18 @@ export const LOGIN_SHELL_TIMEOUT_MS = 5_000;
 export const HOMEBREW_FALLBACK_DIRS: readonly string[] = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin"];
 export const LOGIN_SHELL_PATH_START = "__MOSS_LOGIN_PATH_START__";
 export const LOGIN_SHELL_PATH_END = "__MOSS_LOGIN_PATH_END__";
+/** The tool homes the person's shell sets (lane PW, `pw-person-env`): printed BEFORE the PATH, between their own two
+ *  markers, `NAME=value` each followed by a unit separator, so the PATH's END marker means both are in. */
+export const LOGIN_SHELL_TOOLS_START = "__MOSS_LOGIN_TOOLS_START__";
+export const LOGIN_SHELL_TOOLS_END = "__MOSS_LOGIN_TOOLS_END__";
+/** Set for the shell MOSS runs, so a profile can tell it is MOSS asking (and skip what it would only do for a person). */
+export const LOGIN_SHELL_PROBE_ENV = "MOSS_ENV_PROBE";
+/** The variables read for the tool homes: the Windows list (`TOOL_HOME_VARS`) and RUSTUP_HOME. Names only: a value is
+ *  read for these and never for any other variable (people keep API keys in theirs). */
+export const LOGIN_SHELL_TOOL_VARS: readonly string[] = [...TOOL_HOME_VARS.filter((v) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(v)), "RUSTUP_HOME"];
+/** How often the person's shell is asked again (a folder or tool home a profile adds after boot): never on a command's
+ *  path; a failed or slow answer keeps the last good one. */
+export const LOGIN_SHELL_REFRESH_MS = 10 * 60_000;
 /** The fallback shell when `SHELL` is absent (LaunchServices does not always set it), relative, or
  *  a dialect this module has no script for. macOS's default login shell. */
 const DEFAULT_SHELL = "/bin/zsh";
@@ -89,8 +103,49 @@ export interface LoginShellPathOutcome {
 
 /** The text between the first START marker and the END marker after it, or `undefined` when either
  *  is missing, the value is empty, or it spans a line break (not a PATH). */
+/** The tool homes between their markers (`NAME=value`, set and absolute only), or `undefined` when the markers aren't
+ *  there (a shell this module prints none for). */
+export function parseMarkedToolHomes(stdout: string): Record<string, string> | undefined {
+  // The LAST block (the security reviewer's should-fix 4): MOSS prints its own last, so one a profile printed earlier
+  // never stands for it.
+  const start = stdout.lastIndexOf(LOGIN_SHELL_TOOLS_START);
+  if (start < 0) return undefined;
+  const from = start + LOGIN_SHELL_TOOLS_START.length;
+  const end = stdout.indexOf(LOGIN_SHELL_TOOLS_END, from);
+  if (end < 0) return undefined;
+  const out: Record<string, string> = {};
+  for (const pair of stdout.slice(from, end).split("\x1f")) {
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq), value = pair.slice(eq + 1);
+    if (LOGIN_SHELL_TOOL_VARS.includes(name) && value !== "" && isAbsolute(value) && !/[\r\n\0]/.test(value)) out[name] = value;
+  }
+  return out;
+}
+
+/** The person's PATH and tool homes as their shell last answered (boot, then every `LOGIN_SHELL_REFRESH_MS`); the last
+ *  good answer is kept through a failed or slow one. Undefined until a shell has answered. */
+let latestAnswer: { path: string[]; toolHomes: Record<string, string>; at: number } | undefined;
+export function latestLoginShell(): { readonly path: readonly string[]; readonly toolHomes: Readonly<Record<string, string>> } | undefined { return latestAnswer; }
+/** An answer kept GROW-ONLY within one engine run (the security reviewer's should-fix 4): a folder held a minute ago
+ *  stays held after a later answer drops it; a tool-home variable whose value changed keeps its old value too (under
+ *  `NAME#n`, which the held folders read by value). */
+function remember(pathValue: string, tools: Record<string, string>): void {
+  const path = [...new Set([...pathValue.split(":").filter((p) => isAbsolute(p)), ...(latestAnswer?.path ?? [])])];
+  const toolHomes: Record<string, string> = { ...tools };
+  for (const [k, v] of Object.entries(latestAnswer?.toolHomes ?? {})) {
+    if (Object.values(toolHomes).includes(v)) continue;
+    let key = k, n = 1;
+    while (toolHomes[key] !== undefined) key = `${k.split("#")[0]}#${n++}`;
+    toolHomes[key] = v;
+  }
+  latestAnswer = { path, toolHomes, at: Date.now() };
+}
+/** Tests: forget the last answer. */
+export function forgetLoginShellAnswer(): void { latestAnswer = undefined; }
+
 export function parseMarkedPath(stdout: string): string | undefined {
-  const start = stdout.indexOf(LOGIN_SHELL_PATH_START);
+  const start = stdout.lastIndexOf(LOGIN_SHELL_PATH_START);
   if (start < 0) return undefined;
   const from = start + LOGIN_SHELL_PATH_START.length;
   const end = stdout.indexOf(LOGIN_SHELL_PATH_END, from);
@@ -121,20 +176,25 @@ function shellInvocation(env: Record<string, string | undefined>): { shell: stri
   const declared = env.SHELL;
   const name = declared !== undefined && isAbsolute(declared) ? basename(declared) : undefined;
   const printPath = `printf '%s' '${LOGIN_SHELL_PATH_START}'; printf '%s' "$PATH"; printf '%s' '${LOGIN_SHELL_PATH_END}'`;
+  // The tool homes first (the PATH's END marker then means both are in): `NAME=value` and a unit separator each.
+  const printTools = `printf '%s' '${LOGIN_SHELL_TOOLS_START}'; printf '%s\\037' ${LOGIN_SHELL_TOOL_VARS.map((v) => `"${v}=\${${v}:-}"`).join(" ")}; printf '%s' '${LOGIN_SHELL_TOOLS_END}'; `;
   if (name === "fish") {
     return {
       shell: declared!,
       // `string join` ends with a newline, which `parseMarkedPath` rightly refuses — so its output
       // goes through `printf '%s'`, the same as the POSIX branch.
-      args: ["-l", "-c", `printf '%s' '${LOGIN_SHELL_PATH_START}'; printf '%s' (string join : $PATH); printf '%s' '${LOGIN_SHELL_PATH_END}'`],
+      args: ["-l", "-c", `printf '%s' '${LOGIN_SHELL_TOOLS_START}'; printf '%s\\037' ${LOGIN_SHELL_TOOL_VARS.map((v) => `"${v}=$${v}"`).join(" ")}; printf '%s' '${LOGIN_SHELL_TOOLS_END}'; printf '%s' '${LOGIN_SHELL_PATH_START}'; printf '%s' (string join : $PATH); printf '%s' '${LOGIN_SHELL_PATH_END}'`],
     };
   }
   const shell = name !== undefined && POSIX_SHELLS.has(name) ? declared! : DEFAULT_SHELL;
   const rc = basename(shell) === "zsh" ? '"${ZDOTDIR:-$HOME}/.zshrc"' : basename(shell) === "bash" ? '"$HOME/.bashrc"' : undefined;
   const sourceRc = rc === undefined ? "" : `[ -f ${rc} ] && . ${rc} </dev/null >/dev/null 2>&1; `;
-  return { shell, args: ["-l", "-c", `${sourceRc}${printPath}`] };
+  return { shell, args: ["-l", "-c", `${sourceRc}${printTools}${printPath}`] };
 }
 
+/** After a marked block, how long with no more output before it is taken (the shell still running, a job holding the
+ *  pipe): a later block replaces it. */
+const MARKER_QUIET_MS = 500;
 /** After the shell exits, how long its last output may take to come through a pipe something else still holds. */
 const EXIT_GRACE_MS = 2_000;
 
@@ -172,13 +232,22 @@ export const spawnShellRunner: ShellRunner = (shell, args, timeoutMs, env) =>
     let stdout = "";
     const decoder = new TextDecoder();
     let ended = false;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
     const read = (async () => {
       try {
         for (;;) {
           const { value, done: eof } = await reader.read();
           if (eof) break;
           if (stdout.length < MAX_STDOUT_BYTES) stdout += decoder.decode(value, { stream: true });
-          if (parseMarkedPath(stdout) !== undefined) { done({ kind: "ok", stdout }); return; }
+          // A block seen is answered after a quiet spell (or at the exit), so a later block (MOSS's own, printed last)
+          // replaces one a profile printed before it. Not a boundary, and not meant as one (the coordinator's ruling on
+          // the security reviewer's should-fix 4): anything able to print a forged block from inside the person's
+          // profile (an earlier block and a pause, an EXIT trap) is already running as the person at that moment. What
+          // protects the held set is that answers only grow within an engine run (`remember`).
+          if (parseMarkedPath(stdout) !== undefined) {
+            clearTimeout(quiet);
+            quiet = setTimeout(() => done({ kind: "ok", stdout }), MARKER_QUIET_MS);
+          }
         }
       } catch { /* cancelled, or the pipe failed */ }
       ended = true;
@@ -212,7 +281,7 @@ export async function applyLoginShellPath(deps: LoginShellPathDeps = {}): Promis
   let result: ShellRunResult;
   try {
     // `DISABLE_AUTO_UPDATE` keeps oh-my-zsh from prompting for an update on a login shell.
-    result = await (deps.run ?? spawnShellRunner)(shell, args, timeoutMs, { ...env, DISABLE_AUTO_UPDATE: "true" });
+    result = await (deps.run ?? spawnShellRunner)(shell, args, timeoutMs, { ...env, DISABLE_AUTO_UPDATE: "true", [LOGIN_SHELL_PROBE_ENV]: "1" });
   } catch (err) {
     result = { kind: "error", reason: err instanceof Error ? err.message : String(err) };
   }
@@ -222,6 +291,7 @@ export async function applyLoginShellPath(deps: LoginShellPathDeps = {}): Promis
   let reason: string | undefined;
   if (loginPath !== undefined) {
     source = "login-shell";
+    remember(loginPath, result.kind === "ok" ? parseMarkedToolHomes(result.stdout) ?? {} : {});
     // Relative entries (`.`, `bin`) are never merged: the daemon's cwd is arbitrary, so they would
     // resolve against whatever directory a spawn happens to run in.
     merged = mergePathLists(loginPath.split(":").filter((p) => isAbsolute(p)), inherited);
@@ -251,31 +321,117 @@ export function describeLoginShellPath(o: LoginShellPathOutcome): string {
   return `env: the login shell (${o.shell}) ${o.reason ?? "failed"} — fell back to the inherited PATH plus the Homebrew dirs present; ${effect}`;
 }
 
-/** The least time between two retries of a failed lookup. */
-export const LOGIN_SHELL_RETRY_MS = 60_000;
+/** Asks the person's shell again for their PATH and tool homes (`latestLoginShell`), never merging into the engine's
+ *  environment (a command's own PATH stays what boot gave it). True when it answered; a failed or slow run keeps the
+ *  last good answer. Never throws. */
+export async function refreshLoginShell(deps: LoginShellPathDeps = {}): Promise<boolean> {
+  const env = deps.env ?? process.env;
+  if (loginShellPathDisabled(env)) return false;
+  const { shell, args } = shellInvocation(env);
+  let result: ShellRunResult;
+  try { result = await (deps.run ?? spawnShellRunner)(shell, args, deps.timeoutMs ?? LOGIN_SHELL_TIMEOUT_MS, { ...env, DISABLE_AUTO_UPDATE: "true", [LOGIN_SHELL_PROBE_ENV]: "1" }); }
+  catch { return false; }
+  const path = result.kind === "ok" ? parseMarkedPath(result.stdout) : undefined;
+  if (path === undefined || result.kind !== "ok") return false;
+  remember(path, parseMarkedToolHomes(result.stdout) ?? {});
+  return true;
+}
 
-/**
- * After a boot lookup that fell back (a slow or broken rc file), the lookup is tried again when a bot's sandbox is
- * drawn (the review's item on stage 2), so the PATH folders the sandbox write-denies and the path classes call a card
- * come from the user's real PATH as soon as the shell gives it: `poke()` starts one lookup in the background, at most
- * one at a time and one per `LOGIN_SHELL_RETRY_MS`, and none once one has succeeded. The draw that pokes keeps the PATH
- * it read (the fixed PATH folders are held either way); the next draw reads the merged one (`pathFolders` reads the
- * PATH's value each time). Never throws.
- */
-export function loginShellPathRetrier(first: LoginShellPathOutcome, deps: LoginShellPathDeps = {}, o: { now?: () => number; log?: (line: string) => void } = {}): { poke(): Promise<void> | undefined } {
-  const now = o.now ?? Date.now;
-  let done = first.source !== "fallback";
-  let running: Promise<void> | undefined;
-  let last = now();
+/** The system's start files and folders a login shell reads (macOS and Linux): only root changes them. */
+export const SYSTEM_PROFILE_PLACES: readonly string[] = [
+  "/etc/profile", "/etc/zprofile", "/etc/zshrc", "/etc/zshenv", "/etc/zlogin", "/etc/bash.bashrc", "/etc/bashrc", "/etc/paths",
+  "/etc/paths.d", "/etc/profile.d", "/etc/zsh/zshenv", "/etc/zsh/zprofile", "/etc/zsh/zshrc", "/etc/zsh/zlogin",
+  "/etc/fish/config.fish", "/etc/fish/conf.d",
+];
+/** fish's own start files in the home: held (the run-later list holds `~/.config/fish` whole), so they may be looked at. */
+const FISH_START_PLACES: readonly string[] = [".config/fish/config.fish", ".config/fish/conf.d"];
+
+/** The stamp of every start file a login shell reads (the person's in the home and ZDOTDIR, `START_FILES`, the ones the
+ *  fence holds; the system's, `SYSTEM_PROFILE_PLACES`, a folder by its own stamp and each entry's): only the person or
+ *  root can change them, so only they can change it. Read, never run. */
+export function profileStamps(home: string, zdotdirs: readonly string[], st: { stat(p: string): { ino: number; size: number; mtimeMs: number; ctimeMs: number; isDirectory(): boolean } | undefined; list(p: string): string[] } = realStat): string {
+  const one = (p: string): string => {
+    const s = st.stat(p);
+    return s === undefined ? `${p}:-` : `${p}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}`;
+  };
+  const out: string[] = [];
+  for (const p of profilePlaces(home, zdotdirs, st)) out.push(one(p));
+  return out.join("\n");
+}
+
+/** Every start file a login shell reads that the stamps and the digest look at: only held files (the person's start
+ *  files, fish's, the system's), a folder's entries each. */
+function profilePlaces(home: string, zdotdirs: readonly string[], st: { stat(p: string): { isDirectory(): boolean } | undefined; list(p: string): string[] }): string[] {
+  const out: string[] = [];
+  for (const base of [home, ...zdotdirs]) for (const name of START_FILES) out.push(join(base, name));
+  for (const p of [...FISH_START_PLACES.map((rel) => join(home, rel)), ...SYSTEM_PROFILE_PLACES]) {
+    out.push(p);
+    if (st.stat(p)?.isDirectory()) for (const name of st.list(p).sort().slice(0, 500)) out.push(join(p, name));
+  }
+  return out;
+}
+
+/** What the start files hold (the security reviewer's should-fix a): a hash of each one's content, read only after a
+ *  stamp changed, so a stamp moved without a write (a link count changing the ctime) runs nothing. Each file read up to
+ *  1 MB; one larger or unreadable counts by its stamp. */
+export function profileDigest(home: string, zdotdirs: readonly string[], st: typeof realStat = realStat): string {
+  const h = new Bun.CryptoHasher("sha256");
+  for (const p of profilePlaces(home, zdotdirs, st)) {
+    const s = st.stat(p);
+    h.update(`${p}\0`);
+    if (s === undefined) { h.update("-\0"); continue; }
+    if (s.isDirectory()) { h.update("dir\0"); continue; }
+    // Only a regular file is read (the security reviewer on 064e04fe2: a FIFO or a link to /dev/stdin has size 0 and
+    // a read would block the engine); anything else, and anything over 1 MB, counts by its stamp.
+    if (!s.isFile() || s.size > 1_000_000) { h.update(`stamp:${s.ino}:${s.size}:${s.mtimeMs}\0`); continue; }
+    try { h.update(readFileSync(p)); } catch { h.update(`unread:${s.ino}:${s.size}:${s.mtimeMs}`); }
+    h.update("\0");
+  }
+  return h.digest("hex");
+}
+const realStat = {
+  // Followed (a start file kept as a link to a dotfiles folder: its target's change counts; the fence holds the target
+  // too) and the link itself (a link pointed elsewhere counts).
+  stat(p: string) {
+    try { const s = statSync(p); const l = lstatSync(p); return { ino: s.ino, size: s.size, mtimeMs: Math.max(s.mtimeMs, l.mtimeMs), ctimeMs: Math.max(s.ctimeMs, l.ctimeMs), isDirectory: () => s.isDirectory(), isFile: () => s.isFile() }; } catch { return undefined; }
+  },
+  list(p: string) { try { return readdirSync(p); } catch { return []; } },
+};
+
+/** The person's shell asked again only when a start file changed (the security reviewer's blocker 1 on 79792fadf): the
+ *  slow timer (`LOGIN_SHELL_REFRESH_MS`) only READS the start files' stamps (`profileStamps`), and runs the shell once
+ *  when they differ from those of the last run. Nothing a bot can write (a file a profile sources by a variable, such as
+ *  `~/.nvm/nvm.sh`) makes it run; no change, no run. `tick()` is one look (tests). */
+export function loginShellRefresher(deps: LoginShellPathDeps, o: { stamps: () => string; since: string; digest?: () => string; sinceDigest?: string; log?: (line: string) => void }): { tick(): Promise<"unchanged" | "answered" | "kept"> } {
+  let last = o.since;
+  let lastDigest = o.sinceDigest;
+  let running: Promise<"answered" | "kept"> | undefined;
   return {
-    poke() {
-      if (done || running !== undefined || now() - last < LOGIN_SHELL_RETRY_MS) return running;
-      last = now();
-      running = applyLoginShellPath(deps).then((outcome) => {
-        if (outcome.source !== "fallback") done = true;
-        o.log?.(`${describeLoginShellPath(outcome)} (retried)`);
-      }, () => { /* never throws; kept for safety */ }).finally(() => { running = undefined; });
+    async tick() {
+      if (running !== undefined) return running;
+      const now = o.stamps();
+      if (now === last) return "unchanged";
+      last = now;
+      // A stamp moved: the content decides (only a real edit, by the person or root, runs the shell).
+      if (o.digest !== undefined) {
+        const d = o.digest();
+        if (d === lastDigest) return "unchanged";
+        lastDigest = d;
+      }
+      running = refreshLoginShell(deps).then((ok) => {
+        o.log?.(ok ? "env: a start file changed; the person's shell answered again (PATH and tool homes)" : "env: a start file changed, but the person's shell didn't answer; keeping its last answer");
+        return ok ? "answered" as const : "kept" as const;
+      }).finally(() => { running = undefined; });
       return running;
     },
   };
 }
+
+/** The slow timer, never keeping the process up. The undo stops it. */
+export function startLoginShellRefresh(deps: LoginShellPathDeps, o: { stamps: () => string; since: string; digest?: () => string; sinceDigest?: string; everyMs?: number; log?: (line: string) => void }): () => void {
+  const r = loginShellRefresher(deps, o);
+  const timer = setInterval(() => { void r.tick(); }, o.everyMs ?? LOGIN_SHELL_REFRESH_MS);
+  (timer as { unref?: () => void }).unref?.();
+  return () => clearInterval(timer);
+}
+

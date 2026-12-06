@@ -96,7 +96,46 @@ fn what_a_hostile_computer_sends_is_read_safely() {
     assert!(engine::session_item(&q("Which\u{202E} one?")).is_none());
     let resolved = engine::session_item(&json!({ "type": "question_resolved", "seq": 10, "sessionId": "s1", "ts": 2, "callId": "c1", "answers": {}, "by": "user" })).unwrap();
     assert!(engine::open_question(std::slice::from_ref(&asked)).is_some());
+    let ItemKind::QuestionResolved { by, skipped, to_bot, cause, .. } = &resolved.kind else { panic!("{resolved:?}") };
+    assert_eq!((by.as_deref(), *skipped, *to_bot, cause.as_deref()), (Some("user"), false, false, None), "an older-shaped resolution: answered, not skipped");
     assert!(engine::open_question(&[asked, resolved]).is_none());
+
+    // A bot's open question skipped on another device (its skip sent to the bot), and one the engine's stop ended.
+    let skipped = engine::session_item(&json!({ "type": "question_resolved", "seq": 11, "sessionId": "s1", "ts": 3, "callId": "c2", "answers": {}, "by": "user", "skipped": true, "toBot": true })).unwrap();
+    let ItemKind::QuestionResolved { call_id, skipped: s, to_bot, .. } = &skipped.kind else { panic!("{skipped:?}") };
+    assert_eq!((call_id.as_str(), *s, *to_bot), ("c2", true, true));
+    let stopped = engine::session_item(&json!({ "type": "question_resolved", "seq": 12, "sessionId": "s1", "ts": 4, "callId": "c3", "answers": {}, "by": "aborted", "cause": "engine-stopped" })).unwrap();
+    let ItemKind::QuestionResolved { by, cause, skipped: s, .. } = &stopped.kind else { panic!("{stopped:?}") };
+    assert_eq!((by.as_deref(), cause.as_deref(), *s), (Some("aborted"), Some("engine-stopped"), false));
+    assert!(engine::session_item(&json!({ "type": "question_resolved", "seq": 13, "sessionId": "s1", "ts": 4, "callId": "c\u{202E}4" })).is_none(), "a hidden character in a call id: not an item");
+    // The person's answer as their message names the question it answers; a plain message names none.
+    let answer = engine::session_item(&json!({ "type": "user_message", "seq": 14, "sessionId": "s1", "ts": 5, "text": "Green", "answersQuestion": "c2" })).unwrap();
+    let ItemKind::User { answers_question, .. } = &answer.kind else { panic!("{answer:?}") };
+    assert_eq!(answers_question.as_deref(), Some("c2"));
+    let plain = engine::session_item(&json!({ "type": "user_message", "seq": 15, "sessionId": "s1", "ts": 5, "text": "hi" })).unwrap();
+    let ItemKind::User { answers_question, .. } = &plain.kind else { panic!("{plain:?}") };
+    assert!(answers_question.is_none());
+
+    // How a question closed, in four classes (and skip, and the engine going away): one decision for every app.
+    use engine::QuestionEnd;
+    let end = |by: Option<&str>, cause: Option<&str>| {
+        let mut v = json!({ "type": "question_resolved", "seq": 20, "sessionId": "s1", "ts": 6, "callId": "c9", "answers": {} });
+        if let Some(b) = by { v["by"] = json!(b); }
+        if let Some(c) = cause { v["cause"] = json!(c); }
+        let ItemKind::QuestionResolved { end, .. } = engine::session_item(&v).unwrap().kind else { panic!() };
+        end
+    };
+    assert_eq!(end(Some("user"), None), QuestionEnd::Answered);
+    assert_eq!(end(None, None), QuestionEnd::Answered, "an older record without `by`");
+    assert_eq!(end(Some("plugin:acme.tools"), None), QuestionEnd::AnsweredByPlugin { plugin: "acme.tools".into() });
+    assert_eq!(end(Some("plugin:acme\n   tools"), None), QuestionEnd::AnsweredByPlugin { plugin: "acme tools".into() }, "folded onto one line");
+    let QuestionEnd::AnsweredByPlugin { plugin } = end(Some(&format!("plugin:{}", "x".repeat(300))), None) else { panic!() };
+    assert_eq!(plugin.chars().count(), 64, "clamped");
+    for e in ["aborted", "expired", "timeout", "cancelled", "superseded", "emit-failure"] { assert_eq!(end(Some(e), None), QuestionEnd::Ended, "{e}"); }
+    assert_eq!(end(Some("aborted"), Some("engine-stopped")), QuestionEnd::EngineStopped);
+    assert_eq!(end(Some("a-new-engine-value"), None), QuestionEnd::Closed, "unknown: neither answered nor withdrawn");
+    assert_eq!(end(Some("plugin:"), None), QuestionEnd::Closed, "a plugin with no id is not a plugin's answer");
+    assert_eq!(engine::question_end(Some("user"), true, None), QuestionEnd::Skipped);
 
     // Composer offers: limits only when whole.
     let c = engine::composer_offers(&json!({ "kind": "coding", "pictures": true, "files": { "maxBytes": 10 }, "pictureChunks": { "maxBytes": 6, "chunkBytes": 2 },
@@ -105,4 +144,43 @@ fn what_a_hostile_computer_sends_is_read_safely() {
     assert_eq!(c.picture_chunks.map(|p| p.chunk_bytes), Some(2));
     assert_eq!(c.commands[0].description, "Ship it");
     assert!(engine::composer_offers(&json!([1])).is_err());
+}
+
+/// A card typed for the app: every sealed value kind, buttons and checkboxes with `Text` labels, hidden characters
+/// shown; what the phone can't read is named, so the app sends the person to the computer.
+#[test]
+fn a_card_is_typed_for_the_app() {
+    use moss_phone_core::cards::{content_of, SealedField};
+    let c = content_of(&json!({
+        "id": "card_aaaaaaaa", "kind": "change", "computer": "Studio", "origin": "bot", "issuedAt": 5, "expiresAt": 9,
+        "fields": {
+            "title": { "type": "text", "text": "Turn on\u{202E} Office?" },
+            "command": { "type": "code", "code": "ls", "language": "sh" },
+            "paths": { "type": "list", "items": ["a", "b"] },
+            "detail": { "type": "rows", "rows": [{ "label": "k", "value": "v" }] },
+        },
+        "options": [{ "id": "approve", "kind": "approve", "label": { "fr": "Oui", "en": "Allow" }, "remember": "always" }, { "id": "deny", "kind": "deny", "label": "Deny" }],
+        "children": [{ "id": "office", "label": { "en": "Office" }, "checked": true }],
+    }));
+    assert_eq!((c.kind.as_str(), c.computer.as_deref(), c.issued_at, c.expires_at), ("change", Some("Studio"), 5, Some(9)));
+    let field = |n: &str| c.fields.iter().find(|f| f.name == n).map(|f| f.value.clone());
+    assert_eq!(field("title"), Some(SealedField::Text { text: "Turn onU+202E Office?".into() }), "a hidden character is shown");
+    assert_eq!(field("command"), Some(SealedField::Code { code: "ls".into(), language: Some("sh".into()) }));
+    assert!(matches!(field("paths"), Some(SealedField::Items { items }) if items == ["a", "b"]));
+    assert!(matches!(field("detail"), Some(SealedField::Rows { rows }) if rows.len() == 1));
+    assert_eq!(c.options[0].label, "Allow", "a Text in English first");
+    assert!(c.options[0].remember_always);
+    assert_eq!((c.children[0].id.as_str(), c.children[0].label.as_str(), c.children[0].checked), ("office", "Office", true));
+    assert!(c.unreadable.is_empty());
+
+    // Fails closed: a value of an unknown kind, an option of an unknown kind, a checkbox with no label.
+    let bad = content_of(&json!({
+        "id": "card_bbbbbbbb", "kind": "change", "issuedAt": 1,
+        "fields": { "title": { "type": "text", "text": "x" }, "newThing": { "type": "picture", "url": "x" }, "paths": { "type": "list", "items": ["a", 3] } },
+        "options": [{ "id": "maybe", "kind": "maybe", "label": "?" }],
+        "children": [{ "id": "office", "checked": true }],
+    }));
+    let mut u = bad.unreadable.clone(); u.sort();
+    assert_eq!(u, ["checkbox", "newThing", "option", "paths"]);
+    assert_eq!(bad.expires_at, None, "no expiry: it waits until answered");
 }

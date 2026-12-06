@@ -806,9 +806,10 @@ function terminalApi(mount: string, pluginId: string): NonNullable<PluginApi["te
     onData: (terminalId, fn) => {
       subscribe(mount, pluginId, "computers");
       return onApiEvent(pluginId, (method, params) => {
-        const e = params as { type?: unknown; terminalId?: unknown; data?: unknown; exited?: { code: number | null } } | undefined;
+        const e = params as { type?: unknown; terminalId?: unknown; data?: unknown; exited?: { code: number | null }; pipes?: unknown } | undefined;
         if (method !== "core.event" || e?.type !== "terminal_output" || e.terminalId !== terminalId) return;
-        fn(typeof e.data === "string" ? e.data : "", e.exited);
+        if (e.pipes === true) fn(typeof e.data === "string" ? e.data : "", e.exited, true);
+        else fn(typeof e.data === "string" ? e.data : "", e.exited);
       });
     },
     resize: (terminalId, cols, rows) => api<void>("terminal.resize", { terminalId, cols, rows }).then(() => undefined),
@@ -1337,6 +1338,13 @@ export function useSurfaceEnvironment(): SurfaceEnvironment | undefined {
 export function useOpen(): (target: OpenTarget) => Promise<void> {
   const part = usePart();
   return useCallback((target: OpenTarget) => rt().bridge.open(part.mount, target), [part.mount]);
+}
+
+/** Opens a link in the person's browser: an http or https address, on the person's own press in this part (a link they
+ *  clicked). Resolves false when the app didn't open it (another scheme, no press, an app without the door). */
+export function useOpenLink(): (url: string) => Promise<boolean> {
+  const part = usePart();
+  return useCallback((url: string) => rt().bridge.openLink?.(part.mount, url) ?? Promise.resolve(false), [part.mount]);
 }
 
 /** How often a placed native view's frame is measured again, besides its resizes (a move with no resize). */

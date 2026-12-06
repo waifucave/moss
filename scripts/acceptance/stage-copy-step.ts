@@ -16,7 +16,7 @@ import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CLIENT_BARE_IMPORTS, capabilityOkText } from "../../packages/plugin-sdk/src/index";
-import { EXAMPLES, fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { EXAMPLES, fail, layerDocs, layerGone, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
 import { RENDERER_PROBE, backToBots, command, controller, figureBesideCode, install, pick, pictureFrame, removeAll, type FigureCtx } from "./figure-steps";
 import { ensureCodingSession, toCodingSession } from "./ui-steps";
 
@@ -145,7 +145,7 @@ export async function stageCopyStep(ctx: ExampleCtx, _session: string): Promise<
     await rpc.request("plugin.setEnabled", { id: COPY_ID, enabled: false }, 30_000);
     await rpc.request("plugin.setEnabled", { id: BUNDLED, enabled: true }, 30_000);
     switchedOff = false;
-    await until("the copy's documents gone", 30_000, async () => ((await layerDocs(cdp, COPY_ID)).length === 0 ? true : undefined));
+    await until("the copy's documents gone", 30_000, async () => ((await layerGone(cdp, COPY_ID)) ? true : undefined));
     await figureBesideCode(f);
     said.push("the copy off and the bundled avatar plugin on again: its own figure stood beside the session");
 

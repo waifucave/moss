@@ -416,7 +416,8 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const l = links();
       const main = l.main?.lease.state().main ?? null;
       const self = l.registry.self().id;
-      return l.registry.list().map((d) => deviceView(d, self, l.transport.links().find((k) => k.peer === d.id), d.id === main));
+      const own = l.programKeys?.registrations(self);
+      return l.registry.list().map((d) => deviceView(d, self, l.transport.links().find((k) => k.peer === d.id), d.id === main, own));
     },
     "devices.revoked": () => links().registry.all().flatMap((d) => (d.revokedAt === undefined ? [] : [{ id: d.id, revokedAt: d.revokedAt }])),
     "devices.watch": (ctx, args) => {
@@ -427,7 +428,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const view = (id: string) => {
         const d = l.registry.get(id);
         if (d === undefined || d.revokedAt !== undefined) return;
-        listener(deviceView(d, self, l.transport.links().find((k) => k.peer === id), id === (l.main?.lease.state().main ?? null)));
+        listener(deviceView(d, self, l.transport.links().find((k) => k.peer === id), id === (l.main?.lease.state().main ?? null), l.programKeys?.registrations(self)));
       };
       const offRegistry = l.registry.watch((c) => {
         if (c.type !== "revoked") view(c.device.id);
@@ -563,7 +564,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       let early: TerminalOutput[] | undefined = [];
       let earlyBytes = 0;
       const handle = (o: TerminalOutput) => {
-        emit?.({ type: "terminal_output", pluginId: ctx.pluginId, terminalId: o.terminalId, data: o.data, ...(o.exited !== undefined ? { exited: o.exited } : {}) });
+        emit?.({ type: "terminal_output", pluginId: ctx.pluginId, terminalId: o.terminalId, data: o.data, ...(o.exited !== undefined ? { exited: o.exited } : {}), ...(o.pipes ? { pipes: true } : {}) });
         if (o.exited !== undefined) {
           entry.stop?.();
           terminals.delete(o.terminalId);
@@ -612,10 +613,12 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
     "terminal.onData": (ctx, args) => {
       const id = stringArg(args, 0, "the terminal");
       own(ctx, id);
-      const listener = listenerArg<string>(args, 1) as unknown as (data: string, exited?: { code: number | null }) => void;
+      const listener = listenerArg<string>(args, 1) as unknown as (data: string, exited?: { code: number | null }, pipes?: boolean) => void;
       const terms = node().terminals;
       return watch(ctx, () => terms.onOutput((o) => {
-        if (o.terminalId === id) listener(o.data, o.exited);
+        if (o.terminalId !== id) return;
+        if (o.pipes) listener(o.data, o.exited, true);
+        else listener(o.data, o.exited);
       }));
     },
     "terminal.resize": async (ctx, args) => {

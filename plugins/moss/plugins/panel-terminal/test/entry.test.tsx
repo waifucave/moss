@@ -55,4 +55,37 @@ describe("the terminal entry", () => {
     expect(screen.getByRole("log").textContent).toContain("Exited with code 0");
     header.remove();
   });
+
+  test("a terminal whose shell runs on pipes says so in one line, once, and a console's doesn't", async () => {
+    const feeds = new Map<string, (data: string, exited?: { code: number | null }, pipes?: boolean) => void>();
+    let n = 0;
+    const api = fakeApi({
+      sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
+      terminal: {
+        open: async () => ({ terminalId: `t${++n}` }),
+        input: async () => undefined,
+        onData: (id, fn) => {
+          feeds.set(id, fn);
+          return () => feeds.delete(id);
+        },
+        resize: async () => undefined,
+        close: async () => undefined,
+      },
+    });
+    const header = document.createElement("div");
+    document.body.append(header);
+    render(
+      <TestLayer runtime={runtimeWith({ api: () => api })}>
+        <TerminalEntry props={{ session: "code-1", header }} />
+      </TestLayer>,
+    );
+    await act(() => settle());
+    const NOTE = "This terminal is running without a console: no colours or full-screen programs.";
+    act(() => feeds.get("t1")!("PS> "));
+    expect(screen.queryByText(NOTE)).toBeNull();
+    act(() => feeds.get("t1")!("", undefined, true));
+    act(() => feeds.get("t1")!("ok\n", undefined, true));
+    expect(screen.getAllByText(NOTE)).toHaveLength(1);
+    header.remove();
+  });
 });

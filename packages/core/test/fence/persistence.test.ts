@@ -4,6 +4,7 @@
 // sandbox and lane K's writers take; the approval broker refuses a bot's or an agent's write there without a card), and
 // a code session the user drives asks for them (the protected card, no "always"; a typed deny in chat; its sandboxed
 // Bash can't write them).
+import { sandboxedBatch } from "./seatbelt-batch";
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
@@ -44,6 +45,9 @@ const SAMPLES = {
       ".gitconfig", ".config/git/config", ".git-templates/hooks/post-checkout", ".local/bin/ls", "bin/git", ".cargo/bin/x",
       "Library/Python/3.12/lib/python/site-packages/x.pth", ".npmrc", ".yarnrc.yml", ".bunfig.toml", ".cargo/config.toml", ".gradle/init.d/x.gradle",
       ".config/pip/pip.conf", ".pip/pip.conf", ".vimrc", ".config/nvim/init.lua", ".emacs.d/init.el", ".tmux.conf", ".inputrc", ".config/zsh/.zshrc",
+      // Lane XC's C: folders where any file runs or is sourced.
+      ".ipython/profile_default/startup/00.py", ".oh-my-zsh/custom/x.zsh", ".bashrc.d/x.sh", ".zshrc.d/x.zsh", ".profile.d/x.sh",
+      "Library/Scripts/x.scpt", "Library/Services/x.workflow", "Library/Application Scripts/com.example.app/x.scpt",
     ],
     agent: [".codex/config.toml", ".claude/settings.json", ".claude/agents/x.md", ".claude.json", ".gemini/settings.json", ".gemini/extensions/x/gemini-extension.json", ".cursor/mcp.json", ".config/opencode/opencode.json"],
   },
@@ -54,6 +58,7 @@ const SAMPLES = {
       ".pam_environment", ".xprofile", ".xinitrc", ".xsession", ".xsessionrc", ".config/plasma-workspace/env/x.sh", ".config/i3/config",
       ".config/sway/config", ".config/hypr/hyprland.conf", ".config/openbox/autostart", ".bashrc", ".profile", ".cshrc", ".kshrc",
       ".config/nushell/config.nu", ".local/lib/python3.12/site-packages/x.pth", ".gitconfig", ".local/bin/x", ".npmrc", ".vimrc",
+      ".ipython/profile_default/startup/00.py", ".oh-my-zsh/custom/x.zsh", ".bashrc.d/x.sh", ".zshrc.d/x.zsh", ".profile.d/x.sh",
     ],
     agent: [".codex/config.toml", ".claude/settings.local.json", ".claude.json", ".gemini/settings.json"],
   },
@@ -327,17 +332,17 @@ darwinDescribe("Seatbelt, live", () => {
   test("a sample of each group can't be written; next to them can", () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "lane-c-seatbelt-")));
     const profile = buildMandatoryFloorProfile({ denyReadPaths: [], denyWritePaths: persistencePaths(home, "darwin") });
-    const write = (rel: string): boolean => {
-      const p = join(home, rel);
-      mkdirSync(dirname(p), { recursive: true });
-      const r = spawnSync("/usr/bin/sandbox-exec", ["-p", profile, "/bin/sh", "-c", 'printf x >> "$1"', "sh", p], { encoding: "utf8" });
-      return r.status === 0 && existsSync(p) && readFileSync(p, "utf8").includes("x");
-    };
     writeFileSync(join(home, ".zshrc"), "# mine\n");
-    for (const rel of [...SAMPLES.macos.auto, ...SAMPLES.macos.agent, ".zshrc"]) expect([rel, write(rel)]).toEqual([rel, false]);
+    const refused = [...SAMPLES.macos.auto, ...SAMPLES.macos.agent, ".zshrc"];
+    const allowed = [".zshrc.bak", "Documents/notes.md", ".config/other/x", ".codex/sessions/x.jsonl", ".ssh/known_hosts", ".local/share/x", ".claudex/x"];
+    for (const rel of [...refused, ...allowed]) mkdirSync(dirname(join(home, rel)), { recursive: true });
+    // One sandboxed process writes every sample; a timed-out or killed process throws, it is never read as "refused".
+    const done = sandboxedBatch(profile, [...refused, ...allowed].map((rel) => ({ id: rel, script: 'printf x >> "$1"', args: [join(home, rel)] })));
+    const wrote = (rel: string): boolean => done[rel]!.status === 0 && existsSync(join(home, rel)) && readFileSync(join(home, rel), "utf8").includes("x");
+    for (const rel of refused) expect([rel, wrote(rel)]).toEqual([rel, false]);
     expect(readFileSync(join(home, ".zshrc"), "utf8")).toBe("# mine\n");
-    for (const rel of [".zshrc.bak", "Documents/notes.md", ".config/other/x", ".codex/sessions/x.jsonl", ".ssh/known_hosts", ".local/share/x", ".claudex/x"]) expect([rel, write(rel)]).toEqual([rel, true]);
-  });
+    for (const rel of allowed) expect([rel, wrote(rel)]).toEqual([rel, true]);
+  }, 150_000);
 
   test("git's included config files: one that's there and one that isn't yet, both refused", () => {
     const home = realpathSync(mkdtempSync(join(tmpdir(), "lane-c-seatbelt-inc-")));

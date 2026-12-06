@@ -1,0 +1,63 @@
+---
+title: Working across computers
+description: One folder tree across your paired computers, where each file tool and command runs, moving folders between computers, the main computer, and running MOSS on a computer with no app.
+---
+
+> **Not released yet.** This page describes MOSS as it is being built for the first release.
+
+Once your computers are [paired](/docs/pairing/), a bot works on all of them as one folder tree. Nothing is copied to every computer: each file stays on the computer that holds it, and MOSS asks that computer for it when a bot needs it.
+
+## One folder tree
+
+A bot sees `home/<Computer>/` for each of your computers that runs MOSS: `home/Studio/` is your home folder on the computer called Studio, and `home/Laptop/` the one on Laptop.
+
+- **Reading and changing files** works on any path in the tree. Each call runs on the computer that holds the files, and a search runs there too and sends back only what it found.
+- **A command runs on the computer that holds its folder.** `cd home/Studio/web-app && git status` runs git on Studio, at Studio's own speed. A command sees only its own computer's files, so to use a file from another computer, the bot copies it over first, or runs the command where the file is.
+- **Moving or copying a folder between computers**, with a plain `mv` or `cp -r`, sends the files straight from one computer to the other. The copy is made in full before anything is removed, so a move cut off half-way leaves the original where it was.
+- **A computer that is off** answers *computer offline* at once, so nothing waits on it.
+
+## Other computers' folders in a bot's commands (Linux)
+
+When the computer that runs your bots is a Linux computer, `home/<Computer>/` is also a real folder in each of a bot's commands there: `ls home/Studio/web-app`, a script, or a build tool reading or writing under `home/Studio/` work on Studio's files directly, through the network, while the command runs on this computer. Each change is judged by Studio as any other: a command that writes there names the folder it writes (`echo hi > home/Studio/notes/today.md`), and Studio asks you on a card, or not, by its approval level. When Studio is off, the folder is empty and the bot is told Studio is offline; it fills again when Studio is back. This needs MOSS installed from its deb or rpm package: an AppImage can't have it, and MOSS tells you so once you pair another computer. On Windows, a bot's commands reach other computers by `cd home/<Computer>/…` and by copying, as above.
+
+## Other computers' folders in a bot's commands (Mac)
+
+When the computer that runs your bots is a Mac, `home/<Computer>/` is a real folder in a bot's commands there too: `ls home/Studio/web-app`, a script, or a build tool reading under `home/Studio/` work on Studio's files directly, through the network, while the command runs on this Mac. The folder appears at the bot's first command and goes away when its conversation ends. Nothing needs installing beyond MOSS itself, and after an update restarting MOSS is enough; the Mac itself doesn't need a restart.
+
+A command on this Mac writes through the folder only into the folders it names (`echo hi > home/Studio/notes/today.md` names `home/Studio/notes`), and Studio judges each such write as it would any other: it asks you on a card, or not, by its approval level. Anywhere else under `home/Studio/` the command can read but not change files. A command that starts with `cd home/Studio/…` isn't limited this way, because it runs on Studio itself. When Studio is off, the bot is told once that Studio is offline, and the folder is back at its next command once Studio is on again.
+
+The first time a bot's command reads the folder, macOS may ask whether MOSS can use files on a network volume; it may show MOSS as moss-core. If you said no, or a bot reports `Operation not permitted` under `home/<Computer>/`, open System Settings, then Privacy & Security, then Files & Folders, and turn on Network Volumes for MOSS (or moss-core).
+
+A computer's name is unique whatever its case, and uses only letters, digits and hyphens.
+
+### On Windows: WinFsp
+
+On Windows, the other computers' folders in a bot's `home\` appear through WinFsp, the Windows File System Proxy. MOSS carries WinFsp's own installer, unchanged, and installs it when it sets up the sandbox, with Windows' permission prompt; a WinFsp of the same or a newer version that is already there is left as it is. Without WinFsp everything else works, and a bot is told what to install.
+
+WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source and licence: [github.com/winfsp/winfsp](https://github.com/winfsp/winfsp).
+
+## Whose rules apply
+
+Every action is judged by the [approval level](/docs/approvals/) of the computer it touches, and the computer that holds the files applies its own fence to every request, whoever asks. A move between two computers is judged by both, and one card covers it.
+
+## The main computer
+
+One computer runs your bots' conversations: the **main computer**. MOSS picks it for you: an always-on computer, a server first, then a desktop. You can choose another in Settings, under **Paired devices**, with **Make main**; that asks you on a card first.
+
+The other devices show everything live, and lend the bots their files and commands. When the main computer is off or can't be reached, another of your computers that runs MOSS takes over. When the main comes back, it takes each bot back between turns, never in the middle of one. A phone never runs your bots.
+
+## A computer with no app
+
+MOSS's engine can run on its own, on a computer where you don't use either app, such as a server. Each release has the engine for each system, `moss-core-<version>-<system>`. Download it to that computer, then run it once:
+
+```sh
+./moss-core-1.111.1-linux-x64 server install
+```
+
+It copies itself to `~/.moss/bin/daemon/moss-core`, with the plugins it ships, starts at login (on Linux, with lingering on, so it runs with no one logged in), and from then on updates itself. To take it away again:
+
+```sh
+~/.moss/bin/daemon/moss-core server uninstall
+```
+
+That stops it, removes its login start and the files the install put in place, and leaves the rest of `~/.moss`. To pair a computer that has only the engine, run `moss device pair` in its terminal: it prints a code and a line to paste on the other device (`moss device pair --join …`, or join from the app), then shows four words. Check them on the other device and type them to confirm; a wrong word cancels the pairing. `moss device list` shows your devices and `moss device revoke <name>` removes one. While one of your apps or phones is connected to that computer, a pairing or a removal made in its terminal also asks you on a card there; with none connected, MOSS shows you on a card the next time one connects. MOSS's bots can't pair a device; a command you approve to run outside the sandbox runs as you, and so could. That later card catches a device paired and then left alone; code running as you could also erase MOSS's note of it, so your list of paired devices is what to trust.

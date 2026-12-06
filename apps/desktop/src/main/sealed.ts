@@ -13,8 +13,9 @@
 // self-expires with a mint's own band (a reader takes their time), and the core's own `card.answer` decides the
 // card's fate, not a local guess (S5, S6).
 import { randomBytes } from "node:crypto";
-import { cardAnswerSigningInput, programCardAnswerSigningInput } from "@waifucave/moss-protocol";
+import { CHILDREN_OWN_CARD_ONLY, cardAnswerSigningInput, checkTicks, programCardAnswerSigningInput } from "@waifucave/moss-protocol";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
+import { PRESS_BOUND_MS, PressBound, type FreshVerdict, type NoneWhy, type PressRef } from "./press-bound";
 
 /** What the app hears of a card: the whole sealed one (`card_requested`, or `card.get`'s re-read for a resolved one a
  *  plugin still shows). The store keeps `hash` and the fields verbatim from the core; nothing else ships anywhere. */
@@ -36,6 +37,9 @@ export interface SealedCard {
   hash: string;
   fields: Readonly<Record<string, unknown>>;
   options: readonly { id: string; kind: "approve" | "deny"; label: unknown; remember?: "always" }[];
+  /** A plugin OK's (or a group card's) checkboxes, as the core sent them: drawn only on the app's own card page, where the person may change
+   *  the ticks, and answered with exactly the ticked ids (`checkTicks`). */
+  children?: readonly { id: string; label: unknown; checked: boolean }[];
 }
 
 /** The answer's signature comes from the answer key: the app is the signer of its own frames' answers. */
@@ -100,9 +104,10 @@ const SERVE_TTL_MS = 60_000;
  *  (a reader takes their time, S5: the serve's ttl is the scheme's alone). */
 const ANSWER_TTL_MS = 60 * 60_000;
 
-/** How long after a press's fresh visibility report the answer that rides on it may still be taken (the page sends the report, then
- *  the answer at once; this is only the slack for a starved main process). */
-export const FRESH_MAX_AGE_MS = 1_500;
+/** How long after the page said "received" for a press its answer may still be taken, on that press's own fresh report (press-bound.ts: the
+ *  report is bound to the press by its number, so it is never older than its press and never another's; the old clock from the report to the
+ *  answer, 1,500 ms, lost a press whose page was slow between the two). */
+export const FRESH_MAX_AGE_MS = PRESS_BOUND_MS;
 
 /** The app's own fallback card's channel element: the page answers with the user's pick, checked like any button's. */
 export const OWN_ELEMENT = "own";
@@ -113,6 +118,10 @@ export class SealedFrames {
   private readonly resolved = new Set<string>();
   /** A card whose proof the core accepted: served pages' answers carry, and a second answer is "answered already". */
   private readonly answered = new Set<string>();
+  /** The window a press came from, by token, bound at the page's first "received" from the sender itself (never a page's word), for a
+   *  card minted for no window (the app's own fallback card): the press's mouse-down and the OS cover check are read for it. It is NOT
+   *  `windowId`: that one says where a card is held (a window closing folds the cards held in it), and this one never does. */
+  private readonly pressWindows = new Map<string, number>();
   /** The frame's channels: one per element of a pending card. */
   private readonly channels = new Map<string, { cardId: string; element: string; at: number; windowId?: number; tokens?: Readonly<Record<string, TokenValue>>; look?: "label" | "check" | "cross" | "open"; bound?: string; served?: boolean }>();
   /** The answers whose own `card.answer` went out and is not answered back yet: `buildAnswer` burns the channel, the
@@ -124,9 +133,12 @@ export class SealedFrames {
   /** The frame tokens whose page has reported itself visible (IOv2), for the fallback rule (§5.5: only show the
    *  fallback when no plugin has both buttons visible within 2 s). */
   private readonly visible = new Set<string>();
-  private readonly fresh = new Map<string, { seen: boolean; at: number; late?: true }>();
+  /** Each sealed page's numbered press: "received", the press's own fresh report, one answer (press-bound.ts). */
+  private readonly pressBound: PressBound;
 
-  constructor(private readonly now: () => number = Date.now) {}
+  constructor(private readonly now: () => number = Date.now) {
+    this.pressBound = new PressBound(now);
+  }
 
   /** The store takes the app's incoming cards off the core events and the re-reads. */
   fromCore(card: unknown): void {
@@ -136,6 +148,7 @@ export class SealedFrames {
       id: c.id, kind: String(c.kind ?? "tool"), ...(typeof c.change === "string" ? { change: c.change } : {}), computer: c.computer ?? null, session: c.session, bot: c.bot,
       pluginId: c.pluginId, ...(Array.isArray(c.ownedBy) ? { ownedBy: c.ownedBy.filter((x): x is string => typeof x === "string") } : {}), origin: String(c.origin ?? "user"), issuedAt: Number(c.issuedAt ?? this.now()),
       expiresAt: c.expiresAt == null ? null : Number(c.expiresAt), hash: c.hash, fields: c.fields ?? {}, options: c.options,
+      ...(Array.isArray(c.children) ? { children: c.children } : {}),
     });
   }
 
@@ -256,6 +269,18 @@ export class SealedFrames {
     return this.channels.get(token)?.cardId;
   }
 
+  /** Binds the window a token's page pressed from, once (a later call changes nothing). A token that is not a live channel binds nothing. */
+  bindPressWindow(token: string, windowId: number): void {
+    if (!this.channels.has(token) || this.pressWindows.has(token)) return;
+    if (this.pressWindows.size >= 256) this.pressWindows.delete(this.pressWindows.keys().next().value!);
+    this.pressWindows.set(token, windowId);
+  }
+
+  /** The window a press of this token comes from: the one it was minted for, else the one its page pressed from. */
+  pressWindowOf(token: string): number | undefined {
+    return this.channels.get(token)?.windowId ?? this.pressWindows.get(token);
+  }
+
   /** The window a frame token was minted for, if it was minted for one. */
   windowOf(token: string): number | undefined {
     return this.channels.get(token)?.windowId;
@@ -267,20 +292,28 @@ export class SealedFrames {
     else this.visible.delete(token);
   }
 
-  /** The report a press asked for (a new observer the page made at the press): whether the button showed whole and uncovered
-   *  right then. One per press: `takeFresh` spends it, and one older than FRESH_MAX_AGE_MS counts for nothing. */
-  noteFresh(token: string, seen: boolean, late = false): void {
-    if (this.fresh.size > 256) this.fresh.delete(this.fresh.keys().next().value!);
-    this.fresh.set(token, { seen, at: this.now(), ...(late && !seen ? { late: true } : {}) });
+  /** The page said "received" for a press (its number in its load, press-bound.ts). Only a number above the last of this token's page, in the
+   *  load the token's first press named, opens a press. */
+  notePress(token: string, press: PressRef): "ok" | "another page load" | "not newer" {
+    return this.pressBound.note(token, press);
   }
 
-  /** Spends the press's fresh report: "ok" if it said the button showed uncovered, "covered" if it said otherwise (or the
-   *  page's limit ran out), "none" if no report came with the press or it is stale. */
-  takeFresh(token: string): "ok" | "covered" | "late" | "none" {
-    const f = this.fresh.get(token);
-    this.fresh.delete(token);
-    if (f === undefined || this.now() - f.at > FRESH_MAX_AGE_MS) return "none";
-    return f.seen ? "ok" : f.late === true ? "late" : "covered";
+  /** The report a press asked for (a new observer the page made at the press): whether the button showed whole and uncovered right
+   *  then. It is the press's own (same number, after its "received"), one per press, and `takeFresh` spends it with the answer. */
+  noteFresh(token: string, press: PressRef, seen: boolean, late = false): "ok" | "no press" | "another press" | "another page load" | "second report" | "already used" {
+    return this.pressBound.report(token, press, seen, late);
+  }
+
+  /** Spends the press's fresh report for its answer: "ok" if it said the button showed uncovered, "covered" if it said otherwise (or the
+   *  page's limit ran out), "none" if the answer has no report of its own press to ride on (no press, another press or load, spent,
+   *  over the bound, no report: `noneWhy` says which). */
+  takeFresh(token: string, press: PressRef | undefined): FreshVerdict {
+    return this.pressBound.take(token, press);
+  }
+
+  /** Why the last `takeFresh` that said "none" said it. */
+  get noneWhy(): NoneWhy | undefined {
+    return this.pressBound.lastWhy;
   }
 
   /** Whether a frame's page has reported itself visible (its IOv2 verdict): what the smoke run waits for before it
@@ -293,9 +326,11 @@ export class SealedFrames {
    *  plugin has both buttons on screen and visible within 2 s). Matched to the card's own options: at least one
    *  visible button channel for an approve option, and at least one for a deny option. A plugin that places only
    *  Approve never cancels the fallback alone. With a window, only that window's frames count (which surface shows them). */
-  buttonsVisible(cardId: string, windowId?: number): boolean {
+  buttonsVisible(cardId: string, windowId?: number | ((window: number | undefined) => boolean)): boolean {
     const card = this.cards.get(cardId);
     if (card === undefined) return false;
+    // A card with boxes is drawn only on the app's own card (a part's buttons carry no ticks): never "in place" in a part, so the own card stands.
+    if ((card.children?.length ?? 0) > 0) return false;
     const approveIds = new Set(card.options.filter((o) => o.kind === "approve").map((o) => o.id));
     const denyIds = new Set(card.options.filter((o) => o.kind === "deny").map((o) => o.id));
     if (approveIds.size === 0 || denyIds.size === 0) return false;
@@ -303,13 +338,30 @@ export class SealedFrames {
     let denySeen = false;
     for (const [t, ch] of this.channels) {
       if (ch.cardId !== cardId || !ch.element.startsWith("button:")) continue;
-      if (windowId !== undefined && ch.windowId !== windowId) continue;
+      if (typeof windowId === "function" ? !windowId(ch.windowId) : windowId !== undefined && ch.windowId !== windowId) continue;
       if (!this.visible.has(t)) continue;
       const optionId = ch.element.slice("button:".length);
       if (approveIds.has(optionId)) approveSeen = true;
       if (denyIds.has(optionId)) denySeen = true;
     }
     return approveSeen && denySeen;
+  }
+
+  /** The pending cards with frames in a window, and what they said no longer holds: a closed window's frames are gone (their
+   *  marks dropped, their channels die with it: an answer carrying one is unknown); a document of the window loaded again
+   *  (`documentKey`, the `p:process:routing` its button frames are bound under) has its frames' marks cleared, so an old
+   *  document whose page never said it left (a crashed renderer, a removed frame) is not counted as still showing a button. A
+   *  reload names every card that has a channel in the window. */
+  windowGone(windowId: number, closed: boolean, documentKey?: string): string[] {
+    const held = new Set<string>();
+    for (const [t, ch] of [...this.channels]) {
+      if (ch.windowId !== windowId || !this.isPending(ch.cardId)) continue;
+      if (closed) { held.add(ch.cardId); this.visible.delete(t); this.channels.delete(t); }
+      // A reload names only the cards whose frames hang under the document that loaded again: another document's reload in the
+      // same window (a third party's frame) changes nothing of theirs.
+      else if (documentKey !== undefined && ch.bound === documentKey) { held.add(ch.cardId); this.visible.delete(t); }
+    }
+    return [...held];
   }
 
   /** Binds a channel to a frame key after the page has loaded (the fallback's own window's main frame isn't known at
@@ -353,9 +405,14 @@ export class SealedFrames {
     if (opt === undefined || (!whole && pick !== want)) return { error: "a button answers its own option" };
     if (this.answered.has(card.id)) return { error: "that card is answered already" };
     if (this.pending.has(card.id)) return { error: "that card is answering already" };
+    // The boxes: an approve is signed with exactly the ticked ids of boxes this card carries (each once), a deny with none, and a card whose
+    // boxes can't be drawn whole is never approved. A part's own button carries no ticks, so it never approves a card that has boxes.
+    if (!whole && opt.kind === "approve" && (card.children?.length ?? 0) > 0) return { error: CHILDREN_OWN_CARD_ONLY };
+    const ticks = checkTicks(card.children, opt.kind, children);
+    if (!ticks.ok) return { error: ticks.why };
     this.channels.delete(token);
     this.spent.set(card.id, [token, ch]);
-    const kids = children === undefined ? undefined : [...children];
+    const kids = ticks.ticks === undefined ? undefined : [...ticks.ticks];
     // lane HS: start
     const input = program === undefined
       ? cardAnswerSigningInput({ id: card.id, hash: card.hash, option: pick, at, children: kids })
@@ -364,6 +421,16 @@ export class SealedFrames {
     this.pending.set(card.id, pick);
     return { proof: { via: "device", device, at, signature: Buffer.from(sig).toString("base64"), ...(program !== undefined ? { program } : {}) }, card, ...(kids !== undefined ? { kids } : {}) };
     // lane HS: end
+  }
+
+  /** Whether a press of this token is a "Review in MOSS": a part's own approve button (the island's, a plugin page's) on a card that has
+   *  boxes. It answers nothing; it brings the app's own card, which draws the boxes, forward. */
+  needsReview(token: string, option?: string): boolean {
+    const ch = this.channels.get(token);
+    const card = ch === undefined ? undefined : this.cards.get(ch.cardId);
+    if (ch === undefined || card === undefined || !this.isPending(card.id) || !ch.element.startsWith("button:") || (card.children?.length ?? 0) === 0) return false;
+    const pick = option ?? ch.element.slice("button:".length);
+    return card.options.find((o) => o.id === pick)?.kind === "approve";
   }
 
   /** The core's own answer marked the card's fate: its frames' business ends either way, and the store's own pending

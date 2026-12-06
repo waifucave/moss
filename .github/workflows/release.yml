@@ -64,6 +64,13 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
+      # The macOS mount helper (native/mount/macos) is Go: exactly the version its go.mod names, never the image's.
+      - if: matrix.os == 'mac'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
         env:
@@ -82,6 +89,16 @@ jobs:
           bun scripts/release/check-artifacts.ts --os ${{ matrix.os }} --channel "$CHANNEL"
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-*.tar.gz)"
+
+      # Windows: the two native helpers import no Visual C++ / universal C runtime DLL (the same check ci.yml's installers job makes): a release
+      # fails if one comes back, since the package ships none.
+      - name: moss-link.exe and moss-conpty.exe import no C++ runtime DLL (Windows)
+        if: matrix.os == 'win'
+        shell: bash
+        run: |
+          for d in apps/desktop/out/dist/win-unpacked/resources/daemon apps/moss/out/dist/win-unpacked/resources/daemon; do
+            bun scripts/release/win-imports.ts "$d/moss-link.exe" "$d/moss-conpty.exe"
+          done
 
       # The daemon's release file answers `--version` in the environment a server's self-update gives it (the same check ci.yml's installers job makes).
       - name: The daemon's release file answers --version as its self-update runs it
@@ -144,7 +161,7 @@ jobs:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
       - name: rpmbuild, for the rpm
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends rpm
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -204,7 +221,7 @@ jobs:
           bun-version-file: .bun-version
 
       - name: apt-ftparchive and createrepo_c
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends apt-utils createrepo-c
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends apt-utils createrepo-c
 
       - name: Install dependencies
         run: bun install --frozen-lockfile

@@ -23,6 +23,7 @@ function k32(): FfiLib | null {
     GetFileInformationByHandleEx: { args: ["u64", "i32", "ptr", "u32"], returns: "i32" },
     OpenProcess: { args: ["u32", "i32", "u32"], returns: "u64" },
     QueryFullProcessImageNameW: { args: ["u64", "u32", "ptr", "ptr"], returns: "i32" },
+    GetLongPathNameW: { args: ["ptr", "ptr", "u32"], returns: "u32" },
     CloseHandle: { args: ["u64"], returns: "i32" },
     LocalFree: { args: ["u64"], returns: "u64" },
     lstrlenW: { args: ["u64"], returns: "i32" },
@@ -124,7 +125,18 @@ export interface PipeServerIdentity {
   readonly image: string;
 }
 
-function processIdentity(pid: number): Omit<PipeServerIdentity, "pid"> | null {
+/** The long form of a path's 8.3 short names (`RUNNER~1` → `runneradmin`), nothing else: it follows no junction or link (the process image's name
+ *  can come back in either spelling, `QueryFullProcessImageNameW` giving the one the process was started with). Null when it cannot be read. */
+export function longPathName(path: string): string | null {
+  const k = k32();
+  if (!k) return null;
+  const input = Buffer.from(`${path}\0`, "utf16le");
+  const out = Buffer.alloc(2 * 32768);
+  const n = k.GetLongPathNameW!(ptr(input), ptr(out), 32768) as number;
+  return n === 0 || n >= 32768 ? null : out.subarray(0, n * 2).toString("utf16le");
+}
+
+export function processIdentity(pid: number): Omit<PipeServerIdentity, "pid"> | null {
   const k = k32(), a = adv();
   if (!k || !a) return null;
   const h = BigInt(k.OpenProcess!(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) as number | bigint);

@@ -1,3 +1,4 @@
+import type { NetworkLease } from "../fence/session-network";
 import { registerHostStoragePolicyConsumer } from "./host-storage-fence";
 // P8b Task 16 — THE DRIVER TABLE: `sessionId → MossSession`, and everything a MOSS session needs
 // assembled before a `winter` child can run it.
@@ -70,7 +71,7 @@ import { renderNoCredentialHint } from "./handoff";
 import { neutralSelectionRefusal, refusalDetailCategoryFor } from "./refusal-copy";
 import { legForNewSession, sessionLegOf, type SessionLeg } from "./leg";
 import { attachWinterSession } from "./messaging";
-import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, permissionModeFor } from "./mode-options";
+import { buildMossOptions, bypassAllowedAtSpawn, childSandboxConfigFor, homeAllowsLeftOut, permissionModeFor, settingsAdditionalDirectories, shellLeftOutNote, workDirInHomeRefusal } from "./mode-options";
 import { providerFor, rowForTag, testProviderNameFor, toolsRefusedFor } from "./provider-selection";
 import { splitTag, UNSTATED_TAG, isModelTag, MOSS_TEST_PREFIX, type ModelTag } from "./model-tag";
 import { mossSessions } from "./sessions";
@@ -78,6 +79,8 @@ import { canonicalCwd, storeProjectsDir, sdkHomeFor } from "../agent/paths";
 import { linkedRouterSupportsRunHome, disposeFailedRunHome } from "./run-home-support";
 import { isRetiredCatalogTag } from "../providers/catalog-role-problems";
 import { MOSS_PEER_VERSIONS } from "./versions";
+import { hookShellPathFor } from "./hook-shell";
+import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
 import { mossSystemPromptFor } from "./system-prompt";
 import { dispatchEffortFor } from "../agent/dispatch-config";
 import { loadUserAgentDefinitions, loadProjectAgentDefinitions, mergeAgentDefinitionTiers, type LoadedAgentDefinitions } from "../agent/agent-definitions";
@@ -346,6 +349,11 @@ function noteStaleEffortOnce(model: string, effort: string): void {
 
 export interface MossLegDeps {
   home: string;
+  /** Linux: a coding session's ONE private network namespace for its shell commands' loopback (`fence/session-network.ts`, the
+   *  owner's decision of 2 December 2026): a server one command starts is reached by the next command of the session. Its launcher
+   *  goes into the session's sandbox at each open (the same namespace at every reopen), and the session's end closes it. Absent (no
+   *  bubblewrap or `nsenter`, another system, an older agent runtime): each command keeps a network namespace of its own. */
+  localNetwork?: { open(session: string, owner?: unknown): Promise<{ readonly launcher: unknown } | undefined>; close(session: string, owner?: unknown): void };
   /** M-M2: true while the update gate is closing for a restart (`update/gate.ts`): no new turn starts then. */
   updateClosing?: () => boolean;
   /** `MOSS_PROFILE` for the child (`""` on dist). */
@@ -443,6 +451,8 @@ export interface MossLegDeps {
    */
   dangerousDomainsAdded?: (cwd?: string) => string[] | undefined;
   log?: (line: string) => void;
+  /** The engine's notices (`EngineNoticeStore.add`): what the person is told outside a chat (`shellLeftOutNotice`). */
+  notice?: (n: { kind: string; text: string }) => void;
   /**
    * P8c-14 (integration round 2): lane 2's `planBridgeFor(...)` module — this file never imports
    * it, only threads a value of this shape through to both legs' `CanUseToolDeps.planBridge`
@@ -908,6 +918,10 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
 
   /** The facts every incarnation of a session needs, assembled once per driver. */
   const assemble = (sessionId: string, backendSessionId: string): MossSession => {
+    /** This driver's open in flight: its hold on the session's network namespace (`MossLegDeps.localNetwork`), taken when the namespace is opened,
+     *  claimed by the runtime process the open starts (whose exit gives it back), or given back when the open settles with no process. NOTHING else
+     *  gives one back: not an eviction, an end, `endAll` or a failed open. */
+    let openLease: NetworkLease | undefined;
     const runtime = deps.runtime!;
     const records = deps.records!;
     const checkpoints = deps.checkpoints!;
@@ -1249,6 +1263,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       if (digestModel !== undefined && selection !== undefined && digestProviderId !== undefined && digestProviderId !== selection.providerId) {
         deps.log?.(`pins.research: this session runs on ${selection.providerId} and its WebFetch digest runs on ${digestProviderId} — that provider's own credential pays for it`);
       }
+      const hookShell = hookShellPathFor({ runtime: RUNTIME_VERSION });
       const options = buildMossOptions({
         mode,
         policy: live.approvalPolicy,
@@ -1275,6 +1290,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         resume: inc.resume,
         // P8c-14 (integration round 2): lane 3's hooks facade (`hooks.ts`'s `sessionHooksFor`).
         ...(deps.hooksFor === undefined ? {} : { hooks: deps.hooksFor({ ...capSession, capabilityKeys }).moss }),
+        // Windows, from the runtime that takes it: the shell a settings file's command hooks run in is Git for Windows' bash, as the Bash tool's.
+        ...(hookShell === undefined ? {} : { hookShellPath: hookShell }),
         // P8d-8 (D30): a LIVE read at every incarnation — `runtimes.advisorModel` when the user set
         // one, else MOSS's own D30 default for this session's model family (`advisor-reviewer.ts`'s
         // `d30DefaultModel`), so `Options.advisor.model` is ALWAYS explicit rather than depending on
@@ -1352,6 +1369,12 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
       // overload reads `options.runtime.runHome` and applies it synchronously; `MossSession` disposes it
       // when the incarnation ends (or at once, if the open fails before the child iterates).
       let runHome: RunHome | undefined;
+      // A working directory inside MOSS's own folder is refused, but its scratch folders (`workDirInHomeRefusal`).
+      // Whose session: the store's id; a session this driver runs never belongs to a bot (the store has no bot for it).
+      // The directories the session was GIVEN (its stored cwd and dirs); a workdir-less session's own temp folder is its own.
+      const inHome = workDirInHomeRefusal(home, [...(primary ? [primary] : []), ...extraDirs], { id: sessionId });
+      // A typed refusal the person sees as said (`session_cwd_unavailable`, reason `in_moss_home`), not a bare start failure.
+      if (inHome !== undefined) throw new MossLegRefusal("session_cwd_unavailable", `this session can't start: ${inHome}`, "in_moss_home");
       if (deps.runHome !== undefined)
         runHome = await deps.runHome.build(
           deps.runHome.inputFor({
@@ -1364,7 +1387,49 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
         );
       try {
         // The run folder is the session's own now: its Bash reads it, and no other run's (`codeSessionHomeDenyRead`).
-        if (runHome !== undefined) options.sandbox = childSandboxConfigFor(home, cwd, extraDirs, { outputsDir: deps.outDirOf(sessionId), runDir: runHome.dir });
+        if (runHome !== undefined) {
+          const own = { outputsDir: deps.outDirOf(sessionId), runDir: runHome.dir, session: { id: sessionId } };
+          options.sandbox = childSandboxConfigFor(home, cwd, extraDirs, own);
+        }
+        // Linux: the session's one private network namespace, joined by an outer stage before each command's bubblewrap, for a
+        // coding session's shell; none made leaves the settings as they are.
+        const lease: NetworkLease | undefined = mode === "code" && options.sandbox !== undefined && deps.localNetwork !== undefined ? { claimed: false } : undefined;
+        openLease = lease;
+        const joined = lease === undefined ? undefined : await deps.localNetwork?.open(sessionId, lease);
+        if (joined !== undefined) options.sandbox = { ...options.sandbox, launcher: joined.launcher as NonNullable<NonNullable<Options["sandbox"]>["launcher"]> };
+        // The hold goes to the runtime this open starts: the SDK calls the spawn hook synchronously inside `query()` (`sdk/src/query.ts` 1239; a code
+        // session runs on the embedded Worker too, `create.ts` 13-17 and 426), and the process it returns has `exited`, which settles when the Worker has
+        // CLOSED (`runtime/src/embedded-host.ts` 190-208), never earlier (the SDK's iterator may end first: `query.ts` 1820). That exit is the only way the
+        // hold comes back, besides the open settling with no process (`MossSessionDeps.openSettled`).
+        if (joined !== undefined) {
+          const inner = options.spawnClaudeCodeProcess;
+          if (inner === undefined || lease === undefined) throw new Error("the session's runtime has no spawn hook to hold its network namespace for");
+          options.spawnClaudeCodeProcess = (o) => {
+            const proc = inner(o);
+            lease.claimed = true;
+            const give = (): void => deps.localNetwork?.close(sessionId, lease);
+            void proc.exited.then(give, give);
+            return proc;
+          };
+          deps.runtime?.codeExecution?.carryEmbeddedTrust(inner, options.spawnClaudeCodeProcess);   // the early protected-storage refusal still sees it
+        }
+        // On a bubblewrap that binds by path, with the MOSS home in a write root, the runtime leaves the session's own
+        // folders out of its shell (agent runtime 0.0.97, `homeAllowsLeftOut`). The write roots are its working
+        // directories AND the settings tiers' `additionalDirectories` (the run folder's settings: one that holds the
+        // home is kept there). Said in the daemon's log, to the model once in its standing instructions, and to the person
+        // in an engine notice (`shellLeftOutNote`).
+        const settingsDirs = settingsAdditionalDirectories(runHome?.effectiveSettings);
+        const ownForNote = { outputsDir: deps.outDirOf(sessionId), ...(runHome === undefined ? {} : { runDir: runHome.dir }), session: { id: sessionId } };
+        const left = homeAllowsLeftOut(home, cwd, extraDirs, ownForNote, undefined, settingsDirs);
+        const leftOutNote = shellLeftOutNote(left, deps.outDirOf(sessionId));
+        if (leftOutNote !== undefined) {
+          log(`session ${sessionId}: its Bash can't read ${left.join(", ")} on this computer: its bubblewrap lacks the 2024 security update, --bind-fd (an allowed folder is bound by path), and a write root contains MOSS's own folder, where a command could swap one before the mount`);
+          deps.notice?.(leftOutNote.notice);
+          // Every session this driver builds passes its system prompt as a string (`mossSystemPromptFor`), or none (a
+          // harness without an assembler). A shape this can't append to is said, never dropped silently.
+          if (typeof options.systemPrompt === "string") options.systemPrompt = `${options.systemPrompt}\n\n${leftOutNote.model}`;
+          else log(`session ${sessionId}: the note on what its shell can't use was not added to its instructions (its system prompt is ${options.systemPrompt === undefined ? "absent" : "not a string"})`);
+        }
         // Native Code keeps its canonical SDK settings/permissions/hooks. A Cowork storage
         // registration is never authority to add an outer floor or host process broker.
         return runHome === undefined ? options : withRunHome(options, runHome);
@@ -1476,6 +1541,8 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
     const session = startMossSession({
       sessionId, backendSessionId, mode, runtime,
       options: optionsFor,
+      // An open that settled with no runtime process gives back the hold it took for one (`openLease`); one that started a runtime left it to the runtime's exit.
+      openSettled: () => { const l = openLease; openLease = undefined; if (l !== undefined && !l.claimed) deps.localNetwork?.close(sessionId, l); },
       beforeTurn,
       ...(deps.updateClosing ? { updateClosing: deps.updateClosing } : {}),
       spawnRefusal: () => (shuttingDown ? shutdownRefusal() : undefined),
@@ -1827,7 +1894,7 @@ export function createMossSessionDrivers(deps: MossLegDeps): MossSessionDrivers 
     },
     list: () => [...drivers.values()],
     async endAll() {
-      await Promise.all([...drivers.entries()].map(([sessionId, s]) => s.end().catch(() => {}).finally(() => clearSession(sessionId))));
+      await Promise.all([...drivers.entries()].map(([sessionId, s]) => s.end().catch(() => {}).finally(() => { clearSession(sessionId); })));
     },
     beginShutdown() {
       unregisterStoragePolicyConsumer();

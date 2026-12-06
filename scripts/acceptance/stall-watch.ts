@@ -15,7 +15,7 @@
 import { execFile, spawnSync } from "node:child_process";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadavg } from "node:os";
+import { cpus, loadavg } from "node:os";
 
 export const diagnosing = (): boolean => process.env.GITHUB_ACTIONS === "true" || process.env.MOSS_ACCEPT_DIAGNOSE === "1";
 
@@ -208,4 +208,37 @@ export function watchPingLines(o: { logs: string; apps(): { name: string; pid: n
   }, 500);
   timer.unref?.();
   return () => clearInterval(timer);
+}
+
+/** How busy the CPUs were over `windowMs` right now, 0 to 1 (the share of CPU time not idle, from `os.cpus()` twice). Not the load average:
+ *  that is a one-minute decay and reads 60 for minutes after a build that has long ended (every macOS job of run 46660209081 waited the whole
+ *  240 s at "load 65" and started the rows at 8 to 15). */
+export async function cpuBusy(windowMs = 1_000): Promise<number> {
+  const total = (): { idle: number; all: number } => cpus().reduce((a, c) => ({ idle: a.idle + c.times.idle, all: a.all + c.times.user + c.times.nice + c.times.sys + c.times.idle + c.times.irq }), { idle: 0, all: 0 });
+  const a = total();
+  await new Promise<void>((r) => setTimeout(r, windowMs));
+  const b = total();
+  const all = b.all - a.all;
+  return all <= 0 ? 0 : Math.max(0, Math.min(1, 1 - (b.idle - a.idle) / all));
+}
+
+/** Before the first row: wait until the machine is quiet (the CPUs under half busy over a second, three times running), at most `maxMs`
+ *  (`MOSS_ACCEPT_SETTLE_MS`, default 120 s), and say how long it waited and where the rows start. Never fails: a machine that stays busy is
+ *  run on, with the wait on record (row 70 once failed on a start at load 71 with 3 CPUs). Seams: `busy`, `sleep`, `now`, `load`. */
+export async function settleLoad(say: (line: string) => void, o: { maxMs?: number; busy?: () => Promise<number>; load?: () => number; sleep?: (ms: number) => Promise<void>; now?: () => number } = {}): Promise<{ waitedMs: number; busy: number }> {
+  const envMs = Number(process.env.MOSS_ACCEPT_SETTLE_MS);
+  const maxMs = o.maxMs ?? (Number.isFinite(envMs) && envMs >= 0 && process.env.MOSS_ACCEPT_SETTLE_MS !== undefined ? envMs : 120_000);
+  const busy = o.busy ?? (() => cpuBusy()), load = o.load ?? (() => loadavg()[0]!), now = o.now ?? Date.now;
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const start = now();
+  let current = await busy(), quiet = current < 0.5 ? 1 : 0, said = false;
+  while (quiet < 3 && now() - start < maxMs) {
+    if (!said) { said = true; say(`the CPUs are ${(current * 100).toFixed(0)}% busy (load ${load().toFixed(1)}): waiting up to ${Math.round(maxMs / 1000)} s before the first row`); }
+    await sleep(2_000);
+    current = await busy();
+    quiet = current < 0.5 ? quiet + 1 : 0;
+  }
+  const waitedMs = now() - start;
+  say(`the rows start after ${(waitedMs / 1000).toFixed(0)} s of waiting, the CPUs ${(current * 100).toFixed(0)}% busy, load ${load().toFixed(1)}${quiet < 3 && current >= 0.5 ? ": still busy, run on" : ""}`);
+  return { waitedMs, busy: current };
 }

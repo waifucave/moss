@@ -40,6 +40,7 @@ electronFuses:
 # The daemon, moss-core, in the app's resources/daemon/, where E-M1's app starts it, and its link sidecar,
 # moss-link (native/link), beside it, where the daemon starts that, and the binaries that run code not the core's own
 # (scripts/bundled-binaries.ts): moss-plugin-bun, plain Bun for plugins, and on macOS lane A's moss-process-holder.
+# On Linux also moss-mount (native/mount), the cross-computer mount launcher, at the one path its AppArmor entry names.
 # scripts/build-packages.ts and scripts/release/build.ts stage them in out/daemon first. A plain `bun run dist` has
 # none, and packages the app alone.
 extraResources:
@@ -50,9 +51,16 @@ extraResources:
       - moss-core.exe
       - moss-link
       - moss-link.exe
+      - moss-conpty.exe
+      - srt-win.exe
       - moss-plugin-bun
       - moss-plugin-bun.exe
       - moss-process-holder
+      - moss-mount
+      # Windows: the cross-computer mount helper, and WinFsp's own installer, unmodified (sandbox setup installs it;
+      # scripts/release/winfsp-msi.ts).
+      - moss-mount.exe
+      - winfsp-2.2.26323.msi
   # The bundled plugins (the registry's `bundledDirs`, packages/core/src/registry): the repository's plugins/ as the
   # app's read-only resources/plugins, each subfolder one top-level plugin (`moss`, `alpha`). Only TRACKED files:
   # the release scripts stage `git ls-files plugins` in out/plugins first (scripts/release/bundled-plugins.ts), so
@@ -142,6 +150,17 @@ linux:
 # `@waifucave/` scope puts a folder in the path (the first packages run failed on it).
 deb:
   packageName: moss-code
+  # What the packages do to bubblewrap's AppArmor policy (packaging/linux/after-install.sh), said in the package's own description.
+  description: &bwrap-note |
+    On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create
+    the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may
+    set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this
+    computer, and it is removed when the last MOSS package is removed. It is not installed where another profile for bubblewrap
+    already exists.
+  # dpkg runs the postinst again, as `triggered`, whenever a file lands in /etc/apparmor.d: it removes our profile when another one
+  # for bubblewrap appears (a release upgrade brings Ubuntu's own), so two never attach to one path.
+  fpm:
+    - --deb-interest-noawait=/etc/apparmor.d
   artifactName: moss-code_${version}_${arch}.${ext}
   # GNOME without the AppIndicator extension shows no tray, so the launcher entry carries Quit (spec §4): the app's
   # own executable with --quit (E-M1's app quits the pair). `moss` on the PATH is the daemon's command line.
@@ -172,6 +191,7 @@ deb:
     - gnome-keyring
 rpm:
   packageName: moss-code
+  description: *bwrap-note
   # Both apps ship the same Electron and engine binaries, so their build-id links (/usr/lib/.build-id/..) would collide when
   # both rpms are installed; no links, no conflict.
   fpm:

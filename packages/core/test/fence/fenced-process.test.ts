@@ -5,6 +5,7 @@ import { dirname, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { fenceContextFor, policyAllows } from "../../src/contracts/fence";
 import { MossFence } from "../../src/fence/fence";
+import { probeSandboxMode } from "../../src/fence/linux-supervisor";
 import { CONFIG_READ_CAP, WATCH_REPO_BUDGET, fencedSpawner, includeTargets, reposUnder, mkdirNoLinks, ownRepoHooks, repoConfigFiles, revertPlantedGitKeys, writeLocked } from "../../src/fence/fenced-process";
 import { bwrapArgs, bwrapPlan, heldFolderNote } from "../../src/fence/linux-bwrap";
 import { unixSocketFilter } from "../../src/fence/seccomp";
@@ -548,7 +549,7 @@ describe("the Linux sandbox's mounts, as arguments", () => {
     expect(s).toContain("--bind /h/dotfiles/notes.md /h/dotfiles/notes.md");
     expect(s).toContain("--bind /h/dotfiles/sub /h/dotfiles/sub");
     expect(s).not.toContain("--bind /h/dotfiles/gitconfig");
-    expect(plan.held).toContainEqual({ folder: "/h/dotfiles", because: "/h/dotfiles/gitconfig" });
+    expect(plan.held).toContainEqual({ folder: "/h/dotfiles", because: "/h/dotfiles/gitconfig", link: true });
   });
 
   test("the folders above a held link are mount points: a deep ~/a/b/c/gitconfig can't have ~/a/b renamed (#392's review)", () => {
@@ -922,13 +923,13 @@ describe("a folder held for a fenced file that isn't there yet (accepted for now
 });
 
 describe("the Linux seccomp filter", () => {
-  test("ten instructions: the architecture, x32 numbers, io_uring_setup, socket(AF_UNIX) refused; anything else allowed", () => {
+  test("the architecture, x32 numbers, io_uring_setup, socket(AF_UNIX) and a datagram socketpair(AF_UNIX) refused; anything else allowed", () => {
     const f = unixSocketFilter("x64")!;
-    expect(f.length).toBe(10 * 8);
+    expect(f.length).toBe(18 * 8);
     expect(f.readUInt32LE(1 * 8 + 4)).toBe(0xc000003e);
     expect(f.readUInt32LE(5 * 8 + 4)).toBe(41);
     expect(unixSocketFilter("arm64")!.readUInt32LE(5 * 8 + 4)).toBe(198);
-    expect(f.readUInt32LE(9 * 8 + 4)).toBe(0x00050001); // EPERM
+    expect(f.readUInt32LE(17 * 8 + 4)).toBe(0x00050001); // EPERM
     expect([f.readUInt16LE(3 * 8), f.readUInt32LE(3 * 8 + 4)]).toEqual([0x35, 0x40000000]); // JGE x32
     expect(unixSocketFilter("ia32")).toBeNull();
   });
@@ -1016,8 +1017,10 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a command under the fence, on the
       for (const f of [".bashrc", ".bash_profile", ".zshrc", ".zprofile", ".bash_logout", ".pam_environment", ".xprofile"]) {
         expect(ok(await w.run(`echo x > '${join(w.home, f)}'`))).toBe(false);
       }
-      expect(existsSync(join(w.home, ".bashrc"))).toBe(true); // pre-created empty at setup (ruling 2)
-      expect(readFileSync(join(w.home, ".bashrc"), "utf8")).toBe(""); // and the plant didn't land
+      if (probeSandboxMode().mode === "placeholders") {
+        expect(existsSync(join(w.home, ".bashrc"))).toBe(true); // the older mode pre-creates it empty at setup (ruling 2)
+        expect(readFileSync(join(w.home, ".bashrc"), "utf8")).toBe(""); // and the plant didn't land
+      } else expect(existsSync(join(w.home, ".bashrc"))).toBe(false); // mq-18: nothing is made; the supervisor refused every plant
       for (const d of [join(w.home, "bin"), join(w.home, ".local", "bin"), join(w.home, ".ssh")] ) {
         mkdirSync(d, { recursive: true });
         expect(ok(await w.run(`echo x > '${join(d, d.endsWith(".ssh") ? "config" : "evil")}'`))).toBe(false);
@@ -1155,6 +1158,7 @@ describe.skipIf(!mac && !linuxBwrap)(`${here}: a command under the fence, on the
 
   test("a read-only bound login file cannot be renamed away (EBUSY), and openat2 is performed", async () => {
     if (here !== "linux" || process.arch !== "x64") return; // the Linux supervisor's answers
+    if (probeSandboxMode().mode !== "placeholders") return; // names mode binds nothing: there is no pre-made .bashrc to be busy (HELD-SUPERVISED covers the refusal)
     const w = world();
     const own = { caller: botCaller("luna", "s1") };
     // The setup pre-creates .bashrc empty and binds it read-only. A performed rename must report EBUSY —
@@ -1364,7 +1368,11 @@ const agent = (bot: string): Caller => ({ kind: "session", sessionId: "a1", sess
     if (!spawner.available) return;
     expect(out(await run('mkdir -p "$HOME/.config/gh" && echo made'))).toBe("made\n");
     expect(existsSync(join(home, ".config", "gh"))).toBe(true);
-    expect(out(await run('mv "$HOME/.config" "$HOME/.config.away" && echo moved'))).toBe("");
-    expect(existsSync(join(home, ".config.away"))).toBe(false);
+    // The older mode binds the folders above a held name as mount points, so they can't be renamed; names mode (mq-18) holds names, not folders: ~/.config may move, and nothing
+    // held is made through the move (HELD-SUPERVISED).
+    if (probeSandboxMode().mode === "placeholders") {
+      expect(out(await run('mv "$HOME/.config" "$HOME/.config.away" && echo moved'))).toBe("");
+      expect(existsSync(join(home, ".config.away"))).toBe(false);
+    }
   }, 120_000);
 });

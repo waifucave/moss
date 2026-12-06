@@ -1,7 +1,7 @@
 // The acceptance fake's documented rules (`requestRefusal`): what the real API refuses with a 400 is refused, what its
 // docs accept is accepted. Each case names the rule in fake-anthropic.ts it exercises.
 import { describe, expect, test } from "bun:test";
-import { netCommand, netCommandCall, newestDirective, requestRefusal, startFakeAnthropic, withoutNotifications } from "./fake-anthropic";
+import { netCommand, netCommandCall, newestDirective, repeatsExpanded, requestRefusal, startFakeAnthropic, withoutNotifications } from "./fake-anthropic";
 
 const BETA = "mid-conversation-output-config-2026-07-01";
 const effort = { role: "system", content: [], output_config: { effort: "high" } };
@@ -117,6 +117,17 @@ describe("what the fake acts on: the newest directive in the user text", () => {
         ] }),
       });
       expect(JSON.stringify(await cutOff.json())).toContain('"tool_use"');
+      // A message folded into a running turn (a push the child took in at its next request): the result of the tool just run, then the
+      // person's call line. The message is what the request asks, as a real model reads it: a call is made, the result is not answered back.
+      const folded = await fetch(`${fake.url}/v1/messages`, {
+        method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" },
+        body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 10, tools: [{ name: "mcp__echo__Echo", input_schema: { type: "object" } }], messages: [
+          { role: "user", content: [{ type: "text", text: "ACCEPTANCE-HOLDTOOL-AB12CD keep going" }] },
+          { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "mcp__echo__Echo", input: { text: "acceptance-hold" } }] },
+          { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "ok" }, { type: "text", text: 'ACCEPTANCE-CALL Echo {"text":"folded in"}' }] },
+        ] }),
+      });
+      expect(JSON.stringify(await folded.json())).toContain('"tool_use"');
       // Any other text after a result is the runtime's own: still a continuation.
       const note = await fetch(`${fake.url}/v1/messages`, {
         method: "POST", headers: { "x-api-key": "dummy-key", "content-type": "application/json" },
@@ -145,7 +156,7 @@ describe("what the fake acts on: the newest directive in the user text", () => {
       expect(fake.requests.at(-1)!.answered).toBe("text");
       const abort = new AbortController();
       const held = send("ACCEPTANCE-SLOW-AB12CD keep going", abort.signal).catch(() => undefined);
-      for (let i = 0; i < 50 && fake.requests.length < 6; i++) await Bun.sleep(20);
+      for (let i = 0; i < 50 && fake.requests.length < 7; i++) await Bun.sleep(20);
       expect(fake.requests.at(-1)!.answered).toBe("slow");
       abort.abort();
       await held;
@@ -218,5 +229,13 @@ describe("a folded background-agent report", () => {
     expect(withoutNotifications("ACCEPTANCE-TAG-AB12 hello")).toBe("ACCEPTANCE-TAG-AB12 hello");
     expect(withoutNotifications("x <task-notification agent=\"a\">ACCEPTANCE-REPLY y")).toBe("x ");
     expect(withoutNotifications("Loaded <system-reminder>The user sent a new message: ACCEPTANCE-CHILD</system-reminder> ok")).toBe("Loaded  ok");
+  });
+});
+
+describe("a round's repeated input (ACCEPTANCE-REPEAT)", () => {
+  test("a top-level string is expanded; anything else is left as it is", () => {
+    expect(repeatsExpanded({ file_path: "a", content: "ACCEPTANCE-REPEAT:5:x" })).toEqual({ file_path: "a", content: "xxxxx" });
+    expect(repeatsExpanded({ content: "ACCEPTANCE-REPEAT:5:xy", n: 3 })).toEqual({ content: "ACCEPTANCE-REPEAT:5:xy", n: 3 });
+    expect(repeatsExpanded({ content: `ACCEPTANCE-REPEAT:${32 * 1024 * 1024 + 1}:x` }).content).toBe(`ACCEPTANCE-REPEAT:${32 * 1024 * 1024 + 1}:x`);
   });
 });

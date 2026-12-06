@@ -106,6 +106,8 @@ export const PluginSummary = z.object({
   labels: z.array(utf16(40)).max(40).optional(),
   /** A development folder (§5.6), on this computer only. */
   dev: z.boolean(),
+  /** Its removal stopped part-way (the "removing" mark is kept for this install): it is switched off, and removing it again finishes the job. */
+  partlyRemoved: z.literal(true).optional(),
   /** A plugin with a bot and parts beside it (§5.5, the owner's rule of November 14): their own switch (`plugin.setEnabled`
    *  with `part: "app"`), and what they are (a `ui` entry's spot, else its point: `island.tab`, `mcpServers`, `skills`). */
   parts: z.object({ app: z.object({ enabled: z.boolean(), has: z.array(utf16(256)).max(64), /** The bot's name (its `en` text), for the switch's words. */ bot: utf16(200).optional() }) }).optional(),
@@ -544,8 +546,12 @@ export const PLUGINS_METHODS = {
   }),
   pluginAuthList: defineMethod({
     name: "plugin.auth.list", owner: "A", roles: ["app", "cli"],
-    params: IdParams, result: z.object({ auth: z.array(PluginAuthView).max(32) }),
-    doc: "A plugin's sign-ins and their state, for Settings and the welcome guide (§3.3, §5.1).",
+    params: IdParams, result: z.object({
+      auth: z.array(PluginAuthView).max(32),
+      /** A plugin that serves a local server (2026-11-24): whether it answers now, and how many models it lists. */
+      local: z.object({ running: z.boolean(), models: z.number().int().nonnegative().max(100_000) }).optional(),
+    }),
+    doc: "A plugin's sign-ins and their state, and for a local server whether it is running, for Settings and the welcome guide (§3.3, §5.1).",
   }),
   pluginAuthSignIn: defineMethod({
     name: "plugin.auth.signIn", owner: "A", roles: ["app", "cli"], userOnly: true,

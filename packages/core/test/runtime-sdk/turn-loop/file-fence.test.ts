@@ -10,6 +10,7 @@ import { MossFence } from "../../../src/fence/fence";
 import { botPaths } from "../../../src/bots/paths";
 import { botFileFence } from "../../../src/runtime-sdk/turn-loop/driver";
 import * as fenceContract from "../../../src/contracts/fence";
+import { NETWORK_DRIVE_SAID } from "../../../src/agents/memory";
 import { BOT_KEY_PATHS, fenceSearchOutput, fileToolFenceRefusal } from "../../../src/runtime-sdk/turn-loop/file-fence";
 import type { BotSessionContext } from "../../../src/bots/service";
 
@@ -128,7 +129,10 @@ describe("a search's hits through a link out of the bot's folders are dropped (f
   test("Glob: a link to a file in run/ and a path through a link to run/ are dropped; the bot's own file stays", () => {
     const { scratch, fence } = linked();
     const out = [join(scratch, "notes.txt"), join(scratch, "tok"), join(scratch, "rundir", "app.token"), "", "[Truncated to 100 of 103 total matches]"].join("\n");
-    expect(fenceSearchOutput("Glob", out, fence, scratch)).toBe([join(scratch, "notes.txt"), "", "[Truncated to 100 of 103 total matches]"].join("\n"));
+    // The runtime's total counts the dropped hits too: once one is dropped the note says only that there are more.
+    expect(fenceSearchOutput("Glob", out, fence, scratch)).toBe([join(scratch, "notes.txt"), "", "[Truncated: there are more matches than are shown. Narrow the pattern or path for a smaller result.]"].join("\n"));
+    // With nothing dropped the result is the runtime's own.
+    expect(fenceSearchOutput("Glob", [join(scratch, "notes.txt"), "", "[Truncated to 100 of 103 total matches]"].join("\n"), fence, scratch)).toBeUndefined();
     expect(fenceSearchOutput("Glob", join(scratch, "notes.txt"), fence, scratch)).toBeUndefined();
   });
 
@@ -156,11 +160,13 @@ describe("a search's hits through a link out of the bot's folders are dropped (f
     expect(JSON.parse(content).content).toEqual([{ file: own, text: "mine" }]);
     const files = JSON.parse(fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [own, 3, null] }), fence, scratch)!);
     expect(files.files).toEqual([own]);
-    // A list of skipped names (a later runtime's shape) is filtered; the 0.0.75 runtime's count names nothing.
+    // A list of skipped names (a later runtime's shape) is filtered; the 0.0.75 runtime's count is left out once a hit is dropped (it may count a file in a dropped place), and kept when none is.
     const listed = JSON.parse(fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [own], skippedOversized: [tok, own] }), fence, scratch)!);
     expect(listed.skippedOversized).toEqual([own]);
     const counted = fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [own, tok], skippedOversized: 2 }), fence, scratch)!;
-    expect(JSON.parse(counted)).toMatchObject({ files: [own], skippedOversized: 2 });
+    expect(JSON.parse(counted)).toMatchObject({ files: [own] });
+    expect(JSON.parse(counted)).not.toHaveProperty("skippedOversized");
+    expect(fenceSearchOutput("Grep", JSON.stringify({ mode: "files_with_matches", files: [own], skippedOversized: 2 }), fence, scratch)).toBeUndefined();
   });
 
   test("a hit the fence refuses is dropped too, and other tools' output is left alone", () => {
@@ -168,5 +174,18 @@ describe("a search's hits through a link out of the bot's folders are dropped (f
     const fence = { check: (op: { path: string }) => ({ allowed: !op.path.includes("notes") }) as never, home };
     expect(fenceSearchOutput("Glob", join(scratch, "notes.txt"), fence, scratch)).toBe("");
     expect(fenceSearchOutput("Read", "SECRET", fence, scratch)).toBeUndefined();
+  });
+
+  test("a path on a network drive (a share, \\\\?\\UNC\\) is refused on Windows with one sentence that says so; a device path keeps its own", () => {
+    const { home, paths } = setup();
+    const fence = { check: () => ({ allowed: true }) as never, home, os: "windows" as const };
+    for (const file of ["\\\\server\\share\\x.txt", "\\\\?\\UNC\\server\\share\\x.txt"]) {
+      for (const [tool, input] of [["Write", { file_path: file, content: "x" }], ["Edit", { file_path: file, old_string: "a", new_string: "b" }], ["Read", { file_path: file }]] as const) {
+        const said = fileToolFenceRefusal(tool, input, fence, paths.scratch);
+        expect(said, `${tool} ${file}`).toContain(NETWORK_DRIVE_SAID);
+        expect(said).not.toContain("device path");
+      }
+    }
+    expect(fileToolFenceRefusal("Write", { file_path: "\\\\?\\Volume{00000000-0000-0000-0000-000000000000}\\x.txt", content: "x" }, fence, paths.scratch)).toContain("is a device path");
   });
 });

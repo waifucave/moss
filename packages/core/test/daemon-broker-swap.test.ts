@@ -87,7 +87,7 @@ async function cardsReachTheApp(publicTime: { sample(): Promise<{ offsetMs: numb
   const node = daemon.mossParts.node()!;
   const broker = daemon.mossParts.broker()!;
   const { terminalId } = await node.terminals.open({ computer: "Studio", cwd: "home/Studio/project1", cols: 80, rows: 24 });
-  const pasted = node.terminals.write(terminalId, "echo one\necho two\n", { paste: true }).catch((e: Error) => e);
+  const pasted = node.terminals.write(terminalId, "echo one\necho two\n", { paste: true, as: { kind: "user", client: "app" } as const }).catch((e: Error) => e);
   for (let i = 0; i < 300 && eventsOf(app.notes, "card_requested").length === 0; i++) await Bun.sleep(10);
   const requested = eventsOf(app.notes, "card_requested");
   expect(requested).toHaveLength(1);

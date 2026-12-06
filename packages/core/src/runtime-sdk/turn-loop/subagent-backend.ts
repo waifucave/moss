@@ -28,7 +28,9 @@ import type {
 import { AGENT_CANCEL_WAIT_MS, UNCLASSIFIED_TOOL_KIND } from "../../contracts/agent-backend";
 import type { AgentPauseGate } from "../../agents/manager";
 import { embeddedSessionOptions, fillProvider, type EmbeddedSessionDeps } from "./embedded-session";
+import { readRulesBlock } from "./prompt";
 import { mergedHooks } from "./hook-merge";
+import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import type { HookSession, HookSource } from "./hooks";
 import { botSandbox, isUnknownTask } from "./driver";
 import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, runLaterFileRefusal } from "../../approvals/bot-check";
@@ -188,6 +190,9 @@ class InProcessSession implements AgentSession {
   #query: Query | undefined;
   #queue: HostPromptQueue | undefined;
   #abort = new AbortController();
+  /** Which launch of the runtime this is (a reopen for a changed rule makes a new one), and the read rules it holds. */
+  #gen = 0;
+  #rulesSignature: string | undefined;
   #permission: ((ask: AgentPermissionAsk) => Promise<AgentPermissionAnswer>) | undefined;
   readonly #listeners = new Set<(e: AgentEvent) => void>();
   #progressAt = Date.now();
@@ -402,6 +407,13 @@ class InProcessSession implements AgentSession {
     if (spec.reattach !== undefined) {
       try { await mossSessions(deps.home).getSessionInfo(spec.reattach.agentSessionId); resume = true; } catch { resume = false; }
     }
+    await this.#launch(resume ? spec.reattach!.agentSessionId : undefined);
+  }
+
+  /** Starts the runtime: fresh, or resuming `resumeId`. A reopen (the person's read rules changed) is this again, resuming. */
+  async #launch(resumeId: string | undefined): Promise<void> {
+    const { spec, deps } = this;
+    const resume = resumeId !== undefined;
     const model = spec.model ?? deps.defaultModel();
     // No model asked for and no default model (a fresh home before a provider is added): refused with the plain sentence.
     if (model === "") throw new ContractError("refused", noDefaultModelReason());
@@ -409,10 +421,14 @@ class InProcessSession implements AgentSession {
     const privateFolders = [...(deps.privateFoldersFor?.(spec) ?? [])].map((p) => p.replace(/\/+$/, "")).filter((p) => p !== "");
     const queue = createHostPromptQueue();
     const fence = spec.fence;
-    const base = embeddedSessionOptions(deps, { model, ...(spec.effort === undefined ? {} : { effort: spec.effort }), cwd: spec.root });
+    // The person's read rules, read once for this open: the runtime holds them (its managed tier, in `base`) and the prompt says so.
+    const person = deps.readRules?.();
+    this.#rulesSignature = person?.signature;
+    const base = embeddedSessionOptions({ ...deps, readRules: () => person }, { model, ...(spec.effort === undefined ? {} : { effort: spec.effort }), cwd: spec.root });
+    const rulesBlock = person === undefined ? "" : person.unreadable !== undefined ? `\n\n${readRulesBlock(true)}` : person.held.length === 0 ? "" : `\n\n${readRulesBlock()}`;
     const options: Options = {
       ...base,
-      systemPrompt: spec.instructions === undefined || spec.instructions.trim() === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`,
+      systemPrompt: `${spec.instructions === undefined || spec.instructions.trim() === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`}${rulesBlock}`,
       tools: [...SUBAGENT_TOOLS],
       // Lane K's bridge: in process when the manager hands one (`inProcessBridge`, for a backend that says `inProcess`:
       // a session with no pid can't pass the stdio bridge's pid binding), else the stdio server.
@@ -420,7 +436,8 @@ class InProcessSession implements AgentSession {
       canUseTool: this.#canUseTool,
       // The pause hooks first, the base's kept but never allowing (a hook the seam adds later is never dropped), and the
       // pause again last, behind any hook the runtime ranks first (hook-merge.ts).
-      hooks: mergedHooks(base.hooks, this.#hooks, { last: { PreToolUse: [this.#pauseBefore()] } }),
+      // The person's read rules in front of its file tools (fence/person-hook.ts), first and again last, so the runtime's own matcher is never the only check.
+      hooks: mergedHooks(base.hooks, { ...this.#hooks, PostToolUse: [...personSearchHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), deps.home, spec.root), ...(this.#hooks.PostToolUse ?? [])], PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? [])] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), this.#pauseBefore()] } }),
       permissionMode: "default",
       abortController: this.#abort,
       // An empty allow list is the runtime's "anywhere": the fence always names at least the root.
@@ -429,25 +446,30 @@ class InProcessSession implements AgentSession {
       sandbox: botSandbox(spec.bot !== undefined ? botChildSandboxOf(spec, deps.botChild, privateFolders) : {
         filesystem: { allowWrite: fence.allowWrite.length > 0 ? [...fence.allowWrite] : [spec.root], denyWrite: [...fence.denyWrite, ...privateFolders], denyRead: [...fence.denyRead, ...privateFolders] },
       }),
+      // Agent runtime 0.0.95: the host's own sandbox.
+      sandboxFromHost: true,
       // The runtime's own notifications, folded ones included, framed as a bot's are (agent SDK 0.0.71).
       notificationPreamble: TASK_NOTIFICATION_FRAME,
       // The file tools too: `//` anchors a rule at the filesystem root (mode-options.ts).
       ...(privateFolders.length === 0 ? {} : { permissions: { deny: privateFolders.flatMap((p) => ["Read", "Edit", "Write", "Glob", "Grep"].flatMap((t) => [`${t}(/${p})`, `${t}(/${p}/**)`])) } }),
-      ...(resume ? { resume: spec.reattach!.agentSessionId } : { sessionId: this.agentSessionId }),
+      ...(resume ? { resume: resumeId } : { sessionId: this.agentSessionId }),
     };
     await fillProvider(deps, options);
     this.#queue = queue;
+    const gen = ++this.#gen;
     this.#query = (deps.query ?? sdkQuery)({ prompt: queue, options });
-    this.#pump = this.#run(this.#query);
+    this.#pump = this.#run(this.#query, gen);
     this.#state = "ready";
   }
 
-  async #run(q: Query): Promise<void> {
+  async #run(q: Query, gen: number): Promise<void> {
     try {
-      for await (const raw of q) this.#accept(raw as Record<string, unknown>);
+      for await (const raw of q) { if (gen === this.#gen) this.#accept(raw as Record<string, unknown>); }
     } catch (err) {
-      this.deps.log?.(`in-process agent ${this.agentSessionId}: the runtime ended: ${err instanceof Error ? err.message : String(err)}`);
+      if (gen === this.#gen) this.deps.log?.(`in-process agent ${this.agentSessionId}: the runtime ended: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
+      // A runtime a reopen replaced ends without touching the session's state.
+      if (gen !== this.#gen) return;
       const t = this.#turn;
       this.#turn = undefined;
       t?.resolve({ stopReason: this.#state === "cancelling" ? "cancelled" : "error", text: t.text, usage: t.usage });
@@ -556,6 +578,31 @@ class InProcessSession implements AgentSession {
   prompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
     if (this.#queue === undefined || this.#queue.closed || this.#state === "stopped" || this.#state === "failed") return Promise.resolve({ stopReason: "error", text: "the agent has stopped" });
     if (this.#turn !== undefined) return Promise.resolve({ stopReason: "error", text: "a turn is running" });
+    // The person's read rules changed since this runtime started: it holds the rules it started with, so it is started
+    // again (resuming this session) before this turn, which is the next one after the change.
+    const now = this.deps.readRules?.()?.signature;
+    if (now !== this.#rulesSignature) return this.#reopenThenPrompt(input);
+    return this.#send(input);
+  }
+
+  async #reopenThenPrompt(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
+    this.#state = "prompting";
+    try {
+      const old = this.#pump;
+      const oldQueue = this.#queue;
+      ++this.#gen; // the old runtime's end is no longer this session's
+      if (oldQueue !== undefined && !oldQueue.closed) oldQueue.close();
+      await Promise.race([old ?? Promise.resolve(), new Promise<void>((r) => setTimeout(r, AGENT_CANCEL_WAIT_MS))]);
+      await this.#launch(this.agentSessionId);
+    } catch (err) {
+      this.deps.log?.(`in-process agent ${this.agentSessionId}: starting again for the person's changed read rules failed: ${err instanceof Error ? err.message : String(err)}`);
+      this.#state = "failed";
+      return { stopReason: "error", text: "the agent could not start again for the person's changed read rules" };
+    }
+    return this.#send(input);
+  }
+
+  #send(input: { text: string; images?: { mimeType: string; data: string }[] }): Promise<AgentTurnEnd> {
     this.#state = "prompting";
     return new Promise<AgentTurnEnd>((resolve) => {
       this.#turn = { resolve, text: "", usage: { inputTokens: 0, outputTokens: 0 } };

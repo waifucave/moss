@@ -63,3 +63,53 @@ export function ownerOnlyProblem(path: string, userSid: string): string | null {
   const sddl = sddlOf(path);
   return sddl === null ? "its access list could not be read" : ownerOnlyProblemOfSddl(sddl, userSid);
 }
+
+/** A local account or group's SID as a string, from its name (`LookupAccountNameW`; no child process); null when it can't be found or read. */
+export function sidOfAccountName(name: string, o: { localGroup?: boolean } = {}): string | null {
+  if (process.platform !== "win32") return null;
+  const lk = ffiLib("win-acl-lookup", "advapi32.dll", {
+    LookupAccountNameW: { args: ["ptr", "ptr", "ptr", "ptr", "ptr", "ptr", "ptr"], returns: "i32" },
+    ConvertSidToStringSidW: { args: ["ptr", "ptr"], returns: "i32" },
+  });
+  const k = ffiLib("win-acl-k32", "kernel32.dll", { LocalFree: { args: ["u64"], returns: "u64" }, lstrlenW: { args: ["u64"], returns: "i32" } });
+  if (lk === null || k === null) return null;
+  // `localGroup`: this computer's own local group only (`<computer>\name`, a SidTypeAlias): never a domain group that
+  // happens to have the same name when the local one is gone.
+  const qualified = o.localGroup === true && process.env.COMPUTERNAME ? `${process.env.COMPUTERNAME}\\${name}` : name;
+  const nm = Buffer.from(`${qualified}\0`, "utf16le");
+  const sid = Buffer.alloc(68), cbSid = new Uint32Array([68]);
+  const dom = Buffer.alloc(2 * 256), cbDom = new Uint32Array([256]);
+  const use = new Uint32Array(1);
+  if ((lk.LookupAccountNameW!(null, ffiPtr(nm), ffiPtr(sid), ffiPtr(cbSid), ffiPtr(dom), ffiPtr(cbDom), ffiPtr(use)) as number) === 0) return null;
+  if (o.localGroup === true && use[0] !== 4 /* SidTypeAlias */) return null;
+  const str = new BigUint64Array(1);
+  if ((lk.ConvertSidToStringSidW!(ffiPtr(sid), ffiPtr(str)) as number) === 0) return null;
+  try { return ffiWide(str[0]!, k.lstrlenW!(str[0]!) as number); } finally { k.LocalFree!(str[0]!); }
+}
+
+/** A process's creation time (the FILETIME as a decimal string); null ONLY when there is no such process; undefined when one may exist but can't be looked into
+ *  (access denied, or any other failure): that is ALIVE for the caller, never dead. With the pid it names one process for good: a pid is reused quickly, its creation
+ *  time is not. When the process can't be opened, `kill(pid, 0)` tells the two apart (ESRCH: no such process; success or EPERM: there is one). No child process. */
+export function processStartTime(pid: number): string | null | undefined {
+  if (process.platform !== "win32" || !Number.isInteger(pid) || pid <= 0) return undefined;
+  const k = ffiLib("win-acl-k32-proc", "kernel32.dll", {
+    OpenProcess: { args: ["u32", "i32", "u32"], returns: "u64" },
+    GetProcessTimes: { args: ["u64", "ptr", "ptr", "ptr", "ptr"], returns: "i32" },
+    GetExitCodeProcess: { args: ["u64", "ptr"], returns: "i32" },
+    CloseHandle: { args: ["u64"], returns: "i32" },
+  });
+  if (k === null) return undefined;
+  const h = BigInt(k.OpenProcess!(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, 0, pid) as number | bigint);
+  if (h === 0n) {
+    try { process.kill(pid, 0); return undefined; } catch (e) { return (e as NodeJS.ErrnoException).code === "ESRCH" ? null : undefined; }
+  }
+  try {
+    // A process that has EXITED but is still referenced (a handle somewhere keeps its object) can still be opened: it is not alive (STILL_ACTIVE is 259).
+    const code = new Uint32Array(1);
+    if ((k.GetExitCodeProcess!(h, ffiPtr(code)) as number) !== 0 && code[0] !== 259) return null;
+    const t = new BigUint64Array(4);
+    const at = (i: number): unknown => ffiPtr(new BigUint64Array(t.buffer, i * 8, 1));
+    if ((k.GetProcessTimes!(h, at(0), at(1), at(2), at(3)) as number) === 0) return undefined;
+    return t[0]!.toString();
+  } finally { k.CloseHandle!(h); }
+}

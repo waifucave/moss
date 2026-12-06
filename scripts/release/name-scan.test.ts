@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
-import { MOSS_NAME_SCAN_EXCLUSIONS, countFiles, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
+import { attachWithRetry, diskImageState, MOSS_NAME_SCAN_EXCLUSIONS, countFiles, DMG_ROOT_LINKS, nameGuardPath, runNameScan, walkTree } from "./name-scan";
 
 // A stand-in guard with the real one's interface (`<guard> artifacts <paths…>`, non-zero on a hit), looking for a
 // planted word that is nobody's name.
@@ -67,6 +67,29 @@ describe("the release's identity scan", () => {
     }
   });
 
+  // First among the rows that use `hdiutil`: the two rows below attach text that is no image, and the disk-image service has seen nothing yet when this one runs.
+  darwinTest("a real dmg with its Applications link scans clean, and a planted hit inside it still fails", () => {
+    for (const planted of [false, true]) {
+      // Nothing of an earlier row may still be attached: a mount that was left would be what the service refuses to serve a second one for.
+      expect(attachedHere()).toEqual([]);
+      const out = mkdtempSync(join(tmpdir(), "moss-name-scan-dmg-"));
+      const src = mkdtempSync(join(tmpdir(), "moss-name-scan-dmg-src-"));
+      try {
+        writeFileSync(join(src, "readme.txt"), planted ? PLANTED : "app bytes");
+        symlinkSync("/Applications", join(src, "Applications"));
+        const made = Bun.spawnSync(["hdiutil", "create", "-quiet", "-srcfolder", src, "-format", "UDZO", "-volname", "MOSS Code", join(out, "MOSS-Code-1.0.0.dmg")]);
+        if (made.exitCode !== 0) throw new Error(`hdiutil create: ${made.stderr.toString()}`);
+        if (planted) expect(() => runNameScan(out, { required: true, guard, quiet: true })).toThrow("the identity scan found a hit");
+        else expect(runNameScan(out, { required: true, guard, quiet: true }).ran).toBe(true);
+      } finally {
+        rmSync(src, { recursive: true, force: true });
+        rmSync(out, { recursive: true, force: true });
+      }
+      // The scan let go of its mount (by its exact mount point) before the next image is made.
+      expect(attachedHere()).toEqual([]);
+    }
+  }, 120_000);
+
   test("an installer the scan can't open fails it (never read raw only)", () => {
     const out = release();
     try {
@@ -127,27 +150,50 @@ describe("the release's identity scan", () => {
     }
   });
 
-  darwinTest("a real dmg with its Applications link scans clean, and a planted hit inside it still fails", () => {
-    for (const planted of [false, true]) {
-      const out = mkdtempSync(join(tmpdir(), "moss-name-scan-dmg-"));
-      const src = mkdtempSync(join(tmpdir(), "moss-name-scan-dmg-src-"));
-      try {
-        writeFileSync(join(src, "readme.txt"), planted ? PLANTED : "app bytes");
-        symlinkSync("/Applications", join(src, "Applications"));
-        const made = Bun.spawnSync(["hdiutil", "create", "-quiet", "-srcfolder", src, "-format", "UDZO", "-volname", "MOSS Code", join(out, "MOSS-Code-1.0.0.dmg")]);
-        if (made.exitCode !== 0) throw new Error(`hdiutil create: ${made.stderr.toString()}`);
-        if (planted) expect(() => runNameScan(out, { required: true, guard, quiet: true })).toThrow("the identity scan found a hit");
-        else expect(runNameScan(out, { required: true, guard, quiet: true }).ran).toBe(true);
-      } finally {
-        rmSync(src, { recursive: true, force: true });
-        rmSync(out, { recursive: true, force: true });
-      }
-    }
-  }, 120_000);
-
   test("no exclusion ships yet, and the guard lives outside the repo", () => {
     expect(MOSS_NAME_SCAN_EXCLUSIONS).toEqual([]);
     expect(nameGuardPath({ HOME: "/Users/x" })).toBe("/Users/x/norma-private/git-hooks/name-guard.sh");
     expect(nameGuardPath({ HOME: "/Users/x", MOSS_NAME_GUARD: "/elsewhere/g.sh" })).toBe("/elsewhere/g.sh");
+  });
+});
+
+/** The lines of `hdiutil info` that name one of this suite's own temp folders (an image or a mount point this test run made and left attached). */
+function attachedHere(): string[] {
+  const r = Bun.spawnSync(["hdiutil", "info"]);
+  return r.exitCode !== 0 ? [] : r.stdout.toString().split("\n").filter((l) => l.includes("moss-name-scan"));
+}
+
+describe("the disk-image attach is asked again while the service is busy", () => {
+  const busy = { ok: false, why: "hdiutil exit 1: hdiutil: attach failed - Resource temporarily unavailable" };
+  test("the state printed for a refused attach names the images and the disk-image processes by name and age only", () => {
+    const out = diskImageState("image-path      : /tmp/moss-name-scan-dmg-1/MOSS-Code-1.0.0.dmg\n/dev/disk4s1  Apple_HFS  /tmp/x/0-MOSS-Code-1.0.0.dmg\n", [" 321 05:12 /System/Library/PrivateFrameworks/DiskImages.framework/Resources/diskimages-helper", "  77 00:01 /usr/bin/hdiutil", "  12 10:00 /bin/zsh -c secret=hunter2"].join("\n"));
+    expect(out).toContain("image-path      : /tmp/moss-name-scan-dmg-1/MOSS-Code-1.0.0.dmg");
+    expect(out).toContain("diskimages-helper (pid 321, running 05:12)");
+    expect(out).toContain("hdiutil (pid 77, running 00:01)");
+    expect(out).not.toContain("secret");
+    expect(out).not.toContain("zsh");
+    expect(diskImageState("", "")).toBe("hdiutil info:\n  (nothing)\ndisk-image processes:\n  (none)");
+  });
+
+  test("a stand-in attach that fails twice and then works: three tries, the waits taken, and it says so", () => {
+    let calls = 0;
+    const waits: number[] = [];
+    const r = attachWithRetry(() => (++calls <= 2 ? busy : { ok: true, why: "" }), [1_000, 2_000, 4_000, 8_000], (ms) => waits.push(ms));
+    expect(r).toEqual({ ok: true, why: "", tries: 3 });
+    expect(waits).toEqual([1_000, 2_000]);
+  });
+  test("busy to the end: every wait taken, the last refusal kept, five tries said", () => {
+    const waits: number[] = [];
+    const r = attachWithRetry(() => busy, [1_000, 2_000, 4_000, 8_000], (ms) => waits.push(ms));
+    expect(r.ok).toBe(false);
+    expect(r.tries).toBe(5);
+    expect(waits).toEqual([1_000, 2_000, 4_000, 8_000]);
+    expect(r.why).toContain("temporarily unavailable");
+  });
+  test("any other refusal ends at once: one try, no wait; a first success is one try", () => {
+    const waits: number[] = [];
+    expect(attachWithRetry(() => ({ ok: false, why: "hdiutil exit 1: no mountable file systems" }), [1_000], (ms) => waits.push(ms)).tries).toBe(1);
+    expect(waits).toEqual([]);
+    expect(attachWithRetry(() => ({ ok: true, why: "" }), [1_000], (ms) => waits.push(ms)).tries).toBe(1);
   });
 });

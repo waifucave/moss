@@ -6,9 +6,12 @@
 //
 // A folder is kept as the real path it had when granted: at each look it must still be that real path (a folder
 // swapped for a link since is dropped, never followed) and still an ordinary folder of the user's (`isOrdinary`, read
-// at each look, so a folder that went onto the PATH, say, stops being given), and still a folder.
+// at each look, so a folder that went onto the PATH, say, stops being given) or a folder outside them that still passes
+// the never-list (`isOutside`), and still a folder. A folder given with no card at fully automatic is the conversation's
+// alone, never kept, and counted only while the level is fully automatic (`folders`).
 import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import type { Level } from "@waifucave/moss-protocol";
 
 /** The most folders and hosts one conversation (or one bot, kept) holds. */
 export const GRANTS_MAX = 64;
@@ -26,6 +29,10 @@ export interface SandboxGrantsOptions {
   home?: string;
   /** Whether a folder is (still) one shell commands may be given: R1's ordinary class. */
   isOrdinary: (folder: string) => boolean;
+  /** Whether a folder that isn't ordinary is (still) one the person's decision opens: it passes the never-list now
+   *  (`outsideFolderVerdict`), read at each look like `isOrdinary`, so a folder that went onto the PATH stops being given. */
+  /** Whether a folder outside the ordinary ones still passes the never-list. `auto`: it was given with no card (fully automatic), so it is judged whole again, the two card-only rules (a network share, a look cut short) included. */
+  isOutside?: (folder: string, o?: { auto: boolean }) => boolean;
   now?: () => number;
   log?: (line: string) => void;
 }
@@ -36,7 +43,7 @@ export function sandboxGrantsFile(home: string): string {
 
 export class SandboxGrants {
   readonly #o: SandboxGrantsOptions;
-  readonly #sessions = new Map<string, { folders: string[]; bot: string }>();
+  readonly #sessions = new Map<string, { folders: string[]; bot: string; auto: Set<string> }>();
   #kept: KeptGrant[] = [];
 
   constructor(o: SandboxGrantsOptions) {
@@ -53,41 +60,74 @@ export class SandboxGrants {
     }
   }
 
-  #session(sessionId: string, bot: string): { folders: string[]; bot: string } {
+  #session(sessionId: string, bot: string): { folders: string[]; bot: string; auto: Set<string> } {
     let s = this.#sessions.get(sessionId);
     if (s !== undefined) this.#sessions.delete(sessionId);
     // A session id another bot held (a bot removed and one made with its id) starts with nothing.
     if (s !== undefined && s.bot !== bot) s = undefined;
-    this.#sessions.set(sessionId, (s ??= { folders: [], bot }));
+    this.#sessions.set(sessionId, (s ??= { folders: [], bot, auto: new Set() }));
     while (this.#sessions.size > GRANT_SESSIONS_MAX) this.#sessions.delete(this.#sessions.keys().next().value!);
     return s;
   }
 
-  /** A folder still as it was granted: its real path unchanged, and still ordinary. */
-  #holds(folder: string): boolean {
+  /** A folder still as it was granted: its real path unchanged, and still ordinary, or (a person's decision) still passing the never-list. */
+  #holds(folder: string, auto = false): boolean {
     let real: string;
     try { real = realpathSync.native(folder); } catch { return false; }
     try { if (!lstatSync(folder).isDirectory()) return false; } catch { return false; }
-    return real === folder && this.#o.isOrdinary(folder);
+    return real === folder && (this.#o.isOrdinary(folder) || this.#o.isOutside?.(folder, { auto }) === true);
   }
 
-  /** The folders a session's shell commands may write to beyond its level's: its own grants and its bot's kept ones. */
-  folders(sessionId: string, bot: string): string[] {
+  /** The folders a session's shell commands may write to beyond its level's: its own grants and its bot's kept ones.
+   *  A folder given with no card because the level was fully automatic (`how: "auto"`) counts only while `level` is
+   *  fully automatic: a lower level, or one not known, has only what a card answered. */
+  folders(sessionId: string, bot: string, level?: Level): string[] {
     const s = this.#sessions.get(sessionId);
-    const own = s !== undefined && s.bot === bot ? s.folders : [];
+    const own = s !== undefined && s.bot === bot ? s.folders.filter((f) => !s.auto.has(f) || level === "automatic") : [];
     const kept = this.#kept.filter((g) => g.bot === bot).map((g) => g.folder);
-    return [...new Set([...own, ...kept])].filter((f) => this.#holds(f));
+    return [...new Set([...own, ...kept])].filter((f) => this.#holds(f, s?.auto.has(f) === true && !kept.includes(f)));
   }
 
   /** Whether `folder` (a real path) is already given to the session. */
-  has(sessionId: string, bot: string, folder: string): boolean {
-    return this.folders(sessionId, bot).includes(folder);
+  has(sessionId: string, bot: string, folder: string, level?: Level): boolean {
+    return this.folders(sessionId, bot, level).includes(folder);
   }
 
-  grantFolder(sessionId: string, bot: string, folder: string, keep: boolean): void {
+  /** Every folder given to a bot now, for the place a person sees and revokes them: each with how it was given. */
+  list(bot: string): { folder: string; how: "card" | "always" | "auto"; session?: string }[] {
+    const out: { folder: string; how: "card" | "always" | "auto"; session?: string }[] = [];
+    for (const g of this.#kept) if (g.bot === bot && this.#holds(g.folder)) out.push({ folder: g.folder, how: "always" });
+    for (const [session, s] of this.#sessions) {
+      if (s.bot !== bot) continue;
+      for (const folder of s.folders) if (this.#holds(folder, s.auto.has(folder)) && !out.some((o) => o.folder === folder && o.how === "always")) out.push({ folder, how: s.auto.has(folder) ? "auto" : "card", session });
+    }
+    return out;
+  }
+
+  /** The person takes a folder back from a bot: out of every conversation of the bot's and of its kept ones. Returns how many entries went. */
+  revoke(bot: string, folder: string): number {
+    let n = 0;
+    for (const s of this.#sessions.values()) {
+      if (s.bot !== bot || !s.folders.includes(folder)) continue;
+      s.folders = s.folders.filter((f) => f !== folder);
+      s.auto.delete(folder);
+      n++;
+    }
+    const before = this.#kept.length;
+    this.#kept = this.#kept.filter((g) => !(g.bot === bot && g.folder === folder));
+    if (this.#kept.length !== before) { n += before - this.#kept.length; this.#save(); }
+    return n;
+  }
+
+  /** `how: "auto"`: given with no card because the level is fully automatic; never kept, and counted only at that level (`folders`). */
+  grantFolder(sessionId: string, bot: string, folder: string, keep: boolean, how?: "auto"): void {
     const s = this.#session(sessionId, bot);
-    if (!s.folders.includes(folder)) s.folders = [...s.folders, folder].slice(-GRANTS_MAX);
-    if (!keep || this.#kept.some((g) => g.bot === bot && g.folder === folder)) return;
+    if (!s.folders.includes(folder)) {
+      s.folders = [...s.folders, folder].slice(-GRANTS_MAX);
+      if (how === "auto") s.auto.add(folder);
+    } else if (how !== "auto") s.auto.delete(folder); // a card's yes after a no-card one: now a person's answer
+    for (const f of [...s.auto]) if (!s.folders.includes(f)) s.auto.delete(f);
+    if (how === "auto" || !keep || this.#kept.some((g) => g.bot === bot && g.folder === folder)) return;
     this.#kept = [...this.#kept, { bot, folder, savedAt: this.#o.now?.() ?? Date.now() }];
     // At most GRANTS_MAX kept for one bot: its oldest go first.
     const mine = this.#kept.filter((g) => g.bot === bot);

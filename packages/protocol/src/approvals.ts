@@ -59,6 +59,15 @@ export const ChangeSubject = z.enum([
   "routine-level", "computer-level", "device-add", "device-revoke", "main-computer", "plugin-load", "dev-folder",
   "repo-trust", "saved-rule", "connector-permission", "computer-create", "computer-resize", "computer-delete",
   "agent-unsandboxed", "core-setting", "answer-key-rotate",
+  /** A paired computer's app has a new answer key that came with no hand-over from the one this computer holds (the app
+   *  reinstalled there, its data cleared): "<computer>'s MOSS has a new key: accept it?", answered on THIS computer by the
+   *  person, never by the computer presenting the key (lane XC, xc-6). */
+  "peer-answer-key",
+  /** A program on THIS computer whose answer key was lost (an app reinstalled, its data cleared) registers a new one: "MOSS
+   *  has a new key on this computer: accept it?", answered by another of the person's devices' own keys (on macOS also by
+   *  the signed app's own press), never by the new key (lane XC, xc-6b). Also its OK-only notice when the person's
+   *  terminal took the key. */
+  "answer-key-lost",
   /** Downloading an agent's adapter (spec §9.3 "An adapter MOSS provides"): the package and version, where it comes from, that
    *  it is code MOSS will run to talk to that agent, and its size where known. Nothing is fetched without the yes. */
   "agent-adapter",
@@ -82,6 +91,11 @@ export const ChangeSubject = z.enum([
    *  (bring the data over, or start fresh; quit the old app first while it runs), and its notice after the copy (what
    *  to set up again, and the old engine's own `autostart disable`). */
   "home-copy",
+  /** Deleting things for good (the deletion lane), each only by the person: their own terminal with its own
+   *  confirmation, or their yes on this card, which names what goes and what stays. The waifucave account
+   *  (`account.delete`), a session or a bot's conversation (`session.delete`), a bot (`bot.delete`), and everything MOSS
+   *  keeps on this computer (`home.erase`). */
+  "account-delete", "session-delete", "bot-delete", "home-erase",
 ]);
 export type ChangeSubject = z.infer<typeof ChangeSubject>;
 

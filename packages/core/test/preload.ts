@@ -3,9 +3,21 @@
 // (or any test file) can call `os.tmpdir()`. See ./per-process-tmp.ts. Every `mkdtempSync(join(tmpdir(), …))`
 // in this file therefore lands inside that root too.
 import "./per-process-tmp";
+// The real-home guard (src/fence/real-home-guard.ts) is live only in a process that loaded THIS preload: an in-process flag, not an environment variable.
+import { markUnitTestProcess } from "../src/fence/real-home-guard";
+markUnitTestProcess();
+// The account's real home is watched from here on: a test process that makes anything in it fails at exit (./real-home-watch.ts).
+import { watchRealEngineRecords, watchRealHome } from "./real-home-watch";
+watchRealHome();
 import { mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+// Lane XC (condition 20): the engine records folder of this test process, in its own temp root (the production one is
+// the SYSTEM's per-user folder, which `TMPDIR` doesn't move, so only this keeps tests out of it: a test process that
+// has none set refuses to use the production folder). And that folder is watched: anything changed there fails the run.
+import { setEngineRecordsDir } from "../src/mount/engine-records";
+setEngineRecordsDir(mkdtempSync(join(realpathSync(tmpdir()), "moss-test-engines-")), true);
+watchRealEngineRecords();
 import { LEGACY_HOME_ENV } from "../src/legacy-names";
 // The folder a phone's files for a coding session are put in is BESIDE the MOSS home (`~/.moss` gives `~/.moss-received`; bots/staged-files.ts).
 // With this set, that folder must be inside this run's own temp root or nothing is written: a test (or a daemon a test spawns, which inherits

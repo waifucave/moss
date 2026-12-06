@@ -89,10 +89,15 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     botInstructions: (id) => ipcRenderer.invoke("moss:bot-instructions", { id }),
     editBot: (id, patch) => ipcRenderer.invoke("moss:edit-bot", { id, patch }),
     archiveBot: (id) => ipcRenderer.invoke("moss:archive-bot", { id }),
+    deleteBot: (id) => ipcRenderer.invoke("moss:delete-bot", { id }),
+    deleteConversation: (bot) => ipcRenderer.invoke("moss:delete-conversation", { bot }),
+    deleteAccount: () => ipcRenderer.invoke("moss:delete-account"),
+    eraseEverything: () => ipcRenderer.invoke("moss:erase-everything"),
     archivedBots: () => ipcRenderer.invoke("moss:archived-bots"),
     restoreBot: (id) => ipcRenderer.invoke("moss:restore-bot", { id }),
     retry: (bot) => ipcRenderer.invoke("moss:retry", { bot }),
     answer: (bot, callId, answers, notes) => ipcRenderer.invoke("moss:answer", { bot, callId, answers, ...(notes !== undefined ? { notes } : {}) }),
+    skipQuestion: (bot, callId) => ipcRenderer.invoke("moss:skip-question", { bot, callId }),
     stop: (bot) => ipcRenderer.invoke("moss:stop", { bot }),
     openLink: (url) => ipcRenderer.invoke("moss:open-link", { url }),
     pictureInput: (kind) => ipcRenderer.send("moss:picture-input", { kind }),
@@ -102,8 +107,12 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     openTerms: (pluginId) => ipcRenderer.invoke("moss:open-terms", { pluginId }),
     setDefaultModel: (model) => ipcRenderer.invoke("moss:set-default-model", { model }),
     skipSetup: () => ipcRenderer.invoke("moss:skip-setup"),
+    sandbox: () => ipcRenderer.invoke("moss:sandbox"),
+    setUpSandbox: () => ipcRenderer.invoke("moss:sandbox-setup"),
     relay: () => ipcRenderer.invoke("moss:relay"),
     setRelay: (choice) => ipcRenderer.invoke("moss:set-relay", { choice }),
+    noticesSeen: (id) => ipcRenderer.invoke("moss:notices-seen", id === undefined ? {} : { id }),
+    noticesDismiss: (id) => ipcRenderer.invoke("moss:notices-dismiss", id === undefined ? {} : { id }),
   };
   contextBridge.exposeInMainWorld("moss", bridge);
 } else if (where === "moss-sealed:" && location.host === "card") {
@@ -111,10 +120,10 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
   // through MOSS's main process's own press path (press.ts), signed there with MOSS's answer key.
   const token = new URLSearchParams(location.search).get("token") ?? "";
   contextBridge.exposeInMainWorld("mossSealed", {
-    answer: (option: string, children?: readonly string[]) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children }),
+    answer: (option: string, children?: readonly string[], press?: unknown) => ipcRenderer.invoke("moss:sealed-answer", { token, option, children, press }),
     visible: (visible: boolean) => void ipcRenderer.send("moss:sealed-visible", { token, visible }),
-    fresh: (seen: boolean, ms: number) => void ipcRenderer.send("moss:sealed-fresh", { token, seen, ms }),
-    pressed: (what: string) => void ipcRenderer.send("moss:sealed-press", { token, what }),
+    fresh: (seen: boolean, ms: number, press?: unknown) => void ipcRenderer.send("moss:sealed-fresh", { token, seen, ms, press }),
+    pressed: (what: string, press?: unknown) => void ipcRenderer.send("moss:sealed-press", { token, what, press }),
     size: (height: number) => void ipcRenderer.send("moss:sealed-size", { token, height }),
     review: (peek?: boolean) => ipcRenderer.invoke("moss:sealed-review", { token, ...(peek === true ? { peek: true } : {}) }),
   });

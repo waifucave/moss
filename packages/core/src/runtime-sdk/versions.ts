@@ -1,8 +1,44 @@
 import { SDK_VERSION } from "@waifucave/clover-agent-sdk";
 
+/** The test-build define (scripts/build-daemon.ts): `false` in a release build, a label in a test build, undeclared from source. */
+declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
+
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.85";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.107";
+/** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
+ *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
+export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
+/** The first agent runtime from which local ports are ON in production. A command in a joined run is bubblewrap's child inside the holder's user namespace, where
+ *  the caller is uid 0: on 0.0.104 it would see itself as uid 0 (no capabilities, but `tar`, `cp -a`, Postgres and package managers behave differently as root). The
+ *  person's own user and group ids with and without local ports is the rule; the runtime tells bubblewrap the ids to show in a joined run from 0.0.105. Until then
+ *  each command keeps a network namespace of its own, as before. */
+export const LOCAL_PORTS_RUNTIME_MIN = "0.0.105";
+/** The first agent runtime that takes the shell its command hooks run in (`hookShellPath`): before it the invoker starts `/bin/sh`, which a Windows computer doesn't have, so a
+ *  hook in a coding session's settings cannot start there. MOSS names Git for Windows' bash (`runtime-sdk/hook-shell.ts`) from this runtime on. */
+export const HOOK_SHELL_RUNTIME_MIN = "0.0.105";
+/** Whether local ports are ON for this host and agent runtime (`LOCAL_PORTS_RUNTIME_MIN`, Linux only): the ONE decision the daemon makes (`sessionNetworksFor`). */
+export function localPortsGate(os: string, runtimeVersion: string): boolean {
+  return os === "linux" && runtimeAtLeast(runtimeVersion, LOCAL_PORTS_RUNTIME_MIN);
+}
+
+let runtimeVersionSeam: string | undefined;
+/** TEST ONLY: the agent runtime version the gate reads (undefined: the linked runtime's own). A release build has no such door: it throws there (the same guard as the driver's
+ *  `treeHooksForTest`, `__MOSS_TEST_BUILD__` defined false by `scripts/build-daemon.ts`). */
+export function setRuntimeVersionForTestsOnly(version: string | undefined): void {
+  if (typeof __MOSS_TEST_BUILD__ !== "undefined" && __MOSS_TEST_BUILD__ === false) throw new Error("setRuntimeVersionForTestsOnly isn't in a release build");
+  runtimeVersionSeam = version;
+}
+/** The agent runtime version the local-ports gate reads: the test seam, or the linked runtime's. */
+export function runtimeVersionForGate(linked: string): string { return runtimeVersionSeam ?? linked; }
+/** Whether `version` (`x.y.z`) is `min` or later; an unreadable version is not. */
+export function runtimeAtLeast(version: string, min: string): boolean {
+  const parse = (v: string): number[] | undefined => { const m = /^(\d+)\.(\d+)\.(\d+)/.exec(v); return m === null ? undefined : [Number(m[1]), Number(m[2]), Number(m[3])]; };
+  const a = parse(version), b = parse(min);
+  if (a === undefined || b === undefined) return false;
+  for (let i = 0; i < 3; i++) if (a[i]! !== b[i]!) return a[i]! > b[i]!;
+  return true;
+}
 /**
  * THE CODING AGENT BINARY, on its own pin since A-M1. Code sessions run embedded and no session spawns
  * it any more; it is lane K's (the coding agent that becomes an ACP agent, spec §9.3), and the tests that
@@ -11,7 +47,98 @@ export const REQUIRED_WINTER_AGENT_SDK = "0.0.85";
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.85 (2026-11-24): a host tool that takes a built-in's name (MOSS's `Agent`) is offered exactly as the host defined
+/** Bumped to 0.0.107 (2026-12-03): on Linux the folders the sandbox makes to protect a name (`.vscode`, `.idea`, `.claude/commands`,
+ *  `.claude/agents`) and a write root the runtime made are KEPT when a command ends (an empty one may stay in the project); a protected
+ *  folder that is gone at the end is said (`heldGone`), one not moved aside because another command is live is said (`notMoved`), and a
+ *  write root a deny at or above it keeps read-only is named (`writeRootsReadOnly`, the driver logs it). Write roots bind shallowest first. */
+/** Earlier: bumped to 0.0.106 (2026-12-03): on Linux a write root that does not exist yet is made and bound as checked again; one
+ *  that can't be made, appears from elsewhere or is not a folder is LEFT OUT of that command's sandbox and the command
+ *  still runs, named in `RunCommandResult.writeRootsLeftOut` (`missing` | `appeared` | `not-a-folder`) and in Bash's note
+ *  (0.0.105 refused such a command). The host sees the tool's text only: the driver logs the note (`writeRootsLeftOut`).
+ *  No other change; the keychain store is unchanged. */
+/** Earlier: bumped to 0.0.105 (2026-12-03): in a joined network namespace the command sees the person's own user and group ids and
+ *  a host's stages see only `HOME`, `LANG`, `TERM` and a fixed `PATH` (`LOCAL_PORTS_RUNTIME_MIN` opens with this pin); on
+ *  Windows a stdio MCP server is looked up on `PATH` x `PATHEXT` and a `.cmd`/`.bat` runs through `cmd.exe` with literal
+ *  arguments, command hooks need the host to name a shell (`hookShellPath`), a drive mapped to a share of this computer's
+ *  own disk is refused however it is named; on Linux the bubblewrap probe is kept per binary file and a write root with
+ *  no recorded identity refuses the command; the MCP client is 2.4 (a cross-origin redirect now fails to connect).
+ *  Earlier: bumped to 0.0.104 (2026-12-03): Windows file rules: a `//` rule with a drive holds, the runtime's own floors under a
+ *  non-default home apply, a drive-less deny or ask matches on every drive, a path through a drive mapped back onto this
+ *  computer is refused, a stream is judged as its file, and a rule that cannot be placed is named once as a `system`
+ *  warning at the session's start; Linux: every ordinary write root is bound as probed (`writeRootBind`, a changed root
+ *  refused with `WriteRootChangedError`), a stop at or above a home serves nothing, `deniesInServedRoots`, the partial read
+ *  mask bounded at 1,024 per command; macOS: the write-side pins inside an `allowWriteWithin` root; Linux: `launcher.networkNamespace`
+ *  (not used here yet). No gate moves with this pin.
+ *  Earlier: bumped to 0.0.103 (2026-12-02): a deny pattern on a folder reached through a link holds by the link's path and the real
+ *  path (macOS and Linux; the file tools too); a READ regex that names no folder is refused (`SandboxConfigError`,
+ *  `unwalkable-read-pattern`); a read walk that cannot finish hides only what it did not reach (`unfinishedReadWalks`,
+ *  `denyPatternsNotWalkedEverywhere`); a write root that is a live mount point gets nothing created, held or bound inside it
+ *  on Linux (`servedRootsRefused`; the stops a host names in `walkStops`); `allowReadWithin` for a host's own glob read
+ *  denies. No gate moves with this pin.
+ *  Earlier: bumped to 0.0.102 (2026-12-02): `filesystem.allowWriteWithin`, a host's write root inside a plain `denyWrite` the
+ *  host names is re-opened (per command too; never under a pattern deny, a protected path or a deny the person or the
+ *  policy also set; what stays closed is on the run's result as `writeNotReopened` with a typed code, and in Bash's
+ *  note): what writes through a live folder wait for on Linux (`MOUNT_WRITES_RUNTIME_MIN`), still only behind the
+ *  mount switch, off in production. A write root inside a deny that lay above every write root, silently open on Linux
+ *  before, is closed unless named (MOSS draws none: every root a deny would hold is written out of it). Also
+ *  `ruleSandboxPathsFor` on `./sandbox` for hosts.
+ *  This pin also brings 0.0.101 (the pin went from 0.0.99 straight here): a per-command `sandboxFor` answer is MERGED with the person's and
+ *  the policy's floor (denies unioned, tightenings kept), never replacing it (clover-sdk PR 120): the deny union the
+ *  per-command sandbox waits for (`PER_COMMAND_RUNTIME_MIN`), so from this pin `commandSandboxHook` may install one, and
+ *  still only behind the mount switch, which stays off in production. The wired `config.sandbox` is never undefined any
+ *  more (`{ enabled: true }` plus the recorded floor). Also: literal deny rules and protected files hold for a file's
+ *  other names (device and inode), rewind goes through the write check (PR 119).
+ *  Earlier: bumped to 0.0.99 (2026-12-02): the per-command sandbox across an embedded Worker (`spawnEmbeddedWorker({ sandboxFor,
+ *  sandboxForTimeoutMs, sandboxForEnded })`, the timer and floors run in the Worker, every handed-over descriptor closed
+ *  once), `EngineOptions.sandboxForEnded` (once per answer, keyed by the host's own settings object), `SandboxForCall.attempt`
+ *  counted per tool call, the runtime's renderers on `./testing` (`buildSeatbeltProfile`, `buildBwrapPlan`; tests only),
+ *  and `SandboxSettings.unixSocketRoots` for macOS (clover-sdk PRs 108, 112). Nothing of MOSS's uses them in this bump.
+ *  MOSS PASSES NO `unixSocketRoots`: measured on 2026-12-02, on macOS a command can move someone else's socket into a
+ *  root and connect to it; the coordinator holds that gate. Do not wire it up from the changelog.
+ *  Earlier: bumped to 0.0.98 (2026-12-02): `SandboxSettings.launcher` (outer and inner stages, `launcher.bwrap` equal to
+ *  `launcherBwrapPath()`, a ready byte, stages run at their checked real path), `EngineOptions.sandboxFor` (the whole
+ *  settings for one spawn, with `sandboxForTimeoutMs`; refused on a throw, a timeout or an unsandboxed result, and when a
+ *  host Code broker is bound), and `HostCodeProtection.walkStops` honoured only where the mount table shows a mount
+ *  (clover-sdk PRs 106, 107, 109). Nothing of MOSS's uses them in this bump.
+ *  Earlier: bumped to 0.0.97 (2026-12-01; 0.0.96 skipped): on a bubblewrap that binds by path (`path-recheck`) the runtime leaves
+ *  an allowed folder out of the shell when ANY folder above it is writable by the command (0.0.96: its parent), so
+ *  MOSS's own rule for that (`allowsSafeForBindMode`) is gone; macOS nests allows and denies by depth (a session's own
+ *  store entry inside `sdk/projects` reads).
+ *  Earlier: bumped to 0.0.95 (2026-12-01): `sandbox.filesystem.allowRead` is enforced on both OSes, for the shell, the file
+ *  tools and the runtime's own source reads, inside a plain `denyRead` folder the host set (the deepest rule wins), when
+ *  the host marks its inline sandbox as its own (`sandboxFromHost: true`, set on every MOSS spawn). A coding session
+ *  denies the MOSS home whole and allows its own folders (`homeDenyRead`); a session's folder of copies is allowed inside
+ *  a whole `remote-reads/` deny (`withOwnRemoteReads`). Linux binds an allowed folder by its descriptor, or by path with
+ *  a re-check on a bubblewrap without `--bind-fd`, the 2024 security update (`linuxAllowBindModeHere`).
+ *  Earlier: bumped to 0.0.93 (2026-12-01): a round's concurrent calls start their PreToolUse hooks together (a call's hook can
+ *  fire for a call the round then drops, and hooks of different calls overlap), every MCP tools/call carries its call id
+ *  as `_meta["clover/toolUseId"]` (`servers.ts` takes it there), and Read refuses a file with a NUL byte as not text.
+ *  Earlier: bumped to 0.0.92 (2026-11-28): on Linux a write root inside one whose walk can't finish stays writable when its own
+ *  walk covered it (the bot's project under a huge home folder), the roots a command couldn't write are said on every
+ *  command (exit 0 too) in Bash's note outside the output cap, the end sweep covers a kept root inside a dropped swept
+ *  folder, and a root bound back under a read-denied folder gets its denies mounted again after it.
+ *  Earlier: bumped to 0.0.91 (2026-11-27): the runtime's command sandbox as a public subpath (`./sandbox`: a host's run, always
+ *  local and required to be sandboxed), which MOSS runs another computer's command in its folder under on Linux; on Linux a
+ *  held entry swapped during a command is moved aside by its identity (a link by its target), the new-match sweep is
+ *  opt-in per call (`sweepRoots`: MOSS asks it for a peer's call only) and honest (`unswept`, `notMoved`), nothing is ever
+ *  deleted, and the end's lines are said outside the command's capped output.
+ *  Earlier: bumped to 0.0.90 (2026-11-27): on Linux the held-names patterns are gathered once per command (each prefix
+ *  canonicalized once, each pattern only under the prefixes it can match: a host's thousands of patterns took a minute
+ *  and left no time to walk); the walk's 3 s starts at its first walk; the working folder's walk first, then the
+ *  prefixes smallest first by their last walk, unknown ones on a fair share, so the largest folders are what drop.
+ *  Earlier: bumped to 0.0.89 (2026-11-26): on Linux the held-names walk has one budget per command (400,000 entries and 3 s across
+ *  every write root, the working folder first) and fails closed: a root it can't finish isn't handed as writable; node_modules
+ *  is walked to 64 levels; a held name's quarantine checks its parent against the walk's identity.
+ *  Earlier: bumped to 0.0.88 (2026-11-26): on Windows a path outside a file rule's folder is outside it, not an error that denied the call (`path.relative`'s backslash, drive and
+ *  8.3 forms); both sides compare in long names; a network or device path (`\\\\server\\share`, `\\\\.\\C:`, `\\??\\`) fails closed with its own reason; a junction inside the root keeps its deny.
+ *  Earlier: bumped to 0.0.87 (2026-11-25): a host's PreToolUse hook may answer a call itself (`toolResult`; host hooks only, deny wins,
+ *  a toolResult that can't be honoured denies): the bot driver answers a call on another computer's tree path with that computer's
+ *  result (lane XC); the turn's abort reaches running PreToolUse hooks.
+ *  Earlier: bumped to 0.0.86 (2026-11-25): a host tool named like a built-in gets none of the built-in's automatic approvals (MOSS's
+ *  fenced Bash and PowerShell on Windows reach MOSS's own approval handler for every call), and `isReadOnlyShellCommand`
+ *  for a host's own shell; the thinking control is sent in the form each row declares (Gemini 4 and the covered Gemini 3.x
+ *  rows take a named `thinkingLevel`); Gemini 4 Hydrogen on Vertex.
+ *  Earlier: bumped to 0.0.85 (2026-11-24): a host tool that takes a built-in's name (MOSS's `Agent`) is offered exactly as the host defined
  *  it, no built-in decoration added to its schema; the catalog refresh of 2026-11-24 (Gemini 4, Qwen4 Max, Muse Ember and Wonder,
  *  Mistral Large 4, Hy4 and Hy4 Flash on TokenHub, Alibaba prices, uncloseai blocked, the family slots).
  *  Earlier: bumped to 0.0.84 (2026-11-23): the runtime starts and runs a turn on Windows (its temp folder there is the user's own: `TEMP`, then `TMP`, from the

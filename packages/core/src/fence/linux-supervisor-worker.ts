@@ -9,9 +9,15 @@ export interface SupervisorRequest {
   readonly argv: readonly string[];
   /** Environment for the command. */
   readonly env: Record<string, string>;
-  /** bwrap's `--seccomp` fd number in this process (3, passed through from runCommand). */
+  /** bwrap's `--seccomp` fd number in this process (3, passed through from runCommand); -1 when the program is not bwrap (inside the runtime's sandbox). */
   readonly seccompFd: number;
-  /** Shared flag word: [state, exitCode, listener]. The listener fd is process-wide, so no fd passing is needed. */
+  /** More fds passed through to bwrap at the same numbers after the seccomp fd (the credential broker's pipes). */
+  readonly extraFds?: readonly number[];
+  /** Trap `bind` and `connect` too (the run lets a command use Unix sockets of its own, `MOSS_SOCKET_ROOTS`). */
+  readonly sockets?: boolean;
+  /** With `sockets`: trap only the Unix socket calls and the calls that move or link a name (the belt: a socket of the person's is never moved or linked in), not the other path calls (inside the agent runtime's own sandbox). */
+  readonly socketsOnly?: boolean;
+  /** Shared flag word: [state, exitCode, listener, the command's pid]. The listener fd is process-wide, so no fd passing is needed. */
   readonly shared: SharedArrayBuffer;
 }
 
@@ -41,7 +47,7 @@ async function run(r: SupervisorRequest): Promise<void> {
   };
   const lib = openSupervisorLib();
   if (lib === null) return fail();
-  const filter = buildUserNotifFilter();
+  const filter = buildUserNotifFilter(undefined, { sockets: r.sockets === true, ...(r.socketsOnly === true ? { paths: false, belt: true } : {}) });
   if (filter === null) return fail();
   const listener = installUserNotifFilter(lib, filter);
   if (listener === null) return fail();
@@ -50,7 +56,8 @@ async function run(r: SupervisorRequest): Promise<void> {
   Atomics.store(flag, 2, listener);
   Atomics.store(flag, 0, SupervisorState.Running);
   Atomics.notify(flag, 0);
-  const child = Bun.spawn(r.argv as string[], { stdio: ["inherit", "inherit", "inherit", r.seccompFd], env: r.env });
+  const child = Bun.spawn(r.argv as string[], { stdio: (r.seccompFd < 0 ? ["inherit", "inherit", "inherit"] : ["inherit", "inherit", "inherit", r.seccompFd, ...(r.extraFds ?? [])]) as never, env: r.env });
+  Atomics.store(flag, 3, child.pid);
   const code = await child.exited;
   Atomics.store(flag, 1, typeof code === "number" ? code : 128);
   Atomics.store(flag, 0, SupervisorState.Done);

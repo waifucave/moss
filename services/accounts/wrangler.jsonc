@@ -53,6 +53,10 @@
         // Set at the live gates: waifucave's Supabase project and its public anon key.
         "AUTH_URL": "",
         "AUTH_ANON_KEY": "",
+        // The account's deletion (PROTOCOL.md, "Deleting the account") sends its wipes to these three hosts, in this
+        // order (hooks, push, handshake), unless HOOKS_SERVICE, PUSH_SERVICE and HANDSHAKE_SERVICE bindings or
+        // HOOKS_URL, PUSH_URL and HANDSHAKE_URL are set. AUTH_SERVICE_ROLE_KEY (the project's service-role key, for the
+        // sign-in's deletion) is a secret from `wrangler secret put`, never in this file.
         "AUDIENCES": "hooks.waifucave.com,push.waifucave.com,handshake.waifucave.com"
       },
       "durable_objects": {

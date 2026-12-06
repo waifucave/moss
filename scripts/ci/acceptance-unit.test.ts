@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { units } from "../acceptance/shards";
 import { MEASURED_ON_MAC_ONLY } from "../acceptance/measured";
+import { NOT_ON_MAC, NOT_ON_MAC_ROWS } from "../acceptance/not-on-linux";
 import { judge, parseRows, pressTimings } from "./acceptance-unit";
 import { ON_GITHUB } from "./acceptance-units";
 
@@ -60,6 +61,15 @@ describe("the acceptance unit's verdict", () => {
     expect(v.problems).toEqual([`a window was shown while headless (app.log): ${line}`]);
   });
 
+  test("a Linux-only row on a Mac is listed as not on macOS, not counted as a pass, and only the rows not-on-linux.ts names may say so", () => {
+    const name = `${NOT_ON_MAC_ROWS[0]!.prefix}, a server`;
+    const table = `| # | step | result | s | shard | detail\n|---|---|---|---|---|---\n| 1 | ${name} | PASS | 1.0 s | - | ${NOT_ON_MAC}: why; checked here: a read\n| 2 | a model key | PASS | 1.0 s | - | ${NOT_ON_MAC}: why\n`;
+    const v = judge({ exit: 0, table, progress: OK_PROGRESS, logs: [] });
+    expect(v.notOnMac).toEqual([{ n: 1, name, reason: "why; checked here: a read" }]);
+    expect(v.passed).toBe(1);
+    expect(v.problems).toEqual(['row 2 "a model key" says it is not run on macOS, and is not one of the rows allowed to (scripts/acceptance/not-on-linux.ts)']);
+  });
+
   test("a row left to the Mac is listed, not counted as a pass, and only the rows measured.ts names may be", () => {
     const idle = TABLE.replace("| 2 | a model key           | PASS    |      1.0 s | -      | added", `| 2 | window: an idle app with MOSS's tab open stays cheap | PASS | 1.0 s | - | ${MEASURED_ON_MAC_ONLY}: a runner's load moves it`);
     const v = judge({ exit: 0, table: idle, progress: OK_PROGRESS, logs: [] });
@@ -81,10 +91,10 @@ describe("the acceptance unit's verdict", () => {
     expect(names.length).toBeGreaterThan(56);
   });
 
-  test("the moss unit (MOSS, the bots app) owns its 22 rows", () => {
+  test("the moss unit (MOSS, the bots app) owns its 23 rows", () => {
     const moss = units().find((u) => u.id === "moss")!;
-    expect(moss.rows.length).toBe(22);
-    expect(new Set(moss.rows).size).toBe(22);
+    expect(moss.rows.length).toBe(23);
+    expect(new Set(moss.rows).size).toBe(23);
   });
 
   test("the sealed presses' timings: the distribution of the fresh reports that came, the late and covered ones, the presses made again", () => {

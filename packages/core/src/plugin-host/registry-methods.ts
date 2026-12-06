@@ -33,7 +33,7 @@ import { folderTreeHash } from "../registry/tree";
 import { manifestPathIn } from "../old-names";
 import { homedir } from "node:os";
 import { installWrapped } from "../registry/wrap";
-import { forgetRemovedPlugin } from "../registry/leftovers";
+import { DataFolderBusy, forgetRemovedPlugin, hasRemovingMark, removingMarkIsBound, pendingRemovals, RemovalIncomplete, settleMarkedRemoval } from "../registry/leftovers";
 import { redactReadText } from "../computer-use/browser/http-read";
 import { REDACTED } from "../computer-use/browser/page-runtime/redact";
 import type { CardOpener } from "../devices/rpc";
@@ -112,9 +112,126 @@ export { forgetRemovedPlugin } from "../registry/leftovers";
 /** A component's install (`plugins.install`): the user's install door, the asking plugin its provenance. */
 export type ComponentInstallDoor = (pluginId: string, source: InstallSource) => Promise<{ id: string; state: string; treeHash: string; card?: string; more?: unknown[] }>;
 
+/** How long a plugin removal waits for the plugin's processes to stop. */
+const REMOVE_STOP_DEADLINE_MS = 10_000;
+
+/** `p`'s answer, or undefined once the deadline passes or it fails (a stop that can't be waited for never blocks a removal). */
+async function within<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try { return await Promise.race([p.catch(() => undefined), new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), ms); })]); } finally { clearTimeout(timer); }
+}
+
+/** One removal or completion per plugin id at a time: `plugin.remove` and the start's completion of a half-done removal queue
+ *  here, so neither runs its steps over the other's. */
+const idQueues = new Map<string, Promise<unknown>>();
+async function withIdLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const before = idQueues.get(id) ?? Promise.resolve();
+  const run = before.then(fn, fn);
+  const tail = run.then(() => undefined, () => undefined);
+  idQueues.set(id, tail);
+  try { return await run; } finally { if (idQueues.get(id) === tail) idQueues.delete(id); }
+}
+
+/** What finishing a plugin's removal needs, a subset of what `pluginRegistryMethods` is given. */
+type RemovalDeps = Pick<Parameters<typeof pluginRegistryMethods>[0], "opened" | "home" | "secrets" | "stopProcesses" | "indexes" | "updater" | "log"> & { host: Partial<Pick<PluginHost, "stop">> };
+
+/** The removal itself, from the plugin's processes to its folder: the one path `plugin.remove` takes once the person has said
+ *  yes, and the one the engine takes at start for a removal that stopped part-way (`completePendingRemovals`). Its data
+ *  folder is deleted only when `deleteData` says so (the person's choice at that removal); otherwise it is kept (moved
+ *  aside), never deleted. Throws a `ContractError` naming what is left when a step fails (the plugin is switched off then). */
+async function finishRemoval(o: RemovalDeps, now: PluginRecord, deleteData?: boolean, recheck?: () => void): Promise<void> {
+  const { registry, folders } = o.opened;
+  const id = now.id;
+  const folder = resolve(now.folder);
+  const children = registry.list().filter((c) => c.parent === now.id).map((c) => c.id);
+  // What it leaves goes first: a secret that can't be deleted stops the removal, so no later plugin under the same
+  // id finds it (#332's second review).
+  // Its processes stop first, each with a deadline: its module and channels, then its own host process, its supervised
+  // processes and its stdio servers (`stopProcesses`). A folder a process still has open can't be moved on Windows.
+  const still: string[] = [];
+  for (const pid of [now.id, ...children]) {
+    if (o.host.stop !== undefined) await within(o.host.stop(pid, "being removed"), REMOVE_STOP_DEADLINE_MS);
+    if (o.stopProcesses !== undefined) {
+      const left = await within(o.stopProcesses(pid), REMOVE_STOP_DEADLINE_MS);
+      if (Array.isArray(left)) still.push(...left);
+    }
+  }
+  try {
+    await forgetRemovedPlugin({ home: o.home, ...(o.secrets !== undefined ? { secrets: o.secrets } : {}), record: now, children, folder, ...(recheck !== undefined ? { recheck } : {}), ...(deleteData === true ? { deleteData: true } : {}) });
+  } catch (err) {
+    if (err instanceof DataFolderBusy) {
+      try { registry.setEnabled(id, false); } catch { /* it stays as it is */ }
+      o.log?.(`plugins: removing ${id} stopped: its data folder is still in use (${err.code}); it is switched off and nothing else was removed`);
+      throw new ContractError("refused", `${id} couldn't be removed because a file in its data folder is still in use${still.length > 0 ? ` (still running: ${[...new Set(still)].join(", ")})` : ""}. It is switched off and nothing else was removed; try again in a moment.`);
+    }
+    if (err instanceof RemovalIncomplete) {
+      try { registry.setEnabled(id, false); } catch { /* it stays as it is */ }
+      o.log?.(`plugins: removing ${id} stopped part-way: ${err.message}`);
+      throw new ContractError("refused", `${id} is switched off and only partly removed: ${err.message}`);
+    }
+    throw err;
+  }
+  // This computer's record for the id goes too: a later install under it is never pinned.
+  o.indexes?.setPinned(id, false);
+  // (The folder itself went inside `forgetRemovedPlugin`, before its mark.)
+  await o.opened.folders.refresh(folder);
+  // Forgotten above: the folder's going leaves nothing to record, and no update of it comes back.
+  o.opened.leftovers?.cleared(id);
+  o.opened.updater?.forget(id);
+}
+
+/** At the engine's start: each removal that stopped part-way (its "removing" mark is still there) is finished, under the
+ *  checks `plugin.remove` makes and no others: the plugin must still be in the registry, not bundled or a development
+ *  folder, its folder in the plugins directory, and the mark must be for THIS install (`hasRemovingMark` drops a mark
+ *  whose tree is not the one installed now: a plugin put in again since is never removed by an old mark). The data folder
+ *  is kept (`deleteData` is never set here: only a person's own choice at a removal deletes it). One that still can't be
+ *  finished stays switched off and marked, and the Plugins page says so (`partlyRemoved`). Returns the ids finished. */
+export async function completePendingRemovals(o: RemovalDeps): Promise<string[]> {
+  const { registry } = o.opened;
+  const done: string[] = [];
+  for (const id of pendingRemovals(o.home)) {
+    // Whether this is still the install the mark was made for, read from the registry and the disk each time it is asked.
+    const stillThis = (): PluginRecord | undefined => {
+      const r = registry.get(id);
+      // No plugin under the id (its folder went by other means): nothing to finish here; the mark waits for the id's next install, which clears what it left.
+      if (r === undefined) return undefined;
+      if (r.source === "bundled" || r.dev) return undefined;
+      const pluginsDir = resolve(join(o.home, "plugins"));
+      const folder = resolve(r.folder);
+      if (!folder.startsWith(pluginsDir + sep) || !existsSync(folder)) return undefined;
+      // A mark with no binding to an install can't tell this install from a reinstall of the same version: it is left in place, never grounds for a
+      // removal at start. The Plugins page still says "partly removed", and the person's own Remove (the on-demand path, an explicit act on what they see) finishes it.
+      if (!removingMarkIsBound(o.home, id)) return undefined;
+      // A mark for another tree or another folder than the install now is dropped by this check: the plugin was installed again since.
+      return hasRemovingMark(o.home, id, r) ? r : undefined;
+    };
+    await withIdLock(id, async () => {
+      const r = stillThis();
+      if (r === undefined) return;
+      try {
+        await finishRemoval(o, r, undefined, () => { if (stillThis() === undefined) throw new ContractError("refused", `${id} changed while its removal was being finished`); });
+        o.log?.(`plugins: finished removing ${id}, which an earlier removal left part-way`);
+        done.push(id);
+      } catch (err) {
+        o.log?.(`plugins: ${id} is still only partly removed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    });
+  }
+  return done;
+}
+
+/** The ids whose removal stopped part-way and is still marked for the install in the registry now (the Plugins page's "partly removed"). */
+export function partlyRemovedIds(home: string, records: readonly Pick<PluginRecord, "id" | "treeHash" | "okHash">[]): Set<string> {
+  const out = new Set<string>();
+  const pending = new Set(pendingRemovals(home));
+  if (pending.size === 0) return out;
+  for (const r of records) if (pending.has(r.id) && hasRemovingMark(home, r.id, r)) out.add(r.id);
+  return out;
+}
+
 export function pluginRegistryMethods(o: {
   opened: OpenedRegistry;
-  host: Pick<PluginHost, "restart">;
+  host: Pick<PluginHost, "restart"> & Partial<Pick<PluginHost, "stop">>;
   home: string;
   /** The user's home (tests pass a temp one): a pasted server's own folders in it are opened to it (`wrap-reads.ts`). */
   userHome?: string;
@@ -130,6 +247,9 @@ export function pluginRegistryMethods(o: {
   beforeRemove?: (pluginId: string) => Promise<{ commit: () => Promise<void>; note?: string } | undefined>;
   /** The same for switching a plugin off (`plugin.setEnabled` with `enabled: false`, the whole plugin): asked first; what
    *  the answer means is done at once, before it is switched off, and a failure of it stops the switch. */
+  /** Ends what a plugin runs outside its module before its removal moves its data folder: its own host process, its supervised
+   *  processes and its stdio MCP servers. Answers the names of what is still alive afterwards (named on a "still in use" card). */
+  stopProcesses?: (pluginId: string) => Promise<string[]>;
   beforeDisable?: (pluginId: string) => Promise<{ commit: () => Promise<void>; note?: string } | undefined>;
   os?: "macos" | "windows" | "linux";
   /** The plugin indexes (§5.1); absent, there are none (the lists are empty and adding one is refused). */
@@ -169,7 +289,13 @@ export function pluginRegistryMethods(o: {
         ...(o.os ? { os: o.os } : {}),
         taken: (pluginId: string) => registry.get(pluginId) !== undefined,
         // What an earlier plugin under the id left, settled before the folder lands (`leftovers.ts`).
-        ...(leftovers !== undefined ? { leftovers: (pluginId: string, treeHash: string | undefined, from: Partial<PluginProvenance>) => leftovers.settle(pluginId, { ...(treeHash !== undefined ? { treeHash } : {}), provenance: { by, at: 0, ...asker, ...from } }) } : {}),
+        // An earlier removal under the id that stopped part-way is finished first, from its mark (the old install's keys and settings cleared,
+        // its data kept aside), and its mark goes: the new install is never finished off by it. (The mark was once kept through an install
+        // so a plugin half removed couldn't be switched on; that plugin is no longer in the registry when an install can land.)
+        leftovers: async (pluginId: string, treeHash: string | undefined, from: Partial<PluginProvenance>) => {
+          await withIdLock(pluginId, () => settleMarkedRemoval({ home: o.home, ...(o.secrets !== undefined ? { secrets: o.secrets } : {}), id: pluginId }));
+          if (leftovers !== undefined) await leftovers.settle(pluginId, { ...(treeHash !== undefined ? { treeHash } : {}), provenance: { by, at: 0, ...asker, ...from } });
+        },
       };
       const raise = async (id: string, treeHash: string) => {
         if (registry.get(id) === undefined) throw new ContractError("failed", `${id} was copied in but isn't found; its folder is ${join(o.home, "plugins", id)}`);
@@ -234,12 +360,22 @@ export function pluginRegistryMethods(o: {
     return { path: d.path, addedAt: d.addedAt, expiresAt: d.expiresAt, ...(plugin !== undefined ? { pluginId: plugin.id } : {}), ...(d.lastReloadAt !== undefined ? { lastReloadAt: d.lastReloadAt } : {}) };
   };
   return {
-    [M.pluginList.name]: handler(M.pluginList, () => ({ plugins: registry.list().map(summaryOf), adultConfirmed: registry.adultConfirmed })),
-    [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => ({ plugin: detailOf(must(id), o.home, o.indexes?.isPinned(id) ?? false) })),
+    [M.pluginList.name]: handler(M.pluginList, () => {
+      const all = registry.list();
+      const partly = partlyRemovedIds(o.home, all);
+      return { plugins: all.map((r) => (partly.has(r.id) ? { ...summaryOf(r), partlyRemoved: true as const } : summaryOf(r))), adultConfirmed: registry.adultConfirmed };
+    }),
+    [M.pluginGet.name]: handler(M.pluginGet, ({ id }) => {
+      const r = must(id);
+      const d = detailOf(r, o.home, o.indexes?.isPinned(id) ?? false);
+      return { plugin: partlyRemovedIds(o.home, [r]).has(id) ? { ...d, partlyRemoved: true as const } : d };
+    }),
     [M.pluginSetEnabled.name]: handler(M.pluginSetEnabled, async ({ id, enabled, bots, part }, ctx) => {
       requireUser(ctx, "switch a plugin on or off");
       if (bots !== undefined) notServed("choosing the bots a plugin dresses", "a plugin's `when.bot` override isn't kept yet");
-      must(id);
+      const held = must(id);
+      // A removal that stopped part-way (its data moved, its keys or settings maybe gone) can't be switched on: it runs again, or is removed.
+      if (enabled === true && hasRemovingMark(o.home, id, held)) throw new ContractError("refused", `${id} is only partly removed: finish removing it first (Remove it again)`);
       // Switching a plugin off with machines it runs (a cloud computer provider) asks first, and does what the answer says.
       if (enabled === false && part === undefined) await (await o.beforeDisable?.(id))?.commit();
       // `part: "app"`: only its parts beside its bot (§5.5), the bot kept.
@@ -301,24 +437,14 @@ export function pluginRegistryMethods(o: {
       // declines changes nothing the question was about.
       const guard = await o.beforeRemove?.(id);
       const commit = guard?.commit;
-      const remove = async (): Promise<string | undefined> => {
+      const remove = (): Promise<string | undefined> => withIdLock(id, async (): Promise<string | undefined> => {
         // The tree as it is when the user says yes (a card may wait).
         const now = registry.get(id);
         if (now === undefined) return "It was already removed.";
         await commit?.();
-        const children = registry.list().filter((c) => c.parent === now.id).map((c) => c.id);
-        // What it leaves goes first: a secret that can't be deleted stops the removal, so no later plugin under the same
-        // id finds it (#332's second review).
-        await forgetRemovedPlugin({ home: o.home, ...(o.secrets !== undefined ? { secrets: o.secrets } : {}), record: now, children, ...(deleteData === true ? { deleteData: true } : {}) });
-        // This computer's record for the id goes too: a later install under it is never pinned.
-        o.indexes?.setPinned(id, false);
-        rmSync(folder, { recursive: true, force: true });
-        await folders.refresh(folder);
-        // Forgotten above: the folder's going leaves nothing to record, and no update of it comes back.
-        o.opened.leftovers?.cleared(id);
-        o.opened.updater?.forget(id);
+        await finishRemoval(o, now, deleteData);
         return undefined;
-      };
+      });
       if (card !== true) {
         await remove();
         return { ok: true as const };
@@ -425,6 +551,7 @@ export function pluginRegistryMethods(o: {
     // OK card raised at once (§5.1). The index and npm wait for their clients.
     [M.pluginInstall.name]: handler(M.pluginInstall, async ({ source }, ctx) => {
       const user = requireUser(ctx, "install a plugin");
+      // A half-done removal's mark is dealt with where the folder lands (`target.leftovers`): the old removal's leftovers are cleared and its mark goes.
       return installDoor(source, user.client === "cli" ? { by: "user-terminal" } : { by: "user-app" });
     }),
     [M.pluginUpdate.name]: handler(M.pluginUpdate, async ({ id, list, card }, ctx) => {

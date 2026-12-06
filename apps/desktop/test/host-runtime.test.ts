@@ -56,6 +56,22 @@ test("ready says what it runs and from which copy; leaving on purpose says why f
   expect(t.left).toEqual(["left"]);
 });
 
+test("a host.ready the engine refuses as not the installed program leaves; any other refusal stays", async () => {
+  const t = deps();
+  const refused = { request: async () => { throw Object.assign(new Error("host.ready is the installed host program's alone"), { code: -32020 }); } };
+  await sayHostReady(refused as never, t.d);
+  expect(t.left).toEqual(["left"]);
+  // The engine could not confirm its program (not a verdict on it): the host stays, and says so.
+  const unconfirmed = deps();
+  const doubt = { request: async () => { throw Object.assign(new Error("the engine could not confirm this program is the installed host"), { code: -32023 }); } };
+  await sayHostReady(doubt as never, unconfirmed.d);
+  expect(unconfirmed.left).toEqual([]);
+  const other = deps();
+  const failed = { request: async () => { throw Object.assign(new Error("busy"), { code: -32000 }); } };
+  await sayHostReady(failed as never, other.d);
+  expect(other.left).toEqual([]);
+});
+
 test("stop everything: the engine's word on what is mid-work, the person's answer, and only then the stop", async () => {
   const t = deps();
   t.answers["host.menu"] = { done: false, working: { turns: 1, agents: 0, routines: 0 } };

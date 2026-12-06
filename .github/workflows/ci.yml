@@ -16,10 +16,14 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs"
+        description: "all: every job. acceptance: only the acceptance run (and the names and layout checks), to run it again alone. acceptance-linux: only the Linux acceptance (lane LX), which no other choice but `all` and `acceptance` runs. acceptance-windows: only the Windows acceptance (lane WA), likewise. computers-windows: only the `computers` unit with both engines on one Windows runner (lane XC, owed item 7), likewise. win-peer-probe: only the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0), likewise"
         type: choice
-        options: [all, acceptance, acceptance-linux]
+        options: [all, acceptance, acceptance-linux, acceptance-windows, computers-windows, win-peer-probe]
         default: all
+      units:
+        description: "with only=acceptance or acceptance-linux: just these acceptance units (comma list, e.g. surface-copy-host,browser-host); empty runs every unit"
+        type: string
+        default: ""
       # scripts/ci/lane start sets these two: a lane's run is as big as its change. `scoped` runs the jobs the files changed since `base`
       # need (scripts/ci-changes.ts: the same areas a pull request gets, with every one's FULL checks and the acceptance units it
       # touches); a path no area maps, or a base that cannot be read, runs everything. `all` (the default here) runs every job.
@@ -116,6 +120,7 @@ jobs:
       acceptance: ${{ steps.areas.outputs.acceptance }}
       cowork: ${{ steps.areas.outputs.cowork }}
       windows: ${{ steps.areas.outputs.windows }}
+      fenceguard: ${{ steps.areas.outputs.fenceguard }}
       corelinux: ${{ steps.areas.outputs.corelinux }}
       # The acceptance units this run starts (a JSON list: the matrix of `acceptance` and `acceptance-linux`) and what the run says
       # about its own size (printed by `lane gate`, so a green gate is never mistaken for a full run).
@@ -141,6 +146,7 @@ jobs:
           BASE: ${{ github.event.inputs.base }}
           PARKED_IN: ${{ github.event.inputs.parked }}
           GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          ACCEPT_UNITS: ${{ github.event.inputs.units }}
         run: |
           # The parked areas take only their own sources from the diff (the lane's base, or the pull request's or group's); `parked: true` runs them.
           parked=""; [ "$PARKED_IN" = true ] && parked="--parked"
@@ -152,7 +158,7 @@ jobs:
             # A push to an integration branch is the tip: every area.
             push) bun scripts/ci-changes.ts --all --why "a push to an integration branch runs everything" ;;
             # A manual run of the acceptance alone: no change, so no area but the acceptance run (every unit of it).
-            *) if [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ]; then
+            *) if [ "$ONLY" = acceptance ] || [ "$ONLY" = acceptance-linux ] || [ "$ONLY" = acceptance-windows ] || [ "$ONLY" = computers-windows ] || [ "$ONLY" = win-peer-probe ]; then
                  bun scripts/ci-changes.ts --only-acceptance --why "a manual run of only: $ONLY"
                elif [ "$SCOPE" = scoped ] && [ -n "$BASE" ]; then
                  # The lane's own changes since its merge-base with the integration branch; a base this runner cannot fetch runs everything.
@@ -247,7 +253,7 @@ jobs:
 
       - name: The private Secret Service's tools and the display (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth weston
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth weston
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -273,6 +279,41 @@ jobs:
         id: daemon-build
         if: ${{ !cancelled() && env.DAEMON == 'true' }}
         run: bun scripts/build-daemon.ts --target ${{ matrix.target }} --smoke
+
+      # The live folders on a Mac, laid out as the release lays them out (lane MNM): the built moss-core and the mount helper
+      # (native/mount/macos, built as scripts/release/build.ts builds it) in one `daemon/` folder, each signed ad hoc with the
+      # release's identifier and options (scripts/release/lib.ts RESOURCE_BINARIES; not the Developer ID, no notarization).
+      # `moss-core sandbox status` (HOME the runner account's own, which a Mac's engine insists on; MOSS_HOME a throwaway one) must say this Mac can mount, by the helper beside it; without the
+      # helper beside it, that there is none. No engine starts and nothing is mounted.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        if: ${{ !cancelled() && env.DAEMON == 'true' && runner.os == 'macOS' && steps.daemon-build.outcome == 'success' }}
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+      - name: Daemon · the engine and the mount helper laid out as the release lays them out say this Mac can mount
+        if: ${{ !cancelled() && env.DAEMON == 'true' && runner.os == 'macOS' && steps.daemon-build.outcome == 'success' }}
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "1"
+        run: |
+          set -e
+          ( cd native/mount/macos && go build -mod=readonly -trimpath -o moss-mount . )
+          d="$RUNNER_TEMP/release-layout/daemon"; mkdir -p "$d"
+          cp dist/daemon/${{ matrix.target }}/moss-core "$d/moss-core"
+          cp native/mount/macos/moss-mount "$d/moss-mount"
+          codesign --force --sign - --options runtime,restrict --identifier com.waifucave.moss.core --entitlements scripts/moss-core.entitlements "$d/moss-core"
+          codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$d/moss-mount"
+          bash scripts/mount-helper-signature.sh "$d/moss-mount"
+          h="$(mktemp -d "$HOME/mnm-layout.XXXXXX")"
+          out="$(MOSS_HOME="$h/.moss" "$d/moss-core" sandbox status 2>&1)" || { echo "[mnm] sandbox status failed: $out"; exit 1; }
+          echo "[mnm] with the helper: $out"
+          printf '%s\n' "$out" | grep -qxF "sandbox: liveFolders: available"
+          printf '%s\n' "$out" | grep -qxF "sandbox: mountHelper: $d/moss-mount"
+          rm "$d/moss-mount"
+          out="$(MOSS_HOME="$h/.moss" "$d/moss-core" sandbox status 2>&1)" || { echo "[mnm] sandbox status failed: $out"; exit 1; }
+          echo "[mnm] without the helper: $out"
+          printf '%s\n' "$out" | grep -qxF "sandbox: liveFolders: unavailable: no mount helper for macOS yet"
+          rm -rf "$RUNNER_TEMP/release-layout" "$h"
 
       # verify:sealed-core (the compiled core runs only its own code) runs as the `sealed-core` job, beside this one: its door loop
       # is seven or eight minutes of the machine's fifteen, and it needs only the daemon binary.
@@ -318,7 +359,7 @@ jobs:
           # The sealed card's tests that press a real button in the main window (apps/desktop/test/sealed-ui.test.ts `onCi`): on for the macOS
           # job. A runner has classic scroll bars (no pointing device), which is the regression test for the sealed page's fit.
           MOSS_SEALED_UI_ON_CI: ${{ runner.os == 'macOS' && '1' || '' }}
-        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun test test/ui-smoke.test.ts test/sealed-ui.test.ts
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}bun test test/ui-smoke.test.ts test/sealed-ui.test.ts test/card-row-layout.test.tsx test/sealed-layout.test.ts test/card-two-approvals.test.ts
 
       # MOSS, the app for bots (apps/moss, lane MA): built and packaged unsigned and unpacked like MOSS Code, then its
       # window test, headless against its fake engine (the test makes its own test build first).
@@ -444,6 +485,12 @@ jobs:
       - name: Daemon · verify:sealed-core
         run: bun scripts/verify-sealed-core.ts --binary dist/daemon/${{ matrix.target }}/moss-core${{ matrix.target == 'windows-x64' && '.exe' || '' }}
 
+      # The engine just built, on Windows: both workflow worker subcommands start from inside the compiled binary and reach their
+      # own guard (verify:workflow's Windows leg). A full manual run takes this job, so a release's carries it.
+      - name: Daemon · verify:workflow (the compiled Windows engine's workflow worker routes)
+        if: matrix.target == 'windows-x64'
+        run: bun scripts/verify-workflow-compiled.ts --binary dist/daemon/windows-x64/moss-core.exe
+
   sealed-core-windows:
     name: sealed core · ${{ matrix.target }}
     needs: changes
@@ -474,7 +521,7 @@ jobs:
           bun-version-file: .bun-version
 
       - name: The private Secret Service's tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -553,10 +600,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: native/link -> target
+          workspaces: |
+            native/link -> target
+            native/mount -> target
 
       - name: rpmbuild, for the rpm
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends rpm
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -593,25 +642,60 @@ jobs:
           # No regular file in both packages.
           files() { dpkg-deb -c "$1" | awk '$1 !~ /^d/ {print $6}' | sort; }
           test -z "$(comm -12 <(files "$code") <(files "$moss"))" || { echo "::error::a file is in both packages"; comm -12 <(files "$code") <(files "$moss"); exit 1; }
+          # Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that
+          # fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).
+          bash scripts/ci/apt-retry.sh install -y -qq --download-only "./$code" "./$moss"
           sudo apt-get install -y -qq "./$code" "./$moss"
+          # The safeguard, shown: GitHub's runner leaves /opt writable by everyone (mode 777), which no packaged system
+          # has. On such a machine the launcher is root's but not in effect (anyone could swap the folder above it), so
+          # the path check refuses it, as the agent runtime's requireRootOwnedStages refuses the stage: the person is
+          # simply not offered live folders of other computers there.
+          if [ "$(stat -c '%a' /opt)" = 777 ]; then
+            ! bash native/mount/ci/root-path.sh /opt/moss-code/resources/daemon/moss-mount || { echo "::error::a launcher under a world-writable /opt was taken as root's"; exit 1; }
+            # The runner's own oddity, put right before the real check: /opt as a real system has it.
+            sudo chmod 755 /opt
+          fi
           for root in /opt/moss-code /opt/moss; do
             test -x $root/resources/daemon/moss-link
             test "$(cat $root/resources/daemon/install.json)" = '{"kind":"package"}'
+            # The mount launcher: root's, 0755, and its AppArmor entry names exactly that path.
+            test "$(stat -c '%a %U %G' $root/resources/daemon/moss-mount)" = "755 root root"
+            # Every folder up its real path root's and writable by no one else (the runtime's requireRootOwnedStages).
+            bash native/mount/ci/root-path.sh $root/resources/daemon/moss-mount || { echo "::error::the launcher's path is not root's alone"; exit 1; }
           done
+          grep -q 'profile moss-code-mount /opt/moss-code/resources/daemon/moss-mount flags=(unconfined)' /etc/apparmor.d/moss-code
+          grep -q 'profile moss-app-mount /opt/moss/resources/daemon/moss-mount flags=(unconfined)' /etc/apparmor.d/moss-app
+          # Loaded, asked so that a failing aa-status can't pass (native/mount/ci/aa-loaded.sh: 0 loaded, 1 not, 2 can't tell).
+          for p in moss-code-mount moss-app-mount; do bash native/mount/ci/aa-loaded.sh "$p" || { echo "::error::$p is not loaded (or aa-status can't tell)"; exit 1; }; done
           test -x /opt/moss-code/moss-code
           test -x /opt/moss/moss-app
           test -f /etc/apparmor.d/moss-code
           test -f /etc/apparmor.d/moss-app
+          # Both debs watch /etc/apparmor.d (a dpkg trigger), so the bwrap profile goes when another one for bwrap appears.
+          for deb in "$code" "$moss"; do dpkg-deb -I "$deb" triggers | grep -q '^interest-noawait /etc/apparmor.d$' || { echo "::error::$deb has no trigger on /etc/apparmor.d"; exit 1; }; done
+          # The bot sandbox's bubblewrap profile, one file for both packages (after-install.sh).
+          test -f /etc/apparmor.d/moss-bwrap
+          grep -q 'profile moss-bwrap /usr/bin/bwrap' /etc/apparmor.d/moss-bwrap
           # MOSS carries the host: MOSS Code's app, with MOSS Code's own app.asar, and the host's profile for it.
           test -x /opt/moss/resources/host/moss-host
           cmp /opt/moss/resources/host/resources/app.asar /opt/moss-code/resources/app.asar
           grep -q 'profile moss-app-host /opt/moss/resources/host/moss-host' /etc/apparmor.d/moss-app
+          # The host as the unit starts it (`<installed executable> --moss-program=host`): the process that comes up IS the installed file (no
+          # launcher or re-launch between), or a release engine refuses its host.ready (packages/core/src/host/host-image.ts). Fails on "no".
+          xvfb-run -a bun scripts/release/host-identity-check.ts deb-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host
+          # The fuses in the installed binaries, by the file and by behaviour (ELECTRON_RUN_AS_NODE=1 -e, NODE_OPTIONS=--require and --inspect=0 run nothing):
+          # both apps and the host MOSS carries (scripts/release/fuse-check.ts). Fails on "no".
+          xvfb-run -a bun scripts/release/fuse-check.ts deb-fuses /opt/moss-code/moss-code /opt/moss/moss-app /opt/moss/resources/host/moss-host
           case "$(readlink -f /usr/bin/moss)" in /opt/moss-code/resources/daemon/moss-core|/opt/moss/resources/daemon/moss-core) ;; *) echo "::error::moss is not a daemon of ours"; exit 1;; esac
           MOSS_HOME="$(mktemp -d)" moss --version
           # Removing MOSS leaves MOSS Code, its `moss` command and its profile working.
           sudo apt-get remove -y -qq moss
           test ! -e /opt/moss/resources/daemon/install.json
           test ! -e /etc/apparmor.d/moss-app
+          rc=0; bash native/mount/ci/aa-loaded.sh moss-app-mount || rc=$?
+          [ "$rc" = 1 ] || { echo "::error::moss-app-mount is still loaded after MOSS is removed, or aa-status can't tell (rc $rc)"; exit 1; }
+          bash native/mount/ci/aa-loaded.sh moss-code-mount || { echo "::error::moss-code-mount went with MOSS"; exit 1; }
+          test -f /etc/apparmor.d/moss-bwrap
           test "$(readlink -f /usr/bin/moss)" = /opt/moss-code/resources/daemon/moss-core
           MOSS_HOME="$(mktemp -d)" moss --version
           test -f /etc/apparmor.d/moss-code
@@ -620,7 +704,13 @@ jobs:
           test ! -e /opt/moss-code/resources/daemon/install.json
           test ! -e /usr/bin/moss
           test ! -e /etc/apparmor.d/moss-code
+          rc=0; bash native/mount/ci/aa-loaded.sh moss-code-mount || rc=$?
+          [ "$rc" = 1 ] || { echo "::error::moss-code-mount is still loaded after MOSS Code is removed, or aa-status can't tell (rc $rc)"; exit 1; }
+          test ! -e /etc/apparmor.d/moss-bwrap
           # And the other way round: MOSS Code first.
+          # Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that
+          # fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).
+          bash scripts/ci/apt-retry.sh install -y -qq --download-only "./$code" "./$moss"
           sudo apt-get install -y -qq "./$code" "./$moss"
           sudo apt-get remove -y -qq moss-code
           test "$(readlink -f /usr/bin/moss)" = /opt/moss/resources/daemon/moss-core
@@ -629,14 +719,114 @@ jobs:
           test ! -e /usr/bin/moss
           test ! -e /etc/apparmor.d/moss-app
 
-      # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time.
-      - name: Install both rpms in Fedora, check them, and remove them one at a time
+      # The bot sandbox on a STOCK Ubuntu (lane MQ, mq-15): this job never lifts `kernel.apparmor_restrict_unprivileged_userns` (every
+      # other Linux job does, for Chromium's and bubblewrap's sake), so the debs are proven under the settings a person's Ubuntu has. The
+      # sysctl must be 1 before the install and still 1 after; as the runner's own (ordinary) user the engine's fence runs a command,
+      # writes its folder, can't write outside it and refuses a held name (scripts/release/stock-sandbox-check.ts).
+      - name: The bot sandbox on stock Ubuntu (the restriction stays on)
+        run: |
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the start"; exit 1; }
+          version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
+          # Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that
+          # fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).
+          bash scripts/ci/apt-retry.sh install -y -qq --download-only "./apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb" "./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb"
+          sudo apt-get install -y -qq "./apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb" "./apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb"
+          status=0
+          bun scripts/release/stock-sandbox-check.ts || status=$?
+          # A command's own Unix sockets in the fence, measured here (mq-23): the table is the output.
+          bun scripts/release/fence-sockets-check.ts || status=1
+          # The cross-computer mount launcher, installed: it mounts from its own path, and a copy elsewhere is refused the namespace; MOSS Code's
+          # also with its AppArmor entry taken out (refused, the message naming the system's causes, not "a copy"), then put back.
+          bash native/mount/ci/installed-check.sh /opt/moss-code/resources/daemon/moss-mount --unloaded moss-code-mount /etc/apparmor.d/moss-code || status=1
+          bash native/mount/ci/installed-check.sh /opt/moss/resources/daemon/moss-mount || status=1
+          # The COMPILED, installed engine (/opt, not the source): one command a bot would run, as this ordinary user, under the restricted
+          # profile; then the profile taken away (as it would be on a system that never had it), where its refusal must name the cause and
+          # the docs, not the .deb (this is a package install); then put back.
+          core=/opt/moss-code/resources/daemon/moss-core
+          export MOSS_HOME="$(mktemp -d)"
+          # Under the restricted profile, every row asserts on the command's OWN output (never on exit 0 alone: before mq-16 the compiled binary
+          # printed its help for the shim's path and "ran" nothing), including a granted dummy credential through the engine's own relay.
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-tools
+          echo "installed-core: with the profile:"; bash scripts/release/installed-core-sandbox-check.sh "$core" --with-broker || status=1
+          # Every internal entry of the INSTALLED binary starts (none answers with the usage text), and the hook shim passes exit 2 and a deny, drops an allow,
+          # skips a slow hook, as Claude Code starts one (scripts/internal-entries.ts).
+          bun scripts/release/internal-entries-check.ts "$core" || status=1
+
+          sudo apparmor_parser --remove /etc/apparmor.d/moss-bwrap && sudo mv /etc/apparmor.d/moss-bwrap "$RUNNER_TEMP/moss-bwrap.saved"
+          echo "installed-core: without the profile:"; "$core" sandbox status | tee "$RUNNER_TEMP/core-without.txt" || true
+          grep -q "^sandbox: refused: a fenced process can't be started here: Your bots' commands can't run here: Ubuntu restricts the user namespaces MOSS's sandbox needs (kernel.apparmor_restrict_unprivileged_userns), and no AppArmor profile allows them for bubblewrap. What to do about it: https://moss.waifucave.com/docs/security/" "$RUNNER_TEMP/core-without.txt" || { echo "::error::the installed engine's refusal is not the cause and the docs"; status=1; }
+          ! grep -q '\.deb' "$RUNNER_TEMP/core-without.txt" || { echo "::error::a package install's refusal names the .deb"; status=1; }
+          sudo install -m 0644 "$RUNNER_TEMP/moss-bwrap.saved" /etc/apparmor.d/moss-bwrap && sudo apparmor_parser --replace /etc/apparmor.d/moss-bwrap
+          echo "installed-core: with the profile put back:"; bash scripts/release/installed-core-sandbox-check.sh "$core" || status=1
+          unset MOSS_HOME
+          # The release-upgrade case, through dpkg's own trigger (the debs watch /etc/apparmor.d): Ubuntu's profile for bwrap arrives and
+          # ours must go, or bwrap breaks for the whole machine; and back, and MOSS installed over Ubuntu's.
+          bash scripts/release/bwrap-upgrade-check.sh "$PWD/apps/desktop/out/dist/moss-code_${version}_${{ matrix.deb }}.deb" "$PWD/apps/desktop/out/dist/moss_${version}_${{ matrix.deb }}.deb" || status=$?
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the end"; exit 1; }
+          sudo apt-get remove -y -qq moss moss-code
+          test ! -e /etc/apparmor.d/moss-bwrap || { echo "::error::the bwrap profile is still on disk after both packages are removed"; exit 1; }
+          ! sudo aa-status | grep -qx '   moss-bwrap' || { echo "::error::the bwrap profile is still loaded after both packages are removed"; exit 1; }
+          # The AppImage, on this stock Ubuntu with no profile for bwrap (the packages are gone): there is no install step to add one. Its engine,
+          # extracted as the AppImage ships it and placed as the app places it (a copy in the user's data folder, the app's marker `app` in its
+          # home; no window is started), is asked to run one bot command and says what a person would read.
+          appimage="$(ls "$PWD"/apps/desktop/out/dist/MOSS-Code-*.AppImage | head -1)"
+          ai="$(mktemp -d)"; (cd "$ai" && "$appimage" --appimage-extract > /dev/null)
+          # The AppImage's own binary: the same fuses (the file and the behaviour), as in the deb.
+          ai_exe="$(find "$ai/squashfs-root" -maxdepth 1 -type f -name moss-code | head -1)"
+          test -n "$ai_exe" || { echo "::error::no moss-code in the extracted AppImage"; ls "$ai/squashfs-root"; status=1; }
+          [ -z "$ai_exe" ] || xvfb-run -a bun scripts/release/fuse-check.ts appimage-fuses "$ai_exe" || status=1
+          # MOSS's own AppImage: its binary and the host it carries (resources/host/moss-host).
+          moss_ai="$(ls "$PWD"/apps/desktop/out/dist/MOSS-[0-9]*.AppImage 2>/dev/null | head -1)"
+          test -n "$moss_ai" || { echo "::error::no MOSS AppImage in apps/desktop/out/dist"; ls apps/desktop/out/dist; status=1; }
+          if [ -n "$moss_ai" ]; then
+            mai="$(mktemp -d)"; (cd "$mai" && "$moss_ai" --appimage-extract > /dev/null)
+            moss_exe="$(find "$mai/squashfs-root" -maxdepth 1 -type f -name moss-app | head -1)"
+            moss_host="$mai/squashfs-root/resources/host/moss-host"
+            test -n "$moss_exe" && test -x "$moss_host" || { echo "::error::MOSS's AppImage has no moss-app or no resources/host/moss-host"; ls "$mai/squashfs-root" "$mai/squashfs-root/resources"; status=1; }
+            [ -z "$moss_exe" ] || [ ! -x "$moss_host" ] || xvfb-run -a bun scripts/release/fuse-check.ts moss-appimage-fuses "$moss_exe" "$moss_host" || status=1
+          fi
+          export MOSS_HOME="$(mktemp -d)"; mkdir -p "$MOSS_HOME/bin"
+          cp "$ai/squashfs-root/resources/daemon/moss-core" "$MOSS_HOME/bin/moss-core"; printf '{"kind":"app"}\n' > "$MOSS_HOME/install.json"
+          echo "appimage-core: a bot command, no profile, no package:"; "$MOSS_HOME/bin/moss-core" sandbox status | tee "$RUNNER_TEMP/appimage.txt" || true
+          grep -q "^sandbox: refused: a fenced process can't be started here: Your bots' commands can't run here: Ubuntu restricts the user namespaces MOSS's sandbox needs (kernel.apparmor_restrict_unprivileged_userns), and the AppImage can't install the AppArmor profile that allows them. Install MOSS from the .deb package, which adds that profile, restricted as Ubuntu's own is. More: https://moss.waifucave.com/docs/security/" "$RUNNER_TEMP/appimage.txt" || { echo "::error::the AppImage engine's refusal is not the .deb sentence"; status=1; }
+          ! grep -q 'sudo' "$RUNNER_TEMP/appimage.txt" || { echo "::error::the refusal carries a root command"; status=1; }
+          unset MOSS_HOME
+          # Who can say `host.ready` for an AppImage launch (the host.ready identity check): the app records the .AppImage FILE as its
+          # bundlePath, so no installed host executable is known and a release build refuses every host.ready. Printed, not asserted: the
+          # fact the person's AppImage run rests on (no host: no tray, pill, island or browser views, as before this check).
+          fact="$(mktemp -d)"; mkdir -p "$fact/apps"
+          printf '{"record":1,"program":"code","bundlePath":"%s","release":"0.0.0","carries":{"engine":true,"host":true},"seenAt":1}\n' "$appimage" > "$fact/apps/code.json"
+          bun -e 'const { hostExecutables } = await import("./packages/core/src/platform/login/host-exe"); const { hostImageCheck } = await import("./packages/core/src/host/host-image"); const h = process.argv[1]!; const known = hostExecutables(h, "linux"); console.log("appimage-host: known installed host executables:", JSON.stringify(known)); console.log("appimage-host: verdict for the AppImage file as a peer:", JSON.stringify(hostImageCheck({ home: h, os: "linux", dist: true, env: {} })("1:1")));' "$fact"
+          # The AppImage's host, on the real AppImage: the record names the file, its own mount's programs are accepted, stand-ins are not.
+          sudo apt-get install -y -qq --no-install-recommends libfuse2t64 fuse3 || sudo apt-get install -y -qq --no-install-recommends libfuse2 fuse3 || true
+          echo "appimage-host: the real AppImage mounted:"; (command -v xvfb-run >/dev/null || sudo apt-get install -y -qq --no-install-recommends xvfb); xvfb-run -a bun scripts/release/appimage-host-check.ts "$appimage" || status=1
+          exit $status
+
+      # The two x64 debs, for `stock-ubuntu-26` (the same proof on a real 26.04 kernel, which this 24.04 runner can't give).
+      - name: Keep the x64 debs for the 26.04 proof
+        if: ${{ matrix.arch == 'x64' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: stock-debs
+          path: apps/desktop/out/dist/*.deb
+          retention-days: 1
+          if-no-files-found: error
+
+      # Both rpms in a Fedora container (the runner has docker): installed, `moss` answers, removed one at a time. For the
+      # mount launcher a container shows only what is on disk (owner, mode, every folder up its path, its bubblewrap
+      # list): it has no AppArmor or SELinux of its own and makes no mount. Whether Fedora's own policy (SELinux) lets it
+      # mount needs a Fedora VM; that row is not here.
+      - name: Install both rpms in Fedora (files only for the mount launcher, no mount), check them, and remove them one at a time
         run: |
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           rpmarch=${{ matrix.arch == 'x64' && 'x86_64' || 'aarch64' }}
-          docker run --rm -v "$PWD/apps/desktop/out/dist:/pkg:ro" fedora:42 bash -euxc '
+          docker run --rm -v "$PWD/apps/desktop/out/dist:/pkg:ro" -v "$PWD/scripts/release:/rel:ro" fedora:42 bash -euxc '
             dnf install -y -q /pkg/moss-code-'"$version"'.'"$rpmarch"'.rpm /pkg/moss-'"$version"'.'"$rpmarch"'.rpm
             test -x /opt/moss-code/moss-code && test -x /opt/moss/moss-app && test -x /opt/moss/resources/host/moss-host
+            for root in /opt/moss-code /opt/moss; do test "$(stat -c "%a %U %G" $root/resources/daemon/moss-mount)" = "755 root root"; done
+            for root in /opt/moss-code /opt/moss; do d=$(dirname "$(readlink -f $root/resources/daemon/moss-mount)"); while :; do s=$(stat -c "%U %a" "$d"); echo "mount path: $d $s"; { [ "${s%% *}" = root ] && [ $(( 0${s##* } & 022 )) = 0 ]; } || { echo "$d is not root alone: $s"; exit 1; }; [ "$d" = / ] && break; d=$(dirname "$d"); done; done
+            for root in /opt/moss-code /opt/moss; do $root/resources/daemon/moss-mount --bwrap-paths | grep -qx /usr/bin/bwrap; done
+            bash /rel/host-identity-check.sh rpm-host /opt/moss-code/moss-code /opt/moss/resources/host/moss-host
             MOSS_HOME="$(mktemp -d)" moss --version
             rpm -e moss
             # rpm leaves a directory it did not list; what matters is that no file or link of the app is left.
@@ -646,6 +836,58 @@ jobs:
             # rpm leaves a directory it did not list; what matters is that no file or link of the app is left.
             test -z "$(find /opt/moss-code ! -type d 2>/dev/null)" || { find /opt/moss-code ! -type d | head; exit 1; }
             test ! -e /usr/bin/moss'
+
+  # The bot sandbox on a STOCK Ubuntu 26.04 (lane MQ, mq-15): the debs the `packages` job built, installed on a real 26.04 runner (its own
+  # kernel and AppArmor; the 26.04 container of `linux-repo-signatures` shares a 24.04 kernel and proves nothing about this), the
+  # restriction left on (asserted at the start and at the end), the same checks as `packages`' stock-Ubuntu step.
+  stock-ubuntu-26:
+    name: stock ubuntu 26.04 sandbox
+    needs: [changes, packages]
+    # As `packages`: a skipped or failed `packages` skips this one (it has no debs then).
+    if: github.event_name != 'pull_request' && needs.changes.outputs.packages == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: stock-debs
+          path: ${{ runner.temp }}/debs
+
+      - name: The bot sandbox on stock Ubuntu 26.04 (the restriction stays on)
+        run: |
+          lsb_release -ds; uname -r
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the start"; exit 1; }
+          bash scripts/ci/apt-retry.sh update -qq
+          # Our own packages: their dependencies are fetched with the retry, then the package itself is installed exactly once (never retried: a postinst that
+          # fails once and passes when apt configures the half-installed package again is the defect an install test exists to catch).
+          bash scripts/ci/apt-retry.sh install -y -qq --download-only "$RUNNER_TEMP"/debs/moss-code_*_amd64.deb "$RUNNER_TEMP"/debs/moss_*_amd64.deb
+          sudo apt-get install -y -qq "$RUNNER_TEMP"/debs/moss-code_*_amd64.deb "$RUNNER_TEMP"/debs/moss_*_amd64.deb
+          status=0
+          bun scripts/release/stock-sandbox-check.ts || status=$?
+          # A command's own Unix sockets in the fence, measured here (mq-23): the table is the output.
+          bun scripts/release/fence-sockets-check.ts || status=1
+          # The cross-computer mount launcher, installed: it mounts from its own path, and a copy elsewhere is refused the namespace.
+          for mm in /opt/moss-code/resources/daemon/moss-mount /opt/moss/resources/daemon/moss-mount; do bash native/mount/ci/installed-check.sh "$mm" || status=1; done
+          # The installed, compiled engine under Ubuntu's own profile: the command's own output, never exit 0 alone, and a granted dummy credential.
+          bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-tools
+          echo "installed-core (26.04):"; bash scripts/release/installed-core-sandbox-check.sh /opt/moss-code/resources/daemon/moss-core --with-broker || status=1
+          bun scripts/release/internal-entries-check.ts /opt/moss-code/resources/daemon/moss-core || status=1
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1 || { echo "::error::the restriction is not on at the end"; exit 1; }
+          sudo apt-get remove -y -qq moss moss-code
+          rc=0; bash native/mount/ci/aa-loaded.sh '.*-mount' || rc=$?
+          [ "$rc" = 1 ] || { echo "::error::a mount launcher's profile is still loaded after removal, or aa-status can't tell (rc $rc)"; status=1; }
+          exit $status
 
   # The macOS and Windows installers (plan §4 M-M2): the release build itself, unsigned (scripts/release/build.ts), so
   # each PR that touches them shows they still build: the dmg and its update zip on Apple silicon, the NSIS installer
@@ -676,9 +918,18 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
 
+      # The macOS mount helper (native/mount/macos) is Go: exactly the version its go.mod names, never the image's.
+      - if: matrix.os == 'mac'
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: native/link -> target
+          workspaces: |
+            native/link -> target
+            native/conpty -> target
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -715,6 +966,27 @@ jobs:
         run: |
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-*.tar.gz)"
+
+      # Windows: the terminal's pseudo-console helper (native/conpty) sits beside the engine in both apps, as the link sidecar does.
+      - name: moss-conpty.exe is beside the engine in both apps (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          for d in apps/desktop/out/dist/win-unpacked/resources/daemon apps/moss/out/dist/win-unpacked/resources/daemon; do
+            ls -l "$d"
+            test -f "$d/moss-conpty.exe" || { echo "::error::no moss-conpty.exe in $d"; exit 1; }
+          done
+
+      # Windows: the two native helpers import no Visual C++ / universal C runtime DLL (the package ships none, and a computer
+      # without the redistributable would not start them): they are linked with the C runtime in (`+crt-static`). The PE import
+      # table of each is read and printed.
+      - name: moss-link.exe and moss-conpty.exe import no C++ runtime DLL (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          for d in apps/desktop/out/dist/win-unpacked/resources/daemon apps/moss/out/dist/win-unpacked/resources/daemon; do
+            bun scripts/release/win-imports.ts "$d/moss-link.exe" "$d/moss-conpty.exe"
+          done
 
       # The folder holds exactly the artifact table's files for this system: both apps' installers and update files, and the
       # engine's (the build checked it at its end; this is the log's proof, and the same check the release workflow runs).
@@ -772,6 +1044,14 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # Linux: another computer's command in its folder runs under the agent runtime's bubblewrap sandbox
+      # (fence/peer-folder-linux.ts); its live tests need bubblewrap and unprivileged user namespaces, as the core job has.
+      - name: bubblewrap (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
       - name: The tree and the computers, with lane B's conformance suites
         working-directory: packages/core
         run: bun test --timeout 30000 test/tree test/computers src/contracts/tests/tree.test.ts src/contracts/tests/computer-registry.test.ts
@@ -787,6 +1067,33 @@ jobs:
         if: runner.os == 'Windows'
         working-directory: packages/core
         run: bun test --timeout 60000 test/secrets test/fence/secrets-file-fence.test.ts
+
+      # The terminal's pseudo-console on Windows (native/conpty, moss-conpty): the helper's own tests (its frames and arguments),
+      # its build, and the engine's terminals over it for real (test/tree/conpty-windows.test.ts: a console, colours, sizes,
+      # Ctrl-C, UTF-8, the exit code, the tree ended by pid, and the fallback to pipes). Required: a missing build fails.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        if: runner.os == 'Windows'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: runner.os == 'Windows'
+        with:
+          workspaces: native/conpty -> target
+
+      - name: moss-conpty's tests and build (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          cargo test --locked --manifest-path native/conpty/Cargo.toml
+          cargo build --release --locked --manifest-path native/conpty/Cargo.toml
+
+      - name: The terminal on a pseudo-console, through the engine's terminals (Windows)
+        if: runner.os == 'Windows'
+        working-directory: packages/core
+        env:
+          MOSS_CONPTY_BIN: ${{ github.workspace }}/native/conpty/target/release/moss-conpty.exe
+          MOSS_CONPTY_REQUIRE_BINARY: "1"
+        run: bun test --timeout 120000 test/tree/conpty-windows.test.ts
 
   tree-windows:
     name: tree · ${{ matrix.runner }}
@@ -804,11 +1111,25 @@ jobs:
   # Windows Bash and PowerShell under MOSS's fence (lane WS; spec §4, §14.1 item 2), on windows-latest: the Windows
   # fence's unit tests, and setup, a bot's Bash and PowerShell and the node's Bash fenced for real, and remove
   # (.github/workflows/windows-fence.yml). Like the other Windows jobs: not on a pull request, and not in the lane gate.
+  # When the fence guard runs (below), its end-to-end job is that one's, not run twice.
   windows-fence:
     name: windows fence
     needs: changes
     if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.windows == 'true')
     uses: ./.github/workflows/windows-fence.yml
+    with:
+      skip_e2e: ${{ needs.changes.outputs.fenceguard == 'true' }}
+
+  # The fence's guard IN the lane gate (lane WS11): for a change to the fence, the approval checks or the Windows launcher's sources,
+  # the windows-fence end-to-end job alone (the fence for real, the share refusal's guard, every refusal against a positive control),
+  # so a change that weakens the fence cannot reach an integration branch on a green lane gate. Not on a pull request.
+  windows-fence-guard:
+    name: windows fence guard
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.fenceguard == 'true'
+    uses: ./.github/workflows/windows-fence.yml
+    with:
+      only: e2e
 
   # The link sidecar (native/link, lane H's moss-link, iroh) on Windows and Linux, x64 and arm64: it is built, and
   # the core's link tests run over it on loopback (src/links/tests/sidecar.test.ts: pairing, a request, a 3 MiB
@@ -1213,7 +1534,8 @@ jobs:
       # rather than skipping them.
       - name: Fetch the pinned ant
         if: ${{ !cancelled() && env.VERIFY == 'true' }}
-        run: bun run scripts/fetch-ant.ts
+        run: |
+          for i in 1 2 3; do bun run scripts/fetch-ant.ts && exit 0; echo "fetch-ant: try $i of 3 failed, trying again"; sleep 20; done; exit 1
 
       - name: verify:runtimes
         if: ${{ !cancelled() && env.VERIFY == 'true' }}
@@ -1230,7 +1552,8 @@ jobs:
     # `core`: the core's sources and what its macOS tests read (the macOS legs run too); `corelinux`: what only these Linux shards read.
     if: needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # Shard 3 takes 15 min on a good run (set-up included) and 20+ on a slow runner: the limit leaves room for that, it is not a hang detector.
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -1249,16 +1572,109 @@ jobs:
 
       - name: The private Secret Service's tools, and bubblewrap
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 bubblewrap socat
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 bubblewrap socat libsecret-tools libsecret-1-dev libglib2.0-dev pkg-config gcc
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      # The credential broker's e2e (test/fence/linux-secret-broker.e2e.test.ts, docs/linux-credential-broker.md) runs
+      # real clients inside the fence: git's libsecret helper, built here from the source the git package ships (Ubuntu
+      # ships no binary of it), secret-tool, busctl, systemd-run and the runner's own gh. MOSS_BROKER_E2E makes a missing
+      # one fail the test instead of skipping it.
+      - name: git's libsecret credential helper
+        run: |
+          src="$(ls /usr/share/doc/git/contrib/credential/libsecret/git-credential-libsecret.c* | head -1)"
+          zcat -f "$src" > "$RUNNER_TEMP/git-credential-libsecret.c"
+          gcc -O2 -o "$RUNNER_TEMP/git-credential-libsecret" "$RUNNER_TEMP/git-credential-libsecret.c" $(pkg-config --cflags --libs libsecret-1 glib-2.0)
+          echo "MOSS_GIT_CREDENTIAL_LIBSECRET=$RUNNER_TEMP/git-credential-libsecret" >> "$GITHUB_ENV"
+          echo "MOSS_BROKER_E2E=1" >> "$GITHUB_ENV"
+
+      # Lane XC's real-bubblewrap mount rows (test/mount/linux-launcher.e2e.test.ts): lane FS's launcher, built as the
+      # packages build it and installed root-owned at a test path with its AppArmor entry (`native/mount/ci/
+      # install-for-tests.sh`, which prints the path last). The rows read MOSS_TEST_MOUNT_LAUNCHER and say so when they skip.
+      # Until lane FS's script is in this tree, this step says it isn't and the rows skip, visibly.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        if: hashFiles('native/mount/ci/install-for-tests.sh') != ''
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: The mount launcher for the mount rows
+        run: |
+          if [ ! -f native/mount/ci/install-for-tests.sh ]; then echo "::notice::the mount rows skip: native/mount/ci/install-for-tests.sh isn't in this tree yet"; exit 0; fi
+          mm="$(bash native/mount/ci/install-for-tests.sh | tail -1)"
+          echo "MOSS_TEST_MOUNT_LAUNCHER=$mm" >> "$GITHUB_ENV"
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # A command's own Unix sockets in the fence (mq-23), measured on this runner with the restriction lifted: the table is the output.
+      - name: The fence's Unix sockets, measured
+        if: matrix.shard == 1
+        run: bun scripts/release/fence-sockets-check.ts
+
+      # The inner socket shim can't be controlled by its command (mq-24): the rows run at the WEAKEST ptrace setting, where a same-user process may attach to another.
+      - name: ptrace_scope 0 for the inner shim rows
+        if: matrix.shard == 1
+        run: |
+          sudo sysctl -w kernel.yama.ptrace_scope=0 || true
+          echo "ptrace_scope=$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo none)"
+
       - name: Core · test
         run: scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --shard ${{ matrix.shard }}/3 --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10 ${{ matrix.shard == 1 && '--check-known-failures' || '' }}
+
+  # A coding session started in the person's home on a bubblewrap WITHOUT `--bind-fd`, where the runtime binds an
+  # allowed folder by path and leaves out of the shell every one with a writable folder above it (`path-recheck`): the
+  # home rows run for real in that mode (MOSS_EXPECT_BIND_MODE makes a runner that binds by descriptor fail instead of
+  # passing for one). Distributions backported `--bind-fd` into their old bubblewraps for CVE-2024-42472 (Ubuntu
+  # 22.04's 0.6.1 has it: measured in run 46714565052), so the stock one won't do: upstream 0.9.0, built here, replaces
+  # /usr/bin/bwrap (where the runtime looks). The job's first lines are the version and the help's bind-fd check.
+  core-linux-old-bwrap:
+    name: core · linux · bubblewrap without bind-fd (path-recheck)
+    needs: changes
+    if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.corelinux == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GIT_AUTHOR_NAME: MOSS CI
+      GIT_AUTHOR_EMAIL: ci@moss.invalid
+      GIT_COMMITTER_NAME: MOSS CI
+      GIT_COMMITTER_EMAIL: ci@moss.invalid
+      MOSS_EXPECT_BIND_MODE: path-recheck
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      # For the record (not gating): the image's own bubblewrap, and Debian 12's stock package in a container, each with
+      # whether its help lists --bind-fd (the 2024 security update).
+      - name: The stock bubblewraps, measured
+        continue-on-error: true
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends bubblewrap
+          echo "ubuntu-24.04 image: $(/usr/bin/bwrap --version); --bind-fd: $(/usr/bin/bwrap --help 2>&1 | grep -c -- '--bind-fd')"
+          docker run --rm debian:12 sh -c 'for i in 1 2 3; do apt-get update -qq >/dev/null 2>&1 && apt-get install -y -qq --no-install-recommends bubblewrap >/dev/null 2>&1 && break; sleep 10; done; echo "debian 12: $(bwrap --version); --bind-fd: $(bwrap --help 2>&1 | grep -c -- --bind-fd)"'
+
+      - name: bubblewrap 0.9.0 from upstream (no --bind-fd), in /usr/bin/bwrap
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends meson ninja-build libcap-dev pkg-config gcc
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          git clone -q --depth 1 --branch v0.9.0 https://github.com/containers/bubblewrap.git "$RUNNER_TEMP/bwrap"
+          cd "$RUNNER_TEMP/bwrap" && meson setup _build -Dc_std=gnu11 -Dman=disabled -Dtests=false && ninja -C _build
+          sudo install -m 0755 _build/bwrap /usr/bin/bwrap
+          echo "bubblewrap: $(/usr/bin/bwrap --version)"
+          if /usr/bin/bwrap --help 2>&1 | grep -q -- "--bind-fd"; then echo "::error::this bubblewrap has --bind-fd"; exit 1; fi
+          echo "no --bind-fd: path-recheck"
+          /usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net /bin/true && echo "it starts a sandbox here"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Core · the home rows in path-recheck
+        working-directory: packages/core
+        run: bun test --timeout 60000 test/e2e/home-write-e2e.test.ts test/runtime-sdk/turn-loop/driver.e2e.test.ts test/runtime-sdk/code-session-home-deny.test.ts -t "person's home|shell can't use|bind mode"
 
   # The repo scripts' tests (`scripts/**/*.test.ts`) on Linux: the layout's conventions, the build, dev and release
   # tools' pure halves, the held scripts, the limiter, the rename's codemod. The few that need macOS are named
@@ -1280,7 +1696,7 @@ jobs:
       # debs and rpms with and its tests build their fixtures with. macOS has both built in. The scan itself runs only
       # in publish.ts on the owner's Mac, so this changes no release behaviour: Linux CI gets the same bsdtar the Mac has.
       - name: xmllint and bsdtar
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libxml2-utils libarchive-tools
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends libxml2-utils libarchive-tools
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -1341,7 +1757,7 @@ jobs:
   acceptance:
     name: acceptance · ${{ matrix.unit }}
     needs: changes
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.event.inputs.only != 'acceptance-linux' && needs.changes.outputs.acceptance == 'true'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -1366,6 +1782,16 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
+      # A fresh macOS runner spends its first minutes on its own work (Spotlight's indexing, the Shortcuts runner, trustd: the load reads 100 on
+      # 3 CPUs). Spotlight's indexing is turned off first (the runner is thrown away after the job; the script refuses anywhere else), so the
+      # rows' own wait on measured CPU (stall-watch.ts settleLoad) is short: ten fresh jobs started their rows after 7 to 34 s of waiting. It
+      # prints the load and the busiest process names before and after.
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -1384,8 +1810,63 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The `computers` unit (lane XC): two engines over the real link, so it needs the built link sidecar, cached as the
+      # link job caches it; every other unit runs on the in-memory wire and skips these.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        if: matrix.unit == 'computers'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: matrix.unit == 'computers'
+        with:
+          workspaces: native/link -> target
+
+      - name: Build moss-link
+        if: matrix.unit == 'computers'
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      # The live folders (lane MNM): the engines of this unit run from source, so the engine's executable is the runner's
+      # Bun; the real mount helper (native/mount/macos, built as the release builds it, signed ad hoc with the release's
+      # identifier and options) is put beside it, where the engine's own lookup finds a helper beside its executable.
+      # Nothing is injected: the production switch and lookup decide.
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        if: matrix.unit == 'computers'
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+      - name: "Live folders: the engines run from source, the real mount helper beside their executable (the runner's Bun)"
+        if: matrix.unit == 'computers'
+        env:
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "1"
+        run: |
+          set -e
+          ( cd native/mount/macos && go build -mod=readonly -trimpath -o "$RUNNER_TEMP/moss-mount" . )
+          codesign --force --sign - --options runtime --identifier com.waifucave.moss.core.mount "$RUNNER_TEMP/moss-mount"
+          bash scripts/mount-helper-signature.sh "$RUNNER_TEMP/moss-mount"
+          at="$(dirname "$(bun -e 'console.log(process.execPath)')")/moss-mount"
+          install -m 0755 "$RUNNER_TEMP/moss-mount" "$at"
+          echo "[mnm] the helper beside the engines' executable: $at"
+          line="$(bun -e 'const m = await import("./packages/core/src/mount/engine-mounts.ts"); console.log(m.liveFoldersStatusLine(m.thisComputerMountSupport("macos")) + " " + m.macosHelperPath())')"
+          echo "[mnm] $line"
+          test "$line" = "sandbox: liveFolders: available $at" || { echo "::error::the engine's own lookup doesn't find the helper beside Bun"; exit 1; }
+          # The live-folder rows (scripts/acceptance/mount-step.ts) run only where the job put the helper in place.
+          echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
+          # A mount's socket lives under the MOSS home (<home>/run/mounts/<id>.sock) and a socket's path has at most 103
+          # bytes: a person's ~/.moss is far inside that, the runner's default temp folder (/private/var/folders/…/T/) with
+          # the run's homes under it is not, and the engine then says the home is too deep. The unit's homes go under /private/tmp (its real path: /tmp is a link, and a live folder's point and the mount table name the real one).
+          echo "TMPDIR=/private/tmp/" >> "$GITHUB_ENV"
+
       - name: Acceptance · ${{ matrix.unit }}
         run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"
+        env:
+          MOSS_ACCEPTANCE_LINK_BIN: ${{ matrix.unit == 'computers' && format('{0}/native/link/target/release/moss-link', github.workspace) || '' }}
+
+      # The engines' own word on the live folders (lane MNM), printed in the job's log: each mount live, unavailable (why) or none here.
+      - name: The engines' live-folder lines
+        if: ${{ !cancelled() && matrix.unit == 'computers' }}
+        run: grep -rhE "\[mounts\]|moss-mount" "$RUNNER_TEMP/acceptance-${{ matrix.unit }}" 2>/dev/null | head -200 || true
 
       - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         if: ${{ !cancelled() && steps.electron.outputs.cache-hit != 'true' }}
@@ -1396,8 +1877,89 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: acceptance-${{ matrix.unit }}
+          name: acceptance-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-${{ matrix.unit }}
+          retention-days: 7
+          if-no-files-found: warn
+
+  # The `computers` unit's packaged form on a Mac (lane MNM): a bot's whole turn through the live folder on the engine as the
+  # release stages it. The test-marked moss-core (with the bundled plugins' manifest compiled in), moss-link and the mount
+  # helper in one `daemon/` folder beside `plugins/`, in a `Resources/` folder as the app holds them, each signed ad hoc with the release's
+  # identifier, options and entitlements (scripts/ci/stage-packaged-mac.ts; not the Developer ID, not notarized). Two such
+  # engines on throwaway homes, paired; the rows of mount-step.ts PACKAGED_COMPUTERS_STEPS. Runs where the `computers` unit runs.
+  acceptance-packaged:
+    name: "acceptance · computers (packaged: the test-marked engine and the mount helper as the release stages them)"
+    needs: changes
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+
+      # The staging and the core's build run first, while the fresh runner's own start-up work (Spotlight) settles; the rows wait
+      # on measured load themselves (stall-watch.ts settleLoad).
+      - name: "The engine's folder as the release lays it out: the test-marked core, the link sidecar and the mount helper, signed ad hoc"
+        env:
+          # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285), as the packages job's build does.
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GOTOOLCHAIN: local
+          CGO_ENABLED: "1"
+        run: bun scripts/ci/stage-packaged-mac.ts "$RUNNER_TEMP/packaged"
+
+      # The staged core's own word before any row: its version (a test build) and its live-folder line, on a throwaway HOME and
+      # keychain file as a test-marked core wants them. Printed only; the rows are the proof.
+      - name: "The staged engine: its version and its live-folder line"
+        run: |
+          d="$RUNNER_TEMP/packaged/Resources/daemon"
+          t="$(mktemp -d /private/tmp/mnm-pkg.XXXXXX)"
+          HOME="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core" --version 2>&1 | head -3 || true
+          HOME="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core" sandbox status 2>&1 | head -20 || true
+          rm -rf "$t"
+
+      - name: "Acceptance · computers (packaged)"
+        env:
+          MOSS_ACCEPTANCE_PACKAGED_DAEMON: ${{ runner.temp }}/packaged/Resources/daemon
+          MOSS_ACCEPTANCE_PACKAGED_HELPER: ${{ runner.temp }}/packaged/Resources/daemon/moss-mount
+          MOSS_ACCEPTANCE_LIVE_FOLDERS: "1"
+          # A mount's socket path has at most 103 bytes (see the `acceptance` job): the run's homes go under /private/tmp.
+          TMPDIR: /private/tmp/
+        run: bun scripts/ci/acceptance-unit.ts computers "$RUNNER_TEMP/acceptance-computers-packaged"
+
+      - name: The engines' live-folder lines
+        if: ${{ !cancelled() }}
+        run: grep -rhE "\[mounts\]|moss-mount|refusing to start|\[plugins\] bundled|bundled plugins weren't staged|\[model-plugins\]|\[keychain\]|\[links\]|\[pair" "$RUNNER_TEMP/acceptance-computers-packaged" 2>/dev/null | head -200 || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: acceptance-computers-packaged${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/acceptance-computers-packaged
           retention-days: 7
           if-no-files-found: warn
 
@@ -1407,9 +1969,11 @@ jobs:
   # request, a merge group or a push: a manual run only. Each unit's rows are PASS, or say "not on Linux: <reason>"
   # (scripts/acceptance/not-on-linux.ts), or the unit is red, which is the list of what a person on Linux would meet.
   acceptance-linux:
-    name: acceptance-linux · ${{ matrix.unit }}
+    # The `computers` unit's name says what its live folder rows (scripts/acceptance/mount-step.ts) run: both engines from source, the mount
+    # launcher where MOSS Code's deb installs it.
+    name: acceptance-linux · ${{ matrix.unit }}${{ matrix.unit == 'computers' && ' (engines from source, the launcher installed as the deb installs it)' || '' }}
     needs: changes
-    if: github.event_name == 'workflow_dispatch' && needs.changes.outputs.acceptance == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -1431,10 +1995,12 @@ jobs:
       # bubblewrap and socat: the Bash fence of a bot's turn on Linux (fence/linux-bwrap.ts); x11-utils: the harness's list of the windows
       # on the display (host-step.ts), where macOS reads the window server.
       - name: The private Secret Service's tools, the fence's, and the display
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
 
       # Chromium's sandbox needs unprivileged user namespaces, which Ubuntu 24.04's AppArmor turns off by default (as the machine job does).
+      # Not for `computers`: it starts no Chromium, and its live folder rows run under the restriction as stock Ubuntu has it.
       - name: Chromium's sandbox
+        if: matrix.unit != 'computers'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -1449,10 +2015,39 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # The `computers` unit's link sidecar (lane XC), as on macOS above.
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        if: matrix.unit == 'computers'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: matrix.unit == 'computers'
+        with:
+          workspaces: native/link -> target
+
+      - name: Build moss-link
+        if: matrix.unit == 'computers'
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      # The live folder rows: MOSS Code's mount launcher where its deb puts it (/opt/moss-code/resources/daemon, root's), with the deb's
+      # own AppArmor entry and bubblewrap's profile as its install script sets it (native/mount/ci/install-as-package.sh). The engines
+      # find it there as an installed engine does; nothing turns the mount on or names a launcher for them.
+      - name: The mount launcher, as the deb installs it
+        if: matrix.unit == 'computers'
+        run: |
+          bash native/mount/ci/install-as-package.sh
+          echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
+
       - name: Acceptance on Linux · ${{ matrix.unit }}
         # No window manager on purpose: the window rows are written for a window that is not focused or shown (offscreen), and a manager
         # focuses and places it (run 45209149315: window-2's reload row saw a different tab with one).
         run: xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-linux-${{ matrix.unit }}"
+        env:
+          MOSS_ACCEPTANCE_LINK_BIN: ${{ matrix.unit == 'computers' && format('{0}/native/link/target/release/moss-link', github.workspace) || '' }}
+          # The host rows' surfaces are real visible windows on this virtual display, when the host itself finds Xvfb on it and CI=true
+          # (apps/desktop/src/main/xvfb-visible.ts). Set only here: no script a person runs sets it.
+          MOSS_TEST_VISIBLE_ON_XVFB: "1"
 
       - uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         if: ${{ !cancelled() && steps.electron.outputs.cache-hit != 'true' }}
@@ -1463,19 +2058,456 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: ${{ !cancelled() }}
         with:
-          name: acceptance-linux-${{ matrix.unit }}
+          name: acceptance-linux-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
           path: ${{ runner.temp }}/acceptance-linux-${{ matrix.unit }}
           retention-days: 7
           if-no-files-found: warn
 
+  # The `computers` unit's packaged form on Linux (lane MNL): a bot's whole turn through the live folder on the engine as MOSS Code's deb
+  # lays it out. The test-marked moss-core (with the bundled plugins' manifest compiled in), moss-link and plugin Bun in
+  # /opt/moss-code/resources/daemon beside /opt/moss-code/resources/plugins, root's, as the deb installs them (scripts/ci/stage-packaged-linux.ts
+  # builds them); the mount launcher beside them, root's, with the deb's AppArmor entry and bubblewrap's profile, as the deb installs it
+  # (native/mount/ci/install-as-package.sh). Two such engines on throwaway homes, paired; the rows of mount-step.ts PACKAGED_COMPUTERS_STEPS.
+  # A manual run only, as `acceptance-linux`; Ubuntu's restriction left on, as for the `computers` unit there.
+  acceptance-linux-packaged:
+    name: "acceptance-linux · computers (packaged: the test-marked engine as the deb lays it out, the launcher as the deb installs it)"
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: The private Secret Service's tools, the fence's, and the display
+        run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            native/link -> target
+            native/mount -> target
+
+      - name: "The engine's folder as the deb lays it out: the test-marked core, the link sidecar and plugin Bun, built"
+        env:
+          # The bundled plugins' inputs are checked against the tarballs bun.lock pins (#285), as the packages job's build does.
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bun scripts/ci/stage-packaged-linux.ts "$RUNNER_TEMP/packaged"
+
+      # The launcher first (it puts /opt right and makes /opt/moss-code/resources/daemon, root's), then the staged folder beside it, root's
+      # and 0755 as the deb's files are.
+      - name: The mount launcher as the deb installs it, and the staged engine in the deb's place beside it
+        run: |
+          set -e
+          bash native/mount/ci/install-as-package.sh
+          d=/opt/moss-code/resources/daemon
+          for f in "$RUNNER_TEMP"/packaged/daemon/*; do sudo install -m 0755 -o root -g root "$f" "$d/$(basename "$f")"; done
+          sudo cp -r "$RUNNER_TEMP/packaged/plugins" /opt/moss-code/resources/plugins
+          sudo chown -R root:root /opt/moss-code/resources/plugins
+          sudo chmod -R go-w /opt/moss-code/resources/plugins
+          ls -la "$d"
+          echo "MOSS_ACCEPTANCE_LIVE_FOLDERS=1" >> "$GITHUB_ENV"
+
+      # The staged core's own word before any row: its version (a test build) and its live-folder line, on a throwaway HOME and keychain
+      # file as a test-marked core wants them. Printed only; the rows are the proof.
+      - name: "The staged engine: its version and its live-folder line"
+        run: |
+          d=/opt/moss-code/resources/daemon
+          "$d/moss-core" --version 2>&1 | head -3 || true
+          t="$(mktemp -d)"
+          HOME="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core" sandbox status 2>&1 | head -20 || true
+          rm -rf "$t"
+
+      - name: "Acceptance on Linux · computers (packaged)"
+        # A test-marked core refuses a MOSS_HOME inside this account's home (/home/runner, where RUNNER_TEMP is): the run's homes go in a
+        # folder of their own outside it (run.ts makes them under RUNNER_TEMP on Linux), with nothing of the system's beside them, as a
+        # person's home has none (under /tmp the bot's sandbox met systemd's private folders beside the run: 47260676604). The table and
+        # logs still go to RUNNER_TEMP.
+        run: |
+          out="$RUNNER_TEMP/acceptance-linux-computers-packaged"
+          sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" /srv/moss-acceptance
+          RUNNER_TEMP=/srv/moss-acceptance xvfb-run -a scripts/with-private-secret-service.sh bun scripts/ci/acceptance-unit.ts computers "$out"
+        env:
+          MOSS_ACCEPTANCE_PACKAGED_DAEMON: /opt/moss-code/resources/daemon
+          MOSS_ACCEPTANCE_PACKAGED_HELPER: /opt/moss-code/resources/daemon/moss-mount
+
+      - name: The engines' live-folder lines
+        if: ${{ !cancelled() }}
+        run: grep -rhE "\[mounts\]|moss-mount|refusing to start|liveFolders" "$RUNNER_TEMP/acceptance-linux-computers-packaged" 2>/dev/null | head -200 || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: acceptance-linux-computers-packaged${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/acceptance-linux-computers-packaged
+          retention-days: 7
+          if-no-files-found: warn
+
+  # The acceptance run on Windows (lane WA): the same harness and the same units as `acceptance` above, from source, on windows-latest.
+  # NOT a part of the lane gate or the gate, never on a pull request, a merge group or a push: a manual run only (as
+  # `acceptance-linux`). The engine's secrets are a throwaway Credential Manager service (test-isolation.ts), its endpoint a named
+  # pipe. The units that need no window come first; a window unit needs the runner's interactive desktop session (the runner's job
+  # runs in one) or an offscreen app. A row says "not on Windows: <reason>" (scripts/acceptance/not-on-windows.ts) or the unit is red.
+  acceptance-windows:
+    name: acceptance-windows · ${{ matrix.unit }}
+    needs: changes
+    # Only when asked (`scripts/ci/lane start --only acceptance-windows`) until its units are green: twelve of them are red for an hour each, and an
+    # ordinary lane run must not spend its Windows runners on them. TO FLIP when they are green: drop the `only == 'acceptance-windows'` test here (the
+    # job then joins every ordinary run, as `acceptance-linux` does), restore `!= 'acceptance-windows'` on nothing, and say so in scripts/ci/lane's help.
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'acceptance-windows' && needs.changes.outputs.acceptance == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        unit: ${{ fromJSON(needs.changes.outputs.acceptance_units) }}
+        # Not on Windows yet (the controller's ruling for lane XC): the `computers` unit runs on macOS and Linux.
+        exclude:
+          - unit: computers
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # MOSS's coding agent on Windows starts only once `moss-core sandbox setup` has been run (the fence's pool of principals and its launcher), as the
+      # windows-fence workflow's e2e job runs it. The units that never start an agent skip it.
+      - name: Windows fence for the agent · build srt-win from the pinned source
+        if: ${{ !contains(fromJSON('["models","archive"]'), matrix.unit) }}
+        shell: pwsh
+        run: scripts/ci/windows-fence/build-launcher.ps1
+
+      - name: Windows fence for the agent · build moss-core.exe
+        if: ${{ !contains(fromJSON('["models","archive"]'), matrix.unit) }}
+        # (the build downloads the pinned bun: GitHub's release host answers 503 now and then, so it is tried three times)
+        shell: bash
+        run: for i in 1 2 3; do bun scripts/build-daemon.ts --target windows-x64 && exit 0; sleep 20; done; exit 1
+
+      - name: Windows fence for the agent · sandbox setup, from the protected copy
+        if: ${{ !contains(fromJSON('["models","archive"]'), matrix.unit) }}
+        timeout-minutes: 40
+        shell: pwsh
+        # This job only needs a ready sandbox: one setup and the status after it. Setup's own rows (run twice, the COM block
+        # removed by hand, a policy value, the reset task) stay with the windows-fence jobs.
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
+        run: scripts/ci/windows-fence/setup.ps1
+
+      - name: Acceptance on Windows · ${{ matrix.unit }}
+        run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-windows-${{ matrix.unit }}"
+
+      # What the plugin host's own tests say on this runner, beside the unit (the host exited at once in the unit's first runs).
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: acceptance-windows-${{ matrix.unit }}${{ github.run_attempt > 1 && format('-attempt{0}', github.run_attempt) || '' }}
+          path: ${{ runner.temp }}/acceptance-windows-${{ matrix.unit }}
+          retention-days: 7
+          if-no-files-found: warn
+
+  # Windows as one of the two computers (lane XC, owed item 7): the `computers` unit (two engines, Alpha and Beta, each its
+  # own home, paired over their link sidecars on loopback, no relay) with both engines on one windows-latest runner, the
+  # holder's peer commands under the Windows fence. On a manual run of all jobs (`only=all`) whose change runs the
+  # `computers` unit, as the Linux packaged job does (about 50 minutes, inside the fence guard's time those runs wait for
+  # anyway), and alone with `--only computers-windows`.
+  computers-windows:
+    name: computers unit · windows
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'computers-windows' || (github.event.inputs.only == 'all' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
+
+      - name: Build moss-link
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      # The holder runs a peer's Bash under the Windows fence, which starts only once `moss-core sandbox setup` has run.
+      - name: Windows fence · build srt-win from the pinned source
+        shell: pwsh
+        run: scripts/ci/windows-fence/build-launcher.ps1
+
+      - name: Windows fence · build moss-core.exe
+        shell: bash
+        run: for i in 1 2 3; do bun scripts/build-daemon.ts --target windows-x64 && exit 0; sleep 20; done; exit 1
+
+      - name: Windows fence · sandbox setup, from the protected copy
+        timeout-minutes: 40
+        shell: pwsh
+        # This job only needs a ready sandbox: one setup and the status after it. Setup's own rows (run twice, the COM block
+        # removed by hand, a policy value, the reset task) stay with the windows-fence jobs.
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
+        run: scripts/ci/windows-fence/setup.ps1
+
+      # Live folders (lane WM): the engines run from source on the runner's Bun, so the real mount helper is built and put
+      # beside Bun's executable, where the engine's own lookup finds a helper beside its executable; WinFsp is installed from
+      # its pinned, unmodified installer, as `sandbox setup` installs it for a person. The live-folder rows
+      # (scripts/acceptance/mount-step.ts) run only where the job put these in place.
+      - name: "Live folders: WinFsp from its pinned installer, the real mount helper beside the engines' executable (the runner's Bun)"
+        shell: pwsh
+        env:
+          WM_PROBE: "1"
+        run: |
+          . native/mount/ci/windows/lib.ps1
+          $ErrorActionPreference = 'Stop'
+          $inst = Install-WinFsp ''
+          if (@(0, 3010, 1641) -notcontains $inst.exitCode) { throw "WinFsp's installer exited $($inst.exitCode)" }
+          cargo build --release --locked --manifest-path native/mount/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { throw 'the mount helper did not build' }
+          $at = Join-Path (Split-Path (bun -e 'console.log(process.execPath)')) 'moss-mount.exe'
+          Copy-Item -Force native/mount/target/release/moss-mount.exe $at
+          Write-Output "[wm] the helper beside the engines' executable: $at"
+          $piece = bun -e "import('./packages/core/src/mount/windows-mounts.ts').then((m) => console.log(JSON.stringify(m.windowsMountPiece())))"
+          Write-Output "[wm] the engine's own lookup: $piece"
+          if ("$piece" -notmatch '"helper"') { throw "the engine's own lookup doesn't find the helper and WinFsp" }
+          'MOSS_ACCEPTANCE_LIVE_FOLDERS=1' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: The computers unit on Windows (both engines)
+        run: bun scripts/ci/acceptance-unit.ts computers "$RUNNER_TEMP/computers-windows"
+        env:
+          MOSS_ACCEPTANCE_LINK_BIN: ${{ github.workspace }}/native/link/target/release/moss-link.exe
+
+      # The engines' own word on the live folders, printed in the job's log as the Mac and Linux jobs print it.
+      - name: The engines' live-folder lines
+        if: ${{ !cancelled() }}
+        run: grep -rhE "\[mounts\]|moss-mount|refusing to start|liveFolders" "$RUNNER_TEMP/computers-windows" 2>/dev/null | head -200 || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: computers-windows
+          path: ${{ runner.temp }}/computers-windows
+          retention-days: 7
+          if-no-files-found: warn
+
+  # The same unit against the PACKAGED engine (the owner's definition of done, as Mac and Linux have it): the test-marked
+  # core and its helpers laid out as MOSS Code's Windows installer lays them out (scripts/ci/stage-packaged-windows.ts),
+  # two such engines on throwaway homes, paired; the rows of mount-step.ts PACKAGED_COMPUTERS_STEPS. Gates nothing.
+  # It runs when the source unit above does (asked for by name, or in a full manual run that takes the computers unit), so a
+  # release's full run carries it.
+  computers-windows-packaged:
+    name: computers unit · windows (packaged)
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'computers-windows' || (github.event.inputs.only == 'all' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: native/link -> target
+
+      - name: Build moss-link
+        run: cargo build --release --locked --manifest-path native/link/Cargo.toml
+
+      # The holder runs a peer's Bash under the Windows fence, which starts only once `moss-core sandbox setup` has run.
+      - name: Windows fence · build srt-win from the pinned source
+        shell: pwsh
+        run: scripts/ci/windows-fence/build-launcher.ps1
+
+      - name: Windows fence · build moss-core.exe
+        shell: bash
+        run: for i in 1 2 3; do bun scripts/build-daemon.ts --target windows-x64 && exit 0; sleep 20; done; exit 1
+
+      - name: Windows fence · sandbox setup, from the protected copy
+        timeout-minutes: 40
+        shell: pwsh
+        # This job only needs a ready sandbox: one setup and the status after it. Setup's own rows (run twice, the COM block
+        # removed by hand, a policy value, the reset task) stay with the windows-fence jobs.
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
+        run: scripts/ci/windows-fence/setup.ps1
+
+      # WinFsp from its pinned, unmodified installer, as `sandbox setup` installs it for a person; the mount helper is the
+      # staged one beside the installed engine (the engine's own lookup finds it there).
+      - name: "Live folders: WinFsp from its pinned installer"
+        shell: pwsh
+        env:
+          WM_PROBE: "1"
+        run: |
+          . native/mount/ci/windows/lib.ps1
+          $ErrorActionPreference = 'Stop'
+          $inst = Install-WinFsp ''
+          if (@(0, 3010, 1641) -notcontains $inst.exitCode) { throw "WinFsp's installer exited $($inst.exitCode)" }
+          'MOSS_ACCEPTANCE_LIVE_FOLDERS=1' | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      # The installed layout: MOSS Code's per-user install (`%LOCALAPPDATA%\Programs\MOSS Code\resources`, NSIS with
+      # perMachine false), its daemon folder holding the test-marked core and every helper beside it, its plugins beside that.
+      - name: "The engine's folder as the installer lays it out: the test-marked core and its helpers, built"
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          r="$LOCALAPPDATA/Programs/MOSS Code/resources"
+          bun scripts/ci/stage-packaged-windows.ts "$r"
+          echo "MOSS_ACCEPTANCE_PACKAGED_DAEMON=$r/daemon" >> "$GITHUB_ENV"
+          echo "MOSS_ACCEPTANCE_PACKAGED_HELPER=$r/daemon/moss-mount.exe" >> "$GITHUB_ENV"
+
+      # The staged core's own word before any row, on a throwaway HOME, USERPROFILE and keychain file as a test-marked core wants them. Printed only.
+      - name: "The staged engine: its version and its live-folder line"
+        run: |
+          d="$LOCALAPPDATA/Programs/MOSS Code/resources/daemon"
+          ls -la "$d"
+          t="$RUNNER_TEMP/staged-look"; mkdir -p "$t"
+          HOME="$t" USERPROFILE="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core.exe" --version 2>&1 | head -3 || true
+          HOME="$t" USERPROFILE="$t" MOSS_HOME="$t/.moss" MOSS_TEST_KEYCHAIN="$t/test.keychain" "$d/moss-core.exe" sandbox status 2>&1 | head -20 || true
+          rm -rf "$t"
+
+      - name: The computers unit on Windows (packaged)
+        run: bun scripts/ci/acceptance-unit.ts computers "$RUNNER_TEMP/computers-windows-packaged"
+
+      # The engines' own word on the live folders, printed in the job's log as the Mac and Linux jobs print it.
+      - name: The engines' live-folder lines
+        if: ${{ !cancelled() }}
+        run: grep -rhE "\[mounts\]|moss-mount|refusing to start|liveFolders" "$RUNNER_TEMP/computers-windows-packaged" 2>/dev/null | head -200 || true
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: ${{ !cancelled() }}
+        with:
+          name: computers-windows-packaged
+          path: ${{ runner.temp }}/computers-windows-packaged
+          retention-days: 7
+          if-no-files-found: warn
+
+  # The Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0): the facts the design rests on (file
+  # identity by bigint lstat, links read as links, what a pool account can make in its write root, the quarantine's
+  # same-volume move, the known-folder table), proven on a real runner before product code leans on them. Only when asked
+  # (`scripts/ci/lane start --only win-peer-probe`).
+  win-peer-probe:
+    name: windows peer folder probe
+    needs: changes
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only == 'win-peer-probe'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The probe runs commands as a pool principal under the Windows fence, which starts only once `moss-core sandbox setup` has run.
+      - name: Windows fence · build srt-win from the pinned source
+        shell: pwsh
+        run: scripts/ci/windows-fence/build-launcher.ps1
+
+      - name: Windows fence · build moss-core.exe
+        shell: bash
+        run: for i in 1 2 3; do bun scripts/build-daemon.ts --target windows-x64 && exit 0; sleep 20; done; exit 1
+
+      - name: Windows fence · sandbox setup, from the protected copy
+        timeout-minutes: 40
+        shell: pwsh
+        # This job only needs a ready sandbox: one setup and the status after it. Setup's own rows (run twice, the COM block
+        # removed by hand, a policy value, the reset task) stay with the windows-fence jobs.
+        env:
+          MOSS_FENCE_SETUP_ONCE: "1"
+        run: scripts/ci/windows-fence/setup.ps1
+
+      - name: The probe
+        working-directory: packages/core
+        run: bun test --timeout 1800000 test/fence/win-peer-folder-probe.e2e.test.ts
+        env:
+          MOSS_WIN_PEER_PROBE: "1"
+
   # The lane gate: what a lane's run has to pass. The same check as `gate`, over every job but the Windows ones (a lane's
-  # known Windows break must not hide a green macOS and Linux), plus the acceptance run. It runs on a push to an
-  # integration branch and on a manual run; `gate` (below) keeps needing every job, Windows included, for pull requests
+  # known Windows break must not hide a green macOS and Linux), plus the acceptance run and one Windows job, the fence's guard
+  # (`windows-fence-guard`: the fence's end-to-end job, for a change to the fence, the approval checks or the launcher).
+  # It runs on a push to an integration branch and on a manual run; `gate` (below) keeps needing every job, Windows included, for pull requests
   # and the merge queue.
   lane-gate:
     name: lane gate
     if: ${{ always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
-    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, scripts, protocol-codegen, swift, acceptance, agent-adapters]
+    needs: [changes, names, machine, sealed-core, workspaces-pr, packages, stock-ubuntu-26, installers, tree, link, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, acceptance, agent-adapters, windows-fence-guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -1540,7 +2572,7 @@ jobs:
     needs: changes
     # Cowork is paused (spec §12): this runs on demand only (workflow_dispatch), not in an acceptance-only run, and only when Cowork's own sources changed
     # (apple/Cowork, packages/core/src/cowork: scripts/ci-changes.ts PARKED) or the run asked for the parked areas (`parked: true`). Not for CI's own edits, not for `all`.
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance' && github.event.inputs.only != 'acceptance-linux' && needs.changes.outputs.cowork == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance' && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && needs.changes.outputs.cowork == 'true'
     runs-on: macos-latest
     permissions:
       contents: read
@@ -1566,7 +2598,7 @@ jobs:
     needs: changes
     # Cowork is paused (spec §12): this runs on demand only (workflow_dispatch), not in an acceptance-only run, and only when Cowork's own sources changed
     # (apple/Cowork, packages/core/src/cowork: scripts/ci-changes.ts PARKED) or the run asked for the parked areas (`parked: true`). Not for CI's own edits, not for `all`. Skipped, the job reports success.
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance' && github.event.inputs.only != 'acceptance-linux' && needs.changes.outputs.cowork == 'true'
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance' && github.event.inputs.only != 'acceptance-linux' && github.event.inputs.only != 'acceptance-windows' && needs.changes.outputs.cowork == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1622,7 +2654,7 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, scripts, protocol-codegen, swift, windows-fence, agent-adapters]
+    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

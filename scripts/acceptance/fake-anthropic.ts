@@ -2,6 +2,11 @@
 // acceptance run. It never forwards anything anywhere. It is scripted by the user's message:
 //   ACCEPTANCE-CALL <tool> <json> → a `tool_use` of the tool named <tool>, or whose name ends in `__<tool>`, with that
 //                       input, once in the turn (a deferred one loaded through Glossary first); the examples' steps
+//   ACCEPTANCE-CALLS <json array of {tool, input}> → ONE assistant message with a `tool_use` for each, in that order (a
+//                       model's round of several calls), once in the turn; every result is kept (`toolResults`, by id)
+//                       and the reply is `ACCEPTANCE-DONE: <n> results` (the two-Mac check's rounds across computers);
+//                       a string input `ACCEPTANCE-REPEAT:<n>:<c>` is sent as <c> <n> times (a Write at its size limit
+//                       without the user's message carrying it)
 //   ACCEPTANCE-ECHO   → a `tool_use` of the tool whose name ends in `Echo` (the fixture plugin's MCP tool)
 //   ACCEPTANCE-STDIO  → a `tool_use` of the tool whose name ends in `StdioProbe` (the fixture's stdio server's tool)
 //   ACCEPTANCE-STAGE <mood> → a `tool_use` of the tool whose name ends in `__set_mood` (Alpha's stage) with that mood
@@ -51,6 +56,7 @@
 // It is STRICT where the provider documents a rule (`requestRefusal`): a request the real API would refuse gets the
 // 400 it would give, so the run can't pass on a request the owner's first real turn would fail. Each rule names its
 // source; a rule with no source isn't checked.
+import { createHash } from "node:crypto";
 import { activeCatalog } from "../../packages/core/src/runtime-sdk/model-plugins/catalog-source";
 
 export interface FakeRequest {
@@ -67,6 +73,11 @@ export interface FakeRequest {
   lastUserText: string;
   /** The last tool result's text, whether it was an error, and how many images came with it (an `image` block). */
   toolResult?: { text: string; isError: boolean; images?: number };
+  /** Every tool result the request carried, by its call's id (a round of several calls, `ACCEPTANCE-CALLS`): the
+   *  first 4000 characters, the whole length and the last 400. */
+  toolResults?: { id: string; text: string; isError: boolean; length: number; tail: string; images?: { mediaType: string; bytes: number; sha256: string }[] }[];
+  /** The text the request carried after its tool results (a hook's added context, a reminder), the first 4000 characters. */
+  afterResults?: string;
   answered: "text" | "tool_use" | "slow" | "stream" | "400" | "401" | "404" | "torn" | "failed";
   /** When the request came (ms since the epoch), and, for a `torn` one, why its body never arrived whole (the
    *  connection closed under it: Bun's 10 s idle timeout once the sender stopped sending). The fake answered nothing. */
@@ -199,7 +210,7 @@ export function requestRefusal(body: WireBody, betaHeader: string | null): strin
 export const withoutNotifications = (text: string): string => text
   .replace(/<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g, "")
   .replace(/<task-notification[\s\S]*?(?:<\/task-notification>|$)/g, "");
-const DIRECTIVE = /ACCEPTANCE-(?:NETPROBE|NETCMD|ROUTINE|SLOW|STREAM|HOLDTOOL|ECHO|STDIO|FETCH|SEARCH|WRITE|EDIT|BASH|READ|TAG|REPLY|AGENT|CHILD|SHELL|FAIL)\b/;
+const DIRECTIVE = /ACCEPTANCE-(?:CALLS|CALL|NETPROBE|NETCMD|ROUTINE|SLOW|STREAM|HOLDTOOL|ECHO|STDIO|FETCH|SEARCH|WRITE|EDIT|BASH|READ|TAG|REPLY|AGENT|CHILD|SHELL|FAIL)\b/;
 
 /** The echo plugin's tool on an agent's bridge: `mcp__<the session's bridge, moss_ and 16 hex>__<its server's key>__Echo`. */
 export const BRIDGE_ECHO = /^mcp__moss_[0-9a-f]{16}__acceptance-echo-echo__Echo$/;
@@ -310,6 +321,21 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
       if (result !== undefined) {
         const images = Array.isArray(result.content) ? (result.content as Block[]).filter((b) => b.type === "image").length : 0;
         record.toolResult = { text: textOf(result.content).slice(0, 2000), isError: result.is_error === true, ...(images > 0 ? { images } : {}) };
+        // Raw, reminders included, from every message after the model's last turn (any role): a hook's added context
+        // comes as a reminder or an attachment beside the results.
+        const lastAssistant = messages.map((m) => m.role).lastIndexOf("assistant");
+        const after = messages.slice(lastAssistant + 1).flatMap((m) => (Array.isArray(m.content) ? (m.content as Block[]) : [{ type: "text", text: String(m.content ?? "") } as Block]))
+          .filter((b) => b.type !== "tool_result").map((b) => (b.type === "text" ? textOf([b]) : JSON.stringify(b))).join("\n");
+        if (after.trim() !== "") record.afterResults = after.slice(0, 8000);
+        record.toolResults = lastBlocks.filter((b) => b.type === "tool_result").map((b) => {
+          const all = textOf(b.content);
+          // Each image the model was given, by its decoded bytes' sha-256 (never the bytes).
+          const images = (Array.isArray(b.content) ? (b.content as { type?: string; source?: { media_type?: unknown; data?: unknown } }[]) : []).filter((x) => x.type === "image" && typeof x.source?.data === "string").map((x) => {
+            const raw = Buffer.from(String(x.source!.data), "base64");
+            return { mediaType: String(x.source!.media_type ?? ""), bytes: raw.length, sha256: createHash("sha256").update(raw).digest("hex") };
+          });
+          return { id: String((b as { tool_use_id?: unknown }).tool_use_id ?? ""), text: all.slice(0, 4000), isError: b.is_error === true, length: all.length, tail: all.slice(-400), ...(images.length > 0 ? { images } : {}) };
+        });
       }
       const lastUser = carriesMessage ? last : [...messages].reverse().find((m) => m.role === "user" && !(Array.isArray(m.content) && m.content.some((b) => b.type === "tool_result")));
       record.lastUserText = (carriesMessage ? lastSaid : textOf(lastUser?.content)).slice(-4000);
@@ -387,6 +413,15 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         tool: callLine[1]!,
         input: (() => { try { return JSON.parse(callLine[2]!) as Record<string, unknown>; } catch { return undefined; } })(),
       });
+      const callsLine = /ACCEPTANCE-CALLS (\[.*\])\s*$/s.exec(said);
+      const callsWant = callsLine === null ? undefined : (() => {
+        try {
+          const v = JSON.parse(callsLine[1]!) as unknown;
+          return Array.isArray(v) && v.every((x) => typeof x === "object" && x !== null && typeof (x as { tool?: unknown }).tool === "string") ? v as { tool: string; input: Record<string, unknown> }[] : undefined;
+        } catch { return undefined; }
+      })();
+      // Whether this turn's round of calls (ids `toolu_acceptance_<n>_<k>`) went out already; a Glossary load before it doesn't count.
+      const roundIssued = since.some((m) => m.role === "assistant" && Array.isArray(m.content) && (m.content as Block[]).some((b) => b.type === "tool_use" && /^toolu_acceptance_\d+_\d+$/.test(String((b as { id?: unknown }).id ?? ""))));
       const forceLine = /ACCEPTANCE-FORCE (\S+) (\{.*\})\s*$/s.exec(said);
       const forceLoadLine = /ACCEPTANCE-FORCE-LOADED (\S+) (\S+) (\{.*\})\s*$/s.exec(said);
       const callTool = callWant === undefined ? undefined : record.tools.find((t) => toolNamed(t, callWant.tool));
@@ -421,6 +456,31 @@ export function startFakeAnthropic(o: { key: string; writePath: string; writeCon
         content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: forceLine[1]!, input: (() => { try { return JSON.parse(forceLine[2]!) as Record<string, unknown>; } catch { return {}; } })() }];
         stop = "tool_use";
         record.toolUse = forceLine[1]!;
+      } else if (callsWant !== undefined && !roundIssued) {
+        // A round of several calls in one message (`ACCEPTANCE-CALLS`), each by the end of its tool's name; a deferred one is
+        // loaded through Glossary first, one load a step, as a model does (`ACCEPTANCE-CALL`'s way).
+        const blocks = callsWant.map((c, k) => ({ c, k, name: record.tools.find((t) => toolNamed(t, c.tool)) }));
+        const missing = blocks.filter((b) => b.name === undefined).map((b) => b.c.tool);
+        const deferred = (name: string) => (body.tools ?? []).some((t) => t.name === name && (t as { defer_loading?: unknown }).defer_loading === true);
+        const loaded = (name: string) => messages.some((m) => m.role === "system" && Array.isArray(m.content) && (m.content as { type?: string; tool?: { name?: unknown } }[]).some((b) => b.type === "tool_addition" && b.tool?.name === name));
+        const loading = [...new Set(blocks.map((b) => b.name).filter((n): n is string => n !== undefined && deferred(n) && !loaded(n)))];
+        const loadedThisTurn = (name: string) => since.some((m) => m.role === "assistant" && Array.isArray(m.content) && (m.content as Block[]).some((b) => b.type === "tool_use" && JSON.stringify((b as { input?: unknown }).input ?? {}).includes(name)));
+        const toLoad = loading.find((n) => !loadedThisTurn(n));
+        if (missing.length === 0 && toLoad !== undefined && glossary !== undefined) {
+          content = [{ type: "tool_use", id: `toolu_acceptance_${n}`, name: glossary, input: { load: toLoad } }];
+          stop = "tool_use";
+          record.toolUse = glossary;
+        } else if (missing.length > 0) {
+          content = [{ type: "text", text: `ACCEPTANCE-NO-CALL-TOOL ${missing.join(",")}` }];
+          stop = "end_turn";
+        } else {
+          content = blocks.map((b) => ({ type: "tool_use", id: `toolu_acceptance_${n}_${b.k}`, name: b.name!, input: repeatsExpanded(b.c.input) }));
+          stop = "tool_use";
+          record.toolUse = blocks.map((b) => b.name).join(",");
+        }
+      } else if (callsWant !== undefined && roundIssued) {
+        content = [{ type: "text", text: `ACCEPTANCE-DONE: ${record.toolResults?.length ?? 0} results` }];
+        stop = "end_turn";
       } else if (callWant !== undefined && (callTool === undefined || callInput === undefined) && result === undefined) {
         content = [{ type: "text", text: `ACCEPTANCE-NO-CALL-TOOL ${callWant.tool}${callInput === undefined ? " (its input isn't JSON)" : ""}` }];
         stop = "end_turn";
@@ -696,6 +756,16 @@ function slowTurn(signal: AbortSignal, id: string, model: string, stream: boolea
 
 /** What the fake's plugin Review report starts with (the acceptance run's Review clause looks for it). */
 export const REVIEW_MARK = "ACCEPTANCE-REVIEW";
+
+/** A round's input with each `ACCEPTANCE-REPEAT:<n>:<c>` string (top level) made <c> repeated <n> times, n at most 32 MiB. */
+export function repeatsExpanded(input: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input)) {
+    const m = typeof v === "string" ? /^ACCEPTANCE-REPEAT:(\d{1,9}):(.)$/su.exec(v) : null;
+    out[k] = m !== null && Number(m[1]) <= 32 * 1024 * 1024 ? m[2]!.repeat(Number(m[1])) : v;
+  }
+  return out;
+}
 
 /** Whether the offered `name` is the tool `tool`: by name, by the end of its name (`mcp__<server>__<tool>`), or as a code
  *  session's bridge shortens a long one (`<server cut>__<tool>_<hex>`, agents/plugin-reach.ts `bridgeShortName`). */

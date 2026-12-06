@@ -35,6 +35,7 @@ import { EngineProgramOpener } from "./program-opener";
 import { resolveMossProfile } from "../profile";
 import type { DaemonPair, PairStopReason } from "../platform/pair/policy";
 import type { DaemonPlatform } from "../platform/transport";
+import { peerImageFull } from "../platform/image-identity";
 import { deviceOfConn, sendCoreEvent, type CoreEventInput, type CoreEventOptions } from "./core-events";
 
 /** A thrown JSON-RPC error; the server's pump reads `code`, `message` and `data` off it. */
@@ -68,6 +69,13 @@ export interface MossConn {
   /** A bridge connection's number from K's `accept` (`BridgeVerdict.connection`), for K's handlers to check
    *  `isLive(session, connection)` on every request. */
   readonly bridgeConnection?: number;
+  /** The kernel's pid for this connection's client (null where it can't be read): what the host door records as an adopted host's pid. */
+  readonly peerPid?: number;
+  /** An `app` connection that said it is the host: the identity (volume and file number) of the program its pid ran when it said hello, on
+   *  Windows and Linux (`platform/image-identity.ts`); kept, so a pid reused later names nothing. Never a field the client sends. */
+  readonly peerImageId?: string;
+  /** On Windows, the name the peer's program was started under, 8.3 names expanded (read with `peerImageId`). */
+  readonly peerImageName?: string;
   /** Areas this connection subscribed to (`events.subscribe`). */
   readonly areas: Set<string>;
   /** Send the client a request from the daemon (`app.quit`, `app.show`, `pluginHost.invoke`…); its id. */
@@ -79,6 +87,9 @@ export interface MossConn {
   /** K-M3b: bound to a coding session (`codeAgent.open`): it is sent `codeAgent.line` and nothing else, no session
    *  event and no core event (#274's sender skips it). */
   relayed?: boolean;
+  /** The bytes the engine holds for this connection that its socket hasn't taken yet (the listener's `ConnWriter`): what a
+   *  heartbeat silence line names, so a backlog on the way out is told from a client that doesn't answer. */
+  outbound?: () => { queuedBytes: number; peakBytes: number; drains: number; longestBacklogMs: number };
 }
 
 export type MossHandler = (conn: MossConn, params: unknown) => Promise<unknown> | unknown;
@@ -246,7 +257,11 @@ export function canonicalCallHash(method: string, params: unknown): string {
 export interface MossServer {
   /** The listener's `open`: on Windows, finds the connection's peer among the daemon's handles. True when the
    *  connection was made before the pipe's DACL was locked down, so the listener closes it (review M3). */
-  opened(socket: object): boolean;
+  opened(socket: object, scan?: boolean): boolean;
+  /** A one-shot pipe's connection, named by its single end (`ipc/one-shot-pipes.ts`). */
+  adopt(socket: object, pid: number, connectedAt?: number): void;
+  /** Whether this connection's client is named (always on other OSes: they have the OS's own answer). */
+  isNamed(socket: object): boolean;
   /** Right after the listener locked the pipe's DACL down (Windows). */
   lockedDown(): void;
   /** `protocol.prove {nonce}` before the hello (review S3): an HMAC under this run's app token over the app's
@@ -272,6 +287,9 @@ export interface MossServer {
   /** `app.quit{reason}` to these app connections (the pair's `tellAppQuit`). */
   tellAppQuit(reason: PairStopReason, connIds: readonly string[]): void;
   connections(): readonly MossConn[];
+  /** Whether this server checks an `app` connection by its signature (its app-peer policy isn't "none": macOS), so the
+   *  program it names is the signed app's (lane XC, xc-6b: an unsigned press in a sealed frame then stands for the person). */
+  appPeerChecked(): boolean;
   /** Closes every connection `match` picks that the server can close itself (a link's, through its `end`); how many. */
   endConnections(match: (conn: MossConn) => boolean): number;
   /** Sends a daemon-wide event as `core.event` to the connections that may have it (`ipc/core-events.ts`): its role,
@@ -335,6 +353,9 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   const beatEvery = deps.heartbeat?.intervalMs ?? 5_000;
   const beatTimeout = deps.heartbeat?.timeoutMs ?? 15_000;
   const now = deps.heartbeat?.now ?? Date.now;
+  // The calls each connection has in the engine now (method and start), oldest first: a heartbeat silence line names the oldest.
+  const inflight = new Map<number, Map<number, { method: string; at: number }>>();
+  let callSeq = 0;
   const beats = new Map<number, { timer: ReturnType<typeof setInterval>; heard: number; pid: number | null; handle?: PeerHandle; pending: Set<string>; warned?: boolean }>();
   const killApp = deps.killApp ?? ((pid: number, handle?: PeerHandle) => {
     if (handle) { if (!handle.kill()) deps.log?.(`[moss] the app's process ${pid} had already gone`); return; }
@@ -344,6 +365,14 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   // A tick that comes this much later than the one before means this process did not run in between: the computer
   // slept, or the daemon itself was held up. That silence is not the app's.
   const beatGap = Math.max(beatEvery * 2, beatEvery + 2_000);
+  // What the engine knows of a silence, said with its line: the pings unanswered, the bytes still queued for the connection,
+  // its oldest call still in the engine, and how late this tick came (the engine's own loop held up).
+  const silenceFacts = (conn: MossConn, t: number, gapMs: number): string => {
+    const b = beats.get(conn.connId);
+    const oldest = [...(inflight.get(conn.connId)?.values() ?? [])][0];
+    const out = conn.outbound?.();
+    return ` (pings unanswered ${b?.pending.size ?? 0}; queued for it ${out === undefined ? "unknown" : `${out.queuedBytes} bytes, the longest backlog so far ${out.longestBacklogMs} ms`}; its oldest call in the engine ${oldest === undefined ? "none" : `${oldest.method} for ${t - oldest.at} ms`}; this tick ${gapMs} ms after the last)`;
+  };
   const startBeat = (conn: MossConn, pid: number | null, handle?: PeerHandle) => {
     let ticked = now();
     const beat = { heard: now(), pid, warned: false, ...(handle ? { handle } : {}), pending: new Set<string>(), timer: setInterval(() => {
@@ -351,13 +380,19 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       // After a sleep the first tick used to find the last answer older than the timeout and end the app at once, with
       // no ping sent since the wake: every wake restarted it in safe mode (85 times in one night on the owner's Mac).
       // The count starts again from the wake, and the app gets a ping and its full time to answer it.
-      if (t - ticked > beatGap) { beat.heard = t; beat.warned = false; }
+      // (`warned` stays as it is: it is cleared by an answer, so a silence is one line whatever the ticks did; a count restarted
+      // by a stall of this process is no new silence of the app's.)
+      const gapMs = t - ticked;
+      if (t - ticked > beatGap) beat.heard = t;
       ticked = t;
       // Half of the time it has (a tick sees the last answer 5 s old when the app is well, 10 s old once a ping went unanswered): one line, so what the app is doing (its main thread, the machine's load) can be looked at while it is
       // still there to look at. It changes nothing about when the app is ended.
-      if (t - beat.heard > beatTimeout / 2 && t - beat.heard <= beatTimeout && beat.warned !== true) {
+      // Only while a ping is unanswered: a tick of this engine's that comes 7.5 to 10 s late (its own timer held up, short of what
+      // counts as a sleep) finds the last answer that old though the app answered every ping it was sent, and that is no silence of
+      // the app's (the installed build wrote it most days, at 7.7 to 9.3 s, never reaching the end).
+      if (beat.pending.size > 0 && t - beat.heard > beatTimeout / 2 && t - beat.heard <= beatTimeout && beat.warned !== true) {
         beat.warned = true;
-        deps.log?.(`[moss] the app (connection ${conn.connId}) has not answered app.ping for ${t - beat.heard} ms`);
+        deps.log?.(`[moss] the app (connection ${conn.connId}) has not answered app.ping for ${t - beat.heard} ms${silenceFacts(conn, t, gapMs)}`);
       }
       if (t - beat.heard > beatTimeout) {
         stopBeat(conn.connId);
@@ -381,7 +416,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   const handles = new WeakMap<object, PeerHandle | null>();
   const handleOf = (socket: object): PeerHandle | null => {
     if (handles.has(socket)) return handles.get(socket)!;
-    const h = gone.has(socket) ? null : pipePeers ? peerHandle(null, "win32", pipePeers.pidOf(socket)) : peerHandle(socketFd(socket), os);
+    const h = gone.has(socket) ? null : pipePeers ? peerHandle(null, "win32", pipePeers.pidOf(socket), pipePeers.connectedAtOf(socket)) : peerHandle(socketFd(socket), os);
     handles.set(socket, h);
     return h;
   };
@@ -513,7 +548,7 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   // the connection's signed program is refused (`signed`, macOS); an older second copy of a program stops. It picks the
   // mount list only; it grants no method.
   const SURFACE_WHY = { "not-app": "surface is the app role's alone", "second-host": "a background host is already live for this home", "program-mismatch": "this connection's signature is another program's", "older-copy": "a newer copy of this program is running" } as const;
-  const register = (connId: number, h: MossHelloParams, caller: Caller, write: (bytes: Uint8Array) => void, extra: Pick<MossConn, "hostProcess" | "bridgeConnection">, signed?: Program, verdict: HelloVerdict = { kind: "unjudged" }): { conn: MossConn; result: MossHelloResult } => {
+  const register = (connId: number, h: MossHelloParams, caller: Caller, write: (bytes: Uint8Array) => void, extra: Pick<MossConn, "hostProcess" | "bridgeConnection" | "peerPid" | "peerImageId" | "peerImageName">, signed?: Program, verdict: HelloVerdict = { kind: "unjudged" }): { conn: MossConn; result: MossHelloResult } => {
     if (conns.has(connId)) throw new MossRpcError(ERR.INVALID_REQUEST, "that connection already said hello");
     // An app AHEAD of the engine holds the release door only and is kept out of the surface door's live set (release-door.ts `inertAdmission`).
     const admitted = verdict.kind === "door" ? inertAdmission({ role: h.role, surface: h.surface, signed }) : door.admit({ connId, role: h.role, ...(h.surface !== undefined ? { surface: h.surface } : {}), ...(signed !== undefined ? { signed } : {}), ...(h.release !== undefined ? { release: h.release } : {}) });
@@ -693,9 +728,14 @@ export function createMossServer(deps: MossServerDeps): MossServer {
   const server: MossServer = {
     // The connection's process is held as the connection opens, on every OS (#205's S2): no pid read later can be
     // another process's.
-    opened(socket) {
+    opened(socket, scan = true) {
       if (!pipePeers) { if (!deps.probe) handleOf(socket); return false; }
+      // A one-shot pipe's connection was named when it opened (`adopt`): nothing to scan. A connection on the well-known pipe, with the one-shots
+      // on, is not named at all and answers only `protocol.rendezvous` (the listener marks it).
+      if (pipePeers.pidOf(socket) !== null) { if (!deps.probe) handleOf(socket); return false; }
+      if (!scan) return false;
       const pid = pipePeers.opened(socket);
+      if (pid === null) deps.log?.(`[moss] a connection's client was not named, so it is closed: ${pipePeers.why}`);
       if (pid !== null && !deps.probe) handleOf(socket);
       // A connection whose client the handle scan could not name (two arrived before either was seen) is closed, as its comment on
       // WindowsPipePeers says ("the client connects again"): left open, its server end stays unowned and makes every later connection
@@ -704,6 +744,9 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     },
 
     lockedDown() { pipePeers?.lockedDown(); },
+
+    adopt(socket, pid, connectedAt) { pipePeers?.adopt(socket, pid, connectedAt); },
+    isNamed(socket) { return pipePeers === null || pipePeers.pidOf(socket) !== null; },
 
     prove(socket, params) {
       const nonce = (params as { nonce?: unknown } | null)?.nonce;
@@ -755,7 +798,10 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       if (bridge) bridged.set(connId, { ...bridge, ...(end ? { end } : {}) });
       // The release rule judges the caller once it is known (so a client that proves nothing learns no release).
       const verdict = bridge ? ({ kind: "unjudged" } as const) : releaseVerdict(h);
-      const r = register(connId, h, caller, write, { ...(hostProcess ? { hostProcess } : {}), ...(bridge ? { bridgeConnection: bridge.connection } : {}) }, signed, verdict);
+      // The program a host's pid runs, read now and kept with the connection (`host.ready` checks it on Windows and Linux).
+      const hostImage = h.role === "app" && h.surface === "host" && (os === "linux" || os === "win32") ? await peerImageFull(peer.pid, os) : { id: null };
+      const hostImageId = hostImage.id;
+      const r = register(connId, h, caller, write, { ...(hostProcess ? { hostProcess } : {}), ...(bridge ? { bridgeConnection: bridge.connection } : {}), ...(peer.pid !== null ? { peerPid: peer.pid } : {}), ...(hostImageId !== null ? { peerImageId: hostImageId } : {}), ...(hostImage.name !== undefined ? { peerImageName: hostImage.name } : {}) }, signed, verdict);
       if (end) ends.set(connId, end);
       // The pair (`pair.*`, the heartbeat and the kill of a hung app) is today's one app, MOSS Code's window: a `moss` or
       // `host` connection is never taken for it (lanes RT, then HS and RL, retire the pair).
@@ -799,7 +845,12 @@ export function createMossServer(deps: MossServerDeps): MossServer {
 
     async handle(conn, method, params) {
       if (method === "protocol.hello") throw new MossRpcError(ERR.INVALID_REQUEST, "already authenticated — open a new connection to change role");
-      return run(conn, method, params, false);
+      const id = ++callSeq;
+      let calls = inflight.get(conn.connId);
+      if (calls === undefined) { calls = new Map(); inflight.set(conn.connId, calls); }
+      calls.set(id, { method, at: now() });
+      try { return await run(conn, method, params, false); }
+      finally { calls.delete(id); if (calls.size === 0 && inflight.get(conn.connId) === calls) inflight.delete(conn.connId); }
     },
 
     async dispatch(method, params, as) {
@@ -827,7 +878,11 @@ export function createMossServer(deps: MossServerDeps): MossServer {
       handles.get(socket)?.close();
       handles.set(socket, null);
       if (conn === null) return;
+      // An app's outbound queue over its connection's life, said once at its close (the acceptance run counts these lines).
+      const out = conn.role === "app" ? conn.outbound?.() : undefined;
+      if (out !== undefined) deps.log?.(`[moss] app connection ${conn.connId}: its outbound queue peaked at ${out.peakBytes} bytes; its longest backlog ${out.longestBacklogMs} ms over ${out.drains} drain(s)`);
       stopBeat(conn.connId);
+      inflight.delete(conn.connId);
       conns.delete(conn.connId);
       ends.delete(conn.connId);
       // Whatever the daemon still waited on from it gets no answer now.
@@ -878,6 +933,8 @@ export function createMossServer(deps: MossServerDeps): MossServer {
     },
 
     connections() { return [...conns.values()]; },
+
+    appPeerChecked() { return appPeer !== "none"; },
 
     endConnections(match) {
       let n = 0;

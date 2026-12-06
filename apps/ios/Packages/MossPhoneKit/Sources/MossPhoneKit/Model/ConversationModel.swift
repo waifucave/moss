@@ -24,6 +24,10 @@ public final class ConversationModel {
     public private(set) var staged: [StagedImage] = []
     public private(set) var stagedFiles: [StagedFile] = []
     public private(set) var isInterrupting = false
+    /// The first page has been read (or failed to be): the conversation is drawn only then, so it opens where it should.
+    public private(set) var loaded = false
+    /// The person deleted this conversation (or its bot) on their computer: nothing more is sent to it.
+    public private(set) var gone = false
     public var kind: ConversationKind { if case .bot = source { return .bot } else { return .codingSession } }
 
     @ObservationIgnored private let client: EngineClient
@@ -71,6 +75,7 @@ public final class ConversationModel {
         } catch {
             errorText = "Can't reach your computer."
         }
+        loaded = true
     }
 
     public func loadEarlier() async {
@@ -105,15 +110,30 @@ public final class ConversationModel {
             if !messages.contains(where: { $0.id == m.id }) { messages.append(m) }
         case .statusLine(let subject, let line) where subject == sessionID:
             statusLine = line
+        case .questionChanged(let subject) where subject == sessionID:
+            Task { await self.refreshQuestion() }
+        case .questionResolved(let subject, let callId, let state) where subject == sessionID:
+            if let i = messages.firstIndex(where: { $0.question?.callId == callId }) { messages[i].question?.state = state }
+        case .sessionRemoved(let id) where id == sessionID:
+            markGone()
+        case .botRemoved(let id):
+            if case .bot(let b) = source, b.id == id { markGone() }
         default: break
         }
+    }
+
+    private func markGone() {
+        gone = true
+        question = nil
+        statusLine = nil
+        errorText = kind == .bot ? "This bot was deleted on your computer." : "This conversation was deleted on your computer."
     }
 
     /// Sends the draft. The field clears only when the send was accepted: a refused prompt stays in it (and so does a picture).
     @discardableResult
     public func send() async -> Bool {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return false }
+        guard !text.isEmpty, !gone else { return false }
         let id = failedSend?.text == text ? failedSend!.id : makeID()
         do {
             try await client.send(session: sessionID, text: text, clientMessageId: id, images: staged.map(\.path), files: stagedFiles.map(\.path))
@@ -150,6 +170,17 @@ public final class ConversationModel {
     public func run(_ command: PluginCommand) async {
         do { try await client.runCommand(session: sessionID, command: command.id) } catch { errorText = "That didn't work." }
     }
+    /// A picture from the camera or the library, readied as the desktop readies one (`PicturePrep`) and staged.
+    public func stagePicture(_ data: Data) async {
+        do {
+            let p = try PicturePrep.prepare(data)
+            await stage(p.data, thumbnail: p.thumbnail)
+        } catch PicturePrep.Refusal.tooLarge {
+            errorText = "That picture is too large to send."
+        } catch {
+            errorText = "That picture couldn't be added."
+        }
+    }
     public func stage(_ data: Data, thumbnail: Data) async {
         do { staged.append(StagedImage(path: try await client.stageImage(session: sessionID, data: data), thumbnail: thumbnail)) }
         catch { errorText = "That picture couldn't be added." }
@@ -163,6 +194,10 @@ public final class ConversationModel {
         let most = offers?.maxFiles ?? StagingLimits.maxFilesPerMessage
         if stagedFiles.count >= most { errorText = "A message can carry \(most) files."; return }
         guard let d = data() else { errorText = "That file couldn't be read."; return }
+        if let limit = offers?.fileLimit, Int64(d.count) > limit {
+            errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: limit, countStyle: .file))."
+            return
+        }
         do { stagedFiles.append(try await client.stageFile(session: sessionID, name: name, data: d)); errorText = nil }
         catch let e as FileTooLarge { errorText = "That file is too big. The limit is \(ByteCountFormatter.string(fromByteCount: e.limit, countStyle: .file))." }
         catch let e as TooManyFiles { errorText = "A message can carry \(e.limit) files." }
@@ -170,10 +205,37 @@ public final class ConversationModel {
     }
     public func unstageFile(_ file: StagedFile) { stagedFiles.removeAll { $0 == file } }
     public func unstage(_ image: StagedImage) { staged.removeAll { $0 == image } }
-    public func answerQuestion(_ answers: [String: String]) async -> Bool {
-        guard let q = question else { return false }
-        do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); question = nil; return true }
-        catch { errorText = "That didn't work. The question is still waiting."; return false }
+    /// Answers `asked`, the question the person saw. Refused when another question has taken its place (a press during the
+    /// switch answers nothing): an answer only ever goes to the question it was chosen for.
+    public func answerQuestion(_ answers: [String: String], to asked: AskQuestion) async -> Bool {
+        guard let q = question, q.callId == asked.callId else { return replaced() }
+        // Questions that read the same would share one answer: never answered here.
+        guard q.answerableHere else { errorText = "Answer this one on your computer: two of its questions read the same."; return false }
+        do { try await client.answerQuestion(session: sessionID, question: q, answers: answers); if question?.callId == q.callId { question = nil }; return true }
+        catch { await failedOn(q); return false }
+    }
+    /// Skips `asked`, the question the person saw: the bot is told it was skipped, and the composer is back. Refused, like
+    /// an answer, when another question has taken its place.
+    @discardableResult
+    public func skipQuestion(_ asked: AskQuestion) async -> Bool {
+        guard let q = question, q.callId == asked.callId else { return replaced() }
+        do { try await client.skipQuestion(session: sessionID, question: q); if question?.callId == q.callId { question = nil }; return true }
+        catch { await failedOn(q); return false }
+    }
+    private func replaced() -> Bool {
+        errorText = question == nil ? "That question was answered or skipped on another device."
+                                    : "Another question took its place: nothing was sent. Read it, then answer."
+        return false
+    }
+    /// An answer or skip that didn't go: if the question was closed elsewhere meanwhile, say so rather than "still waiting".
+    private func failedOn(_ q: AskQuestion) async {
+        await refreshQuestion()
+        errorText = question?.callId == q.callId ? "That didn't work. The question is still waiting."
+                                                 : "That question was answered or skipped on another device."
+    }
+    /// Re-reads the open question (asked, or closed here or elsewhere). A read that fails keeps what is shown.
+    public func refreshQuestion() async {
+        do { question = try await client.pendingQuestion(session: sessionID) } catch {}
     }
 
     /// Sends the message that failed again.

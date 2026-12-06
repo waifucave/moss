@@ -28,6 +28,7 @@ const KEPT: string[] = [
   "send: the engine took nothing (failed, 9 ms after the call)",
   "answer key: the kept key couldn't be read this start; it is kept as it is, and this start's key is in memory only",
   "answer key: the engine holds another key for MOSS on this device, and this one can't replace it",
+  "answer key: MOSS's new key waits on the engine's card (its earlier key was lost)",
   "send: refused by the engine connection (MOSS isn't connected to its engine)",
   "press: send taken; the process itself was not running for 4200 ms of the press's age",
   "a write: refused by the press check (no press seen)",
@@ -53,6 +54,8 @@ const KEPT: string[] = [
   "updater: installing 0.125.0 now the daemon is idle",
   "updater: the daemon can't be asked whether it is idle; the update waits",
   "sealed: answer refused (no such sealed button)",
+  "sealed: answer refused (no visibility reading came with the press (already used))",
+  "sealed: answer refused (no visibility reading came with the press)",
   "sealed: answer refused (the card is placed on the island)",
   "sealed: answer refused (MOSS saw no press of its own land in this button (the answer came 200 ms past the bound of 1500))",
   "sealed: answer refused (MOSS's answer key isn't registered (waiting))",
@@ -133,7 +136,7 @@ describe("what MOSS writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(^|[^A-Za-z0-9_.])(?:this\.|d\.|o\.|deps\.)?log\(\s*[`"]/gm)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "answer-key.ts": 5, "connection.ts": 9, "engine.ts": 5, "index.ts": 23, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 2, "voice.ts": 2 });
+    expect(counts).toEqual({ "answer-key.ts": 6, "connection.ts": 9, "engine.ts": 6, "index.ts": 23, "overlap.ts": 3, "presence.ts": 1, "press.ts": 2, "quit.ts": 4, "release.ts": 1, "sealed-redraw.ts": 1, "test-runs.ts": 2, "voice.ts": 2 });
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line", () => {

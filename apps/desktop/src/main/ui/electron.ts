@@ -11,6 +11,7 @@ import type { ShellApp, ShellState } from "@waifucave/moss-plugin-sdk";
 import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@waifucave/moss-plugin-sdk/ui/bridge";
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
 import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
+import { openLinkFor } from "./open-link";
 import { builtClientFile, dataFile, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_PRESS_WORDS } from "../sealed-pages";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
@@ -20,9 +21,11 @@ import { iconRequest } from "./plugin-icon";
 import { routeComposer } from "./composer-calls";
 import { cleanReport, hearsShell, providedNow, routeShell } from "./shell-calls";
 import type { UiPlugin } from "./model";
-import type { IpcStats } from "./ipc-stats";
+import { NAMED_EVENTS, NAMED_METHODS, type IpcStats } from "./ipc-stats";
+import { isComponentCall } from "@waifucave/moss-plugin-sdk";
 import type { AppNote } from "./web-views";
 import { mayPlaceAppView } from "./app-page";
+import { parsePressRef, type PressRef } from "../press-bound";
 
 /** Registers the app's schemes as standard and secure origins, before the app is ready. Service workers and
  *  `bypassCSP` are never granted. */
@@ -397,6 +400,8 @@ export interface IpcHooks {
   surfaceEnvironment(windowId: number): SurfaceEnvironment | undefined;
   /** Opens a place in the main window for a part of the plugin `pluginId`. */
   open(pluginId: string, target: OpenTarget): Promise<void>;
+  /** Opens a checked http or https address in the person's browser for a part of the plugin `pluginId`. */
+  openLink?(pluginId: string, url: string): void;
   /** Where a part's native view goes in the window (undefined: nowhere now); `used` when the person just used it. */
   viewFrame(windowId: number, mount: string, name: string, bounds: Rect | undefined, used: boolean): void;
   /** A part's plugin-API call, on its plugin's own connection to the core. */
@@ -452,15 +457,15 @@ export interface IpcHooks {
   /** A sealed button's answer: the app signs it with the answer key over the frame's own channel (§5.5; E-M3), the
    *  computer-use gate first, in the main process (B3). `senderKey` is the sender frame's own key, checked against the
    *  mint's binding (B4). */
-  sealedAnswer(token: string, option: string | undefined, senderKey: string, children?: readonly string[]): Promise<{ accepted: boolean; reason?: string; key?: "changed" | "fault"; again?: true; covered?: "this" | "moss" | "code" | "host" | "ours" }>;
+  sealedAnswer(token: string, option: string | undefined, senderKey: string, children?: readonly string[], press?: PressRef): Promise<{ accepted: boolean; reason?: string; key?: "changed" | "fault"; again?: true; covered?: "this" | "moss" | "code" | "host" | "ours" }>;
   /** A sealed frame's page reports its own visibility (IOv2), so the main process can disarm the fallback once all of
    *  a card's buttons show (§5.5's fallback rule). Checked like the answer: the sender must be the sealed frame its
    *  token was served to. */
   sealedVisible(token: string, visible: boolean): void;
   /** The report a press asked for: the button showed whole and uncovered at the press (`seen`), after `ms`. */
-  sealedFresh(token: string, seen: boolean, ms: number): void;
+  sealedFresh(token: string, seen: boolean, ms: number, press: PressRef): void;
   /** A press the sealed page saw and what it did with it (one of `SEALED_PRESS_WORDS`). */
-  sealedPress(token: string, what: string): void;
+  sealedPress(token: string, what: string, press?: PressRef, senderWindow?: number): void;
   /** The app's own card page says how tall it is, so its window fits it (a number, nothing else). */
   sealedSize(token: string, height: number): void;
   /** The app's own card page asks for its card's Review (`plugin.review`): only that page, on its own token. */
@@ -503,6 +508,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const f = webFrameMain.fromId(frame.processId, frame.routingId);
     if (f === undefined || f === null || f.detached) return;
     stats?.sent(message.type);
+    if (stats !== undefined && message.type === "api-event") { const t = (message as { params?: { type?: unknown } }).params?.type; if (typeof t === "string") stats.detail(`ev:${t}`, NAMED_EVENTS.has(t)); }
     f.send("moss:message", message);
   };
   const handle = (channel: string, fn: (event: IpcMainInvokeEvent, arg: Record<string, unknown>) => unknown) =>
@@ -598,6 +604,14 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       throw new LayerError(refused);
     }
     return hooks.open(pluginId, target);
+  });
+  // A link in a part, opened in the person's browser: an http or https address, on the person's own press in that frame.
+  handle("moss:open-link", async (event, a) => {
+    const mount = str(a.mount, 32);
+    if (mount === undefined) throw new LayerError("bad request");
+    const pluginId = runtime.partOf(sender(event).frame, mount);
+    const press = await pressIn(sender(event), a.active);
+    return openLinkFor(a.url, () => press(sender(event).windowId), (url) => hooks.openLink?.(pluginId, url));
   });
   // The menu broker: where the asking frame sits, from each document above it, then the menu at that point.
   const rects = new Map<string, { from: string; resolve: (r: Rect | undefined) => void }>();
@@ -732,6 +746,11 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     const mount = str(a.mount, 32);
     const method = str(a.method, 128);
     if (mount === undefined || method === undefined) throw new LayerError("bad request");
+    if (stats !== undefined) {
+      const call = (a.params as { call?: unknown } | undefined)?.call;
+      const named = typeof call === "string" && isComponentCall(call) ? `${method}:${call}` : method;
+      stats.detail(named, NAMED_METHODS.has(method));
+    }
     const pluginId = runtime.partOf(s.frame, mount);
     const press = await pressIn(s, a.active);
     // The MOSS Browser from a component (browser-calls.ts): none from a part in the background, and an acting call only with
@@ -990,7 +1009,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       const key = f.parent !== null && !f.parent.detached
         ? `p:${f.parent.processId}:${f.parent.routingId}`
         : `m:${f.processId}:${f.routingId}`;
-      return hooks.sealedAnswer(token, option, key, ch);
+      return hooks.sealedAnswer(token, option, key, ch, parsePressRef(a.press));
     } catch (err) {
       if (err instanceof LayerError) log(`sealed: answer refused at handler (${err.message})`);
       throw err;
@@ -1032,7 +1051,9 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
       : `m:${f.processId}:${f.routingId}`;
     const bound = runtime.boundOf(token);
     if (bound === undefined || bound !== key) throw new LayerError("bad sealed report");
-    return hooks.sealedFresh(token, seen, ms);
+    const press = parsePressRef(a.press);
+    if (press === undefined) throw new LayerError("bad sealed report");
+    return hooks.sealedFresh(token, seen, ms, press);
   });
   // A press the sealed page saw, in one word of a fixed set: logged with the card's id, so a press that did nothing says why.
   // Checked like the visibility report: the sender is the sealed frame its token was served to, on the channel the mint bound.
@@ -1046,7 +1067,9 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (urlToken === null || urlToken !== token) return;
     const key = f.parent !== null && !f.parent.detached ? `p:${f.parent.processId}:${f.parent.routingId}` : `m:${f.processId}:${f.routingId}`;
     if (runtime.boundOf(token) !== key) return;
-    hooks.sealedPress(token, what);
+    // The window is the sender's own (this frame's web contents), never a page's word: a card minted for no window is bound to it.
+    const senderWindow = BrowserWindow.fromWebContents(event.sender)?.id;
+    hooks.sealedPress(token, what, what === "received" ? parsePressRef(a.press) : undefined, senderWindow);
   });
   // The app's own card page says how tall it is (a number): only its own window's main frame, on its own token, which the
   // mint bound to that frame, so a plugin's sealed frame can't size a card window.
@@ -1095,7 +1118,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   });
 
   return () => {
-    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh"]) ipcMain.removeHandler(c);
+    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh"]) ipcMain.removeHandler(c);
     for (const c of ["moss:props", "moss:callback", "moss:size", "moss:release", "moss:sleep", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
   };
 }

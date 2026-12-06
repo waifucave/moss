@@ -15,9 +15,14 @@ struct RoundButton: View {
                 .glassEffect(.regular.interactive(), in: .circle)
                 .overlay(alignment: .topTrailing) {
                     if badge > 0 {
-                        Text("\(badge)").font(.caption2.weight(.bold)).foregroundStyle(.white)
-                            .padding(.horizontal, 5).frame(minWidth: 18, minHeight: 18)
-                            .background(Theme.waiting, in: Capsule())
+                        // The count as a picture, the numbered circle symbol in white on the readable orange: a text's
+                        // frame always took in the canvas round the circle's edge (the contrast audit read the white
+                        // corners as its ground). The button's label says the count; past 50 it shows a plus.
+                        Image(systemName: badge <= 50 ? "\(badge).circle.fill" : "plus.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, Theme.waitingFill)
+                            .font(.system(size: 18, weight: .bold))
+                            .frame(width: 18, height: 18)
                             .offset(x: 6, y: -4)
                             .accessibilityHidden(true)
                     }
@@ -89,7 +94,7 @@ struct NeedsYouTag: View {
     var body: some View {
         HStack(spacing: 4) {
             Circle().fill(Theme.waiting).frame(width: 7, height: 7)
-            Text("Needs you").fontWeight(.medium).foregroundStyle(Theme.waiting)
+            Text("Needs you").fontWeight(.medium).foregroundStyle(Theme.waitingText)
         }
         .accessibilityHidden(true)
     }

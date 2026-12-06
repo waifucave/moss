@@ -2,7 +2,7 @@
 // first address (about:blank), and `Target.targetInfoChanged` gives it its own address, as a surface window (the island)
 // gets once it loads. The 14e gate's row 42 found no island target without it.
 import { afterEach, expect, test } from "bun:test";
-import { Cdp } from "./cdp";
+import { Cdp, hostOf } from "./cdp";
 
 let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(() => { server?.stop(true); server = undefined; });
@@ -35,5 +35,114 @@ test("a target's address follows Target.targetInfoChanged after it attached as a
   // Another target's change touches only its own.
   expect(cdp.frames.get("S2")?.url).toBe("moss-core://app/");
   expect([...cdp.frames.values()].find((f) => f.type === "page" && f.url.startsWith("moss-core://app/?surface=island"))?.session).toBe("S1");
+  cdp.close();
+});
+
+test("one page that never answers does not hold the listing of the others", async () => {
+  let socket: { send(data: string): void } | undefined;
+  server = Bun.serve({
+    port: 0,
+    fetch(req, srv) {
+      const url = new URL(req.url);
+      if (url.pathname === "/json/version") return Response.json({ webSocketDebuggerUrl: `ws://127.0.0.1:${srv.port}/devtools/browser` });
+      if (srv.upgrade(req, { data: undefined })) return undefined;
+      return new Response("no", { status: 404 });
+    },
+    websocket: {
+      open(ws) { socket = ws; },
+      // Commands answer at once, except a Runtime.evaluate in session S1 (a page that cannot run script): that one is never answered.
+      message(ws, data) {
+        const m = JSON.parse(String(data)) as { id: number; method: string; sessionId?: string };
+        if (m.method === "Runtime.evaluate") {
+          if (m.sessionId === "S1") return;
+          ws.send(JSON.stringify({ id: m.id, result: { result: { value: JSON.stringify({ u: `moss-sealed://card/c/own?token=secret`, t: "card" }) } } }));
+          return;
+        }
+        ws.send(JSON.stringify({ id: m.id, result: {} }));
+      },
+    },
+  });
+  const cdp = await Cdp.connect(server.port!);
+  cdp.frameAnswerMs = 150;
+  const send = (m: object) => socket!.send(JSON.stringify(m));
+  send({ method: "Target.attachedToTarget", params: { sessionId: "S1", targetInfo: { targetId: "T1", type: "page", url: "moss-core://app/?surface=pill" } } });
+  send({ method: "Target.attachedToTarget", params: { sessionId: "S2", targetInfo: { targetId: "T2", type: "page", url: "moss-sealed://card/c/own" } } });
+  await Bun.sleep(50);
+  const lines: string[] = [];
+  const was = console.error;
+  console.error = (...a: unknown[]) => { lines.push(a.join(" ")); };
+  const from = Date.now();
+  try {
+    const docs = await cdp.documents();
+    expect(docs.map((d) => d.session)).toEqual(["S2"]);
+  } finally { console.error = was; }
+  expect(Date.now() - from).toBeLessThan(2_000);
+  // It names the page that did not answer by its kind and host, never by an address with a token.
+  expect(lines.join("\n")).toContain("cdp: a page (moss-core://app) did not answer in 0 s");
+  expect(lines.join("\n")).not.toContain("secret");
+  cdp.close();
+});
+
+test("the printed name of an address is its scheme and host: nothing after the host, whatever the shape", () => {
+  const rows: [string, string][] = [
+    ["moss-sealed://card/c/own?token=secret", "moss-sealed://card"],
+    ["moss-plugin://acceptance-kids--pager/?mount=secret#frag", "moss-plugin://acceptance-kids--pager"],
+    ["about:blank", "about:"],
+    ["data:text/html,<p>secret</p>", "data:"],
+    ["blob:https://example.test/0000-secret", "blob:"],
+    ["view-source:https://example.test/a?token=secret", "view-source:"],
+    ["HTTP://User:pw@Host.example:8080/path?x=secret#f", "HTTP://Host.example:8080"],
+    ["moss2+x.y://user@h/p?secret", "moss2+x.y://h"],
+    ["http://a@b@c/p?secret", "http://c"],
+    ["not an address ?secret", "?"],
+    ["", "?"],
+    ["/relative/path?secret", "?"],
+  ];
+  for (const [url, want] of rows) {
+    expect([url, hostOf(url)]).toEqual([url, want]);
+    expect(hostOf(url)).not.toContain("secret");
+  }
+});
+
+test("an absence check with a page that did not answer does not pass; one of another kind does", async () => {
+  let socket: { send(data: string): void } | undefined;
+  server = Bun.serve({
+    port: 0,
+    fetch(req, srv) {
+      const url = new URL(req.url);
+      if (url.pathname === "/json/version") return Response.json({ webSocketDebuggerUrl: `ws://127.0.0.1:${srv.port}/devtools/browser` });
+      if (srv.upgrade(req, { data: undefined })) return undefined;
+      return new Response("no", { status: 404 });
+    },
+    websocket: {
+      open(ws) { socket = ws; },
+      message(ws, data) {
+        const m = JSON.parse(String(data)) as { id: number; method: string; sessionId?: string };
+        if (m.method === "Runtime.evaluate") {
+          if (m.sessionId === "S1") return; // a plugin's frame that cannot answer
+          ws.send(JSON.stringify({ id: m.id, result: { result: { value: JSON.stringify({ u: "moss-core://app/", t: "app" }) } } }));
+          return;
+        }
+        ws.send(JSON.stringify({ id: m.id, result: {} }));
+      },
+    },
+  });
+  const cdp = await Cdp.connect(server.port!);
+  cdp.frameAnswerMs = 100;
+  const send = (m: object) => socket!.send(JSON.stringify(m));
+  send({ method: "Target.attachedToTarget", params: { sessionId: "S1", targetInfo: { targetId: "T1", type: "iframe", url: "moss-plugin://notes/?mount=x" } } });
+  send({ method: "Target.attachedToTarget", params: { sessionId: "S2", targetInfo: { targetId: "T2", type: "page", url: "moss-core://app/" } } });
+  await Bun.sleep(50);
+  const was = console.error;
+  console.error = () => undefined;
+  try {
+    // The notes plugin's frame is silent: "no frame of notes is drawn" is not known, so it is not said.
+    expect(await cdp.absent((u) => u.startsWith("moss-plugin://notes/"))).toBe(false);
+    expect(cdp.silent.map((f) => f.session)).toEqual(["S1"]);
+    // A kind with nothing listed and nothing silent is absent.
+    expect(await cdp.absent((u) => u.startsWith("moss-sealed://card/"))).toBe(true);
+    // And a listed frame of the kind is present, as before.
+    expect(await cdp.absent((u) => u === "moss-core://app/")).toBe(false);
+  } finally { console.error = was; }
   cdp.close();
 });

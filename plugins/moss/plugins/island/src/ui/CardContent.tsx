@@ -46,7 +46,10 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
   const { ref, tokens } = useCardTokens(ISLAND_CARD_SOURCES);
   const [all, setAll] = useState(false);
   const tool = card.kind === "approval" && card.tool === true;
-  const buttons = sealedButtons(card).map((button) => (
+  const plan = sealedButtons(card);
+  // More than one plain approve (the card's order rule): each sits on a row of its own width (a long label wraps in its frame), never past the card.
+  const multi = (card.options ?? []).filter((o) => o.kind === "approve" && o.remember !== "always").length > 1 ? "" : undefined;
+  const buttons = plan.map((button) => (
     <SealedSlot
       key={button.option ?? (button.approve ? "approve" : "deny")}
       approve={button.approve}
@@ -77,7 +80,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
               </>
             ) : null}
             <kit.Field name="always" className="clv-always" />
-            <div className="clv-tool-actions">
+            <div className="clv-tool-actions" data-multi={multi}>
               <button type="button" className="clv-show-all" aria-expanded={all} onClick={() => setAll((v) => !v)}>
                 {all ? t("moss.island.showLess") : t("moss.island.showEverything")}
               </button>
@@ -86,7 +89,7 @@ export function SealedCardContent({ card, lines = 4, withCommand = false, hover,
           </>
         ) : (
           <>
-            <div className="clv-answer-line">
+            <div className="clv-answer-line" data-multi={multi}>
               <div className="clv-answer-words">
                 <kit.Field name="what" lines={lines} />
                 {card.kind === "link" ? (

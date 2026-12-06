@@ -29,11 +29,12 @@ import {
 import type { Clock, TimerHandle } from "../contracts/clock";
 import { Listeners, type Unsubscribe } from "../contracts/common";
 import type { Fence } from "../contracts/fence";
-import type { PathClass } from "./ordinary-paths";
-import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash } from "./strings";
+import type { HeldFolder, PathClass } from "./ordinary-paths";
+import { shortFolder } from "./edit-folders";
+import { looksCredentialBearing, plainOf, ruleDisplay, ruleKeyHash, shownCode } from "./strings";
 import { ruleShapeOf } from "./bot-check";
 import { botOwnerPlugin } from "../runtime-sdk/turn-loop/only-backends";
-import { isAnyPluginId, topPluginIdOf } from "@waifucave/moss-protocol";
+import { isAnyPluginId, isUserTurn, topPluginIdOf } from "@waifucave/moss-protocol";
 
 /** A saved rule as it sits on disk: its key's hash (what a request matches on) and a scrubbed display string. */
 export interface StoredRule {
@@ -66,6 +67,14 @@ export interface MossApprovalRequest extends ApprovalRequest {
   /** Never contained, whatever its paths (the link race's interim: a write inside the shell's folders while one of its
    *  background commands runs): the reviewer, then a card. A `.git` or PATH folder stays a card. */
   notContained?: boolean;
+  /** A bot's file tool's write (an edit) with a path outside the folders its shell may write at its level (`shellRoots`,
+   *  set by `botApprovalCheck` only where the session is at accept edits): there the level's blanket "edits run" doesn't
+   *  reach it, and it asks on a small card (one path, no input JSON), no reviewer first; a saved "always" for that file
+   *  still answers it, as at ask for risky actions. */
+  outsideWriteRoots?: boolean;
+  /** With `outsideWriteRoots`: the folder the card offers as its second answer, "Let its file tools change files in <folder>" (a real folder the bot check chose, never one the requester names): the answer
+   *  `FOLDER_OPTION_ID` lets the bot's file tools write there with no card for the rest of the session. */
+  folderOffer?: string;
   /** With `pathsUnresolved`: an agent's move or delete whose input names files its listing doesn't read
    *  (`namesUnlistedPaths`), so its card says that instead. */
   pathsUnlisted?: boolean;
@@ -86,6 +95,12 @@ export function botDisplayName(name: Text | undefined, id: string, lang = "en"):
 /** The card's reason for a request whose paths are unresolved, from MOSS's own table. */
 export const UNRESOLVED_PATHS_REASON = "These paths weren't checked on the computer that runs this session, so this asks every time.";
 /** The card's reason for an agent's request that names files its listing doesn't show. */
+export const OUTSIDE_WRITE_ROOTS_REASON = "This file is outside the folders its commands may write to at \"Accept edits\" (your Documents-style folders and its own). Allow this one change?";
+/** The option id of the card's folder answer ("Let its file tools change files in <folder>"); the first option, `once`, is "Just this change". */
+export function outsideFolderReason(computer: string | undefined, folder: string): string {
+  return `This file is outside the folders its commands may write to at "Accept edits"${computer === undefined ? "" : ` on ${computer}`}. Its file tools may change files in ${folder} until this conversation ends or MOSS restarts (its commands still can't write there), or you can allow only this change.`;
+}
+export const FOLDER_OPTION_ID = "folder";
 export const UNLISTED_PATHS_REASON = "The agent's request names files MOSS couldn't list, so this asks every time. Check its input.";
 
 /** A saved rule in memory: the raw key only for a rule saved in this run, which `rules()` lists; one read back from
@@ -111,6 +126,10 @@ export interface MossApprovalBrokerOptions {
    *  folder on the user's PATH) is a card at ask for risky actions and at accept edits, with no reviewer. Without it,
    *  every edit is judged as before. */
   pathClass?: (paths: readonly string[]) => PathClass;
+  /** The held folder a file change's paths touch on this computer (`heldFolderOfAny`: one of the person's PATH folders,
+   *  the folder itself or a file directly in it, or anywhere in a tool home): a card at EVERY level, fully automatic
+   *  included, with no "always"; refused where nobody can answer (a turn the user didn't start). */
+  heldFolder?: (paths: readonly string[]) => HeldFolder | undefined;
   /** The kind a paired device was recorded with at pairing (`registry.get(id)?.kind`): what decides who is a computer for a
    *  computers-only card. Without it no paired device is one. */
   deviceKind?: (device: string) => string | undefined;
@@ -136,6 +155,15 @@ const DEFAULT_OPTIONS: CardOption[] = [
 export const RESOLVED_KEEP_MS = 24 * 60 * 60 * 1000;
 export const RESOLVED_KEEP_MAX = 2_000;
 
+/** A held folder's card, in plain words: what the folder is, and the file. */
+export function heldReason(h: HeldFolder): string {
+  return h.kind === "path"
+    ? `${h.folder} is a folder your shells run programs from by name (it is on your PATH). This changes ${h.path}.`
+    : h.kind === "tool"
+      ? `${h.folder} holds a tool's own programs and files (your shells and builds run them). This changes ${h.path}.`
+      : `MOSS can't tell where ${h.path} is (it isn't a plain full path), so it can't tell whether your shells run programs from there.`;
+}
+
 export class MossApprovalBroker implements ApprovalBroker {
   readonly #clock: Clock;
   readonly #levels: (computer: string) => Level;
@@ -149,6 +177,7 @@ export class MossApprovalBroker implements ApprovalBroker {
   #botNames: ((id: string) => Text | undefined) | undefined;
   readonly #localComputer: string | undefined;
   readonly #pathClass: MossApprovalBrokerOptions["pathClass"];
+  readonly #heldFolder: MossApprovalBrokerOptions["heldFolder"];
   readonly #pending = new Map<string, Pending>();
   readonly #resolved = new Map<string, CardRecord>();
   readonly #rules: HeldRule[];
@@ -165,6 +194,7 @@ export class MossApprovalBroker implements ApprovalBroker {
     this.#log = opts.log ?? (() => {});
     this.#localComputer = opts.localComputer;
     this.#pathClass = opts.pathClass;
+    this.#heldFolder = opts.heldFolder;
     let loaded: StoredRule[] = [];
     // A fixed line: the parse error could quote the file.
     try { loaded = this.#store?.load() ?? []; } catch { this.#log("[approvals] the saved rules file is unreadable; starting with no saved rules"); }
@@ -303,6 +333,19 @@ export class MossApprovalBroker implements ApprovalBroker {
     return removed;
   }
 
+  /** A bot the person deleted (`bot.delete`): every rule saved for it goes, so a bot made later with the same id starts
+   *  with none. Returns how many went. */
+  forgetBot(bot: string): number {
+    const before = this.#rules.length;
+    for (let i = this.#rules.length - 1; i >= 0; i--) if (this.#rules[i]!.bot === bot) this.#rules.splice(i, 1);
+    const removed = before - this.#rules.length;
+    if (removed > 0) {
+      const stored: StoredRule[] = this.#rules.map((r) => ({ keyHash: r.keyHash, display: r.display, computers: [...r.computers], cardId: r.cardId, savedAt: r.savedAt, ...(r.bot === undefined ? {} : { bot: r.bot }) }));
+      try { this.#store?.save(stored); } catch { this.#log("[approvals] saving the rules failed; the change holds until the daemon restarts"); }
+    }
+    return removed;
+  }
+
   watch(fn: (e: ApprovalEvent) => void): Unsubscribe { return this.#listeners.add(fn); }
 
   /** Where the broker reads a bot's name (the bot side, which starts after it): a card's headline names the bot as
@@ -339,6 +382,14 @@ export class MossApprovalBroker implements ApprovalBroker {
     if ((req as MossApprovalRequest).cardAlways === true) return undefined; // a card every time (#353's S3)
     if (level === "read-only" && !bound) return { allowed: true, by: "level", level };
     if (writesRunLater(req, this.#fence)) return { allowed: false, by: "fence" }; // rule 3: no bot or agent writes there
+    // A file change in one of the person's PATH folders or tool homes (what their shells run by name): a card at every
+    // level, fully automatic included; refused where nobody can answer (only a turn the user started may ask, as for a
+    // command outside the sandbox). The run-later names inside such a folder stay refused above. "The user started it"
+    // is the request's origin: a bot's runtime subagent carries its conversation's turn origin, and an agent's request
+    // its driver's current one, so inside a turn the person started both get the card; a request whose own origin is a
+    // subagent's or a task notification's (`agent`, `task-notification`) is refused, not carded, even when a turn the
+    // person started is open: nobody answers in that turn's name.
+    if (this.#held(req) !== undefined) return isUserTurn(req.origin) ? undefined : { allowed: false, by: "held" };
     if (bound) return undefined; // rule 9: the card is the proof, whatever a rule, the level or the reviewer would say
     if (req.paths?.length && this.#fence) { // rule 3
       for (const computer of req.computers) if (this.#fence(computer)?.touches(req.paths)) return undefined;
@@ -352,6 +403,9 @@ export class MossApprovalBroker implements ApprovalBroker {
       const rule = this.#rules.find((r) => r.keyHash === hash && r.bot === req.bot && r.computers.length > 0 && req.computers.every((c) => r.computers.includes(c)));
       if (rule) return { allowed: true, by: "rule" };
     }
+    // At accept edits a bot's file tool writes freely only where its shell does (the owner's ruling, 2026-12-01): a path
+    // outside the shell's write roots asks on a card, with no reviewer first (a saved rule above still answers it).
+    if (level === "accept-edits" && req.effect === "edit" && (req as MossApprovalRequest).outsideWriteRoots === true) return undefined;
     const verdict = levelDecision(level, req.effect, req.ownTarget, this.#contained(req, paths)); // rule 5
     if (verdict === "allow") return { allowed: true, by: "level", level };
     if (verdict === "deny") return { allowed: false, by: "level", level };
@@ -364,7 +418,15 @@ export class MossApprovalBroker implements ApprovalBroker {
     // rule 6; `waitsForUser` holds only for a sensitive change (the cloud cards): a plugin's `confirm` always expires.
     const expires = req.kind === "change" && (req as MossApprovalRequest).waitsForUser === true ? false : cardExpires(req.kind, req.origin);
     const once = ALWAYS_CARD_KINDS.includes(req.kind) || req.binds !== undefined || req.boundCard !== undefined; // rules 1 and 9
-    const options = once || !this.#rememberable(req)
+    const folderOffer = this.#outsideRoots(req) ? (req as MossApprovalRequest).folderOffer : undefined;
+    const options = folderOffer !== undefined
+      ? [
+        // The first approve option is the card's primary one: "Just this change" (the narrow answer); the folder answer follows it and never leads.
+        { id: "once", kind: "approve" as const, label: "Just this change" },
+        { id: FOLDER_OPTION_ID, kind: "approve" as const, label: `Let its file tools change files in ${shortFolder(shownCode(folderOffer))}` },
+        DEFAULT_OPTIONS[1]!,
+      ]
+      : once || !this.#rememberable(req)
       ? (req.options ?? DEFAULT_OPTIONS).filter((o) => o.remember === undefined)
       : req.options ?? ([
         DEFAULT_OPTIONS[0]!, { id: "always", kind: "approve", label: "Always allow", remember: "always" }, DEFAULT_OPTIONS[1]!,
@@ -385,7 +447,18 @@ export class MossApprovalBroker implements ApprovalBroker {
       fields: {
         ...(this.#unresolved(req)
           ? { ...withoutRule(req.fields), reason: { type: "text" as const, text: (req as MossApprovalRequest).pathsUnlisted === true ? UNLISTED_PATHS_REASON : UNRESOLVED_PATHS_REASON } }
-          : withoutRule(req.fields)),
+          : (() => {
+            const h = this.#held(req);
+            if (h !== undefined) return { ...withoutRule(req.fields), reason: { type: "text" as const, text: heldReason(h) } };
+            if (this.#outsideRoots(req)) {
+              const { detail: _json, ...small } = withoutRule(req.fields);
+              const offered = (req as MossApprovalRequest).folderOffer;
+              return offered === undefined
+                ? { ...small, reason: { type: "text" as const, text: OUTSIDE_WRITE_ROOTS_REASON } }
+                : { ...small, reason: { type: "text" as const, text: outsideFolderReason(req.computers[0], shownCode(offered)) } };
+            }
+            return withoutRule(req.fields);
+          })()),
         // A headline that names the bot: written here, from the bot side's name, never from the requester.
         ...((req as MossApprovalRequest).headlineByBot === undefined ? {} : { what: { type: "code" as const, code: this.#headlineOf(req as MossApprovalRequest) } }),
         // The reach of an "always" on this card, from the same key, bot and computers `#saveRule` would store and the match in
@@ -419,6 +492,12 @@ export class MossApprovalBroker implements ApprovalBroker {
     });
   }
 
+  /** Whether the card is the accept-edits "outside the shell's folders" one (`outsideWriteRoots`, at the request's level). */
+  #outsideRoots(req: ApprovalRequest): boolean {
+    if ((req as MossApprovalRequest).outsideWriteRoots !== true || req.effect !== "edit") return false;
+    return (req.level ?? strictestLevel(req.computers.map((c) => this.#levels(c))) ?? DEFAULT_LEVEL) === "accept-edits";
+  }
+
   /** Whether a request's paths weren't resolved where its session runs. */
   #unresolved(req: ApprovalRequest): boolean {
     if ((req as MossApprovalRequest).pathsUnresolved === true) return true;
@@ -438,6 +517,16 @@ export class MossApprovalBroker implements ApprovalBroker {
     return this.#pathClass(req.paths);
   }
 
+  /** The held folder a file change (a write, an edit, a move, a delete: a bot's tool's or an agent's) touches on this
+   *  computer, if any (`heldFolder`). */
+  #held(req: ApprovalRequest): HeldFolder | undefined {
+    if (this.#heldFolder === undefined || (req.kind !== "tool" && req.kind !== "agent-permission")) return undefined;
+    if (req.effect !== "edit" && req.effect !== "move" && req.effect !== "delete") return undefined;
+    const here = this.#localComputer !== undefined && req.computers.length > 0 && req.computers.every((c) => c === this.#localComputer);
+    if (!here || req.paths === undefined || req.paths.length === 0) return undefined;
+    try { return this.#heldFolder(req.paths); } catch { return undefined; }
+  }
+
   /** Whether a request stays inside what the fence and the sandbox confine (`ApprovalRequest.contained`): for an edit,
    *  a bot's own edit of ordinary files only (`#editClass`), whatever the requester said; a move, never; for a fetch or
    *  another tool, the requester's word (MOSS's own requesters only). */
@@ -452,7 +541,7 @@ export class MossApprovalBroker implements ApprovalBroker {
    *  one computer, paths that were resolved, and no bound call (rule 9). */
   #rememberable(req: ApprovalRequest): boolean {
     return req.binds === undefined && req.boundCard === undefined && req.ruleKey !== undefined && req.ruleKey !== "" && !looksCredentialBearing(req.ruleKey) && req.computers.length > 0 && !this.#unresolved(req)
-      && (req as MossApprovalRequest).cardAlways !== true && this.#editClass(req) !== "card";
+      && (req as MossApprovalRequest).cardAlways !== true && this.#editClass(req) !== "card" && this.#held(req) === undefined;
   }
 
   #expiredNow(p: Pending): boolean {

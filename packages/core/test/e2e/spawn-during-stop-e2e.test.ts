@@ -4,7 +4,7 @@
 // ends). For a range of offsets, the session's first message is sent — which opens the driver and spawns
 // the child — and `daemon.stop()` is called that many ms later, so the stop lands before, during and after
 // the spawn. Once `stop()` has resolved, no process may still name the test home (every child's config
-// carries its cwd, which is under the home).
+// carries its cwd; the home and the cwd share one temp root, which is what is checked).
 import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -56,8 +56,12 @@ function survivors(home: string): number[] {
 }
 
 async function bootOn() {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "moss-spawn-stop-")));
-  const cwd = join(home, "work");
+  // The MOSS home and the working directory side by side in one temp root (a working directory is never in the home,
+  // `workDirInHomeRefusal`); the root is what a surviving child would still name.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-spawn-stop-")));
+  const home = join(root, "home");
+  const cwd = join(root, "work");
+  mkdirSync(home);
   mkdirSync(cwd);
   writeFileSync(join(home, "settings.json"), JSON.stringify({
     schemaVersion: 3,
@@ -67,13 +71,13 @@ async function bootOn() {
   const daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null });
   const client = await TestClient.connect(daemon.socketPath);
   await client.request(METHODS.hello, { protocolVersion: PROTOCOL_VERSION, role: "harness", token: daemon.tokens.harness, clientName: "e2e" });
-  return { home, cwd, daemon, client };
+  return { root, home, cwd, daemon, client };
 }
 
 describeWithEmbeddedRuntime("a child spawned while the daemon stops does not outlive it", () => {
   for (const offsetMs of [0, 2, 10, 30, 80, 200]) {
     test(`Dispatch's SpawnSession: stop ${offsetMs} ms into the spawn`, async () => {
-      const { home, cwd, daemon, client } = await bootOn();
+      const { root, home, cwd, daemon, client } = await bootOn();
       const dispatchId = ((await client.request(METHODS.sessionDispatch, {})).result as { sessionId: string }).sessionId;
       const servers = daemon.buildSessionCapabilities({ sessionId: dispatchId, mode: "dispatch", cwd: home, roots: [home] });
       const sessions = servers["moss__sessions"]!.instance as { callTool(name: string, args: Record<string, unknown>): Promise<unknown> };
@@ -82,15 +86,15 @@ describeWithEmbeddedRuntime("a child spawned while the daemon stops does not out
       await daemon.stop();
       await spawning;
       client.close();
-      for (let n = 0; n < 25 && survivors(home).length > 0; n++) await Bun.sleep(20);
-      const left = survivors(home);
+      for (let n = 0; n < 25 && survivors(root).length > 0; n++) await Bun.sleep(20);
+      const left = survivors(root);
       for (const pid of left) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
-      rmSync(home, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
       expect(left).toEqual([]);
     }, 60_000);
 
     test(`a session's first message: stop ${offsetMs} ms after it`, async () => {
-      const { home, cwd, daemon, client } = await bootOn();
+      const { root, home, cwd, daemon, client } = await bootOn();
       const created = await client.request(METHODS.sessionCreate, { scope: "e2e", mode: "code", model: "winter-test/hang", cwd, approvalPolicy: "auto" });
       const sessionId = (created.result as { sessionId: string }).sessionId;
 
@@ -100,10 +104,10 @@ describeWithEmbeddedRuntime("a child spawned while the daemon stops does not out
       await sending; // answered or refused — either way it has settled
       client.close();
       // Give an exiting child a moment to be reaped by the OS (stop() already waited for it to be ended).
-      for (let n = 0; n < 25 && survivors(home).length > 0; n++) await Bun.sleep(20);
-      const left = survivors(home);
+      for (let n = 0; n < 25 && survivors(root).length > 0; n++) await Bun.sleep(20);
+      const left = survivors(root);
       for (const pid of left) { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }
-      rmSync(home, { recursive: true, force: true });
+      rmSync(root, { recursive: true, force: true });
       expect(left).toEqual([]);
     }, 60_000);
   }

@@ -8,7 +8,7 @@ import { scaled } from "./time-scale";
 /** The address of the app's main window page. */
 export const MAIN_PAGE_URL = "moss-core://app/";
 export interface ConsoleEntry { session: string; url: string; level: string; text: string }
-export interface FrameInfo { session: string; url: string; type: string; targetId?: string }
+export interface FrameInfo { session: string; url: string; type: string; targetId?: string; /** The session this target was attached from: the frame (or page) that holds it. */ parent?: string }
 
 /** What `Cdp.over` needs of a door: `send`, `close`, and `message` events carrying the protocol's JSON text. */
 export interface WsLike {
@@ -31,6 +31,17 @@ export const CLIPPED_AWAY_JS = `const clippedAway = (el, x, y) => {
   }
   return false;
 };`;
+
+/** What a log line may say of an address: its scheme and, when it has one, its host (`moss-sealed://card`), never a path, a query, a fragment or
+ *  a `user@`. Any shape that has no host (`about:blank`, `data:…`, `blob:…`, `view-source:…`) prints its scheme alone; anything else prints `?`. */
+export function hostOf(url: string): string {
+  const m = /^([A-Za-z][A-Za-z0-9+.-]*:)(?:\/\/([^/?#]*))?/s.exec(url);
+  if (m === null) return "?";
+  const authority = m[2];
+  if (authority === undefined) return m[1]!;
+  const host = authority.slice(authority.lastIndexOf("@") + 1);
+  return `${m[1]}//${host.slice(0, 80)}`;
+}
 
 export class Cdp {
   private seq = 0;
@@ -67,7 +78,7 @@ export class Cdp {
     return new Promise<T>((resolve, reject) => {
       this.pending.set(id, { method, resolve, reject });
       this.ws.send(JSON.stringify({ id, method, params, ...(session !== undefined ? { sessionId: session } : {}) }));
-      setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`${method}: no answer`)); }, 20_000);
+      setTimeout(() => { if (this.pending.delete(id)) reject(new Error(`${method}: no answer`)); }, scaled(20_000));
     });
   }
 
@@ -83,7 +94,7 @@ export class Cdp {
     if (m.method === "Target.attachedToTarget") {
       const sid: string = m.params.sessionId;
       const info = m.params.targetInfo as { url: string; type: string; targetId?: string };
-      this.frames.set(sid, { session: sid, url: info.url, type: info.type, ...(info.targetId !== undefined ? { targetId: info.targetId } : {}) });
+      this.frames.set(sid, { session: sid, url: info.url, type: info.type, ...(info.targetId !== undefined ? { targetId: info.targetId } : {}), ...(typeof m.sessionId === "string" ? { parent: m.sessionId } : {}) });
       void this.arm(sid);
     } else if (m.method === "Target.targetInfoChanged") {
       // A target attached before its page loaded (a surface window: the island, the pill) was named by its first
@@ -112,6 +123,13 @@ export class Cdp {
     await t("Runtime.runIfWaitingForDebugger");
   }
 
+  /** The addresses of the frames that hold a session's document, the nearest first, up to the page: where in which window it is drawn. */
+  async ancestry(session: string): Promise<string[]> {
+    const out: string[] = [];
+    for (let cur = this.frames.get(session)?.parent, n = 0; cur !== undefined && n < 8; cur = this.frames.get(cur)?.parent, n++) out.push(await this.urlOf(cur));
+    return out;
+  }
+
   /** The URL a session's document has now. */
   async urlOf(session: string): Promise<string> {
     const r = await this.send<{ result: { value?: string } }>("Runtime.evaluate", { expression: "location.href", returnByValue: true }, session).catch(() => undefined);
@@ -126,18 +144,46 @@ export class Cdp {
     return r.result.value;
   }
 
-  /** Every attached document: its session, URL now, and title. */
+  /** How long `documents()` waits for one frame to answer before it goes on without it (a seam for the stand-in test). */
+  frameAnswerMs = scaled(8_000);
+
+  /** The frames the LAST `documents()` left out because they did not answer in time (the frame's address as the target list has it: for a check
+   *  here, never printed). A frame that is silent is not known to be gone: a check that something is NOT drawn must not pass over one (`absent`). */
+  silent: { session: string; type: string; url: string }[] = [];
+
+  /** Every attached document: its session, URL now, and title. The frames are asked all at once and each is given `frameAnswerMs`: a page that
+   *  cannot answer (a throttled or still-loading window) used to hold the whole listing for a command's full wait (60 s on a runner), so the page
+   *  that was drawn and ready was not seen in time (step 61, runs 46809233808 and 46836715443). A frame that did not answer is named (its kind and
+   *  address up to the host: never a token) and left out of the listing, and kept in `silent`. */
   async documents(): Promise<{ session: string; url: string; text: string }[]> {
-    const out: { session: string; url: string; text: string }[] = [];
-    for (const f of this.frames.values()) {
-      if (f.type !== "page" && f.type !== "iframe" && f.type !== "webview") continue;
+    const asked = [...this.frames.values()].filter((f) => f.type === "page" || f.type === "iframe" || f.type === "webview");
+    const silent: { session: string; type: string; url: string }[] = [];
+    const answers = await Promise.all(asked.map(async (f) => {
+      const slow = Symbol("slow");
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const v = (await this.evaluate(f.session, "JSON.stringify({u:location.href,t:(document.body&&document.body.innerText||'').slice(0,400)})")) as string;
-        const o = JSON.parse(v) as { u: string; t: string };
-        out.push({ session: f.session, url: o.u, text: o.t });
-      } catch { /* a frame that is gone */ }
-    }
-    return out;
+        const v = await Promise.race([
+          this.evaluate(f.session, "JSON.stringify({u:location.href,t:(document.body&&document.body.innerText||'').slice(0,400)})"),
+          new Promise<typeof slow>((r) => { timer = setTimeout(() => r(slow), this.frameAnswerMs); }),
+        ]);
+        if (v === slow) {
+          silent.push({ session: f.session, type: f.type, url: f.url });
+          console.error(`cdp: a ${f.type} (${hostOf(f.url)}) did not answer in ${Math.round(this.frameAnswerMs / 1000)} s; the listing goes on without it`);
+          return undefined;
+        }
+        const o = JSON.parse(v as string) as { u: string; t: string };
+        return { session: f.session, url: o.u, text: o.t };
+      } catch { return undefined; /* a frame that is gone */ } finally { if (timer !== undefined) clearTimeout(timer); }
+    }));
+    this.silent = silent;
+    return answers.filter((x): x is { session: string; url: string; text: string } => x !== undefined);
+  }
+
+  /** Whether NO document whose address `match` takes is drawn: none listed, and none silent in the last listing (a frame that did not answer may
+   *  well be the one looked for, so it is not "gone": the check says no, and a caller that polls looks again). */
+  async absent(match: (url: string) => boolean): Promise<boolean> {
+    const listed = await this.documents();
+    return !listed.some((d) => match(d.url)) && !this.silent.some((f) => match(f.url));
   }
 
   /** Waits until `probe` is truthy for some document, polling; the document that satisfied it. */

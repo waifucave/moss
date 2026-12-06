@@ -1,0 +1,46 @@
+From: MOSS Windows lane <moss@example.com>
+Date: Tue, 1 Dec 2026 00:00:00 +0000
+Subject: [PATCH] The profile grant makes no placeholder folders in the person's home
+
+---
+
+Upstream: anthropics/sandbox-runtime, tag v0.0.81 (c40cf14), after 0001-0005.
+Reason: MOSS makes nothing in a person's home to protect a name (the controller's ruling, the same on macOS and
+Linux). `profile grant` created each missing protected directory of its built-in list empty (`.aws`, `.azure`,
+`.claude`, `.config\gh`, `.docker`, `.gnupg`, `.kube`, `.netlify`, `.ssh`, `.terraform.d`, `.vercel`, `.wrangler`
+...) so its read deny had an object to sit on. It isn't needed for a name made later: every folder on the way to a
+protected path is a Container (a non-inheriting traverse and list entry), so nothing the person makes there later
+inherits a read allow, and `session_grant_refusal` refuses any write or read grant above a protected path whether it
+exists or not. The rule's `placeholder` is now always false; nothing else changes. Placeholders an older launcher
+made stay recorded as created (`upsert_row` keeps `MAX(created)`), so `profile forget` still removes them while they
+are empty.
+
+diff --git a/src/profile_plan.rs b/src/profile_plan.rs
+index 687384d..bec10b7 100644
+--- a/src/profile_plan.rs
++++ b/src/profile_plan.rs
+@@ -386,7 +386,7 @@ struct Rule {
+     /// Ungranted-only; otherwise protected.
+     ungranted: bool,
+     /// A protected built-in directory with no wildcard: created when
+-    /// missing.
++    /// missing (never, with MOSS's patch 0006).
+     placeholder: bool,
+ }
+ 
+@@ -443,7 +443,14 @@ impl Rules {
+                     spelled,
+                     stamp: e.stamp,
+                     ungranted: e.ungranted_only,
+-                    placeholder: e.dir && e.stamp && e.create && !wild && !e.ungranted_only,
++                    // MOSS (patch 0006): never created. MOSS makes nothing in a person's
++                    // home to protect a name; a protected path made later is still
++                    // unreadable (every folder above it is a non-inheriting Container)
++                    // and no write grant may sit above it (`session_grant_refusal`).
++                    placeholder: {
++                        let _ = wild;
++                        false
++                    },
+                 });
+             }
+         }

@@ -23,6 +23,8 @@ export interface QueueEntry {
 export class IslandQueue {
   static readonly selfCompactAfter = 6;
   static readonly hoverLeaveGrace = 1.5;
+  /** How long a card on top that has never been shown (its frames never whole) stays there before it folds into the strip, still pending (seconds). */
+  static readonly heldFoldAfter = 60;
 
   current: QueueEntry | null = null;
   waiting: QueueEntry | null = null;
@@ -95,6 +97,25 @@ export class IslandQueue {
     if (!cur || cur.compactAt === null) return;
     const next = now + (cur.holdFor ?? IslandQueue.selfCompactAfter);
     if (next > cur.compactAt) this.current = { ...cur, compactAt: next };
+  }
+
+  /** The card on top is shown for the first time (a card whose frames arrive late is held back until they are whole): its untouched time starts now, not when it arrived, so it never folds before a
+   *  person could have seen it. Only the card on top, and only one that folds by itself; a card the person is holding keeps its wait (`graceAfterRelease`). */
+  startClock(id: string, now: number): void {
+    const cur = this.current;
+    if (!cur || cur.id !== id || cur.compactAt === null) return;
+    this.current = { ...cur, compactAt: now + (cur.holdFor ?? IslandQueue.selfCompactAfter) };
+  }
+
+  /** The card on top was held back and never shown for `heldFoldAfter`: it folds into the strip like any other (still pending), and the next comes up. */
+  foldUnseen(id: string, now: number): void {
+    const cur = this.current;
+    if (!cur || cur.id !== id) return;
+    this.compact(cur);
+    this.current = null;
+    this.currentHovered = false;
+    this.currentTyping = false;
+    this.promoteWaiting(now);
   }
 
   private place(next: QueueEntry): void {

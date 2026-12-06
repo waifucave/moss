@@ -49,6 +49,7 @@ import { assertDaemonPathAccess, readDaemonTextFile } from "./daemon-path-fence"
 // matchers). With the official `claude` leg retired the return value carries `moss` alone; the
 // `{ moss }` shape is kept so `session-driver.ts`'s `hooksFor(session).moss` wiring does not move.
 import { lstatSync, readFileSync, readdirSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { inLiveFolder } from "../fence/live-folder";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative } from "node:path";
 import type {
@@ -69,8 +70,8 @@ import { attachFileDiff } from "./diff-attach";
 import { REVIEWER_ESCALATION_REASON, noteReviewerCleared } from "./bridge-common";
 import { ESCAPE_FENCED_FILENAMES, PROJECT_FENCED_SEGMENTS, homeFenceFor, homeFencedDirs, homeFencedFiles, isHomeWriteOnly } from "./home-fence";
 import { controlPlaneDenialMessage, controlPlaneTargetForCall, homeFenceTarget, hostStorageReadTarget } from "./control-plane";
-import { persistencePaths } from "./mode-options";
-import { protectedPathsFor, protectedReadDenial, protectedWriteDecision, storeWriteDenial } from "./protected-paths";
+import { HOME_RUNTIME_STATE_DIRS, persistencePaths } from "./mode-options";
+import { homeWriteDenial, protectedPathsFor, protectedReadDenial, protectedWriteDecision, storeWriteDenial } from "./protected-paths";
 import { baseName, COMMAND_PREFIXES, inPlaceFiles, nestedCommandStrings, quotedOperatorsAsText, shellSegments, shellWords } from "./shell-words";
 export { shellSegments } from "./shell-words";
 import type { Mode as SessionMode } from "../agent/tools/registry";
@@ -159,6 +160,10 @@ export interface SessionHooksDeps {
    */
   mode?: SessionMode;
   cwd?: string;
+  /** What this session's write tools may write inside the MOSS home (`homeWriteDenial`): its outputs folder, its own
+   *  project keys' memory, its working directories inside the home (`codeSessionOwnWritePlaces`). Absent: nothing
+   *  but the protected kinds' card. */
+  ownWritePlaces?: () => readonly string[];
   trustedProjectRoot?: () => string | null;
 
   /**
@@ -471,7 +476,9 @@ function floorNeedles(home: string): FloorNeedle[] {
   const prefixes = homePrefixes(home);
   const coordinationRoots = new Set(protectedHostStorageFences(home).coordinationDirs);
   const out = new Map<string, boolean>();
-  for (const p of [...homeFencedDirs(home), ...homeFencedFiles(home)]) {
+  // The runtime's own state in its home (`HOME_RUNTIME_STATE_DIRS`: Bash-denied in the sandbox, a card for a write tool):
+  // refused here in a write-shaped position, as the sandbox refuses it.
+  for (const p of [...homeFencedDirs(home), ...homeFencedFiles(home), ...HOME_RUNTIME_STATE_DIRS.map((d) => join(home, "sdk", d))]) {
     const r = relative(home, p);
     const writeOnly = isHomeWriteOnly(r) || p.endsWith("/cowork") || coordinationRoots.has(p);
     const spellings = r.length === 0 || r.startsWith("..") || isAbsolute(r)
@@ -807,6 +814,8 @@ class ProtectedInodes {
   private scanWalk(from: string): void {
     const userHome = homedir();
     let dir = from;
+    // Never from inside another computer's live folder (fence/live-folder.ts): its own folders above it are walked.
+    while (inLiveFolder(dir) && dirname(dir) !== dir) dir = dirname(dir);
     for (let i = 0; i < 64; i += 1) {
       for (const name of PROJECT_DIR_NAMES) for (const kind of ["skills", "commands", "rules", "output-styles", "agents"]) this.scanDir(join(dir, name, kind), `${name}/${kind}`, 0);
       if (dir === userHome) break;
@@ -855,6 +864,9 @@ function physicalPath(path: string, sessionCwd: string | undefined): string | un
   while (parts.length > 0) {
     const part = parts[0]!;
     if (part === "..") { cur = dirname(cur); parts = parts.slice(1); continue; }
+    // Another computer's live folder: its files aren't this computer's, and a look there from the engine's own thread
+    // waits on the engine itself (fence/live-folder.ts). Not judged here; that computer judges them.
+    if (inLiveFolder(join(cur, part))) return undefined;
     const entry = existingEntry(cur, part);
     if (entry === undefined) break;
     let real: string | undefined;
@@ -1226,6 +1238,13 @@ function pathFenceHook(deps: SessionHooksDeps): HookCallback {
     const cwd = deps.cwd ?? deps.roots[0] ?? "";
     const fenced = controlPlaneTargetForCall(toolName, toolInput, cwd, homeFenceFor(home));
     if (fenced) return deny(controlPlaneDenialMessage(toolName, fenced.path, fenced.home));
+    // The MOSS home is MOSS's own folder: nothing in it but the session's own places (and the protected kinds, carded
+    // below), at every level, before the level is consulted (`homeWriteDenial`).
+    let trusted: string | null = null;
+    try { trusted = deps.trustedProjectRoot?.() ?? null; } catch { trusted = null; }
+    const own = (() => { try { return deps.ownWritePlaces?.() ?? []; } catch { return []; } })();
+    const homeWrite = homeWriteDenial(toolName, toolInput, { home, cwd, own, protected: protectedPathsFor(home, trusted, { cwd }) });
+    if (homeWrite !== undefined) return deny(homeWrite);
     const store = storeWriteDenial(toolName, toolInput, { home, cwd });
     if (store !== undefined) return deny(store);
     const read = protectedReadDenial(toolName, toolInput, { home, cwd });

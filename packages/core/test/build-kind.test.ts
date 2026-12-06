@@ -97,11 +97,22 @@ test("a release refuses to start with any test-keychain variable set, naming it;
   expect(testKeychainRefusal({ MOSS_TEST_KEYCHAIN: "/tmp/t" }, [], false)).toBeUndefined();
 });
 
-darwinTest("the account's home comes from the password database, not HOME", async () => {
+test("the account's home comes from the password database, not HOME (macOS and Linux; none on Windows)", async () => {
   const { accountHome } = await import("../src/startup-guard");
   const home = accountHome();
+  if (process.platform === "win32") { expect(home).toBeUndefined(); return; }
   expect(home).toBeString();
   expect(home!.startsWith("/")).toBe(true);
+  if (process.platform === "linux") {
+    const { spawnSync } = await import("node:child_process");
+    const line = spawnSync("getent", ["passwd", String(process.getuid!())], { encoding: "utf8" }).stdout.trim();
+    expect(home).toBe(line.split(":")[5]!);
+  }
+  // HOME pointed elsewhere changes nothing.
+  const was = process.env.HOME;
+  process.env.HOME = "/tmp/not-the-account-home";
+  try { expect(accountHome()).toBe(home); } finally { process.env.HOME = was; }
+  expect(accountHome("win32")).toBeUndefined();
 });
 
 test("the raw environment is readable (macOS _NSGetEnviron, Linux /proc/self/environ; none on Windows)", async () => {
@@ -154,6 +165,18 @@ test("a test-marked build starts only with a throwaway keychain file and a HOME 
   expect(testBuildStartRefusal({}, [], o)).toContain("test-marked build");
 });
 
+test("a test-marked build on Windows: the account's profile by any case, in HOME, USERPROFILE or under MOSS_HOME, is refused", async () => {
+  const { testBuildStartRefusal } = await import("../src/startup-guard");
+  const o = { platform: "win32" as const, account: () => "C:\\Users\\someone", real: (p: string) => p.replace(/[\\/]+$/, "") };
+  const ok = { MOSS_TEST_KEYCHAIN: "D:\\a\\_temp\\t.keychain-db", HOME: "D:\\a\\_temp\\home", USERPROFILE: "D:\\a\\_temp\\home", MOSS_HOME: "D:\\a\\_temp\\home\\.moss" };
+  expect(testBuildStartRefusal(ok, [], o)).toBeUndefined();
+  expect(testBuildStartRefusal({ ...ok, HOME: "c:\\users\\SOMEONE" }, [], o)).toContain("HOME is this account's home");
+  expect(testBuildStartRefusal({ ...ok, USERPROFILE: "C:\\Users\\Someone\\" }, [], o)).toContain("USERPROFILE is this account's home");
+  expect(testBuildStartRefusal({ ...ok, MOSS_HOME: "C:\\USERS\\someone\\.moss" }, [], o)).toContain("MOSS_HOME is inside");
+  expect(testBuildStartRefusal({ ...ok, MOSS_HOME: "C:\\Users\\someone-other\\.moss" }, [], o)).toBeUndefined();
+  expect(testBuildStartRefusal(ok, [], { ...o, account: () => undefined })).toContain("could not be read");
+});
+
 darwinTest("a test-marked build's HOME check follows links: a link to this account's home is its home", async () => {
   const { testBuildStartRefusal, accountHome } = await import("../src/startup-guard");
   const { mkdtempSync, rmSync, symlinkSync } = await import("node:fs");
@@ -169,4 +192,18 @@ darwinTest("a test-marked build's HOME check follows links: a link to this accou
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("a test-marked build on Windows takes a throwaway service on the default home; any other value or build does not", async () => {
+  const { testBuildWindowsService } = await import("../src/profile");
+  const throwaway = "com.waifucave.moss.core.test.acceptance-1a2b3c4d.beta";
+  expect(testBuildWindowsService(throwaway, true, "win32")).toBe(true);
+  // A release build, another system, the real service or a look-alike: as now (the default home keeps its own service).
+  expect(testBuildWindowsService(throwaway, false, "win32")).toBe(false);
+  expect(testBuildWindowsService(throwaway, true, "darwin")).toBe(false);
+  expect(testBuildWindowsService(throwaway, true, "linux")).toBe(false);
+  expect(testBuildWindowsService("com.waifucave.moss.core", true, "win32")).toBe(false);
+  expect(testBuildWindowsService("com.waifucave.moss.core.test.", true, "win32")).toBe(false);
+  expect(testBuildWindowsService("com.waifucave.moss.core.test.a b", true, "win32")).toBe(false);
+  expect(testBuildWindowsService("other.com.waifucave.moss.core.test.x", true, "win32")).toBe(false);
 });

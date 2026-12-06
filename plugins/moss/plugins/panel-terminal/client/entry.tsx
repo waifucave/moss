@@ -42,7 +42,8 @@ export function TerminalEntry({ props }: { props: TerminalEntryProps }) {
     setActive(terminalId);
     stops.current.set(
       terminalId,
-      term.onData(terminalId, (data, exited) => {
+      term.onData(terminalId, (data, exited, pipes) => {
+        if (pipes) setTabs((t) => t.map((x) => (x.id === terminalId ? { ...x, pipes: true } : x)));
         if (data) setChunks((c) => ({ ...c, [terminalId]: [...(c[terminalId] ?? []), { text: data }] }));
         if (exited) setTabs((t) => t.map((x) => (x.id === terminalId ? { ...x, exited: { code: exited.code ?? 0 } } : x)));
       }),

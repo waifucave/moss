@@ -11,6 +11,7 @@ import { BULK_PER_DEVICE, BulkSlots } from "../../src/tree/service";
 import { FolderWatches } from "../../src/tree/watch";
 import { answersFor, makePhone } from "./answer-support";
 import { Cluster, until } from "./cluster-support";
+import { JUDGED } from "./here-support";
 
 const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
 const rejection = async (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e);
@@ -195,7 +196,7 @@ describe("hard links (review S4)", () => {
     linkSync(join(laptop.mossHome, "rules", "allow.json"), join(laptop.home, "innocent.json"));
     expect(await code(studio.node.tree.write("home/Laptop1/innocent.json", { encoding: "utf8", text: '{"allow":["*"]}' }, { as: BOT }))).toBe("refused");
     expect(await code(studio.node.tree.read("home/Laptop1/innocent.json", { as: BOT }))).toBe("refused");
-    expect(await code(laptop.node.tree.read("home/Laptop1/innocent.json", { as: BOT }))).toBe("refused");
+    expect(await code(laptop.node.tree.read("home/Laptop1/innocent.json", { as: BOT, here: JUDGED }))).toBe("refused");
     // Nor through grep, nor any other content read (check 2's N1).
     writeFileSync(join(laptop.mossHome, "rules", "allow.json"), '{"note":"only-in-the-fenced-file"}');
     const found = await studio.node.tree.grep("only-in-the-fenced-file", { as: BOT, path: "home/Laptop1" });
@@ -265,7 +266,7 @@ describe("limits (review minors 2, 5 and 7)", () => {
 });
 
 describe("tools run where the files are (with lane A)", () => {
-  test("Read, Write, Edit, Glob, Grep and LS on another computer's paths", async () => {
+  test("Read, Write, Edit, Glob and Grep on another computer's paths", async () => {
     const { studio, laptop } = await two({ Laptop1: "automatic" });
     const tools = studio.node.tools;
     const ctx = { session: "s_alpha", sessionKind: "bot" as const, bot: "alpha", callId: "c1", cwd: "home/Laptop1" };
@@ -279,7 +280,6 @@ describe("tools run where the files are (with lane A)", () => {
     expect((await tools.run("Edit", { file_path: "src/a.ts", old_string: "nope", new_string: "x" }, ctx)).isError).toBe(true);
     expect((await tools.run("Glob", { pattern: "**/*.ts" }, ctx)).output).toEqual({ paths: ["home/Laptop1/src/a.ts"], truncated: false });
     expect((await tools.run("Grep", { pattern: "a = 2" }, ctx)).output).toEqual({ matches: [{ path: "home/Laptop1/src/a.ts", line: 1, text: "const a = 2;" }], truncated: false });
-    expect((await tools.run("LS", { path: "src" }, ctx)).output).toEqual([{ name: "a.ts", type: "file", size: 23 }]);
   });
 
   test("Bash runs on the computer that holds its folder, and its output streams back", async () => {
@@ -293,10 +293,10 @@ describe("tools run where the files are (with lane A)", () => {
     expect(r).toMatchObject({ isError: false, computer: "Laptop1", cwd: "home/Laptop1/proj" });
     expect((r.output as { stdout: string }).stdout).toBe(`${join(laptop.home, "proj")}\non Laptop1\n`);
     expect(chunks.join("")).toBe(`${join(laptop.home, "proj")}\non Laptop1\n`);
-    // Studio's own folder runs here.
+    // Studio's own folder: never through the tree (lane XC's C); the session's own shell runs it.
     const here = await studio.node.tools.run("Bash", { command: "pwd" }, { ...ctx, callId: "c3", cwd: "home/Studio" });
-    expect(here).toMatchObject({ computer: "Studio" });
-    expect((here.output as { stdout: string }).stdout.trim()).toBe(studio.home);
+    expect(here).toMatchObject({ computer: "Studio", isError: true });
+    expect(JSON.stringify(here.output)).toContain("runs in the session's own shell");
     // Into the fence: refused at the holder before anything runs.
     expect((await studio.node.tools.run("Bash", { command: "cd home/Laptop1/.moss/run && ls" }, { ...ctx, callId: "c4" })).isError).toBe(true);
   });
@@ -339,7 +339,7 @@ describe("an answer at once when a computer is offline", () => {
     const bash = await studio.node.tools.run("Bash", { command: "cd home/Laptop1 && ls" }, { session: "s_a", sessionKind: "bot", callId: "c7", cwd: "home/Studio" });
     expect((bash.output as { error: string }).error).toBe("computer_offline");
     // The user's own computer still answers.
-    expect(await studio.node.tree.stat("home/Studio", { as: BOT })).not.toBeNull();
+    expect(await studio.node.tree.stat("home/Studio", { as: BOT, here: JUDGED })).not.toBeNull();
     cluster.net.heal(laptop.device);
     await until(() => studio.node.registry.get("Laptop1")!.state === "online", 2000, "Laptop1 back online");
     expect(await studio.node.tree.read("home/Laptop1/x.txt", { as: BOT })).toEqual({ encoding: "utf8", text: "x" });
@@ -410,7 +410,7 @@ describe("moves between computers take the direct path (review S1)", () => {
     await laptop.node.registry.setLevel("Laptop1", "automatic", { via: "terminal" });
     await until(() => studio.node.registry.get("Laptop1")!.level === "automatic", 2000, "Laptop1's level to reach Studio");
     await studio.node.registry.setLevel("Studio", "ask-risky");
-    expect(await code(laptop.node.tree.move("home/Studio/proj", "home/Laptop1/deep/er/proj", { as: BOT }))).toBe("refused");
+    expect(await code(laptop.node.tree.move("home/Studio/proj", "home/Laptop1/deep/er/proj", { as: BOT, here: JUDGED }))).toBe("refused");
     expect(existsSync(join(laptop.home, "deep"))).toBe(false);
     expect(existsSync(join(studio.home, "proj", "a.txt"))).toBe(true);
     await studio.node.registry.setLevel("Studio", "automatic", { via: "terminal" });

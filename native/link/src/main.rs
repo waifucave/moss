@@ -161,9 +161,51 @@ struct Sidecar {
     allow: Mutex<HashSet<[u8; 32]>>,
     /// Revoked devices' keys: closed with "revoked", so the other side stops re-dialling.
     revoked: Mutex<HashSet<[u8; 32]>>,
+    /// The last direct addresses each paired peer's link connection was seen on (a connection this side dialled, or an
+    /// incoming one the allow list let in): added to every dial of that key, so a key-only dial still finds a peer
+    /// whose path iroh has dropped (iroh forgets a remote's paths a while after its last connection closes). At most
+    /// `KNOWN_PER_KEY` addresses a key and `KNOWN_KEYS` keys; a key the allow list drops is forgotten.
+    known: Mutex<HashMap<[u8; 32], Vec<SocketAddr>>>,
     next_conn: AtomicU64,
     /// Streams this side accepts get odd ids; the core picks even ones for those it opens.
     next_stream: AtomicU64,
+}
+
+const KNOWN_PER_KEY: usize = 4;
+const KNOWN_KEYS: usize = 64;
+
+/// Puts `addrs` first in a key's remembered list, newest first, within the bounds.
+fn remember_addrs(known: &mut HashMap<[u8; 32], Vec<SocketAddr>>, key: [u8; 32], addrs: &[SocketAddr]) {
+    if addrs.is_empty() {
+        return;
+    }
+    if !known.contains_key(&key) && known.len() >= KNOWN_KEYS {
+        if let Some(k) = known.keys().next().copied() {
+            known.remove(&k);
+        }
+    }
+    let list = known.entry(key).or_default();
+    for a in addrs.iter().rev() {
+        list.retain(|x| x != a);
+        list.insert(0, *a);
+    }
+    list.truncate(KNOWN_PER_KEY);
+}
+
+/// The IP addresses a connection's paths go to (a relay's path names no address).
+fn ip_paths(conn: &Connection) -> Vec<SocketAddr> {
+    let paths = conn.paths();
+    let mut out: Vec<SocketAddr> = Vec::new();
+    for p in paths.iter() {
+        if let iroh::TransportAddr::Ip(sa) = p.remote_addr() {
+            if p.is_selected() {
+                out.insert(0, *sa);
+            } else {
+                out.push(*sa);
+            }
+        }
+    }
+    out
 }
 
 fn emit(out: &mpsc::UnboundedSender<Out>, v: Value) {
@@ -278,25 +320,46 @@ impl Sidecar {
         if congestion == "bbr" {
             tc = tc.congestion_controller_factory(Arc::new(bbr::BbrConfig::default()));
         }
-        let mut builder = iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
-            .secret_key(secret)
-            .alpns(alpns)
-            .transport_config(tc.build())
-            .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled);
-        builder = match &init["relay"] {
-            Value::String(s) if s == "disabled" => builder.relay_mode(iroh::RelayMode::Disabled),
-            Value::String(s) if s == "default" || s.is_empty() => builder.relay_mode(iroh::RelayMode::Default),
+        let relay_mode = match &init["relay"] {
+            Value::String(s) if s == "disabled" => iroh::RelayMode::Disabled,
+            Value::String(s) if s == "default" || s.is_empty() => iroh::RelayMode::Default,
             Value::String(url) => {
                 let url: iroh::RelayUrl = url.parse().context("relay url")?;
-                builder.relay_mode(iroh::RelayMode::Custom(iroh::RelayMap::from(iroh::RelayConfig::new(url, None))))
+                iroh::RelayMode::Custom(iroh::RelayMap::from(iroh::RelayConfig::new(url, None)))
             }
-            _ => builder.relay_mode(iroh::RelayMode::Default),
+            _ => iroh::RelayMode::Default,
         };
-        if let Some(bind) = init["bind"].as_str() {
+        let transport = tc.build();
+        let builder = || {
+            iroh::Endpoint::builder(iroh::endpoint::presets::Minimal)
+                .secret_key(secret.clone())
+                .alpns(alpns.clone())
+                .transport_config(transport.clone())
+                .portmapper_config(iroh::endpoint::PortmapperConfig::Disabled)
+                .relay_mode(relay_mode.clone())
+        };
+        let ep = if let Some(bind) = init["bind"].as_str() {
             let addr: SocketAddr = bind.parse().context("bind address")?;
-            builder = builder.clear_ip_transports().bind_addr(addr)?;
-        }
-        let ep = builder.bind().await.context("bind the iroh endpoint")?;
+            builder().clear_ip_transports().bind_addr(addr)?.bind().await.context("bind the iroh endpoint")?
+        } else if let Some(port) = init["port"].as_u64().filter(|p| (1..=65535).contains(p)) {
+            // The port this home had last time (the core keeps it), on every interface as by default, so a peer that
+            // remembers this device's address finds it after a restart; when it is taken, any port, as by default
+            // (the core sees which in the net report and says so).
+            let port = port as u16;
+            let wanted = builder()
+                .clear_ip_transports()
+                .bind_addr(SocketAddr::from(([0, 0, 0, 0], port)))
+                .and_then(|b| b.bind_addr_with_opts(SocketAddr::from(([0u16; 8], port)), iroh::endpoint::BindOpts::default().set_is_required(false)));
+            match wanted {
+                Ok(b) => match b.bind().await {
+                    Ok(ep) => ep,
+                    Err(_) => builder().bind().await.context("bind the iroh endpoint")?,
+                },
+                Err(_) => builder().bind().await.context("bind the iroh endpoint")?,
+            }
+        } else {
+            builder().bind().await.context("bind the iroh endpoint")?
+        };
         let sidecar = Arc::new(Sidecar {
             ep,
             out,
@@ -311,6 +374,7 @@ impl Sidecar {
             // A restart's `init` carries the last lists, so a paired device that dials in at once isn't refused.
             allow: Mutex::new(keys(&init["allow"])?),
             revoked: Mutex::new(keys(&init["revoked"])?),
+            known: Mutex::new(HashMap::new()),
             next_conn: AtomicU64::new(1),
             next_stream: AtomicU64::new(1),
         });
@@ -358,6 +422,11 @@ impl Sidecar {
     async fn adopt(self: &Arc<Self>, conn: Connection, first: impl FnOnce(u64) -> Value) -> u64 {
         let id = self.next_conn.fetch_add(1, Ordering::Relaxed);
         self.conns.lock().await.insert(id, conn.clone());
+        let link = conn.alpn() == LINK_ALPN.as_bytes();
+        let peer = *conn.remote_id().as_bytes();
+        if link {
+            self.remember(peer, &conn).await;
+        }
         emit(&self.out, first(id));
         let me = self.clone();
         let c = conn.clone();
@@ -377,6 +446,9 @@ impl Sidecar {
             let mut last = Value::Null;
             let mut paths = c.paths_stream();
             while paths.next().await.is_some() {
+                if link {
+                    me.remember(peer, &c).await;
+                }
                 let now = path_of(&c);
                 if now["kind"] != last["kind"] || now["relay"] != last["relay"] {
                     emit(&me.out, json!({ "ev": "path", "conn": id, "path": now }));
@@ -453,6 +525,12 @@ impl Sidecar {
         }
     }
 
+    /// Keeps where a link connection's peer was reached (only a key the allow list holds, or one this side dialled).
+    async fn remember(&self, peer: [u8; 32], conn: &Connection) {
+        let addrs = ip_paths(conn);
+        remember_addrs(&mut *self.known.lock().await, peer, &addrs);
+    }
+
     async fn dial(self: Arc<Self>, m: Value) {
         let req = m["id"].clone();
         let result: Result<Connection> = async {
@@ -464,6 +542,15 @@ impl Sidecar {
                 for a in m[list].as_array().into_iter().flatten().filter_map(|v| v.as_str()) {
                     if let Ok(sa) = SocketAddr::from_str(a) {
                         addrs.push(iroh::TransportAddr::Ip(sa));
+                    }
+                }
+            }
+            // Where this key's link was last seen, beside what the core names: iroh's own memory of it may be gone.
+            if alpn == LINK_ALPN {
+                for sa in self.known.lock().await.get(key.as_bytes()).cloned().unwrap_or_default() {
+                    let t = iroh::TransportAddr::Ip(sa);
+                    if !addrs.contains(&t) {
+                        addrs.push(t);
                     }
                 }
             }
@@ -562,6 +649,7 @@ impl Sidecar {
             "allow" => {
                 let set = keys(&m["keys"])?;
                 let gone = keys(&m["revoked"])?;
+                self.known.lock().await.retain(|k, _| set.contains(k));
                 *self.allow.lock().await = set;
                 *self.revoked.lock().await = gone;
             }

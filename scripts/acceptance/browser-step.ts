@@ -8,9 +8,10 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { callTurn, sleep, toSessionTab, until, type ExampleCtx } from "./example-steps";
+import { callTurn, sleep, toSessionTab, until, waitToolListed, type ExampleCtx } from "./example-steps";
 import { F5_IDS, f5Wrong, SURF_TOOL, writeF5, type F5Seen } from "./f5-step";
 import { linesSince } from "./log-since";
+import { holdCard, type Hold } from "./hold-card";
 import { islandCardHolds, islandDrawsOkCard, islandShooter, islandStripLine, islandStripLineShown, islandUsageText, settingsDrawnProblem, settingsUsageText, usageDrawnProblem } from "./usage-drawn";
 import { scaled } from "./time-scale";
 
@@ -80,6 +81,8 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
   const bot = (await ctx.rpc.request<{ session: { kind?: string; bot?: string } }>("session.get", { id: session })).session;
   const tabOwner: Record<string, string> = bot.kind === "bot" && bot.bot !== undefined ? { kind: "bot", bot: bot.bot } : { kind: "session", session };
   const lines: string[] = [];
+  // The first turn after the engine starts is offered only the tools listed by then: wait for the Browser tool to be.
+  await waitToolListed(ctx, "Browser");
   // 1. Open the fixture page in the bot's own tab.
   const opened = await browse(ctx, session, { verb: "open", url: fixture.url });
   if (opened.isError) fail(`open: ${opened.text.slice(0, 300)}`);
@@ -131,11 +134,21 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     const nav = await browse(ctx, session, { verb: "navigate", url });
     if (nav.isError) fail(`navigate ${url}: ${nav.text.slice(0, 200)}`);
     if (nav.cards.length > 0) fail(`navigate (a looking verb) raised ${nav.cards.join("; ")}`);
-    const page = await browse(ctx, session, { verb: "read" });
     // A read lists each element as `<ref> <role> "<name>" at …`: the button's own line, not the first ref on the page (the link's).
-    const m = /\b(e\d+) button "Say hello"/.exec(page.text);
-    if (page.isError || m === null) fail(`read of ${url} showed no "Say hello" element: ${page.text.slice(0, 300)}`);
-    return m![1]!;
+    // The navigation's own answer does not wait for the page on a loaded runner (load 16 to 70 on 3 cores: runs 46885691807, 44849759265), so a read
+    // straight after it can show the page without its elements (the tab's address right, the list short). The read is asked again until the button is
+    // listed, within 20 s times the scale, and the failure says how many reads it took and what the last one showed.
+    const readOnce = async () => {
+      const page = await browse(ctx, session, { verb: "read" });
+      return { page, m: /\b(e\d+) button "Say hello"/.exec(page.text) };
+    };
+    const t0 = Date.now();
+    let reads = 1;
+    let got = await readOnce();
+    for (const end = t0 + scaled(20_000); (got.page.isError || got.m === null) && Date.now() < end;) { await sleep(500); reads++; got = await readOnce(); }
+    const hit = got.m;
+    if (got.page.isError || hit === null) fail(`read of ${url} showed no "Say hello" element in ${reads} read(s) over ${Date.now() - t0} ms: ${got.page.text.slice(0, 300)}`);
+    return hit![1]!;
   };
   const ref = await buttonRef(fixture.url);
   const first = await browse(ctx, session, { verb: "click", ref }, { always: true });
@@ -231,7 +244,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
         if (first !== undefined) {
           const text = (await filesLayer.request("plugin.layer.call", { call: "files.readText", args: [first.path] })) as { result: unknown };
           if (typeof text.result !== "string") fail(`the files panel's files.readText of ${first.path} gave ${JSON.stringify(text).slice(0, 200)}`);
-          readNote = `reads ${first.path.split("/").pop()}`;
+          readNote = `reads ${first.path.split(/[\\/]/).pop()}`;
         }
         lines.push(`files panel: lists the session folder (${listed.result.length} entries), ${readNote}`);
         const term = await openLayer("moss/panel-terminal");
@@ -239,8 +252,8 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
           await term.request("events.subscribe", { areas: ["computers"] });
           const open = (await term.request("terminal.open", { computer, cwd: root, session: codeSession, cols: 80, rows: 24 })) as { terminalId: string };
           await term.request("terminal.resize", { terminalId: open.terminalId, cols: 100, rows: 30 });
-          await term.request("terminal.write", { terminalId: open.terminalId, data: "echo moss-panel-$((20+22))\r" });
-          const until2 = Date.now() + scaled(15_000);
+          await term.request("terminal.write", { terminalId: open.terminalId, data: process.platform === "win32" ? "\"moss-panel-$(20+22)\"\r" : "echo moss-panel-$((20+22))\r" });
+          const until2 = Date.now() + scaled(process.platform === "win32" ? 60_000 : 15_000);
           const out = () => term.heard("terminal_output").map((e) => (e as unknown as { terminalId: string; data: string })).filter((e) => e.terminalId === open.terminalId).map((e) => e.data).join("");
           while (!/moss-panel-42/.test(out()) && Date.now() < until2) await new Promise((r) => setTimeout(r, 100));
           if (!/moss-panel-42/.test(out())) fail(`the terminal panel's shell never answered the typed line (heard ${JSON.stringify(out().slice(-200))})`);
@@ -324,6 +337,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     const okCard = await until("the third-party tab's OK card", 60_000, async () => (await ctx.rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list")).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === tabId));
     // A failure in what follows leaves the OK card waiting on the island, and every later row of the run then meets it (try 17: rows 91,
     // 92 and 66 failed behind this one): it is denied, and the window let go, before the failure goes on.
+    let okHold: Hold | undefined;
     try {
     // The card on the island's top, the pointer on it: the window it sits in keeps the size it was given (a hovered card is drawn
     // a little grown, and was once read as a bigger room: the window followed, the pointer left, and the card flipped between
@@ -338,6 +352,8 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     if (hidden.length > 0) fail(`the island card's buttons stopped showing ${hidden.length} time(s) while the pointer rested on it`);
     if (!held.review) fail("the plugin's OK card on the island has no Review row to measure with");
     lines.push(`island plugin-ok card: its window held its size for 5 s under the pointer, its buttons kept showing, ${held.states.length} reading(s) of the card`);
+    // From here the card is held as a person holds a card they read (the pointer over it), so the island does not fold it into the strip while the window's moves and the reads below go on.
+    okHold = holdCard(islandCdp, okCard.id);
     // One place at a time (the owner's ruling): the window in front, the island lets go of the card and the app's own card takes it
     // (no conversation draws a plugin's OK); the window back, the island takes it again. The seam says which, a headless window
     // never being the focused one.
@@ -346,14 +362,17 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
       const seen = (re: RegExp) => ctx.appLog().split("\n").some((l) => re.test(l) && l.includes(okCard.id));
       ctx.setMainFront!(true);
       await until("the OK card moved to the window's own card", 20_000, async () => (seen(/moved to the window's own card \(window foreground\)/) ? true : undefined));
-      await until("the island let go of the OK card", 20_000, async () => ((await islandDrawsOkCard(islandCdp)) ? undefined : true));
+      await until("the island let go of the OK card", 20_000, async () => (((await islandDrawsOkCard(islandCdp)) || islandCdp.silent.length > 0) ? undefined : true));
       ctx.setMainFront!(false);
       await until("the OK card moved back to the island", 20_000, async () => (seen(/moved to the island \(window not foreground\)/) ? true : undefined));
       await until("the island drew the OK card again", 30_000, async () => ((await islandDrawsOkCard(islandCdp)) ? true : undefined));
       lines.push("one place at a time: with the window in front the OK card left the island for the app's own card, and with it back the island drew it again");
     }
+    await okHold.stop();
+    okHold = undefined;
     } catch (err) {
       ctx.setMainFront?.(false);
+      await okHold?.stop();
       await ctx.denyCard(okCard.id).catch(() => undefined);
       throw err;
     }
@@ -362,7 +381,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     await until("the third-party tab's plugin running", 60_000, async () => ((await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id: tabId }).catch(() => undefined))?.plugin.state === "running" ? true : undefined));
     // The app's own card is gone with the answer. The window that took the card while MOSS was in front was once kept in no
     // list (the island had shown the card's buttons first), so nothing closed it: it stayed open beside the island's card.
-    await until("the app's own card for the answered OK card closed", 15_000, async () => ((await ctx.cdp.documents()).some((d) => d.url.startsWith(`moss-sealed://card/${encodeURIComponent(okCard.id)}/own`)) ? undefined : true));
+    await until("the app's own card for the answered OK card closed", 15_000, async () => ((await ctx.cdp.absent((u) => u.startsWith(`moss-sealed://card/${encodeURIComponent(okCard.id)}/own`))) ? true : undefined));
     lines.push("the app's own card closed with the answer");
     if (process.env.MOSS_ACCEPT_RENDERS) writeFileSync(join(process.env.MOSS_ACCEPT_RENDERS, "third-party-tab-ok-card.json"), okText);
     lines.push(`third-party tab OK card says: ${okText.replace(/\s+/g, " ").slice(0, 600)}`);
@@ -396,7 +415,7 @@ export async function browserStep(ctx: ExampleCtx, session: string, fixture: Bro
     // Removed again, so no later step meets its tab.
     const gone = await ctx.rpc.request<{ card?: string }>("plugin.remove", { id: tabId }).catch(() => undefined);
     if (gone?.card !== undefined) {
-      await until("the strip's line gone while a card waits", 30_000, async () => ((await islandStripLineShown(islandCdp)) ? undefined : true));
+      await until("the strip's line gone while a card waits", 30_000, async () => (((await islandStripLineShown(islandCdp)) || islandCdp.silent.length > 0) ? undefined : true));
       await sleep(2_500);
       if (await islandStripLineShown(islandCdp)) fail("the strip's line came back over a waiting card");
       lines.push("closed strip line: a waiting card took the strip (the line went, and stayed gone while the card waited)");

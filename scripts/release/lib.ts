@@ -332,6 +332,11 @@ export const RESOURCE_BINARIES = [
   // plain Bun for plugins (JIT, bun:ffi, native addons), and lane A's process holder (none).
   { file: "moss-plugin-bun", identifier: "com.waifucave.moss.core.plugin-bun", entitlements: "scripts/moss-plugin-bun.entitlements", restrict: true },
   { file: "moss-process-holder", identifier: "com.waifucave.moss.core.process-holder", entitlements: undefined, restrict: false },
+  // The cross-computer mount helper (native/mount/macos): fmount and a loopback listener need no entitlement. It holds the
+  // mount link's token (from stdin): the hardened runtime WITHOUT get-task-allow already refuses task_for_pid to the
+  // user's other processes and makes dyld ignore DYLD_* (the security review of 12-02), so restrict adds nothing here.
+  // scripts/try/verify.sh holds the signed helper to having no get-task-allow; its CI job runs it signed so.
+  { file: "moss-mount", identifier: "com.waifucave.moss.core.mount", entitlements: undefined, restrict: false },
 ] as const;
 
 /** codesign's `--options` for a binary: the hardened runtime, and `restrict` where `RESOURCE_BINARIES` asks it. */

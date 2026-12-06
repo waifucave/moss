@@ -32,23 +32,31 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(p.jobs.find((j) => j.id === "acceptance")!.checks).toBe(ON_GITHUB.length);
     expect(p.jobs.find((j) => j.id === "macos")!.macos).toBe(3);
     expect(p.jobs.find((j) => j.id === "machine")!.macos).toBe(1);
-    expect(p.macos).toBe(ON_GITHUB.length + 3 + 1 + 1 + 1);
+    expect(p.jobs.find((j) => j.id === "acceptance-packaged")!.macos).toBe(1);
+    // ...and the computers unit's packaged form, its own macOS job.
+    expect(p.macos).toBe(ON_GITHUB.length + 3 + 1 + 1 + 1 + 1);
     // A push takes none of the dispatch-only jobs.
-    for (const id of ["acceptance-linux", "swift", "swift-cowork-launcher", "libkrun-queue"]) expect(p.skipped).toContain(id);
+    for (const id of ["acceptance-linux", "acceptance-linux-packaged", "swift", "swift-cowork-launcher", "libkrun-queue"]) expect(p.skipped).toContain(id);
   });
 
   test("a manual run of everything is a push's and the Linux acceptance: the parked Swift kits and Cowork stay out; --parked adds them", () => {
     const push = ids(undefined, "push");
     const dispatch = ids(undefined, "workflow_dispatch");
-    expect(dispatch.filter((id) => !push.includes(id)).sort()).toEqual(["acceptance-linux"]);
+    expect(dispatch.filter((id) => !push.includes(id)).sort()).toEqual(["acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged"]); // (the Windows acceptance runs only with `--only acceptance-windows`, until it is green)
     const parked = planForFiles(undefined, "workflow_dispatch", "all", undefined, "all").jobs.map((j) => j.id);
-    expect(parked.filter((id) => !push.includes(id)).sort()).toEqual(["acceptance-linux", "libkrun-queue", "swift", "swift-cowork-launcher"]);
+    expect(parked.filter((id) => !push.includes(id)).sort()).toEqual(["acceptance-linux", "acceptance-linux-packaged", "computers-windows", "computers-windows-packaged", "libkrun-queue", "swift", "swift-cowork-launcher"]);
     // ... and the lane's own diff does it (what `lane start --all` sends): the host's folder runs the host's job and not Cowork's.
     const own = planForFiles(undefined, "workflow_dispatch", "all", undefined, ["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).jobs.map((j) => j.id);
     expect(own).toContain("swift");
     expect(own).not.toContain("swift-cowork-launcher");
     expect(planForFiles(undefined, "workflow_dispatch").jobs.find((j) => j.id === "acceptance-linux")!.checks).toBe(ON_GITHUB.length);
   });
+    // Windows acceptance: only when asked, and then nothing else of the acceptance runs.
+    const win = planForFiles(undefined, "workflow_dispatch", "acceptance-windows").jobs.map((j) => j.id);
+    expect(win).toContain("acceptance-windows");
+    for (const id of ["acceptance", "acceptance-linux"]) expect(win).not.toContain(id);
+    expect(planForFiles(undefined, "workflow_dispatch", "acceptance-windows").jobs.find((j) => j.id === "acceptance-windows")!.checks).toBe(ON_GITHUB.length);
+    for (const only of ["all", "acceptance", "acceptance-linux"]) expect(planForFiles(undefined, "workflow_dispatch", only).jobs.map((j) => j.id)).not.toContain("acceptance-windows");
 
   test("a document starts the names-and-layout check and the gates, and no runner but Linux's", () => {
     const p = planForFiles(["docs/moss-spec.md"]);
@@ -72,6 +80,11 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     // the core's Linux shards walk scripts/ (its daemon-spawn pin reads every script); no macOS leg of the core does
     expect(planForFiles(["scripts/ci/weston.sh"]).macos).toBe(0);
     expect(planForFiles(["scripts/acceptance/sealed-press.test.ts"]).macos).toBe(0);
+    // ...except the one file the workspaces' file-log test loads (the evidence list, which the driver loads too): the workspaces' macOS leg
+    // and every acceptance unit's (the 26 units, the computers unit's packaged form and that one leg)
+    const evidence = planForFiles(["scripts/acceptance/evidence-lines.ts"]);
+    expect(evidence.units.length).toBe(26);
+    expect(evidence.macos).toBe(28);
     const p = planForFiles(["scripts/acceptance/canvas-step.ts"]);
     expect(p.jobs.find((j) => j.id === "acceptance")!.checks).toBe(1);
     expect(p.macos).toBe(1);
@@ -98,6 +111,16 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     }
   });
 
+  test("a change to the fence, the approval checks or the Windows launcher's sources starts the fence's guard (lane WS11), which the lane gate needs; a pull request never does", () => {
+    for (const f of ["packages/core/src/fence/win-fenced.ts", "packages/core/src/approvals/bot-check.ts", ".github/workflows/windows-fence.yml", "packages/core/test/fence/win-fenced.e2e.test.ts", "scripts/build-srt-win.ps1", "vendor/srt-win/patches/0001-x.patch", "scripts/ci/windows-fence/build-launcher.ps1"]) {
+      expect(planForFiles([f]).areas, f).toContain("fenceguard");
+      expect(ids([f]), f).toContain("windows-fence-guard");
+      expect(ids([f], "push"), f).toContain("windows-fence-guard");
+      expect(ids([f], "pull_request"), f).not.toContain("windows-fence-guard");
+    }
+    for (const f of ["packages/core/src/daemon.ts", ".github/workflows/ios.yml", "vendor/srt-win/README.md"]) expect(ids([f]), f).not.toContain("windows-fence-guard");
+  });
+
   test("a change to the Cowork launcher takes its Swift job and the patch queue's; nothing else does", () => {
     expect(ids(["apple/Cowork/WinterCoworkLauncher/Package.swift"])).toEqual(expect.arrayContaining(["swift-cowork-launcher", "libkrun-queue"]));
     expect(ids(["packages/core/src/daemon.ts"])).not.toContain("swift-cowork-launcher");
@@ -111,7 +134,7 @@ describe("planFor: the checks and macOS runners a run starts", () => {
   test("an acceptance-only manual run starts the acceptance (both machines), the names check and the gates, and no suite", () => {
     const areas = Object.fromEntries(CI_AREA_NAMES.map((a) => [a, a === "acceptance"])) as ReturnType<typeof areasFor>;
     const p = planFor(areas, ON_GITHUB, "workflow_dispatch", "acceptance");
-    expect(p.jobs.map((j) => j.id).sort()).toEqual(["acceptance", "acceptance-linux", "changes", "gate", "lane-gate", "names"]);
+    expect(p.jobs.map((j) => j.id).sort()).toEqual(["acceptance", "acceptance-linux", "acceptance-linux-packaged", "acceptance-packaged", "changes", "gate", "lane-gate", "names"]);
     const mac = planFor(areas, ON_GITHUB, "workflow_dispatch", "acceptance-linux");
     expect(mac.jobs.map((j) => j.id)).not.toContain("acceptance");
     expect(mac.jobs.map((j) => j.id)).toContain("acceptance-linux");
@@ -123,4 +146,12 @@ describe("planFor: the checks and macOS runners a run starts", () => {
     expect(p.jobs.map((j) => j.id)).not.toContain("acceptance");
     expect(p.jobs.map((j) => j.id)).not.toContain("lane-gate");
   });
+});
+
+test("a job of one acceptance unit runs when the run's units name it, and not otherwise", () => {
+  const cond = "needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')";
+  const ctx = { event: "workflow_dispatch" as const, only: "acceptance", areas: { acceptance: "true" } };
+  expect(evaluate(cond, { ...ctx, units: ["main", "computers"] })).toBe(true);
+  expect(evaluate(cond, { ...ctx, units: ["main"] })).toBe(false);
+  expect(evaluate(cond, { ...ctx, areas: { acceptance: "false" }, units: ["computers"] })).toBe(false);
 });

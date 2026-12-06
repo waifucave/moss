@@ -30,6 +30,7 @@ import { bundledBinaryProblems, bundledFiles } from "./bundled-binaries";
 import { runNameScan } from "./release/name-scan";
 import { keyringProblem } from "./release/linux-repo";
 import { sealProblems } from "./seal-bun-doors";
+import { testBuildMarkerProblems } from "./test-build";
 import { channelArgs, checkoutCommit, parseChannel, writeBuildCommit, writeCoreAssets, writePluginBunAssets, writePluginsAssets, writeServedCopies, type Channel } from "./release/lib";
 import { builtArtifactProblems, installerName, INSTALLER_ROWS, type AppKey, type ReleaseOs } from "./release/artifacts";
 import { hostTreeProblems, moveMossOutputs, mossServedCopies, samePayloadProblems } from "./release/two-apps";
@@ -83,6 +84,13 @@ export function parseBuildPackagesArgs(argv: readonly string[], hostArch: string
   return { arches, formats, channel, check, dryRun };
 }
 
+/** The package gate's row on the staged engine: a deb, rpm or AppImage never carries a test-marked core
+ *  (`build:daemon --test-build` makes one for linux-x64, for the compiled-engine acceptance job only): the core must carry
+ *  neither the test-build label nor the test-only code (scripts/test-build.ts). */
+export function packagedCoreProblems(core: Uint8Array): string[] {
+  return testBuildMarkerProblems("the staged moss-core", core, false).map((p) => `${p}: a package never carries a test-marked core`);
+}
+
 export function daemonTargetFor(arch: LinuxArch): DaemonTarget {
   return arch === "x64" ? "linux-x64" : "linux-arm64";
 }
@@ -118,12 +126,55 @@ export function unpackedDir(arch: LinuxArch): string {
 export const LINK_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/link/Cargo.toml"] as const;
 export const LINK_OUTPUT = "native/link/target/release/moss-link";
 
+/** The cross-computer mount launcher (native/mount, moss-mount), Linux only: built for this machine like the link sidecar, and
+ *  installed beside the daemon at a fixed root-owned path, the one path its AppArmor entry (packaging/linux/apparmor-profile)
+ *  grants a user namespace. The engine runs it from there, never from a copy. The AppImage carries the file too (every
+ *  Linux target stages it), but nothing inside an AppImage is root-owned: the runtime's root-owned-stage rule and
+ *  AppArmor refuse it at run time, so an AppImage has no live folders of other computers. */
+export const MOUNT_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/mount/Cargo.toml"] as const;
+export const MOUNT_OUTPUT = "native/mount/target/release/moss-mount";
+
+/** The mount helper on macOS (native/mount/macos, one Go binary with cgo), built in that folder: go.mod and go.sum as
+ *  committed (`-mod=readonly`), the toolchain installed (`GOTOOLCHAIN=local`: nothing fetched or switched), no paths of
+ *  this machine in the binary (`-trimpath`). scripts/release/build.ts runs it for a macOS build. */
+export const MOUNT_MAC_DIR = "native/mount/macos";
+export const MOUNT_MAC_BUILD = ["go", "build", "-mod=readonly", "-trimpath", "-o", "moss-mount", "."] as const;
+export const MOUNT_MAC_OUTPUT = "native/mount/macos/moss-mount";
+export function mountMacEnv(env: Record<string, string | undefined>): Record<string, string | undefined> {
+  return { ...env, CGO_ENABLED: "1", GOTOOLCHAIN: "local", GOFLAGS: "-mod=readonly" };
+}
+
+/** Why the installed Go can't build the macOS mount helper (none, or older than go.mod's `go` line), or undefined. A
+ *  macOS package without the helper has no live folders of other computers, so a build never goes on without it. */
+export function goProblem(goVersionOutput: string | undefined, goMod: string): string | undefined {
+  const want = /^go (\d+)\.(\d+)(?:\.(\d+))?\s*$/m.exec(goMod);
+  if (!want) return "native/mount/macos/go.mod names no Go version";
+  if (goVersionOutput === undefined) return `the macOS mount helper needs Go ${want.slice(1).filter(Boolean).join(".")} or newer, and no \`go\` is on this machine's PATH: install it (CI pins it by go.mod) and build again`;
+  const have = /go(\d+)\.(\d+)(?:\.(\d+))?/.exec(goVersionOutput);
+  if (!have) return `\`go version\` said something this build can't read: ${goVersionOutput.trim().slice(0, 120)}`;
+  const n = (m: RegExpExecArray) => [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)];
+  const [a, b] = [n(have), n(want)];
+  const older = a[0]! < b[0]! || (a[0] === b[0] && (a[1]! < b[1]! || (a[1] === b[1] && a[2]! < b[2]!)));
+  return older ? `the macOS mount helper needs Go ${b.join(".")} or newer (native/mount/macos/go.mod); this machine has ${a.join(".")}` : undefined;
+}
+
+/** The terminal's pseudo-console helper on Windows (native/conpty, moss-conpty.exe), relative to the repo root: built for the
+ *  machine it is on, like the link sidecar, and staged beside the daemon by the Windows release build only. */
+export const CONPTY_BUILD = ["cargo", "build", "--release", "--locked", "--manifest-path", "native/conpty/Cargo.toml"] as const;
+export const CONPTY_OUTPUT = "native/conpty/target/release/moss-conpty.exe";
+
+/** The sandbox's launcher on Windows (vendor/srt-win, the pinned source with MOSS's patches), built by scripts/build-srt-win.ps1 and staged beside the
+ *  engine by the Windows release build only: the engine's first-run setup copies it to the protected folder (`sandbox first-run`). */
+export const SRT_WIN_BUILD = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/build-srt-win.ps1"] as const;
+export const SRT_WIN_OUTPUT = "vendor/srt-win/srt-win.exe";
+
 /**
  * The privacy scrub for the sidecar's build: a Rust binary keeps the absolute paths of the sources it was built from
  * (for panic messages), which on the owner's Mac name their home folder. They are remapped to fixed names: the
- * home folder to /home, the cargo home to /cargo, the checkout to /moss. Any RUSTFLAGS already set come first.
+ * home folder to /home, the cargo home to /cargo, the checkout to /moss. Any RUSTFLAGS already set come first. On Windows the
+ * C runtime is linked in (`+crt-static`).
  */
-export function linkBuildEnv(env: Record<string, string | undefined>, root: string): Record<string, string | undefined> {
+export function linkBuildEnv(env: Record<string, string | undefined>, root: string, platform: NodeJS.Platform = process.platform): Record<string, string | undefined> {
   const home = env.HOME ?? env.USERPROFILE;
   const cargoHome = env.CARGO_HOME ?? (home === undefined ? undefined : join(home, ".cargo"));
   // rustc takes the last remapping that matches, so the home folder comes first and the paths inside it after.
@@ -131,6 +182,9 @@ export function linkBuildEnv(env: Record<string, string | undefined>, root: stri
     ...(home === undefined ? [] : [`--remap-path-prefix=${home}=/home`]),
     ...(cargoHome === undefined ? [] : [`--remap-path-prefix=${cargoHome}=/cargo`]),
     `--remap-path-prefix=${root}=/moss`,
+    // Windows: the C runtime linked in (as srt-win is), so moss-link.exe and moss-conpty.exe import no VCRUNTIME140.dll: the
+    // package ships no Microsoft redistributable, and a computer without one still starts them (scripts/release/win-imports.ts checks it).
+    ...(platform === "win32" ? ["-Ctarget-feature=+crt-static"] : []),
   ];
   // CARGO_ENCODED_RUSTFLAGS, one flag per 0x1f: a path with a space (the owner's checkout has one) stays one flag.
   // Flags already set (either form) come first; RUSTFLAGS is then dropped, as cargo would ignore it.
@@ -145,7 +199,7 @@ export function requiredFiles(app: AppKey): string[] {
   const root = `/opt/${LINUX_PACKAGES[app].product}`;
   return [
     `${root}/resources/daemon/moss-core`, `${root}/resources/daemon/moss-link`, `${root}/resources/daemon/moss-plugin-bun`,
-    `${root}/resources/apparmor-profile`, `${root}/${LINUX_PACKAGES[app].executable}`,
+    `${root}/resources/daemon/moss-mount`, `${root}/resources/apparmor-profile`, `${root}/${LINUX_PACKAGES[app].executable}`,
     `${root}/resources/plugins/moss/moss.json`, `${root}/resources/plugins/alpha/moss.json`,
     ...(app === "moss" ? [`${root}/resources/host/moss-host`, `${root}/resources/host/resources/app.asar`] : []),
   ];
@@ -158,7 +212,7 @@ export const AFTER_INSTALL_MARK = "/opt/moss-code/resources/daemon/moss-core";
 /** The executables a package runs as root's files: the app, the daemon and the sidecar, `rwxr-xr-x root root`; MOSS's host too. */
 export function executablesOf(app: AppKey): string[] {
   const root = `/opt/${LINUX_PACKAGES[app].product}`;
-  return [`${root}/${LINUX_PACKAGES[app].executable}`, `${root}/resources/daemon/moss-core`, `${root}/resources/daemon/moss-link`, `${root}/resources/daemon/moss-plugin-bun`, ...(app === "moss" ? [`${root}/resources/host/moss-host`] : [])];
+  return [`${root}/${LINUX_PACKAGES[app].executable}`, `${root}/resources/daemon/moss-core`, `${root}/resources/daemon/moss-link`, `${root}/resources/daemon/moss-plugin-bun`, `${root}/resources/daemon/moss-mount`, ...(app === "moss" ? [`${root}/resources/host/moss-host`] : [])];
 }
 export const EXECUTABLES = executablesOf("code");
 
@@ -273,6 +327,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     { say: "the app", cmd: ["bun", "scripts/build.ts", "--release"], cwd: desktop },
     { say: "MOSS", cmd: ["bun", "scripts/build.ts", "--release"], cwd: mossDir },
     { say: "the link sidecar, moss-link", cmd: [...LINK_BUILD], cwd: root },
+    { say: "the cross-computer mount launcher, moss-mount", cmd: [...MOUNT_BUILD], cwd: root },
   ];
   for (const arch of args.arches) {
     steps.push({ say: `the bundled plugins for linux-${arch}, built (lane B's buildPluginForShipping) and measured`, cmd: [], cwd: root, plugins: arch });
@@ -320,11 +375,14 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         copyFileSync(join(root, ...daemonOutput(daemonTargetFor(s.stage)).split("/")), join(staged, "moss-core"));
         copyFileSync(join(root, ...LINK_OUTPUT.split("/")), join(staged, "moss-link"));
         chmodSync(join(staged, "moss-link"), 0o755);
+        copyFileSync(join(root, ...MOUNT_OUTPUT.split("/")), join(staged, "moss-mount"));
+        chmodSync(join(staged, "moss-mount"), 0o755);
         // Plain Bun for plugins, beside the core (scripts/bundled-binaries.ts); the package gate before packaging.
         const target = daemonTargetFor(s.stage);
         const built = dirname(join(root, ...daemonOutput(target).split("/")));
         for (const f of bundledFiles(target)) if (existsSync(join(built, f))) { copyFileSync(join(built, f), join(staged, f)); chmodSync(join(staged, f), 0o755); }
-        const gate = [...bundledBinaryProblems(staged, target), ...sealProblems(new Uint8Array(readFileSync(join(staged, "moss-core")))).map((p) => `the seal: ${p}`)];
+        const core = new Uint8Array(readFileSync(join(staged, "moss-core")));
+        const gate = [...bundledBinaryProblems(staged, target), ...sealProblems(core).map((p) => `the seal: ${p}`), ...packagedCoreProblems(core)];
         if (gate.length > 0) { console.error(`build-packages: the package gate: ${gate.join("; ")}`); return 1; }
       }
       if (s.moss !== undefined) process.env.MOSS_HOST_TREE_FROM = join(outDir, unpackedDir(s.moss));

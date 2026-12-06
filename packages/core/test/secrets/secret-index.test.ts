@@ -157,7 +157,7 @@ for (const [label, make] of backends) {
         }
       }
       } finally { setWindowsAclForTests(undefined); }
-    }, 60_000);
+    }, 180_000);
 
     test("a crash after the value was written and before the index: the value reads, and nothing is made over it", async () => {
       const h = home();

@@ -208,6 +208,10 @@ export interface FenceContext {
    *  it as its maker. Filled by the fence from the records on the disk (`MossFence` `instructionsOf`), for a bot caller
    *  alone; ignored for any other caller. Another bot's instructions change only through the core tool and its card. */
   instructionsOf?: readonly string[];
+  /** A paired computer's own saved-files folder in the MOSS home (`<home>/peer-files/peer-<hash>/`, a real folder the holder
+   *  checked), set by the holder for that peer's READS of its own files alone: the one place `homeAllows` lets such a read in.
+   *  Every other rule (the fenced kinds, the patterns, the aliases) still judges the path; a write is never let in by it. */
+  peerFiles?: string;
 }
 
 /** The bot ids of a context's instructions reach: a bot caller's, valid ids only (a `..` would climb out of `bots/`). */
@@ -373,8 +377,9 @@ export function policyAllows(policy: SandboxPolicy, op: "read" | "write" | "unli
       const segs = segmentsOf(realPath);
       const s = segmentsOf(open.scratch);
       const b = segmentsOf(open.bots);
-      // Inside `scratch/<x>/`, and inside `bots/<x>/memory/`: never the folder itself.
-      if (under(realPath, open.scratch) && segs.length >= s.length + 2 && !innerDeny(`/${segs.slice(0, s.length + 1).join("/")}`)) return true;
+      // Inside `scratch/<x>/` of a BOT (never `_`: a session without a bot's scratch is written only by that session), and inside
+      // `bots/<x>/memory/`: never the folder itself.
+      if (under(realPath, open.scratch) && segs.length >= s.length + 2 && foldName(segs[s.length]!, os) !== foldName("_", os) && !innerDeny(`/${segs.slice(0, s.length + 1).join("/")}`)) return true;
       if (under(realPath, open.bots) && segs.length >= b.length + 3 && foldName(segs[b.length + 1]!, os) === foldName("memory", os)
         && !innerDeny(`/${segs.slice(0, b.length + 2).join("/")}`)) return true;
     }
@@ -452,6 +457,10 @@ export const BOT_READ_DENIED: readonly (readonly string[])[] = [
   ["projects", "*", "*.auto-state.json"], ["sdk", "projects", "*", "*.auto-state.json"],
   // Lane B's load-time client builds (registry/client-builds.ts): out of every runner's reach, bots' open access too.
   ["cache", "plugin-builds"],
+  // What the engine put away from the person's home and the record of it (fence/quarantine-log.ts): a bot never reads the ids there (it could ask the person to restore what the fence took
+  // from its own command). Held by path, so from the first command on, before either exists: macOS's rules are path strings, Linux's view of the home lists only what exists and never binds a named deny,
+  // and the session tools' check is by path. Both are made by the engine after a command has ended.
+  ["quarantine"], ["quarantine-log.jsonl"],
 ];
 
 /** A name against one segment of a `BOT_READ_DENIED` entry or a policy glob: `*` any name, `*<suffix>` any name ending so. */
@@ -479,6 +488,11 @@ export function homeAllows(path: string, writes: boolean, ctx: FenceContext | un
   const segs = segmentsOf(path);
   const same = (a: string, b: string) => foldName(a, os) === foldName(b, os);
   if (segs.length < home.length || !home.every((h, i) => same(h, segs[i]!))) return true; // not in the home
+  // A paired computer's own saved files, read only: its folder and what is inside it (the holder set `peerFiles` after its checks).
+  if (!writes && ctx?.peerFiles !== undefined) {
+    const own = segmentsOf(ctx.peerFiles);
+    if (segs.length >= own.length && own.every((o, i) => same(o, segs[i]!))) return true;
+  }
   const [area, x, sub, ...deeper] = segs.slice(home.length);
   // The home itself, or a top folder in it: a bot reads them (its open access); nobody else, and nobody writes them.
   if (area === undefined || x === undefined) return !writes && ctx?.memoryOf !== undefined && isAnyPluginId(ctx.memoryOf) && !BOT_READ_DENIED.some((rel) => rel.length === 1 && area !== undefined && segmentMatches(area, rel[0]!, os));
@@ -489,10 +503,11 @@ export function homeAllows(path: string, writes: boolean, ctx: FenceContext | un
   if (same(area, "plugin-data")) return ownsPluginData(x, ctx, os) && (inside || !writes);
   const bot = ctx?.memoryOf !== undefined && isAnyPluginId(ctx.memoryOf) ? ctx.memoryOf.replace("/", "--") : undefined;
   // A bot's open access (the owner's ruling of November 9): it reads everything in the home but `BOT_READ_DENIED`
-  // (the read-denied kinds are judged before this), and writes inside any bot's scratch folder.
+  // (the read-denied kinds are judged before this), and writes inside any bot's scratch folder (`scratch/_` is no bot's).
   if (bot !== undefined) {
     if (!writes) return !BOT_READ_DENIED.some((rel) => rel.every((n, i) => [area, x, sub, ...deeper][i] !== undefined && segmentMatches([area, x, sub, ...deeper][i]!, n, os)));
-    if (same(area, "scratch") && inside) return true;
+    // Inside any BOT's scratch folder; never inside `_` (a session without a bot's: written only by that session).
+    if (same(area, "scratch") && inside && !same(x, "_")) return true;
     // Any bot's memory, written inside (the owner's amendment); never the memory folder itself.
     if (same(area, "bots") && sub !== undefined && same(sub, "memory") && deeper.length > 0) return true;
     // The instructions rule (lane BT): its own and its made bots' `bots/<x>/instructions/`, written inside (never the
@@ -746,6 +761,13 @@ export interface RunLaterExtras {
   readonly envPaths?: readonly string[];
   /** `$PYTHONSTARTUP` (a file). */
   readonly envFiles?: readonly string[];
+  /** The files the user's shell start files `source` by a literal path (`fence/run-later.ts`'s `sourcedFiles`): each is code the next
+   *  shell runs, so each FILE is held (never its folder: `nvm install` and `asdf install` write beside it). */
+  readonly sourcedFiles?: readonly string[];
+  /** What `~/.ssh/config`'s `Include` lines name: a file, or the folder a glob (`config.d/*`) lives in. */
+  readonly sshIncludes?: readonly RunLaterEntry[];
+  /** A cap on the start-file / ssh look was hit: which file, and how many names (or files) were not looked for. `moss-core doctor` prints these. */
+  readonly notes?: readonly string[];
   /** Windows: the Documents known folder, when OneDrive (or the user) moved it from `<home>\Documents`. */
   readonly documents?: string;
   /** The other installs' homes and the old app's data folders (`other-installs.ts`'s `otherInstallPlaces`): another
@@ -766,13 +788,96 @@ export const SHELL_FILES = [
   ".bash_logout", ".cshrc", ".tcshrc", ".login", ".kshrc", ".inputrc",
 ] as const;
 
+/** The version managers' files a shell start file sources (macOS and Linux), home-relative. */
+export const VERSION_MANAGER_SOURCED: readonly string[] = [
+  ".nvm/nvm.sh", ".nvm/bash_completion", ".sdkman/bin/sdkman-init.sh", ".asdf/asdf.sh", ".rvm/scripts/rvm",
+  // conda's start file lives under its install prefix; `~/.conda` is its user data (environments.txt, pkgs, envs), never
+  // a prefix, so it isn't held (the coordinator's ruling: holding it only cost `conda create` on a Mac).
+  ...["miniconda3", "anaconda3", "miniforge3", "mambaforge"].map((h) => `${h}/etc/profile.d/conda.sh`),
+];
+
 /** Folders and files under `.config` that a shell, an editor or a tool runs from, on every OS. */
 const CONFIG_RUN_LATER = [
   ["fish"], ["zsh"], ["nushell"], ["nvim"], ["tmux"], ["git"], ["pip"],
 ] as const;
 
+/** The folders under the user's home a shell finds commands in (a planted program runs by name): ONE list, owned here, used by the
+ *  fence's run-later list below and by the settings path's PATH folders (`sandbox-settings.ts`). Relative to the home, `/` between names. */
+export const HOME_PATH_FOLDERS_BEFORE_AUDIT = 4;
+export const HOME_PATH_FOLDERS: readonly string[] = [
+  ".local/bin", "bin", ".cargo/bin", ".bun/bin", // (the list before lane MQ's audit: the first four)
+  ".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin", ".krew/bin",
+  ".yarn/bin", ".dotnet/tools", ".ghcup/bin", ".cabal/bin", ".config/composer/vendor/bin",
+  // NOT the version managers' shims (asdf's, mise's, pyenv's, rbenv's, nodenv's): an install ends in a reshim there, which a bot's
+  // `asdf install` / `mise install` must be able to do, while the installs themselves stay open. NOT PNPM_HOME (its store sits beside its binaries).
+];
+
 /** One entry of the list: a folder (everything inside it) or a single file. */
-export interface RunLaterEntry { readonly path: string; readonly file: boolean }
+export interface RunLaterEntry {
+  readonly path: string;
+  readonly file: boolean;
+  /** Added by lane MQ's audit (mq-17), not in the list the tip had: such an entry is held only while it can be held without MOSS making anything in the person's
+   *  home (`heldNow` in fence/run-later.ts): the places it names are never made for it. */
+  readonly added?: boolean;
+}
+
+/** The places added by lane MQ's audit of the run-later list (mq-17, the coordinator's rulings per entry): a path where a file written now
+ *  runs code, or names a program that runs, later and OUTSIDE the sandbox as the person, and that an ordinary bot task never writes. Each is
+ *  a fixture row in test/fence/run-later-list.test.ts. `f` is a file, `d` a folder (everything inside it). */
+export function moreRunLater(os: Os, f: (...parts: string[]) => void, d: (...parts: string[]) => void): void {
+  // Shell start files' neighbours: sourced by the stock start files, or by what installers append to them.
+  f(".bash_aliases"); f(".cargo", "env");
+  // Plugin managers and frameworks whose whole tree a start file sources (NOT .nvm, .sdkman, .rvm, .asdf: a bot installs versions there).
+  d(".oh-my-zsh"); d(".tmux", "plugins"); d(".zinit"); d(".zplug"); d(".antigen"); d(".zgen");
+  // Prompts, environment managers, REPLs and tools that run a config's commands at their start.
+  f(".config", "starship.toml"); d(".config", "direnv"); d(".config", "mise"); f(".asdfrc"); f(".mise.toml");
+  // Jupyter's config files (Python run at each server start), not its folder: a bot's `jupyter lab` saves its workspaces and settings there.
+  for (const kind of ["", "_notebook", "_server", "_lab", "_console", "_nbconvert", "_qtconsole"]) for (const ext of ["py", "json"]) f(".jupyter", `jupyter${kind}_config.${ext}`);
+  f(".psqlrc"); f(".mavenrc"); f(".screenrc"); f(".lessfilter"); f(".lesskey"); f(".mailcap");
+  f(".pdbrc"); f(".pdbrc.py"); f(".pylintrc"); f(".config", "pylintrc"); f(".irbrc"); f(".pryrc");
+  // Debuggers, R and Julia read a start file in the home at every start.
+  f(".lldbinit"); f(".lldbinit-Xcode"); f(".gdbinit"); d(".config", "gdb"); f(".Rprofile"); f(".Renviron"); f(".julia", "config", "startup.jl");
+  // Terminal emulators whose config is code (a `wezterm.lua`) or names a program to run.
+  f(".wezterm.lua"); for (const t of ["wezterm", "kitty", "alacritty", "ghostty"]) d(".config", t);
+  f(".curlrc"); f(".wgetrc"); f(".forward"); f(".procmailrc"); f(".rhosts");
+  // Editors: emacs and vim's other homes, and the user settings, tasks, keybindings and extensions of the editors that run code at their start.
+  d(".config", "emacs"); d(".doom.d"); d(".config", "doom"); f(".spacemacs"); d(".spacemacs.d"); d(".config", "vim");
+  for (const editor of ["Code", "Cursor"]) {
+    const base = os === "macos" ? ["Library", "Application Support", editor, "User"] : [".config", editor, "User"];
+    for (const name of ["settings.json", "tasks.json", "keybindings.json"]) f(...base, name);
+  }
+  for (const name of ["settings.json", "tasks.json", "keymap.json"]) f(".config", "zed", name);
+  d(".vscode", "extensions"); d(".cursor", "extensions");
+  // Package managers' and build tools' user settings: a registry, a script shell, a JVM argument or an agent.
+  f(".config", "pnpm", "rc"); f(".condarc"); f(".gradle", "gradle.properties"); f(".m2", "settings.xml");
+  // NuGet's user config and its extra configs (the security reviewer's blocker 2 on 133e4ce37): a package source or a
+  // `globalPackagesFolder` a command plants there is where the person's next `dotnet restore` takes MSBuild code from.
+  // Held whether or not it holds a credential (its READ rule is `nugetConfigHoldsCredentials`'s). The lowercase name and
+  // the `config` folders: NuGet's documented and case-sensitive spellings (NUGET_CONFIG_SPELLINGS).
+  for (const rel of nugetConfigSpellings(os)) (/\.config$/i.test(rel) ? f : d)(...rel.split("/"));
+  // The files a start file SOURCES from the version managers (the security reviewer on 064e04fe2): a line a command
+  // appends there runs in the person's next terminal and at the engine's next start. Only the files, never the folders
+  // (`.nvm/versions` and `.sdkman/candidates` stay writable: `nvm install` and `sdk install` write there, never these).
+  if (os !== "windows") for (const rel of VERSION_MANAGER_SOURCED) f(...rel.split("/"));
+  // Cloud, container and database tools whose config names a program that runs (credential_process, credential helpers, exec plugins, a pager).
+  f(".aws", "config"); f(".docker", "config.json"); d(".docker", "cli-plugins"); f(".kube", "config");
+  f(".gnupg", "gpg-agent.conf"); f(".my.cnf");
+  d(".ssh", "config.d");
+  if (os === "macos") {
+    // Window-manager and key-remapper configs a login runs (Hammerspoon's is Lua).
+    d(".hammerspoon"); for (const t of ["karabiner", "skhd", "yabai", "aerospace"]) d(".config", t); f(".aerospace.toml");
+    f("Library", "Preferences", "pnpm", "rc");
+    f("Library", "Preferences", "com.apple.Terminal.plist"); f("Library", "Preferences", "com.googlecode.iterm2.plist");
+    d("Library", "Application Support", "iTerm2", "DynamicProfiles"); d("Library", "Application Support", "pip");
+    for (const name of ["Input Methods", "QuickLook", "PreferencePanes", "Internet Plug-Ins", "Spotlight", "StartupItems"]) d("Library", name);
+    d("Library", "Audio", "Plug-Ins"); d("Library", "Screen Savers");
+  } else if (os === "linux") {
+    d(".local", "share", "applications"); f(".config", "mimeapps.list"); d(".config", "autostart-scripts");
+    d(".local", "share", "gnome-shell", "extensions"); d(".local", "share", "nautilus", "scripts"); d(".local", "share", "nemo", "scripts");
+    for (const wm of ["awesome", "qtile", "bspwm", "herbstluftwm", "lxsession", "sxhkd"]) d(".config", wm);
+    f(".xbindkeysrc");
+  }
+}
 
 /** The list with each entry's shape (a test fixture plants a file at a file entry, and inside a folder entry). */
 export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}): RunLaterEntry[] {
@@ -782,18 +887,25 @@ export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}
   // Shells, readline, editors, tmux.
   for (const name of SHELL_FILES) f(name);
   f(".vimrc"); d(".vim"); f(".emacs"); d(".emacs.d"); f(".tmux.conf");
+  // Folders where ANY file runs (the security review on lane XC's C): IPython's profiles (each `profile_*/startup/*.py`
+  // runs at every start, and its config is Python) and oh-my-zsh's `custom/*.zsh`, sourced by every shell.
+  d(".ipython"); d(".oh-my-zsh", "custom");
+  // Folders a shell's start file sources whole (Fedora's default `.bashrc` sources every file in `.bashrc.d`; the
+  // same pattern for zsh and the login profile), on every OS a home has them (the coordinator's ruling).
+  d(".bashrc.d"); d(".zshrc.d"); d(".profile.d");
   for (const parts of CONFIG_RUN_LATER) d(".config", ...parts);
   // SSH's files that run or admit something: `rc` runs at each login, `config` holds `ProxyCommand`/`LocalCommand`,
   // `environment` is read by sshd, the keys admit whoever holds them. `known_hosts` stays writable (ssh writes it).
   for (const name of ["rc", "config", "environment", "authorized_keys", "authorized_keys2"]) f(".ssh", name);
   // git: hooks, fsmonitor, the pager and `!` aliases in the global config; the templates every `git init` copies.
   f(".gitconfig"); d(".git-templates");
-  // The folders on the PATH a user's shell finds commands in first.
-  d(".local", "bin"); d("bin"); d(".cargo", "bin");
+  // The folders on the PATH a user's shell finds commands in first (`HOME_PATH_FOLDERS`, the one list).
+  HOME_PATH_FOLDERS.forEach((rel, i) => { if (i < HOME_PATH_FOLDERS_BEFORE_AUDIT) d(...rel.split("/")); else out.push({ path: underHome(os, home, rel.split("/")), file: false, added: true }); });
   // Package managers' configs (scripts, registries, init scripts) and Python's: a `.pth` or `usercustomize.py` in the
   // user site-packages runs at every Python start, so the whole user tree is held (`pip install --user` asks).
   f(".npmrc"); f(".yarnrc"); f(".yarnrc.yml"); f(".bunfig.toml"); f(".cargo", "config.toml"); f(".cargo", "config");
   d(".gradle", "init.d"); f(".gradle", "init.gradle"); d(".pip");
+  moreRunLater(os, (...p) => { out.push({ path: underHome(os, home, p), file: true, added: true }); }, (...p) => { out.push({ path: underHome(os, home, p), file: false, added: true }); });
   if (os === "macos") {
     d("Library", "LaunchAgents"); d("Library", "LaunchDaemons");
     d("Library", "Application Support", "com.apple.backgroundtaskmanagementagent");
@@ -802,6 +914,9 @@ export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}
     d("Library", "Application Support", "iTerm2", "Scripts", "AutoLaunch");
     d("Library", "Workflows", "Applications", "Folder Actions");
     d("Library", "Python");
+    // Scripts and services macOS runs from the user's menus and apps (the Script menu, the Services menu, sandboxed
+    // apps' script folders): whole folders (the coordinator's ruling).
+    d("Library", "Scripts"); d("Library", "Services"); d("Library", "Application Scripts");
   } else if (os === "linux") {
     d(".config", "autostart"); d(".config", "systemd", "user"); d(".local", "share", "systemd", "user");
     d(".config", "environment.d"); f(".pam_environment"); f(".xprofile"); f(".xinitrc"); f(".xsession"); f(".xsessionrc");
@@ -820,8 +935,16 @@ export function autoRunEntries(os: Os, home: string, extras: RunLaterExtras = {}
   for (const p of extras.envPaths ?? []) out.push({ path: p, file: false });
   for (const p of extras.envFiles ?? []) out.push({ path: p, file: true });
   for (const p of extras.otherInstalls ?? []) out.push({ path: p, file: false });
-  const seen = new Set<string>();
-  return out.filter((e) => (seen.has(e.path) ? false : (seen.add(e.path), true)));
+  for (const p of extras.sourcedFiles ?? []) out.push({ path: p, file: true, added: true });
+  for (const e of extras.sshIncludes ?? []) out.push({ ...e, added: true });
+  // One entry per path, in first-seen order; a path the list had before the audit stays unmarked even when an added entry names it too.
+  const first = new Map<string, RunLaterEntry>();
+  for (const e of out) {
+    const have = first.get(e.path);
+    if (have === undefined) first.set(e.path, e);
+    else if (have.added === true && e.added !== true) first.set(e.path, e);
+  }
+  return [...first.values()];
 }
 
 /** Where a file starts something later, outside any sandbox, under `home`. HKCU's `Run` and `RunOnce` keys aren't
@@ -874,7 +997,46 @@ export type SecretClass =
   | "an app's sign-in tokens" | "shell history" | "the user's mail and messages";
 
 /** One secret place: a folder (everything in it) or a file, relative to the user's home, `/` between names. */
-export interface SecretPlace { readonly path: string; readonly cls: SecretClass; readonly os?: readonly Os[] }
+export interface SecretPlace {
+  readonly path: string; readonly cls: SecretClass; readonly os?: readonly Os[];
+  /** Denied only when the condition by this name says the file there holds a secret, judged each time the list is
+   *  applied (the shell's read denies at each draw, the file tools' check); without it, always. The contract names the
+   *  condition only: its check reads the file, so it lives with the fence (fence/nuget-config.ts) and is registered here
+   *  (`registerSecretCondition`). Unregistered, the place counts as holding one (fails closed). */
+  readonly when?: SecretCondition;
+}
+
+/** The conditions a secret place can carry. */
+export type SecretCondition = "nuget-credentials";
+const secretConditions = new Map<SecretCondition, (absolutePath: string) => boolean>();
+/** The fence registers each condition's check (it reads files; a contract doesn't). Set once (the security reviewer's
+ *  nit): a second registration for a name is refused (false) and the first check stays, so no stray call in the engine
+ *  can replace it with one that always answers "no credential". */
+export function registerSecretCondition(name: SecretCondition, check: (absolutePath: string) => boolean): boolean {
+  if (secretConditions.has(name)) return false;
+  secretConditions.set(name, check);
+  return true;
+}
+
+/** NuGet's user config, every spelling it reads on macOS and Linux, home-relative. From NuGet's "Common NuGet
+ *  configurations" page (learn.microsoft.com, 2024-07-15): `NuGet.Config` in `~/.nuget/NuGet` (the .NET CLI) and
+ *  `~/.config/NuGet` (Mono, NuGet.exe), the additional user-wide configs `~/.nuget/config/*.config` and
+ *  `~/.config/NuGet/config/*.config` (5.7 and later), and `NuGetDefaults.Config` in `$XDG_DATA_HOME` (its package
+ *  sources; `~/.local/share`, and `~/.local/share/NuGet` until a runner settles which one NuGet reads). The lowercase `nuget.config` is NOT in that page (a case-sensitive file system): held
+ *  anyway, unverified. */
+/** The lowercase spellings: a file of their own only on a case-sensitive file system (Linux). Never fenced items of
+ *  their own: the fence's check folds case on every system, so `NuGet.Config`'s item already refuses them for the file
+ *  tools, and a second item naming the same file folded would be named twice (the fence conformance). On Linux a bot's
+ *  shell write-denies them by their own spelling (`botSandboxSettings`). */
+export const NUGET_LOWERCASE_SPELLINGS: readonly string[] = [".nuget/NuGet/nuget.config", ".config/NuGet/nuget.config"];
+/** NuGet's spellings as fenced items (every system): without the lowercase ones. */
+export function nugetConfigSpellings(_os: Os): readonly string[] {
+  return NUGET_CONFIG_SPELLINGS.filter((p) => !NUGET_LOWERCASE_SPELLINGS.includes(p));
+}
+export const NUGET_CONFIG_SPELLINGS: readonly string[] = [
+  ".nuget/NuGet/NuGet.Config", ".nuget/NuGet/nuget.config", ".config/NuGet/NuGet.Config", ".config/NuGet/nuget.config",
+  ".nuget/config", ".config/NuGet/config", ".local/share/NuGetDefaults.Config", ".local/share/NuGet/NuGetDefaults.Config",
+];
 
 const CREDENTIAL_CLASS: Readonly<Record<string, SecretClass>> = {
   ".ssh": "SSH or GPG keys", ".gnupg": "SSH or GPG keys",
@@ -907,6 +1069,31 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
   ...[".pgpass", ".my.cnf"].map((path): SecretPlace => ({ path, cls: "a developer tool's sign-in" })),
   ...[".gradle/gradle.properties", ".m2/settings.xml", ".composer/auth.json", ".config/composer/auth.json"]
     .map((path): SecretPlace => ({ path, cls: "a package registry's token" })),
+  // The package managers' and tools' configs that can hold a registry's or feed's password, by each system's place (lane
+  // PW, the coordinator's list): Maven's master password, NuGet's user config, pip's config (the Mac's own place;
+  // `.pip` and `.config/pip` are CREDENTIAL_FILES), Terraform's CLI config.
+  { path: ".m2/settings-security.xml", cls: "a package registry's token" },
+  // NuGet's user config: on Windows always; on macOS and Linux only when it holds a credential (`nugetConfigHoldsCredentials`).
+  // Its WRITE hold is the run-later list's, whatever it holds.
+  ...NUGET_CONFIG_SPELLINGS.flatMap((path): SecretPlace[] => {
+    // A spelling that differs only by case is the same file where the file system folds case (macOS, Windows): Linux only.
+    const linuxOnly = NUGET_LOWERCASE_SPELLINGS.includes(path);
+    return [
+      ...(linuxOnly ? [] : [{ path, cls: "a package registry's token", os: ["windows"] } satisfies SecretPlace]),
+      { path, cls: "a package registry's token", os: linuxOnly ? ["linux"] : ["macos", "linux"], when: "nuget-credentials" },
+    ];
+  }),
+  { path: ".terraformrc", cls: "cloud credentials" },
+  { path: "Library/Application Support/pip/pip.conf", cls: "a package registry's token", os: ["macos"] },
+  // Windows: the same tools' places in AppData and the profile (srt-win's own protected list holds some of them for a
+  // command; the file tools need them too, and NuGet's and pip's weren't anywhere).
+  // npm's global config (`<prefix>\etc\npmrc`, the default prefix `%APPDATA%\npm`) and uv's credential store (its data
+  // folder on Windows, `%APPDATA%\uv\data`, and the config folder beside it): registry tokens, as `.npmrc` and uv's Unix places.
+  ...["AppData/Roaming/NuGet/NuGet.Config", "AppData/Roaming/NuGet/config", "AppData/Roaming/pip/pip.ini", "pip/pip.ini", "AppData/Roaming/Composer/auth.json",
+    "AppData/Roaming/npm/etc/npmrc", "AppData/Roaming/uv/data/credentials", "AppData/Roaming/uv/credentials"]
+    .map((path): SecretPlace => ({ path, cls: "a package registry's token", os: ["windows"] })),
+  ...["AppData/Roaming/gcloud", "AppData/Roaming/terraform.rc"].map((path): SecretPlace => ({ path, cls: "cloud credentials", os: ["windows"] })),
+  ...["AppData/Roaming/GitHub CLI", "AppData/Roaming/postgresql/pgpass.conf"].map((path): SecretPlace => ({ path, cls: "a developer tool's sign-in", os: ["windows"] })),
   { path: ".config/github-copilot", cls: "a developer tool's sign-in" },
   { path: ".password-store", cls: "a password manager's store" },
   // The coding agents' sign-ins (their tokens; their settings are `agentConfigPaths`, write-held).
@@ -944,7 +1131,9 @@ export const SECRET_READ_PLACES: readonly SecretPlace[] = [
 /** `SECRET_READ_PLACES` for `os`, as absolute paths under `home` (the OS's own separators). */
 export function secretReadPlaces(os: Os, home: string): { path: string; cls: SecretClass }[] {
   return SECRET_READ_PLACES.filter((p) => p.os === undefined || p.os.includes(os))
-    .map((p) => ({ path: underHome(os, home, p.path.split("/")), cls: p.cls }));
+    .map((p) => ({ path: underHome(os, home, p.path.split("/")), cls: p.cls, when: p.when }))
+    .filter((p) => p.when === undefined || (secretConditions.get(p.when)?.(p.path) ?? true))
+    .map(({ path, cls }) => ({ path, cls }));
 }
 
 /** What a fenced call is told, naming the caller's kind: a plugin is told the fence keeps plugins out, a bot (its

@@ -1,0 +1,12 @@
+[package]
+name = "projfs-probe"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# No dependencies: the ProjFS calls are declared by hand (src/main.rs), so the probe builds offline
+# from the Windows SDK's ProjectedFSLib.lib alone.
+[dependencies]
+
+[profile.release]
+debug = false

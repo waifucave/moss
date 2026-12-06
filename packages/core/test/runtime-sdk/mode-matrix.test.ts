@@ -15,7 +15,7 @@ import { classifyPermissionMode } from "@waifucave/clover-agent-sdk/messaging";
 import { DISPATCH_CHILD_APPROVAL_TIMEOUT_MS, canUseToolFor, neverPromptsMessage, type BridgeLogger } from "../../src/runtime-sdk/approval-bridge";
 import { REVIEWER_ESCALATION_REASON, noteReviewerCleared, takeReviewerCleared } from "../../src/runtime-sdk/bridge-common";
 import {
-  buildMossOptions, codeSessionHomeDenyRead, permissionModeFor, disallowedToolsFor, toolsFor, deferToolsFor, persistencePaths,
+  buildMossOptions, codeSessionHomeDenyRead, codeSessionHomeWriteDenies, permissionModeFor, disallowedToolsFor, toolsFor, deferToolsFor, persistencePaths, persistenceLinkHolds,
   CAPABILITY_TOOL_MODES, CHAT_BUILTIN_TOOLS, DISPATCH_BUILTIN_TOOLS, DISPATCH_READ_ALLOW_RULES, GLOBAL_READ_ALLOW_RULES,
   WEB_BUILTIN_ALLOW_RULES, KNOWN_RUNTIME_BUILTINS, CAPABILITY_PLAIN_NAMES, LEGACY_TOOL_NAMES, toolSurfaceViolations,
   type ToolExposure, type MossOptionsInput,
@@ -110,6 +110,14 @@ test("permissionMode is set from the policy for every mode × policy cell", () =
       expect(buildMossOptions(optionsInput({ mode, policy })).permissionMode).toBe(permissionModeFor(policy));
     }
   }
+});
+
+test("the session's other working directories are the runtime's additionalDirectories (its file tools at accept edits write freely in the cwd and these, the shell's roots), and none without them", () => {
+  const o = buildMossOptions(optionsInput({ mode: "code", policy: "accept-edits", extraDirs: ["/work/a", "/work/b"] }));
+  expect(o.permissionMode).toBe("acceptEdits");
+  expect(o.additionalDirectories).toEqual(["/work/a", "/work/b"]);
+  expect("additionalDirectories" in buildMossOptions(optionsInput({ mode: "code", policy: "accept-edits" }))).toBe(false);
+  expect("additionalDirectories" in buildMossOptions(optionsInput({ mode: "code", policy: "accept-edits", extraDirs: [] }))).toBe(false);
 });
 
 test("bypass is the only cell that sets allowDangerouslySkipPermissions", () => {
@@ -531,7 +539,10 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
   // WS-21 (spec §7.1/§7.2): + the shared runtime home's self-grant files (a file is its own subpath) and
   // stores, and — for the cwd and its project root (one path here: `/repo` is no repository) — the
   // project's MCP list, both claude settings tiers, agents and the four protected item directories.
-  expect(sb.filesystem!.denyWrite).toEqual([
+  // Lane XC's STEP 2 and its security review: the MOSS home's write denies but the session's own places, for every
+  // coding session (`homeWriteExcept`), last.
+  const homeOut = codeSessionHomeWriteDenies("/h", "/repo");
+  expect(sb.filesystem!.denyWrite).toEqual([...new Set([
     "/h/run", "/h/runtimes", "/h/cache", "/h/plugins", "/h/permissions",
     // #234's check 6: the plugin Bun's folder; it also holds a server's self-updating binary (M-M2).
     "/h/bin",
@@ -550,23 +561,36 @@ test("the Bash sandbox names real DIRECTORIES — plus, since R.3 I-4, the any-d
     // store home IS the shared runtime home (`sdk/`), so the list names it once (router 0.0.11 added the
     // `<home>/…` duplicates of these five).
     "/h/sdk/skills", "/h/sdk/commands", "/h/sdk/rules", "/h/sdk/output-styles", "/h/sdk/MOSS.md",
+    // Lane XC's inventory (the controller's ruling): the runtime's workflows, tasks and teams in its home.
+    "/h/sdk/workflows", "/h/sdk/tasks", "/h/sdk/teams",
     // The #301 review: where a file runs later outside any sandbox, and the coding agents' sandbox settings.
     ...persistencePaths(),
+    // the links on the way to them, each as a glob of its own name (a runner's `~/.ghcup`, a stow home's `~/.config/git`)
+    ...persistenceLinkHolds(),
     "/repo/.moss/mcp.json", "/repo/.moss/settings.json", "/repo/.moss/settings.local.json", "/repo/.moss/agents",
     "/repo/.moss/skills", "/repo/.moss/commands", "/repo/.moss/rules", "/repo/.moss/output-styles",
     // The folder name the build reads second (old-names.ts) is held the same way, name by name.
     ...["mcp.json", "settings.json", "settings.local.json", "agents", "skills", "commands", "rules", "output-styles"].map((f) => `/repo/${OLD_PROJECT_DIR}/${f}`),
     // R.3 I-4: the any-depth project fence (child-only; `sandboxConfigFor`'s literal list has none).
     "/repo/**/.moss/skills", "/repo/**/.moss/commands", "/repo/**/.moss/rules", "/repo/**/.moss/output-styles", "/repo/**/.moss/agents",
-  ]);
+    // Every session's transcripts in the project store, by pattern (each key's memory/ stays writable).
+    "/h/sdk/projects/**/*.jsonl",
+    ...homeOut,
+  ])]);
   // The run folder, the runtimes (Task 17: model-denied, 8a) and (WS-21 spec §7.1) the user's MCP server list; then
-  // the home's default-deny (`codeSessionHomeDenyRead`: the owner's November 6 ruling and #347's review), patterns and
-  // all, and nothing else.
-  expect(sb.filesystem!.denyRead).toEqual([...new Set(["/h/run", "/h/runtimes", "/h/sdk/.moss.json", ...codeSessionHomeDenyRead("/h", "/repo")])]);
+  // the home's default-deny (`codeSessionHomeDenyRead`: the owner's November 6 ruling and #347's review), and nothing
+  // else.
+  // Agent runtime 0.0.94: the home is one deny (`/h`), and the session's own folders are allowed inside it.
+  const homeRead = codeSessionHomeDenyRead("/h", "/repo");
+  expect(sb.filesystem!.denyRead).toEqual([...new Set(["/h/run", "/h/runtimes", "/h/sdk/.moss.json", ...homeRead.denyRead])]);
+  expect(homeRead.denyRead).toContain("/h");
+  expect(sb.filesystem!.allowRead).toEqual(homeRead.allowRead);
   expect(sb.filesystem!.denyRead!.slice(0, 3)).toEqual(["/h/run", "/h/runtimes", "/h/sdk/.moss.json"]);
-  // Write denials stay literal but for the any-depth project fence.
+  // Write denials stay literal but for the any-depth project fence and the transcripts' pattern.
   for (const p of sb.filesystem!.denyWrite!) {
-    const anyDepth = /^\/repo\/\*\*\/\.moss\/(?:skills|commands|rules|output-styles|agents)$/.test(p);
+    const anyDepth = /^\/repo\/\*\*\/\.moss\/(?:skills|commands|rules|output-styles|agents)$/.test(p) || p === "/h/sdk/projects/**/*.jsonl";
+    if (persistenceLinkHolds().includes(p)) continue; // a link held under its own name is a glob by design (`linkHoldGlob`)
+    if (homeOut.includes(p)) continue; // the home's "every name but the way to its own places", patterns by design
     expect({ p, glob: p.includes("*") }).toEqual({ p, glob: anyDepth });
   }
   // `allowUnsandboxedCommands` is NOT set: it is consulted only together with `excludedCommands`

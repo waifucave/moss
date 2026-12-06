@@ -28,6 +28,7 @@ import type { CardOpener } from "../devices/rpc";
 import { PLUGINS_METHODS, type PluginAuthView } from "@waifucave/moss-protocol";
 import { startXaiLogin, type CredentialStore } from "@waifucave/clover-provider-runtime";
 import { clearCredentialMaterial, readCredentialMaterial, writeCredentialMaterial } from "../auth/credential-material";
+import { chatModels, isLocalServerProvider, localServers } from "./model-plugins/local-servers";
 import type { SecretStore as DaemonSecretStore } from "../auth/secret-store";
 import { ContractError } from "../contracts/common";
 import type { PluginHost } from "../contracts/plugin-host";
@@ -174,13 +175,18 @@ export interface PluginAuth {
    *  plugin's provider is its slot's, so it is never here. */
   signedInProviders(): Promise<Set<string>>;
   /** The bundled model plugins' providers that take no key at all (a local model server: no sign-in of its own and no
-   *  credential slot). Usable with nothing stored, so a default model on one is had; never an "added" provider. */
+   *  credential slot), less those the engine's prober asked and found silent (2026-11-24, `local-servers.ts`; its last
+   *  answer, never a new ask). Usable with nothing stored, so a default model on one is had; never an "added" provider
+   *  (an answering one is added, by `setup-state.ts`). */
   keylessProviders(): Set<string>;
   /** Bundled REMOTE providers nobody can add: no key entry, no credential slot, and not a local server (uncloseai, whose
    *  keyless beta closed). A default named on one is no default (`default-model.ts`). */
   unsignableProviders(): Set<string>;
   /** Whether the model plugins have started, so `signedInProviders` and `keylessProviders` answer for all of them. */
   modelPluginsReady(): boolean;
+  /** A plugin that serves a local server (2026-11-24): whether it answers now and how many models it lists, from the
+   *  engine's prober (asked here, on demand, cached 30 s); undefined for any other plugin or with no prober. */
+  localStatus?(id: string): Promise<{ running: boolean; models: number } | undefined>;
   signIn(id: string, index: number, key?: string): Promise<{ state: PluginAuthView["state"]; authorizeUrl?: string }>;
   signOut(id: string, index: number): Promise<void>;
   /** Tells the app and the CLI each of a plugin's sign-ins as it stands now (a renewal signed it out). */
@@ -304,6 +310,9 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
         // key, and key registration is closed") is not a provider the person has; it counts only once a key is set for it.
         const kinds = activeCatalog().providers.find((p) => p.id === provider)?.authKinds ?? [];
         if (!kinds.includes("local-none")) continue;
+        // 2026-11-24: not a server the engine's prober asked and found silent (within its cache time). One not asked yet
+        // stays had for a named model, as before: it is never counted as added until it answers (`setup-state.ts`).
+        if (localServers()?.silent().has(provider) === true) continue;
         out.add(provider);
       }
       return out;
@@ -411,6 +420,19 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
       try { await deps.signedOut?.(covers); } catch (err) { deps.log?.(`[plugin-auth] after a sign-out (${errorClass(err)})`); }
       await announce(id, index);
     },
+
+    async localStatus(id) {
+      const servers = localServers();
+      if (servers === undefined) return undefined;
+      const models = (deps.registry.get(id)?.manifest as { contributes?: { models?: { provider?: unknown }[] } } | undefined)?.contributes?.models ?? [];
+      const catalog = activeCatalog();
+      const local = models.map((m) => m.provider).filter((p): p is string => typeof p === "string" && isLocalServerProvider(catalog, p));
+      if (local.length === 0) return undefined;
+      // The page opening is its explicit ask: asked again (at most once a second per server).
+      const answers = await servers.ask({ force: true });
+      const running = local.filter((p) => answers.has(p));
+      return { running: running.length > 0, models: running.reduce((n, p) => n + chatModels(answers.get(p)).length, 0) };
+    },
   };
 }
 
@@ -418,7 +440,10 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
 export function pluginAuthMethods(auth: PluginAuth, o: { openCard?: CardOpener; nameOf?: (id: string) => string | undefined; /** Whether the plugin is of the bundled tree, by its install record: only then does its name stand in the title. */ bundled?: (id: string) => boolean } & CardYesOutput = {}): Record<string, MethodHandler> {
   const M = PLUGINS_METHODS;
   return {
-    [M.pluginAuthList.name]: handler(M.pluginAuthList, async (p) => ({ auth: await auth.list(p.id) })),
+    [M.pluginAuthList.name]: handler(M.pluginAuthList, async (p) => {
+      const [list, local] = await Promise.all([auth.list(p.id), auth.localStatus?.(p.id).catch(() => undefined)]);
+      return { auth: list, ...(local !== undefined ? { local } : {}) };
+    }),
     [M.pluginAuthSignIn.name]: handler(M.pluginAuthSignIn, async (p, ctx) => {
       requireUser(ctx, "sign in");
       return auth.signIn(p.id, p.index, p.key);

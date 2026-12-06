@@ -6,12 +6,20 @@
 // written; the fence folds it (fold.ts).
 import { lstatSync, readlinkSync, realpathSync } from "node:fs";
 import { posix, win32 } from "node:path";
+import { liveMounts } from "./live-mounts";
+
+/** A live folder of another computer (lane MNM): the walks below stop BEFORE its point and never look at it or under it (even the point's own stat is served by the mount) (its files
+ *  are served by this engine, so a look from the engine's own thread waits on itself). The rest is kept as written. */
+const atLivePoint = (path: string, platform: NodeJS.Platform): boolean =>
+  liveMounts.points().length > 0 && liveMounts.isPoint(path, platform === "darwin" ? "macos" : platform === "win32" ? "windows" : "linux");
 
 const MAX_LINKS = 40;
 
 /** A path whose walk met more than `MAX_LINKS` links: the fence refuses it. */
 export class TooManyLinks extends Error {
-  constructor(path: string) { super(`more than ${MAX_LINKS} links on the way to ${path.slice(0, 200)}`); this.name = "TooManyLinks"; }
+  /** The links the walk met before it gave up (`linksOnTheWay` only), each by its own path: all of them are held under their own names. */
+  readonly hops: readonly string[];
+  constructor(path: string, hops: readonly string[] = []) { super(`more than ${MAX_LINKS} links on the way to ${path.slice(0, 200)}`); this.name = "TooManyLinks"; this.hops = hops; }
 }
 
 export function canonicalPath(input: string, platform: NodeJS.Platform = process.platform): string {
@@ -37,6 +45,7 @@ export function canonicalPath(input: string, platform: NodeJS.Platform = process
     }
     const next = p.join(at, c);
     if (!exists) { at = next; continue; }
+    if (atLivePoint(next, platform)) { at = next; exists = false; continue; }
     let st: ReturnType<typeof lstatSync> | undefined;
     try { st = lstatSync(next); } catch { st = undefined; }
     if (st === undefined) { exists = false; at = next; continue; }
@@ -85,10 +94,11 @@ export function linksOnTheWay(input: string, platform: NodeJS.Platform = process
     if (c === ".") continue;
     if (c === "..") { at = p.dirname(at); continue; }
     const next = p.join(at, c);
+    if (atLivePoint(next, platform)) break; // another computer's files: never looked at
     let st: ReturnType<typeof lstatSync> | undefined;
     try { st = lstatSync(next); } catch { break; } // the rest isn't there: no link on it
     if (!st.isSymbolicLink()) { at = next; continue; }
-    if (++links > MAX_LINKS) throw new TooManyLinks(input);
+    if (++links > MAX_LINKS) throw new TooManyLinks(input, out);
     out.push(next);
     let target: string;
     try { target = readlinkSync(next); } catch { break; }
@@ -101,4 +111,28 @@ export function linksOnTheWay(input: string, platform: NodeJS.Platform = process
     }
   }
   return out;
+}
+
+/** A path in the disk's own spelling WITHOUT following any link (lane WS8, a Windows acceptance run's refusal): on
+ *  Windows an 8.3 short name on the way (`C:\Users\RUNNER~1\…`, the runner's TEMP spelling) comes back long, as
+ *  `realpathSync.native` gives it, for the longest prefix that exists and holds no link or junction; the rest stays as
+ *  written. A link on the way stops it there, so a `.moss` that is a link into the MOSS home is still a `.moss`. Elsewhere,
+ *  and on anything that can't be read, the path as given. */
+export function diskSpelling(input: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform !== "win32") return input;
+  const root = win32.parse(input).root;
+  if (root === "" || /^[\\/]{2}/.test(root)) return input; // relative, a share or a device path: as given
+  const parts = input.slice(root.length).split(/[\\/]+/).filter((c) => c !== "");
+  let at = root, n = 0;
+  for (; n < parts.length; n++) {
+    const next = win32.join(at, parts[n]!);
+    if (atLivePoint(next, platform)) break;
+    let st: ReturnType<typeof lstatSync> | undefined;
+    try { st = lstatSync(next); } catch { st = undefined; }
+    if (st === undefined || st.isSymbolicLink()) break;
+    at = next;
+  }
+  let real = at;
+  try { real = realpathSync.native(at).replace(/^\\\\\?\\(?=[A-Za-z]:)/, ""); } catch { return input; }
+  return n === parts.length ? real : win32.join(real, ...parts.slice(n));
 }

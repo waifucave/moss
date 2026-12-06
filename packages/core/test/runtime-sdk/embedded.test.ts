@@ -21,6 +21,7 @@ import {
   EmbeddedRuntimeUnavailable,
   embeddedVersionCheck,
   embeddedWorkerEntry,
+  isCompiledDaemon,
   LINKED_EMBEDDED_VERSIONS,
   RUNTIME_WORKFLOW_WORKER_ARG,
   runsEmbedded,
@@ -28,6 +29,7 @@ import {
   runtimeWorkflowWorkerCommand,
 } from "../../src/runtime-sdk/embedded";
 import { SHUTDOWN_QUERY_GRACE_MS } from "../../src/runtime-sdk/create";
+import { defaultWorkerCommand } from "../../src/workflows/runtime";
 import { embeddedProbeHomeRefusal, runEmbeddedProbe } from "../../src/runtime-sdk/embedded-probe";
 import type { EmbeddedLifecycleEvent } from "../../src/runtime-sdk/embedded";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -74,6 +76,38 @@ describe("the topology", () => {
     const dev = embeddedWorkerEntry(false);
     expect(dev.startsWith("/")).toBe(true);
     expect(existsSync(dev)).toBe(true);
+  });
+
+  test("a compiled Windows engine (main under B:\\~BUN\\root) builds an embedded session's Worker from the compiled entry", () => {
+    const win = "B:\\~BUN\\root\\moss-core.exe";
+    expect(isCompiledDaemon(win)).toBe(true);
+    expect(embeddedWorkerEntry(isCompiledDaemon(win))).toBe(COMPILED_EMBEDDED_WORKER_ENTRY);
+  });
+
+  test("a compiled Windows engine hands its workflow workers this binary", () => {
+    const win = "B:\\~BUN\\root\\moss-core.exe";
+    const exe = "C:\\Users\\someone\\AppData\\Local\\Programs\\MOSS Code\\resources\\daemon\\moss-core.exe";
+    expect(runtimeWorkflowWorkerCommand(isCompiledDaemon(win), exe)).toEqual({ file: exe, args: [RUNTIME_WORKFLOW_WORKER_ARG, "--bridge"] });
+    expect(defaultWorkerCommand(win)).toEqual({ file: process.execPath, args: ["__workflow-worker"] });
+  });
+
+  test("a compiled Mac or Linux engine: as before", () => {
+    for (const main of ["/$bunfs/root/moss-core", "/$bunfs/root/main.ts"]) {
+      expect(isCompiledDaemon(main)).toBe(true);
+      expect(embeddedWorkerEntry(isCompiledDaemon(main))).toBe(COMPILED_EMBEDDED_WORKER_ENTRY);
+      expect(defaultWorkerCommand(main)).toEqual({ file: process.execPath, args: ["__workflow-worker"] });
+    }
+  });
+
+  test("from source: the source entry", () => {
+    for (const main of ["/Users/someone/moss/packages/cli/src/main.ts", "C:\\Users\\someone\\moss\\packages\\cli\\src\\main.ts", "D:\\a\\moss\\moss\\packages\\cli\\src\\main.ts"]) {
+      expect(isCompiledDaemon(main)).toBe(false);
+      expect(embeddedWorkerEntry(isCompiledDaemon(main))).not.toBe(COMPILED_EMBEDDED_WORKER_ENTRY);
+      const w = defaultWorkerCommand(main);
+      expect(w.args.length).toBe(2);
+      expect(w.args[1]).toBe("__workflow-worker");
+      expect(existsSync(w.args[0]!)).toBe(true);
+    }
   });
 
   test("the workflow worker command never names `__workflow-worker` (moss-core routes that token to its OWN worker)", () => {
@@ -328,6 +362,21 @@ describe("WS-24: process groups a Worker leaves behind are killed when it closes
     await Bun.sleep(0);
     expect(kills).toEqual([]);
     expect(logged.filter((l) => l.includes("process group"))).toEqual([]);
+  });
+
+  test("lane XC: a session's per-command sandbox reaches its Worker (sandboxFor and its end hook); a session without one passes none", async () => {
+    const seen: Record<string, unknown>[] = [];
+    const worker = fakeWorker(() => []);
+    const host = createEmbeddedSessionHost({ spawnWorker: (o) => (seen.push(o as unknown as Record<string, unknown>), worker.proc) });
+    const sandboxFor = async () => ({ enabled: true });
+    const sandboxForEnded = () => {};
+    host.spawn(spawnOptions("with-per-command"), { sandboxFor, sandboxForEnded });
+    host.spawn(spawnOptions("without"));
+    expect(seen[0]!.sandboxFor).toBe(sandboxFor);
+    expect(seen[0]!.sandboxForEnded).toBe(sandboxForEnded);
+    expect("sandboxFor" in seen[1]!).toBe(false);
+    worker.close();
+    await worker.proc.exited;
   });
 
   test("every reported group is attempted, even when one is already gone", async () => {

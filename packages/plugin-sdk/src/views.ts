@@ -129,6 +129,10 @@ export type DeviceView = {
     since?: number;
     features?: string[];
   };
+  keys?: {
+    program: "moss" | "code" | "host";
+    words: string[];
+  }[];
   isThis: boolean;
   isMain: boolean;
   addedAt: number;
@@ -170,6 +174,7 @@ export type PluginSummary = {
   children: string[];
   labels?: string[];
   dev: boolean;
+  partlyRemoved?: true;
   parts?: {
     app: {
       enabled: boolean;
@@ -205,6 +210,7 @@ export type PluginDetail = {
   children: string[];
   labels?: string[];
   dev: boolean;
+  partlyRemoved?: true;
   parts?: {
     app: {
       enabled: boolean;
@@ -306,6 +312,7 @@ export type FileStat = {
   size: number;
   modifiedAt: number;
   executable: boolean;
+  id?: string;
 };
 
 export type UiPluginView = {

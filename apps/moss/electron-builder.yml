@@ -40,9 +40,16 @@ extraResources:
       - moss-core.exe
       - moss-link
       - moss-link.exe
+      - moss-conpty.exe
+      - srt-win.exe
       - moss-plugin-bun
       - moss-plugin-bun.exe
       - moss-process-holder
+      - moss-mount
+      # Windows: the cross-computer mount helper, and WinFsp's own installer, unmodified (sandbox setup installs it;
+      # scripts/release/winfsp-msi.ts).
+      - moss-mount.exe
+      - winfsp-2.2.26323.msi
   - from: ../desktop/out/plugins
     to: plugins
     filter:
@@ -109,6 +116,17 @@ linux:
 # app, in /opt/moss/resources/host/) in its own folder.
 deb:
   packageName: moss
+  # What the packages do to bubblewrap's AppArmor policy (packaging/linux/after-install.sh), said in the package's own description.
+  description: &bwrap-note |
+    On Ubuntu 24.04, MOSS installs an AppArmor profile, /etc/apparmor.d/moss-bwrap, that lets bubblewrap (/usr/bin/bwrap) create
+    the user namespaces MOSS's sandbox for bots needs, in the same restricted form Ubuntu itself ships from 25.04: bubblewrap may
+    set up the namespace, and what runs inside it gets no capabilities. It changes how bubblewrap works for every program on this
+    computer, and it is removed when the last MOSS package is removed. It is not installed where another profile for bubblewrap
+    already exists.
+  # dpkg runs the postinst again, as `triggered`, whenever a file lands in /etc/apparmor.d: it removes our profile when another one
+  # for bubblewrap appears (a release upgrade brings Ubuntu's own), so two never attach to one path.
+  fpm:
+    - --deb-interest-noawait=/etc/apparmor.d
   artifactName: moss_${version}_${arch}.${ext}
   desktop:
     entry:
@@ -137,6 +155,7 @@ deb:
     - gnome-keyring
 rpm:
   packageName: moss
+  description: *bwrap-note
   # Both apps ship the same Electron and engine binaries, so their build-id links (/usr/lib/.build-id/..) would collide when
   # both rpms are installed; no links, no conflict.
   fpm:

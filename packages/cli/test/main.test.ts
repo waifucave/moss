@@ -133,16 +133,16 @@ describe("moss --version — printed line and exit code (handoff Task 2)", () =>
   const cliDir = join(import.meta.dir, "..");
   const home = mkdtempSync(join(tmpdir(), "moss-version-flag-"));
 
-  const runMain = async (...args: string[]): Promise<{ stdout: string; exitCode: number }> => {
+  const runMain = async (...args: string[]): Promise<{ stdout: string; stderr: string; exitCode: number }> => {
     const proc = Bun.spawn(["bun", "src/main.ts", ...args], {
       cwd: cliDir,
       env: { ...process.env, MOSS_HOME: home },
       stdout: "pipe",
       stderr: "pipe",
     });
-    const stdout = await new Response(proc.stdout).text();
+    const [stdout, stderr] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
     const exitCode = await proc.exited;
-    return { stdout, exitCode };
+    return { stdout, stderr, exitCode };
   };
 
   test("`--version` and `-v` print exactly `moss <CORE_VERSION>` + newline, exit 0", async () => {
@@ -152,6 +152,17 @@ describe("moss --version — printed line and exit code (handoff Task 2)", () =>
       expect(exitCode).toBe(0);
     }
   }, 30_000);
+
+  // A program started with a first argument that names no command (the compiled binary given a source file's path by mistake printed its help
+  // and exited 0, so a fenced command that never ran read as success): the usage goes to stderr and the exit is 2. Bare `moss` and `help` still succeed.
+  test("an unknown first argument exits 2 with the usage on stderr and nothing on stdout; `help` and bare `moss` exit 0", async () => {
+    const bogus = await runMain("/$bunfs/root/linux-sandbox-shim.ts", "/usr/bin/bwrap");
+    expect(bogus.exitCode).toBe(2);
+    expect(bogus.stdout).toBe("");
+    expect(bogus.stderr).toContain("unknown command");
+    expect(bogus.stderr).toContain(`moss ${CORE_VERSION} — commands:`);
+    for (const ok of [["help"], ["--help"], []]) expect([ok, (await runMain(...ok)).exitCode]).toEqual([ok, 0]);
+  }, 60_000);
 
   test("the usage header carries CORE_VERSION — the Phase 1b-ii-d fossil is gone", async () => {
     const { stdout } = await runMain(); // bare, non-TTY → fallthrough → usage (Finding 4 table above)

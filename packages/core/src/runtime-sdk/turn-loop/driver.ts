@@ -33,12 +33,21 @@
 //   main-loop request's whole prompt, cache included (lane D's ask).
 // * **Records** are the inherited session events, projected from the runtime's frames by the core's projector: tool
 //   calls and results, the reply, thinking and the streaming deltas (which the host never logs).
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { runtimeStderrSink } from "./runtime-stderr";
+import { constants as fsConstants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, unlinkSync } from "node:fs";
+import { open, unlink, type FileHandle } from "node:fs/promises";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { reservedMcpServerNames } from "../../capabilities/names";
 import { query as sdkQuery, requireBrand, type CanUseTool, type HookCallbackMatcher, type McpServerConfig, type Options, type Query, type SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
-import type { Caller, Os, TurnOrigin } from "@waifucave/moss-protocol";
+import type { NetworkLease, SessionNetworkFacts } from "../../fence/session-network";
+import type { EmbeddedPerCommand } from "../embedded";
+import type { Caller, Level, Os, TurnOrigin } from "@waifucave/moss-protocol";
+import { remoteReadsFolder, withOwnRemoteReads } from "../../fence/sandbox-settings";
+import { HOME_HELD_LINE, touchesScratchHome, type SessionMounts } from "../../mount/manager";
+import type { MountWrites } from "../../mount/writes";
+import { namedPaths } from "../../mount/grant-folders";
+import { strictestLevel } from "../../contracts/approval-broker";
 import type { Unsubscribe } from "../../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../../contracts/session-host";
 import type { BotSessionContext } from "../../bots/service";
@@ -54,7 +63,7 @@ import { modelProviderKey } from "../model-plugins";
 import { mossSessions } from "../sessions";
 import { NO_HOOKS, turnOutcomeOf, type HookSession, type TurnHooks } from "./hooks";
 import { harnessPrompt, mcpChangesSince, mcpFingerprint, type PromptComputer, type PromptMcpServer } from "./prompt";
-import { coreToolsServer, routedMcpServer, type BotMcpServer, type CallIds, type CoreToolDef, type McpRunner } from "./servers";
+import { coreToolsServer, routedMcpServer, type BotMcpServer, type CoreToolDef, type McpRunner } from "./servers";
 import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "./input";
 import { botPageCalls, type PageCallDoors } from "./page-calls";
 import { embeddedSessionOptions, fillProvider } from "./embedded-session";
@@ -62,10 +71,16 @@ import { mergedHooks } from "./hook-merge";
 import { NAMESPACE_RE } from "@waifucave/moss-plugin-sdk";
 import { GLOSSARY_TOOL_NAME, glossaryTool, type GlossaryDeps } from "./glossary";
 import { partsServe } from "./only-backends";
-import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf } from "../../approvals/bot-check";
+import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, windowsFileToolInput } from "../../approvals/bot-check";
 import { BOT_KEY_PATHS, RUNTIME_STATE_STORES, RUNTIME_STATE_SUFFIXES, fenceSearchOutput, fileToolFenceRefusal, type FileFence } from "./file-fence";
 import { secretReadPlaces, type Fence } from "../../contracts/fence";
 import { runtimeDenyForms } from "../../fence/runtime-deny-forms";
+import { personReadDenied, personReadFileRefusal, type PersonReadRules } from "../../fence/person-reads";
+import { noNetworkHint } from "./network-hint";
+import { TreeRouter, bashFailed, elsewhereHint, treeBashFailed, type TreeRoute, type TreeRouteDeps } from "../../tree/route";
+import type { TreeToolResult, TreeTools } from "../../tree/tools";
+import { mintHereJudge, type HereJudge, type HereJudgeOp } from "../../tree/here-judge";
+import type { ShellGrantWatch } from "../../approvals/shell-grant-watch";
 
 /** The runtime's built-in tools a bot's session is offered (spec §6.7). The runtime's own `SendMessage`, `ListAgents`,
  *  `TaskStop` and `Agent` are not: the core's take those names. Nor are `Skill` and `ToolSearch` (retired for
@@ -175,10 +190,97 @@ export function withBotKeyReads(sandbox: SandboxSettingsConfig, fence: Pick<File
 
 /** The daemon's fence for a bot's own Read, Glob and Grep: lane C's fence as the session meets it (`forCaller`), so
  *  inside the MOSS home only its own folders are readable (`fileToolFenceRefusal`). */
+/** Lane XC: what another computer's tree call gave back, as the model reads a tool's result: the runtime's own shapes
+ *  where there is one (Bash's output, Glob's paths one per line, Grep's `path:line:text`), the reason for an error. */
+/** The agent runtime's own line (0.0.89 and later, Linux) for the write roots its walk couldn't finish this command. */
+const RUNTIME_DROPPED = /\[sandbox\] not writable this run, too large to check for protected paths[^\n]*?\):\s*([^\n]+)/;
+
+/** A Bash result the runtime marked with the roots it dropped this command (on a big home, the largest folders): the
+ *  same in plain words after it (the owner's ruling, 2026-11-27: the bot is told), so the bot knows to use Write or Edit
+ *  there rather than retry. Undefined when the result has no such line. */
+export function droppedRootsNote(response: unknown): unknown {
+  const text = typeof response === "string" ? response : response !== null && typeof response === "object" ? String((response as Record<string, unknown>).stderr ?? "") : "";
+  const m = RUNTIME_DROPPED.exec(text);
+  if (m === null) return undefined;
+  const roots = m[1]!.split(",").map((s) => s.trim()).filter((s) => s !== "").slice(0, 20);
+  const shown = roots.map((r) => r.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 200)).join(", ");
+  const note = `[MOSS] This computer's sandbox couldn't finish checking ${shown}${roots.length === 20 ? " (and more)" : ""} in time, so shell commands can't write there this time; Write and Edit still can.`;
+  if (typeof response === "string") return `${response}\n${note}`;
+  const r = response as Record<string, unknown>;
+  return { ...r, stderr: `${String(r.stderr ?? "").replace(/\n+$/, "")}\n${note}` };
+}
+
+/** The write roots the runtime left out of one command's sandbox and ran the command anyway (agent runtime 0.0.106's
+ *  `RunCommandResult.writeRootsLeftOut`, in Bash's note: `[sandbox: left out of this command's writable folders (read-only
+ *  to it): <path> (<why>), ...]`). The host gets only the tool's text, so the note is what is read. */
+const RUNTIME_LEFT_OUT = /\[sandbox: left out of this command's writable folders \(read-only to it\): ([^\n]+)\]/;
+const LEFT_OUT_REASONS: Record<string, "missing" | "appeared" | "not-a-folder"> = {
+  "not there, and it could not be made": "missing",
+  "it appeared from elsewhere while the sandbox was drawn": "appeared",
+  "not a folder": "not-a-folder",
+};
+
+/** The roots a Bash result says were left out of its command's sandbox, with the runtime's reason; none when it says nothing. */
+export function writeRootsLeftOut(response: unknown): { path: string; reason: "missing" | "appeared" | "not-a-folder" }[] {
+  const text = typeof response === "string" ? response : response !== null && typeof response === "object" ? [(response as Record<string, unknown>).stdout, (response as Record<string, unknown>).stderr].map((x) => (typeof x === "string" ? x : "")).join("\n") : "";
+  const m = RUNTIME_LEFT_OUT.exec(text);
+  if (m === null) return [];
+  const out: { path: string; reason: "missing" | "appeared" | "not-a-folder" }[] = [];
+  for (const item of m[1]!.matchAll(/(.+?) \((not there, and it could not be made|it appeared from elsewhere while the sandbox was drawn|not a folder)\)(?:, |$)/g)) {
+    out.push({ path: item[1]!.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 300), reason: LEFT_OUT_REASONS[item[2]!]! });
+    if (out.length === 20) break;
+  }
+  return out;
+}
+
+/** The write roots Bash's note says `allowWriteWithin` did not re-open (`[sandbox: allowWriteWithin did not re-open: <path> (<why>), …; they stay read-only]`): a root
+ *  under a write deny of the runtime's own (its home floor) that stays read-only to the command, which still ran. The list as the note gives it, cleaned and capped; empty when the result has no such note. */
+export function writeRootsNotReopened(response: unknown): string {
+  const text = typeof response === "string" ? response : response !== null && typeof response === "object" ? [(response as Record<string, unknown>).stdout, (response as Record<string, unknown>).stderr].map((x) => (typeof x === "string" ? x : "")).join("\n") : "";
+  const m = /\[sandbox: allowWriteWithin did not re-open: ([^\n]+?); they stay read-only\]/.exec(text);
+  return m === null ? "" : m[1]!.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 600);
+}
+
+/** The write roots Bash's note says a write deny keeps read-only to the command (agent runtime 0.0.107, `RunCommandResult.writeRootsReadOnly`:
+ *  `[sandbox: named writable but read-only to this command (a write deny covers it): <path> (<why>), …]`). The list as the note gives it, cleaned and capped; empty when the result has no such note. */
+export function writeRootsReadOnly(response: unknown): string {
+  const text = typeof response === "string" ? response : response !== null && typeof response === "object" ? [(response as Record<string, unknown>).stdout, (response as Record<string, unknown>).stderr].map((x) => (typeof x === "string" ? x : "")).join("\n") : "";
+  const m = /\[sandbox: named writable but read-only to this command \(a write deny covers it\): ([^\n]+)\]/.exec(text);
+  return m === null ? "" : m[1]!.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?").slice(0, 600);
+}
+
+export function treeResultText(tool: string, output: unknown): string {
+  if (typeof output === "string") return output;
+  if (output === null || typeof output !== "object") return String(output ?? "");
+  const o = output as Record<string, unknown>;
+  // The holder's own word on what the command's folder got (lane XC step 3b: why it ran without access to it).
+  const note = typeof o.note === "string" && o.note !== "" ? `(${o.note})` : "";
+  if (typeof o.error === "string" && (typeof o.message === "string" || Object.keys(o).length <= 2)) {
+    return `Error: ${o.error}${typeof o.message === "string" ? `: ${o.message}` : ""}${note === "" ? "" : `\n${note}`}`;
+  }
+  if (tool === "Bash") {
+    const out = [o.stdout, o.stderr].map((s) => (typeof s === "string" ? s.replace(/\n+$/, "") : "")).filter((s) => s !== "").join("\n");
+    const notes = [o.timedOut === true ? "(timed out)" : "", o.aborted === true ? "(stopped)" : "", typeof o.code === "number" && o.code !== 0 ? `Exit code ${o.code}` : "", note].filter((s) => s !== "");
+    return [out, ...notes].filter((s) => s !== "").join("\n");
+  }
+  if (tool === "Glob" && Array.isArray(o.paths)) {
+    const paths = o.paths.filter((p): p is string => typeof p === "string");
+    return paths.length === 0 ? "No files found" : `${paths.join("\n")}${o.truncated === true ? "\n(more files: narrow the pattern)" : ""}`;
+  }
+  if (tool === "Grep" && Array.isArray(o.matches)) {
+    const lines = o.matches.map((m) => (m !== null && typeof m === "object" ? `${String((m as { path?: unknown }).path)}:${String((m as { line?: unknown }).line)}:${String((m as { text?: unknown }).text)}` : "")).filter((l) => l !== "");
+    return lines.length === 0 ? "No matches found" : `${lines.join("\n")}${o.truncated === true ? "\n(more matches: narrow the search)" : ""}`;
+  }
+  return JSON.stringify(output);
+}
+
 export function botFileFence(fence: Pick<Fence, "forCaller">, home: string, os?: Os, userHome?: string): (ctx: BotSessionContext) => FileFence {
   return (ctx) => {
     const own = fence.forCaller(ctx.caller);
-    return { check: (op) => own.check(op), home, ...(os === undefined ? {} : { os }), ...(userHome === undefined ? {} : { userHome }) };
+    // The roots the session was granted (its policy's writes, a person's grants among them): on Windows a share is read
+    // only inside one of these (`windowsPathRefused`, lane WS8).
+    const roots = () => { try { return own.policy().allowWrite; } catch { return []; } };
+    return { check: (op) => own.check(op), home, roots, ...(os === undefined ? {} : { os }), ...(userHome === undefined ? {} : { userHome }) };
   };
 }
 
@@ -186,10 +288,32 @@ export interface BotDriverDeps {
   /** The MOSS home: this driver's state; the runtime's own home (`MOSS_HOME`) and its transcripts are its store home under it (`storeHomeFor`). */
   home: string;
   profile?: string;
-  /** The embedded runtime's spawn hook (`createEmbeddedSessionHost().spawn`). */
-  spawn: SpawnClaudeCodeProcess;
+  /** The embedded runtime's spawn hook (`createEmbeddedSessionHost().spawn`), with the session's per-command sandbox
+   *  when it has one. */
+  spawn: (options: Parameters<SpawnClaudeCodeProcess>[0], perCommand?: EmbeddedPerCommand) => ReturnType<SpawnClaudeCodeProcess>;
+  /** Lane XC: the per-command sandbox of a bot's own session's shell (`mount/command-sandbox.ts`), or undefined when
+   *  this computer hands no command a mount (macOS until the runtime can re-open a write inside a plain deny; any OS
+   *  with no per-command mount support). `base` is the session's settings as its runtime has them; the answer is drawn
+   *  after this call's PreToolUse (`mounts.before`). */
+  commandSandbox?: (session: { id: string; scratch: string; bot?: string; stop?: () => void }, base: () => SandboxSettingsConfig, network?: SessionNetworkFacts) => {
+    sandboxFor: NonNullable<EmbeddedPerCommand["sandboxFor"]>;
+    /** The runtime's `sandboxForEnded`: once per answer, with that very answer, when its spawn is over. */
+    ended?: (settings: object) => void;
+    end(reason: string): void;
+  } | undefined;
+  /** Linux: the session's ONE private network namespace for its commands' loopback (`fence/session-network.ts`, the owner's decision of
+   *  2 December 2026): a command's server is reached by the next command of the session. Its launcher goes into the runtime's sandbox
+   *  for every session this driver runs (a bot's conversation and its side threads). Undefined (no bubblewrap or `nsenter`, another
+   *  system, an older runtime): each command keeps a network namespace of its own, as before. */
+  localNetwork?: { open(session: string, owner?: unknown): Promise<{ readonly launcher: unknown; readonly identities?: SessionNetworkFacts["identities"] } | undefined>; close(session: string, owner?: unknown): void };
   /** macOS: the process holder (`EmbeddedSessionDeps.processHolder`); default, the one beside the daemon. */
   processHolder?: string;
+  /** The read rules the person wrote (`fence/person-reads.ts`), as they bind this session now: read at each turn's
+   *  start, like the sandbox. They reach the runtime as the person's own (its managed tier), so a rule of theirs is
+   *  never one MOSS can re-open, and a change reopens the runtime. A reader that throws fails the turn; `livePersonReads` never does: a settings file that
+   *  can't be read keeps the last good rules, and with none says so (`PersonReadRules.unreadable`: the person is told and
+   *  the prompt says the rules are not followed), never "no rules" in silence. */
+  readRules?(): PersonReadRules | undefined;
   /** Test seam: the agent SDK's `query`. */
   query?: typeof sdkQuery;
   /** The drop (the owner's ask on 14c): the plugins folder, and who made a new folder there. A bot's own session's shell
@@ -218,7 +342,7 @@ export interface BotDriverDeps {
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
   /** `settled`: waits (briefly) for the first listing of a server just installed or enabled, so the turn that starts
    *  right after sees its tools (`PluginMcp.settled`). */
-  mcp?: { servers(ctx: BotSessionContext): readonly BotMcpServer[]; runner: McpRunner; settled?(): Promise<void>;
+  mcp?: { servers(ctx: BotSessionContext): readonly BotMcpServer[]; runner: McpRunner; settled?(signal?: AbortSignal): Promise<void>;
     /** MCP Apps: every tool of a server with the page it names (even an app-only one), and `resources/read` of a page on the
      *  connection that serves the tool (`PluginMcp.uiTools`, `readUi`). */
     ui?: { tools(server: string, tool: string): { name: string; ui?: { resourceUri?: string; visibility: readonly ("model" | "app")[] } }[]; read(server: string, tool: string, uri: string, as: Caller, o?: { signal?: AbortSignal }): Promise<UiResourceContent[]> } };
@@ -232,6 +356,30 @@ export interface BotDriverDeps {
   holds?: { releaseSession(session: string): Promise<number> | number };
   /** Lane J's terminals (`ComputerNode.terminals`): the session's close at its end. */
   terminals?: { closeSession(session: string): Promise<number> | number };
+  /** The other computers' live folders in the session's shell (lane XC's engine slice 1, `mount/manager.ts`): made
+   *  before each Bash command that runs here, the once-told line for a computer whose folder can't be had added to its
+   *  result, and let go when the session stops. Without it no live folder, as before. */
+  mounts?: SessionMounts;
+  /** Writes through those live folders (lane XC's slice 3, `mount/writes.ts`): grants asked before a command that runs
+   *  here, let go after it with the note on refused changes. Off until the runtime's per-command callback exists. */
+  mountWrites?: Pick<MountWrites, "before" | "after" | "dropSession">;
+  /** The folder tree (lane XC, `tree/route.ts`): a call on a tree path this computer holds runs on its real path; one
+   *  on another computer's goes there. Without it every call is the runtime's own, as before. */
+  tree?: TreeRouteDeps & {
+    /** The node's tree tools (`ComputerNode.tools`): a call on another computer's path runs there, fenced and judged
+     *  by that computer. Without them such a call is refused with the reason. */
+    tools?: TreeHandOffTools;
+    /** This computer's own floor for a call on another computer, before it goes there: why it is refused (a file tool's
+     *  write to a place that runs later, by name: `runLaterByName`), or undefined. */
+    remoteFloor?: (tool: string, input: unknown, cwd?: string) => string | undefined;
+    /** A plugin's ask for a call on another computer: this computer's card (its broker), naming the plugin, its reason
+     *  (quoted, clamped) and where the call runs. True: the person said yes. */
+    askHere?: (q: { ctx: BotSessionContext; tool: string; input: unknown; computer: string; reason: string; plugin?: string; origin: TurnOrigin | undefined; signal: AbortSignal }) => Promise<boolean>;
+    /** This computer's own bot check for what a call through the tree reads or writes on THIS computer's disk (a cp or
+     *  mv with one end here): the session's file tools' judgement of each path (approvals/bot-check.ts
+     *  `botPathsJudge`). Without it, nothing of such a call touches this disk (the holder refuses an unjudged session). */
+    judgeHere?: (ctx: BotSessionContext, origin: () => TurnOrigin | undefined, signal?: AbortSignal) => (op: HereJudgeOp) => Promise<void>;
+  };
   /** The plugin registry, for `Glossary`'s skills, agent definitions, plugins and points. */
   registry?: GlossaryDeps["registry"];
   /** The plugins' hooks (`pluginHooks`); none without it. */
@@ -247,6 +395,10 @@ export interface BotDriverDeps {
    *  out. Given, it must answer: undefined or a throw fails the turn, never "floor only". Whatever it says, a bot's
    *  commands run sandboxed (`BOT_SANDBOX`). */
   sandbox?(ctx: BotSessionContext): SandboxSettingsConfig | undefined;
+  /** The folders a bot's shell was given with no card at fully automatic (`approvals/shell-grant-watch.ts`): told when the sandbox
+   *  is drawn and when a turn ends, and asked before each shell command whether one of them stopped counting (the level went
+   *  down mid-turn): that command doesn't run, and the runtime's turn ends so the next one opens under the narrower sandbox. */
+  shellGrants?: ShellGrantWatch;
   /** The fence for the session's own Read, Glob and Grep (`fileToolFenceRefusal`): the MOSS home's default-deny, as
    *  its Bash meets it in `sandbox`. None without it. */
   fileFence?(ctx: BotSessionContext): FileFence | undefined;
@@ -286,8 +438,15 @@ interface RunningTurn {
   ended: boolean;
 }
 
+/** One runtime's lifetime as its hooks see it: `closing` from the moment its close begins, never cleared: "reopen" when
+ *  a new runtime takes over the same session, "end" when the session stops or its runtime is let go. */
+export interface IncarnationLife {
+  closing: false | "reopen" | "end";
+}
+
 interface Incarnation {
   query: Query;
+  life: IncarnationLife;
   /** What this incarnation's plugin tool results showed, waiting for their `tool_result` (`ToolDisplays`). */
   displays: ToolDisplays;
   /** The pages their calls named, waiting for the same (`ToolApps`). */
@@ -340,6 +499,36 @@ type WakeContext = BotSessionContext & { wake?(w: TaskWake): unknown };
 
 /** How long the tool hook may run (seconds): a call the pause holds waits inside it (`TOOL_HOLD_MS`). */
 const TOOL_HOOK_TIMEOUT_S = 3600;
+/** The test-build define (scripts/build-daemon.ts): `false` in a release build, a label in a test build, undeclared from
+ *  source. */
+declare const __MOSS_TEST_BUILD__: string | false | undefined;
+/** The longest answer the hand-off gives (agent SDK 0.0.87's `toolOutputReplacement` bound). */
+const TREE_ANSWER_MAX = 100_000;
+/** The most calls marked for the hand-off at once (lane XC): far above a turn's concurrent calls. */
+const REMOTE_MARKS_MAX = 256;
+/** The largest picture or PDF a Read brings from another computer: the largest source the runtime's own Read still
+ *  shrinks to what a model takes (agent runtime tools/read.ts and image-prep, `IMAGE_MAX_INPUT_BYTES`, 64 MiB; past it the
+ *  runtime refuses the picture anyway). */
+export const REMOTE_READ_MAX = 64 * 1024 * 1024;
+
+/** A Read's copy of another computer's file, on the call's mark: the rewritten input it was made for, once. */
+interface RemoteCopy { path: string; original: string; input: string; used?: true }
+
+/** The tree tools the hand-off uses. */
+type TreeHandOffTools = Pick<TreeTools, "run"> & Partial<Pick<TreeTools, "fetchShownLocally">>;
+
+/** A value as JSON with its object keys sorted: the same input however its keys are ordered. */
+function canonicalJson(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) => (x !== null && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x));
+}
+
+/** A Read result's text with the copy's path (and its real path) said as the file the model asked for. */
+function withOriginalPath(response: unknown, copy: { path: string; original: string }): unknown {
+  if (typeof response !== "string") return response;
+  let real = copy.path;
+  try { real = realpathSync(dirname(copy.path)) + copy.path.slice(dirname(copy.path).length); } catch { /* removed already */ }
+  return [copy.path, real].reduce((t, p) => t.split(p).join(copy.original), response);
+}
 /** How long a tool call waits for the pause to lift before it's refused, saying why (a minute inside the hook's hour). */
 const TOOL_HOLD_MS = (TOOL_HOOK_TIMEOUT_S - 60) * 1000;
 
@@ -437,6 +626,182 @@ export class BotSessionDriver implements SessionDriver {
   readonly canFold = true;
   readonly #ctx: BotSessionContext;
   readonly #fileFence: FileFence | undefined;
+  /** The session's tree router (lane XC), with Bash's folder on another computer. */
+  readonly #router: TreeRouter | undefined;
+  /** Calls `#preTool` found on another computer's path, by call id: `#treeHandOff` answers them; their results are the
+   *  holder's, fenced there, so `#postTool` leaves them unfiltered. */
+  /** The session's Bash line (agent SDK 0.0.93): each Bash call's turn, by call id, in the order their hooks started
+   *  (call order); a call waits for every earlier one's turn to end before it is routed (`#bashTurn`). */
+  readonly #bashTurns = new Map<string, () => void>();
+  /** The Bash calls of this turn that have taken a place in the line (cleared at the turn's end). */
+  readonly #bashTurned = new Set<string>();
+  #bashTail: Promise<void> = Promise.resolve();
+
+  /** A Bash call's place in the line, taken at once (no await before it): resolves when every earlier Bash call's turn
+   *  has ended. Any other call, or a session with no folder tree, waits for nothing. The turn ends at
+   *  `#bashTurnDone`: when the call is routed here, refused, handed off, stopped (its hook's signal), or ends. */
+  #bashTurn(name: string, callId: string, signal: AbortSignal): Promise<void> {
+    if (name !== "Bash" || this.#router === undefined || callId === "" || this.#bashTurns.has(callId)) return Promise.resolve();
+    // The runtime's second pass of a call whose first pass already had its turn (a policy changed in between): its
+    // place was where the call is, so it isn't queued again behind later calls; a marked call's kept answer comes back.
+    if (this.#bashTurned.has(callId)) return Promise.resolve();
+    this.#bashTurned.add(callId);
+    const before = this.#bashTail;
+    let done!: () => void;
+    const mine = new Promise<void>((r) => { done = r; });
+    this.#bashTail = before.then(() => mine);
+    this.#bashTurns.set(callId, done);
+    // A call the round drops (its prefetched hook aborted) gives its place up at once.
+    if (signal.aborted) this.#bashTurnDone(callId);
+    else signal.addEventListener("abort", () => this.#bashTurnDone(callId), { once: true });
+    return before;
+  }
+
+  /** A Bash call's turn in the line ends (idempotent; any other id is nothing). */
+  #bashTurnDone(callId: string): void {
+    const done = this.#bashTurns.get(callId);
+    if (done === undefined) return;
+    this.#bashTurns.delete(callId);
+    done();
+  }
+
+  /** Every turn still in the line ends (the runtime's turn is over: no call of it is still to come). */
+  #bashLineClear(): void {
+    for (const id of [...this.#bashTurns.keys()]) this.#bashTurnDone(id);
+    this.#bashTurned.clear();
+  }
+
+  /** Bash calls run outside the sandbox that name a live folder's path, by call id: the computers (lane XC). */
+  readonly #outsideNamed = new Map<string, string[]>();
+  /** The `home/` line was said in this session (lane XC: once). */
+  #homeHeldTold = false;
+  readonly #remoteCalls = new Map<string, { ask?: string; askBy?: string; answered?: true; result?: Record<string, unknown>; copy?: RemoteCopy }>();
+  /** The copies `#copyForRead` made, by call id, until the call ends (its PostToolUse or PostToolUseFailure), the
+   *  turn ends, or the session does: never left behind, whatever ends first. */
+  readonly #copies = new Map<string, { path: string; original: string }>();
+
+  /** This session's folder of copies (`remoteReadsFolder`): `<MOSS home>/remote-reads/<session>`, outside `run/`, which
+   *  no bot command or file tool of any session writes (`remote-reads/` is write-denied whole at every level) and only
+   *  this session reads (`withOwnRemoteReads`, `#hostSandbox`). */
+  #remoteReadsDir(): string {
+    return remoteReadsFolder(this.#d.home, this.#ctx.sessionId, this.#hostOs());
+  }
+
+  #hostOs(): Os {
+    return this.#fileFence?.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
+  }
+
+  /** A picture or a PDF on another computer, fetched into a fresh copy here: in the session's folder of copies
+   *  (`#remoteReadsDir`, made and checked by `ownedFolderChain`), named by the engine alone (a random name and the
+   *  file's extension), created exclusively and never through a link, mode 0600. Undefined when the Read isn't of such
+   *  a file. A fetch that fails or is cancelled removes what it had written. */
+  async #copyForRead(fetch: NonNullable<TreeHandOffTools["fetchShownLocally"]>, input: unknown, ctx: Parameters<TreeTools["run"]>[2], callId: string): Promise<{ path: string; original: string } | undefined> {
+    const dir = this.#remoteReadsDir();
+    let file: { path: string; fh: FileHandle } | undefined;
+    try {
+      const got = await fetch(input, ctx, REMOTE_READ_MAX, {
+        begin: async (ext) => {
+          // Every part from the MOSS home down a real folder of this user's, made 0700 one level at a time; anything
+          // else (a link, a file, another owner) refuses the fetch.
+          ownedFolderChain(this.#d.home, dir);
+          const path = join(dir, `${crypto.randomUUID()}${ext}`);
+          file = { path, fh: await open(path, EXCLUSIVE_NEW_FILE, 0o600) };
+          this.#copies.set(callId, { path, original: "" });
+        },
+        part: async (bytes) => { await file!.fh.write(bytes); },
+      });
+      if (got === undefined) return undefined;
+      await file!.fh.close();
+      this.#copies.set(callId, { path: file!.path, original: got.path });
+      return { path: file!.path, original: got.path };
+    } catch (e) {
+      if (file !== undefined) {
+        await file.fh.close().catch(() => {});
+        await this.#dropCopy(callId);
+      }
+      throw e;
+    }
+  }
+
+  /** Whether to say, once per session, why the scratch folder's `home/` refused this call (it is held: only MOSS
+   *  makes entries there). */
+  #homeHeldOnce(tool: string, input: unknown): boolean {
+    if (this.#homeHeldTold || this.#d.mounts === undefined || !this.#d.mounts.homeHeld() || !touchesScratchHome(tool, input, this.#ctx.paths.scratch, this.#d.mounts.folders(this.#ctx.sessionId))) return false;
+    this.#homeHeldTold = true;
+    return true;
+  }
+
+  /** The line for a command that ran outside the sandbox and named a live folder's path (once, then forgotten). */
+  #outsideNote(callId: string): string | undefined {
+    const computers = this.#outsideNamed.get(callId);
+    if (computers === undefined) return undefined;
+    this.#outsideNamed.delete(callId);
+    const c = computers[0]!;
+    return `This command ran outside the sandbox, where the live folder for ${computers.join(", ")} isn't there for it (it may see an empty folder, and it can't change files through it). Run it in the sandbox to use the live folder, or \`cd home/${c}/…\` to run it on ${c}.`;
+  }
+
+  /** The line for a failed command that names another computer's path (`tree/route.ts` `elsewhereHint`). */
+  #elsewhereHint(toolInput: unknown, ranOn: string): string | undefined {
+    const command = (toolInput as { command?: unknown } | null)?.command;
+    if (typeof command !== "string" || this.#d.tree === undefined) return undefined;
+    let names: readonly string[];
+    try { names = this.#d.tree.names?.() ?? []; } catch { return undefined; }
+    // A computer whose live folder this command had (lane XC's mount): its path may have been read through it, so
+    // "it is on another computer" isn't what went wrong; quiet for it.
+    if (ranOn === this.#ctx.computer && this.#d.mounts !== undefined) {
+      const live = new Set(this.#d.mounts.folders(this.#ctx.sessionId).map((n) => n.toLowerCase()));
+      names = names.filter((n) => !live.has(n.toLowerCase()));
+    }
+    return elsewhereHint(command, ranOn, names);
+  }
+
+  /** Removes a call's copy, if it made one: that one file by its exact path (never a folder, never recursively). */
+  async #dropCopy(callId: string): Promise<void> {
+    const c = this.#copies.get(callId);
+    if (c === undefined) return;
+    this.#copies.delete(callId);
+    await unlink(c.path).catch((err: unknown) => {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+      this.#log(`bot driver ${this.#ctx.sessionId}: a Read's copy couldn't be removed: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
+
+  /** Every copy still here (a turn's end); at the session's end also what a crash left in the session's folder, file by
+   *  file by its exact path, and then the folder with a plain rmdir (one that isn't empty stays, and is logged). */
+  async #sweepCopies(folderToo: boolean): Promise<void> {
+    for (const id of [...this.#copies.keys()]) await this.#dropCopy(id);
+    if (!folderToo) return;
+    const dir = this.#remoteReadsDir();
+    let names: string[];
+    try {
+      // Only a real folder of ours is emptied (a link there is never followed).
+      if (!lstatSync(dir).isDirectory()) return;
+      names = readdirSync(dir);
+    } catch { return; }
+    for (const n of names) {
+      const p = join(dir, n);
+      try {
+        // A file or a link is removed as itself (unlink never follows one); anything else is left and logged.
+        const st = lstatSync(p);
+        if (st.isFile() || st.isSymbolicLink()) unlinkSync(p);
+      } catch (err) {
+        this.#log(`bot driver ${this.#ctx.sessionId}: a Read's copy couldn't be removed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    try { rmdirSync(dir); } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") this.#log(`bot driver ${this.#ctx.sessionId}: the folder of copies stays: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** Marks a call for the hand-off, with a plugin's ask. Bounded: the oldest mark goes past `REMOTE_MARKS_MAX` (a call
+   *  whose turn ended with no PostToolUse of any kind, the review's should-fix 5). */
+  #markRemote(callId: string, ask: string | undefined, askBy?: string): void {
+    // A second pass of the call's hooks keeps the answer already given (`#treeHandOff`).
+    if (this.#remoteCalls.get(callId)?.result !== undefined) return;
+    this.#remoteCalls.delete(callId);
+    this.#remoteCalls.set(callId, { ...(ask === undefined ? {} : { ask }), ...(askBy === undefined ? {} : { askBy }) });
+    while (this.#remoteCalls.size > REMOTE_MARKS_MAX) this.#remoteCalls.delete(this.#remoteCalls.keys().next().value!);
+  }
   readonly #d: BotDriverDeps;
   readonly #log: (line: string) => void;
   readonly #statePath: string;
@@ -449,6 +814,21 @@ export class BotSessionDriver implements SessionDriver {
    *  is one turn: what a turn runs, a message folded into it mid-turn included, runs under the sandbox read at the
    *  turn's start; a change made during a turn reaches the next. */
   #builtSandbox: string | undefined;
+  /** The same, less the scratch entries' `home/` literals (`sandboxLessEntryHomes`), and the change a reopen was held back for. */
+  #builtSandboxLoose: string | undefined;
+  #sandboxHeldSaid: string | undefined;
+  #builtSandboxJson: string | undefined;
+  /** The person's read rules the open runtime was given (their signature): the runtime takes its managed tier only when it
+   *  opens, so a rule added or taken away reopens it at the next turn start (`#ensureOpen`). */
+  #builtPerson: string | undefined;
+  /** The open runtime's per-command sandbox (lane XC), ended with it. */
+  #commandSandbox: { end(reason: string): void } | undefined;
+
+  #endCommandSandbox(reason: string): void {
+    const c = this.#commandSandbox;
+    this.#commandSandbox = undefined;
+    c?.end(reason);
+  }
   /** The MCP servers the open runtime was given, by name: the agent SDK takes `mcpServers` only when a runtime opens,
    *  so a server a plugin adds (an install, an enable) or takes away since reopens it at the next turn start
    *  (`#serversChanged`). A server whose tools change keeps the runtime and is told in the turn (`mcpChangesSince`). */
@@ -483,13 +863,12 @@ export class BotSessionDriver implements SessionDriver {
   readonly #promptHolds = new Set<{ release: AbortController; why?: "interrupt" | "closing" }>();
   /** The records a `message.out` hook holds back, in order. */
   #recordChain: Promise<void> = Promise.resolve();
-  /** The ids of the tool calls starting, by `mcp__<server>__<tool>`, oldest first (`CallIds`). */
-  readonly #callIds = new Map<string, string[]>();
 
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
     this.#ctx = ctx;
     this.#d = deps;
     this.#fileFence = deps.fileFence?.(ctx);
+    this.#router = deps.tree === undefined ? undefined : new TreeRouter(deps.tree, ctx.caller);
     this.#log = deps.log ?? (() => {});
     this.#statePath = join(deps.home, "sessions-runtime", `${ctx.sessionId.replace(/[^A-Za-z0-9._-]/g, "_")}.json`);
   }
@@ -588,28 +967,58 @@ export class BotSessionDriver implements SessionDriver {
     return this.#ctx.mayAct() ? undefined : "Stopped: this computer no longer runs the bot.";
   }
 
-  /** A queued MCP call id the runtime won't use: its call was refused or failed before it reached the router. */
-  #dropCallId(name: string, id: string | undefined): void {
-    if (id === undefined || !name.startsWith("mcp__")) return;
-    const q = this.#callIds.get(name);
-    const i = q?.indexOf(id) ?? -1;
-    if (q !== undefined && i >= 0) q.splice(i, 1);
-  }
-
   /** The approval check, then the pause and the lease again (review B1): the switch may have come on, or the lease
    *  gone, while the card was open, and an allow given then must not run the call. */
   #gatedCanUseTool(inner: CanUseTool): CanUseTool {
     return async (name, input, opts) => {
-      const r = await inner(name, input, opts);
-      if (r === null || r.behavior !== "allow") {
-        this.#dropCallId(name, opts.toolUseID);
-        return r;
+      // A call the hand-off answered (lane XC) ran on its holder, judged there: this computer's check never judges it (it
+      // would read another computer's path as one in this session's folder). Reached only when a hook asks after an
+      // answer, which none of this driver's does for such a call (#preTool sends a plugin's ask to the holder, and the
+      // session loads no settings' hooks); denying now would only misreport a call already run.
+      const mark = opts.toolUseID === undefined ? undefined : this.#remoteCalls.get(opts.toolUseID);
+      // A Read the hand-off rewrote onto its own copy of another computer's picture or PDF: exactly that one Read of that
+      // one file, once. Anything else under the mark (another input, a second check) is refused, and the copy goes.
+      if (mark?.copy !== undefined) {
+        // The copy as made: a plain file (no link, one name) directly in this session's folder of copies.
+        if (name === "Read" && mark.copy.used !== true && canonicalJson(input) === mark.copy.input && isOwnCopy(mark.copy.path, this.#remoteReadsDir())) {
+          mark.copy.used = true;
+          return { behavior: "allow", updatedInput: input };
+        }
+        this.#remoteCalls.delete(opts.toolUseID!);
+        await this.#dropCopy(opts.toolUseID!);
+        return { behavior: "deny", message: `This Read of ${mark.copy.original} can't run again as it was set up; Read it again.` };
       }
+      if (mark?.answered === true) return { behavior: "allow", updatedInput: input };
+      // Marked for another computer but not answered there (a path the hand-off didn't reach): never judged here as a
+      // local path, never run on this disk.
+      if (mark !== undefined) {
+        this.#remoteCalls.delete(opts.toolUseID!);
+        return { behavior: "deny", message: "This call names another computer's path and wasn't run there; try it again." };
+      }
+      const r = await inner(name, input, opts);
+      // A call refused at or under the scratch folder's held `home/`: the refusal says why, once per session.
+      if (r !== null && r.behavior === "deny" && this.#homeHeldOnce(name, input)) return { ...r, message: `${r.message}\n${HOME_HELD_LINE}` };
+      if (r === null || r.behavior !== "allow") return r;
       const stop = await this.#gate(opts.signal);
       if (stop === undefined) return r;
-      this.#dropCallId(name, opts.toolUseID);
       return { behavior: "deny", message: stop };
     };
+  }
+
+  /** Tests: the pause at a turn's start for a runtime whose `life` the test sets (`#promptHold`). */
+  promptHoldForTest(life: IncarnationLife): HookCallbackMatcher {
+    return this.#promptHold(life);
+  }
+
+  /** Tests: what `#closeIncarnation` does to the holds first (`life` marked, every hold let go), and what is carried to
+   *  lead the next turn. */
+  closeHoldsForTest(life: IncarnationLife, kind: "reopen" | "end"): void {
+    life.closing = kind;
+    this.#releasePromptHolds("closing");
+  }
+
+  carriedForTest(): string[] {
+    return [...this.#carry];
   }
 
   #releasePromptHolds(why: "interrupt" | "closing"): void {
@@ -623,8 +1032,11 @@ export class BotSessionDriver implements SessionDriver {
    *  before every turn's first request, its own included (a background task's notification starts one when the task
    *  finishes or is stopped, with no host turn asking), and before an input folds in. While the pause holds the
    *  session it waits; resumed, the turn goes on. The user's interrupt, the session's end and a lease that went
-   *  elsewhere let it go blocked instead, so no request goes out; an interrupted turn's text leads the next turn. */
-  #promptHold(): HookCallbackMatcher {
+   *  elsewhere let it go blocked instead, so no request goes out; an interrupted turn's text leads the next turn.
+   *  `life` is the runtime's own: once its close has begun, a turn's start it reaches (it was still starting when the
+   *  close began, or a late one) is blocked at once, never held, so the model is never asked and the close never waits
+   *  out its grace for a hold made after it released them all. */
+  #promptHold(life: IncarnationLife): HookCallbackMatcher {
     return {
       timeout: PROMPT_HOLD_TIMEOUT_S,
       hooks: [async (raw, _id, { signal }) => {
@@ -650,9 +1062,11 @@ export class BotSessionDriver implements SessionDriver {
           : { now: () => ctx.mayAct(), when: (sig: AbortSignal) => ctx.whenMayAct(sig) };
         if (may.now()) return {};
         const hold: { release: AbortController; why?: "interrupt" | "closing" } = { release: new AbortController() };
+        // A close already under way let go of every hold it found: one made after it is let go at once too.
+        if (life.closing) hold.why = "closing";
         this.#promptHolds.add(hold);
         try {
-          await may.when(AbortSignal.any([signal, hold.release.signal]));
+          if (hold.why === undefined) await may.when(AbortSignal.any([signal, hold.release.signal]));
         } catch {
           // let go, timed out, or the lease went elsewhere: decided below
         } finally {
@@ -661,10 +1075,18 @@ export class BotSessionDriver implements SessionDriver {
         if (hold.why === undefined && !signal.aborted && !this.#stopped && may.now()) return {};
         const t = this.#turn;
         const prompt = (raw as { prompt?: unknown }).prompt;
+        // A runtime closed to REOPEN (a model or effort change, its settings changed, a resume) while the session goes
+        // on: the prompt is refused here (paused: nothing runs) and carried, to lead the session's next turn, never lost.
+        // A reopen happens only between runtime turns (`#ensureOpen`, at a host turn's start or after one's runtime turn
+        // ended; the host runs one turn at a time and folds the rest), so what reaches here is the runtime's own turn (a
+        // background task's notification where the host takes no wakes) or a late fold.
+        const reopening = hold.why === "closing" && life.closing === "reopen" && !this.#stopped;
         const reason = hold.why === "interrupt" ? "Interrupted while the bots were paused."
-          : hold.why === "closing" || this.#stopped ? "The session ended while the bots were paused."
-            : signal.aborted ? "The bots stayed paused too long." : "Stopped: this computer no longer runs the bot.";
-        if (t !== undefined && typeof prompt === "string" && prompt === t.first) {
+          : reopening ? "The bot's runtime restarted while the bots were paused; this is kept for the next turn."
+            : hold.why === "closing" || this.#stopped ? "The session ended while the bots were paused."
+              : signal.aborted ? "The bots stayed paused too long." : "Stopped: this computer no longer runs the bot.";
+        if (reopening && typeof prompt === "string") this.#carry.push(prompt);
+        else if (t !== undefined && typeof prompt === "string" && prompt === t.first) {
           if (hold.why === "interrupt") this.#carry.push(prompt);
           else t.heldOff = reason;
         }
@@ -680,9 +1102,232 @@ export class BotSessionDriver implements SessionDriver {
     return { ...(f?.userHome === undefined ? {} : { userHome: f.userHome }), ...(f?.os === undefined ? {} : { os: f.os }) };
   }
 
+  /** Where a call runs (`TreeRouter`): local without a tree. A Bash call that runs on this computer clears its folder
+   *  on another one. A router that throws never lets the call through untouched: it is refused. */
+  #route(name: string, toolInput: unknown): TreeRoute {
+    if (this.#router === undefined) return { kind: "local" };
+    try {
+      const route = this.#router.route(name, toolInput);
+      if (name === "Bash" && route.kind !== "other" && route.kind !== "refused") {
+        this.#router.settled(route, undefined, typeof (toolInput as { command?: unknown } | null)?.command === "string" ? (toolInput as { command: string }).command : undefined);
+      }
+      return route;
+    } catch (e) {
+      return { kind: "refused", reason: `MOSS couldn't tell which computer this call runs on: ${e instanceof Error ? e.message : String(e)}` };
+    }
+  }
+
+  /** A search's hits the person's read rules rule out are dropped by MOSS itself (not only by the runtime's matcher). A rules reader
+   *  that throws hides every hit (a read that can't be checked is not shown). */
+  #personHidden(): ((path: string) => boolean) | undefined {
+    const userHome = this.#fileFence?.userHome;
+    if (userHome === undefined || this.#d.readRules === undefined) return undefined;
+    const os = this.#fileFence?.os;
+    return (path) => {
+      try {
+        const person = this.#d.readRules?.();
+        return person !== undefined && personReadDenied(path, person, { userHome, ...(os === undefined ? {} : { os }) }) !== undefined;
+      } catch { return true; }
+    };
+  }
+
   #fileFenceRefusal(input: ToolUseInput): string | undefined {
     if (this.#fileFence === undefined) return undefined;
-    return fileToolFenceRefusal(input.tool_name ?? "", input.tool_input, this.#fileFence, this.#ctx.paths.scratch);
+    const fenced = fileToolFenceRefusal(input.tool_name ?? "", input.tool_input, this.#fileFence, this.#ctx.paths.scratch);
+    if (fenced !== undefined || this.#fileFence.userHome === undefined) return fenced;
+    // The person's own read rules, in plain words for a plain path (the runtime's rule check refuses the rest, and every
+    // rule again behind this one). Read now, as the sandbox is: ones that can't be read refuse the call.
+    const person = this.#d.readRules?.();
+    if (person === undefined) return undefined;
+    return personReadFileRefusal(input.tool_name ?? "", input.tool_input, person, { cwd: this.#ctx.paths.scratch, userHome: this.#fileFence.userHome, ...(this.#fileFence.os === undefined ? {} : { os: this.#fileFence.os }) });
+  }
+
+  /** Lane XC, the very last `PreToolUse` hook: a call `#preTool` found on another computer's path runs there through
+   *  the tree (`TreeTools.run`), and this hook ANSWERS it (agent SDK 0.0.87's `toolResult`): the runtime's own tool
+   *  never runs, and the result carries a true error flag. Last, so every other hook (the pause, the plugins, the fence,
+   *  the trailing gate) has had its say and a deny from any of them wins before anything runs elsewhere. The holder
+   *  judges the call by its own level, saved rules and fence (`service.ts`, `judgePeer`); a card it needs comes back
+   *  through this computer's broker (`askUser`). Bash on another computer moves the session's tree folder, shown on
+   *  the result's first line when it changes.
+   *
+   *  The limit (agent SDK 0.0.87): the answer is made INSIDE PreToolUse, so the other computer acts before this
+   *  computer's runtime reaches its own final decision for the call. So this computer's checks are made here first:
+   *  the pause and the lease (#preTool, the trailing gate, again here, and after any card there); the plugins'
+   *  tool.before (a deny refuses, a rewrite is what runs, an ask raises this computer's card before anything goes); the
+   *  tree router's refusals; the run-later floor for a file tool's write (`remoteFloor`); and the level, never wider
+   *  than the session's own, the bot's on this computer or the holder's. A later deny can't come in this driver's
+   *  session: every PreToolUse hook is this driver's (no base hooks, `settingSources: []`, so no settings' hooks or
+   *  rules), this hook is the last, the session runs in permission mode "default" (never plan), none of this computer's
+   *  saved rules or Tools-tab settings applies to a built-in tool (the rules only allow; the settings are plugin
+   *  tools'), and `#gatedCanUseTool` lets through a call this hook answered (keyed on the answer it recorded) without
+   *  judging it again. */
+  #treeHandOff(): HookCallbackMatcher {
+    return {
+      failClosed: true,
+      timeout: TOOL_HOOK_TIMEOUT_S,
+      hooks: [async (raw, toolUseId, opts) => {
+        // A Bash call's turn in the session's line (`#bashTurn`) ends with its hand-off, however it ends.
+        try {
+          return await this.#handOff(raw, toolUseId, opts.signal);
+        } finally {
+          this.#bashTurnDone((raw as ToolUseInput).tool_use_id ?? toolUseId ?? "");
+        }
+      }],
+    };
+  }
+
+  /** The hand-off itself (`#treeHandOff`). */
+  async #handOff(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>> {
+    {
+      {
+        const input = raw as ToolUseInput;
+        const callId = input.tool_use_id ?? toolUseId ?? "";
+        const name = input.tool_name ?? "";
+        const deny = (why: string) => {
+          this.#remoteCalls.delete(callId);
+          return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
+        };
+        const mark = this.#remoteCalls.get(callId);
+        // On the input as every earlier hook left it (the runtime hands each hook the one before's rewrite), routed
+        // again: what runs there is what was judged here.
+        const route = this.#router?.route(name, input.tool_input) ?? { kind: "local" as const };
+        if (mark === undefined) {
+          // Not marked, yet on another computer's path (a mark taken by the bound, or a path a later hook made): never
+          // left to the runtime's own tool, which would write it into the session's folder past the file fence.
+          return route.kind === "other" ? deny(`${route.computer} holds that path, and this call wasn't set to run there; try it again`) : {};
+        }
+        // The runtime may evaluate a call's hooks again (a policy change mid-evaluation, `evaluateWithFreshPolicy`): the
+        // answer given once is given again, and the call never runs a second time there.
+        if (mark.result !== undefined) return mark.result;
+        const tools = this.#d.tree?.tools;
+        // The one way out with a result: recorded on the mark as it answers (`#gatedCanUseTool` lets through only a call
+        // answered here, never one merely marked), and kept for a second pass.
+        const answer = (text: string, isError: boolean) => {
+          // Clamped to what the runtime takes as a tool's answer (agent SDK 0.0.87, 100,000 characters) before it is kept.
+          // The kept answer stays bound to this first pass's input: a second pass (the runtime's re-evaluation) gets this
+          // answer whatever input it carries, and nothing runs again on the holder.
+          const content = text.length > TREE_ANSWER_MAX ? `${text.slice(0, TREE_ANSWER_MAX - 40)}\n… (cut at ${TREE_ANSWER_MAX} characters)` : text;
+          const out = { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content, isError } } };
+          mark.answered = true;
+          mark.result = out;
+          return out;
+        };
+        if (route.kind === "refused") return deny(route.reason);
+        if (route.kind !== "other" || tools === undefined) return deny("this call no longer names another computer's path; run it again");
+        if (!route.online) return answer(`Error: computer offline: ${route.computer} is offline`, true);
+        // This computer's own floors for the call, before anything runs there (the review's should-fix 3): a write by a
+        // file tool to a place that runs later is refused by name, as bot-check refuses it for a path it can't resolve.
+        const floor = this.#d.tree?.remoteFloor?.(name, input.tool_input, route.cwd);
+        if (floor !== undefined) return deny(floor);
+        // The pause and the lease again, right before the call goes (the earlier hooks took time).
+        const held = await this.#gate(signal);
+        if (held !== undefined) return deny(held);
+        const ctx = this.#ctx;
+        // A plugin's ask (its hook here, on this computer): the card is this computer's, raised here before anything
+        // goes, for every tool, reads included (the holder never asks about a read). A no stops the call. The holder's
+        // own card, where its rules ask, still follows: two askers, two cards.
+        if (mark.ask !== undefined) {
+          const askHere = this.#d.tree?.askHere;
+          if (askHere === undefined) return deny(`a plugin asks before this call, and this computer can't show its card for a call on ${route.computer}`);
+          const yes = await askHere({ ctx, tool: name, input: input.tool_input, computer: route.computer, reason: mark.ask, ...(mark.askBy === undefined ? {} : { plugin: mark.askBy }), origin: this.#origin, signal });
+          if (!yes) return deny(`${name} was refused: the person declined the plugin's card for it`);
+          const after = await this.#gate(signal);
+          if (after !== undefined) return deny(after);
+        }
+        // The level the holder judges at, never wider than any of (the review's blocker 2, the controller's ruling): the
+        // session's own (a side thread's or a routine's), the bot's level on the computer it runs on, the holder's.
+        const dir = this.#d.tree!.directory;
+        const levels = [ctx.level, dir.get(ctx.computer)?.level, dir.get(route.computer)?.level].filter((l): l is Level => l !== undefined);
+        const level = strictestLevel(levels) ?? "read-only";
+        const before = this.#router?.treeCwd;
+        const treeCtx = {
+          session: ctx.sessionId, sessionKind: ctx.caller.sessionKind, ...(ctx.caller.bot === undefined ? {} : { bot: ctx.caller.bot }),
+          callId, ...(route.cwd === undefined ? {} : { cwd: route.cwd }), signal, level,
+          // This computer's judgement for what the call does on this disk (lane XC's C), made here, never sent.
+          ...((here) => (here === undefined ? {} : { here }))(this.#hereFor(
+            ctx, () => this.#origin,
+            typeof (input.tool_input as { command?: unknown } | null)?.command === "string" ? (input.tool_input as { command: string }).command : JSON.stringify(input.tool_input ?? null),
+            signal,
+          )),
+          ...(this.#origin === undefined ? {} : { origin: this.#origin }),
+          ...(this.#d.epoch === undefined ? {} : { epoch: this.#d.epoch() }),
+          // After the user's answer on the holder's card, before the call goes with it: the pause and the lease again.
+          afterAnswer: async () => {
+            const stop = await this.#gate(signal);
+            if (stop !== undefined) throw new Error(stop);
+          },
+        };
+        // A picture or a PDF on another computer: its bytes come here into a copy the engine names, and the runtime's own
+        // Read shows that copy (the same code, limits, shrinking and PDF note as a file of this computer's).
+        if (name === "Read" && tools.fetchShownLocally !== undefined) {
+          let copied: { path: string; original: string } | undefined;
+          try {
+            copied = await this.#copyForRead(tools.fetchShownLocally.bind(tools), input.tool_input, treeCtx, callId);
+          } catch (e) {
+            return answer(`Error: ${route.computer}: ${e instanceof Error ? e.message : String(e)}`, true);
+          }
+          if (copied !== undefined) {
+            const updatedInput = { ...(input.tool_input as Record<string, unknown>), file_path: copied.path };
+            mark.copy = { path: copied.path, original: copied.original, input: canonicalJson(updatedInput) };
+            const out = { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput } };
+            mark.result = out;
+            return out;
+          }
+        }
+        let r: TreeToolResult;
+        try {
+          r = await tools.run(name, input.tool_input, treeCtx);
+        } catch (e) {
+          return answer(`Error: ${route.computer}: ${e instanceof Error ? e.message : String(e)}`, true);
+        }
+        // The mark stays until the answer's PostToolUse (which then leaves the holder's result unrefiltered); a call
+        // denied after this hook gets none, and the bound takes its mark.
+        let text = treeResultText(name, r.output);
+        if (name === "Bash") {
+          this.#router?.settled(route, r.cwd);
+          const after = this.#router?.treeCwd;
+          if (after !== before) text = `${after !== undefined ? `now on ${r.computer}: ${after} (the commands after this run there; file tools need the full path: ${after}/…)` : `back on ${ctx.computer}: the commands after this run here`}\n${text}`;
+          // It failed and names another computer's path: where that path is, and how to use it.
+          const hint = r.isError || treeBashFailed(r.output) ? this.#elsewhereHint(input.tool_input, r.computer) : undefined;
+          if (hint !== undefined) text = `${text}\n${hint}`;
+        }
+        // The holder refused the call (the person's no on its card included): a deny in the holder's own words, here at
+        // the hooks, so the call ends with them and nothing of it is checked further on this computer (its paths are the
+        // other computer's; read here they would end it with a different reason). Kept on the mark like an answer, so a
+        // second pass of the hooks says the same.
+        if (r.isError && typeof r.output === "object" && r.output !== null && (r.output as { error?: unknown }).error === "refused") {
+          const out = { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: text } };
+          mark.result = out;
+          return out;
+        }
+        return answer(text, r.isError);
+      }
+    }
+  }
+
+  /** Test seam (lane XC): what a call on another computer meets, as the runtime calls it: this driver's PreToolUse
+   *  (`#preTool`), the hand-off (`#treeHandOff`), and the approval check's gate over `inner`. Nothing else uses it. Never
+   *  in a release build: there `__MOSS_TEST_BUILD__` is defined `false` (scripts/build-daemon.ts), the check below folds
+   *  to a throw and the rest is dead code the bundler drops; from source (`bun test`) and in a test build it works. */
+  treeHooksForTest(): {
+    preTool: (raw: unknown, toolUseId: string | undefined, signal: AbortSignal) => Promise<Record<string, unknown>>;
+    handOff: (raw: unknown, toolUseId: string | undefined, signal: AbortSignal) => Promise<unknown>;
+    canUse: (inner: CanUseTool) => CanUseTool;
+    postTool: (raw: unknown, toolUseId: string | undefined, signal: AbortSignal) => Promise<Record<string, unknown>>;
+  } {
+    if (typeof __MOSS_TEST_BUILD__ !== "undefined" && __MOSS_TEST_BUILD__ === false) throw new Error("treeHooksForTest isn't in a release build");
+    const hook = this.#treeHandOff().hooks[0]!;
+    return {
+      postTool: (raw, id, signal) => this.#postTool(raw, id, signal),
+      preTool: (raw, id, signal) => this.#preTool(raw, id, signal),
+      handOff: (raw, id, signal) => Promise.resolve(hook(raw as never, id, { signal } as never)),
+      canUse: (inner) => this.#gatedCanUseTool(inner),
+    };
+  }
+
+  /** Whether a call's input, as the hooks left it, still names another computer's path (the router, as the hand-off asks it). */
+  #goesElsewhere(input: ToolUseInput): boolean {
+    try { return this.#router?.route(input.tool_name ?? "", input.tool_input).kind === "other"; } catch { return false; }
   }
 
   /** The pause and the lease once more, after every other `PreToolUse` hook (`mergedHooks`' trailing check). */
@@ -690,12 +1335,25 @@ export class BotSessionDriver implements SessionDriver {
     return {
       failClosed: true,
       timeout: TOOL_HOOK_TIMEOUT_S,
-      hooks: [async (raw, _id, { signal }) => {
+      hooks: [async (raw, id, { signal }) => {
+        // A deny here ends the call before the hand-off: its turn in the session's Bash line ends too.
+        const refuse = (why: string) => {
+          this.#bashTurnDone((raw as ToolUseInput).tool_use_id ?? id ?? "");
+          return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
+        };
         const stop = await this.#gate(signal);
-        if (stop !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stop } };
+        if (stop !== undefined) return refuse(stop);
+        // A call marked for another computer that still names that computer's path runs there, judged by its holder (the
+        // holder's fence, its read-denied items, the person's read rules there: tree/holder.ts), and the next hook hands it
+        // off (`#treeHandOff`, which routes the input again and refuses one that no longer goes there). This computer's
+        // file fence would look at the path on THIS disk, where it is a live folder: a look from the engine's own thread
+        // that waits on the other computer (CI: every request unanswered while the folder answered slowly).
+        const input = raw as ToolUseInput;
+        const callId = input.tool_use_id ?? id ?? "";
+        if (callId !== "" && this.#remoteCalls.has(callId) && this.#goesElsewhere(input)) return {};
         // The fence again, on the input as the earlier hooks left it.
-        const fenced = this.#fileFenceRefusal(raw as ToolUseInput);
-        return fenced === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
+        const fenced = this.#fileFenceRefusal(input);
+        return fenced === undefined ? {} : refuse(fenced);
       }],
     };
   }
@@ -707,19 +1365,121 @@ export class BotSessionDriver implements SessionDriver {
     const input = raw as ToolUseInput;
     const name = input.tool_name ?? "";
     const callId = input.tool_use_id ?? toolUseId ?? "";
+    // Agent SDK 0.0.93 starts a round's concurrent calls' hooks together, in call order; a Bash call takes its place in
+    // the session's line now, before anything here waits, so its routing (and its hand-off to another computer) comes
+    // after every earlier Bash call's (`cd home/Beta/p` then `ls` in one round: `ls` runs in the new folder).
+    const turn = this.#bashTurn(name, callId, signal);
+    // A call the round drops while this hook still runs (agent SDK 0.0.93: a sibling's `continue: false`, an
+    // interrupt; its prefetched hook is aborted) leaves nothing behind: its mark, its plugins-folder listing, a picture
+    // copy, its place in the Bash line. Once this hook has answered, a late abort leaves the state alone (the runtime
+    // may run the call's hooks again on a changed policy, and the mark keeps that second pass from running it twice
+    // elsewhere); what a dropped call left then goes at the turn's end (`#settleTurn`).
+    const abandon = () => { void this.#abandonCall(callId); };
+    if (callId !== "") signal.addEventListener("abort", abandon, { once: true });
+    try {
+      return await this.#preToolInLine(raw, input, name, callId, signal, turn);
+    } finally {
+      signal.removeEventListener("abort", abandon);
+      // Every way out but a call marked for the hand-off ends its turn in the line here, a throw included (the hook
+      // fails closed and no PostToolUse of any kind comes for it: kept, the place would hold every later Bash call of
+      // the round until the hook timeout). The hand-off ends a marked call's.
+      if (!this.#remoteCalls.has(callId)) this.#bashTurnDone(callId);
+    }
+  }
+
+  /** What a call dropped before its hook answered leaves: none of it. */
+  async #abandonCall(callId: string): Promise<void> {
+    this.#bashTurnDone(callId);
+    this.#remoteCalls.delete(callId);
+    this.#outsideNamed.delete(callId);
+    this.#pluginNamesBefore.delete(callId);
+    await this.#dropCopy(callId);
+  }
+
+  async #preToolInLine(raw: unknown, input: ToolUseInput, name: string, callId: string, signal: AbortSignal, turn: Promise<void>): Promise<Record<string, unknown>> {
     this.#dropsBefore(name, callId);
     const stop = await this.#gate(signal);
     if (stop !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: stop } };
-    const r = await this.#hooks.toolBefore(this.#hookSession, { name, callId }, input.tool_input, signal);
+    let r = await this.#hooks.toolBefore(this.#hookSession, { name, callId }, input.tool_input, signal);
     if (r.deny !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: r.deny } };
+    // Every earlier Bash call of the session routed and, when it went to another computer, handed off; or this call
+    // dropped meanwhile (its hook's signal), which stops waiting at once.
+    if (!signal.aborted) {
+      let stopWaiting!: () => void;
+      const aborted = new Promise<void>((r) => { stopWaiting = r; });
+      signal.addEventListener("abort", stopWaiting, { once: true });
+      try { await Promise.race([turn, aborted]); } finally { signal.removeEventListener("abort", stopWaiting); }
+    }
+    if (signal.aborted) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: "The call was stopped before it ran." } };
     // The plugins' hooks take time: the pause may have come on, or the lease gone, meanwhile. A call that asks no
     // one (a read-only tool) has no later check (`#gatedCanUseTool`), so the gate is asked again here.
     const after = await this.#gate(signal);
     if (after !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: after } };
+    // A folder the shell was given with no card (fully automatic) that stopped counting since the sandbox was drawn (the level
+    // went down in this turn): the runtime keeps one sandbox for the turn, so this command is not run, the runtime's turn ends
+    // after this round, and the next opens under the narrower one. Read here, before every shell command, never at the turn's start.
+    if (name === "Bash") {
+      let lapsed: string[] = [];
+      try { lapsed = this.#d.shellGrants?.lapsed(this.#ctx) ?? []; } catch { /* the watch never fails a call */ }
+      if (lapsed.length > 0) {
+        const said = `This command was not run: the level went down, so shell commands no longer write to ${lapsed.slice(0, 3).join(", ")}${lapsed.length > 3 ? " and more" : ""} (given with no card at fully automatic). MOSS goes on under the narrower sandbox: run the command again if it is still needed.`;
+        if (this.#turn !== undefined && !this.#turn.ended) this.#continueWith = said;
+        return { continue: false, stopReason: said, hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: said } };
+      }
+    }
+    // The folder tree (lane XC): a tree path this computer holds becomes its real path, judged below as any local path;
+    // one on another computer doesn't run here. A call that names no tree path is untouched.
+    const route = this.#route(name, r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input) ? r.input : input.tool_input);
+    if (route.kind === "refused") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: route.reason } };
+    if (route.kind === "other") {
+      // Another computer's path: answered by the last hook (`#treeHandOff`), once every other hook has had its say, and
+      // never without the tree's tools, nor for a call with no id to know it by (it would fall through to the runtime's
+      // own tool, on a path in this computer's scratch folder: refused, never misfiled).
+      if (this.#d.tree?.tools === undefined || callId === "") {
+        const why = callId === "" ? `${route.computer} holds that path, and this call has no id to run it there by; try it again`
+          : route.online ? `${route.computer} holds that path, and this computer can't reach another's tree` : `computer offline: ${route.computer} is offline`;
+        return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: why } };
+      }
+      // The plugins' say goes with the call (the review's blocker 1): their ask makes the holder ask the user for it
+      // (`#treeHandOff`, level "ask"), and their rewritten input is what the later hooks see and what runs there.
+      this.#markRemote(callId, r.ask, r.askBy);
+      const rewritten = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input);
+      return rewritten ? { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: r.input as Record<string, unknown> } } : {};
+    }
+    if (route.kind === "here") r = { ...r, input: route.input };
     // The MOSS home's default-deny for the session's own file tools, on the input a plugin's hook may have changed.
     const changedInput = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input);
-    const fenced = this.#fileFenceRefusal({ tool_name: name, tool_input: changedInput ? r.input : input.tool_input });
+    // Windows (lane WS9): judged in the very spelling the tool will be given (`windowsFileToolInput`, below), so the fence
+    // decides on the path that is opened, never on another spelling of it.
+    // Both spellings are judged, the one written and the one opened: either refused is refused.
+    const writtenInput = changedInput ? r.input : input.tool_input;
+    const openedInput = windowsFileToolInput(name, writtenInput, this.#ctx.paths.scratch);
+    const fenced = this.#fileFenceRefusal({ tool_name: name, tool_input: writtenInput })
+      ?? (openedInput === undefined ? undefined : this.#fileFenceRefusal({ tool_name: name, tool_input: openedInput }));
     if (fenced !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
+    // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount;
+    // never throws: what can't be had is told once after the command).
+    if (name === "Bash" || name === "PowerShell") {
+      await this.#d.mounts?.before(this.#ctx.sessionId, this.#ctx.paths.scratch);
+      // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
+      // runtime's per-command callback); for exactly this call's command text.
+      const command = (writtenInput as { command?: unknown } | null)?.command;
+      // The holder's card for them carries the turn's origin, and the pause and the lease are asked again after the
+      // person's answer (as any tree call's card).
+      if (typeof command === "string" && callId !== "") {
+        await this.#d.mountWrites?.before({
+          session: this.#ctx.sessionId, scratch: this.#ctx.paths.scratch, toolUseId: callId, command, signal,
+          ...(this.#origin === undefined ? {} : { origin: this.#origin }),
+          afterAnswer: async () => { const stop = await this.#gate(signal); if (stop !== undefined) throw new Error(stop); },
+        });
+      }
+      // A command that asks to run OUTSIDE the sandbox and names a live folder's path: no mount launcher reaches it (on
+      // Linux it sees the empty folder; on macOS it can't write there without a grant): its result says so.
+      if (typeof command === "string" && callId !== "" && this.#d.mounts !== undefined && (writtenInput as { dangerouslyDisableSandbox?: unknown } | null)?.dangerouslyDisableSandbox === true) {
+        const named = [...namedPaths(command, { computers: this.#d.mounts.folders(this.#ctx.sessionId), scratch: this.#ctx.paths.scratch, os: this.#hostOs() }).keys()];
+        if (named.length > 0) this.#outsideNamed.set(callId, named);
+      }
+    }
     // A command asking to leave the sandbox always reaches the approval check: the runtime handles a hook's ask
     // before its own allow rules and permission mode, and the check cards every such call. Seen on the input as
     // the plugins left it (a hook that strips the flag leaves a sandboxed call, which needs no card; one that
@@ -735,20 +1495,17 @@ export class BotSessionDriver implements SessionDriver {
         },
       };
     }
-    // The call id the router gets, queued only for a call that goes on; a refusal after this drops it
-    // (`#gatedCanUseTool`, `PostToolUseFailure`), so the next call of the tool never takes a stale one (review S1).
-    if (name.startsWith("mcp__") && callId !== "") {
-      const q = this.#callIds.get(name) ?? [];
-      q.push(callId);
-      this.#callIds.set(name, q);
-    }
     const changed = r.input !== input.tool_input && r.input !== null && typeof r.input === "object" && !Array.isArray(r.input);
-    if (r.ask !== undefined || changed) {
+    // Windows (lane WS9): a file tool's path in the disk's one spelling (`windowsFileToolInput`), so the runtime's
+    // read-before-edit check keys a Read and the Edit of the same file alike, whatever spellings the model used. The very
+    // input the fence judged above (`openedInput`), never one resolved a second time (the reviewer's nit).
+    const updated = openedInput ?? (changed ? (r.input as Record<string, unknown>) : undefined);
+    if (r.ask !== undefined || updated !== undefined) {
       return {
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
           ...(r.ask !== undefined ? { permissionDecision: "ask" as const, permissionDecisionReason: r.ask } : {}),
-          ...(changed ? { updatedInput: r.input as Record<string, unknown> } : {}),
+          ...(updated !== undefined ? { updatedInput: updated } : {}),
         },
       };
     }
@@ -759,21 +1516,67 @@ export class BotSessionDriver implements SessionDriver {
   async #postTool(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>> {
     const input = raw as ToolUseInput;
     const name = input.tool_name ?? "";
-    this.#dropCallId(name, input.tool_use_id ?? toolUseId);
+    this.#bashTurnDone(input.tool_use_id ?? toolUseId ?? "");
     this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
+    // A Read of another computer's picture or PDF, run on this computer's copy: the copy goes now, and the result names
+    // the file the model asked for, never the copy (a picture's result is its image alone; the text is the PDF note).
+    const copy = this.#copies.get(input.tool_use_id ?? toolUseId ?? "");
+    if (copy !== undefined) await this.#dropCopy(input.tool_use_id ?? toolUseId ?? "");
+    const response = copy === undefined ? input.tool_response : withOriginalPath(input.tool_response, copy);
+    // A call another computer answered was fenced there (its holder's fence, on its own disk): this computer's search
+    // fence has no say over its paths.
+    const remote = this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
     // A search's hits through a link out of the session's folders are dropped before anyone sees them, plugins too.
-    const fenced = this.#fileFence === undefined ? undefined : fenceSearchOutput(name, input.tool_response, this.#fileFence, this.#ctx.paths.scratch, input.tool_input);
-    const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, input.tool_input, fenced ?? input.tool_response, signal);
-    try { this.#d.observe?.toolResult?.(this.#ctx, name, input.tool_response, input.tool_input); } catch { /* an observer never fails the call */ }
+    const fenced = this.#fileFence === undefined || remote ? undefined : fenceSearchOutput(name, input.tool_response, this.#fileFence, this.#ctx.paths.scratch, input.tool_input, this.#personHidden());
+    // Linux (0.0.90): the roots the runtime's own walk dropped this command, said in plain words too.
+    const noted = remote || name !== "Bash" ? undefined : droppedRootsNote(fenced ?? input.tool_response);
+    // 0.0.106: a write root left out of the command's sandbox (the command still ran): one log line, the paths and the reasons.
+    if (!remote && name === "Bash") {
+      const leftOut = writeRootsLeftOut(input.tool_response);
+      if (leftOut.length > 0) this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots left out of its sandbox: ${leftOut.map((r) => `${r.path} (${r.reason})`).join(", ")}`);
+      const notReopened = writeRootsNotReopened(input.tool_response);
+      if (notReopened !== "") this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots not re-opened, read-only to it: ${notReopened}`);
+      const readOnly = writeRootsReadOnly(input.tool_response);
+      if (readOnly !== "") this.#log(`bot driver ${this.#ctx.sessionId}: a command ran with write roots named writable but read-only to it (a write deny covers them): ${readOnly}`);
+    }
+    const result = await this.#hooks.toolAfter(this.#hookSession, { name, callId: input.tool_use_id ?? toolUseId ?? "" }, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }, noted ?? fenced ?? response, signal);
+    try { this.#d.observe?.toolResult?.(this.#ctx, name, response, copy === undefined ? input.tool_input : { ...(input.tool_input as Record<string, unknown>), file_path: copy.original }); } catch { /* an observer never fails the call */ }
     // A core tool asked for the turn to end here (`#continueWith`): the runtime stops after this round, and `turn`
     // goes on in a new runtime turn.
     const stop = this.#continueWith !== undefined ? { continue: false, stopReason: "MOSS continues this turn under a changed sandbox." } : {};
+    // A command that ran here, failed, and names another computer's path: told where that path is, beside its result.
+    const failedHere = !remote && name === "Bash" && typeof input.tool_response === "string" && bashFailed(input.tool_response);
+    // And a command that ran in the sandbox and failed for want of a network: the one line saying it can be asked to run outside.
+    const lines = [failedHere ? this.#elsewhereHint(input.tool_input, this.#ctx.computer) : undefined, failedHere ? noNetworkHint(input.tool_input, input.tool_response as string, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined);
+    // The live folders' lines (lane XC), each said ONCE and consumed here, so carried whatever happens to the result.
+    const once: string[] = [];
+    // A computer whose live folder can't be had: said once per session, after the first command that ran here since.
+    if (!remote && (name === "Bash" || name === "PowerShell") && this.#d.mounts !== undefined) once.push(...this.#d.mounts.notes(this.#ctx.sessionId));
+    // Its write grants let go, and the changes through a live folder that were refused, said once.
+    if (!remote && (name === "Bash" || name === "PowerShell") && this.#d.mountWrites !== undefined) {
+      const command = (input.tool_input as { command?: unknown } | null)?.command;
+      const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
+      if (refused !== undefined) once.push(refused);
+    }
+    const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
+    if (outside !== undefined) once.push(outside);
+    if (!remote && failedHere && this.#homeHeldOnce(name, input.tool_input)) once.push(HOME_HELD_LINE);
+    lines.push(...once);
+    const hint = lines.length > 0 ? lines.join("\n") : undefined;
+    if (hint !== undefined && result === input.tool_response) return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: hint } };
+    const onceText = once.length > 0 ? once.join("\n") : undefined;
     if (result === input.tool_response) return stop;
-    return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: result } : { updatedToolOutput: result }) } };
+    // A picture's result is its image block alone (the runtime's Read hands the model no text with it): replacing the
+    // text would drop the picture, so only a plugin's own change replaces it.
+    if (copy !== undefined && result === response && typeof response === "string" && response.startsWith("[image: ")) return stop;
+    // A changed result (the dropped-roots note, a plugin's tool.after) still carries the live folders' once-said lines:
+    // never lost because the text changed.
+    const carried = onceText !== undefined && typeof result === "string" ? `${result}\n${onceText}` : result;
+    return { ...stop, hookSpecificOutput: { hookEventName: "PostToolUse", ...(name.startsWith("mcp__") ? { updatedMCPToolOutput: carried } : { updatedToolOutput: carried }), ...(onceText !== undefined && typeof result !== "string" ? { additionalContext: onceText } : {}) } };
   }
 
   /** The tool hooks: the pause and the lease first, then the plugins' `tool.before`; `tool.after` after the call. */
-  #toolHooks(): Partial<Record<"PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit", HookCallbackMatcher[]>> {
+  #toolHooks(life: IncarnationLife): Partial<Record<"PreToolUse" | "PostToolUse" | "PostToolUseFailure" | "UserPromptSubmit", HookCallbackMatcher[]>> {
     const pre: HookCallbackMatcher = {
       // A hook that breaks must never wave the call through.
       failClosed: true,
@@ -787,9 +1590,29 @@ export class BotSessionDriver implements SessionDriver {
     const failed: HookCallbackMatcher = {
       hooks: [async (raw, toolUseId) => {
         const input = raw as ToolUseInput;
-        this.#dropCallId(input.tool_name ?? "", input.tool_use_id ?? toolUseId);
+        this.#bashTurnDone(input.tool_use_id ?? toolUseId ?? "");
         this.#dropsAfter(input.tool_use_id ?? toolUseId ?? "");
-        return {};
+        const remote = this.#remoteCalls.delete(input.tool_use_id ?? toolUseId ?? "");
+        // A failed Read of a copy: the runtime keeps its own error text (a failure's output can't be replaced), so the
+        // model is told which file the copy stood for.
+        const copy = this.#copies.get(input.tool_use_id ?? toolUseId ?? "");
+        if (copy === undefined) {
+          const said = (raw as { error?: unknown }).error;
+          const lines = input.tool_name === "Bash" ? [this.#elsewhereHint(input.tool_input, this.#ctx.computer), typeof said === "string" ? noNetworkHint(input.tool_input, said, true, this.#ctx.kind === "bot", remote) : undefined].filter((l): l is string => l !== undefined) : [];
+          if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mounts !== undefined) lines.push(...this.#d.mounts.notes(this.#ctx.sessionId));
+          if (!remote && (input.tool_name === "Bash" || input.tool_name === "PowerShell") && this.#d.mountWrites !== undefined) {
+            const command = (input.tool_input as { command?: unknown } | null)?.command;
+            const refused = typeof command === "string" ? await this.#d.mountWrites.after({ session: this.#ctx.sessionId, toolUseId: input.tool_use_id ?? toolUseId ?? "", command }) : undefined;
+            if (refused !== undefined) lines.push(refused);
+          }
+          const outside = this.#outsideNote(input.tool_use_id ?? toolUseId ?? "");
+          if (outside !== undefined) lines.push(outside);
+          if (!remote && this.#homeHeldOnce(input.tool_name ?? "", input.tool_input)) lines.push(HOME_HELD_LINE);
+          const hint = lines.length > 0 ? lines.join("\n") : undefined;
+          return hint === undefined ? {} : { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: hint } };
+        }
+        await this.#dropCopy(input.tool_use_id ?? toolUseId ?? "");
+        return { hookSpecificOutput: { hookEventName: "PostToolUseFailure", additionalContext: `${copy.path} was this computer's copy of ${copy.original}, made for this Read and removed now.` } };
       }],
     };
     // After a call (done or failed), the next request waits while the pause holds: the call itself is never cut off,
@@ -801,7 +1624,7 @@ export class BotSessionDriver implements SessionDriver {
         return {};
       }],
     };
-    return { PreToolUse: [pre], PostToolUse: [post, after], PostToolUseFailure: [failed, after], UserPromptSubmit: [this.#promptHold()] };
+    return { PreToolUse: [pre], PostToolUse: [post, after], PostToolUseFailure: [failed, after], UserPromptSubmit: [this.#promptHold(life)] };
   }
 
   /** The plugins folder's names before each of this bot session's shell calls (the drop), by call. */
@@ -831,14 +1654,7 @@ export class BotSessionDriver implements SessionDriver {
     for (const name of now ?? []) if (!before.has(name)) this.#d.pluginDrops!.dropped(name, this.#ctx.botId);
   }
 
-  readonly #callIdSource: CallIds = {
-    take: (server, tool) => {
-      const q = this.#callIds.get(`mcp__${server}__${tool}`);
-      return q?.shift();
-    },
-  };
-
-  async #open(hostSandbox?: { settings: SandboxSettingsConfig | undefined }): Promise<Incarnation> {
+  async #open(hostSandbox?: { settings: SandboxSettingsConfig | undefined; person?: PersonReadRules | undefined }, lease?: NetworkLease): Promise<Incarnation> {
     const ctx = this.#ctx;
     const bot = ctx.current();
     const state = this.#readState();
@@ -851,10 +1667,15 @@ export class BotSessionDriver implements SessionDriver {
     }, this.#reservedNames());
     const servers = all.filter((s) => !refused.has(`${s.plugin}\u0000${s.server}`));
     const promptServers = this.#promptServers(servers);
+    // The person's read rules this runtime holds (read with the sandbox at the turn's start, or now for a direct open).
+    const person = hostSandbox !== undefined ? hostSandbox.person : this.#d.readRules?.();
+    this.#builtPerson = person?.signature;
     const systemPrompt = harnessPrompt({
       bot: { id: bot.id, name: typeof bot.name === "string" ? bot.name : (bot.name as { en: string }).en, instructions: bot.instructions },
       kind: ctx.kind, computer: ctx.computer, memory: ctx.memoryBlock(),
       ...(this.#d.computers === undefined ? {} : { computers: this.#d.computers() }),
+      ...(this.#d.mounts?.canMount() ? { mounted: true } : {}),
+      ...(person === undefined ? {} : person.unreadable !== undefined ? { readRulesUnreadable: true } : person.held.length === 0 ? {} : { readRulesHeld: true }),
       mcpServers: promptServers,
     });
     this.#builtMcp = mcpFingerprint(promptServers);
@@ -885,7 +1706,8 @@ export class BotSessionDriver implements SessionDriver {
         if (server.server === "moss_core" || mcpServers[server.server] !== undefined) continue;
         for (const t of server.tools) if (t.title !== undefined) titles.set(`mcp__${server.server}__${t.name}`, t.title);
         mcpServers[server.server] = routedMcpServer({
-          server, runner: this.#d.mcp.runner, session: ctx.sessionId, as: ctx.caller, callIds: this.#callIdSource, displays,
+          server, runner: this.#d.mcp.runner, session: ctx.sessionId, as: ctx.caller, displays,
+          here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
           apps: this.#appsFor(ctx, origin, server, apps),
           ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
         });
@@ -899,14 +1721,52 @@ export class BotSessionDriver implements SessionDriver {
     const testProvider = testProviderNameFor(bot.model);
     const sandbox = hostSandbox !== undefined ? hostSandbox.settings : this.#hostSandbox();
     this.#builtSandbox = canonicalSandbox(sandbox);
+    this.#builtSandboxLoose = sandboxLessEntryHomes(sandbox);
+    this.#builtSandboxJson = JSON.stringify(sandbox ?? null);
+    this.#sandboxHeldSaid = undefined;
+    try { this.#d.shellGrants?.drawn(ctx); } catch { /* the watch never fails an open */ }
     this.#builtModel = modelKey(bot);
     this.#builtCatalog = { provider: providerOfModel(bot.model), key: this.#catalogKey(providerOfModel(bot.model)) };
     this.#catalogHeldSaid = undefined;
     this.#builtInstructions = bot.instructions;
     this.#instructionsHeldSaid = undefined;
-    const base = embeddedSessionOptions(this.#d, { model: bot.model, ...(bot.effort === undefined ? {} : { effort: bot.effort }), cwd });
+    // `base` carries the person's own read rules (`managedSettings`, the runtime's managed tier, from the snapshot this open
+    // read): refused to its file tools by its rule check, denied to the shell by its sandbox, and kept as the session's
+    // floor, so nothing MOSS draws (an allow, a mount point, a scratch folder) and no per-command answer re-opens a place
+    // inside one (`fence/person-reads.ts`).
+    const base = embeddedSessionOptions({ ...this.#d, readRules: () => person }, { model: bot.model, ...(bot.effort === undefined ? {} : { effort: bot.effort }), cwd });
+    // This runtime's life as its hooks see it (`#promptHold`): marked closing when its close begins.
+    const life: IncarnationLife = { closing: false };
+    // The host's sandbox, or the runtime's default floor, with the bot's own floor over it (`botSandbox`: `BOT_SANDBOX`
+    // last, the file tools held to the write roots): nothing a host asks for turns it off. A command of a bot's own
+    // conversation with the user present may leave it when the person approves it on its own card
+    // (`BOT_CONVERSATION_SANDBOX`, set after `botSandbox()`): the runtime then honors the call's flag, and every such
+    // call was already forced to the check by the PreToolUse hook above. Anything else (a side thread, a subagent,
+    // the coding agent) keeps `BOT_SANDBOX`: its commands never leave it, and a call asking to is refused by its
+    // approval check. Their commands never get launchd to start what the pause can't stop (F8). The user's secret
+    // places and the MOSS home's key places are read-denied in it whatever the host gives (`withSecretReads`,
+    // `withBotKeyReads`): Read, Grep, Glob and the shell all meet them.
+    const runtimeSandbox = this.#ctx.kind === "bot"
+      ? { ...botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()), ...BOT_CONVERSATION_SANDBOX }
+      : botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome());
+    // Linux: THIS session's one private network namespace (keyed by its own session id: a bot's conversation, each side thread and each
+    // routine have their own ids, `sessions/ids.ts`), joined by an outer stage before each command's bubblewrap. `lease` is this open's hold on
+    // it (taken now: the numbers go into the options now): it goes to the runtime this open starts (below), whose process exit gives it back, or is
+    // given back by `#ensureOpen` when this open settles with no runtime process. None made leaves the settings as they are.
+    const joined = lease === undefined ? undefined : await this.#d.localNetwork?.open(ctx.sessionId, lease);
+    // `stop()` may have run while the namespace was being made (it finds no runtime yet): no runtime opens after the stop. This releases nothing: the
+    // lease is given back by `#ensureOpen` when this open settles.
+    if (this.#stopped) throw new Error("the session was stopped while its runtime was starting");
+    const sandboxWithPorts = joined === undefined ? runtimeSandbox : { ...runtimeSandbox, launcher: joined.launcher as NonNullable<SandboxSettingsConfig["launcher"]> };
+    // Lane XC: the shell's per-command sandbox, where this computer hands a command its mounts (dormant until then: the
+    // daemon gives none). Each answer starts from a fresh copy of these settings (the runtime ends each by its object).
+    this.#endCommandSandbox("the runtime reopened");
+    const perCommand = this.#d.commandSandbox?.({ id: ctx.sessionId, scratch: ctx.paths.scratch, bot: ctx.botId, stop: () => void this.interrupt() }, () => structuredClone(sandboxWithPorts) as SandboxSettingsConfig, joined === undefined || joined.identities === undefined ? undefined : { identities: joined.identities });
+    this.#commandSandbox = perCommand;
     const options: Options = {
       ...base,
+      // With its end hook, so each command's links end with its spawn (`sandboxForEnded`), not only with the runtime.
+      ...(perCommand !== undefined ? { spawnClaudeCodeProcess: (o: Parameters<SpawnClaudeCodeProcess>[0]) => this.#d.spawn(o, { sandboxFor: perCommand.sandboxFor, ...(perCommand.ended === undefined ? {} : { sandboxForEnded: perCommand.ended }) }) } : {}),
       systemPrompt,
       tools: [...BOT_BUILTIN_TOOLS],
       // `Glossary` finds and loads what isn't loaded (the agent SDK's `hostToolSearch`); `Glob` and `Grep` start
@@ -918,31 +1778,43 @@ export class BotSessionDriver implements SessionDriver {
       canUseTool: this.#gatedCanUseTool(this.#d.canUseTool(ctx, origin)),
       // The driver's hooks first, the base's kept but never allowing, and the pause and the lease again last, behind any
       // hook the runtime ranks first (hook-merge.ts).
-      hooks: mergedHooks(base.hooks, this.#toolHooks(), { last: { PreToolUse: [this.#trailingGate()] } }),
+      hooks: mergedHooks(base.hooks, this.#toolHooks(life), { last: { PreToolUse: [this.#trailingGate(), this.#treeHandOff()] } }),
       permissionMode: "default",
       abortController: abort,
       includePartialMessages: true,
-      stderr: (chunk) => this.#log(`bot driver ${ctx.sessionId}: runtime: ${chunk.trimEnd()}`),
+      // The runtime's stderr is the session's content (an error echoing a request, a tool's output): kept with the session's
+      // runtime state and deleted with it, never copied into the engine log (the deletion lane, item 6).
+      stderr: runtimeStderrSink({ home: this.#d.home, sessionId: ctx.sessionId, log: this.#log }),
       additionalDirectories: [ctx.paths.root],
-      // The host's sandbox, or the runtime's default floor, with the bot's own floor over it (`botSandbox`: `BOT_SANDBOX`
-      // last, the file tools held to the write roots): nothing a host asks for turns it off. A command of a bot's own
-      // conversation with the user present may leave it when the person approves it on its own card
-      // (`BOT_CONVERSATION_SANDBOX`, set after `botSandbox()`): the runtime then honors the call's flag, and every such
-      // call was already forced to the check by the PreToolUse hook above. Anything else (a side thread, a subagent,
-      // the coding agent) keeps `BOT_SANDBOX`: its commands never leave it, and a call asking to is refused by its
-      // approval check. Their commands never get launchd to start what the pause can't stop (F8). The user's secret
-      // places and the MOSS home's key places are read-denied in it whatever the host gives (`withSecretReads`,
-      // `withBotKeyReads`): Read, Grep, Glob and the shell all meet them.
-      sandbox: this.#ctx.kind === "bot"
-        ? { ...botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()), ...BOT_CONVERSATION_SANDBOX }
-        : botSandbox(withBotKeyReads(withSecretReads(sandbox, this.#fileFence), this.#fileFence), this.#denyFormsHome()),
+      // The session's sandbox (`runtimeSandbox` above, with the session's network namespace where it has one).
+      sandbox: sandboxWithPorts,
+      // Agent runtime 0.0.95: the host's own sandbox (its `allowRead`, the session's folder of copies, counts).
+      sandboxFromHost: true,
       // Every notification the runtime delivers, a completion or a Monitor event folded into a running turn included,
       // opens with the same "data, not instructions" frame as the core's own (agent SDK 0.0.71).
       notificationPreamble: TASK_NOTIFICATION_FRAME,
       ...(resume ? { resume: state.backendSessionId } : { sessionId: state.backendSessionId }),
     };
+    // The hold goes to the runtime this open starts: the SDK calls the spawn hook synchronously inside `query()` (`sdk/src/query.ts` 1239), and the
+    // process it returns has `exited`, which settles when the Worker has CLOSED (`runtime/src/embedded-host.ts` 190-208), never earlier; the SDK's
+    // iterator may end first (it throws `AbortError` without waiting for it, `query.ts` 1820). That exit is the only way the hold comes back.
+    if (joined !== undefined) {
+      const inner = options.spawnClaudeCodeProcess;
+      if (inner === undefined || lease === undefined) throw new Error("the session's runtime has no spawn hook to hold its network namespace for");
+      const session = ctx.sessionId;
+      options.spawnClaudeCodeProcess = (o) => {
+        const proc = inner(o);
+        lease.claimed = true;
+        const give = (): void => this.#d.localNetwork?.close(session, lease);
+        void proc.exited.then(give, give);
+        return proc;
+      };
+    }
     // Through the guarded fill (`fillProvider`): the provider sets the model's own keys and nothing else.
     if (testProvider === undefined && this.#d.provider !== undefined) await fillProvider({ provider: (m, o) => this.#d.provider!(m, o, ctx) }, options);
+    // `stop()` may have run during the wait above (it finds no runtime yet): no runtime starts after it. The namespace is still held (it is let
+    // go only after this open has settled), and nothing was started on it.
+    if (this.#stopped) throw new Error("the session was stopped while its runtime was starting");
     const q = (this.#d.query ?? sdkQuery)({ prompt: queue, options });
     this.#generation += 1;
     let claimed = 0;
@@ -956,10 +1828,17 @@ export class BotSessionDriver implements SessionDriver {
       takeToolDisplay: (callId) => displays.take(callId),
       takeToolApp: (callId) => apps.take(callId),
     });
-    const inc: Incarnation = { query: q, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), ended: [], wakes: [] };
+    const inc: Incarnation = { query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), ended: [], wakes: [] };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     return inc;
+  }
+
+  /** This computer's judgement for what one call does on its disk (lane XC's C), for a call of `ctx`'s: the ONE place a
+   *  `HereJudge` is made (a test pins it). Undefined without a judge: then nothing of the call touches this disk. */
+  #hereFor(ctx: BotSessionContext, origin: () => TurnOrigin | undefined, command: string, signal?: AbortSignal): HereJudge | undefined {
+    const judge = this.#d.tree?.judgeHere;
+    return judge === undefined ? undefined : mintHereJudge(command, judge(ctx, origin, signal));
   }
 
   /** MCP Apps: for one plugin server of this session, what happens when a call of its succeeds: a tool that names a page is
@@ -973,8 +1852,8 @@ export class BotSessionDriver implements SessionDriver {
     const doors: PageCallDoors = {
       preTool: (raw, id, signal) => this.#preTool(raw, id, signal),
       postTool: (raw, id, signal) => this.#postTool(raw, id, signal),
-      dropCallId: (name, id) => this.#dropCallId(name, id),
       canUse: (pageCtx) => this.#gatedCanUseTool(this.#d.canUseTool(pageCtx, origin)),
+      here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
     };
     return {
       drop: (callId) => apps.drop(callId),
@@ -1145,18 +2024,31 @@ export class BotSessionDriver implements SessionDriver {
     // The host's sandbox now. One that can't be read (it throws, or the host has a sandbox and gives none) fails the
     // turn, and the runtime open under the old one is closed first: nothing runs on a stale sandbox.
     let settings: SandboxSettingsConfig | undefined;
+    // The person's read rules now, read as the sandbox is: ones that can't be read fail the turn too.
+    let person: PersonReadRules | undefined;
     try {
       settings = this.#hostSandbox();
+      person = this.#d.readRules?.();
     } catch (err) {
-      this.#log(`bot driver ${this.#ctx.sessionId}: the sandbox could not be read: ${err instanceof Error ? err.message : String(err)}`);
+      this.#log(`bot driver ${this.#ctx.sessionId}: the sandbox or the person's read rules could not be read: ${err instanceof Error ? err.message : String(err)}`);
       if (this.#inc !== undefined) {
-        await this.#closeIncarnation(this.#inc);
+        await this.#closeIncarnation(this.#inc, "reopen");
         this.#inc = undefined;
       }
       throw err;
     }
     const open = this.#inc !== undefined && !this.#inc.closed;
-    const sandboxChanged = open && canonicalSandbox(settings) !== this.#builtSandbox;
+    let sandboxChanged = open && canonicalSandbox(settings) !== this.#builtSandbox;
+    // Only the scratch entries' `home/` literals moved (drawn from the engine's records where live folders are on: another session of
+    // this MOSS came or went): held back while the runtime runs background work, which a reopen would end (a server a command started).
+    // Each command's own sandbox is drawn fresh with them (the per-command sandbox); the runtime takes the new list once that work ends.
+    if (sandboxChanged && this.#inc!.tasks.size > 0 && sandboxLessEntryHomes(settings) === this.#builtSandboxLoose) {
+      const now = canonicalSandbox(settings);
+      if (this.#sandboxHeldSaid !== now) this.#log(`bot driver ${this.#ctx.sessionId}: only the scratch entries' home/ denies changed; it reopens once its background work ends`);
+      this.#sandboxHeldSaid = now;
+      sandboxChanged = false;
+    }
+    const personChanged = open && (person?.signature ?? "") !== (this.#builtPerson ?? "");
     // The bot's model now (a model switch, its manifest's or the user's): a new model reopens the runtime, resuming
     // the transcript, with its own provider and credential allowlist. One that can't be read is taken as changed.
     // An effort change alone goes to the open runtime live (`setEffort`, applied at its next quiescent boundary,
@@ -1181,7 +2073,7 @@ export class BotSessionDriver implements SessionDriver {
     } catch (err) {
       this.#log(`bot driver ${this.#ctx.sessionId}: its MCP servers could not be read: ${err instanceof Error ? err.message : String(err)}`);
       if (this.#inc !== undefined) {
-        await this.#closeIncarnation(this.#inc);
+        await this.#closeIncarnation(this.#inc, "reopen");
         this.#inc = undefined;
       }
       throw err;
@@ -1217,14 +2109,23 @@ export class BotSessionDriver implements SessionDriver {
         }
       }
     }
-    if (open && !this.#rebuild && !coldCache && !sandboxChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged) return this.#inc!;
-    if (sandboxChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: sandbox changed`);
+    if (open && !this.#rebuild && !coldCache && !sandboxChanged && !personChanged && !modelChanged && !serversChanged && !catalogChanged && !instructionsChanged) return this.#inc!;
+    if (sandboxChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: sandbox changed (${sandboxChangeSummary(this.#builtSandboxJson, settings)})`);
+    if (personChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: the person's read rules changed`);
     if (modelChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: model changed`);
     if (catalogChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its provider ${this.#builtCatalog?.provider} changed in the model plugins`);
     if (instructionsChanged) this.#log(`bot driver ${this.#ctx.sessionId}: reopening: its instructions changed`);
     // A rebuild resumes the transcript under the new prompt; the old runtime ends first (one engine per transcript).
-    if (this.#inc !== undefined) await this.#closeIncarnation(this.#inc);
-    this.#inc = await this.#open({ settings });
+    if (this.#inc !== undefined) await this.#closeIncarnation(this.#inc, "reopen");
+    // The hold on the session's network namespace is taken when the namespace is opened, and given back by the runtime it was made for, when its
+    // process has exited (`#open` claims it when the spawn hook runs), or here when the open settles with no runtime process ever created. Nothing
+    // else (`stop()`, `release()`, a reopen) gives it back.
+    const lease: NetworkLease | undefined = this.#d.localNetwork === undefined ? undefined : { claimed: false };
+    try {
+      this.#inc = await this.#open({ settings, person }, lease);
+    } finally {
+      if (lease !== undefined && !lease.claimed) this.#d.localNetwork?.close(this.#ctx.sessionId, lease);
+    }
     return this.#inc;
   }
 
@@ -1250,7 +2151,14 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#d.sandbox === undefined) return undefined;
     const settings = this.#d.sandbox(this.#ctx);
     if (settings === undefined) throw new Error("the host gave no sandbox for this session");
-    return settings;
+    // This session's own folder of copies allowed inside the whole `remote-reads/` deny (lane XC's pictures): the
+    // runtime's Read of a copy, and its shell, are checked against these settings. Writes stay denied there.
+    const denyRead = settings.filesystem?.denyRead;
+    if (denyRead === undefined) return settings;
+    const copies = withOwnRemoteReads(denyRead, this.#d.home, this.#remoteReadsDir(), this.#hostOs(), settings.filesystem?.allowRead ?? []);
+    // Its own live folders (lane XC, macOS; condition 24) need nothing here: its own scratch's `home/` is left out of the
+    // read denies when they are drawn (`botSandboxSettings`), statically, live or not; writes there stay denied.
+    return { ...settings, filesystem: { ...settings.filesystem, denyRead: copies.denyRead, ...(copies.allowRead.length > 0 ? { allowRead: copies.allowRead } : {}) } };
   }
 
   /** The bot's new effort, on the open runtime: true when it took it; false (logged) when it has no `setEffort` or
@@ -1271,7 +2179,9 @@ export class BotSessionDriver implements SessionDriver {
     }
   }
 
-  async #closeIncarnation(inc: Incarnation): Promise<void> {
+  async #closeIncarnation(inc: Incarnation, kind: "reopen" | "end"): Promise<void> {
+    // First: from now on this runtime's turn starts are blocked at once (`#promptHold`), then every hold is let go.
+    inc.life.closing = kind;
     this.#releasePromptHolds("closing");
     if (inc.taskWatch !== undefined) clearInterval(inc.taskWatch);
     inc.taskWatch = undefined;
@@ -1306,6 +2216,7 @@ export class BotSessionDriver implements SessionDriver {
         return;
       }
       if (this.#ctx.mayAct()) return;
+      this.#log(`bot driver ${this.#ctx.sessionId}: the pause holds (this computer may not act for its bots now): stopping ${inc.tasks.size} background task(s)`);
       // Kept looking while tasks remain and the pause holds: a stop that failed is tried again at the next look.
       void this.#stopTasks(inc);
     };
@@ -1349,12 +2260,15 @@ export class BotSessionDriver implements SessionDriver {
     const hs = this.#hookSession;
     let inc: Incarnation;
     // A server just installed or enabled is listed first (briefly), so the open below gives the runtime its tools.
-    await this.#d.mcp?.settled?.().catch(() => {});
+    await this.#d.mcp?.settled?.(ctl.signal).catch(() => {});
     try {
       inc = await this.#ensureOpen();
     } catch (err) {
+      if (this.#stopped) return { reason: "stopped" };
       return { reason: "failed", failure: "error", text: `the runtime could not start: ${err instanceof Error ? err.message : String(err)}` };
     }
+    // Stopped meanwhile: nothing is pushed to the runtime that just opened (it is closed below by the stop's own path, and its exit gives its hold back).
+    if (this.#stopped) return { reason: "stopped" };
     try {
       this.#d.observe?.turn?.(this.#ctx, ctl.origin);
       this.#d.observe?.input?.(this.#ctx, input);
@@ -1397,6 +2311,7 @@ export class BotSessionDriver implements SessionDriver {
     // What a `message.out` hook held back is recorded before the turn ends.
     await this.#recordChain.catch(() => {});
     await this.#settleTurn(end);
+    try { this.#d.shellGrants?.turnEnded(this.#ctx); } catch { /* the watch never fails a turn */ }
     return end.text === undefined ? end : { ...end, text: await this.#hooks.messageOut(hs, end.text).catch(() => end.text!) };
   }
 
@@ -1457,13 +2372,19 @@ export class BotSessionDriver implements SessionDriver {
 
   async #settleTurn(end: TurnEnd): Promise<void> {
     const session = this.#ctx.sessionId;
+    this.#bashLineClear();
+    // A call whose hook ran but which the round then dropped (agent SDK 0.0.93: no PostToolUse comes for it): its mark
+    // and its plugins-folder listing go with the turn (its copy goes with the sweep below).
+    this.#remoteCalls.clear();
+    this.#outsideNamed.clear();
+    this.#pluginNamesBefore.clear();
+    await this.#sweepCopies(false);
     try {
       await this.#d.holds?.releaseSession(session);
     } catch (err) {
       this.#log(`bot driver ${session}: releasing holds failed: ${err instanceof Error ? err.message : String(err)}`);
     }
     await this.#hooks.turnEnd(this.#hookSession, end.text, turnOutcomeOf(end.reason)).catch(() => {});
-    this.#callIds.clear();
   }
 
   async interrupt(): Promise<void> {
@@ -1500,6 +2421,7 @@ export class BotSessionDriver implements SessionDriver {
     const state = this.#readState();
     if (this.#inc === undefined && !(await this.#hasTranscript(state.backendSessionId))) return { compacted: false };
     const inc = await this.#ensureOpen();
+    if (this.#stopped) return { compacted: false };
     if (typeof inc.query.compact !== "function") return { compacted: false };
     await this.#hooks.compactBefore(this.#hookSession).catch(() => {});
     let off: (() => void) | undefined;
@@ -1528,9 +2450,10 @@ export class BotSessionDriver implements SessionDriver {
     this.#stopped = true;
     await this.interrupt();
     const inc = this.#inc;
-    if (inc !== undefined) await this.#closeIncarnation(inc);
+    if (inc !== undefined) await this.#closeIncarnation(inc, "end");
+    await this.#sweepCopies(true);
     const session = this.#ctx.sessionId;
-    for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session)]) {
+    for (const step of [() => this.#d.terminals?.closeSession(session), () => this.#d.holds?.releaseSession(session), () => this.#endCommandSandbox("the session ended"), () => this.#d.mounts?.close(session), () => this.#d.mountWrites?.dropSession(session)]) {
       try {
         await step();
       } catch (err) {
@@ -1542,7 +2465,15 @@ export class BotSessionDriver implements SessionDriver {
   /** Lets the runtime go without ending the session (a shutdown): it resumes with the next daemon. */
   async release(): Promise<void> {
     const inc = this.#inc;
-    if (inc !== undefined) await this.#closeIncarnation(inc);
+    if (inc !== undefined) await this.#closeIncarnation(inc, "end");
+    await this.#sweepCopies(true);
+    // Its live folders end with the runtime (nothing of them outlives the engine); the next one makes them again.
+    try {
+      this.#endCommandSandbox("the runtime was let go");
+      await this.#d.mounts?.close(this.#ctx.sessionId);
+    } catch (err) {
+      this.#log(`bot driver ${this.#ctx.sessionId}: ending its live folders failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 }
 
@@ -1574,6 +2505,39 @@ export function canonicalSandbox(sandbox: unknown): string {
   return JSON.stringify(norm(sandbox ?? null));
 }
 
+/** A scratch entry's `home/` as a literal deny (`<home>/scratch/<bot>/home`, `<home>/scratch/_/<id>/home`; never a pattern). */
+const ENTRY_HOME_LITERAL = /\/scratch\/(?:_\/)?[^/*?[\]]+\/home$/;
+
+/** `canonicalSandbox` of `sandbox` without the scratch entries' `home/` literals in its denies: the part of a sandbox that
+ *  changes when another session of this MOSS comes or goes (mount/entry-records.ts). */
+export function sandboxLessEntryHomes(sandbox: unknown): string {
+  if (sandbox === null || typeof sandbox !== "object") return canonicalSandbox(sandbox);
+  const s = sandbox as { filesystem?: Record<string, unknown> };
+  const fs = s.filesystem;
+  if (fs === undefined || fs === null || typeof fs !== "object") return canonicalSandbox(sandbox);
+  const keep = (v: unknown) => (Array.isArray(v) ? v.filter((p) => typeof p !== "string" || !ENTRY_HOME_LITERAL.test(p)) : v);
+  return canonicalSandbox({ ...s, filesystem: { ...fs, ...("denyWrite" in fs ? { denyWrite: keep(fs.denyWrite) } : {}), ...("denyRead" in fs ? { denyRead: keep(fs.denyRead) } : {}) } });
+}
+
+/** What changed between two sandboxes, for the log: the paths each deny or allow list gained and lost, else the keys that differ. */
+export function sandboxChangeSummary(builtJson: string | undefined, now: unknown): string {
+  let was: Record<string, unknown> = {};
+  try { was = (JSON.parse(builtJson ?? "null") ?? {}) as Record<string, unknown>; } catch { was = {}; }
+  const n = (now ?? {}) as Record<string, unknown>;
+  const fsOf = (v: Record<string, unknown>) => ((v.filesystem ?? {}) as Record<string, unknown>);
+  const parts: string[] = [];
+  for (const k of ["allowWrite", "denyWrite", "denyRead", "allowRead"]) {
+    const a = new Set((fsOf(was)[k] as unknown[] | undefined ?? []).map(String));
+    const b = new Set((fsOf(n)[k] as unknown[] | undefined ?? []).map(String));
+    const plus = [...b].filter((x) => !a.has(x));
+    const minus = [...a].filter((x) => !b.has(x));
+    if (plus.length + minus.length > 0) parts.push(`${k} +${plus.slice(0, 4).join(",")}${plus.length > 4 ? ",…" : ""} -${minus.slice(0, 4).join(",")}${minus.length > 4 ? ",…" : ""}`);
+  }
+  if (parts.length > 0) return parts.join("; ");
+  const keys = [...new Set([...Object.keys(was), ...Object.keys(n)])].filter((k) => canonicalSandbox(was[k]) !== canonicalSandbox(n[k]));
+  return keys.length > 0 ? `keys ${keys.join(",")}` : "no difference seen";
+}
+
 /** A bot's model and effort as the runtime was opened with them. */
 function modelKey(bot: { model: string; effort?: string }): string {
   return `${bot.model}\u0000${bot.effort ?? ""}`;
@@ -1588,4 +2552,43 @@ function providerOfModel(model: string): string {
 
 function modelOf(key: string): string {
   return key.slice(0, key.indexOf("\u0000"));
+}
+
+/** `open`'s flags for a copy: a new file only (never one that's there), never through a link. */
+const EXCLUSIVE_NEW_FILE = fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_EXCL | (fsConstants.O_NOFOLLOW ?? 0);
+
+/** Makes `dir` under `root`, one level at a time (mode 0700, never recursively), and checks every part from `root`
+ *  down by lstat: a real folder (never a link), owned by this process's user where the OS says. Throws on anything
+ *  else, naming the part. */
+export function ownedFolderChain(root: string, dir: string): void {
+  const rel = relative(root, dir);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) throw new Error("the folder for a copy isn't under the MOSS home");
+  const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
+  const check = (p: string) => {
+    const st = lstatSync(p);
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new Error(`a copy can't be made here: ${p} isn't a plain folder`);
+    if (uid !== undefined && st.uid !== uid) throw new Error(`a copy can't be made here: ${p} isn't this user's`);
+  };
+  check(root);
+  let at = root;
+  for (const part of rel.split(sep)) {
+    at = join(at, part);
+    try {
+      mkdirSync(at, { mode: 0o700 });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    }
+    check(at);
+  }
+}
+
+/** Whether `path` is a plain file (no link, one name) directly in `dir`. */
+export function isOwnCopy(path: string, dir: string): boolean {
+  if (dirname(path) !== dir) return false;
+  try {
+    const st = lstatSync(path);
+    return st.isFile() && st.nlink === 1;
+  } catch {
+    return false;
+  }
 }

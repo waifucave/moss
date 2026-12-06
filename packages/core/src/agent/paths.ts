@@ -1,6 +1,7 @@
 import { realpathSync, lstatSync, readlinkSync } from "node:fs";
 import { isAbsolute, resolve, sep, dirname, basename, join } from "node:path";
 import { linkedRouterSupportsRunHome } from "../runtime-sdk/run-home-support";
+import { InLiveFolder, inLiveFolder } from "../fence/live-folder";
 
 /**
  * Where the daemon keeps the SKILLS-ONLY plugin views it hands a MOSS child
@@ -189,6 +190,9 @@ export function canonAncestor(target: string): string {
  */
 export function resolveWithinAny(roots: string[], p: string): string {
   if (roots.length === 0) throw new Error("no allowed directories configured");
+  // Another computer's files in a live folder are never looked at here (each probe below would wait on this engine's own
+  // mount link): the caller's file call goes through the folder tree, and a hook's diff or diagnostics skip it.
+  if (inLiveFolder(p, roots[0])) throw new InLiveFolder();
   const reals: string[] = [];
   for (const r of roots) {
     try { reals.push(realpathSync(r)); }

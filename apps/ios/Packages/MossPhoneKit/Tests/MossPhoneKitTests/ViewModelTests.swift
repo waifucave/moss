@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 @testable import MossPhoneKit
 
@@ -85,6 +86,7 @@ final class ViewModelTests: XCTestCase {
         await bots.load(); await code.load()
         XCTAssertEqual(bots.cards.count, 3); XCTAssertEqual(code.cards.count, 3)
         let card = bots.cards.first { $0.id == "card_0a1b2c3d" }!
+        bots.seenOnScreen(card)   // the view's report: the card was on screen from its heading
         await bots.answer(card, with: card.options[0])
         XCTAssertFalse(bots.cards.contains { $0.id == card.id })
         let a = await c.answered
@@ -96,6 +98,7 @@ final class ViewModelTests: XCTestCase {
         let m = CardsModel(client: c, app: .moss, now: { SampleData.now })
         await m.load()
         let card = m.cards[0]
+        m.seenOnScreen(card)
         await c.setFail(.init("down"))
         await m.answer(card, with: card.options[0])
         XCTAssertEqual(m.cards.count, 2); XCTAssertEqual(m.note(for: card), .failed)
@@ -124,6 +127,7 @@ final class ViewModelTests: XCTestCase {
         let m = CardsModel(client: c, app: .moss, now: { SampleData.now })
         await m.load()
         let card = m.cards.first { $0.id == "card_55aa66bb" }!
+        m.seenOnScreen(card)
         await m.answer(card, with: card.options[0])
         XCTAssertEqual(m.note(for: card), .answeredElsewhere)
     }
@@ -263,10 +267,185 @@ final class ViewModelTests: XCTestCase {
         let m = ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c4" }!), client: c)
         await m.loadComposer()
         XCTAssertNotNil(m.question)
-        let ok = await m.answerQuestion(["Tag colour": "Green"])
+        let ok = await m.answerQuestion(["Tag colour": "Green"], to: m.question!)
         XCTAssertTrue(ok); XCTAssertNil(m.question)
         await m.loadComposer()
         XCTAssertNil(m.question)
+    }
+
+    /// A question can be skipped (a bot's stays open across turns until answered or skipped), and one closed on another
+    /// device leaves this phone live: the next press says so instead of "still waiting".
+    func testAQuestionIsSkippedHereOrLeavesWhenClosedElsewhere() async {
+        let c = fake()
+        let m = ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c4" }!), client: c)
+        await m.loadComposer()
+        let q = try? XCTUnwrap(m.question)
+        XCTAssertNotNil(q)
+        let skipped = await m.skipQuestion(m.question!)
+        XCTAssertTrue(skipped); XCTAssertNil(m.question, "skipped: the composer is back")
+        let sent = await c.questionsSkipped
+        XCTAssertEqual(sent, ["ask_1"])
+
+        let c2 = fake()
+        let m2 = ConversationModel(source: .session(SampleData.sessions.first { $0.id == "c4" }!), client: c2)
+        await m2.loadComposer()
+        XCTAssertNotNil(m2.question)
+        await c2.closeQuestionElsewhere(session: "c4", callId: "ask_1")
+        m2.apply(.questionChanged(subject: "c4"))
+        for _ in 0..<50 where m2.question != nil { try? await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertNil(m2.question, "closed on another device: it leaves this phone without a reopen")
+    }
+
+    /// A question drawn where it was asked takes how it ended, live; the person's answer names it.
+    func testAQuestionWhereItWasAskedShowsHowItEnded() async {
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        let sid = SampleData.bots[0].mainSession
+        await m.load()
+        let asked = ChatMessage(id: "q1", role: .question, text: "Which colour?", at: 1,
+                                question: AskedQuestion(callId: "ask_9", header: "Tag", text: "Which colour?", options: ["Green", "Amber"]))
+        m.apply(.message(subject: sid, asked))
+        XCTAssertEqual(m.messages.last?.question?.state, .open)
+        m.apply(.questionResolved(subject: sid, callId: "ask_9", state: .skipped))
+        XCTAssertEqual(m.messages.first { $0.id == "q1" }?.question?.state, .skipped, "skipped on another device: drawn closed and Skipped")
+        m.apply(.questionResolved(subject: "elsewhere", callId: "ask_9", state: .answered))
+        XCTAssertEqual(m.messages.first { $0.id == "q1" }?.question?.state, .skipped, "another conversation's event changes nothing here")
+    }
+
+    /// A bot deleted on the computer: its conversation says so and sends nothing more; lists drop deleted bots and sessions.
+    func testADeletedBotOrSessionLeavesTheListsAndItsConversation() async {
+        let c = fake()
+        let bot = SampleData.bots[0]
+        let m = ConversationModel(source: .bot(bot), client: c)
+        await m.load()
+        m.apply(.botRemoved(id: bot.id))
+        XCTAssertTrue(m.gone)
+        XCTAssertNotNil(m.errorText)
+        m.draft = "still there?"
+        let sent = await m.send()
+        XCTAssertFalse(sent, "nothing is sent to a deleted bot")
+
+        let code = ConversationModel(source: .session(SampleData.sessions[0]), client: c)
+        await code.load()
+        code.apply(.sessionRemoved(id: "not-this-one"))
+        XCTAssertFalse(code.gone)
+        code.apply(.sessionRemoved(id: SampleData.sessions[0].id))
+        XCTAssertTrue(code.gone)
+
+        let sessions = SessionsListModel(client: c)
+        await sessions.load()
+        let first = try? XCTUnwrap(sessions.sessions.first)
+        if let first {
+            sessions.apply(.sessionRemoved(id: first.id))
+            XCTAssertFalse(sessions.sessions.contains { $0.id == first.id }, "a deleted session leaves the list live")
+        }
+    }
+
+    /// One question replaced by another while the person is choosing: an answer (or a skip) made for the first is refused,
+    /// nothing reaches the computer, and the second one waits for its own answer.
+    func testAnAnswerForAReplacedQuestionAnswersNothing() async {
+        let c = fake(.questionSwitch)
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.loadComposer()
+        let first = try? XCTUnwrap(m.question)
+        XCTAssertEqual(first?.callId, "ask_four")
+        await c.switchQuestion(SampleData.bots[0].mainSession)
+        await m.refreshQuestion()
+        XCTAssertEqual(m.question?.callId, "ask_two")
+        let answered = await m.answerQuestion([SampleData.fourOptionQuestion.text: "Thursday"], to: SampleData.fourOptionQuestion)
+        XCTAssertFalse(answered, "an answer chosen for the first question is not sent to the second")
+        let skipped = await m.skipQuestion(SampleData.fourOptionQuestion)
+        XCTAssertFalse(skipped)
+        let sent = await c.questionsAnswered.count
+        let skips = await c.questionsSkipped
+        XCTAssertEqual(sent, 0); XCTAssertTrue(skips.isEmpty)
+        XCTAssertEqual(m.question?.callId, "ask_two", "the second question still waits")
+        XCTAssertNotNil(m.errorText, "the person is told nothing was sent")
+    }
+
+    /// How a closed question reads, in its four classes: the person's answer, a plugin's (with its id), one of the engine's
+    /// endings, and anything unknown, which is neither answered nor withdrawn.
+    func testAClosedQuestionReadsAsItsClass() {
+        XCTAssertEqual(AskedQuestion.State.answered.status?.title, "Answered")
+        let plugin = AskedQuestion.State.answeredByPlugin("acme.tools").status
+        XCTAssertEqual(plugin?.title, "Answered by a plugin"); XCTAssertEqual(plugin?.detail, "acme.tools")
+        XCTAssertEqual(AskedQuestion.State.withdrawn.status?.title, "Withdrawn")
+        XCTAssertEqual(AskedQuestion.State.engineStopped.status?.title, "Ended: your computer stopped")
+        let unknown = AskedQuestion.State.closed.status?.title
+        XCTAssertEqual(unknown, "Closed")
+        XCTAssertNotEqual(unknown, "Answered"); XCTAssertNotEqual(unknown, "Withdrawn")
+        XCTAssertEqual(AskedQuestion.State.skipped.status?.title, "Skipped")
+        XCTAssertNil(AskedQuestion.State.open.status)
+    }
+
+    /// A call of several questions is answered together: nothing goes until each has an answer, one question's pick never
+    /// touches another's, a single-choice question keeps one pick, and each answer is keyed by its own question's text.
+    func testACallOfSeveralQuestionsIsAnsweredTogether() async {
+        let q = SampleData.twoQuestions
+        var d = QuestionDraft(q)
+        XCTAssertNil(d.answers); XCTAssertEqual(d.unanswered, 2)
+        d.toggle(0, in: 0)
+        XCTAssertNil(d.answers, "the second question has no answer yet")
+        XCTAssertEqual(d.unanswered, 1)
+        d.toggle(1, in: 0)
+        XCTAssertEqual(d.answer(for: 0), "Saturday", "a single-choice question keeps one pick")
+        XCTAssertFalse(d.isPicked(1, in: 1), "a pick in one question never shows in another")
+        d.toggle(0, in: 1); d.toggle(2, in: 1)
+        d.other[1] = "  near the door "
+        XCTAssertEqual(d.answers, [q.questions[0].text: "Saturday", q.questions[1].text: "Window, Table, near the door"])
+        d.toggle(9, in: 1); d.toggle(0, in: 7)
+        XCTAssertEqual(d.answer(for: 1), "Window, Table, near the door", "an option or a question that isn't there changes nothing")
+
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[2]), client: c)
+        await m.loadComposer()
+        XCTAssertEqual(m.question?.questions.count, 2, "every question of the call reaches the phone")
+        let ok = await m.answerQuestion(try! XCTUnwrap(d.answers), to: q)
+        XCTAssertTrue(ok)
+        let sent = await c.questionsAnswered.last?.answers
+        XCTAssertEqual(sent?.count, 2, "both answers go in one answer")
+
+        // Two questions that read the same would share one answer: never answered here (an older engine may send one).
+        let twice = AskQuestion(callId: "ask_twice", questions: [
+            .init(text: "Continue?", options: [.init(label: "Yes"), .init(label: "No")]),
+            .init(text: "Continue?", options: [.init(label: "Yes"), .init(label: "No")]),
+        ])
+        XCTAssertFalse(twice.answerableHere)
+        var t = QuestionDraft(twice)
+        t.toggle(0, in: 0); t.toggle(1, in: 1)
+        XCTAssertNil(t.answers, "no answer is made for it")
+    }
+
+    /// A picture from the camera or the library is staged as the desktop stages one: unchanged when it fits a staging
+    /// request, scaled to a 1568-point long edge and written as JPEG only when it doesn't; something that isn't a
+    /// picture is refused with a plain line.
+    func testAPictureIsReadiedAsTheDesktopReadiesOne() async throws {
+        let size = CGSize(width: 3136, height: 1000)
+        let format = UIGraphicsImageRendererFormat.default(); format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            for x in stride(from: 0, to: 3136, by: 16) {
+                UIColor(hue: CGFloat(x) / 3136, saturation: 0.8, brightness: 0.9, alpha: 1).setFill()
+                ctx.fill(CGRect(x: CGFloat(x), y: 0, width: 16, height: 1000))
+            }
+        }
+        let png = try XCTUnwrap(image.pngData())
+        let kept = try PicturePrep.prepare(png)
+        XCTAssertEqual(kept.data, png, "it fits: its bytes go unchanged")
+        XCTAssertFalse(kept.thumbnail.isEmpty)
+        let shrunk = try PicturePrep.prepare(png, maxBytes: png.count - 1)
+        XCTAssertTrue(shrunk.data.starts(with: [0xFF, 0xD8, 0xFF]), "written again as JPEG")
+        XCTAssertLessThan(shrunk.data.count, png.count)
+        XCTAssertEqual(UIImage(data: shrunk.data)?.size.width, 1568, "its long edge scaled to 1568")
+        XCTAssertThrowsError(try PicturePrep.prepare(Data("not a picture".utf8)))
+
+        let c = fake()
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.loadComposer()
+        await m.stagePicture(png)
+        XCTAssertEqual(m.staged.count, 1, m.errorText ?? "")
+        await m.stagePicture(Data("not a picture".utf8))
+        XCTAssertEqual(m.errorText, "That picture couldn't be added.")
+        XCTAssertEqual(m.staged.count, 1)
     }
 
     func testFileOverTheLimitIsRefusedWithAPlainLine() async {

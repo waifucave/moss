@@ -63,7 +63,7 @@ test("one broker and one fence: the node's paste card asks on the daemon's broke
 
   const { terminalId } = await node.terminals.open({ computer: "Studio", cwd: "home/Studio/project1", cols: 80, rows: 24 });
   // A paste of several lines waits on a card, on the daemon's one broker: not PASTE_CANT_ASK.
-  const pasted = node.terminals.write(terminalId, "echo one\necho two\n", { paste: true });
+  const pasted = node.terminals.write(terminalId, "echo one\necho two\n", { paste: true, as: { kind: "user", client: "app" } as const });
   let settled = false;
   void pasted.then(() => (settled = true), () => (settled = true));
   for (let i = 0; i < 200 && broker!.cards().length === 0; i++) await Bun.sleep(10);

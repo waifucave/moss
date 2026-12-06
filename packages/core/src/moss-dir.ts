@@ -5,6 +5,7 @@ import type { MossProfile } from "./profile";
 import { SDK_PERSISTENT_ENTRIES, sdkHomeFor } from "./agent/paths";
 import { assertNotOtherInstallHome } from "./other-installs";
 import { resolveEndpoint } from "./platform/transport";
+import { bootstrapHomeWin } from "./fence/win-home-registry";
 
 export interface MossDirs {
   home: string;
@@ -75,8 +76,13 @@ function bootstrapSdkHome(home: string): void {
 }
 
 export function bootstrapMossDir(home: string = resolveMossHome()): MossDirs {
+  // Windows (rule 8d's guard, fence/win-home-registry.ts): the home is named in this user's list of MOSS homes BEFORE its folder
+  // is made, so another engine's refresh never grants it whole; then its `run` folder and secrets files keep lists of their own.
+  if (process.platform === "win32") bootstrapHomeWin(home, "before");
+  mkdirSync(home, { recursive: true });
   for (const d of SUBDIRS) mkdirSync(join(home, d), { recursive: true });
   chmodSync(join(home, "run"), 0o700);
+  if (process.platform === "win32") bootstrapHomeWin(home, "after");
   bootstrapSdkHome(home);
 
   const settingsPath = join(home, "settings.json");

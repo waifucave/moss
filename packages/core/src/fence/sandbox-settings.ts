@@ -23,14 +23,25 @@
 // reads and writes, so one made mid-run is denied too; a write-deny on a name inside each kept folder, so the
 // runtime's ancestor fence denies creating, removing or renaming the kept folder itself (its entry, not its insides:
 // #356's review); and no `.git/hooks` (nor `<name>.git/hooks`) anywhere under a write root, as the macOS profile has.
-import { lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { liveMounts } from "./live-mounts";
+import { haveEntryRecords, isPlainFolder, recordedNames } from "../mount/entry-records";
+import { deniedMossHomes, mountHomeDenies, mountHomePatterns } from "./mount-homes";
+import { defaultMossHomeSpellings } from "../mount/engine-records";
+import { renamedFromHomes } from "../other-installs";
+import { createHash } from "node:crypto";
+import { closeSync, constants as fsConstants, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, realpathSync, rmdirSync, statSync, unlinkSync } from "node:fs";
 import { posix, win32 } from "node:path";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import type { Level, Os } from "@waifucave/moss-protocol";
-import { BOT_READ_DENIED, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
+import { BOT_READ_DENIED, HOME_PATH_FOLDERS, NUGET_LOWERCASE_SPELLINGS, secretReadPlaces, segmentMatches, type SandboxPolicy } from "../contracts/fence";
+import "./nuget-config"; // registers the "nuget-credentials" condition the secret places carry
 import { gitRunLaterPlaces, pathClass } from "../approvals/ordinary-paths";
+import { FIXED_PATH_FOLDERS } from "../approvals/held-folders";
 import { PROJECT_DENIES, PROJECT_WHOLE_DENIES } from "../registry/plugin-fence";
+import { patternsOtherThan } from "../runtime-sdk/turn-loop/home-deny";
+import { pathKey, pathWithin } from "./fold";
 import { gitTemplateDir } from "./layout";
+import { diskSpelling } from "./canonical";
 
 export interface SandboxSettingsOptions {
   /** A folder's entry names, or [] when it isn't a folder (tests pass a fake). */
@@ -42,6 +53,13 @@ export interface SandboxSettingsOptions {
   plain?: (path: string) => boolean;
   /** Whether a path is there and isn't a folder (tests pass a fake). */
   file?: (path: string) => boolean;
+  /** Whether this process can open a folder (tests pass a fake). A folder of the home's entries it can't open (a root-owned
+   *  folder left by sudo or Docker, one with mode 000) is no write root: the bot couldn't write in it anyway, and the runtime
+   *  refuses a whole command over a root it can't open. */
+  openable?: (path: string) => boolean;
+  /** Draw the folders a bot can fill from the engine's records (`mount/entry-records.ts`) and never list them. By default
+   *  on Linux once the records are set; a test sets it to draw so anywhere. */
+  fromRecords?: boolean;
 }
 
 const realPlain = (path: string): boolean => {
@@ -53,6 +71,22 @@ const realPlain = (path: string): boolean => {
  *  file-tool check refuses every path when a deny entry doesn't resolve (the owner's try 14). */
 export const realNonFolder = (path: string): boolean => {
   try { return !statSync(path).isDirectory(); } catch { return false; }
+};
+
+/** The last count `sayLeftOut` logged: the line is written when it changes, not at every command. */
+let lastLeftOut = 0;
+/** One log line (the engine's log, never the bot) when the folders left out of the write roots because this engine can't open them change in number. */
+function sayLeftOut(n: number): void {
+  if (n === lastLeftOut) return;
+  lastLeftOut = n;
+  console.error(`[fence] ${n} folder(s) this engine can't open left out of a bot command's write roots (another user's, or mode 000)`);
+}
+
+/** Whether this process can open `path` (a folder, not followed through a link) for reading: false only when it is refused
+ *  (EACCES, EPERM); a file, a path gone since it was listed, or any other answer is left to the runtime as before. */
+export const realOpenable = (path: string): boolean => {
+  try { closeSync(openSync(path, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY | fsConstants.O_NOFOLLOW | fsConstants.O_NONBLOCK)); return true; }
+  catch (e) { const code = (e as NodeJS.ErrnoException).code; return code !== "EACCES" && code !== "EPERM"; }
 };
 
 /** The environment a bot's Bash runs with beside these settings: `GIT_TEMPLATE_DIR` at MOSS's empty template, so
@@ -70,15 +104,58 @@ const realList = (dir: string): readonly string[] => {
   try { return readdirSync(dir); } catch { return []; }
 };
 
+/** A held LINK (a hop of a stow chain, a folder link such as `~/.config/git`) held under its own name for the runtime. The runtime resolves a
+ *  plain deny before it judges it, which would turn a link's deny into its target's (and leave the link free to be removed and pointed
+ *  elsewhere: #392's review); only a glob's fixed folder is resolved, so the link is written as its folder and its own name with the last
+ *  character a `?` (a sibling of the same length is held too: it fails closed). The same form the code sessions' `persistenceLinkHolds` use. */
+export function linkHoldGlob(link: string): string {
+  const chars = Array.from(posix.basename(link));
+  const last = chars.pop() ?? "";
+  // The fixed part is matched literally: a glob character in it (`foo[1]x`) would otherwise match other names and
+  // miss the link, so each one becomes `?` (one character: broader by that character, never narrower). The cut is by
+  // code point, never a lone surrogate; a final character that is more than one byte (or UTF-16 unit) is replaced by
+  // `*` instead of `?`, since a single `?` need not span it in every matcher: broader, and still holds the link.
+  const fixed = chars.map((c) => (/[*?[\]{}\\]/.test(c) ? "?" : c)).join("");
+  const wide = Buffer.byteLength(last) > 1 ? "*" : "?";
+  return posix.join(posix.dirname(link), `${fixed}${wide}`);
+}
+
+/** `dir`'s entries when it is one of the folders a bot can fill: the recorded ones that are there as folders (`scratch/<bot>`
+ *  and `_`; `scratch/_/<session>`; `bots/<bot>`); any other folder as it is listed. */
+function recordedList(home: string, real: (dir: string) => readonly string[]): (dir: string) => readonly string[] {
+  const scratch = posix.join(home, "scratch");
+  return (dir) => {
+    if (dir === scratch) {
+      const n = recordedNames();
+      return [...(isPlainFolder(posix.join(scratch, "_")) ? ["_"] : []), ...n.bots.filter((b) => isPlainFolder(posix.join(scratch, b)))];
+    }
+    if (dir === posix.join(scratch, "_")) return recordedNames().sessions.filter((x) => isPlainFolder(posix.join(scratch, "_", x)));
+    if (dir === posix.join(home, "bots")) return recordedNames().bots.filter((b) => isPlainFolder(posix.join(home, "bots", b)));
+    return real(dir);
+  };
+}
+
 /** The policy as the runtime's sandbox settings: literal paths and the policy's globs, no allow inside any deny. */
 export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: SandboxSettingsOptions = {}): SandboxSettingsConfig {
   const p = o.windows ? win32 : posix;
-  const list = o.list ?? realList;
+  // Linux, once the engine has set its records (`mount/entry-records.ts`): the folders a bot can fill (`scratch/`, `scratch/_/`,
+  // `bots/`) are never listed. The engine is the only maker of their entries and knows them, so what is kept, held or denied
+  // by entry is drawn from its records (one `lstat` per record, none per entry on the disk): a bot that makes a few hundred
+  // thousand entries changes nothing in another session's settings or the time to draw them.
+  const fromRecords = !o.windows && haveEntryRecords() && (o.fromRecords ?? (o.list === undefined && process.platform === "linux"));
+  const list = fromRecords ? recordedList(home, o.list ?? realList) : (o.list ?? realList);
   const plain = o.plain ?? realPlain;
   const file = o.file ?? realNonFolder;
-  const fold = (s: string) => (o.windows ? s.toLowerCase() : s);
-  const same = (a: string, b: string) => fold(a) === fold(b);
-  const inside = (a: string, root: string) => same(a, root) || fold(a).startsWith(fold(root.endsWith(p.sep) ? root : `${root}${p.sep}`));
+  // Linux only: its runtime opens each write root to bind it (bubblewrap), and refuses the whole command over one it can't open.
+  // macOS draws Seatbelt rules by path and opens nothing (a home's `~/.Trash` without Full Disk Access stays a root there), and
+  // Windows has its own leg.
+  const openable = o.openable ?? (o.windows || process.platform !== "linux" ? () => true : realOpenable);
+  let leftOut = 0;
+  // The one comparison (fold.ts's `pathKey`, lane WS8): on Windows `/` and `\` both, a device prefix and `..` taken,
+  // names as NTFS opens them; before, a `/` spelling of a path under a kept or denied folder looked outside it.
+  const keyOs: Os = o.windows ? "windows" : o.fromRecords === true ? "linux" : process.platform === "darwin" ? "macos" : "linux";
+  const same = (a: string, b: string) => pathKey(a, keyOs) === pathKey(b, keyOs);
+  const inside = (a: string, root: string) => pathWithin(a, root, keyOs);
   const isPattern = (d: string) => d.includes("*");
   const open = policy.botAccess;
   const outputs = p.join(home, "outputs");
@@ -101,7 +178,9 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
     // Each one plain: a link (an old one, or one a run made) would be real-pathed to its target by the runtime. And a
     // folder: a file among them (a Finder `.DS_Store` in `scratch/`) is no bot's scratch, and a pin under it would
     // never resolve.
-    for (const x of list(open.scratch)) { const k = p.join(open.scratch, x); if (plain(k) && !file(k)) writeKeep.push(k); }
+    // Every BOT's scratch folder, and never `_`: `scratch/_/<id>` is a session without a bot's (MOSS Code's sockets and working files), written
+    // only by that session.
+    for (const x of list(open.scratch)) { if (x === "_") continue; const k = p.join(open.scratch, x); if (plain(k) && !file(k)) writeKeep.push(k); }
     for (const x of list(open.bots)) { const k = p.join(open.bots, x, "memory"); if (plain(k) && !file(k)) writeKeep.push(k); }
   }
   const readKeep = open !== undefined ? [home] : [...ownRw, ...(policy.ownBot === undefined ? [] : [policy.ownBot])];
@@ -124,13 +203,16 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
 
   /** Whether a policy glob would cover a kept folder (`bots/*\/memory` for a runner that keeps a memory). */
   const globCovers = (glob: string, keep: string): boolean => {
-    const g = glob.split(p.sep).filter((s) => s !== "");
-    const k = keep.split(p.sep).filter((s) => s !== "");
+    // By key (lane WS8): a `/` spelling on Windows was one segment before.
+    const g = pathKey(glob, keyOs).split("/").filter((s) => s !== "");
+    const k = pathKey(keep, keyOs).split("/").filter((s) => s !== "");
     return g.length <= k.length && g.every((seg, i) => segmentMatches(k[i]!, seg, o.windows ? "windows" : "macos"));
   };
 
   // The named fenced items, by name whether they are there or not.
-  const named = [...BOT_READ_DENIED.filter((segs) => !segs.some(isPattern)).map((segs) => p.join(home, ...segs)), p.join(home, "run")];
+  // `run/` whole (read and write); the engine's folder of picture and PDF copies (lane XC) whole too: a session's own
+  // copies are allowed inside that deny for that session's runtime alone (`withOwnRemoteReads`, the driver).
+  const named = [...BOT_READ_DENIED.filter((segs) => !segs.some(isPattern)).map((segs) => p.join(home, ...segs)), p.join(home, "run"), p.join(home, REMOTE_READS)];
 
   /** The policy's denies plus the named items; the home's own deny written out; a deny holding a kept folder written
    *  out the same way; one strictly inside a kept folder kept as it is (a deny wins). */
@@ -154,25 +236,83 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
   const listedRoots: string[] = [];
   for (const a of policy.allowWrite) {
     if (inside(home, a)) {
-      for (const e of except(a, [home], null)) if (!inside(e, home) && plain(e)) { allowWrite.push(e); listedRoots.push(e); }
+      // A folder this process can't open (another user's, mode 000) is left out: nothing could be written in it, and the runtime
+      // would refuse every command over a root it can't open.
+      for (const e of except(a, [home], null)) {
+        if (inside(e, home) || !plain(e)) continue;
+        if (!openable(e)) { leftOut++; continue; }
+        allowWrite.push(e); listedRoots.push(e);
+      }
     } else if (!inside(a, home) || writeKeep.some((k) => inside(a, k))) allowWrite.push(a);
   }
   allowWrite.push(...writeKeep);
-  const hookRoots = [...policy.allowWrite, ...writeKeep.filter((k) => !policy.allowWrite.some((a) => inside(k, a)))];
+  sayLeftOut(leftOut);
+  // Under the roots as drawn, never a root the home was written out of: a pattern under the whole home would have
+  // Linux's runtime walk all of it at every command (past its budget, so every root inside the home, the bot's own
+  // scratch too, would be left unwritable: lane XC, the 0.0.89 e2e). The home's entries are roots of their own here.
+  const drawn = [...allowWrite.filter((a) => !listedRoots.some((l) => same(l, a))), ...listedRoots];
+  const hookRoots = [...drawn, ...writeKeep.filter((k) => !drawn.some((a) => inside(k, a)))];
   // The runtime renders a glob deny recursively (the folder and all under it). Under folders only: a root that is a file
   // (one the home's entries listed) holds nothing, and a name under it would never resolve.
   const hooks = [...new Set(hookRoots)].filter((r) => !file(r)).map((r) => `${r}${p.sep}**${p.sep}*.git${p.sep}hooks`);
   const pins = [...writeKeep.filter((k) => !same(k, home)), ...listedRoots].filter((k) => !file(k)).map((k) => p.join(k, KEPT_FOLDER_PIN));
 
+  // Lane XC's live folders (the security review's condition 2): every scratch folder's `home/` and the mount points in
+  // it are made by the engine alone. No command or file tool of ANY caller writes there, the session's own included,
+  // so none can swap or rename them (a renamed `home/` would carry a live mount with it); and on macOS, where a live
+  // folder is a mount the whole person's account sees, every caller is denied READS of each scratch's `home/` too, a
+  // session's own then left out of its read denies (condition 24, below). Windows' boundary is the volume's DACL.
+  const mountHomes = mountHomeDenies(home, keyOs);
+  // And each scratch's `home/` there now by its literal path too (a plain path's deny is the folder itself and all
+  // under it in every renderer: renaming `home/` away is a write to it), the session's own whether made yet or not; the
+  // patterns above take the ones made later.
+  const scratchRoot = p.join(home, "scratch");
+  const mountHomeLiterals = o.windows || mountHomes.length === 0 ? [] : [...new Set([
+    // Folders only (a Finder `.DS_Store` among them is no scratch folder: a name under a file never resolves). From the
+    // records (`fromRecords`) the entries' `home/` are in `mountHomes` already, one literal each.
+    ...(open === undefined || fromRecords ? [] : list(scratchRoot).filter((x) => x !== "_" && !file(p.join(scratchRoot, x))).map((x) => p.join(scratchRoot, x, "home"))),
+    ...(open === undefined || fromRecords || file(p.join(scratchRoot, "_")) ? [] : list(p.join(scratchRoot, "_")).filter((x) => !file(p.join(scratchRoot, "_", x))).map((x) => p.join(scratchRoot, "_", x, "home"))),
+    ...(policy.ownScratch === undefined ? [] : [p.join(policy.ownScratch, "home")]),
+  ])];
+
+  // CONDITION 24 (reads on macOS; the coordinator's ruling): the session's OWN scratch `home/` is readable STATICALLY,
+  // live or not (no lag for the shell or the file tools). Safe because it stays WRITE-denied to every caller at all
+  // times: nothing a bot made can be in it, only the folders the engine made and what the bot's own mounts show (which
+  // the HOLDER decides, by the grant). Shared: one mount per scratch folder, so every session of the bot reads it.
+  // How: the own `home/` is simply not read-denied. The runtime's `allowRead` can't re-open it (an allow counts only
+  // STRICTLY inside a plain deny, and every pattern deny is rendered after the allows, so the pattern matching the own
+  // `home/` would close it again whatever was allowed). So the one pattern of this MOSS home that would match the own
+  // `home/` (`scratch/*/home` for a bot's scratch, `scratch/_/*/home` for a botless session's) is left out of the READ
+  // list, and every OTHER scratch's `home/` there is denied by its literal path instead; the other pattern, and every
+  // other home's, stay whole. Writes keep every pattern and every literal, the own one included.
+  // THE WINDOW (accepted for engine-7, a runtime item is listed): a scratch of the same kind made AFTER this draw (a bot
+  // made, or a botless session started) is not read-denied to this session until its next draw (its next turn); its
+  // writes stay denied.
+  const ownHome = policy.ownScratch === undefined ? undefined : p.join(policy.ownScratch, "home");
+  const ownPattern = keyOs !== "macos" || ownHome === undefined || mountHomes.length === 0 ? undefined : ownScratchPattern(home, policy.ownScratch!, keyOs);
   return {
     enabled: true,
     filesystem: {
       allowWrite: [...new Set(allowWrite)],
-      denyWrite: [...new Set([...denies(policy.denyWrite, writeKeep, false), ...pins, ...hooks, ...dropDenies])],
-      denyRead: [...new Set(denies(policy.denyRead, readKeep, true))],
+      denyWrite: [...new Set([...denies(policy.denyWrite, writeKeep, false), ...pins, ...hooks, ...dropDenies, ...(o.windows ? [] : (policy.holdLinks ?? []).map(linkHoldGlob)), ...mountHomes, ...mountHomeLiterals])],
+      // Reads (macOS): every other scratch's `home/` by literal path, and the patterns but the one that would match the
+      // own `home/`.
+      denyRead: [...new Set([...denies(policy.denyRead, readKeep, true).filter((d) => d !== ownPattern), ...(keyOs === "macos" ? [...mountHomes.filter((g) => g !== ownPattern), ...mountHomeLiterals.filter((h) => h !== ownHome)] : [])])],
     },
   };
 }
+
+/** The pattern of `mossHome`'s that matches the scratch folder `ownScratch`'s `home/`: `scratch/_/*\/home` for a
+ *  botless session's (`scratch/_/<id>`), `scratch/*\/home` for a bot's (`scratch/<bot>`). */
+export function ownScratchPattern(mossHome: string, ownScratch: string, os: Os): string | undefined {
+  const [bots, botless] = mountHomePatterns(mossHome, os);
+  const rel = posix.relative(posix.join(mossHome, "scratch"), ownScratch);
+  if (rel === "" || rel.startsWith("..")) return undefined;
+  return rel.startsWith("_/") ? botless : bots;
+}
+
+export { mountHomePatterns };
+
 
 /** A bot's Bash sandbox at its level (§9.1, the owner's ruling of November 10): at ask for risky actions (and below)
  *  its commands write only to its own folders and the temp folder, so one runs without asking; the user's home is a
@@ -197,10 +337,15 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   pathFolders?: readonly string[];
   /** A folder's entries, as `readdirSync` with types gives them (tests pass a fake; `ordinaryTopFolders`). */
   list?: (dir: string) => readonly { name: string; isDirectory(): boolean; isSymbolicLink(): boolean }[];
+  /** The OS whose settings are drawn (tests draw all three on one computer); otherwise `windows`, then this one's. */
+  os?: Os;
+  /** Tests: draw the folders a bot can fill from the engine's records on any OS (`SandboxSettingsOptions.fromRecords`). */
+  fromRecords?: boolean;
 }): SandboxSettingsConfig {
   const wide = o.level === "accept-edits" || o.level === "automatic";
-  const fold = (s: string) => (o.windows ? s.toLowerCase() : s).replace(/[\\/]+$/, "");
-  const os: Os = o.windows ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+  const os: Os = o.os ?? (o.windows ? "windows" : process.platform === "darwin" ? "macos" : "linux");
+  // The one comparison (lane WS8): separators, a trailing one, a device prefix and `..` included, not case alone.
+  const fold = (s: string) => pathKey(s, os);
   // A root whose path has a control character is never drawn (a newline would be written raw into the profile).
   const drawable = (r: string) => !CONTROL.test(r);
   // At accept edits the home is written out as its ordinary top-level folders (the coordinator's ruling on stage 2):
@@ -212,25 +357,41 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
     : policy.allowWrite.filter((a) => !homeAt(a))).filter(drawable);
   const granted = (o.grantedWrite ?? []).filter(drawable);
   const allowWrite = [...levelWrite, ...granted.filter((g) => !levelWrite.some((a) => fold(a) === fold(g)))];
-  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, o.windows ? { windows: true } : {});
+  const { network: _never, ...out } = sandboxSettingsOf({ ...policy, allowWrite }, o.mossHome, { ...(o.windows ? { windows: true } : {}), ...(o.fromRecords === undefined ? {} : { fromRecords: o.fromRecords }) });
   const own = (o.ownFolders ?? []).filter(drawable);
   const roots = [...new Set([...(out.filesystem?.allowWrite ?? []), ...granted, ...own])];
   // The secret places are never changed either (a Write or an Edit there is refused the same way), nor read.
-  const secrets = secretReadPlaces(os, o.userHome).map((p) => p.path);
+  const secrets = [...secretReadPlaces(os, o.userHome).map((p) => p.path),
+    // NuGet's lowercase user-config spellings, a file of their own on Linux only (contracts/fence.ts).
+    ...(os === "linux" ? NUGET_LOWERCASE_SPELLINGS.map((rel) => posix.join(o.userHome, ...rel.split("/"))) : [])];
   // What's held under each root, under the folders only (a root that is a file holds nothing: `realNonFolder`).
-  const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [] }), ...secrets];
+  // Every OTHER MOSS home on this account is held whole too (the other profile's, the homes MOSS was renamed from, the ones other engines recorded): a start-up
+  // file or a plugin written there is loaded by that engine, outside this sandbox (`shellRunLaterDenies`' `.moss` is a name under a root, never a root itself).
+  const otherMossHomes = [...new Set([...deniedMossHomes(o.mossHome), ...defaultMossHomeSpellings(o.userHome), ...renamedFromHomes(o.userHome)])].filter((h) => fold(h) !== fold(o.mossHome) && realOrSelf(h) !== realOrSelf(o.mossHome) && drawable(h));
+  const runLater = [...shellRunLaterDenies(roots.filter((r) => !realNonFolder(r)), { userHome: o.userHome, mossHome: o.mossHome, os, pathFolders: o.pathFolders ?? [], ownBudgetRoots: granted }), ...otherMossHomes, ...secrets];
   // Fail closed: a root a deny would cover is left out (a deny wins inside the runtime, so it would write nothing
   // there anyway; leaving it out says so). None is, for the folders MOSS draws (sandbox-settings.test's invariant).
-  const keptWrite = (out.filesystem?.allowWrite ?? []).filter((r) => !rootCovered(r, runLater, os) && !holdsFolded(r, o.mossHome, os));
+  // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
+  // the Windows leg drops it itself (`windowsRoots`' `onPath`) and tells the command why (`onPathNote`); its deny stays.
+  const coverDenies = o.windows ? runLater.filter((d) => !(o.pathFolders ?? []).some((f) => fold(f) === fold(d))) : runLater;
+  const covered = (out.filesystem?.allowWrite ?? []).filter((r) => !rootCovered(r, coverDenies, os) && !holdsFolded(r, o.mossHome, os));
+  // Linux: every root is handed; the agent runtime (0.0.90) drops, for that command, the ones its walk can't finish,
+  // largest first, and says so (the owner's ruling, 2026-11-27: the whole home stays the shell's reach at fully
+  // automatic, the largest may drop per command, the bot is told: driver.ts `droppedRootsNote`).
   return {
     ...out,
     filesystem: {
       ...out.filesystem,
-      allowWrite: keptWrite,
+      allowWrite: covered,
       denyWrite: [...new Set([...(out.filesystem?.denyWrite ?? []), ...runLater])],
       denyRead: [...new Set([...(out.filesystem?.denyRead ?? []), ...secrets])],
     },
   };
+}
+
+/** A path's real spelling, or itself where it can't be read (a home reached through a link: macOS's /var → /private/var). */
+function realOrSelf(p: string): string {
+  try { return realpathSync.native(p); } catch { return p; }
 }
 
 /** Control characters: never in a drawn root or a granted folder. */
@@ -248,15 +409,15 @@ export function anyCase(name: string, os: Os): string {
  *  `PROJECT_DENIES`, the plugin fence's for a project folder): denied whole wherever they sit, so none is made,
  *  written, renamed or removed. `.git` goes as `*.git` (a working tree's `.git` folder or file, and a bare repository
  *  by its name); `.moss` per root (`shellRunLaterDenies`), since the MOSS home is one. */
-function heldNames(): string[] {
+export function heldNames(): string[] {
   const whole = PROJECT_WHOLE_DENIES.filter((n) => n !== ".git" && n !== ".moss");
   return [...new Set(["*.git", ...whole, ...PROJECT_DENIES, "*.app"])];
 }
 
-/** The fixed folders a shell finds commands in besides the user's PATH (the fence's own list of where a planted
- *  program runs: Homebrew's, `/usr/local`, and the user's `bin` folders). Under the user's home, relative. */
-const FIXED_PATH_FOLDERS = ["/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/local/sbin"];
-const FIXED_HOME_PATH_FOLDERS = [".local/bin", "bin", ".cargo/bin", ".bun/bin", ".deno/bin", "go/bin", ".npm-global/bin", ".volta/bin"];
+/** The user's `bin` folders a shell finds commands in besides the user's PATH (the fixed system ones are
+ *  `FIXED_PATH_FOLDERS`, approvals/held-folders.ts). Under the user's home, relative. The one list lives in
+ *  contracts/fence.ts (`HOME_PATH_FOLDERS`), shared with the fence's run-later list. */
+const FIXED_HOME_PATH_FOLDERS = HOME_PATH_FOLDERS;
 
 /** The user's ordinary top-level folders: the shell's write roots at accept edits in place of the home (the
  *  coordinator's ruling on stage 2: Desktop, Documents, Downloads, Movies, Music, Pictures, Public, and any other plain
@@ -292,20 +453,27 @@ export function ordinaryTopFolders(userHome: string, o: {
  *  in its real one (a home reached through a link: macOS's /var → /private/var, a linked volume), so a bot's write to
  *  its scratch named either way isn't read as a project's `.moss`; the path itself is only ever taken as given (a
  *  `.moss` that is a link into the home is still held). */
-export function runLaterByName(path: string, o: { userHome: string; mossHome: string; os: Os }): boolean {
+export function runLaterByName(path: string, o: { userHome: string; mossHome: string; os: Os; spell?: (path: string) => string }): boolean {
   const p = o.os === "windows" ? win32 : posix;
-  if (isInsideOrSame(path, o.mossHome, o.os)) return false;
+  // Lane WS8: on Windows the path is judged in its own spelling AND in the disk's long one (`diskSpelling`: 8.3 short
+  // names expanded, no link followed), and so is the home: a bot's write to an installed plugin's file named through the
+  // runner's `C:\Users\RUNNER~1\…` is inside the home given long, and `MCPJSO~1.JSO` is a held `.mcp.json`.
+  const spell = o.spell ?? ((x: string) => (o.os === "windows" ? diskSpelling(x) : x));
+  const forms = [...new Set([path, spell(path)])];
   const realHome = (() => { try { return realpathSync.native(o.mossHome); } catch { return undefined; } })();
-  if (realHome !== undefined && isInsideOrSame(path, realHome, o.os)) return false;
-  const segs = path.split(/[\\/]+/).filter((s) => s.length > 0);
-  const runAt = (name: string) => {
+  const homes = [...new Set([o.mossHome, spell(o.mossHome), ...(realHome === undefined ? [] : [realHome])])];
+  if (forms.some((f) => homes.some((h) => isInsideOrSame(f, h, o.os)))) return false;
+  const runAt = (segs: readonly string[]) => (name: string) => {
     const want = name.split("/").filter((s) => s.length > 0);
     for (let i = 0; i + want.length <= segs.length; i++) if (want.every((w, j) => segmentMatches(segs[i + j]!, w, o.os))) return true;
     return false;
   };
-  if ([...heldNames(), ".moss"].some(runAt)) return true;
+  for (const f of forms) {
+    const segs = f.split(/[\\/]+/).filter((s) => s.length > 0); // a backslash too, on every OS: only holds more
+    if ([...heldNames(), ".moss"].some(runAt(segs))) return true;
+  }
   const fixed = [...FIXED_PATH_FOLDERS, ...FIXED_HOME_PATH_FOLDERS.map((f) => p.join(o.userHome, ...f.split("/")))];
-  return fixed.some((f) => isInsideOrSame(path, f, o.os));
+  return forms.some((f) => fixed.some((x) => isInsideOrSame(f, x, o.os)));
 }
 
 /** What the sandboxed shell never writes under any root (the adversarial review's blocker on 408d1c844 and the
@@ -323,14 +491,19 @@ export function runLaterByName(path: string, o: { userHome: string; mossHome: st
  *  The names are globs from `/` (`/**\/<name>`): they hold under every root, the runtime's own (its temp folder, the
  *  working folder) included, and a rename of a parent changes nothing, as the glob matches wherever the name lands.
  *  On Linux the runtime holds a glob's matches that exist when a command starts, and puts away after it what a command
- *  made at a held place: a `.git` made fresh there is only taken away after the run (a known residual; Linux grants
- *  are refused, so it can arise only under the home at the wider levels). */
-export function shellRunLaterDenies(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; pathFolders: readonly string[] }): string[] {
+ *  made at a held place: a `.git` made fresh there is only taken away after the run (under every root alike: the home
+ *  at the wider levels, a granted folder). */
+export function shellRunLaterDenies(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; pathFolders: readonly string[]; ownBudgetRoots?: readonly string[] }): string[] {
   const p = o.os === "windows" ? win32 : posix;
   const sep = p.sep;
-  // From `/` on macOS (Seatbelt matches a regex as each path is opened). Linux's sandbox expands a glob against the disk
-  // at each command's start, so there they are written under each root, which keeps that walk to the roots.
-  const top = o.os === "macos" ? "/" : undefined;
+  // From `/`, one per name: on macOS Seatbelt matches a regex as each path is opened; on Linux the agent runtime walks a
+  // pattern whose fixed part is `/` under the command's writable roots only (profile.ts `linuxSandboxListsFor`: every
+  // deny regex is expanded under the roots, and a `/` prefix is never one of its own), so the walk stays at the roots
+  // and holds the same names there. Written under each root instead, it was the same names once per root: 55 × 107
+  // globs on a home of 100 top folders, each one expanded under every root (lane XC, the 0.0.89 e2e). Windows keeps
+  // them under each root (its fence reads them as written).
+  // With no root on Linux there is nothing to walk, so nothing to hold.
+  const top = o.os === "windows" || (o.os === "linux" && roots.length === 0) ? undefined : "/";
   const out: string[] = [];
   const names = heldNames();
   if (top !== undefined) {
@@ -344,12 +517,90 @@ export function shellRunLaterDenies(roots: readonly string[], o: { userHome: str
   }
   const pathFolders = [...o.pathFolders, ...FIXED_PATH_FOLDERS, ...FIXED_HOME_PATH_FOLDERS.map((f) => p.join(o.userHome, ...f.split("/")))];
   for (const f of pathFolders) if (!CONTROL.test(f) && roots.some((r) => isInsideOrSame(f, r, o.os) || isInsideOrSame(r, f, o.os))) out.push(f);
-  out.push(...configNamed(roots, o).filter((x) => !CONTROL.test(x)));
+  out.push(...configNamed(roots, { userHome: o.userHome, mossHome: o.mossHome, os: o.os, ownBudgetRoots: o.ownBudgetRoots ?? [] }).filter((x) => !CONTROL.test(x)));
+  out.push(...heldLinkTargets(roots, names, { userHome: o.userHome, os: o.os, mossHome: o.mossHome }).filter((x) => !CONTROL.test(x)));
   return [...new Set(out)];
 }
 
+/** How many links one held name's chain follows at most (as the kernel's own limit for a path: 40). */
+const LINK_HOPS_MAX = 40;
+
+/**
+ * The paths behind held names that are LINKS (a stow-managed home: `~/.zshrc` → `~/dotfiles/zshrc`), where they lie in
+ * a write root. A deny by name holds the link itself; a write through it lands on what it resolves to (Seatbelt checks
+ * the resolved path, bubblewrap mounts no link). So the chain is followed one hop at a time (each link read, and each
+ * part of the path it names, so `~/dotfiles` being a link itself is seen), and denied in a write root are:
+ *  - every LINK met on the way (`~/dotfiles` → `~/Dropbox/dotfiles`: replacing that link would point the held name
+ *    elsewhere), and
+ *  - the END, whether it exists or not (a dangling `~/.envrc` → `~/dotfiles/envrc` would otherwise let the bot make
+ *    the file it names: the end is then the real path of its folder plus its last name).
+ * Never a path that is, or holds, a write root, the bot's own folders or the MOSS home (`~/.vscode` → `~/Projects` would
+ * make a whole root read-only): only the link itself is held then, by its name.
+ * Looked up at the names' plain spelling directly in each root and in the user's home (where stow puts them; the home
+ * needn't be a root for its link's target to be one), one `lstat` each. Not looked up (the stated gap): a name with a
+ * wildcard or a folder in it (`~/.config/git`), and a link deeper than a root's top level. Windows' junctions as held
+ * names are untested (a Windows fence test is lane WA's follow-up). Each lookup is a synchronous `lstat`, so a root on a
+ * file system that doesn't answer holds the draw that long (no bound is possible there).
+ */
+export function heldLinkTargets(roots: readonly string[], names: readonly string[], o: {
+  userHome: string; os: Os; mossHome?: string;
+  lstat?: (p: string) => { isSymbolicLink(): boolean } | undefined;
+  readlink?: (p: string) => string | undefined;
+  realpath?: (p: string) => string | undefined;
+}): string[] {
+  const p = o.os === "windows" ? win32 : posix;
+  const lstat = o.lstat ?? ((x: string) => { try { return lstatSync(x); } catch { return undefined; } });
+  const readlink = o.readlink ?? ((x: string) => { try { return readlinkSync(x); } catch { return undefined; } });
+  const realpath = o.realpath ?? ((x: string) => { try { return realpathSync.native(x); } catch { return undefined; } });
+  const plain = names.filter((n) => !/[*?[\]{}]/.test(n) && !n.includes("/") && !n.includes("\\"));
+  const protectedPlaces = [...roots, ...(o.mossHome !== undefined ? [o.mossHome] : [])];
+  // A path is denied only in a write root, and never one that is or holds a root, the bot's folders (roots) or the MOSS home.
+  const deniable = (x: string) => roots.some((r) => isInsideOrSame(x, r, o.os)) && !protectedPlaces.some((r) => isInsideOrSame(r, x, o.os));
+  const out: string[] = [];
+  for (const dir of [...new Set([...roots, o.userHome])]) {
+    for (const n of plain) {
+      const at = p.join(dir, n);
+      if (lstat(at)?.isSymbolicLink() !== true) continue;
+      const chain = linkChain(at, { p, lstat, readlink, realpath });
+      for (const link of chain.links) if (link !== at && deniable(link)) out.push(link);
+      if (chain.end !== undefined && chain.end !== at && deniable(chain.end)) out.push(chain.end);
+    }
+  }
+  return [...new Set(out)];
+}
+
+/** The links a path meets as it resolves, one hop at a time (each part of the path, and each link's target in turn), and
+ *  where it ends: the real path when it exists, else its existing folder's real path plus the rest; undefined past
+ *  `LINK_HOPS_MAX` links (a loop). */
+function linkChain(start: string, f: { p: typeof posix; lstat: (x: string) => { isSymbolicLink(): boolean } | undefined; readlink: (x: string) => string | undefined; realpath: (x: string) => string | undefined }): { links: string[]; end: string | undefined } {
+  const { p } = f;
+  const links: string[] = [];
+  let parts = p.resolve(start).split(p.sep).filter(Boolean);
+  let cur = p.parse(p.resolve(start)).root;
+  let hops = 0;
+  while (parts.length > 0) {
+    const part = parts.shift()!;
+    const next = p.join(cur, part);
+    const st = f.lstat(next);
+    if (st === undefined) {
+      // Missing from here on: the real path of what exists, plus the rest (a dangling link's end).
+      const base = f.realpath(cur) ?? cur;
+      return { links, end: p.join(base, part, ...parts) };
+    }
+    if (!st.isSymbolicLink()) { cur = next; continue; }
+    if (++hops > LINK_HOPS_MAX) return { links, end: undefined };
+    links.push(next);
+    const target = f.readlink(next);
+    if (target === undefined) return { links, end: undefined };
+    const resolved = p.resolve(cur, target);
+    parts = [...resolved.split(p.sep).filter(Boolean), ...parts];
+    cur = p.parse(resolved).root;
+  }
+  return { links, end: f.realpath(cur) ?? cur };
+}
+
 /** How many folders the look for repositories' configs walks under all the roots together, each time it runs. */
-const SCAN_BUDGET = 6_000;
+export const SCAN_BUDGET = 6_000;
 /** How long a look is kept: the sandbox is drawn at each turn's start, and a file tool's call during a background
  *  command reads the roots again. */
 const SCAN_TTL_MS = 10_000;
@@ -359,15 +610,18 @@ let scanCache: { key: string; at: number; places: string[]; complete: boolean } 
  *  of them (`SCAN_BUDGET` folders, 6 deep, package installs and `~/Library` skipped). Past the budget, what was found
  *  is held and the rest isn't looked for (`scanComplete` says so): a hooks folder by another name deeper than that is
  *  the stated gap; `.husky` and `.githooks`, where `core.hooksPath` most often points, are held by name anyway. */
-function configNamed(roots: readonly string[], o: { userHome: string; os: Os }): string[] {
-  const key = `${o.os}\0${o.userHome}\0${[...roots].sort().join("\0")}`;
+function configNamed(roots: readonly string[], o: { userHome: string; mossHome: string; os: Os; ownBudgetRoots: readonly string[] }): string[] {
+  // The live mounts' revision too: a mount made or gone changes what the scan may enter (fence/live-mounts.ts).
+  const own = new Set(o.ownBudgetRoots);
+  const key = `${o.os}\0${o.userHome}\0${liveMounts.revision}\0${[...roots].sort().join("\0")}\0${[...own].sort().join("\0")}`;
   const now = Date.now();
   if (scanCache !== undefined && scanCache.key === key && now - scanCache.at < SCAN_TTL_MS) return scanCache.places;
   const budget = { left: SCAN_BUDGET };
   const places: string[] = [];
   let complete = true;
   for (const root of roots) {
-    const r = gitRunLaterPlaces(root, { home: o.userHome, os: o.os }, budget);
+    // A folder a person's decision or the level handed the shell (`ownBudgetRoots`: the granted folders) is looked through on a budget of its own: a huge home can't cut its look short.
+    const r = gitRunLaterPlaces(root, { home: o.userHome, mossHome: o.mossHome, os: o.os }, own.has(root) ? { left: SCAN_BUDGET } : budget);
     places.push(...r.places);
     if (!r.complete) complete = false;
   }
@@ -378,16 +632,14 @@ function configNamed(roots: readonly string[], o: { userHome: string; os: Os }):
 /** Whether the last look for repositories' configs went through everything under the roots (tests, the report). */
 export function scanComplete(): boolean | undefined { return scanCache?.complete; }
 
-// Windows takes "/" for a backslash in a path (a bot writes `C:\Users\x/.moss/scratch/y`), so both are one separator there: left apart, a path
-// spelled with "/" is not inside its own root, and every judgement of it (a run-later place, a covered root) goes the wrong way.
-const foldOf = (s: string, os: Os) => (os === "linux" ? s : os === "windows" ? s.toLowerCase().replace(/\//g, "\\") : s.toLowerCase());
+// Windows takes "/" for a backslash in a path (a bot writes `C:\Users\x/.moss/scratch/y`), so both are one separator there
+// (the acceptance lane's fix, folded into fold.ts's `pathKey` by lane WS8 with the rest of the spellings Windows takes).
 /** Whether `root` holds `path` (strictly, or is it). */
 function holdsFolded(root: string, path: string, os: Os): boolean { return isInsideOrSame(path, root, os); }
+/** By fold.ts's `pathKey` (lane WS8): a `..`, a `\\?\` prefix and a `/` spelling on Windows are taken, where before only
+ *  case and a trailing separator were; a relative path is inside no absolute one. */
 function isInsideOrSame(path: string, root: string, os: Os): boolean {
-  const sep = os === "windows" ? "\\" : "/";
-  const a = foldOf(path, os).replace(/[\\/]+$/, "");
-  const r = foldOf(root, os).replace(/[\\/]+$/, "");
-  return a === r || a.startsWith(r.endsWith(sep) ? r : r + sep);
+  return pathWithin(path, root, os);
 }
 
 /** A deny glob as the runtime renders it (`**\/` any folders or none, `*` within one name, a closed `[…]` a class,
@@ -408,5 +660,94 @@ export function denyRegex(glob: string, os: Os): RegExp {
 
 /** Whether a deny covers `root` (the root itself, or a folder that holds it). */
 export function rootCovered(root: string, denies: readonly string[], os: Os): boolean {
-  return denies.some((d) => (d.includes("*") ? denyRegex(d, os).test(root) : isInsideOrSame(root, d, os)));
+  // Both sides by key (lane WS8): `denyRegex` knows only `/`, so on Windows a path strictly under a glob-denied folder
+  // (`C:\Users\u\proj\.git\hooks\x` under `…\**\.git\hooks`) didn't match before; keys are `/`-joined and folded.
+  return denies.some((d) => (d.includes("*") ? denyRegex(pathKey(d, os), os).test(pathKey(root, os)) : isInsideOrSame(root, d, os)));
+}
+
+/** The folder in the MOSS home that holds each session's copies of other computers' pictures and PDFs (lane XC):
+ *  outside `run/`, which stays read-denied whole (the coordinator's ruling A on f0ff170e0's block: on Linux a pattern
+ *  deny is expanded at a command's start, so `run/` written as patterns would let a running command read what `run/`
+ *  gains later, plugin secrets among it). */
+export const REMOTE_READS = "remote-reads";
+
+/** The name of one session's folder of copies, from the engine's own session id: the id itself when it is lower-case
+ *  letters, digits, `_` and `-` (every minted id and a bot's main one, `b_<bot>`), so no two ids name one folder on a
+ *  disk that folds letter case; any other id as `h-` and its hash. */
+export function remoteReadsName(session: string): string {
+  if (/^[a-z0-9_-]{1,96}$/.test(session) && !session.startsWith("h-") && !/^(con|prn|aux|nul|com[0-9]|lpt[0-9])$/.test(session)) return session;
+  return `h-${createHash("sha256").update(session).digest("hex").slice(0, 40)}`;
+}
+
+/** `<MOSS home>/remote-reads`: every session's folder of copies. Read- and write-denied whole to every command and
+ *  file tool of every runner at every level (`sandboxSettingsOf`'s named denies); only the engine writes in it. */
+export function remoteReadsRoot(mossHome: string, os: Os): string {
+  return (os === "windows" ? win32 : posix).join(mossHome, REMOTE_READS);
+}
+
+/** `<MOSS home>/remote-reads/<session>`: the one folder of copies for a session's Reads of other computers' pictures and
+ *  PDFs. The engine alone makes it (0700) and empties it. */
+export function remoteReadsFolder(mossHome: string, session: string, os: Os): string {
+  return (os === "windows" ? win32 : posix).join(remoteReadsRoot(mossHome, os), remoteReadsName(session));
+}
+
+/** The read deny with one session's own folder of copies allowed inside it (agent runtime 0.0.94's `allowRead`, which
+ *  the runtime's file tools and its shell both honour): `remote-reads/` stays denied whole, so another session's folder,
+ *  however late it is made (during a running command too), is never readable; this session's own folder is allowed.
+ *  The allow is added only when `remote-reads/` is in the deny and `own` is a folder directly in it; otherwise the lists
+ *  come back as they were. `run/` and every other deny are untouched; writes too. */
+export function withOwnRemoteReads(denyRead: readonly string[], mossHome: string, own: string | undefined, os: Os, allowRead: readonly string[] = []): { denyRead: string[]; allowRead: string[] } {
+  const as = { denyRead: [...denyRead], allowRead: [...allowRead] };
+  if (own === undefined) return as;
+  const p = os === "windows" ? win32 : posix;
+  const root = remoteReadsRoot(mossHome, os);
+  if (pathKey(p.dirname(own), os) !== pathKey(root, os)) return as;
+  const same = (a: string, b: string) => pathKey(a, os) === pathKey(b, os);
+  if (!denyRead.some((d) => same(d, root))) return as;
+  // Windows: MOSS's own Windows fence (`win-fenced.ts`) takes no `allowRead` (its only read exception is the write
+  // roots, `denyReadExcept`), so an allow there would leave a bot's Bash unable to read its own folder of copies. There
+  // the deny stays the old form: every name in remote-reads/ but this session's, as patterns (`patternsOtherThan`),
+  // names folding in any case, and no allow. (Its window, a folder another session makes while a command runs, is the
+  // Windows lanes'.)
+  if (os === "windows") return { denyRead: [...denyRead.filter((d) => !same(d, root)), ...patternsOtherThan(root, [p.basename(own)], "darwin")], allowRead: as.allowRead };
+  return { denyRead: as.denyRead, allowRead: [...new Set([...as.allowRead, own])] };
+}
+
+/** At the engine's start, before any session: `remote-reads/` made (0700) when it isn't there, so it exists for every
+ *  command's whole life (on Linux a deny on a path that isn't there yet hides nothing: a command started before the
+ *  first copy would read the whole folder once it appeared); then every session's folder of copies emptied and
+ *  removed, as at a session's end (what a crash left). File by file by its exact path (a file or a link unlinked, never
+ *  followed), then each folder with a plain rmdir; never a recursive remove. A folder holding anything else stays, and
+ *  is logged; a link where a folder should be is unlinked itself. `remote-reads/` itself stays. */
+export function sweepRemoteReads(mossHome: string, os: Os, log: (line: string) => void): void {
+  const root = remoteReadsRoot(mossHome, os);
+  const p = os === "windows" ? win32 : posix;
+  try {
+    mkdirSync(root, { mode: 0o700 });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") { log(`the folder of copies ${root} couldn't be made: ${err instanceof Error ? err.message : String(err)}`); return; }
+  }
+  try {
+    const st = lstatSync(root);
+    if (!st.isDirectory() || st.isSymbolicLink()) { log(`the folder of copies ${root} isn't a plain folder: left as it is`); return; }
+  } catch { return; }
+  let sessions: string[];
+  try { sessions = readdirSync(root); } catch { return; }
+  for (const s of sessions) {
+    const dir = p.join(root, s);
+    try {
+      const st = lstatSync(dir);
+      if (st.isSymbolicLink() || st.isFile()) { unlinkSync(dir); continue; }
+      if (!st.isDirectory()) { log(`left in the folder of copies: ${dir} (not a file, link or folder)`); continue; }
+      for (const n of readdirSync(dir)) {
+        const f = p.join(dir, n);
+        const fst = lstatSync(f);
+        if (fst.isFile() || fst.isSymbolicLink()) unlinkSync(f);
+        else log(`left in the folder of copies: ${f} (not a file or link)`);
+      }
+      rmdirSync(dir);
+    } catch (err) {
+      log(`the folder of copies ${dir} stays: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
 }

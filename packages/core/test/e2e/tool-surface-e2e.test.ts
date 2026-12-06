@@ -76,7 +76,7 @@ type Reported = Array<{ name: string | null; isError: boolean; content: string }
 interface Surface { eager: string[]; results: Reported }
 
 /** The modes' surfaces, by Exa-key state (`withExa` / `noExa` daemons). */
-async function bootDaemon(withExa: boolean): Promise<{ home: string; daemon: RunningDaemon; client: TestClient }> {
+async function bootDaemon(withExa: boolean): Promise<{ home: string; work: string; daemon: RunningDaemon; client: TestClient }> {
   const home = mkdtempSync(join(tmpdir(), `moss-tool-surface-${withExa ? "exa" : "noexa"}-`));
   writeFileSync(join(home, "settings.json"), JSON.stringify({
     schemaVersion: 3,
@@ -90,7 +90,9 @@ async function bootDaemon(withExa: boolean): Promise<{ home: string; daemon: Run
   const daemon = await startDaemon({ home, secrets, agentProvider: null });
   const client = await TestClient.connect(daemon.socketPath);
   await client.call(METHODS.hello, { protocolVersion: PROTOCOL_VERSION, role: "harness", token: daemon.tokens.harness, clientName: "e2e" });
-  return { home, daemon, client };
+  // The working directory beside the MOSS home, never in it (`workDirInHomeRefusal`).
+  const work = mkdtempSync(join(tmpdir(), "moss-tool-surface-work-"));
+  return { home, work, daemon, client };
 }
 
 async function surfaceOf(d: { daemon: RunningDaemon; client: TestClient }, sid: string, script: string): Promise<Surface> {
@@ -243,7 +245,7 @@ describeWithEmbeddedRuntime("the tool surface — CODE (embedded, like every ses
   afterAll(async () => { d.client.close(); await d.daemon.stop(); rmSync(d.home, { recursive: true, force: true }); });
 
   test("CODE keeps its full built-in set; ToolSearch replaces WaitForMcpServers; every capability tool and CronList start deferred", async () => {
-    const { sessionId } = await d.client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "code", cwd: d.home, model: "winter-test/calls" });
+    const { sessionId } = await d.client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "code", cwd: d.work, model: "winter-test/calls" });
     const s = await surfaceOf(d, sessionId, `CALL ToolSearch {"query":"select:${PROBE}"}`);
     expect(s.eager).toEqual([
       "Agent", "AskUserQuestion", "Bash", "CronCreate", "CronDelete", "Edit", "EnterPlanMode", "EnterWorktree", "ExitPlanMode",
@@ -269,7 +271,7 @@ describeWithEmbeddedRuntime("the tool surface — CODE (embedded, like every ses
   // print-only script touches no helper.
   for (const policy of ["dont-ask", "plan", "ask"] as const) {
     darwinTest(`ComputerV2 RUNS under ${policy} — no card for the script itself`, async () => {
-      const { sessionId } = await d.client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "code", cwd: d.home, model: "winter-test/calls", approvalPolicy: policy });
+      const { sessionId } = await d.client.call<{ sessionId: string }>(METHODS.sessionCreate, { scope: "e2e", mode: "code", cwd: d.work, model: "winter-test/calls", approvalPolicy: policy });
       const s = await surfaceOf(d, sessionId, [
         `CALL ToolSearch {"query":"select:ComputerV2"}`,
         `CALL ComputerV2 {"code":"const n: number = 6 * 7\\nprint('answer', n)"}`,

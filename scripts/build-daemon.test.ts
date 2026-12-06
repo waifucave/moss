@@ -30,9 +30,11 @@ describe("build:daemon", () => {
     const real = daemonCompileCommand(compileCore, "darwin-arm64");
     const test = daemonCompileCommand(compileCore, "darwin-arm64", false, true);
     expect(test).toBe(real.replaceAll("--define __MOSS_TEST_BUILD__=false ", `--define '__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"' `));
-    expect(test.split(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`).length).toBe(7);
+    expect(test.split(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`).length).toBe(8);
     expect(test).not.toContain("__MOSS_TEST_BUILD__=false");
-    expect(() => daemonCompileCommand(compileCore, "linux-x64", false, true)).toThrow("macOS's");
+    expect(daemonCompileCommand(compileCore, "linux-x64", false, true)).toContain(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`);
+    expect(daemonCompileCommand(compileCore, "windows-x64", false, true)).toContain(`'__MOSS_TEST_BUILD__="${TEST_BUILD_LABEL}"'`);
+    expect(() => daemonCompileCommand(compileCore, "linux-arm64", false, true)).toThrow("not linux-arm64");
     expect(versionLine("1.2.3")).toBe("moss 1.2.3");
     expect(versionLine("1.2.3", true)).toBe(`moss 1.2.3 test build (${TEST_BUILD_LABEL}: a test-marked build, never for release)`);
   });
@@ -41,7 +43,7 @@ describe("build:daemon", () => {
     const plain = daemonCompileCommand(compileCore, "darwin-arm64");
     const stamped = daemonCompileCommand(compileCore, "darwin-arm64", false, false, "20261120090807");
     expect(stamped).toBe(plain.replaceAll("--define __MOSS_TEST_BUILD__=false ", "--define __MOSS_TEST_BUILD__=false --define __MOSS_ENGINE_BUILD__=20261120090807 "));
-    expect(stamped.split("--define __MOSS_ENGINE_BUILD__=20261120090807 ").length).toBe(7);
+    expect(stamped.split("--define __MOSS_ENGINE_BUILD__=20261120090807 ").length).toBe(8);
     expect(plain).not.toContain("__MOSS_ENGINE_BUILD__");
     expect(() => daemonCompileCommand(compileCore, "darwin-arm64", false, false, "2026-11-20")).toThrow("14 digits");
     // The stamp is the time of the build in UTC and orders as numbers: a later build is a larger stamp.
@@ -56,22 +58,22 @@ describe("build:daemon", () => {
         .replace("bun build --compile", `bun build --compile --target=${DAEMON_TARGETS[target]} --compile-exec-argv=--use-system-ca`)
         .replace("--outfile ../../dist/moss-core", `--outfile ../../${daemonOutput(target)}`)
         .replaceAll("bun build ", "bun build --define __MOSS_DIST__=true --define __MOSS_TEST_BUILD__=false "));
-      // The pre-bundles (the two workers, the plugin host's two bundles, the client builder's) stay as they are but for
-      // the dist define and the test-build define's `false` (scripts/test-build.ts), and the compile keeps all six entrypoints.
+      // The pre-bundles (the three workers, the plugin host's two bundles, the client builder's) stay as they are but for
+      // the dist define and the test-build define's `false` (scripts/test-build.ts), and the compile keeps all seven entrypoints.
       const steps = command.split("&&").map((s) => s.trim());
-      expect(steps.length).toBe(6);
+      expect(steps.length).toBe(7);
       for (const step of steps) expect(step.startsWith("bun build --define __MOSS_DIST__=true --define __MOSS_TEST_BUILD__=false ")).toBe(true);
-      expect(steps.slice(0, 5)).toEqual(compileCore.split("&&").map((s) => s.trim().replace("bun build ", "bun build --define __MOSS_DIST__=true --define __MOSS_TEST_BUILD__=false ")).slice(0, 5));
-      expect(steps[5]).toContain("src/main.ts src/embedded-worker.ts src/fd-receiver-worker.ts .build/moss-plugin-host.bundle .build/moss-plugin-worker.bundle .build/moss-plugin-builder.bundle");
+      expect(steps.slice(0, 6)).toEqual(compileCore.split("&&").map((s) => s.trim().replace("bun build ", "bun build --define __MOSS_DIST__=true --define __MOSS_TEST_BUILD__=false ")).slice(0, 6));
+      expect(steps[6]).toContain("src/main.ts src/embedded-worker.ts src/fd-receiver-worker.ts src/linux-supervisor-worker.ts .build/moss-plugin-host.bundle .build/moss-plugin-worker.bundle .build/moss-plugin-builder.bundle");
     }
   });
 
   test("--plugins-manifest: the compile step embeds the manifest file (a fourth input, beside the worker bundles)", () => {
     const command = daemonCompileCommand(compileCore, "darwin-arm64", true);
     const steps = command.split("&&").map((s) => s.trim());
-    expect(steps[5]).toContain(`src/main.ts src/embedded-worker.ts src/fd-receiver-worker.ts .build/moss-plugin-host.bundle .build/moss-plugin-worker.bundle .build/moss-plugin-builder.bundle ${MANIFEST_EMBED} --outfile ../../dist/daemon/darwin-arm64/moss-core`);
+    expect(steps[6]).toContain(`src/main.ts src/embedded-worker.ts src/fd-receiver-worker.ts src/linux-supervisor-worker.ts .build/moss-plugin-host.bundle .build/moss-plugin-worker.bundle .build/moss-plugin-builder.bundle ${MANIFEST_EMBED} --outfile ../../dist/daemon/darwin-arm64/moss-core`);
     expect(MANIFEST_EMBED).toBe(".build/moss-bundled-plugins.manifest");
-    expect(steps.slice(0, 5).join(" ")).not.toContain(MANIFEST_EMBED);
+    expect(steps.slice(0, 6).join(" ")).not.toContain(MANIFEST_EMBED);
     expect(daemonCompileCommand(compileCore, "darwin-arm64")).not.toContain(MANIFEST_EMBED);
     expect(parseBuildDaemonArgs(["--plugins-manifest", "/x/m.manifest"], "darwin-arm64")).toEqual({ targets: ["darwin-arm64"], smoke: false, dryRun: false, pluginsManifest: "/x/m.manifest" });
     expect(parseBuildDaemonArgs(["--plugins-manifest=/y"], "darwin-arm64").pluginsManifest).toBe("/y");
@@ -108,10 +110,13 @@ describe("build:daemon", () => {
     expect(() => parseBuildDaemonArgs(["--target", "linux-x64", "--smoke"], "darwin-arm64")).toThrow("--smoke runs the host's own binary");
     expect(() => parseBuildDaemonArgs([], undefined)).toThrow("name one with --target");
     expect(() => parseBuildDaemonArgs(["--sign"], "darwin-arm64")).toThrow("unknown argument --sign");
-    // A test-marked core (scripts/test-build.ts): macOS's only.
+    // A test-marked core (scripts/test-build.ts): macOS's, linux-x64's and windows-x64's only.
     expect(parseBuildDaemonArgs(["--test-build"], "darwin-arm64").testBuild).toBe(true);
     expect(parseBuildDaemonArgs([], "darwin-arm64").testBuild).toBeUndefined();
-    expect(() => parseBuildDaemonArgs(["--test-build"], "linux-x64")).toThrow("macOS's core");
-    expect(() => parseBuildDaemonArgs(["--test-build", "--all"], "darwin-arm64")).toThrow("macOS's core");
+    expect(parseBuildDaemonArgs(["--test-build"], "linux-x64").testBuild).toBe(true);
+    expect(() => parseBuildDaemonArgs(["--test-build"], "linux-arm64")).toThrow("not linux-arm64");
+    expect(parseBuildDaemonArgs(["--test-build", "--target", "windows-x64"], "darwin-arm64").testBuild).toBe(true);
+    expect(() => parseBuildDaemonArgs(["--test-build", "--target", "linux-arm64"], "darwin-arm64")).toThrow("not linux-arm64");
+    expect(() => parseBuildDaemonArgs(["--test-build", "--all"], "darwin-arm64")).toThrow("not linux-arm64)");
   });
 });

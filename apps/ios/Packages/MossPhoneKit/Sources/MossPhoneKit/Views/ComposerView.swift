@@ -63,10 +63,13 @@ struct ComposerView: View {
             composerBody
         }
         .task {
+            // Pictures only (a Debug build on the fake): none of this exists in a Release build.
+            #if DEBUG
             if let d = preset.draft { model.draft = d }
             if preset.file { try? await Task.sleep(for: .milliseconds(700)); await model.stageFile(name: "Quarterly report.pdf", size: 1_240_000, data: Data(count: 1_240_000)) }
             if preset.focus { try? await Task.sleep(for: .milliseconds(600)); focused = true }
             if preset.picker { try? await Task.sleep(for: .milliseconds(900)); withAnimation(.snappy(duration: 0.25)) { isPickerPresented = true } }
+            #endif
         }
         .photosPicker(isPresented: $showPhotos, selection: $photoItem, matching: .images)
         .onChange(of: photoItem) { _, item in
@@ -79,6 +82,7 @@ struct ComposerView: View {
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { data in if let data { Task { await add(data) } } }.ignoresSafeArea()
         }
+        .preference(key: ComposerCoveringKey.self, value: showPhotos || showFiles || showCamera)
     }
 
     private var composerBody: some View {
@@ -325,27 +329,47 @@ struct ComposerView: View {
     private func addFile(_ url: URL) async {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let size = Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        await model.stageFile(name: url.lastPathComponent, size: size, data: try? Data(contentsOf: url))
+        let limit = model.offers?.fileLimit ?? StagingLimits.maxFileBytes
+        if let known = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize {
+            // The size is known: over the limit is refused before a byte is read.
+            await model.stageFile(name: url.lastPathComponent, size: Int64(known), data: Self.read(url, upTo: limit))
+        } else {
+            // The size isn't known: read with a running count and stop one byte past the limit, never the whole file.
+            let data = Self.read(url, upTo: limit)
+            await model.stageFile(name: url.lastPathComponent, size: data.map { Int64($0.count) } ?? 0, data: data)
+        }
+    }
+
+    /// At most `limit + 1` bytes of the file, in chunks (one more than the limit says it is over it).
+    static func read(_ url: URL, upTo limit: Int64) -> Data? {
+        guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? h.close() }
+        var out = Data()
+        while Int64(out.count) <= limit {
+            guard let chunk = try? h.read(upToCount: 512 * 1024), !chunk.isEmpty else { break }
+            out.append(chunk)
+        }
+        return out
     }
 
     private func addPhoto(_ item: PhotosPickerItem) async {
         defer { photoItem = nil }
         if let data = try? await item.loadTransferable(type: Data.self) { await add(data) }
     }
-    private func add(_ data: Data) async {
-        guard let ui = UIImage(data: data) else { return }
-        let thumb = ui.preparingThumbnail(of: CGSize(width: 168, height: 168))?.pngData() ?? data
-        await model.stage(data, thumbnail: thumb)
-    }
+    private func add(_ data: Data) async { await model.stagePicture(data) }
 }
 
-/// The camera, for the Camera row where the phone has one.
+/// The camera where the phone has one, the photo library otherwise (a simulator, a phone whose camera is restricted):
+/// the picture taken or chosen is readied and staged the same way (`ConversationModel.stagePicture`).
 struct CameraPicker: UIViewControllerRepresentable {
     let done: (Data?) -> Void
+    /// Where the picture comes from on this phone.
+    static var source: UIImagePickerController.SourceType {
+        UIImagePickerController.isSourceTypeAvailable(.camera) ? .camera : .photoLibrary
+    }
     func makeCoordinator() -> Coordinator { Coordinator(done) }
     func makeUIViewController(context: Context) -> UIImagePickerController {
-        let p = UIImagePickerController(); p.sourceType = .camera; p.delegate = context.coordinator; return p
+        let p = UIImagePickerController(); p.sourceType = Self.source; p.delegate = context.coordinator; return p
     }
     func updateUIViewController(_ vc: UIImagePickerController, context: Context) {}
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
@@ -361,59 +385,121 @@ struct CameraPicker: UIViewControllerRepresentable {
 /// The question box: while a question waits, the composer's place becomes this box, in the composer's own material.
 struct QuestionComposerView: View {
     let question: AskQuestion
-    let onSubmit: ([String: String]) async -> Bool
-    @State private var selected = Set<Int>()
-    @State private var other = ""
+    /// Answers the question this view drew (the model refuses if another one has taken its place meanwhile).
+    let onSubmit: (AskQuestion, [String: String]) async -> Bool
+    /// Skips it (a bot's question stays open across turns until answered or skipped; nil where skipping isn't offered).
+    var onSkip: ((AskQuestion) async -> Bool)? = nil
+    /// The person's choices for this call only (the view is keyed on the call, so a new one starts clean).
+    @State private var draft: QuestionDraft
     @State private var submitting = false
 
-    private var answer: String {
-        var parts = selected.sorted().map { question.options[$0].label }
-        let o = other.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !o.isEmpty { parts.append(o) }
-        return parts.joined(separator: ", ")
+    init(question: AskQuestion, onSubmit: @escaping (AskQuestion, [String: String]) async -> Bool, onSkip: ((AskQuestion) async -> Bool)? = nil) {
+        self.question = question; self.onSubmit = onSubmit; self.onSkip = onSkip
+        _draft = State(initialValue: QuestionDraft(question))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let h = question.header { Text(h).font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
-            Text(question.text).font(.body).fixedSize(horizontal: false, vertical: true)
+            // Every question of the call, one after another; a call of several scrolls in its box, so Submit stays on screen.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach(question.questions.indices, id: \.self) { p in part(p) }
+                }
+            }
+            .frame(maxHeight: question.questions.count > 1 ? 420 : 520).scrollBounceBehavior(.basedOnSize)
+            if !question.answerableHere {
+                // Two of its questions read the same: one answer would stand for both, so it is answered on the computer.
+                Label("Answer this one on your computer: two of its questions read the same.", systemImage: "desktopcomputer")
+                    .font(.footnote).foregroundStyle(Theme.subtle).fixedSize(horizontal: false, vertical: true)
+            } else if question.questions.count > 1, draft.unanswered > 0 {
+                Text(draft.unanswered == 1 ? "1 question still needs an answer." : "\(draft.unanswered) questions still need an answer.")
+                    .font(.footnote).foregroundStyle(Theme.subtle)
+            }
+            HStack {
+                if let onSkip {
+                    Button("Skip") {
+                        submitting = true
+                        let drawn = question
+                        Task { _ = await onSkip(drawn); submitting = false }
+                    }
+                    .frame(minHeight: 44).disabled(submitting)
+                    .accessibilityHint("Tells the bot you skipped it, then lets you write a message")
+                }
+                Spacer()
+                Button {
+                    // The engine keys each answer by its question's own text (never its header); all go together.
+                    guard let answers = draft.answers else { return }
+                    submitting = true
+                    let drawn = question
+                    Task { _ = await onSubmit(drawn, answers); submitting = false }
+                } label: {
+                    // Not faded when it waits (a faded label fails the contrast audit): a quiet fill and the readable grey.
+                    let ready = draft.answers != nil
+                    Text("Submit").font(.body.weight(.semibold))
+                        .foregroundStyle(ready ? Color(uiColor: .systemBackground) : Theme.subtle)
+                        .padding(.horizontal, 20).frame(height: 44)
+                        .background(ready ? Color.primary : Color.primary.opacity(0.08), in: Capsule())
+                }
+                // Still disabled (VoiceOver says dimmed), but drawn in its own colours: the plain style would fade the
+                // waiting label to a grey the contrast audit fails.
+                .buttonStyle(UndimmedButtonStyle()).disabled(draft.answers == nil || submitting)
+            }
+        }
+        .padding(16)
+        // The computer's words read on a solid ground, whatever the conversation behind the glass shows.
+        .background(Color(uiColor: .systemBackground).opacity(0.92), in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
+    }
+
+    /// One question of the call: its header, its text in its own box (never read as markup), its options, and its own
+    /// "Something else" box.
+    @ViewBuilder private func part(_ p: Int) -> some View {
+        let q = question.questions[p]
+        VStack(alignment: .leading, spacing: 10) {
+            if let h = q.header { Text(verbatim: h).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle) }
+            // A tall question scrolls in its box, so it can never push its options away or pass itself off as one.
+            ScrollView { Text(verbatim: q.text).font(.body).frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true) }
+                .frame(maxHeight: 140).scrollBounceBehavior(.basedOnSize)
+                // The box is the element, its label the whole question: VoiceOver reads every line, and the element's
+                // frame is the box (a tall text's own frame ran on under the options, where the audit read it).
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: q.text))
+                .accessibilityAddTraits(.isStaticText)
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(question.options.indices, id: \.self) { i in
+                ForEach(q.options.indices, id: \.self) { i in
                     if i > 0 { Divider() }
-                    Button {
-                        if question.multiSelect { if selected.contains(i) { selected.remove(i) } else { selected.insert(i) } }
-                        else { selected = [i] }
-                    } label: {
+                    let on = draft.isPicked(i, in: p)
+                    Button { draft.toggle(i, in: p) } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(question.options[i].label).font(.body)
-                                if let d = question.options[i].detail { Text(d).font(.footnote).foregroundStyle(.secondary) }
+                                Text(verbatim: q.options[i].label).font(.body).lineLimit(3)
+                                if let d = q.options[i].detail { Text(verbatim: d).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(4) }
+                                if let pv = q.options[i].preview {
+                                    ScrollView([.vertical, .horizontal]) { Text(verbatim: pv).font(.caption.monospaced()).fixedSize().padding(8) }
+                                        .frame(maxHeight: 96).background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+                                        .accessibilityLabel("Preview: \(pv)")
+                                }
                             }
                             Spacer(minLength: 8)
                             Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.accent)
-                                .opacity(selected.contains(i) ? 1 : 0).frame(width: 32).accessibilityHidden(true)
+                                .opacity(on ? 1 : 0).frame(width: 32).accessibilityHidden(true)
                         }
                         .padding(.vertical, 10).frame(minHeight: 44).contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityAddTraits(selected.contains(i) ? .isSelected : [])
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
                 Divider()
-                TextField("Something else", text: $other).padding(.vertical, 12).accessibilityLabel("Something else")
-            }
-            HStack {
-                Spacer()
-                Button {
-                    submitting = true
-                    Task { _ = await onSubmit([question.header ?? question.text: answer]); submitting = false }
-                } label: {
-                    Text("Submit").font(.body.weight(.semibold)).foregroundStyle(Color(uiColor: .systemBackground))
-                        .padding(.horizontal, 20).frame(height: 44).background(Color.primary, in: Capsule())
-                }
-                .buttonStyle(.plain).disabled(answer.isEmpty || submitting).opacity(answer.isEmpty ? 0.4 : 1)
+                TextField("Something else", text: Binding(get: { draft.other[p] ?? "" }, set: { draft.other[p] = $0 }))
+                    .padding(.vertical, 12).accessibilityLabel(question.questions.count > 1 ? "Something else, question \(p + 1)" : "Something else")
             }
         }
-        .padding(16)
-        .modifier(ComposerChrome(horizontal: 12, bottom: 12, radius: 28))
+        .accessibilityElement(children: .contain)
     }
+}
+
+/// The composer has the camera, the photo picker or the file picker over the screen.
+struct ComposerCoveringKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
 }

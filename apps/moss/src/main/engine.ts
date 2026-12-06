@@ -19,8 +19,9 @@ import { oneLine, safeDetail } from "../shared/status-line";
 import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { QuestionLog } from "./questions";
+import { asName } from "../shared/view";
 import type {
-  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SettingsView, SetupRow, ConversationPage, Message, MossView, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, SettingsView, SetupRow, ConversationPage, Message, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 export interface EngineClient {
@@ -28,7 +29,7 @@ export interface EngineClient {
 }
 
 /** The areas whose events MOSS follows. */
-export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices"] as const;
+export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "app"] as const;
 
 /** Whether an error is the engine's "not served yet" (a method with no handler). */
 export function notServed(err: unknown): boolean {
@@ -37,7 +38,7 @@ export function notServed(err: unknown): boolean {
 
 /** One bot conversation event as a message, or undefined for what the window doesn't show as a bubble. The text stays
  *  text: it is drawn as a text node, never as markup. */
-export function messageOf(e: Record<string, unknown>): Message | undefined {
+export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string } | undefined): Message | undefined {
   const seq = typeof e.seq === "number" ? e.seq : undefined;
   const at = typeof e.ts === "number" ? e.ts : 0;
   const id = `${String(e.sessionId ?? "s")}:${seq ?? at}`;
@@ -45,6 +46,9 @@ export function messageOf(e: Record<string, unknown>): Message | undefined {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
     const images = Array.isArray(e.images) ? (e.images as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const }] : []) : [];
     const all = [...files, ...images];
+    // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
+    const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;
+    if (said !== undefined) return { id, from: "user", text: said.text, ...(said.quoted !== undefined ? { quoted: said.quoted } : {}), at };
     return { id, from: "user", text: stripTokens(e.text), at, ...(all.length > 0 ? { files: all } : {}) };
   }
   if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "bot", text: e.text, at };
@@ -116,6 +120,11 @@ export function routineRowOf(x: RoutineView): RoutineRow {
   };
 }
 
+/** The pieces read at connect that are read again until they answer. */
+const LIST_KEYS = ["bots", "summaries", "activity", "cards", "talk", "host", "setup", "notices"] as const;
+type ListKey = (typeof LIST_KEYS)[number];
+const emptyListed = (): Record<ListKey, boolean> => ({ bots: false, summaries: false, activity: false, cards: false, talk: false, host: false, setup: false, notices: false });
+
 export class MossEngine {
   private client: EngineClient | undefined;
   private connection: { kind: ConnectionKind; reason?: string } = { kind: "connecting" };
@@ -163,10 +172,32 @@ export class MossEngine {
   /** The pairing the person started in Settings (the engine's steps fill it in), and how often the devices changed. */
   private pairingNow: { id: string; row: PairingRow } | undefined;
   private devicesRev = 0;
+  /** The engine's notices for the person (`notices.list`, then `notice_changed`), by id. */
+  private notices = new Map<string, NoticeRow>();
   /** The voice plugin's talk command, from the plugins' declarations (voice.ts `talkCommandOf`). */
   private talk: TalkCommand = { why: "Talking waits for the engine's voice plugin list." };
 
-  constructor(private readonly sealed: SealedFrames, private readonly log: (line: string) => void = () => {}) {}
+  /** The three lists the window draws (bots, summaries, activity) and whether each was read on this connection. A list
+   *  whose first read failed, timed out or wasn't served yet is read again (`rereadUnlisted`) until it answers. */
+  private listed: Record<ListKey, boolean> = emptyListed();
+  /** The pieces whose read failed and was said once (one log line per piece per failure streak, not one per try). */
+  private failingSaid = new Set<string>();
+  /** Notices an event set or removed on this connection, and whether `host_changed` was heard: a list answer taken before
+   *  them never overwrites them. A talk or setup read that is not the latest asked is dropped (`seq`). */
+  private noticeEvents = new Set<string>();
+  private hostEvent = false;
+  private seq = { talk: 0, setup: 0 };
+  /** What the events set on this connection: a snapshot answer that comes later never overwrites these, and never brings
+   *  back a bot `removedBots` names. */
+  private heardBots = new Set<string>();
+  private heardSummaries = new Set<string>();
+  private heardActivity = new Set<string>();
+  /** The reads of the three lists under way: one at a time for each. */
+  private reading = new Map<string, Promise<boolean>>();
+  /** The one re-reading loop of the current connection; a new connection replaces it and the old one ends at its next wake. */
+  private rereadToken: object | undefined;
+
+  constructor(private readonly sealed: SealedFrames, private readonly log: (line: string) => void = () => {}, private readonly rereadWaits: readonly number[] = [500, 1_000, 2_000, 5_000, 10_000, 30_000]) {}
 
   // ---------------------------------------------------------------------------------------------
   // The view
@@ -197,7 +228,13 @@ export class MossEngine {
     const talk = "command" in this.talk ? { ready: true as const } : { ready: false as const, why: this.talk.why };
     // The engine's offer to copy an old install's home comes first: the setup guide waits while it is pending.
     const copyOffered = [...this.cards.values()].some((c) => c.change === "home-copy" && this.sealed.isPending(c.id));
-    return { connection: this.connection, pieces: { ...this.pieces }, bots, cards, talk, ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}) };
+    return { connection: this.connection, pieces: { ...this.pieces }, ...(this.listed.bots ? {} : { botsLoading: true as const }), bots, cards, talk, ...(this.setupNow !== undefined && !copyOffered ? { setup: this.setupNow } : {}), ...(this.pairingNow !== undefined ? { pairing: this.pairingNow.row } : {}), ...(this.devicesRev > 0 ? { devicesRev: this.devicesRev } : {}), ...(copyOffered ? { setupWaits: true as const } : {}), ...(this.engineRelease !== undefined ? { engine: this.engineRelease } : {}), ...(this.releaseNotice !== undefined ? { notice: this.releaseNotice } : this.hostGaveUp ? { notice: HOST_DOWN_NOTICE } : {}), ...(this.notices.size > 0 ? { notices: this.noticeView() } : {}) };
+  }
+
+  /** The notices newest first, with how many are unseen. */
+  private noticeView(): { unseen: number; items: NoticeRow[] } {
+    const items = [...this.notices.values()].sort((a, b) => b.at - a.at);
+    return { unseen: items.filter((n) => !n.seen).length, items };
   }
 
   /** How many pending cards MOSS knows that the router hasn't placed yet (anywhere): the smoke run waits for none. */
@@ -296,11 +333,15 @@ export class MossEngine {
     if (client === undefined) return undefined;
     try {
       const r = await client.request<T>(method, params, 10_000);
+      // An answer that comes after the connection was replaced or closed is the old connection's.
+      if (client !== this.client) return undefined;
       this.piece(p, "ready");
+      this.failingSaid.delete(method);
       return r;
     } catch (err) {
+      if (client !== this.client) return undefined;
       this.piece(p, notServed(err) ? "waiting" : "failed");
-      if (!notServed(err)) this.log(`engine: ${method} failed (${err instanceof Error ? err.message.slice(0, 160) : "error"})`);
+      if (!notServed(err) && !this.failingSaid.has(method)) { this.failingSaid.add(method); this.log(`engine: ${method} failed (${err instanceof Error ? err.message.slice(0, 160) : "error"})`); }
       return undefined;
     }
   }
@@ -318,9 +359,106 @@ export class MossEngine {
     this.placedByEvent.clear();
     this.removedBots.clear();
     this.resolvedCards.clear();
+    this.listed = emptyListed();
+    this.failingSaid.clear();
+    this.noticeEvents.clear();
+    this.hostEvent = false;
+    this.heardBots.clear();
+    this.heardSummaries.clear();
+    this.heardActivity.clear();
+    this.reading.clear();
+    this.rereadToken = undefined;
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
-    await Promise.all([this.loadBots(), this.loadSummaries(), this.loadActivity(), this.loadCards(), this.loadTalk(), this.loadHost(), this.loadSetup()]);
+    await Promise.all(LIST_KEYS.map((k) => this.load(k)));
+    this.rereadUnlisted(client);
     this.changed();
+  }
+
+  /** Reads again, on a growing wait, each list whose read at connect failed, timed out or wasn't served yet (an engine
+   *  just started makes its bot side a few seconds after it listens), until all three answer. One loop for the
+   *  connection, one read of a list at a time; it ends when the connection is replaced or closed. */
+  private rereadUnlisted(client: EngineClient): void {
+    const missing = (): boolean => LIST_KEYS.some((k) => !this.listed[k]);
+    if (!missing()) return;
+    const token = {};
+    this.rereadToken = token;
+    const live = (): boolean => this.rereadToken === token && this.client === client;
+    void (async () => {
+      for (let attempt = 0; missing(); attempt++) {
+        const wait = this.rereadWaits[Math.min(attempt, this.rereadWaits.length - 1)] ?? 30_000;
+        await new Promise<void>((res) => { const t = setTimeout(res, wait); (t as { unref?: () => void }).unref?.(); });
+        for (const k of LIST_KEYS) {
+          if (!live()) return;
+          if (!this.listed[k]) await this.load(k);
+        }
+        if (!live()) return;
+        this.changed();
+      }
+    })();
+  }
+
+  /** One piece's read, with one log line when it fails and none for the tries after it, until it answers. */
+  private async load(k: ListKey): Promise<boolean> {
+    const ok = await (k === "bots" ? this.loadBots() : k === "summaries" ? this.loadSummaries() : k === "activity" ? this.loadActivity() : k === "cards" ? this.loadCards() : k === "talk" ? this.loadTalk() : k === "host" ? this.loadHost() : k === "setup" ? this.loadSetup() : this.loadNotices());
+    if (ok) this.failingSaid.delete(k);
+    else if (this.client !== undefined && !this.failingSaid.has(k)) { this.failingSaid.add(k); this.log(`engine: ${k} failed (asked again until it answers)`); }
+    return ok;
+  }
+
+  /** One read of a list at a time: a call while one is under way gets that one's result. */
+  private once(key: string, fn: () => Promise<boolean>): Promise<boolean> {
+    const cur = this.reading.get(key);
+    if (cur !== undefined) return cur;
+    const p: Promise<boolean> = fn().finally(() => { if (this.reading.get(key) === p) this.reading.delete(key); });
+    this.reading.set(key, p);
+    return p;
+  }
+
+  /** The engine's notices at connect (a change before the subscription would be missed); none from an older engine. */
+  private async loadNotices(): Promise<boolean> {
+    const r = await this.ask<{ notices?: unknown }>("notices.list");
+    if (r === undefined) return false;
+    const heard = this.notices;
+    this.notices = new Map();
+    for (const n of Array.isArray(r.notices) ? r.notices : []) {
+      const id = (n as { id?: unknown } | null)?.id;
+      if (typeof id === "string" && this.noticeEvents.has(id)) continue;
+      this.noticeHeard(n, false);
+    }
+    for (const id of this.noticeEvents) { const h = heard.get(id); if (h !== undefined) this.notices.set(id, h); }
+    this.listed.notices = true;
+    return true;
+  }
+
+  /** One request on the current connection: its answer, or none when it failed or the connection changed meanwhile. */
+  private async ask<T>(method: string, params: unknown = {}): Promise<T | undefined> {
+    const client = this.client;
+    if (client === undefined) return undefined;
+    const r = await client.request<T>(method, params, 10_000).catch(() => undefined);
+    return client === this.client ? r : undefined;
+  }
+
+  /** One notice as the engine sent it, kept (or, `gone`, let go) as the window's row: the sentence and where as plain text. */
+  private noticeHeard(raw: unknown, gone: boolean): void {
+    const n = (raw ?? {}) as { id?: unknown; text?: unknown; where?: { computer?: unknown; folder?: unknown; file?: unknown; bot?: unknown }; at?: unknown; count?: unknown; more?: unknown; seen?: unknown };
+    if (typeof n.id !== "string") return;
+    if (gone) { this.notices.delete(n.id); return; }
+    if (typeof n.text !== "string" || typeof n.at !== "number") return;
+    // Each name is a value, quoted and cut in the middle: never part of MOSS's sentence.
+    const where = [n.where?.computer, n.where?.folder, n.where?.file, n.where?.bot].filter((x): x is string => typeof x === "string" && x !== "").map((x) => asName(x)).join(" · ");
+    this.notices.set(n.id, { id: n.id, text: n.text, ...(where !== "" ? { where } : {}), at: n.at, count: typeof n.count === "number" && n.count > 1 ? n.count : 1, ...(typeof n.more === "number" && n.more > 0 ? { more: n.more } : {}), seen: n.seen === true });
+  }
+
+  /** Marks one notice seen, or every one (`id` left out): the person's click in the window. */
+  async noticesSeen(id?: string): Promise<boolean> {
+    const r = await this.act("notices.seen", id === undefined ? {} : { id }, "Marking a notice seen");
+    return r.ok;
+  }
+
+  /** Removes one notice, or every one: the person's click in the window. */
+  async noticesDismiss(id?: string): Promise<boolean> {
+    const r = await this.act("notices.dismiss", id === undefined ? {} : { id }, "Dismissing a notice");
+    return r.ok;
   }
 
   /** The talk command the microphone runs now, or why there is none. */
@@ -329,66 +467,98 @@ export class MossEngine {
   }
 
   /** Reads which plugin fills the voice point and its held command (again at each plugin change). */
-  private async loadTalk(): Promise<void> {
-    const client = this.client;
-    if (client === undefined) return;
+  private async loadTalk(): Promise<boolean> {
+    const mine = ++this.seq.talk;
     const [points, commands] = await Promise.all([
-      client.request<{ points: { point: string; declaredBy: string; active?: { pluginId: string } }[] }>("point.active.list", {}, 10_000).catch(() => undefined),
-      client.request<{ commands: { name: string; pluginId: string; hold?: true }[] }>("command.list", {}, 10_000).catch(() => undefined),
+      this.ask<{ points: { point: string; declaredBy: string; active?: { pluginId: string } }[] }>("point.active.list"),
+      this.ask<{ commands: { name: string; pluginId: string; hold?: true }[] }>("command.list"),
     ]);
-    if (client !== this.client) return;
+    // Dropped when the connection changed (both answers are then none) or a newer read was asked since.
+    if (mine !== this.seq.talk || this.client === undefined) return false;
     const next = talkCommandOf(points?.points, commands?.commands);
     if (JSON.stringify(next) !== JSON.stringify(this.talk)) {
       this.talk = next;
       this.log("command" in next ? `voice: the talk command is ${next.command} (${next.pluginId})` : `voice: no talk command (${next.why})`);
       this.changed();
     }
+    const ok = points !== undefined && commands !== undefined;
+    if (ok) this.listed.talk = true;
+    return ok;
   }
 
   /** The host's state at connect (a `host_changed` before the subscription would be missed); none from an older engine. */
-  private async loadHost(): Promise<void> {
-    const client = this.client;
-    const r = await client?.request<unknown>("host.status", {}, 10_000).catch(() => undefined);
-    if (r !== undefined && client === this.client) this.hostHeard(r);
+  private async loadHost(): Promise<boolean> {
+    const r = await this.ask<unknown>("host.status");
+    if (r === undefined) return false;
+    // A `host_changed` heard on this connection is newer than this answer.
+    if (!this.hostEvent) this.hostHeard(r);
+    this.listed.host = true;
+    return true;
   }
 
-  private async loadBots(): Promise<void> {
-    const r = await this.read<{ bots: BotRecordView[] }>("bots", "bot.records");
-    if (r === undefined) return;
-    this.records = new Map(r.bots.map((b) => [b.id, b]));
-    this.sessionBot = new Map(r.bots.map((b) => [b.mainSession, b.id]));
+  private loadBots(): Promise<boolean> {
+    return this.once("bots", async () => {
+      const r = await this.read<{ bots: BotRecordView[] }>("bots", "bot.records");
+      if (r === undefined) return false;
+      // The answer may have been taken before an event this connection heard: a bot removed since stays removed, and a
+      // record an event set is newer than the answer's.
+      const next = new Map<string, BotRecordView>();
+      for (const b of r.bots) if (!this.removedBots.has(b.id)) next.set(b.id, this.heardBots.has(b.id) ? this.records.get(b.id) ?? b : b);
+      for (const id of this.heardBots) { const h = this.records.get(id); if (h !== undefined && !next.has(id) && !this.removedBots.has(id)) next.set(id, h); }
+      this.records = next;
+      this.sessionBot = new Map([...next.values()].map((b) => [b.mainSession, b.id]));
+      this.listed.bots = true;
+      return true;
+    });
   }
 
-  private async loadSummaries(): Promise<void> {
-    const r = await this.read<{ summaries: BotSummary[] }>("summaries", "bot.summaries");
-    if (r !== undefined) this.summaries = new Map(r.summaries.map((s) => [s.id, s]));
+  private loadSummaries(): Promise<boolean> {
+    return this.once("summaries", async () => {
+      const r = await this.read<{ summaries: BotSummary[] }>("summaries", "bot.summaries");
+      if (r === undefined) return false;
+      const next = new Map(r.summaries.filter((s) => !this.removedBots.has(s.id)).map((s) => [s.id, this.heardSummaries.has(s.id) ? this.summaries.get(s.id) ?? s : s] as const));
+      for (const id of this.heardSummaries) { const h = this.summaries.get(id); if (h !== undefined && !next.has(id)) next.set(id, h); }
+      this.summaries = next;
+      this.listed.summaries = true;
+      return true;
+    });
   }
 
-  private async loadActivity(): Promise<void> {
-    const r = await this.read<{ activity: ActivityView[] }>("activity", "activity.list", { kind: "bots" });
-    if (r === undefined) return;
-    this.activity = new Map(r.activity.filter((a) => a.subject.kind === "bots").map((a) => [a.subject.id, a]));
+  private loadActivity(): Promise<boolean> {
+    return this.once("activity", async () => {
+      const r = await this.read<{ activity: ActivityView[] }>("activity", "activity.list", { kind: "bots" });
+      if (r === undefined) return false;
+      const mine = r.activity.filter((a) => a.subject.kind === "bots" && !this.removedBots.has(a.subject.id));
+      const next = new Map(mine.map((a) => [a.subject.id, this.heardActivity.has(a.subject.id) ? this.activity.get(a.subject.id) ?? a : a] as const));
+      for (const id of this.heardActivity) { const h = this.activity.get(id); if (h !== undefined && !next.has(id)) next.set(id, h); }
+      this.activity = next;
+      this.listed.activity = true;
+      return true;
+    });
   }
 
-  private async loadCards(): Promise<void> {
-    const client = this.client;
-    if (client === undefined) return;
-    const listed = await client.request<{ cards?: unknown[] }>("card.list", {}, 10_000).catch(() => undefined);
-    for (const c of listed?.cards ?? []) this.cardArrived(c);
-    await this.loadPlacements();
+  private async loadCards(): Promise<boolean> {
+    const listed = await this.ask<{ cards?: unknown[] }>("card.list");
+    // A card an event resolved on this connection never comes back from a list taken before it.
+    for (const c of listed?.cards ?? []) { const id = (c as { id?: unknown } | null)?.id; if (typeof id === "string" && this.resolvedCards.has(id)) continue; this.cardArrived(c); }
+    const placed = await this.loadPlacements();
+    const ok = listed !== undefined && placed;
+    if (ok) this.listed.cards = true;
+    return ok;
   }
 
   /** The router's snapshot: it fills in only the cards no event has placed and none resolved, on the connection that
    *  asked (an answer that comes after a reconnect is the old connection's, and is dropped). */
-  private async loadPlacements(): Promise<void> {
+  private async loadPlacements(): Promise<boolean> {
     const client = this.client;
     const r = await this.read<{ placements: { card: string; place: unknown }[] }>("router", "card.placement", {});
-    if (r === undefined || client !== this.client) return;
+    if (r === undefined || client !== this.client) return false;
     for (const p of r.placements) {
       if (this.placedByEvent.has(p.card) || this.resolvedCards.has(p.card)) continue;
       const place = CardPlacement.safeParse(p.place);
       if (place.success) { this.placements.set(p.card, place.data); this.placedAt(p.card, place.data); }
     }
+    return true;
   }
 
   /** Remembers a card in a bounded set (the oldest goes first). */
@@ -418,19 +588,20 @@ export class MossEngine {
         this.records.set(b.id, b);
         this.sessionBot.set(b.mainSession, b.id);
         this.removedBots.delete(b.id);
+        this.heardBots.add(b.id);
         break;
       }
       case "bot_record_removed":
-        if (typeof e.id === "string") { this.records.delete(e.id); this.summaries.delete(e.id); this.activity.delete(e.id); MossEngine.remember(this.removedBots, e.id); }
+        if (typeof e.id === "string") { this.records.delete(e.id); this.summaries.delete(e.id); this.activity.delete(e.id); this.heardBots.delete(e.id); this.heardSummaries.delete(e.id); this.heardActivity.delete(e.id); MossEngine.remember(this.removedBots, e.id); }
         break;
       case "bot_summary_changed": {
         const s = e.summary as BotSummary;
-        if (typeof s?.id === "string") this.summaries.set(s.id, s);
+        if (typeof s?.id === "string") { this.summaries.set(s.id, s); this.heardSummaries.add(s.id); }
         break;
       }
       case "activity_changed": {
         const a = e.activity as ActivityView;
-        if (a?.subject?.kind === "bots") this.activity.set(a.subject.id, a);
+        if (a?.subject?.kind === "bots") { this.activity.set(a.subject.id, a); this.heardActivity.add(a.subject.id); }
         break;
       }
       case "card_requested":
@@ -453,7 +624,14 @@ export class MossEngine {
       case "device_removed":
         this.devicesRev++;
         break;
+      case "notice_changed": {
+        const list = Array.isArray(e.notices) ? e.notices : [];
+        for (const n of list) { this.noticeHeard(n, e.gone === true); const id = (n as { id?: unknown } | null)?.id; if (typeof id === "string") this.noticeEvents.add(id); }
+        break;
+      }
       case "host_changed":
+        this.hostEvent = true;
+        this.listed.host = true;
         this.hostHeard(e);
         return;
       case "plugin_changed":
@@ -498,7 +676,7 @@ export class MossEngine {
     } else if ((e.type === "tool_result" || e.type === "assistant_message" || e.type === "turn_completed" || e.type === "user_message") && this.liveCall.delete(bot)) this.changed();
     // A bot's question, and how it ended (answered here or elsewhere, no answer in time, its turn stopped): the same message again.
     for (const q of this.questions.live(e)) for (const l of this.messageListeners) l(bot, q);
-    const m = messageOf(e);
+    const m = messageOf(e, (x) => this.questions.bubbleOf(x));
     if (m === undefined) return;
     for (const l of this.messageListeners) l(bot, m);
   }
@@ -530,7 +708,7 @@ export class MossEngine {
     if (r === undefined) return { waiting: true };
     this.sessionBot.set(r.session, bot);
     this.questions.learn(r.events);
-    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e); return m === undefined ? [] : [m]; });
+    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x)); return m === undefined ? [] : [m]; });
     const first = r.events.find((e) => typeof e.seq === "number");
     const last = [...r.events].reverse().find((e) => typeof e.seq === "number");
     // Follow the conversation live from the last event read (MOSS's own connection; the window draws what comes).
@@ -873,6 +1051,39 @@ export class MossEngine {
     return ok;
   }
 
+  /** The deletion lane: each ends on the engine's own sealed card (it names what goes and what stays), placed in this
+   *  window like any card; only the person's yes there deletes. */
+  async deleteBot(id: string): Promise<boolean> {
+    return this.askToDelete("bot.delete", { id });
+  }
+
+  async deleteConversation(bot: string): Promise<boolean> {
+    const session = this.records.get(bot)?.mainSession;
+    if (session === undefined) return false;
+    return this.askToDelete("session.delete", { id: session });
+  }
+
+  async deleteAccount(): Promise<boolean> {
+    return this.askToDelete("account.delete", {});
+  }
+
+  async eraseEverything(): Promise<boolean> {
+    return this.askToDelete("home.erase", {});
+  }
+
+  /** Sends one of the person's deletion asks; true once the engine took it (its card is then up). */
+  private async askToDelete(method: string, params: unknown): Promise<boolean> {
+    const client = this.client;
+    if (client === undefined) return false;
+    try {
+      await client.request(method, params, 15_000);
+      return true;
+    } catch {
+      // Refused or unanswered: the page says so (false); nothing of it is logged.
+      return false;
+    }
+  }
+
   /** Try again on a bot's failed latest turn: the engine resends the person's own message that began it, once. */
   async retry(bot: string): Promise<{ ok: true } | { ok: false; why: string }> {
     const client = this.client;
@@ -886,23 +1097,23 @@ export class MossEngine {
     }
   }
 
-  /** The person's answer to the bot's waiting question (`session.answer`); a question that no longer waits is said so. */
-  async answerQuestion(bot: string, callId: string, answers: Record<string, string>, notes?: Record<string, string>): Promise<{ ok: true } | { ok: false; why: string }> {
+  /** The person's answer to (or skip of) the bot's open question (`session.answer`); a question that is no longer open is said so. */
+  async answerQuestion(bot: string, callId: string, answers: Record<string, string>, notes?: Record<string, string>, skipped = false): Promise<{ ok: true } | { ok: false; why: string }> {
     const client = this.client;
     const session = this.records.get(bot)?.mainSession;
     if (client === undefined || session === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
     const asks = this.questions.waiting(session, callId);
-    if (asks === undefined) return { ok: false, why: "That question isn't waiting any more." };
+    if (asks === undefined) return { ok: false, why: "That question isn't open any more." };
     if (Object.keys({ ...answers, ...notes }).some((k) => !asks.includes(k))) return { ok: false, why: "That isn't what the question asked." };
     try {
-      await client.request("session.answer", { id: session, callId, answers, ...(notes !== undefined && Object.keys(notes).length > 0 ? { notes } : {}) }, 15_000);
+      await client.request("session.answer", { id: session, callId, answers, ...(notes !== undefined && Object.keys(notes).length > 0 ? { notes } : {}), ...(skipped ? { skipped: true } : {}) }, 15_000);
     } catch (err) {
       if (notServed(err)) return { ok: false, why: "Answering isn't served by this engine yet." };
-      if (err instanceof RpcCallError && (err.data as { code?: unknown } | undefined)?.code === "not_found") return { ok: false, why: "That question isn't waiting any more." };
-      return { ok: false, why: "The engine didn't take the answer. Try again." };
+      if (err instanceof RpcCallError && (err.data as { code?: unknown } | undefined)?.code === "not_found") return { ok: false, why: "That question was already answered or skipped." };
+      return { ok: false, why: skipped ? "The engine didn't take the skip. Try again." : "The engine didn't take the answer. Try again." };
     }
-    // The question reads answered at once; the engine's own `question_resolved` follows and says the same.
-    const m = this.questions.answered(session, callId, answers, notes);
+    // The question reads answered (or skipped) at once; the engine's own `question_resolved` follows and says the same.
+    const m = this.questions.answered(session, callId, answers, notes, skipped);
     if (m !== undefined) for (const l of this.messageListeners) l(bot, m);
     return { ok: true };
   }
@@ -929,7 +1140,12 @@ export class MossEngine {
   /** Brings an archived bot back, with its conversation whole (`bot.restore`). */
   async restoreBot(id: string): Promise<boolean> {
     const ok = (await this.read("bots", "bot.restore", { id })) !== undefined;
-    if (ok) await this.loadBots().then(() => this.changed());
+    if (ok) {
+      // Restored on purpose: the removal this window heard before no longer holds.
+      this.removedBots.delete(id);
+      await this.reading.get("bots");
+      await this.loadBots().then(() => this.changed());
+    }
     return ok;
   }
 
@@ -944,12 +1160,13 @@ export class MossEngine {
   // ---------------------------------------------------------------------------------------------
 
   /** Reads the home's setup (`setup.state`); an engine that doesn't serve it leaves the guide closed. */
-  private async loadSetup(): Promise<void> {
-    const client = this.client;
-    if (client === undefined) return;
-    const r = await client.request<SetupRow>("setup.state", {}, 10_000).catch(() => undefined);
-    if (client !== this.client || r === undefined) return;
+  private async loadSetup(): Promise<boolean> {
+    const mine = ++this.seq.setup;
+    const r = await this.ask<SetupRow>("setup.state");
+    if (r === undefined || mine !== this.seq.setup) return false;
     this.setupNow = r;
+    this.listed.setup = true;
+    return true;
   }
 
   async setup(): Promise<SetupRow | { waiting: true }> {
@@ -965,8 +1182,8 @@ export class MossEngine {
     const ids = [...new Set((points.points.find((p) => p.name === "models")?.occupants ?? []).map((o) => o.pluginId))];
     const rows = await Promise.all(ids.map(async (id): Promise<ProviderRow | undefined> => {
       const [detail, auth] = await Promise.all([
-        this.client?.request<{ plugin: { name: string | { en: string }; manifest: { contributes?: { models?: { name?: string | { en: string }; terms?: unknown; auth?: { help?: unknown }[] }[] } } } }>("plugin.get", { id }, 10_000).catch(() => undefined),
-        this.client?.request<{ auth: ProviderRow["auth"] }>("plugin.auth.list", { id }, 10_000).catch(() => undefined),
+        this.client?.request<{ plugin: { name: string | { en: string }; manifest: { contributes?: { models?: { name?: string | { en: string }; provider?: unknown; terms?: unknown; auth?: { help?: unknown }[] }[] } } } }>("plugin.get", { id }, 10_000).catch(() => undefined),
+        this.client?.request<{ auth: ProviderRow["auth"]; local?: { running: boolean; models: number } }>("plugin.auth.list", { id }, 10_000).catch(() => undefined),
       ]);
       if (detail === undefined) return undefined;
       const entries = detail.plugin.manifest.contributes?.models ?? [];
@@ -974,9 +1191,12 @@ export class MossEngine {
       const helps = entries.flatMap((e) => e.auth ?? []).map((a) => (typeof a.help === "string" ? a.help : undefined));
       const terms = typeof first?.terms === "string" ? (/^https:\/\//.test(first.terms) ? { link: true as const } : { text: first.terms.slice(0, 4000) }) : undefined;
       if (typeof first?.terms === "string" && /^https:\/\//.test(first.terms)) this.termsLinks.set(id, first.terms);
+      const providers = [...new Set(entries.map((e) => e.provider).filter((p): p is string => typeof p === "string"))];
       return {
         pluginId: id,
         name: textOf(first?.name ?? detail.plugin.name) || id,
+        ...(providers.length > 0 ? { providers } : {}),
+        ...(auth?.local !== undefined ? { local: { running: auth.local.running === true, models: Number(auth.local.models) || 0 } } : {}),
         ...(terms !== undefined ? { terms } : {}),
         auth: (auth?.auth ?? []).map((a) => ({ index: a.index, method: a.method, state: a.state, ...(a.account !== undefined ? { account: a.account } : {}), ...(helps[a.index] !== undefined ? { help: helps[a.index]! } : {}) })),
       };
@@ -1013,6 +1233,23 @@ export class MossEngine {
     this.setupNow = r;
     this.changed();
     return true;
+  }
+
+  /** The Windows sandbox for bots' commands: where it stands (the engine reads a few files and asks nothing). */
+  async sandbox(): Promise<SandboxRow | { waiting: true }> {
+    return this.sandboxCall("sandbox.state");
+  }
+
+  /** The person's press on the sandbox's button: the engine asks Windows for its one permission prompt and sets it up. */
+  async setUpSandbox(): Promise<SandboxRow | { waiting: true }> {
+    return this.sandboxCall("sandbox.setup");
+  }
+
+  /** One call of the sandbox's two methods: an engine without them (or none connected) is "waiting", and no piece of the window changes with it. */
+  private async sandboxCall(method: string): Promise<SandboxRow | { waiting: true }> {
+    const client = this.client;
+    if (client === undefined) return { waiting: true };
+    try { return await client.request<SandboxRow>(method, {}, 10_000); } catch { return { waiting: true }; }
   }
 
   /** For the tests and renders' facts: the placements MOSS holds now. */

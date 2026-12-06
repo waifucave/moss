@@ -8,6 +8,8 @@
 import { PanelOpenTabParams, type NewSessionEvent, type SessionEvent } from "@waifucave/moss-protocol";
 import type { ApprovalBroker } from "../agent/approvals";
 import { sessionTmpDir, sessionTmpDirPath } from "../agent/session-tmp";
+import { homedir } from "node:os";
+import { heldDenies, personHeldFolders } from "../approvals/held-folders";
 import { mintPanelTab } from "../panel/open-tab";
 import { foldPanelTabs } from "../panel/store";
 import { sandboxConfigFor } from "../runtime-sdk/mode-options";
@@ -42,6 +44,8 @@ import type { AutomationWorker, AutomationWorkerOptions } from "./worker-host";
 import type { MessagingDriverHandle } from "../agent/session-messaging";
 import { BrowserWakeBackend } from "./browser/wake/backend";
 import { AppWakeBackend } from "./wakes/app-backend";
+import { personReadDenied, type PersonReadRules } from "../fence/person-reads";
+import { setLocalReadJudge } from "./local-reads";
 import { WakeStore } from "./wakes/persist";
 import { WakeRegistry, type WakeBackends } from "./wakes/registry";
 import type { WakeSessionState } from "./wakes/delivery";
@@ -71,6 +75,11 @@ export interface ComputerUseInjection {
 
 export interface ComputerUseRuntimeDeps {
   home: string;
+  /** The person's read rules (`fence/person-reads.ts`): a ruled-out file or `file:` URL is not opened for a bot to read on
+   *  the screen, nor handed to an app or a page (`computer-use/local-reads.ts`). Late-bound: read at each use. */
+  personReads?: () => PersonReadRules | undefined;
+  /** The person's home as the engine has it (the held folders' own), when not the process's. */
+  userHome?: string;
   profile: MossProfile;
   /** The daemon's live settings holder. */
   settings(): Settings | null | undefined;
@@ -232,6 +241,16 @@ export function helperDesktopPanel(helper: Pick<HelperClient, "request">, log: (
 
 export function createComputerUseRuntime(deps: ComputerUseRuntimeDeps): ComputerUseRuntime {
   const log = (line: string): void => deps.log?.(line);
+  // The person's read rules for what an app or a page is told to open (computer-use/local-reads.ts).
+  if (deps.personReads !== undefined) {
+    const reads = deps.personReads;
+    const userHome = deps.userHome ?? homedir();
+    setLocalReadJudge((path) => {
+      let rule: string | undefined;
+      try { rule = personReadDenied(path, reads(), { userHome }); } catch { return `${path} can't be opened: the person's read rules could not be checked`; }
+      return rule === undefined ? undefined : `${path} is ruled out by a read rule the person set (${rule}), which bots follow too, so it was not opened. Don't look for another way to it: if it matters, tell them it was refused by their rule.`;
+    });
+  }
   let written: { basis: Settings | null | undefined; next: Settings } | undefined;
   const settings = (): Settings | null | undefined => {
     const live = deps.settings();
@@ -365,7 +384,11 @@ export function createComputerUseRuntime(deps: ComputerUseRuntimeDeps): Computer
     uploadRoots: (sessionId, cwd) => ({ tmpDir: sessionTmpDir(sessionId), denyRead: sandboxConfigFor(deps.home, cwd).filesystem?.denyRead ?? [] }),
     downloadRoots: (sessionId, cwd) => {
       const sandbox = sandboxConfigFor(deps.home, cwd).filesystem;
-      return { tmpDir: sessionTmpDirPath(sessionId), denyWrite: sandbox?.denyWrite ?? [], denyRead: sandbox?.denyRead ?? [] };
+      // The person's PATH folders and tool homes too (lane PW): a download has no card, so one into them is refused.
+      const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+      const userHome = deps.userHome ?? homedir();
+      const held = heldDenies(personHeldFolders(os, userHome), os, userHome, cwd ? [cwd] : []);
+      return { tmpDir: sessionTmpDirPath(sessionId), denyWrite: sandbox?.denyWrite ?? [], denyRead: sandbox?.denyRead ?? [], held };
     },
     screenshotMaxDim: () => computerUseScreenshotMaxDimFrom(settings()),
     // A real install only: a copy in the Trash, a cache (Playwright's Chrome for Testing), a translocated or temp copy

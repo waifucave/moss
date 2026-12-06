@@ -75,14 +75,23 @@ export interface TreeCallOptions {
    *  on this computer when another computer's holder needs the user's answer. An aborted signal withdraws that card. */
   origin?: TurnOrigin;
   signal?: AbortSignal;
+  /** In-process only, never sent: run after the user answered such a card and before the call goes again with the
+   *  answer; it throws to stop the call (lane XC: the session's pause and lease, asked again after a card). */
+  afterAnswer?: () => Promise<void>;
+  /** In-process only, never sent: this computer's judgement of a session's call (`tree/here-judge.ts`); a session's
+   *  call on this computer's holder without one is refused. */
+  here?: import("../tree/here-judge").HereJudge;
 }
 
 /** A change a peer's card binds: the wire method and its params without `session`, `level` and `answer`. */
 export type TreeChange =
   | { method: "tree.write"; params: { path: string; data: TreeData; createDirs?: boolean; executable?: boolean } }
-  | { method: "tree.remove"; params: { path: string; recursive?: boolean } }
-  | { method: "tree.move"; params: { from: string; to: string } }
-  | { method: "tree.mkdir"; params: { path: string } }
+  | { method: "tree.remove"; params: { path: string; recursive?: boolean; kind?: "file" | "dir" } }
+  | { method: "tree.move"; params: { from: string; to: string; replace?: boolean } }
+  | { method: "tree.mkdir"; params: { path: string; exact?: boolean } }
+  | { method: "tree.writeAt"; params: { path: string; offset: number; data: TreeData } }
+  | { method: "tree.create"; params: { path: string; exclusive: boolean; executable?: boolean } }
+  | { method: "tree.setattr"; params: { path: string; size?: number; mtime?: number; atime?: number; executable?: boolean } }
   | { method: "tree.symlink"; params: { path: string; target: string } }
   /** A move or copy between two computers (R15): the one call both holders judge and one card binds. */
   | { method: typeof TREE_TRANSFER; params: TreeTransferParams };
@@ -98,7 +107,7 @@ export type TreeReviewer = (change: TreeChange & { computer: string; as: Caller 
  *  caller sent them, with no `session`, `level` or `answer` (an answer can't bind itself). Keys left out stay out. A
  *  move or copy between computers binds `transferChange` instead. */
 export function treeCallBinding(method: Exclude<TreeChange["method"], typeof TREE_TRANSFER>, params: Record<string, unknown>): TreeChange {
-  const { session: _s, level: _l, answer: _a, ...rest } = params;
+  const { session: _s, level: _l, answer: _a, grant: _g, ...rest } = params;
   return { method, params: rest } as TreeChange;
 }
 

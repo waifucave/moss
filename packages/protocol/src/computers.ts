@@ -74,8 +74,20 @@ export const FileStat = z.object({
   size: z.number().int().nonnegative(),
   modifiedAt: Timestamp,
   executable: z.boolean(),
+  /** Tree protocol 1.2: the file's id on its computer, stable for the file's life (a rename keeps it), different for
+   *  every live file there; keyed by the holder's own secret, so no raw inode number crosses (the mount link, `mount.ts`). */
+  id: z.string().regex(/^[1-9][0-9]{0,18}$/).optional(),
 });
 export type FileStat = z.infer<typeof FileStat>;
+
+/** The most entries one `tree.walk` page carries, the most bytes one file brings inline, and the most inline bytes a page
+ *  carries in all (the page ends early rather than pass it). */
+export const TREE_WALK_MAX = 10_000;
+export const TREE_WALK_INLINE_MAX = 64 * 1024;
+export const TREE_WALK_INLINE_TOTAL = 4 * 1024 * 1024;
+/** One entry of `tree.walk`: its stat; `data` (base64) for a small file read whole; `refused` when listed but not readable. */
+export const TreeWalkEntry = FileStat.extend({ data: z.string().optional(), refused: z.literal(true).optional() });
+export type TreeWalkEntry = z.infer<typeof TreeWalkEntry>;
 
 export const GrepMatch = z.object({ path: TreePath, line: z.number().int().positive(), text: utf16(4000) });
 
@@ -98,6 +110,8 @@ const ViaPeer = {
   answer: SignedCardAnswer.optional(),
   /** The sending main's fencing token; a receiver refuses a stale one (`isStaleFence`). */
   fence: FencingToken.optional(),
+  /** Tree 1.2, a mount's change: the write grant it rides (`tree.grant`); judged by the grant, never by a card. */
+  grant: utf16(64, 1).optional(),
 };
 
 /** `noFollow` on `tree.stat` and `tree.read` (lane J's `tree/nofollow.ts`, #225): the holder follows no link anywhere on
@@ -108,8 +122,14 @@ const ViaPeer = {
 const NoFollow = z.boolean().optional();
 
 /** The folder tree's protocol between computers, `major.minor`. A daemon names it in `peer.hello`'s `features` as
- *  `tree/<major>.<minor>` (`treeFeature`); a peer that names none speaks 1.0. 1.1 adds `noFollow`. */
-export const TREE_PROTOCOL = { major: 1, minor: 1 } as const;
+ *  `tree/<major>.<minor>` (`treeFeature`); a peer that names none speaks 1.0. 1.1 adds `noFollow`. 1.2 adds what a mount
+ *  needs (`mount.ts`): `tree.writeAt`, `tree.create`, `tree.setattr`, `replace` on `tree.move`, `exact` on
+ *  `tree.mkdir`, `kind` on `tree.remove`, `tree.walk`, and `id` in `FileStat`. 1.3: `tree.grant` takes a command's
+ *  folders on one computer together (`folders`, one card and one answer for them all) and gives one grant per folder. */
+export const TREE_PROTOCOL = { major: 1, minor: 3 } as const;
+
+/** The most folders one command's write grant names on one computer (`tree.grant`'s `folders`). */
+export const TREE_GRANT_FOLDERS_MAX = 4;
 
 /** The `peer.hello` feature naming a tree protocol version. */
 export function treeFeature(v: { major: number; minor: number } = TREE_PROTOCOL): string {
@@ -131,7 +151,13 @@ export function treeProtocolOf(features: readonly string[] | undefined): { major
 /** The tree protocol a call to a peer needs, from its method and params: 1.1 for `noFollow: true` on `tree.stat` or
  *  `tree.read`, else 1.0. */
 export function treeCallNeeds(method: string, params: unknown): { major: number; minor: number } {
-  const noFollow = (method === "tree.stat" || method === "tree.read") && (params as { noFollow?: unknown } | null)?.noFollow === true;
+  const p = params as { noFollow?: unknown; replace?: unknown; exact?: unknown } | null;
+  if (method === "tree.grant") return { major: 1, minor: 3 };
+  if (["tree.writeAt", "tree.create", "tree.setattr", "tree.walk", "tree.ungrant"].includes(method)) return { major: 1, minor: 2 };
+  if ((params as { grant?: unknown } | null)?.grant !== undefined) return { major: 1, minor: 2 };
+  if ((method === "tree.move" && p?.replace === true) || (method === "tree.mkdir" && p?.exact === true)) return { major: 1, minor: 2 };
+  if (method === "tree.remove" && (p as { kind?: unknown } | null)?.kind !== undefined) return { major: 1, minor: 2 };
+  const noFollow = (method === "tree.stat" || method === "tree.read") && p?.noFollow === true;
   return noFollow ? { major: 1, minor: 1 } : { major: 1, minor: 0 };
 }
 
@@ -177,6 +203,20 @@ export const COMPUTERS_METHODS = {
     params: z.object({ name: ComputerName, to: ComputerName }), result: ChangeResult,
     doc: "Renames a computer in the tree; the old name stays as an alias.",
   }),
+  /** A Windows holder's folders that another computer's command left more in than MOSS could check (lane PW, the
+   *  unchecked list in `<mossHome>/run/peer-roots.json`): no later peer call gets one until the person clears it, from
+   *  their own terminal on this computer (`moss device folders`). Never a remote's or a peer's: this computer's own record. */
+  computerPeerFolders: defineMethod({
+    name: "computer.peerFolders", owner: "J", roles: ["cli"], userOnly: true,
+    params: Empty,
+    result: z.object({ unchecked: z.array(z.object({ path: z.string(), why: z.string(), at: Timestamp })), readable: z.boolean() }),
+    doc: "The folders here that other computers' commands get no access to until the person has looked (Windows).",
+  }),
+  computerPeerFoldersClear: defineMethod({
+    name: "computer.peerFolders.clear", owner: "J", roles: ["cli"], userOnly: true, change: "sensitive",
+    params: z.object({ path: z.string().min(1).max(4096) }), result: z.object({ cleared: z.boolean() }),
+    doc: "From the person's terminal: a folder they have looked at leaves the unchecked list (other computers' commands may write it again).",
+  }),
   holdList: defineMethod({
     name: "hold.list", owner: "J", roles: ["app", "layer"], capability: "computers.control",
     params: z.object({ computer: ComputerName }), result: z.object({ holds: z.array(HoldView), userWorking: z.boolean() }),
@@ -217,13 +257,58 @@ export const COMPUTERS_METHODS = {
   }),
   treeRemove: defineMethod({
     name: "tree.remove", owner: "J", ...Files,
-    params: z.object({ ...ViaPeer, path: TreePath, recursive: z.boolean().optional() }), result: Ok,
-    doc: "Deletes a file or folder.",
+    params: z.object({ ...ViaPeer, path: TreePath, recursive: z.boolean().optional(), kind: z.enum(["file", "dir"]).optional() }), result: Ok,
+    doc: "Deletes a file or folder. `kind` (tree 1.2, a mount's unlink and rmdir): only that kind is removed; a file for `dir` is refused (ENOTDIR), a folder for `file` (EISDIR), judged on the holder.",
   }),
   treeMove: defineMethod({
     name: "tree.move", owner: "J", ...Files,
-    params: z.object({ ...ViaPeer, from: TreePath, to: TreePath }), result: Ok,
-    doc: "Moves within one computer; across computers the core copies, then deletes.",
+    params: z.object({ ...ViaPeer, from: TreePath, to: TreePath, replace: z.boolean().optional() }), result: Ok,
+    doc: "Moves within one computer; across computers the core copies, then deletes. `replace` (tree 1.2): an existing `to` of the same kind is replaced (a folder only when empty), as POSIX rename does.",
+  }),
+  // Tree protocol 1.2: what a mount needs (`mount.ts`), each judged and fenced as `tree.write` is.
+  treeWriteAt: defineMethod({
+    name: "tree.writeAt", owner: "J", ...Files,
+    params: z.object({ ...ViaPeer, path: TreePath, offset: z.number().int().nonnegative(), data: TreeData }), result: z.object({ stat: FileStat }),
+    doc: "Writes bytes at an offset of an existing file (past the end: zeros in the gap); durable when answered.",
+  }),
+  treeCreate: defineMethod({
+    name: "tree.create", owner: "J", ...Files,
+    params: z.object({ ...ViaPeer, path: TreePath, exclusive: z.boolean(), executable: z.boolean().optional() }), result: z.object({ stat: FileStat }),
+    doc: "Makes an empty file in an existing folder; `exclusive`: refused (conflict) when the name is taken, else an existing file is kept as it is.",
+  }),
+  treeGrant: defineMethod({
+    name: "tree.grant", owner: "J", roles: ["peer"],
+    params: z.object({
+      ...ViaPeer,
+      /** The command's folders on this computer, each written whole (tree 1.3): different, none inside another (the
+       *  holder refuses a list that repeats or nests one). */
+      folders: z.array(TreePath).min(1).max(TREE_GRANT_FOLDERS_MAX),
+      command: utf16(100_000, 1),
+      /** How long the command may run; the holder caps it (`MOUNT_GRANT_MAX_MS`). */
+      ttlMs: z.number().int().positive().max(3_600_000).optional(),
+    }),
+    result: z.object({ grants: z.array(z.object({ grant: utf16(64, 1), folder: TreePath, expiresAt: Timestamp })).max(TREE_GRANT_FOLDERS_MAX) }),
+    doc: "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant).",
+  }),
+  treeUngrant: defineMethod({
+    name: "tree.ungrant", owner: "J", roles: ["peer"],
+    params: z.object({ grant: utf16(64, 1), fence: FencingToken.optional() }), result: Ok,
+    doc: "Ends a write grant at its command's end; only the computer it was given to can end it.",
+  }),
+  treeWalk: defineMethod({
+    name: "tree.walk", owner: "J", ...Files,
+    params: z.object({
+      ...ViaPeer, path: TreePath, depth: z.number().int().min(1).max(64).optional(), cookie: utf16(64).optional(),
+      limit: z.number().int().min(1).max(TREE_WALK_MAX).optional(), inlineMax: z.number().int().min(0).max(TREE_WALK_INLINE_MAX).optional(),
+    }),
+    result: z.object({ entries: z.array(TreeWalkEntry), cookie: utf16(64).optional() }),
+    doc: "A folder's subtree, depth first in name order, to `depth`, paged: each entry's stat, and with `inlineMax` a small file's data. Every entry passes the read judge a single call would; one listed but not readable comes with `refused`, never data.",
+  }),
+  treeSetattr: defineMethod({
+    name: "tree.setattr", owner: "J", ...Files,
+    params: z.object({ ...ViaPeer, path: TreePath, size: z.number().int().nonnegative().optional(), mtime: Timestamp.optional(), atime: Timestamp.optional(), executable: z.boolean().optional() }),
+    result: z.object({ stat: FileStat }),
+    doc: "Sets a file's size (truncate or extend with zeros), times and executable bit; a folder's times only.",
   }),
   treeGlob: defineMethod({
     name: "tree.glob", owner: "J", ...Files,
@@ -239,8 +324,8 @@ export const COMPUTERS_METHODS = {
   }),
   treeMkdir: defineMethod({
     name: "tree.mkdir", owner: "J", ...Files,
-    params: z.object({ ...ViaPeer, path: TreePath }), result: Ok,
-    doc: "Makes a folder, and any missing above it, inside the fence.",
+    params: z.object({ ...ViaPeer, path: TreePath, exact: z.boolean().optional() }), result: Ok,
+    doc: "Makes a folder, and any missing above it, inside the fence. `exact` (tree 1.2): only this folder (its parent must exist), refused (conflict) when the name is taken.",
   }),
   treeReadlink: defineMethod({
     name: "tree.readlink", owner: "J", ...Files,
@@ -445,7 +530,7 @@ export const ComputerHelloEvent = coreEvent("computer_hello", {
   level: Level,
   tree: TreeRoots,
 });
-export const TerminalOutputEvent = coreEvent("terminal_output", { terminalId: TerminalId, data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional() });
+export const TerminalOutputEvent = coreEvent("terminal_output", { terminalId: TerminalId, data: utf16(1_000_000), exited: z.object({ code: z.number().int().nullable() }).optional(), pipes: z.literal(true).optional() });
 
 export const COMPUTERS_EVENTS = {
   computerChanged: defineEvent({
@@ -486,6 +571,6 @@ export const COMPUTERS_EVENTS = {
   terminalOutput: defineEvent({
     type: "terminal_output", owner: "J", roles: ["app", "layer", "peer"], capability: "terminal", schema: TerminalOutputEvent, transient: true,
     fixture: { type: "terminal_output", ts: 1781270000000, terminalId: "term_1", data: "$ " },
-    doc: "A terminal's output; `exited` once its shell ends.",
+    doc: "A terminal's output; `exited` once its shell ends; `pipes` once when its shell runs on pipes instead of a console (Windows without its pseudo-console helper), for the panel to say so.",
   }),
 } as const;

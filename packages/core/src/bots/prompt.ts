@@ -47,16 +47,33 @@ export function escapeTags(text: string): string {
 }
 
 /** The block itself. `computer` is the one whose scratch folder it names (the session's own computer). */
-export function memoryBlock(o: { paths: BotPaths; computer: string }): string {
+/** What a bot is told about the other computers' files in its shell (lane XC's slice d): with a live mount
+ *  (`mount`, the engine's mount of every other computer at `<scratch>/home/<Computer>/`), a command reaches them as
+ *  local files without `cd`, and `cd` into one still runs there; without one (`mount` undefined: no mount can be had
+ *  on this computer, or it failed), only `cp` and `mv` carry files between computers, as before. */
+export function otherComputersLine(o: { computer: string; scratch: string; mount?: { writeNote?: string; readOnly?: boolean; macPrivacy?: boolean } }): string {
+  const head = `- Each of the user's computers' files: home/ and the computer's name (home/${o.computer}/… for this one) in Read, Write, Edit, Glob and Grep, always as the full path. A shell command that starts with \`cd home/…\` into another computer runs on that computer, and the commands after it stay there; your file tools' relative paths stay in your scratch folder.`;
+  if (o.mount === undefined) {
+    return `${head} A shell command runs on one computer: of shell commands only \`cp\` and \`mv\` move files between computers (\`cp home/A/… home/B/…\`; they never replace a file that's there, \`-f\` included: remove it there first); to use another computer's files in any other command, run it there or copy them here first.`;
+  }
+  return `${head} In your shell the other computers' files are also a live folder: ${o.scratch}/home/<Computer>/ (from your scratch folder, home/<Computer>/…). A command that doesn't \`cd\` into another computer reaches every computer's files there as local files, read live, with any program (\`grep -r TODO home/Studio/proj\`, \`diff home/Studio/a home/Laptop/a\`, \`cp home/Studio/x.txt .\`). For git, builds and anything that walks a whole project in another computer's folder, start the command with \`cd home/<Computer>/…\`: it runs on that computer, where the files are local. ${o.mount.readOnly
+    // macOS until the agent runtime can open a write there for one command (condition 25): what the bot CAN do instead.
+    ? "The folder under `home/` is for this computer's own tools reading those files: on this computer it is read-only, and a change through it fails as `Permission denied` or `Read-only file system`. To change another computer's files, use Write and Edit with their home/<Computer>/… path, run the command there (`cd home/<Computer>/… && …`), or copy with `cp` and `mv` between home/ paths. The other computer judges every change."
+    : `The folder under \`home/\` is for this computer's own tools reading or editing those files. It may change them only in the folder that command was let write on that computer${o.mount.writeNote ? ` (${o.mount.writeNote})` : ""}; anywhere else a change fails as \`Permission denied\` or \`Read-only file system\`, and the result says so. The other computer judges every change, as it does a command run there.`} Places that run code later (a .git and its hooks, a shell's start files, an editor's or agent's settings) and secret files are never made or changed through the live folder; to make a repository on another computer, run it there: \`cd home/<Computer>/x && git init\`. A command run outside the sandbox doesn't get the live folder (it may see an empty folder there, and never changes files through it). Only MOSS makes the folders in your scratch folder's home/: nothing you run can create, rename or remove anything directly there (each computer's folder appears by itself).${o.mount.macPrivacy ? " If a command gets `Operation not permitted` on a folder under home/<Computer>/, this Mac hasn't let MOSS read network volumes: tell the person to turn on Network Volumes for MOSS (it may be listed as moss-core) in System Settings, Privacy & Security, Files & Folders; until then use your file tools or `cd home/<Computer>/…`." : ""}`;
+}
+
+export function memoryBlock(o: { paths: BotPaths; computer: string; mount?: { writeNote?: string; readOnly?: boolean; macPrivacy?: boolean } }): string {
   const { paths } = o;
   const index = readMemoryIndex(paths);
   const lines = [
     "<memory>",
     "You keep a persistent memory of your own, across every conversation and restart, kept the same on all of the user's computers: Markdown files in one folder of your folder tree. Read them with Read, and write and edit them with Write and Edit; only your own conversation and side threads can reach it.",
-    `- Your memory folder: ${MEMORY_TREE_PATH}/`,
+    `- Your memory folder: ${MEMORY_TREE_PATH}/ (in Read, Write, Edit, Glob and Grep). Inside a shell command it is ${paths.memory}/: the shell doesn't know folder-tree paths other than a leading \`cd\`.`,
     `  ${MEMORY_INDEX} there is its index: one line for each memory file, with a link to it. Read the files it links to when they bear on what you are doing. When you learn something worth keeping (about the user, what they want, how they work, what you agreed), write it to a memory file and link it from ${MEMORY_INDEX}; when a memory turns out wrong, fix or remove it. Keep ${MEMORY_INDEX} short: only its first ${MEMORY_INDEX_MAX_LINES} lines are shown to you here.`,
     `- Your background agents' transcripts: ${paths.agents}/ (each task notification names its file).`,
     `- Scratch, for working files: ${paths.scratch}/ on ${o.computer}. It is never synced and isn't memory.`,
+    // Lane XC (the controller's ruling: file tools never follow the shell's tree folder).
+    otherComputersLine({ computer: o.computer, scratch: paths.scratch, ...(o.mount ? { mount: o.mount } : {}) }),
   ];
   if (index === undefined || index.text.trim() === "") lines.push(`${MEMORY_INDEX} is empty so far.`);
   else {

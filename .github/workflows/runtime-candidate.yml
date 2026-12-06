@@ -1,0 +1,274 @@
+name: runtime-candidate
+
+# Runs MOSS's own Linux core rows against a CANDIDATE of the agent runtime (a git ref or SHA of the runtime's repository)
+# before that runtime is released: a release cannot be changed, and the runtime's own checks are not enough. The runtime is
+# built and packed exactly as its release packs it (`bun run release:pack`: build, then `pnpm pack` of every publishable
+# package, with its tarball scan), and each tarball is laid over the installed copy of the same package after the normal
+# frozen install of this repository, so the module layout is the one a real install gives (bun's own store folders and
+# links stay; only each package folder's content is replaced by the tarball's). The lockfiles are not touched or committed.
+#
+# The candidate's version file is only bumped at a release: a candidate reports the LAST released version, and the version
+# gates here (`runtime-sdk/versions.ts`) read the installed runtime's version, so they behave as on a pin to that version.
+# Said again in each job's summary.
+#
+# Publishes nothing, pushes nothing; the only credential is this workflow's read-only token, given to the install steps.
+# A workflow file is dispatched by name only from the default branch. Until this one is there, a push that changes the file
+# `.github/runtime-candidate-ref` (one line: the runtime repository's ref or SHA) on a branch named `lane/runtime-candidate-…` runs it, and the run's
+# candidate is that line. With the file on the default branch it is dispatched with the `ref` input, which wins.
+on:
+  push:
+    branches: ["lane/runtime-candidate-**"]
+    paths: [".github/runtime-candidate-ref"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "the runtime repository's git ref or SHA to build (required; no default)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+  packages: read
+
+env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    name: build and pack the runtime candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          path: moss
+          persist-credentials: false
+
+      - name: The candidate's ref
+        id: ref
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+        run: |
+          ref="$INPUT_REF"
+          if [ -z "$ref" ] && [ -f moss/.github/runtime-candidate-ref ]; then ref="$(head -n 1 moss/.github/runtime-candidate-ref | tr -d '[:space:]')"; fi
+          if [ -z "$ref" ]; then echo "::error::give the runtime repository's git ref or SHA (the ref input, or the first line of .github/runtime-candidate-ref)"; exit 1; fi
+          case "$ref" in *[!A-Za-z0-9._/-]*) echo "::error::that is not a git ref or SHA"; exit 1;; esac
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "candidate ref: $ref"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: waifucave/clover-sdk
+          ref: ${{ steps.ref.outputs.ref }}
+          path: runtime
+          persist-credentials: false
+
+      # The runtime's release uses this Bun and pnpm 10.
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.2"
+
+      - name: pnpm
+        run: sudo npm install -g pnpm@10.33.0 && pnpm --version
+
+      - name: Install the runtime's dependencies (its lockfile, frozen)
+        working-directory: runtime
+        run: pnpm install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # As the release does: the compiled emit of every package, then `pnpm pack` of each publishable package into
+      # dist/packages with the tarball scan (`scripts/release-pack.ts`; it builds first). The platform package
+      # `@waifucave/clover-agent-sdk-darwin-arm64` is packed only on a host that matches its os/cpu, so it is not here; a Linux install
+      # of MOSS does not install it (an optional dependency with an os restriction), so nothing here needs it.
+      - name: Build and pack
+        working-directory: runtime
+        run: bun run release:pack
+
+      - name: What was built, and from which commit
+        working-directory: runtime
+        run: |
+          sha="$(git rev-parse HEAD)"
+          {
+            echo "candidate commit: $sha"
+            echo "candidate ref: ${{ steps.ref.outputs.ref }}"
+            echo "VERSION file: $(cat VERSION)"
+            for t in dist/packages/*.tgz; do
+              echo "$(basename "$t")  sha256:$(sha256sum "$t" | cut -d' ' -f1)  $(tar -xzOf "$t" package/package.json | jq -r '.name + "@" + .version')"
+            done
+          } | tee "$RUNNER_TEMP/candidate-info.txt"
+          mkdir -p "$RUNNER_TEMP/cand"
+          cp dist/packages/*.tgz "$RUNNER_TEMP/cand/"
+          cp "$RUNNER_TEMP/candidate-info.txt" "$RUNNER_TEMP/cand/candidate-info.txt"
+          {
+            echo "### runtime candidate"
+            echo '```'
+            cat "$RUNNER_TEMP/candidate-info.txt"
+            echo '```'
+            echo "The candidate reports the last released version (its version file is bumped only at a release), so MOSS's version gates behave as on a pin to that version."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: runtime-candidate
+          path: ${{ runner.temp }}/cand
+          retention-days: 3
+
+  # The steps of the `core · linux 1/3`, `2/3` and `3/3` jobs of ci.yml, copied (ci.yml's jobs are not reusable), with the
+  # candidate laid over the installed runtime after the frozen install.
+  core-linux:
+    name: core · linux ${{ matrix.shard }}/3
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      GIT_AUTHOR_NAME: MOSS CI
+      GIT_AUTHOR_EMAIL: ci@moss.invalid
+      GIT_COMMITTER_NAME: MOSS CI
+      GIT_COMMITTER_EMAIL: ci@moss.invalid
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: The private Secret Service's tools, and bubblewrap
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 bubblewrap socat libsecret-tools libsecret-1-dev libglib2.0-dev pkg-config gcc
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: git's libsecret credential helper
+        run: |
+          src="$(ls /usr/share/doc/git/contrib/credential/libsecret/git-credential-libsecret.c* | head -1)"
+          zcat -f "$src" > "$RUNNER_TEMP/git-credential-libsecret.c"
+          gcc -O2 -o "$RUNNER_TEMP/git-credential-libsecret" "$RUNNER_TEMP/git-credential-libsecret.c" $(pkg-config --cflags --libs libsecret-1 glib-2.0)
+          echo "MOSS_GIT_CREDENTIAL_LIBSECRET=$RUNNER_TEMP/git-credential-libsecret" >> "$GITHUB_ENV"
+          echo "MOSS_BROKER_E2E=1" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        if: hashFiles('native/mount/ci/install-for-tests.sh') != ''
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      - name: The mount launcher for the mount rows
+        run: |
+          if [ ! -f native/mount/ci/install-for-tests.sh ]; then echo "::notice::the mount rows skip: native/mount/ci/install-for-tests.sh isn't in this tree yet"; exit 0; fi
+          mm="$(bash native/mount/ci/install-for-tests.sh | tail -1)"
+          echo "MOSS_TEST_MOUNT_LAUNCHER=$mm" >> "$GITHUB_ENV"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: runtime-candidate
+          path: ${{ runner.temp }}/cand
+
+      - &overlay
+        name: Lay the candidate over the installed runtime packages
+        run: |
+          set -euo pipefail
+          cand="$RUNNER_TEMP/cand"
+          cat "$cand/candidate-info.txt"
+          overlaid=0
+          for t in "$cand"/*.tgz; do
+            name="$(tar -xzOf "$t" package/package.json | jq -r .name)"
+            ver="$(tar -xzOf "$t" package/package.json | jq -r .version)"
+            pkg="${name#@waifucave/}"
+            dirs="$(find node_modules/.bun -maxdepth 4 -path "*/node_modules/@waifucave/$pkg" -type d || true)"
+            if [ -z "$dirs" ]; then echo "not installed here (left alone): $name"; continue; fi
+            while IFS= read -r d; do
+              have="$(jq -r .version "$d/package.json")"
+              if [ "$have" != "$ver" ]; then echo "::error::$name: installed $have, candidate $ver (the candidate must be built from the pinned version's tree)"; exit 1; fi
+              find "$d" -mindepth 1 -delete
+              tar -xzf "$t" -C "$d" --strip-components=1
+              ref="$RUNNER_TEMP/verify-$pkg"; rm -rf "$ref"; mkdir -p "$ref"; tar -xzf "$t" -C "$ref" --strip-components=1
+              if ! diff -rq "$ref" "$d" > /dev/null; then echo "::error::$name: $d differs from the tarball after the overlay"; exit 1; fi
+              echo "laid over: $name@$ver at $d (identical to the tarball)"
+              overlaid=$((overlaid + 1))
+            done <<< "$dirs"
+          done
+          if [ "$overlaid" -lt 1 ]; then echo "::error::nothing was laid over"; exit 1; fi
+          cd packages/core
+          bun -e 'import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version"; import { SDK_VERSION } from "@waifucave/clover-agent-sdk"; console.log("runtime reports " + RUNTIME_VERSION + ", sdk reports " + SDK_VERSION);'
+          for p in @waifucave/clover-agent-sdk @waifucave/clover-agent-runtime @waifucave/clover-provider-catalog @waifucave/clover-provider-runtime @waifucave/clover-provider-conformance; do
+            echo "$p: $(jq -r .version "node_modules/$p/package.json")"
+          done
+          {
+            echo "### installed runtime"
+            echo '```'
+            sed -n 1,4p "$cand/candidate-info.txt"
+            echo '```'
+            echo "MOSS's version gates read the installed runtime's version, which is the last released one: they behave as on a pin to it."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: The fence's Unix sockets, measured
+        if: matrix.shard == 1
+        run: bun scripts/release/fence-sockets-check.ts
+
+      - name: ptrace_scope 0 for the inner shim rows
+        if: matrix.shard == 1
+        run: |
+          sudo sysctl -w kernel.yama.ptrace_scope=0 || true
+          echo "ptrace_scope=$(cat /proc/sys/kernel/yama/ptrace_scope 2>/dev/null || echo none)"
+
+      - name: Core · test
+        run: scripts/with-private-secret-service.sh bun scripts/platform-tests.ts --root packages/core --cwd packages/core --not-darwin --shard ${{ matrix.shard }}/3 --config packages/core/test/platform-ci.json --timeout 20000 --slowest 10 ${{ matrix.shard == 1 && '--check-known-failures' || '' }}
+
+  # The steps of ci.yml's `bubblewrap without bind-fd (path-recheck)` job, copied.
+  core-linux-old-bwrap:
+    name: core · linux · bubblewrap without bind-fd (path-recheck)
+    needs: candidate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      GIT_AUTHOR_NAME: MOSS CI
+      GIT_AUTHOR_EMAIL: ci@moss.invalid
+      GIT_COMMITTER_NAME: MOSS CI
+      GIT_COMMITTER_EMAIL: ci@moss.invalid
+      MOSS_EXPECT_BIND_MODE: path-recheck
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: bubblewrap 0.9.0 from upstream (no --bind-fd), in /usr/bin/bwrap
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends meson ninja-build libcap-dev pkg-config gcc
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          git clone -q --depth 1 --branch v0.9.0 https://github.com/containers/bubblewrap.git "$RUNNER_TEMP/bwrap"
+          cd "$RUNNER_TEMP/bwrap" && meson setup _build -Dc_std=gnu11 -Dman=disabled -Dtests=false && ninja -C _build
+          sudo install -m 0755 _build/bwrap /usr/bin/bwrap
+          echo "bubblewrap: $(/usr/bin/bwrap --version)"
+          if /usr/bin/bwrap --help 2>&1 | grep -q -- "--bind-fd"; then echo "::error::this bubblewrap has --bind-fd"; exit 1; fi
+          echo "no --bind-fd: path-recheck"
+          /usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net /bin/true && echo "it starts a sandbox here"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: runtime-candidate
+          path: ${{ runner.temp }}/cand
+
+      - *overlay
+
+      - name: Core · the home rows in path-recheck
+        working-directory: packages/core
+        run: bun test --timeout 60000 test/e2e/home-write-e2e.test.ts test/runtime-sdk/turn-loop/driver.e2e.test.ts test/runtime-sdk/code-session-home-deny.test.ts -t "person's home|shell can't use|bind mode"

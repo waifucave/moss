@@ -23,7 +23,9 @@ import {
   type SandboxPolicy,
 } from "../contracts/fence";
 import { canonicalPath, linksOnTheWay, TooManyLinks } from "./canonical";
-import { foldPath, nonAsciiAlias } from "./fold";
+import { components, foldPath, nonAsciiAlias } from "./fold";
+import { mountHomeDenies } from "./mount-homes";
+import { engineRecordsDir } from "../mount/engine-records";
 import { instructionsReach } from "../bots/made-by";
 import { otherInstallReadDenied, otherInstallReadPatterns } from "../other-installs";
 import { botFolders, fenceLayout, globalHooksPathDirs, loginStartPaths, pendingFenced, type LaidOutKind } from "./layout";
@@ -170,7 +172,15 @@ export class MossFence implements Fence {
    *  loop on the way (`TooManyLinks`) is held under its own name, never thrown out of every run (#392's review). */
   #held(path: string): { path: string; links?: string[] } {
     let canonical: string;
-    try { canonical = this.#canonical(path); } catch (e) { if (e instanceof TooManyLinks) return { path }; throw e; }
+    try { canonical = this.#canonical(path); } catch (e) {
+      if (!(e instanceof TooManyLinks)) throw e;
+      // Past the bound (a loop, or a chain built to tire the walk): held under its own name, and every hop the walk met held too (the closed answer:
+      // none can be removed or re-pointed to shorten the chain, and the folder of each is a naming folder on Linux), never thrown out of every run.
+      let hops: string[] = [];
+      try { this.#linksOf(path); } catch (e2) { if (e2 instanceof TooManyLinks) hops = [...e2.hops]; }
+      const links = [...new Set([...(this.os === "windows" ? [] : [path, ...hops]).filter((l) => inside(l, this.#home, this.os) && l !== this.#home)])];
+      return links.length === 0 ? { path } : { path, links };
+    }
     if (this.os === "windows") return { path: canonical };
     let links: string[];
     try { links = this.#linksOf(path).filter((l) => inside(l, this.#home, this.os) && l !== this.#home); } catch { return { path: canonical, links: [path] }; }
@@ -509,7 +519,10 @@ export class MossFence implements Fence {
     for (const p of paths) {
       const f = foldPath(p, this.os);
       if (!f.startsWith(`${root}/`)) continue;
-      const rest = p.slice(plugins.length + 1).split(/[\/]/);
+      // What follows the plugins folder, as the path spells it, by components (lane WS8): `foldPath` maps components one
+      // to one, so the count lines up; before, the raw path was sliced by the folder's length and split on `/` only,
+      // so on Windows `plugins\<id>\x` was one name and a new plugin folder went unseen.
+      const rest = components(p, this.os).slice(components(plugins, this.os).length);
       if (rest.length < 2 || rest[0] === undefined || rest[0].startsWith(".") || !isAnyPluginId(rest[0])) continue;
       if (this.#knownPlugin(rest[0])) continue;
       try { lstatSync(joinHome(plugins, this.os, rest[0])); continue; } catch { /* not there: a new folder */ }
@@ -537,7 +550,11 @@ export class MossFence implements Fence {
       // B's #234: the whole MOSS home too, for every runner (the home default-deny; its own folders come back below,
       // `ownFoldersOf`), and every `node_modules` above a folder plugin code loads from.
       // A bot writes every bot's memory (the owner's amendment): no memory pattern in its write list either.
-      denyWrite: [...set.map((i) => i.path), ...(isBotCaller(ctx) ? [] : [patterns[0]!]), `${this.#mossHome}/bots`, this.#mossHome, ...this.#pluginLoadDenies()],
+      // Every scratch folder's `home/`, where the other computers' live folders are (lane XC, `fence/mount-homes.ts`):
+      // written by the engine alone, for every runner, a bot's own Bash included; this MOSS home's, the two profiles'
+      // default homes' and every home an engine recorded since boot (another install's bots write the user's home too).
+      // And the engines' start records (mount/engine-records.ts), which the hard guard reads.
+      denyWrite: [...set.map((i) => i.path), ...(isBotCaller(ctx) ? [] : [patterns[0]!]), `${this.#mossHome}/bots`, this.#mossHome, ...this.#pluginLoadDenies(), ...mountHomeDenies(this.#mossHome, this.os), engineRecordsDir()],
       // A bot's own conversation and side threads have open access to the home (the owner's ruling of November 9):
       // no memory or sessions-runtime pattern in their read list (the bot driver's state is a transcript id, no
       // secret), and what they still can't read named one by one (`BOT_READ_DENIED`),
@@ -545,7 +562,10 @@ export class MossFence implements Fence {
       denyRead: [...set.filter((i) => i.deny === "read-write").map((i) => i.path),
         ...(isBotCaller(ctx) ? BOT_READ_DENIED.map((rel) => joinHome(this.#mossHome, this.os, ...rel)) : patterns), this.#mossHome,
         // The other installs' `*` entries, as globs the runtime renders (the bots' own list above is written so too).
-        ...(this.#layout["browser-profiles"] === undefined ? otherInstallReadPatterns(this.os, this.#home).map(({ home, rel }) => joinHome(home, this.os, ...rel)) : [])],
+        ...(this.#layout["browser-profiles"] === undefined ? otherInstallReadPatterns(this.os, this.#home).map(({ home, rel }) => joinHome(home, this.os, ...rel)) : []),
+        // macOS: a live folder is a mount the whole account sees, so every scratch's `home/` is read-denied too; the
+        // session's own is left out when its settings are drawn (`botSandboxSettings`, condition 24; the fenced profile's own scratch).
+        ...(this.os === "macos" ? mountHomeDenies(this.#mossHome, this.os) : [])],
       ...(() => { const h = [...new Set(set.flatMap((i) => i.links ?? []))]; return h.length > 0 ? { holdLinks: h } : {}; })(),
       closedDoors: [...CLOSED_DOORS[this.os]],
       // The cloud metadata address first, then the browser filter's ports on both loopbacks (`host:port`).

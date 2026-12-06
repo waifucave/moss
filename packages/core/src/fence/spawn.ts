@@ -34,6 +34,11 @@ export interface FencedRun {
    *  the very settings its runtime's Seatbelt or bubblewrap get on macOS and Linux, `botSandboxSettings`). Without
    *  them the run's sandbox is drawn from the fence's policy for `who`. macOS and Linux ignore it. */
   readonly sandbox?: import("@waifucave/clover-agent-sdk").SandboxSettingsConfig;
+  /** Windows: the person's Read deny rules for this session (`win-read-rules.ts`): literal paths and patterns held for this
+   *  command on top of `sandbox`'s own denies, and, unlike those, never re-opened by a root or a read grant MOSS gives the
+   *  command (a grant under one is denied by name and left out of the grant's exceptions). macOS and Linux ignore it: the
+   *  runtime's own sandbox takes the rules there. */
+  readonly personReadDenies?: readonly string[];
   /** Windows: a command the person approved to leave the sandbox (a bot's escape, past its card): it runs as the
    *  escape account, which reaches the network but the cloud metadata address (`escapeMember`). macOS and Linux
    *  ignore it (their escape is the runtime's own). */
@@ -45,6 +50,10 @@ export interface FencedRun {
    *  has grown past what it was started under (a path it may not read appeared, or the profile read grant's
    *  exclusions must be made again), so the caller ends it. Windows only; elsewhere never called. */
   readonly onFenceGrew?: () => void;
+  /** Linux: the saved logins of the user's keyring this run may read, through the credential broker
+   *  (`linux-secret-broker.ts`, docs/linux-credential-broker.md). Absent or with no grants, the run reaches no bus at
+   *  all, as before. macOS and Windows ignore it. */
+  readonly credentials?: import("./linux-secret-broker").CredentialPolicy;
   /** Whose run it is: the fence's set, the home default-deny's allows, and the network rule are this caller's. */
   readonly who: {
     readonly caller: Caller; readonly hook?: string;
@@ -57,9 +66,18 @@ export interface FencedRun {
 /** The shell that ran the command, for the hook's record. */
 export type RunShell = "sh" | "git-bash" | "cmd" | "none";
 
+/** What a run's end couldn't do in its folder (the agent runtime's `unswept` and `notMoved`). */
+export interface EndProblems {
+  readonly unswept: readonly { readonly root: string; readonly why: string }[];
+  readonly notMoved: readonly { readonly path: string; readonly why: string }[];
+}
+
 export type FencedRunResult =
-  | { readonly kind: "exited"; readonly code: number; readonly stdout: string; readonly stderr: string; readonly shell: RunShell }
-  | { readonly kind: "timeout"; readonly stdout: string; readonly stderr: string; readonly shell: RunShell }
+  // `note`: what the sandbox says about the run's end (moved aside, not checked), kept apart from the command's own output.
+  // `endProblems`: what the end couldn't do in the run's folder (a root it couldn't fully check, a path it couldn't move
+  // aside), as data, for the holder's own notice (fenced-executor.ts).
+  | { readonly kind: "exited"; readonly code: number; readonly stdout: string; readonly stderr: string; readonly shell: RunShell; readonly note?: string; readonly endProblems?: EndProblems }
+  | { readonly kind: "timeout"; readonly stdout: string; readonly stderr: string; readonly shell: RunShell; readonly note?: string; readonly endProblems?: EndProblems }
   | { readonly kind: "refused"; readonly reason: string };
 
 export interface FencedSpawner {

@@ -11,6 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { engineFile } from "./lib";
+import { launcherProblem } from "../../packages/core/src/fence/windows-launcher";
 import { installersOf, type AppKey } from "./artifacts";
 import { HOST_HELPER, HOST_TREE_DIR, hostExecutableName } from "./two-apps";
 
@@ -22,6 +23,13 @@ const APPS: Readonly<Record<AppKey, { product: string; identifier: string }>> = 
 function run(cmd: string[], env: Record<string, string> = {}): { status: number; out: string } {
   const r = spawnSync(cmd[0]!, cmd.slice(1), { encoding: "utf8", env: { ...process.env, ...env }, maxBuffer: 64 * 1024 * 1024 });
   return { status: r.status ?? 1, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
+}
+
+/** fuse-check.ts over the given binaries: one line each, a "no" fails the install check. */
+function fuses(label: string, targets: string[]): void {
+  const r = run([process.execPath, join(import.meta.dir, "fuse-check.ts"), label, ...targets]);
+  console.log(r.out);
+  must(`${label}: the fuses are off in every packaged binary`, r.status === 0, r.out);
 }
 
 function must(what: string, cond: boolean, detail = ""): void {
@@ -61,6 +69,8 @@ export function checkMac(dist: string, version: string): void {
         must(`${app.product}.app is ${app.identifier}`, id === app.identifier, id);
         must(`${app.product}.app carries the engine, the bundled tree and the host helper`, [`Contents/Resources/daemon/${engineFile("mac")}`, "Contents/Resources/plugins/moss/moss.json", `Contents/Frameworks/${HOST_HELPER}/Contents/Info.plist`].every((f) => existsSync(join(copy, f))));
         engineSays(join(copy, "Contents", "Resources", "daemon", engineFile("mac")), version);
+        // The fuses in the packaged binary (the Electron Framework inside the app, and in the host helper the app carries): not started from here.
+        fuses(`mac-fuses`, [copy, join(copy, "Contents", "Frameworks", HOST_HELPER)]);
         rmSync(installed, { recursive: true, force: true });
         must(`${app.product}.app is removed`, !existsSync(copy));
       } finally {
@@ -105,11 +115,23 @@ export function checkWin(dist: string, version: string): void {
     must(`${app.product} is installed in ${dirs[key]}`, existsSync(exePath), whereIs(local, app.product));
     must(`${app.product} carries the engine and the bundled tree`, existsSync(join(dirs[key], "resources", "daemon", engineFile("win"))) && existsSync(join(dirs[key], "resources", "plugins", "moss", "moss.json")));
     engineSays(join(dirs[key], "resources", "daemon", engineFile("win")), version);
+    // The sandbox's launcher, beside the engine, with the digest the engine's launches check: what the first-run setup copies to the protected folder.
+    const launcher = join(dirs[key], "resources", "daemon", "srt-win.exe");
+    must(`${app.product} carries the sandbox's launcher (resources/daemon/srt-win.exe) with the pinned digest`, launcherProblem(launcher, "x64") === null, launcherProblem(launcher, "x64") ?? "");
   }
+  // The fuses of the installed binaries (RunAsNode, NodeOptions and the inspector off), and by behaviour: `ELECTRON_RUN_AS_NODE=1 <exe> -e …`,
+  // `NODE_OPTIONS=--require …` and `--inspect=0` do nothing, for both apps and the host MOSS carries (scripts/release/fuse-check.ts).
+  fuses("win-fuses", [join(dirs.code, `${APPS.code.product}.exe`), join(dirs.moss, `${APPS.moss.product}.exe`), join(dirs.moss, "resources", HOST_TREE_DIR, hostExecutableName("win"))]);
   // MOSS carries the host: MOSS Code's app, as moss-host.exe in its own folder (a MOSS-only install has a host to start).
   const host = join(dirs.moss, "resources", HOST_TREE_DIR, hostExecutableName("win"));
   must("MOSS carries the host (resources/host/moss-host.exe)", existsSync(host) && statSync(host).size > 0);
   must("and it runs MOSS Code's own code", readFileSync(join(dirs.moss, "resources", HOST_TREE_DIR, "resources", "app.asar")).equals(readFileSync(join(dirs.code, "resources", "app.asar"))));
+  // The host as the task starts it (`MOSS Code.exe --moss-program=host`, and the one MOSS carries): the process that comes up has the installed
+  // file's identity by the engine's own code (QueryFullProcessImageNameW + the final-path rule), so a stub, a re-launch or a path spelling that
+  // breaks the match shows up here and not on a person's PC (scripts/release/host-identity-check.ts; fails on "no").
+  const hostRun = run([process.execPath, join(import.meta.dir, "host-identity-check.ts"), "win-host", join(dirs.code, `${APPS.code.product}.exe`), host]);
+  console.log(hostRun.out.trim());
+  must("the installed hosts' processes have the installed files' identity", hostRun.status === 0, hostRun.out);
   // Removing one app leaves the other working: MOSS first (MOSS Code stays), then MOSS Code. `_?=<dir>` makes the uninstaller
   // synchronous (it otherwise copies itself aside and returns at once); it leaves its own exe and folder behind.
   for (const key of ["moss", "code"] as const) {

@@ -123,7 +123,7 @@ export interface FileBackendOptions {
 
 /** What a person is told, once per process and service, when the OS store holds the older logins and can't be read. */
 const told = new Set<string>();
-const WAIT_NOTE = "the OS keyring holds MOSS's saved logins from the previous version and isn't answering (locked, or no display to ask on): MOSS makes no new pairing tokens or logins in their place until it answers; unlock the keyring and start MOSS again";
+const WAIT_NOTE = "the OS keyring holds MOSS's saved logins from the previous version and isn't answering (locked, or no display to ask on): MOSS makes no new pairing tokens or logins in their place until it answers; unlock the keyring once (sign in at the desktop) and MOSS picks them up on its own";
 
 /** How soon the move is tried again after the OS store did not answer, so a caller that asks every second does not wait
  *  the probe's seconds every time. */
@@ -137,15 +137,18 @@ const RETRY_MOVE_MS = 30_000;
 export function fileSecretsBackend(o: FileBackendOptions): FileSecretsBackend {
   const os = o.os ?? (process.platform === "win32" ? "windows" : "linux");
   const log = o.log ?? ((l: string) => console.error(l));
-  interface Open { values: EncryptedFileValues; pending: Set<string>; osStore: "absent" | "locked" | "unlocked" | undefined; retryAt: number }
+  interface Open { values: EncryptedFileValues; pending: Set<string>; osStore: "absent" | "locked" | "unlocked" | undefined; headless: "fresh" | "kept" | undefined; retryAt: number }
   let ready: Promise<Open> | undefined;
   const runMove = async (st: Open): Promise<void> => {
     const from = o.moveFrom === undefined ? osSecretsBackend() : o.moveFrom;
     if (from === null) return;
     const r = await moveOsStoreItems({ values: st.values, from, service: o.service, names: (o.names ?? osStoreItemNames)(), log, pending: st.pending, ...(o.probeMs !== undefined ? { probeMs: o.probeMs } : {}) })
       .catch((e: unknown) => { if (e instanceof ContractError) throw e; st.pending.clear(); return "nothing" as MoveResult; /* any other failure: the file works without the move */ });
-    // No Secret Service at all (a headless computer): nothing was ever there to move, and nothing waits.
-    if (r === "unreachable" && st.osStore === "absent") st.pending.clear();
+    // No Secret Service at all (a headless computer): nothing was ever there to move, and nothing waits. The same where the keyring is
+    // there but locked and the file's header says this home was FRESH when the key file was chosen (`headless: "fresh"`: no session
+    // could unlock it, and the home had no device, pairing or peer record): no token an old version left there has anything to be paired
+    // with, so nothing waits and a missing one is made. An older home (`kept`) waits for its names: a token made anew would unpair.
+    if (r === "unreachable" && (st.osStore === "absent" || st.headless === "fresh")) st.pending.clear();
     if (st.pending.size > 0) {
       st.retryAt = Date.now() + RETRY_MOVE_MS;
       if (!told.has(o.service)) { told.add(o.service); log(`[secrets] ${WAIT_NOTE}`); }
@@ -161,7 +164,7 @@ export function fileSecretsBackend(o: FileBackendOptions): FileSecretsBackend {
     ready ??= (async () => {
       const c = await chooseFileStore({ home: o.home, service: o.service, os, ...(o.vault ? { vault: o.vault } : {}), ...(o.interactive !== undefined ? { interactive: o.interactive } : {}), ...(o.systemdCreds !== undefined ? { systemdCreds: o.systemdCreds } : {}), ...(o.credsRunner ? { credsRunner: o.credsRunner } : {}) });
       if (c.locked !== undefined) throw new ContractError("locked", `the secrets file is locked: ${c.locked}`);
-      const st: Open = { values: new EncryptedFileValues(join(o.home, SECRETS_FILE_NAME), c.key, c.source, undefined, { log, ...(o.step ? { step: o.step } : {}) }), pending: new Set(), osStore: c.osStore, retryAt: 0 };
+      const st: Open = { values: new EncryptedFileValues(join(o.home, SECRETS_FILE_NAME), c.key, c.source, undefined, { log, ...(o.step ? { step: o.step } : {}), ...(c.headless !== undefined ? { headless: c.headless } : {}) }), pending: new Set(), osStore: c.osStore, headless: c.headless, retryAt: 0 };
       await runMove(st);
       return st;
     })().catch((e: unknown) => { ready = undefined; throw e; }); // a locked store is asked again at the next call, never remembered

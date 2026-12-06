@@ -73,6 +73,9 @@ if [ -n "$F" ]; then
 else bad "no @electron/fuses in $W"; fi
 /usr/libexec/PlistBuddy -c "Print :ElectronAsarIntegrity:Resources/app.asar:hash" "$A/Contents/Info.plist" >/dev/null 2>&1 && note "Info.plist: ElectronAsarIntegrity present" || bad "Info.plist: no ElectronAsarIntegrity"
 for b in moss-core moss-plugin-bun; do codesign -dvvv "$R/daemon/$b" 2>&1 | grep -qE 'flags=0x[0-9a-f]+\([^)]*restrict' && note "restrict: $b signed restrict" || bad "restrict: $b not signed restrict"; done
+# The mount helper holds the link's token: hardened, and nothing that would let another process of the user attach
+# (the same script the fs-mount-helper workflow runs on its signed build).
+mh=$(bash "$W/scripts/mount-helper-signature.sh" "$R/daemon/moss-mount") && note "$mh" || bad "$mh"
 # appPeer (#419), statically: the daemon holds the app to appRequirement("dist") and itself to a Developer ID of the team.
 REQ=$(cd "$W" && scripts/pinned-bun -e 'const b = await import("./packages/core/src/bundled-identities.ts"); console.log(b.appRequirement("dist"))')
 codesign --verify -R="$REQ" "$A" 2>/dev/null && note "appPeer: the app satisfies the daemon's dist app requirement" || bad "appPeer: the app does not satisfy: $REQ"

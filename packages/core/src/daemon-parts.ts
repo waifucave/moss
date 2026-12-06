@@ -24,9 +24,23 @@
 //   open turns at once. What comes in goes through `hostForSync`: a grant copied from another computer never grants
 //   here (D's reviewer's rule), so a session that moves here asks again on this computer's own card. The lease fences
 //   it: a record from an earlier lease is taken as late.
+import { refusedSessionRecords, tombstoneProblem } from "./deletion/tombstones";
 import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
-import type { CanUseTool, Options, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import type { AgentDefView } from "@waifucave/moss-protocol";
+import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
+import { LEVELS, type AgentDefView, type Caller, type Level } from "@waifucave/moss-protocol";
+import { fencedSpawner } from "./fence/fenced-process";
+import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
+import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
+import { peerFolderSpawnerLinux } from "./fence/peer-folder-linux";
+import { windowsPeerFolders } from "./fence/peer-folder-windows-spawner";
+import { forgetWindowsRoots, expectStartDuties, forgetWindowsRootsAtStart, stopStandingStamps, windowsDeps } from "./fence/win-fenced";
+import { currentUserSid } from "./platform/win-pipe";
+import { hostShellHeldFolders } from "./agents/bot-child";
+import { sweepPeerFolders } from "./computers/fenced-executor";
+import { agentShellTools, answerWindowsTask } from "./fence/win-shell-tools";
+import { mergePersonReadRules, personReadRulesFromRules } from "./fence/win-read-rules";
+import { sdkHomeFor, sdkSettingsPath } from "./agent/paths";
+import { sdkDenyRules } from "./settings";
 import { browserAppHandlers } from "./browser/app-port";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
@@ -40,9 +54,11 @@ import type { CloudCard } from "./computers/cloud";
 import { CloudPairer } from "./computers/cloud-join";
 import { cloudInit, imageDownloads, type Download } from "./computers/image";
 import { realpathSync } from "node:fs";
-import { pathFolders, pathsClassOnDisk } from "./approvals/ordinary-paths";
+import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
+import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
 import { hostOs } from "./tree/names";
+import { mountSupportHere } from "./mount/engine-wiring";
 import { fileRuleStore } from "./approvals/rule-store";
 import { deviceProofVerifier, type ProgramAnswerVerifier } from "./contracts/approval-broker";
 import { ContractError, Listeners } from "./contracts/common";
@@ -51,6 +67,10 @@ import { approvalCoreEvents } from "./approvals/core-events";
 import type { CoreEventInput, CoreEventOptions } from "./ipc/core-events";
 import { MossRpcError, type BridgeGate, type CodeAgentDoor, type MossConn } from "./ipc/moss";
 import { embeddedSessionOptions } from "./runtime-sdk/turn-loop/embedded-session";
+import { livePersonReads } from "./fence/person-reads-live";
+import { setPluginFenceReadDenies } from "./registry/plugin-fence";
+import { withPersonReads } from "./fence/person-fence";
+import type { PersonReadRules } from "./fence/person-reads";
 import { ERR } from "@waifucave/moss-protocol";
 import type { BotSide, BotSideOptions, ComposerSources } from "./bots/wiring";
 import { commandViews } from "./commands/views";
@@ -63,6 +83,8 @@ import { mayStartSessions } from "./contracts/device-registry";
 import { startComputerNode, type ComputerNode, type ComputerNodeOptions } from "./computers/node";
 import { computerMethods } from "./computers/rpc";
 import { nodeParts, type SafetyReviewer } from "./computers/node-parts";
+import type { HolderNoticeAbout } from "./computers/fenced-executor";
+import type { EngineNoticeStore } from "./engine-notices/store";
 import { appTerminals } from "./computers/app-terminals";
 import type { ApprovalBroker } from "./contracts/approval-broker";
 import type { FencedSpawner } from "./fence/spawn";
@@ -94,6 +116,8 @@ export interface DaemonBotsInput {
   hasKeyFor?: BotSideOptions["hasKeyFor"];
   /** Whether a model can be set as a bot's (`bot.setUserLayer`; models-list.ts `modelOffer`). */
   modelOffer?: BotSideOptions["modelOffer"];
+  /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`). */
+  refreshModels?: BotSideOptions["refreshModels"];
   /** The models a session may run, as `models.list {session}` lists them: with it, a phone's `session.composerOffers` is served. */
   composerModels?: ComposerSources["models"];
   /** What MOSS's own bundled plugin chose for a bot, from its verified staged bytes (a loaded tag equal to it asks
@@ -143,6 +167,8 @@ export interface BotRelayMailbox {
 }
 
 export interface DaemonPartsInput {
+  /** The person's read rules (`livePersonReads`), shared with the rest of the daemon; left out, this one makes its own. */
+  personReads?: () => PersonReadRules;
   /** The MOSS home. */
   mossHome: string;
   /** The user's home folder: `home/<this computer>/` in the tree. */
@@ -155,7 +181,7 @@ export interface DaemonPartsInput {
   /** The MOSS server's lane handlers: the bot side's methods join them. */
   handlers: Record<string, MossHandler>;
   /** The computer node's options the daemon decides (its tree folder, Bash, the fence…); false for no node. */
-  node?: false | Partial<Pick<ComputerNodeOptions, "treeRoot" | "executor" | "fence" | "reviewer" | "askUser" | "terminals" | "answers" | "mcp">>;
+  node?: false | Partial<Pick<ComputerNodeOptions, "treeRoot" | "executor" | "fence" | "reviewer" | "askUser" | "terminals" | "answers" | "mcp" | "treeAnswerDelay">>;
   /** The bot side; false for none. */
   bots?: false | DaemonBotsInput;
   /** The daemon's safety reviewer (`BashReviewer`, on the internal-jobs model): the computer node judges another
@@ -166,6 +192,12 @@ export interface DaemonPartsInput {
    *  exists (`lateBroker`, INT #353); without either, such a paste is refused with a reason, never dropped silently, and
    *  no card raises a level. The broker's cards go out through `coreEvent` too. */
   approvals?: Pick<ApprovalBroker, "request" | "get">;
+  /** Whether any of the person's devices here can sign an answer to another computer's card (lane XC): this computer's
+   *  apps' answer keys, or a paired phone's or desktop's. None, such a card is refused at once with a plain reason. */
+  canSign?: () => boolean;
+  /** The key a file's id is kept under (`FileStat.id`, tree 1.2), from this computer's secret store; undefined while
+   *  the store is locked (ids are then left out, and no mount is served). */
+  fileIdKey?: () => Promise<Uint8Array | undefined>;
   /** The MOSS server's `core.event` sender: the terminal panel's output (`terminal_output`) goes to the connection
    *  that opened each terminal. Without it, the app's `terminal.*` methods aren't served. */
   coreEvent?: (event: CoreEventInput, opts?: CoreEventOptions) => number;
@@ -173,10 +205,18 @@ export interface DaemonPartsInput {
   programKeys?: ProgramAnswerVerifier;
   /** Lane RT: feeds the broker's cards to the router (`surfaces/routing.ts`); its undo. */
   cardRouting?: (broker: MossApprovalBroker) => () => void;
-  /** Lane C's fenced process on this computer (`fencedSpawner({ fence })` over the daemon's one MossFence): the
-   *  computer node's Bash runs through it (`fencedExecutor`, lane J). Without it the node has no executor and Bash on
-   *  its tree is refused; it never runs unsandboxed. A test's own `node.executor` wins. */
-  spawner?: FencedSpawner;
+  /** Lane C's fenced process on this computer: the computer node's Bash runs through it (`fencedExecutor`, lane J),
+   *  another computer's call there as a peer at the fence's floor. Left out, it is `fencedSpawner({ fence })` over
+   *  these parts' one MossFence (lane XC: before, nothing was handed over and every peer's Bash was refused); `false`
+   *  for none (Bash on the tree refused). Never unsandboxed: a spawner that can't fence here (no Seatbelt, no
+   *  bubblewrap, a Windows fence not set up) refuses each call with the reason. A test's own `node.executor` wins. */
+  spawner?: FencedSpawner | false;
+  /** Test seam: the fenced process for another computer's command, given its own write root. Default:
+   *  `fencedSpawner` over `peerFence(fence, root)`. */
+  peerSpawner?: (root: string, folder?: PeerWriteFolder) => FencedSpawner;
+  /** The engine's notice door (engine-notices/store.ts): what a peer's command left in a folder MOSS couldn't check is told
+   *  to the person here, beside its log line. */
+  notices?: Pick<EngineNoticeStore, "add">;
   /** The daemon's update gate: the bot side's running turns keep an update waiting. */
   updateGate?: BotSideOptions["updateGate"];
   /** Lane K's agents over the bot side's host; false for none. They need the node (the folder tree) and the bot side. */
@@ -259,6 +299,9 @@ export interface DaemonAgentsInput {
   /** The tarball fetch for an adapter MOSS provides (agents/adapter): the pinned public fetch by default; a test build's
    *  own outside world through the same pinned fetch, as the plugins' npm downloads reach theirs. */
   adapterDownload?: AgentsOptions["adapterDownload"];
+  /** A coding session's trusted project's own Read deny rules (`win-project-rules.ts`) and the root they are anchored at, for a session
+   *  at `cwd`: held in its Windows shell beside the user's. */
+  projectDenyRules?: (cwd: string) => { root: string; rules: readonly string[] };
 }
 
 export type DaemonAgents = ReturnType<typeof createAgents>;
@@ -322,8 +365,14 @@ export const refuseUntilApprovals: CanUseTool = async () => ({
 
 export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonParts> {
   const log = input.log ?? (() => {});
+  // The read rules the person wrote (fence/person-reads.ts): one reader for this daemon (the one it hands in), read at each use.
+  const personReads = input.personReads ?? livePersonReads({ mossHome: input.mossHome, userHome: input.userHome, ...(input.notices === undefined ? {} : { tell: (notice: { kind: string; text: string }) => { input.notices?.add(notice); } }) });
+  // The programs plugins start under the Seatbelt fence (macOS) get the person's read denies too (registry/plugin-fence.ts);
+  // a daemon started again in the same process (a test) sets its own, and a daemon with no rules clears it.
+  setPluginFenceReadDenies(() => { try { return hostOs() === "macos" ? personReads()?.denyRead : undefined; } catch { return undefined; } });
   const links = input.links;
   const closers: Array<() => void | Promise<void>> = [];
+  closers.push(() => setPluginFenceReadDenies(undefined));
   const close = async () => {
     for (const c of closers.splice(0).reverse()) {
       try {
@@ -334,6 +383,21 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     }
   };
   try {
+    // Windows (lane PW, the security reviewer's should-fix c on the fully automatic level): the write grants this engine's
+    // commands left on the person's folders are taken back at its stop, last (closers run in reverse), whatever parts
+    // run (the bots' shells need no computer node); the next start grants each again at its first command that needs it
+    // (fence/win-fenced.ts `forgetWindowsRoots`).
+    if (input.spawner !== false && hostOs() === "windows") {
+      // And at its start, before its first grant: what an earlier engine process of this MOSS home left (a crash, a stop
+      // out of time), from its own record; never another MOSS home's roots.
+      expectStartDuties(); // no locked srt-win call before the start reap has answered (fence/win-fenced.ts)
+      void forgetWindowsRootsAtStart(windowsDeps(input.mossHome, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }), input.mossHome, (line) => log(line));
+      closers.push(async () => {
+        // The pool accounts' standing stamps come off first (bounded: a stop never hangs on them; what is left is said and the next start lifts it), then the roots are forgotten.
+        await stopStandingStamps(20_000);
+        await forgetWindowsRoots("stop", { log: (line) => log(line) });
+      });
+    }
     let side: BotSide | undefined;
     let usageLedger: UsageLedger | undefined;
     const nodeLinks = links ? computerNodeLinks(links) : undefined;
@@ -374,21 +438,52 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       // (`cardRecord: (id) => approvals?.get(id)`; no broker, no card raises), and its safety reviewer for another computer's calls at "ask for risky
       // actions" (the daemon's `BashReviewer`; it fails closed), and its Bash on lane C's fenced process when the daemon
       // hands over its spawner (`input.spawner`; none, no executor). The fence, MCP and askUser/answers are not here: the node options below carry what the daemon passes. A test's own node options win.
+      // A stopped daemon's peer folders (fenced-executor.ts), gone before any peer call runs here.
+      if (input.spawner !== false) sweepPeerFolders(fence.temp, input.mossHome);
+      // A Windows holder's peer folders (lane PW, fence/peer-folder-windows-spawner.ts): the grants a crash left are taken
+      // back before any peer call (each call waits for it), the rest at the engine's stop.
+      const winPeer = input.spawner !== false && input.peerSpawner === undefined && hostOs() === "windows"
+        ? windowsPeerFolders({ fence, userHome: input.userHome, mossHome: input.mossHome, log: (line) => log(line), computerName: (device) => node?.registry.byDevice(device)?.name,
+          ...(input.notices === undefined ? {} : { notice: (x: { kind: string; text: string; where: { computer?: string; folder?: string; file?: string } }) => { input.notices?.add(x); } }) }) : undefined;
+      if (winPeer !== undefined) { void winPeer.start(); closers.push(() => winPeer.stop()); }
+      // Another computer's command here, and a command this computer's own Bash runs through the fence, hold the person's read
+      // rules too (fence/person-fence.ts): their files are protected from whoever asks.
+      const spawnFence = withPersonReads(fence, personReads, hostOs());
       const own = nodeParts({
         computer: () => node?.registry.self().name ?? nodeLinks.self.name,
         // The broker below, bound late: it needs the node's own registry for each computer's level.
         approvals: input.approvals ?? lateApprovals,
         ...(input.reviewer ? { reviewer: input.reviewer } : {}),
-        // `temp`: the fence's temp folder, which the fence lets every runner write: TMPDIR for every Bash run here except
-        // a bot's own, which gets its scratch folder instead (`fencedExecutor`, from `mossHome`). Read from a fence of
-        // this home until INT's one daemon-wide MossFence lands here (#365); then it is that fence's `temp`.
-        ...(input.spawner ? { bash: { spawner: input.spawner, home: input.userHome, mossHome: input.mossHome, temp: new MossFence({ home: input.userHome, mossHome: input.mossHome }).temp } } : {}),
+        // `temp`: the one fence's temp folder, which the fence lets every runner write: TMPDIR for every Bash run here
+        // except a bot's own, which gets its scratch folder instead (`fencedExecutor`, from `mossHome`).
+        // Another computer's command runs on a view of the same fence whose one write root is the call's own temp folder
+        // (fence/peer-floor.ts): never more than a bot here gets.
+        ...(input.spawner === false ? {} : { bash: {
+          spawner: input.spawner ?? fencedSpawner({ fence: spawnFence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) }), home: input.userHome, mossHome: input.mossHome, temp: fence.temp,
+          // A Linux holder runs a peer's call that was given its folder under the agent runtime's own sandbox, the one a
+          // local bot's Bash gets (fence/peer-folder-linux.ts); a temp-only call, and every call elsewhere, under the fence.
+          peerSpawner: input.peerSpawner ?? ((root: string, folder?: PeerWriteFolder) => {
+            const peer = peerFence(spawnFence, root, { userHome: input.userHome, mossHome: input.mossHome, os: hostOs() }, folder);
+            if (folder !== undefined && winPeer !== undefined) return winPeer.spawner(root, folder);
+            return folder !== undefined && hostOs() === "linux" ? peerFolderSpawnerLinux({ fence: peer, root, folder }) : fencedSpawner({ fence: peer, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
+          }),
+          // Step 3b: the folder a peer's command runs in, judged as a bot's grant here (its PATH read at each call).
+          peerFloor: { userHome: input.userHome, mossHome: input.mossHome, os: hostOs(), pathFolders: () => hostShellHeldFolders(hostOs(), input.userHome) },
+          // The calling computer's name for the holder's notice (the peer caller carries only its device).
+          computerName: (device: string) => node?.registry.byDevice(device)?.name,
+        } }),
         answers: { devices: nodeLinks.devices, mossHome: input.mossHome, clock: input.clock },
+        ...(input.canSign ? { canSign: input.canSign } : {}),
+        ...(input.fileIdKey ? { fileIdKey: input.fileIdKey } : {}),
         log: (line) => log(`[computers] ${line}`),
+        ...(input.notices === undefined ? {} : { holderNotice: (text: string, about: HolderNoticeAbout) => {
+          input.notices?.add({ kind: about.what === "unchecked" ? "peer-folder-unchecked" : "peer-folder-not-moved", text, where: { computer: about.computer, folder: about.folder, ...(about.file === undefined ? {} : { file: about.file }) } });
+        } }),
       });
       const n = startComputerNode({
         ...nodeLinks,
         fence,
+        personReads,
         ...own,
         ...(input.node ?? {}),
         // A test's own shell launcher keeps the paste card.
@@ -426,9 +521,20 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         closers.push(() => panel.close());
       }
       node = n;
+      // Windows (should-fix c): this computer's level lowered, the write grants its commands were given are taken back
+      // (every caller's next command draws and grants again what its level gives).
+      if (input.spawner !== false && hostOs() === "windows") {
+        const rank = (l: Level) => LEVELS.indexOf(l);
+        let was = n.registry.self().level;
+        closers.push(n.registry.watch(() => {
+          const now = n.registry.self().level;
+          if (rank(now) < rank(was)) void forgetWindowsRoots("lowered", { log: (line) => log(line) });
+          was = now;
+        }));
+      }
       if (main) closers.push(followMain(n, main, links));
       // Lane J's computers methods for the app (`computer.*`, `hold.list`), over the node's registry.
-      Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry })));
+      Object.assign(input.handlers, laneMethodHandlers(computerMethods({ registry: n.registry, ...(winPeer === undefined ? {} : { peerFolders: winPeer.roots }) })));
       broker = new MossApprovalBroker({
         clock: input.clock,
         // A computer the registry doesn't know is judged at read-only, failing closed as the agents' manager does.
@@ -439,8 +545,18 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // R1: the user's PATH is the login shell's, merged into the daemon's own at start (`login-shell-path.ts`).
         pathClass: (paths) => pathsClassOnDisk(paths, {
           home: realOrSelf(input.userHome), os: hostOs(), mossHome: realOrSelf(input.mossHome),
-          pathFolders: pathFolders(hostOs() === "windows" ? process.env.Path ?? process.env.PATH : process.env.PATH, hostOs()),
+          // One source (the security reviewer's should-fix 3): the held folders a bot's shell holds.
+          pathFolders: hostShellHeldFolders(hostOs(), input.userHome),
         }),
+        // A file change in one of the person's PATH folders or tool homes: a card at every level (`heldFolderOfAny`). The
+        // PATH as the bot sandbox reads it (`hostPathFolders`: the registry on Windows), the tool homes from the
+        // registry on Windows (the engine's own environment until a read answers) and the environment elsewhere.
+        heldFolder: (paths) => {
+          const os = hostOs();
+          // The fixed folders and the home's own PATH folders always, on macOS and Linux (`personHeldFolders`).
+          const held = personHeldFolders(os, realOrSelf(input.userHome));
+          return heldFolderOfAny(paths, { os, pathFolders: held.pathFolders.map((f) => realOrSelf(f)), toolHomes: held.toolHomes.map((f) => realOrSelf(f)) });
+        },
         reviewer: requestReviewer(input.reviewer, (line) => log(`[approvals] ${line}`)),
         log: (line) => log(`[approvals] ${line}`),
       });
@@ -470,22 +586,64 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (a && node && links && broker) {
         const n = node;
         const approvals = broker;
+        // The read rules the person wrote bind a bot's agents as they bind the bot (fence/person-reads.ts).
+        const readRules = personReads;
         agentsFactory = (d) => {
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
+            // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
+            // MOSS's sandbox is said not to be held to them (its OK card and a notice; fence/person-reads.ts).
+            readRules: personReads,
+            ...(input.notices === undefined ? {} : { readRulesGap: (backend: string) => { input.notices?.add({ kind: `read-rule.agent-unheld.${backend.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 60)}`, text: `Your read rules don't hold for the ${backend} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.` }); } }),
             registry: b.registry, levelOf: d.levelOf, pause, userHome: input.userHome,
             // The plugins' tool.before hooks see an agent's permission requests (best effort, the manager's header).
             ...(a.hooks ? { hooks: a.hooks } : {}),
             // A computer's level changing (the user lowers it, or it goes off) reaches every running agent's mode floor.
             watchLevels: (fn) => n.registry.watch(() => fn()),
             mossCode: {
-              baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn }, s),
+              baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn, readRules }, s),
+              readRules: () => readRules(),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
+              ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
               tasks: { started: (s, t) => d.host.taskStarted(s, t), ended: (s, t) => d.host.taskEnded(s, t), gone: (s) => d.host.tasksGone(s) },
+              // Windows (lane WS8): its Bash and PowerShell are MOSS's, under the fence's Windows leg, on the agent's own
+              // sandbox and as its own caller; it runs there once the fence is set up (`moss-core sandbox setup`).
+              ...(process.platform === "win32" ? (() => {
+                const spawner = fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
+                return {
+                  sandboxReady: () => spawner.available,
+                  windowsShell: (s: { sessionId: string; root: string; sandbox: () => SandboxSettingsConfig; served: boolean; bot?: string }) => agentShellTools({
+                    // A bot-child agent's commands carry its bot, so "its bot was removed" ends them directly.
+                    spawner, caller: { kind: "session", sessionId: s.sessionId, sessionKind: "agent", ...(s.bot === undefined ? {} : { bot: s.bot }) } as Extract<Caller, { kind: "session" }>,
+                    cwd: () => s.root, sandbox: s.sandbox, userHome: input.userHome, temp: fence.temp, mossHome: input.mossHome,
+                    // A coding session (no bot) holds the person's Read deny rules in its shell, as the runtime's own sandbox does on macOS and
+                    // Linux (`win-read-rules.ts`); read at each command, told once. A bot's child is a bot's: its source comes with the bots'.
+                    ...(s.bot !== undefined ? {} : {
+                      personReadRules: () => {
+                        const user = personReadRulesFromRules(sdkDenyRules(input.mossHome), { cwd: s.root, home: input.userHome, sourceHome: sdkHomeFor(input.mossHome) });
+                        // A trusted project's own deny rules hold as they do on macOS and Linux (`win-project-rules.ts`), their paths anchored at the project.
+                        const project = a.projectDenyRules?.(s.root);
+                        return project === undefined || project.rules.length === 0 ? user : mergePersonReadRules(user, personReadRulesFromRules(project.rules, { cwd: s.root, home: input.userHome, sourceHome: project.root }));
+                      },
+                      ...(input.notices === undefined ? {} : { onPersonReadRules: (n: { kind: string; text: string }) => { input.notices!.add({ kind: n.kind, text: n.text, where: { file: sdkSettingsPath(input.mossHome) } }); } }),
+                    }),
+                    // A background command: its end comes back as a note in the agent's session (it wakes it), and the
+                    // host's graph hears it start and end as it does the runtime's own tasks (the runtime never sees a
+                    // host tool's command, so it sends no task frames for it).
+                    level: () => d.levelOf(here),
+                    // A served session (the backend's one-off `served-…` query) has no session to wake and no end event: its
+                    // commands run in the foreground only (no wake: the tool says it can't be told when one ends).
+                    ...(s.served ? {} : {
+                      wake: ({ text }: { text: string }) => d.host.deliver(s.sessionId, { from: "note", label: "Background command", text, by: { kind: "core" } }),
+                      tasks: { started: (id: string) => d.host.taskStarted(s.sessionId, id), ended: (id: string) => d.host.taskEnded(s.sessionId, id) },
+                    }),
+                  }),
+                };
+              })() : {}),
             },
             inProcess: {
-              home: input.mossHome, spawn: a.spawn, defaultModel: a.defaultModel, ...(a.fillProvider ? { provider: a.fillProvider } : {}),
+              home: input.mossHome, spawn: a.spawn, readRules, defaultModel: a.defaultModel, ...(a.fillProvider ? { provider: a.fillProvider } : {}),
               // The plugins' tool hooks cover a delegation's calls as a bot's: a guard a bot holds covers the agents it starts.
               ...(a.hooks ? { hooks: a.hooks } : {}), computer: () => here,
             },
@@ -508,11 +666,16 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       const s = createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
         drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents }),
+        // Lane XC: the memory block speaks of the live folder only where this computer can have one (as the driver's
+        // devices block, from the same reading).
+        // The same reading as the manager's (the switch first; with it on, Linux's launcher pair).
+        ...(node ? { canMount: ((support) => () => "scope" in support())(mountSupportHere(hostOs(), { log: (line) => console.error(`[mounts] ${line}`) })) } : {}),
         defaultModel: b.defaultModel,
         // Lane C's broker (#267): the bot side's one SessionGrants asks through it (the browser's person's partition).
         ...(broker ? { approvals: broker } : {}),
         ...(b.hasKeyFor ? { hasKeyFor: b.hasKeyFor } : {}),
         ...(b.modelOffer ? { modelOffer: b.modelOffer } : {}),
+        ...(b.refreshModels ? { refreshModels: b.refreshModels } : {}),
         ...(b.bundledChoice ? { bundledChoice: b.bundledChoice } : {}),
         ...(b.workshop ? { workshop: b.workshop } : {}),
         ...(b.appScreenshot ? { appScreenshot: b.appScreenshot } : {}),
@@ -547,7 +710,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           if (e.type === "bot_changed" || e.type === "bot_removed" || e.type === "bots_paused") send(e);
           // A session's view as it changes (§9.5: who started it, what it waits on, its subagents, its title), heard by
           // each reader of its kind (`sendCoreEvent`'s gate).
-          else if (e.type === "session_changed") send(e);
+          else if (e.type === "session_changed" || e.type === "session_removed") send(e);
           // Lane BT: bots as engine data (protocol bots.ts), with records as the source.
           else if (e.type === "bot_record_changed" || e.type === "bot_record_removed" || e.type === "bot_summary_changed" || e.type === "bots_moved") send(e);
         }));
@@ -577,6 +740,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       }
       if (links) {
         const lease = links.main?.lease;
+        let tombstoneWarned = false;
         const sync = new SessionRecordSync({
           self: links.key.id,
           computer: () => runner.self,
@@ -584,6 +748,15 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           registry: links.registry,
           host: hostForSync(s.host),
           ...(lease ? { holder: () => lease.state().holder, isStale: (epoch: number, scope?: string) => lease.isStale(epoch, scope), scope: () => lease.scopeId() } : {}),
+          // The deletion lane: a session or a bot the person deleted here never comes back from another computer.
+          deleted: (id: string, bot?: string, oldestTs?: number) => {
+            const problem = tombstoneProblem(input.mossHome);
+            if (problem !== undefined && !tombstoneWarned) {
+              tombstoneWarned = true;
+              log(`[sessions sync] ${problem}`);
+            }
+            return refusedSessionRecords(input.mossHome, id, bot, oldestTs);
+          },
           log: (line) => log(`[sessions sync] ${line}`),
         });
         closers.push(() => sync.close());

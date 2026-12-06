@@ -13,7 +13,9 @@ for bin in dbus-run-session gnome-keyring-daemon; do
   command -v "$bin" >/dev/null || { echo "with-private-secret-service: needs $bin (Ubuntu: apt-get install dbus gnome-keyring)" >&2; exit 127; }
 done
 root="$(mktemp -d "${TMPDIR:-/tmp}/moss-secret-service.XXXXXX")"
-trap 'rm -rf "$root"' EXIT
+# A compiled engine's tree folder sits in the runtime folder (`$XDG_RUNTIME_DIR/moss`, packages/core/src/tree/root.ts) with its `home/` read-only
+# (0500) by design, as a login session's runtime folder keeps it until logout: made writable again so the folder can go.
+trap 'chmod -R u+w "$root" 2>/dev/null; rm -rf "$root"' EXIT
 mkdir -p "$root/data" "$root/config" "$root/run"
 chmod 700 "$root/run"
 export XDG_DATA_HOME="$root/data" XDG_CONFIG_HOME="$root/config" XDG_RUNTIME_DIR="$root/run"

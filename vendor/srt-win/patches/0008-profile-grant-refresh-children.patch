@@ -1,0 +1,811 @@
+From: MOSS Windows lane <moss@example.com>
+Date: Tue, 1 Dec 2026 00:00:00 +0000
+Subject: [PATCH] profile grant --refresh-children: what is new in the grant's containers, while sessions run
+
+---
+
+Upstream: anthropics/sandbox-runtime, tag v0.0.81 (c40cf14), after 0001-0006 (0007 is another lane's and touches
+none of these functions).
+Reason: the profile read grant is made once per engine start. The profile directory and every directory on the way
+to a protected path are Containers (a non-inheriting traverse and list entry, children granted one by one), so a
+directory made in one after the grant (a folder at the top of the home, a tool's first package store in `.cargo`,
+`AppData\Roaming`) stays unreadable to sandboxed commands until the next full run, which re-plans the whole
+profile and exits 24 while any session or command runs.
+`profile grant --refresh-children` brings the grant in force up to date without making it again: the plan a full
+run makes (every container listed one level, with the exclusions the grant recorded and the ones the caller's
+environment names), and for each object the grant has not recorded, in a recorded container whose object is still
+the recorded one or in a container this run granted, the entry a full run gives it (a directory that could hold an
+exclusion is a container, and what is in it is looked at the same way). Only allows are written: no exclusion and
+no recorded path is touched, nothing is removed, a reparse point or cloud placeholder is skipped as in a full run,
+and an object owned by anyone but the calling user, Administrators or SYSTEM is skipped (read from the handle that
+is then stamped). With `--only PATH` (repeatable) only those paths and what is beneath them are looked
+at: MOSS names the folders it saw appear, so a folder of its own state made meanwhile is never granted by a refresh.
+With `--skip PATH` (repeatable) nothing at or beneath that path is looked at, named or not (MOSS passes its own
+home); a skipped path that cannot be resolved fails the run, and one that is the profile itself is refused. A directory granted whole is checked against the recorded exclusions as a session read grant is,
+a container or file against being at or inside one. The new paths are recorded before the first entry, as a full
+run records them, so `profile forget` removes them. It runs under the profile lock (a session grant meanwhile
+waits, exit 25) and while sessions run (no exit 24): it adds no exclusion, so no session's check changes. A
+recorded container whose object was removed and made again is named, and nothing in it is granted.
+`stamp` takes an optional owner list; a full run passes none and is unchanged.
+
+diff --git a/src/cli.rs b/src/cli.rs
+index 40ba00e..2eb3dd3 100644
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -486,6 +486,31 @@ enum ProfileCmd {
+         /// `--exclude`: drop them all).
+         #[arg(long)]
+         replace_excludes: bool,
++        /// Do not make the grant again: bring the grant in force up to
++        /// date with what is new in its containers (MOSS patch 0008).
++        /// Each container is listed one level; an object in one that the
++        /// grant has not recorded gets the entry a full run would give it
++        /// (a new directory that could hold an exclusion is a container,
++        /// and what is in it is looked at the same way). Only allows are
++        /// written: no exclusion and no recorded path is touched, and an
++        /// object owned by anyone but the calling user, Administrators or
++        /// SYSTEM is left as it is. Recorded like a full run's entries.
++        /// Runs while sandbox sessions and commands run (no exit 24);
++        /// needs a complete grant of this list version. `--json` prints
++        /// `{profile, containers, granted, files, not_owned, replaced,
++        /// skipped, not_granted, tree_walks, local_writes, plan_ms,
++        /// stamp_ms, elapsed_ms}`.
++        #[arg(long, conflicts_with_all = ["exclude", "replace_excludes"])]
++        refresh_children: bool,
++        /// With `--refresh-children`: look only at these paths and what is
++        /// beneath them (repeatable; the new objects the caller saw).
++        #[arg(long = "only", value_name = "PATH", requires = "refresh_children")]
++        only: Vec<String>,
++        /// With `--refresh-children`: nothing at or beneath this path is
++        /// looked at, named or not (repeatable; the caller's own state). A
++        /// path that cannot be resolved fails the run.
++        #[arg(long = "skip", value_name = "PATH", requires = "refresh_children")]
++        skip: Vec<String>,
+         /// Print the result as one JSON object on stdout:
+         /// `{profile, list_version, complete, containers, granted,
+         /// files, denied, placeholders, writes, unchanged, removed,
+@@ -2584,6 +2609,75 @@ fn run(cli: Cli, args: &[OsString]) -> anyhow::Result<()> {
+         }
+ 
+         // ─── profile ───────────────────────────────────────────────
++        // MOSS patch 0008: what is new in the grant's containers, while
++        // sessions run. The same account checks as a full run; no exit 24.
++        Cmd::Profile {
++            sub:
++                ProfileCmd::Grant {
++                    refresh_children: true,
++                    only,
++                    skip,
++                    json,
++                    #[cfg(feature = "test-hooks")]
++                    test_profile,
++                    ..
++                },
++        } => {
++            use srt_win::{persist, profile, state_db};
++            #[cfg(not(feature = "test-hooks"))]
++            let test_profile: Option<String> = None;
++            #[cfg(feature = "test-hooks")]
++            let test_profile = test_profile.or_else(test_profile_from_env);
++            let me = srt_win::sid::current_user_sid()?;
++            if test_profile.is_none() && is_service_account(&me) {
++                eprintln!(
++                    "srt-win: error: profile grant: running as the service account {me}; \
++                     run it as the user whose sessions are to read their profile"
++                );
++                std::process::exit(21);
++            }
++            if let Err(e) = srt_win::install::require_current_setup() {
++                eprintln!("srt-win: error: profile grant: {e:#}");
++                std::process::exit(15);
++            }
++            let ids = persist::Ids::load()?;
++            let layout = profile::Layout::resolve(test_profile.as_deref())?;
++            // Under the one lock, as every profile operation; it only adds
++            // allows, so a running session or command does not stop it.
++            let r = state_db::with_profile_lock(|db| {
++                state_db::mark_profile_operation()?;
++                profile::refresh_children(&profile::Store::of(db.conn()), &ids, &layout, &only, &skip)
++            })?;
++            for i in &r.skipped {
++                eprintln!("srt-win: profile grant: skipped '{}': {}", i.path, i.reason);
++            }
++            for i in &r.not_granted {
++                eprintln!("srt-win: profile grant: not granted: '{}': {}", i.path, i.reason);
++            }
++            eprintln!(
++                "srt-win: profile grant --refresh-children — '{}': {} container(s), {} \
++                 directory(ies) and {} file(s) newly granted, {} not owned by this user, {} \
++                 replaced container(s) left to a full run, {} skipped, {} not granted; {} \
++                 DACL write(s) with a walk of the tree, {} without; plan {} ms, stamps {} ms, \
++                 {} ms",
++                r.profile,
++                r.containers,
++                r.granted,
++                r.files,
++                r.not_owned.len(),
++                r.replaced.len(),
++                r.skipped.len(),
++                r.not_granted.len(),
++                r.tree_walks,
++                r.local_writes,
++                r.plan_ms,
++                r.stamp_ms,
++                r.elapsed_ms,
++            );
++            if json {
++                println!("{}", serde_json::to_string(&r)?);
++            }
++        }
+         Cmd::Profile {
+             sub:
+                 ProfileCmd::Grant {
+@@ -2591,6 +2685,9 @@ fn run(cli: Cli, args: &[OsString]) -> anyhow::Result<()> {
+                     replace_excludes,
+                     json,
+                     quiet,
++                    refresh_children: false,
++                    only: _,
++                    skip: _,
+                     #[cfg(feature = "test-hooks")]
+                     test_profile,
+                 },
+@@ -3968,6 +4065,29 @@ mod tests {
+                 }
+             })
+         ));
++        // MOSS patch 0008: a refresh adds no exclusion and drops none.
++        assert!(matches!(
++            parse(&["srt-win", "profile", "grant", "--refresh-children", "--json"]),
++            Ok(Cmd::Profile {
++                sub: ProfileCmd::Grant {
++                    refresh_children: true,
++                    json: true,
++                    ..
++                }
++            })
++        ));
++        assert!(parse(&["srt-win", "profile", "grant", "--refresh-children", "--exclude", ".x"]).is_err());
++        assert!(parse(&["srt-win", "profile", "grant", "--only", r"C:\x"]).is_err());
++        assert!(parse(&["srt-win", "profile", "grant", "--skip", r"C:\x"]).is_err());
++        match parse(&["srt-win", "profile", "grant", "--refresh-children", "--skip", r"C:\m"]) {
++            Ok(Cmd::Profile { sub: ProfileCmd::Grant { skip, .. } }) => assert_eq!(skip, [r"C:\m"]),
++            _ => panic!("wrong subcommand"),
++        }
++        match parse(&["srt-win", "profile", "grant", "--refresh-children", "--only", r"C:\a", "--only", r"C:\b"]) {
++            Ok(Cmd::Profile { sub: ProfileCmd::Grant { only, .. } }) => assert_eq!(only, [r"C:\a", r"C:\b"]),
++            _ => panic!("wrong subcommand"),
++        }
++        assert!(parse(&["srt-win", "profile", "grant", "--refresh-children", "--replace-excludes"]).is_err());
+         match parse(&[
+             "srt-win",
+             "acl",
+diff --git a/src/profile.rs b/src/profile.rs
+index cbe0761..de535e7 100644
+--- a/src/profile.rs
++++ b/src/profile.rs
+@@ -1569,7 +1569,17 @@ enum Stamped {
+ 
+ /// Open the node without following a link, check it is still what
+ /// the plan saw, record it, and converge its ACEs through the handle.
+-fn stamp(store: &Store<'_>, ids: &Ids, path: &str, node: &Node, created: bool) -> Result<Stamped> {
++/// With `owners` (MOSS: [`refresh_children`]), an object whose owner is
++/// none of them is skipped, read from the same handle, before anything
++/// is recorded or written.
++fn stamp(
++    store: &Store<'_>,
++    ids: &Ids,
++    path: &str,
++    node: &Node,
++    created: bool,
++    owners: Option<&[String]>,
++) -> Result<Stamped> {
+     let o = open_for_stamp(path, Some(node.is_dir))?;
+     if let Some(why) = skip_reason(o.attrs, o.is_dir) {
+         return Ok(Stamped::Skipped(why));
+@@ -1581,6 +1591,12 @@ fn stamp(store: &Store<'_>, ids: &Ids, path: &str, node: &Node, created: bool) -
+         );
+     }
+     verify_location(&o, path)?;
++    if let Some(owners) = owners {
++        let owner = owner_of_handle(o.h.raw(), path)?;
++        if !owners.iter().any(|w| w.eq_ignore_ascii_case(&owner)) {
++            return Ok(Stamped::Skipped(NOT_THE_USERS));
++        }
++    }
+     upsert_row(store.conn, path, Some(o.id), node.kind, created)?;
+     let obj = o.object();
+     match persist::converge_on(store.conn, ids, path, Some(&obj)) {
+@@ -2073,7 +2089,7 @@ pub fn grant(
+         );
+     }
+     for (path, n) in denies {
+-        match stamp(store, ids, path, n, created_now.contains(path.as_str())) {
++        match stamp(store, ids, path, n, created_now.contains(path.as_str()), None) {
+             Ok(Stamped::Skipped(why)) => report.skipped.push(Item {
+                 path: path.clone(),
+                 reason: why.to_owned(),
+@@ -2140,7 +2156,7 @@ pub fn grant(
+             }
+             continue;
+         }
+-        match stamp(store, ids, path, n, created_now.contains(path.as_str())) {
++        match stamp(store, ids, path, n, created_now.contains(path.as_str()), None) {
+             Ok(Stamped::Skipped(why)) => {
+                 report.skipped.push(Item {
+                     path: path.clone(),
+@@ -2217,6 +2233,356 @@ pub fn grant(
+     Ok(report)
+ }
+ 
++// ─── Refresh: what is new in the containers (MOSS patch 0008) ───────
++
++/// Why [`stamp`] skipped an object for [`refresh_children`]: its owner.
++const NOT_THE_USERS: &str =
++    "not owned by the profile's user (nor by Administrators or SYSTEM, which no sandbox account can be)";
++
++/// The owners besides the profile's user whose new objects a refresh
++/// grants: an elevated install's (Administrators) and the system's. No
++/// sandbox account is either, and none can make an object another's.
++const REFRESH_OTHER_OWNERS: [&str; 2] = ["S-1-5-32-544", "S-1-5-18"];
++
++/// The owner of the object open as `h`, as a string SID. The handle
++/// needs `READ_CONTROL`.
++fn owner_of_handle(h: HANDLE, label: &str) -> Result<String> {
++    use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_FILE_OBJECT};
++    use windows::Win32::Security::{
++        GetLengthSid, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
++    };
++    let mut owner = PSID::default();
++    let mut psd = PSECURITY_DESCRIPTOR::default();
++    let r = unsafe {
++        GetSecurityInfo(
++            h,
++            SE_FILE_OBJECT,
++            OWNER_SECURITY_INFORMATION,
++            Some(&mut owner),
++            None,
++            None,
++            None,
++            Some(&mut psd),
++        )
++    };
++    crate::util::win32_ok(r, &format!("GetSecurityInfo(owner, '{label}')"))?;
++    let _sd = crate::util::OwnedSd::from_raw(psd);
++    if owner.0.is_null() {
++        bail!("'{label}' has no owner");
++    }
++    let len = unsafe { GetLengthSid(owner) } as usize;
++    let bytes = unsafe { std::slice::from_raw_parts(owner.0 as *const u8, len) };
++    acl::sid_string_from_bytes(bytes).ok_or_else(|| anyhow!("the owner of '{label}' is no SID"))
++}
++
++/// Outcome of [`refresh_children`], and the `--json` output of
++/// `profile grant --refresh-children`.
++#[derive(Debug, Default, serde::Serialize)]
++pub struct Refreshed {
++    pub profile: String,
++    /// What this run newly granted, each with the entry a full run
++    /// gives it.
++    pub containers: usize,
++    pub granted: usize,
++    pub files: usize,
++    /// New objects left as they are: their owner is not the profile's
++    /// user (nor Administrators or SYSTEM).
++    pub not_owned: Vec<String>,
++    /// Recorded containers whose object is another one now (removed and
++    /// made again): nothing new in them is granted; the next full run
++    /// makes the grant again.
++    pub replaced: Vec<String>,
++    /// Reparse points and cloud placeholders met when stamping, and new
++    /// objects an exclusion check refused.
++    pub skipped: Vec<Item>,
++    /// New objects that could not be written; they stay unreadable.
++    pub not_granted: Vec<Item>,
++    pub tree_walks: usize,
++    pub local_writes: usize,
++    /// The plan (every container listed, one level each), the stamps
++    /// of what was new, and the whole run.
++    pub plan_ms: u64,
++    pub stamp_ms: u64,
++    pub elapsed_ms: u64,
++}
++
++/// Why a refresh must not grant `path` as `kind`, against the exclusions
++/// the grant in force recorded (a second check beside the plan's own): a
++/// directory granted whole is held to a session read grant's rule (not
++/// at, inside or above an exclusion); a container or a file is never at
++/// or inside an exclusion of either kind.
++fn refresh_refusal(path: &str, kind: Kind, m: &Marker) -> Option<String> {
++    if kind == Kind::Granted {
++        return plan::session_grant_refusal(
++            path,
++            false,
++            &m.exclusions,
++            &m.ungranted_only,
++            &[],
++            &entry_names,
++        );
++    }
++    m.exclusions
++        .iter()
++        .chain(&m.ungranted_only)
++        .find(|r| {
++            matches!(
++                plan::relation(path, r),
++                Some(plan::Relation::Equal | plan::Relation::Inside)
++            )
++        })
++        .map(|r| format!("'{path}' is, or lies inside, the exclusion '{r}'"))
++}
++
++/// `profile grant --refresh-children` (MOSS patch 0008): bring the grant
++/// in force up to date with what is new in its containers, without making
++/// it again. Every container is listed one level (the plan a full run
++/// makes, with the exclusions it recorded and the ones the caller's
++/// environment names); each object that is not recorded and sits in a
++/// recorded container whose object is still the recorded one, or in a
++/// container this run granted, gets the entry a full run gives it. Only
++/// allows are written: no exclusion is touched, no recorded path is
++/// written again or removed, and an object whose owner is not the
++/// profile's user (nor Administrators or SYSTEM) is skipped. What it
++/// grants is recorded like a full run's, so `profile forget` removes it.
++/// Needs a complete grant of this list version on this profile. With
++/// `only` non-empty, an object is looked at only when it is one of those
++/// paths or lies beneath one: the caller names what it saw appear, so
++/// nothing else new (a folder of the caller's own state, which its
++/// running commands were never to read) is granted by this run. Nothing
++/// at or beneath a `skip` path is looked at, named or not: the caller's
++/// own state, kept out by srt-win itself and not only by what it names.
++pub fn refresh_children(
++    store: &Store<'_>,
++    ids: &Ids,
++    layout: &Layout,
++    only: &[String],
++    skip: &[String],
++) -> Result<Refreshed> {
++    let started = std::time::Instant::now();
++    let writes_before = acl::write_counts();
++    if ids.group_sid.is_none() {
++        bail!("no install record: run `srt-win install`");
++    }
++    let profile = layout.profile.as_str();
++    let root = open_for_stamp(profile, None)?;
++    if let Some(why) = skip_reason(root.attrs, root.is_dir) {
++        bail!("the profile directory '{profile}' is a {why}");
++    }
++    if !root.is_dir {
++        bail!("'{profile}' is not a directory");
++    }
++    let root_id = root.id;
++    drop(root);
++    let old = read_marker_at(store.key)?;
++    let header = match &old.header {
++        Some(h)
++            if h.complete
++                && h.list_version == plan::LIST_VERSION
++                && h.file_id == root_id
++                && h.profile.eq_ignore_ascii_case(profile) =>
++        {
++            h.clone()
++        }
++        _ => bail!(
++            "no complete profile read grant of this list is recorded for '{profile}'; run \
++             `srt-win profile grant`"
++        ),
++    };
++
++    // The rules of the grant in force, as a run with no `--exclude` makes them.
++    let extra: Vec<Vec<String>> = old
++        .extra
++        .iter()
++        .map(|x| plan::split_path(x))
++        .filter(|x| !x.is_empty())
++        .collect();
++    let mut env_extra: Vec<Vec<String>> = old
++        .env_extra
++        .iter()
++        .map(|x| plan::split_path(x))
++        .filter(|x| !x.is_empty())
++        .collect();
++    let (named_by_env, _) = plan::env_exclusions(&|var| layout.own(var));
++    for named in named_by_env {
++        for x in resolve_extra(profile, &[named]).unwrap_or_default() {
++            if !env_extra.contains(&x) {
++                env_extra.push(x);
++            }
++        }
++    }
++    let rules = Rules::new(
++        layout.rel(&layout.roaming).as_deref(),
++        layout.rel(&layout.local).as_deref(),
++        &[extra, env_extra].concat(),
++    );
++    let (nodes, _) = plan::plan_resolved(&mut DiskTree { profile }, &rules)
++        .map_err(|e| anyhow!("plan the refresh on '{profile}': {e}"))?;
++    let mut out = Refreshed {
++        profile: profile.to_owned(),
++        plan_ms: started.elapsed().as_millis() as u64,
++        ..Default::default()
++    };
++
++    let before = all_recorded(store, &old)?;
++    let recorded = |path: &str| before.iter().find(|r| r.path.eq_ignore_ascii_case(path));
++    let is_allow = |k: Kind| matches!(k, Kind::Container | Kind::Granted | Kind::File);
++    // Parents first, as the plan lists them.
++    // The named paths beneath the profile, as components: one that is
++    // not beneath it, or cannot be resolved, names nothing.
++    let beneath = |paths: &[String]| -> Result<Vec<Vec<String>>> {
++        let mut out = Vec::new();
++        for p in paths {
++            match path_id::canonicalize_path(p) {
++                Ok((c, _)) => {
++                    if let Ok(rel) = plan::rel_components(profile, &c) {
++                        out.push(rel.iter().map(|c| plan::norm_component(c)).collect());
++                    }
++                }
++                Err(e) => bail!("the --skip path '{p}' cannot be resolved ({e:?}); nothing was refreshed"),
++            }
++        }
++        Ok(out)
++    };
++    let at_or_beneath = |set: &[Vec<String>], rel: &[String]| {
++        set.iter().any(|n| {
++            n.len() <= rel.len() && n.iter().zip(rel).all(|(a, b)| *a == plan::norm_component(b))
++        })
++    };
++    // A named path that cannot be resolved names nothing; a skipped one
++    // that cannot be resolved stops the run (nothing is left unskipped).
++    let named: Vec<Vec<String>> = only
++        .iter()
++        .filter_map(|p| path_id::canonicalize_path(p).ok())
++        .filter_map(|(c, _)| plan::rel_components(profile, &c).ok())
++        .filter(|rel| !rel.is_empty())
++        .map(|rel| rel.iter().map(|c| plan::norm_component(c)).collect())
++        .collect();
++    let skipped = beneath(skip)?;
++    if skipped.iter().any(|s| s.is_empty()) {
++        bail!("a --skip path is the profile itself: nothing would be refreshed");
++    }
++    let wanted = |rel: &[String]| {
++        (only.is_empty() || at_or_beneath(&named, rel)) && !at_or_beneath(&skipped, rel)
++    };
++    let fresh: Vec<(String, &Node)> = nodes
++        .iter()
++        .filter(|n| !n.rel.is_empty() && !n.missing && is_allow(n.kind) && wanted(&n.rel))
++        .map(|n| (join(profile, &n.rel), n))
++        .filter(|(path, _)| recorded(path).is_none())
++        .collect();
++    let stamp_started = std::time::Instant::now();
++    if !fresh.is_empty() {
++        // Recorded before the first entry, so that a run that is KILLED
++        // leaves nothing on disk that `profile forget` does not know.
++        let mut paths = before.clone();
++        for (path, n) in &fresh {
++            paths.push(Recorded {
++                path: path.clone(),
++                kind: n.kind,
++                created: false,
++                file_id: None,
++            });
++        }
++        write_marker(
++            store.key,
++            &Marker {
++                header: Some(header.clone()),
++                paths,
++                ..old.clone()
++            },
++        )?;
++
++        let mut owners = vec![crate::sid::current_user_sid()?];
++        owners.extend(REFRESH_OTHER_OWNERS.iter().map(|s| (*s).to_owned()));
++        // Containers granted by this run, and recorded ones looked at:
++        // `path` in lower case, open (its object is the recorded one) or not.
++        let mut opened: HashSet<String> = HashSet::new();
++        let mut looked: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
++        for (path, n) in &fresh {
++            let parent = join(profile, &n.rel[..n.rel.len() - 1]);
++            let key = parent.to_lowercase();
++            let open = opened.contains(&key)
++                || *looked.entry(key).or_insert_with(|| match recorded(&parent) {
++                    Some(r) if r.kind == Kind::Container => {
++                        let same = r
++                            .file_id
++                            .is_some_and(|id| path_id::capture_file_id(&parent).is_ok_and(|now| now == id));
++                        if !same {
++                            out.replaced.push(parent.clone());
++                        }
++                        same
++                    }
++                    // Not a container of the grant in force (granted whole,
++                    // or new and not granted by this run): the next full run's.
++                    _ => false,
++                });
++            if !open {
++                continue;
++            }
++            if let Some(why) = refresh_refusal(path, n.kind, &old) {
++                out.skipped.push(Item {
++                    path: path.clone(),
++                    reason: why,
++                    ..Default::default()
++                });
++                continue;
++            }
++            match stamp(store, ids, path, n, false, Some(&owners)) {
++                Ok(Stamped::Skipped(why)) if why == NOT_THE_USERS => out.not_owned.push(path.clone()),
++                Ok(Stamped::Skipped(why)) => out.skipped.push(Item {
++                    path: path.clone(),
++                    reason: why.to_owned(),
++                    ..Default::default()
++                }),
++                Ok(_) => match n.kind {
++                    Kind::Container => {
++                        out.containers += 1;
++                        opened.insert(path.to_lowercase());
++                    }
++                    Kind::Granted => out.granted += 1,
++                    _ => out.files += 1,
++                },
++                Err(e) => {
++                    store.conn.execute(
++                        "DELETE FROM profile_paths WHERE canonical_path = ?1",
++                        params![path],
++                    )?;
++                    out.not_granted.push(Item {
++                        path: path.clone(),
++                        reason: format!("{e:#}; it stays unreadable to sandboxed commands"),
++                        ..Default::default()
++                    });
++                }
++            }
++        }
++
++        // The record as it now is: every row, and every recorded path the
++        // rows lack (a record from before the database had them).
++        let mut paths = db_rows(store.conn)?;
++        let mut seen: HashSet<String> = paths.iter().map(|r| r.path.to_lowercase()).collect();
++        for r in &before {
++            if seen.insert(r.path.to_lowercase()) {
++                paths.push(r.clone());
++            }
++        }
++        write_marker(
++            store.key,
++            &Marker {
++                header: Some(header),
++                paths,
++                ..old
++            },
++        )?;
++    }
++    out.stamp_ms = stamp_started.elapsed().as_millis() as u64;
++    out.elapsed_ms = started.elapsed().as_millis() as u64;
++    let writes_after = acl::write_counts();
++    out.tree_walks = writes_after.0 - writes_before.0;
++    out.local_writes = writes_after.1 - writes_before.1;
++    Ok(out)
++}
++
+ // ─── Forget ─────────────────────────────────────────────────────────
+ 
+ /// Outcome of [`forget`], and the `--json` output of `profile forget`.
+@@ -3884,4 +4250,217 @@ mod tests {
+         std::fs::remove_dir(prof.join(r"Documents\inner-link")).ok();
+         std::fs::remove_dir_all(&base).ok();
+     }
++
++    /// MOSS patch 0008: `refresh_children` grants what is new in the grant's
++    /// containers, one level, as a full run would, and nothing else: no
++    /// exclusion, no link, junction or placeholder, nothing another account
++    /// owns, no entry of anyone else's; a second run writes nothing; what it
++    /// granted is recorded and `profile forget` removes it.
++    #[test]
++    fn a_refresh_grants_what_is_new_in_the_containers_and_nothing_else() {
++        let base = scratch("refresh");
++        let prof = base.join("profile");
++        let outside = base.join("outside");
++        write(&prof, r"Documents\a.txt");
++        write(&prof, r".aws\credentials");
++        write(&prof, r"AppData\Roaming\old\y.txt");
++        write(&outside, r"deep\secret.txt");
++        let conn = crate::state_db::open_memory_db_for_tests();
++        let key = format!("{TEST_KEY}Refresh");
++        let store = Store {
++            conn: &conn,
++            key: &key,
++        };
++        clear_marker(&key).unwrap();
++        let ids = ids();
++        let layout = Layout {
++            own_env: Vec::new(),
++            ..Layout::resolve(Some(prof.to_str().unwrap())).unwrap()
++        };
++        let at = |rel: &str| join(&layout.profile, &plan::split_path(rel));
++        let recorded = |rel: &str| {
++            read_marker_at(&key)
++                .unwrap()
++                .paths
++                .iter()
++                .any(|p| p.path.eq_ignore_ascii_case(&at(rel)))
++        };
++        let sddl = |p: &std::path::Path| -> Vec<String> {
++            explicit(p).iter().map(AceView::sddl).collect()
++        };
++        // Someone else's entry, as a session's grant would carry: never touched.
++        const OTHER: &str = "S-1-5-32-547";
++        let others = |p: &std::path::Path| {
++            acl::read_aces(p.to_str().unwrap())
++                .unwrap()
++                .iter()
++                .any(|a| a.sid == OTHER && !a.inherited && !a.deny)
++        };
++        let icacls = |args: &[&str]| {
++            std::process::Command::new("icacls")
++                .args(args)
++                .output()
++                .is_ok_and(|o| o.status.success())
++        };
++
++        // No grant recorded: nothing to refresh, and nothing is written.
++        assert!(refresh_children(&store, &ids, &layout, &[], &[]).is_err());
++        assert!(group_aces(&prof.join("Documents")).is_empty());
++
++        let report = grant(&store, &ids, &layout, &[], false, false).unwrap();
++        assert!(report.complete, "{report:?}");
++        assert!(!prof.join(".cargo").exists(), "setup: no .cargo yet");
++        let aws = sddl(&prof.join(".aws"));
++        let roaming = sddl(&prof.join(r"AppData\Roaming"));
++        let top = sddl(&prof);
++
++        // What appears after the grant.
++        write(&prof, r"newtool\bin\t.exe");
++        write(&prof, r".cargo\registry\index\x");
++        write(&prof, r".cargo\credentials.toml");
++        write(&prof, r"AppData\Roaming\newapp\s.json");
++        write(&prof, r".ssh\id_ed25519");
++        write(&prof, "newfile.txt");
++        junction(&prof.join("jlink"), &outside);
++        let symlink = std::process::Command::new("cmd")
++            .args(["/d", "/c", "mklink", "/D"])
++            .arg(prof.join("slink"))
++            .arg(&outside)
++            .output()
++            .is_ok_and(|o| o.status.success());
++        std::fs::create_dir_all(prof.join("cloudy")).unwrap();
++        let cloudy = {
++            use windows::Win32::Storage::FileSystem::{
++                FILE_FLAGS_AND_ATTRIBUTES, GetFileAttributesW, SetFileAttributesW,
++            };
++            let w = wstr(prof.join("cloudy").to_str().unwrap());
++            let set = unsafe { SetFileAttributesW(pcwstr(&w), FILE_FLAGS_AND_ATTRIBUTES(ATTR_OFFLINE)) };
++            set.is_ok() && unsafe { GetFileAttributesW(pcwstr(&w)) } & ATTR_OFFLINE != 0
++        };
++        std::fs::create_dir_all(prof.join("theirs")).unwrap();
++        let theirs = icacls(&[prof.join("theirs").to_str().unwrap(), "/setowner", "*S-1-5-32-545"]);
++        let grant_other = |p: &std::path::Path| {
++            assert!(
++                icacls(&[p.to_str().unwrap(), "/grant", &format!("*{OTHER}:(OI)(CI)(RX)")]),
++                "setup: {p:?}"
++            )
++        };
++        grant_other(&prof.join("newtool"));
++        grant_other(&prof.join("Documents"));
++
++        // Named: only what is at or beneath a named path is looked at.
++        let named = refresh_children(&store, &ids, &layout, &[prof.join("newfile.txt").to_str().unwrap().to_owned()], &[]).unwrap();
++        assert_eq!((named.containers, named.granted, named.files), (0, 0, 0), "{named:?}");
++        assert!(group_aces(&prof.join("newtool")).is_empty());
++        // Skipped: nothing at or beneath a skipped path, named or not, and
++        // a skipped path that cannot be resolved stops the run.
++        let skip = |p: &std::path::Path| vec![p.to_str().unwrap().to_owned()];
++        let s = refresh_children(&store, &ids, &layout, &skip(&prof.join("newtool")), &skip(&prof.join("newtool"))).unwrap();
++        assert_eq!((s.containers, s.granted, s.files), (0, 0, 0), "{s:?}");
++        let s = refresh_children(&store, &ids, &layout, &[], &skip(&prof.join("AppData"))).unwrap();
++        // newtool and .cargo\registry whole, .cargo a container; `theirs` or
++        // `cloudy` only where the test could not make them what they stand for.
++        let whole = 2 + usize::from(!theirs) + usize::from(!cloudy);
++        assert_eq!((s.containers, s.granted, s.files), (1, whole, 0), "{s:?}");
++        assert!(group_aces(&prof.join(r"AppData\Roaming\newapp")).is_empty(), "{s:?}");
++        assert!(!recorded(r"AppData\Roaming\newapp"));
++        assert!(refresh_children(&store, &ids, &layout, &[], &skip(&prof.join("no-such-folder"))).is_err());
++        assert!(refresh_children(&store, &ids, &layout, &[], &skip(&prof)).is_err());
++        let r = refresh_children(&store, &ids, &layout, &[], &[]).unwrap();
++        assert!(r.not_granted.is_empty(), "{r:?}");
++        // What the skipped run left: Roaming\newapp alone.
++        assert_eq!((r.containers, r.granted, r.files), (0, 1, 0), "{r:?}");
++        // A new folder at the top, and one in a container below it: whole.
++        assert_eq!(group_aces(&prof.join("newtool")), [(true, false, 0x3, RX)]);
++        assert!(
++            group_aces(&prof.join(r"newtool\bin\t.exe"))
++                .iter()
++                .any(|a| !a.0 && !a.1),
++            "inherited by what is in it"
++        );
++        assert_eq!(
++            group_aces(&prof.join(r"AppData\Roaming\newapp")),
++            [(true, false, 0x3, RX)]
++        );
++        // A new folder on the way to an exclusion: a container, and what
++        // is in it looked at the same way.
++        assert_eq!(group_aces(&prof.join(".cargo")), [(true, false, 0, LIST)]);
++        assert_eq!(
++            group_aces(&prof.join(r".cargo\registry")),
++            [(true, false, 0x3, RX)]
++        );
++        // Exclusions, new or old: never touched.
++        assert!(group_aces(&prof.join(r".cargo\credentials.toml")).is_empty());
++        assert!(group_aces(&prof.join(".ssh")).is_empty());
++        assert!(group_aces(&prof.join(r".ssh\id_ed25519")).is_empty());
++        assert_eq!(sddl(&prof.join(".aws")), aws);
++        assert_eq!(sddl(&prof.join(r"AppData\Roaming")), roaming);
++        assert_eq!(sddl(&prof), top);
++        // A file at the top is not one a full run grants either.
++        assert!(group_aces(&prof.join("newfile.txt")).is_empty());
++        // A junction, a link, a placeholder, another account's folder.
++        assert!(group_aces(&outside).is_empty());
++        assert!(group_aces(&outside.join(r"deep\secret.txt")).is_empty());
++        if cloudy {
++            assert!(group_aces(&prof.join("cloudy")).is_empty());
++            assert!(!recorded("cloudy"));
++        } else {
++            eprintln!("skipped: the offline attribute could not be set on a directory here");
++        }
++        if theirs {
++            assert_eq!(r.not_owned, [at("theirs")], "{r:?}");
++            assert!(group_aces(&prof.join("theirs")).is_empty());
++            assert!(!recorded("theirs"));
++        } else {
++            eprintln!("skipped: needs an elevated run to change an object's owner");
++        }
++        if !symlink {
++            eprintln!("skipped: no right to make a symbolic link here");
++        }
++        // Someone else's entries stay.
++        assert!(others(&prof.join("newtool")) && others(&prof.join("Documents")));
++        // Recorded as a full run records; the grant is still the one in force.
++        for rel in ["newtool", ".cargo", r".cargo\registry", r"AppData\Roaming\newapp"] {
++            assert!(recorded(rel), "{rel}");
++        }
++        for rel in [".ssh", r".cargo\credentials.toml", "jlink", "slink", "newfile.txt"] {
++            assert!(!recorded(rel), "{rel}");
++        }
++        assert_eq!(status_json(&key, Ok(layout.clone()), false)["state"], "current");
++
++        // Nothing new: nothing written.
++        let again = refresh_children(&store, &ids, &layout, &[], &[]).unwrap();
++        assert_eq!(
++            (again.containers, again.granted, again.files, again.tree_walks, again.local_writes),
++            (0, 0, 0, 0, 0),
++            "{again:?}"
++        );
++
++        // A container removed and made again is another object: nothing
++        // new in it is granted, and it is named for the next full run.
++        std::fs::remove_dir_all(prof.join(".cargo")).unwrap();
++        write(&prof, r".cargo\git\y");
++        let r = refresh_children(&store, &ids, &layout, &[], &[]).unwrap();
++        assert_eq!(r.replaced, [at(".cargo")], "{r:?}");
++        assert!(group_aces(&prof.join(r".cargo\git")).is_empty());
++        assert!(!recorded(r".cargo\git"));
++
++        // `profile forget` removes what the refresh granted, and nothing else.
++        let f = forget(&store, &ids).unwrap();
++        assert!(f.failed.is_empty(), "{f:?}");
++        for rel in ["newtool", r"AppData\Roaming\newapp", "Documents"] {
++            assert!(group_aces(&prof.join(rel)).is_empty(), "{rel}");
++        }
++        assert!(others(&prof.join("newtool")) && others(&prof.join("Documents")));
++        assert!(read_marker_at(&key).unwrap().is_empty());
++
++        if theirs {
++            let _ = std::process::Command::new("takeown")
++                .args(["/F", prof.join("theirs").to_str().unwrap()])
++                .output();
++        }
++        std::fs::remove_dir(prof.join("jlink")).ok();
++        std::fs::remove_dir(prof.join("slink")).ok();
++        std::fs::remove_dir_all(&base).ok();
++    }
+ }

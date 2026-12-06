@@ -9,6 +9,7 @@ import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import type { BotSessionContext } from "../../bots/service";
 import type { AppSite } from "../../mcp-apps/service";
 import type { McpRunner } from "./servers";
+import type { HereJudge } from "../../tree/here-judge";
 
 type HookOut = { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string; updatedInput?: Record<string, unknown>; updatedMCPToolOutput?: { content?: unknown; isError?: unknown } } };
 
@@ -16,9 +17,10 @@ type HookOut = { hookSpecificOutput?: { permissionDecision?: string; permissionD
 export interface PageCallDoors {
   preTool(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>>;
   postTool(raw: unknown, toolUseId: string | undefined, signal: AbortSignal): Promise<Record<string, unknown>>;
-  dropCallId(name: string, id: string | undefined): void;
   /** The session's approval check for a context (already behind the driver's pause and lease). */
   canUse(ctx: BotSessionContext): CanUseTool;
+  /** This computer's judgement for where the call saves files here (lane XC's C, the driver's). */
+  here?(command: string, signal?: AbortSignal): HereJudge | undefined;
 }
 
 export function botPageCalls(o: {
@@ -32,8 +34,6 @@ export function botPageCalls(o: {
       const served = `mcp__${server.server}__${name}`;
       try {
         const hook = ((await doors.preTool({ tool_name: served, tool_input: args, tool_use_id: cardId }, cardId, signal)) as HookOut).hookSpecificOutput;
-        // The page's call has no router queue entry to wait in: the one `preTool` made is dropped at once.
-        doors.dropCallId(served, cardId);
         if (hook?.permissionDecision === "deny") return { allowed: false, message: `${served} was refused: ${hook.permissionDecisionReason ?? "a plugin's hook or the session's rules"}` };
         const rewritten = hook?.updatedInput ?? args;
         const pageCtx = { ...ctx, pageAsking: { plugin: server.plugin } } as BotSessionContext;
@@ -57,7 +57,8 @@ export function botPageCalls(o: {
       if (typeof ticket !== "object" || ticket === null || !issued.has(ticket)) throw new Error("this call wasn't approved");
       const served = `mcp__${server.server}__${name}`;
       const callId = `mcp-app-${crypto.randomUUID()}`;
-      const r = await runner.run(server.server, name, args, { session: ctx.sessionId, as: ctx.caller, callId, signal });
+      const here = doors.here?.(served, signal);
+      const r = await runner.run(server.server, name, args, { session: ctx.sessionId, as: ctx.caller, callId, signal, ...(here === undefined ? {} : { here }) });
       const out = { content: Array.isArray(r.result.content) ? r.result.content : [], ...(r.result.isError === true ? { isError: true } : {}) };
       const post = ((await doors.postTool({ tool_name: served, tool_input: args, tool_response: out, tool_use_id: callId }, callId, signal)) as HookOut).hookSpecificOutput;
       const changed = post?.updatedMCPToolOutput;

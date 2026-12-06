@@ -56,6 +56,7 @@ export default defineConfig({
   test: {
     include: ["test/**/*.test.ts"],
     exclude: ["test/node/**"],
-    testTimeout: 20_000,
+    // The vote rows make a dozen signed requests each through the Workers pool: 20 s was met on a loaded Windows runner (recovery.test.ts took 77 s for 19 tests).
+    testTimeout: 60_000,
   },
 });

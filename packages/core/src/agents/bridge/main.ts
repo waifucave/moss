@@ -2,14 +2,13 @@
 // The binary's argv dispatch belongs to the daemon's entry (a question for lane M with C); `bridgeCommand()` says
 // which form this daemon hands agents.
 import { join } from "node:path";
+import { isCompiled } from "../process/compiled";
 import { runBridge } from "./server";
+import { engineEndpoint } from "@waifucave/moss-protocol/rendezvous";
 
 export const BRIDGE_MAIN_PATH = join(import.meta.dir, "main.ts");
 
-/** True inside a `bun build --compile` binary, whose modules live under `/$bunfs/` (`B:/~BUN/` on Windows). */
-export function isCompiled(): boolean {
-  return import.meta.path.startsWith("/$bunfs/") || import.meta.path.includes("~BUN");
-}
+export { isCompiled };
 
 /** How an agent starts the bridge: this daemon's binary with `bridge`, or bun with this file from source. */
 export function bridgeCommand(): { command: string; args: string[] } {
@@ -45,7 +44,7 @@ export async function bridgeMain(): Promise<void> {
         }
       };
       const sock = await Bun.connect({
-        unix: path,
+        unix: await engineEndpoint(path),
         socket: {
           data: (_s, chunk) => onData(chunk),
           drain: (s) => flush(s),

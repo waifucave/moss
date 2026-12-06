@@ -58,7 +58,10 @@ describe("caps", () => {
     }
     expect(seen).toEqual(Array.from({ length: limits.maxHeld }, (_, i) => `n${i + 3}`));
     socket.close();
-  });
+    // What this waits for: maxHeld + 3 (11) POSTs one after another, each sealed and stored by the Worker, then the windowed delivery (WINDOW_FRAMES 3: three round trips of frames and acks).
+    // The wait is right; on a loaded three-core Windows runner each POST has taken about a second (the byte-cap test beside it, a similar run of POSTs, took 7 s), so the file's 20 s bound is
+    // too tight for this one test. Its own bound is three times that; each wait inside it keeps its own 5 s.
+  }, 60_000);
 
   it("drops the oldest payloads past the byte cap", async () => {
     const pc = await registerComputer(uniqueAccount(), "pc");

@@ -50,7 +50,8 @@ interface EngineClient {
      * card object the screen drew, never an id: the core signs only over the card the person saw.
      */
     suspend fun cards(): List<Card>
-    suspend fun answer(card: Card, option: CardOption)
+    /** `children`: with an approve of a plugin OK card, the ids of the checkboxes ticked (signed with the answer); else none. */
+    suspend fun answer(card: Card, option: CardOption, children: List<String> = emptyList())
     /** The engine's answer to which cards this app shows: a setting of the client's answer, never a split the screens hard-code. */
     suspend fun shows(card: Card, app: PhoneApp): Boolean
 
@@ -83,6 +84,8 @@ interface EngineClient {
     /** The question waiting in a conversation, if any, and `session.answer`. */
     suspend fun pendingQuestion(session: String): AskQuestion?
     suspend fun answerQuestion(session: String, question: AskQuestion, answers: Map<String, String>)
+    /** Skips a bot's open question (`session.answer` with `skipped`): nothing chosen; the bot is told it was skipped. */
+    suspend fun skipQuestion(session: String, question: AskQuestion)
 
     /** The state of the link now (`events()` tells the changes), and forgetting this computer. */
     suspend fun connectionState(): ConnectionState

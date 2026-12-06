@@ -78,6 +78,8 @@ export interface InstalledPlugin {
   notYet?: true;
   /** Its parts (child plugins) this build can't run yet, by name. */
   notYetParts?: string[];
+  /** Its removal stopped part-way (it is switched off; its data is kept aside): removing it again finishes the job. */
+  partlyRemoved?: true;
 }
 
 /** The list's groups, in order. */
@@ -127,6 +129,8 @@ export interface PluginDetailView extends InstalledPlugin {
   servers: string[];
   settings: DetailSetting[];
   signIns: DetailSignIn[];
+  /** A local server's plugin: whether it answers now, and how many models it lists. */
+  local?: { running: boolean; models: number };
   log: string[];
   pinned: boolean;
   /** It comes from an index or npm, so updates reach it. */

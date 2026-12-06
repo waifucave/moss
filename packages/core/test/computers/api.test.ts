@@ -66,6 +66,14 @@ describe("files.* for plugins: the Files panel's data", () => {
     expect(await files["files.readText"]!(["home/Laptop1/proj/src/a.ts"], ctx)).toBe("export const a = 1;\n");
     expect(await files["files.readText"]!(["home/Laptop1/proj/src/a.ts", { offset: 7, length: 5 }], ctx)).toBe("const");
     expect(isContractError(await rejection(files["files.readText"]!(["home/Laptop1/.moss/run/x"], ctx)), "fenced")).toBe(true);
+    // Text or a clear not_text: bytes that aren't UTF-8, or a NUL, never come back as U+FFFD; readBytes reads them.
+    writeFileSync(join(laptop.home, "proj", "latin.txt"), Buffer.from("caf\xe9", "latin1"));
+    const notText = await rejection(files["files.readText"]!(["home/Laptop1/proj/latin.txt"], ctx));
+    expect([isContractError(notText, "invalid"), (notText as { detail?: { reason?: string } }).detail?.reason]).toEqual([true, "not_text"]);
+    expect(await files["files.readBytes"]!(["home/Laptop1/proj/latin.txt"], ctx)).toEqual(new Uint8Array(Buffer.from("caf\xe9", "latin1")));
+    // A part that cuts a character in two is still text.
+    writeFileSync(join(laptop.home, "proj", "tick.txt"), "a✓b");
+    expect(await files["files.readText"]!(["home/Laptop1/proj/tick.txt", { offset: 0, length: 3 }], ctx)).toBe("a");
     // noFollow reaches the tree, which honours it (lane J's #225; the planted-link case is below), and a value other
     // than true or false is refused, never read as false (#234's check 2).
     for (const v of ["yes", 1, null]) {

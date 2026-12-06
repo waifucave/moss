@@ -46,14 +46,17 @@ export function readWorkflow(file = "ci.yml", root = ROOT): { jobs: Record<strin
 
 /** Evaluate one job `if` over the few forms ci.yml uses; an atom it does not know throws, so a new form fails a test instead of
  *  silently running or skipping a job. */
-export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only: string; areas: Record<string, boolean | string> }): boolean {
+export function evaluate(cond: string | undefined, ctx: { event: PlanEvent; only: string; areas: Record<string, boolean | string>; units?: readonly string[] }): boolean {
   if (cond === undefined) return true;
   const text = cond.trim().replace(/^\$\{\{\s*/, "").replace(/\s*\}\}$/, "");
-  const tokens = text.match(/\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
+  const tokens = text.match(/contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'[^']*'\)|\(|\)|&&|\|\||always\(\)|[A-Za-z_.]+\s*(?:==|!=)\s*'[^']*'/g) ?? [];
   if (tokens.join("").replace(/\s/g, "") !== text.replace(/\s/g, "")) throw new Error(`plan: cannot read the condition ${JSON.stringify(cond)}`);
   let at = 0;
   const atom = (t: string): boolean => {
     if (t === "always()") return true;
+    // A job of one acceptance unit (the computers unit's packaged form): it runs when the run's units name it.
+    const unit = /^contains\(fromJSON\(needs\.changes\.outputs\.acceptance_units\),\s*'([^']*)'\)$/.exec(t);
+    if (unit !== null) return (ctx.units ?? []).includes(unit[1]!);
     const m = /^([A-Za-z_.]+)\s*(==|!=)\s*'([^']*)'$/.exec(t)!;
     const left = m[1]!;
     let value: string;
@@ -92,7 +95,7 @@ function legs(job: Job, units: readonly string[]): string[] {
 /** What the run starts for `areas` (and the acceptance `units`), on `event`. */
 export function planFor(areas: Record<CiArea, boolean>, units: readonly string[], event: PlanEvent, only = "all", root = ROOT): Plan {
   const wf = readWorkflow("ci.yml", root);
-  const ctx = { event, only, areas: { ...areas } as Record<string, boolean | string> };
+  const ctx = { event, only, areas: { ...areas } as Record<string, boolean | string>, units };
   for (const [k, v] of Object.entries(ctx.areas)) ctx.areas[k] = String(v);
   const jobs: PlannedJob[] = [];
   const skipped: string[] = [];

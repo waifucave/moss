@@ -14,7 +14,7 @@ test("every program, the host included, subscribes before it lists the waiting c
   expect(main.match(/onConnected: \(client, hello\) =>/g)?.length).toBe(1);
   const start = main.indexOf("onConnected: (client, hello) =>");
   const block = main.slice(start, main.indexOf("onState:", start));
-  const at = block.indexOf("subscribeThenListCards(client, cardWaitingAtConnect)");
+  const at = block.indexOf("listCardsUntilRead(client, cardWaitingAtConnect");
   expect(at).toBeGreaterThan(0);
   // Nothing before it in the connect path picks a program (the host would skip it).
   expect(/\bprogram\s*[!=]==/.test(block.slice(0, at))).toBe(false);

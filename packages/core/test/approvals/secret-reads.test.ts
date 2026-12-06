@@ -3,13 +3,14 @@
 // are refused with no card at every level; a search from above runs, skips them and says how many it skipped, naming
 // no path in them; a link inside a place that points out is judged where it points. The refusal names the class only.
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Level, Os } from "@waifucave/moss-protocol";
 import { MossApprovalBroker } from "../../src/approvals/broker";
 import { botApprovalCheck } from "../../src/approvals/bot-check";
-import { CREDENTIAL_FILES, SECRET_READ_PLACES, secretReadPlaces } from "../../src/contracts/fence";
+import { autoRunEntries, CREDENTIAL_FILES, NUGET_CONFIG_SPELLINGS, nugetConfigSpellings, registerSecretCondition, SECRET_READ_PLACES, secretReadPlaces } from "../../src/contracts/fence";
+import { nugetConfigHoldsCredentials } from "../../src/fence/nuget-config";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { MossFence } from "../../src/fence/fence";
 import { forgetPlaces, secretPlaceOf, secretPlacesUnder, SKIPPED_NOTE } from "../../src/fence/secret-reads";
@@ -48,6 +49,27 @@ const SAMPLES: readonly { file: string; cls: string; os?: Os }[] = [
   { file: ".vault-token", cls: "cloud credentials" },
   { file: ".m2/settings.xml", cls: "a package registry's token" },
   { file: "Library/Messages/chat.db", cls: "the user's mail and messages", os: "macos" },
+  // The package managers' and tools' credential configs (lane PW, the coordinator's list), every system's place.
+  { file: ".m2/settings-security.xml", cls: "a package registry's token" },
+  { file: ".gradle/gradle.properties", cls: "a package registry's token" },
+  { file: ".nuget/NuGet/NuGet.Config", cls: "a package registry's token" },
+  { file: ".config/NuGet/NuGet.Config", cls: "a package registry's token" },
+  { file: ".config/pip/pip.conf", cls: "a package registry's token" },
+  { file: ".pip/pip.conf", cls: "a package registry's token" },
+  { file: ".composer/auth.json", cls: "a package registry's token" },
+  { file: ".gem/credentials", cls: "a package registry's token" },
+  { file: ".terraformrc", cls: "cloud credentials" },
+  { file: ".terraform.d/credentials.tfrc.json", cls: "cloud credentials" },
+  { file: ".boto", cls: "cloud credentials" },
+  { file: ".azure/msal_token_cache.json", cls: "cloud credentials" },
+  { file: ".config/gcloud/credentials.db", cls: "cloud credentials" },
+  { file: ".my.cnf", cls: "a developer tool's sign-in" },
+  { file: "Library/Application Support/pip/pip.conf", cls: "a package registry's token", os: "macos" },
+  { file: "AppData/Roaming/NuGet/NuGet.Config", cls: "a package registry's token", os: "windows" },
+  { file: "AppData/Roaming/pip/pip.ini", cls: "a package registry's token", os: "windows" },
+  { file: "AppData/Roaming/Composer/auth.json", cls: "a package registry's token", os: "windows" },
+  { file: "AppData/Roaming/GitHub CLI/hosts.yml", cls: "a developer tool's sign-in", os: "windows" },
+  { file: "AppData/Roaming/gcloud/credentials.db", cls: "cloud credentials", os: "windows" },
 ];
 const samples = SAMPLES.filter((s) => s.os === undefined || s.os === os);
 const CONTENT = "TOPSECRET-VALUE";
@@ -60,7 +82,8 @@ function world() {
   mkdirSync(scratch, { recursive: true });
   for (const s of samples) {
     mkdirSync(dirname(join(user, s.file)), { recursive: true });
-    writeFileSync(join(user, s.file), CONTENT);
+    // A NuGet config holds its secret in one of NuGet's two credential elements (macOS and Linux deny it only then).
+    writeFileSync(join(user, s.file), s.file.endsWith("NuGet.Config") ? `<configuration><packageSourceCredentials><f><add key="ClearTextPassword" value="${CONTENT}" /></f></packageSourceCredentials></configuration>` : CONTENT);
   }
   mkdirSync(join(user, "Projects", "app"), { recursive: true });
   writeFileSync(join(user, "Projects", "app", "notes.md"), "ordinary");
@@ -88,6 +111,108 @@ describe("the one list", () => {
     for (const keep of [".gitconfig", ".config/git/config", ".config/git"]) expect(SECRET_READ_PLACES.some((p) => p.path === keep)).toBe(false);
     expect(secretReadPlaces("macos", "/Users/u").some((p) => p.path === "/Users/u/Library/Keychains")).toBe(true);
     expect(secretReadPlaces("linux", "/home/u").some((p) => p.path.includes("Library"))).toBe(false);
+  });
+
+  test("the package managers' and tools' credential configs, each system's spellings (lane PW): Maven, Gradle, NuGet, pip, Composer, RubyGems, Docker, kube, Terraform, pgpass, MySQL, gh, boto, Azure, gcloud", () => {
+    const has = (o: Os, home: string, rel: string) => secretReadPlaces(o, home).some((p) => p.path === (o === "windows" ? `${home}\\${rel.replace(/\//g, "\\")}` : `${home}/${rel}`));
+    for (const [o, home] of [["macos", "/Users/u"], ["linux", "/home/u"], ["windows", "C:\\Users\\u"]] as const) {
+      // NuGet's user config: always on Windows; on macOS and Linux only when it holds a credential (no file here: none).
+      for (const rel of [".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config"]) expect([o, rel, has(o, home, rel)]).toEqual([o, rel, o === "windows"]);
+      for (const rel of [".m2/settings.xml", ".m2/settings-security.xml", ".gradle/gradle.properties",
+        ".pip/pip.conf", ".config/pip/pip.conf", ".composer/auth.json", ".gem/credentials", ".docker/config.json", ".kube", ".terraformrc",
+        ".terraform.d/credentials.tfrc.json", ".pgpass", ".my.cnf", ".config/gh", ".boto", ".azure", ".config/gcloud"]) expect([o, rel, has(o, home, rel)]).toEqual([o, rel, true]);
+    }
+    expect(has("macos", "/Users/u", "Library/Application Support/pip/pip.conf")).toBe(true);
+    for (const rel of ["AppData/Roaming/NuGet/NuGet.Config", "AppData/Roaming/pip/pip.ini", "pip/pip.ini", "AppData/Roaming/Composer/auth.json", "AppData/Roaming/GitHub CLI", "AppData/Roaming/gcloud", "AppData/Roaming/terraform.rc", "AppData/Roaming/postgresql/pgpass.conf"]) {
+      expect([rel, has("windows", "C:\\Users\\u", rel)]).toEqual([rel, true]);
+      expect(has("linux", "/home/u", rel)).toBe(false);
+    }
+    // Left readable on purpose: cargo's config (cargo needs it; a token there is the deprecated form).
+    expect(has("linux", "/home/u", ".cargo/config.toml")).toBe(false);
+  });
+});
+
+describe("NuGet's user config on macOS and Linux: always write-held, read-denied when it holds a credential", () => {
+  test("every spelling is on the run-later list (a command never writes it), whatever it holds (the security reviewer's blocker 2)", () => {
+    for (const os of ["macos", "linux"] as const) {
+      const entries = autoRunEntries(os, "/h");
+      for (const rel of nugetConfigSpellings(os)) {
+        const e = entries.find((x) => x.path === join("/h", ...rel.split("/")));
+        expect([os, rel, e?.file]).toEqual([os, rel, /\.config$/i.test(rel)]);
+      }
+    }
+    expect(NUGET_CONFIG_SPELLINGS).toEqual(expect.arrayContaining([".nuget/NuGet/NuGet.Config", ".config/NuGet/NuGet.Config", ".nuget/NuGet/nuget.config", ".nuget/config"]));
+    // Where the file system folds case (macOS, Windows) the lowercase spelling IS NuGet.Config: listed once, never twice,
+    // and no fenced item or secret place differs from another only by case there.
+    for (const os of ["macos", "windows"] as const) {
+      expect(nugetConfigSpellings(os)).not.toContain(".nuget/NuGet/nuget.config");
+      for (const paths of [autoRunEntries(os, "/h").map((e) => e.path), secretReadPlaces(os, "/h").map((x) => x.path)]) {
+        const folded = paths.map((p) => p.toLowerCase());
+        expect([os, folded.filter((p, i) => folded.indexOf(p) !== i)]).toEqual([os, []]);
+      }
+    }
+  });
+
+  test("no file, the SDK's default file, each credential element, an unreadable file, a huge file", () => {
+    const d = realpathSync(mkdtempSync(join(tmpdir(), "lane-pw-nuget-")));
+    temps.push(d);
+    const f = join(d, "NuGet.Config");
+    expect(nugetConfigHoldsCredentials(f)).toBe(false);
+    // What the .NET SDK writes at first run.
+    writeFileSync(f, `<?xml version="1.0" encoding="utf-8"?>\n<configuration>\n  <packageSources>\n    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" protocolVersion="3" />\n  </packageSources>\n</configuration>\n`);
+    expect(nugetConfigHoldsCredentials(f)).toBe(false);
+    writeFileSync(f, `<configuration><packageSourceCredentials><Feed><add key="Username" value="u" /><add key="ClearTextPassword" value="p" /></Feed></packageSourceCredentials></configuration>`);
+    expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    writeFileSync(f, `<configuration><apikeys><add key="https://x/v3" value="k" /></apikeys></configuration>`);
+    expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    // The raw text, case-insensitively (the security reviewer's refinement): a password key alone, a proxy password, a
+    // feed URL with a user and password; a URL with an @ only after its path is not one.
+    for (const [text, holds] of [
+      [`<add key="CLEARTEXTPASSWORD" value="p" />`, true], [`<add key="http_proxy.password" value="p" />`, true],
+      [`<add key="feed" value="https://user:pw@feed.example/v3/index.json" />`, true], [`<add key="feed" value="https://feed.example/v3/@scope/index.json" />`, false],
+    ] as const) { writeFileSync(f, `<configuration>${text}</configuration>`); expect([text, nugetConfigHoldsCredentials(f)]).toEqual([text, holds]); }
+    // Read again when it changes (its stamp), not from what was seen before.
+    writeFileSync(f, "<configuration><packageSources /></configuration>");
+    expect(nugetConfigHoldsCredentials(f)).toBe(false);
+    writeFileSync(f, "<configuration><packageSources /><apikeys /></configuration>");
+    expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    // A text the raw check can't read (the security reviewer's should-fix 5): UTF-16 either way, UTF-32, a NUL byte, all
+    // fail closed; a UTF-8 byte-order mark is read as text.
+    for (const [bytes, holds] of [
+      [Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("<configuration />", "utf16le")]), true],
+      [Buffer.from([0xfe, 0xff, 0x00, 0x3c]), true], [Buffer.from([0x00, 0x00, 0xfe, 0xff, 0, 0, 0, 0x3c]), true],
+      [Buffer.from("<configuration>\u0000</configuration>"), true],
+      [Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("<configuration><packageSources /></configuration>")]), false],
+    ] as const) { writeFileSync(f, bytes); expect([bytes.subarray(0, 4).toString("hex"), nugetConfigHoldsCredentials(f)]).toEqual([bytes.subarray(0, 4).toString("hex"), holds]); }
+    // The check is set once: a later registration that would always answer "no credential" is refused.
+    writeFileSync(f, `<configuration><apikeys><add key="x" value="k" /></apikeys></configuration>`);
+    expect(registerSecretCondition("nuget-credentials", () => false)).toBe(false);
+    const cfgHome = join(d, "h2");
+    mkdirSync(join(cfgHome, ".nuget", "NuGet"), { recursive: true });
+    writeFileSync(join(cfgHome, ".nuget", "NuGet", "NuGet.Config"), `<configuration><apikeys><add key="x" value="k" /></apikeys></configuration>`);
+    expect(secretReadPlaces("linux", cfgHome).map((x) => x.path)).toContain(join(cfgHome, ".nuget", "NuGet", "NuGet.Config"));
+    // Huge: fails closed without reading it.
+    writeFileSync(f, `<configuration>${" ".repeat(1_100_000)}</configuration>`);
+    expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    // Not a plain file (a folder by that name): fails closed.
+    rmSync(f);
+    mkdirSync(f);
+    expect(nugetConfigHoldsCredentials(f)).toBe(true);
+    rmSync(f, { recursive: true });
+    // Unreadable by the engine (POSIX: the owner's own mode bits; skipped where the test runs as root, which reads anyway).
+    if (process.platform !== "win32" && process.getuid?.() !== 0) {
+      writeFileSync(f, "<configuration />");
+      chmodSync(f, 0o000);
+      try { expect(nugetConfigHoldsCredentials(f)).toBe(true); } finally { chmodSync(f, 0o600); }
+    }
+    // Applied where the list is: denied for Linux with a credential, not with the SDK's file.
+    const home = join(d, "home");
+    mkdirSync(join(home, ".nuget", "NuGet"), { recursive: true });
+    const cfg = join(home, ".nuget", "NuGet", "NuGet.Config");
+    writeFileSync(cfg, "<configuration><packageSources /></configuration>");
+    expect(secretReadPlaces("linux", home).some((p) => p.path === cfg)).toBe(false);
+    writeFileSync(cfg, "<configuration><apikeys /></configuration>");
+    expect(secretReadPlaces("linux", home).some((p) => p.path === cfg)).toBe(true);
   });
 });
 

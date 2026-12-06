@@ -2,6 +2,7 @@
 // a role, and answers to the daemon's own requests (`app.ping`, which the pair's heartbeat sends every 5 s).
 import { createConnection, type Socket } from "node:net";
 import { scaled } from "./time-scale";
+import { engineEndpoint } from "../../packages/protocol/src/rendezvous";
 
 export class RpcError extends Error {
   constructor(readonly method: string, readonly code: number, message: string, readonly data?: unknown) {
@@ -9,7 +10,14 @@ export class RpcError extends Error {
   }
 }
 
-type Pending = { method: string; resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout> };
+type Pending = { method: string; resolve(v: unknown): void; reject(e: Error): void; timer: ReturnType<typeof setTimeout>; slow?: ReturnType<typeof setTimeout> };
+
+/** A watch on requests still unanswered after `ms` (the run's diagnosis of an engine that stops answering): `fn` is told
+ *  the method once per such request. Set and cleared by the run (run.ts). */
+let slowWatch: { ms: number; fn: (method: string) => void } | undefined;
+export function watchSlowRequests(w: { ms: number; fn: (method: string) => void } | undefined): void {
+  slowWatch = w;
+}
 
 export class MossClient {
   private seq = 0;
@@ -29,12 +37,13 @@ export class MossClient {
   // job's start, run 45381009835's host row) is a slow runner, not a daemon that does not answer.
   static connect(path: string, timeoutMsAsked = 5_000): Promise<MossClient> {
     const timeoutMs = scaled(timeoutMsAsked);
-    return new Promise((resolve, reject) => {
-      const s = createConnection({ path });
+    // Windows: through the engine's rendezvous (a pipe of its own), as every client of the engine does.
+    return engineEndpoint(path, { timeoutMs }).then((target) => new Promise<MossClient>((resolve, reject) => {
+      const s = createConnection({ path: target });
       const t = setTimeout(() => { s.destroy(); reject(new Error(`no answer on the socket within ${timeoutMs} ms`)); }, timeoutMs);
       s.once("connect", () => { clearTimeout(t); resolve(new MossClient(s)); });
       s.once("error", (e) => { clearTimeout(t); reject(e); });
-    });
+    }));
   }
 
   get isClosed(): boolean { return this.closed; }
@@ -46,8 +55,10 @@ export class MossClient {
     if (this.closed) return Promise.reject(new RpcError(method, -1, "the connection is closed"));
     const id = `a${++this.seq}`;
     return new Promise<T>((resolve, reject) => {
-      const timer = setTimeout(() => { this.pending.delete(id); reject(new RpcError(method, -2, `no answer within ${timeoutMs} ms`)); }, timeoutMs);
-      this.pending.set(id, { method, resolve: resolve as (v: unknown) => void, reject, timer });
+      const w = slowWatch;
+      const slow = w === undefined || w.ms >= timeoutMs ? undefined : setTimeout(() => { if (this.pending.has(id)) w.fn(method); }, w.ms);
+      const timer = setTimeout(() => { this.pending.delete(id); if (slow !== undefined) clearTimeout(slow); reject(new RpcError(method, -2, `no answer within ${timeoutMs} ms`)); }, timeoutMs);
+      this.pending.set(id, { method, resolve: resolve as (v: unknown) => void, reject, timer, ...(slow === undefined ? {} : { slow }) });
       this.socket.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     });
   }
@@ -71,6 +82,7 @@ export class MossClient {
       if (p === undefined) continue;
       this.pending.delete(String(msg.id));
       clearTimeout(p.timer);
+      if (p.slow !== undefined) clearTimeout(p.slow);
       if (msg.error !== undefined) p.reject(new RpcError(p.method, msg.error.code, msg.error.message, msg.error.data));
       else p.resolve(msg.result);
     }
@@ -86,18 +98,24 @@ export class MossClient {
   private onClose(): void {
     if (this.closed && this.pending.size === 0) return;
     this.closed = true;
-    for (const [id, p] of this.pending) { clearTimeout(p.timer); p.reject(new RpcError(p.method, -1, "the connection closed")); this.pending.delete(id); }
+    for (const [id, p] of this.pending) { clearTimeout(p.timer); if (p.slow !== undefined) clearTimeout(p.slow); p.reject(new RpcError(p.method, -1, "the connection closed")); this.pending.delete(id); }
   }
 }
 
 /** Connects and says hello in `role`; the client is closed again when the hello is refused. */
 export async function hello(path: string, role: "app" | "cli" | "layer", token: string, clientName: string, protocolVersion: number, extra: Record<string, unknown> = {}): Promise<{ client: MossClient; result: Record<string, unknown> }> {
-  const client = await MossClient.connect(path);
-  try {
-    const result = await client.request("protocol.hello", { protocolVersion, role, token, clientName, features: ["app.quit"], ...extra }, 10_000);
-    return { client, result };
-  } catch (err) {
-    client.close();
-    throw err;
+  // Windows: the core names a pipe client by scanning its own handles, and when two connections arrive together from different programs it cannot tell
+  // them apart: it refuses (-32012) or closes the connection (the client connects again, as its own comment says). A second try is the answer.
+  for (let attempt = 0; ; attempt++) {
+    const client = await MossClient.connect(path);
+    try {
+      const result = await client.request("protocol.hello", { protocolVersion, role, token, clientName, features: ["app.quit"], ...extra }, 10_000);
+      return { client, result };
+    } catch (err) {
+      client.close();
+      const again = process.platform === "win32" && attempt < 8 && /-32012|the connection closed/.test(String(err));
+      if (!again) throw err;
+      await new Promise((r) => setTimeout(r, 500));
+    }
   }
 }

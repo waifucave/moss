@@ -36,7 +36,7 @@ export interface BwrapInput {
   /** The user's id, for `/run/user/<uid>`. */
   readonly uid: number;
   /** The disk, for tests. */
-  readonly fs?: { kind(path: string): "dir" | "file" | "other" | null; list(dir: string): string[] };
+  readonly fs?: { kind(path: string): "dir" | "file" | "other" | null; list(dir: string): string[]; link?(path: string): boolean };
   /** The fd (in the child) bwrap reads the seccomp filter from. */
   readonly seccompFd?: number;
   /** The runner's caller: its own folders are the only ways back into the MOSS home's view. */
@@ -54,6 +54,7 @@ const realFs = {
     try { const s = lstatSync(path); return s.isDirectory() ? "dir" : s.isFile() ? "file" : "other"; } catch { return null; }
   },
   list(dir: string): string[] { try { return readdirSync(dir); } catch { return []; } },
+  link(path: string): boolean { try { return lstatSync(path).isSymbolicLink(); } catch { return false; } },
 };
 
 const inside = (p: string, root: string) => p === root || p.startsWith(root.endsWith("/") ? root : `${root}/`);
@@ -68,7 +69,7 @@ export function bwrapArgs(input: BwrapInput): string[] {
 export const GLOB_MASK_CAP = 1000;
 
 /** A folder held read-only for new names because a fenced item in it isn't there yet. */
-export interface HeldFolder { readonly folder: string; readonly because: string }
+export interface HeldFolder { readonly folder: string; readonly because: string; /** `because` is a link (held under its own name) rather than a fenced place that isn't there yet. */ readonly link?: boolean }
 
 /** The arguments, and the folders held for missing fenced items (for the refusal's explanation). */
 export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder[] } {
@@ -105,7 +106,7 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
   for (const l of policy.holdLinks ?? []) {
     const p = dirname(l);
     if (inside(p, mossHome) || fs.kind(p) !== "dir" || !writable.some((w) => inside(p, w))) continue;
-    if (!naming.has(p)) held.push({ folder: p, because: l });
+    if (!naming.has(p)) held.push({ folder: p, because: l, link: true });
     naming.add(p);
   }
   // Folders between a writable root and an outside fenced item: mount points, so it can't be renamed out.
@@ -140,7 +141,9 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
     a.push(ro ? "--ro-bind" : "--bind", m, m);
   }
   // Fenced items elsewhere (development folders): read-only where they are.
-  for (const d of [...fenced].sort()) if (fs.kind(d) !== null) a.push("--ro-bind", d, d);
+  // (A fenced name that is itself a link is a loop or a chain past the walk's bound, held under its own name: bwrap can't bind a
+  // link it can't resolve (ELOOP), and a bind of one that does resolve would be its target's; it is held by its folder, below.)
+  for (const d of [...fenced].sort()) if (fs.kind(d) !== null && fs.link?.(d) !== true) a.push("--ro-bind", d, d);
   // Read-denied items outside the home, hidden (an empty tmpfs, or /dev/null for a file).
   for (const r of [...policy.denyRead].sort()) {
     if (inside(r, mossHome)) continue;
@@ -181,7 +184,7 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
     const ro: [string | null | undefined] = [c?.ownBot];
     // Every bot's scratch folder and every bot's memory there when the run starts, read-write (the owner's ruling and
     // its amendment).
-    const scratchAll = open !== null ? listed(open.scratch).map((x) => `${open.scratch}/${x}`) : [];
+    const scratchAll = open !== null ? listed(open.scratch).filter((x) => x !== "_").map((x) => `${open.scratch}/${x}`) : [];
     const memoryAll = open !== null ? listed(open.bots).map((x) => `${open.bots}/${x}/memory`) : [];
     const rw = [...new Set([c?.ownOutputs, c?.ownScratch, c?.ownRoutines, c?.ownPluginData, c?.ownMemory, ...(c?.ownPlugins ?? []), ...scratchAll, ...memoryAll])];
     const dirs = new Set(["bots", "outputs", "scratch", "routines", "plugin-data"].map((t) => `${mossHome}/${t}`));
@@ -246,7 +249,9 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
     if (fs.kind(template) === "dir") a.push("--ro-bind", template, template);
     a.push("--remount-ro", mossHome);
   }
-  // The closed doors: the user's session bus and systemd (systemd-run --user), and the system bus.
+  // The closed doors: the user's session bus and systemd (systemd-run --user), and the system bus. They stay hidden
+  // even for a run that may read saved logins: its bus is the engine's credential broker, reached over the sandbox's
+  // own loopback through the bus relay, never a socket here (docs/linux-credential-broker.md).
   if (policy.closedDoors.length > 0) {
     const run = `/run/user/${input.uid}`;
     if (fs.kind(run) === "dir") a.push("--tmpfs", run);
@@ -261,6 +266,6 @@ export function bwrapPlan(input: BwrapInput): { args: string[]; held: HeldFolder
  *  file holds the folder, and offer a subfolder or asking the user). Null when nothing in `stderr` looks like it. */
 export function heldFolderNote(stderr: string, held: readonly HeldFolder[]): string | null {
   if (held.length === 0 || !/Read-only file system|EROFS/.test(stderr)) return null;
-  const lines = held.map((h) => `moss: ${h.folder} takes no new names under the fence, because ${h.because} is fenced and isn't there yet; write in a subfolder of it, or ask the user`);
+  const lines = held.map((h) => `moss: ${h.folder} takes no new names under the fence, because ${h.because} ${h.link === true ? "is a link to a fenced place and is held under its own name" : "is fenced and isn't there yet"}; write in a subfolder of it, or ask the user`);
   return `${lines.join("\n")}\n`;
 }

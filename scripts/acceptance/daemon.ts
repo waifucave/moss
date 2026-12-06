@@ -8,6 +8,7 @@
 //   - its links run on an in-memory wire with a stand-in for public time (below), where a packaged daemon has its link
 //     sidecar and SNTP.
 // Never run it by hand: run.ts starts it on a temp home with a throwaway keychain file.
+import { slowFileDelay } from "../../packages/core/src/computers/node";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { startDaemon, stopWithin } from "../../packages/core/src/daemon";
@@ -38,11 +39,37 @@ const appPeer = (peer: PeerFacts): boolean => peer.pid !== null && (peer.pid ===
 // (a fractional SNTP offset once kept every card from the app, and only the packaged run showed it). Nothing leaves the
 // machine: an in-memory wire with no other device on it, no account or handshake, no directories' driver or network
 // watch, and a public time source that answers a fractional offset, as SNTP's is, without asking any server.
-const links = {
-  wire: (k: { publicKey: Uint8Array }) => new MemoryNetwork().endpoint(k.publicKey),
-  handshake: null, account: null, driver: false as const, watch: () => () => {},
-  publicTime: { sample: async () => ({ offsetMs: 37.5 + Math.random(), rttMs: 1.25 }) },
-};
+// The `computers` unit (lane XC, across computers) alone sets MOSS_ACCEPTANCE_LINK_BIN: this daemon's links run on the
+// real link sidecar (the built `moss-link`) bound to loopback, with no relay and no lookup, so two acceptance daemons
+// pair and call each other over the real link and nothing leaves the machine. Read here only: the product's own
+// startup reads no such variable.
+const linkBin = process.env.MOSS_ACCEPTANCE_LINK_BIN;
+// The two-Mac check (scripts/xc/two-mac-check.ts) alone sets MOSS_ACCEPTANCE_LINK_HOST: its two engines are on two Macs, so
+// each link binds this Mac's Tailscale address. Loopback or one Tailscale address only (two-mac-limits.ts), never every
+// interface; anything else and this daemon doesn't start.
+const linkHost = process.env.MOSS_ACCEPTANCE_LINK_HOST ?? "127.0.0.1";
+if (linkHost !== "127.0.0.1") {
+  const { linkBindProblem } = await import("../xc/two-mac-limits");
+  const problem = linkBindProblem(linkHost);
+  if (problem !== undefined) {
+    console.error(`acceptance daemon: refusing MOSS_ACCEPTANCE_LINK_HOST: ${problem}`);
+    process.exit(2);
+  }
+}
+const publicTime = { sample: async () => ({ offsetMs: 37.5 + Math.random(), rttMs: 1.25 }) };
+const links = linkBin !== undefined && linkBin !== ""
+  ? {
+    // A port the run picked (MOSS_ACCEPTANCE_LINK_PORT), so an engine the run starts again on the same home comes back on
+    // the same loopback address: with no relay and no lookup, a peer reaches it only where it was. Otherwise any port.
+    binary: linkBin, sidecar: { relay: "disabled" as const, n0Lookup: false, bind: `${linkHost}:${/^\d{1,5}$/.test(process.env.MOSS_ACCEPTANCE_LINK_PORT ?? "") ? process.env.MOSS_ACCEPTANCE_LINK_PORT : "0"}` },
+    // Two daemons on one machine: each its own computer name (Alpha, Beta), never the machine's one for both.
+    self: { name: process.env.MOSS_ACCEPTANCE_COMPUTER_NAME || "Alpha", kind: "desktop" as const, os: process.platform === "darwin" ? "macos" as const : "linux" as const },
+    handshake: null, account: null, driver: false as const, watch: () => () => {}, publicTime,
+  }
+  : {
+    wire: (k: { publicKey: Uint8Array }) => new MemoryNetwork().endpoint(k.publicKey),
+    handshake: null, account: null, driver: false as const, watch: () => () => {}, publicTime,
+  };
 // Usage-inert (packages/core/src/usage/wiring.ts): it never reads or runs the user's own Codex, Claude Code, Antigravity or
 // OpenCode, nor the plan beat, temp home or not.
 // A wait before the plugin registry opens (the cold-start step widens the window the app can connect into).
@@ -82,8 +109,45 @@ const launchProgram = async (program: "moss" | "code"): Promise<void> => {
   mkdirSync(launchDir, { recursive: true });
   writeFileSync(join(launchDir, `open-${program}`), String(Date.now()));
 };
-const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
+// The two-Mac check's peer (scripts/xc/peer.ts) alone sets MOSS_ACCEPTANCE_SECRETS_DIR: this engine's named secrets
+// go to plain files in a folder inside its temp MOSS home (startDaemon's `secrets` seam, auth/secret-store.ts
+// FileSecretStore), so no keychain is made or opened on the person's second Mac, and no `security` command runs there.
+// Anywhere but inside MOSS_HOME, and this daemon doesn't start.
+const secretsDir = process.env.MOSS_ACCEPTANCE_SECRETS_DIR;
+if (secretsDir !== undefined && (!secretsDir.startsWith(`${process.env.MOSS_HOME}/`) || secretsDir.split("/").includes(".."))) {
+  console.error("acceptance daemon: refusing MOSS_ACCEPTANCE_SECRETS_DIR outside MOSS_HOME");
+  process.exit(2);
+}
+// Both of the engine's stores go to files there: its named secrets (`secrets`) and its contract store (`contractSecrets`,
+// which holds the device key; with only `secrets` given a daemon keeps that one in memory, so a restart would be a new
+// device and the peer wouldn't know it again). Plain files, readable by this user only, in a temp home removed after the run.
+const fileSecrets = secretsDir === undefined ? {} : await (async () => {
+  const { FileSecretStore } = await import("../../packages/core/src/auth/secret-store");
+  const { MossSecretStore, KeychainValues } = await import("../../packages/core/src/secrets/moss-secret-store");
+  const { readFileSync: read, writeFileSync: write, rmSync: rm, existsSync: exists } = await import("node:fs");
+  const vaultDir = join(secretsDir, "contract");
+  mkdirSync(vaultDir, { recursive: true, mode: 0o700 });
+  const at = (name: string) => join(vaultDir, Buffer.from(name).toString("hex"));
+  const vault = {
+    get: async (n: string) => (exists(at(n)) ? read(at(n), "utf8") : null),
+    set: async (n: string, v: string) => { write(at(n), v, { mode: 0o600 }); },
+    delete: async (n: string) => { const had = exists(at(n)); rm(at(n), { force: true }); return had; },
+  };
+  return {
+    secrets: new FileSecretStore(secretsDir),
+    contractSecrets: new MossSecretStore({ home: process.env.MOSS_HOME!, values: new KeychainValues(vault), status: { backend: "memory", plaintext: true, state: "unlocked" } }),
+  };
+})();
+const daemon = await startDaemon({ appPeer, launchProgram, openInStartMs: scaled(60_000), heartbeatTimeoutMs: scaled(15_000), parts: { userHome, ...(process.env.MOSS_TEST_TREE_SLOW_FILE ? { node: { treeAnswerDelay: () => slowFileDelay() } } : {}) }, links, usage: USAGE_INERT, pluginFetch, requestRestart, ...fileSecrets, ...(Number.isFinite(opening) && opening > 0 ? { pluginsOpenDelayMs: opening } : {}), ...(Number.isFinite(answering) && answering > 0 ? { pluginsOpenAnswerDelayMs: answering } : {}) });
 console.error(`acceptance daemon: listening on ${daemon.socketPath}`);
+// The `computers` unit pairs two daemons through the product's own path: the four words reach only the user's terminal
+// (the CLI role, the harness token), so this daemon puts its harness token beside app.token for the run, as a test
+// build does (run-files.ts `writeHarnessTokenFile`); only under that unit's switch.
+if (linkBin !== undefined && linkBin !== "") {
+  const { writeHarnessTokenFile } = await import("../../packages/core/src/platform/pair/run-files");
+  const { bunRunner } = await import("../../packages/core/src/platform/login/live");
+  await writeHarnessTokenFile(join(process.env.MOSS_HOME!, "run"), daemon.tokens.harness, { os: process.platform === "darwin" ? "darwin" : "linux", run: bunRunner });
+}
 // A CI runner (run.ts sets MOSS_ACCEPT_DIAGNOSE): a tick every 500 ms; one that comes more than a second late says this daemon's loop was
 // held up (or the machine was), with the time, which the daemon's own lines do not carry. See stall-watch.ts.
 if (process.env.MOSS_ACCEPT_DIAGNOSE === "1") {

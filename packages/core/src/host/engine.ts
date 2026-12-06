@@ -10,11 +10,14 @@ import type { MossProfile } from "../profile";
 import { hostDoor, type HostDoor } from "./door";
 import { EngineHostSupervisor } from "./supervisor";
 import { EngineTabFrames } from "./tab-frames";
-import { engineHostWorld, hostLockHolder, launchApp } from "./world";
+import { engineHostWorld, hostLockHolder, launchApp, recordedHostPid } from "./world";
 import { hostOwnsScreen } from "./mounts";
+import { hostImageCheck } from "./host-image";
 import { botSource } from "../bots/source";
 
 export interface HostSupervisionInput {
+  /** The engine came after a restart that left the app open (`DaemonPairSide.appKept`): a host may have outlived it. */
+  readonly appKept?: boolean;
   readonly home: string;
   readonly os: DaemonPlatform;
   readonly profile: MossProfile;
@@ -42,6 +45,8 @@ export interface HostSupervisionInput {
   screenChanged?(owns: boolean): void;
   /** Whether a window of the product is focused and visible now (the router's `front()`). */
   windowFront?(): boolean;
+  /** An engine notice for the person (`EngineNoticeStore.add`). */
+  notice?(n: { kind: string; text: string }): void;
   log?(line: string): void;
 }
 
@@ -63,6 +68,12 @@ export function midWorkOf(busy: readonly string[]): MidWork {
   return { turns: count(["turns", "bot-turns"]), agents: count(["agents", "workflows"]), routines: count(["routines"]) };
 }
 
+/** The one sentence the person reads when the engine could not confirm its own background program: what is off, what is still there, what to try. */
+export function hostUnconfirmedNotice(why: string): string {
+  const cause = why.includes("no installed host") ? "it cannot find where MOSS is installed (the install record is missing)" : "it cannot read which program connected";
+  return `MOSS couldn't confirm its own background program on this computer (${cause}), so background features (the menu-bar or tray icon, the pill and the island) are off. The app's windows work as usual. Opening MOSS Code or MOSS again writes the record, or reinstalling it fixes it.`;
+}
+
 export function startHostSupervision(input: HostSupervisionInput): HostSupervision {
   const log = input.log ?? ((line: string) => console.error(line));
   let supervisor: EngineHostSupervisor | undefined;
@@ -70,6 +81,7 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
   const world = engineHostWorld({
     home: input.home, os: input.os, profile: input.profile, release: input.release, run: input.run, dist: input.dist, testBuild: input.testBuild, env: input.env,
     stopHost: (reason) => door?.stopHost(reason) ?? false,
+    ...(input.appKept === true ? { appKept: true } : {}),
     ...(input.source !== undefined ? { source: input.source } : {}),
     // A start that failed counts once, while the start is still the supervisor's (a host that already said ready is heard by
     // its connection's close instead).
@@ -89,6 +101,10 @@ export function startHostSupervision(input: HostSupervisionInput): HostSupervisi
     surfacesAt: (w) => input.surfacesAt?.(w),
     windowFront: () => input.windowFront?.() ?? false,
     lockPid: () => hostLockHolder(input.home, input.os),
+    hostImage: hostImageCheck({ home: input.home, os: input.os, dist: input.dist, env: input.env, log }),
+    hostUnconfirmed: (why) => input.notice?.({ kind: "host-unconfirmed", text: hostUnconfirmedNotice(why) }),
+    heldHostPid: () => (input.os === "darwin" ? hostLockHolder(input.home, input.os) : recordedHostPid(input.home)),
+    endHost: (pid) => { process.kill(pid); },
     midWork: () => midWorkOf(input.busy()),
     tab: (id) => input.tabs().find((t) => t.id === id),
     // The views follow lane BT's switch: MOSS Code shows the bots until they are served as records.

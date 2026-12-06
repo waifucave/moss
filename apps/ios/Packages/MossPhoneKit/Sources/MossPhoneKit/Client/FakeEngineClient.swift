@@ -1,5 +1,7 @@
 import Foundation
 
+// Debug only: a Release build carries no fake and no sample data (see Roots.swift `Fake`).
+#if DEBUG
 /// The engine client the screens run on until lane PC's core exists: in memory, serving `SampleData`, and
 /// deterministic. It sleeps never; a turn it starts is finished by `finishTurn` (the apps call it after a short
 /// delay, tests call it directly).
@@ -23,8 +25,21 @@ public actor FakeEngineClient: EngineClient {
         case cardStates
         /// Paired; sending a message fails.
         case sendFails
+        /// Paired; the provider-consent card waits (its provider is in `host` only).
+        case providerConsent
+        /// Paired; a card with nine files and a long reason waits: both cut, its buttons wait until both are opened.
+        case manyPaths
+        /// Paired; a card with 38 paths (one cut list) at the foot of Alpha's conversation.
+        case longCardChat
+        /// Paired; a card taller than the screen at the foot of Alpha's conversation.
+        case tallCardChat
         /// This phone has already made the day's 5 bots: the next `createBot` is refused.
         case botLimit
+        /// Paired; Alpha asks a question with four options, and a few seconds after it is first read a question with two
+        /// takes its place (the switch a person may be tapping through).
+        case questionSwitch
+        /// Paired; two plugin OKs wait: three checkboxes (one unticked), and twelve (cut at eight).
+        case pluginOK
     }
 
     public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
@@ -90,6 +105,23 @@ public actor FakeEngineClient: EngineClient {
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             botsMadeToday = Self.botsPerDay
         case .sendFails: paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .providerConsent:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.providerConsentCard]
+        case .manyPaths:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.manyPathsCard]
+        case .longCardChat:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.longListCard]
+        case .tallCardChat:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.tallCard]
+        case .questionSwitch:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+        case .pluginOK:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.pluginOKCard, SampleData.manyChildrenCard]
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
     }
@@ -252,8 +284,20 @@ public actor FakeEngineClient: EngineClient {
         return bot
     }
     public func runCommand(session: String, command: String) async throws { try await maybeFail(); commandsRun.append(command) }
+    /// The switch scenario's second question has taken the first one's place.
+    private var switched = false
+    private var switchArmed = false
     public func pendingQuestion(session: String) async throws -> AskQuestion? {
         try await maybeFail()
+        if scenario == .questionSwitch, session == SampleData.bots[0].mainSession {
+            if !switchArmed {
+                switchArmed = true
+                // Long enough for a slow runner to launch, show it and tap an option first (a test waits for the switch).
+                Task { try? await Task.sleep(for: .seconds(15)); await self.switchQuestion(session) }
+            }
+            let q = switched ? SampleData.switchedQuestion : SampleData.fourOptionQuestion
+            return answeredQuestions.contains(q.callId) ? nil : q
+        }
         guard let q = SampleData.questions[session], !answeredQuestions.contains(q.callId) else { return nil }
         return q
     }
@@ -261,6 +305,22 @@ public actor FakeEngineClient: EngineClient {
         try await maybeFail()
         answeredQuestions.insert(question.callId)
         questionsAnswered.append((session, answers))
+    }
+    /// The second question takes the first one's place, and the stream says so.
+    public func switchQuestion(_ session: String) {
+        switched = true
+        emit(.questionChanged(subject: session))
+    }
+    public private(set) var questionsSkipped: [String] = []
+    public func skipQuestion(session: String, question: AskQuestion) async throws {
+        try await maybeFail()
+        answeredQuestions.insert(question.callId)
+        questionsSkipped.append(question.callId)
+    }
+    /// The question is closed on another device (answered or skipped there): it leaves, and the event says so.
+    public func closeQuestionElsewhere(session: String, callId: String) {
+        answeredQuestions.insert(callId)
+        emit(.questionChanged(subject: session))
     }
 
     public func stop(session: String) async throws {
@@ -295,9 +355,14 @@ public actor FakeEngineClient: EngineClient {
         for c in cardList { delivered[c.id] = c }
         return cardList
     }
-    public func answer(card: Card, option: CardOption) async throws {
+    /// The checkboxes each answer carried, by card id.
+    public private(set) var answeredChildren: [String: [String]] = [:]
+    public func answer(card: Card, option: CardOption, children: [String]) async throws {
         try await maybeFail()
         guard delivered[card.id] == card, card.options.contains(option) else { throw Failure("that is not a card this client delivered") }
+        // Only the card's own checkboxes, as the engine checks.
+        guard children.allSatisfy({ id in (card.children ?? []).contains { $0.id == id } }) else { throw Failure("a checkbox the card doesn't have") }
+        answeredChildren[card.id] = children
         if answeredElsewhereIDs.contains(card.id) { cardList.removeAll { $0.id == card.id }; throw CardAnswerError.answeredElsewhere }
         if card.expiresAt <= clock() { throw CardAnswerError.expired }
         guard cardList.contains(where: { $0.id == card.id }) else { throw CardAnswerError.answeredElsewhere }
@@ -380,3 +445,4 @@ public actor FakeEngineClient: EngineClient {
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
 }
+#endif

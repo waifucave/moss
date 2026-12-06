@@ -15,6 +15,7 @@ import type { Caller } from "@waifucave/moss-protocol";
 import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
 import { isContractError } from "../../contracts/common";
 import type { ToolUi } from "../../computers/mcp";
+import type { HereJudge } from "../../tree/here-judge";
 
 /** A core tool in lane K's neutral shape (`agents/tools.ts`, `bots/tools.ts`). */
 export interface CoreToolDef {
@@ -74,12 +75,22 @@ export interface BotMcpServer {
 
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
 export interface McpRunner {
-  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
+  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
 }
 
 function text(t: string, isError: boolean): { content: unknown[]; isError: boolean } {
   return { content: [{ type: "text", text: t }], isError };
 }
+
+/** How long the agent runtime waits on one call of these servers (an SDK server's `timeout`; with none it gives up after
+ *  2 minutes and the bot is told the call failed, whatever the call was waiting for): the longest a timer holds (about
+ *  24.8 days), so the runtime never gives up on a call first. A call can wait for a person (RequestAccess's card, which
+ *  on a person's own turn waits for their answer) and, on Windows, for the sandbox before its command (an account being
+ *  reset, the profile grant), then for the command's own limit (`BASH_MAX_TIMEOUT_MS`); each of those waits has its own
+ *  end (the answer, the person's stop, which withdraws the card and aborts the call, its own bound), and a plugin tool's
+ *  call has the plugin host's (`PLUGIN_CALL_MAX_TIMEOUT_MS`). The bot then gets that tool's own result, never the
+ *  runtime's "timed out" while the card stays open or the command runs on. */
+export const SERVER_CALL_LIMIT_MS = 2_147_483_647;
 
 /** The core tools as one in-process server, each under its plain name. */
 export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServerConfigWithInstance {
@@ -101,14 +112,18 @@ export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServ
       }
     },
   };
-  return { type: "sdk", name: CORE_TOOLS_SERVER, instance, toolNames };
+  return { type: "sdk", name: CORE_TOOLS_SERVER, instance, toolNames, timeout: SERVER_CALL_LIMIT_MS };
 }
 
-/** The call id and abort of the call the runtime is making now, which the driver's tool hook records (the runtime's
- *  `tool_use_id`), so a routed call carries the id its approval and its files are keyed by. */
-export interface CallIds {
-  /** The id of the call to `mcp__<server>__<tool>` that is starting, taken once. */
-  take(server: string, tool: string): string | undefined;
+/** The key the agent runtime (0.0.93) puts the call's own id under in a tool call's `_meta`: the `tool_use_id` its
+ *  PreToolUse hook saw, so a routed call carries the id its approval and its files are keyed by, whatever order a
+ *  round's calls (whose hooks now start together) reach the server in. */
+export const TOOL_USE_ID_META = "clover/toolUseId";
+
+/** The call's id from `extra._meta`, or undefined when the runtime gave none. */
+export function toolUseIdOf(extra: { _meta?: Record<string, unknown> } | undefined): string | undefined {
+  const id = extra?._meta?.[TOOL_USE_ID_META];
+  return typeof id === "string" && id !== "" ? id : undefined;
 }
 
 /** A plugin's MCP server as an in-process server whose calls lane J's router runs. */
@@ -118,9 +133,10 @@ export function routedMcpServer(o: {
   session: string;
   as: Caller;
   epoch?: () => number | undefined;
-  callIds?: CallIds;
   /** Called once a routed call answers, with the computer that ran it. */
   onRan?(call: { server: string; tool: string; computer: string }): void;
+  /** This computer's judgement for where the call saves files here (lane XC's C, the driver's). */
+  here?(command: string, signal?: AbortSignal): HereJudge | undefined;
   /** Where a result's `structuredContent` waits, by call id, for the projector's `tool_result.display`
    *  (`ToolDisplays`, which keeps only a success's valid display). The runtime, and so the model, gets the content
    *  alone, as before. */
@@ -140,11 +156,14 @@ export function routedMcpServer(o: {
     })),
     async callTool(name, args, extra) {
       if (!names.has(name)) return text(`unknown tool: ${name}`, true);
-      const callId = o.callIds?.take(server.server, name) ?? `mcp-${crypto.randomUUID()}`;
+      // The runtime's own id for this very call (`_meta`, agent SDK 0.0.93): never inferred from arrival order.
+      const callId = toolUseIdOf(extra) ?? `mcp-${crypto.randomUUID()}`;
       const epoch = o.epoch?.();
       try {
+        const here = o.here?.(`mcp__${server.server}__${name}`, extra?.signal);
         const { result, computer } = await o.runner.run(server.server, name, args, {
           session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
+          ...(here === undefined ? {} : { here }),
         });
         o.onRan?.({ server: server.server, tool: name, computer });
         // A call cancelled while it ran shows nothing: its result never reaches the conversation as a success.
@@ -164,5 +183,5 @@ export function routedMcpServer(o: {
       }
     },
   };
-  return { type: "sdk", name: server.server, instance };
+  return { type: "sdk", name: server.server, instance, timeout: SERVER_CALL_LIMIT_MS };
 }

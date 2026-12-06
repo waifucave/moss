@@ -3,15 +3,17 @@
 // `cp` in Bash; levels per computer; the terminal panel's PTYs; MCP tools with `computer`, `saveTo` and Mirror.
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import { isContractError } from "../../src/contracts/common";
 import { computersApiRoutes } from "../../src/computers/api";
 import { placementFields, type McpResult, type McpServerPlacement } from "../../src/computers/mcp";
+import { ensurePeerFolder, writePeerFile } from "../../src/bots/peer-files";
 import type { PeerReviewer } from "../../src/tree/judge";
-import { OUTPUT_BYTES_PER_SECOND, outputPacer, PASTE_NOT_CONFIRMED, type TerminalOutput } from "../../src/tree/terminals";
+import { OUTPUT_BYTES_PER_SECOND, outputPacer, PASTE_NOT_CONFIRMED, PASTE_WITHDRAWN, type TerminalOutput } from "../../src/tree/terminals";
 import { answersFor, makePhone, type Phone } from "./answer-support";
 import { Cluster, until, type ClusterOptions } from "./cluster-support";
+import { JUDGED } from "./here-support";
 
 const BOT = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
 const rejection = async (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e);
@@ -160,7 +162,7 @@ describe("the direct path: copies, and mv and cp in Bash (item 89)", () => {
     mkdirSync(join(studio.home, "proj"));
     writeFileSync(join(studio.home, "proj", "a.txt"), "a");
     mkdirSync(join(laptop.home, "inbox"));
-    const ctx = { session: "s_alpha", sessionKind: "bot" as const, callId: "c1", cwd: "home/Studio" };
+    const ctx = { session: "s_alpha", sessionKind: "bot" as const, callId: "c1", cwd: "home/Studio", here: JUDGED };
     const cp = await studio.node.tools.run("Bash", { command: "cp -r proj home/Laptop1/inbox" }, ctx);
     expect(cp).toMatchObject({ isError: false, output: "" });
     expect(readFileSync(join(laptop.home, "inbox", "proj", "a.txt"), "utf8")).toBe("a");
@@ -253,11 +255,11 @@ describe("the terminal panel (R4)", () => {
     const out = new Map<string, string>();
     studio.node.terminals.onOutput((o: TerminalOutput) => out.set(o.terminalId, (out.get(o.terminalId) ?? "") + o.data));
     const here = await studio.node.terminals.open({ computer: "Studio", cols: 80, rows: 24 });
-    await studio.node.terminals.write(here.terminalId, "echo here-$((40+2))\r");
+    await studio.node.terminals.write(here.terminalId, "echo here-$((40+2))\r", { as: { kind: "user", client: "app" } as const });
     await until(() => (out.get(here.terminalId) ?? "").includes("here-42"), 5000, "the local shell's output");
     mkdirSync(join(laptop.home, "proj"));
     const there = await studio.node.terminals.open({ computer: "Laptop1", cwd: "home/Laptop1/proj", cols: 80, rows: 24, session: "s_alpha" });
-    await studio.node.terminals.write(there.terminalId, "pwd\r");
+    await studio.node.terminals.write(there.terminalId, "pwd\r", { as: { kind: "user", client: "app" } as const });
     await until(() => (out.get(there.terminalId) ?? "").includes(join(laptop.home, "proj")), 5000, "Laptop1's shell's output");
     expect(phone.shown).toEqual([]);
     // Another session on Studio can't write to it: the holder keys it to the device and the session.
@@ -358,14 +360,78 @@ describe("the terminal panel (R4)", () => {
     const t = await studio.node.terminals.open({ computer: "Studio", cols: 80, rows: 24 });
     await until(() => seen.includes("\u001b[?2004h"), 3000, "the program to ask for bracketed paste");
     // A no is never silent: the write is refused with the reason.
-    const refused = await studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true }).catch((e: Error) => e);
+    const refused = await studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: { kind: "user", client: "app" } as const }).catch((e: Error) => e);
     expect((refused as Error).message).toBe(PASTE_NOT_CONFIRMED);
     expect(asked).toEqual(["one\ntwo\n"]);
     await Bun.sleep(100);
     expect(seen.includes("one")).toBe(false);
     ok = true;
-    await studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true });
+    await studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: { kind: "user", client: "app" } as const });
     await until(() => seen.includes("200~"), 3000, "the bracketed paste to echo");
+    await studio.node.terminals.close(t.terminalId);
+  });
+});
+
+describe("a paste's card on the computer that holds the terminal comes down with the paste", () => {
+  const APP = { kind: "user", client: "app" } as const;
+  /** Laptop1 holds the terminal; its card waits for an answer the test gives (or never), and records its signal. */
+  async function pasteSetup() {
+    const cards: { signal?: AbortSignal; answer: (yes: boolean) => void }[] = [];
+    const cat = (name: string) => (name !== "Laptop1" ? undefined : {
+      launch: () => ({ cmd: ["/bin/sh", "-c", "exec cat"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin", TERM: "xterm" } }),
+      confirmPaste: (_text: string, _id: string, signal?: AbortSignal) => new Promise<boolean>((r) => { cards.push({ ...(signal ? { signal } : {}), answer: r }); }),
+    });
+    const { studio, laptop } = await two({ levels: { Laptop1: "automatic", Studio: "automatic" }, extra: { terminals: cat } });
+    let seen = "";
+    studio.node.terminals.onOutput((o) => { seen += o.data; });
+    const t = await studio.node.terminals.open({ computer: "Laptop1", cols: 80, rows: 24 });
+    return { studio, laptop, cards, t, seen: () => seen };
+  }
+  const posixPty = posix && typeof Bun.Terminal === "function";
+
+  test("the terminal closed: the card is withdrawn, and a late yes pastes nothing", async () => {
+    if (!posixPty) return;
+    const { studio, cards, t, seen } = await pasteSetup();
+    const pasted = studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: APP }).catch((e: Error) => e);
+    await until(() => cards.length === 1, 3000, "the card on Laptop1");
+    expect(cards[0]!.signal?.aborted).toBe(false);
+    await studio.node.terminals.close(t.terminalId);
+    await until(() => cards[0]!.signal?.aborted === true, 3000, "the card to be withdrawn");
+    cards[0]!.answer(true);
+    expect(((await pasted) as Error).message).toBe(PASTE_WITHDRAWN);
+    await Bun.sleep(100);
+    expect(seen().includes("two")).toBe(false);
+  });
+
+  test("the link to the calling computer lost: the card is withdrawn, a late yes pastes nothing", async () => {
+    if (!posixPty) return;
+    const { studio, laptop, cards, t } = await pasteSetup();
+    const pasted = studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: APP }).catch((e: Error) => e);
+    await until(() => cards.length === 1, 3000, "the card on Laptop1");
+    cluster!.net.partition(studio.device, laptop.device);
+    await until(() => cards[0]!.signal?.aborted === true, 5000, "the card to be withdrawn");
+    cards[0]!.answer(true);
+    expect(await pasted).toBeInstanceOf(Error);
+  });
+
+  test("the caller cancels: the card is withdrawn there; an uncancelled paste still waits for its answer", async () => {
+    if (!posixPty) return;
+    const { studio, cards, t, seen } = await pasteSetup();
+    const cancel = new AbortController();
+    const pasted = studio.node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: APP, signal: cancel.signal }).catch((e: Error) => e);
+    await until(() => cards.length === 1, 3000, "the card on Laptop1");
+    cancel.abort();
+    await until(() => cards[0]!.signal?.aborted === true, 3000, "the card to be withdrawn");
+    cards[0]!.answer(true);
+    expect(((await pasted) as Error).message).toBe(PASTE_WITHDRAWN);
+    // Another paste, not cancelled: its own card, which the answer lets through.
+    const second = studio.node.terminals.write(t.terminalId, "three\nfour\n", { paste: true, as: APP });
+    await until(() => cards.length === 2, 3000, "the second card");
+    expect(cards[1]!.signal?.aborted).toBe(false);
+    cards[1]!.answer(true);
+    await second;
+    await until(() => seen().includes("four"), 3000, "the second paste to echo");
+    expect(seen().includes("two")).toBe(false);
     await studio.node.terminals.close(t.terminalId);
   });
 });
@@ -374,6 +440,41 @@ describe("MCP tools across computers", () => {
   const blender: McpServerPlacement = { name: "blender", kind: "local", computers: ["Studio", "Laptop1"] };
   const figma: McpServerPlacement = { name: "figma", kind: "remote", computers: [] };
   const PNG = Buffer.from("not really a png").toString("base64");
+
+  test("the other computer's bot is handed a path it can read: a file result is saved by the holder's engine in the caller's own folder, and the caller's Read through the tree returns it", async () => {
+    const TEXT = "a text result";
+    const servers = new Map([["blender", blender]]);
+    const { studio, laptop } = await two({
+      levels: { Laptop1: "automatic" },
+      extra: {
+        mcp: (name) => ({
+          placement: (s) => servers.get(s),
+          fields: (s) => placementFields(servers.get(s)!, [{ name: "x", inputSchema: { type: "object" } }]).fields,
+          call: async () => ({ content: [{ type: "text", text: "done" }, { type: "image", data: PNG, mimeType: "image/png" }, { type: "resource", resource: { uri: "file:///a.txt", mimeType: "text/plain", text: TEXT } }] }) as McpResult,
+          scratch: () => { throw new Error("a peer's files never land in a session's scratch"); },
+          // The real writer, as the daemon wires it (BotService.peerFilesFor), over this computer's MOSS home.
+          peerFiles: (device: string) => {
+            const real = ensurePeerFolder(cluster.get(name).mossHome, device);
+            return { folder: `home/${name}/.moss/peer-files/${basename(real)}`, write: (n: string, f: { base64: boolean; data: string }) => writePeerFile(real, n, f) };
+          },
+        }),
+      },
+    });
+    const ctx = { session: "s_alpha", as: BOT as Caller, callId: "call_1", here: JUDGED };
+    const r = await studio.node.mcp!.run("blender", "Render", { scene: "a", computer: "Laptop1" }, ctx);
+    const said = r.result.content.map((c) => (c as { text?: string }).text ?? "");
+    const pathOf = (line: string) => line.replace(/^Saved an? (image|file) to /, "");
+    expect(said[0]).toBe("done");
+    const picture = pathOf(said[1]!);
+    const text = pathOf(said[2]!);
+    expect(picture).toMatch(/^home\/Laptop1\/\.moss\/peer-files\/peer-[0-9a-f]{24}\/call_1-0\.png$/);
+    // The caller's bot reads them back through the tree: a picture as bytes, a text file as text.
+    expect(await studio.node.tree.read(picture, { as: BOT, here: JUDGED, encoding: "base64" })).toEqual({ encoding: "base64", data: PNG });
+    expect(await studio.node.tree.read(text, { as: BOT, here: JUDGED })).toEqual({ encoding: "utf8", text: TEXT });
+    // And nothing else of Laptop1's MOSS home: its own settings folder, or the folder above this one.
+    expect(await code(studio.node.tree.list("home/Laptop1/.moss/peer-files", { as: BOT, here: JUDGED }))).toBe("fenced");
+    expect(existsSync(join(laptop.mossHome, "scratch"))).toBe(false);
+  });
 
   test("a local server on two computers gets a required computer field; a remote one an optional saveTo", () => {
     const tools = [{ name: "Render", inputSchema: { type: "object" as const, properties: { scene: { type: "string" } }, required: ["scene"] } }];
@@ -399,6 +500,8 @@ describe("MCP tools across computers", () => {
     const servers = new Map([["blender", blender], ["figma", figma], ["sketch", figma]]);
     // `sketch`'s tool has a saveTo of its own, so the router's folder field is mossSaveTo for it.
     const ownSaveTo = [{ name: "x", inputSchema: { type: "object" as const, properties: { saveTo: { type: "string" } } } }];
+    // What the engine saved for another computer's call (its own folder, written by the engine, not through the holder).
+    const peerSaved = new Map<string, string>();
     const { studio, laptop } = await two({
       levels: { Laptop1: "automatic" },
       extra: {
@@ -407,16 +510,17 @@ describe("MCP tools across computers", () => {
           fields: (s) => placementFields(servers.get(s)!, s === "sketch" ? ownSaveTo : [{ name: "x", inputSchema: { type: "object" } }]).fields,
           call: host(name),
           scratch: () => `home/${name}/scratch`,
+          peerFiles: () => ({ folder: `home/${name}/scratch`, write: (n: string, f: { base64: boolean; data: string }) => { peerSaved.set(`${name}/${n}`, f.data); } }),
         }),
       },
     });
-    const ctx = { session: "s_alpha", as: BOT as Caller, callId: "call_1" };
+    const ctx = { session: "s_alpha", as: BOT as Caller, callId: "call_1", here: JUDGED };
     const r = await studio.node.mcp!.run("blender", "Render", { scene: "a", computer: "Laptop1" }, ctx);
     expect(r.computer).toBe("Laptop1");
     expect(calls).toEqual(['Laptop1 blender.Render {"scene":"a"} as peer']);
     expect(r.result.content[0]).toEqual({ type: "text", text: "done on Laptop1" });
     expect(r.result.content[1]).toEqual({ type: "text", text: "Saved an image to home/Laptop1/scratch/call_1-0.png" });
-    expect(readFileSync(join(laptop.home, "scratch", "call_1-0.png"), "base64")).toBe(PNG);
+    expect(peerSaved.get("Laptop1/call_1-0.png")).toBe(PNG);
     // The field is required, and checked against the live list.
     expect(await code(studio.node.mcp!.run("blender", "Render", { scene: "a" }, ctx))).toBe("invalid");
     expect(await code(studio.node.mcp!.run("blender", "Render", { scene: "a", computer: "Desktop9" }, ctx))).toBe("invalid");

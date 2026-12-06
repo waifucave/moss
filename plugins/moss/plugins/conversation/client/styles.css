@@ -384,7 +384,6 @@
   text-decoration: none;
 }
 
-.cl-conv-md a:hover,
 .cl-conv-md__host {
   unicode-bidi: isolate;
   direction: ltr;
@@ -393,6 +392,7 @@
   overflow-wrap: anywhere;
 }
 
+.cl-conv-md a:hover,
 .cl-conv-md__link:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -1093,6 +1093,25 @@ button.cl-conv-diff:hover {
   color: var(--moss-color-accent-contrast);
   font-weight: 600;
   cursor: pointer;
+}
+
+.cl-conv-question__skip {
+  padding: 7px 12px;
+  border: none;
+  border-radius: var(--moss-radius-round);
+  background: transparent;
+  color: var(--moss-color-text-muted);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.cl-conv-question__skip:hover:not(:disabled) {
+  color: var(--moss-color-text);
+}
+
+.cl-conv-question__skip:disabled {
+  cursor: default;
+  color: var(--moss-color-text-muted);
 }
 
 .cl-conv-question__send:disabled {

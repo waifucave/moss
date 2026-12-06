@@ -1,5 +1,7 @@
 import Foundation
 
+// Debug only: a Release build carries no fake and no sample data (see Roots.swift `Fake`).
+#if DEBUG
 /// Sample data shaped like the engine's payloads (`packages/protocol/generated/moss/fixtures`). Not real people, bots or paths.
 public enum SampleData {
     /// A fixed "now" (2026-11-24 10:00 UTC) so pictures and tests never depend on the clock.
@@ -80,12 +82,27 @@ public enum SampleData {
     ]
 
     /// Questions waiting in a conversation, by session id.
+    /// The switch scenario's two questions: four options, then two (a choice of the 4th must never survive the switch).
+    public static let fourOptionQuestion = AskQuestion(callId: "ask_four", header: "Release", text: "Which day should the release go out?",
+                                                       options: [.init(label: "Monday"), .init(label: "Tuesday"), .init(label: "Wednesday"), .init(label: "Thursday")])
+    public static let switchedQuestion = AskQuestion(callId: "ask_two", header: "Notes", text: "Should the notes be public?",
+                                                     options: [.init(label: "Yes"), .init(label: "No")])
     public static let questions: [String: AskQuestion] = [
+        // A tall question with a long preview: the options and Submit stay on screen (the reviewer's rule for computer text).
+        "c5": AskQuestion(callId: "ask_3", header: "Header", text: (1...10).map { "Line \($0) of a question that runs on and on, as a computer may send it." }.joined(separator: "\n"),
+                          options: [.init(label: "Keep the old header", detail: "Nothing changes", preview: (1...40).map { "- old line \($0)\n+ new line \($0)" }.joined(separator: "\n")),
+                                    .init(label: "Use the new header")]),
         "c4": AskQuestion(callId: "ask_1", header: "Tag colour", text: "Which colour should the new tag have?",
                           options: [.init(label: "Green", detail: "Matches the success states"), .init(label: "Amber", detail: "Stands out on the white page"), .init(label: "Grey", detail: "Quiet, like the other tags")]),
         "s_luna": AskQuestion(callId: "ask_2", header: "Receipts", text: "Which folder should I keep this week's receipts in?",
                               options: [.init(label: "Receipts 2026"), .init(label: "Taxes"), .init(label: "A new folder")]),
+        // A call of two questions, answered together: Submit waits until both have an answer.
+        "s_juniper": SampleData.twoQuestions,
     ]
+    public static let twoQuestions = AskQuestion(callId: "ask_pair", questions: [
+        .init(header: "Trip", text: "Which day should I book the train for?", options: [.init(label: "Friday"), .init(label: "Saturday")]),
+        .init(header: "Seat", text: "Which seats do you want?", options: [.init(label: "Window"), .init(label: "Aisle"), .init(label: "Table")], multiSelect: true),
+    ])
 
     public static func sessionMessages(for id: String) -> [ChatMessage] {
         switch id {
@@ -109,6 +126,64 @@ public enum SampleData {
             return [ChatMessage(id: "\(id)-1", role: .agent, text: "Ready when you are.", at: ago(5000))]
         }
     }
+
+    /// The provider-consent card (core/src/bots/provider-consent.ts): the provider whose stored key is used is in `host` only.
+    /// A plugin OK with three checkboxes, one of them unticked by the engine: Allow covers the ticked ones.
+    public static let pluginOKCard = Card(id: "card_plug0001", kind: "change", computer: computerName, bot: "alpha", origin: "bot",
+             issuedAt: ago(40), expiresAt: now + 560_000, hash: String(repeating: "d", count: 64),
+             fields: ["title": .text("Turn on the Office plugin?"), "what": .text("Alpha asks for the Office plugin and what comes with it.")],
+             options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")],
+             children: [Card.Child(id: "office", label: "Office", checked: true),
+                        Card.Child(id: "office-sheets", label: "Office: spreadsheets", checked: true),
+                        Card.Child(id: "office-mail", label: "Office: sends mail", checked: false)])
+    /// A plugin OK with twelve checkboxes: cut at eight, opened and read to its end before Allow.
+    public static let manyChildrenCard = Card(id: "card_plug0002", kind: "change", computer: computerName, bot: "alpha", origin: "bot",
+             issuedAt: ago(30), expiresAt: now + 570_000, hash: String(repeating: "e", count: 64),
+             fields: ["title": .text("Turn on the Studio pack?")],
+             options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")],
+             children: (1...12).map { Card.Child(id: "studio-\($0)", label: $0 == 12 ? "Studio: reads your mail" : "Studio part \($0)", checked: true) })
+
+    public static let providerConsentCard = Card(id: "card_prov0001", kind: "change", computer: computerName, bot: "alpha", origin: "bot",
+             issuedAt: ago(60), expiresAt: now + 540_000, hash: String(repeating: "c", count: 64),
+             fields: [
+                "title": .text("Use your stored key for Alpha?"),
+                "what": .text("This bot's plugin, not you, chose a model whose provider uses your stored key. A yes lets this bot use that provider with your key, and no other bot or provider."),
+                "reason": .text("You can choose the model yourself in the bot's settings instead: then nothing asks."),
+                "source": .code("alpha", language: nil),
+                "host": .code("fireworks", language: nil),
+                "command": .code("fireworks/kimi-k3", language: nil),
+             ],
+             options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
+
+    /// A card that lists nine files, the ninth one that matters: the list is cut at eight and its buttons wait until it is opened.
+    public static let manyPathsCard = Card(id: "card_paths0009", kind: "tool", computer: computerName, bot: "alpha", origin: "bot",
+             issuedAt: ago(30), expiresAt: now + 570_000, hash: String(repeating: "d", count: 64),
+             fields: [
+                "title": .text("Change nine files?"),
+                "what": .text("Alpha wants to write to these files."),
+                "paths": .list(["notes/a.md", "notes/b.md", "notes/c.md", "notes/d.md", "notes/e.md", "notes/f.md", "notes/g.md", "notes/h.md", "~/.ssh/authorized_keys"]),
+                "reason": .text(String(repeating: "Tidying the notes folder so every file has a heading. ", count: 14)),
+                "source": .code("alpha", language: nil),
+                "computer": .text(computerName),
+             ],
+             options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
+
+    /// At the foot of Alpha's conversation: eight paths shown, thirty more cut, `~/.ssh/authorized_keys` the fifteenth.
+    public static let longListCard = Card(id: "card_long0038", kind: "tool", computer: computerName, bot: "alpha", origin: "bot",
+             issuedAt: ago(20), expiresAt: now + 580_000, hash: String(repeating: "7", count: 64),
+             fields: ["title": .text("Change these files?"), "what": .text("Alpha wants to write to them."),
+                      "paths": .list((1...38).map { $0 == 15 ? "~/.ssh/authorized_keys" : "notes/file-\($0).md" })],
+             options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
+    /// At the foot of Alpha's conversation, taller than the screen: it opens at its bottom, its heading out of sight.
+    public static let tallCard = Card(id: "card_tall0002", kind: "tool", computer: computerName, bot: "alpha", origin: "bot",
+             issuedAt: ago(20), expiresAt: now + 580_000, hash: String(repeating: "8", count: 64),
+             fields: ["title": .text("Run this command?"), "what": .text("Alpha wants to tidy the notes."),
+                      "command": .code((1...6).map { "step \($0) --all notes/" }.joined(separator: "\n"), language: "sh"),
+                      "detail": .rows((1...8).map { .init(label: "Step \($0)", value: "notes/part-\($0)") }),
+                      "paths": .list((1...8).map { "notes/part-\($0).md" }),
+                      "reason": .text(String(repeating: "Every part gets a heading and a date. ", count: 14)),
+                      "host": .code("example.org", language: nil)],
+             options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
 
     public static let cards: [Card] = [
         Card(id: "card_0a1b2c3d", kind: "tool", computer: computerName, session: "s_alpha", bot: "alpha", origin: "routine",
@@ -180,3 +255,4 @@ public enum SampleData {
         byBackend: [.init(backend: "claude-code", model: "claude-sonnet", effort: "medium"), .init(backend: "codex", model: "gpt-5-codex", effort: "high")],
         roots: ["home/Studio/moss", "home/Studio/website", "home/Studio/tools"])
 }
+#endif

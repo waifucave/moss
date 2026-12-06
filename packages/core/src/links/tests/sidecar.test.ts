@@ -476,6 +476,72 @@ async function pairBoth(a: DeviceLinks, b: DeviceLinks): Promise<void> {
   await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
 }
 
+// A silent path (timings.ts): the other sidecar is STOPPED (SIGSTOP on the process this test spawned, by its pid), so it
+// answers nothing and closes nothing, as a dropped forward or a sleeping computer would. QUIC alone must notice in
+// about the transport's idle timeout, not iroh's own 15 s path idle, and a short stall must not cost the link.
+// POSIX only: Windows has no SIGSTOP; the engine-level test (link-liveness.test.ts) covers the transport there.
+describe.skipIf(!built || process.platform === "win32")("a silent sidecar (the transport's keepalive and idle timeout)", () => {
+  async function twoLinks(transportOpts: Record<string, unknown>) {
+    const procs = new Map<string, SidecarProcess>();
+    const where = new Map<string, DeviceLinks>();
+    const directory = { target: (id: string) => { const p = where.get(id); return p ? { key: p.key.publicKey, direct: p.localAddresses().direct } : undefined; } };
+    const start = async (name: string) => {
+      const l = await startDeviceLinks({
+        home: mkdtempSync(join(tmpdir(), "moss-h-sidecar-silent-")), store: new MemorySecretStore(), clock, self: { name }, directory,
+        sidecar: { binary: BIN, relay: "disabled", bind: "127.0.0.1:0", n0Lookup: false, spawn: (argv) => { const p = spawnSidecar(argv); procs.set(name, p); return p; } },
+        transport: { redialBackoffMs: [0, 200, 500, 1000], ...transportOpts },
+      });
+      where.set(l.key.id, l);
+      stops.push(() => l.close());
+      return l;
+    };
+    const a = await start("Studio");
+    const b = await start("Laptop");
+    await pairBoth(a, b);
+    b.transport.handle("who", () => "laptop");
+    const link = await a.transport.connect(b.key.id);
+    expect(await link.request<string>("who", null)).toBe("laptop");
+    const pidB = procs.get("Laptop")!.pid!;
+    // Whatever happens, the stopped process must run again before the run's cleanup closes it.
+    stops.push(() => { try { process.kill(pidB, "SIGCONT"); } catch { /* gone */ } });
+    return { link, stop: () => process.kill(pidB, "SIGSTOP"), cont: () => process.kill(pidB, "SIGCONT") };
+  }
+
+  test("a silent path reads as offline in about the idle timeout, not iroh's 15 s", async () => {
+    const { link, stop } = await twoLinks({});
+    stop();
+    const t0 = Date.now();
+    await waitFor(() => !link.view().up, 20_000);
+    const took = Date.now() - t0;
+    expect(took).toBeGreaterThan(6_000);
+    expect(took).toBeLessThan(15_000); // 10 s, plus the check's half interval... plus a loaded runner
+  }, 40_000);
+
+  test("a peer stalled for 3 s keeps its link, and answers after", async () => {
+    const { link, stop, cont } = await twoLinks({});
+    stop();
+    await new Promise((r) => setTimeout(r, 3_000));
+    cont();
+    await new Promise((r) => setTimeout(r, 2_000));
+    expect(link.view().up).toBe(true);
+    expect(await link.request<string>("who", null)).toBe("laptop");
+  }, 40_000);
+
+  test("the link comes back by itself once the peer runs again after a real drop", async () => {
+    const { link, stop, cont } = await twoLinks({});
+    stop();
+    await waitFor(() => !link.view().up, 20_000);
+    const t0 = Date.now();
+    cont();
+    await waitFor(() => link.view().up, 25_000);
+    const took = Date.now() - t0;
+    // The number is the point (timings.ts quotes it); the bound is generous so a loaded runner does not flake.
+    console.log(`link liveness: back up ${took} ms after the peer ran again`);
+    expect(took).toBeLessThan(25_000);
+    expect(await link.request<string>("who", null)).toBe("laptop");
+  }, 60_000);
+});
+
 /** A sidecar process in memory: it answers `init` with `ready` (or an error) and records the core's control messages. */
 class FakeSidecar implements SidecarProcess {
   readonly ops: Record<string, unknown>[] = [];

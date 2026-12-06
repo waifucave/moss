@@ -13,6 +13,8 @@ import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import { isInsideFolded, secretReadPlaces, type SandboxPolicy } from "../contracts/fence";
+import { canonicalPath } from "../fence/canonical";
+import { pathWithin } from "../fence/fold";
 import { ContractError } from "../contracts/common";
 
 /** The policy an agent's sandbox starts from. A bot's own Bash may work in its own memory (the controller's ruling: B's
@@ -46,13 +48,22 @@ export function withSecretsDenied(policy: SandboxPolicy, userHome: string | unde
 }
 
 /** A path as it really is: its real path, or for one that doesn't exist yet its nearest existing folder's, with the rest
- *  appended. */
+ *  appended. On Windows (lane WS8, the reviewer's 8.3 finding) as the fence resolves it (`canonicalPath`: links and
+ *  junctions followed in order, then the disk's own spelling, so an 8.3 short name such as `C:\Users\LONGNA~1` comes
+ *  back long): the JS `realpathSync` follows links but keeps a short name as written, and a short name of a denied
+ *  folder then matched no deny. Past `canonicalPath`'s link limit (a loop, or a chain built to tire the walk) the path is
+ *  `TOO_MANY_LINKS`, a device path every deny decision refuses (`windowsPathRefused`), never judged half-walked. */
 export function realPathOf(path: string, cwd: string): string {
   let p = isAbsolute(path) ? path : resolve(cwd, path);
+  const win = process.platform === "win32";
+  if (win) {
+    try { return withoutDosDevicePrefix(canonicalPath(p)); } catch { return TOO_MANY_LINKS; }
+  }
+  const real = (q: string) => realpathSync(q);
   const rest: string[] = [];
   for (;;) {
     try {
-      return resolve(realpathSync(p), ...rest.reverse());
+      return resolve(real(p), ...rest.reverse());
     } catch {
       const up = dirname(p);
       if (up === p) return resolve(path);
@@ -64,21 +75,84 @@ export function realPathOf(path: string, cwd: string): string {
 
 /** How a path, as written or as it really is, reaches the MOSS home: inside it, holding it (a search from there would
  *  walk into it), or not at all. */
-export function homeReach(home: string, path: string, cwd: string, os?: Os): "inside" | "holds" | undefined {
-  let realHome = home;
-  try {
-    realHome = realpathSync(home);
-  } catch {
-    realHome = home;
-  }
+export function homeReach(home: string, path: string, cwd: string, os?: Os, granted: readonly string[] = [cwd]): "inside" | "holds" | undefined {
+  // The home as it really is too (a short name or a link to it given as the home).
+  const realHome = realPathOf(home, cwd);
+  // The granted roots as written and as they resolve (a mapped drive's `Z:\proj` is `\\server\share\proj`), only
+  // when a share is asked about.
+  const roots = () => grantedForms(granted, cwd);
+  if (windowsPathRefused(path.trim(), roots, os)) return "inside"; // as written, before any resolving
   let holds = false;
   for (const p of new Set([isAbsolute(path) ? path : resolve(cwd, path), realPathOf(path, cwd)])) {
+    // A path no comparison can place (a device path, a share: `windowsPathRefused`), as written or as it resolves (a
+    // link to a share): it reaches every deny. Refused.
+    if (windowsPathRefused(p, roots, os)) return "inside";
     for (const h of new Set([home, realHome])) {
-      if (isInsideFolded(p, h, os)) return "inside";
-      if (isInsideFolded(h, p, os)) holds = true;
+      if (reachesInside(p, h, os)) return "inside";
+      if (reachesInside(h, p, os)) holds = true;
     }
   }
   return holds ? "holds" : undefined;
+}
+
+/** `\\?\C:\x` as `C:\x`, `\\?\UNC\s\x` as `\\s\x`: what `realpathSync.native` may give back on Windows. */
+function withoutDosDevicePrefix(p: string): string {
+  return p.replace(/^\\\\\?\\UNC\\/i, "\\\\").replace(/^\\\\\?\\(?=[A-Za-z]:)/, "");
+}
+
+/** What `realPathOf` gives for a path past the link limit on Windows: a device path, which every deny decision refuses. */
+export const TOO_MANY_LINKS = "\\\\?\\GLOBALROOT\\moss-too-many-links";
+
+/** Whether `path` names a network share on Windows, in any spelling: `\\server\share\…`, `//server/share`, mixed
+ *  separators, `\\?\UNC\…`, `\\.\UNC\…`. */
+export function uncPath(path: string, os?: Os): boolean {
+  if ((os ?? (process.platform === "win32" ? "windows" : "macos")) !== "windows") return false;
+  const t = path.trim();
+  if (!/^[\\/]{2}/.test(t)) return false;
+  const dev = /^[\\/]{2}[?.][\\/](.*)$/.exec(t);
+  return dev === null ? true : /^UNC[\\/]/i.test(dev[1]!);
+}
+
+/** What a bot is told of a path on a network drive (a mapped letter or a share), by its file tools and by RequestAccess
+ *  alike: neither reaches one (a bot's granted roots are never a share, and the sandbox account has no mapped drives). */
+export const NETWORK_DRIVE_SAID = "is on a network drive; a bot can't use network drives yet.";
+
+/** Whether a file tool's deny decision on Windows refuses `path` outright (lane WS8, the reviewer's findings): a device
+ *  path no comparison can place (`opaqueWindowsPath`), and a share (`uncPath`) unless it lies inside a root the caller
+ *  was granted that is itself a share, by the one comparison (`pathWithin`). A share can be this very computer
+ *  (`\\localhost\C$\…`, `\\127.0.0.1\…`, `\\<its name>\<a share of the user's home>`), which Windows opens as
+ *  `\\?\UNC\…`, never `C:\…`, so no deny on `C:\Users\…` would match it; this computer's names are never listed,
+ *  every share is refused. False everywhere but Windows. */
+export function windowsPathRefused(path: string, granted: readonly string[] | (() => readonly string[]), os?: Os): boolean {
+  if (opaqueWindowsPath(path, os)) return true;
+  if (!uncPath(path, os)) return false;
+  const roots = typeof granted === "function" ? granted() : granted;
+  return !roots.some((g) => uncPath(g, os) && pathWithin(path, g, "windows"));
+}
+
+/** Granted roots as written and as each resolves (`realPathOf`; lane WS9, the reviewer's should-fix): a project on a
+ *  mapped drive (`Z:\proj`, `Z:` a share) is opened as `\\server\share\proj\…`, so its file tools' paths resolve to
+ *  the share while the root was granted by its letter; judged against the root's resolved form too, they are inside it. */
+export function grantedForms(granted: readonly string[], cwd: string, real: (path: string, cwd: string) => string = realPathOf): string[] {
+  return [...new Set([...granted, ...granted.map((g) => real(g, cwd))])];
+}
+
+/** Whether `path` is in the Win32 device namespace in a form other than a drive (`\\?\C:\`) or a share
+ *  (`\\?\UNC\`): a volume GUID path (`\\?\Volume{…}\`), `\\?\GLOBALROOT\…`, a pipe or a raw device. No path
+ *  comparison can say which folder it names (the same volume as `C:\` has a GUID spelling too), so a deny decision
+ *  refuses it (lane WS8, the reviewer's open point). Windows only. */
+export function opaqueWindowsPath(path: string, os?: Os): boolean {
+  if ((os ?? (process.platform === "win32" ? "windows" : "macos")) !== "windows") return false;
+  const m = /^[\\/]{2}[?.][\\/](.*)$/.exec(path.trim());
+  return m !== null && !/^([A-Za-z]:([\\/]|$)|UNC[\\/])/i.test(m[1]!);
+}
+
+/** Whether `path` is `root` or under it, for a deny: on Windows by the fence's one comparison (`pathWithin`: a device
+ *  prefix, both separators, `..`, trailing dots and streams, case); on macOS and Linux as before (`isInsideFolded`, which
+ *  folds on Linux too: a fold there only denies more, and `pathWithin` keeps Linux's names exact). */
+export function reachesInside(path: string, root: string, os?: Os): boolean {
+  const o = os ?? (process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux");
+  return o === "windows" ? pathWithin(path, root, "windows") : isInsideFolded(path, root, os);
 }
 
 /** Deny rules for the file tools: a read-denied folder for every file tool, a write-denied one for the editing ones. */

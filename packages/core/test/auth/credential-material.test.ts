@@ -235,7 +235,43 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // 0.0.83 → 0.0.84 (the runtime starts on Windows): `git diff v0.0.83 v0.0.84 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.84 → 0.0.85 (a host tool named like a built-in is offered as the host wrote it; the catalog refresh): `git diff v0.0.84
     // v0.0.85 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
-    expect(pkg.version).toBe("0.0.85");
+    // 0.0.85 → 0.0.86 (host tools under a built-in's name lose its approvals; the thinking control per row): `git diff v0.0.85
+    // v0.0.86 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.86 → 0.0.87 (a host's PreToolUse hook may answer a call itself): `git diff v0.0.86 v0.0.87 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.87 → 0.0.88 (Windows file rules: a path outside a rule's folder, network and device paths): `git diff v0.0.87 v0.0.88 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.88 → 0.0.89 (Linux: the held-names walk has one budget per command and fails closed): `git diff v0.0.88 v0.0.89 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.89 → 0.0.90 (Linux: the held-names patterns gathered once, the walk's order and shares): `git diff v0.0.89
+    // v0.0.90 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.90 → 0.0.91 (the `./sandbox` entry; Linux: swaps moved aside by identity, the opt-in sweep, never delete): `git diff
+    // v0.0.90 v0.0.91 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.91 → 0.0.92 (Linux: an inner root kept writable, the not-writable line on every command, mounts re-applied):
+    // `git diff v0.0.91 v0.0.92 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.92 → 0.0.93 (a round's hooks start together, the call id in MCP _meta, Read's not-text refusal): `git diff
+    // v0.0.92 v0.0.93 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.93 → 0.0.95 (allowRead enforced; whose inline sandbox; Linux binds by descriptor; source reads honour the host's
+    // allows): `git diff v0.0.93 v0.0.95 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.95 → 0.0.97 (path-recheck leaves out an allow with any writable ancestor; macOS nests allows by depth):
+    // `git diff v0.0.95 v0.0.97 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.97 → 0.0.98 (the launcher stages, sandboxFor, walkStops where a mount is): `git diff v0.0.97 v0.0.98 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.98 → 0.0.99 (sandboxFor across an embedded Worker, unixSocketRoots on macOS): `git diff v0.0.98 v0.0.99 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.99 → 0.0.101 (an answer merged with the person's denies; other names of a file; rewind's write check):
+    // `git diff v0.0.99 v0.0.101 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.101 → 0.0.102 (allowWriteWithin; ruleSandboxPathsFor): `git diff v0.0.99 v0.0.102 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.102 → 0.0.103 (deny patterns through links; read walks; served write roots): `git diff v0.0.102 v0.0.103 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.103 → 0.0.104 (Windows `//` rules; Linux write roots bound as probed; networkNamespace): `git diff v0.0.103 v0.0.104 --
+    // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.105 → 0.0.106 (Linux: a write root not there yet is made, or left out and named on the result): `git diff v0.0.105
+    // v0.0.106 -- packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
+    // 0.0.106 → 0.0.107 (Linux: folders made for protection kept at a command's end; writeRootsReadOnly; shallowest-first binds): the
+    // keychain store file is unchanged in that release; the mirror stands.
+    expect(pkg.version).toBe("0.0.107");
   });
 
 

@@ -65,12 +65,20 @@ export class FakeClock implements Clock {
       }
       if (!due) break;
       this.#timers.delete(due.id);
-      this.#now += due.at - this.#mono;
-      this.#mono = due.at;
+      // A timer already overdue (the clock was `stall`ed past it) fires at the time it is, not earlier.
+      const to = Math.max(this.#mono, due.at);
+      this.#now += to - this.#mono;
+      this.#mono = to;
       due.fn();
     }
     this.#now += end - this.#mono;
     this.#mono = end;
+  }
+
+  /** Time passes with nothing firing, as when the process was stalled: the timers that fell due wait for the next `advance`. */
+  stall(ms: number): void {
+    this.#mono += Math.max(0, ms);
+    this.#now += Math.max(0, ms);
   }
 
   /** A sync moved the shared time. The monotonic clock and every timer stay as they were. */

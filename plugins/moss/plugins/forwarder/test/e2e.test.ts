@@ -122,6 +122,8 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
     harness = await startHarness(JSON.stringify({ keys: [{ ...publicJwk, kid: "e2e", alg: "ES256", use: "sig" }] }));
   }, 120_000);
 
+  // `harness.stop()` ends the harness's stdin and waits for wrangler to shut down on its own, for up to 10 s before it kills it (see `stop`). Bun's default hook bound is 5 s, which a loaded
+  // three-core runner can pass while the Worker's runtime closes: the hook is bounded to cover that wait and the kill after it, not to wait longer than the harness does.
   afterAll(async () => {
     await harness?.stop();
     // wrangler leaves an empty .wrangler/tmp behind; remove what this run made, only if it is empty.
@@ -134,7 +136,7 @@ describe.skipIf(!ready || !node)("end to end against wrangler's local runtime", 
         }
       }
     }
-  });
+  }, 30_000);
 
   test("a webhook posted to the Worker reaches the computer's socket, opened, and is deleted once taken", async () => {
     const { client, deliveries } = computer("e2e-account-1", "laptop", memoryKeys());

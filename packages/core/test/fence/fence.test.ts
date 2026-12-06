@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { setEntryRecords } from "../../src/mount/entry-records";
 import { linkSync, mkdirSync, readFileSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, posix } from "node:path";
@@ -20,6 +21,8 @@ import { diskName, foldName, foldPath, nonAsciiAlias } from "../../src/fence/fol
 // The kinds enforced ahead of the contract (the per-user Git on Windows, the transcript store) stay off for the
 // suite's harness, and are tested below.
 const diskRoot = realpathSync(mkdtempSync(join(tmpdir(), "fence-conformance-")));
+// A daemon an earlier test file started in this process may still have its scratch records set: these rows draw as an engine without them.
+beforeEach(() => setEntryRecords(undefined));
 afterEach(() => { for (const name of ["d", "l"] as const) { try { rmSync(join(diskRoot, name), { recursive: true, force: true }); } catch { /* gone */ } } });
 let diskN = 0;
 const canonicalForSuite = (p: string) => {
@@ -61,6 +64,25 @@ describe("the headless browser's folder, for every runner kind (L's review)", ()
           expect([c, op, f.check(op).allowed]).toEqual([c, op, false]);
         }
         expect([c, path, policyAllows(policy, "write", path, "macos"), policyAllows(policy, "unlink", path, "macos")]).toEqual([c, path, false, false]);
+      }
+    }
+  });
+});
+
+describe("what the engine put away and its record (fence/quarantine-log.ts)", () => {
+  test("a bot's command, session tool or peer can't read <home>/quarantine-log.jsonl or list or read <home>/quarantine/, before either exists or after", () => {
+    const fence = new MossFence({ os: "macos", home: "/Users/me", mossHome: "/Users/me/.moss", temp: "/tmp", canonical: (p) => p });
+    const callers: Caller[] = [
+      { kind: "session", sessionId: "b1", sessionKind: "bot", bot: "luna" },
+      { kind: "session", sessionId: "t1", sessionKind: "side-thread", bot: "luna" },
+      { kind: "session", sessionId: "a1", sessionKind: "agent", bot: "luna" },
+      { kind: "session", sessionId: "c1", sessionKind: "coding" },
+      { kind: "peer", device: "laptop000000000000" },
+    ];
+    for (const c of callers) {
+      const f = fence.forCaller(c);
+      for (const path of ["/Users/me/.moss/quarantine-log.jsonl", "/Users/me/.moss/quarantine", "/Users/me/.moss/quarantine/2026-12-01T10-00-00-000Z/.bashrc"]) {
+        for (const op of [{ op: "read", path }, { op: "write", path }, { op: "delete", path }] as const) expect([c, op, f.check(op).allowed]).toEqual([c, op, false]);
       }
     }
   });

@@ -8,8 +8,10 @@
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { bridge, shortTime } from "../bridge";
+import { OpenSourceCard } from "./OpenSourceCard";
 import { Face } from "../faces/Face";
 import { EYES, makeBot, PALETTE, SHAPES, TEMPERS, type Eyes, type Shape, type Temper } from "@waifucave/moss-plugin-sdk/ui/faces";
+import { SandboxPanel } from "../setup/SandboxPanel";
 import type { BotEdit, BotFace, BotRecordRow, BotRow, BotSetting, MemoryFileRow, ModelRow, PairingRow, RelayRow, SettingsView } from "../../shared/view";
 import type { Level } from "@waifucave/moss-protocol";
 import { qrEncode, qrPath } from "@waifucave/moss-plugin-sdk/qr";
@@ -105,6 +107,7 @@ function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | unde
             <span className="chip chip--on">Signed in</span>
           </div>
         ) : <p className="muted">Not signed in. Signing in links your computers and phone.</p>}
+        {s !== undefined && s.account !== "waiting" && s.account.signedIn ? <DeleteAccount /> : null}
       </Card>
       {props.onSetupGuide !== undefined ? (
         <Card title="Setup guide" id="setup" note="Add a model provider and pick your default model, step by step.">
@@ -137,6 +140,7 @@ function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | unde
       {/* Drawn once the cards above it are in: a list read before the keys (a few hundred rows) would be pushed down under
           the person's pointer as they press Bring back (row 107's miss). */}
       {s === undefined ? <Pending /> : <Archived />}
+      {s === undefined ? null : <EraseEverything />}
       <Card title="Devices" id="devices">
         {s === undefined ? <Pending /> : s.devices === "waiting" ? <Waiting what="devices" /> : s.devices.length === 0 ? <p className="muted">Only this computer.</p> : (
           <ul className="kv">
@@ -155,6 +159,8 @@ function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | unde
       <Card title="Relay" id="relay" note="When two of your devices can't connect directly (strict routers, a mobile network), a relay carries their traffic. Everything stays end-to-end encrypted: a relay sees which of your devices are online, never what they say.">
         <RelayChoice />
       </Card>
+      <SandboxCard />
+      <OpenSourceCard />
     </>
   );
 }
@@ -246,6 +252,18 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
 
 /** Which relay the links use (spec §8.3): n0's public relays (the default), a server of the person's own, or none. Saved by the
  *  engine at once. A relay plugin that is installed is listed and not offered: the links take none yet. */
+/** Windows only: where the sandbox for bots' commands stands, with its button (set up, set up again, repair). Nothing is drawn elsewhere. */
+function SandboxCard() {
+  const [shown, setShown] = useState(false);
+  return (
+    <div hidden={!shown}>
+      <Card title="Bash for bots" id="sandbox" note="Bots run their commands inside a protected area of this computer.">
+        <SandboxPanel onRow={(r) => setShown(r.supported)} />
+      </Card>
+    </div>
+  );
+}
+
 export function RelayChoice() {
   const [saved, setSaved] = useState<RelayRow | undefined>(undefined);
   const [mode, setMode] = useState<RelayRow["mode"]>("n0");
@@ -395,6 +413,10 @@ function BotPage(props: { bot: BotRow }) {
       <Card title="Archive" id="archive" note={`Archiving puts ${rec.name} away: nothing is deleted. Its conversation, memory and routines come back with it from Settings.`}>
         <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) setNote("The engine didn't archive the bot."); })}>Archive {rec.name}</button>
       </Card>
+      <Card title="Delete" id="delete" note={`Deleting is for good, on this computer. Your other computers keep their copies until you delete it there too; this computer never takes them back. You confirm on a card that says what goes and what stays.`}>
+        <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the conversation."); })}>Delete the conversation with {rec.name}</button>
+        <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete {rec.name}</button>
+      </Card>
     </div>
   );
 }
@@ -441,6 +463,28 @@ function Memory(props: { bot: string; name: string }) {
   );
 }
 
+/** The account's deletion (the deletion lane): the engine's card names what goes at waifucave and here, and what stays. */
+function DeleteAccount() {
+  const [note, setNote] = useState<string | undefined>(undefined);
+  return (
+    <div className="ma2-delete">
+      <button type="button" className="text-button text-button--danger" data-delete-account onClick={() => void bridge().deleteAccount().then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete your account."); })}>Delete account</button>
+      {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
+    </div>
+  );
+}
+
+/** Erase everything MOSS keeps on this computer (the deletion lane): the engine's card first; on its yes the apps quit. */
+function EraseEverything() {
+  const [note, setNote] = useState<string | undefined>(undefined);
+  return (
+    <Card title="Erase everything" id="erase" note="Deletes every conversation, bot, memory, setting, plugin and log MOSS keeps on this computer, and MOSS's saved keys and logins. The apps, your projects and files bots wrote elsewhere stay. You confirm on a card first; then MOSS quits and erases.">
+      <button type="button" className="text-button text-button--danger" data-erase-everything onClick={() => void bridge().eraseEverything().then((ok) => { if (!ok) setNote("The engine didn't take the ask to erase."); })}>Erase everything</button>
+      {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
+    </Card>
+  );
+}
+
 /** The archived bots, each with Bring back (`bot.restore`: its conversation, memory and routines whole). */
 function Archived() {
   const [bots, setBots] = useState<{ id: string; name: string }[] | "waiting" | undefined>(undefined);
@@ -456,6 +500,7 @@ function Archived() {
             <li key={b.id} data-archived-bot={b.id}>
               <span>{b.name}</span>
               <button type="button" className="text-button" onClick={() => void bridge().restoreBot(b.id).then((ok) => { setNote(ok ? `${b.name} is back.` : "The engine didn't bring the bot back."); load(); })}>Bring back</button>
+              <button type="button" className="text-button text-button--danger" data-delete-archived={b.id} onClick={() => void bridge().deleteBot(b.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete</button>
             </li>
           ))}
         </ul>

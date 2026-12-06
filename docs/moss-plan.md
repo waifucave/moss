@@ -592,6 +592,8 @@ These run in one batch with the owner, at the end:
 11. **The migration from Winter** on the owner's real install: the hand-over release, credentials and settings, with a backup taken first.
 12. **The release:** a signed and notarized dmg, winget, the deb and rpm repositories, and electron-updater moving a pre-release to 1.111.1.
 
+13. **A real Claude Code session with a denying plugin hook:** a MOSS Code session whose agent is Claude Code, in the installed build, with a plugin whose `tool.before` hook denies a command: the command is refused, and the plugin's `turn.end` hook runs (the hook shim, `moss-core hook-shim`; its route in the compiled binary is proven by `build:daemon` and the packages job, but never against a live Claude Code).
+
 Then the owner decides whether to ship.
 
 ## 11. The controller

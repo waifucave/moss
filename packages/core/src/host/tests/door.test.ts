@@ -116,7 +116,19 @@ describe("the host door", () => {
 
   test("quit everything warns when something is mid-work, and acts when asked again", async () => {
     const t = setup();
+    await t.supervisor.boot();
     const h = conn("host");
+    // A host-surface connection the door has not accepted (not ready, or not confirmed) acts on nothing: both forms of the menu are refused.
+    const stranger = conn("host");
+    await expect(t.call(stranger.c, "host.menu", { action: "open-code" })).rejects.toThrow("ready first");
+    await expect(t.call(stranger.c, "host.menu", { action: "quit-everything", confirmed: true })).rejects.toThrow("ready first");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(t.opened).toEqual([]);
+    expect(t.quits()).toBe(0);
+    await t.call(h.c, "host.ready", ready);
+    // And once a host is accepted, another connection of the host surface is still refused, the accepted one's menu works.
+    await expect(t.call(stranger.c, "host.menu", { action: "open-code" })).rejects.toThrow("ready first");
+    expect(t.opened).toEqual([]);
     t.setMidWork({ turns: 1, agents: 0, routines: 0 });
     expect(await t.call(h.c, "host.menu", { action: "quit-everything" })).toEqual({ done: false, working: { turns: 1, agents: 0, routines: 0 } });
     await new Promise((r) => setTimeout(r, 5));

@@ -133,6 +133,9 @@ describe("a plugin's host half on what it was given", () => {
     expect(await call("files.write", [T2, "CUT"])).toEqual({ ok: undefined });
     expect(readFileSync(join(home, "Movies/cut.mp4"), "utf8")).toBe("CUT");
     expect(await call("files.readText", [T2])).toEqual({ ok: "CUT" });
+    // A picked file is held to the same rule as a tree path: text, or not_text (readBytes for the rest).
+    expect(await call("files.write", [T2, new Uint8Array([0x43, 0xff, 0x00])])).toEqual({ ok: undefined });
+    expect(await call("files.readText", [T2])).toEqual({ err: "invalid" });
     expect(await call("files.write", [`${T3}/frames/0001.png`, new Uint8Array([1, 2, 3]), { createDirs: true }])).toEqual({ ok: undefined });
     expect(await call("files.list", [`${T3}/frames`])).toMatchObject({ ok: [{ path: `${T3}/frames/0001.png`, type: "file", size: 3 }] });
     // The real path, for ffmpeg.

@@ -1,11 +1,35 @@
 # `moss-core sandbox remove`, twice (the second finds nothing and exits 0), then what is left: every pool account, its
 # profile folder and ProfileList key, its WFP filters, the marker, and the persistent grants. Fails on any leftover.
 . "$PSScriptRoot/lib.ps1"
+$reapLog = Join-Path ([Environment]::GetFolderPath("CommonApplicationData")) "MOSS Sandbox\reap-$Sid.log"
+if (Test-Path -LiteralPath $reapLog) { Write-Output "reap task log (one line per run: startup, first process list, whole):"; Get-Content -LiteralPath $reapLog | Select-Object -Last 400 | ForEach-Object { Write-Output "reap log: $_" } }
 $pool = Get-Pool
 # Long commands of pool accounts (lane WS5, the WS4 reviewer's item 1), started the way the daemon starts them and still
 # running when remove begins: a foreground one, and (lane WS7) a bot's background command, each on its own account.
 # Remove must end both (no process of a pool account outlives remove) and wait out neither; the background command's
 # end comes back to its session as a failed or stopped task, with its log.
+# The step before this one ran commands as pool accounts, and each account's reset (SYSTEM remakes its profile and generation, 20 s to two minutes) runs after
+# its command. The hold engine below is ANOTHER engine using the same accounts: this is the test giving one engine's resets time to end before it does. Quiet
+# means no process of a pool account, the reset task Ready, and no account that is used and not yet remade (its `.used` word equal to its `.gen` word).
+$quietState = Join-Path ([Environment]::GetFolderPath("CommonApplicationData")) "MOSS Sandbox\pool\$Sid"
+function PoolIsQuiet {
+  if (@(Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object { $_.UserName -like "*\moss-sb-*" }).Count -gt 0) { return "a process of a pool account runs" }
+  $st = (Get-ScheduledTask -TaskName "MOSS Sandbox Reset $Sid" -ErrorAction SilentlyContinue).State
+  if ($null -eq $st -or "$st" -ne "Ready") { return "the reset task is $st" }
+  foreach ($m in $pool) {
+    $gen = Join-Path $quietState "$($m.principal).gen"; $used = Join-Path $quietState "$($m.principal).used"
+    $genWord = if (Test-Path -LiteralPath $gen) { "$(Get-Content -Raw -LiteralPath $gen -ErrorAction SilentlyContinue)".Trim() } else { "" }
+    $usedWord = if (Test-Path -LiteralPath $used) { "$(Get-Content -Raw -LiteralPath $used -ErrorAction SilentlyContinue)".Trim() } else { "" }
+    if ($genWord -ne "" -and $genWord -eq $usedWord) { return "$($m.principal) is used and its reset has not remade it" }
+  }
+  return $null
+}
+& schtasks.exe /run /tn "MOSS Sandbox Reset $Sid" | Out-Null
+$qsw = [Diagnostics.Stopwatch]::StartNew()
+$notQuiet = PoolIsQuiet
+while ($null -ne $notQuiet -and $qsw.Elapsed.TotalSeconds -lt 300) { Start-Sleep -Seconds 2; $notQuiet = PoolIsQuiet }
+if ($null -ne $notQuiet) { throw "the pool never got quiet in 300 s after the last command, so a second engine would meet an account still being reset: $notQuiet" }
+Write-Output "the pool is quiet after $([int]$qsw.Elapsed.TotalSeconds) s: every account's reset has run"
 $holdOut = Join-Path $env:RUNNER_TEMP "moss-hold-result.json"
 Remove-Item -LiteralPath $holdOut -Force -ErrorAction SilentlyContinue
 $bunExe = (Get-Command bun).Source
@@ -46,7 +70,8 @@ $rp.WaitForExit()
 if ($null -eq $accountGone -and -not (Get-LocalUser -Name $first -ErrorAction SilentlyContinue)) { $accountGone = $rsw.Elapsed.TotalSeconds }
 $removeSaid = @(Get-Content $rOut, $rErr | Where-Object { $_ -ne "" })
 $removeSaid | Write-Output
-Write-Output ("remove round 1: exit {0} in {1:N1} s; marker gone at {2} s, {3} gone at {4} s" -f $rp.ExitCode, $rsw.Elapsed.TotalSeconds, $markerGone, $first, $accountGone)
+$round1 = $rsw.Elapsed.TotalSeconds
+Write-Output ("remove round 1: exit {0} in {1:N1} s; marker gone at {2} s, {3} gone at {4} s" -f $rp.ExitCode, $round1, $markerGone, $first, $accountGone)
 if ($rp.ExitCode -ne 0) {
   Write-Output "pool account processes now: $((PoolProcs | ForEach-Object { "$($_.ProcessName)#$($_.Id) $($_.UserName)" }) -join '; ')"
   Write-Output "the held command's caller: $(if ($hold.HasExited) { "exited $($hold.ExitCode)" } else { 'still running' }); result file: $(Test-Path -LiteralPath $holdOut)"
@@ -76,8 +101,15 @@ if ($bg.isError) { throw "the background command was not started: $($bg.answer)"
 if (@("failed", "stopped") -notcontains $bg.status) { throw "the background command's end was told as $($bg.status), not failed or stopped" }
 if ("$($bg.log)" -notmatch "started" -or "$($bg.log)" -match "finished") { throw "the background command's log does not show it started and was cut short" }
 if ($bgAfter -gt ($accountGone + 30)) { throw "the background command ended only $bgAfter s after remove started, past its account's removal ($accountGone s)" }
+$r2 = [Diagnostics.Stopwatch]::StartNew()
 $code = Invoke-Limited "remove (round 2)" $Core @("sandbox", "remove") 900
+$r2.Stop()
+Write-Output ("remove round 2: exit {0} in {1:N1} s" -f $code, $r2.Elapsed.TotalSeconds)
 if ($code -ne 0) { throw "remove round 2 exited $code" }
+# Lane WS8 (run 45450396166: round 1 took 744 s and round 2 was still running after 7 minutes): a person uninstalling
+# never waits that long. Round 1 here ends two held commands and races a running reset; round 2 finds nothing.
+if ($round1 -gt 300) { throw ("remove round 1 took {0:N0} s (over 300 s)" -f $round1) }
+if ($r2.Elapsed.TotalSeconds -gt 90) { throw ("remove round 2 took {0:N0} s (over 90 s)" -f $r2.Elapsed.TotalSeconds) }
 if (-not $hold.HasExited) { & taskkill.exe /T /F /PID $hold.Id | Out-Null }
 Remove-Item -LiteralPath (Join-Path $env:USERPROFILE ".moss-hold") -Recurse -Force -ErrorAction SilentlyContinue
 # A rebuild still running after remove must not bring anything back: look again after it would have finished.
@@ -101,3 +133,12 @@ if ($us.persistent_grants.state -ne "none") { $left += "persistent grants: $($us
 if ($us.profile_grant.state -ne "none") { $left += "profile read grant: $($us.profile_grant | ConvertTo-Json -Compress)" }
 if ($left.Count -gt 0) { Write-Output "left after remove:"; $left | ForEach-Object { Write-Output "  $_" }; throw "remove left $($left.Count) thing(s)" }
 Write-Output "remove left nothing: no pool account, profile, ProfileList key, WFP filter, marker, pool state or persistent grant"
+# The COM launch restriction is as it was before setup, byte for byte.
+$comNow = (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Ole" -Name MachineLaunchRestriction -ErrorAction SilentlyContinue).MachineLaunchRestriction
+$comNowText = if ($null -eq $comNow) { "none" } else { [Convert]::ToBase64String($comNow) }
+$comBeforeFile = Join-Path $env:RUNNER_TEMP "moss-com-launch-before.txt"
+if (Test-Path -LiteralPath $comBeforeFile) {
+  $comBeforeText = (Get-Content -Raw -LiteralPath $comBeforeFile).Trim()
+  Write-Output "COM launch restriction after remove equals the one before setup, byte for byte: $($comNowText -eq $comBeforeText)"
+  if ($comNowText -ne $comBeforeText) { throw "sandbox remove did not leave the COM launch restriction as it was before setup" }
+}

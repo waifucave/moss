@@ -16,7 +16,7 @@ longer has. The report is
 | `fuselinux/` | Linux: FUSE through go-fuse (pure Go, no cgo, needs `fusermount3`) |
 | `cgofs/` | Windows: WinFsp's FUSE layer through cgofuse (no cgo: it loads WinFsp's DLL). Also macOS with cgo against macFUSE, which CI uses to drive FSKit through macFUSE's FSKit backend |
 | `nfsloop/`, `cmd/clover-nfs/` | macOS: one computer's home as an NFSv3 export on the loopback address, for the kernel's NFS client |
-| `third_party/go-nfs/` | go-nfs v0.0.4 with patches to five files (see `third_party/README.md`) |
+| `../../../native/mount/macos/third_party/go-nfs/` | go-nfs v0.0.4 with patches to five files (moved there on 12-02, the macOS mount helper's dependency; see its `README.md`) |
 | `cmd/clover-mount/` | the helper: one process mounts the whole tree (or, with `--single`, one computer's home) |
 | `macos/` | macOS: the `clovertree` FSKit module (Swift), its host app, the CI probe and the live-gate script |
 

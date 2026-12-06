@@ -35,11 +35,24 @@ function Answered({ item }: { item: QuestionItem }) {
       <dl className="cl-conv-question__answers">
         {item.questions.map((q, i) => (
           <div key={i} className="cl-conv-question__answer">
-            <dt>{q.question}</dt>
-            <dd>{item.answers?.[q.question] ?? ""}</dd>
+            <dt dir="auto"><bdi>{q.question}</bdi></dt>
+            <dd dir="auto"><bdi>{item.answers?.[q.question] ?? ""}</bdi></dd>
           </div>
         ))}
       </dl>
+    </section>
+  );
+}
+
+/** A question the person skipped: the question, small, and one quiet line. */
+function Skipped({ item }: { item: QuestionItem }) {
+  return (
+    <section className="cl-conv-question" data-kind="question" data-state="skipped">
+      <div className="cl-conv-question__head">
+        <IconQuestion />
+        <span dir="auto"><bdi>{item.questions[0]?.question}</bdi></span>
+      </div>
+      <div className="cl-conv-question__closed">{S.questionSkipped}</div>
     </section>
   );
 }
@@ -55,7 +68,7 @@ function Closed({ item, ctx }: { item: QuestionItem; ctx: MessageContext }) {
     <section className="cl-conv-question" data-kind="question" data-state={item.state}>
       <div className="cl-conv-question__head">
         <IconQuestion />
-        <span>{item.questions[0]?.question}</span>
+        <span dir="auto"><bdi>{item.questions[0]?.question}</bdi></span>
       </div>
       <div className="cl-conv-question__closed">{text}</div>
     </section>
@@ -92,8 +105,8 @@ function QuestionFields({
   return (
     <fieldset className="cl-conv-question__field" disabled={disabled}>
       <legend className="cl-conv-question__legend">
-        {showHeader && question.header && <span className="cl-conv-question__chip">{question.header}</span>}
-        <span className="cl-conv-question__text">{question.question}</span>
+        {showHeader && question.header && <span className="cl-conv-question__chip"><bdi>{question.header}</bdi></span>}
+        <span className="cl-conv-question__text" dir="auto">{question.question}</span>
       </legend>
       <div className="cl-conv-question__body" data-preview={preview !== undefined || undefined}>
         <div className="cl-conv-question__choices">
@@ -106,8 +119,8 @@ function QuestionFields({
                 onChange={() => choose(option.label)}
               />
               <span className="cl-conv-question__option-text">
-                <span className="cl-conv-question__option-label">{option.label}</span>
-                {option.description && <span className="cl-conv-question__option-description">{option.description}</span>}
+                <span className="cl-conv-question__option-label"><bdi>{option.label}</bdi></span>
+                {option.description && <span className="cl-conv-question__option-description"><bdi>{option.description}</bdi></span>}
               </span>
             </label>
           ))}
@@ -132,7 +145,7 @@ function QuestionFields({
         {preview !== undefined && (
           <figure className="cl-conv-question__preview">
             <figcaption>{S.questionPreview}</figcaption>
-            <pre>{preview}</pre>
+            <pre dir="auto">{preview}</pre>
           </figure>
         )}
       </div>
@@ -154,6 +167,7 @@ export function QuestionMessage({
   const [sent, setSent] = useState(false);
   const [failed, setFailed] = useState(false);
   if (item.state === "answered") return <Answered item={item} />;
+  if (item.state === "skipped") return <Skipped item={item} />;
   if (item.state !== "pending") return <Closed item={item} ctx={ctx} />;
 
   const answers = item.questions.map((q, i) => answerOf(q, drafts[i] ?? emptyDraft()));
@@ -163,12 +177,27 @@ export function QuestionMessage({
     if (!canSend) return;
     const keyed: Record<string, string> = {};
     item.questions.forEach((q, i) => {
-      keyed[q.question] = answers[i] ?? "";
+      // The wire keys answers by the question's TEXT (the SDK's contract), so two questions with the same words share one slot:
+      // their answers join in order there, and neither is lost to the other.
+      const a = answers[i] ?? "";
+      keyed[q.question] = keyed[q.question] === undefined ? a : `${keyed[q.question]}; ${a}`;
     });
     setSent(true);
     setFailed(false);
     const result = ctx.actions.onAnswerQuestion?.(item.callId, { answers: keyed });
     // A host that reports delivery gets the card back if the answer didn't go through.
+    if (result && typeof (result as Promise<unknown>).then === "function") {
+      (result as Promise<unknown>).then(undefined, () => {
+        setSent(false);
+        setFailed(true);
+      });
+    }
+  };
+  const skip = () => {
+    if (sent || ctx.actions.onSkipQuestion === undefined) return;
+    setSent(true);
+    setFailed(false);
+    const result = ctx.actions.onSkipQuestion(item.callId);
     if (result && typeof (result as Promise<unknown>).then === "function") {
       (result as Promise<unknown>).then(undefined, () => {
         setSent(false);
@@ -196,6 +225,11 @@ export function QuestionMessage({
       ))}
       <div className="cl-conv-question__footer">
         {minutes !== undefined && <span className="cl-conv-question__deadline">{S.questionGoesOnIn(ctx.botName, minutes)}</span>}
+        {ctx.actions.onSkipQuestion !== undefined && (
+          <button type="button" className="cl-conv-question__skip" data-question-skip disabled={sent} onClick={skip}>
+            {S.questionSkip}
+          </button>
+        )}
         <button type="button" className="cl-conv-question__send" disabled={!canSend} onClick={send}>
           {S.questionSubmit}
         </button>

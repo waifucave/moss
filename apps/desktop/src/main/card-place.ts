@@ -69,6 +69,35 @@ export function pressMayBeTaken(input: { from: PressSource; placed: CardPlacemen
   return pressMatchesPlacement(placed, input.from === "island" ? { kind: "island" } : { kind: "window", program: "code", window: MAIN_WINDOW });
 }
 
+/** Whether the frames of a window count as showing a card's buttons: only those of the place the router put the card (the island's
+ *  surfaces for a card on the island, the window's own frames for one in the window). A button in a place a press is refused
+ *  from shows the card to nobody who can answer it. While the engine has placed none, every window counts. */
+export function windowShowsCard(placed: CardPlacement | undefined, isIslandWindow: boolean): boolean {
+  if (placed === undefined) return true;
+  return placed.kind === "island" || placed.kind === "elsewhere" ? isIslandWindow : !isIslandWindow;
+}
+
+/** A pending card's place went away: where it goes now (the same rule as its first place) and whether the safety net's timer
+ *  runs (no place shows its buttons, this program draws the net, and no card window of the net's is already open). */
+export function replacement(i: { placed: CardPlacement | undefined; front: boolean; drawnInWindow: boolean; buttonsShown: boolean; fallbackHere: boolean; fallbackWindowOpen: boolean }): { place: CardPlace; armFallback: boolean } {
+  return { place: placeFromEngine(i.placed, { front: i.front, drawnInWindow: i.drawnInWindow }), armFallback: !i.buttonsShown && i.fallbackHere && !i.fallbackWindowOpen };
+}
+
+/** What a card's move from one place to another does to the app's own card: nothing when the place did not change (an open one
+ *  stays open, a running timer runs on); to the window's own place, its card at once unless one is already open; to the
+ *  conversation or the island, an open one stands down and the safety net's timer starts over. */
+export function netMove(before: CardPlace | undefined, now: CardPlace, netOpen: boolean): "none" | "show-strip" | "stand-down" {
+  if (before === now) return "none";
+  if (now === "window") return netOpen ? "none" : "show-strip";
+  return netOpen ? "stand-down" : "none";
+}
+
+/** Whether the window a press was made in is still there: a press from one that has closed since is taken for nothing (the card
+ *  was placed again, and its buttons are where it is now). A frame minted for no window has none to ask. */
+export function pressWindowIsOpen(from: number | undefined, isLive: (windowId: number) => boolean): boolean {
+  return from === undefined || isLive(from);
+}
+
 /** What the window shows that a card can belong to, from the shell's state: a bot's tab, or a coding session's or an agent's
  *  (`agent`, its id the session's). Settings over the tab, or any other page, shows none. */
 export function showingOf(state: { tab: { kind: string; id?: string }; dialog?: string } | undefined): Showing | null {
@@ -214,6 +243,21 @@ export async function subscribeThenListCards(client: { request<T>(method: string
   // lane HS (the reviewer's S): the ids the engine still holds, for the caller to drop what it no longer does; none when the
   // list wasn't read (nothing is dropped on a failed read).
   return Array.isArray(cards) ? cards.map((c) => String((c as { id?: unknown } | null)?.id ?? "")).filter((id) => id !== "") : undefined;
+}
+
+/** `subscribeThenListCards`, asked again on a growing wait while the list couldn't be read (an engine just started answers
+ *  `card.list` late, or not at all, for its first seconds) and `live()` says the connection is still the app's: a card
+ *  already waiting is then drawn without a reconnect. Ends with the list's ids, or none once the connection is gone. */
+export async function listCardsUntilRead(
+  client: { request<T>(method: string, params?: unknown): Promise<T> }, waiting: (card: unknown) => void, live: () => boolean,
+  waits: readonly number[] = [2_000, 4_000, 8_000, 15_000, 30_000], sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<string[] | undefined> {
+  for (let attempt = 0; live(); attempt++) {
+    const listed = await subscribeThenListCards(client, waiting);
+    if (listed !== undefined || !live()) return listed;
+    await sleep(waits[Math.min(attempt, waits.length - 1)] ?? 30_000);
+  }
+  return undefined;
 }
 
 /** The engine's placements as this program heard them (lane RT, §3.5): the last word on each card wins. A `card_placed` event

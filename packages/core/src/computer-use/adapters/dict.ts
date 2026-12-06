@@ -15,6 +15,7 @@
 //     app's own `tab` class can shadow the constant), finite numbers, `true`/`false`, `{ file }` → `(POSIX file "…")`
 //     for an absolute path, an enumerator emitted bare, `{ ref }` inserted as written (one line, ≤ 500 characters, no
 //     `«`, `tell`, `application` or `app` token and no comment outside its strings), arrays as `{a, b}`.
+import { localReadRefusal } from "../local-reads";
 import type { ScriptingCommandsResult } from "../protocol";
 
 export type DictValue = string | number | boolean | { file: string } | { ref: string } | DictValue[];
@@ -215,6 +216,9 @@ export function asNumber(n: number, integer: boolean): string {
 export function asFile(path: unknown, needs?: Needs): string {
   if (typeof path !== "string" || !path.startsWith("/")) throw bad("{ file } takes an absolute path");
   if (/[\u0000-\u001f\u007f]/.test(path)) throw bad("{ file } paths may not hold control characters");
+  // The person's read rules: an app command is not handed a ruled-out file for a bot to have it read out.
+  const ruledOut = localReadRefusal(path);
+  if (ruledOut !== undefined) throw bad(ruledOut);
   return `(POSIX file ${asString(path, needs)})`;
 }
 

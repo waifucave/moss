@@ -25,7 +25,7 @@ const MEASURE = `(() => {
   const d = document.documentElement;
   const b = document.querySelector(".seal-button");
   const r = b ? b.getBoundingClientRect() : null;
-  const buttons = [...document.querySelectorAll(".seal-button")].map((x) => { const q = x.getBoundingClientRect(); return { left: q.left, top: q.top, right: q.right, bottom: q.bottom }; });
+  const buttons = [...document.querySelectorAll(".seal-button")].map((x) => { const q = x.getBoundingClientRect(); return { left: q.left, top: q.top, right: q.right, bottom: q.bottom, option: x.dataset.option, background: getComputedStyle(x).backgroundColor, text: x.textContent.trim() }; });
   return { scrollWidth: d.scrollWidth, clientWidth: d.clientWidth, scrollHeight: d.scrollHeight, clientHeight: d.clientHeight, innerWidth, innerHeight, button: r ? { width: r.width, height: r.height } : null, buttons };
 })()`;
 
@@ -61,13 +61,63 @@ async function asWindow(win, html, classic, o) {
   return { frame: { width: o.width, height: h }, ...(await win.webContents.executeJavaScript(MEASURE)) };
 }
 
+// A card's whole answer row, as a part draws it: the surface's own markup and stylesheet (the host page), one frame per sealed button
+// holding the core's real button page, each frame sized by the page's own report as the plugin SDK sizes it (clamped 1200 by 4000).
+// Measured: the card's box, every frame's box, where each frame is hit (the element at its centre is the frame itself, not something
+// laid over it), and inside each frame the button's own look and words.
+const INSIDE = `(() => {
+  const b = document.querySelector(".seal-button");
+  const q = b.getBoundingClientRect();
+  const d = document.documentElement;
+  const cs = getComputedStyle(b);
+  return { option: b.dataset.option, text: b.textContent.trim(), background: cs.backgroundColor, color: cs.color, button: { left: q.left, top: q.top, right: q.right, bottom: q.bottom }, scrollWidth: d.scrollWidth, clientWidth: d.clientWidth, scrollHeight: d.scrollHeight, clientHeight: d.clientHeight };
+})()`;
+
+async function asRow(win, c, classic) {
+  win.setContentSize(1400, 1000);
+  const host = c.host.replace("</head>", `<script>
+window.__sizes = {};
+addEventListener("message", (e) => { const s = e.data && e.data.mossSealedSize; if (!s) return; for (const f of document.querySelectorAll("iframe[data-moss-sealed]")) if (f.contentWindow === e.source) window.__sizes[f.dataset.mossSealed] = s; });
+</script></head>`);
+  await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(host)}`);
+  const pages = Object.fromEntries(Object.entries(c.pages).map(([k, v]) => [k, withStub(v)]));
+  const count = await win.webContents.executeJavaScript(`(() => { const pages = ${JSON.stringify(pages)}; const fs = [...document.querySelectorAll("iframe[data-moss-sealed]")]; for (const f of fs) f.srcdoc = pages[f.dataset.mossSealed.replace(/^button:/, "")]; return fs.length; })()`);
+  // As the SDK does, on every report, until the sizes stop moving.
+  let last = "";
+  for (let i = 0; i < 40; i++) {
+    await wait(100);
+    const said = await win.webContents.executeJavaScript("JSON.stringify(window.__sizes)");
+    if (Object.keys(JSON.parse(said)).length === count) {
+      await win.webContents.executeJavaScript(`(() => { const s = window.__sizes; for (const f of document.querySelectorAll("iframe[data-moss-sealed]")) { const r = s[f.dataset.mossSealed]; if (r) { const glyph = f.dataset.look && f.dataset.look !== "label"; f.style.width = (glyph ? 30 : Math.min(Math.ceil(r.width ?? 0), 1200)) + "px"; f.style.height = (glyph ? 30 : Math.min(Math.ceil(r.height ?? 0), 4000)) + "px"; } } })()`);
+      if (said === last) break;
+      last = said;
+    }
+  }
+  await wait(200);
+  const frames = win.webContents.mainFrame.frames;
+  if (classic) for (const f of frames) await f.executeJavaScript(`(() => { const s = document.createElement("style"); s.textContent = ${JSON.stringify(CLASSIC)}; document.head.append(s); })()`);
+  await wait(150);
+  const outer = await win.webContents.executeJavaScript(`(() => {
+    const rect = (el) => { const q = el.getBoundingClientRect(); return { left: q.left, top: q.top, right: q.right, bottom: q.bottom }; };
+    const card = document.getElementById("card");
+    return { card: rect(card), frames: [...document.querySelectorAll("iframe[data-moss-sealed]")].map((f) => {
+      const q = f.getBoundingClientRect();
+      const at = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2);
+      return { id: f.dataset.mossSealed, ...rect(f), hit: at === f };
+    }), scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth };
+  })()`);
+  const inside = [];
+  for (const f of frames) inside.push(await f.executeJavaScript(INSIDE));
+  return { frame: { width: 0, height: 0 }, ...outer, inside };
+}
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, width: 1400, height: 1000, useContentSize: true, webPreferences: { offscreen: true, sandbox: true, contextIsolation: true } });
   const results = [];
   for (const c of input.cases) {
-    for (const classic of [false, true]) {
+    for (const classic of c.kind === "row" ? [false] : [false, true]) {
       try {
-        const m = c.kind === "own" ? await asWindow(win, c.html, classic, input.own) : await inFrame(win, c.html, classic);
+        const m = c.kind === "row" ? await asRow(win, c, classic) : c.kind === "own" ? await asWindow(win, c.html, classic, input.own) : await inFrame(win, c.html, classic);
         results.push({ name: c.name, classic, ...m });
       } catch (err) {
         results.push({ name: c.name, classic, error: String(err) });

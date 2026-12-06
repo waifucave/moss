@@ -21,6 +21,9 @@
 //     server through `mountMossRemoteClients`, C-M3 item 3) when the daemon passes `clients`.
 // Still to come: the sidecar's spawn under the fence (with C-M2's Bash fence: UDP and its pipes only), and the devices
 // area's events (`devicesEvents`), once the MOSS server sends `core.event`s.
+import { TerminalChanges } from "../devices/terminal-changes";
+import { accountDeletionMethods } from "../deletion/account-rpc";
+import { endAccountHere, resumeAccountDeletion } from "../identity/account-deletion";
 import { existsSync } from "node:fs";
 import { hostname } from "node:os";
 import type { Caller, MossRole } from "@waifucave/moss-protocol";
@@ -38,6 +41,7 @@ import type { UpdateRestartGate } from "../lease/main";
 import { safeDeviceName } from "../devices/names";
 import { HandshakeClient } from "../links/handshake";
 import { MemoryNetwork } from "../links/memory-wire";
+import type { SyncMailbox } from "../sync/mailbox";
 import { startDeviceLinks, type DeviceLinks, type DeviceLinksOptions } from "../links/node";
 import { bundledLinkBinary } from "../links/sidecar-binary";
 import { mountPeerCall } from "../links/peer-call";
@@ -48,12 +52,38 @@ import { mountMossRemoteClients, type MossRemoteClientsOptions } from "./link-cl
 /** Until C-M3's broker: no card can be raised, so a change that needs one is refused. */
 export const refuseUntilBroker: CardOpener = async () => ({ allowed: Promise.resolve(false) });
 
-/** The daemon's card opener for the device changes: the broker's once the parts are up (`broker()` is undefined before), else a refusal.
+/** How long a device change's card waits for the approval broker while the engine's parts are still coming up (as the plugins'
+ *  late broker waits, `LATE_BROKER_WAIT_MS`). */
+export const DEVICE_CARD_BROKER_WAIT_MS = 45_000;
+
+/** The daemon's card opener for the device changes: the broker's once the parts are up (`broker()` is undefined before). Until then,
+ *  with `ready` (settled when the parts are up, or with undefined when they never come), the card waits for it, bounded by `waitMs`
+ *  and the caller's signal; without `ready`, or when the parts never brought a broker, a refusal.
+ *  The links answer `device.pair.begin`/`join` before the parts are up: a pairing joined in that window reached its words with
+ *  no broker for its add card, was ended on that side alone, and the other side's card stayed up with nothing to pair with.
  *  The caller's options (`signal`: a pairing that ends withdraws its add card) go through to the broker: a wrapper that drops them leaves the
  *  card of a failed pairing up for the person to press. */
-export const openOnBroker = (broker: () => Pick<ApprovalBroker, "request" | "watch"> | undefined): CardOpener => (req, opts) => {
-  const b = broker();
-  return b ? brokerCardOpener(b)(req, opts) : refuseUntilBroker(req, opts);
+export const openOnBroker = (
+  broker: () => Pick<ApprovalBroker, "request" | "watch"> | undefined,
+  ready?: Promise<unknown>,
+  waitMs = DEVICE_CARD_BROKER_WAIT_MS,
+): CardOpener => async (req, opts) => {
+  const now = broker();
+  if (now) return brokerCardOpener(now)(req, opts);
+  if (ready === undefined || opts?.signal?.aborted) return refuseUntilBroker(req, opts);
+  await new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      opts?.signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, waitMs);
+    (timer as { unref?: () => void }).unref?.();
+    opts?.signal?.addEventListener("abort", done, { once: true });
+    ready.then(done, done);
+  });
+  const later = opts?.signal?.aborted ? undefined : broker();
+  return later ? brokerCardOpener(later)(req, opts) : refuseUntilBroker(req, opts);
 };
 
 /** Until C-M3's sealed cards: no call's card can be rebuilt, so a signed answer never checks out. */
@@ -95,6 +125,9 @@ export interface DaemonLinksInput {
   dispatch(method: string, params: unknown, caller: Extract<Caller, { kind: "peer" }>, role: Extract<MossRole, "remote" | "web">): Promise<unknown>;
   /** The MOSS server and its tokens, for paired phones' and browsers' connections over their links. */
   clients?: { server: MossRemoteClientsOptions["server"]; tokens: MossRemoteClientsOptions["tokens"] };
+  /** Settles once the engine's parts are up: until then a paired computer's call to what they serve is told "still
+   *  starting" (`LinkTransportOptions.startingUntil`), from the transport's first moment. */
+  startingUntil?: Promise<unknown>;
   /** The MOSS server's lane handlers, filled in once the links are up. */
   handlers: Record<string, MossHandler>;
   /** Opens a sensitive change's card (lane C's broker, `brokerCardOpener`); `refuseUntilBroker` until C-M3. */
@@ -105,7 +138,15 @@ export interface DaemonLinksInput {
   /** The device registry as soon as it opens (`DeviceLinksOptions.onRegistry`), and that `device.answerKey.set` is
    *  served from there (the daemon's own `answerKeyMethods`), so the links don't serve a second one. */
   onRegistry?: DeviceLinksOptions["onRegistry"];
+  /** This computer's program answer keys (lane RT's table), sent to its peers (lane XC, `shareProgramKeys`). */
+  programKeys?: DeviceLinksOptions["programKeys"];
+  /** The memory sync's mailbox (lane XC 5b): the relay plugin's mail, late-bound (sync/relay-mailbox.ts). Without it,
+   *  memory reaches a computer that was off only over its link once it's back. */
+  memoryMailbox?: SyncMailbox;
   answerKeyServed?: true;
+  /** Lane XC: whether one of the person's apps or phones is connected to this engine now (`devicesMethods`' `personAt`):
+   *  then a pairing or a removal made in a terminal also needs the engine's own card. */
+  personAt?: () => boolean;
   /** The daemon's update gate (`RunningDaemon.updateGate`, lane M): the lease renews just before an update's restart. */
   updateGate?: UpdateRestartGate;
   /** The handshake: at the account settings' `handshakeUrl` (production's unless a dev or test build overrides it) by
@@ -184,17 +225,34 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
     ...(driver !== undefined ? { driver } : {}),
     ...(input.updateGate ? { updateGate: input.updateGate } : {}),
     openCard,
+    ...(input.startingUntil ? { transport: { startingUntil: input.startingUntil } } : {}),
     ...(input.onRegistry ? { onRegistry: input.onRegistry } : {}),
+    ...(input.programKeys ? { programKeys: input.programKeys } : {}),
+    ...(input.memoryMailbox ? { memory: { mailbox: input.memoryMailbox } } : {}),
     log,
   });
   const offs: Array<() => void> = [];
   try {
+    const signedAccount = account?.account;
     Object.assign(input.handlers, laneMethodHandlers(devicesMethods({
       registry: links.registry, pairing: links.pairing, transport: links.transport, clock: links.clock, openCard,
-      revoke: links.revokeOptions(), ...(links.main ? { main: links.main } : {}),
+      revoke: links.revokeOptions(), ...(links.main ? { main: links.main } : {}), ...(signedAccount ? { account: signedAccount } : {}),
       ...(input.answerKeyRotation ? { answerKeyRotation: input.answerKeyRotation } : {}),
       ...(input.answerKeyServed ? { answerKey: false as const } : {}),
+      ...(input.personAt ? { personAt: input.personAt } : {}),
+      terminalChanges: new TerminalChanges(input.home), log,
+      ...(input.programKeys ? { programKeys: input.programKeys } : {}),
     })));
+    // The account's deletion (the deletion lane): the person's `account.delete`; an account deleted on another device ends
+    // here at this device's next contact with the account service (its 410), once; and a deletion the last run began is
+    // finished.
+    Object.assign(input.handlers, laneMethodHandlers(accountDeletionMethods({
+      home: input.home, ...(signedAccount ? { account: signedAccount } : {}), registry: links.registry, clock: input.clock, openCard, log,
+    })));
+    if (signedAccount) {
+      offs.push(signedAccount.whenEnded(() => void endAccountHere({ account: signedAccount, registry: links.registry, log }).catch(() => undefined)));
+      void resumeAccountDeletion({ home: input.home, account: signedAccount, registry: links.registry, clock: input.clock, log });
+    }
     // The devices area's events: a page learns a device came or went, a link's path changed, and the pairing it started moved on
     // (the four words arrived, its card was answered): it never has to poll.
     if (input.emit) {

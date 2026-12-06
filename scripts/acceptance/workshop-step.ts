@@ -47,10 +47,10 @@
 import { partElsewhere } from "./elsewhere-parts";
 import { ownTurnCompleted } from "./turn-end";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
 import { templateFiles } from "../../packages/plugin-sdk/src/templates/index";
-import { escape, fail, frames, installFromPage, leave, sleep, toSessionTab, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { escape, fail, frames, installFromPage, leave, listedNote, sleep, toSessionTab, treeDocs, until, waitToolListed, type ExampleCtx } from "./example-steps";
 import { clickShown } from "./window-open";
 
 export const WORKSHOP_STEP = "the workshop: MOSS builds a plugin in her own conversation at the default level: PluginNew, Write into her scratch and PluginValidate with no card; PluginInstall lands it found behind its OK card (\"Built by MOSS…\"), pressed, and its tool answers; PluginStatus says running; Glossary loads it by id with its tool, and lists it to her as waiting for the OK while its card waits; AppScreenshot draws the Plugins page wide and narrow in a window the user never sees, no card; an Edit in place applies about 2 s later with no card; an edit that adds a capability pauses it behind its OK card, and OK'd it runs with the grant; a request answered No keeps it off until edited back out; another bot can't read its status or edit it; a look at her tab while her card waits draws the card as placeholders, never a live card frame; made to crash, it stops and MOSS is told, and her fix starts it again; a plugin she moves into the plugins folder with her shell (the drop) lands found behind its OK card naming her, and OK'd its tool answers; a bot she makes the same way (a plugin from PluginNew's bot template, with her own instructions) lands behind its OK card naming her, and OK'd it is in bot.list and the sidebar under Bots, its tab opens and answers a turn with her instructions in its prompt; her edit of its instructions applies with no card at its next turn; removed, it leaves bot.list";
@@ -221,7 +221,10 @@ export async function callOnce(ctx: ExampleCtx, session: string, tool: string, i
   const mine = ctx.requests().slice(seen);
   const called = mine.map((r) => r.toolUse).filter((x): x is string => x !== undefined).find((x) => x === tool || x.endsWith(`__${tool}`));
   const result = mine.map((r) => r.toolResult).filter((x): x is { text: string; isError: boolean } => x !== undefined).at(-1);
-  if (called === undefined) fail(`no ${tool} was called (offered: ${(mine.find((r) => r.tools.length > 0)?.tools ?? []).filter((x) => x === tool || x.endsWith(`__${tool}`)).join(", ") || "not it"})`);
+  if (called === undefined) {
+    const offered = (mine.find((r) => r.tools.length > 0)?.tools ?? []).filter((x) => x === tool || x.endsWith(`__${tool}`)).join(", ");
+    fail(`no ${tool} was called (offered: ${offered || "not it"}${offered === "" ? `; ${await listedNote(ctx, tool)}; ${mine.length} request(s) reached the model, answered ${mine.map((r) => r.answered).join(", ") || "none"}` : ""})`);
+  }
   if (result === undefined) fail(`${called} gave no result`);
   return { called, result, pressed, raised };
 }
@@ -236,6 +239,11 @@ export async function ok(ctx: ExampleCtx, session: string, tool: string, input: 
 /** The plugin's tool, called once by Alpha; its card (the tool is on neither no-card list) pressed in the window. */
 const greet = (ctx: ExampleCtx, session: string) => ok(ctx, session, WORKSHOP_TOOL, { name: "Acceptance" }, () => true);
 
+/** Whether `file` sits in `dir`, both by their real paths (a Windows home may be spelled with 8.3 short names, and its separator is a backslash). */
+function underFolder(file: string, dir: string): boolean {
+  try { return realpathSync.native(file).startsWith(realpathSync.native(dir) + sep); } catch { return file.startsWith(dir + sep); }
+}
+
 async function run(ctx: ExampleCtx, session: string): Promise<string> {
   const { home } = ctx;
   const done: string[] = [];
@@ -246,6 +254,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
 
   // 1. Scaffold, write, check: no card for any of it.
   await stepOf("1. PluginNew, Write into her scratch and PluginValidate with no card", async () => {
+    await waitToolListed(ctx, "PluginNew");
     const made = await ok(ctx, session, "PluginNew", { template: "tool", id: WORKSHOP_ID, name: WORKSHOP_NAME });
     if (!made.called!.endsWith("__PluginNew")) fail(`the scaffold call was ${made.called}, not the builder's mcp__builder__PluginNew`);
     if (!made.result.text.startsWith(`Made a tool plugin, ${WORKSHOP_ID}: 3 files.`)) fail(`PluginNew answered "${made.result.text.slice(0, 160)}"`);
@@ -310,7 +319,7 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
       const head = `plugins drawn at ${w}x${h} (${size})`;
       if (!s.result.text.startsWith(head)) fail(`AppScreenshot ${size} answered "${s.result.text.slice(0, 200)}"`);
       const file = /^Saved: (.+\.png)$/m.exec(s.result.text)?.[1];
-      if (file === undefined || !file.startsWith(join(scratch, "shots") + "/")) fail(`AppScreenshot ${size} saved nothing under her scratch's shots/ ("${s.result.text.slice(0, 300)}")`);
+      if (file === undefined || !underFolder(file, join(scratch, "shots"))) fail(`AppScreenshot ${size} saved nothing under her scratch's shots/ ("${s.result.text.slice(0, 300)}")`);
       const png = (() => { try { return readFileSync(file!); } catch { return undefined; } })();
       if (png === undefined || png.length < 1000 || png.readUInt32BE(0) !== 0x89504e47) fail(`${file} isn't a PNG (${png?.length ?? 0} bytes)`);
       const [pw, ph] = [png!.readUInt32BE(16), png!.readUInt32BE(20)];
@@ -338,7 +347,11 @@ async function run(ctx: ExampleCtx, session: string): Promise<string> {
     const t0 = Date.now();
     const e = await ok(ctx, session, "Edit", { file_path: hostFile, old_string: GREETING.first, new_string: GREETING.second });
     if (e.raised.some((c) => c.pluginId === WORKSHOP_ID)) fail(`the edit raised a card for the plugin (${e.raised.map((c) => c.kind).join(", ")})`);
-    if (!readFileSync(hostFile, "utf8").includes(GREETING.second)) fail("the edit didn't land in the installed file");
+    if (!readFileSync(hostFile, "utf8").includes(GREETING.second)) {
+      // Say what the Edit answered and what the file holds, so a tool that wrote elsewhere is told from one that wrote nothing.
+      const now = readFileSync(hostFile, "utf8");
+      fail(`the edit didn't land in the installed file (the Edit answered "${e.result.text.slice(0, 200)}"; the file is ${now.length} chars, ${now.includes(GREETING.first) ? "still has" : "no longer has"} the old greeting, CRLF ${now.includes("\r\n")})`);
+    }
     // A live daemon reloads it from its folder watcher (registry/folders.ts SETTLE_MS, 2 s after the last write): a miss
     // says how long the row waited and what the tree hash and the state did, which is the registry's to explain.
     let last: { state?: string; treeHash?: string } | undefined;

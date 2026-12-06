@@ -44,20 +44,59 @@ export function rawEnvironment(platform: NodeJS.Platform = process.platform): st
   return undefined;
 }
 
-/** The account's own home from the password database (`getpwuid(getuid())->pw_dir`), never from HOME. macOS only. */
-export function accountHome(): string | undefined {
+/** The account's own home from the password database (`getpwuid(getuid())->pw_dir`), never from HOME: macOS (libSystem) and
+ *  Linux (glibc's libc.so.6, which asks NSS as `getent passwd` does). Undefined anywhere else, or when it can't be read. */
+export function accountHome(platform: NodeJS.Platform = process.platform): string | undefined {
+  // `struct passwd`'s pw_dir, 64-bit: on Darwin after pw_name, pw_passwd, pw_uid, pw_gid, pw_change, pw_class, pw_gecos,
+  // offset 48 (offsetof, measured); on glibc after pw_name, pw_passwd, pw_uid, pw_gid, pw_gecos, offset 32.
+  const at = platform === "darwin" ? { lib: "/usr/lib/libSystem.B.dylib", dir: 48 } : platform === "linux" ? { lib: "libc.so.6", dir: 32 } : undefined;
+  if (at === undefined) return undefined;
   try {
     const { dlopen, FFIType, read, CString } = require("bun:ffi") as typeof import("bun:ffi");
-    const lib = dlopen("/usr/lib/libSystem.B.dylib", { getuid: { args: [], returns: FFIType.u32 }, getpwuid: { args: [FFIType.u32], returns: FFIType.ptr } });
+    const lib = dlopen(at.lib, { getuid: { args: [], returns: FFIType.u32 }, getpwuid: { args: [FFIType.u32], returns: FFIType.ptr } });
     try {
       const pw = lib.symbols.getpwuid(lib.symbols.getuid());
       if (!pw) return undefined;
-      // `struct passwd`'s pw_dir on Darwin (64-bit): after pw_name, pw_passwd, pw_uid, pw_gid, pw_change, pw_class,
-      // pw_gecos — offset 48 (offsetof, measured).
-      const dir = read.ptr(pw, 48);
+      const dir = read.ptr(pw, at.dir);
       return dir ? new CString(dir as never).toString() : undefined;
     } finally {
       lib.close();
+    }
+  } catch {
+    return undefined;
+  }
+}
+
+/** Windows: this account's profile folder as the system records it (`GetUserProfileDirectoryW` for this process's
+ *  token, which reads the profile list, never USERPROFILE or HOME), or undefined. Only a test-marked build's start
+ *  check reads it (`testBuildStartRefusal`); a release build never calls it. */
+export function windowsAccountHome(): string | undefined {
+  if (process.platform !== "win32") return undefined;
+  try {
+    const { dlopen, FFIType, ptr } = require("bun:ffi") as typeof import("bun:ffi");
+    // Handles as 64-bit integers (the pseudo handle of this process is -1, which no JS number holds as a pointer).
+    const k32 = dlopen("kernel32.dll", { GetCurrentProcess: { args: [], returns: FFIType.u64 }, CloseHandle: { args: [FFIType.u64], returns: FFIType.i32 } });
+    const adv = dlopen("advapi32.dll", { OpenProcessToken: { args: [FFIType.u64, FFIType.u32, FFIType.ptr], returns: FFIType.i32 } });
+    const env = dlopen("userenv.dll", { GetUserProfileDirectoryW: { args: [FFIType.u64, FFIType.ptr, FFIType.ptr], returns: FFIType.i32 } });
+    try {
+      const TOKEN_QUERY = 0x0008;
+      const tok = new BigUint64Array(1);
+      if (adv.symbols.OpenProcessToken(k32.symbols.GetCurrentProcess(), TOKEN_QUERY, ptr(tok)) === 0) return undefined;
+      const h = tok[0]!;
+      try {
+        const size = new Uint32Array([1024]);
+        const buf = new Uint16Array(1024);
+        if (env.symbols.GetUserProfileDirectoryW(h, ptr(buf), ptr(size)) === 0) return undefined;
+        const end = buf.indexOf(0);
+        const dir = String.fromCharCode(...buf.subarray(0, end < 0 ? buf.length : end));
+        return dir === "" ? undefined : dir;
+      } finally {
+        k32.symbols.CloseHandle(h);
+      }
+    } finally {
+      env.close();
+      adv.close();
+      k32.close();
     }
   } catch {
     return undefined;
@@ -97,21 +136,26 @@ export function dyldRefusal(raw: readonly string[], o: { platform?: NodeJS.Platf
  * every raw entry, not this account's home by real path (HOME chooses the keychains, the trust settings and the
  * default MOSS home); a `MOSS_HOME` must be outside this account's home. Undefined: start.
  */
-export function testBuildStartRefusal(env: Record<string, string | undefined>, raw: readonly string[], o: { account?: () => string | undefined; real?: (p: string) => string } = {}): string | undefined {
+export function testBuildStartRefusal(env: Record<string, string | undefined>, raw: readonly string[], o: { account?: () => string | undefined; real?: (p: string) => string; platform?: NodeJS.Platform } = {}): string | undefined {
   const refuse = (why: string) => `moss-core: refusing to start: this is a test-marked build, and ${why}. It runs only on a throwaway keychain file (MOSS_TEST_KEYCHAIN) and a temp HOME, never the login keychain or the live home.`;
   const entries = (name: string) => [...raw.filter((e) => e === name || e.startsWith(`${name}=`)).map((e) => e.slice(name.length + 1)), ...(env[name] === undefined ? [] : [env[name]!])];
   const keychains = entries(TEST_KEYCHAIN_ENV);
   if (keychains.length === 0 || keychains.some((v) => v === "")) return refuse(`${TEST_KEYCHAIN_ENV} is ${keychains.length === 0 ? "not set" : "empty"}`);
-  const account = (o.account ?? accountHome)();
+  const win = (o.platform ?? process.platform) === "win32";
+  const account = (o.account ?? (win ? windowsAccountHome : accountHome))();
   if (account === undefined) return refuse("this account's home could not be read");
   const real = o.real ?? ((p: string) => { try { return realpathSync(p); } catch { return resolve(p); } });
-  const own = real(account);
+  // Windows paths are compared as its file system does: without regard to case.
+  const fold = (p: string) => (win ? p.toLowerCase() : p);
+  const own = fold(real(account));
   const homes = entries("HOME");
   if (homes.length === 0) return refuse("HOME is not set (it would be this account's home)");
-  if (homes.some((h) => h === "" || real(h) === own)) return refuse("HOME is this account's home");
+  if (homes.some((h) => h === "" || fold(real(h)) === own)) return refuse("HOME is this account's home");
+  // Windows: the engine finds the user's home by USERPROFILE; a set one is held to the same rule as HOME.
+  if (win && entries("USERPROFILE").some((h) => h === "" || fold(real(h)) === own)) return refuse("USERPROFILE is this account's home");
   for (const c of entries("MOSS_HOME")) {
-    const at = real(c);
-    if (c === "" || at === own || at.startsWith(`${own}${sep}`)) return refuse("MOSS_HOME is inside this account's home");
+    const at = fold(real(c));
+    if (c === "" || at === own || at.startsWith(`${own}${win ? "\\" : sep}`)) return refuse("MOSS_HOME is inside this account's home");
   }
   return undefined;
 }

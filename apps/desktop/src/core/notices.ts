@@ -1,0 +1,92 @@
+// The engine's notices in MOSS Code's window (the engine has things to tell the person that are neither a card nor a
+// message): one small quiet pill in the window's lower corner, only while there are notices, with a count while some are
+// unseen. It opens a short list: each notice's sentence, where it is about and when, a dismiss for one and for all. Opening
+// it marks them seen. Core code, plain DOM and no inline styles (the root's CSP); no colour of its own; every word is set as
+// text, never as markup. Draws in the main window only, never a surface's: the island is for when no window is in front.
+import type { Call, Translate } from "./pages";
+
+export interface NoticeRow { id: string; text: string; where?: { computer?: string; folder?: string; file?: string; bot?: string }; at: number; count: number; more?: number; seen: boolean }
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Record<string, string> = {}, ...children: (Node | string)[]): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  for (const c of children) e.append(c);
+  return e;
+}
+
+/** A time beside a notice: `justNow` (the core's own word), minutes, the hour today, else the date. */
+export function noticeTime(at: number, justNow: string, now: number = Date.now()): string {
+  const d = now - at;
+  if (d < 60_000) return justNow;
+  if (d < 60 * 60_000) return `${Math.floor(d / 60_000)}m`;
+  const then = new Date(at);
+  if (then.toDateString() === new Date(now).toDateString()) return then.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  return then.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+/** A name shown as a value: in quotes, cut in the middle past `max` characters. Control characters and newlines become a
+ *  space and a backslash or quote inside it is escaped, so a name that comes from another computer or folder (one containing
+ *  `" was removed. "`) always reads as ONE quoted name. (Kept the same in apps/moss/src/shared/view.ts and
+ *  apps/desktop/src/core/notices.ts: the two packages share no module.) */
+export function asName(value: string, max = 40): string {
+  const plain = value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, " ");
+  const chars = [...plain];
+  const cut = chars.length <= max ? plain : `${chars.slice(0, Math.ceil((max - 1) / 2)).join("")}…${chars.slice(chars.length - Math.floor((max - 1) / 2)).join("")}`;
+  return `"${cut.replace(/[\\"]/g, "\\$&")}"`;
+}
+
+/** What a notice is about as one plain line: the computer, folder, file and bot it names, each a quoted name. */
+export function noticeWhere(w: NoticeRow["where"]): string {
+  return [w?.computer, w?.folder, w?.file, w?.bot].filter((x): x is string => typeof x === "string" && x !== "").map((x) => asName(x)).join(" · ");
+}
+
+/** What the list's rows and count are, from what the engine answered: only well-formed rows, newest first. */
+export function noticeRows(raw: unknown): NoticeRow[] {
+  const list = (raw as { notices?: unknown } | undefined)?.notices;
+  if (!Array.isArray(list)) return [];
+  const rows: NoticeRow[] = [];
+  for (const n of list) {
+    const r = (n ?? {}) as Partial<NoticeRow>;
+    if (typeof r.id !== "string" || typeof r.text !== "string" || typeof r.at !== "number") continue;
+    rows.push({ id: r.id, text: r.text, ...(r.where !== undefined && typeof r.where === "object" ? { where: r.where } : {}), at: r.at, count: typeof r.count === "number" && r.count > 1 ? r.count : 1, ...(typeof r.more === "number" && r.more > 0 ? { more: r.more } : {}), seen: r.seen === true });
+  }
+  return rows.sort((a, b) => b.at - a.at);
+}
+
+/** Mounts the pill in `host` (the window's root); `refresh` reads the notices again (at start, and when the engine says they changed). */
+export function mountNotices(host: HTMLElement, t: Translate, call: Call): { refresh(): Promise<void> } {
+  let open = false;
+  let rows: NoticeRow[] = [];
+  const draw = (): void => {
+    host.replaceChildren();
+    const unseen = rows.filter((r) => !r.seen).length;
+    host.hidden = rows.length === 0;
+    if (rows.length === 0) { open = false; return; }
+    if (open) {
+      const list = el("ul", { class: "moss-notices__list" });
+      for (const r of rows) {
+        const meta = [noticeWhere(r.where), r.count > 1 ? t("notices.repeats", { count: r.count }) : "", r.more !== undefined ? t("notices.more", { count: r.more }) : "", noticeTime(r.at, t("notices.now"))].filter((x) => x !== "").join(" · ");
+        const x = el("button", { type: "button", class: "moss-notices__x", "aria-label": t("notices.dismiss"), title: t("notices.dismiss"), "data-notice-dismiss": "" }, "×");
+        x.addEventListener("click", () => void call("notices.dismiss", { id: r.id }).then(refresh, refresh));
+        list.append(el("li", { class: "moss-notices__item", "data-notice-id": r.id }, el("p", { class: "moss-notices__text" }, r.text), el("p", { class: "moss-notices__meta" }, meta), x));
+      }
+      const all = el("button", { type: "button", "data-notices-dismiss-all": "" }, t("notices.dismiss-all"));
+      all.addEventListener("click", () => void call("notices.dismiss", {}).then(refresh, refresh));
+      host.append(el("section", { class: "moss-notices__panel", "aria-label": t("notices.title"), "data-notices-list": "" }, el("header", { class: "moss-notices__head" }, el("h2", {}, t("notices.title")), all), list));
+    }
+    const pill = el("button", { type: "button", class: "moss-notices__pill", "aria-expanded": open ? "true" : "false", "data-notices-row": "" }, t("notices.row"));
+    if (unseen > 0) pill.append(el("span", { class: "moss-notices__count", "data-notices-count": "" }, String(unseen)));
+    pill.addEventListener("click", () => {
+      open = !open;
+      draw();
+      // Opening the list is looking at it: what is in it counts as seen.
+      if (open && unseen > 0) void call("notices.seen", {}).then(refresh, refresh);
+    });
+    host.append(pill);
+  };
+  async function refresh(): Promise<void> {
+    rows = noticeRows(await call("notices.list", {}).catch(() => undefined));
+    draw();
+  }
+  return { refresh };
+}

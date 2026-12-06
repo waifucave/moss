@@ -57,6 +57,16 @@ export interface HostDoorDeps {
   now(): number;
   /** The pid holding the host lock (the host's own process), when the OS has a lock. */
   lockPid(): number | null;
+  /** Whether a `host.ready`'s peer (its program's file identity, read at its hello from the pid the server read off the socket) is the installed host's (`host-image.ts`:
+   *  Windows and Linux; macOS's signed program is named at the hello). Left out: not checked (the tests'). */
+  hostImage?(peerImageId: string | undefined, peerImageName?: string): { ok: true } | { ok: false; why: string; kind: "other" | "unknown" };
+  /** The engine could not confirm a `host.ready`'s program (not a verdict on it): the person is told, once per reason. */
+  hostUnconfirmed?(why: string): void;
+  /** The pid of the host process that holds the host's place now (macOS: the lock's holder; elsewhere the pid the engine recorded when it
+   *  accepted a host), and the way to end it. A refused ready from that very pid is an old host (an update replaced its file): it is ended
+   *  so the current host can start, instead of the person waiting behind one that will never be accepted. */
+  heldHostPid?(): number | null;
+  endHost?(pid: number): void;
   ask(conn: MossConn, method: string, params: unknown, timeoutMs: number): Promise<unknown>;
   /** What is mid-work now, for "quit everything". */
   midWork(): MidWork;
@@ -139,6 +149,23 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     [HOST_METHODS.hostReady.name]: (conn, raw) => {
       fromHost(conn, "host.ready");
       const p = HOST_METHODS.hostReady.params.parse(raw);
+      // A stand-in that holds the token and says hello as the host never takes the host's place: refused before anything is recorded, so the
+      // real host's own `host.ready` is not turned away behind it and the supervisor's grace and start are not touched.
+      const image = deps.hostImage?.(conn.peerImageId, conn.peerImageName);
+      if (image !== undefined && !image.ok && image.kind === "unknown") {
+        // Not a verdict on the program (it could not be read, or no installed host is known): the host is not sent away for the engine's
+        // doubt. It gets no place (nothing is recorded), the engine says so in the log and to the person, and the host stays running.
+        log(`[host] a host.ready from pid ${conn.peerPid ?? "?"} could not be confirmed: ${image.why}`);
+        try { deps.hostUnconfirmed?.(image.why); } catch { /* the notice is best effort */ }
+        deps.supervisor.unconfirmed();
+        throw new MossRpcError(MOSS_ERR.HOST_UNCONFIRMED, "the engine could not confirm this program is the installed host");
+      }
+      if (image !== undefined && !image.ok) {
+        const old = conn.peerPid !== undefined && conn.peerPid > 0 && deps.heldHostPid?.() === conn.peerPid;
+        log(`[host] a host.ready from pid ${conn.peerPid ?? "?"} was refused: ${image.why}${old ? "; it holds the host's place, so it is ended for the current host to start" : ""}`);
+        if (old) { try { deps.endHost?.(conn.peerPid!); } catch { /* gone already */ } }
+        throw new MossRpcError(MOSS_ERR.PROCESS_REFUSED, "host.ready is the installed host program's alone");
+      }
       if (host !== undefined && host.connId !== conn.connId) {
         // The server lets only one host connection live; a ready from another means the first one's close is still on its way.
         throw new MossRpcError(ERR.RETRY, "another host connection is still live");
@@ -149,7 +176,7 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       // Whether a window is in front now, on every ready (a host that comes up under a window in front hides its strip line at
       // once; one that reconnected forgets what it heard on its last connection).
       if (deps.windowFront !== undefined) queueMicrotask(() => { if (host?.connId === conn.connId) tellFront(conn, deps.windowFront!()); });
-      deps.supervisor.ready({ pid: deps.lockPid() ?? 0, release: p.release, bundlePath: p.bundlePath, safeMode: p.safeMode });
+      deps.supervisor.ready({ pid: deps.lockPid() ?? conn.peerPid ?? 0, release: p.release, bundlePath: p.bundlePath, safeMode: p.safeMode });
       log(`[host] ready: ${p.parts.surfaces} surfaces, ${p.parts.background} background parts, ${p.parts.tabs.length} tabs${p.safeMode ? ", in safe mode" : ""}`);
       return { ok: true };
     },
@@ -162,6 +189,9 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     [HOST_METHODS.hostMenu.name]: async (conn, raw) => {
       fromHost(conn, "host.menu");
       const p = HOST_METHODS.hostMenu.params.parse(raw);
+      // The menu acts (it opens an app, it quits everything): only the host the door accepted, never a host-surface connection that was not
+      // confirmed (or has not said ready).
+      if (host?.connId !== conn.connId) throw new MossRpcError(ERR.RETRY, "the host says it is ready first");
       if (p.action === "open-moss" || p.action === "open-code") {
         await deps.openApp(p.action === "open-moss" ? "moss" : "code");
         return { done: true };

@@ -801,3 +801,31 @@
     transition: none;
   }
 }
+
+/* A card with more than one approve (a "Just this change" and a wider grant): the row wraps, so a long label takes a row of its own
+   (the core's page wraps it at the card's row width, `card.button.maxwidth`, so its end is read) and ✕ and the primary answer stay
+   together at the trailing end, the narrow answer last. Nothing is wider than the card. */
+.clp-card-actions[data-multi] {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.clp-card-actions[data-multi] .clp-card-status:empty {
+  display: none;
+}
+
+.clp-card-actions[data-multi] .clp-slot {
+  max-width: 100%;
+}
+
+/* The core's own frame in a labelled slot: the frame is the whole button (its page draws the capsule), so the slot draws nothing behind it and the
+   stand-in's label padding is not added to it (it would be room a frame of the row's own width does not have). */
+.clp-slot[data-look="label"]:has(> iframe[data-moss-sealed]) {
+  background: transparent;
+  min-width: 0;
+  height: auto;
+}
+
+.clp-slot[data-look="label"] > iframe[data-moss-sealed] {
+  padding: 0;
+}

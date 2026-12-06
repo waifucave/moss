@@ -45,7 +45,7 @@ import { confirmApi } from "./api/confirm";
 import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
 import { noUserHome, outsideApi, outsideReadFolders } from "./api/outside";
-import { pointChanges, pointsApi } from "./api/points";
+import { pointChanges, pointsApi, type CoreLineEntry } from "./api/points";
 import { createApiRouter, handlerOf, type ApiHandlers } from "./api/router";
 import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings";
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
@@ -79,6 +79,9 @@ export interface DaemonPluginHost {
   proxyFor(pluginId: string): PluginProxy | undefined;
   /** The pid of the process a plugin's host half runs in now, if one is up (a test kills only a process it started). */
   pidOf(pluginId: string): number | undefined;
+  /** Ends the plugin's OWN host process if it has one up, and, for a top-level plugin (its whole tree is going), the tree's shared process too (a
+   *  removal moves its data folder, which a running process may hold open on Windows). Answers the pids it ended. */
+  stopOwn(pluginId: string): number[];
   /** The user's side of plugin settings (`plugin.settings.get`/`set`). */
   readonly settings: PluginSettings;
   /** The capability gate without the process check, for a component's call (`plugin.layer.api`, process `ui`). */
@@ -137,6 +140,8 @@ export function pluginSecretsOf(store: Pick<SecretStore, "get">): PluginSecrets 
 }
 
 export interface StartPluginHostOptions {
+  /** Entries the core answers itself, each for the one reader it names (the engine's notice on the island's `island.line`). */
+  coreEntries?: readonly CoreLineEntry[];
   /** The MOSS home: `plugin-data/`, `settings/plugins/`, `settings/plugin-stores/`, `logs/plugins/`, `run/`. */
   home: string;
   computer: string;
@@ -525,6 +530,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   // A point's entries changed as its declaring tree sees them: that tree's own layers hear the point's name
   // (`plugin_point_changed`), and their `points.watch` reads the entries again.
+  // An entry the core fills in itself changes: its reader's component is told as it is for a plugin's own entries.
+  const offCoreEntries = (o.coreEntries ?? []).map((c) => c.watch(() => o.emit?.({ type: "plugin_point_changed", pluginId: c.reader, point: c.point })));
   const offPointEvents = pointChanges({ registry: o.registry, assetUrl: o.assetUrl ?? defaultAssetUrl }, (pluginId, point) => o.emit?.({ type: "plugin_point_changed", pluginId, point }), STORE_CHANGED_MS);
   const areas = o.areas !== undefined ? areasParts({ home: o.home, ...o.areas }) : undefined;
   // `logs.*`: a plugin's own tree's log files, as `pluginLog` writes them.
@@ -573,7 +580,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     if (r === undefined || !r.enabled || !RUNNING_STATES.has(r.state)) pointMessages.endPlugin(c.id);
   });
   const handlers: ApiHandlers[] = [
-    pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams }),
+    pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
     storageApi(new SyncedStores(fileSyncedStores(o.home), { changed: storeChanged })),
     settingsApi(settings),
     commandsApi(o.registry, host),
@@ -793,6 +800,16 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     registry: o.registry,
     pluginSecrets: pluginSecretsOf(o.secrets),
     proxyFor,
+    stopOwn(pluginId) {
+      const ended: number[] = [];
+      for (const key of pluginId.includes("/") ? [`own:${pluginId}`] : [`own:${pluginId}`, `shared:${pluginId}`]) {
+        const live = processes.get(key);
+        if (live === undefined || live.peer.closed) continue;
+        if (live.pid !== undefined) ended.push(live.pid);
+        endOwn({ key, live })();
+      }
+      return ended;
+    },
     pidOf(pluginId) {
       const r = recordOf(pluginId);
       if (r === undefined) return undefined;
@@ -881,6 +898,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       offArm();
       offSettingsEvents();
       offPointEvents();
+      for (const off of offCoreEntries) off();
       offHost();
       offTurnsRegistry();
       offTurnsHost();

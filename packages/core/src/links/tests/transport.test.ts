@@ -67,6 +67,28 @@ describe("MossLinkTransport, the conformance cases", () => {
     expect(isContractError(await rejection(link.request("nope", {})), "not_found")).toBe(true);
   });
 
+  test("while this engine's parts start, a method no part serves yet answers a retryable 'still starting'; served methods answer; after, not_found again", async () => {
+    let partsUp: (v?: unknown) => void = () => {};
+    // Given at construction (the daemon's way, through startDaemonLinks): no call before the links are handed over hears anything else.
+    const c = await cluster(["a", "b"], { clock: new SystemClock(), perDevice: { b: { startingUntil: new Promise((r) => { partsUp = r; }) } } });
+    c.t("b").handle("peer.call", () => "served before the parts");
+    const link = await c.t("a").connect(c.id("b"));
+    // The folder tree's call, a terminal's, an agent's: "busy", saying the computer is starting, never "serves no" or a device id.
+    for (const method of ["tree.read", "terminal.open", "agent.turn", "computer.setLevel"]) {
+      const err = await rejection(link.request(method, {}));
+      expect([method, isContractError(err, "busy")]).toEqual([method, true]);
+      expect((err as Error).message).toContain("is still starting; try again in a moment");
+      expect((err as Error).message).not.toContain(c.id("b"));
+    }
+    expect(await link.request("peer.call", {})).toBe("served before the parts");
+    // The node mounts its doors as it comes up: served at once.
+    c.t("b").handle("tree.read", () => "the node's answer");
+    expect(await link.request("tree.read", {})).toBe("the node's answer");
+    partsUp();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(isContractError(await rejection(link.request("terminal.open", {})), "not_found")).toBe(true);
+  });
+
   test("a cut path fails fast: dialling, new requests and requests in flight all answer offline; it re-dials after a heal", async () => {
     const c = await cluster(["a", "b"]);
     c.t("b").handle("slow", () => new Promise(() => {}));
@@ -421,7 +443,7 @@ describe("the tree protocol in the hello (lane J's noFollow, #225)", () => {
     expect(seen).toEqual([{ path: "home/Old/a.txt" }, { path: "home/Old/a.txt", noFollow: false }, { path: "home/New/a.txt", noFollow: true }]);
     // The link view shows what each peer's hello named.
     expect(old.view().features).toEqual([]);
-    expect(fresh.view().features).toContain("tree/1.1");
+    expect(fresh.view().features).toContain("tree/1.3");
   });
 });
 
@@ -438,5 +460,17 @@ describe("an incoming stream's window, from its header (#288 N2)", () => {
       expect(receiveWindowFor(p, 16 * 1024)).toBe(STREAM_WINDOW);
       expect(receiveWindowFor(p, undefined)).toBe(STREAM_WINDOW);
     }
+  });
+});
+
+describe("a message past one frame", () => {
+  test("a request too large for one frame is refused as that, the link stays up, and the next request works", async () => {
+    const c = await cluster(["a", "b"]);
+    c.t("b").handle("tree.write", (params) => ({ got: String((params as { text: string }).text).length }));
+    const link = await c.t("a").connect(c.id("b"));
+    const err = await rejection(link.request("tree.write", { text: "x".repeat(16 * 1024 * 1024 + 1) }));
+    expect(isContractError(err, "refused")).toBe(true);
+    expect((err as Error).message).toBe(`a frame is at most ${16 * 1024 * 1024} bytes`);
+    expect(await link.request("tree.write", { text: "small" })).toEqual({ got: 5 });
   });
 });

@@ -11,6 +11,7 @@ import { fenceContextFor, type FenceOp } from "../../src/contracts/fence";
 import { LocalHolder } from "../../src/tree/holder";
 import { hostOs } from "../../src/tree/names";
 import { Cluster } from "./cluster-support";
+import { JUDGED } from "./here-support";
 
 const ALPHA = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
 const LUNA = { kind: "session", sessionId: "s_luna", sessionKind: "bot", bot: "luna" } as const;
@@ -46,47 +47,47 @@ describe("the tree adds no deny of its own to what the MOSS home opens to bots",
   test("another bot reads and writes a bot's memory, by the bot's folder and by the MOSS home's path", async () => {
     const { h, mossHome } = holder();
     for (const as of [LUNA, LUNA_SIDE]) {
-      expect(await h.read("bots/alpha/memory/MEMORY.md", { as })).toEqual(utf8("alpha's"));
-      expect(await h.read("home/Studio/.moss/bots/alpha/memory/MEMORY.md", { as })).toEqual(utf8("alpha's"));
-      expect((await h.list("bots/alpha/memory", { as })).map((s) => s.path)).toEqual(["bots/alpha/memory/MEMORY.md"]);
-      expect(await h.stat("bots/alpha/memory/MEMORY.md", { as })).toMatchObject({ type: "file" });
+      expect(await h.read("bots/alpha/memory/MEMORY.md", { as, here: JUDGED })).toEqual(utf8("alpha's"));
+      expect(await h.read("home/Studio/.moss/bots/alpha/memory/MEMORY.md", { as, here: JUDGED })).toEqual(utf8("alpha's"));
+      expect((await h.list("bots/alpha/memory", { as, here: JUDGED })).map((s) => s.path)).toEqual(["bots/alpha/memory/MEMORY.md"]);
+      expect(await h.stat("bots/alpha/memory/MEMORY.md", { as, here: JUDGED })).toMatchObject({ type: "file" });
       // Its transcripts, the same.
-      expect(await h.read("home/Studio/.moss/sessions/s_alpha/transcript.jsonl", { as })).toEqual(utf8("{\"said\":\"hi\"}\n"));
+      expect(await h.read("home/Studio/.moss/sessions/s_alpha/transcript.jsonl", { as, here: JUDGED })).toEqual(utf8("{\"said\":\"hi\"}\n"));
     }
     // Writes, removes and moves in alpha's memory: the fence's to judge, and this one allows them.
-    await h.write("bots/alpha/memory/MEMORY.md", utf8("luna was here"), { as: LUNA });
+    await h.write("bots/alpha/memory/MEMORY.md", utf8("luna was here"), { as: LUNA, here: JUDGED });
     expect(readFileSync(join(mossHome, "bots", "alpha", "memory", "MEMORY.md"), "utf8")).toBe("luna was here");
-    await h.write("home/Studio/.moss/bots/alpha/memory/new.md", utf8("from luna's side thread"), { as: LUNA_SIDE });
+    await h.write("home/Studio/.moss/bots/alpha/memory/new.md", utf8("from luna's side thread"), { as: LUNA_SIDE, here: JUDGED });
     expect(readFileSync(join(mossHome, "bots", "alpha", "memory", "new.md"), "utf8")).toBe("from luna's side thread");
-    await h.move("bots/alpha/memory/new.md", "bots/alpha/memory/moved.md", { as: LUNA });
-    await h.remove("bots/alpha/memory/moved.md", { as: LUNA });
+    await h.move("bots/alpha/memory/new.md", "bots/alpha/memory/moved.md", { as: LUNA, here: JUDGED });
+    await h.remove("bots/alpha/memory/moved.md", { as: LUNA, here: JUDGED });
     expect(existsSync(join(mossHome, "bots", "alpha", "memory", "moved.md"))).toBe(false);
     // Alpha itself still changes its own.
-    await h.write("bots/alpha/memory/MEMORY.md", utf8("alpha again"), { as: ALPHA });
+    await h.write("bots/alpha/memory/MEMORY.md", utf8("alpha again"), { as: ALPHA, here: JUDGED });
     expect(readFileSync(join(mossHome, "bots", "alpha", "memory", "MEMORY.md"), "utf8")).toBe("alpha again");
   });
 
   test("a bot reads another bot's scratch and a coding session's transcript, and writes another bot's scratch", async () => {
     const { h, mossHome } = holder();
     for (const as of [LUNA, LUNA_SIDE]) {
-      expect(await h.read("home/Studio/.moss/scratch/alpha/draft.md", { as })).toEqual(utf8("alpha's draft"));
-      expect((await h.list("home/Studio/.moss/scratch/alpha", { as })).map((s) => s.path)).toContain("home/Studio/.moss/scratch/alpha/draft.md");
-      expect(await h.read("home/Studio/.moss/sessions/s_code/transcript.jsonl", { as })).toEqual(utf8("{\"said\":\"fix the build\"}\n"));
-      const hits = await h.grep("fix the build", { as, cwd: "home/Studio/.moss/sessions" });
+      expect(await h.read("home/Studio/.moss/scratch/alpha/draft.md", { as, here: JUDGED })).toEqual(utf8("alpha's draft"));
+      expect((await h.list("home/Studio/.moss/scratch/alpha", { as, here: JUDGED })).map((s) => s.path)).toContain("home/Studio/.moss/scratch/alpha/draft.md");
+      expect(await h.read("home/Studio/.moss/sessions/s_code/transcript.jsonl", { as, here: JUDGED })).toEqual(utf8("{\"said\":\"fix the build\"}\n"));
+      const hits = await h.grep("fix the build", { as, here: JUDGED, cwd: "home/Studio/.moss/sessions" });
       expect(hits.matches.map((m) => m.path)).toEqual(["home/Studio/.moss/sessions/s_code/transcript.jsonl"]);
     }
-    await h.write("home/Studio/.moss/scratch/alpha/from-luna.md", utf8("luna's note"), { as: LUNA });
+    await h.write("home/Studio/.moss/scratch/alpha/from-luna.md", utf8("luna's note"), { as: LUNA, here: JUDGED });
     expect(readFileSync(join(mossHome, "scratch", "alpha", "from-luna.md"), "utf8")).toBe("luna's note");
-    await h.write("home/Studio/.moss/scratch/alpha/draft.md", utf8("edited by luna"), { as: LUNA_SIDE });
+    await h.write("home/Studio/.moss/scratch/alpha/draft.md", utf8("edited by luna"), { as: LUNA_SIDE, here: JUDGED });
     expect(readFileSync(join(mossHome, "scratch", "alpha", "draft.md"), "utf8")).toBe("edited by luna");
   });
 
   test("callers that aren't bots still don't read or write a bot's memory", async () => {
     const { h } = holder();
     for (const as of [CODING, AGENT, PLUGIN] as Caller[]) {
-      expect(await code(h.read("bots/alpha/memory/MEMORY.md", { as }))).toBe("fenced");
-      expect(await code(h.read("home/Studio/.moss/bots/alpha/memory/MEMORY.md", { as }))).toBe("fenced");
-      expect(await code(h.write("bots/alpha/memory/MEMORY.md", utf8("x"), { as }))).toBe("fenced");
+      expect(await code(h.read("bots/alpha/memory/MEMORY.md", { as, here: JUDGED }))).toBe("fenced");
+      expect(await code(h.read("home/Studio/.moss/bots/alpha/memory/MEMORY.md", { as, here: JUDGED }))).toBe("fenced");
+      expect(await code(h.write("bots/alpha/memory/MEMORY.md", utf8("x"), { as, here: JUDGED }))).toBe("fenced");
     }
   });
 });
@@ -101,14 +102,14 @@ describe("through the node's tree, a bot's reach into the MOSS home follows the 
     studio.bots.push("alpha", "luna");
     await studio.node.registry.setLevel("Studio", "automatic", { via: "terminal" });
     const t = studio.node.tree;
-    await t.write("home/memory/MEMORY.md", utf8("alpha's"), { as: ALPHA });
+    await t.write("home/memory/MEMORY.md", utf8("alpha's"), { as: ALPHA, here: JUDGED });
     const real = realpathSync(join(studio.mossHome, "bots", "alpha", "memory", "MEMORY.md"));
     const says = (o: FenceOp) => (studio.fence.check(o, fenceContextFor(LUNA)).allowed ? "ok" : "fenced");
     const reads = says({ op: "read", path: real });
     const writes = says({ op: "write", path: real });
     for (const path of ["bots/alpha/memory/MEMORY.md", "home/Studio/.moss/bots/alpha/memory/MEMORY.md"]) {
-      expect(await code(t.read(path, { as: LUNA }))).toBe(reads);
-      expect(await code(t.write(path, utf8("luna was here"), { as: LUNA }))).toBe(writes);
+      expect(await code(t.read(path, { as: LUNA, here: JUDGED }))).toBe(reads);
+      expect(await code(t.write(path, utf8("luna was here"), { as: LUNA, here: JUDGED }))).toBe(writes);
     }
     expect(readFileSync(real, "utf8")).toBe(writes === "ok" ? "luna was here" : "alpha's");
     // Another bot's scratch and a coding session's transcript: read, and the scratch written, as the fence says.
@@ -119,9 +120,9 @@ describe("through the node's tree, a bot's reach into the MOSS home follows the 
     writeFileSync(join(scratch, "draft.md"), "alpha's draft");
     writeFileSync(join(transcript, "transcript.jsonl"), "{}\n");
     const scratchReal = realpathSync(join(scratch, "draft.md"));
-    expect(await code(t.read("home/Studio/.moss/scratch/alpha/draft.md", { as: LUNA }))).toBe(says({ op: "read", path: scratchReal }));
-    expect(await code(t.read("home/Studio/.moss/sessions/s_code/transcript.jsonl", { as: LUNA })))
+    expect(await code(t.read("home/Studio/.moss/scratch/alpha/draft.md", { as: LUNA, here: JUDGED }))).toBe(says({ op: "read", path: scratchReal }));
+    expect(await code(t.read("home/Studio/.moss/sessions/s_code/transcript.jsonl", { as: LUNA, here: JUDGED })))
       .toBe(says({ op: "read", path: realpathSync(join(transcript, "transcript.jsonl")) }));
-    expect(await code(t.write("home/Studio/.moss/scratch/alpha/draft.md", utf8("luna's"), { as: LUNA }))).toBe(says({ op: "write", path: scratchReal }));
+    expect(await code(t.write("home/Studio/.moss/scratch/alpha/draft.md", utf8("luna's"), { as: LUNA, here: JUDGED }))).toBe(says({ op: "write", path: scratchReal }));
   });
 });

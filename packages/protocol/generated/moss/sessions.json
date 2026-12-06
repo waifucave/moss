@@ -2232,7 +2232,7 @@
       }
     },
     "session.answer": {
-      "doc": "Answers an `AskUserQuestion`, which plugins may read and show in any form (§5.5).",
+      "doc": "Answers an `AskUserQuestion`, which plugins may read and show in any form (§5.5). A bot's question does not wait for the answer: it stays open until the person answers or skips it (`skipped`), and the answer reaches the bot as the person's message; only the person may answer such a question.",
       "owner": "D",
       "direction": "to-daemon",
       "roles": [
@@ -2277,6 +2277,9 @@
               "type": "string",
               "maxLength": 10000
             }
+          },
+          "skipped": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -3377,6 +3380,12 @@
                 "minLength": 1,
                 "maxLength": 200
               },
+              "signedOutWhy": {
+                "type": "string",
+                "enum": [
+                  "not-running"
+                ]
+              },
               "recommended": {
                 "type": "object",
                 "propertyNames": {
@@ -3402,6 +3411,19 @@
                     "model"
                   ],
                   "additionalProperties": false
+                }
+              },
+              "local": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000
                 }
               },
               "dismissed": {
@@ -3496,6 +3518,12 @@
             "minLength": 1,
             "maxLength": 200
           },
+          "signedOutWhy": {
+            "type": "string",
+            "enum": [
+              "not-running"
+            ]
+          },
           "recommended": {
             "type": "object",
             "propertyNames": {
@@ -3521,6 +3549,19 @@
                 "model"
               ],
               "additionalProperties": false
+            }
+          },
+          "local": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
             }
           },
           "dismissed": {
@@ -3617,6 +3658,12 @@
             "minLength": 1,
             "maxLength": 200
           },
+          "signedOutWhy": {
+            "type": "string",
+            "enum": [
+              "not-running"
+            ]
+          },
           "recommended": {
             "type": "object",
             "propertyNames": {
@@ -3644,6 +3691,19 @@
               "additionalProperties": false
             }
           },
+          "local": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100000
+            }
+          },
           "dismissed": {
             "type": "boolean"
           }
@@ -3653,6 +3713,224 @@
           "missing",
           "providers",
           "dismissed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sandbox.state": {
+      "doc": "Windows only: whether the sandbox that keeps a bot's commands in their protected area is set up for this person, and the plain sentence and button for where they stand. Reads a few files; asks nothing.",
+      "owner": "A",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "supported": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "missing",
+              "needs-update",
+              "unavailable",
+              "unsupported"
+            ]
+          },
+          "say": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "button": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "working": {
+            "type": "boolean"
+          },
+          "last": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "declined",
+                  "failed"
+                ]
+              },
+              "say": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "en": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "en"
+                    ],
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "required": [
+              "result",
+              "say"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "supported",
+          "kind",
+          "say",
+          "working"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "sandbox.setup": {
+      "doc": "Windows only: the person pressed the setup button. Asks Windows for its one permission prompt and sets the sandbox up from the installed app; answers at once with `working` (the setup takes minutes: read `sandbox.state`). A No leaves everything else working.",
+      "owner": "A",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "userOnly": true,
+      "noSessions": true,
+      "windowOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "supported": {
+            "type": "boolean"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "missing",
+              "needs-update",
+              "unavailable",
+              "unsupported"
+            ]
+          },
+          "say": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "en": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "en"
+                ],
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "button": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 32
+          },
+          "working": {
+            "type": "boolean"
+          },
+          "last": {
+            "type": "object",
+            "properties": {
+              "result": {
+                "type": "string",
+                "enum": [
+                  "done",
+                  "declined",
+                  "failed"
+                ]
+              },
+              "say": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "en": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "en"
+                    ],
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                ]
+              }
+            },
+            "required": [
+              "result",
+              "say"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "supported",
+          "kind",
+          "say",
+          "working"
         ],
         "additionalProperties": false
       }
@@ -4570,6 +4848,72 @@
         ],
         "additionalProperties": false
       }
+    },
+    "session.delete": {
+      "doc": "Deletes a session or a bot's conversation on this computer, with the sessions it started: its transcript, staged and received files, outputs, agent transcripts, runtime state and logs. `session_removed` follows for each.",
+      "owner": "D",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "userOnly": true,
+      "change": "sensitive",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "confirm": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": true
+              }
+            },
+            "required": [
+              "applied"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "boolean",
+                "const": false
+              },
+              "card": {
+                "type": "string",
+                "pattern": "^card_[A-Za-z0-9_-]{6,64}$"
+              }
+            },
+            "required": [
+              "applied",
+              "card"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      }
     }
   },
   "events": {
@@ -4652,6 +4996,12 @@
                 "minLength": 1,
                 "maxLength": 200
               },
+              "signedOutWhy": {
+                "type": "string",
+                "enum": [
+                  "not-running"
+                ]
+              },
               "recommended": {
                 "type": "object",
                 "propertyNames": {
@@ -4676,6 +5026,19 @@
                   "required": [
                     "model"
                   ]
+                }
+              },
+              "local": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000
                 }
               },
               "dismissed": {
@@ -5218,6 +5581,45 @@
           "type",
           "ts",
           "session"
+        ]
+      }
+    },
+    "session_removed": {
+      "doc": "The person deleted a session (`session.delete`): it is gone from this computer; a list drops it.",
+      "owner": "D",
+      "scope": "core",
+      "roles": [
+        "app",
+        "cli",
+        "remote",
+        "web",
+        "layer"
+      ],
+      "capability": "conversation.*",
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "session_removed"
+          },
+          "ts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          }
+        },
+        "required": [
+          "type",
+          "ts",
+          "id"
         ]
       }
     },

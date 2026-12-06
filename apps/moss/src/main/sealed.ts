@@ -19,8 +19,9 @@
 // self-expires with a mint's own band (a reader takes their time), and the core's own `card.answer` decides the
 // card's fate, not a local guess (S5, S6).
 import { randomBytes } from "node:crypto";
-import { programCardAnswerSigningInput, type Program } from "@waifucave/moss-protocol";
+import { CHILDREN_OWN_CARD_ONLY, checkTicks, programCardAnswerSigningInput, type Program } from "@waifucave/moss-protocol";
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
+import { PRESS_BOUND_MS, PressBound, type FreshVerdict, type NoneWhy, type PressRef } from "./press-bound";
 
 /** What the app hears of a card: the whole sealed one (`card_requested`, or `card.get`'s re-read for a resolved one a
  *  plugin still shows). The store keeps `hash` and the fields verbatim from the core; nothing else ships anywhere. */
@@ -39,6 +40,9 @@ export interface SealedCard {
   hash: string;
   fields: Readonly<Record<string, unknown>>;
   options: readonly { id: string; kind: "approve" | "deny"; label: unknown; remember?: "always" }[];
+  /** A plugin OK's (or a group card's) checkboxes, as the core sent them: drawn only on the app's own card page, where the person may change
+   *  the ticks, and answered with exactly the ticked ids (`checkTicks`). */
+  children?: readonly { id: string; label: unknown; checked: boolean }[];
 }
 
 /** The answer's signature comes from the answer key: the app is the signer of its own frames' answers. */
@@ -103,9 +107,10 @@ const SERVE_TTL_MS = 60_000;
  *  (a reader takes their time, S5: the serve's ttl is the scheme's alone). */
 const ANSWER_TTL_MS = 60 * 60_000;
 
-/** How long after a press's fresh visibility report the answer that rides on it may still be taken (the page sends the report, then
- *  the answer at once; this is only the slack for a starved main process). */
-export const FRESH_MAX_AGE_MS = 1_500;
+/** How long after the page said "received" for a press its answer may still be taken, on that press's own fresh report (press-bound.ts: the
+ *  report is bound to the press by its number, so it is never older than its press and never another's; the old clock from the report to the
+ *  answer, 1,500 ms, lost a press whose page was slow between the two). */
+export const FRESH_MAX_AGE_MS = PRESS_BOUND_MS;
 
 /** The app's own fallback card's channel element: the page answers with the user's pick, checked like any button's. */
 export const OWN_ELEMENT = "own";
@@ -127,9 +132,12 @@ export class SealedFrames {
   /** The frame tokens whose page has reported itself visible (IOv2), for the fallback rule (§5.5: only show the
    *  fallback when no plugin has both buttons visible within 2 s). */
   private readonly visible = new Set<string>();
-  private readonly fresh = new Map<string, { seen: boolean; at: number }>();
+  /** Each sealed page's numbered press: "received", the press's own fresh report, one answer (press-bound.ts). */
+  private readonly pressBound: PressBound;
 
-  constructor(private readonly program: Program = "moss", private readonly now: () => number = Date.now) {}
+  constructor(private readonly program: Program = "moss", private readonly now: () => number = Date.now) {
+    this.pressBound = new PressBound(now);
+  }
 
   /** The store takes the app's incoming cards off the core events and the re-reads. */
   fromCore(card: unknown): void {
@@ -139,6 +147,7 @@ export class SealedFrames {
       id: c.id, kind: String(c.kind ?? "tool"), ...(typeof c.change === "string" ? { change: c.change } : {}), computer: c.computer ?? null, session: c.session, bot: c.bot,
       pluginId: c.pluginId, origin: String(c.origin ?? "user"), issuedAt: Number(c.issuedAt ?? this.now()),
       expiresAt: c.expiresAt == null ? null : Number(c.expiresAt), hash: c.hash, fields: c.fields ?? {}, options: c.options,
+      ...(Array.isArray(c.children) ? { children: c.children } : {}),
     });
   }
 
@@ -240,20 +249,28 @@ export class SealedFrames {
     else this.visible.delete(token);
   }
 
-  /** The report a press asked for (a new observer the page made at the press): whether the button showed whole and uncovered
-   *  right then. One per press: `takeFresh` spends it, and one older than FRESH_MAX_AGE_MS counts for nothing. */
-  noteFresh(token: string, seen: boolean): void {
-    if (this.fresh.size > 256) this.fresh.delete(this.fresh.keys().next().value!);
-    this.fresh.set(token, { seen, at: this.now() });
+  /** The page said "received" for a press (its number in its load, press-bound.ts). Only a number above the last of this token's page, in the
+   *  load the token's first press named, opens a press. */
+  notePress(token: string, press: PressRef): "ok" | "another page load" | "not newer" {
+    return this.pressBound.note(token, press);
   }
 
-  /** Spends the press's fresh report: "ok" if it said the button showed uncovered, "covered" if it said otherwise (or the
-   *  page's limit ran out), "none" if no report came with the press or it is stale. */
-  takeFresh(token: string): "ok" | "covered" | "none" {
-    const f = this.fresh.get(token);
-    this.fresh.delete(token);
-    if (f === undefined || this.now() - f.at > FRESH_MAX_AGE_MS) return "none";
-    return f.seen ? "ok" : "covered";
+  /** The report a press asked for (a new observer the page made at the press): whether the button showed whole and uncovered right
+   *  then. It is the press's own (same number, after its "received"), one per press, and `takeFresh` spends it with the answer. */
+  noteFresh(token: string, press: PressRef, seen: boolean, late = false): "ok" | "no press" | "another press" | "another page load" | "second report" | "already used" {
+    return this.pressBound.report(token, press, seen, late);
+  }
+
+  /** Spends the press's fresh report for its answer: "ok" if it said the button showed uncovered, "covered" if it said otherwise (or the
+   *  page's limit ran out), "none" if the answer has no report of its own press to ride on (no press, another press or load, spent,
+   *  over the bound, no report: `noneWhy` says which). */
+  takeFresh(token: string, press: PressRef | undefined): FreshVerdict {
+    return this.pressBound.take(token, press);
+  }
+
+  /** Why the last `takeFresh` that said "none" said it. */
+  get noneWhy(): NoneWhy | undefined {
+    return this.pressBound.lastWhy;
   }
 
   /** Whether a frame's page has reported itself visible (its IOv2 verdict): what the smoke run waits for before it
@@ -269,6 +286,8 @@ export class SealedFrames {
   buttonsVisible(cardId: string, windowId?: number): boolean {
     const card = this.cards.get(cardId);
     if (card === undefined) return false;
+    // A card with boxes is drawn only on the app's own card (a part's buttons carry no ticks): never "in place" in a part, so the own card stands.
+    if ((card.children?.length ?? 0) > 0) return false;
     const approveIds = new Set(card.options.filter((o) => o.kind === "approve").map((o) => o.id));
     const denyIds = new Set(card.options.filter((o) => o.kind === "deny").map((o) => o.id));
     if (approveIds.size === 0 || denyIds.size === 0) return false;
@@ -325,9 +344,14 @@ export class SealedFrames {
     if (opt === undefined || (!whole && pick !== want)) return { error: "a button answers its own option" };
     if (this.answered.has(card.id)) return { error: "that card is answered already" };
     if (this.pending.has(card.id)) return { error: "that card is answering already" };
+    // The boxes: an approve is signed with exactly the ticked ids of boxes this card carries (each once), a deny with none, and a card whose
+    // boxes can't be drawn whole is never approved. A part's own button carries no ticks, so it never approves a card that has boxes.
+    if (!whole && opt.kind === "approve" && (card.children?.length ?? 0) > 0) return { error: CHILDREN_OWN_CARD_ONLY };
+    const ticks = checkTicks(card.children, opt.kind, children);
+    if (!ticks.ok) return { error: ticks.why };
     this.channels.delete(token);
     this.spent.set(card.id, [token, ch]);
-    const kids = children === undefined ? undefined : [...children];
+    const kids = ticks.ticks === undefined ? undefined : [...ticks.ticks];
     const sig = signer.sign(new TextEncoder().encode(programCardAnswerSigningInput({ program: this.program, id: card.id, hash: card.hash, option: pick, at, children: kids })));
     this.pending.set(card.id, pick);
     return { proof: { via: "device", device, at, signature: Buffer.from(sig).toString("base64"), program: this.program }, card, ...(kids !== undefined ? { kids } : {}) };

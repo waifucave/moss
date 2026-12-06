@@ -24,7 +24,7 @@ import { ON_GITHUB } from "./ci/acceptance-units";
 export type CiArea =
   | "workspaces" | "daemon" | "app" | "packages" | "installers" | "gallery" | "typecheck" | "lockfiles"
   | "extension" | "core" | "cli" | "scripts" | "scriptsmac" | "codegen" | "swift" | "verify" | "tree" | "link" | "linuxrepo" | "adapters"
-  | "acceptance" | "cowork" | "windows" | "corelinux";
+  | "acceptance" | "cowork" | "windows" | "corelinux" | "fenceguard";
 
 /** A path pattern: `dir/` is a prefix, a `*` matches within one segment, `**` across segments, else an exact path. A `!` in front
  *  takes the paths it matches back out of the patterns before it in the same list (an area's list only). */
@@ -69,6 +69,8 @@ const READ_BY_CORE_LINUX: readonly Pattern[] = [
   "plugins/", "scripts/", "examples/", "packages/", "!packages/core/", "!packages/protocol/", "!packages/plugin-sdk/", "!packages/update-feed/", "assets/brand/moss-code/", "services/shared/", "services/forwarder/",
   "docs/claude/release.md", "docs/claude/settings-and-migrations.md", "docs/claude/usage.md",
   "apps/desktop/package.json", "apps/desktop/src/main/browser/network.ts", "apps/desktop/src/main/ui/", "VERSION", "VERSIONS.json", ".github/workflows/",
+  // the real mount launcher the Linux live-folder rows run (core · linux installs it with this script)
+  "native/mount/ci/install-for-tests.sh",
 ];
 const READ_BY_SCRIPTS: readonly Pattern[] = [
   // brand-icons.test.ts reads the theme and the sidebar's, the conversation's and the plugin index's marks; packaging.test.ts checks every bundled plugin's moss.json;
@@ -81,6 +83,10 @@ const READ_BY_SCRIPTSMAC: readonly Pattern[] = [
   // the helper embed test reads the helper's own version, the Cowork bundle tests its pins and sources, the runtimes test the pins file and the core's runtime-sdk
   "VERSIONS.json", "apple/ComputerUse/VERSION", "apple/Cowork/", "apple/Winter/project.yml", "packages/cli/src/", "packages/core/src/", "packages/core/test/cowork/",
 ];
+const READ_BY_WORKSPACES: readonly Pattern[] = [
+  // apps/desktop's file-log test imports the acceptance's evidence list (the one file; the steps' needle scan is a scripts test)
+  "scripts/acceptance/evidence-lines.ts",
+];
 const READ_BY_MACHINE: readonly Pattern[] = ["docs/live-gates/", "native/input/macos/screen.mm"];
 const READ_BY_EXTENSION: readonly Pattern[] = ["packages/core/src/computer-use/browser/"];
 
@@ -91,18 +97,25 @@ const CORE: readonly Pattern[] = ["packages/core/", "packages/protocol/", "packa
 export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // every workspace package's own tests, on all four machines
   // (the iPhone apps and the phone core are no workspace packages: they have their own workflows, so they take no machine here)
-  workspaces: ["packages/", "apps/desktop/", "apps/moss/", "apps/*/package.json", "plugins/", "services/", "native/*/package.json", "examples/", "spikes/", "scripts/workspaces.ts", "scripts/with-private-secret-service.sh", ...READ_BY_MACHINE],
+  workspaces: ["packages/", "apps/desktop/", "apps/moss/", "apps/*/package.json", "plugins/", "services/", "native/*/package.json", "examples/", "spikes/", "scripts/workspaces.ts", "scripts/with-private-secret-service.sh", ...READ_BY_WORKSPACES, ...READ_BY_MACHINE],
   daemon: [...CORE, "packages/cli/", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/verify-sealed-core.ts", "scripts/moss-core.entitlements", ...READ_BY_MACHINE],
   // the app, and what it loads: MOSS's own plugins and the plugin SDK's UI API (E-M1)
-  app: ["apps/desktop/", "apps/moss/", "plugins/moss/", "packages/plugin-sdk/", "packages/app-release/", ...READ_BY_MACHINE],
+  app: ["apps/desktop/", "apps/moss/", "plugins/moss/", "packages/plugin-sdk/", "packages/app-release/", "packages/protocol/src/card-order.ts", ...READ_BY_MACHINE],
   // the Linux packages: the app, its builder config, packaging/, the scripts that build them, and the daemon and the
   // link sidecar they carry (the job installs the deb and runs its `moss`)
   // (MOSS's packages are built beside MOSS Code's: its builder config, its host layout script and its icons)
-  packages: ["apps/desktop/", "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/scripts/host-helper.mjs", "apps/moss/build/", "packaging/", "scripts/build-packages.ts", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/release/", ...CORE, "packages/app-release/", "packages/cli/", "native/link/"],
+  // (and the cross-computer mount launcher, native/mount, which the packages carry and install with its AppArmor entry)
+  packages: ["apps/desktop/", "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/scripts/host-helper.mjs", "apps/moss/build/", "packaging/", "scripts/build-packages.ts", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts", "scripts/release/", ...CORE, "packages/app-release/", "packages/cli/", "native/link/", "native/mount/"],
   // the macOS and Windows installers (the unsigned release build: dmg, zip, NSIS), on macOS and Windows machines: only
   // what makes them, so a code change alone doesn't spend a macOS job on them (the app and daemon jobs build those)
   installers: ["apps/desktop/electron-builder.yml", "apps/desktop/package.json", "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/scripts/host-helper.mjs", "apps/moss/build/", "packaging/", "scripts/release/", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts",
-    "scripts/build-packages.ts", "packages/update-feed/"],
+    "scripts/build-packages.ts", "packages/update-feed/",
+    // the Windows installer carries the terminal's helper (moss-conpty.exe, native/conpty), built by the release build
+    "native/conpty/",
+    // and the sandbox's launcher (srt-win.exe, built from the pinned source and patches, its digest checked against the pin)
+    "scripts/build-srt-win.ps1", "vendor/srt-win/", "packages/core/src/fence/windows-launcher.ts",
+    // the macOS installer carries the mount helper (moss-mount, native/mount/macos, Go), built by the release build
+    "native/mount/macos/"],
   // (the galleries are built against the plugin SDK and the protocol the plugins import)
   gallery: ["plugins/", "packages/plugin-sdk/", "packages/protocol/"],
   typecheck: ["packages/", "apps/desktop/", "apps/moss/", "plugins/", "services/", "examples/", "scripts/", "**/tsconfig*.json"],
@@ -114,7 +127,14 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // generator check reads, and the rest of READ_BY_CORE_LINUX: the account tests' services/shared and sign-in stub, the forwarder's Worker)
   corelinux: ["plugins/moss/plugins/model-*/**/*", ...READ_BY_CORE_LINUX],
   // the Windows fence's own files: the `windows-fence` job, on a Windows runner; nothing on macOS (`machine-windows` has no step for them)
-  windows: [...WINDOWS_CI],
+  // (and the sources of the Windows-only core tests that job runs: the plugin host's pipe link and process, the plugin guard's run folder, the ACL read-back, the caller probe, the secrets store)
+  windows: [...WINDOWS_CI, "packages/core/src/plugin-host/", "packages/core/src/registry/plugin-run.ts", "packages/core/src/platform/win-acl.ts", "packages/core/src/platform/caller-probe.ts",
+    "packages/core/src/secrets/", "packages/core/test/platform/win-acl.test.ts"],
+  // the fence and the approval checks, and the Windows launcher's own sources: the windows-fence end-to-end job as a guard IN the lane gate
+  // (`windows-fence-guard`, lane WS11), so a change that weakens the fence or its share refusal never reaches the integration branch green
+  // (and the guard's own test file: weakening the test weakens the guard)
+  fenceguard: ["packages/core/src/fence/", "packages/core/src/approvals/", "packages/core/test/fence/win-fenced.e2e.test.ts", ".github/workflows/windows-fence.yml", "scripts/build-srt-win.ps1", "vendor/srt-win/patches/",
+    "scripts/ci/windows-fence/build-launcher.ps1"],
   cli: [...CORE, "packages/cli/"],
   // the repo scripts' tests read the core, the CLI, the app, the release inputs and the workflows; its job also runs the
   // repo-wide source scans (the native channel's anti-wiring test reads every package's src/ and scripts/), so any
@@ -123,7 +143,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // workflows build them), the brand assets, the relay's infrastructure files, the release notes and feed, and the vendored patches: the
   // scripts' tests (the brand icons, the release and packaging checks, the rename scan) read them, so a change to one runs that one Linux job.
   scripts: ["scripts/", "packages/core/", "packages/cli/", "packages/*/src/**/*", "apps/desktop/", "apps/moss/", "apps/ios/", "apps/android/", "apple/", "packaging/", "VERSION", "VERSIONS.json", ".github/",
-    "native/sandbox/", "native/input/", "native/link-sidecar/", "native/phone-core/", "native/README.md", "assets/", "infra/", "releases/", "vendor/", ...READ_BY_SCRIPTS],
+    "native/sandbox/", "native/input/", "native/link-sidecar/", "native/phone-core/", "native/mount/", "native/README.md", "assets/", "infra/", "releases/", "vendor/", ...READ_BY_SCRIPTS],
   // the scripts' few macOS-only tests (scripts/**/*.darwin.test.ts, on a macOS runner): the scripts themselves only, so
   // a change under apple/ alone takes no macOS runner for them (a push to main still runs every area)
   // (not the acceptance harness and CI's own scripts: no `*.darwin.test.ts` reads them, and a macOS job per leg is the dear part of a lane's run)
@@ -142,7 +162,9 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
     // the bundled agent plugins' manifests, whose bare commands that check is about
     "plugins/moss/plugins/agent-*/moss.json",
     // the secrets file on Windows (its key in Credential Manager, its ACL), and the store's door
-    "packages/core/src/secrets/", "packages/core/test/secrets/", "packages/core/src/auth/secret-store.ts", "packages/core/test/fence/secrets-file-fence.test.ts"],
+    "packages/core/src/secrets/", "packages/core/test/secrets/", "packages/core/src/auth/secret-store.ts", "packages/core/test/fence/secrets-file-fence.test.ts",
+    // the terminal's pseudo-console helper on Windows (moss-conpty): its Rust tests, its build and the terminals over it, on the Windows leg
+    "native/conpty/"],
   // the link sidecar (moss-link) built on every OS, and the core's link tests over it: the sidecar, the links, and
   // what they import (the devices and identity the handshake and pairing use, the contracts, the clock, the protocol)
   link: ["native/link/", "packages/core/src/links/", "packages/core/src/devices/", "packages/core/src/identity/",
@@ -295,7 +317,9 @@ if (import.meta.main) {
   // `--queue`: a pull request or a merge-queue group takes the old map too (queueAreasFor)
   const areaMap = argv.includes("--queue") ? queueAreasFor : areasFor;
   const areas: Record<CiArea, boolean> = onlyAcceptance ? { ...(Object.fromEntries(CI_AREA_NAMES.map((a) => [a, false])) as Record<CiArea, boolean>), acceptance: true } : areaMap(changed, parked);
-  const units = onlyAcceptance ? [...ON_GITHUB] : areas.acceptance ? acceptanceUnits(changed) : [];
+  // A manual run of the acceptance alone may name its units (the `units` input, as ACCEPT_UNITS): a diagnostic of one row costs two jobs, not the whole matrix.
+  const pick = (process.env.ACCEPT_UNITS ?? "").split(",").map((u) => u.trim()).filter((u) => u !== "");
+  const units = onlyAcceptance ? ON_GITHUB.filter((u) => pick.length === 0 || pick.includes(u)) : areas.acceptance ? acceptanceUnits(changed) : [];
   let why = flag("--why") ?? (changed === undefined ? "no diff to go on" : "the diff decides");
   if (emptyDiff) why = `the base ${base!.slice(0, 12)} counts NO changed file: a scoped run over nothing would check nothing, so every job runs. ${why}`;
   else if (base !== undefined && !argv.includes("--all") && !onlyAcceptance && changed === undefined) why = `the base ${base.slice(0, 12)} could not be read here: fail closed. ${why}`;

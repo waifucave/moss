@@ -23,6 +23,8 @@
 // compared as the disk compares them: folded for case and Unicode form on macOS and Windows, and on Windows with the
 // trailing dots and spaces it drops (`.GIT.` is `.git`), and an 8.3 short name (`APPDAT~1`) is never taken for
 // ordinary.
+import { liveMounts } from "../fence/live-mounts";
+import { livePlaceOf } from "../fence/live-folder";
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync, type Dirent } from "node:fs";
 import { posix, win32 } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
@@ -93,6 +95,53 @@ export function pathClass(path: string, o: OrdinaryPathsOptions): PathClass {
   // A dot-entry, directly in the home or deeper down.
   if (p.slice(home.length).some((n) => n.startsWith("."))) return "review";
   return "ordinary";
+}
+
+/** A file tool's change in one of the person's held folders (the coordinator's ruling on the security reviewer's finding,
+ *  every OS): a card at EVERY level, fully automatic included, never an "always", refused where nobody can answer. */
+export interface HeldFolder { readonly path: string; readonly folder: string; readonly kind: "path" | "tool" | "unplaced" }
+/** The held folder `path` changes, if any: one of the person's PATH folders when `path` is that folder or directly in
+ *  it (a PATH lookup isn't recursive: `D:\\dev\\app\\x` under a PATH entry `D:\\dev` runs nothing by name), or one of
+ *  their tool homes when `path` is at or anywhere inside it (rustup's toolchains, a JDK, an SDK: their subfolders run). */
+export function heldFolderOf(path: string, o: { os: Os; pathFolders?: readonly string[]; toolHomes?: readonly string[] }): HeldFolder | undefined {
+  const p = names(path, o.os);
+  // A path MOSS can't place (not absolute, or still naming `..` or `.`: an agent's request can carry one raw) is held:
+  // where it lands can't be told, as `pathClass` calls it review.
+  if (p === null) return { path, folder: path, kind: "unplaced" };
+  for (const f of o.pathFolders ?? []) {
+    const folder = names(f, o.os);
+    if (folder === null || folder.length < 2) continue; // a volume's root is never one
+    if (within(p, folder) && p.length <= folder.length + 1) return { path, folder: f, kind: "path" };
+  }
+  for (const f of o.toolHomes ?? []) {
+    const folder = names(f, o.os);
+    if (folder === null || folder.length < 2) continue;
+    if (within(p, folder)) return { path, folder: f, kind: "tool" };
+  }
+  return undefined;
+}
+/** The first held folder any of `paths` changes. */
+export function heldFolderOfAny(paths: readonly string[] | undefined, o: Parameters<typeof heldFolderOf>[1]): HeldFolder | undefined {
+  for (const x of paths ?? []) { const h = heldFolderOf(x, o); if (h !== undefined) return h; }
+  return undefined;
+}
+/** The tool homes the person's environment names on macOS and Linux (and from the engine's own on Windows when the
+ *  registry is unread): `TOOL_HOME_VARS` as `toolHomeFolders` has them, and RUSTUP_HOME or `~/.rustup`, each an
+ *  existing folder, never the home itself or a volume's root. */
+export function envToolHomes(os: Os, home: string, env: Readonly<Record<string, string | undefined>>, vars: readonly string[], exists: (p: string) => boolean = (p) => { try { return statSync(p).isDirectory(); } catch { return false; } }): string[] {
+  const p = os === "windows" ? win32 : posix;
+  const out: string[] = [];
+  const add = (v: string | undefined) => {
+    const x = v?.trim() ?? "";
+    if (x === "" || !p.isAbsolute(x) || !exists(x)) return;
+    const n = names(x, os);
+    const h = names(home, os);
+    if (n === null || n.length < 2 || (h !== null && within(h, n))) return; // never the home, nor above it
+    if (!out.some((y) => names(y, os)?.join("/") === n.join("/"))) out.push(x);
+  };
+  for (const v of vars) add(env[v] ?? env[v.toUpperCase()]);
+  add(env.RUSTUP_HOME ?? p.join(home, ".rustup"));
+  return out;
 }
 
 /** Whether a change to `path` is a change to an ordinary file of the user's. */
@@ -268,6 +317,13 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
     if (r.config === undefined) complete = false;
     else places.push(...r.config);
   };
+  // Never into the engine's live mount of another computer's files (fence/live-mounts.ts): its files are judged there.
+  if (liveMounts.holding(root, o.os) !== undefined) return { places: [], complete };
+  // Nor into a live folder's PLACE, known by its text (a mount the engine's list doesn't hold, made before a restart or not
+  // yet recorded, is entered by no look either): a scratch folder's `home/` holds only other computers' live folders and
+  // the bot's own leftovers, read-only to it; none is a repository of this computer's.
+  const placeOf = (path: string) => (o.mossHome === undefined ? undefined : livePlaceOf(path, o.mossHome, o.os));
+  if (placeOf(root) !== undefined) return { places: [], complete };
   const rootRepo = repositoryOf(root, o);
   // A root inside a git directory is held whole (the root is then left out: a deny wins).
   if (rootRepo.kind === "git-dir") return { places: [root], complete };
@@ -275,6 +331,7 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
   const now = Date.now();
   const walk = (dir: string, depth: number) => {
     if (depth > SCAN_DEPTH_MAX) { complete = false; return; }
+    if (placeOf(dir) !== undefined) return;
     let listing = listingOf(dir, now);
     if (listing === undefined) return;
     // Past the kept entries of a very big folder (a budget bigger than any look's): read whole, as before.
@@ -297,6 +354,8 @@ export function gitRunLaterPlaces(root: string, o: OrdinaryPathsOptions, budget:
         continue;
       }
       if (!e.dir || e.link || SCAN_SKIPPED.has(e.name)) continue;
+      // A live mount point: not entered, nothing under it read (checked by path, before the disk).
+      if (liveMounts.isPoint(at, o.os)) continue;
       const head = p.join(at, "HEAD");
       if (existsSync(head) && existsSync(p.join(at, "objects")) && (existsSync(p.join(at, "config")) || existsSync(p.join(at, "refs")))) {
         // A git directory by its content, whatever its name (a bare repository not named `*.git`): held whole, as a

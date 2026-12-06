@@ -7,7 +7,7 @@
 // cross-runtime handoff participants). That registration is gone with the official leg; the import
 // half stands on its own.
 import { afterEach, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { LineDecoder, encodeLine, METHODS, PROTOCOL_VERSION, ConnWriter, type WritableSocket } from "@waifucave/moss-protocol";
 import { FileSecretStore } from "../src/auth/secret-store";
@@ -66,7 +66,8 @@ afterEach(async () => {
 describeWithEmbeddedRuntime("daemon.ts's boot wiring for the engine-era import door", () => {
   test("session.send imports an engine-era fixture end to end", async () => {
     await withTempHome(async (home) => {
-      const cwd = home; // no separate workdir needed for this fixture
+      const cwd = `${home}-work`; // The working directory beside the MOSS home, never in it (`workDirInHomeRefusal`).
+      mkdirSync(cwd, { recursive: true });
       // `settings.provider` names a provider so the boot's own §17 backfill runs (wiring.ts skips
       // it otherwise) — the pre-seeded plain-store session below is what it backfills into an
       // "engine"-leg record. `provider.model` is a real moss-test double: the engine-era row

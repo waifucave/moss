@@ -170,6 +170,21 @@ describe("the sealed buttons", () => {
     ]);
   });
 
+  test("no two buttons look the same: a card with two plain approves draws both with their own text, each bound to its own option, the primary (first) one last", () => {
+    const card = { ...APPROVAL, id: "ask-9", options: [{ id: "once", kind: "approve" as const }, { id: "folder", kind: "approve" as const }, { id: "deny", kind: "deny" as const }] };
+    const two = mockSealedKit({ ...SEALED, "ask-9": { options: { once: "Just this change", folder: "Let its file tools change files in …/work/proj", deny: "Deny" } } });
+    const { container } = render(withKit(<CardBody card={card} draft={emptyDraft()} />, two));
+    const buttons = [...container.querySelectorAll('[data-sealed="approve"], [data-sealed="deny"]')];
+    expect(buttons.map((b) => [b.getAttribute("data-option"), b.getAttribute("data-look"), b.getAttribute("aria-label")])).toEqual([
+      ["folder", "label", "Let its file tools change files in …/work/proj"],
+      ["deny", "cross", "Deny"],
+      ["once", "label", "Just this change"],
+    ]);
+    const looks = buttons.filter((b) => b.getAttribute("data-sealed") === "approve").map((b) => `${b.getAttribute("data-look")}:${b.getAttribute("aria-label")}`);
+    expect(new Set(looks).size).toBe(looks.length);
+    assertVisible(container);
+  });
+
   test("a field the card lacks leaves no empty box, and the buttons still show whole", () => {
     // A web fetch asks with no command: the kit draws nothing for it (lane B's rule), so no grey slab shows.
     const { container } = render(withKit(<CardBody card={APPROVAL_ALWAYS} draft={emptyDraft()} />));

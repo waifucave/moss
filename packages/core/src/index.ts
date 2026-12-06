@@ -5,7 +5,7 @@ export { bootstrapMossDir, resolveMossHome, isDefaultMossHome } from "./moss-dir
 export { resolveEndpoint, homePipeId, isPipe, endpointPresent, WINDOWS_PIPE_PREFIX, type DaemonPlatform, type Endpoint } from "./platform/transport";
 export {
   loginEnable, loginDisable, loginRemove, loginStatus, readUnit, liveLoginOsDeps, bunRunner, startDaemonThroughOs, windowsUserSid, windowsProfilePath, parseProfileImagePath, stopDaemonCleanly, stopThroughOs,
-  renderLaunchdPlist, renderSystemdUnit, renderSchtasksXml, schtasksFallbackProblem, loginLabel, loginUnitPath,
+  hostExecutable, renderLaunchdPlist, renderSystemdUnit, renderSchtasksXml, schtasksFallbackProblem, loginLabel, loginUnitPath,
   systemdUnitName, schtasksTaskName, SUPERVISE_ARGS,
   superviseLoop, backoffMs, UPDATE_RESTART_EXIT_CODE,
   type LoginSpec, type LoginOsDeps, type LoginStatus, type LoginState, type Runner, type DaemonStartResult, type CleanStopResult, type CleanStopDeps,
@@ -35,7 +35,7 @@ export { AgentJob } from "./platform/win-job";
 export {
   principalNameFromSid, SANDBOX_PRINCIPAL_PREFIX, MOSS_WFP_SUBLAYER, SRT_WIN_TAG, SRT_WIN_COMMIT, SRT_WIN_PINS, SANDBOX_EXIT,
   srtWinPath, srtWinArch, launcherDigest, launcherPinned, launcherProblem, setupArgs, removeArgs, statusArgs,
-  parseSrtStatus, setupBashRefusal, elevatedFromNetSession, NET_SESSION_PROBE, setupExitMessage,
+  parseSrtStatus, filtersAsExpected, filtersUnreadFromHere, statusText, setupBashRefusal, elevatedFromNetSession, NET_SESSION_PROBE, setupExitMessage,
   winCallerRules, winLaunchPlan, principalResetPlan, sessionResetPlan, setupProfileSteps,
   protectedCopyPath, isProtectedCopy, profileLaunchCheck, sandboxHomeEnv,
   setDescriptionArgs, getDescriptionArgs, descriptionMatches, parseWhoamiSid,
@@ -46,13 +46,21 @@ export {
   installMarkerPath, formatInstallMarker, parseInstallMarker as parseSandboxInstallMarker, markerAllowsSetup, markerAllowsRemove,
   poolLockPath, createWindowsLockStore, readLeasesDirSecurity, leasesDirAccessProblem,
   sandboxLeasesDir, acquirePoolLease,
-  minimalChildEnv, userStatusArgs, deleteProfileArgs, PROFILE_IN_USE_EXIT, remakeProfileArgs, endAccountProcessesArgs, endAccountUntilGone, netUserState, SRT_SESSIONS_RUNNING_EXIT, escapeMember, installedPool, poolStateDir, poolStateFiles, isFreshGeneration, poolDirAclArgs, poolFileAclArgs, resetTaskName, registerResetTaskArgs, unregisterResetTaskArgs, runResetTaskArgs,
+  minimalChildEnv, userStatusArgs, deleteProfileArgs, PROFILE_IN_USE_EXIT, remakeProfileArgs, endAccountProcesses, accountPids, TASKLIST_ARGS, endAccountUntilGone, netUserState, SRT_SESSIONS_RUNNING_EXIT, retryWhileBusy, escapeMember, installedPool, poolStateDir, poolStateFiles, isFreshGeneration, poolDirAclArgs, poolFileAclArgs, resetTaskName, registerResetTaskArgs, endResetTask, runResetTaskArgs,
   poolPrincipalName, poolSublayerGuid, sandboxPool, SANDBOX_POOL_SIZE,
   type SrtUserStatus, type SrtWfpStatus, type SandboxStatus, type SandboxStep, type WinCallerRules, type SrtWinArch,
   type PoolLockGuard, type LeaseStore, type LeasesDirSecurity,
 } from "./fence/win-sandbox";
+export * from "./fence/win-dcom";
+export * from "./fence/win-winfsp";
+export { ensureWinFsp, winfspSetupLine, winfspStatus, WINFSP_CREDIT, WINFSP_PIN, WINFSP_REPOSITORY, type WinFspSetup } from "./mount/winfsp-setup";
+export * from "./fence/win-first-run";
+export { homeItemLinksWin, linkAdvice } from "./fence/win-home-registry";
 export { claimDaemonChildren, spawnDisclaimed, type DisclaimedProcess } from "./platform/daemon-children";
 export { runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE } from "./update/engine-install-command";
+export { runErase, ERASE_USAGE } from "./deletion/erase-command";
+export { dropMossOsItems } from "./deletion/erase-home";
+export { tombstoneProblem } from "./deletion/tombstones";
 export { acquireLock, tryFileLock, AlreadyRunningError, LockHeldNoDaemonError, LockFailedError, classifyLockFailure, endpointAnswers, type Lock, type AcquireLockOptions } from "./lock";
 export { resolveMossProfile, keychainService, profileDisplayName, cliCommandName, type MossProfile } from "./profile";
 export {
@@ -340,6 +348,7 @@ export {
   type ProjectMigrationStep,
 } from "./migration/project-files";
 
+export { sandboxBindModeLine } from "./runtime-sdk/mode-options";
 export { installDaemonLogFile, daemonLogPathFor, DAEMON_LOG_FILE, DAEMON_LOG_MAX_BYTES, type DaemonLogFileHandle } from "./daemon-log-file";
 export { MossSecretStore, openMossSecretStore, secretStoreWarning, probeSystemdCreds, systemdCredsKey, KeychainValues, EncryptedFileValues, bunVault, memoryVault, vaultKey, keyFileKey, type Vault, type ValueBackend } from "./secrets/moss-secret-store";
 export * as registry from "./registry/index";
@@ -361,7 +370,11 @@ export { accountHome, dyldRefusal, homeRefusal, rawEnvironment, testBuildStartRe
 export { pinnedSecretsBackend, TEST_KEYCHAIN_ENV } from "./auth/login-keychain";
 // C-M2 part 2: the fenced process, for INT's daemon fence (bots' Bash and hook commands under the one MossFence).
 export { MossFence } from "./fence/fence";
+export { runLaterNotes } from "./fence/run-later";
+export { probeSandboxMode } from "./fence/linux-supervisor";
+export { quarantineDoctorLines, restorePutAway, emptyPutAways, livePutAways, quoted, QUARANTINE_USAGE } from "./fence/quarantine-log";
 export { fencedSpawner, type FencedProcessOptions } from "./fence/fenced-process";
 export { hookSpawner, FENCED_SPAWN_NOT_YET, RUN_AS_USER, type DescendantEnd, type FencedRun, type FencedRunResult, type FencedSpawner } from "./fence/spawn";
 export { appRequirement, MOSS_APP_IDENTIFIER, DEVELOPER_ID_CLAUSES } from "./bundled-identities";
 export { auditTokenSatisfies, appPeerByRequirement, appPeerRequirement, defaultAppPeerCheck, selfSatisfies, OPENING_ENTITLEMENTS, type AppPeerCheck, type AppPeerPolicy } from "./platform/peer-signature";
+export { liveFoldersStatusLine, macosHelperPath, thisComputerMountSupport } from "./mount/engine-mounts";

@@ -72,7 +72,7 @@ class ConversationModel(
         try {
             val p = page(null)
             sessionID = p.session
-            messages = p.messages
+            messages = foldQuestions(p.messages)
             hasEarlier = p.hasMore
             errorText = null
             val s = source
@@ -87,7 +87,7 @@ class ConversationModel(
         if (!hasEarlier) return
         try {
             val p = page(first.at)
-            messages = p.messages + messages
+            messages = foldQuestions(p.messages + messages)
             hasEarlier = p.hasMore
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
     }
@@ -98,10 +98,12 @@ class ConversationModel(
         autoSend?.let { draft = it; send() }
     }) { apply(it) }
 
-    fun apply(event: EngineEvent) {
+    suspend fun apply(event: EngineEvent) {
         when (event) {
-            is EngineEvent.Message -> if (event.subject == sessionID && messages.none { it.id == event.message.id }) messages = messages + event.message
+            is EngineEvent.Message -> if (event.subject == sessionID && messages.none { it.id == event.message.id }) messages = foldQuestions(messages + event.message)
             is EngineEvent.StatusLine -> if (event.subject == sessionID) statusLine = event.line
+            // Asked or closed here or on another device: the composer's place shows what is open now.
+            is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()
             else -> {}
         }
     }
@@ -164,10 +166,46 @@ class ConversationModel(
     }
     fun unstageFile(file: StagedFile) { stagedFiles = stagedFiles.filter { it != file } }
     fun unstage(image: StagedImage) { staged = staged.filter { it != image } }
-    suspend fun answerQuestion(answers: Map<String, String>): Boolean {
-        val q = question ?: return false
-        return try { client.answerQuestion(sessionID, q, answers); question = null; true }
-        catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = "That didn't work. The question is still waiting."; false }
+    /**
+     * Answers the question call the composer drew (`callId`): refused when the open question is another one now (a refresh
+     * between the press and the call), so one question's answers never go to another.
+     */
+    suspend fun answerQuestion(callId: String, answers: Map<String, String>): Boolean {
+        val q = drawn(callId) ?: return false
+        // Questions that read the same would share one answer: never answered here.
+        if (!q.answerableHere) { errorText = SAME_TEXT; return false }
+        return try { client.answerQuestion(sessionID, q, answers); question = null; errorText = null; true }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
+    }
+
+    /** The open question, if it is the one drawn; otherwise says the question changed and gives nothing. */
+    private fun drawn(callId: String): AskQuestion? {
+        val q = question
+        if (q == null || q.callId != callId) { errorText = "That question changed while you answered. Read it again."; return null }
+        return q
+    }
+
+    /** A bot's question can be skipped (it stays open across turns until answered or skipped); a coding agent's can't. */
+    val canSkipQuestion: Boolean get() = source is Source.OfBot
+
+    /** Skips the question call the composer drew: the bot is told it was skipped, and the composer is back. */
+    suspend fun skipQuestion(callId: String): Boolean {
+        if (!canSkipQuestion) return false
+        val q = drawn(callId) ?: return false
+        return try { client.skipQuestion(sessionID, q); question = null; errorText = null; true }
+        catch (e: CancellationException) { throw e } catch (e: Exception) { failedOn(q); false }
+    }
+
+    /** An answer or a skip that didn't go: if the question was closed elsewhere meanwhile, say so, not "still waiting". */
+    private suspend fun failedOn(q: AskQuestion) {
+        refreshQuestion()
+        errorText = if (question?.callId == q.callId) "That didn't work. The question is still waiting."
+            else "That question was answered or skipped on another device."
+    }
+
+    /** Reads the open question again. A read that fails keeps what is shown. */
+    suspend fun refreshQuestion() {
+        try { question = client.pendingQuestion(sessionID) } catch (e: CancellationException) { throw e } catch (e: Exception) {}
     }
 
     /** Sends the message that failed again. */

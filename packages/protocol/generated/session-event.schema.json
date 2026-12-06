@@ -732,6 +732,11 @@
             ],
             "additionalProperties": false
           }
+        },
+        "answersQuestion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
         }
       },
       "required": [
@@ -2030,6 +2035,17 @@
           "additionalProperties": {
             "type": "string"
           }
+        },
+        "skipped": {
+          "type": "boolean"
+        },
+        "toBot": {
+          "type": "boolean",
+          "const": true
+        },
+        "cause": {
+          "type": "string",
+          "const": "engine-stopped"
         },
         "childSessionId": {
           "type": "string"

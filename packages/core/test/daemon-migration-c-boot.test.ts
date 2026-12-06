@@ -25,6 +25,7 @@ import { hostOs } from "../src/tree/names";
 import { AgentTranscript } from "../src/agents/transcript";
 import { openRuntimeStateDb } from "../src/runtime-state/db";
 import { readSdkSettings } from "../src/sdk-files";
+import { JUDGED } from "./tree/here-support";
 
 let daemon: RunningDaemon | undefined;
 afterEach(async () => {
@@ -116,8 +117,9 @@ describe("Migration C at boot (run-home router)", () => {
     writeTranscript(home, "agent-3");
     expect(existsSync(join(home, "agents", "agent-3", "agent.json"))).toBe(true);
     const as = { kind: "session", sessionId: "s_alpha", sessionKind: "bot", bot: "alpha" } as const;
-    expect(await treeHolder(home).read("home/Studio/.moss/agents/agent-1/agent.json", { as })).toMatchObject({ encoding: "utf8" });
-    expect(await treeHolder(home).read("home/Studio/.moss/agents/agent-3/calls.ndjson", { as })).toMatchObject({ encoding: "utf8" });
+    // A session's read here carries this computer's judgement (lane XC's C): one that passes, so the fence decides.
+    expect(await treeHolder(home).read("home/Studio/.moss/agents/agent-1/agent.json", { as, here: JUDGED })).toMatchObject({ encoding: "utf8" });
+    expect(await treeHolder(home).read("home/Studio/.moss/agents/agent-3/calls.ndjson", { as, here: JUDGED })).toMatchObject({ encoding: "utf8" });
     await daemon.stop();
     daemon = undefined;
     const before = readFileSync(migrationCManifestPath(home), "utf8");

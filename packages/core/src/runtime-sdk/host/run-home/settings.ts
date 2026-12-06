@@ -516,7 +516,17 @@ function anchorSandboxPath(path: unknown, anchor: string, allowShaped: boolean):
   return `${escapeSandboxGlobPath(base)}${absolute.slice(base.length)}`;
 }
 
-function anchorTier(settings: Record<string, unknown>, anchor: string, dropped: (rule: string, reason: string) => void = () => undefined): Record<string, unknown> {
+/** Whether `dir` (`~` meaning `userHome`) is at or inside `mossHome`, by every spelling (literal and real). One that
+ *  HOLDS it (the person's `~`) is kept: the coding session's always-drawn write denies (`homeWriteExcept`) and the
+ *  file tools' fence (`homeWriteDenial`) keep the home out of it. */
+function touchesMossHome(dir: string, mossHome: string, userHome: string): boolean {
+  const expanded = dir === "~" ? userHome : dir.startsWith("~/") ? join(userHome, dir.slice(2)) : dir;
+  const spell = (p: string): string[] => { const out = new Set([resolve(p)]); try { out.add(realpathSync(p)); } catch { /* not there */ } return [...out]; };
+  const within = (a: string, b: string) => a === b || a.startsWith(b.endsWith(sep) ? b : `${b}${sep}`);
+  return spell(expanded).some((d) => spell(mossHome).some((h) => within(d, h)));
+}
+
+function anchorTier(settings: Record<string, unknown>, anchor: string, dropped: (rule: string, reason: string, file?: string) => void = () => undefined, home?: { mossHome: string; userHome: string; file?: string }): Record<string, unknown> {
   const out: Record<string, unknown> = { ...settings };
   const permissions = out["permissions"];
   if (isPlainObject(permissions)) {
@@ -537,7 +547,17 @@ function anchorTier(settings: Record<string, unknown>, anchor: string, dropped: 
         return [anchored];
       });
     }
-    if (Array.isArray(next["additionalDirectories"])) next["additionalDirectories"] = (next["additionalDirectories"] as unknown[]).map((path) => anchorPath(path, anchor));
+    if (Array.isArray(next["additionalDirectories"])) {
+      next["additionalDirectories"] = (next["additionalDirectories"] as unknown[]).map((path) => anchorPath(path, anchor)).flatMap((path) => {
+        // A working directory at or inside the MOSS home would make MOSS's own folder a write root of the session
+        // (lane XC's trace, the security review of d230d57a7): dropped, said in the build's report.
+        if (home !== undefined && typeof path === "string" && path.length > 0 && touchesMossHome(path, home.mossHome, home.userHome)) {
+          dropped(`permissions.additionalDirectories: ${path}`, `it is at or inside MOSS's own folder (${home.mossHome}), which a session never works in`, home.file);
+          return [];
+        }
+        return [path];
+      });
+    }
     out["permissions"] = next;
   }
   const sandbox = out["sandbox"];
@@ -731,12 +751,12 @@ export async function buildEffectiveSettings(context: RunHomeBuildContext): Prom
   for (const { tier, path, anchor, probeRoot } of tiers) {
     const raw = tier === "project" ? readProjectTier(context, path, anchor) : await readTier(path);
     if (raw === undefined) continue;
-    const dropped = (rule: string, reason: string): void => {
-      context.report.droppedRules.push({ rule, tier, reason });
+    const dropped = (rule: string, reason: string, file?: string): void => {
+      context.report.droppedRules.push({ rule, tier, reason, ...(file === undefined ? {} : { file }) });
     };
     // Probed only once the file has parsed, so a build without one spawns nothing.
     const repositoryShipped = tier === "local" && probeRoot !== undefined && (await localTierShippedByRepository(probeRoot, brand.projectDirName, context.internals.git));
-    merged = mergeSettings(merged, anchorTier(filterTier(raw, tier, brand, dropped, repositoryShipped), anchor, dropped));
+    merged = mergeSettings(merged, anchorTier(filterTier(raw, tier, brand, dropped, repositoryShipped), anchor, dropped, { mossHome: dirname(sdkHome), userHome: context.userHome, file: path }));
   }
   const settings = stripForMode(merged, input.mode, input.dispatchChild);
   const effective: Record<string, unknown> = {};

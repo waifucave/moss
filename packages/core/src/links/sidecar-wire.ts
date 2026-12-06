@@ -25,6 +25,7 @@ import type { DeviceKey } from "../identity/device-key";
 import type { NatMapping } from "./dial-policy";
 import { FrameReader, MAX_FRAME } from "./frames";
 import { bundledLinkBinary } from "./sidecar-binary";
+import { AgentJob } from "../platform/win-job";
 import {
   ALPN_LINK, ALPN_PAIR, CLOSE_LOST, CLOSE_NORMAL, RESET_CONN_LOST, STREAM_WINDOW,
   type DialOptions, type DialTarget, type PathInfo, type WireClose, type WireConn, type WireEndpoint, type WireStream, WireOffline,
@@ -71,6 +72,9 @@ export interface SidecarWireOptions {
   n0Lookup: boolean;
   /** `ip:port` to bind instead of every interface (tests bind loopback). */
   bind?: string;
+  /** Without `bind`: the port to ask for on every interface (the one this home's link had last time, `link-port.ts`);
+   *  the link process takes any port when it is taken. */
+  port?: number;
   /** The allow and revoked lists to start with (`allowListsOf(registry)`), so a paired computer that dials in at once
    *  isn't turned away as unpaired before `followRegistry`'s first `allow`. */
   allow?: { keys: readonly Uint8Array[]; revoked: readonly Uint8Array[] };
@@ -128,6 +132,14 @@ export function pipeWriter(stdin: { write(b: Uint8Array): number | Promise<numbe
 /** The plain spawn: the process with pipes and `sidecarEnv`. Lane C's fence wraps this. */
 export function spawnSidecar(argv: readonly string[], onLog?: (line: string) => void): SidecarProcess {
   const p = Bun.spawn([...argv], { stdin: "pipe", stdout: "pipe", stderr: onLog ? "pipe" : "ignore", env: sidecarEnv() });
+  // On Windows the link process runs in a job of its own that ends it when it closes: when this engine ends, however it
+  // ends, so does its link process, and the next engine of this home finds the link's port free. (It also ends when its
+  // stdin closes, which a handle another process inherited can keep open.) Elsewhere, or with no job, the stdin alone.
+  const job = process.platform === "win32" ? AgentJob.create() : null;
+  if (job !== null) {
+    if (!job.assign(p.pid)) job.close();
+    else void p.exited.then(() => job.close(), () => job.close());
+  }
   if (onLog && p.stderr) {
     // Its diagnostics, a line at a time (never a secret: it never prints the key).
     void (async () => {
@@ -179,6 +191,8 @@ export class SidecarWire implements WireEndpoint {
   #n0Lookup: boolean;
   #allow: { keys: string[]; revoked: string[] } = { keys: [], revoked: [] };
   #attempt = 0;
+  /** The port a start asks for without `bind`: the option's, then the one the running process is on (`preferPort`). */
+  #port: number | undefined;
   #restartTimer: ReturnType<typeof setTimeout> | undefined;
   #nextReq = 1;
   #nextStream = 2;
@@ -189,6 +203,7 @@ export class SidecarWire implements WireEndpoint {
     this.publicKey = own(Uint8Array.from(o.key.publicKey));
     this.#n0Lookup = o.n0Lookup;
     this.#relayChoice = o.relay ?? "default";
+    this.#port = o.port;
     if (o.allow) this.#allow = { keys: o.allow.keys.map(toHex), revoked: o.allow.revoked.map(toHex) };
   }
 
@@ -208,6 +223,11 @@ export class SidecarWire implements WireEndpoint {
    *  or `peer`); undefined while it restarts or after `close`. */
   get pid(): number | undefined {
     return this.#closed ? undefined : this.#proc?.pid;
+  }
+
+  /** The port a restart of the link process asks for (the one it is on now), when no `bind` is set. */
+  preferPort(port: number): void {
+    if (Number.isInteger(port) && port >= 1 && port <= 65535) this.#port = port;
   }
 
   /** The relay this endpoint's last start reported. */
@@ -439,7 +459,7 @@ export class SidecarWire implements WireEndpoint {
     send(proc, {
       op: "init", seed: toHex(seed), alpns: [...(o.alpns ?? [ALPN_LINK, ALPN_PAIR])], relay: this.#relayChoice,
       n0Lookup: sent.n0Lookup, window: STREAM_WINDOW, incomingWindow: INCOMING_STREAM_WINDOW, ...(o.congestion ? { congestion: o.congestion } : {}),
-      ...(o.bind ? { bind: o.bind } : {}), allow: sent.allow.keys, revoked: sent.allow.revoked,
+      ...(o.bind ? { bind: o.bind } : this.#port !== undefined ? { port: this.#port } : {}), allow: sent.allow.keys, revoked: sent.allow.revoked,
     });
     seed.fill(0);
     let r: { publicKey: string; relay?: string | null };

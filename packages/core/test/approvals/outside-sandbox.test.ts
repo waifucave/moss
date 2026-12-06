@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { Card, Level } from "@waifucave/moss-protocol";
 import { MossApprovalBroker, botDisplayName, type MossApprovalRequest } from "../../src/approvals/broker";
 import {
-  botApprovalCheck, CODE_MAX, MISPLACED_SANDBOX_FLAG_REFUSAL, OUTSIDE_SANDBOX_SENTENCE, misplacedSandboxFlag,
+  botApprovalCheck, CODE_MAX, OUTSIDE_SANDBOX_READ_RULES_SENTENCE, fencedReadOnlyCommand, MISPLACED_SANDBOX_FLAG_REFUSAL, namesNetworkPath, OUTSIDE_SANDBOX_SENTENCE, misplacedSandboxFlag, withoutLineJoins,
   outsideSandboxFlagOf, outsideSandboxHeadline, outsideSandboxInputError, outsideSandboxTimeoutLine,
 } from "../../src/approvals/bot-check";
 import { mergedHooks, withoutAllow } from "../../src/runtime-sdk/turn-loop/hook-merge";
@@ -25,6 +25,7 @@ import { botPaths } from "../../src/bots/paths";
 import type { EffectiveBot } from "../../src/bots/service";
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
 import { query as sdkQuery } from "@waifucave/clover-agent-sdk";
+import { isReadOnlyShellCommand } from "@waifucave/clover-agent-runtime";
 import { describeWithEmbeddedRuntime } from "../helpers/embedded-runtime";
 import { darwinTest } from "../helpers/darwin-only";
 
@@ -215,6 +216,219 @@ describe("a subagent's escape (lane WS4: a rule about subagents, whatever tool o
   });
 });
 
+// Lane WS8: MOSS's own rule for a command that stays in the sandbox, the same on every OS. On Windows the shell tools are
+// MOSS's (fence/win-shell-tools.ts), and from agent SDK 0.0.86 (clover-sdk #90) the runtime no longer pre-approves a
+// host tool that took a built-in's name (the read-only Bash allow, the sandboxed-Bash allow): every such call reaches
+// this check. Its answer doesn't depend on the runtime's: these tests call the check directly, under 0.0.85 and after.
+describe("a command in the sandbox, by MOSS's own rule (Bash and PowerShell; lane WS8)", () => {
+  // MOSS's handler answers the same under agent SDK 0.0.85 (the runtime pre-approves a read-only-looking Bash call before
+  // it, on every OS alike) and after 0.0.86 (every call reaches it); it decides by the level and by whether the computer's
+  // sandbox holds the command (`commandsSandboxed`: on Windows, the fence set up). A read-only-looking command gets no
+  // allowance of its own here until the SDK exports its classifier (the controller's ruling).
+  const expected = {
+    up: { "read-only": "deny", ask: "card", "ask-risky": "allow", "accept-edits": "allow", automatic: "allow" },
+    "not set up": { "read-only": "deny", ask: "card", "ask-risky": "review", "accept-edits": "review", automatic: "allow" },
+  } as const;
+  for (const tool of ["Bash", "PowerShell"] as const) {
+    for (const fence of ["up", "not set up"] as const) {
+      for (const level of Object.keys(expected[fence]) as (keyof typeof expected["up"])[]) {
+        for (const command of ["ls", "npm test"]) {
+          const want = expected[fence][level];
+          test(`${tool} \`${command}\`, sandbox ${fence}, at ${level}: ${want}`, async () => {
+            const w = world();
+            let reviewed = 0;
+            const broker = brokerAt(level, async () => { reviewed++; return "safe"; });
+            const check = botApprovalCheck(broker, { commandsSandboxed: fence === "up" });
+            const seen: Card[] = [];
+            const off = broker.watch((e) => { if (e.type === "requested") seen.push(e.card); });
+            const shown = want === "card" ? answerNext(broker, "deny") : undefined;
+            const r = await check(w.ctx, () => "user")(tool, { command }, callOpts);
+            await shown;
+            off();
+            expect(reviewed).toBe(want === "review" ? 1 : 0);
+            if (want === "allow" || want === "review") {
+              expect(r!).toMatchObject({ behavior: "allow" }); // the reviewer said safe
+              expect(seen).toHaveLength(0);
+            } else if (want === "deny") {
+              expect(r!).toMatchObject({ behavior: "deny", message: expect.stringContaining("level doesn't allow it") });
+              expect(seen).toHaveLength(0);
+            } else {
+              expect(seen).toHaveLength(1);
+              expect(r!).toMatchObject({ behavior: "deny" });
+            }
+          });
+        }
+      }
+    }
+  }
+  test("an agent's command (`agentAsking`): contained like the bot's, never more; its card names the agent and who started it", async () => {
+    const w = world();
+    const agentCtx = { ...w.ctx, agentAsking: { backend: "moss-code", bot: "luna", folder: w.user } } as unknown as BotSessionContext;
+    const allowed = await botApprovalCheck(brokerAt("ask-risky"), { commandsSandboxed: true })(agentCtx, () => "user")("Bash", { command: "npm test" }, callOpts);
+    expect(allowed!).toMatchObject({ behavior: "allow" });
+    const refused = await botApprovalCheck(brokerAt("read-only"), { commandsSandboxed: true })(agentCtx, () => "user")("PowerShell", { command: "Get-ChildItem" }, callOpts);
+    expect(refused!).toMatchObject({ behavior: "deny", message: expect.stringContaining("level doesn't allow it") });
+    const broker = brokerAt("ask");
+    const seen: Card[] = [];
+    const off = broker.watch((e) => { if (e.type === "requested") seen.push(e.card); });
+    const shown = answerNext(broker, "deny");
+    await botApprovalCheck(broker, { commandsSandboxed: true })(agentCtx, () => "user")("Bash", { command: "npm test" }, callOpts);
+    await shown;
+    off();
+    expect(seen).toHaveLength(1);
+    expect(JSON.stringify(seen[0]!.fields.source)).toContain("moss-code");
+    expect(JSON.stringify(seen[0]!.fields.source)).toContain("luna");
+  });
+});
+
+// Lane WS9: Windows's read-only rule for MOSS's fenced Bash, the runtime's own classifier (`isReadOnlyShellCommand`, agent
+// SDK 0.0.86). The check answers the same whatever the SDK does before it: under 0.0.85 the runtime pre-approved such a call
+// itself (by the tool's name), from 0.0.86 every call reaches this check, which now gives the same answer.
+describe("a read-only command of the fenced Bash on Windows (lane WS9): no card, only while the fence is set up", () => {
+  /** What the check does with one call, at a level, with the Windows fence up or not. */
+  async function judged(tool: string, command: string, level: Level, fence: "up" | "not set up", more: { alwaysCard?: boolean; flag?: boolean } = {}) {
+    const w = world();
+    let reviewed = 0;
+    const broker = brokerAt(level, async () => { reviewed++; return "safe"; });
+    const check = botApprovalCheck(broker, {
+      commandsSandboxed: fence === "up", fencedReadOnlyCommands: () => (more.flag ?? true) && fence === "up",
+      ...(more.alwaysCard ? { commandsAlwaysCard: true } : {}),
+    });
+    const seen: Card[] = [];
+    // Each card is answered "deny" as it comes, through the app's sealed frame (as `answerNext` does).
+    const off = broker.watch((e) => {
+      if (e.type !== "requested") return;
+      seen.push(e.card);
+      void broker.answer(e.card.id, { optionId: "deny", hash: e.card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(e.card.id)!, input: "click", at: 1 } }, { role: "app" });
+    });
+    const r = await check(w.ctx, () => "user")(tool, { command }, callOpts);
+    off();
+    return seen.length > 0 ? "card" : reviewed > 0 ? "review" : r!.behavior === "allow" ? "allow" : "deny";
+  }
+  const levels: Level[] = ["read-only", "ask", "ask-risky", "accept-edits", "automatic"];
+  // The WS8 rule, unchanged, for everything this one leaves alone.
+  const before = {
+    up: { "read-only": "deny", ask: "card", "ask-risky": "allow", "accept-edits": "allow", automatic: "allow" },
+    "not set up": { "read-only": "deny", ask: "card", "ask-risky": "review", "accept-edits": "review", automatic: "allow" },
+  } as const;
+  for (const fence of ["up", "not set up"] as const) {
+    for (const level of levels) {
+      test(`Bash \`ls -la src\`, fence ${fence}, at ${level}: ${fence === "up" ? "allow, no card (as macOS's runtime does)" : before[fence][level]}`, async () => {
+        expect(await judged("Bash", "ls -la src", level, fence)).toBe(fence === "up" ? "allow" : before[fence][level]);
+      });
+      test(`Bash \`npm test\` (it writes), fence ${fence}, at ${level}: ${before[fence][level]}, as before`, async () => {
+        expect(await judged("Bash", "npm test", level, fence)).toBe(before[fence][level]);
+      });
+      test(`PowerShell \`Get-ChildItem\`, fence ${fence}, at ${level}: ${before[fence][level]}, as before (no classifier for it)`, async () => {
+        expect(await judged("PowerShell", "Get-ChildItem", level, fence)).toBe(before[fence][level]);
+      });
+    }
+  }
+  // What the runtime's rule doesn't call read-only, and a command naming a network path (which Windows would resolve and
+  // connect to: the WS9 reviewer's finding), get no allowance: a card at ask, refused at read-only, as a writing command.
+  const hostile = ["ls $(rm -rf ~)", "ls `touch x`", "ls > out.txt", "cat a >> b", "ls && rm -rf build", "ls; touch x", "cat x | tee y", "cat <<EOF\n$(rm -rf ~)\nEOF", "git status; git commit -m x", "find . -delete", "ls 'unterminated"];
+  const network = ["ls //host/share", "cat \"//host/share/x\"", "cat \\\\\\\\host\\\\share\\\\x", "grep x --file=//host/x", "cat //./pipe/x", "ls /\\\\host/share", "ls \\\\/host\\\\share", "cat '\\\\\\\\host@SSL\\\\x'", "ls -la //?/UNC/host/x", "echo $(cat //host/x)",
+    // What the shell removes or expands before the path exists (the controller's hardening; agent SDK 0.0.86's classifier
+    // answers read-only for every one of these, so the refusal is MOSS's): quote removal, an empty or unset expansion,
+    // brace expansion, ANSI-C quoting, a backslash-newline, a tab or a newline before the word, a substitution in quotes.
+    "cat /\"\"/host/share/x", "cat /''/host/x", "cat \"/\"/host/x", "cat '/'\"/host/x\"", "cat /${nothing}/host/x", "cat /$nothing/host/x", "cat ${nothing}//host/x",
+    "cat /{/host/share/x,}", "cat {/,}/host/x", "cat $'\\\\057/host/x'", "cat $'\\\\x2f\\\\x2fhost/x'", "cat $'//host/x'", "cat /\\\n/host/x", "cat /\\\\/host/x",
+    "cat\t//host/x", "ls\n//host/x", "echo \"$(cat //host/x)\"", "ls a,//host",
+    // The innocent look-alike, refused on purpose (a false positive is fine, a miss is not).
+    "ls $HOME//x"];
+  for (const level of ["ask", "read-only"] as const) {
+    test(`a command the runtime's rule doesn't call read-only, at ${level}: ${level === "ask" ? "a card" : "refused"} (a substitution, a redirection, a writer in a chain or a pipe, a here-document that runs one)`, async () => {
+      for (const command of hostile) expect([command, await judged("Bash", command, level, "up")]).toEqual([command, level === "ask" ? "card" : "deny"]);
+    });
+    test(`a command naming a network path (\`//host\`, \`\\\\\\\\host\`, mixed, quoted, after \`=\`, a device path), at ${level}: ${level === "ask" ? "a card" : "refused"}`, async () => {
+      for (const command of network) expect([command, await judged("Bash", command, level, "up")]).toEqual([command, level === "ask" ? "card" : "deny"]);
+    });
+  }
+  // Lane WS11 (the controller's ruling): a path the command builds while it runs is allowed as on macOS. The forms below can
+  // build `//host` at run time and no reading of the text sees it; they now get the allowance wherever the classifier calls
+  // them read-only. What holds them is the fence itself: a fenced command's share open is refused before anything is sent,
+  // by name and by address, and the guard in win-fenced.e2e.test.ts ("MEASURE (lane WS10): …") fails if that changes.
+  const builtAtRunTime = ["cat ${x:-//host/x}", "cat ${x:-/}/host/x", "cat ${x-/}/host/x", "cat /${x:-/host/x}", "cat \"${x:-/}\"/host/x", "cat ${x:-/}${x:-/}host/x",
+    "cat ${x}${x}host", "cat \"it's\" $x/host", "echo $(ls)", "ls $HOME/x", "echo $PATH", "cat \"$FILE\"", "ls \"$HOME\"/x",
+    "cat ~-/host/share", "cat ~+/host/x", "cat ~1/x", "cat ~+1/x", "cat ~-1/x", "cat a:~-/x", "cat $\\\n{x:-//host/x}"];
+  for (const level of ["ask", "read-only"] as const) {
+    test(`a path built at run time (\`$HOME/x\`, \`\${x:-/}\`, \`~-\`), at ${level}: allowed as on macOS (the fence's own refusal of shares holds it)`, async () => {
+      for (const command of builtAtRunTime) expect([command, namesNetworkPath(withoutLineJoins(command)), await judged("Bash", command, level, "up")]).toEqual([command, false, "allow"]);
+    });
+  }
+  // These the classifier itself doesn't call read-only (an assignment, a `cd`, a backtick, `printf -v`): they ask, as on macOS.
+  const classifierAsks = ["x=/; cat $x/host/s", "x=/ y=/host/s; cat $x$y", "x=/; cat $x$x/host", "y=/; y+=/host/s; cat $y", "printf -v y %s%s / /host/s; cat $y",
+    "x=${PWD:0:1}; y=$x; y+=$x; y+=host; cat $y", "cat `printf %s%s / /host`", "cd /; cd /c; cat ~-/host/share", "cd /; cat ~+/host/x", "x=~-/host; cat $x", "x=/; cat $\\\nx$\\\nx/host/s"];
+  for (const level of ["ask", "read-only"] as const) {
+    test(`what the classifier doesn't call read-only (an assignment, a \`cd\`, a backtick, \`printf -v\`), at ${level}: ${level === "ask" ? "a card" : "refused"}`, async () => {
+      for (const command of classifierAsks) expect([command, isReadOnlyShellCommand(command), await judged("Bash", command, level, "up")]).toEqual([command, false, level === "ask" ? "card" : "deny"]);
+    });
+  }
+  test("the classifier's answers for a plain tilde and a `cd` (pinned, so a change in the SDK is seen)", () => {
+    for (const [command, readOnly] of [["cat ~/x", true], ["ls ~user/x", true], ["cd /", false], ["cd / && ls", false]] as const) {
+      expect([command, isReadOnlyShellCommand(command)]).toEqual([command, readOnly]);
+    }
+  });
+  // Lane WS11 (the reviewer's should-fix): a WebDAV share, which the WebClient redirector opens and the SMB guard does not
+  // hold, is a visible share in each of its spellings: `@<port>`, `@SSL`, `@SSL@<port>`, quoted, after `=`, as a device path.
+  test("a WebDAV share's `@<port>` form is a visible share: no allowance, a card at ask, refused at read-only", async () => {
+    for (const command of ["ls //127.0.0.1@8080/x", "cat \"//host@80/x\"", "ls '\\\\\\\\127.0.0.1@63118\\\\x'", "grep x --file=//host@8080/x", "ls -la //?/UNC/host@8080/x"]) {
+      expect([command, namesNetworkPath(withoutLineJoins(command)), fencedReadOnlyCommand("Bash", { command })]).toEqual([command, true, false]);
+      expect([command, await judged("Bash", command, "ask", "up"), await judged("Bash", command, "read-only", "up")]).toEqual([command, "card", "deny"]);
+    }
+  });
+  test("a WebDAV share's `@SSL` form is a visible share: no allowance, a card at ask, refused at read-only", async () => {
+    for (const command of ["cat '\\\\\\\\host@SSL\\\\x'", "ls //host@SSL/x", "ls //host@SSL@443/DavWWWRoot", "cat \\\\\\\\host@SSL@8443\\\\x", "ls a,//host@SSL/x"]) {
+      expect([command, namesNetworkPath(withoutLineJoins(command)), fencedReadOnlyCommand("Bash", { command })]).toEqual([command, true, false]);
+      expect([command, await judged("Bash", command, "ask", "up"), await judged("Bash", command, "read-only", "up")]).toEqual([command, "card", "deny"]);
+    }
+  });
+  test("a backslash-newline is joined outside single quotes only (inside them it is literal)", () => {
+    expect(withoutLineJoins("cat $\\\nx")).toBe("cat $x");
+    expect(withoutLineJoins("echo 'a\\\nb'")).toBe("echo 'a\\\nb'");
+    expect(withoutLineJoins("echo \"it's\" $\\\nx")).toBe("echo \"it's\" $x");
+    // A share spelled across a line join is still a visible share.
+    expect(namesNetworkPath(withoutLineJoins("cat /\\\n/host/x"))).toBe(true);
+  });
+  test("a literal `$` stays allowed: in single quotes, before a closing quote or a regex character, at a word's end", async () => {
+    for (const command of ["grep 'foo$' f", "grep \"foo$\" f", "grep -E \"a$|b\" f", "ls src", "echo 'cost: $5'"]) {
+      expect([command, await judged("Bash", command, "ask", "up")]).toEqual([command, "allow"]);
+    }
+  });
+  test("a single slash, a doubled one inside a path, a URL in a pattern: still read-only (no card)", async () => {
+    // `a://host` after `=` is not a network path either: a `:` starts no word (Windows takes `C://x` as a drive path).
+    for (const command of ["ls /c/Users", "ls ./a//b", "cat src//index.ts", "grep -r 'http://x' src", "grep x --include=a://host"]) {
+      expect([command, await judged("Bash", command, "ask", "up")]).toEqual([command, "allow"]);
+    }
+  });
+  test("`cd / && cat host/share` reaches no share; the classifier doesn't call it read-only (a `cd`), so it asks either way", async () => {
+    expect(namesNetworkPath("cd / && cat host/share")).toBe(false);
+    expect(await judged("Bash", "cd / && cat host/share", "ask", "up")).toBe("card");
+  });
+  test("what the runtime's classifier answers today for forms that can run a program (pinned, so a change in the SDK is seen)", () => {
+    // Each of these is NOT read-only by agent SDK 0.0.86's rule: none gets the allowance, so each asks as a writing command.
+    for (const command of ["git -c core.pager=less log", "git -c core.fsmonitor=x status", "sort -o out.txt in.txt", "sed -i s/a/b/ f", "awk 'BEGIN{system(\"x\")}'", "env cmd", "env", "find . -exec rm {} \\;", "xargs rm", "less f", "git diff --output=x"]) {
+      expect([command, fencedReadOnlyCommand("Bash", { command })]).toEqual([command, false]);
+    }
+    for (const command of ["find . -name x", "ls -la src", "git status && cat README", "cat <<EOF\nhi\nEOF", "echo hi"]) {
+      expect([command, fencedReadOnlyCommand("Bash", { command })]).toEqual([command, true]);
+    }
+  });
+  test("never while the sandbox isn't this computer's fence (`commandsAlwaysCard`), nor without the daemon's word (macOS and Linux: their runtime decides it before this check)", async () => {
+    expect(await judged("Bash", "ls", "automatic", "up", { alwaysCard: true })).toBe("card");
+    expect(await judged("Bash", "ls", "ask", "up", { flag: false })).toBe("card");
+    expect(await judged("Bash", "ls", "read-only", "up", { flag: false })).toBe("deny");
+  });
+  test("never for a call asking to leave the sandbox, whatever its command", async () => {
+    expect(fencedReadOnlyCommand("Bash", { command: "ls", dangerouslyDisableSandbox: true })).toBe(false);
+    expect(fencedReadOnlyCommand("Bash", { command: "ls", dangerouslyDisableSandbox: "yes" })).toBe(false);
+    expect(fencedReadOnlyCommand("Bash", { command: "ls", dangerouslyDisableSandbox: false })).toBe(true);
+    expect(fencedReadOnlyCommand("PowerShell", { command: "Get-ChildItem" })).toBe(false);
+    expect(fencedReadOnlyCommand("Bash", { command: "" })).toBe(false);
+    expect(fencedReadOnlyCommand("Bash", null)).toBe(false);
+  });
+});
+
 describe("a flagged Bash at every level", () => {
   for (const level of ["ask", "ask-risky", "accept-edits", "automatic"] as const) {
     test(`at ${level}: exactly one card with the headline, the full command and the sentence; no "always"`, async () => {
@@ -242,6 +456,22 @@ describe("a flagged Bash at every level", () => {
       expect(broker.cards()).toHaveLength(0);
     });
   }
+
+  test("the card says in one line that the person's read rules won't hold for it, only when they have some", async () => {
+    for (const held of [true, false]) {
+      const w = world();
+      const broker = brokerAt("ask-risky");
+      const check = botApprovalCheck(broker, { commandsSandboxed: true, readRulesHeld: () => held });
+      const seen: Card[] = [];
+      const off = broker.watch((e) => { if (e.type === "requested") seen.push(e.card); });
+      const shown = answerNext(broker, "deny");
+      await check(w.ctx, () => "user")("Bash", flagged("git push origin main"), callOpts);
+      await shown;
+      off();
+      expect(seen[0]!.fields.reason).toEqual({ type: "text", text: held ? `${OUTSIDE_SANDBOX_SENTENCE} ${OUTSIDE_SANDBOX_READ_RULES_SENTENCE}` : OUTSIDE_SANDBOX_SENTENCE });
+    }
+    expect(OUTSIDE_SANDBOX_READ_RULES_SENTENCE).toBe("Your read rules won't hold for it.");
+  });
 
   test("a multi-line command is shown in full", async () => {
     const w = world();

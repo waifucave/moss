@@ -91,6 +91,35 @@ describe("own-bot per entry", () => {
     expect(ran.at(-1)).toBe("note");
   });
 
+  test("another computer's call is judged as a local one: as the bot it names, only from the computer running that bot; naming no bot, or for a plugin, refused", async () => {
+    const reg = mika();
+    const ran: string[] = [];
+    const host = { invoke: async (c: { handler: string }) => { ran.push(c.handler); return { ok: true }; } };
+    const MAIN = "a".repeat(32);
+    const OTHER = "b".repeat(32);
+    // Mika runs on the main computer (lane J's placement): only a call from that device runs as Mika.
+    const o = { find: (n: string) => registryCommand(reg, n), host: host as never, peerRunsBot: (device: string, bot: string) => device === MAIN && bot === "mika" };
+    const peer = (device: string, as: string, bot?: string) => ({ kind: "peer", device, asKind: as, sessionId: "s1", ...(bot === undefined ? {} : { bot }) }) as unknown as Caller;
+    // As Mika, from the computer that runs Mika: allowed, as a local Mika session is.
+    await runCommand(o, { name: "mika.scene" }, peer(MAIN, "session", "mika"));
+    expect(ran).toEqual(["scene"]);
+    const refused = "mika.scene is mika's own: only you and mika run it";
+    // As another bot, as Mika from a computer that doesn't run it, or with no placement known at all: refused.
+    await expect(runCommand(o, { name: "mika.scene" }, peer(MAIN, "session", "alpha"))).rejects.toThrow(refused);
+    await expect(runCommand(o, { name: "mika.scene" }, peer(OTHER, "session", "mika"))).rejects.toThrow(refused);
+    await expect(runCommand({ find: o.find, host: o.host }, { name: "mika.scene" }, peer(MAIN, "session", "mika"))).rejects.toThrow(refused);
+    // Naming no bot, for a session or the core over there: refused.
+    for (const as of ["session", "core", "peer"]) {
+      await expect(runCommand(o, { name: "mika.scene" }, peer(MAIN, as))).rejects.toThrow("a call from another computer that names no bot doesn't run it");
+    }
+    // For a plugin over there: nothing runs, its grant can't be read here.
+    await expect(runCommand(o, { name: "mika.note" }, peer(MAIN, "plugin"))).rejects.toThrow("can't be run for another computer's plugin");
+    // For the user over there: as the user here. Beside the bot: anyone, as before.
+    await runCommand(o, { name: "mika.scene" }, { kind: "peer", device: OTHER, asKind: "user" } as unknown as Caller);
+    await runCommand(o, { name: "mika.note" }, peer(OTHER, "session", "alpha"));
+    expect(ran).toEqual(["scene", "scene", "note"]);
+  });
+
   test("`own-bot` is the bot of the plugin's own tree (a bot's id is its plugin's): a child serves its tree's bot, a plugin with no bot in its tree serves nobody", () => {
     const all = Object.values(sessions) as { kind: string; bot?: string }[];
     const served = (pluginId: string) => all.filter((s) => servesScope("own-bot", s as never, pluginId)).map((s) => `${s.kind}:${s.bot ?? "-"}`);

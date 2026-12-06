@@ -1,0 +1,31 @@
+From: MOSS Windows lane <moss@example.com>
+Date: Wed, 2 Dec 2026 00:00:00 +0000
+Subject: [PATCH] acl stamp: a folder with the DELETE deny carries the delete-child deny too
+
+---
+
+Upstream: anthropics/sandbox-runtime, tag v0.0.81 (c40cf14), after 0001-0010.
+Reason: patch 0010 puts the sandbox account's DELETE deny (object only) on each folder above a denied target. A rename of a folder is granted by its own DELETE
+or by its PARENT's FILE_DELETE_CHILD (patch 0004's text): a project under a folder whose list gives the account that right (an inherited `Users:(F)` or
+`Everyone:(F)`) would let `mv a a2` through the parent. Each target `stamp` reads from `denyDelete` now also carries `SbAce::DenyFdc` (the object-only
+FILE_DELETE_CHILD deny, the entry a denied target's parent already gets): held, refcounted and taken off like every other stamp of the holder. Deleting a
+folder's children one by one stays possible (each child's own DELETE decides); only the route through the parent's delete-child right is closed.
+Files: src/cli.rs (one pushed target in `canonicalize_ace_targets`).
+
+diff --git a/src/cli.rs b/src/cli.rs
+index 9d031ad..b603dee 100644
+--- a/src/cli.rs
++++ b/src/cli.rs
+@@ -967,6 +967,12 @@ fn canonicalize_ace_targets(
+             }
+         };
+         targets.push((canon.clone(), ace));
++        // MOSS patch 0012: a folder that carries the DELETE deny (`stamp`'s `denyDelete`) carries the delete-child deny too (object only):
++        // a rename of the folder is granted by its own DELETE or by its PARENT's FILE_DELETE_CHILD, whatever the folder's own entry says
++        // (patch 0004), and a parent whose own list gives the account that right (an inherited `Users:(F)`) would let the rename through.
++        if matches!(ace, SbAce::DenyDelete) {
++            targets.push((canon.clone(), SbAce::DenyFdc));
++        }
+         // A read deny holds against the profile read grant only if it is
+         // also on each recorded path beneath it that carries its own allow.
+         if matches!(ace, SbAce::Deny(srt_win::acl::DenyMask::ReadDeny)) {

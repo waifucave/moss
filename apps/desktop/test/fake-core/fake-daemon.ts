@@ -151,6 +151,8 @@ export async function startFakeDaemon(opts: FakeOptions): Promise<FakeDaemon> {
     }
     const reply = (result: unknown) => id !== undefined && send(s, { jsonrpc: "2.0", id, result });
     const fail = (code: number, message: string) => id !== undefined && send(s, { jsonrpc: "2.0", id, error: { code, message } });
+    // Windows: a client asks the well-known pipe for its own (a rendezvous); this fake takes every connection on its one pipe, so it answers with that pipe.
+    if (method === "protocol.rendezvous") return reply({ pipe: endpoint, ttlMs: 5000 });
     const params = (msg.params ?? {}) as Record<string, unknown>;
     // A key the app sends for a sign-in is never written down, here as in the daemon: only its length.
     const logged = typeof params.key === "string" ? { ...params, key: `<${params.key.length} characters>` } : params;
@@ -361,11 +363,17 @@ export async function startFakeDaemon(opts: FakeOptions): Promise<FakeDaemon> {
       send(s, { jsonrpc: "2.0", id, method, params });
     })));
 
-  const stopListening = () => new Promise<void>((resolve) => {
-    for (const s of sockets) s.destroy();
-    sockets.clear();
-    server.close(() => resolve());
-  });
+  // Once: a test that crashes the fake (`crash`) and a hook that closes it afterwards must not close the server twice. A second `server.close(cb)` on a server that is no longer
+  // listening is not guaranteed to call `cb` on every platform (a named pipe on Windows), which left the afterEach hook waiting out its 5 s bound.
+  let stopped: Promise<void> | undefined;
+  const stopListening = (): Promise<void> => {
+    stopped ??= new Promise<void>((resolve) => {
+      for (const s of sockets) s.destroy();
+      sockets.clear();
+      server.close(() => resolve());
+    });
+    return stopped;
+  };
 
   return {
     token,

@@ -189,6 +189,9 @@ export class CoreTree implements Tree {
     }
     if (!this.#o.transfer) throw new ContractError("invalid", "this tree has no direct path between computers");
     const r = await this.#o.transfer({ from, to, move, source: src, destination: dst, call });
+    if (r.stopped !== undefined) {
+      throw new ContractError("refused", `${to} has the files, but ${r.stopped}`, { kept: r.kept });
+    }
     if (r.kept > 0) {
       throw new ContractError("conflict", `${to} has the files; ${r.kept} of them changed at ${from} while they moved, so they stay there too`, { kept: r.kept });
     }
@@ -261,6 +264,12 @@ export class CoreTree implements Tree {
     });
   }
 
+  /** A mount's request (lane XC, `mount/requests.ts`): the holder of `path` and the call it carries, exactly as any tree
+   *  call's (the computer online, else `computer_offline` at once; the stricter level). */
+  mountReach(path: string, opts: TreeCallOptions): { holder: Holder; call: HolderCall } {
+    return this.#reach([path], opts);
+  }
+
   /** Where every path lives, each computer online, and what a call to them carries. The holder of the first path
    *  serves the call. */
   #reach(paths: readonly string[], opts: TreeCallOptions): { holder: Holder; call: HolderCall } {
@@ -276,7 +285,8 @@ export class CoreTree implements Tree {
     const remote = computers.some((c) => c !== self);
     // A call for another computer says its level (the stricter of those it touches); the holder judges at the stricter
     // of that and its own. A peer's own call, relayed, keeps the level it came with.
-    const level = opts.level ?? (remote && opts.as.kind !== "peer" ? strictestLevel(levels) : undefined);
+    // A level the caller passes (a session's own, its bot's here) only ever tightens it (lane XC).
+    const level = opts.as.kind === "peer" ? opts.level : remote ? strictestLevel([...levels, ...(opts.level === undefined ? [] : [opts.level])]) : opts.level;
     const call: HolderCall = {
       as: opts.as,
       ...(level === undefined ? {} : { level }),
@@ -284,6 +294,8 @@ export class CoreTree implements Tree {
       // In-process only (askUser's card for this call): never on the wire (`viaPeer` sends neither).
       ...(opts.origin === undefined ? {} : { origin: opts.origin }),
       ...(opts.signal === undefined ? {} : { signal: opts.signal }),
+      ...(opts.afterAnswer === undefined ? {} : { afterAnswer: opts.afterAnswer }),
+      ...(opts.here === undefined ? {} : { here: opts.here }),
     };
     return { holder: this.#o.holder(computers[0]!), call };
   }

@@ -21,7 +21,7 @@ import { AccountLeaseScope, GroupLeaseScope, type LeaseScope } from "../lease/sc
 import { SharedClock, type TimeSource } from "../clock/shared-clock";
 import { AccountDirectory } from "./account-directory";
 import { DirectoryDriver, type DirectoryDriverOptions } from "./directory-driver";
-import { FileDeviceRegistry, type FileDeviceRegistryOptions } from "../devices/registry";
+import { FileDeviceRegistry, type FileDeviceRegistryOptions, type PeerProgramKeys } from "../devices/registry";
 import { publicKeyFromBase64 } from "../identity/keys";
 import { DialPolicy, type NatMapping } from "./dial-policy";
 import { GroupKeeper } from "./group";
@@ -30,8 +30,9 @@ import type { CardOpener } from "../devices/rpc";
 import type { HandshakeClient } from "./handshake";
 import { HandshakeDirectory } from "./handshake-directory";
 import { PairingService, type PairingRendezvous } from "./pairing";
-import { mountRenameRequests, shareDeviceUpdates } from "./relay";
+import { mountRenameRequests, shareDeviceUpdates, shareProgramKeys } from "./relay";
 import { allowListsOf, followRegistry, SidecarWire, type SidecarWireOptions } from "./sidecar-wire";
+import { boundLinkPort, linkPortLine, readLinkPort, writeLinkPort } from "./link-port";
 import { MossLinkTransport, type LinkTransportOptions, type PeerDirectory } from "./transport";
 import type { DialTarget, WireEndpoint } from "./wire";
 
@@ -41,6 +42,9 @@ export interface DeviceLinksOptions {
   /** The device registry as soon as it is open, before the wire, the directories or the account: what is this device's
    *  own (its app's answer key) is served from then on, never waiting on a link or the network. */
   onRegistry?(registry: FileDeviceRegistry): void;
+  /** This computer's program answer keys (MOSS's, the host's), each with its registration: sent to every peer over its
+   *  link, so a yes pressed in one of them counts on another computer (lane XC, `shareProgramKeys`). None, none sent. */
+  programKeys?: { registrations(device: string): PeerProgramKeys["keys"]; watch(fn: (change: { device: string }) => void): Unsubscribe };
   store: SecretStore;
   clock: Clock;
   self: FileDeviceRegistryOptions["self"];
@@ -49,6 +53,7 @@ export interface DeviceLinksOptions {
   /** The sidecar's options. `n0Lookup` defaults to "no account" (item 81) and then follows the account's sign-in;
    *  set, it stays as set (tests set it false so nothing leaves the machine). */
   sidecar?: Omit<SidecarWireOptions, "key" | "n0Lookup" | "allow"> & { n0Lookup?: boolean };
+  // (Without `bind` or `port`, the link asks for the port this home had last time: `<home>/run/link-port`, link-port.ts.)
   /** Where peers are, in place of the handshake's directory (tests; later the LAN's discovery). */
   directory?: PeerDirectory;
   account?: AccountClient;
@@ -96,6 +101,8 @@ export interface DeviceLinks {
   groups?: GroupKeeper;
   /** The bots' memories across computers (absent with `memory: false`). */
   memory?: MemorySync;
+  /** This computer's program answer keys, as the links were given them (`DeviceLinksOptions.programKeys`). */
+  programKeys?: NonNullable<DeviceLinksOptions["programKeys"]>;
   /** What a revocation needs (devices.revoke, `revokeDevice`), with the group's quorum removal. */
   revokeOptions(): RevokeOptions;
   /** The shared clock (§6.4): the lease's holder is the reference. What every stamp a message carries reads. */
@@ -149,6 +156,10 @@ export function fencingLease(lease: MainComputerHandle["lease"]): Lease {
   };
 }
 
+/** How long one read of memory mail, or a stop's last send, may take in all (lane XC 5b): a relay slower than this
+ *  leaves the rest for the next read. */
+export const MAIL_BUDGET_MS = 10_000;
+
 export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLinks> {
   const key = await DeviceKey.loadOrCreate(o.store);
   const boxKey = await BoxKey.loadOrCreate(o.store);
@@ -160,10 +171,15 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   const signedIn = o.account ? (await o.account.accountId()) !== null : false;
   let sidecar: SidecarWire | undefined;
   let wire: WireEndpoint;
+  // Without a test's own `bind`, the link asks for the port this home had last time (link-port.ts).
+  const askedPort = !o.wire && o.sidecar && o.sidecar.bind === undefined && o.sidecar.port === undefined ? readLinkPort(o.home) : undefined;
   if (o.wire) wire = await o.wire(key);
   else {
     if (!o.sidecar) throw new Error("startDeviceLinks needs a wire or the link sidecar");
-    sidecar = await SidecarWire.start({ ...o.sidecar, key, n0Lookup: o.sidecar.n0Lookup ?? !signedIn, allow: allowListsOf(registry) });
+    sidecar = await SidecarWire.start({
+      ...o.sidecar, key, n0Lookup: o.sidecar.n0Lookup ?? !signedIn, allow: allowListsOf(registry),
+      ...(askedPort?.port !== undefined ? { port: askedPort.port } : {}),
+    });
     wire = sidecar;
   }
   const offs: Unsubscribe[] = [];
@@ -176,13 +192,29 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
 
   let mapping: NatMapping = "unknown";
   let local: { relay?: string; direct: string[] } = { direct: [] };
+  let keptPort = askedPort?.port;
   const readNet = async () => {
     if (!sidecar) return;
     const r = await sidecar.settledReport();
     mapping = r.mapping;
     local = { ...(r.relay ? { relay: r.relay } : {}), direct: r.direct };
+    // The port the link is on now is the one the next start (and a restart of the link process) asks for.
+    const got = askedPort === undefined ? undefined : localPort(r.direct);
+    if (got !== undefined && got !== keptPort) {
+      keptPort = got;
+      sidecar.preferPort(got);
+      try {
+        writeLinkPort(o.home, got);
+      } catch (e) {
+        o.log?.(`[links] the link's port couldn't be kept for the next start: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
   };
   await readNet().catch(() => undefined);
+  if (askedPort !== undefined) {
+    const line = linkPortLine(askedPort, localPort(local.direct));
+    if (line !== undefined) o.log?.(line);
+  }
 
   let transport!: MossLinkTransport;
   const directory = o.handshake
@@ -233,6 +265,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     epoch: () => main?.lease.highestEpoch() ?? 0,
     epochScope: () => (main?.lease.hasScope() ? main.lease.scopeId() : undefined),
     onPeerEpoch: (peer, epoch, scope) => main?.coordinator.peerEpoch(epoch, scope, peer),
+    log: (line) => console.error(line),
     ...o.transport,
   });
 
@@ -250,6 +283,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
 
   // Peers learn this device's name and answer key over the link, so they can check what its app signs (lane D's relay).
   offs.push(shareDeviceUpdates({ transport, registry, key, clock: o.clock }));
+  // And its program keys (lane XC): each peer checks every key's own registration before it takes one.
+  // A peer's new key with no hand-over asks the person on THIS computer's card (xc-6).
+  if (o.programKeys) offs.push(shareProgramKeys({ transport, registry, key, programs: o.programKeys, clock: o.clock, ...(o.openCard ? { openCard: o.openCard } : {}), ...(o.log ? { log: o.log } : {}) }));
   offs.push(mountRenameRequests(transport, registry));
 
   // One persistent link per pair (§8.2): every paired computer's link is wanted from the start and from its pairing,
@@ -330,14 +366,14 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
 
   // The bots' memories (H-M3): versions signed with this device's link key, mail opened with its box key, stamped
   // with the shared clock.
-  // TODO(B-M2, lane B's plugin host): the daemon passes the relay plugin's mail here, as
-  // `memory: { mailbox: relayMailbox(<the relay plugin's putMail/takeMail/ackMail handlers>) }` (sync/mailbox.ts).
-  // Until it does, memory reaches a computer that is off only over its link once it is back.
+  // The daemon passes the relay plugin's mail here (lane XC 5b): `memory: { mailbox }`, late-bound to the one relay
+  // that is on (sync/relay-mailbox.ts). With none on, memory reaches a computer that was off over its link once back.
   const memory = o.memory === false ? undefined : await MemorySync.start({
     home: o.home, self: key.id, key, boxKey, store: o.store, transport, registry, now: () => sharedClock.now(),
     ...(o.memory ?? {}), ...(o.log ? { log: o.log } : {}),
   });
 
+  let mailReading = false;
   const revokeOptions = (): RevokeOptions => ({
     registry, store: o.store, ...(o.handshake ? { handshake: o.handshake } : {}), ...(o.account ? { account: o.account } : {}),
     ...(o.services ? { services: o.services } : {}),
@@ -350,8 +386,12 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     // A revocation's steps the services haven't confirmed yet (S5).
     await retryRevokes(revokeOptions()).catch(() => undefined);
     await resolveScope().catch(() => undefined);
-    // Memory mail for this computer, kept while it was off (the driver calls this at start and on a timer).
-    await memory?.takeMail().catch(() => undefined);
+    // Memory mail for this computer, kept while it was off (the driver calls this at start and on a timer). Detached and
+    // bounded (lane XC 5b): a slow relay never holds the pairing and revoke retries above, and one read runs at a time.
+    if (memory && !mailReading) {
+      mailReading = true;
+      void memory.takeMail({ budgetMs: MAIL_BUDGET_MS }).catch(() => undefined).finally(() => { mailReading = false; });
+    }
   };
   const driver = o.driver === false ? undefined : new DirectoryDriver({
     registry, ...(directory ? { pairs: directory } : {}), ...(accountDirectory ? { account: accountDirectory } : {}),
@@ -382,6 +422,7 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     key, boxKey, registry, wire, transport, pairing, ...(directory ? { directory } : {}),
     ...(accountDirectory ? { accountDirectory } : {}), ...(driver ? { driver } : {}), ...(main ? { main } : {}), clock: sharedClock,
     ...(groups ? { groups } : {}), ...(memory ? { memory } : {}), revokeOptions,
+    ...(o.programKeys ? { programKeys: o.programKeys } : {}),
     async refresh() {
       if (driver) await driver.refresh();
       else {
@@ -396,6 +437,8 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     async close() {
       driver?.close();
       groups?.close();
+      // Mail still waiting for its delay goes now, within the same budget as a read (a slow relay never holds the stop).
+      await memory?.flushMail({ budgetMs: MAIL_BUDGET_MS }).catch(() => undefined);
       memory?.close();
       main?.close();
       sharedClock.close();
@@ -404,6 +447,12 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       await transport.close();
     },
   };
+}
+
+/** The port the link is bound on: a local address's (a STUN answer's port is the NAT's, not this socket's). */
+function localPort(direct: readonly string[]): number | undefined {
+  const local = direct.filter(isPrivate);
+  return boundLinkPort(local.length > 0 ? local : direct);
 }
 
 function isPrivate(addr: string): boolean {

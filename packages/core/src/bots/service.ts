@@ -36,6 +36,7 @@
 //
 // The driver of each session comes from `DriverFactory`: lane A's embedded runtime once A-M1 merges; tests use the
 // contracts' FakeSessionDriver.
+import { notRunningReason } from "../runtime-sdk/model-plugins/local-servers";
 import { NO_DEFAULT_MODEL_CODE, noDefaultModelReason } from "../default-model";
 import {
   MOSS_ERR, type BotView, type Caller, type ChangeResult, type Level, type RoutineRunView, type SessionView, type Text, type TurnOrigin, type UserMessageInput,
@@ -49,11 +50,14 @@ import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { seedMemory } from "./memory";
 import { sweepOwnTempFiles } from "../fence/own-files";
-import { botPaths, botStateFile, homeTreePath, sessionScratchDir, type BotPaths } from "./paths";
+import { livePlaceOf } from "../fence/live-mounts";
+import { ensureEntryHome } from "../mount/scratch-entry";
+import { botPaths, botStateFile, homeTreePath, peerFilesDir, sessionScratchDir, type BotPaths } from "./paths";
+import { ensurePeerFolder, writePeerFile } from "./peer-files";
 import { outdirPath } from "../sessions/outdir";
 import { botEntries, loadPluginBot, type PluginBot } from "./plugin-bot";
 import { parseUserLayerPatch, userLayerFields, UserLayerStore, type UserLayer, type UserLayerField } from "./user-layer";
@@ -66,6 +70,7 @@ import { refreshDefaultBot } from "./default-bot-refresh";
 import { moveInputs, pendingPluginBots } from "./move";
 import { readMarkFile, type BotRecordStore } from "./records";
 import type { BotSource } from "./source";
+import { hostOs } from "../tree/names";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
 export interface EffectiveBot {
@@ -156,6 +161,10 @@ export type BotServiceEvent =
   | { type: "bot_changed"; ts: number; bot: BotView }
   | { type: "bot_removed"; ts: number; id: string }
   | { type: "session_changed"; ts: number; session: SessionView }
+  /** The person deleted a session (`session.delete`). */
+  | { type: "session_removed"; ts: number; id: string }
+  /** The person deleted a bot (`bot.delete`): what is kept by its id elsewhere (saved rules, shell grants) goes too. */
+  | { type: "bot_deleted"; ts: number; id: string }
   | { type: "bots_paused"; ts: number; paused: boolean }
   // Bots as engine data (lane BT; protocol bots.ts), with records as the source.
   | { type: "bot_record_changed"; ts: number; bot: BotRecordView }
@@ -167,6 +176,9 @@ export interface BotServiceOptions {
   home: string;
   /** This computer's name in the folder tree (§9.1). */
   computer: string;
+  /** Whether this computer gives a bot's shell the other computers' files as a live folder (lane XC's mount,
+   *  `MountManager.canMount`): the memory block then says where. */
+  canMount?: () => boolean;
   registry: PluginRegistry;
   /** Where the bots come from (`bots/source.ts`, THE switch): `plugins` (today's) unless `records` is given. */
   source?: BotSource;
@@ -199,7 +211,10 @@ export interface BotServiceOptions {
   /** Whether a model can be set as a bot's (`models-list.ts` `modelOffer`): `absent` refuses `bot.setUserLayer` with
    *  words the picker shows; `starting` is accepted (the session reopens on the plugins' catalog once it lands).
    *  Default: every model is offered. */
-  modelOffer?(model: string): "offered" | "starting" | "absent";
+  modelOffer?(model: string): "offered" | "starting" | "absent" | "not-running";
+  /** Asks the local servers again where their answer is out of date (`LocalServers.refresh`, at most 1.5 s), before a
+   *  decision that needs a fresh fact: a bot made or edited on a local model. Default: nothing to ask. */
+  refreshModels?(): Promise<void>;
   /** What MOSS's own bundled plugin chose for a bot, read from its manifest's bytes as staging verified them (the
    *  daemon's: `source` `bundled`, its folder in the staged copy, the manifest's digest the staged one), or undefined
    *  for any other plugin. Asked once per bot load: a loaded model tag equal to the verified bytes' asks
@@ -396,9 +411,25 @@ export class BotService {
     return this.#must(id).mainSession;
   }
 
+  /** The person deleted this bot's conversation (`session.delete`, the deletion lane): its read mark goes, and the
+   *  conversation opens again, empty, with the bot's greeting. The bot, its memory and its files stay. */
+  async conversationDeleted(id: string): Promise<void> {
+    const live = this.#bots.get(id);
+    if (live === undefined) return;
+    live.offSummary?.();
+    this.#bots.delete(id);
+    rmSync(readMarkFile(this.#o.home, id), { force: true });
+    await this.#add(id, live.plugin);
+  }
+
   paths(id: string): BotPaths {
     this.#must(id);
     return botPaths(this.#o.home, id);
+  }
+
+  /** Tells every reader a session the person deleted is gone (`session_removed`). */
+  sessionRemoved(id: string): void {
+    this.#events.emit({ type: "session_removed", ts: this.#o.clock.now(), id });
   }
 
   onEvent(fn: (event: BotServiceEvent) => void): Unsubscribe {
@@ -433,7 +464,18 @@ export class BotService {
     const tree = homeTreePath({ userHome: this.#o.userHome ?? homedir(), computer: this.#o.computer, dir });
     if (tree === undefined) throw new ContractError("invalid", `the scratch folder ${dir} isn't inside the user's home, so the folder tree can't name it`);
     mkdirSync(dir, { recursive: true });
+    if (view.kind !== "coding") ensureEntryHome(dir); // a scratch entry, not a coding session's outputs folder
     return tree;
+  }
+
+  /** Where another computer's MCP results are saved here: its folder in `<MOSS home>/peer-files/` (made if missing, written
+   *  only by the engine, never a session's scratch), as a folder-tree path, with the way to write a file into it. */
+  peerFilesFor(device: string): { folder: string; write: (name: string, file: { base64: boolean; data: string }) => void } {
+    const dir = peerFilesDir(this.#o.home, device);
+    const tree = homeTreePath({ userHome: this.#o.userHome ?? homedir(), computer: this.#o.computer, dir });
+    if (tree === undefined) throw new ContractError("invalid", "this computer can't save another computer's files here");
+    const real = ensurePeerFolder(this.#o.home, device);
+    return { folder: tree, write: (name, file) => writePeerFile(real, name, file) };
   }
 
   get paused(): boolean {
@@ -502,10 +544,9 @@ export class BotService {
     const live = this.#must(id);
     const parsed = parseUserLayerPatch(patch);
     const model = (patch as { model?: unknown } | null)?.model;
+    if (typeof model === "string") await this.#freshModels();
     if (this.#records !== undefined) return this.#setRecordLayer(id, parsed, model);
-    if (typeof model === "string" && this.#o.modelOffer?.(model) === "absent") {
-      throw new ContractError("invalid", `${model} isn't offered by any plugin that is on: turn on its plugin in Settings › Plugins, or pick another model`);
-    }
+    if (typeof model === "string") this.#refuseModel(model, `${model} isn't offered by any plugin that is on: turn on its plugin in Settings › Plugins, or pick another model`);
     this.#layers.set(id, parsed);
     this.#syncMainSession(live);
     this.#emitBot(live);
@@ -528,7 +569,7 @@ export class BotService {
     const live = this.#must(id);
     if (this.#o.gate.paused) throw new ContractError("refused", "the bots are paused; routines don't run until the user resumes them");
     const host = this.#o.host;
-    const session = mintSessionId("side-thread");
+    const session = mintSessionId("side-thread", { home: this.#o.home });
     const computer = run.computer ?? this.#o.computer;
     const eff = this.#effective(live);
     const startedAt = this.#o.clock.now();
@@ -578,6 +619,19 @@ export class BotService {
     return this.#records;
   }
 
+  /** A model that can't be set: `absent` with the caller's words, a local server's model whose server isn't running with
+   *  its own (2026-11-24). */
+  #refuseModel(model: string, absent: string): void {
+    const offer = this.#o.modelOffer?.(model);
+    if (offer === "absent") throw new ContractError("invalid", absent);
+    if (offer === "not-running") throw new ContractError("invalid", notRunningReason(model));
+  }
+
+  /** The local servers asked again where their answer is out of date, never failing the change it comes before. */
+  async #freshModels(): Promise<void> {
+    await this.#o.refreshModels?.().catch(() => undefined);
+  }
+
   /** Runs `job` after whatever sync is under way, one at a time, and hands back its result or its error. */
   #serial<T>(job: () => Promise<T>): Promise<T> {
     const run = this.#sync.then(job);
@@ -588,8 +642,9 @@ export class BotService {
   /** `bot.create` (the person's), and a bot's yes'd `MakeBot` (`by` its maker): the bot's conversation is open when
    *  this resolves. */
   async createBot(input: { name: Text; instructions?: string; model?: string; effort?: string; face?: BotFace }, by: BotMaker): Promise<BotRecordView> {
-    if (input.model !== undefined && this.#o.modelOffer?.(input.model) === "absent") {
-      throw new ContractError("invalid", `${input.model} isn't offered by any plugin that is on: pick another model`);
+    if (input.model !== undefined) {
+      await this.#freshModels();
+      this.#refuseModel(input.model, `${input.model} isn't offered by any plugin that is on: pick another model`);
     }
     const made = await this.#need().create(input, by);
     await this.settled();
@@ -598,8 +653,9 @@ export class BotService {
 
   /** `bot.edit`, the person's. */
   async editBot(id: string, patch: BotPatch): Promise<BotRecordView> {
-    if (typeof patch.model === "string" && this.#o.modelOffer?.(patch.model) === "absent") {
-      throw new ContractError("invalid", `${patch.model} isn't offered by any plugin that is on: pick another model`);
+    if (typeof patch.model === "string") {
+      await this.#freshModels();
+      this.#refuseModel(patch.model, `${patch.model} isn't offered by any plugin that is on: pick another model`);
     }
     const v = await this.#need().edit(id, patch);
     await this.settled();
@@ -624,6 +680,32 @@ export class BotService {
       await store.remove(id);
     });
     await this.settled();
+  }
+
+  /**
+   * `bot.delete` (the deletion lane, item 4; the person's alone): a live bot is archived first (its sessions let go, as
+   * `bot.remove` does), then the archive's copy and everything kept by its id go for good (`deleteArchived`). Returns
+   * every session of it, for what is kept beside each (driver state, runtime transcripts, staged images).
+   */
+  async deleteBot(id: string, before?: (sessions: string[]) => void): Promise<string[]> {
+    const store = this.#need();
+    const live = store.has(id) ? this.#o.host.list({ bot: id }).map((s) => s.id) : [];
+    if (store.has(id)) await this.archiveBot(id);
+    if (!store.archived().some((a) => a.id === id)) throw new ContractError("not_found", `no bot ${id}`);
+    const archived = await this.#serial(() => store.deleteArchived(id, (s) => before?.([...new Set([...live, ...s])])));
+    await this.settled();
+    this.#events.emit({ type: "bot_deleted", ts: this.#o.clock.now(), id });
+    return [...new Set([...live, ...archived])];
+  }
+
+  /** The name of a bot `deleteBot` can delete (a record, listed or archived), as the person sees it; undefined if none. */
+  deletableName(id: string): string | undefined {
+    const store = this.#records;
+    if (store === undefined) return undefined;
+    const rec = store.get(id);
+    if (rec !== undefined) return plainText(rec.name);
+    const archived = store.archived().find((a) => a.id === id);
+    return archived === undefined ? undefined : plainText(archived.name);
   }
 
   /** `bot.restore`: the bot back from the archive, its conversation picked up where it was. */
@@ -768,7 +850,7 @@ export class BotService {
     if (parsed.theme !== undefined || parsed.layout !== undefined) {
       throw new ContractError("invalid", "a bot that is engine data has no theme or layout of its own");
     }
-    if (typeof model === "string" && this.#o.modelOffer?.(model) === "absent") throw new ContractError("invalid", `${model} isn't offered by any plugin that is on: pick another model`);
+    if (typeof model === "string") this.#refuseModel(model, `${model} isn't offered by any plugin that is on: pick another model`);
     const patch: BotPatch = {
       ...(parsed.name === undefined || parsed.name === null ? {} : { name: parsed.name }),
       ...(parsed.instructions === undefined ? {} : { instructions: parsed.instructions ?? "" }),
@@ -950,7 +1032,8 @@ export class BotService {
     // between the temp file's create and its rename leaves one): swept at bot start, nothing else may reuse the name.
     try {
       const paths = botPaths(this.#o.home, bot.id);
-      sweepOwnTempFiles([paths.memory, paths.agents, paths.scratch]);
+      // Never into the scratch folder's home/ (other computers' live folders), known by its path: nothing is opened there.
+      sweepOwnTempFiles([paths.memory, paths.agents, paths.scratch], (dir) => livePlaceOf(dir, this.#o.home, hostOs()) !== undefined);
     } catch (err) {
       this.#warn(`the bot ${bot.id}'s leftover temp files weren't swept: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -1027,6 +1110,7 @@ export class BotService {
     for (const dir of [paths.memory, paths.agents, paths.scratch]) {
       try {
         mkdirSync(dir, { recursive: true });
+        if (dir === paths.scratch) ensureEntryHome(dir);
       } catch (err) {
         this.#warn(`the bot ${bot.id}'s folder ${dir} wasn't made: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -1192,7 +1276,8 @@ export class BotService {
           this.#current(live, sessionId), model, live.mainSession, { asker: sessionId, ...(origin === undefined ? {} : { origin }) },
         ),
       }),
-      memoryBlock: () => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer }),
+      // A live folder is read-only on macOS until a write there can be opened for one command (lane XC, condition 25).
+      memoryBlock: () => memoryBlock({ paths, computer: kind === "bot" ? this.#runner() : computer, ...(this.#o.canMount?.() ? { mount: hostOs() === "macos" ? { macPrivacy: true } : {} } : {}) }),
       mayAct: () => gate.mayAct({ kind }),
       whenMayAct: (signal) => gate.whenMayAct({ kind }, signal),
       mayStart: () => gate.mayStart({ kind }),

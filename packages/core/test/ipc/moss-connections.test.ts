@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { MOSS_ERR, MOSS_PROTOCOL_VERSION, SESSIONS_METHODS, ConnWriter, encodeLine, ERR, LineDecoder, METHODS, PROTOCOL_VERSION, type PluginState, type WritableSocket } from "@waifucave/moss-protocol";
+import { MOSS_ERR, MOSS_PROTOCOL_VERSION, PRESENCE_TTL_MS, SESSIONS_METHODS, ConnWriter, encodeLine, ERR, LineDecoder, METHODS, PROTOCOL_VERSION, type PluginState, type WritableSocket } from "@waifucave/moss-protocol";
 import { startIpcServer } from "../../src/ipc/server";
 import { bridgeMethodHandlers, canonicalCallHash, createMossServer, laneMethodHandlers, type BridgeGate, type BridgeVerdict } from "../../src/ipc/moss";
 import { checkDaemonProof } from "../../src/platform/pair/run-files";
@@ -403,7 +403,7 @@ describe("MOSS connections (C-M1)", () => {
     // No window and no island drawer yet: a card would be elsewhere; MOSS's window reports, focused on bot A.
     await moss.request("events.subscribe", { areas: ["surfaces"] });
     const report = await moss.request("presence.report", { windows: [{ window: "moss", focused: true, visible: true, showing: { kind: "bot", id: "bot-a" } }] });
-    expect(report.result).toEqual({ ttlMs: 10_000 });
+    expect(report.result).toEqual({ ttlMs: PRESENCE_TTL_MS });
     b.moss.surfaces.router.pending({ id: "card_aaaaaa", bot: "bot-b" });
     b.moss.surfaces.router.pending({ id: "card_bbbbbb", bot: "bot-a" });
     expect((await moss.request("card.placement", {})).result.placements).toEqual([
@@ -444,7 +444,7 @@ describe("MOSS connections (C-M1)", () => {
     await code.request("card.placement", {});
     const before = code.fromDaemon.length;
     const r = await code.request("presence.report", { windows: [{ window: "main", focused: true, visible: true, showing: { kind: "bot", id: "alpha" } }] });
-    expect(r.result).toEqual({ ttlMs: 10_000 });
+    expect(r.result).toEqual({ ttlMs: PRESENCE_TTL_MS });
     // No wait: the move was written on the connection before the answer.
     const moved = code.fromDaemon.slice(before).filter((m) => m.method === "core.event" && m.params?.type === "card_placed").map((m) => m.params.place);
     expect(moved).toEqual([{ kind: "conversation", program: "code", window: "main" }]);
@@ -885,6 +885,61 @@ describe("MOSS connections (C-M1)", () => {
     expect(b.logs.filter((l) => /has not answered app\.ping for \d+ ms/.test(l))).toHaveLength(1);
     expect(b.logs.filter((l) => /didn't answer app\.ping for 150 ms/.test(l))).toHaveLength(1);
   });
+
+  test("the heartbeat: a stall of this process after the half-way line restarts the count but never writes the line again for the same silence", async () => {
+    let slept = 0;
+    const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 1_000, now: () => Date.now() + slept } });
+    const hung = await Client.connect(b.socketPath);
+    hung.answerPings = false;
+    await hung.hello("app", b.appToken);
+    const said = () => b.logs.filter((l) => /has not answered app\.ping for \d+ ms/.test(l)).length;
+    for (let i = 0; i < 300 && said() === 0; i++) await Bun.sleep(10);
+    expect(said()).toBe(1);
+    slept += 60_000; // the process was held up: the next tick reads it as a sleep, and the count starts again
+    for (let i = 0; i < 300 && b.killed.length === 0; i++) await Bun.sleep(10);
+    expect(b.killed).toEqual([4242]);
+    expect(said()).toBe(1);
+    hung.close();
+    for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
+  }, 20_000);
+
+  test.if(process.platform === "darwin")("a 1 MB burst to the app goes out in a few turns of the engine's loop, not 8 KiB a turn (macOS)", async () => {
+    const b = await boot();
+    const app = await Client.connect(b.socketPath);
+    await app.hello("app", b.appToken);
+    const conn = b.moss.connections().find((c) => c.role === "app")!;
+    conn.notify("acceptance.burst", { big: "x".repeat(1_000_000) });
+    for (let i = 0; i < 500 && !app.fromDaemon.some((m) => m.method === "acceptance.burst"); i++) await Bun.sleep(5);
+    expect(app.fromDaemon.some((m) => m.method === "acceptance.burst")).toBe(true);
+    // With macOS's 8 KiB local send buffer this took about 120 drains; each is one turn of the engine's loop.
+    expect(conn.outbound!().drains).toBeLessThanOrEqual(8);
+    app.close();
+  });
+
+  test("the heartbeat: a tick of the engine's that comes late, with every ping answered, writes no silence line for the app", async () => {
+    // The engine's own timer held up for less than a sleep (an engine that a busy machine or the OS's timer coalescing ran late): the
+    // tick finds the last answer older than half the limit, though the app answered every ping it was sent.
+    let late = 0;
+    const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 3_000, now: () => Date.now() + late } });
+    const app = await Client.connect(b.socketPath);
+    await app.hello("app", b.appToken);
+    await Bun.sleep(100);
+    expect(app.fromDaemon.filter((m) => m.method === "app.ping").length).toBeGreaterThan(1);
+    const said = () => b.logs.filter((l) => /has not answered app\.ping for \d+ ms/.test(l));
+    // 1.8 s late: past half the limit (1.5 s), short of what counts as a sleep (2.02 s here, 10 s at the real 5 s beat).
+    late += 1_800;
+    await Bun.sleep(200);
+    expect(said()).toEqual([]);
+    // An app that really stops answering is still said, and still ended.
+    app.answerPings = false;
+    for (let i = 0; i < 400 && said().length === 0; i++) await Bun.sleep(10);
+    expect(said()).toHaveLength(1);
+    expect(said()[0]).toContain("pings unanswered");
+    for (let i = 0; i < 400 && b.killed.length === 0; i++) await Bun.sleep(10);
+    expect(b.killed).toEqual([4242]);
+    app.close();
+    for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
+  }, 20_000);
 
   test("the heartbeat after a sleep: the time the computer slept is not the app's silence; a real hang after the wake still ends it", async () => {
     // The daemon's clock, which a sleep moves on while no timer runs.

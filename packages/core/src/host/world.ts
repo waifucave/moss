@@ -11,17 +11,17 @@
 //   `appRecordsSource` reads `<home>/apps/<program>.json` the same way.
 // * A start on macOS checks the helper's code signature first (its fixed identifier, Apple's chain, MOSS's team, a
 //   Developer ID leaf for dist) and starts it through Launch Services (`open -n -g -a`), never as the engine's child.
-//   Windows and Linux start a recorded install only, through the host's task or user unit (`moss-host`), which their
-//   packages install (not yet built: say so where it fails).
+//   Windows and Linux start a recorded install only, through the host's task or user unit (`moss-host`), which the login
+//   manager writes beside the app's own (`autostart enable`, platform/login/host-exe.ts says which install it runs).
 // * A source checkout (not a dist build) may name its own start (`MOSS_HOST_COMMAND`, a JSON argv), which the engine
 //   runs as its child in its own process group, so a run that started the engine ends the host with it.
 import { execFileSync, spawn } from "node:child_process";
-import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { APP_RECORDS_DIR, AppInstallRecord, HOST_LOCK_FILE, HOST_START_FILE, PROGRAM_IDENTIFIERS, compareReleases, type HostExitReason } from "@waifucave/moss-protocol";
 import { DEVELOPER_ID_CLAUSES, MOSS_TEAM_ID } from "../bundled-identities";
 import type { HostWorld } from "../contracts/host-supervisor";
-import type { Runner } from "../platform/login/live";
+import { schtasksExe, type Runner } from "../platform/login/live";
 import type { DaemonPlatform } from "../platform/transport";
 import type { MossProfile } from "../profile";
 import type { HostWorldExtras } from "./supervisor";
@@ -126,7 +126,7 @@ export function hostRequirement(profile: MossProfile, team: string = MOSS_TEAM_I
   return `identifier "${PROGRAM_IDENTIFIERS.host[profile]}" and anchor apple generic${developerId ? ` and ${DEVELOPER_ID_CLAUSES}` : ""} and certificate leaf[subject.OU] = "${team}"`;
 }
 
-/** The host's task and unit names on Windows and Linux (installed by the apps' packages beside the app's own). */
+/** The host's task and unit names on Windows and Linux (written by `moss-core autostart enable` beside the app's own: platform/login/manager.ts). */
 export function hostTaskName(profile: MossProfile): string {
   return profile === "dev" ? "\\MOSS\\moss-host-dev" : "\\MOSS\\moss-host";
 }
@@ -167,6 +167,9 @@ export function hostEnvArgs(env: Record<string, string | undefined>): string[] {
   return Object.entries(env).filter(([k, v]) => v !== undefined && keep(k)).flatMap(([k, v]) => ["--env", `${k}=${v}`]);
 }
 
+/** The pid a host said ready as, kept in the home on an OS with no host lock: the next engine boot waits for a host only when it is still running. */
+const HOST_PID_FILE = "host.pid";
+
 export interface EngineHostWorldInput {
   readonly home: string;
   readonly os: DaemonPlatform;
@@ -182,6 +185,8 @@ export interface EngineHostWorldInput {
   source?(): AppInstallRecord | undefined;
   /** Sends the live host `host.stop`; false when no host is connected. */
   stopHost(reason: HostExitReason): boolean;
+  /** This engine's start came after a restart that left the app open (`takeAppKept`): a host may have outlived the engine. */
+  readonly appKept?: boolean;
   /** A start that failed (the signature, the OS): the supervisor counts it as an exit. */
   startFailed(why: string): void;
   log?(line: string): void;
@@ -198,6 +203,15 @@ export function engineHostWorld(input: EngineHostWorldInput): HostWorld & HostWo
   const exists = input.exists ?? existsSync;
   const command = input.dist ? undefined : parseHostCommand(input.env.MOSS_HOST_COMMAND);
   if (input.dist && input.env.MOSS_HOST_COMMAND) log("[host] ignoring MOSS_HOST_COMMAND: a release build starts only the host its apps carry");
+
+  const recordedHostAlive = (): boolean => {
+    try {
+      const pid = Number(readFileSync(join(input.home, HOST_PID_FILE), "utf8").trim());
+      if (!Number.isInteger(pid) || pid <= 0) return false;
+      process.kill(pid, 0);
+      return true;
+    } catch { return false; } // EPERM too: a host of this user always answers, so another user's process under a planted pid is no host
+  };
 
   const writeStartFile = (safeMode: boolean): void => {
     const path = join(input.home, HOST_START_FILE);
@@ -227,11 +241,26 @@ export function engineHostWorld(input: EngineHostWorldInput): HostWorld & HostWo
       if (!(await input.run(["systemctl", "--user", "start", hostUnitName(input.profile)])).ok) throw new Error(`systemctl refused ${hostUnitName(input.profile)}`);
       return;
     }
-    if (!(await input.run(["schtasks", "/Run", "/TN", hostTaskName(input.profile)])).ok) throw new Error(`no task ${hostTaskName(input.profile)}`);
+    if (!(await input.run([schtasksExe(), "/Run", "/TN", hostTaskName(input.profile)])).ok) throw new Error(`no task ${hostTaskName(input.profile)}`);
   };
 
   return {
     lockHolder: () => hostLockHolder(input.home, input.os),
+    noLock: input.os !== "darwin",
+    // No lock to find a host by: one may still be alive when the last engine restarted with the app kept, or when a host said ready and its recorded pid still runs.
+    mayHostBeAlive: () => input.appKept === true || recordedHostAlive(),
+    noteHost: (pid) => {
+      // As the other run files are written: a temp file renamed into place (a rename replaces a link at the name, never follows it).
+      const path = join(input.home, HOST_PID_FILE);
+      const tmp = `${path}.${process.pid}.tmp`;
+      try {
+        writeFileSync(tmp, String(pid), { mode: 0o600, flag: "wx" });
+        renameSync(tmp, path);
+      } catch {
+        try { rmSync(tmp, { force: true }); } catch { /* gone */ }
+        /* the next boot just starts without a grace */
+      }
+    },
     source: () => {
       if (command !== undefined) {
         return { record: 1, program: "code", bundlePath: command[0]!, release: input.release, carries: { engine: true, host: true }, seenAt: 0 };
@@ -295,6 +324,14 @@ export function engineHostWorld(input: EngineHostWorldInput): HostWorld & HostWo
       try { process.kill(pid, "SIGKILL"); log(`[host] ended the wedged host (pid ${pid})`); } catch { /* gone already */ }
     },
   };
+}
+
+/** The pid the engine recorded when it accepted a host (`noteHost`; Windows and Linux, which have no host lock), or null. */
+export function recordedHostPid(home: string): number | null {
+  try {
+    const pid = Number(readFileSync(join(home, HOST_PID_FILE), "utf8").trim());
+    return Number.isInteger(pid) && pid > 0 ? pid : null;
+  } catch { return null; }
 }
 
 /** A process's executable path (macOS `ps -o comm=`, the exec path the kernel holds; Linux `/proc/<pid>/exe`). */

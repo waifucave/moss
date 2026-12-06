@@ -17,6 +17,7 @@ import { computerUsePrivateEventPathFrom, computerUseMirrorFrom, computerUseScre
 import { nextScreenshotQuality, screenshotBudgetFor, SCREENSHOT_BYTE_CAP, SCREENSHOT_QUALITY } from "./budget";
 import { DiffBases } from "./diff-base";
 import { AUTOMATION_ERROR_KINDS, AutomationFailure, isAutomationFailure } from "./errors";
+import { localReadRefusal } from "./local-reads";
 import { isAppPath, isBundleIdShaped, isDocumentTarget, systemAppResolver, type AppResolver } from "./app-resolve";
 import type { HelperClient } from "./helper-client";
 import { FOREGROUND_LOCK_KEY, LOCK_WAIT_MS, TargetLocks } from "./locks";
@@ -954,6 +955,11 @@ export class ComputerV2Service {
   private async openDocument(ctx: RunCtx, target: string, opener: string | undefined, metric: PrimitiveMetric, quiet = false): Promise<AppHandle> {
     const settings = this.deps.settings();
     const urls = [target];
+    // The person's read rules: a ruled-out file is not opened for a bot to read on the screen.
+    let cwd: string | undefined;
+    try { cwd = this.deps.sessionCwd?.(ctx.sessionId) ?? undefined; } catch { cwd = undefined; }
+    const ruledOut = localReadRefusal(target, cwd);
+    if (ruledOut !== undefined) throw new AutomationFailure("NotAllowed", ruledOut);
     // Who will open it — for the per-app card — resolved without opening anything.
     const who = await this.helperCall<{ bundleId: string; name: string; path: string }>(
       ctx, "apps.defaultOpener", { urls, ...(opener === undefined ? {} : { app: opener }) }, metric);

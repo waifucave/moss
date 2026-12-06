@@ -1,3 +1,4 @@
+import { mintFreshId } from "./ids";
 import { CoworkError } from "../cowork/types";
 import { fullSyncInstructionFd } from "../cowork/instruction-fullsync";
 import { Database } from "bun:sqlite";
@@ -558,7 +559,7 @@ export class SessionStore {
     // nothing can run. A future Cowork door will mint its sessions through its own transaction.
     if (isUnrunnableSessionMode(opts.mode)) throw new CoworkError("unsupported_topology");
     if (!SCOPE_RE.test(scope)) throw new Error(`invalid scope: ${scope}`);
-    const sessionId = `s_${randomBytes(6).toString("hex")}`;
+    const sessionId = mintFreshId("s_", { home: this.homeDir });
     mkdirSync(join(this.homeDir, "sessions", scope), { recursive: true });
     // working-directories T6 (spec §1/§4): the `dirs` column is written DIRECTLY here, not left
     // NULL for `dirs()`'s lazy cwd-migration to derive later — that migration is for PRE-BRANCH

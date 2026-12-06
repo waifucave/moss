@@ -1,5 +1,5 @@
 import { readdirSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, normalize, resolve } from "node:path";
 import { canonicalizeForWrite, resolveLeafSymlinks } from "../agent/paths";
 import { escapeSandboxGlobPath } from "./host";
 import { homeFenceFor } from "./home-fence";
@@ -10,7 +10,19 @@ export interface EmbeddedHostPathProtection {
   revision: number;
   denyReadPaths: readonly string[];
   denyWritePaths: readonly string[];
+  /** The engine's live mount points and nothing else (lane XC, `fence/live-mounts.ts`): the runtime's walks never enter one, and from
+   *  0.0.103 it holds nothing in a write root at or under one (`HostCodeProtection.walkStops`). Sent only when there is one, so an older
+   *  runtime never sees the field. */
+  walkStops?: readonly string[];
 }
+/** Whether the agent runtime takes `path` as a walk stop (`copyHostCodeProtection`, 0.0.98+): an absolute, canonical,
+ *  literal path (no glob character, no trailing slash, nothing a `normalize` or `resolve` would change). It refuses the WHOLE
+ *  policy over one that isn't, so every stop the engine names is checked here first. */
+export function validWalkStop(path: string): boolean {
+  return typeof path === "string" && isAbsolute(path) && path !== "/" && path.length <= 8192 && !/[\0\r\n]/.test(path) && normalize(path) === path
+    && !/[*?[\]{}]/.test(path) && !path.endsWith("/") && resolve(path) === path;
+}
+
 export interface EmbeddedProtectionCoverage {
   fileTools: readonly string[];
   ordinarySandboxPathChecks: boolean;

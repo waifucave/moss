@@ -11,7 +11,7 @@
  * where a parsable page sees only its own). */
 
 import type { TokenValue } from "@waifucave/moss-plugin-sdk";
-import { sealedEscape } from "@waifucave/moss-protocol";
+import { CHILDREN_HEAD_TEXT, isSecondaryApprove, orderCardOptions, CHILDREN_NOT_DRAWN_TEXT, CHILDREN_UNREAD_TEXT, drawChildren, sealedEscape, type DrawnChildren } from "@waifucave/moss-protocol";
 import type { SealedValue } from "./sealed";
 import type { CardSummary, PreviewBlock } from "./card-summary";
 
@@ -26,8 +26,8 @@ export const pinVisible = { on: false };
  *  the button, which is "not ready", never "covered"). The reading is two (the first, then one FRESH_SETTLE_MS after the press), each a frame
  *  and an IntersectionObserver report; on the GitHub macOS runners 608 presses (three full CI runs) took 5 to 373 ms (median about 140, p95 about
  *  210; the longest were 373, 360 and 351), and 400 ms cost a real press its answer once (a `moss` row, run 44210352605). 800 ms is twice the longest of those
- *  and about 6 times the median, so a busy Mac rarely reaches it, and it stays well inside FRESH_MAX_AGE_MS (sealed.ts: 1,500 ms from the report
- *  to its answer). It decides only when a reading that has not come is given up: a reading that comes in the extra time passes the same two
+ *  and about 6 times the median, so a busy Mac rarely reaches it, and it stays well inside FRESH_MAX_AGE_MS (sealed.ts: 10 s from the press's "received"
+ *  to its answer, on the press's own numbered report: press-bound.ts). It decides only when a reading that has not come is given up: a reading that comes in the extra time passes the same two
  *  checks (both readings after the press, none between them that says the button didn't show), so a longer wait can only turn a "late" into a
  *  verdict: a cover that appears during it still spoils the press, and it never takes a press whose readings did not both say the button showed. The missed-press watch (sealed-miss.ts)
  *  counts to the page's `received` word, which comes at the press, so it doesn't move with this. */
@@ -48,7 +48,14 @@ export const FRESH_SETTLE_MS = 100;
  *  takes only presses the single reading also took. One report goes to the app (the verdict, with the time since the press) before
  *  the answer does, and the app takes the answer only on it; no verdict within the limit counts as not checked. */
 const FRESH_SCRIPT = `
-  const askFresh = (btn) => new Promise((resolve) => {
+  // Each TRUSTED press the page handles is numbered (one counter per page load, upward only; an untrusted event gets no number and so
+  // answers nothing): the number and the load's id ride the press's "received", its fresh report and its answer, and the app takes the
+  // answer only on the report that carries the same number (press-bound.ts).
+  const loadId = (() => { let h = ""; try { const a = new Uint8Array(12); crypto.getRandomValues(a); for (const x of a) h += (x < 16 ? "0" : "") + x.toString(16); } catch (e) { h = ""; } while (h.length < 24) h += Math.floor(Math.random() * 16).toString(16); return h; })();
+  let pressSeq = 0;
+  // The kind is the trusted event's own: a click with no detail and no pointer type is a keyboard activation; anything else is a pointer press.
+  const numberPress = (e) => (e.isTrusted === true ? { load: loadId, n: ++pressSeq, kind: (e.type === "click" && e.detail === 0 && e.pointerType === "") ? "key" : "pointer" } : undefined);
+  const askFresh = (btn, press) => new Promise((resolve) => {
     const t0 = performance.now();
     let done = false;
     let o = null;
@@ -65,7 +72,7 @@ const FRESH_SCRIPT = `
       if (done) return;
       done = true;
       stop();
-      try { b.fresh?.(seen, Math.round(performance.now() - t0)); } catch (e) { /* going */ }
+      try { b.fresh?.(seen, Math.round(performance.now() - t0), press); } catch (e) { /* going */ }
       resolve(seen);
     };
     const onEntries = (entries) => {
@@ -84,7 +91,7 @@ const FRESH_SCRIPT = `
     };
     // No reading within the limit: the page was too busy to read the button (a renderer starved, layers loading again around the
     // press), which is "not ready", never "covered": it resolves null, and the press is said as "late".
-    timer = setTimeout(() => { if (done) return; done = true; stop(); try { b.fresh?.(false, Math.round(performance.now() - t0)); } catch (e) { /* going */ } resolve(null); }, ${FRESH_LIMIT_MS});
+    timer = setTimeout(() => { if (done) return; done = true; stop(); try { b.fresh?.(false, Math.round(performance.now() - t0), press); } catch (e) { /* going */ } resolve(null); }, ${FRESH_LIMIT_MS});
     // Observed afresh, its first report is a new reading. The page's own observer reads the button where there is one (no second
     // observer watches the same button); otherwise one of its own.
     const look = () => {
@@ -172,6 +179,11 @@ export function readable(name: string, value: string): boolean {
     if (m === null) return false;
     const px = Number(m[1]) * (m[2]!.toLowerCase() === "px" ? 1 : 16);
     return px >= 11 && px <= 40;
+  }
+  // A button never narrower than a word is wide: the cap takes a measure of 120 px to 1200 px, in px alone, so no value hides a label.
+  if (name === "card.button.maxwidth") {
+    const m = /^(\d*\.?\d+)px$/i.exec(value.trim());
+    return m !== null && Number(m[1]) >= 120 && Number(m[1]) <= 1200;
   }
   if (TEXT_COLOURS.has(name)) {
     const a = colourAlpha(value);
@@ -288,9 +300,13 @@ export function previewHtml(s: CardSummary): string {
  *  button shows, uncovered, at its own visible size (IOv2 in the page; S4's run of it keeps the count honest), and
  *  the answer passes the option (B1: plain JS, the button's own dataset). Nothing in production relaxes `isTrusted`
  *  or the open-delay: a trusted press from the real input path is the only way an answer leaves this page. */
-export function buttonPage(input: { cardId: string; token: string; option: string; label: string; kind: "approve" | "deny"; look?: "label" | "check" | "cross" | "open"; remember?: "always"; tokens?: Readonly<Record<string, TokenValue>> }): string {
+/** A part's own approve button on a card that has boxes (the island's, a plugin page's) says this and answers nothing: it brings the app's own
+ *  card, which draws the boxes, forward. Deny still answers from the part. */
+export const REVIEW_IN_MOSS_TEXT = "Review in MOSS";
+export const REVIEW_OPENED_TEXT = "Opened in MOSS's window: tick the boxes there.";
+export function buttonPage(input: { cardId: string; token: string; option: string; label: string; kind: "approve" | "deny"; review?: boolean; look?: "label" | "check" | "cross" | "open"; remember?: "always"; /** One of the card's other plain approves, beside its primary one: drawn quiet, so no two buttons look the same. */ secondary?: boolean; tokens?: Readonly<Record<string, TokenValue>> }): string {
   const glyph = input.look !== undefined && input.look !== "label" ? GLYPHS[input.look] : undefined;
-  const body = `<button type="button" class="seal-button${glyph !== undefined ? " glyph" : ""}${input.remember === "always" ? " quiet" : ""}" data-option="${esc(input.option)}" data-kind="${esc(input.kind)}" aria-label="${esc(sealedEscape(input.label))}">${glyph ?? ""}
+  const body = `<button type="button" class="seal-button${glyph !== undefined ? " glyph" : ""}${input.remember === "always" || input.secondary === true ? " quiet" : ""}"${input.review === true ? ' data-review="yes"' : ""} data-option="${esc(input.option)}" data-kind="${esc(input.kind)}" aria-label="${esc(sealedEscape(input.label))}">${glyph ?? ""}
   <span class="label">${esc(sealedEscape(input.label))}</span>
 </button>
 <p class="state" data-state="waiting" role="status"></p>`;
@@ -363,10 +379,11 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
   });
   mark();
   // Each press is told to the app by one word (never a text), so a press that did nothing leaves a line in its log: why.
-  const say = (w) => { try { b.pressed?.(w); } catch (e) { /* going */ } };${FRESH_SCRIPT}
+  const say = (w, press) => { try { b.pressed?.(w, press); } catch (e) { /* going */ } };${FRESH_SCRIPT}
   window.addEventListener("pointerdown", (e) => {
     if (answering) { say("answering"); return; }
     if (!e.isTrusted) { say("untrusted"); return; }
+    const press = numberPress(e);
     const closest = e.target instanceof Element ? e.target.closest(".seal-button") : null;
     if (closest === null) return;
     if (!isReady()) {
@@ -381,7 +398,7 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
     }
     const option = closest ? closest.dataset.option : null;
     if (typeof option !== "string" || option === "") return;
-    say("received");
+    say("received", press);
     answering = true;
     const state = document.querySelector(".state");
     // Nothing on the page changes before the fresh reading (a status line growing could move the button, and a button that moved is not
@@ -389,7 +406,7 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
     // A refused answer says so on the card and the button answers again: never a "…" that stays.
     const refused = (r) => { answering = false; document.body.dataset.answered = "no"; delete document.body.dataset.answering; const said = r !== null && typeof r === "object" && typeof r.covered === "string" ? (${JSON.stringify(WINDOW_OVER_TEXTS)}[r.covered] ?? ${JSON.stringify(WINDOW_OVER_TEXTS.ours)}) : r !== null && typeof r === "object" && r.again === true ? ${JSON.stringify(PRESS_AGAIN_TEXT)} : r !== null && typeof r === "object" && r.key === "changed" ? ${JSON.stringify(KEY_CHANGED_TEXT)} : r !== null && typeof r === "object" && r.key === "fault" ? ${JSON.stringify(KEY_FAULT_TEXT)} : ${JSON.stringify(REFUSED_TEXT)}; if (state !== null) state.textContent = said; closest.title = said; };
     // The press counts only if the report that follows it says the button shows uncovered: asked for now, not read from the last one.
-    askFresh(closest).then((ok) => {
+    askFresh(closest, press).then((ok) => {
       if (!ok) {
         say(ok === null ? "late" : "covered");
         answering = false;
@@ -400,8 +417,13 @@ export function buttonPage(input: { cardId: string; token: string; option: strin
       }
       if (state !== null) state.textContent = "…";
       document.body.dataset.answering = "yes";
-      return b.answer(option).then((r) => {
+      return b.answer(option, undefined, press).then((r) => {
         if (r !== null && typeof r === "object" && r.accepted === true) { document.body.dataset.answered = "yes"; delete document.body.dataset.answering; answering = false; if (state !== null) state.textContent = ""; }
+        else if (r !== null && typeof r === "object" && r.opened === true) {
+          // A "Review in MOSS": it answered nothing and the card is open in MOSS's window; this button stays for pressing again.
+          answering = false; delete document.body.dataset.answering;
+          if (state !== null) { state.textContent = ${JSON.stringify(REVIEW_OPENED_TEXT)}; setTimeout(() => { if (state.textContent === ${JSON.stringify(REVIEW_OPENED_TEXT)}) state.textContent = ""; }, 4000); }
+        }
         else refused(r);
       });
     }).catch(() => refused(null));
@@ -435,6 +457,10 @@ export function ownCardPage(input: {
   /** The one sentence for what an "always" would store (card-summary.ts `ruleSentence`), from the card's `rule` rows. */
   always?: string;
   computer?: string | null;
+  /** The card's checkboxes (a plugin OK's, a group card's), as the core sent them: drawn here and nowhere else, one line each, the ticks the
+   *  engine set, the person free to change them. The answer carries exactly the ticked ids. A card whose boxes can't be drawn whole
+   *  (two that read the same, a repeated id, a box with no name) offers no Approve. */
+  children?: readonly { id: string; label: unknown; checked: boolean }[];
   /** A plugin's OK card or update card: the page offers a Review (the owner's ruling, 2026-11-13), advice the app
    *  fetches for this page alone and shows as text; it never answers the card. */
   reviewable?: boolean;
@@ -457,12 +483,17 @@ export function ownCardPage(input: {
     return `<section class="field" data-name="${esc(name)}"><h3 class="fname">${esc(FIELD_TITLES[name] ?? name)}</h3>${body}</section>`;
   }).join("\n");
   // Deny first, then an "always" approve, then the plain approve last, where the eye ends.
-  const ordered = [
-    ...input.options.filter((o) => o.kind === "deny"),
-    ...input.options.filter((o) => o.kind === "approve" && o.remember === "always"),
-    ...input.options.filter((o) => o.kind === "approve" && o.remember !== "always"),
+  const kids = drawChildren(input.children);
+  // A card whose boxes can't be drawn whole is never approved from here: its Deny stays (a no grants nothing).
+  const offered = kids.drawn ? input.options : input.options.filter((o) => o.kind === "deny");
+  // With more than one plain approve, the protocol's one order (`orderCardOptions`: the primary, the narrow answer, last); else deny, an "always", the plain one.
+  const several = offered.filter((o) => o.kind === "approve" && o.remember !== "always").length > 1;
+  const ordered = several ? orderCardOptions(offered) : [
+    ...offered.filter((o) => o.kind === "deny"),
+    ...offered.filter((o) => o.kind === "approve" && o.remember === "always"),
+    ...offered.filter((o) => o.kind === "approve" && o.remember !== "always"),
   ];
-  const buttons = ordered.map((o) => `<button type="button" class="seal-button" data-option="${esc(o.id)}" data-kind="${esc(o.kind)}"${o.remember === "always" ? ` data-remember="always"${input.always !== undefined ? ` title="${esc(sealedEscape(input.always))}"` : ""}` : ""}><span class="label">${esc(sealedEscape(labelOf(o.label)))}</span></button>`).join("\n");
+  const buttons = ordered.map((o) => `<button type="button" class="seal-button"${several && isSecondaryApprove(offered, o.id) ? ' data-secondary="yes"' : ""} data-option="${esc(o.id)}" data-kind="${esc(o.kind)}"${o.remember === "always" ? ` data-remember="always"${input.always !== undefined ? ` title="${esc(sealedEscape(input.always))}"` : ""}` : ""}><span class="label">${esc(sealedEscape(labelOf(o.label)))}</span></button>`).join("\n");
   // The card's own who: a plugin's own asking with its name, a bot's with its name, else the core's (the words are
   // said by the core's own strings — the page's own type carries what its table holds). The page's own footer holds
   // what a plugin's own strip would: the asking's own source (§5.5's `source` field rides the card's own table),
@@ -513,11 +544,52 @@ export function ownCardPage(input: {
   // Hidden and shown again: the pointer must come in again and a second pass, as on a fresh page.
   document.addEventListener("visibilitychange", () => { openedAt = Date.now(); pointerEntered = false; mark(); });
   mark();
-  const say = (w) => { try { b.pressed?.(w); } catch (e) { /* going */ } };${FRESH_SCRIPT}
+  // The card's boxes. A cut list (more than a few) stays closed until it is opened, and Approve counts only once its end has been seen
+  // on screen (an observer on every box, root the window: a box clipped by the list's own scroll box is not seen). The ticks sent are
+  // the ones on screen at the press. Until the boxes are wired, nothing is read.
+  let kids = null;
+  let read = false;
+  const lockKids = (on) => { if (kids !== null) for (const i of kids.querySelectorAll("input")) i.disabled = on; };
+  const ticks = () => kids === null ? undefined : [...kids.querySelectorAll("input[data-id]")].filter((i) => i.checked).map((i) => i.dataset.id);
+  const wireKids = () => {
+    kids = document.querySelector(".kids:not(.kids-bad)");
+    const bad = document.querySelector(".kids-bad");
+    if (kids === null) { read = bad === null; return; }
+    const list = kids.querySelector(".kids-list");
+    const open = kids.querySelector(".kids-open");
+    if (kids.dataset.cut !== "yes" || list === null || open === null) { read = kids.dataset.cut !== "yes"; return; }
+    const markRead = () => { read = true; kids.dataset.read = "yes"; };
+    open.addEventListener("click", (e) => {
+      if (!e.isTrusted) return;
+      list.hidden = false; open.hidden = true; moved();
+      const items = [...list.children];
+      if (items.length === 0) return;
+      // Read means EVERY box has been on screen, whole: one entry per box into a set of the ones seen; the list is read when the set is complete.
+      const seen = new Set();
+      const note = (el) => { seen.add(el); if (seen.size >= items.length) markRead(); };
+      if (typeof IntersectionObserver === "function") {
+        const io = new IntersectionObserver((es) => { for (const en of es) if (en.isIntersecting && en.intersectionRatio >= 0.99) { note(en.target); io.unobserve(en.target); } }, { threshold: [0.99, 1] });
+        for (const it of items) io.observe(it);
+      } else {
+        const scan = () => { const lr = list.getBoundingClientRect(); for (const it of items) { const r = it.getBoundingClientRect(); if (r.top >= lr.top - 1 && r.bottom <= lr.bottom + 1) note(it); } };
+        list.addEventListener("scroll", scan); scan();
+      }
+    });
+  };
+  if (document.readyState === "loading") addEventListener("DOMContentLoaded", wireKids); else wireKids();
+  const say = (w, press) => { try { b.pressed?.(w, press); } catch (e) { /* going */ } };${FRESH_SCRIPT}
   document.addEventListener("click", (e) => {
     if (!e.isTrusted) { say("untrusted"); return; }
+    const press = numberPress(e);
     const b2 = e.target !== null && e.target instanceof Element ? e.target.closest(".seal-button") : null;
     if (b2 === null) return;
+    if (b2.dataset.kind === "approve" && !read) {
+      // A list that was cut is opened and read to its end first: what is approved is what was on screen.
+      say("opening");
+      const hint = document.querySelector(".state");
+      if (hint !== null) { hint.textContent = ${JSON.stringify(CHILDREN_UNREAD_TEXT)}; setTimeout(() => { if (hint.textContent === ${JSON.stringify(CHILDREN_UNREAD_TEXT)}) hint.textContent = ""; }, 4000); }
+      return;
+    }
     if (!isReady()) {
       say(!pointerEntered ? "no-pointer" : "opening");
       // Said without moving anything: the button pulses (a ring, no layout), its title says it, and the status line (which
@@ -529,21 +601,25 @@ export function ownCardPage(input: {
       return;
     }
     e.preventDefault();
-    say("received");
+    say("received", press);
+    // Exactly the boxes ticked on screen at the press go with an approve; a deny carries none.
+    const picked = b2.dataset.kind === "approve" ? ticks() : undefined;
+    lockKids(true);
     const state = document.querySelector(".state");
     if (state !== null) state.textContent = "…";
     // A refused answer says so on the card, and its buttons answer again.
-    const refused = (r) => { document.body.dataset.answered = "no"; if (state !== null) state.textContent = r !== null && typeof r === "object" && typeof r.covered === "string" ? (${JSON.stringify(WINDOW_OVER_TEXTS)}[r.covered] ?? ${JSON.stringify(WINDOW_OVER_TEXTS.ours)}) : r !== null && typeof r === "object" && r.again === true ? ${JSON.stringify(PRESS_AGAIN_TEXT)} : r !== null && typeof r === "object" && r.key === "changed" ? ${JSON.stringify(KEY_CHANGED_TEXT)} : r !== null && typeof r === "object" && r.key === "fault" ? ${JSON.stringify(KEY_FAULT_TEXT)} : ${JSON.stringify(REFUSED_TEXT)}; };
+    const refused = (r) => { lockKids(false); document.body.dataset.answered = "no"; if (state !== null) state.textContent = r !== null && typeof r === "object" && typeof r.covered === "string" ? (${JSON.stringify(WINDOW_OVER_TEXTS)}[r.covered] ?? ${JSON.stringify(WINDOW_OVER_TEXTS.ours)}) : r !== null && typeof r === "object" && r.again === true ? ${JSON.stringify(PRESS_AGAIN_TEXT)} : r !== null && typeof r === "object" && r.key === "changed" ? ${JSON.stringify(KEY_CHANGED_TEXT)} : r !== null && typeof r === "object" && r.key === "fault" ? ${JSON.stringify(KEY_FAULT_TEXT)} : ${JSON.stringify(REFUSED_TEXT)}; };
     // The same rule as a part's button: the press counts only if the report that follows it says the button shows uncovered.
-    void askFresh(b2).then((ok) => {
+    void askFresh(b2, press).then((ok) => {
       if (!ok) {
+        lockKids(false);
         say(ok === null ? "late" : "covered");
         b2.dataset.again = "yes"; b2.title = ${JSON.stringify(PRESS_AGAIN_TEXT)};
         if (state !== null) state.textContent = ${JSON.stringify(PRESS_AGAIN_TEXT)};
         setTimeout(() => { delete b2.dataset.again; b2.removeAttribute("title"); if (state !== null && state.textContent === ${JSON.stringify(PRESS_AGAIN_TEXT)}) state.textContent = ""; }, 1800);
         return null;
       }
-      return b.answer(b2.dataset.option).then((r) => {
+      return (picked === undefined ? b.answer(b2.dataset.option, undefined, press) : b.answer(b2.dataset.option, picked, press)).then((r) => {
         if (r !== null && typeof r === "object" && r.accepted === true) { document.body.dataset.answered = "yes"; if (state !== null) state.textContent = ""; }
         else refused(r);
       });
@@ -589,10 +665,21 @@ export function ownCardPage(input: {
 <header class="own-head">${SHIELD}<div class="own-words">${head}</div></header>
 ${preview}
 ${all}
+${kidsHtml(kids)}
 ${review}
 <div class="own-foot">${input.options.some((o) => o.remember === "always") ? alwaysHtml(input.always) : ""}<div class="buttons">${buttons}</div>
 <p class="state" data-state="waiting" role="status"></p>${footnote}</div>
 </main>`, "seal-own", true, script);
+}
+
+/** The card's boxes: one checkbox per child, one line each, with the engine's own ticks. More than a few are a cut list, shut until it is
+ *  opened (the page's script holds Approve until its end has been seen). Boxes that can't be drawn whole say so in the core's words. */
+export function kidsHtml(d: DrawnChildren): string {
+  if (!d.drawn) return `<section class="kids kids-bad" data-drawn="no"><p class="kids-why">${esc(CHILDREN_NOT_DRAWN_TEXT)}</p></section>`;
+  if (d.children.length === 0) return "";
+  const items = d.children.map((c) => `<li class="kid"><label><input type="checkbox" data-id="${esc(c.id)}"${c.checked ? " checked" : ""}><span class="kid-line">${esc(c.line)}</span></label></li>`).join("");
+  const cut = d.cut ? `<button type="button" class="kids-open">${esc(`Show all ${d.children.length}`)}</button><p class="kids-note">${esc(CHILDREN_UNREAD_TEXT)}</p>` : "";
+  return `<section class="kids" data-cut="${d.cut ? "yes" : "no"}"><h3 class="fname">${esc(CHILDREN_HEAD_TEXT)}</h3>${cut}<ul class="kids-list"${d.cut ? ' hidden tabindex="0"' : ""}>${items}</ul></section>`;
 }
 
 /** The words that head each sealed field on the card's own page. */
@@ -693,9 +780,13 @@ const PAGE_CSS = `
   --seal-control: #EDEDED; --seal-accent: #4180E3; --seal-accent-text: #FFFFFF;
   --seal-mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", "DejaVu Sans Mono", Menlo, Consolas, monospace;
 }
+/* The scheme is the app's word (data-scheme, sealed-scheme.ts); the media query is only the guess before it arrives. */
 @media (prefers-color-scheme: dark) {
-  :root { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; }
+  :root:not([data-scheme]) { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; }
 }
+:root[data-scheme="dark"] { color-scheme: dark }
+:root[data-scheme="light"] { color-scheme: light }
+:root[data-scheme="dark"] { --seal-surface: #202020; --seal-raised: #2A2A2A; --seal-hairline: #3F3F3F; --seal-text: #F2F2F2; --seal-muted: #9E9E9E; --seal-control: #3B3B3B; }
 html, body { margin: 0; background: transparent; }
 body {
   font-family: var(--moss-card-font-family, system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Noto Sans", Ubuntu, Cantarell, sans-serif);
@@ -752,7 +843,7 @@ body:has(.seal-button.glyph) { overflow: hidden }
    room left over (none in a frame of the button's size: the button's title says the same). */
 .seal-approve, .seal-deny { overflow: hidden; scrollbar-width: none }
 .seal-approve body, .seal-deny body { box-sizing: border-box; height: 100vh; overflow: hidden; display: flex; flex-direction: column; align-items: flex-start }
-.seal-approve .seal-button:not(.glyph), .seal-deny .seal-button:not(.glyph) { flex: none; box-sizing: border-box; width: max-content; max-width: 1200px; white-space: normal }
+.seal-approve .seal-button:not(.glyph), .seal-deny .seal-button:not(.glyph) { flex: none; box-sizing: border-box; width: max-content; max-width: min(1200px, var(--moss-card-button-maxwidth, 1200px)); white-space: normal }
 .seal-approve .state, .seal-deny .state { flex: 1 1 0; min-height: 0; overflow: hidden; align-self: stretch }
 /* The own card (the fallback card, the window's strip) may run taller than its window (the window's cap); it scrolls under its
    sticky buttons with no bar taking room, so its buttons never move or get cut by one. */
@@ -775,7 +866,8 @@ body:has(.seal-button.glyph) .state { display: none }
 .own-head { -webkit-app-region: drag }
 .own-head { display: flex; gap: 10px; align-items: flex-start }
 .own-head .shield { flex: none; margin-top: 2px; color: #C27C00 }
-@media (prefers-color-scheme: dark) { .own-head .shield { color: #ECD575 } }
+@media (prefers-color-scheme: dark) { :root:not([data-scheme]) .own-head .shield { color: #ECD575 } }
+:root[data-scheme="dark"] .own-head .shield { color: #ECD575 }
 .own-words { min-width: 0 }
 .own .ask { font-size: 1.07em }
 .own .sub { margin: 2px 0 0; color: var(--seal-muted); font-size: 0.9em }
@@ -787,6 +879,8 @@ body:has(.seal-button.glyph) .state { display: none }
 .own .buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end }
 .own .seal-button[data-kind="deny"] { background: var(--seal-control); color: var(--seal-text) }
 .own .seal-button[data-remember="always"] { background: var(--seal-control); color: var(--seal-text) }
+/* A card's other plain approve (beside its primary one) is outlined: not the accent of the narrow answer, not the grey of a Deny, so no two buttons look the same. */
+.own .seal-button[data-secondary="yes"] { background: transparent; color: var(--seal-text); border-color: var(--seal-muted) }
 .own .who { margin: 6px 0 0; font-size: 0.85em; color: var(--seal-muted) }
 .own .review { margin: 4px 0 10px; border-top: 1px solid var(--seal-hairline); padding-top: 8px }
 .own .review-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
@@ -796,6 +890,19 @@ body:has(.seal-button.glyph) .state { display: none }
 .own .review-report { margin: 8px 0 0; white-space: pre-wrap; font: inherit; font-size: 0.92em; color: var(--seal-text) }
 .own .review-report:empty { display: none }
 .own .review-head { margin: 10px 0 0; font-size: 0.78em; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--seal-muted) }
+.own .kids { margin: 0 0 10px }
+.own .kids-list { list-style: none; margin: 4px 0 0; padding: 0 }
+.own .kids-list[hidden] { display: none }
+.own .kids-list[tabindex] { max-height: 15em; overflow-y: auto; overflow-x: hidden; border: 1px solid var(--seal-hairline); border-radius: 6px; padding: 2px 8px }
+.own .kid label { display: flex; gap: 8px; align-items: flex-start; padding: 4px 0; cursor: pointer }
+.own .kid input { margin: 3px 0 0; flex: none }
+.own .kid-line { min-width: 0; overflow-wrap: anywhere }
+.own .kids-open { font: inherit; padding: 4px 12px; border-radius: 6px; border: 1px solid var(--seal-hairline); background: var(--seal-control); color: var(--seal-text); cursor: pointer }
+.own .kids-note { margin: 6px 0 0; font-size: 0.85em; color: var(--seal-muted) }
+.own .kids[data-read="yes"] .kids-note { display: none }
+.own .kids-why { margin: 0; color: var(--seal-text) }
+/* A cut list not yet read to its end: Approve looks as it is (not yet), in colour, never opacity. */
+.own:has(.kids[data-cut="yes"]:not([data-read="yes"])) .seal-button[data-kind="approve"] { background: var(--seal-control); color: var(--seal-muted); cursor: not-allowed }
 `;
 
 /** A button's own words: the core's own table holds the language they shipped in (§5.5). The card's fields' and

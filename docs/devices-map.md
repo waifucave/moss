@@ -62,6 +62,7 @@ each `moss.json` `availability`). Every bundled host half now reads only the plu
   /v1/devices/<id>`; the forwarder: drop the device's key and its routines' delivery to it) at the moment it revokes.
 
 ## Known gaps in the plugin API's device doors
+- The parked mark (`availability: not-yet`, with its `note`) stays MOSS's own for the first release: a plugin outside the bundled `moss` tree is refused for it (the coordinator's ruling, 2026-11-24).
 - `api.plugin.device` (this device's id, for `devices.read` holders) is read when a host half starts: a grant of
   `devices.read` withdrawn later takes effect at the host's next start.
 - A development profile's local emulators can't take the account token yet: the daemon passes no `waifucaveTarget`
@@ -119,3 +120,58 @@ each `moss.json` `availability`). Every bundled host half now reads only the plu
   (`DEVICES_MANAGE`), `packages/plugin-sdk/src/catalogs/capabilities.ts`, `packages/core/src/devices/rpc.ts` (`askToAdd`, `drive`), `packages/core/src/ipc/core-events.ts` (`TERMINAL_ONLY_FIELDS`).
 - Proofs: see "Proven" under Pairing above. A live proof is owed for: a real network pair, the n0 relays, the short code through a
   deployed handshake service, and scanning the Settings QR with a real phone.
+
+## Calls on another computer: where the checks run
+
+With agent SDK 0.0.87 a call on another computer is answered inside PreToolUse, so the holder acts before the calling
+computer's final decision. The calling computer makes its checks first: the pause and the lease (again after any card);
+the plugins' tool.before (deny, rewrite, and an ask that raises the calling computer's own card for every tool); the tree
+router's refusals; the run-later floor for a file tool's write; and a level never wider than the session's own, the bot's
+on its computer, or the holder's. No later deny can come: the bot session's hooks are all MOSS's (no settings' hooks), the
+hand-off is the last of them, the session never runs in plan mode, the computer's saved rules and Tools-tab settings don't
+cover built-in tools, and the approval check passes only a call the hand-off answered. (Lane XC; the code:
+`packages/core/src/runtime-sdk/turn-loop/driver.ts`, `#treeHandOff`.)
+
+**The level, a deliberate rule stricter than spec §9.1's wording.** A call on another computer is judged at the
+strictest of three levels: the session's own (a side thread's or a routine's), the bot's level on the computer it runs
+on, and the level of the computer that holds the files. Why: a bot gets the same treatment away as at home, never a
+looser one. So "automatic" on the holder alone lets nothing more through from a computer that is stricter. And the
+holder's reviewer needs a model on the holder. A computer with no provider (a server, say) never has a reviewer, so at
+"ask for risky actions" it always asks.
+
+**The card, and who signs it.** When the holder's rules ask, its refusal carries its own card. The calling computer
+raises that card through its broker for the asking session (`brokerAsker`, `computers/ask-user.ts`). The person's yes
+comes back signed by the program they pressed it in:
+- MOSS, with its own program key;
+- MOSS Code, with the device's single answer key;
+- the host's island or fallback card, with the host's own key;
+- a phone, with its answer key.
+
+The call then goes again with that answer, and the holder checks it itself (`verifySignedAnswer`). A program-signed
+answer verifies only with that program's key on that device.
+
+The holder learns the other computer's program keys from that computer's own link (`link.device.programKeys`,
+`links/relay.ts` `shareProgramKeys`). Each key comes with its own registration, which must name that device and that
+program. They are stored in the device record. The first key of a program is kept, and a revoke drops them at once.
+
+Three refusals have their own words:
+- the person's no;
+- a yes with no signature (an app without an answer key);
+- a computer where no device of the person's signs answers, refused at once instead of a card that could never be
+  answered.
+
+A new key for a program the holder already holds is handled one of two ways:
+- With a hand-over chain from the held key (each step signed by the key it replaces), the holder takes it with no card
+  and retires every key the chain passed through.
+- Without one (the app reinstalled there, its data wiped), it waits on ONE card on the holder, about the presenting
+  computer, which never sees or answers it. The card shows the new key's four words, which that computer's Settings
+  show too. A yes takes the key; the person's no declines it for good.
+
+On the computer itself, a program whose key was lost (lane XC, xc-6b) asks on its own card. That card is answered by
+another of the person's devices' own keys (a phone, MOSS Code's key there, another computer's app), or on macOS also by
+the signed app's own press; never by the new key itself. `moss device key reset <program>` sends the person to that
+card. On Linux and Windows with nothing else to answer it, the terminal takes the key itself, and the card becomes an
+OK-only notice (docs/across-computers-owed.md).
+
+On Linux and Windows the app role is not yet verified (the open before-release item), so a program key there proves "a
+process running as you that registered first", not the signed app.

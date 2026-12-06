@@ -42,6 +42,8 @@ internal class Listener {
 }
 
 const val UNREACHABLE_TEXT = "Can't reach your computer."
+/** A question call two of whose questions read the same: one answer would stand for both, so it is answered on the computer. */
+const val SAME_TEXT = "Answer this one on your computer: two of its questions read the same."
 
 class BotsListModel(private val client: EngineClient, private val store: PinStore) {
     var rows by mutableStateOf<List<BotRow>>(emptyList())
@@ -97,7 +99,8 @@ class BotsListModel(private val client: EngineClient, private val store: PinStor
             is EngineEvent.Message -> {
                 val b = bots.firstOrNull { it.mainSession == event.subject }
                 val m = event.message
-                if (b != null && m.role != MessageRole.note) {
+                // A note, or a record that only closes a question, is not the conversation's last word.
+                if (b != null && m.role != MessageRole.note && m.question?.closing != true) {
                     summaries[b.id] = BotSummary(b.id, BotSummary.Last(m.text, if (m.role == MessageRole.user) BotSummary.From.user else BotSummary.From.bot, m.at), unread = m.role != MessageRole.user)
                 }
             }

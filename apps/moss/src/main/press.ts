@@ -28,6 +28,7 @@
 // XTEST). Neither app has it yet; it is not built here either (the report says so).
 import { pressMatchesPlacement, type CardPlacement } from "@waifucave/moss-protocol";
 import type { SealedFrames, AnswerSigner } from "./sealed";
+import { PRESS_BOUND_MS, type PressRef } from "./press-bound";
 import { STALL_CREDIT_MAX_MS } from "@waifucave/moss-app-release/stall-watch";
 import type { KeyState } from "./answer-key";
 
@@ -107,7 +108,7 @@ export class PressRecord {
   }
 
   /** Where the window's latest mouse down landed, while it is recent (the overlap check's press point). */
-  lastPoint(windowId: number, maxMs = PRESS_MS): { x: number; y: number } | undefined {
+  lastPoint(windowId: number, maxMs = PRESS_BOUND_MS): { x: number; y: number } | undefined {
     const d = this.downs.get(windowId);
     return d === undefined || this.now() - d.at > maxMs ? undefined : d.point;
   }
@@ -136,16 +137,26 @@ export class PressRecord {
   take(windowId: number, frame: string): "click" | "key" | undefined {
     const now = this.now();
     const d = this.downs.get(windowId);
-    if (d !== undefined && !d.spent && d.frame === frame && now - d.at <= PRESS_MS) {
+    if (d !== undefined && !d.spent && d.frame === frame && this.withinBound(d.at, now)) {
       d.spent = true;
       return "click";
     }
     const k = this.keys.get(windowId);
-    if (k !== undefined && !k.spent && k.frame === frame && now - k.at <= PRESS_MS) {
+    if (k !== undefined && !k.spent && k.frame === frame && this.withinBound(k.at, now)) {
       k.spent = true;
       return "key";
     }
     return undefined;
+  }
+
+  /** Whether an answer at `now` is inside the sealed buttons' bound for a press main saw at `at`: PRESS_MS counted without the time the
+   *  main process itself was not running (the stall watch's measured wait, never the page's word, at most STALL_CREDIT_MAX_MS, as a
+   *  person's write counts it), and in all never more than PRESS_BOUND_MS after the press (press-bound.ts). With no stall it is exactly
+   *  PRESS_MS: a page that is merely slow is not paid for here; the press's own fresh report (press-bound.ts) covers that. */
+  private withinBound(at: number, now: number): boolean {
+    const age = now - at;
+    if (age < 0 || age > PRESS_BOUND_MS) return false;
+    return age - this.stalled(at, now) <= PRESS_MS;
   }
 
   /** Takes the press for a PERSON'S WRITE from `frame` (a send, a new bot, a setting): the same press and the same frame as
@@ -181,7 +192,8 @@ export class PressRecord {
       const age = now - x.at;
       if (kind === "click" && x.frame === undefined) return `no report from the page named a frame; the mouse down was ${age} ms ago${x.late !== undefined ? `; a report came ${x.late.at - x.at} ms after it, limit ${REPORT_MS}` : ""}`;
       if (x.frame !== frame) return `the ${kind} landed in another frame`;
-      if (age > PRESS_MS) return `the answer came ${age - PRESS_MS} ms past the bound of ${PRESS_MS}`;
+      if (age > PRESS_BOUND_MS) return `the answer came ${age - PRESS_BOUND_MS} ms past the press's bound of ${PRESS_BOUND_MS}`;
+      if (!this.withinBound(x.at, now)) return `the answer came ${Math.max(0, age - this.stalled(x.at, now) - PRESS_MS)} ms past the bound of ${PRESS_MS}`;
       return undefined;
     };
     const click = why(d, "click");
@@ -285,7 +297,7 @@ export function refusalWords(r: { reason: string; covered?: true }): string {
 }
 
 /** One press's answer, from the sealed frame's own channel (checks 2 to 6; check 1 is the IPC handler's). */
-export async function answerPress(d: PressDeps, a: { token: string; option: string | undefined; senderKey: string; frame: string; windowId: number; children?: readonly string[] }): Promise<PressResult> {
+export async function answerPress(d: PressDeps, a: { token: string; option: string | undefined; senderKey: string; frame: string; windowId: number; children?: readonly string[]; press?: PressRef }): Promise<PressResult> {
   const refuse = (why: string, say = why, covered = false): PressResult => {
     d.log(`sealed: answer refused (${why})`);
     return { accepted: false, reason: say, ...(covered ? { covered: true as const } : {}) };
@@ -293,8 +305,8 @@ export async function answerPress(d: PressDeps, a: { token: string; option: stri
   const cardId = d.sealed.cardOf(a.token);
   if (cardId === undefined) return refuse("no such sealed button");
   // 2. The fresh reading, spent first so a refused answer spends it.
-  const fresh = d.sealed.takeFresh(a.token);
-  if (fresh !== "ok") return refuse(fresh === "covered" ? "the button was covered or not shown at the press" : "no visibility reading came with the press", fresh === "covered" ? "the button wasn't fully showing when it was pressed" : "the press wasn't checked just now");
+  const fresh = d.sealed.takeFresh(a.token, a.press);
+  if (fresh !== "ok") return refuse(fresh === "covered" ? "the button was covered or not shown at the press" : `no visibility reading came with the press${d.sealed.noneWhy !== undefined ? ` (${d.sealed.noneWhy})` : ""}`, fresh === "covered" ? "the button wasn't fully showing when it was pressed" : "the press wasn't checked just now");
   // 3. The press record.
   const how = d.record.take(a.windowId, a.frame);
   if (how === undefined) return refuse(`MOSS saw no press of its own land in this button (${d.record.explainTake(a.windowId, a.frame)})`, "the press didn't come to this button");
@@ -303,7 +315,11 @@ export async function answerPress(d: PressDeps, a: { token: string; option: stri
   const stacked = w === undefined ? "not MOSS's window" : stackingRule(d.placementOf(cardId), w);
   if (stacked !== undefined) return refuse(stacked);
   // 4b. The overlap check, at the click's own point.
-  const cover = d.cover?.(a.windowId, how === "click" ? d.record.lastPoint(a.windowId) : undefined);
+  // A click whose point main never learned can't be cover-checked: refused ("press again"), never taken for a keyboard press. Only a real key down
+  // (`how` "key": main's own evidence) takes the keyboard rule.
+  const clickAt = how === "click" ? d.record.lastPoint(a.windowId) : undefined;
+  if (how === "click" && clickAt === undefined && d.cover !== undefined) return refuse("MOSS didn't learn where the press landed", "the press wasn't checked just now: press it again");
+  const cover = d.cover?.(a.windowId, clickAt);
   if (cover !== undefined) return refuse(`a window lies over the button: ${cover}`, `${cover.startsWith("one of MOSS's own") ? "one of MOSS's own windows" : "another MOSS window"} lies over the button: move it away and press again`, true);
   // 5. The key.
   const key = await d.keyReady(2_000);

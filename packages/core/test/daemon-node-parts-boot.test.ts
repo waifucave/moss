@@ -84,20 +84,39 @@ async function boot(o: { pairApp?: boolean; approvals?: { request(r: ApprovalReq
 }
 
 const LUNA = { kind: "session", sessionId: mainSessionIdFor("luna"), sessionKind: "bot", bot: "luna" } as const;
+const USER = { kind: "user", client: "app" } as const;
 
-describe("a bot's terminal on a real daemon", () => {
+describe("a terminal on a real daemon (the person's own shell, in a bot's conversation)", () => {
+  test("lane XC's C: a session opens no terminal, and writes into none", async () => {
+    if (!posix || typeof Bun.Terminal !== "function") return;
+    const { node } = await boot();
+    const refused = await node.terminals.open({ computer: "Studio", cols: 80, rows: 24, session: LUNA.sessionId }, LUNA).then(() => "opened", (e: Error) => e.message);
+    expect(refused).toContain("a session opens none");
+    let seen = "";
+    node.terminals.onOutput((out) => { seen += out.data; });
+    const t = await node.terminals.open({ computer: "Studio", cols: 80, rows: 24, session: LUNA.sessionId }, USER);
+    await waitFor("the shell", () => seen.includes("ready"));
+    for (const as of [LUNA, { kind: "session", sessionId: "s_code", sessionKind: "coding" } as const]) {
+      const w = await node.terminals.write(t.terminalId, "echo from-a-session\n", { as }).then(() => "written", (e: Error) => e.message);
+      expect(w).toContain("writes into no terminal");
+    }
+    await Bun.sleep(100);
+    expect(seen.includes("from-a-session")).toBe(false);
+    await node.terminals.close(t.terminalId);
+  }, 30_000);
+
   test("opens and runs; a paste of several lines waits on the daemon's own broker's card, never dropped silently", async () => {
     if (!posix || typeof Bun.Terminal !== "function") return;
     const { node } = await boot();
     const broker = daemon!.mossParts.broker()!;
     let seen = "";
     node.terminals.onOutput((out) => { seen += out.data; });
-    const t = await node.terminals.open({ computer: "Studio", cols: 80, rows: 24, session: LUNA.sessionId }, LUNA);
+    const t = await node.terminals.open({ computer: "Studio", cols: 80, rows: 24, session: LUNA.sessionId }, USER);
     await waitFor("the shell", () => seen.includes("ready"));
-    await node.terminals.write(t.terminalId, "hello from luna\n");
+    await node.terminals.write(t.terminalId, "hello from luna\n", { as: { kind: "user", client: "app" } as const });
     await waitFor("the echo", () => seen.includes("hello from luna"));
     // The daemon's one broker (INT, #292) asks: a card shows, and the paste waits for it.
-    const pasted = node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true }).catch((e: Error) => e);
+    const pasted = node.terminals.write(t.terminalId, "one\ntwo\n", { paste: true, as: { kind: "user", client: "app" } as const }).catch((e: Error) => e);
     await waitFor("the paste's card", () => broker.cards().length === 1);
     let settled = false;
     void pasted.then(() => (settled = true));
@@ -114,9 +133,9 @@ describe("a bot's terminal on a real daemon", () => {
     const { node } = await boot({ approvals: { request: async (r) => { asked.push(r); return { allowed: true }; } } });
     let seen = "";
     node.terminals.onOutput((out) => { seen += out.data; });
-    const t = await node.terminals.open({ computer: "Studio", cols: 80, rows: 24, session: LUNA.sessionId }, LUNA);
+    const t = await node.terminals.open({ computer: "Studio", cols: 80, rows: 24, session: LUNA.sessionId }, USER);
     await waitFor("the shell", () => seen.includes("ready"));
-    await node.terminals.write(t.terminalId, "first line\nsecond line\n", { paste: true });
+    await node.terminals.write(t.terminalId, "first line\nsecond line\n", { paste: true, as: { kind: "user", client: "app" } as const });
     await waitFor("the paste", () => seen.includes("second line"));
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ kind: "confirm", computers: ["Studio"], fields: { command: { type: "list", items: ["first line", "second line"] } } });

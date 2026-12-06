@@ -1,0 +1,261 @@
+name: fedora mount
+
+# The cross-computer mount launcher on Fedora under its own policy (SELinux enforcing), which the packages job's
+# Fedora CONTAINER can't show (it has no SELinux of its own and makes no mount): MOSS Code's real rpm, built here as
+# the packages job builds it, installed by dnf in a Fedora Cloud VM (the newest release, and the one before it) under KVM,
+# and an ordinary user mounting through it inside bubblewrap; the AVC denials meanwhile are read. Then a Fedora
+# image-based (ostree) system, where the rpm is layered with rpm-ostree and /home is a link to /var/home.
+# Where it runs: wherever a release can be cut from. Weekly on main (a Fedora release can change its policy under
+# us), by hand before a release (workflow_dispatch), and on a push to main or the integration branch that touches
+# the launcher or the packaging.
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+  push:
+    branches: ["main", "lane-int/moss", "lane/fs-mount-fedora", "lane/fs-linked-home", "lane/fs2-mount-distros"]
+    paths: ["native/mount/**", "packaging/**", "scripts/build-packages.ts", "apps/*/electron-builder.yml", ".github/workflows/fedora-mount.yml", "packages/core/src/mount/engine-mounts.ts", "packages/cli/src/linux-sandbox-check.ts"]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: fedora-mount-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_TOOLCHAIN: 1.99.1
+  CARGO_TERM_COLOR: never
+
+jobs:
+  build-rpm:
+    name: MOSS Code's rpm, built
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+      # MOSS Code's rpm, built as the packages job builds it (scripts/build-packages.ts), installed in the VMs by dnf (or
+      # layered by rpm-ostree): the launcher's owner, mode and SELinux label are the package's own.
+      - name: rpmbuild, the dependencies, and MOSS Code's rpm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
+          bun install --frozen-lockfile
+          bun scripts/build-packages.ts --arch x64 --formats rpm
+          ls -la apps/desktop/out/dist/*.rpm
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mount-rpm
+          path: apps/desktop/out/dist/moss-code-*.x86_64.rpm
+          retention-days: 1
+          if-no-files-found: error
+
+  fedora-vm:
+    name: linux · Fedora VM, ${{ matrix.which }} (SELinux enforcing) · the installed rpm's launcher mounts
+    needs: build-rpm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { which: the newest release, nth: 1 }
+          - { which: the previous release, nth: 2 }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mount-rpm
+          path: ${{ runner.temp }}/rpm
+      - name: KVM, qemu and the Fedora Cloud image (its checksum checked against Fedora's CHECKSUM file)
+        run: |
+          set -e
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils cloud-image-utils >/dev/null
+          # Fedora's own master (a directory listing; the mirror redirector serves none): the newest release that has
+          # a Cloud image (an older one moves to the archive when it ends); the matrix's nth of them.
+          rel=https://dl.fedoraproject.org/pub/fedora/linux/releases
+          curl -fsSL --retry 3 "$rel/" -o "$RUNNER_TEMP/releases.html"
+          found=0
+          for v in $(grep -oE 'href="[0-9]+/"' "$RUNNER_TEMP/releases.html" | grep -oE '[0-9]+' | sort -rn); do
+            base="$rel/$v/Cloud/x86_64/images"
+            if curl -fsSL --retry 2 "$base/" -o "$RUNNER_TEMP/index.html" 2>/dev/null && grep -q 'Generic.*x86_64\.qcow2' "$RUNNER_TEMP/index.html"; then
+              found=$((found + 1)); [ "$found" = "${{ matrix.nth }}" ] && break
+            fi
+          done
+          test "$found" = "${{ matrix.nth }}"
+          echo "Fedora $v: $base"
+          img=$(grep -oE 'Fedora-Cloud-Base-Generic[^"<>]*\.x86_64\.qcow2' "$RUNNER_TEMP/index.html" | head -1)
+          sum=$(grep -oE 'Fedora-Cloud-[0-9][^"<>]*x86_64-CHECKSUM' "$RUNNER_TEMP/index.html" | head -1)
+          echo "image $img, checksums $sum"
+          curl -fsSL "$base/$img" -o "$RUNNER_TEMP/$img"
+          curl -fsSL "$base/$sum" -o "$RUNNER_TEMP/CHECKSUM"
+          want=$(grep "SHA256 ($img)" "$RUNNER_TEMP/CHECKSUM" | awk '{print $NF}')
+          test -n "$want" && echo "$want  $RUNNER_TEMP/$img" | sha256sum -c -
+          qemu-img create -q -f qcow2 -F qcow2 -b "$RUNNER_TEMP/$img" "$RUNNER_TEMP/vm.qcow2" 10G
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/vmkey"
+          printf '%s\n' '#cloud-config' 'users:' '  - name: admin' '    sudo: ALL=(ALL) NOPASSWD:ALL' '    ssh_authorized_keys:' "      - $(cat "$RUNNER_TEMP/vmkey.pub")" '  - name: probe' '    ssh_authorized_keys:' "      - $(cat "$RUNNER_TEMP/vmkey.pub")" > "$RUNNER_TEMP/user-data"
+          cloud-localds "$RUNNER_TEMP/seed.iso" "$RUNNER_TEMP/user-data"
+          qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 3072 -display none -daemonize \
+            -drive file="$RUNNER_TEMP/vm.qcow2",if=virtio -drive file="$RUNNER_TEMP/seed.iso",if=virtio,format=raw \
+            -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22
+          for i in $(seq 1 90); do ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -i "$RUNNER_TEMP/vmkey" -p 2222 admin@127.0.0.1 true && break; sleep 5; done
+      - name: The launcher in the VM, as an ordinary user, SELinux enforcing
+        run: |
+          set -e
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
+          $S admin@127.0.0.1 'cat /etc/fedora-release; uname -r; getenforce; sudo cloud-init status --wait >/dev/null || true'
+          rpm=$(ls "$RUNNER_TEMP"/rpm/moss-code-*.x86_64.rpm | head -1)
+          $C "$rpm" native/mount/ci/mini-holder.py native/mount/ci/fedora-check.sh admin@127.0.0.1:/tmp/
+          $S admin@127.0.0.1 "set -e; sudo dnf install -y -q bubblewrap python3 /tmp/$(basename "$rpm") >/dev/null
+            rpm -qf /opt/moss-code/resources/daemon/moss-mount
+            stat -c '%a %U %G' /opt/moss-code/resources/daemon/moss-mount
+            sudo install -m 0644 /tmp/mini-holder.py /tmp/fedora-check.sh /home/probe/ && sudo chown probe: /home/probe/mini-holder.py /home/probe/fedora-check.sh
+            test \"\$(getenforce)\" = Enforcing"
+          t0=$($S admin@127.0.0.1 'date +%s')
+          $S probe@127.0.0.1 'bash ~/fedora-check.sh /opt/moss-code/resources/daemon/moss-mount ~/mini-holder.py' | tee "$RUNNER_TEMP/fedora.txt"
+          echo "[fedora] avcDenials=$($S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
+          $S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
+          grep -q '^\[fedora\] result=mounted' "$RUNNER_TEMP/fedora.txt"
+      # The engine of the same rpm, placed under a home as the app places it and started from there, finds the launcher
+      # dnf installed and accepts it (`sandbox: liveFolders: available`): what the mount above needs from the engine.
+      - name: The installed engine finds the rpm's launcher and accepts it, SELinux enforcing
+        run: |
+          set -e
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
+          $C native/mount/ci/engine-live-folders-row.sh admin@127.0.0.1:/tmp/
+          $S admin@127.0.0.1 'sudo install -m 0644 /tmp/engine-live-folders-row.sh /home/probe/ && sudo chown probe: /home/probe/engine-live-folders-row.sh'
+          t0=$($S admin@127.0.0.1 'date +%s')
+          rc=0
+          $S probe@127.0.0.1 'bash ~/engine-live-folders-row.sh /opt/moss-code' | tee "$RUNNER_TEMP/engine.txt" || rc=$?
+          echo "[engine] avcDenials=$($S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
+          $S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
+          [ "$rc" = 0 ] && grep -q '^\[engine\] result=ok' "$RUNNER_TEMP/engine.txt"
+      - name: A home reached through a symlink (as on Fedora Atomic), SELinux enforcing
+        run: |
+          set -e
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
+          $C native/mount/ci/linked-home-rows.sh admin@127.0.0.1:/tmp/
+          # The real folders under /var/home (labelled as homes, as on Atomic), the link /lhome -> /var/home (root's), and
+          # the user mosslink whose home is spelled /lhome/mosslink.
+          $S admin@127.0.0.1 "set -e; sudo install -d -m 0755 /var/home; sudo ln -sfn /var/home /lhome
+            sudo useradd -m -d /lhome/mosslink -s /bin/bash mosslink; sudo restorecon -R /var/home || true
+            echo \"[linked-home] vmHome=\$(getent passwd mosslink | cut -d: -f6) -> \$(readlink -f /lhome/mosslink) \$(ls -dZ /var/home/mosslink)\"
+            sudo install -m 0755 -d /tmp/lh && sudo install -m 0644 /tmp/linked-home-rows.sh /tmp/mini-holder.py /tmp/lh/"
+          t0=$($S admin@127.0.0.1 'date +%s')
+          rc=0
+          $S admin@127.0.0.1 'sudo -u mosslink -H bash /tmp/lh/linked-home-rows.sh /opt/moss-code/resources/daemon/moss-mount /tmp/lh/mini-holder.py' | tee "$RUNNER_TEMP/linked.txt" || rc=$?
+          echo "[linked-home] avcDenials=$($S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
+          $S admin@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
+          [ "$rc" = 0 ] && grep -q '^\[linked-home\] result=ok' "$RUNNER_TEMP/linked.txt"
+
+
+  # An image-based Fedora (the Atomic Desktops: Silverblue, Kinoite; Fedora CoreOS and IoT are the same system underneath):
+  # /usr is read-only, /home is a link to /var/home, /opt a link to /var/opt, and packages are not installed by dnf but
+  # layered on the image by rpm-ostree and take effect at the next boot. Fedora CoreOS is the one of them a runner can
+  # boot unattended (an Ignition file gives it a key); it is the same rpm-ostree, SELinux policy and filesystem layout a
+  # Silverblue has. What this shows: whether MOSS Code's real rpm can be layered, where the launcher lands, and
+  # whether it mounts for an ordinary user whose home is reached through /home -> /var/home.
+  fedora-atomic:
+    name: linux · Fedora CoreOS VM (image-based, rpm-ostree) · the layered rpm's launcher
+    needs: build-rpm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: mount-rpm
+          path: ${{ runner.temp }}/rpm
+      - name: KVM, qemu and the Fedora CoreOS stable image (its checksum checked against the stream's own)
+        run: |
+          set -e
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules >/dev/null
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils xz-utils jq >/dev/null
+          T="$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://builds.coreos.fedoraproject.org/streams/stable.json -o "$T/stable.json"
+          f='.architectures.x86_64.artifacts.qemu'
+          loc=$(jq -r "$f.formats[\"qcow2.xz\"].disk.location" "$T/stable.json")
+          want=$(jq -r "$f.formats[\"qcow2.xz\"].disk.sha256" "$T/stable.json")
+          echo "Fedora CoreOS stable $(jq -r "$f.release" "$T/stable.json"): $loc"
+          curl -fsSL --retry 3 "$loc" -o "$T/fcos.qcow2.xz"
+          echo "$want  $T/fcos.qcow2.xz" | sha256sum -c -
+          xz -d "$T/fcos.qcow2.xz"
+          qemu-img create -q -f qcow2 -F qcow2 -b "$T/fcos.qcow2" "$T/vm.qcow2" 20G
+          ssh-keygen -q -t ed25519 -N '' -f "$T/vmkey"
+          printf '{"ignition":{"version":"3.3.0"},"passwd":{"users":[{"name":"core","sshAuthorizedKeys":["%s"]}]}}\n' "$(cat "$T/vmkey.pub")" > "$T/config.ign"
+          qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 4096 -display none -daemonize \
+            -drive file="$T/vm.qcow2",if=virtio -fw_cfg name=opt/com.coreos/config,file="$T/config.ign" \
+            -nic user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:2222-:22
+          for i in $(seq 1 120); do ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -i "$T/vmkey" -p 2222 core@127.0.0.1 true && break; sleep 5; done
+          ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i "$T/vmkey" -p 2222 core@127.0.0.1 true
+      - name: The system, then the rpm layered with rpm-ostree
+        run: |
+          set -e
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
+          $S core@127.0.0.1 '. /etc/os-release; echo "[atomic] os=$PRETTY_NAME variant=${VARIANT:-} kernel=$(uname -r) selinux=$(getenforce)"
+            echo "[atomic] links home=$(readlink /home) opt=$(readlink /opt) core-home=$(getent passwd core | cut -d: -f6) useradd-default-home=$(grep ^HOME= /etc/default/useradd)"
+            rpm-ostree status | head -8'
+          rpm=$(ls "$RUNNER_TEMP"/rpm/moss-code-*.x86_64.rpm | head -1)
+          $C "$rpm" native/mount/ci/{mini-holder.py,fedora-check.sh,linked-home-rows.sh,root-path.sh} core@127.0.0.1:/tmp/
+          rc=0
+          $S core@127.0.0.1 "sudo rpm-ostree install --idempotent --allow-inactive -y python3 /tmp/$(basename "$rpm") 2>&1 | tail -25" | tee "$RUNNER_TEMP/layer.txt" || rc=$?
+          echo "[atomic] layering exit=$rc"
+          $S core@127.0.0.1 'rpm-ostree status | head -14'
+          [ "$rc" = 0 ]
+      - name: Reboot into the layered image
+        run: |
+          set -e
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=3 -i $RUNNER_TEMP/vmkey -p 2222"
+          $S core@127.0.0.1 'sudo systemctl reboot' || true
+          sleep 20
+          for i in $(seq 1 90); do $S core@127.0.0.1 true && break; sleep 5; done
+          $S core@127.0.0.1 'echo "[atomic] booted: $(rpm -q moss-code)"; rpm-ostree status | head -10'
+      - name: Where the launcher landed, and whether it mounts (an ordinary user, SELinux enforcing)
+        run: |
+          set -e
+          S="ssh -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -p 2222"
+          # /tmp is a tmpfs there: what was sent before the reboot is gone.
+          C="scp -q -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -i $RUNNER_TEMP/vmkey -P 2222"
+          $C native/mount/ci/{mini-holder.py,fedora-check.sh,linked-home-rows.sh,root-path.sh,engine-live-folders-row.sh} core@127.0.0.1:/tmp/
+          $S core@127.0.0.1 'MM=$(rpm -ql moss-code | grep "/moss-mount$" | head -1)
+            echo "[atomic] launcher=$MM real=$(readlink -f "$MM") stat=$(stat -c "%a %U %G" "$(readlink -f "$MM")") label=$(ls -Z "$(readlink -f "$MM")" | cut -d" " -f1)"
+            echo "[atomic] opt: $(ls -ld /opt /opt/moss-code 2>&1 | tr "\n" "|")"
+            echo "[atomic] root-owned walk: $(bash /tmp/root-path.sh "$MM" 2>&1 | tr "\n" "|")"
+            echo "[atomic] bwrap-paths: $($MM --bwrap-paths 2>&1 | tr "\n" " ")"
+            sudo useradd -m probe; sudo useradd -m -d /home/mosslink -s /bin/bash mosslink
+            echo "[atomic] homes: probe=$(getent passwd probe | cut -d: -f6) real=$(readlink -f /home/probe); mosslink=$(getent passwd mosslink | cut -d: -f6) real=$(readlink -f /home/mosslink) label=$(ls -dZ /var/home/mosslink | cut -d" " -f1)"
+            sudo install -m 0755 -d /tmp/rows && sudo install -m 0644 /tmp/fedora-check.sh /tmp/linked-home-rows.sh /tmp/mini-holder.py /tmp/engine-live-folders-row.sh /tmp/rows/
+            echo "$MM" | sudo tee /tmp/rows/mm >/dev/null'
+          rc=0
+          t0=$($S core@127.0.0.1 'date +%s')
+          $S core@127.0.0.1 'sudo -u probe -H bash /tmp/rows/fedora-check.sh "$(cat /tmp/rows/mm)" /tmp/rows/mini-holder.py' | tee "$RUNNER_TEMP/atomic1.txt" || rc=1
+          $S core@127.0.0.1 'sudo -u mosslink -H bash /tmp/rows/linked-home-rows.sh "$(cat /tmp/rows/mm)" /tmp/rows/mini-holder.py' | tee "$RUNNER_TEMP/atomic2.txt" || rc=1
+          # The engine of the layered rpm, placed under a home reached through /home -> /var/home, finds the launcher where
+          # the rpm put it (/opt is a link to /var/opt here) and accepts it.
+          $S core@127.0.0.1 'sudo -u probe -H bash /tmp/rows/engine-live-folders-row.sh "$(dirname "$(dirname "$(dirname "$(cat /tmp/rows/mm)")")")"' | tee "$RUNNER_TEMP/atomic3.txt" || rc=1
+          echo "[atomic] avcDenials=$($S core@127.0.0.1 "command -v ausearch >/dev/null || { echo cannot-tell-no-ausearch; exit 0; }; sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep -c 'denied' || true")"
+          $S core@127.0.0.1 "sudo ausearch -m AVC,USER_AVC -ts @$t0 2>/dev/null | grep denied | head -5 || true"
+          grep -q '^\[fedora\] result=mounted' "$RUNNER_TEMP/atomic1.txt" && grep -q '^\[linked-home\] result=ok' "$RUNNER_TEMP/atomic2.txt" && grep -q '^\[engine\] result=ok' "$RUNNER_TEMP/atomic3.txt" && [ "$rc" = 0 ]

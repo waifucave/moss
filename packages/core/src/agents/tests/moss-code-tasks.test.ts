@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Options } from "@waifucave/clover-agent-sdk";
 import { FakeFence } from "../../contracts/fakes/fence";
-import { MossCodeBackend, reportingTasks, type MossCodeDeps } from "../moss-code/backend";
+import { MossCodeBackend, noteToolFrames, reportingTasks, type MossCodeDeps } from "../moss-code/backend";
 import { waitFor } from "./world";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-code-tasks-")));
@@ -81,4 +81,78 @@ describe("MOSS's coding agent's background tasks", () => {
     expect(out.length).toBe(4);
     expect(told).toEqual(["+t1", "-t1", "gone"]);
   });
+
+  test("Windows: the host's own PreToolUse hook answers TaskStop and TaskOutput for this session's core commands; anything else is left to the runtime", async () => {
+    let hooks: NonNullable<Options["hooks"]> | undefined;
+    const asked: string[] = [];
+    const quiet = (args: { prompt: AsyncIterable<string>; options: Options }) => {
+      hooks = args.options.hooks;
+      async function* run() { yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" }; for await (const _ of args.prompt) { /* idle */ } }
+      return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+    };
+    const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
+    const backend = new MossCodeBackend({
+      clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
+      baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
+      query: quiet as never,
+      windowsTask: async (session, tool, input) => { asked.push(`${session} ${tool} ${JSON.stringify(input)}`); return (input as { task_id?: string }).task_id === "win_bg_00000001" ? { text: "Stopped win_bg_00000001.", isError: false } : null; },
+    });
+    const s = await backend.start({ sessionId: "s_win", root, bridge: { name: "moss_testbridge", command: "x", args: [], env: {}, tools: [] }, fence: fence.policy(), inProcessBridge: { type: "sdk", name: "moss_testbridge", instance: {} } as never });
+    try {
+      const own = (hooks?.PreToolUse ?? []).find((m) => m.matcher === "TaskStop|TaskOutput");
+      expect(own).toBeDefined();
+      const run = async (tool: string, input: unknown) => (await own!.hooks[0]!({ tool_name: tool, tool_input: input } as never, "id", { signal: new AbortController().signal }) ) as { hookSpecificOutput?: { toolResult?: unknown } };
+      expect((await run("TaskStop", { task_id: "win_bg_00000001" })).hookSpecificOutput?.toolResult).toEqual({ content: "Stopped win_bg_00000001." });
+      // Not this session's (or not a core command's) id: no answer, the runtime's own tool runs.
+      expect(await run("TaskStop", { task_id: "bash_1" })).toEqual({});
+      expect(asked[0]).toBe('s_win TaskStop {"task_id":"win_bg_00000001"}');
+    } finally {
+      await s.stop();
+    }
+  }, 30_000);
+
+  test("Windows shell tools: a session's own start says it is not served and names its bot; the one-off served query says served (no wake, no task report)", async () => {
+    const seen: { sessionId: string; served: boolean; bot?: string }[] = [];
+    const fence = new FakeFence({ home: root, mossHome: join(root, ".moss") });
+    const quiet = (args: { prompt: AsyncIterable<string>; options: Options }) => {
+      async function* run() { yield { type: "system", subtype: "init", model: MODEL, permissionMode: "default" }; for await (const _ of args.prompt) { /* idle */ } }
+      return Object.assign(run(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+    };
+    const backend = new MossCodeBackend({
+      clock: { now: () => Date.now() } as never, defaultModel: () => MODEL, sandboxReady: () => true, pause: { mayAct: () => true },
+      baseOptions: (o) => ({ model: o.model, cwd: o.cwd, env: { PATH: process.env["PATH"] ?? "/usr/bin:/bin" }, settingSources: [] }) as Options,
+      query: quiet as never,
+      windowsShell: (o) => { seen.push({ sessionId: o.sessionId, served: o.served, ...(o.bot === undefined ? {} : { bot: o.bot }) }); return []; },
+    });
+    const served = await backend.serve({ root, fence: fence.policy() } as never, () => {});
+    try {
+      expect(seen).toHaveLength(1);
+      expect(seen[0]!.served).toBe(true);
+      expect(seen[0]!.sessionId.startsWith("served-")).toBe(true);
+    } finally {
+      await (served as unknown as { stop?: () => Promise<void> }).stop?.();
+    }
+  }, 30_000);
+});
+
+test("reportingTasks logs each task frame's kind and id, never anything else", async () => {
+  const frames = [
+    { type: "system", subtype: "task_started", task_id: "t1", is_backgrounded: true, command: "echo SECRET-VALUE" },
+    { type: "system", subtype: "task_notification", task_id: "t1", output: "SECRET-OUT" },
+  ];
+  const q = { async *[Symbol.asyncIterator]() { for (const f of frames) yield f; } } as never;
+  const lines: string[] = [];
+  const told = reportingTasks(q, { started() {}, ended() {}, gone() {} }, (l) => lines.push(l));
+  for await (const _ of told as AsyncIterable<unknown>) { /* drained */ }
+  expect(lines).toEqual(["moss-code: task frame task_started t1 backgrounded=true", "moss-code: task frame task_notification t1 backgrounded=unset"]);
+  expect(lines.join("\n")).not.toContain("SECRET");
+});
+
+test("noteToolFrames logs a shell call's name and background flag and whether its result says background, never the input or output", () => {
+  const lines: string[] = [];
+  const names = new Map<string, string>();
+  noteToolFrames({ type: "assistant", message: { content: [{ type: "tool_use", id: "u1", name: "Bash", input: { command: "echo SECRET-CMD", run_in_background: true } }, { type: "tool_use", id: "u2", name: "Read", input: {} }] } }, names, (l) => lines.push(l));
+  noteToolFrames({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "u1", content: "Command running in background SECRET-OUT" }, { type: "tool_result", tool_use_id: "u2", content: "x" }] } }, names, (l) => lines.push(l));
+  expect(lines).toEqual(["moss-code: tool call Bash run_in_background=true", "moss-code: tool result of Bash says background=true"]);
+  expect(lines.join("\n")).not.toContain("SECRET");
 });

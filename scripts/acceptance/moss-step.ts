@@ -32,7 +32,7 @@ export const MOSS_TOOLS_STEP = "MOSS's Plugins page: a plugin's tool set off the
 export const MOSS_INSTRUCTIONS_STEP = "MOSS's Settings: MOSS's instructions shown as they are now, edited in place and saved by the person with no card (instructionsEditRule: the person's own edit is free); her next turn is given them";
 export const MOSS_MAKE_STEP = "MOSS: a bot made from the list's + (the person's bot.create, on a model chosen there from the ones the person has set up) opens on its own conversation and answers; that bot's MakeBot raises the person's OK card in MOSS naming the maker, and once pressed the new bot is listed, made by it";
 export const MOSS_EDITOR_STEP = "MOSS's Settings, a bot's own page (the bot editor, MOSS Code's old rows 14 and 15): its name, model and instructions edited there are kept: the engine's record has them, the list shows the new name, and the page opened again shows all three";
-export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is drawn in her conversation in MOSS's window with its header, text and options, and the bot's \"Needs you\" shows in the list and the header; it is still shown when the window's page is opened again; a press on an option and Send answer answers it (session.answer, the person's own press), the model's next request carries the answer, and the card reads answered with what was chosen and \"Needs you\" goes; a second question stopped with the composer's Stop is withdrawn, and a Write asked for next in the same conversation raises its card, is approved by a press and writes its file";
+export const MOSS_QUESTION_STEP = "MOSS: a bot's question (AskUserQuestion) is an open card that waits for no turn: it is drawn in her conversation with its header, text and options, the call returned at once with the fixed words and her turn ended, and the bot's \"Needs you\" shows in the list and the header; it is still shown when the window's page is opened again; a press on an option and Send answer answers it (session.answer, the person's own press) and reaches her as the person's own message (\"Answered: Use opus\" in the plain style) that starts a turn, and \"Needs you\" goes; a second question skipped with Skip reads skipped, reaches her as the person's message, and nothing is open; a Write asked for next in the same conversation raises its card, is approved by a press and writes its file. NOT in this row: quitting and starting the engine with a card open and answering after (this unit has no engine-restart step); that is covered by host tests (restart, crash, answer recorded but not yet sent)";
 export const MOSS_TRY_AGAIN_STEP = "MOSS: a turn that fails in MOSS's conversation shows Try again; one press sends the same words once more (session.resend), the next turn completes, and the button goes";
 export const MOSS_ARCHIVE_STEP = "MOSS's Settings: a bot archived leaves the list and is listed under Archived bots; brought back, it is in the list again with its conversation whole";
 export const MOSS_LONG_STEP = "MOSS: a long conversation the home already holds (a bot whose one conversation has 20,000 events, as the upgrade's copy brings the owner's): it opens on its latest page, scrolling up with the wheel reads the pages before it from the engine with the message under the eye kept in place, and the oldest message is reached by scrolling; its first paint and its page loads are timed";
@@ -42,12 +42,13 @@ export const MOSS_ROUTINE_EDIT_STEP = "MOSS's side panel: Edit on MOSS's routine
 export const MOSS_MEMORY_STEP = "MOSS's Settings, a bot's own page: its memory folder's files listed as the engine serves them (memory.list), and a file opened shows its text as text (memory.read), read only";
 export const MOSS_ROUTINE_FAIL_STEP = "MOSS's side panel: a routine whose run fails (Run now on MOSS's routine, its model's call refused) shows in her conversation that it failed and why, marked as a failure";
 export const MOSS_DROP_STEP = "MOSS's composer: a file dropped on it is named in the composer, Send carries it to the bot, and the bot's turn names its folder-tree path";
+export const MOSS_TICKS_STEP = "MOSS's plugin OK card with three boxes: the person unticks one in MOSS's window and presses Approve; the engine runs the plugin and the two ticked boxes and keeps the third off";
 export const MOSS_STATUS_STEP = "MOSS: while MOSS's turn runs her conversation shows ONE plain status line (no tool name, no argument, not a control) and her list row says the same short phrase; when the turn ends the line is gone, and no tool row or \"Used …\" line was ever drawn";
 export const MOSS_GLASS_STEP = "MOSS's glass: where the window has a material, a vivid colour painted under the page shows through the list column and not the conversation, in light and dark; with nothing painted the list is see-through and the conversation opaque; a message scrolled half under the conversation's bar passes beneath it, frosted; the first message and the newest keep clear of the bar; where the window has none, the list is its solid colour";
 export const MOSS_BOTH_KEYS_STEP = "MOSS beside MOSS Code on one computer: with MOSS Code's own answer key registered too, MOSS still answers its card with its own key (program moss), and MOSS Code's connection can't answer a card MOSS draws, even signed with MOSS Code's own key";
 
 /** The unit's rows, in the order it runs them. */
-export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TOOLS_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
+export const MOSS_STEPS: readonly string[] = [MOSS_LIST_STEP, MOSS_MESSAGE_STEP, MOSS_STATUS_STEP, MOSS_QUESTION_STEP, MOSS_CARD_STEP, MOSS_AWAY_STEP, MOSS_PANEL_STEP, MOSS_TICKS_STEP, MOSS_TOOLS_STEP, MOSS_INSTRUCTIONS_STEP, MOSS_MAKE_STEP, MOSS_EDITOR_STEP, MOSS_TRY_AGAIN_STEP, MOSS_ARCHIVE_STEP, MOSS_LONG_STEP, MOSS_ROUTINE_RUN_STEP, MOSS_ROUTINE_PAUSE_STEP, MOSS_ROUTINE_EDIT_STEP, MOSS_MEMORY_STEP, MOSS_ROUTINE_FAIL_STEP, MOSS_DROP_STEP, MOSS_GLASS_STEP, MOSS_BOTH_KEYS_STEP];
 
 /** The unit's daemon: the bots as engine data (lane MC1 makes it the default; until then the unit sets it). */
 export const MOSS_ENV: Readonly<Record<string, string>> = { MOSS_BOT_SOURCE: "records" };
@@ -147,6 +148,7 @@ export async function mossUnit(x: MossUnitCtx): Promise<void> {
     await row(MOSS_CARD_STEP, () => cardRow(s));
     await row(MOSS_AWAY_STEP, () => awayRow(s));
     await row(MOSS_PANEL_STEP, () => panelRow(s));
+    await row(MOSS_TICKS_STEP, () => ticksRow(s));
     await row(MOSS_TOOLS_STEP, () => toolsRow(s));
     await row(MOSS_INSTRUCTIONS_STEP, () => instructionsRow(s));
     await row(MOSS_MAKE_STEP, () => makeRow(s));
@@ -326,6 +328,30 @@ class MossWindow {
   async cardFrame(cardId: string, ms = 30_000): Promise<{ session: string; url: string; text: string }> {
     const prefix = `moss-sealed://card/${encodeURIComponent(cardId)}/own`;
     return this.x.until(`the card ${cardId}'s sealed frame in MOSS's window`, ms, async () => (await this.cdp.documents()).find((d) => d.url.startsWith(prefix)), 300);
+  }
+
+  /** A person's click on one of a card's boxes in MOSS's window (a trusted click in the card's frame, after the card is scrolled to it);
+   *  what the box says after: ticked or not. */
+  async toggleBox(cardId: string, boxId: string): Promise<boolean> {
+    const doc = await this.cardFrame(cardId);
+    const sel = `input[data-id=${JSON.stringify(boxId)}]`;
+    const at = await this.x.until(`the card ${cardId}'s box ${boxId}`, 15_000, () => this.cdp.centerOf(doc.session, sel), 250);
+    await this.eval(`((id, y) => {
+      const f = document.querySelector('iframe[data-card-frame="' + id + '"]');
+      if (!f) return false;
+      let p = f.parentElement;
+      while (p && !(p.scrollHeight > p.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(p).overflowY))) p = p.parentElement;
+      if (!p) return true;
+      const pr = p.getBoundingClientRect(), fr = f.getBoundingClientRect();
+      p.scrollTop += (fr.top + y) - (pr.top + pr.height / 2);
+      return true;
+    })(${JSON.stringify(cardId)}, ${at.y})`);
+    await sleep(400);
+    const now = await this.x.until(`the card ${cardId}'s box ${boxId}`, 15_000, () => this.cdp.centerOf(doc.session, sel), 250);
+    await this.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: now.x, y: now.y, button: "none", buttons: 0 }, doc.session).catch(() => undefined);
+    await this.cdp.click(doc.session, now.x, now.y);
+    await sleep(200);
+    return (await this.cdp.evaluate(doc.session, `document.querySelector(${JSON.stringify(sel)})?.checked ?? null`)) === true;
   }
 
   /** Presses the card's Approve in MOSS's window for real: the pointer comes in, the page's own gate says ready (its
@@ -524,6 +550,8 @@ async function cardRow(s: UnitState): Promise<string> {
   const a = await alpha(s.c);
   await openBot(s, "alpha", "MOSS");
   const before = await cardIds(s.c);
+  const doneBefore = (await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 })).events
+    .filter((e) => e.type === "assistant_message" && (e.text ?? "").startsWith("ACCEPTANCE-DONE")).length;
   await sendInMoss(s, "MOSS", "ACCEPTANCE-WRITE");
   const card = await newCard(s, before, "the Write's approval card", (k) => k.session === a.mainSession);
   const place = await s.x.until("the router's place for the card", 20_000, async () => {
@@ -567,11 +595,17 @@ async function cardRow(s: UnitState): Promise<string> {
   const keys = readFileSync(join(s.x.home, "devices", "program-keys.json"), "utf8");
   const table = JSON.parse(keys) as { keys: Record<string, Partial<Record<string, { publicKey: string }>>> };
   if (table.keys[s.device]?.moss?.publicKey !== pub) s.x.fail("the engine's moss key for this device isn't MOSS's own key");
+  // The reply of THIS Write's turn, not an earlier one (the stop row's turn left a DONE in the same conversation), and
+  // her session idle: the next row sends its message while MOSS is behind, and a message sent into a turn still running
+  // under load is held behind it, so it would not be the card-raising turn that row measures.
   const landed = await s.x.until("the Write to land after the approval", 60_000, async () => {
     const page = await s.c.request<{ events: { type: string; text?: string }[] }>("bot.conversation", { id: "alpha", limit: 200 });
-    return page.events.some((e) => e.type === "assistant_message" && (e.text ?? "").startsWith("ACCEPTANCE-DONE")) ? true : undefined;
-  }, 500).catch(() => false);
-  return `the ${card.kind} card placed ${placeWords(place)} and drawn in her conversation; the frame's own script answering with no press: MOSS refused it (${refusedLine.replace(/^sealed: answer refused /, "").slice(0, 80)}) and said "${saidBeside.slice(0, 60)}" beside the card; signed as MOSS Code with MOSS's key: refused (${asCode.reason ?? "no reason"}); a real press on Approve accepted (${overlap?.replace(/^overlap: /, "") ?? "no overlap check off macOS"}), MOSS's key the engine's moss key for this device${landed ? "; the Write's turn went on" : ""}`;
+    const done = page.events.filter((e) => e.type === "assistant_message" && (e.text ?? "").startsWith("ACCEPTANCE-DONE")).length;
+    if (done <= doneBefore) return undefined;
+    const v = await s.c.request<{ session: { state?: string } }>("session.get", { id: a.mainSession }).catch(() => undefined);
+    return v !== undefined && /^(idle|done|ready)$/i.test(String(v.session.state ?? "idle")) ? true : undefined;
+  }, 500);
+  return `the ${card.kind} card placed ${placeWords(place)} and drawn in her conversation; the frame's own script answering with no press: MOSS refused it (${refusedLine.replace(/^sealed: answer refused /, "").slice(0, 80)}) and said "${saidBeside.slice(0, 60)}" beside the card; signed as MOSS Code with MOSS's key: refused (${asCode.reason ?? "no reason"}); a real press on Approve accepted (${overlap?.replace(/^overlap: /, "") ?? "no overlap check off macOS"}), MOSS's key the engine's moss key for this device${landed ? "; the Write's turn went on and ended" : ""}`;
 }
 
 /** The raw 32 bytes of an Ed25519 private key's public half. */
@@ -598,7 +632,13 @@ async function awayRowBehind(s: UnitState, a: RecordView, from: number): Promise
   const before = await cardIds(s.c);
   const path = join(s.x.userHome, ".acceptance", `moss-away-${randomBytes(3).toString("hex")}.txt`);
   await s.c.request("session.send", { id: a.mainSession, message: { text: callText("Write", { file_path: path, content: "moss away\n" }), clientMessageId: randomUUID() } }, 30_000);
-  const card = await newCard(s, before, "the second Write's approval card", (k) => k.session === a.mainSession);
+  const asked = s.x.fake.requests.length;
+  const card = await newCard(s, before, "the second Write's approval card", (k) => k.session === a.mainSession).catch(async (err) => {
+    // Say where the message got to: whether the model was asked for it, and what the engine says her session is doing.
+    const v = await s.c.request<{ session: { state?: string } }>("session.get", { id: a.mainSession }).catch(() => undefined);
+    const seen = (s.x.fake.requests.slice(asked) as { lastUserText: string }[]).filter((r) => r.lastUserText.includes("moss away")).length;
+    s.x.fail(`${err instanceof Error ? err.message : String(err)} (her session: ${v?.session.state ?? "unread"}; requests to the model carrying the message: ${seen} of ${s.x.fake.requests.length - asked})`);
+  });
   const away = await s.x.until("the card placed off MOSS's window", 20_000, async () => {
     const p = await placementOf(s.c, card.id);
     return p !== undefined && !((p.kind === "conversation" || p.kind === "strip") && p.program === "moss") ? p : undefined;
@@ -662,6 +702,48 @@ async function panelRow(s: UnitState): Promise<string> {
   })()`, 20_000);
   await s.w.click(`button[aria-label="Close the side panel"]`);
   return `the plugin's OK card placed ${placeWords(okPlace)} and pressed in MOSS; her picture from ${shown.from.replace(/\s+/g, " ").trim().slice(0, 80)} drawn (${shown.src}…), no control in it, a click on it: "${refused.slice(0, 80)}"; her routine "${row.name}" (${row.when.slice(0, 40)}, ${row.chip}) listed (routine ${listed.id}; Routine ${made.cards.length > 0 ? `asked on ${made.cards.join(", ")} card(s), pressed in MOSS` : "asked nothing"}, Show ${showed.cards.length > 0 ? `asked on ${showed.cards.join(", ")} card(s)` : "asked nothing"})`;
+}
+
+/** A plugin OK card with three boxes, answered as a person does in MOSS's window: one box unticked by a click, then Approve. The page sends
+ *  exactly the two that are ticked; the engine runs the plugin and those two and keeps the third off. (The card.answer path the
+ *  other rows use sends the engine's own ticks: this is the one that goes through what the person changed on the page.) */
+async function ticksRow(s: UnitState): Promise<string> {
+  const before = await cardIds(s.c);
+  const folder = join(s.x.root, "plugin-src", "acceptance-ticks");
+  cpSync(join(import.meta.dir, "fixtures", "acceptance-ticks"), folder, { recursive: true });
+  const installed = await s.c.request<{ id: string; card?: string }>("plugin.install", { source: { from: "folder", path: folder } }, 60_000);
+  const ok = await newCard(s, before, "the pack's OK card", (k) => k.id === installed.card || k.kind === "plugin-ok", 30_000);
+  const listed = (await s.c.request<{ cards: { id: string; children?: { id: string; label: string | { en: string }; checked: boolean }[] }[] }>("card.list", {})).cards.find((k) => k.id === ok.id);
+  const boxes = listed?.children ?? [];
+  const ids = ["alpha", "beta", "gamma"].map((n) => `${installed.id}/${n}`);
+  if (boxes.length !== 3 || !ids.every((id) => boxes.some((b) => b.id === id && b.checked === true))) s.x.fail(`the pack's OK card has the boxes ${JSON.stringify(boxes)}, not three ticked ones (${ids.join(", ")})`);
+  const place = await s.x.until("the OK card placed in MOSS", 20_000, async () => {
+    const p = await placementOf(s.c, ok.id);
+    return (p?.kind === "strip" || p?.kind === "conversation") && p.program === "moss" ? p : undefined;
+  }, 300).catch(async () => s.x.fail(`the pack's OK card is placed ${placeWords(await placementOf(s.c, ok.id))}, not in MOSS`));
+  // MOSS draws the three boxes on the card, ticked as the engine sent them.
+  const drawn = await s.w.cardFrame(ok.id);
+  const shown = await s.x.until("the three boxes drawn on the card", 20_000, async () => {
+    const r = (await s.w.cdp.evaluate(drawn.session, "[...document.querySelectorAll('.kid input')].map((i) => i.dataset.id + ':' + i.checked + ':' + i.closest('label').textContent.trim())").catch(() => [])) as string[];
+    return r.length === 3 ? r : undefined;
+  }, 300);
+  const want = ids.map((id) => `${id}:true:Ticks ${id.split("/")[1]}`).sort();
+  if (JSON.stringify([...shown].sort()) !== JSON.stringify(want)) s.x.fail(`MOSS drew the boxes ${JSON.stringify(shown)}, not ${JSON.stringify(want)}`);
+  // The person unticks the second one, then presses Approve.
+  const stillTicked = await s.w.toggleBox(ok.id, `${installed.id}/beta`);
+  if (stillTicked) s.x.fail("a click on the second box left it ticked");
+  await s.w.pressApprove(ok.id);
+  const states = await s.x.until("the plugin and its ticked boxes running, the unticked one off", 60_000, async () => {
+    const all = (await s.c.request<{ plugins: { id: string; state: string }[] }>("plugin.list", {})).plugins;
+    const of = (id: string) => all.find((p) => p.id === id)?.state;
+    const got = { parent: of(installed.id), alpha: of(ids[0]!), beta: of(ids[1]!), gamma: of(ids[2]!) };
+    const on = (st: string | undefined) => st === "running" || st === "enabled";
+    return on(got.parent) && on(got.alpha) && on(got.gamma) && got.beta === "off" ? got : undefined;
+  }, 500).catch(async (err) => {
+    const all = (await s.c.request<{ plugins: { id: string; state: string }[] }>("plugin.list", {}).catch(() => ({ plugins: [] }))).plugins.filter((p) => p.id.startsWith(installed.id));
+    return s.x.fail(`${s.x.why(err)}: the engine holds ${all.map((p) => `${p.id} ${p.state}`).join(", ") || "nothing"}`);
+  });
+  return `the OK card placed ${placeWords(place)} with its three boxes drawn ticked; one unticked by a click and Approve pressed in MOSS: the engine runs ${installed.id} (${states.parent}), alpha (${states.alpha}) and gamma (${states.gamma}) and keeps beta ${states.beta}`;
 }
 
 async function toolsRow(s: UnitState): Promise<string> {
@@ -1330,8 +1412,11 @@ async function editorRow(s: UnitState): Promise<string> {
   const shown = await s.w.waitFor<{ name: string; model: string; instructions: string }>("the page opened again with what was kept", `(() => {
     const page = document.querySelector(${JSON.stringify(`[data-bot-page="${id}"]`)});
     const ins = document.querySelector('[data-instructions-text]');
-    if (!page || !ins || ins.disabled) return null;
-    return { name: page.querySelector('.ma2-name')?.value ?? '', model: document.querySelector('[data-model-picker]')?.value ?? '', instructions: ins.value };
+    // The model picker is drawn only once the page's own read of the models has come back (it is absent, not empty, until then):
+    // waiting for it is the page's shape, not a retry (row 108 read "" off a page whose picker had not arrived on a slow runner).
+    const picker = document.querySelector('[data-model-picker]');
+    if (!page || !ins || ins.disabled || !picker) return null;
+    return { name: page.querySelector('.ma2-name')?.value ?? '', model: picker.value, instructions: ins.value };
   })()`, 20_000);
   if (shown.name !== name) s.x.fail(`the page opened again shows the name "${shown.name}", not "${name}"`);
   if (shown.instructions !== text) s.x.fail("the page opened again doesn't show the edited instructions");
@@ -1357,10 +1442,23 @@ async function questionRow(s: UnitState): Promise<string> {
   // The row before may leave a slow turn running: a message sent now would fold into it, so the turn ends first.
   await s.w.waitFor("her earlier turn ended (no Stop on the composer)", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 150_000);
 
-  // 1. The bot asks: the question is drawn where it was asked, whole, and she needs the person.
+  // 1. The bot asks: the call returns at once (the model's next request carries the fixed words), her turn ends, the card stays, and she needs the person.
   const t = tag("ASK");
+  const before = s.x.fake.requests.length;
   await sendInMoss(s, "MOSS", `${t} ${ask(t)}`);
   await s.w.waitFor("the question drawn in her conversation, pending", `[...document.querySelectorAll(${JSON.stringify(pendingSel)})].some((q) => q.textContent.includes(${JSON.stringify(t)}))`, 120_000);
+  await s.w.waitFor("her turn ended with the question open (no Stop on the composer)", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
+  // The card is drawn the moment the call is made; the model's NEXT request (the one that carries the call's result) is made a beat later, and on a slow
+  // Linux runner "no Stop on the composer" can read true before it: so it is waited for, and what is missing is named.
+  const isFixed = (r: { toolResult?: { text: string } }) => r.toolResult?.text.startsWith("Asked. The person may answer whenever they like") === true;
+  const fixed = await s.x.until("the model's next request carrying the ask's result", 30_000, async () => s.x.fake.requests.slice(before).find(isFixed), 300).catch(() => undefined);
+  if (fixed === undefined) {
+    const after = s.x.fake.requests.slice(before);
+    const missing = after.length === 0 ? "no model request at all was made after the ask (the turn never went on)"
+      : after.every((r) => r.toolResult === undefined) ? `${after.length} request(s) followed but none carries a tool result (the ask's result never reached the model)`
+      : "a request carries a tool result, but not the fixed words";
+    s.x.fail(`the model's next request doesn't carry the fixed words of the ask: ${missing} (its tool results: ${after.map((r) => JSON.stringify(r.toolResult?.text.slice(0, 80))).join(" | ")})`);
+  }
   // The Agent tool the bot is offered is MOSS's own (packages/core/src/agents/tools.ts, shadowing the runtime's built-in one). The
   // runtime puts one family's aliases (fable, opus, sonnet, haiku) into the `model` property of any tool named Agent, so MOSS's takes
   // `model_id` (a plain string pointing at AgentModels) and has no `model` at all.
@@ -1368,13 +1466,13 @@ async function questionRow(s: UnitState): Promise<string> {
   if (offeredAgent === undefined) s.x.fail("the bot's request offered no Agent tool");
   else if (offeredAgent.model !== undefined || offeredAgent.model_id?.type !== "string" || offeredAgent.model_id.enum !== undefined || !/AgentModels/.test(offeredAgent.model_id.description ?? "")) s.x.fail(`the bot's Agent tool tells the model its model fields are ${JSON.stringify(offeredAgent).slice(0, 400)}, not a plain model_id string that points at AgentModels and no model enum`);
 
-  const card = await s.w.eval<{ chip: string; options: string[]; described: string[]; send: boolean; box: boolean; stop: boolean }>(`(() => { const q = document.querySelector(${JSON.stringify(pendingSel)}); const o = [...q.querySelectorAll('.cl-conv-question__option')]; return { chip: q.querySelector('.cl-conv-question__chip')?.textContent ?? '', options: o.map((x) => x.querySelector('.cl-conv-question__option-label')?.textContent ?? ''), described: o.map((x) => x.querySelector('.cl-conv-question__option-description')?.textContent ?? ''), send: !q.querySelector('.cl-conv-question__send').disabled, box: !!q.querySelector('input[type=text]'), stop: !!document.querySelector('[data-composer] [data-stop]') }; })()`);
+  const card = await s.w.eval<{ chip: string; options: string[]; described: string[]; send: boolean; box: boolean; skip: boolean }>(`(() => { const q = document.querySelector(${JSON.stringify(pendingSel)}); const o = [...q.querySelectorAll('.cl-conv-question__option')]; return { chip: q.querySelector('.cl-conv-question__chip')?.textContent ?? '', options: o.map((x) => x.querySelector('.cl-conv-question__option-label')?.textContent ?? ''), described: o.map((x) => x.querySelector('.cl-conv-question__option-description')?.textContent ?? ''), send: !q.querySelector('.cl-conv-question__send').disabled, box: !!q.querySelector('input[type=text]'), skip: !!q.querySelector('[data-question-skip]') }; })()`);
   if (card.chip !== "Model") s.x.fail(`the question's header is "${card.chip}", not "Model"`);
   if (JSON.stringify(card.options) !== JSON.stringify(["Codex's default (Recommended)", "Use opus", "Hold off"])) s.x.fail(`the options drawn are ${JSON.stringify(card.options)}`);
   if (card.described.some((d) => d === "")) s.x.fail(`an option is drawn without its description (${JSON.stringify(card.described)})`);
   if (card.send) s.x.fail("Send answer is enabled before anything is chosen");
   if (!card.box) s.x.fail("the question has no box for the person's own words");
-  if (!card.stop) s.x.fail("the composer offers no Stop while the turn waits on the question");
+  if (!card.skip) s.x.fail("the question has no Skip");
   await s.w.waitFor("her \"Needs you\" in the list and the header", `document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent === 'Needs you' && document.querySelector('.conversation__who [data-mood-words]')?.textContent === 'Needs you' ? 'shown' : null`, 30_000)
     .catch(async () => s.x.fail(`the list says "${await mood('[data-bot-row="alpha"] [data-mood-words]')}" and the header "${await mood(".conversation__who [data-mood-words]")}", not "Needs you"`));
   const asked = (await events()).filter((e) => e.type === "question_asked" && JSON.stringify(e.questions).includes(t));
@@ -1389,14 +1487,15 @@ async function questionRow(s: UnitState): Promise<string> {
       return s.x.fail(`${s.x.why(err)}: after the page was opened again the waiting question isn't drawn`);
     });
 
-  // 3. A press on an option, then on Send answer, answers it; the model's next request carries the answer.
+  // 3. A press on an option, then on Send answer, answers it LATER: it reaches her as the person's own message and starts a turn.
   const asked0 = s.x.fake.requests.length;
   await s.w.click(".messages [data-kind=question][data-state=pending] .cl-conv-question__option", "Use opus");
   await s.w.waitFor("Send answer enabled once an option is chosen", `(() => { const b = document.querySelector(${JSON.stringify(`${pendingSel} .cl-conv-question__send`)}); return b && !b.disabled ? 'ready' : null; })()`, 10_000);
   await s.w.click(`${pendingSel} .cl-conv-question__send`);
-  const said = await botSaid(s, "ACCEPTANCE-DONE", 120_000).catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}; the model's requests since: ${s.x.fake.requests.slice(asked0).map((r) => `${r.answered}:${(r.toolResult?.text ?? "").slice(0, 60)}`).join(" | ")}]`));
-  const carried = s.x.fake.requests.slice(asked0).find((r) => r.toolResult?.text.includes("Use opus"));
-  if (carried === undefined) s.x.fail(`the model's next request doesn't carry the answer (its tool results: ${s.x.fake.requests.slice(asked0).map((r) => JSON.stringify(r.toolResult?.text.slice(0, 100))).join(" | ")})`);
+  await s.x.until("the model's next request carries the person's answer as their message", 120_000, () => s.x.fake.requests.slice(asked0).find((r) => r.lastUserText.includes('My answer to your question') && r.lastUserText.includes("Use opus")));
+  await s.w.waitFor("the answer drawn as the person's own bubble in the plain style, the question quoted small", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Answered: Use opus') && b.textContent.includes(${JSON.stringify(t)})) ? 'drawn' : null`, 60_000)
+    .catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}]`));
+  await s.w.waitFor("her turn after the answer ended", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   const answered = await s.w.eval<{ state: string; text: string; controls: number; n: number }>(`(() => { const all = [...document.querySelectorAll('.messages [data-kind=question]')].filter((q) => q.textContent.includes(${JSON.stringify(t)})); const q = all[0]; return { n: all.length, state: q?.getAttribute('data-state') ?? '', text: q?.querySelector('dd')?.textContent ?? '', controls: q ? q.querySelectorAll('button, input').length : -1 }; })()`);
   if (answered.n !== 1 || answered.state !== "answered" || answered.text !== "Use opus" || answered.controls !== 0) s.x.fail(`the question reads ${JSON.stringify(answered)}, not answered once with "Use opus" and nothing left to press`);
   const resolved = (await events()).filter((e) => e.type === "question_resolved" && e.callId === callId);
@@ -1404,30 +1503,31 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.waitFor("her \"Needs you\" gone from the list and the header", `document.querySelector('[data-bot-row="alpha"] [data-mood-words]')?.textContent !== 'Needs you' && document.querySelector('.conversation__who [data-mood-words]')?.textContent !== 'Needs you' ? 'gone' : null`, 60_000)
     .catch(async () => s.x.fail(`after the answer the list says "${await mood('[data-bot-row="alpha"] [data-mood-words]')}" and the header "${await mood(".conversation__who [data-mood-words]")}"`));
 
-  // 4. A second question, and the person stops the turn from the composer: it is withdrawn, and nothing waits.
-  const u = tag("STOP");
+  // 4. A second question, skipped: the card reads skipped, she is told in the person's own message, nothing is open.
+  const u = tag("SKIP");
   await sendInMoss(s, "MOSS", `${u} ${ask(u)}`);
   await s.w.waitFor("the second question, pending", `[...document.querySelectorAll(${JSON.stringify(pendingSel)})].some((q) => q.textContent.includes(${JSON.stringify(u)}))`, 120_000);
-  await s.w.click("[data-composer] [data-stop]");
-  await s.w.waitFor("the second question withdrawn", `[...document.querySelectorAll('.messages [data-kind=question]')].some((q) => q.textContent.includes(${JSON.stringify(u)}) && q.getAttribute('data-state') === 'withdrawn') ? 'withdrawn' : null`, 60_000)
+  await s.w.waitFor("her turn ended with the second question open", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
+  const skipped0 = s.x.fake.requests.length;
+  await s.w.click(`${pendingSel} [data-question-skip]`);
+  await s.w.waitFor("the second question skipped", `[...document.querySelectorAll('.messages [data-kind=question]')].some((q) => q.textContent.includes(${JSON.stringify(u)}) && q.getAttribute('data-state') === 'skipped') ? 'skipped' : null`, 60_000)
     .catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}]`));
+  await s.x.until("the model's next request carries the skip as the person's message", 120_000, () => s.x.fake.requests.slice(skipped0).find((r) => r.lastUserText.includes("I skipped your question")));
+  await s.w.waitFor("the skip drawn as the person's own bubble", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Skipped the question') && b.textContent.includes(${JSON.stringify(u)})) ? 'drawn' : null`, 60_000);
   const second = (await events()).filter((e) => e.type === "question_asked" && JSON.stringify(e.questions).includes(u)).map((e) => String(e.callId));
   const gone = (await events()).filter((e) => e.type === "question_resolved" && second.includes(String(e.callId)));
-  if (second.length !== 1 || gone.length !== 1 || gone[0]!.by !== "aborted") s.x.fail(`the second question's resolution is ${JSON.stringify(gone)}, not one withdrawal (by aborted)`);
+  if (second.length !== 1 || gone.length !== 1 || gone[0]!.by !== "user" || gone[0]!.skipped !== true) s.x.fail(`the second question's resolution is ${JSON.stringify(gone)}, not one skip (by user, skipped)`);
+  await s.w.waitFor("her turn after the skip ended", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   const view = await s.c.request<{ session: { needsYou?: { questions: number } } }>("session.get", { id: a.mainSession });
-  if ((view.session.needsYou?.questions ?? 0) !== 0) s.x.fail(`the engine still counts ${view.session.needsYou?.questions} question(s) as waiting after the stop`);
-  await s.w.waitFor("no Stop and no pending question in the window", `!document.querySelector('[data-composer] [data-stop]') && !document.querySelector(${JSON.stringify(pendingSel)}) ? 'quiet' : null`, 60_000);
-  await s.x.until("the engine idle after the stop (no turn running, no question waiting)", 60_000, async () => {
-    const v = await s.c.request<{ session: { state?: string; needsYou?: { questions: number } } }>("session.get", { id: a.mainSession }).catch(() => undefined);
-    return v !== undefined && (v.session.needsYou?.questions ?? 0) === 0 && /^(idle|done|ready)$/i.test(String(v.session.state ?? "idle")) ? true : undefined;
-  }, 500);
-  // 5. After the Stop, a new message that makes the bot Write: the Write's approval card is raised and drawn in her conversation, the person's press approves it, the file is written.
+  if ((view.session.needsYou?.questions ?? 0) !== 0) s.x.fail(`the engine still counts ${view.session.needsYou?.questions} question(s) open after the skip`);
+  await s.w.waitFor("no pending question in the window", `!document.querySelector(${JSON.stringify(pendingSel)}) ? 'quiet' : null`, 60_000);
+  // 5. After the skip, a new message that makes the bot Write: the Write's approval card is raised and drawn in her conversation, the person's press approves it, the file is written.
   const wrote = join(s.x.userHome, ".acceptance", `moss-after-stop-${randomBytes(3).toString("hex")}.txt`);
   const afterStop = await turnInMoss(s, "MOSS", a.mainSession, callText("Write", { file_path: wrote, content: "after the stop\n" }), basename(wrote), 150_000)
-    .catch(async (err) => s.x.fail(`${s.x.why(err)}: after the stopped question, a new message that Writes got no approval card or no reply [the engine's log for her session ends: ${(await events()).slice(-6).map((e) => `${String(e.type)}${typeof e.text === "string" ? ` ${JSON.stringify(e.text.slice(0, 160))}` : ""}`).join(", ")}; the model's last requests offered Write: ${s.x.fake.requests.slice(-3).map((r) => `${r.tools.some((n) => n === "Write" || n.endsWith("__Write"))}/${r.answered}`).join(" ")}]`));
-  if (afterStop.cards.length === 0) s.x.fail("the Write after the stop raised no approval card");
-  if (!existsSync(wrote) || readFileSync(wrote, "utf8") !== "after the stop\n") s.x.fail(`the file the Write after the stop was to make isn't written (${wrote})`);
-  return `the bot's question (header Model, three options with their descriptions, a box of the person's own) was drawn in her conversation, with "Needs you" in the list and the header and Stop on the composer; it was still there after the page was opened again; a press on "Use opus" and on Send answer was answered by the person (the log's resolution by user), the model's next request carried "Use opus", the card read answered and "Needs you" went ("${said.slice(0, 40)}"); a second question stopped from the composer was withdrawn (resolved by aborted) with nothing waiting, and the next message, a Write, raised its approval card in the same conversation, was approved by a press and wrote its file`;
+    .catch(async (err) => s.x.fail(`${s.x.why(err)}: after the skipped question, a new message that Writes got no approval card or no reply [the engine's log for her session ends: ${(await events()).slice(-6).map((e) => `${String(e.type)}${typeof e.text === "string" ? ` ${JSON.stringify(e.text.slice(0, 160))}` : ""}`).join(", ")}; the model's last requests offered Write: ${s.x.fake.requests.slice(-3).map((r) => `${r.tools.some((n) => n === "Write" || n.endsWith("__Write"))}/${r.answered}`).join(" ")}]`));
+  if (afterStop.cards.length === 0) s.x.fail("the Write after the skip raised no approval card");
+  if (!existsSync(wrote) || readFileSync(wrote, "utf8") !== "after the stop\n") s.x.fail(`the file the Write after the skip was to make isn't written (${wrote})`);
+  return `the bot's question (header Model, three options with their descriptions, a box of the person's own, Skip) was an open card: the call returned at once with the fixed words, her turn ended, "Needs you" showed in the list and the header, and the card was still there after the page was opened again; a press on "Use opus" and on Send answer was the person's own (the log's resolution by user), reached her as their message ("Answered: Use opus", the question quoted small) and started her next turn, and "Needs you" went; a second question skipped with Skip read skipped (resolved by user, skipped) and reached her as their message with nothing left open; the next message that Writes raised its card, was approved by a press and wrote its file`;
 }
 
 async function tryAgainRow(s: UnitState): Promise<string> {

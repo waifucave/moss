@@ -5,7 +5,7 @@
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, watchFile } from "node:fs";
+import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
@@ -14,7 +14,9 @@ import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/r
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
+import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
 import { fileLine } from "./file-log";
+import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
 import { bundlePathOf, carriesHost, writeOwnRecord } from "./install-record";
 import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from "./connection";
@@ -32,6 +34,7 @@ import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed
 import { watchSealedDraw, type RedrawDeps } from "./sealed-redraw";
 import { coverOfPress, loadWindowList, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { OWN_ELEMENT, SealedFrames } from "./sealed";
+import { parsePressRef } from "./press-bound";
 import { FRESH_LIMIT_MS, ownCardPage } from "./sealed-pages";
 import { alwaysSentence, summarize as summarizeCard } from "./card-summary";
 import { isTalkKey, Talk } from "./voice";
@@ -68,9 +71,15 @@ if ((typeof __MOSS_TEST_BUILD__ === "string")) {
     app.exit(2);
   }
 }
+// A GPU that keeps dying must not end in Chromium's "GPU process isn't usable. Goodbye.": after two unexpected GPU exits in a run the next start
+// draws in software (before `ready`); the flag clears itself (packages/app-release/src/gpu-guard.ts). Nothing is shown.
+const gpuGuard = installGpuGuard(app, nodeGpuFiles, (l) => console.log(`moss: ${l}`));
 if (headless) {
   // Nothing on the screen and no sound: no Dock icon, no window shown, every page muted.
   app.commandLine.appendSwitch("mute-audio");
+  // A Windows runner has no GPU: Chromium's GPU process dies on each frame there and, after a few deaths, takes the whole app down
+  // ("GPU process isn't usable. Goodbye." in the setup unit's second window). A test-marked headless build draws in software.
+  if (process.platform === "win32" && typeof __MOSS_TEST_BUILD__ === "string") app.commandLine.appendSwitch("disable-gpu");
   if (process.platform === "darwin") app.dock?.hide();
 }
 
@@ -302,6 +311,12 @@ function stateChanged(s: ConnectionState): void {
   // Behind the engine: MOSS updates itself before it connects (ReleaseCatchUp: check, download, install and relaunch).
   if (s.kind === "behind") catchUp.start(s.needs);
   if (s.kind === "connected") engine.setConnection("connected");
+  // An "Erase everything" ran before this engine's start: its result, which the engine left inside the home, shown once
+  // in the app's own words (erase-outcome.ts), with a window to show it over.
+  if (s.kind === "connected" && !headless && mainWindow) {
+    const erased = takeEraseResult(home);
+    if (erased) void dialog.showMessageBox(mainWindow, { type: erased.ok ? "info" : "warning", message: erased.message, detail: erased.detail });
+  }
   showConnection(s);
 }
 
@@ -386,6 +401,7 @@ async function hardenSession(ses: Session): Promise<void> {
     const always = alwaysSentence(card, botName, app.getPath("home"));
     const html = ownCardPage({
       cardId: card.id, token, origin: card.origin, issuedAt: card.issuedAt, expiresAt: card.expiresAt, fields: card.fields, options: card.options, computer: card.computer,
+      ...(card.children !== undefined ? { children: card.children } : {}),
       ...(summary !== undefined ? { summary } : {}), ...(always !== undefined ? { always } : {}),
       ...(card.pluginId !== undefined ? { who: { pluginId: card.pluginId } } : botName !== undefined ? { who: { bot: botName } } : {}),
       ...(card.kind === "plugin-ok" || (card.kind === "change" && card.change === "plugin-update") ? { reviewable: true } : {}),
@@ -419,7 +435,7 @@ async function openWindow(): Promise<BrowserWindow> {
       preload: join(here, "preload.cjs"), session: windowSession, sandbox: true, contextIsolation: true, nodeIntegration: false,
       nodeIntegrationInSubFrames: true, nodeIntegrationInWorker: false, webSecurity: true, allowRunningInsecureContent: false, webviewTag: false,
       spellcheck: false, navigateOnDragDrop: false, safeDialogs: true, autoplayPolicy: "user-gesture-required",
-      backgroundThrottling: !headless, ...(offscreen ? { offscreen: true } : {}),
+      backgroundThrottling: !headless, ...(offscreen ? { offscreen: args.renderScale === 2 ? { deviceScaleFactor: 2 } : true } : {}),
     },
   });
   mainWindow = win;
@@ -770,6 +786,9 @@ function wireBridge(): void {
     const code = str(a.code, 4_096);
     return pairingPress(w) ?? (code === undefined ? { ok: false as const, why: "No code." } : engine.pairJoin(code));
   });
+  // The engine's notices: marking one seen or dismissing it is the person's own click in the window.
+  handle("moss:notices-seen", (_w, a) => engine.noticesSeen(str(a.id, 64)));
+  handle("moss:notices-dismiss", (_w, a) => engine.noticesDismiss(str(a.id, 64)));
   handle("moss:relay", () => engine.relay());
   handle("moss:set-relay", (w, a) => {
     const c = (a.choice !== null && typeof a.choice === "object" ? a.choice : {}) as { mode?: unknown; url?: unknown };
@@ -850,11 +869,27 @@ function wireBridge(): void {
     return engine.setDefaultModel(model);
   });
   handle("moss:skip-setup", (w) => (personPressed(w) ? engine.skipSetup() : false));
+  // The Windows sandbox's button (the guide's Windows step, Settings): the state any time; the setup only right after the person's own press.
+  handle("moss:sandbox", () => engine.sandbox());
+  handle("moss:sandbox-setup", (w) => (personPressed(w, "the sandbox's setup") ? engine.setUpSandbox() : engine.sandbox()));
   handle("moss:archive-bot", (w, a) => {
     const id = str(a.id, 64);
     if (id === undefined || !personPressed(w)) return false;
     return engine.archiveBot(id);
   });
+  // The deletion lane: each only right after the person's own press, and each ends on the engine's sealed card.
+  handle("moss:delete-bot", (w, a) => {
+    const id = str(a.id, 64);
+    if (id === undefined || !personPressed(w)) return false;
+    return engine.deleteBot(id);
+  });
+  handle("moss:delete-conversation", (w, a) => {
+    const bot = str(a.bot, 64);
+    if (bot === undefined || !personPressed(w)) return false;
+    return engine.deleteConversation(bot);
+  });
+  handle("moss:delete-account", (w) => (personPressed(w) ? engine.deleteAccount() : false));
+  handle("moss:erase-everything", (w) => (personPressed(w) ? engine.eraseEverything() : false));
   handle("moss:archived-bots", () => engine.archivedBots());
   handle("moss:retry", (w, a) => {
     const bot = str(a.bot, 64);
@@ -872,6 +907,13 @@ function wireBridge(): void {
     if (bot === undefined || callId === undefined || answers === null || Object.keys(answers).length === 0 || notes === null) return { ok: false, why: "Not an answer." };
     if (!personPressed(w)) return { ok: false, why: "A question is answered only right after your own key press or click." };
     return engine.answerQuestion(bot, callId, answers, notes);
+  });
+  handle("moss:skip-question", (w, a) => {
+    const bot = str(a.bot, 64);
+    const callId = str(a.callId, 200);
+    if (bot === undefined || callId === undefined) return { ok: false, why: "Not a question." };
+    if (!personPressed(w)) return { ok: false, why: "A question is skipped only right after your own click." };
+    return engine.answerQuestion(bot, callId, {}, undefined, true);
   });
   // Stop on the composer: the person's own press ends the bot's turn (background tasks keep running).
   handle("moss:stop", (w, a) => {
@@ -1026,7 +1068,7 @@ function wireSealed(): void {
     const f = frameKey(event.senderFrame);
     if (w !== null && f !== undefined) record.frameSaw(w.id, f);
   });
-  ipcMain.handle("moss:sealed-answer", (event, a: { token?: unknown; option?: unknown; children?: unknown }) => {
+  ipcMain.handle("moss:sealed-answer", (event, a: { token?: unknown; option?: unknown; children?: unknown; press?: unknown }) => {
     // The binding is the answer's own (the sender's parent frame), checked in the store; here the sender and its token.
     const f = event.senderFrame;
     const w = mainWindow;
@@ -1035,6 +1077,7 @@ function wireSealed(): void {
     if (t === undefined || new URL(f.url).searchParams.get("token") !== t) throw new Error("bad sealed answer");
     const key = f.parent !== null && !f.parent.detached ? `p:${f.parent.processId}:${f.parent.routingId}` : `m:${f.processId}:${f.routingId}`;
     const children = Array.isArray(a?.children) && a.children.every((c) => typeof c === "string") ? a.children as string[] : undefined;
+    const press = parsePressRef(a?.press);
     const cardId = sealed.cardOf(t);
     return answerPress({
       sealed, record, log,
@@ -1049,7 +1092,7 @@ function wireSealed(): void {
         if (client === undefined) return { accepted: false, reason: "MOSS isn't connected to its engine" };
         return client.request<{ accepted: boolean; reason?: string }>("card.answer", x, 15_000);
       },
-    }, { token: t, option: str(a?.option, 64), senderKey: key, frame: `${f.processId}:${f.routingId}`, windowId: w.id, ...(children !== undefined ? { children } : {}) }).then((r) => {
+    }, { token: t, option: str(a?.option, 64), senderKey: key, frame: `${f.processId}:${f.routingId}`, windowId: w.id, ...(children !== undefined ? { children } : {}), ...(press !== undefined ? { press } : {}) }).then((r) => {
       // Why a press was refused, in plain words, beside the card in MOSS's own window (the sealed page shows only that it
       // was refused; its own line is lane RT's): what the engine said, or what covers the button and what to do.
       if (!r.accepted && cardId !== undefined) mainWindow?.webContents.send("moss:card-said", cardId, refusalWords(r));
@@ -1066,17 +1109,20 @@ function wireSealed(): void {
       if (sealedEverSeen.size > 512) sealedEverSeen.delete(sealedEverSeen.values().next().value!);
     }
   });
-  ipcMain.on("moss:sealed-fresh", (event, a: { token?: unknown; seen?: unknown; ms?: unknown }) => {
+  ipcMain.on("moss:sealed-fresh", (event, a: { token?: unknown; seen?: unknown; ms?: unknown; press?: unknown }) => {
     const s = sealedSender(event, a?.token);
-    if (s === undefined || typeof a.seen !== "boolean") return;
-    sealed.noteFresh(s.token, a.seen);
+    const press = parsePressRef(a?.press);
+    if (s === undefined || typeof a.seen !== "boolean" || press === undefined) return;
+    sealed.noteFresh(s.token, press, a.seen);
     // How long the page took for the reading a press asked for, as the island's copy logs it: a limit that is too short shows in the log.
     const ms = typeof a.ms === "number" && Number.isFinite(a.ms) ? Math.max(0, Math.min(60_000, Math.round(a.ms))) : undefined;
     if (ms !== undefined) log(`sealed: press on ${sealed.cardOf(s.token) ?? "?"}: fresh report ${a.seen ? "uncovered" : ms >= FRESH_LIMIT_MS ? "none in time" : "covered"} after ${ms} ms`);
   });
-  ipcMain.on("moss:sealed-press", (event, a: { token?: unknown; what?: unknown }) => {
+  ipcMain.on("moss:sealed-press", (event, a: { token?: unknown; what?: unknown; press?: unknown }) => {
     const s = sealedSender(event, a?.token);
     if (s === undefined || typeof a.what !== "string") return;
+    // The page's "received" opens the numbered press its report and its answer must carry (press-bound.ts).
+    if (a.what === "received") { const press = parsePressRef(a.press); if (press !== undefined) sealed.notePress(s.token, press); }
     // A sealed page heard the press: it isn't a missed one (sealed-miss.ts).
     missWatch.heard(s.windowId);
     log(`sealed: press on ${sealed.cardOf(s.token) ?? "?"}: ${a.what.slice(0, 20)}`);
@@ -1107,6 +1153,7 @@ function wireSealed(): void {
 if (!app.requestSingleInstanceLock()) {
   app.exit(0);
 } else {
+  gpuGuard.ownStart();
   app.on("second-instance", () => { if (!headless) void openWindow(); });
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {

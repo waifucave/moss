@@ -2,7 +2,10 @@
 // this computer's holder and the service that serves it to the others, the tree that routes every call to the
 // computer holding its files, and the tool layer the runtime calls. The daemon builds one of these once it has a
 // link (lane H's `LinkTransport`); tests build several on the fake link, each on its own temp home.
-import { mkdirSync } from "node:fs";
+import { READ_RULES_NOTICE } from "../mount/invalidators";
+import type { Unsubscribe } from "../contracts/common";
+import type { Level } from "@waifucave/moss-protocol";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Os } from "@waifucave/moss-protocol";
 import type { AnswerDevices, AnswerLedger, CallCardRenderer, CardRecord } from "../contracts/approval-broker";
@@ -29,7 +32,7 @@ import type { PluginRegistry } from "../contracts/plugin-registry";
 import { CloudComputers, FileCloudStateStore, type CloudAnswer, type CloudCard } from "./cloud";
 import { CloudPoint, leaseAuthority, pluginProviders, providerIds } from "./cloud-point";
 import { HoldRouter, serveHolds } from "./holds";
-import { McpRouter, mirror, placementFields, serveMirror, type McpCaller, type McpFields, type McpInstaller, type McpServerPlacement } from "./mcp";
+import { McpRouter, mirror, placementFields, serveMirror, type McpCaller, type McpFields, type McpInstaller, type McpRouterOptions, type McpServerPlacement } from "./mcp";
 import { botServer, kindServed, RemoteMcpListings, servedKinds, serveMcpList, type KnownMcpPlugin, type McpListing, type McpScope } from "./mcp-listing";
 import { FileMcpTicks, mcpTicksPath, type McpTicks } from "./mcp-ticks";
 import type { BotMcpServer } from "../runtime-sdk/turn-loop/servers";
@@ -38,6 +41,11 @@ import { CoreComputerRegistry, type SelfStateStore } from "./registry";
 import { FileAnswerLedger, FileSelfStateStore, selfStatePath, usedCardsPath } from "./store";
 
 export interface ComputerNodeOptions {
+  /** Tests only: how long this computer waits before answering each tree call, read per call (`slowFileDelay`). */
+  treeAnswerDelay?: () => number;
+  /** The read rules the person wrote on this computer (`fence/person-reads.ts`): they protect its files through the tree
+   *  from every caller but the user and the core (a local bot, another computer's bot). */
+  personReads?: () => import("../fence/person-reads").PersonReadRules | undefined;
   clock: Pick<Clock, "now">;
   transport: LinkTransport;
   /** This computer: its name in the tree and its device id (the link's). */
@@ -53,6 +61,8 @@ export interface ComputerNodeOptions {
   answers?: { devices: AnswerDevices; ledger: AnswerLedger; render: CallCardRenderer };
   /** The bots this computer runs (lane D). */
   bots?: () => string[];
+  /** The holder's file-id key (`LocalHolderOptions.fileIdKey`), from the secret store. */
+  fileIdKey?: () => Promise<Uint8Array | undefined>;
   /** Which computer runs a bot, from lane D's registry (review S2). Left out, the computers' hellos say, and a bot
    *  two computers claim is refused. */
   botPlacement?: (bot: string) => string | undefined;
@@ -70,6 +80,8 @@ export interface ComputerNodeOptions {
   askUser?: AnswerAsker;
   /** This computer's reviewer for another computer's calls at `ask-risky` (R1; lane C's). */
   reviewer?: PeerReviewer;
+  /** The write roots a bot's shell has here at a level with no card (`levelShellRoots`): the holder lets another computer's file write through at accept edits only inside them. */
+  peerEditRoots?: (level: Level) => readonly string[];
   /** MCP across computers (lanes B and D's host): where each server runs, the fields the session's prompt gave its
    *  tools, this computer's host, a session's scratch folder, and how a mirrored server installs here. */
   mcp?: {
@@ -78,6 +90,8 @@ export interface ComputerNodeOptions {
     fields: (server: string, session: string, tool: string) => McpFields;
     call: McpCaller;
     scratch: (session: string) => string;
+    /** Where another computer's MCP results are saved here (`McpRouterOptions.peerFiles`). */
+    peerFiles?: McpRouterOptions["peerFiles"];
     /** How a mirrored server installs here. Left out, Mirror ticks the server on this computer (`mcp-ticks.ts`),
      *  when its plugin is here. */
     install?: McpInstaller;
@@ -101,7 +115,7 @@ export interface ComputerNodeOptions {
    *  change here once it is on disk, so it reaches the other computers now, or when they are back. */
   memoryChanged?: (bot: string, rel: string) => void;
   /** The terminal panel's shells here (R4): how a shell starts, and the card for a paste of several lines. */
-  terminals?: { launch?: ShellLauncher; confirmPaste?: (text: string, terminalId: string) => Promise<boolean> };
+  terminals?: { launch?: ShellLauncher; confirmPaste?: (text: string, terminalId: string, signal?: AbortSignal) => Promise<boolean> };
   /** This computer's lease (lane H): its fencing token goes on every act this computer asks of another, and every act
    *  asked of it is judged against it (`fencing.ts`). Required: `null` says, explicitly, that there is no group yet,
    *  and then nothing is carried or judged (logged once at start). */
@@ -155,6 +169,11 @@ export interface ComputerNode {
   mirror(server: string, config: unknown, computers: readonly string[], session?: string): ReturnType<typeof mirror>;
   /** Settles once the tree folder is made (at once without `treeRoot`). */
   treeRootReady(): Promise<void>;
+  /** The person's read rules changed HERE: every paired computer that runs the core is told (`tree.readRules`), so each drops what its
+   *  mounts of this computer kept (`mount/invalidators.ts`). Settles once the notices are sent (not acknowledged). */
+  readRulesChanged(): Promise<void>;
+  /** Called with the name of a computer whose read rules changed (it sent `tree.readRules`). */
+  onReadRules(fn: (computer: string) => void): Unsubscribe;
   /** Cloud computers (with `cloud` and a lease): kept in line with their folders while this computer holds the lease;
    *  `cloud.door()` is what lane H's pairing door calls with a VM's token. */
   cloud: CloudPoint | undefined;
@@ -185,6 +204,22 @@ export function makeFencedFolders(mossHome: string, fence: Pick<Fence, "fencedSe
     const folder = isFolder ? rest : rest.slice(0, -1);
     if (folder.length === 0) continue;
     mkdirSync(join(mossHome, ...folder), { recursive: true, mode: 0o700 });
+  }
+}
+
+declare const __MOSS_TEST_BUILD__: string | false | undefined;
+
+/** Tests only: the acceptance's slow-holder row ("the engine answers while the other computer answers a file request
+ *  slowly") names a file (`MOSS_TEST_TREE_SLOW_FILE`; a test build reads it, never a release build; a source engine is
+ *  given it as `treeAnswerDelay`) whose number, while it is there, is how many ms this computer waits before answering
+ *  each tree call. */
+export function slowFileDelay(file: string | undefined = process.env.MOSS_TEST_TREE_SLOW_FILE): number {
+  if (file === undefined || file === "") return 0;
+  try {
+    const ms = Number(readFileSync(file, "utf8").trim());
+    return Number.isFinite(ms) && ms > 0 ? Math.min(ms, 30_000) : 0;
+  } catch {
+    return 0;
   }
 }
 
@@ -308,11 +343,14 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     runsBot: (bot) => bots().includes(bot),
     os,
     level: () => registry.self().level,
+    ...(o.peerEditRoots ? { peerEditRoots: o.peerEditRoots } : {}),
     watches: new FolderWatches(),
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     ...(o.memoryChanged ? { memoryChanged: o.memoryChanged } : {}),
     ...(o.fence ? { fence: o.fence } : {}),
     ...(o.answers ? { answers: o.answers } : {}),
+    ...(o.fileIdKey ? { fileIdKey: o.fileIdKey } : {}),
+    ...(o.personReads ? { personReads: o.personReads } : {}),
   });
   const mayCall = (device: string) => {
     const d = o.devices.get(device);
@@ -327,6 +365,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
     ...(o.answers ? { answers: o.answers } : {}), ...(o.executor ? { tools: o.executor } : {}),
     ...(o.reviewer ? { reviewer: o.reviewer } : {}),
     ...(o.mcp ? { mcp: (call: Parameters<McpRouter["serveHere"]>[0]) => mcpRouter!.serveHere(call) } : {}),
+    ...(o.treeAnswerDelay !== undefined ? { answerDelay: o.treeAnswerDelay } : typeof __MOSS_TEST_BUILD__ === "string" ? { answerDelay: () => slowFileDelay() } : {}),
   });
   const offHolds = serveHolds({ transport: o.transport, registry, mayCall, ...(fence ? { fence } : {}) });
   const holds = new HoldRouter({ registry, transport: o.transport, ...(fence ? { fence } : {}) });
@@ -367,7 +406,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       // R1: asks the user up front for each holder whose level needs their answer, then sends the call once.
       return transferAsking({
         ...(fence ? { fence } : {}),
-        transport: o.transport, holder, receiveHere: xfer.receiveHere, as: call.as, ...(call.origin === undefined ? {} : { origin: call.origin }),
+        transport: o.transport, holder, receiveHere: xfer.receiveHere, as: call.as, ...(call.origin === undefined ? {} : { origin: call.origin }), ...(call.afterAnswer === undefined ? {} : { afterAnswer: call.afterAnswer }),
         source: where(source), destination: where(destination),
         params: {
           from, to, move, level: call.level ?? registry.self().level,
@@ -375,6 +414,8 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
           ...(call.answer ? { answer: call.answer } : {}),
         },
         ...(o.askUser ? { ask: o.askUser } : {}),
+        ...(call.here === undefined ? {} : { here: call.here }),
+        expectSource: xfer.expectSource,
       });
     },
   });
@@ -403,7 +444,7 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
         const l = remoteListing(server, tool);
         return l === undefined ? o.mcp!.fields(server, session, tool) : placementFields(remotePlacement(server), l.tools).fields;
       },
-      call: o.mcp.call, scratch: o.mcp.scratch,
+      call: o.mcp.call, scratch: o.mcp.scratch, ...(o.mcp.peerFiles ? { peerFiles: o.mcp.peerFiles } : {}),
       ...(o.askUser ? { ask: o.askUser } : {}),
     })
     : undefined;
@@ -476,6 +517,20 @@ export function startComputerNode(o: ComputerNodeOptions): ComputerNode {
       ...(session ? { session } : {}), ...(o.askUser ? { ask: o.askUser } : {}), ...(fence ? { fence } : {}),
     }),
     treeRootReady: () => rootReady,
+    readRulesChanged: async () => {
+      const self = registry.self().device;
+      const sent: Promise<unknown>[] = [];
+      for (const d of o.devices.list()) {
+        if (d.id === self || d.revokedAt !== undefined || !d.runsCore) continue;
+        sent.push(o.transport.connect(d.id).then((link) => link.notify(READ_RULES_NOTICE, { at: o.clock.now() }, { priority: "control" }), () => {}));
+      }
+      await Promise.all(sent);
+    },
+    onReadRules: (fn) => o.transport.onNotify(READ_RULES_NOTICE, (_params, from) => {
+      const d = o.devices.get(from);
+      if (d === undefined || d.revokedAt !== undefined || !d.runsCore || d.computer === undefined) return;
+      fn(d.computer);
+    }),
     close: () => {
       fence?.close();
       offMain();

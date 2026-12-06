@@ -140,6 +140,7 @@ export function Island(props: IslandProps): ReactElement {
   // an empty or half-drawn card is never shown, and the window is not sized for one.
   const gated = useSealedKit().holdsUntilWhole === true;
   const [whole, setWhole] = useState<Record<string, boolean>>({});
+  const clockStarted = useRef(new Set<string>());
   const [stripHovered, setStripHovered] = useState(false);
   const [waitingHovered, setWaitingHovered] = useState(false);
   const [openHovered, setOpenHovered] = useState(false);
@@ -200,18 +201,6 @@ export function Island(props: IslandProps): ReactElement {
     bump();
   }, [cards]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The one wake-up: the current card's self-compaction.
-  const deadline = queue.nextDeadline;
-  useEffect(() => {
-    if (deadline === null) return;
-    const handle = timers.setTimeout(() => {
-      queue.tick(nowS());
-      syncBirths();
-      bump();
-    }, Math.max(0, deadline * 1000 - timers.now()));
-    return () => timers.clearTimeout(handle);
-  }); // re-armed after every render, for whatever the queue now says
-
   // The pill stepped aside for the main window: a card (or question) waiting in the strip comes up at once, not after a fold.
   const signalSeen = useRef(props.bringBackSignal ?? 0);
   useEffect(() => {
@@ -262,8 +251,29 @@ export function Island(props: IslandProps): ReactElement {
   useEffect(() => {
     if (!gated || !current || !showCurrent) return;
     births.current.set(current.id, timers.now());
+    // Its untouched time starts when it is first shown, not when it arrived (a card held back for late frames must not fold unseen).
+    if (!clockStarted.current.has(current.id)) {
+      clockStarted.current.add(current.id);
+      queue.startClock(current.id, nowS());
+    }
     bump();
   }, [gated, showCurrent, current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The one wake-up: the current card's self-compaction. A card held back (its frames are not whole) has not begun its wait: nobody can see it yet (`startClock`, above). It is not held for ever
+  // either: one that has not been shown 60 s after it came to the top folds into the strip, still pending, so the strip's cards can come back up (`bringBack`).
+  const held = current !== undefined && !showCurrent;
+  const deadline = held ? (births.current.get(current.id) ?? timers.now()) / 1000 + IslandQueue.heldFoldAfter : queue.nextDeadline;
+  const heldId = held ? current.id : undefined;
+  useEffect(() => {
+    if (deadline === null) return;
+    const handle = timers.setTimeout(() => {
+      if (heldId !== undefined) queue.foldUnseen(heldId, nowS());
+      else queue.tick(nowS());
+      syncBirths();
+      bump();
+    }, Math.max(0, deadline * 1000 - timers.now()));
+    return () => timers.clearTimeout(handle);
+  }); // re-armed after every render, for whatever the queue now says
 
   // A return that has played out (or that the island opened over) is done; one that began after this render
   // is the next render's to judge.

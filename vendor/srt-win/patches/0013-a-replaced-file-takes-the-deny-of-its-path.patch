@@ -1,0 +1,175 @@
+From: MOSS Windows lane <moss@example.com>
+Date: Fri, 4 Dec 2026 00:00:00 +0000
+Subject: [PATCH] A held file replaced at its path takes the deny of its path
+
+---
+
+Upstream: anthropics/sandbox-runtime, tag v0.0.81 (c40cf14), after 0001-0012.
+Reason: `working_aces` keeps ONE file id per (path, kind), taken at the path's first stamp, and the row lives while any
+hold on the path does. A program that saves a file by write-then-rename (MOSS's secrets file at every sign-in, token
+refresh or pairing) puts another object at the path. While another account's hold on it still stood (or the account's
+own release was refused, as a deny release is while the holder has a grant recorded for it), every later `acl stamp`
+naming the path refused with "file_id changed since prior deny", so no sandboxed command could start until those holds
+were gone.
+Change (state_db.rs): in `ensure_ace`, after the hardlink refusal, a changed file id for a DENY kind (`deny`,
+`deny_fdc`, `deny_delete`) no longer refuses: the working row takes the new object's id (the UPSERT already writes it)
+and the new object is converged for the caller and for every other installed account (`known_sandbox_sids`, the machine
+store's; never a SID read from a row alone) that holds the path, or for every installed account while a hold with no
+account row lives (patch 0009 counts such a deny for each). So the new object carries exactly the denies the old one
+did. The old object keeps its ACE, as a release that meets a substituted path leaves it. A GRANT whose id changed, or
+any kind on a path that also carries a grant hold, is refused as before: an allow never moves onto a substituted object.
+Adds a unit test of who is stamped on the new object (another installed holding account yes, an unknown one never, a
+path with a grant refused).
+
+diff --git a/src/state_db.rs b/src/state_db.rs
+index 023b7a2..ac9c786 100644
+--- a/src/state_db.rs
++++ b/src/state_db.rs
+@@ -1309,14 +1309,46 @@ impl Locked {
+             .query_row(params![canon, want.kind()], |r| r.get(0))
+             .optional()
+             .context("SELECT working_aces")?;
++        // MOSS patch 0013: a held file REPLACED at its path (a write-then-rename save) is
++        // another object. A deny is fail-closed whichever object is there: the record takes
++        // the new object's id (the working-row UPSERT below writes it) and the new object
++        // gets the deny of every installed account that holds the path, the ACE the old one
++        // had (its ACE stays on the old object, as a release would leave it). A grant, or
++        // a path that also carries one, is refused as before: an allow never moves onto a
++        // substituted object.
++        let mut replaced_for: Vec<String> = Vec::new();
++        let mut replaced = false;
+         if let Some(fid) = &prior
+             && FileId::from_bytes(fid)? != cur_id
+         {
+-            bail!(
+-                "'{canon}': file_id changed since prior {} — path \
+-                 was substituted (refusing)",
+-                want.kind()
+-            );
++            let known = if matches!(want, SbAce::Grant(_)) {
++                None
++            } else {
++                Some(crate::install::known_sandbox_sids()?)
++            };
++            match known
++                .map(|k| replaced_object_accounts(&self.conn, canon, sandbox_sid, &k))
++                .transpose()?
++                .flatten()
++            {
++                Some(others) => {
++                    eprintln!(
++                        "srt-win: {} '{canon}': the object at the path was replaced since \
++                         the prior {}; the record names the new one and its {} other \
++                         holding account(s) are stamped on it too",
++                        want.kind(),
++                        want.kind(),
++                        others.len()
++                    );
++                    replaced_for = others;
++                    replaced = true;
++                }
++                None => bail!(
++                    "'{canon}': file_id changed since prior {} — path \
++                     was substituted (refusing)",
++                    want.kind()
++                ),
++            }
+         }
+         // Holder row first (`want_mask` is THIS holder's request,
+         // independent of what other holders want — `effective_ace`
+@@ -1395,10 +1427,14 @@ impl Locked {
+             ])
+             .context("UPSERT working_aces")?;
+         recompose_at(&self.conn, canon, sandbox_sid)?;
++        // MOSS patch 0013: the replaced object carries every holding account's own ACEs too.
++        for sid in &replaced_for {
++            recompose_at(&self.conn, canon, sid)?;
++        }
+         Ok(AceWitness {
+             canon: canon.to_string(),
+             ace: eff,
+-            already: prior.is_some(),
++            already: prior.is_some() && !replaced,
+             holder_added,
+             _sealed: (),
+         })
+@@ -1623,6 +1659,48 @@ fn converge_rows(
+     Ok(rows)
+ }
+ 
++/// MOSS patch 0013: the accounts other than `caller` whose deny must be put on the object that
++/// replaced `canon`, or `None` when the path carries a grant hold (of any account, recorded or
++/// not): then the replaced object is refused as before. An account is one of `known` (the machine
++/// store's installed accounts; the session database is user-writable and a row never chooses
++/// whose ACE is written) that has a row on the path; while a hold with no account row lives,
++/// every known account, as [`converge_rows`] counts such a deny for each of them.
++fn replaced_object_accounts(
++    conn: &Connection,
++    canon: &str,
++    caller: &str,
++    known: &[String],
++) -> Result<Option<Vec<String>>> {
++    let grants: i64 = conn
++        .prepare_cached("SELECT COUNT(*) FROM ace_holders WHERE canonical_path = ?1 AND kind = 'grant'")?
++        .query_row(params![canon], |r| r.get(0))
++        .context("SELECT grant holds (replaced object)")?;
++    if grants > 0 {
++        return Ok(None);
++    }
++    let recorded: Vec<String> = query_vec(
++        conn,
++        "SELECT DISTINCT sid FROM ace_hold_sids WHERE canonical_path = ?1",
++        params![canon],
++        |r| r.get(0),
++    )?;
++    let unrecorded: i64 = conn
++        .prepare_cached(
++            "SELECT COUNT(*) FROM ace_holders h WHERE h.canonical_path = ?1 \
++             AND NOT EXISTS (SELECT 1 FROM ace_hold_sids s WHERE s.canonical_path = h.canonical_path \
++                             AND s.kind = h.kind AND s.pid = h.pid)",
++        )?
++        .query_row(params![canon], |r| r.get(0))
++        .context("SELECT unrecorded holds (replaced object)")?;
++    Ok(Some(
++        known
++            .iter()
++            .filter(|s| s.as_str() != caller && (unrecorded > 0 || recorded.contains(s)))
++            .cloned()
++            .collect(),
++    ))
++}
++
+ /// The ACEs of `canon` that stand for `sid`: per kind the MAX mask over the account's rows, plus
+ /// (`with_unrecorded`) the holds with no account row. Kept-grant, profile and satisfied-deny
+ /// holds are not ACEs and are left out.
+@@ -3405,4 +3483,30 @@ mod tests {
+             assert_eq!(counts(c), (1, 1, 1));
+         });
+     }
++    /// MOSS patch 0013: a path replaced while two accounts hold its deny: the other installed
++    /// account's deny goes on the new object; an account the store does not know never does;
++    /// a path that also carries a grant is refused as before.
++    #[test]
++    fn holds_a_replaced_object_takes_the_deny_of_every_holding_account_but_never_a_grant() {
++        with_mem_db(|db| {
++            let me = db.holder_pid.0 as i64;
++            let c = &db.conn;
++            seed_acct(c, me, PATH_P, ACC_A);
++            seed_acct(c, me, PATH_P, ACC_B);
++            seed_acct(c, me, PATH_P, ACC_C);
++            let known = vec![ACC_A.to_string(), ACC_B.to_string()];
++            assert_eq!(
++                replaced_object_accounts(c, PATH_P, ACC_A, &known).unwrap(),
++                Some(vec![ACC_B.to_string()])
++            );
++            // Nobody else holds PATH_Q: the new object takes the caller's deny alone.
++            seed_acct(c, me, PATH_Q, ACC_A);
++            assert_eq!(
++                replaced_object_accounts(c, PATH_Q, ACC_A, &known).unwrap(),
++                Some(vec![])
++            );
++            seed(c, 960, PATH_P, "grant", "readOnly");
++            assert_eq!(replaced_object_accounts(c, PATH_P, ACC_A, &known).unwrap(), None);
++        });
++    }
+ }

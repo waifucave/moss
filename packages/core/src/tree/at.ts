@@ -92,12 +92,13 @@ export interface AtOps {
 function fail(c: Libc, what: string, label: string): never {
   const n = c.errno();
   if (n === E.ENOENT) throw new ContractError("not_found", `${label} doesn't exist`);
-  if (n === E.EEXIST) throw new ContractError("conflict", `${label} already exists`);
-  if (n === E.ENOTEMPTY) throw new ContractError("invalid", `${label} isn't empty`);
-  if (n === E.EISDIR) throw new ContractError("invalid", `${label} is a folder`);
+  // The errno in the detail for a mount, which answers the kernel with it (`mountErrnoOf`).
+  if (n === E.EEXIST) throw new ContractError("conflict", `${label} already exists`, { errno: "EEXIST" });
+  if (n === E.ENOTEMPTY) throw new ContractError("invalid", `${label} isn't empty`, { errno: "ENOTEMPTY" });
+  if (n === E.EISDIR) throw new ContractError("invalid", `${label} is a folder`, { errno: "EISDIR" });
   if (n === E.ELOOP || n === E.ENOTDIR || n === E.EMLINK) throw new ContractError("refused", `a folder on the way to ${label} is a link, or changed while it was being changed`);
   if (n === E.EACCES || n === E.EPERM) throw new ContractError("refused", `${label}: permission denied`);
-  if (n === E.EXDEV) throw new ContractError("invalid", `${label} is on another disk`);
+  if (n === E.EXDEV) throw new ContractError("invalid", `${label} is on another disk`, { errno: "EXDEV" });
   throw new ContractError("failed", `${label}: ${what} failed (errno ${n})`);
 }
 
