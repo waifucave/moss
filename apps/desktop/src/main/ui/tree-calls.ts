@@ -689,7 +689,7 @@ async function accountSignIn(r: TreeRoute, part: string): Promise<{ opened: true
   } catch { /* not an address */ }
   if (page === undefined) {
     r.log(`tree: ${part}: account.signIn: the engine's page isn't an https address, not opened`);
-    throw r.refuse("the engine gave a sign-in page MOSS won't open, because it isn't a secure web address");
+    throw r.refuse("The engine gave a sign-in page MOSS won't open, because it isn't a secure web address.");
   }
   r.openLink(page);
   return { opened: true };

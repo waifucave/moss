@@ -300,7 +300,7 @@ describe("Settings", () => {
     // A page that is not https is refused in a plain sentence and nothing is opened.
     e.setSignIn({ url: "http://accounts.example.test/start" });
     await act(async () => { fireEvent.click(card.querySelector("[data-account-sign-in=google]")!); });
-    await until(() => callsOf(e, "account.signIn").length === 2 && !(card.querySelector("[data-account-note]")?.textContent ?? "").startsWith("accounts"));
+    await until(() => (card.querySelector("[data-account-note]")?.textContent ?? "").includes("secure"));
     expect(card.querySelector("[data-account-note]")?.textContent).toContain("isn't a secure web address");
     expect(card.querySelector("[data-account-waiting]")).toBeNull();
     expect(opened).toEqual([]);
