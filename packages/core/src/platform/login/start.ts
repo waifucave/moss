@@ -19,7 +19,10 @@ export async function startDaemonThroughOs(spec: LoginSpec, run: Runner): Promis
     if ((await run(["launchctl", "kickstart", `${domain}/${loginLabel(spec.profile)}`])).ok) return "started";
     const plist = launchdPlistToLoad(spec);
     if (plist === null) return "not-installed";
-    return (await run(["launchctl", "bootstrap", domain, plist])).ok ? "started" : "failed";
+    if ((await run(["launchctl", "bootstrap", domain, plist])).ok) return "started";
+    // A bootstrap that fails while the job is being loaded by someone else (the login's own load, an install registering
+    // the item again) leaves it loaded a moment later: ask once more before giving up, so the FIRST ask works.
+    return (await run(["launchctl", "kickstart", `${domain}/${loginLabel(spec.profile)}`])).ok ? "started" : "failed";
   }
   if (spec.os === "linux") {
     if ((await run(["systemctl", "--user", "start", systemdUnitName(spec.profile)])).ok) return "started";

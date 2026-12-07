@@ -23,6 +23,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { MOSS_ERR, MOSS_PROTOCOL_VERSION, ReleaseRefusal, SurfaceRefusal, type MossHelloParams, type MossHelloResult } from "@waifucave/moss-protocol";
 import { dial as dialSocket, RpcCallError, type DaemonClient, type RequestHandler } from "./client";
+import { START_COMMAND_TIMEOUT_MS, startOutcome } from "@waifucave/moss-app-release/engine-launch";
 
 export type ConnectionState =
   | { kind: "connecting" }
@@ -39,7 +40,7 @@ export type ConnectionState =
   | { kind: "stopped" };
 
 export interface EngineLauncher {
-  start(): Promise<{ ok: boolean; code: number | null }>;
+  start(): Promise<{ ok: boolean; code: number | null; out?: string }>;
 }
 
 export interface ConnectionOptions {
@@ -244,7 +245,7 @@ export class EngineConnection {
     if (this.opts.launcher === undefined || this.stopped) return;
     this.kicks++;
     const r = await this.opts.launcher.start();
-    this.log(`connection: started the engine through the OS (${why}): ${r.ok ? "ok" : `failed, ${r.code}`}`);
+    this.log(`connection: started the engine through the OS (${why}): ${startOutcome({ ok: r.ok, code: r.code, out: r.out ?? "" })}`);
   }
 
   /** Connects, starting the engine when none answers; resolves once connected or handed to the redial loop. */
@@ -322,9 +323,9 @@ export function osLauncher(binary: string, home: string, profile: "dist" | "dev"
     start: () => new Promise((resolve) => {
       const env: NodeJS.ProcessEnv = { ...process.env, MOSS_HOME: home, MOSS_PROFILE: profile };
       delete env.ELECTRON_RUN_AS_NODE;
-      execFile(binary, ["autostart", "start"], { env, timeout: 15_000, windowsHide: true }, (err) => {
+      execFile(binary, ["autostart", "start"], { env, timeout: START_COMMAND_TIMEOUT_MS, windowsHide: true, encoding: "utf8" }, (err, stdout, stderr) => {
         const code = err === null ? 0 : typeof (err as { code?: unknown }).code === "number" ? (err as unknown as { code: number }).code : null;
-        resolve({ ok: err === null, code });
+        resolve({ ok: err === null, code, out: `${stdout ?? ""}${stderr ?? ""}`.trim().slice(0, 2000) });
       });
     }),
   };

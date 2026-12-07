@@ -33,7 +33,7 @@ const IPC_CALLS = "(?:[A-Za-z][A-Za-z0-9._:-]{0,47} \\d{1,9}(?:, [A-Za-z][A-Za-z
 const IPC_PAIRS = "(?:[\\w:.-]{1,60} \\d{1,9}(?:, [\\w:.-]{1,60} \\d{1,9}){0,7})?";
 /** A card's id, which the file never keeps. */
 const CARD = "\\S{1,100}";
-const OKFAIL = "(?:ok|failed, \\S{1,8})";
+const OKFAIL = "(?:ok|failed, \\S{1,8}(?:, (?:the OS refused|no answer in time|no login unit|other))?)";
 
 const kp = (source: string): RegExp => new RegExp(`^(?:${source})$`);
 
@@ -130,7 +130,7 @@ export const REDUCE: [RegExp, string | ((m: RegExpExecArray) => string)][] = [
   [/^pair: the daemon refused the hello \(behind, needs ([\w.+-]{1,40})\)$/, "pair: the daemon refused the hello (behind, needs $1)"],
   [/^pair: the daemon refused the hello\b.*/, "pair: the daemon refused the hello"],
   [/^pair: not starting the daemon \(.*\): the app is quitting$/, "pair: not starting the daemon: the app is quitting"],
-  [/^pair: started the daemon through the OS \(.*\): (ok|failed, \S{1,8})$/, "pair: started the daemon through the OS: $1"],
+  [/^pair: started the daemon through the OS \(.*\): (ok|failed, \S{1,8}(?:, (?:the OS refused|no answer in time|no login unit|other))?)$/, "pair: started the daemon through the OS: $1"],
   [/^pair: (main\.handOver failed|pair\.exiting\{update\} refused or not answered|pair\.exiting was not answered|pair\.quit failed|reloading the registry failed|the window's mount failed|[\w. -]{1,40} failed): .*/, "pair: $1"],
   [/^updater: the daemon was still answering after \d{1,9} ms\b.*/, "updater: the daemon was still answering; installing anyway"],
   [/^release: (?:this app's record|this copy of MOSS Code) was not (?:recorded|written)\b.*/, "release: this copy of MOSS Code was not recorded"],

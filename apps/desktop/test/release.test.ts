@@ -8,7 +8,7 @@ import { join } from "node:path";
 import type { MossHelloParams } from "@waifucave/moss-protocol";
 import { daemonEndpoint } from "../src/main/protocol/client";
 import { Pair } from "../src/main/pair/pair";
-import { adoptHomeEngine, parseAutostartStatus, startEngineThroughOs, type DaemonLauncher } from "../src/main/pair/login";
+import { adoptHomeEngine, parseAutostartStatus, startEngineThroughOs, startOutcome, type DaemonLauncher } from "../src/main/pair/login";
 import { appHello, readAppToken } from "../src/main/pair/start";
 import { checkAndDownload, isOfflineError } from "../src/main/updater";
 import { appRelease, behindFrom, createRelease, testUpdateOutcome, BringWatch, SWITCH_GIVE_UP_MS, SWITCH_START_MS, bundlePathOf, ReleaseCatchUp, recordPath, writeOwnRecord, type ReleaseNotice, type UpdateOutcome } from "../src/main/release";
@@ -291,6 +291,19 @@ describe("through a switch: the notice stays, the new engine is started if nothi
       // The one it would not do is turn a disabled item on.
       if (name === "disabled") expect(sw.calls).toEqual(["status", "start"]);
     }
+  });
+  test("a failed start is logged with one fixed phrase for what the command said, never its text", async () => {
+    const logged: string[] = [];
+    const l: DaemonLauncher = {
+      status: async () => ({ registered: true }),
+      enable: async () => ({ ok: true, code: 0, out: "" }),
+      start: async () => ({ ok: false, code: 1, out: "moss-core did not answer in time" }),
+    };
+    expect(await startEngineThroughOs("dist", l, (line) => logged.push(line))).toBe(false);
+    expect(logged).toEqual(["release: asked the OS to start the new engine (failed, 1, no answer in time)"]);
+    expect(startOutcome({ ok: false, code: 1, out: "the OS refused to start moss-core" })).toBe("failed, 1, the OS refused");
+    expect(startOutcome({ ok: false, code: 1, out: "/Users/x/secret path" })).toBe("failed, 1, other");
+    expect(startOutcome({ ok: true, code: 0, out: "" })).toBe("ok");
   });
   test("an engine nothing supervises: with no login item the app registers it, then asks the OS to start it; with one, it only starts; the dev profile registers nothing", async () => {
     const mk = (registered: boolean | undefined) => {

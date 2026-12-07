@@ -27,6 +27,24 @@ export interface LoginResult {
   out: string;
 }
 
+/** How long the app waits for `autostart start`: the command itself waits up to 30 s for the engine to answer once the OS
+ *  has taken the start (a cold start right after a login, or under an install, is slow). */
+export const START_COMMAND_TIMEOUT_MS = 40_000;
+
+/** What the file log says about a failed start, as one of a few FIXED phrases picked from what `autostart start` printed (never
+ *  its text, which could carry a path): the next sighting tells a refusal from a slow engine. */
+export function startFailureWord(out: string): "the OS refused" | "no answer in time" | "no login unit" | "other" {
+  if (out.includes("the OS refused to start")) return "the OS refused";
+  if (out.includes("did not answer in time")) return "no answer in time";
+  if (out.includes("has no login unit")) return "no login unit";
+  return "other";
+}
+
+/** `ok`, or `failed, <exit code>, <fixed phrase>`: the tail of the pair's and the release's "asked the OS" lines. */
+export function startOutcome(r: LoginResult): string {
+  return r.ok ? "ok" : `failed, ${r.code}, ${startFailureWord(r.out)}`;
+}
+
 export interface DaemonLauncher {
   /** Is the login item registered? `undefined` when the binary can't say. */
   status(): Promise<{ registered: boolean; running?: boolean } | undefined>;
@@ -43,11 +61,11 @@ export interface LauncherConfig {
   env?: Record<string, string>;
 }
 
-function run(cfg: LauncherConfig, args: string[]): Promise<LoginResult> {
+function run(cfg: LauncherConfig, args: string[], timeoutMs?: number): Promise<LoginResult> {
   return new Promise((resolve) => {
     const env: NodeJS.ProcessEnv = { ...process.env, ...cfg.env, MOSS_HOME: cfg.home, MOSS_PROFILE: cfg.profile };
     delete env.ELECTRON_RUN_AS_NODE;
-    execFile(cfg.binary, args, { env, timeout: cfg.timeoutMs ?? 15_000, windowsHide: true, encoding: "utf8" }, (err, stdout, stderr) => {
+    execFile(cfg.binary, args, { env, timeout: cfg.timeoutMs ?? timeoutMs ?? 15_000, windowsHide: true, encoding: "utf8" }, (err, stdout, stderr) => {
       const code = err === null ? 0 : typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === "number" ? ((err as unknown as { code: number }).code) : null;
       resolve({ ok: err === null, code, out: `${stdout ?? ""}${stderr ?? ""}`.trim().slice(0, 2000) });
     });
@@ -76,7 +94,7 @@ export function cliLauncher(cfg: LauncherConfig): DaemonLauncher {
       return r.ok ? parseAutostartStatus(r.out) : undefined;
     },
     enable: () => run(cfg, ["autostart", "enable"]),
-    start: () => run(cfg, ["autostart", "start"]),
+    start: () => run(cfg, ["autostart", "start"], START_COMMAND_TIMEOUT_MS),
   };
 }
 
@@ -194,7 +212,7 @@ export async function startEngineThroughOs(profile: "dist" | "dev", l: DaemonLau
       log(`release: the engine has no login item; registered it so the new engine starts under supervise (${r.ok ? "ok" : `failed, ${r.code}`})`);
     }
     const r = await l.start();
-    log(`release: asked the OS to start the new engine (${r.ok ? "ok" : `failed, ${r.code}`})`);
+    log(`release: asked the OS to start the new engine (${startOutcome(r)})`);
     return r.ok;
   } catch (err) {
     log(`release: starting the new engine failed: ${err instanceof Error ? err.message : String(err)}`);
