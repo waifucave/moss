@@ -232,8 +232,8 @@
     },
     {
       "name": "data.delete",
-      "lets": "On the user's own press in its frame, ask to delete the user's account or to erase everything MOSS keeps on this computer; each is a sealed card the user answers, which the part cannot answer",
-      "ok": "asks to delete your account or erase everything MOSS keeps here when you press its controls (MOSS's own card asks you first)",
+      "lets": "On the user's own press in its frame, ask to delete the user's account or to erase everything MOSS keeps on this computer (each is a sealed card the user answers, which the part cannot answer), start a sign-in to the user's account (Discord or Google, in the browser), or sign out of it",
+      "ok": "asks to delete your account or erase everything MOSS keeps here (MOSS's own card asks you first), starts signing in to your account, or signs you out, when you press its controls",
       "warns": true
     },
     {

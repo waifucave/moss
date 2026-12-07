@@ -13,6 +13,15 @@ import {
 } from "../src/index";
 
 describe("capabilities", () => {
+  test("data.delete's words say it also starts a sign-in and signs out (the settings part's account calls hold it)", () => {
+    const c = CAPABILITIES.find((x) => x.name === "data.delete")!;
+    expect(c.lets).toMatch(/sign-in/);
+    expect(c.lets).toMatch(/sign out/);
+    expect(c.ok).toMatch(/signing in/);
+    expect(c.ok).toMatch(/signs you out/);
+    expect(c.warns).toBe(true);
+  });
+
   test("the catalog holds §5.4's sixteen, devices.read for the Devices tab (review S16), terminal for the terminal panel, plugins.install and plugins.watch for the index browser and project.write for the fence", () => {
     // The lists come from the catalog itself (the controller's ruling: no hand-kept copy to fall out of step); what is checked
     // here is their shape: each name once, the families last, every warning a plain OK line.
