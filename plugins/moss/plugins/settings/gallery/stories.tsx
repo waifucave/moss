@@ -2,7 +2,6 @@
 import { useState } from "react";
 import { LanguageChooser } from "../client/LanguageChooser";
 import { SettingsModal } from "../client/SettingsModal";
-import type { AccountControls } from "../client/account";
 import type { SettingsPairing, SettingsSection } from "../client/types";
 import { LANGUAGES, LOG_LINES, VALUES } from "./fixtures";
 import type { Story } from "./story";
@@ -10,7 +9,7 @@ import type { Story } from "./story";
 const noop = () => undefined;
 
 /** Settings over the gallery's fixtures. A host that draws the cards Settings raises passes their doors. */
-export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing, account }: { start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing; account?: AccountControls }) {
+export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = noop, logs, extra, pairing }: { start: SettingsSection | string; onRequestLevel?: () => void; onRemoveDevice?: () => void; logs?: boolean; extra?: boolean; pairing?: SettingsPairing }) {
   const [section, setSection] = useState<SettingsSection | string>(start);
   const [showLogs, setShowLogs] = useState(logs === true);
   return (
@@ -34,7 +33,6 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
       onPairJoin={noop}
       onPairCancel={noop}
       {...(pairing ? { pairing } : {})}
-      {...(account ? { account } : {})}
       {...(extra ? { extraSections: [{ id: "moss-usage#settings", title: "Usage", render: () => <p className="cl-settings__note">The usage plugin draws this page: today's spend by model and by bot.</p> }] } : {})}
       {...(showLogs ? { logs: { name: "Story mode", lines: LOG_LINES, onBack: () => setShowLogs(false) } } : {})}
     />
@@ -42,7 +40,6 @@ export function SettingsDemo({ start, onRequestLevel = noop, onRemoveDevice = no
 }
 
 export const settingsStories: Story[] = [
-  { id: "settings/account-signed-out", title: "Settings: Account, signed out", notes: "No account yet: the sentence and the two sign-in buttons, Discord and Google (no email). A press asks the engine once; the line then says to finish in the browser.", width: 1060, height: 820, render: () => <SettingsDemo start="account" account={{ signedIn: false, waiting: false, busy: false, onSignIn: noop, onSignOut: noop }} /> },
   { id: "settings/appearance", title: "Settings: Appearance", notes: "Light or dark, the theme (themes are plugins), text size, and the language, which opens the chooser.", width: 1060, height: 820, render: () => <SettingsDemo start="appearance" /> },
   { id: "settings/plugins", title: "Settings: Plugins", notes: "Each plugin with its state, the OKs it runs with, its logs and its switch (spec §5.8).", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" /> },
   { id: "settings/plugin-logs", title: "Settings: a plugin's logs", notes: "A plugin's log in place of the list, with Back (spec §5.8). Story mode stopped after an error.", width: 1060, height: 820, render: () => <SettingsDemo start="plugins" logs /> },
