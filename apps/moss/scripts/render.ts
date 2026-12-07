@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { startFakeEngine } from "../test/fake-engine/engine";
 import { pagePng } from "../test/picture";
+import { ACCOUNT_SIGNED_OUT_FILE } from "../src/main/render-marker";
 
 // The long conversation's words (the long-scrolled scene): a person and a bot planning a week's meals.
 const ASKS = ["What's in the fridge that should go first?", "Can you make Tuesday vegetarian?", "Add a quick lunch for Wednesday.", "How much is that for the week?", "Swap the fish for something cheaper.", "Put it all in a shopping list."];
@@ -42,7 +43,7 @@ if (built.status !== 0) {
 }
 const home = mkdtempSync(join(tmpdir(), "mr-"));
 let pid: number | undefined;
-const engine = await startFakeEngine({ home, noCards: (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-"), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: { bot: "maple", messages: 60, text: longText },
+const engine = await startFakeEngine({ home, signedOutWhileFile: join(resolve(out), ACCOUNT_SIGNED_OUT_FILE), noCards: (process.env.MOSS_RENDER_SCENES ?? "").startsWith("question-"), picturePng: await pagePng(), frameMs: 400, peerPid: () => pid, longTalk: { bot: "maple", messages: 60, text: longText },
   // Two more bots at work, so the status line shows other phrases: reading a file and reading a site.
   running: {
     juniper: { name: "mcp__moss__Browser", argsJson: "{}" },

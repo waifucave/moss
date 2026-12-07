@@ -3,10 +3,11 @@
 // test's engine, write what it drew, quit) and the renders for the owner (scene by scene, light and dark, two sizes,
 // PNGs). Both are headless: the window is offscreen and never shown, nothing takes the focus, nothing sounds.
 import { app, nativeTheme, type BrowserWindow } from "electron";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { EngineConnection } from "./connection";
 import type { MossEngine } from "./engine";
+import { ACCOUNT_SIGNED_OUT_FILE } from "./render-marker";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -88,6 +89,8 @@ export interface Scene {
   go: Record<string, unknown>;
   /** Page script run once the scene has loaded (a press on Edit, a folder opened), then a beat for it to draw. */
   run?: string;
+  /** The engine answers `account.status` signed out for this scene (the fake engine reads the marker file in the render folder). */
+  account?: "signed-out";
   /** A refusal line under this card, as main sends one when a press is refused. */
   said?: { card: string; words: string };
 }
@@ -123,6 +126,7 @@ export const SCENES: readonly Scene[] = [
   { name: "ma2-panel", go: { bot: "juniper", panel: true } },
   { name: "ma2-plugins", go: { page: "plugins", strip: false } },
   { name: "ma2-settings-account", go: { page: "settings", strip: false } },
+  { name: "ma2-settings-account-signed-out", go: { page: "settings", strip: false }, account: "signed-out" },
   { name: "ma2-settings-bot", go: { page: "settings", bot: "juniper", strip: false } },
   // What was built since: a long conversation scrolled up, a routine being edited, a bot's memory, the + flow, a refusal.
   // A running turn's one line: thinking, the browser, a file's name, a site's host.
@@ -181,7 +185,8 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   const measured: Record<string, unknown>[] = [];
   // A scene that opened a form or said a refusal leaves the window as it was found for the next one.
   const reset = async (scene: Scene): Promise<void> => {
-    if (scene.run === undefined && scene.said === undefined) return;
+    if (scene.account !== undefined) rmSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), { force: true });
+    if (scene.run === undefined && scene.said === undefined && scene.account === undefined) return;
     win.webContents.reload();
     await sleep(500);
     await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
@@ -197,6 +202,13 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
         // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`).
         const only = process.env.MOSS_RENDER_SCENES;
         for (const scene of SCENES.filter((x) => only === undefined || only === "" || x.name.startsWith(only))) {
+          if (scene.account !== undefined) {
+            // The engine answers signed out from the next read: the window reads it afresh.
+            writeFileSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), "signed-out");
+            win.webContents.reload();
+            await sleep(500);
+            await until(async () => (await win.webContents.executeJavaScript(`document.querySelectorAll("[data-bot-row]").length`).catch(() => 0) as number) > 0, 15_000);
+          }
           await win.webContents.executeJavaScript(`window.__mossTest && window.__mossTest.go(${JSON.stringify({ ...scene.go, calm: true })})`).catch(() => undefined);
           // Let the conversation load, the sealed card frames draw and the faces settle.
           await sleep(process.env.MOSS_RENDER_MEASURE === "1" ? 1_000 : 1_600);
