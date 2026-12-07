@@ -204,7 +204,8 @@ async function runUnit(unit: string, out: string): Promise<number> {
   child.stderr!.on("data", (b: Buffer) => { progress.write(b); process.stderr.write(b); });
   const relay = (sig: NodeJS.Signals) => child.kill(sig);
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => relay(sig));
-  const exit = await new Promise<number>((done) => child.on("exit", (c, s) => done(c ?? (s === null ? 1 : 128))));
+  // `close`, not `exit`: it comes after the child's stdout and stderr are drained, so the table and the progress are whole when their files end (on Windows `exit` came first and the last rows of a long table were lost).
+  const exit = await new Promise<number>((done) => child.on("close", (c, s) => done(c ?? (s === null ? 1 : 128))));
   await Promise.all([new Promise((r) => table.end(r)), new Promise((r) => progress.end(r))]);
   writeFileSync(join(out, "exit.txt"), `${exit}\n`);
   return exit;
