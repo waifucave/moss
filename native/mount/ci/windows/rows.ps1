@@ -165,6 +165,8 @@ function Callers($p, [int]$gen, $list) {
   # Written to the host, not the output: the answer's time is this function's one return value.
   if ($ms -gt 10000) { Write-Host "[wm] callers.slow={`"point`":$(ConvertTo-Json $p.point),`"generation`":$gen,`"ms`":$ms}" }
   if ($ms -lt 0) { $k = "callers $gen at $($p.point): the helper answered within a minute"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k" }
+  # What the helper was sent and what it said, so a set it refused (a lease with no logon) is told apart from one it was slow with.
+  if ($ms -lt 0) { Write-Host ("[wm] callers.failed=" + (ConvertTo-Json -Compress -Depth 6 @{ generation = $gen; sent = @($list); emptyLogons = @($list | Where-Object { "$($_.sid)" -match '/$' }).Count; helperLog = @(Log $p 15) })) }
   return $ms
 }
 
@@ -210,10 +212,17 @@ while (-not (Test-Path '$dir\go2')) { Start-Sleep -Milliseconds 50 }
 "@
 }
 function Wait-Logon($j) {
+  # The file exists before its text is written: a read of it is taken only once it holds the SID.
   $sw = [Diagnostics.Stopwatch]::StartNew()
   # Up to 90 s, as Start-SrtPool: a pool process on a busy runner has taken past 30 s to write its logon.
-  while (-not (Test-Path "$($j.dir)\logon.txt") -and $sw.ElapsedMilliseconds -lt 90000) { if ($j.p -and $j.p.HasExited) { break }; Start-Sleep -Milliseconds 100 }
-  $j.logon = ((Get-Content "$($j.dir)\logon.txt" -ErrorAction SilentlyContinue) -join '').Trim()
+  $logon = ''
+  while ($sw.ElapsedMilliseconds -lt 90000) {
+    if (Test-Path "$($j.dir)\logon.txt") { $logon = ((Get-Content "$($j.dir)\logon.txt" -ErrorAction SilentlyContinue) -join '').Trim(); if ($logon) { break } }
+    if ($j.p -and $j.p.HasExited) { break }
+    Start-Sleep -Milliseconds 100
+  }
+  if (-not $logon) { $logon = ((Get-Content "$($j.dir)\logon.txt" -ErrorAction SilentlyContinue) -join '').Trim() }
+  $j.logon = $logon
   return $j
 }
 function New-PoolDir([string]$name, [string]$sid) {

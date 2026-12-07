@@ -559,6 +559,9 @@ fn run() -> Result<i32, String> {
                     let l3 = l2.clone();
                     std::thread::spawn(move || {
                         let _ = l3.call_control("mount.callersApplied", obj(vec![("generation", n(generation as f64))]));
+                        // The change is in force and acknowledged first; the buffers of what it dropped are let go after, and
+                        // nothing here waits for a read-ahead call: each is thrown away when it comes.
+                        fs::drop_unleased_data();
                     });
                 }
                 Err(e) => eprintln!("moss-mount: the leases weren't applied: {e}"),

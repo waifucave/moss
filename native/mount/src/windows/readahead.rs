@@ -291,7 +291,10 @@ impl ReadAhead {
         let mut g = self.inner.lock().unwrap();
         let sequential = !g.closed && g.expect == Some(off);
         if sequential {
-            self.refill(&mut g, fetch, off);
+            // Nothing is asked ahead for a handle whose lease is gone.
+            if alive() {
+                self.refill(&mut g, fetch, off);
+            }
         } else {
             self.clear(&mut g);
         }
@@ -361,7 +364,7 @@ impl ReadAhead {
         let end = off + done as u64;
         g.expect = Some(end);
         self.prune(&mut g, end);
-        if sequential {
+        if sequential && alive() {
             self.refill(&mut g, fetch, end);
         }
         Ok(done)
@@ -466,6 +469,17 @@ mod tests {
     fn fetcher(f: &Arc<Fake>) -> Fetch {
         let f = f.clone();
         Arc::new(move |off, want, until| f.get(off, want, until))
+    }
+
+    /// As the helper's own fetch: the lease is checked before every call.
+    fn leased_fetcher(f: &Arc<Fake>, lease: &Arc<AtomicBool>) -> Fetch {
+        let (f, lease) = (f.clone(), lease.clone());
+        Arc::new(move |off, want, until| {
+            if !lease.load(Ordering::SeqCst) {
+                return Err(STATUS_ACCESS_DENIED);
+            }
+            f.get(off, want, until)
+        })
     }
 
     fn read_with(ra: &Arc<ReadAhead>, fetch: &Fetch, off: u64, n: usize, alive: bool, wait: Duration) -> Result<Vec<u8>, Status> {
@@ -754,5 +768,70 @@ mod tests {
         one.close();
         two.close();
         settled(&b);
+    }
+
+    #[test]
+    fn a_lease_change_during_calls_ahead_is_applied_without_waiting_for_them() {
+        let data = pattern(8 * MIB, 0);
+        let fake = Fake::new(data.clone());
+        fake.gated.store(true, Ordering::SeqCst);
+        let lease = Arc::new(AtomicBool::new(true));
+        let b = Arc::new(Budget::new(BUDGET_MAX));
+        let ra = ReadAhead::new(b.clone());
+        let fetch = leased_fetcher(&fake, &lease);
+        read_in_order(&ra, &fetch, &data, 128 * KIB, 128 * KIB);
+        // The second read asks ahead (the calls are held back at the other computer) and waits for them, on a thread of
+        // its own.
+        let reader = {
+            let (ra, fetch, lease) = (ra.clone(), fetch.clone(), lease.clone());
+            std::thread::spawn(move || {
+                let mut out = vec![0u8; 128 * KIB];
+                ra.read((128 * KIB) as u64, &mut out, &fetch, &move || lease.load(Ordering::SeqCst), Duration::from_secs(60), Instant::now() + Duration::from_secs(30))
+            })
+        };
+        until("the calls to be on their way", || fake.ahead_running.load(Ordering::SeqCst) == WINDOW);
+        std::thread::sleep(Duration::from_millis(100));
+        // The lease is dropped and the buffer let go: at once, with every call still on its way.
+        lease.store(false, Ordering::SeqCst);
+        let t = Instant::now();
+        ra.drop_all();
+        assert!(t.elapsed() < Duration::from_secs(2), "letting go took {:?}", t.elapsed());
+        assert_eq!(fake.ahead_running.load(Ordering::SeqCst), WINDOW, "the calls were not waited for");
+        // The read that waited for them is refused, not served and not left waiting.
+        assert_eq!(reader.join().unwrap().err(), Some(STATUS_ACCESS_DENIED));
+        assert_eq!(read_with(&ra, &fetch, (256 * KIB) as u64, 128 * KIB, false, Duration::from_secs(30)).err(), Some(STATUS_ACCESS_DENIED));
+        // What comes when the calls end is thrown away, and the budget is given back.
+        fake.open_gate();
+        settled(&b);
+        assert_eq!(ra.ready_bytes(), 0);
+        ra.close();
+    }
+
+    #[test]
+    fn after_a_lease_change_the_buffer_serves_nothing() {
+        let data = pattern(8 * MIB, 0);
+        let fake = Fake::new(data.clone());
+        let lease = Arc::new(AtomicBool::new(true));
+        let b = Arc::new(Budget::new(BUDGET_MAX));
+        let ra = ReadAhead::new(b.clone());
+        let fetch = leased_fetcher(&fake, &lease);
+        read_in_order(&ra, &fetch, &data, 128 * KIB, 256 * KIB);
+        until("the chunks to arrive", || ra.ready_bytes() >= WINDOW * CHUNK);
+        lease.store(false, Ordering::SeqCst);
+        // Before the buffer is let go: its bytes are not served to a handle whose lease is gone.
+        let mut out = vec![0u8; 128 * KIB];
+        let alive = || lease.load(Ordering::SeqCst);
+        let r = ra.read((256 * KIB) as u64, &mut out, &fetch, &alive, Duration::from_secs(60), Instant::now() + Duration::from_secs(30));
+        assert_eq!(r.err(), Some(STATUS_ACCESS_DENIED));
+        assert!(out.iter().all(|x| *x == 0));
+        // After: nothing held, nothing served, nothing asked ahead.
+        ra.drop_all();
+        assert_eq!(ra.ready_bytes(), 0);
+        assert_eq!(b.held(), 0);
+        let asked = fake.ahead_calls();
+        let r = ra.read((256 * KIB) as u64, &mut out, &fetch, &alive, Duration::from_secs(60), Instant::now() + Duration::from_secs(30));
+        assert_eq!(r.err(), Some(STATUS_ACCESS_DENIED));
+        assert_eq!(fake.ahead_calls(), asked);
+        ra.close();
     }
 }

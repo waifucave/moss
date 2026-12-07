@@ -433,6 +433,18 @@ fn call_by(method: &str, params: J, sid: &str, until: Option<std::time::Instant>
     r
 }
 
+/// After a change of leases: the read-ahead buffers of every handle whose lease is no longer live dropped, and the calls
+/// they have on their way thrown away when they arrive, never waited for (readahead.rs). Nothing is served from a buffer
+/// of an unleased handle in any case (each copy out checks the lease); this lets go of its bytes and its budget at once.
+pub fn drop_unleased_data() {
+    for h in st().handles.lock().unwrap().iter() {
+        let c = unsafe { &*(*h as *const Ctx) };
+        if !c.dir && !live(&c.sid) {
+            c.ra.drop_all();
+        }
+    }
+}
+
 /// The paths a request names (`path`, and a rename's `from` and `to`).
 fn touched_paths(params: &J) -> Vec<String> {
     let mut out = Vec::new();
