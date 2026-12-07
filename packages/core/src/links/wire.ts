@@ -50,6 +50,9 @@ export interface PathInfo {
   rttMs?: number;
   /** The relay carrying it, when `kind` is `relay`: its URL on the wire, the relay plugin's id above it. */
   relay?: string;
+  /** The peer's `ip:port` on this path, when it is a direct one (`lan` or `direct`): where the link process saw it. Only a
+   *  place to dial next time (`KnownAddresses`); the connection's authenticated key is who the peer is. */
+  addr?: string;
 }
 
 export interface WireStream {

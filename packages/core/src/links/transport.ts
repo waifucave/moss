@@ -67,6 +67,9 @@ export interface LinkTransportOptions {
   /** The epoch a peer's hello carried, with its scope when it named one: a hint to read the lease again, never a
    *  fencing token by itself. */
   onPeerEpoch?: (peer: string, epoch: number, scope?: string) => void;
+  /** A link to `peer` finished its hello (its connection is the peer's authenticated key, and the hello named it), or its
+   *  path moved while it was up: where the peer was reached, to keep for a start with no directory (`KnownAddresses`). */
+  onPeerPath?: (peer: string, path: PathInfo) => void;
   features?: readonly string[];
   /** The tree protocol this daemon names in its hello (`treeFeature`); default `TREE_PROTOCOL`. Tests play an older
    *  peer with it. */
@@ -108,7 +111,7 @@ const DEFAULTS = {
   unpairedGraceMs: 60_000,
 };
 
-type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "log">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "log">;
+type ResolvedLinkOptions = Required<Omit<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">> & Pick<LinkTransportOptions, "relayLabel" | "epoch" | "epochScope" | "onPeerEpoch" | "onPeerPath" | "log">;
 
 const PRIORITY_OF: Record<number, LinkPriority> = { 3: "control", 2: "tokens", 1: "screenshots", 0: "files" };
 
@@ -811,7 +814,10 @@ class Session {
     const t = this.#t;
     this.#link.starting.add(this);
     this.conn.onStream((ws) => this.#incomingStream(ws));
-    this.conn.onPath(() => this.#link.pathChanged(this));
+    this.conn.onPath(() => {
+      this.#link.pathChanged(this);
+      this.#reachedAt();
+    });
     void this.conn.closed.then((c) => {
       // The peer closed it as revoked: it revoked this device, so the link stops being wanted.
       if (c.code === CLOSE_REVOKED && !c.local) this.#link.peerRevoked();
@@ -892,7 +898,20 @@ class Session {
     if (this.#helloTimer) this.#t.opts.clock.clearTimeout(this.#helloTimer);
     this.#link.starting.delete(this);
     this.#link.adopt(this);
+    this.#reachedAt();
     this.#resolveReady(this);
+  }
+
+  /** Tells where the peer is reached on this connection, once its hello is done (never for a connection that failed). */
+  #reachedAt(): void {
+    if (!this.#ready || this.#ended) return;
+    const note = this.#t.opts.onPeerPath;
+    if (!note) return;
+    try {
+      note(this.#link.peer, this.conn.path());
+    } catch {
+      // Keeping an address never costs the link.
+    }
   }
 
   #fail(e: Error): void {

@@ -24,6 +24,10 @@ export class MemoryNetwork {
   readonly #isolated = new Set<string>();
   readonly #conns = new Set<MemoryConn>();
   #connSeq = 0;
+  readonly #addresses = new Map<string, string>();
+  /** A network that finds a peer only by an address a dial names (a LAN with no directory and no relay): a dial that names
+   *  none of the peer's addresses (`setAddress`) fails. Off by default: a key alone reaches a peer. */
+  addressOnly = false;
   /** Dials that reached a peer, by `dialler>peer` hex prefixes, for tests. */
   readonly dials: { from: string; to: string; alpn: string; directOnly: boolean }[] = [];
 
@@ -35,6 +39,22 @@ export class MemoryNetwork {
       this.#endpoints.set(hex, e);
     }
     return e;
+  }
+
+  /** Where `key` is reached (`ip:port`): shown as the `addr` of the paths that end at it, and what an `addressOnly` dial must name. */
+  setAddress(publicKey: Uint8Array, addr: string): void {
+    this.#addresses.set(toHex(publicKey), addr);
+  }
+
+  /** @internal */
+  addressOf(hex: string): string | undefined {
+    return this.#addresses.get(hex);
+  }
+
+  /** @internal The device (hex key) that is at the first of `named` that any device is at. */
+  deviceAt(named: readonly string[]): string | undefined {
+    for (const [hex, addr] of this.#addresses) if (named.includes(addr)) return hex;
+    return undefined;
   }
 
   /** Cuts `a` from `b`, or from everyone. Live connections between them are lost. */
@@ -154,16 +174,28 @@ export class MemoryEndpoint implements WireEndpoint {
     await Promise.resolve();
     const peerHex = toHex(target.key);
     if (peerHex === this.hex) throw new WireOffline("a device has no link to itself");
+    if (this.#net.addressOnly) {
+      const named = [...(target.lan ?? []), ...(target.direct ?? [])];
+      const there = this.#net.addressOf(peerHex);
+      if (there === undefined || !named.includes(there)) {
+        // A different device at a named address answers with its own key, which isn't the one dialled (QUIC's handshake fails).
+        throw new WireOffline(this.#net.deviceAt(named) !== undefined ? "the device at that address isn't the one dialled" : "no address names the peer");
+      }
+    }
     if (!this.#net.reachable(this.hex, peerHex)) throw new WireOffline("the peer can't be reached");
     const path = this.#net.pathOf(this.hex, peerHex);
     if (path.kind === "relay" && (opts.directOnly || target.relay === undefined)) throw new WireOffline("only a relay reaches the peer");
+    const at = (hex: string): PathInfo => {
+      const addr = this.#net.addressOf(hex);
+      return addr !== undefined && path.kind !== "relay" ? { ...path, addr } : path;
+    };
     const peer = this.#net.peerEndpoint(peerHex)!;
     const accept = peer.acceptor(opts.alpn);
     if (!accept) throw new WireOffline(`the peer takes no ${opts.alpn} connections`);
     this.#net.dials.push({ from: this.hex.slice(0, 8), to: peerHex.slice(0, 8), alpn: opts.alpn, directOnly: opts.directOnly === true });
     const id = this.#net.nextConnId();
-    const mine = new MemoryConn(id, this, peer, opts.alpn, true, path, this.#net);
-    const theirs = new MemoryConn(id, peer, this, opts.alpn, false, path, this.#net);
+    const mine = new MemoryConn(id, this, peer, opts.alpn, true, at(peerHex), this.#net);
+    const theirs = new MemoryConn(id, peer, this, opts.alpn, false, at(this.hex), this.#net);
     mine.other = theirs;
     theirs.other = mine;
     this.#conns.add(mine);
