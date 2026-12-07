@@ -4,7 +4,7 @@ import { SETUP_STEPS } from "./setup-step";
 import { CANVAS_STEPS } from "./canvas-step";
 import { MCP_APPS_STEPS } from "./mcp-apps-step";
 import { CANVAS_APP_STEPS } from "./canvas-app-step";
-import { COMPUTERS_STEPS } from "./computers-step";
+import { COMPUTERS_LAST_STEPS, COMPUTERS_STEPS } from "./computers-step";
 import { MOUNT_STEPS } from "./mount-step";
 import { UI_STEPS } from "./ui-steps";
 import { EXAMPLE_NOTES_STEP, EXAMPLE_WEATHER_STEP } from "./example-steps";
@@ -158,6 +158,8 @@ export const FULL_STEPS = [
   ...COMPUTERS_STEPS,
   // Lanes MNL and MNM: the other computer's folder mounted in the bot's environment (the same unit, mount-step.ts).
   ...MOUNT_STEPS,
+  // The unit's last rows, which restart both engines (computers-step.ts), after the mount rows so none of theirs changes its number.
+  ...COMPUTERS_LAST_STEPS,
   COLD_START_STEP,
   IDLE_STEP,
 ] as const;

@@ -25,6 +25,7 @@ import { FileDeviceRegistry, type FileDeviceRegistryOptions, type PeerProgramKey
 import { publicKeyFromBase64 } from "../identity/keys";
 import { DialPolicy, type NatMapping } from "./dial-policy";
 import { GroupKeeper } from "./group";
+import { KnownAddresses, withKnownAddresses } from "./known-addresses";
 import { MemorySync, type MemorySyncOptions } from "../sync/memory";
 import type { CardOpener } from "../devices/rpc";
 import type { HandshakeClient } from "./handshake";
@@ -228,7 +229,18 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       },
     })
     : undefined;
-  const fallback = (id: string): DialTarget | undefined => fallbackDialTarget(registry, id);
+  // Where each paired computer was last reached on an authenticated link (`devices/addresses.json`): dialled beside what
+  // the directory says, and alone when it can't be reached, so two computers that both restarted on a LAN with no
+  // internet find each other. A device that is revoked or unpaired loses its addresses.
+  const known = KnownAddresses.open(o.home, (id) => {
+    const d = registry.get(id);
+    return d !== undefined && d.revokedAt === undefined;
+  }, o.log);
+  offs.push(registry.watch((c) => {
+    if (c.type === "revoked") known.forget(c.id);
+  }));
+  const fallback = (id: string): DialTarget | undefined => fallbackDialTarget(registry, id, known.list(id));
+  const withKnown = (id: string, t: DialTarget | undefined): DialTarget | undefined => (t ? withKnownAddresses(t, known.list(id), isPrivate) : t);
   let main: MainComputerHandle | undefined;
   const accountDirectory = o.handshake && o.account
     ? new AccountDirectory({
@@ -250,8 +262,8 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   // A device of the account is found through the account channel, an account-less peer through its pair's; either
   // way the key alone is the fallback, which n0's lookup resolves for account-less devices.
   const target = async (id: string): Promise<DialTarget | undefined> => {
-    if (accountDirectory?.covers(id)) return (await accountDirectory.target(id).catch(() => undefined)) ?? fallback(id);
-    if (directory) return (await directory.target(id).catch(() => undefined)) ?? fallback(id);
+    if (accountDirectory?.covers(id)) return withKnown(id, await accountDirectory.target(id).catch(() => undefined)) ?? fallback(id);
+    if (directory) return withKnown(id, await directory.target(id).catch(() => undefined)) ?? fallback(id);
     return fallback(id);
   };
   const peers: PeerDirectory = o.directory ?? { target };
@@ -265,6 +277,12 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
     epoch: () => main?.lease.highestEpoch() ?? 0,
     epochScope: () => (main?.lease.hasScope() ? main.lease.scopeId() : undefined),
     onPeerEpoch: (peer, epoch, scope) => main?.coordinator.peerEpoch(epoch, scope, peer),
+    // A link that finished its hello says where its peer was reached (a direct path's `ip:port`): kept for the next start.
+    onPeerPath: (peer, path) => {
+      if (path.kind === "relay" || path.addr === undefined) return;
+      const d = registry.get(peer);
+      if (d && d.runsCore && d.revokedAt === undefined) known.record(peer, path.addr);
+    },
     log: (line) => console.error(line),
     ...o.transport,
   });
@@ -464,10 +482,11 @@ function isPrivate(addr: string): boolean {
   return h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80");
 }
 
-/** Where to dial a device with no directory: its registry key, only a strict Ed25519 point (publicKeyFromBase64). */
-export function fallbackDialTarget(registry: Pick<FileDeviceRegistry, "get">, id: string): DialTarget | undefined {
+/** Where to dial a device with no directory: its registry key, only a strict Ed25519 point (publicKeyFromBase64), and the
+ *  addresses its authenticated links were last seen on (`known`, from `KnownAddresses`; each dial still proves the key). */
+export function fallbackDialTarget(registry: Pick<FileDeviceRegistry, "get">, id: string, known: readonly string[] = []): DialTarget | undefined {
   const d = registry.get(id);
   if (!d || d.revokedAt !== undefined) return undefined;
   const key = publicKeyFromBase64(d.publicKey);
-  return key ? { key: key as DialTarget["key"] } : undefined;
+  return key ? withKnownAddresses({ key: key as DialTarget["key"] }, known, isPrivate) : undefined;
 }

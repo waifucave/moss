@@ -262,13 +262,15 @@ fn kind_of(addr: &iroh::TransportAddr) -> &'static str {
     }
 }
 
-/// The path a connection's traffic takes now: `lan`, `direct` or `relay`, its round trip and its relay.
+/// The path a connection's traffic takes now: `lan`, `direct` or `relay`, its round trip, its relay, and for a direct
+/// path the peer's `ip:port` on it (`addr`: the core keeps it, beside the registry, to dial again after both sides restart).
 fn path_of(conn: &Connection) -> Value {
     let paths = conn.paths();
     let Some(p) = paths.iter().find(|p| p.is_selected()) else { return json!({ "kind": "relay" }) };
     let rtt = (p.rtt().as_secs_f64() * 10_000.0).round() / 10.0;
     match p.remote_addr() {
         iroh::TransportAddr::Relay(url) => json!({ "kind": "relay", "rttMs": rtt, "relay": url.to_string() }),
+        iroh::TransportAddr::Ip(sa) => json!({ "kind": kind_of(p.remote_addr()), "rttMs": rtt, "addr": sa.to_string() }),
         other => json!({ "kind": kind_of(other), "rttMs": rtt }),
     }
 }
@@ -450,7 +452,7 @@ impl Sidecar {
                     me.remember(peer, &c).await;
                 }
                 let now = path_of(&c);
-                if now["kind"] != last["kind"] || now["relay"] != last["relay"] {
+                if now["kind"] != last["kind"] || now["relay"] != last["relay"] || now["addr"] != last["addr"] {
                     emit(&me.out, json!({ "ev": "path", "conn": id, "path": now }));
                     last = now;
                 }

@@ -148,7 +148,7 @@ import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, se
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP } from "./mount-step";
-import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
+import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
 import { placeOAuthFixture, startFakeOAuth, type FakeOAuth } from "./fake-oauth";
@@ -4205,7 +4205,7 @@ async function computersRun(): Promise<void> {
   // its link sidecar and its mount helper by its own layout, takes its link through the test build's variables
   // (packages/core/src/ipc/test-build-links.ts) and lets this run say hello as the app (MOSS_TEST_APP_PEER_PID).
   const packaged = packagedComputers();
-  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS] : PACKAGED_COMPUTERS_STEPS;
+  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS] : PACKAGED_COMPUTERS_STEPS;
   const runs = (name: string) => unitSteps.includes(name);
   if (packaged !== undefined && "problem" in packaged) {
     for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
@@ -5083,10 +5083,9 @@ async function computersRun(): Promise<void> {
     });
     await step(COMPUTERS_REINSTALL_STEP, async () => {
       // A key lost with no hand-over, as it can happen today: Alpha's program-key table is gone while its device stays (the
-      // same home, device and link port), and MOSS registers a new first key there. Only Alpha restarts: with no handshake
-      // service and no address lookup, where a peer is lives only in the running link sidecars, so Beta (still up, its
-      // sidecar knowing Alpha's fixed port) is the one that dials Alpha back; had both restarted, neither could find the
-      // other (docs/across-computers-owed.md).
+      // same home, device and link port), and MOSS registers a new first key there. Only Alpha restarts here, so Beta
+      // (still up, its sidecar knowing Alpha's fixed port) is the one that dials Alpha back; the last row of the unit
+      // restarts both, which is found again by the addresses each engine kept (COMPUTERS_BOTH_RESTART_STEP).
       const stop = async (p: ChildProcess, who: string) => {
         p.kill("SIGTERM");
         await until(`${who}'s engine to stop`, 30_000, () => (alive(p) ? undefined : true));
@@ -5428,6 +5427,32 @@ async function computersRun(): Promise<void> {
       const counts = `${v.engines.length} engine log(s) traced (${v.engines.map((e) => `${e.file}: ${e.calls} call(s), ${e.modules} module(s) on the traced node:fs`).join("; ")})`;
       if (v.into.length > 0) fail(`${v.into.length} distinct caller(s) on the engine's main thread opened a path at or in a live folder: ${v.into.map((e) => `${e.fn} (${e.kind}) x${e.count}, e.g. ${e.path}, from ${e.stack.split(" | ").filter((f) => !f.includes("sync-open-trace")).slice(0, 6).join(" < ")}`).join(" || ")}`);
       return `${counts}; no synchronous file call of the engines' main threads went to a live folder or its path`;
+    });
+    // Both engines stopped and started again, with nothing to ask where the other is (no handshake service, no relay, no
+    // lookup in this unit): what each engine kept of the other's address from its authenticated link is what finds it.
+    // Last, after the trace row has judged the engines' logs, so the restarts change none of the rows before it.
+    await step(COMPUTERS_BOTH_RESTART_STEP, async () => {
+      const kept = (h: string): Record<string, string[]> => {
+        try { return (JSON.parse(readFileSync(join(h, "devices", "addresses.json"), "utf8")) as { devices?: Record<string, string[]> }).devices ?? {}; } catch { return {}; }
+      };
+      const alphaPort = (alphaEnv as Record<string, string>)[packaged === undefined ? "MOSS_ACCEPTANCE_LINK_PORT" : "MOSS_TEST_LINK_PORT"];
+      const alphaKept = Object.values(kept(home)).flat();
+      const betaKept = kept(betaHome)[alphaDevice] ?? [];
+      if (!alphaKept.some((a) => a.endsWith(`:${betaPort}`))) fail(`Alpha's engine had kept no address for Beta's link (port ${betaPort}); its file holds ${JSON.stringify(kept(home))}`);
+      if (!betaKept.some((a) => a.endsWith(`:${alphaPort}`))) fail(`Beta's engine had kept no address for Alpha's link (port ${alphaPort}); its file holds ${JSON.stringify(kept(betaHome))}`);
+      const stopped = async (p: ChildProcess, who: string) => {
+        if (!alive(p)) return;
+        p.kill("SIGTERM");
+        await until(`${who}'s engine to stop`, 30_000, () => (alive(p) ? undefined : true));
+      };
+      await stopped(betaProc, "Beta");
+      await stopped(alpha.proc, "Alpha");
+      alpha = await startAlpha();
+      c = (await appDriver(appRelease)).client;
+      ta = await terminal(home);
+      // Beta's engine started on its home, its app and terminal connected, and Beta online on Alpha again (or the run says what the link showed).
+      await betaRunning();
+      return `both engines stopped and started again on their homes with no handshake service, relay or lookup: Alpha had kept ${alphaKept.join(", ")} for Beta and Beta ${betaKept.join(", ")} for Alpha; Beta is online on Alpha again`;
     });
   } catch (err) {
     for (const s of unitSteps) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
