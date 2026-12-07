@@ -4771,13 +4771,20 @@ async function computersRun(): Promise<void> {
         const t0 = Date.now();
         let r: Seen | undefined;
         try {
-          r = await callOn("Bash", { command: `true && cp home/Beta/project/${down} ./${down} && cp ./${up} home/Beta/project/${up} && echo copied-${mib}`, description: `${mib} MiB both ways`, timeout: 600_000 }, 700_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          // The shell's own `time` (Git Bash) for each copy, so the read and the write have a figure of their own.
+          r = await callOn("Bash", { command: `true && { export TIMEFORMAT='%R'; echo read-secs; time cp home/Beta/project/${down} ./${down} && echo write-secs && time cp ./${up} home/Beta/project/${up} && echo copied-${mib}; } 2>&1`, description: `${mib} MiB both ways`, timeout: 600_000 }, 700_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
         } finally {
           rmSync(betaSlowFile, { force: true });
           await bothAt("automatic");
         }
         const took = Date.now() - t0;
-        console.error(`acceptance: the large-file row (Windows): ${mib} MiB at ${ms} ms a call, both ways in ${(took / 1000).toFixed(1)} s`);
+        // Each copy's own time from the shell (printed on success too; never judged): the read out of the live folder and the
+        // write into it, so a change to one shows apart from the other.
+        const timed = /read-secs\s+(\d+(?:[.,]\d+)?)\s+write-secs\s+(\d+(?:[.,]\d+)?)/.exec(r?.text ?? "");
+        const readS = timed === null ? undefined : Number(timed[1]!.replace(",", "."));
+        const writeS = timed === null ? undefined : Number(timed[2]!.replace(",", "."));
+        const figures = readS === undefined || writeS === undefined ? "read and write times not measured" : `read ${readS.toFixed(1)} s (${(readS / mib).toFixed(2)} s a MiB), write ${writeS.toFixed(1)} s (${(writeS / mib).toFixed(2)} s a MiB)`;
+        console.error(`acceptance: the large-file row (Windows): ${mib} MiB at ${ms} ms a call: ${figures}; both ways in ${(took / 1000).toFixed(1)} s`);
         const gotDown = existsSync(join(own!, down)) ? readFileSync(join(own!, down)) : undefined;
         const gotUp = existsSync(onBeta(up)) ? readFileSync(onBeta(up)) : undefined;
         const bad = [
@@ -4792,7 +4799,7 @@ async function computersRun(): Promise<void> {
           console.error(`acceptance: the large-file row (Windows) at ${ms} ms a call, ${mib} MiB:\n--- Alpha's engine:\n${traced(alpha.log, alphaFrom).join("\n")}\n--- Beta's engine:\n${beta === undefined ? "" : traced(beta.log, betaFrom).join("\n")}`);
           fail(`${mib} MiB at ${ms} ms a call, after ${took} ms: ${bad.join("; ")}`);
         }
-        seen.push(`${mib} MiB at ${ms} ms a call: read and write whole in ${(took / 1000).toFixed(1)} s`);
+        seen.push(`${mib} MiB at ${ms} ms a call: ${figures}, both ways whole in ${(took / 1000).toFixed(1)} s`);
       }
       return `a bot's command copied a file of Beta's out of home/Beta and one of its own into it, the bytes equal on both sides: ${seen.join("; ")}`;
     };
