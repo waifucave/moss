@@ -1645,7 +1645,9 @@ let pressCdp: Cdp | undefined;
 /** How many island presses of this run were made on the app's own fallback card because the island showed none (a count in the run's summary). */
 let fallbackUsed = 0;
 const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-remember])";
-async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")): Promise<"island" | "fallback"> {
+/** Thrown by `pressApprove` when its `moved` check says the card is no longer where this press looks for it (a card the router moved from the window to the host's island while the window was searched: the caller presses where the card is now). */
+class CardMoved extends Error {}
+async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), moved?: () => boolean): Promise<"island" | "fallback"> {
   await appGotCard(card, appLog);
   const from = readLog(appLog).length;
   const cardSeenAt = Date.now();
@@ -1668,6 +1670,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
   const inWindow = placedAt === "strip" || placedAt === "conversation";
   let reviewed = (card.children ?? []).length === 0 || inWindow;
   while (Date.now() < deadline) {
+    if (moved?.() === true) throw new CardMoved();
     if (!reviewed) {
       reviewed = true;
       const review = await until(`the ${card.kind} card's "Review in MOSS" on the island`, scaled(8_000), async () => {
@@ -1694,6 +1697,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
     }
     const searchedAt = Date.now();
     const found = await until(`the ${card.kind} card's Approve (the island's button or the fallback page, drawn offscreen)`, Math.max(100, Math.min(20_000, (deadline - Date.now()) / TIME_SCALE)), async () => {
+      if (moved?.() === true) throw new CardMoved();
       const docs = await cdp.documents();
       const own = docs.find((d) => d.url.startsWith(`${cardUrl}own`));
       if (own !== undefined) return own;
@@ -1714,6 +1718,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       }
       return first;
     }, 300).catch(async (err: unknown) => {
+      if (err instanceof CardMoved) throw err;
       // Where the card's pages were when none could be pressed (a card in the conversation is never pressed here; a page the island folded away is gone):
       // which of its documents exist, whether each holds the plain Approve, and whether the conversation holds it.
       const seen = await (async () => {
@@ -6512,7 +6517,14 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
     };
     const pressWhereHeld = async (card: Card) => {
       if (hostCdp !== undefined) await until(`the router placing ${card.id}`, 20_000, () => (lastPlace(card) !== undefined ? true : undefined), 200).catch(() => undefined);
-      if (onHostIsland(card)) { hostPresses++; await pressOnIsland(hostCdp!, card, hostLog); } else { windowPresses++; await pressApprove(cdp!, card, log); }
+      // The router can move the card between the window and the host's island while the press looks for it (run 47824376346: the card went
+      // to the strip and back to the island, and the window's search ran its whole time on documents that were never going to hold it):
+      // the window's search lets go when the card is on the host's island, and the press is made where the card is now.
+      for (let attempt = 0; ; attempt++) {
+        if (onHostIsland(card)) { hostPresses++; await pressOnIsland(hostCdp!, card, hostLog); return; }
+        windowPresses++;
+        try { await pressApprove(cdp!, card, log, () => onHostIsland(card)); return; } catch (err) { if (!(err instanceof CardMoved) || attempt >= 4) throw err; windowPresses--; }
+      }
     };
     const ctx: ExampleCtx = {
       cdp: cdp!, islandCdp: hostCdp, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,

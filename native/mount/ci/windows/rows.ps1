@@ -154,6 +154,12 @@ function Lease([string]$sid, [string]$logon, [string]$access = 'rw') { @{ sid = 
 # A row's reads count only with its callers in force: each `callers` waits for the helper's answer (up to a minute), an answer
 # slower than the engine's own wait (10 s) is a fact of its own, and one that never comes fails the row by its name.
 function Callers($p, [int]$gen, $list) {
+  # A lease with no logon is the runner's pool giving none (its process never wrote one, in 90 s), not the helper's answer: the row is
+  # failed by that name and nothing is sent, instead of a lease for nobody and a minute's wait for the helper (run 47820995122, R1).
+  if (@($list | Where-Object { $_.sid -match '/$' }).Count -gt 0) {
+    $k = "callers $gen at $($p.point): the runner's pool gave no logon in 90 s (the runner's, not the helper's)"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"
+    return -1
+  }
   Ctl $p ("callers $gen " + (ConvertTo-Json -Compress -InputObject @($list)))
   $ms = Wait-Applied $p $gen
   # Written to the host, not the output: the answer's time is this function's one return value.
@@ -205,7 +211,8 @@ while (-not (Test-Path '$dir\go2')) { Start-Sleep -Milliseconds 50 }
 }
 function Wait-Logon($j) {
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  while (-not (Test-Path "$($j.dir)\logon.txt") -and $sw.ElapsedMilliseconds -lt 30000) { if ($j.p -and $j.p.HasExited) { break }; Start-Sleep -Milliseconds 100 }
+  # Up to 90 s, as Start-SrtPool: a pool process on a busy runner has taken past 30 s to write its logon.
+  while (-not (Test-Path "$($j.dir)\logon.txt") -and $sw.ElapsedMilliseconds -lt 90000) { if ($j.p -and $j.p.HasExited) { break }; Start-Sleep -Milliseconds 100 }
   $j.logon = ((Get-Content "$($j.dir)\logon.txt" -ErrorAction SilentlyContinue) -join '').Trim()
   return $j
 }
@@ -314,6 +321,8 @@ Probe 'viewTouchedPage' { `$global:va.ReadByte(0) }
 Probe 'viewNewPage' { `$global:va.ReadByte(3MB) }
 "@
   $j = Start-Pool $pool1.cred 'r1' $sa $sb
+  # No logon from the runner's pool: the row has nothing to lease, so it fails by that name rather than leasing nobody (as R2 does).
+  if (-not $j.logon) { $k = "R1 the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; return }
   Fact 'R1.lease' @{ logon = $j.logon; applied1Ms = (Callers $PA 1 @(Lease $pool1.sid $j.logon)) }
   Fact 'R1.whileLeased' (Step $j 'go1' 'ready.txt')
   $ms = Callers $PA 2 @()
