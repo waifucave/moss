@@ -253,6 +253,10 @@ function socketPath(): string {
 
 const AUTOLAUNCH_POLL_MS = 200;
 const AUTOLAUNCH_TIMEOUT_MS = 8000;
+/** `autostart start` once the OS has taken the start: the engine's cold start (right after a login, or under an install) can take
+ *  longer than the CLI's own 8 s, and an exit 1 there made the app ask again every few seconds. The app waits for this command for
+ *  `START_COMMAND_TIMEOUT_MS` (app-release's engine-launch.ts), which is longer. */
+const OS_STARTED_WAIT_MS = 30_000;
 
 // Lifecycle Task 5, C-M1: the pure core behind "moss starts the daemon when it is down". The CLI
 // starts the daemon through the OS (`startDaemonThroughOs`: launchctl, systemctl --user, schtasks), and
@@ -1654,7 +1658,7 @@ async function runDaemonStart(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const deadline = Date.now() + AUTOLAUNCH_TIMEOUT_MS;
+  const deadline = Date.now() + (r === "started" ? OS_STARTED_WAIT_MS : AUTOLAUNCH_TIMEOUT_MS);
   while (Date.now() < deadline) {
     if (await endpointAnswers(path)) { console.log("moss-core started"); return; }
     await Bun.sleep(AUTOLAUNCH_POLL_MS);

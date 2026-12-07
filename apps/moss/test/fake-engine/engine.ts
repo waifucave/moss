@@ -7,7 +7,7 @@
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
 import { createHmac, randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
@@ -63,6 +63,8 @@ export interface FakeEngineOptions {
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
+  /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
+  signedOutWhileFile?: string;
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
 }
@@ -535,7 +537,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.install":
         return { id: "added-plugin", state: "found", card: "card_added_plugin" };
       case "account.status":
-        return account;
+        return o.signedOutWhileFile !== undefined && existsSync(o.signedOutWhileFile) ? { signedIn: false } : account;
       case "account.signIn":
         if ("refuse" in signInAnswer) throw new RpcError(-32600, signInAnswer.refuse);
         return { url: signInAnswer.url };

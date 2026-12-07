@@ -64,6 +64,8 @@ export class EngineHostSupervisor implements HostSupervisor {
   #failedStarts = 0;
   /** Whether the host of the current start (or the adopted one) has said ready. */
   #saidReady = false;
+  /** Set once the engine is stopping (`dispose`): a host that ends from then on is the engine's own stop, never a crash, and nothing is started. */
+  #disposed = false;
 
   constructor(opts: EngineHostSupervisorOptions) {
     this.#clock = opts.clock;
@@ -135,6 +137,7 @@ export class EngineHostSupervisor implements HostSupervisor {
 
   exited(): void {
     this.#disarm();
+    if (this.#disposed) return;
     const reason = this.#onPurpose;
     this.#onPurpose = undefined;
     if (reason === "safe-mode") {
@@ -219,6 +222,7 @@ export class EngineHostSupervisor implements HostSupervisor {
 
   /** Stops the timers (the engine is stopping); the host itself is the caller's to stop. */
   dispose(): void {
+    this.#disposed = true;
     this.#endGrace();
     this.#cancelRestart();
     this.#disarm();
@@ -233,6 +237,7 @@ export class EngineHostSupervisor implements HostSupervisor {
   }
 
   #start(forceSafe: boolean): "started" | "absent" {
+    if (this.#disposed) return "absent";
     const app = this.#world.source();
     if (!app) {
       const now = this.#clock.monotonic();

@@ -86,3 +86,20 @@ test("a host whose program the engine could not confirm: no further start for th
   expect(world.starts).toHaveLength(1);
   expect(host.status().crashes).toBe(0);
 });
+
+test("a host that ends after the engine began to stop is not a crash: no crash line, no restart", async () => {
+  const clock = new FakeClock();
+  const world = new FakeHostWorld();
+  world.app = app;
+  const lines: string[] = [];
+  const host = new EngineHostSupervisor({ clock, world, log: (l) => lines.push(l) });
+  await host.boot();
+  host.ready({ pid: 3, release: "1.111.1", bundlePath: app.bundlePath, safeMode: false });
+  expect(world.starts.length).toBe(1);
+  host.dispose();
+  host.exited();
+  clock.advance(60_000);
+  expect(world.starts.length).toBe(1);
+  expect(lines.some((l) => l.includes("crashed"))).toBe(false);
+  expect(host.status().state).not.toBe("restarting");
+});
