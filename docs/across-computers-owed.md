@@ -30,8 +30,8 @@ reach, because it needs something that isn't in a test run.
   that came in). Each engine now also keeps, per paired computer, the direct addresses its authenticated links were seen
   on (`<home>/devices/addresses.json`, at most 4 a computer, newest first; `links/known-addresses.ts`) and dials them at
   its start, so after both engines restart they find each other again while the addresses hold (a changed LAN address
-  is not covered). That is proven by the unit rows over the in-memory wire (`links/tests/known-addresses.test.ts`); the
-  acceptance run's restart row restarts one engine only, and a row that restarts both is not built. A connection
+  is not covered). The unit rows over the in-memory wire (`links/tests/known-addresses.test.ts`) and the real link
+  process (`links/tests/sidecar.test.ts`) prove the recording; the `computers` unit's last row restarts both engines. A connection
   through the n0 relays (or MOSS's own), and the fallback to a relay when no direct path opens, is unproven here.
 - **The memory mailbox through a deployed relay** (step 5's part 3, 5b). A memory change for a computer that is off is
   kept as sealed mail by the one relay plugin that is on (sync/relay-mailbox.ts): sealed to that computer's box key,

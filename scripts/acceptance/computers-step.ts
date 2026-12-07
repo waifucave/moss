@@ -24,6 +24,11 @@ export const COMPUTERS_FOLDER_LINK_STEP = "computers: a junction the command fro
 export const COMPUTERS_FOLDER_FORGET_STEP = "computers: after Beta's engine stops, the folder Alpha's command was given is forgotten: its access entries on Beta are what they were before the first call (Windows)";
 export const COMPUTERS_OFFLINE_STEP = "computers: with Beta's engine stopped, a read on Beta says \"computer offline\" within the bound";
 
+export const COMPUTERS_BOTH_RESTART_STEP = "computers: both engines stopped and started again on their homes, with no handshake service, relay or lookup: each had kept the other's address from its authenticated link, and Beta is online on Alpha again";
+
+/** The unit's rows that run after every other (they restart both engines), so no row before them changes its number. */
+export const COMPUTERS_LAST_STEPS = [COMPUTERS_BOTH_RESTART_STEP] as const;
+
 export const COMPUTERS_STEPS = [
   COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_WRITE_STEP, COMPUTERS_BASH_STEP, COMPUTERS_REFUSED_STEP,
   COMPUTERS_ROUTE_STEP, COMPUTERS_CARD_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_MOVE_STEP,

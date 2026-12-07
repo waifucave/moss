@@ -10,6 +10,7 @@ import { SystemClock } from "../../clock/system-clock";
 import { readJsonFile } from "../../devices/json-file";
 import { KNOWN_DEVICES, KNOWN_PER_DEVICE, KnownAddresses, knownAddressesFile, parseAddress, withKnownAddresses } from "../known-addresses";
 import { MemoryNetwork } from "../memory-wire";
+import type { HandshakeClient } from "../handshake";
 import { fallbackDialTarget, type DeviceLinks, startDeviceLinks } from "../node";
 import { makeDeviceKey, recordFor } from "../testing";
 import { toHex } from "../../identity/bytes";
@@ -31,8 +32,11 @@ function homeOf(name: string): string {
 
 interface Daemon { links: DeviceLinks; home: string; store: MemorySecretStore }
 
-async function daemon(net: MemoryNetwork, name: string, home = homeOf(name), store = new MemorySecretStore()): Promise<Daemon> {
-  const links = await startDeviceLinks({ home, store, clock, self: { name, os: "macos" }, wire: (key) => net.endpoint(key.publicKey) });
+/** A handshake service that can't be reached: every call fails. */
+const UNREACHABLE = new Proxy({}, { get: (_t, name) => (name === "now" ? () => Date.now() : () => Promise.reject(new Error("the handshake service can't be reached"))) }) as unknown as HandshakeClient;
+
+async function daemon(net: MemoryNetwork, name: string, home = homeOf(name), store = new MemorySecretStore(), handshake?: HandshakeClient): Promise<Daemon> {
+  const links = await startDeviceLinks({ home, store, clock, self: { name, os: "macos" }, wire: (key) => net.endpoint(key.publicKey), ...(handshake ? { handshake } : {}) });
   stops.push(() => links.close());
   return { links, home, store };
 }
@@ -140,6 +144,15 @@ describe("two computers that both restart with no directory", () => {
     net.addressOnly = true;
     const a2 = await daemon(net, "Studio", a.home, a.store);
     const b2 = await daemon(net, "Laptop", b.home, b.store);
+    await waitFor(() => isUp(a2, ids.b) && isUp(b2, ids.a));
+  });
+
+  test("a handshake service that can't be reached still leaves the recorded addresses to dial", async () => {
+    const net = new MemoryNetwork();
+    const { a, b, ids } = await pairedAndStopped(net);
+    net.addressOnly = true;
+    const a2 = await daemon(net, "Studio", a.home, a.store, UNREACHABLE);
+    const b2 = await daemon(net, "Laptop", b.home, b.store, UNREACHABLE);
     await waitFor(() => isUp(a2, ids.b) && isUp(b2, ids.a));
   });
 

@@ -452,7 +452,7 @@ impl Sidecar {
                     me.remember(peer, &c).await;
                 }
                 let now = path_of(&c);
-                if now["kind"] != last["kind"] || now["relay"] != last["relay"] {
+                if now["kind"] != last["kind"] || now["relay"] != last["relay"] || now["addr"] != last["addr"] {
                     emit(&me.out, json!({ "ev": "path", "conn": id, "path": now }));
                     last = now;
                 }
