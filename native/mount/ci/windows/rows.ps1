@@ -11,7 +11,7 @@ $env:WM_PROBE = '1'
 # Each part runs on a runner of its own (the workflow's matrix): the shared setup, then only its sections, so a runner
 # that stops answering takes no other part's evidence with it. No part named: every section.
 $sectionsOf = @{
-  mount = @('install.core', 'point', 'R1', 'R2', 'R3', 'R4.core', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11', 'R12', 'resync', 'resyncFlood', 'openFlood', 'purgeMany', 'noThread', 'renameHeld', 'cleanupCheck', 'hiddenName', 'dirtyPages', 'sharedSection', 'inflight', 'slow5s', 'slowClose', 'slow40', 'slow200', 'irpTimeout', 'hardening', 'end')
+  mount = @('install.core', 'readahead.unit', 'point', 'R1', 'R2', 'R3', 'R4.core', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11', 'R12', 'resync', 'resyncFlood', 'openFlood', 'purgeMany', 'noThread', 'renameHeld', 'cleanupCheck', 'hiddenName', 'dirtyPages', 'sharedSection', 'inflight', 'slow5s', 'slowClose', 'slow40', 'slow200', 'irpTimeout', 'hardening', 'end')
   loads = @('install.core', 'devices', 'close.tasks', 'close.setup', 'close.ctl.a', 'close.ctl.c', 'close.repairTask', 'close.stampClass', 'close.a', 'close.c', 'R4.blocked', 'R2b', 'close.poolLoads', 'close.remove')
   launcher = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'install.developer', 'close.afterInstaller', 'R4.developer', 'close.b', 'close.d', 'close.remove', 'close.ctl.b', 'close.ctl.d')
   repair = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'close.repair')
@@ -46,6 +46,19 @@ icacls $bin /grant '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
 Section 'install.core' { Fact 'install.core' (Install-WinFsp '') }
 $launchctl = (Get-ChildItem 'C:\Program Files (x86)\WinFsp' -Recurse -Filter 'launchctl-x64.exe' | Select-Object -First 1).FullName
 $fsptool = (Get-ChildItem 'C:\Program Files (x86)\WinFsp' -Recurse -Filter 'fsptool-x64.exe' | Select-Object -First 1).FullName
+
+# The helper's read-ahead buffer (src/windows/readahead.rs): its unit tests, run here on the Windows runner by their
+# module path (the build step's `cargo test lease_keys` runs only the lease-key test).
+Section 'readahead.unit' {
+  $manifest = (Resolve-Path "$PSScriptRoot/../../Cargo.toml").Path
+  $out = & cargo test --release --locked --manifest-path $manifest 'windows::readahead::' 2>&1
+  $rc = $LASTEXITCODE
+  $lines = @($out | ForEach-Object { "$_" })
+  $result = ($lines | Where-Object { $_ -match '^test result:' } | Select-Object -Last 1)
+  Fact 'readahead.unit' @{ rc = $rc; result = "$result" }
+  if ($rc -ne 0) { Write-Output ($lines | Select-Object -Last 80) }
+  Expect 'readahead.unit' (($rc -eq 0) -and ("$result" -match ' 0 failed') -and ("$result" -notmatch ' 0 passed'))
+}
 
 $person = New-Account 'wmperson'
 $pool1 = New-Account 'wmpool1'

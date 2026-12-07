@@ -19,6 +19,7 @@ mod devices;
 mod ffi;
 mod fs;
 mod link;
+mod readahead;
 
 use crate::json::{n, obj, s, Get};
 use ffi::*;
