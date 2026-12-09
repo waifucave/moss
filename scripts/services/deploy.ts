@@ -16,7 +16,7 @@
 //
 // docs/services-deploy.md has the whole story. Exit codes: 0 done, 1 something failed or is missing, 2 refused.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -134,7 +134,8 @@ function realEnv(env: Env, logDir: string, wranglerLogin = false): Record<string
     TMPDIR: tmpdir(),
     CI: "1",
     WRANGLER_SEND_METRICS: "false",
-    WRANGLER_LOG: "none",
+    // "error", not "none": "none" silences wrangler's own error lines too, and every stop below quotes them.
+    WRANGLER_LOG: "error",
     WRANGLER_LOG_PATH: logDir,
     CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN ?? "",
     CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID ?? "",
@@ -175,8 +176,15 @@ const ACCOUNT_ID_KEY = "MOSS_ACCOUNT_ID_KEY";
 function remoteSecrets(run: Runner, wrangler: string, configPath: string, cwd: string, env: Record<string, string>): Set<string> | null {
   const r = run([wrangler, "secret", "list", "--format", "json", "--config", configPath], { cwd, env });
   if (r.status !== 0) {
-    // Only wrangler's own code for a missing Worker means "none there yet". Any other failure, whatever words it uses, throws: a wrong "none" would make every secret look missing and put the env file's values over the deployed ones.
-    if (/\[code:\s*10007\]/.test(r.stderr + r.stdout)) return null;
+    // Only wrangler's own answer for a missing Worker means "none there yet": its code 10007, or (wrangler 4.15x, which drops the code) its sentence naming THIS Worker. Any other failure, whatever words it uses, throws: a wrong "none" would make every secret look missing and put the env file's values over the deployed ones.
+    const said = plain(r.stderr + r.stdout);
+    let worker: unknown;
+    try {
+      worker = (JSON.parse(readFileSync(configPath, "utf8")) as { name?: unknown }).name;
+    } catch {
+      worker = undefined;
+    }
+    if (/\[code:\s*10007\]/.test(said) || (typeof worker === "string" && worker !== "" && said.includes(`Worker "${worker}" not found.`))) return null;
     throw new Error(tail(r.stderr || r.stdout));
   }
   try {
@@ -480,7 +488,8 @@ async function generate(spec: string, out: string, io: Io): Promise<number> {
   return 0;
 }
 
-const tail = (s: string) => s.trim().split("\n").slice(-12).join("\n");
+const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+const tail = (s: string) => plain(s).trim().split("\n").slice(-12).join("\n");
 const indent = (s: string) => s.split("\n").map((l) => `      ${l}`).join("\n");
 
 if (import.meta.main) {

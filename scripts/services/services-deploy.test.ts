@@ -335,7 +335,37 @@ describe("a real deploy", () => {
     expect(f.err.join("\n")).toContain("can't read accounts's secret list");
   });
 
-  test("only wrangler's own missing-Worker code reads as 'no such Worker': any other failure, even one saying 'not found', stops before any deploy", async () => {
+  test("wrangler 4.15x's missing-Worker sentence (no code) for THIS Worker reads as 'no such Worker', so a first deploy goes on; naming another Worker it stops, and says why without colour codes", async () => {
+    // wrangler 4.153.0's own words (colours included) for a Worker that doesn't exist yet: no [code: 10007].
+    const sentence = (name: string) => `\x1b[31m✘ \x1b[41;31m[\x1b[41;97mERROR\x1b[41;31m]\x1b[0m \x1b[1mWorker "${name}" not found.\x1b[0m\n\n  If this is a new Worker, run \`wrangler deploy\` first to create it.\n`;
+    const workerOf = (cmd: readonly string[]) => (JSON.parse(readFileSync(cmd[cmd.indexOf("--config") + 1]!, "utf8")) as { name: string }).name;
+    const remote: Record<string, string[]> = {};
+    const f = fakeIo(REPO_ROOT, liveHandler(remote, (cmd) => (cmd.includes("list") && !(workerOf(cmd) in remote) ? { status: 1, stdout: "", stderr: sentence(workerOf(cmd)) } : undefined)), [CONFIRM]);
+    expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv(LIVE), f.io)).toBe(0);
+    expect(deploys(f.runs)).toHaveLength(1);
+    expect(f.out.join("\n")).toContain("deployed accounts (secrets put:");
+
+    const g = fakeIo(REPO_ROOT, liveHandler({}, (cmd) => (cmd.includes("list") ? { status: 1, stdout: "", stderr: sentence("some-other-worker") } : undefined)), [CONFIRM]);
+    expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv(LIVE), g.io)).toBe(1);
+    expect(deploys(g.runs)).toHaveLength(0);
+    expect(g.err.join("\n")).toContain('Worker "some-other-worker" not found.');
+    expect(g.err.join("\n")).not.toContain("\x1b[");
+  });
+
+  test("wrangler is told to print its errors (WRANGLER_LOG=error, never none), so a stop can say why", async () => {
+    const levels: (string | undefined)[] = [];
+    const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
+    const wrap = f.io.run;
+    f.io.run = (cmd, opts) => {
+      if (cmd.some((c) => c.endsWith("wrangler"))) levels.push(opts.env.WRANGLER_LOG);
+      return wrap(cmd, opts);
+    };
+    expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv(LIVE), f.io)).toBe(0);
+    expect(levels.length).toBeGreaterThan(0);
+    for (const l of levels) expect(l).toBe("error");
+  });
+
+  test("only wrangler's own missing-Worker answer reads as 'no such Worker': any other failure, even one saying 'not found', stops before any deploy", async () => {
     for (const stderr of ["Binding ACCOUNT_SERVICE not found", "The route does not exist", "config file not found", "This Worker does not exist (no code)"]) {
       const f = fakeIo(REPO_ROOT, liveHandler({}, (cmd) => (cmd.includes("list") ? { status: 1, stdout: "", stderr } : undefined)), [CONFIRM]);
       expect(await main(["--deploy", "--no-build", "--only", "forwarder"], fixtureEnv({ ...LIVE, MOSS_ACCOUNT_ID_KEY: "would-overwrite" }), f.io)).toBe(1);
