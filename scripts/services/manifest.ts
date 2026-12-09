@@ -125,7 +125,11 @@ export const SERVICES: readonly ServiceSpec[] = [
     routes: (s) =>
       s.accountsPrefix === ""
         ? [{ pattern: s.hosts.accounts, custom_domain: true }]
-        : [{ pattern: `${s.hosts.accounts}${s.accountsPrefix}/*`, zone_name: s.domain }],
+        : // Only the two paths it answers: the rest of <domain>/auth (the website's own /auth/callback) stays the site's.
+          [
+            { pattern: `${s.hosts.accounts}${s.accountsPrefix}/v1/*`, zone_name: s.domain },
+            { pattern: `${s.hosts.accounts}${s.accountsPrefix}/.well-known/*`, zone_name: s.domain },
+          ],
     smoke: { kind: "jwks", path: "/.well-known/jwks.json" },
   },
   {

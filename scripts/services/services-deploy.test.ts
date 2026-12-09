@@ -92,7 +92,11 @@ describe("rendering and order", () => {
       expect(text).not.toContain("example.invalid");
     }
     const accounts = renderConfig(REPO_ROOT, SERVICES[0]!, s).config as { routes: unknown[]; vars: Record<string, string>; main: string; name: string };
-    expect(accounts.routes).toEqual([{ pattern: "example.test/auth/*", zone_name: "example.test" }]);
+    // Only the paths the accounts Worker answers: the rest of /auth (a website's own /auth/callback) stays the site's.
+    expect(accounts.routes).toEqual([
+      { pattern: "example.test/auth/v1/*", zone_name: "example.test" },
+      { pattern: "example.test/auth/.well-known/*", zone_name: "example.test" },
+    ]);
     expect(accounts.vars.ISSUER).toBe("https://example.test/auth");
     expect(accounts.vars.AUDIENCES).toBe("hooks.example.test,push.example.test,handshake.example.test");
     expect(accounts.vars).not.toHaveProperty("EPHEMERAL_KEYS");

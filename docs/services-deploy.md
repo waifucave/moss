@@ -39,7 +39,7 @@ check cannot see them). A dry run never passes the Cloudflare lines to wrangler.
 
 | # | Service | Worker | Where | Why here |
 |---|---|---|---|---|
-| 1 | `services/accounts` | `moss-<service>` | `<domain>/auth/*` (or a host of its own) | the others bind to it (Cloudflare refuses a service binding to a Worker that does not exist) and fetch its public keys on their first request |
+| 1 | `services/accounts` | `moss-<service>` | `<domain>/auth/v1/*` and `<domain>/auth/.well-known/*`, the only paths it answers, so the website keeps the rest of `/auth` (its own `/auth/callback`) (or a host of its own) | the others bind to it (Cloudflare refuses a service binding to a Worker that does not exist) and fetch its public keys on their first request |
 | 2 | `services/handshake` | `moss-<service>` | `handshake.<domain>` | after accounts |
 | 3 | `services/push` | `moss-<service>` | `push.<domain>` | after accounts |
 | 4 | `services/forwarder` | `moss-<service>` | `hooks.<domain>` | after accounts |
@@ -109,7 +109,7 @@ After it he can: sign in once and see one account on two computers; pair a compu
 
 - **Another domain needs a rebuild.** The addresses and the token audiences (`hooks.waifucave.com`, `push.waifucave.com`, `handshake.waifucave.com`) are built into the engine and the plugins, and a release build ignores the environment on purpose. The templated hosts default to the same names under the owner's domain; `post-deploy.ts` prints the files to change if the domain differs from the built-in one. Nothing was changed in the engine for this lane.
 - **No health endpoint exists** in any Worker. The smoke check uses what exists (public keys, `/config.json`, `/v1/vapid`, a JSON 4xx refusal). A `GET /healthz` in each Worker would be cleaner; it changes six Workers and their tests, so it was left out.
-- **The `<domain>/auth/*` route** needs the apex name to have a proxied (orange-cloud) DNS record in the zone, or requests never reach the Worker. `MOSS_ACCOUNTS_HOST` gives accounts a host of its own as a custom domain instead (which Cloudflare creates the record for), but then the engine's built-in issuer differs.
+- **The `<domain>/auth/v1/*` and `<domain>/auth/.well-known/*` routes** need the apex name to have a proxied (orange-cloud) DNS record in the zone, or requests never reach the Worker. `MOSS_ACCOUNTS_HOST` gives accounts a host of its own as a custom domain instead (which Cloudflare creates the record for), but then the engine's built-in issuer differs.
 - The committed `env.production` profiles name `waifucave.com` as a default and leave `AUTH_URL`, `APNS_*` and `VAPID_PUBLIC_KEY` empty; the deploy script overrides all of them, and a test fails if a rendered configuration still names `waifucave`.
 
 ## To do (not config-only): a revoked device reaches the forwarder and push

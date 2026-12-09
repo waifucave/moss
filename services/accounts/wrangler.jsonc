@@ -44,9 +44,13 @@
       "name": "moss-accounts",
       "workers_dev": false,
       "observability": { "enabled": false },
-      // Under waifucave.com/auth, where the services' production profiles look for its issuer and keys. A host of
-      // its own works too: set PATH_PREFIX to "" and ISSUER to match.
-      "routes": [{ "pattern": "waifucave.com/auth/*", "zone_name": "waifucave.com" }],
+      // Under waifucave.com/auth, where the services' production profiles look for its issuer and keys: only the two
+      // paths it answers (/v1/… and /.well-known/…), so the website keeps the rest of /auth (its own /auth/callback).
+      // A host of its own works too: set PATH_PREFIX to "" and ISSUER to match.
+      "routes": [
+        { "pattern": "waifucave.com/auth/v1/*", "zone_name": "waifucave.com" },
+        { "pattern": "waifucave.com/auth/.well-known/*", "zone_name": "waifucave.com" }
+      ],
       "vars": {
         "ISSUER": "https://waifucave.com/auth",
         "PATH_PREFIX": "/auth",
