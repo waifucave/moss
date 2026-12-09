@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { envFileProblem, main, type Io, type RunResult } from "./deploy";
+import { envFileProblem, main, parseArgs, type Io, type RunResult } from "./deploy";
 import { defaultWebPrefix, generateSecret, nameStates, orderServices, parseEnvFile, parseJsonc, renderConfig, resolveSettings, settingsProblems, workerName, REPO_ROOT } from "./lib";
 import { BUILT_IN_ADDRESSES, ENV_NAMES, SERVICES } from "./manifest";
 import { main as postDeploy, settingsReport, smoke } from "./post-deploy";
@@ -240,6 +240,32 @@ describe("a real deploy", () => {
     const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
     expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv(LIVE), f.io)).toBe(0);
     expect(f.out.join("\n")).toContain("account: ...abcd");
+  });
+
+  test("--wrangler-login: no token needed, wrangler is given none (its own login) and the account the env names, and it still asks for the typed words", async () => {
+    const acct = { CLOUDFLARE_ACCOUNT_ID: LIVE.CLOUDFLARE_ACCOUNT_ID };
+    const none = fakeIo(REPO_ROOT, liveHandler({}), []);
+    expect(await main(["--deploy", "--wrangler-login", "--no-build", "--only", "accounts"], fixtureEnv(acct), none.io)).toBe(2);
+    expect(deploys(none.runs)).toHaveLength(0);
+    const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
+    expect(await main(["--deploy", "--wrangler-login", "--no-build", "--only", "accounts"], fixtureEnv(acct), f.io)).toBe(0);
+    expect(deploys(f.runs)).toHaveLength(1);
+    for (const r of f.runs) {
+      expect("CLOUDFLARE_API_TOKEN" in r.env).toBe(false);
+      expect(r.env.CLOUDFLARE_ACCOUNT_ID).toBe(LIVE.CLOUDFLARE_ACCOUNT_ID);
+    }
+  });
+
+  test("--wrangler-login is refused with a token also set, without an account id, and without --deploy", async () => {
+    const both = fakeIo();
+    expect(await main(["--deploy", "--wrangler-login"], fixtureEnv(LIVE), both.io)).toBe(2);
+    expect(both.err.join("\n")).toContain("pick one");
+    const noAcct = fakeIo();
+    expect(await main(["--deploy", "--wrangler-login"], fixtureEnv(), noAcct.io)).toBe(2);
+    expect(noAcct.err.join("\n")).toContain("CLOUDFLARE_ACCOUNT_ID is not set");
+    expect(noAcct.err.join("\n")).not.toContain("CLOUDFLARE_API_TOKEN is not set");
+    expect(both.runs.length + noAcct.runs.length).toBe(0);
+    expect(parseArgs(["--wrangler-login"])).toBe("--wrangler-login only goes with --deploy (a dry run never logs in)");
   });
 
   test("reads every Worker's secret names first, then deploys each Worker's code and missing secrets in ONE call, over standard input", async () => {

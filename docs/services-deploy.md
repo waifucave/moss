@@ -19,7 +19,9 @@ scripts/pinned-bun scripts/services/post-deploy.ts --env-file ~/moss-services.en
 ```
 
 The Cloudflare token and account id go in the same env file (the two `CLOUDFLARE_` lines at its top), never on a command line: a value typed
-inline lands in the shell's history. The script refuses an env file that group or others can read (`chmod 600` it), one owned by someone else, and one in a folder
+inline lands in the shell's history. On a machine where `wrangler login` is already done for that account, `--deploy --wrangler-login` takes no token: leave
+`CLOUDFLARE_API_TOKEN` empty and wrangler uses its own login (the account is still the env file's `CLOUDFLARE_ACCOUNT_ID`, and the typed
+confirmation is unchanged). The script refuses an env file that group or others can read (`chmod 600` it), one owned by someone else, and one in a folder
 that group or others can write to; keep it in your home folder (mode 700) and check `ls -le ~/moss-services.env` shows no ACL lines (a mode-bit
 check cannot see them). A dry run never passes the Cloudflare lines to wrangler.
 
