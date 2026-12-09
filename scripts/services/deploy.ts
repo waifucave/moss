@@ -134,8 +134,9 @@ function realEnv(env: Env, logDir: string, wranglerLogin = false): Record<string
     TMPDIR: tmpdir(),
     CI: "1",
     WRANGLER_SEND_METRICS: "false",
-    // "error", not "none": "none" silences wrangler's own error lines too, and every stop below quotes them.
-    WRANGLER_LOG: "error",
+    // "log", wrangler's default: its `--format json` output goes through the same logger, so any lower level empties the secret list,
+    // and "none" silences its error lines too (every stop below quotes them). Its output is captured here, never shown whole.
+    WRANGLER_LOG: "log",
     WRANGLER_LOG_PATH: logDir,
     CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN ?? "",
     CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID ?? "",
@@ -413,6 +414,8 @@ async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], setti
       const cmd = [wrangler, "deploy", "--config", configs.get(spec.id)!, ...(Object.keys(put).length > 0 ? ["--secrets-file", "/dev/stdin"] : [])];
       const d = io.run(cmd, { cwd, env, ...(Object.keys(put).length > 0 ? { input: JSON.stringify(put) } : {}) });
       if (d.status !== 0) return stop(`wrangler's deploy failed\n${indent(tail(d.stderr || d.stdout))}`);
+      // From here this Worker's code is live, so a stop names it among the deployed ones.
+      done.push(spec.id);
       // The secrets this deploy was to put must now be on the Worker: the secrets file is wrangler's to read, so check rather than trust.
       if (Object.keys(put).length > 0) {
         let after: Set<string> | null = null;
@@ -424,7 +427,6 @@ async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], setti
         const absent = Object.keys(put).filter((n) => !after?.has(n));
         if (absent.length > 0) return stop(`deployed, but ${absent.join(", ")} ${absent.length === 1 ? "is" : "are"} not on the Worker afterwards; the Worker is live without ${absent.length === 1 ? "it" : "them"}. Run the same command again`);
       }
-      done.push(spec.id);
       io.out(`deployed ${spec.id}${Object.keys(put).length > 0 ? ` (secrets put: ${Object.keys(put).join(", ")})` : ""}`);
     }
     io.out("");

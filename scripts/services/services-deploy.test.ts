@@ -187,9 +187,17 @@ describe("the dry run", () => {
   });
 });
 
-/** A fake wrangler for a real deploy: `secret list` answers from `remote` (Worker name to the secret names it has; absent = no such Worker), everything else succeeds. */
+/** wrangler 4.153's WRANGLER_LOG levels: its errors print from "error" up, and its normal output, `secret list --format json` included, only from "log" (its default) up. */
+const WRANGLER_LEVELS = ["none", "error", "warn", "info", "log", "debug"];
+function asWranglerPrints(r: RunResult, env?: Record<string, string>): RunResult {
+  const level = WRANGLER_LEVELS.indexOf(env?.WRANGLER_LOG ?? "log");
+  return { ...r, stdout: level >= WRANGLER_LEVELS.indexOf("log") ? r.stdout : "", stderr: level >= WRANGLER_LEVELS.indexOf("error") ? r.stderr : "" };
+}
+
+/** A fake wrangler for a real deploy: `secret list` answers from `remote` (Worker name to the secret names it has; absent = no such Worker), everything else succeeds. What it prints follows WRANGLER_LOG as wrangler's does. */
 function liveHandler(remote: Record<string, string[]>, fail?: (cmd: readonly string[]) => RunResult | undefined, record = true) {
-  return (cmd: readonly string[], input?: string): RunResult => {
+  return (cmd: readonly string[], input?: string, env?: Record<string, string>): RunResult => asWranglerPrints(answer(cmd, input), env);
+  function answer(cmd: readonly string[], input?: string): RunResult {
     const failure = fail?.(cmd);
     if (failure) return failure;
     // A deploy that carries secrets leaves them on the Worker (what wrangler does).
@@ -203,7 +211,7 @@ function liveHandler(remote: Record<string, string[]>, fail?: (cmd: readonly str
       return { status: 0, stdout: JSON.stringify(remote[name]!.map((n) => ({ name: n, type: "secret_text" }))), stderr: "" };
     }
     return { status: 0, stdout: "", stderr: "" };
-  };
+  }
 }
 const LIVE = { CLOUDFLARE_API_TOKEN: `${SENTINEL}-token`, CLOUDFLARE_ACCOUNT_ID: "acct-0123456789abcd" };
 const CONFIRM = "deploy abcd";
@@ -352,7 +360,7 @@ describe("a real deploy", () => {
     expect(g.err.join("\n")).not.toContain("\x1b[");
   });
 
-  test("wrangler is told to print its errors (WRANGLER_LOG=error, never none), so a stop can say why", async () => {
+  test("wrangler runs at WRANGLER_LOG=log, its default: below it the secret list prints nothing (the check after a deploy read that as 'not JSON'), and at none even its errors are silent", async () => {
     const levels: (string | undefined)[] = [];
     const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
     const wrap = f.io.run;
@@ -362,7 +370,7 @@ describe("a real deploy", () => {
     };
     expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv(LIVE), f.io)).toBe(0);
     expect(levels.length).toBeGreaterThan(0);
-    for (const l of levels) expect(l).toBe("error");
+    for (const l of levels) expect(l).toBe("log");
   });
 
   test("only wrangler's own missing-Worker answer reads as 'no such Worker': any other failure, even one saying 'not found', stops before any deploy", async () => {
@@ -380,6 +388,8 @@ describe("a real deploy", () => {
     const text = f.err.join("\n");
     expect(text).toContain("STOPPED at accounts");
     expect(text).toContain("SIGNING_JWKS is not on the Worker afterwards");
+    // Its code went live, so the stop names it as deployed (it said "nothing" before).
+    expect(text).toContain("already deployed: accounts.");
     expect(deploys(f.runs)).toHaveLength(1);
     expect(f.out.join("\n")).not.toContain("done.");
   });
