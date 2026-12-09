@@ -10,8 +10,9 @@
 //      device's sign-in and its device key's statements at a server of its choosing.
 //   2. `<moss home>/account.json`, read strictly: an unknown key (a token or secret put there by mistake included)
 //      refuses the whole file, which is then not used. A release build takes from it only the settings production
-//      leaves unset (today the sign-in project's, `authUrl` and `anonKey`, both public), never the account service or
-//      the handshake, and says once that it did; once production has them all, a release build ignores the file.
+//      leaves unset, never the account service or the handshake, and says once that it did; production now has them
+//      all (the sign-in project's `authUrl` and `anonKey`, both public, set on 2026-12-09), so a release build ignores
+//      the file.
 //   3. The built-in production values.
 //
 // With no sign-in project (`authUrl` and `anonKey`) the account is off: the daemon runs signed out and a sign-in says
@@ -46,8 +47,10 @@ export type AccountSetting = keyof typeof ACCOUNT_SETTINGS;
 
 const URL_SETTINGS: readonly AccountSetting[] = ["authUrl", "serviceUrl", "emailSignInUrl", "handshakeUrl"];
 
-/** The built-in values. The sign-in project's are the owner's to set (live gate); until then a build has none. */
+/** The built-in values. The sign-in project is waifucave.com's (its URL and its publishable key, both public). */
 export const PRODUCTION_ACCOUNT_SETTINGS: Readonly<Partial<Record<AccountSetting, string>>> = Object.freeze({
+  authUrl: "https://vdxauezsjjjpxsovmzjg.supabase.co",
+  anonKey: "sb_publishable_jf7CpjMzj3O6Bnw69USHFQ_gsEjDCQQ",
   serviceUrl: PRODUCTION_ACCOUNT_SERVICE,
   handshakeUrl: WAIFUCAVE_DEVICE_SERVICES.handshake.url,
 });
