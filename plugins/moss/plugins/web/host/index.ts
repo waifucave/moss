@@ -61,8 +61,7 @@ export const mcp = {
     };
     await readBlocked();
     const tools = webTools({
-      // `opts` is the core's download option (`{ download: true }`, see src/core-contract.ts).
-      fetch: (url, init, opts) => api.net.fetch(url, init, opts as never),
+      fetch: (url, init, opts) => api.net.fetch(url, init, opts),
       blockedDomains: () => blockedNow,
       maxVideoMB: () => maxVideoNow,
     });

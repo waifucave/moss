@@ -12,9 +12,10 @@ import { open, rm, statfs, type FileHandle } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps } from "@waifucave/clover-web";
-import { PUBLIC_DOWNLOAD_MAX_BYTES, TOOL_FILE_MAX_BYTES, type DownloadFetchOptions, type ResourceLinkItem } from "./core-contract";
+import { PUBLIC_DOWNLOAD_MAX_BYTES, TOOL_FILE_MAX_BYTES, type KeyedFetchOptions } from "@waifucave/moss-plugin-sdk";
+import type { ResourceLinkItem } from "./core-contract";
 
-export type CoreFetch = (url: string, init?: RequestInit, opts?: DownloadFetchOptions) => Promise<Response>;
+export type CoreFetch = (url: string, init?: RequestInit, opts?: KeyedFetchOptions) => Promise<Response>;
 
 /** An image is at most 25 MB. */
 export const IMAGE_MAX_BYTES = 25 * 1024 * 1024;
