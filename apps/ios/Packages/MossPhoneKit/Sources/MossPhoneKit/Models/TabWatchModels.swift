@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// A tab on the person's computer that this phone may watch (`browser.watchable`): a bot's, a coding session's, or their own.
@@ -62,4 +63,36 @@ public protocol TabWatching: AnyObject, Sendable {
     func requestKeyframe()
     /// Stops watching: the computer is told, and `nextPiece` returns nil.
     func stop()
+
+    // Taking the tab over (the bot pauses while the person holds it).
+    /// Takes the tab over; throws when the computer won't let this phone.
+    func take() async throws
+    /// Gives the tab back: what was queued is written first, then the bot goes on.
+    func giveBack() async throws
+    /// The person's input, in the tab's own coordinates. Throws unless the tab is held from here. Moves may be dropped
+    /// when the link is slow; clicks and keys never are.
+    func sendInput(_ event: TabInput) throws
+}
+
+/// The person's input to a tab they hold (`TabInputEvent`), in the tab's own coordinates (the stream config's size).
+public enum TabInput: Sendable, Equatable {
+    public enum MouseAction: Sendable, Equatable { case down, up, move, enter, leave }
+    public enum KeyAction: Sendable, Equatable { case down, up, char }
+    /// A mouse event; `clicks` is 1 for a press (2 for a double click).
+    case mouse(MouseAction, x: Double, y: Double, clicks: Int?)
+    /// A wheel step: `dy` positive scrolls down.
+    case wheel(x: Double, y: Double, dx: Double, dy: Double)
+    case key(KeyAction, key: String)
+    /// Text from the system keyboard.
+    case ime(String)
+}
+
+/// What the touch surface over the picture reports, in the surface's own points.
+public enum TabGesture: Sendable, Equatable {
+    case tap(CGPoint)
+    case dragBegan(CGPoint)
+    case dragMoved(CGPoint)
+    case dragEnded(CGPoint)
+    /// A two-finger pan at a point, by a translation since the last report.
+    case scroll(at: CGPoint, dx: Double, dy: Double)
 }

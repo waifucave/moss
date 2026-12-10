@@ -372,6 +372,26 @@ final class TabWatchImpl: TabWatching, @unchecked Sendable {
     func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
     func requestKeyframe() { w.requestKeyframe() }
     var relayed: Bool { w.relayed() }
+    func take() async throws { try await mapped { try await w.take() } }
+    func giveBack() async throws { try await mapped { try await w.giveBack() } }
+    func sendInput(_ event: MossPhoneKit.TabInput) throws {
+        let core: MossPhoneCore.TabInput
+        switch event {
+        case .mouse(let action, let x, let y, let clicks):
+            let a: MouseAction
+            switch action { case .down: a = .down; case .up: a = .up; case .move: a = .move; case .enter: a = .enter; case .leave: a = .leave }
+            core = .mouse(action: a, x: x, y: y, button: (action == .down || action == .up) ? .left : nil, clicks: clicks.map { UInt8(clamping: $0) }, modifiers: [])
+        case .wheel(let x, let y, let dx, let dy):
+            core = .wheel(x: x, y: y, dx: dx, dy: dy)
+        case .key(let action, let key):
+            let a: KeyAction
+            switch action { case .down: a = .down; case .up: a = .up; case .char: a = .char }
+            core = .key(action: a, key: key, code: key, modifiers: [])
+        case .ime(let text):
+            core = .ime(text: text)
+        }
+        do { try w.sendInput(event: core) } catch { throw linkError(error) }
+    }
     func stop() { w.stop() }
 }
 
