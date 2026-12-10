@@ -230,6 +230,7 @@ const connection = new EngineConnection({
     await bringWatch.start(release, ownBundle());
   },
   onState: (s) => stateChanged(s),
+  onStep: (step, ms) => startClock.took(`connection ${step}`, ms),
   onEngineQuit: (reason) => {
     log(`the engine asked MOSS to leave (${reason})`);
     app.exit(0);

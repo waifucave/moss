@@ -1642,6 +1642,7 @@ function makePair(): Pair {
       });
     },
     onState: (s) => stateChanged(s),
+    onStep: (step, ms) => startClock.took(`pair ${step}`, ms),
     onDaemonQuit: (reason) => {
       log(`the daemon asked the app to quit (${reason})`);
       exitApp();

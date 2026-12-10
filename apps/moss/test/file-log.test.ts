@@ -15,6 +15,7 @@ const KEPT: string[] = [
   "start-time: ready at 812 ms",
   "start-time: engine install took 2345 ms (done at 7012 ms)",
   "start-time: connection starting-engine at 7480 ms",
+  "start-time: connection hello took 3800 ms (done at 24012 ms)",
   "answer key: the kept key couldn't be read; a new one is made",
   "answer key: MOSS's key is registered for this device",
   "answer key: the engine holds another key for MOSS on this device",
