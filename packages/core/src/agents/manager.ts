@@ -345,6 +345,8 @@ export class AgentManager {
       sessions: () => opts.host.list(),
       deliver: (to, input) => opts.host.deliver(to, input),
       botsThatWrote: (session) => opts.host.botsThatWrote(session),
+      endedWhy: (session) => (opts.host as { endedWhy?(id: string): string | undefined }).endedWhy?.(session),
+      drivenFrom: (session) => (opts.host as { drivenFrom?(id: string): string | undefined }).drivenFrom?.(session),
       // The session graph hears a delivery through the host (lane CG's `session_link`); nothing to tell it here.
       now: () => opts.clock.now(),
     }, opts.sendSlots ?? sendSlots(() => opts.clock.now()), opts.depths);
@@ -372,6 +374,7 @@ export class AgentManager {
       this.#partsTimer = setTimeout(() => {
         this.#partsTimer = undefined;
         void this.placePartsAgain();
+        this.backendsChanged();
         void this.refreshBridgeTools().catch((err) => this.#o.log?.(`[agents] bridge tools weren't refreshed: ${err instanceof Error ? err.message : String(err)}`));
       }, PARTS_SETTLE_MS);
     });
@@ -713,27 +716,54 @@ export class AgentManager {
    *  token. Who the session is comes from the host's view; the daemon's own record must agree with it and adds only
    *  the agent's session id and a routine's raised level; the root is checked again (review 1). False, and logged,
    *  when any of that fails: the session stays as the host left it. */
+  /** Sessions whose backend wasn't there at the reattach (a plugin's that registers later), tried again as backends change. */
+  readonly #awaitingBackend = new Map<string, SessionView>();
+
+  /** The backends may have changed (a plugin registered or removed one): each session that waits for its backend is
+   *  reattached again. */
+  backendsChanged(): void {
+    for (const [id, view] of [...this.#awaitingBackend]) {
+      this.#awaitingBackend.delete(id);
+      const now = this.#o.host.get(id);
+      if (now === undefined || now.status === "stopped" || now.status === "failed") continue;
+      this.reattach(now);
+    }
+  }
+
   reattach(view: SessionView): boolean {
     if ((view.kind !== "agent" && view.kind !== "coding") || this.#entries.has(view.id)) return false;
     const refuse = (why: string) => {
       this.#o.log?.(`agents: not reattaching ${view.id}: ${why}`);
       return false;
     };
+    // A reason that won't pass by itself: the session is stopped with it, so its bot gets its report and what was sent to
+    // it is answered "not delivered", instead of waiting forever on a session told "queued".
+    const refuseForGood = (why: string) => {
+      refuse(why);
+      void this.#o.host.stop(view.id, `it couldn't be reopened after MOSS restarted: ${why}`).catch(() => {});
+      return false;
+    };
     if (view.status === "stopped" || view.status === "failed") return refuse("it has ended");
-    if (view.computer !== this.#o.computer) return this.#reattachRemote(view, refuse);
-    if (!view.backend || !view.root) return refuse("the host's view names no backend or root");
-    if ((view.kind === "agent") !== (view.bot !== undefined)) return refuse("its kind and its bot disagree");
+    // A synced copy of a session another computer runs is that computer's: never reopened or stopped here.
+    if ((this.#o.host as { runsElsewhere?(id: string): boolean }).runsElsewhere?.(view.id) === true) return refuse(`${view.computer} runs it`);
+    if (view.computer !== this.#o.computer) return this.#reattachRemote(view, refuse, refuseForGood);
+    if (!view.backend || !view.root) return refuseForGood("the host's view names no backend or root");
+    if ((view.kind === "agent") !== (view.bot !== undefined)) return refuseForGood("its kind and its bot disagree");
     const daemon = readAgentRecord(this.#o.home, view.id);
-    if (!daemon) return refuse("the daemon's record of it is missing");
+    if (!daemon) return refuseForGood("the daemon's record of it is missing");
     if (daemon.backend !== view.backend || daemon.root !== view.root || daemon.computer !== view.computer || daemon.bot !== view.bot || daemon.parent !== view.parent) {
-      return refuse("the daemon's record doesn't match the session");
+      return refuseForGood("the daemon's record doesn't match the session");
     }
     // A session whose agent never launched (a code session the user opened and hasn't typed into yet: the agent starts
     // in the first turn) has no agent session id to resume: it reattaches all the same, and its next turn starts the
     // agent new, as that first turn would have.
     const resume = daemon.agentSessionId === undefined ? undefined : { agentSessionId: daemon.agentSessionId };
     const backend = this.#o.backends().find((b) => b.id === view.backend);
-    if (!backend) return refuse(`no backend named ${view.backend}`);
+    if (!backend) {
+      // A plugin's backend may register after this pass: tried again when the backends change.
+      this.#awaitingBackend.set(view.id, view);
+      return refuse(`no backend named ${view.backend} yet`);
+    }
     // Another plugin that took the id since (the bundled one switched off, a third party's on) never gets the session:
     // its program would see the agent's session id and root. The session ends, saying why.
     // A record from before the plugin was kept goes on only with MOSS's own backend (the bundled `moss/agent-<id>`,
@@ -759,7 +789,7 @@ export class AgentManager {
     try {
       rootPath = this.#rootPath(view.root);
     } catch (err) {
-      return refuse(err instanceof Error ? err.message : String(err));
+      return refuseForGood(err instanceof Error ? err.message : String(err));
     }
     const transcript = new AgentTranscript(this.#o.home, view.id, view.bot);
     const record: AgentRecordFile = {
@@ -779,15 +809,15 @@ export class AgentManager {
 
   /** A: an agent this computer's bot placed on another computer, after this daemon restarted: its session is opened
    *  here again, and its first turn opens the agent there again, resuming its own session. */
-  #reattachRemote(view: SessionView, refuse: (why: string) => boolean): boolean {
+  #reattachRemote(view: SessionView, refuse: (why: string) => boolean, refuseForGood: (why: string) => boolean): boolean {
     if (!this.#peers) return refuse(`it runs on ${view.computer}, and this computer has no link yet`);
     if (this.#remote.has(view.id)) return false;
-    if (!view.backend || !view.root) return refuse("the host's view names no backend or root");
-    if ((view.kind === "agent") !== (view.bot !== undefined)) return refuse("its kind and its bot disagree");
+    if (!view.backend || !view.root) return refuseForGood("the host's view names no backend or root");
+    if ((view.kind === "agent") !== (view.bot !== undefined)) return refuseForGood("its kind and its bot disagree");
     const daemon = readAgentRecord(this.#o.home, view.id);
-    if (!daemon) return refuse("the daemon's record of it is missing");
+    if (!daemon) return refuseForGood("the daemon's record of it is missing");
     if (daemon.backend !== view.backend || daemon.root !== view.root || daemon.computer !== view.computer || daemon.bot !== view.bot || daemon.parent !== view.parent) {
-      return refuse("the daemon's record doesn't match the session");
+      return refuseForGood("the daemon's record doesn't match the session");
     }
     const record: AgentRecordFile = {
       v: 1, sessionId: view.id, backend: daemon.backend, computer: daemon.computer, root: daemon.root, startedAt: daemon.startedAt,

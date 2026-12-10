@@ -75,7 +75,7 @@ export interface AgentRows {
 }
 
 export interface BotToolsDeps {
-  host: Pick<DurableSessionHost, "get" | "list" | "deliver" | "callerOf" | "depths" | "botsThatWrote">;
+  host: Pick<DurableSessionHost, "get" | "list" | "deliver" | "callerOf" | "depths" | "botsThatWrote"> & Partial<Pick<DurableSessionHost, "endedWhy" | "drivenFrom">>;
   bots: Pick<BotService, "list" | "has" | "mainSession" | "deliverTo">;
   /** Lane K's agent rows; without them, the agents are the host's own agent sessions. */
   agents?: AgentRows;
@@ -154,7 +154,9 @@ export function sendMessageTarget(
   return { session: r.session, own: view.bot === caller.bot, computer: view.computer, label };
 }
 
-function what(disposition: Disposition): string {
+/** What a send's answer tells the sender. `waitingFor`: the target's computer is off, and the message lands when it is back. */
+function what(disposition: Disposition, waitingFor?: string): string {
+  if (waitingFor !== undefined) return `waiting for ${waitingFor} to come back`;
   switch (disposition) {
     case "folded":
       return "it joins their running turn after its next tool call";
@@ -242,17 +244,20 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
             if (barred !== undefined) return fail(barred);
             if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
             // A bot's agent to ANOTHER bot's conversation is that session's own message, as the engine's messenger makes it.
-            const { disposition } = await bots.deliverTo(bot, bot !== caller.bot && caller.sessionKind === "agent" ? asSession : input2);
-            return { text: `Sent to ${names.get(bot) ?? bot} (${target}): ${what(disposition)}.`, isError: false };
+            const sent: { disposition: Disposition; waitingFor?: string } = await bots.deliverTo(bot, bot !== caller.bot && caller.sessionKind === "agent" ? asSession : input2);
+            return { text: `Sent to ${names.get(bot) ?? bot} (${target}): ${what(sent.disposition, sent.waitingFor)}.`, isError: false };
           }
           const view = host.get(target);
           if (view === undefined) return fail(`No bot or session "${to}". ListAgents shows who is running.`);
           const refused = sendMessageRefusal(from, view, wrote);
           if (refused !== undefined) return fail(refused);
-          if (isEnded(view)) return fail(`The session ${target} has ended (${view.status}); it takes no messages.`);
+          if (isEnded(view)) return fail(`The session ${target} has ended (${host.endedWhy?.(target) ?? view.status}); it takes no messages.`);
+          // A session an outside client drives answers MOSS's messages with a refusal: refused here, before "Sent".
+          const client = host.drivenFrom?.(target);
+          if (client !== undefined) return fail(`This session is driven from ${client}: message it there.`);
           if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
-          const { disposition } = await host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt));
-          return { text: `Sent to ${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`}): ${what(disposition)}.`, isError: false };
+          const sent = await host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt));
+          return { text: `Sent to ${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`}): ${what(sent.disposition, sent.waitingFor)}.`, isError: false };
         } catch (err) {
           return fail(`The message wasn't sent: ${errorText(err)}`);
         }
