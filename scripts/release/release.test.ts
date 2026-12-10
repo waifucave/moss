@@ -15,7 +15,7 @@ import { checkoutCommit, dirtyEntries, pluginBunArtifacts, pluginsArtifacts, wri
   notarizeArgs, parseCodesignDisplay, parseUpdateInfo, refreshEntry, RESOURCE_BINARIES, sha512Base64, signatureProblems, codesignDevArgs, teamRequirement,
   writeCoreAssets, writeServedCopies, authenticodeCommand, authenticodeProblems, buildCommitFile, parseEntitlementKeys, SIGN_ONLY_LABEL, signOnlyCommitProblem, testBuildCommitProblem, writeBuildCommit,
 } from "./lib";
-import { TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "../test-build";
+import { asarFiles, TEST_BUILD_LABEL, TEST_BUILD_SENTINEL } from "../test-build";
 import { pluginsFeedFile, pluginsTarballFile, parsePluginsFeed, unpackTarball, pluginBunBinaryFile, pluginBunFeedFile, coreBinaryFile, coreFeedFile, formatCoreFeed, generateFeedKey, parseCoreFeed, publicKeyOf, verifyFeed } from "../../packages/update-feed/src/index";
 import { FEED_KEY_ITEM, generate, signingKey, withPublicKey, type KeyStore } from "./feed-key";
 import { APP_KEYS, appFeedFile, installersOf } from "./artifacts";
@@ -1123,7 +1123,10 @@ describe("the name scan, end to end with a stand-in guard", () => {
     mkdirSync(join(packed, "lib"), { recursive: true });
     writeFileSync(join(packed, "lib", "inside-asar.txt"), "packed words");
     writeFileSync(join(packed, "lib", "deeper.gz"), Bun.gzipSync(new TextEncoder().encode("asar PLANTED words")));
-    await createPackage(packed, join(tree, "resources", "app.asar"));
+    // `createPackage` answers before the archive's last bytes are on disk: wait until it reads back whole.
+    const asarAt = join(tree, "resources", "app.asar");
+    await createPackage(packed, asarAt);
+    for (let i = 0; i < 250; i++) { try { asarFiles(new Uint8Array(readFileSync(asarAt))); break; } catch { await Bun.sleep(20); } }
     const enc = (t: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(t) as Uint8Array<ArrayBuffer>;
     writeFileSync(join(tree, "notes.txt.gz"), Bun.gzipSync(enc("hidden PLANTED words")));
     // A gzip by another name, and one by no archive name at all: both are opened by their bytes.
