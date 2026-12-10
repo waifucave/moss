@@ -72,12 +72,18 @@ export function parseHeader(bytes: Uint8Array): FrameHeader {
   return h;
 }
 
+/** What a stream's reader gives, as far as the channel uses it (a structural type: a plugin's own type libraries may name
+ *  a stream's reader differently from this package's). */
+export interface ChunkReader {
+  read(): Promise<{ done: false; value: Uint8Array } | { done: true; value?: unknown }>;
+}
+
 /** Reads exact lengths from a stream whose pieces fall anywhere. */
 export class ByteReader {
-  readonly #reader: ReadableStreamDefaultReader<Uint8Array>;
+  readonly #reader: ChunkReader;
   #rest: Uint8Array | undefined;
 
-  constructor(reader: ReadableStreamDefaultReader<Uint8Array>) {
+  constructor(reader: ChunkReader) {
     this.#reader = reader;
   }
 

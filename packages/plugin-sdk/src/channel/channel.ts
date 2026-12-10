@@ -2,7 +2,7 @@
 // of two byte streams, one each way (`../api/streams.ts`), and puts messages on them as frames (`./framing.ts`): in
 // order, whole, of any size up to `maxMessageBytes`, each a JSON value and optional bytes, with request and reply.
 import type { Unsubscribe } from "../api/plugin-api";
-import { ByteReader, encodeFrame, parseHeader, readPrefix, type Frame, type FrameHeader } from "./framing";
+import { ByteReader, encodeFrame, parseHeader, readPrefix, type ChunkReader, type Frame, type FrameHeader } from "./framing";
 
 /** The most a whole message (its header and its bytes) may be, unless the plugin says otherwise. */
 export const CHANNEL_MESSAGE_MAX_BYTES = 128 * 1024 * 1024;
@@ -116,14 +116,25 @@ interface Early {
   reply: ChannelReply | undefined;
 }
 
+/** The writer and reader of a stream, as far as the channel uses them (structural: see `ChunkReader`). */
+interface ChunkWriter {
+  readonly closed: Promise<unknown>;
+  write(chunk: Uint8Array): Promise<void>;
+  close(): Promise<void>;
+  abort(reason?: unknown): Promise<void>;
+}
+interface ChunkSource extends ChunkReader {
+  cancel(reason?: unknown): Promise<void>;
+}
+
 export class ChannelImpl implements Channel {
   readonly id: string;
   readonly name: string;
   readonly meta: Record<string, unknown>;
   readonly #max: number;
   readonly #released: () => void;
-  readonly #writer: WritableStreamDefaultWriter<Uint8Array>;
-  readonly #reader: ReadableStreamDefaultReader<Uint8Array>;
+  readonly #writer: ChunkWriter;
+  readonly #reader: ChunkSource;
   readonly #bytes: ByteReader;
   /** open: both ends talk; closing: this end closed (nothing more is sent or delivered) and waits for the other to finish;
    *  closed: both streams are done. */
