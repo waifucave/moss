@@ -40,12 +40,18 @@ export function bridgeMossParts(tokens: BridgeTokens, h: BridgeHandlers): Bridge
     ...bridgeMethodHandlers({
       tools: (id) => h.tools(id),
       call: (id, c) => h.call(id, c),
-      // The daemon's method answers `{ ok: true }` (ipc/moss.ts): what the send said stays with the in-process bridge for now.
       sendMessage: async (id, m) => {
         await h.sendMessage(id, m);
       },
       glossary: (id, q) => h.glossary(id, q),
     }),
+    // Answers what the send said beside `ok` (`said`), so an agent's bridge process tells the agent what became of it.
+    "bridge.sendMessage": async (conn, p) => {
+      if (conn.caller.kind !== "session") throw new MossRpcError(MOSS_ERR.ROLE_REFUSED, "not a bridge connection");
+      const m = p as { text: string; to?: string };
+      const sent = await h.sendMessage(conn.caller.sessionId, { text: m.text, ...(m.to === undefined ? {} : { to: m.to }) });
+      return { ok: true, ...(sent === undefined ? {} : { said: sent.said }) };
+    },
     // Mounted here, inside the live-token check below, as the other four are.
     "bridge.listSessions": (conn) => {
       if (conn.caller.kind !== "session") throw new MossRpcError(MOSS_ERR.ROLE_REFUSED, "not a bridge connection");

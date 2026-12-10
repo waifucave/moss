@@ -9,6 +9,7 @@ import { BOT_ARCHIVE_DIR, MAKE_BOT_TOOL, type Caller } from "@waifucave/moss-pro
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { DurableSessionHost } from "../../sessions/durable-host";
 import { sessionLogPath } from "../../sessions/ids";
 import { projectRecords } from "../../sessions/wire";
 import { activitySubjectOf, botHasCodingWork } from "../activity";
@@ -474,5 +475,24 @@ describe("a local server's model (2026-11-24): offered after its answer expires,
       setLocalServers(undefined);
       await b.shutdown();
     }
+  });
+});
+
+describe("a bot with a session another computer runs", () => {
+  test("bot.remove archives it whole and never stops the other computer's session from here", async () => {
+    const home = tempDir();
+    const clock = new FakeClock();
+    const b = await recordsBoot(home, clock);
+    const call = methods(b);
+    await call("bot.create", { name: "Nova", instructions: "You are Nova." });
+    // The copy of an agent the laptop runs for Nova, synced here.
+    const laptop = new DurableSessionHost({ home: tempDir(), clock, computer: "Laptop" });
+    laptop.open({ id: "a_far", kind: "agent", bot: "nova", computer: "Laptop", backend: "fake" }, new FakeSessionDriver());
+    b.host.ingest(laptop.get("a_far")!, laptop.history("a_far"), { from: "laptop-device", late: false });
+    expect(b.host.runsElsewhere("a_far")).toBe(true);
+    await call("bot.remove", { id: "nova" });
+    expect(b.bots.list()).toEqual([]);
+    expect(b.host.get("a_far")).toBeUndefined();
+    await b.shutdown();
   });
 });

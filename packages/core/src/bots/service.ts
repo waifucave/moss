@@ -671,7 +671,8 @@ export class BotService {
       if (live !== undefined) await this.#remove(id, live);
       const host = this.#o.host;
       for (const s of host.list({ bot: id })) {
-        if (s.status !== "stopped" && s.status !== "failed" && s.kind !== "bot") await host.stop(s.id, "its bot was archived");
+        // A synced copy of a session another computer runs is that computer's: never stopped from here.
+        if (s.status !== "stopped" && s.status !== "failed" && s.kind !== "bot" && !host.runsElsewhere(s.id)) await host.stop(s.id, "its bot was archived");
         if (host.isAttached(s.id)) await host.release(s.id);
       }
       for (const s of host.list({ bot: id })) {
@@ -1069,7 +1070,7 @@ export class BotService {
   async #endCutOffRuns(botId: string, mainSession: string): Promise<void> {
     const host = this.#o.host;
     for (const s of host.list({ bot: botId, kind: "side-thread" })) {
-      if (host.isAttached(s.id) || s.status === "stopped" || s.status === "failed") continue;
+      if (host.isAttached(s.id) || s.status === "stopped" || s.status === "failed" || host.runsElsewhere(s.id)) continue;
       try {
         const main = host.get(mainSession);
         if (s.routine !== undefined && main !== undefined && main.status !== "stopped" && main.status !== "failed") {
@@ -1098,7 +1099,7 @@ export class BotService {
     const host = this.#o.host;
     await host.release(live.mainSession);
     for (const s of host.list({ bot: id, kind: "side-thread" })) {
-      if (s.status !== "stopped" && s.status !== "failed") await host.stop(s.id, "its bot was removed");
+      if (s.status !== "stopped" && s.status !== "failed" && !host.runsElsewhere(s.id)) await host.stop(s.id, "its bot was removed");
     }
     this.#events.emit({ type: "bot_removed", ts: this.#o.clock.now(), id });
   }

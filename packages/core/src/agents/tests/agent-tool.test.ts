@@ -715,6 +715,19 @@ describe("models and sessions", () => {
     expect(host2.get(r.sessionId)?.status).not.toBe("stopped");
   });
 
+  test("a reattach whose root folder isn't there yet (a drive not mounted) waits for it and is tried again, never stopped", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = { ...w.host.get(r.sessionId)!, status: "idle" as const };
+    const { m2, host2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    host2.open({ id: r.sessionId, kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Studio", backend: "fake", root: view.root! }, new FakeSessionDriver());
+    rmSync(w.project, { recursive: true, force: true });
+    expect(m2.reattach(view)).toBe(false);
+    await advanceAndSettle(w.clock, 61_000);
+    expect(host2.get(r.sessionId)?.status).not.toBe("stopped");
+  });
+
   test("a code session the user opened and never typed into answers after a restart: its agent starts new in that turn", async () => {
     const w = make({ script: [[{ say: "Hello after the restart." }]] });
     const methods = agentMethods({ manager: w.manager, backends: () => [w.backend], computer: "Studio", localDevice: () => "a".repeat(32) });

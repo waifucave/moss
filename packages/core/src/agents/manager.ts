@@ -39,7 +39,7 @@ import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, type Level, type Os, type SealedValu
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
-import { ContractError } from "../contracts/common";
+import { ContractError, isContractError } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
 import type { SessionDriver, SessionHost, TurnInput } from "../contracts/session-host";
 import type { Tree } from "../contracts/tree";
@@ -307,6 +307,8 @@ export function toolsSignature(v: { tools: readonly BridgeToolDef[]; instruction
 
 /** How long the plugins' changes settle before the running sessions' parts are placed again. */
 const PARTS_SETTLE_MS = 250;
+/** How often a session whose backend or root wasn't there at the reattach is tried again. */
+export const REATTACH_RETRY_MS = 60_000;
 /** How long a turn waits at its start for a plugin server just installed or enabled to list its tools (the bots' wait, `MCP_FIRST_LISTING_WAIT_MS`). */
 const MCP_SETTLE_WAIT_MS = 5_000;
 
@@ -716,11 +718,22 @@ export class AgentManager {
    *  token. Who the session is comes from the host's view; the daemon's own record must agree with it and adds only
    *  the agent's session id and a routine's raised level; the root is checked again (review 1). False, and logged,
    *  when any of that fails: the session stays as the host left it. */
-  /** Sessions whose backend wasn't there at the reattach (a plugin's that registers later), tried again as backends change. */
+  /** Sessions whose backend or root folder wasn't there at the reattach (a plugin's backend that registers later, a drive
+   *  not mounted yet), tried again as backends change and every `REATTACH_RETRY_MS`. */
   readonly #awaitingBackend = new Map<string, SessionView>();
+  #reattachTimer: ReturnType<Clock["setTimeout"]> | undefined;
 
-  /** The backends may have changed (a plugin registered or removed one): each session that waits for its backend is
-   *  reattached again. */
+  #retryReattachLater(view: SessionView): void {
+    this.#awaitingBackend.set(view.id, view);
+    if (this.#reattachTimer !== undefined) return;
+    this.#reattachTimer = this.#o.clock.setTimeout(() => {
+      this.#reattachTimer = undefined;
+      this.backendsChanged();
+    }, REATTACH_RETRY_MS);
+  }
+
+  /** The backends may have changed (a plugin registered or removed one): each session that waits for its backend or its
+   *  root is reattached again. */
   backendsChanged(): void {
     for (const [id, view] of [...this.#awaitingBackend]) {
       this.#awaitingBackend.delete(id);
@@ -761,7 +774,7 @@ export class AgentManager {
     const backend = this.#o.backends().find((b) => b.id === view.backend);
     if (!backend) {
       // A plugin's backend may register after this pass: tried again when the backends change.
-      this.#awaitingBackend.set(view.id, view);
+      this.#retryReattachLater(view);
       return refuse(`no backend named ${view.backend} yet`);
     }
     // Another plugin that took the id since (the bundled one switched off, a third party's on) never gets the session:
@@ -789,6 +802,11 @@ export class AgentManager {
     try {
       rootPath = this.#rootPath(view.root);
     } catch (err) {
+      // A root that isn't there may only not be yet (a drive not mounted at the start): tried again later, not stopped.
+      if (isContractError(err, "not_found")) {
+        this.#retryReattachLater(view);
+        return refuse(err.message);
+      }
       return refuseForGood(err instanceof Error ? err.message : String(err));
     }
     const transcript = new AgentTranscript(this.#o.home, view.id, view.bot);
@@ -1665,6 +1683,9 @@ export class AgentManager {
     this.#unwatchCards?.();
     this.#unwatchParts?.();
     if (this.#partsTimer !== undefined) clearTimeout(this.#partsTimer);
+    if (this.#reattachTimer !== undefined) this.#o.clock.clearTimeout(this.#reattachTimer);
+    this.#reattachTimer = undefined;
+    this.#awaitingBackend.clear();
     this.#offPeerPause?.();
     // Agents on other computers stay there for the next daemon, which opens them again.
     for (const r of this.#remote.values()) r.driver.detach();
