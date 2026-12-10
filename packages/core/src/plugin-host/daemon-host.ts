@@ -638,7 +638,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   // A plugin's pinned downloads (`downloads.*`): fetched when it asks, removed with it.
   const downloads = new PluginDownloads({ home: o.home, log });
   const offDownloadsRegistry = o.registry.watch((c) => {
-    if (c.type === "removed") downloads.forget(c.id);
+    if (c.type === "removed") void downloads.forget(c.id);
   });
   const handlers: ApiHandlers[] = [
     pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
