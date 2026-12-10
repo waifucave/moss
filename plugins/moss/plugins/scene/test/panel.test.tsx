@@ -8,6 +8,8 @@ import { applyOp } from "../shared/ops";
 
 afterEach(cleanup);
 const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+/** Every status line on screen (a loading line may be there beside a note: a slow runner shows both). */
+const notes = () => screen.getAllByRole("status").map((e) => e.textContent).join(" | ");
 const OBJ = "o tri\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
 
 /** A fake of the plugin API's `host`, `files` and `shell`: the host half is the real `applyOp` over one document. */
@@ -143,7 +145,7 @@ describe("the 3D panel", () => {
     await flush();
     fireEvent.change(screen.getByLabelText("Scale Y"), { target: { value: "0" } });
     await flush();
-    expect(screen.getByRole("status").textContent).toMatch(/scale must stay between/);
+    expect(notes()).toMatch(/scale must stay between/);
     const before = f.ops().length;
     fireEvent.change(screen.getByLabelText("Position X"), { target: { value: "abc" } });
     await flush();
@@ -172,7 +174,7 @@ describe("the 3D panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open model…" }));
     await flush();
     expect(f.ops()).toEqual([{ op: "add", name: "robot", kind: { type: "model", path: "grant:aaa" } }]);
-    expect(screen.getByRole("status").textContent).toMatch(/notes\.txt isn't a 3D model/);
+    expect(notes()).toMatch(/notes\.txt isn't a 3D model/);
     await f.drop([{ token: "grant:ccc", name: "chair.STL", kind: "file", access: "read" }]);
     await flush();
     expect(f.ops().at(-1)).toEqual({ op: "add", name: "chair", kind: { type: "model", path: "grant:ccc" } });
@@ -200,7 +202,7 @@ describe("the 3D panel", () => {
     await flush();
     const info = f.calls.find((c) => c.name === "modelInfo")!.args;
     expect(typeof info.error).toBe("string");
-    expect(screen.getByRole("status").textContent).toMatch(/Couldn't load missing\.obj/);
+    expect(notes()).toMatch(/Couldn't load missing\.obj/);
   });
 
   test("Save as writes the scene to the picked file; cancelling writes nothing", async () => {
@@ -217,7 +219,7 @@ describe("the 3D panel", () => {
     await flush();
     await flush();
     expect(f.written).toEqual([{ path: "grant:out", n: 84 + 50 * 12 }]);
-    expect(screen.getByRole("status").textContent).toBe("Saved scene.stl.");
+    expect(notes()).toContain("Saved scene.stl.");
   });
 
   test("the host's snapshot request is answered with an error when there is no view; its export request is written and answered", async () => {
@@ -274,7 +276,7 @@ describe("the model preview", () => {
     await flush();
     expect(f.calls.find((c) => c.name === "apply")!.args).toEqual({ session: "s7", op: { op: "add", name: "t", kind: { type: "model", path: "home/Mac/t.obj" } } });
     expect(f.opened).toEqual(["scene"]);
-    expect(screen.getByRole("status").textContent).toMatch(/Added to the 3D scene/);
+    expect(notes()).toMatch(/Added to the 3D scene/);
   });
 
   test("with no session it says so and adds nothing", async () => {
