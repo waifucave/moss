@@ -20,6 +20,7 @@ import type { LiveMounts } from "../fence/live-mounts";
 import { AgentJob } from "../platform/win-job";
 import { MountError, MountLink, type MountRequests } from "./link";
 import type { MountHandle, MountStarter } from "./manager";
+import { mountTrace, mountTraceOn } from "./trace";
 import { ACCOUNT_SID_RE } from "./windows-leases";
 
 /** What a person reads when WinFsp isn't on this computer (the bot passes it on). */
@@ -90,6 +91,8 @@ export interface WinHelper {
   write(bytes: Uint8Array | string): void;
   onData(fn: (chunk: Uint8Array) => void): void;
   stderr(): string;
+  /** Each whole stderr line from now on (the helper's `served:` counts and, traced, its `trace:` lines go to the engine's log). */
+  onLine?(fn: (line: string) => void): void;
   kill(): void;
 }
 
@@ -99,7 +102,16 @@ export function spawnWinHelper(argv: readonly string[]): WinHelper {
     env: { SystemRoot: process.env["SystemRoot"] ?? "C:\\Windows", windir: process.env["windir"] ?? "C:\\Windows" },
   });
   let err = "";
-  child.stderr?.on("data", (b: Buffer) => { if (err.length < 8192) err += b.toString("utf8"); });
+  let partial = "";
+  const lineFns: ((line: string) => void)[] = [];
+  child.stderr?.on("data", (b: Buffer) => {
+    const text = b.toString("utf8");
+    if (err.length < 8192) err += text;
+    if (lineFns.length === 0) return;
+    const lines = (partial + text).split("\n");
+    partial = (lines.pop() ?? "").slice(-4096);
+    for (const l of lines) for (const fn of lineFns) { try { fn(l.replace(/\r$/, "")); } catch { /* a listener's own trouble */ } }
+  });
   const exit = new Promise<number | null>((r) => child.once("exit", (code) => r(code)));
   child.on("error", () => { /* a spawn that fails exits */ });
   child.stdin?.on("error", () => { /* the helper went away */ });
@@ -110,6 +122,7 @@ export function spawnWinHelper(argv: readonly string[]): WinHelper {
     write: (b) => { try { child.stdin?.write(b); } catch { /* gone */ } },
     onData: (fn) => { child.stdout?.on("data", (b: Buffer) => fn(new Uint8Array(b))); },
     stderr: () => err,
+    onLine: (fn) => { lineFns.push(fn); },
     kill: () => { try { child.kill(); } catch { /* gone */ } },
   };
 }
@@ -186,7 +199,8 @@ export class WindowsStarter implements MountStarter {
     if (job === null) throw new Error("the mount helper couldn't be given a job of its own");
     let child: WinHelper;
     try {
-      child = (this.o.spawn ?? spawnWinHelper)([helper, "--mount", s.point, "--expect", s.expect]);
+      // `--trace` under the test seam (as Form A passes it on Linux): the helper's own per-request and per-file lines.
+      child = (this.o.spawn ?? spawnWinHelper)([helper, "--mount", s.point, "--expect", s.expect, ...(mountTraceOn ? ["--trace"] : [])]);
     } catch {
       job.close();
       throw new Error("the mount helper could not start");
@@ -197,6 +211,12 @@ export class WindowsStarter implements MountStarter {
       throw new Error("the mount helper couldn't be held in the engine's job");
     }
     const c = child;
+    // Where the live folder's time goes, from the helper itself (sizes and times only): its `served:` counts to the
+    // engine's log, and under the test seam its `trace:` lines beside the engine's own trace.
+    c.onLine?.((line) => {
+      if (line.startsWith("moss-mount: served: ")) this.o.log?.(`mount: ${s.computer} ${line.slice("moss-mount: ".length).slice(0, 600)}`);
+      else if (mountTraceOn && line.startsWith("moss-mount trace: ")) mountTrace(`helper ${line.slice("moss-mount trace: ".length).slice(0, 600)}`);
+    });
     let mountedAt: (() => void) | undefined;
     const mounted = new Promise<void>((r) => { mountedAt = r; });
     const applied = new Map<number, (() => void)[]>();
