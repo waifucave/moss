@@ -22,7 +22,7 @@ let package = Package(
                 .product(name: "OpenUI", package: "openui"),
                 .product(name: "OpenUILang", package: "openui"),
             ],
-            resources: [.process("Resources/AgentMarks.xcassets"), .copy("Resources/living-bots.js")],
+            resources: [.process("Resources/AgentMarks.xcassets"), .copy("Resources/living-bots.js"), .copy("Resources/tab-page-script.js")],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
