@@ -1,5 +1,7 @@
 name: release dry run
 
+# A dry run is a branch named release-dry-run/<x> that carries a placeholder version commit and is never merged; or a dispatch.
+
 # The whole release on GitHub's hosted runners with nothing published and no secret: release.yml's own builds (macOS check,
 # Windows, Linux x64 and arm64, the Linux repositories' unsigned metadata), then ONE job that reads the run's files and prints
 # what a release would do with them: publish.ts's dry run listing (which files go where, whose step each is), the update files
@@ -11,7 +13,7 @@ name: release dry run
 on:
   workflow_dispatch:
   push:
-    branches: ["lane/l1-release-dry-run"]
+    branches: ["release-dry-run/**"]
 
 permissions:
   contents: read
