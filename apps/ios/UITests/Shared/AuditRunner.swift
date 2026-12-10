@@ -112,7 +112,7 @@ enum AuditRunner {
 
     /// The height of the soft fade the system draws above the composer's bar: the conversation's
     /// `.scrollEdgeEffectStyle(.soft, for: .bottom)`. Measured once, not read (the system exposes no value): in the
-    /// audit's own screenshots on the iOS 26.5 simulator (CI's), at the default and the largest text size alike, the
+    /// audit's own screenshots on the iOS 26.5 simulator (the CI image's then; iOS 27 re-measured by the audits), at the default and the largest text size alike, the
     /// content under it first changes 38.33 points above the bar's top edge (a card's border column; the plain
     /// background visibly dims from 19 points). Re-measure it if the effect changes; AUDIT NEAR FADE says when a
     /// failing element sits just above this band.

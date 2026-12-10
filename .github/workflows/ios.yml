@@ -43,10 +43,11 @@ jobs:
           echo "6ef12a3ef5327c2c713397f46d9160550f8b1cdc5c925cd884d65c77c9f696cd  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
           echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Select Xcode 27.1 (the image's default) and pick the simulator
+      - name: Use the image's default Xcode (27.x) and pick the simulator
         run: |
-          echo "DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer" >> "$GITHUB_ENV"
-          export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          echo "Xcode.app (the image's default) is $(readlink -f /Applications/Xcode.app)"
           xcodebuild -version
           SIM="$(Scripts/pick-sim.sh "iPhone 17")"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
@@ -135,7 +136,9 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: A base commit was given
-        run: test -n "${{ inputs.pictures_base }}"
+        env:
+          PICTURES_BASE: ${{ inputs.pictures_base }}
+        run: test -n "$PICTURES_BASE"
       - uses: actions/checkout@v4
         with:
           path: head
@@ -149,10 +152,11 @@ jobs:
           echo "6ef12a3ef5327c2c713397f46d9160550f8b1cdc5c925cd884d65c77c9f696cd  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
           echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Select Xcode 26.6 and pick the simulator
+      - name: Use the image's default Xcode (26.6) and pick the simulator
         run: |
-          echo "DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer" >> "$GITHUB_ENV"
-          export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          echo "Xcode.app (the image's default) is $(readlink -f /Applications/Xcode.app)"
           xcodebuild -version
           SIM="$(head/apps/ios/Scripts/pick-sim.sh "iPhone 17")"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
@@ -172,10 +176,11 @@ jobs:
           echo "6ef12a3ef5327c2c713397f46d9160550f8b1cdc5c925cd884d65c77c9f696cd  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
           echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Select Xcode 27.1 and pick the simulator
+      - name: Use the image's default Xcode (27.x) and pick the simulator
         run: |
-          echo "DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer" >> "$GITHUB_ENV"
-          export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
+          echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+          echo "Xcode.app (the image's default) is $(readlink -f /Applications/Xcode.app)"
           xcodebuild -version
           SIM="$(apps/ios/Scripts/pick-sim.sh "iPhone 17")"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
