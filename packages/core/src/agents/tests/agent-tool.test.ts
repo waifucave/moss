@@ -114,7 +114,8 @@ describe("Agent", () => {
     const n = await waitFor(() => notification(w), "the task notification");
     expect(n.text).toBe("Done.");
     expect(w.parentInputs("agent").map((x) => x.input)).toEqual([{ from: "agent", agent: r.sessionId, text: "Halfway: 6 of 12 fixed.", depth: 2 }]);
-    expect(w.report("mcp-result").map((x) => x["text"])).toEqual(["Sent.", JSON.stringify({ results: [], loaded: [] }, null, 2)]);
+    // The agent is told where it went and what became of it, as a bot's SendMessage says.
+    expect(w.report("mcp-result").map((x) => x["text"])).toEqual([expect.stringMatching(/^Sent to s_alpha: (it joins their running turn after its next tool call|it starts their next turn now|it waits for their next turn)\.$/), JSON.stringify({ results: [], loaded: [] }, null, 2)]);
     expect(w.approvals.cards()).toEqual([]);
     const calls = readFileSync(join(w.mossHome, "bots", "alpha", "agents", r.sessionId, "calls.ndjson"), "utf8");
     expect(calls.trim().split("\n").map((l) => (JSON.parse(l) as { by: string }).by)).toEqual(["bridge", "bridge"]);
