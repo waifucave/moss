@@ -796,7 +796,8 @@ function Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 function Run([string]$name, [string]$exe, [string[]]$argv) {
   $o = Join-Path $out "$name.out"; $er = Join-Path $out "$name.err"
   $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew()
-  $p = Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $pt -RedirectStandardOutput $o -RedirectStandardError $er -NoNewWindow -PassThru
+  $p = try { Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $pt -RedirectStandardOutput $o -RedirectStandardError $er -NoNewWindow -PassThru -ErrorAction Stop } catch { $why = $_.Exception.Message; $null }
+  if (-not $p) { return "phase=$name from=$t0 to=$(Now) ms=0 rc=NOSTART lines=0 err=$why" }
   $null = $p.Handle
   $done = $p.WaitForExit($cap * 1000)
   if (-not $done) { try { $p.Kill($true) } catch {} }
@@ -806,6 +807,7 @@ function Run([string]$name, [string]$exe, [string[]]$argv) {
   "phase=$name from=$t0 to=$t1 ms=$ms rc=$(if ($done) { $p.ExitCode } else { 'HUNG' }) lines=$n err=$x"
 }
 $gs = @('-c', 'safe.directory=*', '-C', 'repo', 'status', '--porcelain')
+Run 'start' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'cd')
 Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
 Run 'grepCold' $grep @('-r', '-l', 'needle', 'small')
 Run 'gitCold' $git $gs
@@ -843,6 +845,9 @@ foreach ($i in 1..3) {
     Fact "$k.$name" $row
   }
   if ($phases.Count -eq 0) { Fact "$k.unfinished" @{ out = (Job-Out $j); progress = @(Get-Content (Join-Path $j.dir 'progress.txt') -ErrorAction SilentlyContinue) } }
+  # What else the stand-in saw (the helper's own lines, its exit, the changes asked for), the bulk reads left out.
+  $other = @(Get-Content $C.log -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '"method":"mount\.(getattr|read|readdir|open)"' })
+  Fact "$k.log" @($other | Select-Object -Last 40 | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0, 300) } else { $_ } })
   Ctl $C 'slow 0'
   Stop-Job2 $j
   End-Engine $C $e
