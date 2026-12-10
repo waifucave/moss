@@ -9,8 +9,9 @@ import { SessionProcesses } from "../../src/auth/moss-caller";
 import type { Link, LinkPriority, LinkStream } from "../../src/contracts/link-transport";
 import { createMossServer, laneMethodHandlers, type MossConn } from "../../src/ipc/moss";
 import { peerCall, type PeerCallDeps } from "../../src/links/peer-call";
-import { BrowserService, browserRpcHandlers, browserTakeHandlers, browserViewerHandlers, RemoteTake, tabInputToCdp, tabInputsToCdp } from "../../src/browser";
+import { BrowserService, browserTakeHandlers, browserViewerHandlers, RemoteTake, tabInputToCdp, tabInputsToCdp } from "../../src/browser";
 import { tabHandback } from "../../src/browser/handback";
+import { browserRpcHandlers } from "../../src/browser/rpc-handlers";
 import { FakeApp } from "./fakes";
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
