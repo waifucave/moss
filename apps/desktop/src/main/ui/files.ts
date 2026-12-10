@@ -232,6 +232,31 @@ export function ownDataFile(pluginData: string, pluginId: string, pathname: stri
   return { file, type: kind.media, maxBytes: kind.maxBytes };
 }
 
+/** The most one file of a plugin's download may be served at (the engine unpacks at most 1 GiB per download). */
+export const DOWNLOAD_FILE_MAX_BYTES = 1024 * 1024 * 1024;
+
+/** `/_x/<plugin id>/<name>/<path…>`: a file of one of a plugin's pinned downloads (the manifest's `downloads`), from the
+ *  folder the engine placed for the hash its view pins NOW (`UiPlugin.downloads`), never another hash's. The path is
+ *  resolved as `pluginFile` resolves a plugin's own files (no `..`, no empty part, no link out, judged by real path), and
+ *  served only as one of `/_p/`'s types (`mediaType`: never HTML); anything else is refused. `missing` while the engine
+ *  hasn't placed it (or the file isn't there). */
+export function downloadFile(plugin: Pick<UiPlugin, "downloads">, name: string, path: string): { file: string; type: string } | "forbidden" | "missing" {
+  const d = plugin.downloads?.find((x) => x.name === name);
+  if (d === undefined) return "forbidden";
+  // The folder the view names is the engine's for this very hash: `<…>/<name>/<sha256>/files`.
+  const parts = d.folder.split(/[\\/]/);
+  if (parts.at(-1) !== "files" || parts.at(-2) !== d.sha256 || parts.at(-3) !== name) return "forbidden";
+  let file: string;
+  try {
+    file = pluginFile({ assetBase: d.folder }, path);
+  } catch {
+    return "missing";
+  }
+  const type = mediaType(file);
+  if (type === undefined) return "forbidden";
+  return { file, type };
+}
+
 /** The most a built client module may be (the core's build refuses more). */
 export const BUILT_CLIENT_MAX_BYTES = 16 * 1024 * 1024;
 

@@ -67,6 +67,9 @@ export interface UiPlugin {
   /** The core's load-time build of a TypeScript client entry: its folder, the module's name and its SHA-256 (hex),
    *  served at `/_b/` (`builtClientFile`) only while the file still has that hash. */
   clientBuild?: { base: string; file: string; sha256: string };
+  /** Its pinned downloads (the manifest's `downloads`): each name, the hash pinned now and the engine's folder for that
+   *  pin, served at `/_x/<id>/<name>/` (`downloadFile`) on its own layer only. */
+  downloads?: readonly { name: string; sha256: string; folder: string }[];
   /** Its client CSS files, relative to its folder (the manifest's `client.css`). */
   css: readonly string[];
   source: UiSource;
@@ -242,6 +245,7 @@ export function readUiPlugins(views: readonly unknown[], extras: Readonly<Record
       assetBase: view.assetBase,
       ...(view.clientEntry !== undefined ? { clientEntry: view.clientEntry } : {}),
       ...(view.clientBuild !== undefined ? { clientBuild: { ...view.clientBuild } } : {}),
+      ...(view.downloads !== undefined && view.downloads.length > 0 ? { downloads: view.downloads.map((d) => ({ ...d })) } : {}),
       css: x.css ?? [],
       source: x.source ?? (SAFE_MODE_PLUGINS.includes(top) ? "bundled" : "installed"),
       enabledAt: x.enabledAt ?? index,

@@ -12,7 +12,7 @@ import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@wa
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
 import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
 import { openLinkFor } from "./open-link";
-import { builtClientFile, dataFile, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
+import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_PRESS_WORDS } from "../sealed-pages";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
 import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
@@ -227,6 +227,27 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       if (bytes === undefined) return notFound();
       const type = "text/javascript; charset=utf-8";
       return new Response(bytes, { headers: { ...layerHeaders(type), "Content-Type": type } });
+    }
+    if (url.pathname.startsWith("/_x/")) {
+      // A plugin's pinned download (its manifest's `downloads`, placed by the engine): on its own layer's origin only, as
+      // `/_p/` checks it, from the folder of the hash it pins now, by `/_p/`'s types (never HTML), streamed.
+      const [, , encodedId, encodedName, ...rest] = url.pathname.split("/");
+      let id: string;
+      let name: string;
+      let path: string;
+      try {
+        id = decodeURIComponent(encodedId ?? "");
+        name = decodeURIComponent(encodedName ?? "");
+        path = rest.map((p) => decodeURIComponent(p)).join("/");
+      } catch {
+        return notFound();
+      }
+      const plugin = runtime.registry.find((p) => p.id === id && p.layer === layer);
+      if (plugin === undefined) return forbidden();
+      const served = downloadFile(plugin, name, path);
+      if (served === "forbidden") return forbidden();
+      if (served === "missing") return notFound();
+      return modelResponse(served.file, served.type, layerHeaders(served.type), DOWNLOAD_FILE_MAX_BYTES);
     }
     if (url.pathname.startsWith("/_d/") && options.pluginDataDir !== undefined) {
       // What a plugin of this layer shares with its own pages (`<home>/plugin-data/<id>/shared/`): inert data and media, to
