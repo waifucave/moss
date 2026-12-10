@@ -57,7 +57,8 @@ export function stageBundledPlugins(o: { root: string; manifest: BundledManifest
       for (const [rel, bytes] of read.files) {
         const file = join(tmp, ...rel.split("/"));
         mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-        writeFileSync(file, bytes, { mode: 0o600 });
+        // A file that is executable in the bundled tree (a helper app's binary) stays executable for its owner.
+        writeFileSync(file, bytes, { mode: read.executable.has(rel) ? 0o700 : 0o600 });
         verified.push(rel);
       }
       staged.push(id);

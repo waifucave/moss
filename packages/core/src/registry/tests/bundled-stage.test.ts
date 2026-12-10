@@ -2,7 +2,7 @@
 // the repository's plugins/. The last test is the milestone's check on this computer: every bundled plugin with Bun host
 // code starts through the plugin host. Temp homes, the fake approval broker, an in-memory secret store; no window.
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NOT_AVAILABLE_YET, PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
@@ -41,6 +41,31 @@ describe("stageBundledPlugins", () => {
     // Staged again from a clean tree: the copy is replaced whole.
     expect(stageBundledPlugins({ root, manifest: { files: {} }, out }).dir).toBeUndefined();
     expect(existsSync(out)).toBe(false);
+  });
+});
+
+describe("staged file modes", () => {
+  test.skipIf(process.platform === "win32")("a file executable in the bundled tree is staged 0o700, every other file 0o600, and the staged tree still verifies", () => {
+    const home = mkdtempSync(join(tmpdir(), "moss-stage-exec-"));
+    const root = join(home, "resources", "plugins");
+    const exe = join(root, "voice", "helper", "Echo.app", "Contents", "MacOS");
+    mkdirSync(exe, { recursive: true });
+    writeFileSync(join(root, "voice", "moss.json"), JSON.stringify({ id: "voice" }));
+    writeFileSync(join(exe, "Echo"), "#!/bin/sh\necho hi\n");
+    writeFileSync(join(root, "voice", "helper", "Echo.app", "Contents", "Info.plist"), "<plist/>");
+    chmodSync(join(exe, "Echo"), 0o755);
+    chmodSync(join(root, "voice", "helper", "Echo.app", "Contents", "Info.plist"), 0o644);
+    const manifest = measureBundledTree(root);
+    const out = stagedBundledDir(home);
+    const r = stageBundledPlugins({ root, manifest, out });
+    expect(r.staged).toEqual(["voice"]);
+    const mode = (rel: string): number => statSync(join(out, ...rel.split("/"))).mode & 0o777;
+    expect(mode("voice/helper/Echo.app/Contents/MacOS/Echo")).toBe(0o700);
+    expect(mode("voice/helper/Echo.app/Contents/Info.plist")).toBe(0o600);
+    expect(mode("voice/moss.json")).toBe(0o600);
+    // The same tree measured from the copy is the manifest: the mode is not part of what is verified.
+    expect(measureBundledTree(out)).toEqual(manifest);
+    expect(stageBundledPlugins({ root: out, manifest, out: join(home, "again") }).staged).toEqual(["voice"]);
   });
 });
 
