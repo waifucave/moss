@@ -48,6 +48,12 @@ if mv_err="$(timeout 10 xdotool mousemove 321 234 2>&1)"; then
   row input_xtest "$(xdpyinfo 2>/dev/null | grep -c XTEST)"
   row input_location "$loc"
   [ "$loc" = "x:321 y:234" ] && row input true || row input false
+  # Other ways to move it, for comparison.
+  timeout 10 xdotool mousemove --screen 0 400 300 2>/dev/null; sleep 0.3
+  row input_screen0 "$(timeout 10 xdotool getmouselocation 2>/dev/null | cut -d' ' -f1,2)"
+  timeout 10 xdotool mousemove_relative -- 20 20 2>/dev/null; sleep 0.3
+  row input_relative "$(timeout 10 xdotool getmouselocation 2>/dev/null | cut -d' ' -f1,2)"
+  row input_chained "$(timeout 10 xdotool mousemove 500 350 getmouselocation 2>&1 | cut -d' ' -f1,2)"
 else
   row input "false (can't run: xdotool failed)"
 fi

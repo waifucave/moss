@@ -236,12 +236,31 @@ func runAll() {
         var ms: [Double] = []
         for i in 0..<frames where d[i] > 0 { ms.append((d[i] - submit[i]) * 1000) }
 
-        // Same session shape, hardware demanded: says whether the image has the encoder at all.
-        let (rst, rs) = makeSession(width: w, height: h, requireHardware: true)
-        if let rs = rs { VTCompressionSessionInvalidate(rs) }
+        // Two more sessions: hardware demanded (does it prepare, what does it report), and the
+        // same without low-latency rate control (does the hardware flag read there).
+        var extra: Rows = []
+        for (label, req, ll) in [("require_hw", true, true), ("plain", false, false)] {
+            var spec: [CFString: Any] = [:]
+            if ll { spec[kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = true }
+            if req { spec[kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder] = true }
+            var t: VTCompressionSession?
+            let cst = VTCompressionSessionCreate(allocator: nil, width: Int32(w), height: Int32(h),
+                codecType: kCMVideoCodecType_H264, encoderSpecification: spec as CFDictionary,
+                imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil,
+                refcon: nil, compressionSessionOut: &t)
+            guard cst == noErr, let t = t else { extra.append(("encode_\(label)", "create status \(cst)")); continue }
+            VTSessionSetProperty(t, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+            let pst = VTCompressionSessionPrepareToEncodeFrames(t)
+            var v: CFTypeRef?
+            let qst = withUnsafeMutablePointer(to: &v) {
+                VTSessionCopyProperty(t, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, allocator: nil, valueOut: $0)
+            }
+            extra.append(("encode_\(label)", "prepare status \(pst), hw flag \(qst == noErr ? "\((v as? NSNumber)?.boolValue ?? false)" : "unknown (status \(qst))")"))
+            VTCompressionSessionInvalidate(t)
+        }
         return [("encode_hw", hw), ("encode_frames", "\(ms.count)"),
                 ("encode_p50_ms", f1(percentile(ms, 0.5))), ("encode_p95_ms", f1(percentile(ms, 0.95))),
-                ("encode_require_hw_create", rst == noErr ? "ok" : "status \(rst)")]
+                ] + extra
     }
 }
 
