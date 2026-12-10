@@ -59,7 +59,8 @@ function rowForFacingName(providerId: string, facingName: string): ModelTag | un
   for (const family of catalog.families ?? []) {
     for (const slot of family.slots) {
       if (slot.name.toLowerCase() !== wanted) continue;
-      const row = catalog.models.find((m) => m.providerId === providerId && m.canonicalModelId === slot.canonicalModelId);
+      // A slot means the model at its standard speed, never a faster mode's row (its `variant` field).
+      const row = catalog.models.find((m) => m.providerId === providerId && m.canonicalModelId === slot.canonicalModelId && m.variant === undefined);
       if (row) return row.key as ModelTag;
     }
   }
@@ -121,7 +122,7 @@ export function tagsForSlot(slotName: string): ModelTag[] {
   for (const family of catalog.families ?? []) {
     for (const slot of family.slots) {
       if (slot.name !== slotName) continue;
-      for (const row of catalog.models) if (row.canonicalModelId === slot.canonicalModelId) out.push(row.key as ModelTag);
+      for (const row of catalog.models) if (row.canonicalModelId === slot.canonicalModelId && row.variant === undefined) out.push(row.key as ModelTag);
     }
   }
   return out;
