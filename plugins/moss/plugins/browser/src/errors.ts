@@ -1,3 +1,5 @@
+import { PHONE_BROWSER_ASLEEP } from "./types";
+
 // Refusals and failures, in plain words. Every one becomes a tool error (`isError: true`) the model reads; nothing is
 // thrown out of the MCP server.
 
@@ -50,6 +52,8 @@ export function describeError(e: unknown, verb: string): string {
   if (e instanceof Error && e.name === "AbortError") return `The ${verb} was stopped before it finished.`;
   const code = errorCode(e);
   if (code !== undefined) {
+    // The phone's own answer (its browser sleeps while MOSS isn't open on it) is not about this computer's app.
+    if (code === "no_app" && messageOf(e) === PHONE_BROWSER_ASLEEP) return `The phone's browser is asleep: MOSS isn't open on the phone, so there is nothing to work in. Ask the person to open MOSS on it, or use a tab on this computer.`;
     const sentence = SENTENCES[code];
     if (sentence !== undefined) return sentence;
     if (WITH_DETAIL.has(code)) return `The browser refused the ${verb}: ${messageOf(e)}`;

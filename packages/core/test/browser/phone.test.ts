@@ -204,7 +204,7 @@ describe("the person's phone as a place for the Browser tool", () => {
     const luna: Caller = { kind: "session", sessionId: "s-luna", sessionKind: "bot", bot: "luna" };
     expect(await call("browser.tabs", luna, { computer: PLACE })).toEqual([]);
     await expect(call("browser.screenshot", luna, tab.id)).rejects.toThrow();
-    await expect(call("browser.open", alpha, { computer: "Some-other-phone" })).rejects.toThrow(/this computer or on the person's phone/);
+    await expect(call("browser.open", alpha, { computer: "Some-other-phone" })).rejects.toThrow(/on this computer or on the person's phone, drawn out of sight \(the phone's name: Sam-s-iPhone\)/);
     expect(service.isPhoneNamed("Some-other-phone")).toBe(false);
   });
 
