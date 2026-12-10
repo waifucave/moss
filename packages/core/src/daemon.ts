@@ -4595,6 +4595,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       },
       // A host of its own that runs programs gets the picks in its fence, and starts again when they change.
       picked: (id) => pluginGrants.fencePaths(id),
+      // A plugin tree's proxy opens a `network:public` host by the web floors: the user's dangerous domains, one audit line each.
+      dangerousAdded: () => dangerousDomainsAdded() ?? [],
+      audit: (line) => audit.append(line),
       // The user's own endpoint for a bundled model plugin's provider (`providers.<id>.baseUrl`), read live.
       userEndpoint: (id) => userEndpointOf(registry.get(id), settings),
     })))(opened.registry);

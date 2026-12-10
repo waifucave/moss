@@ -46,7 +46,7 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 - `entry`: the module (TypeScript is fine). `runtime`: `bun`, the only one (a worker in the shared plugin host, the
   default); the check refuses `node`: use `process: "own"` for a process of its own.
 - `process: "own"`: a process of its own under Bun too. Needed for `secrets.get` (plugin-host).
-- `programs: true` (with `process: "own"`, in a top-level plugin only): the host half may run programs on the computer,
+- `programs: true` (with `process: "own"`, in a top-level plugin, or a child of MOSS's own plugins): the host half may run programs on the computer,
   such as ffmpeg, within its own folders and the files the user picks (plugin-host, "Programs"). The OK card says so.
 - `outside: { programs, read }` (with `process: "own"`, in a top-level plugin only): programs of the user's its host half
   runs outside the sandbox with the user's own access (`api.outside.run`), and folders of the user's it reads (plugin-host,
