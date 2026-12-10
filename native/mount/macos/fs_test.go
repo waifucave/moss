@@ -177,13 +177,6 @@ func (e *fakeEngine) answer(method string, params map[string]any) (any, string) 
 	return map[string]any{"ok": true}, ""
 }
 
-func joinRel(dir, name string) string {
-	if dir == "" {
-		return name
-	}
-	return dir + "/" + name
-}
-
 // serve answers the link's requests on c until it closes (each on its own goroutine, as the engine does).
 func (e *fakeEngine) serve(c net.Conn) {
 	var wmu sync.Mutex
@@ -706,6 +699,107 @@ func TestReadingSmallFilesOfALargeFolderCostsOneCallPerPage(t *testing.T) {
 	t.Logf("2,500 small files in one folder: %d listing calls (%d with data), %d mount.read", n, inline, reads)
 	if inline != 3 || reads != 0 {
 		t.Fatalf("2,500 small files: %d pages with data (want 3), %d read one by one (want 0)", inline, reads)
+	}
+}
+
+// grep -r: each folder listed, then its files read. The first folder's listing asks for no data (nothing read yet)
+// and its files' data costs one more call; while files are being read, the next folders' listings bring it.
+func TestWhileSmallFilesAreReadListingsBringTheirData(t *testing.T) {
+	r := newRig(t, time.Second)
+	r.e.add("s", true, nil)
+	for d := 0; d < 5; d++ {
+		r.folder(fmt.Sprintf("s/d%d", d), 100, 10)
+	}
+	for d := 0; d < 5; d++ {
+		dir := fmt.Sprintf("s/d%d", d)
+		r.list(dir)
+		var paths []string
+		for i := 0; i < 100; i++ {
+			paths = append(paths, fmt.Sprintf("%s/f%04d", dir, i))
+		}
+		readAll(t, r.fs, paths)
+	}
+	total, inline := r.e.count("mount.readdir", "*")
+	reads, _ := r.e.count("mount.read", "*")
+	t.Logf("grep over 5 folders of 100 small files: %d listing calls (%d with data), %d mount.read", total, inline, reads)
+	first, firstInline := r.e.count("mount.readdir", "s/d0")
+	if first != 2 || firstInline != 1 {
+		t.Fatalf("the first folder: %d listing calls (%d with data), want 2 (1)", first, firstInline)
+	}
+	for d := 1; d < 5; d++ {
+		if n, in := r.e.count("mount.readdir", fmt.Sprintf("s/d%d", d)); n != 1 || in != 1 {
+			t.Fatalf("folder %d after small files were read: %d listing calls (%d with data), want 1 (1)", d, n, in)
+		}
+	}
+	if reads != 0 {
+		t.Fatalf("%d small files read one by one", reads)
+	}
+}
+
+func TestAMissIsAnsweredFromAFreshWholeListing(t *testing.T) {
+	r := newRig(t, 150*time.Millisecond)
+	r.folder("d", 20, 10)
+	r.list("d")
+	for i := 0; i < 20; i++ {
+		if _, err := r.fs.Lstat(fmt.Sprintf("d/._f%04d", i)); err == nil {
+			t.Fatal("a missing name was found")
+		}
+	}
+	if ga, _ := r.e.count("mount.getattr", "*"); ga != 0 {
+		t.Fatalf("20 misses in a folder listed whole just now: %d getattr, want 0", ga)
+	}
+	if r.fs.misses.Load() != 20 || r.fs.missesAD.Load() != 20 {
+		t.Fatalf("misses counted %d (AppleDouble %d), want 20 (20)", r.fs.misses.Load(), r.fs.missesAD.Load())
+	}
+	// A name made on the other computer after the listing: found once the listing is older than the entry lifetime.
+	r.e.add("d/late", false, []byte("x"))
+	if _, err := r.fs.Lstat("d/late"); err == nil {
+		t.Fatal("a name made after the listing was found within its lifetime: the listing wasn't used")
+	}
+	time.Sleep(200 * time.Millisecond)
+	if _, err := r.fs.Lstat("d/late"); err != nil {
+		t.Fatalf("a name made on the other computer, the listing older than its lifetime: %v", err)
+	}
+}
+
+func TestAnInvalidateDropsTheListingAMissIsAnsweredFrom(t *testing.T) {
+	r := newRig(t, time.Second)
+	r.folder("d", 20, 10)
+	r.list("d")
+	r.e.add("d/new", false, []byte("x"))
+	r.fs.note(note{"mount.invalidate", json.RawMessage(`{"paths":["d/new"]}`)})
+	if _, err := r.fs.Lstat("d/new"); err != nil {
+		t.Fatalf("a name the engine said changed, its folder's listing kept: %v", err)
+	}
+	// A change through the mount drops it too.
+	r.list("d")
+	f, err := r.fs.Create("d/made")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if _, err := r.fs.Lstat("d/made"); err != nil {
+		t.Fatalf("a name made through the mount: %v", err)
+	}
+}
+
+func TestAWholeFolderStattedPageByPageAnswersMisses(t *testing.T) {
+	r := newRig(t, time.Second)
+	r.folder("big", 2500, 10)
+	for i := 0; i < 2500; i++ {
+		if _, err := r.fs.Lstat(fmt.Sprintf("big/f%04d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 2500; i += 100 {
+		if _, err := r.fs.Lstat(fmt.Sprintf("big/._f%04d", i)); err == nil {
+			t.Fatal("a missing name was found")
+		}
+	}
+	n, _ := r.e.count("mount.readdir", "big")
+	ga, _ := r.e.count("mount.getattr", "*")
+	if n != 3 || ga != 0 {
+		t.Fatalf("2,500 stats then 25 misses: %d listing pages, %d getattr; want 3, 0", n, ga)
 	}
 }
 

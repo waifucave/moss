@@ -416,6 +416,10 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "moss-mount: %s: the live folder ended\n", why)
 		code = 1
 	}
+	if os.Getenv("MOSS_MOUNT_STATS") == "1" {
+		// CI's cost rows only: what the kernel asked for that wasn't there.
+		fmt.Fprintf(os.Stderr, "moss-mount stats: misses=%d appleDouble=%d\n", fs.misses.Load(), fs.missesAD.Load())
+	}
 	if err := unmountByHome(home, mntfrom, fsid); err != nil && err != syscall.ESRCH {
 		fmt.Fprintf(os.Stderr, "moss-mount: the unmount: %v\n", err)
 		return 1
