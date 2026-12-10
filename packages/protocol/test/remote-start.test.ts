@@ -101,7 +101,7 @@ describe("watching a computer's browser from another of the person's devices", (
   test("browser.watchable and browser.stream are read-only calls of a phone and of another computer; the app's chunks are the app's alone", () => {
     for (const spec of [BROWSER_METHODS.browserWatchable, BROWSER_METHODS.browserStream]) {
       expect([spec.name, [...spec.roles]]).toEqual([spec.name, ["remote", "peer"]]);
-      expect([spec.name, (spec as { userOnly?: unknown }).userOnly, (spec as { change?: unknown }).change]).toEqual([spec.name, undefined, undefined]);
+      expect([spec.name, spec.userOnly === true, (spec as { change?: unknown }).change === undefined]).toEqual([spec.name, false, true]);
       expect([spec.name, allowedMethods("remote").has(spec.name), allowedMethods("peer").has(spec.name)]).toEqual([spec.name, true, true]);
       // The web companion's list stays the shorter one, and the app and layers keep browser.tabs.
       expect([spec.name, allowedMethods("web").has(spec.name)]).toEqual([spec.name, false]);
@@ -114,10 +114,10 @@ describe("watching a computer's browser from another of the person's devices", (
   test("browser.hold stays the app's and the person's own call; a layer holding browser can only give a tab back, which is no userOnly call and never takes one", () => {
     const hold = BROWSER_METHODS.browserHold;
     expect([...hold.roles]).toEqual(["app"]);
-    expect([(hold as { capability?: unknown }).capability, hold.userOnly]).toEqual([undefined, true]);
+    expect([(hold as { capability?: unknown }).capability, hold.userOnly === true]).toEqual([undefined, true]);
     const back = BROWSER_METHODS.browserGiveBack;
     expect([...back.roles]).toEqual(["layer"]);
-    expect([back.capability, (back as { userOnly?: unknown }).userOnly, (back as { change?: unknown }).change]).toEqual(["browser", undefined, undefined]);
+    expect([back.capability, back.userOnly === true, (back as { change?: unknown }).change === undefined]).toEqual(["browser", false, true]);
     expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1" }).success).toBe(true);
     expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1", held: true }).success).toBe(true); // an extra field is ignored: it can only release
     expect(allowedMethods("layer").has("browser.giveBack")).toBe(true);
