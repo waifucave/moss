@@ -269,6 +269,12 @@ function uninstall(key: AppKey, dirs: Record<AppKey, string>, version: string, s
   const keys = uninstallKeys(product, version);
   console.log(`installer-smoke: ${step}: ${product}'s uninstaller exited ${r.status} after ${secs} s${r.out === "" ? "" : `: ${r.out.slice(0, 300)}`}; its folder ${folder ? `is STILL THERE (${files.length} item(s)${files.length > 0 ? `: ${files.slice(0, 8).join(", ")}` : ""})` : "is gone"}; shortcuts: ${shortcuts.join(", ") || "(none)"}; uninstall key: ${keys.join(", ") || "(none)"}`);
   hookLog(step);
+  // Which mechanism stopped the engine's processes: the engine's own command (autostart stop or remove), or the uninstaller's fallback
+  // that ends, after 20 s, what still runs from the home's engine folder. The fallback is a FINDING until the command does it alone.
+  const ended = [...tail(join(process.env.USERPROFILE ?? "", ".moss", "logs", "installer-hooks.log"), 8).matchAll(/still running after 20 s, ended: (\d+)/g)].pop()?.[1];
+  if (ended === undefined) console.log(`installer-smoke: ${step}: the engine's processes: no fallback line in the hooks' log (the command alone, or no hook ran)`);
+  else if (ended === "0") console.log(`installer-smoke: ${step}: the engine's processes: stopped by autostart stop/remove (the fallback ended none)`);
+  else console.log(`installer-smoke: FINDING: ${step}: the engine's processes: ${ended} ended by the uninstaller's fallback after 20 s, not by autostart stop/remove`);
   const fail = (what: string) => { failures.push(`${step}: ${what}`); console.log(`installer-smoke: FAILURE: ${step}: ${what}`); };
   if (r.status !== 0) fail(`${product}'s uninstaller exited ${r.status}`);
   if (folder) fail(`${product}'s install folder remains after its uninstaller (${dirs[key]})`);
