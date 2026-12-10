@@ -44,7 +44,7 @@ There is no switch for search alone. To stop it, turn off the *Web search and fe
 moss plugin disable moss/web
 ```
 
-That turns off reading web pages too. A page a bot reads is fetched straight from your computer, not through anyone.
+That turns off reading web pages too. A page a bot reads, and a picture or video it saves from the web, is fetched straight from your computer, not through anyone.
 
 ## Updates come from GitHub
 
