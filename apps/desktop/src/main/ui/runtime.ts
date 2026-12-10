@@ -97,6 +97,10 @@ interface Mount {
   tokenState?: "issued" | "served" | "bound" | "gone" | "asleep";
   issuedAt?: number;
   frame?: { key: string; processId: number; routingId: number; osPid?: number };
+  /** A frame's document says it holds unsaved work (`useHoldAwake`): it isn't put to sleep while it, or a frame under it, does. */
+  held?: true;
+  /** What its parent document was last told about that (`child-hold`): whether it, or a frame under it, holds. */
+  heldTold?: boolean;
   /** Children by place (`placeOf`: the `<Spot>` instance, the spot, its key, the entry ref). */
   children: Map<string, string>;
   /** Placed by the moss layer with a session kind (`when.session`). */
@@ -1083,6 +1087,11 @@ export class UiRuntime {
     this.opts.onGone?.(m.id);
     for (const id of [...m.children.values()]) this.drop(id);
     m.children.clear();
+    // A new document holds nothing yet.
+    if (m.held === true) {
+      delete m.held;
+      this.refreshHolds(m);
+    }
     if (m.frame !== undefined) this.byFrame.delete(m.frame.key);
     delete m.frame;
     if (m.token !== undefined) { this.byToken.delete(m.token); this.spend(m.token, m.id); }
@@ -1099,14 +1108,55 @@ export class UiRuntime {
     if (this.spentTokens.size > 2048) this.spentTokens.delete(this.spentTokens.keys().next().value!);
   }
 
-  private drop(id: string): void {
+  private drop(id: string, top = true): void {
     const m = this.mounts.get(id);
     if (m === undefined) return;
     this.opts.onGone?.(id);
-    for (const child of m.children.values()) this.drop(child);
+    for (const child of m.children.values()) this.drop(child, false);
     if (m.token !== undefined) this.byToken.delete(m.token);
     if (m.frame !== undefined) this.byFrame.delete(m.frame.key);
     this.mounts.delete(id);
+    // A held frame gone from under a parent frame: the parent holds no more for it.
+    if (top && m.parent !== undefined) this.refreshHolds(this.mounts.get(m.parent));
+  }
+
+  /** Whether a frame holds itself awake, or any frame placed under it (or under its inline parts) does: a frame that sleeps
+   *  takes its children with it, so a held child holds its ancestors. */
+  private heldDeep(m: Mount): boolean {
+    if (m.held === true) return true;
+    for (const id of m.children.values()) {
+      const child = this.mounts.get(id);
+      if (child !== undefined && this.heldDeep(child)) return true;
+    }
+    return false;
+  }
+
+  /** Tells each parent document, from `from` up, of a frame whose holding changed (`child-hold`). */
+  private refreshHolds(from: Mount | undefined): void {
+    let at = from;
+    while (at !== undefined) {
+      const doc = this.docOf(at);
+      if (doc === undefined || doc.kind !== "frame" || doc.parent === undefined) return;
+      const now = this.heldDeep(doc);
+      if ((doc.heldTold ?? false) !== now) {
+        doc.heldTold = now;
+        const parent = this.mounts.get(doc.parent);
+        const parentDoc = parent === undefined ? undefined : this.docOf(parent);
+        if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-hold", child: doc.id, held: now });
+      }
+      at = this.mounts.get(doc.parent);
+    }
+  }
+
+  /** A frame holds itself awake (it has unsaved work) or lets go: its parent is told, and it isn't put to sleep meanwhile.
+   *  The frame is the caller's own document, never a child it names: no frame holds another's. */
+  holdAwake(frame: FrameRef, held: boolean): void {
+    const doc = this.requireDoc(frame);
+    if (doc.kind !== "frame" || doc.parent === undefined) return;
+    if ((doc.held === true) === held) return;
+    if (held) doc.held = true;
+    else delete doc.held;
+    this.refreshHolds(doc);
   }
 
   /** A frame far from the screen for a while sleeps (§5.5): its document and everything under it go, and its process
@@ -1114,6 +1164,8 @@ export class UiRuntime {
   sleep(frame: FrameRef, child: string): boolean {
     const m = this.childOf(frame, child);
     if (m.kind !== "frame" || m.tokenState === "asleep") return false;
+    // A frame holding unsaved work, or one with a held frame under it, isn't put to sleep.
+    if (this.heldDeep(m)) return false;
     this.opts.onGone?.(m.id);
     for (const id of [...m.children.values()]) this.drop(id);
     m.children.clear();
@@ -1557,6 +1609,10 @@ export class UiRuntime {
       this.byFrame.delete(m.frame.key);
       for (const id of [...m.children.values()]) this.drop(id);
       m.children.clear();
+      if (m.held === true) {
+        delete m.held;
+        this.refreshHolds(m);
+      }
       const parentDoc = m.parent === undefined ? undefined : this.docOf(this.mounts.get(m.parent)!);
       if (parentDoc !== undefined) this.post(parentDoc.id, { type: "child-gone", child: m.id, reason: "its layer stopped" });
     }

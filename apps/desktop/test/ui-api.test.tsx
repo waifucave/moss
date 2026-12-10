@@ -46,6 +46,7 @@ function fakeBridge(views: Record<string, SpotView>) {
       return "moss-plugin://other/?mount=fresh";
     },
     sleep: (child) => calls.push({ op: "sleep", args: [child] }),
+    holdAwake: (held) => calls.push({ op: "holdAwake", args: [held] }),
     wake: async (child) => {
       calls.push({ op: "wake", args: [child] });
       return "moss-plugin://vn/?mount=woken";
@@ -304,6 +305,68 @@ describe("the UI API in a layer", () => {
     await tick();
     expect(fake.calls.some((c) => c.op === "wake" && c.args[0] === "m3")).toBe(true);
     expect(document.querySelector('iframe[data-moss-entry="vn#composer"]')?.getAttribute("src")).toBe("moss-plugin://vn/?mount=woken");
+  });
+
+  test("a frame holding unsaved work isn't put to sleep while it is away, another frame's hold doesn't hold it, and letting go starts the usual timer", async () => {
+    const slept = () => fake.calls.filter((c) => c.op === "sleep" && c.args[0] === "m3").length;
+    const before = slept();
+    // A hold of another frame: this one sleeps as usual.
+    await act(async () => fake.emit({ type: "child-hold", child: "m9", held: true }));
+    await act(async () => setNear(false));
+    await wait(90);
+    expect(slept()).toBe(before + 1);
+    await act(async () => setNear(true));
+    await tick();
+    expect(document.querySelector('iframe[data-moss-entry="vn#composer"]')).not.toBeNull();
+    // Its own hold: away for three times the sleep time, still awake and still its document.
+    await act(async () => fake.emit({ type: "child-hold", child: "m3", held: true }));
+    await act(async () => setNear(false));
+    await wait(90);
+    expect(slept()).toBe(before + 1);
+    expect(document.querySelector('iframe[data-moss-entry="vn#composer"]')).not.toBeNull();
+    // Released: the timer starts then, and it sleeps.
+    await act(async () => fake.emit({ type: "child-hold", child: "m3", held: false }));
+    await wait(90);
+    expect(slept()).toBe(before + 2);
+    expect(document.querySelector('[data-moss-entry="vn#composer"][data-moss-asleep]')).not.toBeNull();
+    await act(async () => setNear(true));
+    await tick();
+    expect(document.querySelector('iframe[data-moss-entry="vn#composer"]')).not.toBeNull();
+  });
+
+  test("a frame the core would not put to sleep (it began to hold just now) is left awake", async () => {
+    const realSleep = fake.bridge.sleep;
+    fake.bridge.sleep = (child) => { fake.calls.push({ op: "sleep", args: [child] }); return Promise.resolve(false); };
+    try {
+      const before = fake.calls.filter((c) => c.op === "sleep").length;
+      await act(async () => setNear(false));
+      await wait(90);
+      expect(fake.calls.filter((c) => c.op === "sleep").length).toBeGreaterThan(before);
+      expect(document.querySelector('iframe[data-moss-entry="vn#composer"]')).not.toBeNull();
+      expect(document.querySelector('[data-moss-entry="vn#composer"][data-moss-asleep]')).toBeNull();
+    } finally {
+      fake.bridge.sleep = realSleep;
+      await act(async () => setNear(true));
+      await tick();
+    }
+  });
+
+  test("useHoldAwake tells the frame's bridge once while any part of the document holds, and again when the last lets go", async () => {
+    const holds = () => fake.calls.filter((c) => c.op === "holdAwake").map((c) => c.args[0]);
+    const Holder = ({ on }: { on: boolean }) => {
+      ui.useHoldAwake(on);
+      return null;
+    };
+    const first = render(h(Holder, { on: true }));
+    expect(holds()).toEqual([true]);
+    const second = render(h(Holder, { on: true }));
+    expect(holds()).toEqual([true]);
+    first.rerender(h(Holder, { on: false }));
+    expect(holds()).toEqual([true]);
+    second.unmount();
+    expect(holds()).toEqual([true, false]);
+    first.unmount();
+    expect(holds()).toEqual([true, false]);
   });
 
   test("a registry change resolves every spot again", async () => {

@@ -28,6 +28,8 @@ import { agentMark, type AgentMarkProps, type BotFaceProps } from "./marks";
 import { FaceCanvas, makeBot } from "./faces";
 
 export * from "./bridge";
+// A channel to this plugin's host half (`openChannel`): messages and requests of any size, in order (src/channel/).
+export * from "../channel/index";
 export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type AgentMarkProps, type BotFaceProps } from "./marks";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
 // `TimedSpeech` (./speech), a feed made from mouth levels stamped in epoch milliseconds.
@@ -641,6 +643,8 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
   const [drawnUrl, setDrawnUrl] = useState<string | undefined>(undefined);
   const urlNow = useRef(item.url);
   const [gone, setGone] = useState<string | undefined>(undefined);
+  /** The document (or a frame under it) holds unsaved work (`useHoldAwake`): it is not put to sleep while it does. */
+  const [held, setHeld] = useState(false);
   const toldProps = useRef<string | undefined>(undefined);
   const [el, setEl] = useState<Element | null>(null);
   const near = useNear(el);
@@ -654,10 +658,15 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
       setHeight(m.height);
       setDrawnUrl(urlNow.current);
     }
-    if (m.type === "child-gone" && m.child === item.mount) setGone(m.reason);
+    if (m.type === "child-gone" && m.child === item.mount) {
+      setGone(m.reason);
+      setHeld(false);
+    }
+    if (m.type === "child-hold" && m.child === item.mount) setHeld(m.held);
     if (m.type === "child-reload" && m.child === item.mount) {
       setGone(undefined);
       setAsleep(false);
+      setHeld(false);
       setUrl(m.url);
     }
   }), [item.mount]);
@@ -675,13 +684,16 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
         live = false;
       };
     }
-    if (near) return;
+    // Near the screen, or holding unsaved work: no timer. Letting go starts the usual one.
+    if (near || held) return;
     const timer = setTimeout(() => {
-      r.bridge.sleep(item.mount);
-      setAsleep(true);
+      // The core answers `false` for a frame that began to hold unsaved work just now: it is left awake.
+      void Promise.resolve(r.bridge.sleep(item.mount)).then((slept) => {
+        if (slept !== false) setAsleep(true);
+      }, () => setAsleep(true));
     }, r.sleepAfterMs);
     return () => clearTimeout(timer);
-  }, [near, asleep, gone, item.mount, r]);
+  }, [near, held, asleep, gone, item.mount, r]);
   useEffect(() => {
     const fns = new Map<string, (...args: unknown[]) => unknown>();
     let n = 0;
@@ -1767,6 +1779,25 @@ export function onDragRegion(target: EventTarget | null, style: (el: Element) =>
     if (v === "no-drag") return false;
   }
   return false;
+}
+
+/** How many parts of this document hold unsaved work now: the frame holds (`bridge.holdAwake`) from the first to the last. */
+let holding = 0;
+
+/** This part holds unsaved work while `held` is true: the frame its document is (and the frames above it) isn't put to
+ *  sleep for being away from the screen (scrolled away, in a hidden tab, in a minimized or hidden window) meanwhile, so
+ *  its document isn't dropped and built again without what the page kept only in memory. False, or the part gone, lets
+ *  the usual timer apply again. It keeps a part that is still shown awake; it does not keep a closed part (that still
+ *  unmounts) or a frame whose layer stopped. A frame holds itself only. Several parts of one document count together. */
+export function useHoldAwake(held: boolean): void {
+  useEffect(() => {
+    if (!held) return;
+    const bridge = rt().bridge;
+    if (holding++ === 0) bridge.holdAwake?.(true);
+    return () => {
+      if (--holding === 0) bridge.holdAwake?.(false);
+    };
+  }, [held]);
 }
 
 /** The shell's window moves by its title areas (`-webkit-app-region: drag` in its CSS): Chromium honors the CSS only in

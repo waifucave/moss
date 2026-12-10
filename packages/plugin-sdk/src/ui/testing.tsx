@@ -9,6 +9,8 @@ import { foldSessionEvents, type SessionSceneStep } from "@waifucave/moss-protoc
 // The protocol's sample session scene and its fold, for a plugin's tests and gallery (no copy of them in a plugin).
 export { SAMPLE_SESSION_SCENE, foldSessionEvents, sceneAt } from "@waifucave/moss-protocol";
 export type { SessionSceneStep, SessionGraphState } from "@waifucave/moss-protocol";
+// In-memory streams (a host half and component frames), and a connected channel pair, for a plugin's channel tests.
+export { channelPair, fakeStreams, type FakeFrameStreams, type FakeStreams } from "../channel/testing";
 import type { BotView, CardMeta, ComputerView, DeviceView, PluginDetail, PluginSummary, SessionView } from "../views";
 import type { TokenValue } from "../catalogs/tokens";
 import { spotInfo, STOCK_KEYS } from "../catalogs/spots";
@@ -512,6 +514,7 @@ export function setUpTestLayer(runtime: TestRuntime, root: { pluginId: string; e
     setProps: (child, props) => note("setProps", child, [props]),
     callback: (id, args) => note("callback", rootMount, [id, args]),
     reportSize: () => undefined,
+    holdAwake: (held) => note("holdAwake", rootMount, [held]),
     release: (gone) => { for (const m of gone) mounts.delete(m); },
     reload: async () => undefined,
     sleep: () => undefined,
