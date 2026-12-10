@@ -21,11 +21,19 @@
 // ## `screen.stream` (computer to viewer, video)
 //
 // The computer opens `link.openStream("screen.stream", "screenshots", meta)` with
-// `meta = { v: 1, stream, display, acks: true, window }`. The frames are the helper's, unchanged: the browser stream's
+// `meta = { v: 1, stream, display, acks: true, window }` (and `relayed: true` when the link is relayed, below). The frames are the helper's, unchanged: the browser stream's
 // frame format (`packages/core/src/browser/stream.ts`: a 16-byte header, then a config, H.264 Annex B frames or an
 // ended), a config first and then a keyframe. The viewer acknowledges each frame it decodes or drops with an ack on the
 // same stream (kind 4, the frame's timestamp, flags bit 0 = "I need a keyframe"); the computer keeps at most `window`
 // frames unacknowledged for it and drops deltas for a viewer that falls behind. One slow viewer never holds back another.
+//
+// ## A relayed link
+//
+// When the link to the viewer's device runs through a relay (`LinkView.path` is `relay`: about 0.7 Mbit/s and tens of
+// milliseconds), `screen.watch` starts the capture at half the picture, 12 frames a second and 450 kbps (a `maxKbps` is held
+// to 600), with the bitrate no lower than 250 kbps and the frame rate lowered to 5 before the bitrate is lowered at all, and
+// the answer and the stream's meta say `relayed: true`. The capture is shared: it keeps the profile of the first viewer's
+// link while it runs. A running session whose link falls back to a relay has its bitrate ceiling lowered to the relay's.
 //
 // ## `screen.control` (both ways, input and cursor)
 //
@@ -148,7 +156,12 @@ export const SCREEN_LINK_METHODS = {
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
     }),
-    result: z.object({ stream: utf16(128, 1), display: ScreenDisplayId, window: z.number().int().min(1).max(SCREEN_WINDOW_MAX) }),
+    result: z.object({
+      stream: utf16(128, 1), display: ScreenDisplayId, window: z.number().int().min(1).max(SCREEN_WINDOW_MAX),
+      /** Present, `true`, when the link to the calling device is relayed (the path is `relay`): the computer then sends a smaller
+       *  picture at a lower rate and bitrate, and a viewer can say so. Absent on a direct or LAN link. */
+      relayed: z.literal(true).optional(),
+    }),
     doc: "Streams a display of this computer to the calling device as video, and opens its input and cursor stream.",
   }),
   screenStop: defineMethod({
