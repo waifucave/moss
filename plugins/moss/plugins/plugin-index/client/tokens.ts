@@ -23,6 +23,7 @@ export const CATALOG_TOKENS = [
   "color.text.secondary",
   "font.line.body",
   "font.line.tight",
+  "font.mono",
   "font.sans",
   "font.size.caption",
   "font.size.control",

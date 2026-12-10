@@ -4,6 +4,7 @@
 // signing out ask on a sealed card the core raises; the page says so.
 import { useEffect, useState } from "react";
 import { MossMark, IconPlugin, IconSearch } from "./icons";
+import { withCode, withoutTicks } from "./inline-code";
 import { S } from "./strings";
 import type { DetailProps, DetailSetting, InstalledGroup, InstalledPlugin, InstalledProps } from "./types";
 
@@ -103,7 +104,7 @@ function Row({ p, onOpen, onAppParts }: { p: InstalledPlugin; onOpen: () => void
           {[p.id, p.version, p.source, p.children.length > 0 ? S.children(p.children.length) : undefined].filter(Boolean).join(" · ")}
         </span>
         <Labels labels={p.labels} />
-        {p.description && <span className="cl-plugin-index__line" title={p.description}>{p.description}</span>}
+        {p.description && <span className="cl-plugin-index__line" title={withoutTicks(p.description)}>{withCode(p.description)}</span>}
         <AppPartsSwitch p={p} onChange={onAppParts} />
         {p.notYet && <span className="cl-plugin-index__description" data-not-yet="">{S.notYet}</span>}
         {!p.notYet && p.notYetParts !== undefined && p.notYetParts.length > 0 && <span className="cl-plugin-index__line" data-not-yet-parts="">{S.notYetPartsLine(p.notYetParts.length)}</span>}
@@ -230,7 +231,9 @@ export function Detail(props: DetailProps) {
           <h1 className="cl-plugin-index__title">{p.name}</h1>
           <StateBadge state={p.state} />
         </div>
-        <div className="cl-plugin-index__actions">
+      </header>
+      <div className="cl-plugin-index__actions">
+        <div className="cl-plugin-index__action-group">
           {
             // Not available in this build yet: no switch, no restart, pin or remove (the state line says why).
             p.state !== "found" && p.state !== "invalid" && !p.notYet && (
@@ -249,23 +252,25 @@ export function Detail(props: DetailProps) {
               {p.pinned ? S.letThrough : S.holdBack}
             </button>
           )}
-          {!p.notYet && (
+        </div>
+        {!p.notYet && (
+          <div className="cl-plugin-index__action-group" data-destructive="">
             <button type="button" className="cl-plugin-index__button" data-tone="danger" onClick={props.onRemove}>
               {S.remove}
             </button>
-          )}
-          {!p.notYet && props.onRemoveWithData && (
-            <button type="button" className="cl-plugin-index__button" data-tone="danger" onClick={props.onRemoveWithData}>
-              {S.removeWithData}
-            </button>
-          )}
-        </div>
-      </header>
+            {props.onRemoveWithData && (
+              <button type="button" className="cl-plugin-index__button" data-tone="danger" onClick={props.onRemoveWithData}>
+                {S.removeWithData}
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       <p className="cl-plugin-index__meta">{[p.id, p.version, p.source, p.pinned ? S.pinned : undefined].filter(Boolean).join(" · ")}</p>
       <Labels labels={p.labels} />
       <AppPartsSwitch p={p} onChange={props.onAppParts} />
       <p className="cl-plugin-index__intro">{p.provenance}</p>
-      {p.description && <p className="cl-plugin-index__intro">{p.description}</p>}
+      {p.description && <p className="cl-plugin-index__intro">{withCode(p.description)}</p>}
       {p.partlyRemoved && <p className="cl-plugin-index__state-line" data-state={p.state} data-partly-removed="" role="status">{S.partlyRemoved}</p>}
       {p.notYet ? (
         <p className="cl-plugin-index__state-line" data-state={p.state} data-not-yet="" role="status">{S.notYet}</p>

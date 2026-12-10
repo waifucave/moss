@@ -91,7 +91,7 @@ export const S = {
   relaySaved: "Saved. The links use it now.",
   relayInvalid: "A relay server's address is an https:// address.",
   relayPlugins: "Relay plugins",
-  relayPluginNote: (name: string, why: string | undefined) => `${name}: not offered yet${why ? ` (${why})` : ""}. The links don't take a relay plugin in this build.`,
+  relayPluginNote: "Relay plugins: coming in a later version.",
   // Appearance.
   theme: "Light or dark",
   themeDetail: "Or follow the system.",

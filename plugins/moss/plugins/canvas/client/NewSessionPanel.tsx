@@ -36,7 +36,6 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
   const [recent, setRecent] = useState<RecentStart | undefined | null>(null);
   const [folders, setFolders] = useState<readonly FolderToken[]>([]);
   const [agent, setAgent] = useState<string | undefined>();
-  const [agentFrom, setAgentFrom] = useState<string>("none");
   const [options, setOptions] = useState<Record<string, AgentOptions | undefined | null>>({});
   const [pick, setPick] = useState<ModelPick | undefined>();
   const [folder, setFolder] = useState<FolderToken | undefined>();
@@ -62,7 +61,6 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
     const got = pickAgent(choices, recent);
     if (got.agent !== undefined) {
       setAgent(got.agent);
-      setAgentFrom(got.from);
     }
   }, [choices, recent, agent]);
 
@@ -130,11 +128,21 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
       </div>
 
       <h3 className="cv-panel__label" id="cv-agent-label">
-        {S.agent} <span className="cv-panel__hint">· {agentFrom === "last" ? S.agentHint : agentFrom === "moss" ? S.agentHintDefault : ""}</span>
+        {S.agent}
       </h3>
       {choices === undefined ? <p className="cv-panel__note" role="status">{S.loading}</p> : choices.length === 0 ? <p className="cv-panel__note" role="status">{S.noAgents}</p> : (
-        <div className="cv-chips" role="radiogroup" aria-labelledby="cv-agent-label">
-          {choices.map((c) => <AgentChip key={c.id} choice={c} checked={c.id === agent} onPick={() => { setAgent(c.id); setAgentFrom("picked"); setStep(undefined); }} />)}
+        <div role="radiogroup" aria-labelledby="cv-agent-label">
+          <div className="cv-chips">
+            {choices.filter((c) => c.installed).map((c) => <AgentChip key={c.id} choice={c} checked={c.id === agent} onPick={() => { setAgent(c.id); setStep(undefined); }} />)}
+          </div>
+          {choices.some((c) => !c.installed) && (
+            <>
+              <p className="cv-panel__sub">{S.notInstalledLabel}</p>
+              <div className="cv-chips">
+                {choices.filter((c) => !c.installed).map((c) => <AgentChip key={c.id} choice={c} checked={c.id === agent} onPick={() => { setAgent(c.id); setStep(undefined); }} />)}
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -188,7 +196,7 @@ export function NewSessionPanel(p: NewSessionPanelProps) {
         </div>
       )}
 
-      {folder === undefined && <p className="cv-panel__note">{S.needFolder}</p>}
+      {folder === undefined && folders.length > 0 && <p className="cv-panel__note">{S.needFolder}</p>}
       <button
         ref={createRef}
         type="button"
