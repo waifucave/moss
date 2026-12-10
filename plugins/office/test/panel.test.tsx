@@ -70,7 +70,7 @@ function world(o: { status?: DownloadStatus; fetch?: () => Promise<{ base: strin
   const picks: { kind: string; opts: unknown }[] = [];
   const api = fakeApi({
     pluginId: "office",
-    downloads: { status: async () => status, fetch: o.fetch ?? (async () => ({ base: "/_x/office/gridcraft/" })) },
+    downloads: { status: async () => status, fetch: o.fetch ?? (async () => ({ base: "/_x/office/gridcraft/" })), read: (async () => { throw new Error("no read in this test"); }) as never },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeFiles({
