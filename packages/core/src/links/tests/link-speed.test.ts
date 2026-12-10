@@ -148,6 +148,10 @@ type Pushes = Map<number, (r: Pushed) => void>;
 function serve(tb: MossLinkTransport, data: Data, pushes: Pushes): void {
   tb.handle("echo", (p) => p);
   tb.handle("speed.read", (p) => ({ encoding: "base64", data: data.b64[(p as { i: number }).i % data.chunks]! }));
+  tb.handle("speed.blob", (p) => {
+    const bytes = (p as { bytes: number }).bytes;
+    return { encoding: "base64", data: Buffer.from(data.raw.buffer, data.raw.byteOffset, bytes).toString("base64") };
+  });
   tb.handle("speed.write", (p) => {
     const { i, data: d } = p as { i: number; data: { encoding: string; data: string } };
     const got = Buffer.from(d.data, "base64");
@@ -210,6 +214,26 @@ async function viaRequests(link: Link, kind: "read" | "write", data: Data, count
   };
   await within(Promise.all(Array.from({ length: inflight }, worker)), limit, `${count} MiB ${kind} with ${inflight} in flight`);
   return (performance.now() - t0) / 1000;
+}
+
+/** One read of `bytes` bytes on the files lane, answered as a base64 TreeData; seconds, hash checked. */
+async function blob(link: Link, data: Data, bytes: number, limit: number): Promise<number> {
+  const t0 = performance.now();
+  const r = await within(link.request<{ encoding: string; data: string }>("speed.blob", { bytes }, { priority: "files", timeoutMs: limit }), limit, `a read of ${bytes} bytes`);
+  const got = Buffer.from(r.data, "base64");
+  if (got.byteLength !== bytes || sha(got) !== sha(data.raw.subarray(0, bytes))) throw new Mismatch(`the read of ${bytes} bytes came back changed`);
+  return (performance.now() - t0) / 1000;
+}
+
+/** What a sidecar says of its paths' congestion state, short (the window, the bandwidth it estimates, the packets it lost). */
+async function pathState(w: SidecarWire): Promise<string> {
+  try {
+    const st = await within(w.stats(), 5_000, "stats");
+    const paths = st.sidecar.conns.flatMap((c) => c.paths.map((p) => ({ kind: p.kind, selected: p.selected, rttUs: p.rttUs, cwnd: p.cwnd, bandwidth: p.bandwidth, lostPackets: p.lostPackets })));
+    return `${JSON.stringify(paths)} core streams ${st.core.streams} queued ${st.core.queuedWrites} unacked ${st.core.unackedWrites} sidecar streams ${st.sidecar.streams} queued ${st.sidecar.queuedWrites}`.slice(0, 700);
+  } catch (e) {
+    return `unavailable (${why(e)})`;
+  }
 }
 
 let nextId = 1;
@@ -340,16 +364,41 @@ describe.skipIf(!built)("link speed (printed, never judged)", () => {
       return;
     }
     const before = link.view();
-    const out: { control: number[]; read1?: number; write1?: number; read4?: number; write4?: number } = { control: [] };
+    const out: { control: number[]; read1?: number; write1?: number; read4?: number; write4?: number; stream?: number } = { control: [] };
+    const ladder: string[] = [];
     let stopped: string | undefined;
+    let stalled: string | undefined;
     try {
       await within((async () => {
         await roundTrips(link, 50, "control", out.control, 30_000);
-        out.read1 = await viaRequests(link, "read", data, 8, 1, 60_000);
-        out.write1 = await viaRequests(link, "write", data, 8, 1, 60_000);
-        out.read4 = await viaRequests(link, "read", data, 4, 4, 60_000);
-        out.write4 = await viaRequests(link, "write", data, 4, 4, 60_000);
-      })(), 120_000, "the relayed measurement");
+        // One read of each size first, so a size where the relay stops answering is named rather than a whole row lost.
+        let all = true;
+        for (const bytes of [16 * 1024, 64 * 1024, 256 * 1024, CHUNK]) {
+          try {
+            const sec = await blob(link, data, bytes, 15_000);
+            ladder.push(`${bytes / 1024} KiB read ${ms(sec * 1000)} ms`);
+          } catch (e) {
+            if (e instanceof Mismatch) throw e;
+            ladder.push(`${bytes / 1024} KiB read: ${why(e)}`);
+            all = false;
+            stalled = await Promise.all(wires.map(async ({ name, w }) => `${name} ${await pathState(w)}`)).then((l) => l.join(" || "));
+            break;
+          }
+        }
+        if (all) {
+          out.read1 = await viaRequests(link, "read", data, 8, 1, 30_000);
+          out.write1 = await viaRequests(link, "write", data, 8, 1, 30_000);
+          out.read4 = await viaRequests(link, "read", data, 4, 4, 30_000);
+          out.write4 = await viaRequests(link, "write", data, 4, 4, 30_000);
+        }
+        // The file copy's stream, 1 MiB, whether or not the requests got through.
+        try {
+          out.stream = await streamPull(link, data, MiB, 15_000);
+        } catch (e) {
+          if (e instanceof Mismatch) throw e;
+          ladder.push(`1 MiB stream pull: ${why(e)}`);
+        }
+      })(), 100_000, "the relayed measurement");
     } catch (e) {
       if (e instanceof Mismatch) throw e;
       stopped = why(e);
@@ -374,7 +423,8 @@ describe.skipIf(!built)("link speed (printed, never judged)", () => {
       `bulk as the live folder moves it (requests on the files lane, 1 MiB per message, base64): ` +
       `read B to A 8 MiB one at a time ${rate(8 * MiB, out.read1)}, write A to B 8 MiB one at a time ${rate(8 * MiB, out.write1)}; ` +
       `4 in flight, 4 MiB: read ${rate(4 * MiB, out.read4)}, write ${rate(4 * MiB, out.write4)}; ` +
-      `sha256 of every finished message matched${stopped ? `; stopped early: ${stopped}` : ""}; ` +
+      `one read of each size: ${ladder.join(", ") || "not reached"}; raw stream of 1 MiB on the files lane ${rate(MiB, out.stream)}; ` +
+      `sha256 of every finished message matched${stopped ? `; stopped early: ${stopped}` : ""}${stalled ? `; where it stopped answering, each sidecar's paths: ${stalled}` : ""}; ` +
       `path before: ${pathText(before)}; after: ${pathText(after)}; every path the link reported: ${[...seen].join(" / ") || "none"}; ` +
       `paths the sidecars list (* selected): ${listed.join("; ")}; ${((Date.now() - startedAt) / 1000).toFixed(1)} s from the dial to the end`,
     );
