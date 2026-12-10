@@ -1464,6 +1464,22 @@ jobs:
           MOSS_RUNTIME_REQUIRE_BINARY: "1"
         run: bun scripts/platform-tests.ts --root packages/core --cwd packages/core --darwin --shard ${{ matrix.shard }}/3 --timeout 20000 --slowest 10
 
+      # A plugin's helper end to end (spec §5.2), on the third leg: a tiny helper app (a test fixture, a few lines of Swift)
+      # compiled and ad-hoc signed here only, in the runner's temp folder, started through Launch Services by the engine's
+      # real supervisor, and the test plugin's Bun stdio server under the real plugin fence connecting to its socket. The
+      # proof refuses to run without MOSS_TEST_PLUGIN_HELPER_APP, which only this step sets, and prints its evidence lines.
+      - name: Plugin helper · started through Launch Services, reached from the fence
+        if: ${{ !cancelled() && env.CORE == 'true' && matrix.shard == 3 }}
+        working-directory: packages/core
+        run: |
+          app="$RUNNER_TEMP/EchoHelper.app"
+          mkdir -p "$app/Contents/MacOS"
+          swiftc -O -o "$app/Contents/MacOS/EchoHelper" src/registry/tests/fixtures/echo-helper/main.swift
+          cp src/registry/tests/fixtures/echo-helper/Info.plist "$app/Contents/Info.plist"
+          codesign --force --sign - "$app"
+          codesign --verify --verbose "$app"
+          MOSS_TEST_PLUGIN_HELPER_APP="$app" bun test ./src/registry/tests/plugin-helper-live.proof.ts --timeout 120000
+
       - name: CLI · test
         if: ${{ !cancelled() && env.CLI == 'true' }}
         working-directory: packages/cli

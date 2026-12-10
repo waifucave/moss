@@ -215,6 +215,8 @@ export interface PluginServerValues {
   setting(key: string): string | undefined;
   secret(key: string): string | undefined;
   secretFiles: PluginSecretFiles;
+  /** Its plugin's helper (§5.2): `${helperSocket}` and `${helperData}`. Absent for a plugin that brings none. */
+  helper?: { socket: string; data: string };
 }
 
 /** `pluginStdioMcpServer` with the entry's placeholders filled; a missing setting or secret throws (a server never
@@ -230,6 +232,7 @@ export function resolvedPluginStdioMcpServer(
   const release = () => values.secretFiles.release(values.pluginId, values.server, instance);
   const fill: InterpolationValues = {
     plugin: pluginRoot, data: values.dataDir, setting: values.setting, secret: values.secret,
+    ...(values.helper !== undefined ? { helper: values.helper } : {}),
     secretFile: (key) => {
       const v = values.secret(key);
       return v === undefined ? undefined : values.secretFiles.write(values.pluginId, values.server, key, v, instance);

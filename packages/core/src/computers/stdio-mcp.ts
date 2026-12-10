@@ -631,24 +631,32 @@ export function pluginStdioPrepare(o: {
     if (c === undefined || folder === undefined) throw new ContractError("not_installed", `${pluginId} has no stdio MCP server ${server} here`);
     const entry = c.value as StdioEntry;
     if (typeof entry.command !== "string") throw new ContractError("invalid", `${pluginId}'s MCP server ${server} has no command`);
-    // The secrets it names, fetched now and dropped once it's prepared.
-    const names = new Set<string>();
-    for (const v of [entry.command, ...(entry.args ?? []), ...Object.values(entry.env ?? {})]) {
-      const parsed = parseInterpolation(v);
-      if (!parsed.ok) continue;
-      for (const p of parsed.parts) if (p.kind === "secret" || p.kind === "secretFile") names.add(p.key);
-    }
-    const store = o.secrets(pluginId);
+    // The helper it may use (§5.2: its plugin's own, or the one whose owner lists its plugin): a lease taken now, so the
+    // helper runs while this server does, and waited for a bounded time (a server that connects at once finds it
+    // listening); given back on every stop path with the rest (`release`). Its paths fill the server's `${helperSocket}`
+    // and `${helperData}`, and its fence gets them (`guardedMcpServer`).
+    const helper = o.guard.helper?.(pluginId);
+    const lease = helper?.acquire();
+    if (lease !== undefined) await lease.ready;
     const secrets = new Map<string, string>();
-    for (const name of names) {
-      const v = await store.get(name);
-      if (v !== null) secrets.set(name, v.value.reveal());
-    }
-    const settings = o.settings(pluginId);
-    const dataDir = o.dataDir(pluginId);
     try {
+      // The secrets it names, fetched now and dropped once it's prepared.
+      const names = new Set<string>();
+      for (const v of [entry.command, ...(entry.args ?? []), ...Object.values(entry.env ?? {})]) {
+        const parsed = parseInterpolation(v);
+        if (!parsed.ok) continue;
+        for (const p of parsed.parts) if (p.kind === "secret" || p.kind === "secretFile") names.add(p.key);
+      }
+      const store = o.secrets(pluginId);
+      for (const name of names) {
+        const v = await store.get(name);
+        if (v !== null) secrets.set(name, v.value.reveal());
+      }
+      const settings = o.settings(pluginId);
+      const dataDir = o.dataDir(pluginId);
       const { config, release } = resolvedPluginStdioMcpServer(entry, folder, o.guard, {
         pluginId, server, dataDir, secretFiles: o.secretFiles,
+        ...(helper !== undefined ? { helper: { socket: helper.socket, data: helper.data } } : {}),
         setting: (k) => {
           const v = Object.prototype.hasOwnProperty.call(settings.device, k) ? settings.device[k] : Object.prototype.hasOwnProperty.call(settings.account, k) ? settings.account[k] : undefined;
           return v === undefined || v === null ? undefined : String(v);
@@ -656,7 +664,14 @@ export function pluginStdioPrepare(o: {
         secret: (k) => secrets.get(k),
       });
       const c2 = config as { command: string; args?: string[]; env?: Record<string, string> };
-      return { config: { command: c2.command, ...(c2.args === undefined ? {} : { args: c2.args }), ...(c2.env === undefined ? {} : { env: c2.env }) }, cwd: dataDir, release };
+      const both = () => {
+        release();
+        lease?.release();
+      };
+      return { config: { command: c2.command, ...(c2.args === undefined ? {} : { args: c2.args }), ...(c2.env === undefined ? {} : { env: c2.env }) }, cwd: dataDir, release: both };
+    } catch (err) {
+      lease?.release();
+      throw err;
     } finally {
       secrets.clear();
     }

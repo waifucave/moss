@@ -716,14 +716,129 @@ describe("a host runs under Bun (#234's check 3)", () => {
     const why = validateManifest(node).issues.find((i) => i.code === "host_runtime_node")!.message;
     expect([why.startsWith("node is not supported"), why.includes("Node-style code"), why.includes("host.programs"), why.includes("stdio"), why.includes("helper")]).toEqual([true, true, true, true, false]);
   });
-  test("a helper is refused everywhere, saying what to use instead; the OK card never names one", () => {
+});
+
+describe("a helper (§5.2): a macOS app the engine starts and supervises", () => {
+  const helper = (h: Record<string, unknown>, extra: Record<string, unknown> = {}) =>
+    validateManifest({ ...min(), engines: { moss: "^1.0.0" }, helper: h, ...extra });
+  const app = { "darwin-arm64": "helper/Luna Helper.app" };
+  const messageOf = (r: ManifestReport, code: string) => r.issues.find((i) => i.code === code)?.message ?? "";
+
+  test("an app in the plugin's folder is accepted, for MOSS's own plugins too; the OK card names it and each permission, as warnings", () => {
     for (const bundled of [false, true]) {
-      const r = validateManifest({ ...min(), ...(bundled ? { id: "moss" } : {}), engines: { moss: "^1.0.0" }, helper: { bin: { macos: "bin/helper" }, permissions: ["microphone"] } }, { bundled });
-      expect([r.ok, has(r, "helper_not_supported", "plugin")]).toEqual([false, true]);
-      const msg = r.issues.find((i) => i.code === "helper_not_supported")!.message;
-      expect([msg.includes("host.programs"), msg.includes("stdio")]).toEqual([true, true]);
-      expect(describeOk(r).some((l) => l.includes("helper"))).toBe(false);
+      const r = validateManifest({ ...min(), ...(bundled ? { id: "moss" } : {}), engines: { moss: "^1.0.0" }, helper: { bin: app, permissions: ["accessibility", "screen-recording"], ipc: "socket" } }, { bundled });
+      expect([r.ok, codes(r).filter((c) => c.startsWith("error"))]).toEqual([true, []]);
+      expect([r.class, r.helperApp, r.helperPermissions, r.ownPrograms]).toEqual(["code", "Luna Helper.app", ["accessibility", "screen-recording"], true]);
+      const ok = describeOk(r);
+      expect(ok).toContain("Careful: it starts its own app, Luna Helper.app, outside MOSS's sandbox, with your own access (your files, your network and your sign-ins), and its programs talk to it.");
+      expect(ok).toContain("Careful: Luna Helper.app asks macOS for Accessibility and Screen Recording; what you allow it there, you allow this plugin.");
     }
+    // No permissions: the app's line alone.
+    const bare = helper({ bin: app });
+    expect([bare.ok, describeOk(bare).filter((l) => l.includes("Luna Helper.app")).length]).toEqual([true, 1]);
+    // A plugin without one: no helper line.
+    expect(describeOk(validateManifest(min())).some((l) => l.includes("its own app"))).toBe(false);
+  });
+
+  test("`ipc: \"stdio\"` is refused, saying it talks over the socket MOSS names", () => {
+    const r = helper({ bin: app, ipc: "stdio" });
+    expect([r.ok, has(r, "helper_ipc_stdio", "plugin")]).toEqual([false, true]);
+    const msg = messageOf(r, "helper_ipc_stdio");
+    expect([msg.includes("Launch Services"), msg.includes("--socket"), msg.includes("${helperSocket}")]).toEqual([true, true, true]);
+  });
+
+  test("a `bin` for Linux or Windows is refused, saying to run it from a stdio server or the host half", () => {
+    for (const key of ["linux-x64", "linux-arm64", "windows-x64"]) {
+      const r = helper({ bin: { ...app, [key]: "bin/helper" } });
+      expect([r.ok, has(r, "helper_platform", "plugin")]).toEqual([false, true]);
+      const msg = messageOf(r, "helper_platform");
+      expect([msg.includes("macOS only"), msg.includes("stdio"), msg.includes("programs")]).toEqual([true, true, true]);
+    }
+    // macOS left out: it names its app.
+    const none = helper({ bin: {} });
+    expect([none.ok, has(none, "helper_bin_missing", "plugin")]).toEqual([false, true]);
+  });
+
+  test("a path outside the plugin's folder, or one that isn't a .app, is refused", () => {
+    for (const p of ["../outside/Helper.app", "/Applications/Helper.app", "helper/../../Helper.app"]) {
+      const r = helper({ bin: { "darwin-arm64": p } });
+      expect([p, r.ok, has(r, "path_escape", "plugin")]).toEqual([p, false, true]);
+    }
+    for (const p of ["helper/luna-helper", "helper/Helper.app/Contents/MacOS/Helper", "helper/.app"]) {
+      const r = helper({ bin: { "darwin-arm64": p } });
+      expect([p, r.ok, has(r, "helper_not_app", "plugin")]).toEqual([p, false, true]);
+      expect(messageOf(r, "helper_not_app").includes(".app")).toBe(true);
+    }
+  });
+
+  test("a top-level plugin or a child of MOSS's own tree brings one; another plugin's child doesn't", () => {
+    const child = (parent: string, bundled: boolean) => validateManifest({ manifest: 1, name: "Child", engines: { moss: "^1.0.0" }, helper: { bin: app }, contributes: { mcpServers: { cu: { type: "stdio", command: "bun", args: ["s.ts"] } } } }, { parent: { id: parent, namespace: parent }, folderName: "child", bundled });
+    const third = child("luna", false);
+    expect([third.ok, has(third, "helper_top_only", "plugin")]).toEqual([false, true]);
+    const moss = child("moss", true);
+    expect([moss.ok, codes(moss).filter((c) => c.startsWith("error")), moss.helperApp]).toEqual([true, [], "Luna Helper.app"]);
+  });
+
+  test("only its stdio servers and a host half of its own reach it: a host half in a shared process, or a plugin with neither, is warned", () => {
+    const stdio = { contributes: { mcpServers: { cu: { type: "stdio", command: "bun", args: ["s.ts"] } } } };
+    const shared = helper({ bin: app }, { host: { entry: "host/index.ts" }, ...stdio });
+    expect([shared.ok, has(shared, "helper_host_shared"), has(shared, "helper_unreachable")]).toEqual([true, true, false]);
+    const own = helper({ bin: app }, { host: { entry: "host/index.ts", process: "own" } });
+    expect([own.ok, has(own, "helper_host_shared"), has(own, "helper_unreachable")]).toEqual([true, false, false]);
+    const neither = helper({ bin: app }, { host: { entry: "host/index.ts" } });
+    expect([neither.ok, has(neither, "helper_host_shared"), has(neither, "helper_unreachable")]).toEqual([true, true, true]);
+    const servers = helper({ bin: app }, stdio);
+    expect([servers.ok, has(servers, "helper_unreachable")]).toEqual([true, false]);
+    // A user of another's helper is held to the same.
+    const user = helper({ of: "sol" });
+    expect([user.ok, has(user, "helper_unreachable")]).toEqual([true, true]);
+  });
+
+  test("its owner lists the plugins that may use it; one that uses another's names only the owner; both on the OK card", () => {
+    const owner = helper({ bin: app, permissions: ["screen-recording"], clients: ["sol", "moss/remote"] });
+    expect([owner.ok, owner.helperClients]).toEqual([true, ["sol", "moss/remote"]]);
+    expect(describeOk(owner)).toContain("Careful: it lets these plugins use Luna Helper.app too, with what you allow it: sol, moss/remote.");
+    expect(describeOk(helper({ bin: app, clients: ["sol"] }))).toContain("Careful: it lets this plugin use Luna Helper.app too, with what you allow it: sol.");
+    for (const bad of ["luna", "Not An Id", ""]) {
+      const r = helper({ bin: app, clients: [bad] });
+      expect([bad, r.ok, has(r, "helper_client_invalid", "plugin")]).toEqual([bad, false, true]);
+    }
+    expect(has(helper({ bin: app, clients: ["sol", "sol"] }), "helper_client_duplicate")).toBe(true);
+
+    const user = helper({ of: "sol" });
+    expect([user.ok, user.helperOf, user.helperApp, user.ownPrograms]).toEqual([true, "sol", undefined, false]);
+    expect(describeOk(user)).toContain("Careful: it uses the helper app of sol, which runs outside MOSS's sandbox, with your own access and whatever macOS lets that app do.");
+    const both = helper({ of: "sol", bin: app });
+    expect([both.ok, has(both, "helper_of_alone", "plugin")]).toEqual([false, true]);
+    for (const bad of ["luna", "Not An Id"]) expect(has(helper({ of: bad }), "helper_of_invalid", "plugin")).toBe(true);
+    // A user's stdio servers name the helper's paths as an owner's do.
+    const fills = helper({ of: "sol" }, { contributes: { mcpServers: { cu: { type: "stdio", command: "bun", args: ["s.ts", "${helperSocket}"] } } } });
+    expect([fills.ok, has(fills, "helper_path_outside_stdio")]).toEqual([true, false]);
+  });
+
+  test("`${helperSocket}` and `${helperData}` fill a stdio server's args and env of a plugin with a helper, nowhere else", () => {
+    const server = (s: Record<string, unknown>) => ({ contributes: { mcpServers: { cu: { type: "stdio", command: "bun", ...s } } } });
+    const inArgs = helper({ bin: app }, server({ args: ["server.ts", "--socket", "${helperSocket}"], env: { HELPER_DATA: "${helperData}" } }));
+    expect([inArgs.ok, codes(inArgs).filter((c) => c.startsWith("error"))]).toEqual([true, []]);
+    expect(inArgs.contributions).toEqual([{ point: "mcpServers", entries: 1 }]);
+    // No helper: the entry is refused.
+    const none = validateManifest({ ...min(), engines: { moss: "^1.0.0" }, ...server({ args: ["${helperSocket}"] }) });
+    expect([has(none, "helper_path_outside_stdio", "entry"), none.contributions]).toEqual([true, [{ point: "mcpServers", entries: 0 }]]);
+    // Not a stdio server's args or env: the command, an http server's url, a hook's args.
+    const command = helper({ bin: app }, server({ command: "${helperData}/run" }));
+    expect(has(command, "helper_path_outside_stdio", "entry")).toBe(true);
+    const http = helper({ bin: app }, { contributes: { mcpServers: { web: { type: "http", url: "https://example.com/${helperData}" } } } });
+    expect(has(http, "helper_path_outside_stdio", "entry")).toBe(true);
+    const hook = helper({ bin: app }, { contributes: { hooks: [{ id: "h", on: ["tool.after"], command: "bun", args: ["hook.ts", "${helperSocket}"] }] } });
+    expect(has(hook, "helper_path_outside_stdio", "entry")).toBe(true);
+  });
+
+  test("interpolation fills the helper's paths, and refuses them for a plugin with none", () => {
+    const values = { plugin: "/p", data: "/d", setting: () => undefined, secret: () => undefined };
+    expect(interpolate("--socket=${helperSocket} ${helperData}/x", { ...values, helper: { socket: "/h/h.sock", data: "/h/data" } })).toBe("--socket=/h/h.sock /h/data/x");
+    expect(() => interpolate("${helperSocket}", values)).toThrow("names a helper");
+    const parsed = parseInterpolation("${helperSocket}${helperData}");
+    expect(parsed.ok && parsed.parts.map((p) => p.kind)).toEqual(["helperSocket", "helperData"]);
   });
 });
 

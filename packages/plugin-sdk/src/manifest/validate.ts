@@ -9,7 +9,7 @@
 // the plugin runs. A child that fails is invalid alone (`validateTree`).
 import type { z } from "zod";
 import {
-  BUNDLED_BOT_PLUGIN, BUNDLED_ROOT_PLUGIN, isPluginId, type ValidationIssue,
+  BUNDLED_BOT_PLUGIN, BUNDLED_ROOT_PLUGIN, isAnyPluginId, isPluginId, type ValidationIssue,
 } from "@waifucave/moss-protocol";
 import { capabilityOkText, isCapability, parseCapability, parseSettingHost } from "../catalogs/capabilities";
 import { RETIRED_BOT_AVATAR, RETIRED_TAB_LAYOUT, retiredCapability, retiredMessage, retiredPoint } from "../catalogs/retired";
@@ -28,7 +28,7 @@ import { FORMATS, MANIFEST_FILE, PLUGIN_API_VERSION } from "../version";
 import { DOTTED_POINT_NAME_RE, NAMESPACE_RE, POINT_NAME_RE, Text as TextField } from "./fields";
 import { checkArgsSchema } from "./args";
 import { TEXT_EDITING_KEYS } from "./keys";
-import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, usesSecretFiles, usesSecrets } from "./interpolation";
+import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, usesHelper, usesSecretFiles, usesSecrets } from "./interpolation";
 import { fetchesCodeAtRunTime, toolWireName } from "./names";
 import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, DOWNLOAD_MAX_BYTES, DOWNLOAD_NAME_RE, DOWNLOAD_SHA256_RE, DOWNLOAD_UNPACK, DOWNLOADS_MAX, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
 import type { Manifest, PointDecl } from "./types";
@@ -68,6 +68,12 @@ export interface ManifestReport {
   /** A `url` field's host is filled at run time (`${setting:…}`), so not every host is listed. */
   dynamicHosts: boolean;
   helperPermissions: string[];
+  /** Its helper's app (§5.2), by its file name (`Name.app`), which the OK names; absent when it brings none. */
+  helperApp?: string;
+  /** The other plugins it lets use its helper (`helper.clients`), which the OK names. */
+  helperClients?: string[];
+  /** The plugin whose helper it uses (`helper.of`), which the OK names. */
+  helperOf?: string;
   capabilities: string[];
   /** Tools the manifest names, as the model sees them (`mcp__<namespace>__<Tool>`). */
   toolNames: string[];
@@ -234,8 +240,9 @@ function hostOf(url: string): { host?: string; dynamic: boolean } {
 }
 
 /** Checks a value that may hold interpolation (§5.9); `secrets` says whether `${secret:…}` may appear, `secretFiles`
- *  whether `${secretFile:…}` may (a stdio server's `env` and `args`). */
-function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: boolean, secretFiles = false): boolean {
+ *  whether `${secretFile:…}` may (a stdio server's `env` and `args`), `helper` whether `${helperSocket}` and
+ *  `${helperData}` may (a stdio server's `env` and `args`, in a plugin that brings a helper). */
+function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: boolean, secretFiles = false, helper = false): boolean {
   if (typeof value !== "string") return true;
   const parsed = parseInterpolation(value);
   if (!parsed.ok) {
@@ -248,6 +255,10 @@ function checkInterpolated(f: Findings, path: Seg[], value: unknown, secrets: bo
   }
   if (!secretFiles && usesSecretFiles(parsed.parts)) {
     f.error("entry", "secret_file_outside_stdio", path, "a secret's file may appear only in a stdio server's `env` and `args`");
+    return false;
+  }
+  if (!helper && usesHelper(parsed.parts)) {
+    f.error("entry", "helper_path_outside_stdio", path, "`${helperSocket}` and `${helperData}` may appear only in a stdio server's `args` and `env`, in a plugin that brings a `helper`");
     return false;
   }
   return true;
@@ -561,11 +572,14 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   });
 
   if (isObject(top.settings)) for (const [k, s] of Object.entries(top.settings)) if (isObject(s)) checkSetting(f, k, s);
-  // A helper (a native program the plugin host would start and supervise) isn't in this version: nothing starts one, so
-  // a plugin that relies on it would never work. Refused, saying what to use instead (the controller's ruling).
-  if (top.helper !== undefined) {
-    f.error("plugin", "helper_not_supported", ["helper"], "a helper isn't supported: run a program from the host half (`host.process: \"own\"` with `host.programs: true`), or as a `stdio` MCP server");
-  }
+  // A helper (§5.2): a macOS app in the plugin's tree that the engine starts through Launch Services and supervises,
+  // which holds the OS permissions its plugin's programs need. macOS only, top-level only, and spoken to over the socket
+  // the engine names (`--socket`): an app Launch Services starts has no pipes to anyone.
+  const helperOf = checkHelper(f, top.helper, {
+    id, parent: opts.parent?.id, host: isObject(top.host) ? top.host : undefined,
+    stdio: isObject(rawContributes) && isObject(rawContributes.mcpServers) && Object.values(rawContributes.mcpServers).some((s) => isObject(s) && s.type === "stdio"),
+  });
+  const helperApp = helperOf?.app;
   // A host half runs under Bun, where MOSS's load guard holds it to its folder (#234's check 3, the controller's
   // ruling). Bun runs Node-style code (`node:` modules, npm packages), and a program of its own runs from a host half
   // with `host.programs` or as a `stdio` server, which the OK covers. Node isn't supported for any plugin: MOSS's own
@@ -680,7 +694,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     for (const [key, value] of Object.entries(rawContributes)) {
       const at: Seg[] = ["contributes", key];
       if ((CORE_CONTRIBUTION_KEYS as string[]).includes(key)) {
-        const result = checkCoreContribution(f, key as CoreContributionKey, value, at, { hasHost, hasClient, isBot, botName, topId, capabilities, id, namespace, bundled: opts.bundled === true, seenDecl, declared, refusedPathUnder });
+        const result = checkCoreContribution(f, key as CoreContributionKey, value, at, { hasHost, hasClient, hasHelper: helperOf !== undefined, isBot, botName, topId, capabilities, id, namespace, bundled: opts.bundled === true, seenDecl, declared, refusedPathUnder });
         if (result !== undefined) kept[key] = result;
       } else if (DOTTED_POINT_NAME_RE.test(key)) {
         const result = checkPluginPointValue(f, key, value, at, { hasHost });
@@ -841,7 +855,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     }
   }
 
-  const ownPrograms = isObject(top.helper)
+  const ownPrograms = helperApp !== undefined
     || (isObject(contributes.mcpServers) && Object.values(contributes.mcpServers).some((s) => s.type === "stdio"));
   const hostPrograms = !isChild && isObject(top.host) && top.host.programs === true && top.host.process === "own";
   const outside = {
@@ -860,6 +874,9 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     networkHosts: [...hosts].sort(),
     dynamicHosts,
     helperPermissions: isObject(top.helper) && Array.isArray(top.helper.permissions) ? (top.helper.permissions as string[]) : [],
+    ...(helperApp !== undefined ? { helperApp } : {}),
+    ...(helperOf?.of !== undefined ? { helperOf: helperOf.of } : {}),
+    ...((helperOf?.clients ?? []).length > 0 ? { helperClients: helperOf!.clients! } : {}),
     capabilities,
     toolNames,
     settings: isObject(top.settings) ? Object.keys(top.settings) : [],
@@ -909,6 +926,8 @@ function checkServerKey(f: Findings, name: string, at: Seg[], ctx: CoreCtx): boo
 interface CoreCtx {
   hasHost: boolean;
   hasClient: boolean;
+  /** It brings a helper (§5.2): its stdio servers may name the helper's socket and data folder. */
+  hasHelper: boolean;
   /** It holds a bot (`contributes.bot`): what it adds is inside the bot unless it says `"app": true` (§5.5). */
   isBot: boolean;
   /** The bot's name, for the refusals' words. */
@@ -1103,8 +1122,10 @@ function checkEntry(f: Findings, key: CoreContributionKey, e: Record<string, unk
       }
       let ok = checkInterpolated(f, [...at, "command"], e.command, false) && checkInterpolated(f, [...at, "url"], e.url, false);
       const stdio = e.type === "stdio";
-      if (Array.isArray(e.args)) e.args.forEach((a, i) => { ok = checkInterpolated(f, [...at, "args", i], a, false, stdio) && ok; });
-      if (isObject(e.env)) for (const [k, v] of Object.entries(e.env)) ok = checkInterpolated(f, [...at, "env", k], v, true, stdio) && ok;
+      // The helper's socket and data folder, for a stdio server of the plugin that brings it (§5.2).
+      const helper = stdio && ctx.hasHelper;
+      if (Array.isArray(e.args)) e.args.forEach((a, i) => { ok = checkInterpolated(f, [...at, "args", i], a, false, stdio, helper) && ok; });
+      if (isObject(e.env)) for (const [k, v] of Object.entries(e.env)) ok = checkInterpolated(f, [...at, "env", k], v, true, stdio, helper) && ok;
       if (isObject(e.headers)) for (const [k, v] of Object.entries(e.headers)) ok = checkInterpolated(f, [...at, "headers", k], v, true) && ok;
       return ok;
     }
@@ -1775,6 +1796,8 @@ export function describeOk(
   if (opts.sandboxed === false && report.class === "code") lines.push("Its programs run without MOSS's sandbox on this computer.");
   lines.push(...outsideOkLines(report.outside ?? { programs: [], read: [] }));
   lines.push(...downloadOkLines(report.manifest));
+  if (report.helperApp !== undefined) lines.push(...helperOkLines(report.helperApp, report.helperPermissions, report.helperClients ?? []));
+  if (report.helperOf !== undefined) lines.push(helperUseOkLine(report.helperOf));
   if (report.addons) lines.push("It loads add-ons of its own, which MOSS doesn't check.");
   if (report.adult) lines.push("It may contain adult content.");
   return lines;
@@ -1846,6 +1869,95 @@ export function outsideToolsOkLines(report: Pick<ManifestReport, "readOnlyTools"
   for (const r of [...(report.readOnlyTools ?? []), ...(report.containedTools ?? [])]) servers.set(r.server, (servers.get(r.server) ?? 0) + r.tools.length);
   for (const w of report.webTools ?? []) servers.set(w.server, (servers.get(w.server) ?? 0) + w.search.length + w.fetch.length + (w.browser?.length ?? 0));
   return [...servers].map(([server, n]) => `Its server ${server} says ${n === 1 ? "one tool needs" : `${n} tools need`} no asking, but this plugin runs programs of yours outside its sandbox, so ${n === 1 ? "it still asks" : "they still ask"} before running.`);
+}
+
+/** The key a helper's macOS app has in `helper.bin`: macOS is the one platform a helper runs on (§5.2). */
+export const HELPER_PLATFORM = "darwin-arm64";
+
+/** Each permission a helper may ask macOS for, as the OK card and System Settings name it. */
+export const HELPER_PERMISSION_NAMES: Readonly<Record<string, string>> = {
+  accessibility: "Accessibility", "screen-recording": "Screen Recording", "input-monitoring": "Input Monitoring", microphone: "Microphone", camera: "Camera",
+};
+
+/** A manifest's `helper` (§5.2), checked. An owner's: its app's file name (`Name.app`) and the plugins it lets use it
+ *  (`clients`); a user's of another plugin's (`of`): that plugin's id; undefined when it names none or is refused. A
+ *  helper is a macOS app in the plugin's own folder (`bin["darwin-arm64"]`, its path ending in `.app`), of a top-level
+ *  plugin or a child of MOSS's own tree, spoken to over the socket the engine names (`ipc: "socket"`, the default).
+ *  Elsewhere a plugin's own processes run as the user and start their own programs, so `bin` names macOS alone. Only its
+ *  plugin's stdio servers and a host half in a process of its own are given the helper: a plugin with neither, or a
+ *  host half in a shared process, is warned. */
+function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; parent: string | undefined; host: Record<string, unknown> | undefined; stdio: boolean }): { app?: string; clients?: string[]; of?: string } | undefined {
+  if (!isObject(helper)) return undefined;
+  if (o.parent !== undefined && o.parent !== BUNDLED_ROOT_PLUGIN) {
+    f.error("plugin", "helper_top_only", ["helper"], "only a top-level plugin, or a child of MOSS's own plugins, brings or uses a helper (its OK card names it); move it to the top plugin");
+    return undefined;
+  }
+  const reach = () => {
+    const ownHost = o.host !== undefined && o.host.process === "own";
+    if (o.host !== undefined && !ownHost) f.warn("helper_host_shared", ["host"], "its host half runs in a process other plugins share, which isn't given the helper's socket: add `\"process\": \"own\"` to `host` if its host code talks to the helper");
+    if (!o.stdio && !ownHost) f.warn("helper_unreachable", ["helper"], "nothing of this plugin can reach the helper: only its `stdio` MCP servers and a host half in a process of its own (`\"process\": \"own\"`) are given its socket");
+  };
+  // A user of another plugin's helper names that plugin alone.
+  if (helper.of !== undefined) {
+    const extra = ["bin", "permissions", "ipc", "clients"].filter((k) => helper[k] !== undefined);
+    if (extra.length > 0) {
+      f.error("plugin", "helper_of_alone", ["helper", extra[0]!], `a plugin that uses another's helper names only \`of\`, the owner's id: the owner's manifest says its app, its permissions and who may use it (${extra.join(", ")} here)`);
+      return undefined;
+    }
+    const of = helper.of;
+    if (typeof of !== "string" || !isAnyPluginId(of) || of === o.id) {
+      f.error("plugin", "helper_of_invalid", ["helper", "of"], `"${String(of)}" isn't another plugin's id: \`of\` names the plugin whose helper this one uses`);
+      return undefined;
+    }
+    reach();
+    return { of };
+  }
+  let ok = true;
+  if (helper.ipc === "stdio") {
+    f.error("plugin", "helper_ipc_stdio", ["helper", "ipc"], "a helper talks over a socket, never stdio: Launch Services starts it, so it has no pipes to MOSS. Leave out `ipc`: the helper gets `--socket <path>` to listen on, and the plugin's stdio servers reach it at `${helperSocket}`");
+    ok = false;
+  }
+  const bin = isObject(helper.bin) ? helper.bin : {};
+  for (const key of Object.keys(bin)) {
+    if (key === HELPER_PLATFORM || !["windows-x64", "linux-x64", "linux-arm64"].includes(key)) continue;
+    f.error("plugin", "helper_platform", ["helper", "bin", key], `a helper is for macOS only (\`${HELPER_PLATFORM}\`): on Linux and Windows a plugin's own processes run as you and start their own programs, so run what "${key}" names from a \`stdio\` server or from the host half (\`"process": "own"\` with \`"programs": true\`)`);
+    ok = false;
+  }
+  const app = bin[HELPER_PLATFORM];
+  if (typeof app !== "string") {
+    f.error("plugin", "helper_bin_missing", ["helper", "bin"], `a helper names its macOS app, \`"bin": { "${HELPER_PLATFORM}": "<folder>/<Name>.app" }\`, or the plugin whose helper it uses, \`"of": "<plugin id>"\``);
+    return undefined;
+  }
+  const name = app.replace(/\/+$/, "").split("/").pop() ?? "";
+  if (!/^.+\.app$/.test(name)) {
+    f.error("plugin", "helper_not_app", ["helper", "bin", HELPER_PLATFORM], `"${app}" isn't an app: a helper is a macOS app bundle in the plugin's folder, its path ending in ".app"`);
+    return undefined;
+  }
+  const clients: string[] = [];
+  (Array.isArray(helper.clients) ? helper.clients as unknown[] : []).forEach((c, i) => {
+    if (typeof c !== "string" || !isAnyPluginId(c) || c === o.id) {
+      f.error("plugin", "helper_client_invalid", ["helper", "clients", i], `"${String(c)}" isn't another plugin's id: \`clients\` lists the plugins this one lets use its helper`);
+      ok = false;
+    } else if (clients.includes(c)) f.warn("helper_client_duplicate", ["helper", "clients", i], `"${c}" is listed twice`);
+    else clients.push(c);
+  });
+  reach();
+  return ok ? { app: name, ...(clients.length > 0 ? { clients } : {}) } : undefined;
+}
+
+/** The OK card's lines for a plugin's helper (§5.2), each a warning: the app it starts outside MOSS's sandbox, the
+ *  permissions that app asks macOS for, and the other plugins it lets use it. */
+export function helperOkLines(app: string, permissions: readonly string[], clients: readonly string[] = []): string[] {
+  const lines = [`Careful: it starts its own app, ${app}, outside MOSS's sandbox, with your own access (your files, your network and your sign-ins), and its programs talk to it.`];
+  const asks = [...new Set(permissions)].map((p) => HELPER_PERMISSION_NAMES[p] ?? p);
+  if (asks.length > 0) lines.push(`Careful: ${app} asks macOS for ${asks.length === 1 ? asks[0] : `${asks.slice(0, -1).join(", ")} and ${asks[asks.length - 1]}`}; what you allow it there, you allow this plugin.`);
+  if (clients.length > 0) lines.push(`Careful: it lets ${clients.length === 1 ? "this plugin" : "these plugins"} use ${app} too, with what you allow it: ${clients.join(", ")}.`);
+  return lines;
+}
+
+/** The OK card's line for a plugin that uses another plugin's helper (`helper.of`), a warning. */
+export function helperUseOkLine(owner: string): string {
+  return `Careful: it uses the helper app of ${owner}, which runs outside MOSS's sandbox, with your own access and whatever macOS lets that app do.`;
 }
 
 /** The OK card's line for a host half that runs programs (`host.programs`), where the plugin fence holds them. */

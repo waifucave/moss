@@ -19,6 +19,7 @@ import { appendFileSync, mkdirSync, realpathSync, renameSync, statSync } from "n
 import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { fencedCommand, fencedSpawn, pluginFenceAvailable, toolCacheEnv, type PluginFenceInput } from "../registry/plugin-fence";
 import { stagedBundledDir } from "../registry/bundled-stage";
+import { PluginHelpers, type HelperLauncher, type HelperWorld, type PluginHelperAccess } from "../registry/plugin-helper";
 import { API_CALLS, reachesPublicNetwork, type ApiCallPath } from "@waifucave/moss-plugin-sdk";
 import { hostAllowed, hostRules, startPluginProxy, type PluginProxy } from "./net-proxy";
 import { dirname, join, sep } from "node:path";
@@ -89,6 +90,10 @@ export interface DaemonPluginHost {
   readonly pluginSecrets: PluginSecrets;
   /** A plugin tree's network proxy, for a hook or MCP server of one of its plugins (2g); undefined once closed. */
   proxyFor(pluginId: string): PluginProxy | undefined;
+  /** The helper a plugin's stdio servers may use (§5.2, `registry/plugin-helper.ts`: its own, or the one whose owner
+   *  lists it): its socket and data folder, and a lease each server holds while it runs. Undefined for a plugin that may
+   *  use none, and once closed. */
+  helperFor(pluginId: string): PluginHelperAccess | undefined;
   /** The pid of the process a plugin's host half runs in now, if one is up (a test kills only a process it started). */
   pidOf(pluginId: string): number | undefined;
   /** Ends the plugin's OWN host process if it has one up, and, for a top-level plugin (its whole tree is going), the tree's shared process too (a
@@ -210,6 +215,9 @@ export interface StartPluginHostOptions {
   main?: MainHere | "later";
   /** Test seams: the launch (default: the plugin Bun with the guard) and the environment it starts from. */
   launch?: HostProcessLaunch | (() => Promise<HostProcessLaunch>);
+  /** Test seams: how a plugin's helper is started (default: Launch Services) and how its process is looked at. */
+  helperLauncher?: HelperLauncher;
+  helperWorld?: HelperWorld;
   env?: Readonly<Record<string, string | undefined>>;
 }
 
@@ -426,9 +434,17 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     }
     return p;
   };
+  // Each plugin's helper (§5.2): run while a process that may use it runs (a stdio server, through `helperFor`; a host
+  // process of its own, below), each holding a lease; stopped with its owner and at close.
+  const helpers = new PluginHelpers({
+    home: o.home, registry: o.registry, log,
+    ...(o.helperLauncher !== undefined ? { launcher: o.helperLauncher } : {}),
+    ...(o.helperWorld !== undefined ? { world: o.helperWorld } : {}),
+  });
   // The fence for one process (2f): its plugin tree's folder (for `moss`, the verified copy of the bundled plugins),
-  // its data folder and its own temp folder, with what every host process reads.
-  const fencedLaunch = (l0: HostProcessLaunch, key: string, top: string, dataOf: string, programs?: { read: readonly string[]; write: readonly string[] }): HostProcessLaunch => {
+  // its data folder and its own temp folder, with what every host process reads; and for a process of one plugin's own,
+  // the socket and data folder of the helper that plugin may use.
+  const fencedLaunch = (l0: HostProcessLaunch, key: string, top: string, dataOf: string, programs?: { read: readonly string[]; write: readonly string[] }, helper?: { socket: string; data: string }): HostProcessLaunch => {
     // Every host process has its own temp folder as its temp folder, fenced or not: a file it hands back by path is found
     // there (`handedFile`).
     const tmp = pluginTempFolder(o.home, key);
@@ -455,16 +471,18 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     // files, the tools' credential files) still hold inside them.
     const userHome = o.userHome ?? noUserHome();
     const outsideReads = key.startsWith("own:") ? outsideReadsNow(dataOf) : [];
+    const helperReads = helper !== undefined ? [helper.data] : [];
+    const helperSockets = helper !== undefined ? { sockets: [helper.socket] } : {};
     const fence: PluginFenceInput = programs !== undefined
       ? {
         mossHome: o.home, userHome,
-        read: [tree, ...(l.reads ?? []), ...outsideReads], write: [data, tmp, ...programs.write], exec: "any", tools: true, network,
-        ...(programs.read.length > 0 ? { picked: programs.read } : {}),
+        read: [tree, ...(l.reads ?? []), ...outsideReads, ...helperReads], write: [data, tmp, ...programs.write], exec: "any", tools: true, network,
+        ...(programs.read.length > 0 ? { picked: programs.read } : {}), ...helperSockets,
       }
       : {
         mossHome: o.home, userHome,
-        read: [tree, ...(l.reads ?? []), ...outsideReads], write: [data, tmp], exec: "plugin", execs: [l.cmd[0]!], fork: false, network,
-        ...(key === "moss" ? { noNativeCode: true } : {}),
+        read: [tree, ...(l.reads ?? []), ...outsideReads, ...helperReads], write: [data, tmp], exec: "plugin", execs: [l.cmd[0]!], fork: false, network,
+        ...(key === "moss" ? { noNativeCode: true } : {}), ...helperSockets,
       };
     // A process of its own that reads the user's folders (`host.outside`) is told the one home the door and the fence use.
     const env = { ...l.env, ...(key.startsWith("own:") ? { HOME: userHome } : {}), ...(proxy?.env ?? {}), ...(programs !== undefined ? toolCacheEnv(tmp) : {}), TMPDIR: tmp, TMP: tmp, TEMP: tmp };
@@ -522,11 +540,25 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       // The moss process holds many plugins: none of them runs native code there (B3, its guard's flag).
       const forKey = process === "moss" ? { ...launch, env: { ...launch.env, MOSS_PLUGIN_NO_NATIVES: "1" } } : launch;
       const programs = process === "own" ? programsNow(pluginId) : undefined;
-      const fenced = fencedLaunch(forKey, key, process === "moss" ? "moss" : top, process === "own" ? pluginId : top, programs);
-      const started = spawnHostProcess({ ...fenced, onOutput: (line) => log(`[plugin-host ${key}] ${line}`) });
+      // The helper its plugin may use (its own, or the one whose owner lists it), for a host process of its own only
+      // (`host.process: "own"`), never one that holds other plugins: a lease held while the process runs, its socket and
+      // data folder in the fence and named in the environment (`MOSS_HELPER_SOCKET`, `MOSS_HELPER_DATA`), which the
+      // plugin's worker reads.
+      const helper = process === "own" ? helpers.access(pluginId) : undefined;
+      const withHelper = helper === undefined ? forKey : { ...forKey, env: { ...forKey.env, MOSS_HELPER_SOCKET: helper.socket, MOSS_HELPER_DATA: helper.data } };
+      const lease = helper?.acquire();
+      let started: ReturnType<typeof spawnHostProcess>;
+      try {
+        const fenced = fencedLaunch(withHelper, key, process === "moss" ? "moss" : top, process === "own" ? pluginId : top, programs, helper);
+        started = spawnHostProcess({ ...fenced, onOutput: (line) => log(`[plugin-host ${key}] ${line}`) });
+      } catch (err) {
+        lease?.release();
+        throw err;
+      }
       processes.set(key, started);
       if (process === "own") startedFence.set(key, { key: fenceKey(programs, pluginId), programs });
       started.peer.onClose(() => {
+        lease?.release();
         if (processes.get(key) === started) {
           processes.delete(key);
           startedFence.delete(key);
@@ -830,6 +862,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     registry: o.registry,
     pluginSecrets: pluginSecretsOf(o.secrets),
     proxyFor,
+    helperFor: (pluginId) => (closed ? undefined : helpers.access(pluginId)),
     stopOwn(pluginId) {
       const ended: number[] = [];
       for (const key of pluginId.includes("/") ? [`own:${pluginId}`] : [`own:${pluginId}`, `shared:${pluginId}`]) {
@@ -946,6 +979,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       for (const p of proxies.values()) p.close();
       proxies.clear();
       processes.clear();
+      helpers.close();
     },
   };
 }
