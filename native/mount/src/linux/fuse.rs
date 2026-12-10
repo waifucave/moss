@@ -467,13 +467,15 @@ impl Server {
     // ---- engine calls, through the mirror
 
     fn getattr_call(&self, path: &str) -> Result<Attr, i32> {
+        // Every answer is kept only if no note since the ask dropped its path (`Mirror::put_*_since`).
+        let since = self.mirror.epoch();
         let r = self.link.call("mount.getattr", obj(vec![("path", s(path))]))?;
         let a = r.get("attr").ok_or(libc::EIO)?;
         if a.is_null() {
             return Err(libc::ENOENT);
         }
         let a = attr_of(a).ok_or(libc::EIO)?;
-        self.mirror.put_attr(path, a);
+        self.mirror.put_attr_since(path, a, since);
         Ok(a)
     }
 
@@ -515,6 +517,7 @@ impl Server {
         let mut cookie: Option<String> = None;
         let mut watched = true;
         let mut partial = false;
+        let since = self.mirror.epoch();
         for page in 0..TREE_PAGES {
             let mut p = vec![("path", s(root)), ("depth", n(TREE_DEPTH as f64)), ("limit", n(TREE_LIMIT as f64))];
             if let Some(c) = &cookie {
@@ -541,7 +544,7 @@ impl Server {
         self.mirror.set_watched(root, watched);
         if partial {
             for (p, a) in &entries {
-                self.mirror.put_attr(p, *a);
+                self.mirror.put_attr_since(p, *a, since);
             }
         } else {
             // Every folder's whole listing (those at the depth limit excepted: their contents weren't walked).
@@ -560,10 +563,11 @@ impl Server {
                 }
             }
             for (folder, l) in lists {
-                self.mirror.put_listing(&folder, l);
+                self.mirror.put_listing_since(&folder, l, since);
             }
         }
-        self.mirror.put_cover(root, partial);
+        // Not marked fetched-whole when a note overtook the walk: the next lookup walks again.
+        self.mirror.put_cover_since(root, partial, since);
         Ok(())
     }
 
@@ -580,6 +584,7 @@ impl Server {
     fn list(&self, path: &str) -> Result<Arc<Vec<(String, Attr)>>, i32> {
         let mut out = Vec::new();
         let mut cookie: Option<String> = None;
+        let since = self.mirror.epoch();
         loop {
             let mut params = vec![("path", s(path)), ("limit", n(1024.0)), ("inlineMax", n(INLINE_MAX as f64))];
             if let Some(c) = &cookie {
@@ -594,7 +599,7 @@ impl Server {
                 if e.get("data").is_some() && a.kind == Kind::File {
                     let d = data_of(e)?;
                     if d.len() as u64 == a.size {
-                        self.mirror.put_data(&join(path, name), a.stamp(), d);
+                        self.mirror.put_data_since(&join(path, name), a.stamp(), d, since);
                     }
                 }
                 out.push((name.to_string(), a));
@@ -607,8 +612,9 @@ impl Server {
                 return Err(libc::EIO);
             }
         }
-        self.mirror.put_listing(path, out);
-        self.mirror.listing(path).ok_or(libc::EIO).or_else(|_| Ok(Arc::new(Vec::new())))
+        // Served as it came, whether or not it is kept.
+        self.mirror.put_listing_since(path, out.clone(), since);
+        Ok(Arc::new(out))
     }
 
     /// A small file about to be read whose data the mirror lacks: its folder's next listing page with small files' data
@@ -641,6 +647,7 @@ impl Server {
             d.next.clone()
         };
         for _ in 0..DATA_PAGES_MAX {
+            let since = self.mirror.epoch();
             let mut params = vec![("path", s(&parent)), ("limit", n(1024.0)), ("inlineMax", n(INLINE_MAX as f64))];
             if let Some(c) = &cookie {
                 params.push(("cookie", s(c)));
@@ -661,7 +668,7 @@ impl Server {
                 if e.get("data").is_some() && a.kind == Kind::File {
                     if let Ok(d) = data_of(e) {
                         if d.len() as u64 == a.size {
-                            self.mirror.put_data(&join(&parent, name), a.stamp(), d);
+                            self.mirror.put_data_since(&join(&parent, name), a.stamp(), d, since);
                         }
                     }
                 }
@@ -682,7 +689,7 @@ impl Server {
             }
             // The whole folder in one page: it is the folder's listing too.
             if cookie.is_none() && next.is_none() {
-                self.mirror.put_listing(&parent, all);
+                self.mirror.put_listing_since(&parent, all, since);
             }
             if found || next.is_none() {
                 break;
@@ -765,11 +772,12 @@ impl Server {
     }
 
     fn read_call(&self, path: &str, off: u64, len: u64) -> Result<(Arc<Vec<u8>>, bool), i32> {
+        let since = self.mirror.epoch();
         let r = self.link.call("mount.read", obj(vec![("path", s(path)), ("offset", n(off as f64)), ("length", n(len as f64))]))?;
         let data = data_of(&r)?;
         let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(true);
         if let Some(a) = r.get("attr").and_then(attr_of) {
-            self.mirror.put_attr(path, a);
+            self.mirror.put_attr_since(path, a, since);
         }
         Ok((Arc::new(data), eof))
     }
@@ -960,12 +968,13 @@ impl Server {
         let a = match self.mirror.attr(&path) {
             Some(a) => a,
             None => {
+                let since = self.mirror.epoch();
                 let r = self.link.call("mount.open", obj(vec![("path", s(&path)), ("length", n(OPEN_INLINE as f64))]))?;
                 let a = r.get("attr").and_then(attr_of).ok_or(libc::EIO)?;
-                self.mirror.put_attr(&path, a);
+                self.mirror.put_attr_since(&path, a, since);
                 let d = data_of(&r)?;
                 if r.get("eof").and_then(|e| e.boolean()).unwrap_or(false) && d.len() as u64 == a.size {
-                    self.mirror.put_data(&path, a.stamp(), d);
+                    self.mirror.put_data_since(&path, a.stamp(), d, since);
                 }
                 a
             }
@@ -1252,8 +1261,12 @@ mod tests {
 
     /// The fake engine's tree: folder → its files' names and sizes (every file's content is `x` repeated).
     struct Fake {
-        folders: HashMap<String, Vec<(String, u64)>>,
+        folders: Mutex<HashMap<String, Vec<(String, u64)>>>,
         calls: Mutex<Vec<(String, String, bool)>>,
+        /// A folder whose next listing is answered as it was, after the engine has already sent the note for a name
+        /// made there since (`mount.invalidate` before the answer on the link, as the engine may: it answers
+        /// asynchronously).
+        late_answer: Mutex<Option<String>>,
     }
 
     impl Fake {
@@ -1275,7 +1288,7 @@ mod tests {
             self.calls.lock().unwrap().push((method.to_string(), path.clone(), inline.is_some()));
             match method {
                 "mount.readdir" => {
-                    let files = self.folders.get(&path).cloned().unwrap_or_default();
+                    let files = self.folders.lock().unwrap().get(&path).cloned().unwrap_or_default();
                     let from: usize = p.get("cookie").and_then(|v| v.str()).and_then(|c| c.parse().ok()).unwrap_or(0);
                     let limit = p.get("limit").and_then(|v| v.num()).unwrap_or(1024.0) as usize;
                     let mut entries = Vec::new();
@@ -1297,13 +1310,26 @@ mod tests {
                 }
                 "mount.read" => {
                     let (folder, name) = split(&path);
-                    let files = self.folders.get(folder).cloned().unwrap_or_default();
+                    let files = self.folders.lock().unwrap().get(folder).cloned().unwrap_or_default();
                     let i = files.iter().position(|(nm, _)| nm == name).unwrap_or(0);
                     let size = files.get(i).map(|f| f.1).unwrap_or(0);
                     obj(vec![("data", s(&b64_encode(&vec![b'x'; size as usize]))), ("eof", J::Bool(true)), ("attr", Fake::attr(10 + i as u64, false, size))])
                 }
                 _ => obj(vec![("ok", J::Bool(true))]),
             }
+        }
+
+        /// After an answer for `folder` is made: the name `new` is made there and the note for it is to go first.
+        fn note_before(&self, method: &str, p: &J) -> Option<String> {
+            let path = p.get("path").and_then(|v| v.str()).unwrap_or("");
+            let mut armed = self.late_answer.lock().unwrap();
+            if method != "mount.readdir" || armed.as_deref() != Some(path) {
+                return None;
+            }
+            *armed = None;
+            self.folders.lock().unwrap().get_mut(path).unwrap().push(("new".into(), 10));
+            let note = obj(vec![("jsonrpc", s("2.0")), ("method", s("mount.invalidate")), ("params", obj(vec![("paths", J::Array(vec![s(&join(path, "new"))]))]))]);
+            Some(serde_json::to_string(&note).unwrap() + "\n")
         }
 
         fn count(&self, method: &str, path: &str) -> (usize, usize) {
@@ -1318,7 +1344,7 @@ mod tests {
         for (folder, count, size) in folders {
             map.insert(folder.to_string(), (0..count).map(|i| (format!("f{i:04}"), size)).collect::<Vec<_>>());
         }
-        let fake = Arc::new(Fake { folders: map, calls: Mutex::new(Vec::new()) });
+        let fake = Arc::new(Fake { folders: Mutex::new(map), calls: Mutex::new(Vec::new()), late_answer: Mutex::new(None) });
         let (ours, theirs) = UnixStream::pair().unwrap();
         let f = fake.clone();
         std::thread::spawn(move || {
@@ -1327,7 +1353,13 @@ mod tests {
                 let Ok(line) = line else { return };
                 let Ok(m) = serde_json::from_str::<J>(&line) else { continue };
                 let (Some(id), Some(method)) = (m.get("id").cloned(), m.get("method").and_then(|v| v.str())) else { continue };
-                let result = f.answer(method, m.get("params").unwrap_or(&J::Null));
+                let params = m.get("params").cloned().unwrap_or(J::Null);
+                let result = f.answer(method, &params);
+                if let Some(note) = f.note_before(method, &params) {
+                    if w.write_all(note.as_bytes()).is_err() {
+                        return;
+                    }
+                }
                 let mut out = serde_json::to_string(&obj(vec![("jsonrpc", s("2.0")), ("id", id), ("result", result)])).unwrap();
                 out.push('\n');
                 if w.write_all(out.as_bytes()).is_err() {
@@ -1338,7 +1370,10 @@ mod tests {
         let link = Link::start(ours, Duration::from_secs(5), 32);
         // Attributes and listings kept 5 s where unwatched, so a slow runner's rows don't cross a lifetime.
         let mirror = Mirror::new(Duration::from_secs(5), Duration::from_secs(300), false);
-        (Server::new(-1, link, mirror, 1000, 1000, 1 << 20, true, false), fake)
+        let srv = Server::new(-1, link.clone(), mirror, 1000, 1000, 1 << 20, true, false);
+        let notes = srv.clone();
+        link.on_note(move |n| notes.note(n));
+        (srv, fake)
     }
 
     /// Opens and reads every file named, as grep does; each read is the file's whole 10 bytes.
@@ -1413,6 +1448,21 @@ mod tests {
         read_all(&srv, &paths);
         assert_eq!(fake.count("mount.readdir", "big"), (3, 3), "its files read: no further call");
         assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
+    }
+
+    #[test]
+    fn a_listing_answered_after_its_note_is_not_kept() {
+        let (srv, fake) = rig(vec![("d", 3, 10)]);
+        *fake.late_answer.lock().unwrap() = Some("d".into());
+        let d = srv.nodes.remember("d");
+        srv.opendir(d).unwrap();
+        // The note for d/new came before the listing asked for earlier: that listing isn't kept, so the next opening of
+        // d asks again and sees the new name.
+        assert!(srv.mirror.listing("d").map_or(true, |l| l.iter().any(|(n, _)| n == "new")), "a listing older than its folder's note was kept");
+        srv.opendir(d).unwrap();
+        let l = srv.mirror.listing("d").expect("the second listing is kept");
+        assert!(l.iter().any(|(n, _)| n == "new"), "d/new is listed");
+        assert_eq!(fake.count("mount.readdir", "d").0, 2);
     }
 
     #[test]
