@@ -376,8 +376,8 @@ describe("what MOSS Code writes to its log file", () => {
     const names = ["sealed-visible-report", "plugin-frame-ready", "shell-provides-changed", "conversation-scroll-state", "tree-call-result", "child-size"];
     const many = ipcLine({ seconds: 5, in: new Map(names.map((n, i) => [`moss:${n}`, 90 - i])), out: new Map(names.map((n, i) => [n, 50 - i])) } as never,
       ["Browser", "Tab", "Tab", "GPU", "Utility", "Sandbox helper", "Pepper Plugin Broker", "Zygote"].map((type, i) => ({ type, percent: i + 0.5 })));
-    // The writer fits the line to the file's limit, so even the busiest shape is not cut.
-    expect(many.length).toBeLessThanOrEqual(300);
+    // The writer keeps the line under the file's limit (a line of exactly the limit reads as possibly cut), so even the busiest shape is whole.
+    expect(many.length).toBeLessThan(APP_LOG_LINE_MAX);
     expect(fileLine(many)).toBe(many);
   });
 
