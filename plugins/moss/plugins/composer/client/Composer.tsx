@@ -437,6 +437,11 @@ export function Composer(props: ComposerProps) {
     </div>
   ) : null;
 
+  // A model's faster modes are their own models (`variantOf`): the Model section lists each base model once, and the
+  // Speed section offers the current base's modes, its standard speed first.
+  const baseModels = model ? model.models.filter((m) => m.variantOf === undefined) : [];
+  const currentBase = model ? (model.models.find((m) => m.id === model.model)?.variantOf?.model ?? model.model) : "";
+  const modes = model ? model.models.filter((m) => m.variantOf?.model === currentBase) : [];
   const openMenu =
     menu === "model" && model ? (
       <Menu
@@ -448,18 +453,34 @@ export function Composer(props: ComposerProps) {
           {
             title: S.modelSection,
             items: [
-              ...(allModels || !model.models.some((m) => m.signedIn === true) ? model.models : model.models.filter((m) => m.signedIn === true || m.id === model.model)).map((m) => ({
+              ...(allModels || !baseModels.some((m) => m.signedIn === true) ? baseModels : baseModels.filter((m) => m.signedIn === true || m.id === currentBase)).map((m) => ({
                 id: m.id,
                 label: m.label,
                 detail: m.detail,
-                checked: m.id === model.model,
+                checked: m.id === currentBase,
                 onPick: () => model.onChange({ model: m.id, effort: model.effort }),
               })),
-              ...(!allModels && model.models.some((m) => m.signedIn === true)
-                ? [{ id: "all-models", label: S.allModels(model.models.filter((m) => m.signedIn !== true && m.id !== model.model).length), checked: false, action: true, onPick: () => setAllModels(true) }]
+              ...(!allModels && baseModels.some((m) => m.signedIn === true)
+                ? [{ id: "all-models", label: S.allModels(baseModels.filter((m) => m.signedIn !== true && m.id !== currentBase).length), checked: false, action: true, onPick: () => setAllModels(true) }]
                 : []),
             ],
           },
+          ...(modes.length > 0
+            ? [
+                {
+                  title: S.speed,
+                  items: [
+                    { id: `speed-${currentBase}`, label: S.standardSpeed, checked: model.model === currentBase, onPick: () => model.onChange({ model: currentBase, effort: model.effort }) },
+                    ...modes.map((m) => ({
+                      id: `speed-${m.id}`,
+                      label: m.variantOf!.label,
+                      checked: m.id === model.model,
+                      onPick: () => model.onChange({ model: m.id, effort: model.effort }),
+                    })),
+                  ],
+                },
+              ]
+            : []),
           ...(model.efforts && model.efforts.length > 0
             ? [
                 {

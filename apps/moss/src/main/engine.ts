@@ -1182,7 +1182,12 @@ export class MossEngine {
   }
 
   async models(): Promise<ModelRow[] | { waiting: true }> {
-    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown }[] }>("models", "models.list", {});
+    // A faster mode names its base model and the provider's word for it (`models.list`'s `variantOf`); read defensively.
+    const variantOfRow = (v: unknown): { variantOf?: { model: string; label: string } } => {
+      const o = v as { model?: unknown; label?: unknown } | undefined;
+      return typeof o?.model === "string" && o.model.length > 0 && typeof o.label === "string" && o.label.length > 0 ? { variantOf: { model: o.model, label: o.label } } : {};
+    };
+    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown }[] }>("models", "models.list", {});
     if (r === undefined) return { waiting: true };
     return r.models.map((m) => {
       // Read defensively: only non-empty strings, and a default only when it is one of the levels.
@@ -1191,6 +1196,7 @@ export class MossEngine {
         id: m.id, title: textOf(m.name), provider: textOf(m.providerName), ready: m.signedIn !== false,
         ...(efforts.length > 0 ? { efforts } : {}),
         ...(efforts.length > 0 && typeof m.defaultEffort === "string" && efforts.includes(m.defaultEffort) ? { defaultEffort: m.defaultEffort } : {}),
+        ...variantOfRow(m.variantOf),
       };
     });
   }

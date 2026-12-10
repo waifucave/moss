@@ -68,12 +68,45 @@ function effortsOf(row: WinterModelDescriptor): { efforts: string[]; defaultEffo
   return { efforts: vocabulary, ...(d !== undefined && vocabulary.includes(d) ? { defaultEffort: d } : {}) };
 }
 
+/**
+ * The service tiers a provider's OWN model list shows for the signed-in account, per model (its upstream id): the Codex
+ * backend's per-plan tiers (the runtime's Codex adapter `listModels`, `serviceTiers`). `undefined`: not read.
+ */
+export type AccountTiers = (provider: string) => ReadonlyMap<string, ReadonlySet<string>> | undefined;
+
+let installedAccountTiers: AccountTiers | undefined;
+
+/** The engine's reader of the account tier lists (the model plugins' discovery); left out, no account-listed mode is offered. */
+export function installAccountTiers(read: AccountTiers | undefined): void {
+  installedAccountTiers = read;
+}
+
+/**
+ * A faster mode's listing facts, by its catalog row's `variant` field ONLY (never its id's ending): its base model's id
+ * and the provider's own word for the mode. `undefined`: an ordinary model. `null`: a mode not offered here -- its base
+ * row is not in this catalog, or the mode needs the account's own list to show its tier and the list doesn't (or wasn't
+ * read).
+ */
+export function variantOfRow(catalog: WinterCatalog, row: WinterModelDescriptor, accountTiers: AccountTiers | undefined): { model: string; label: string } | undefined | null {
+  const variant = row.variant?.value;
+  if (variant === undefined) return undefined;
+  const base = catalog.models.find((m) => m.providerId === row.providerId && m.upstreamId === variant.of && m.variant === undefined);
+  if (base === undefined) return null;
+  if (variant.accountListed === true && accountTiers?.(row.providerId)?.get(variant.of)?.has(variant.value) !== true) return null;
+  return { model: base.key, label: variant.label.slice(0, MAX_EFFORT_CHARS) };
+}
+
 /** The longest model id and name the protocol carries for a live local model. */
 const MAX_LOCAL_ID = 200;
 
 /** Every model a picker may offer, in catalog order. `local`: the local servers that answer (the installed prober's
  *  last answer when left out; with no prober, a local server's catalog rows as before). */
-export function catalogModelListings(catalog: WinterCatalog, signedIn: ReadonlySet<string>, local: ReadonlyMap<string, LocalServerAnswer> | undefined = localServers()?.answers()): ModelListing[] {
+export function catalogModelListings(
+  catalog: WinterCatalog,
+  signedIn: ReadonlySet<string>,
+  local: ReadonlyMap<string, LocalServerAnswer> | undefined = localServers()?.answers(),
+  accountTiers: AccountTiers | undefined = installedAccountTiers,
+): ModelListing[] {
   const out: ModelListing[] = [];
   for (const p of catalog.providers) {
     if (p.risk.class === "blocked" || p.scope !== "llm") continue;
@@ -93,6 +126,8 @@ export function catalogModelListings(catalog: WinterCatalog, signedIn: ReadonlyS
       if (row.providerId !== p.id) continue;
       if (row.status === "blocked" || row.status === "deprecated") continue;
       if (toolsRefusedFor(row)) continue;
+      const variant = variantOfRow(catalog, row, accountTiers);
+      if (variant === null) continue;
       out.push({
         id: row.key,
         name: row.displayName.length > 0 ? row.displayName : row.upstreamId,
@@ -102,6 +137,7 @@ export function catalogModelListings(catalog: WinterCatalog, signedIn: ReadonlyS
         ...effortsOf(row),
         images: imagesAcceptedBy(row),
         signedIn: signedIn.has(p.id),
+        ...(variant !== undefined ? { variantOf: variant } : {}),
       });
     }
   }

@@ -328,6 +328,9 @@ export interface ModelRow {
   efforts?: string[];
   /** Its own default level, one of `efforts`. */
   defaultEffort?: string;
+  /** A faster mode of another listed model (`models.list`'s `variantOf`, the catalog row's own field): the base model's id
+   *  and the provider's own word for the mode. The bot page lists the base model once and offers its modes as Speed. */
+  variantOf?: { model: string; label: string };
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */

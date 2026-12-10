@@ -50,10 +50,10 @@ async function until(what: () => boolean, ms = 3_000): Promise<void> {
 
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { longTalk?: { bot: string; messages: number } } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
+async function setup(opts: { longTalk?: { bot: string; messages: number }; models?: unknown[] } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
-  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}) });
+  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(home)))!;
   closers.push(() => client.close());
@@ -616,6 +616,56 @@ describe("Settings", () => {
     pick = r.container.querySelector("[data-effort-picker]") as HTMLSelectElement;
     expect(pick.value).toBe("");
     expect([...pick.options].map((o) => o.textContent)).toEqual(["Model's default (medium)", "low", "medium", "high"]);
+    r.unmount();
+  });
+
+  test("a bot's speed: a model's faster modes are its own models, listed once under the model and offered as Speed", async () => {
+    const sonnet = { id: "anthropic/claude-sonnet", name: "Claude Sonnet", provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", efforts: ["low", "high"], images: true, signedIn: true };
+    const models = [
+      sonnet,
+      { ...sonnet, id: "anthropic/claude-sonnet-fast", name: "Claude Sonnet (fast)", efforts: ["low"], variantOf: { model: "anthropic/claude-sonnet", label: "fast" } },
+      // An ordinary model whose name ends in "-fast": listed as a model, never as a mode.
+      { id: "xai/grok-code-fast-1", name: "Grok Code Fast 1", provider: "xai", providerName: "xAI", plugin: "moss/model-xai", efforts: [], images: false, signedIn: true },
+    ];
+    const { e, engine, bridge } = await setup({ models });
+    const bots = engine.view().bots;
+    let rec: { id: string; name: string; model?: string; effort?: string; instructionsBytes: number } = { id: "juniper", name: "Juniper", model: "anthropic/claude-sonnet", effort: "high", instructionsBytes: 10 };
+    const over: Partial<MossBridge> = {
+      botRecord: async () => rec,
+      setup: async () => ({ ready: true, missing: [], providers: [], default: { model: "xai/grok-code-fast-1", source: "chosen" }, dismissed: true }),
+    };
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const open = async () => {
+      const r = render(h(SettingsPage, { bots, bot: "juniper" }));
+      await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
+      return r;
+    };
+    let r = await open();
+    const modelPick = r.container.querySelector("[data-model-picker]") as HTMLSelectElement;
+    // The model list has each base model once; the mode is not a model of its own there.
+    expect([...modelPick.options].map((o) => o.value)).toEqual(["", "anthropic/claude-sonnet", "xai/grok-code-fast-1"]);
+    await until(() => r.container.querySelector("[data-speed-picker]") !== null);
+    const speed = r.container.querySelector("[data-speed-picker]") as HTMLSelectElement;
+    expect([...speed.options].map((o) => o.textContent)).toEqual(["Standard", "fast"]);
+    expect(speed.value).toBe("anthropic/claude-sonnet");
+    // Picking the mode sets the bot's model to the mode's own id; an effort the mode doesn't list goes in the same edit.
+    await act(async () => { fireEvent.change(speed, { target: { value: "anthropic/claude-sonnet-fast" } }); });
+    await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=speed] button")].find((b) => b.textContent === "Save")!); });
+    await until(() => callsOf(e, "bot.edit").length === 1);
+    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { model: "anthropic/claude-sonnet-fast", effort: null } });
+    r.unmount();
+    // On the mode: the model choice still shows its base, and Speed shows the mode.
+    rec = { ...rec, model: "anthropic/claude-sonnet-fast", effort: undefined };
+    r = await open();
+    expect((r.container.querySelector("[data-model-picker]") as HTMLSelectElement).value).toBe("anthropic/claude-sonnet");
+    await until(() => r.container.querySelector("[data-speed-picker]") !== null);
+    expect((r.container.querySelector("[data-speed-picker]") as HTMLSelectElement).value).toBe("anthropic/claude-sonnet-fast");
+    r.unmount();
+    // A model with no modes (the -fast-named ordinary one): no Speed choice.
+    rec = { ...rec, model: "xai/grok-code-fast-1" };
+    r = await open();
+    await settle();
+    expect(r.container.querySelector("[data-speed-picker]")).toBeNull();
     r.unmount();
   });
 
