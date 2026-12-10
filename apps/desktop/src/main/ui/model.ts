@@ -89,6 +89,9 @@ export interface UiPlugin {
   dataFiles: readonly DataFilesView[];
   /** The manifest's `client.isolated`: its layer's frames may be cross-origin isolated (SharedArrayBuffer). */
   isolated?: true;
+  /** It declares servers of its own (`host.outside.servers`): its layer's frames may show the pages they serve on this
+   *  computer's loopback (`server-frames.ts`). Read from the view when it carries `servesPages: true`. */
+  servesPages?: true;
   /** Its picture for lists (the view's `icon`): a file in its folder, served as an image only (`/_t/`). */
   icon?: string;
   themes: readonly { id: string; file: string }[];
@@ -255,6 +258,7 @@ export function readUiPlugins(views: readonly unknown[], extras: Readonly<Record
       ...(x.name !== undefined ? { name: x.name } : {}),
       ...(x.botTheme !== undefined ? { botTheme: x.botTheme } : {}),
       ...((view as { isolated?: unknown }).isolated === true ? { isolated: true as const } : {}),
+      ...((view as { servesPages?: unknown }).servesPages === true ? { servesPages: true as const } : {}),
       dataFiles: view.dataFiles ?? [],
       ...(typeof view.icon === "string" ? { icon: view.icon } : {}),
       themes: view.themes,

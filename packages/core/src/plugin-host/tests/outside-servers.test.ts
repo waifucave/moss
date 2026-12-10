@@ -10,6 +10,7 @@ import { OUTSIDE_SERVER_RESTARTED_EVENT } from "@waifucave/moss-plugin-sdk/api-c
 import type { PluginRecord, RegistryChange } from "../../contracts/plugin-registry";
 import { DOWNLOAD_STAMP, downloadFolder, PluginDownloads } from "../../plugin-downloads";
 import { outsideApi } from "../api/outside";
+import { uiPluginViews } from "../ui";
 import { PluginServers, realServerWorld, type ServerChild, type ServerWorld } from "../api/outside-servers";
 
 const temps: string[] = [];
@@ -355,3 +356,11 @@ function placeDownloadAt(home: string, pluginId: string, name: string, sha256: s
   writeFileSync(join(dir, DOWNLOAD_STAMP), JSON.stringify({ v: 1, name, url: "https://example.invalid/x.zip", sha256, size: 1, unpack: "zip", files: placed, mtimes }));
   return dir;
 }
+
+test("the plugin's UI view says it serves pages only when its manifest declares a server", () => {
+  const rec = (outside: Record<string, unknown>) => ({ id: "editor", name: "Editor", enabled: true, state: "running", treeHash: "sha256:x", source: "local", granted: [], folder: "/p/editor", manifest: { manifest: 1, id: "editor", name: "Editor", client: { entry: "client/index.js" }, host: { entry: "host/index.js", process: "own", outside } } });
+  const view = (outside: Record<string, unknown>) => uiPluginViews({ list: () => [rec(outside)], entries: () => [] } as never)[0] as { servesPages?: unknown } | undefined;
+  expect(view({ servers: [{ name: "web", program: "/usr/bin/true" }] })?.servesPages).toBe(true);
+  expect(view({ programs: ["/usr/bin/true"] })?.servesPages).toBeUndefined();
+  expect(view({ servers: [] })?.servesPages).toBeUndefined();
+});

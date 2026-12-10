@@ -12,6 +12,7 @@ import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@wa
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
 import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
 import { openLinkFor } from "./open-link";
+import { isServerPageUrl, serverPageAllowed, type FrameLink } from "./server-frames";
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_PRESS_WORDS } from "../sealed-pages";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
@@ -152,7 +153,7 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       // The microphone policy by one rule for every layer (`layerMicrophone`): open while its own layer holds `microphone`. The
       // permission itself is main's (microphone.ts), by the requesting frame's own layer.
       const microphone = layerMicrophone(doc.layer, (l) => runtime.layerHolds(l, "microphone"));
-      const headers = layerHeaders("text/html; charset=utf-8", [], doc.layers, doc.layer !== "moss", microphone);
+      const headers = layerHeaders("text/html; charset=utf-8", [], doc.layers, doc.layer !== "moss", microphone, runtime.layerServesPages(doc.layer));
       // The DNS probe's positive control (the UI test, unpackaged runs only): the same document without its allowlist.
       if (options.unguardedLayers?.has(doc.layer) === true) delete headers["Connection-Allowlist"];
       return new Response(layerDocument({ css: doc.assets.css, title: doc.pluginId }), { headers });
@@ -314,7 +315,21 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
   // scheme never carries a card (§5.5 "Where cards appear").
   const refused = new Set<string>();
   const iconRefusals = new Set<string>();
+  // A declaring plugin's own servers' pages (`server-frames.ts`): admitted only inside its layer's frames.
+  const serverFrame = (holder: FrameLink | null | undefined, url: string): boolean =>
+    serverPageAllowed(url, holder, (f) => {
+      const w = f as unknown as WebFrameMain;
+      return w.detached ? undefined : runtime.layerOfFrame({ processId: w.processId, routingId: w.routingId });
+    }, (layer) => runtime.layerServesPages(layer));
+  serverFrameCheck = serverFrame;
   ses.webRequest.onBeforeRequest((details, callback) => {
+    if (isServerPageUrl(details.url)) {
+      const f = details.frame;
+      const frame = f === undefined || f === null || f.detached ? undefined : f;
+      // A navigation is held by the navigating frame's parent (none for a window's own page); any other request by its frame.
+      const holder = frame === undefined ? undefined : details.resourceType === "mainFrame" ? null : details.resourceType === "subFrame" ? frame.parent : frame;
+      if (serverFrame(holder as FrameLink | null | undefined, details.url)) return callback({});
+    }
     let protocolName = "";
     try {
       protocolName = new URL(details.url).protocol;
@@ -359,6 +374,10 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
 
 /** The guards every app window's page gets: no popups, no navigation away, no `<webview>`, WebRTC's UDP only through
  *  a proxy (the E-M0 review's B3: with Connection-Allowlist it read zero on every vector with a positive control). */
+/** The UI session's check for a declaring plugin's server page (set by `installUiSession`): the frame-navigation guard
+ *  lets a subframe go to one only when it passes. */
+let serverFrameCheck: ((holder: FrameLink | null | undefined, url: string) => boolean) | undefined;
+
 export function guardContents(wc: WebContents, log: (line: string) => void): void {
   wc.setWindowOpenHandler(() => ({ action: "deny" }));
   wc.on("will-navigate", (e) => e.preventDefault());
@@ -373,6 +392,8 @@ export function guardContents(wc: WebContents, log: (line: string) => void): voi
     }
     // A sealed frame is an iframe on the sealed scheme inside a plugin's layer document; every other subframe stays
     // on the layer scheme.
+    // A declaring plugin's own server page, in a frame inside its layer (`server-frames.ts`).
+    if (isServerPageUrl(e.url) && e.frame !== null && e.frame !== undefined && serverFrameCheck?.(e.frame.parent as FrameLink | null, e.url) === true) return;
     if (!e.url.startsWith(`${LAYER_SCHEME}://`) && !e.url.startsWith(`${SEALED_SCHEME}://`)) {
       log(`layers: a frame tried to leave for ${e.url.slice(0, 120)}`);
       e.preventDefault();
