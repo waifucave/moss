@@ -81,6 +81,24 @@ describe("MOSS Code's coding agent asks the person", () => {
     }
   }, 30_000);
 
+  test("a question asked before the question bridge is up is refused with a plain reason, never asked as a permission", async () => {
+    const kept: { options?: Options } = {};
+    let asked = 0;
+    const s = await backendWith(kept, () => undefined).start(spec("s_early"));
+    try {
+      await waitFor(() => kept.options, "the runtime's options");
+      expect(kept.options!.tools).toContain(ASK_USER_QUESTION_TOOL);
+      const canUseTool = (kept.options as unknown as { canUseTool: CanUseTool }).canUseTool;
+      s.onPermission(async () => { asked++; return { outcome: "cancelled" } as never; });
+      const answer = await canUseTool(ASK_USER_QUESTION_TOOL, QUESTION, { signal: new AbortController().signal, toolUseID: "toolu_q3" } as never);
+      expect(answer).toMatchObject({ behavior: "deny" });
+      expect((answer as { message: string }).message).toContain("can't be asked");
+      expect(asked).toBe(0);
+    } finally {
+      await s.stop();
+    }
+  }, 30_000);
+
   test("without the question bridge the tool isn't offered, and a call to it is refused without a card", async () => {
     const kept: { options?: Options } = {};
     const s = await backendWith(kept).start(spec("s_plain"));

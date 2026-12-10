@@ -788,8 +788,9 @@ const MessageSeq = z.number().int().nonnegative();
 /** A change to how messages already shown stand (lead L10, M6), naming each by the seq of the event it was first shown as (a
  *  message put back in line keeps that seq). `taken`: the model has them now (a turn that was running took them after its
  *  end was recorded); `waiting`: put back in line (the turn they were handed to ended before the model read them), they wait
- *  for the next turn; `not_delivered`: dropped from the line (the session's turn failed, or it was stopped), and `why` says
- *  why; the sender of each, when another session sent it, is told so in its own conversation ("Not delivered"). A message
+ *  for the next turn; `not_delivered`: dropped from the line (the session's turn failed, or it was stopped, or it was a note
+ *  for an agent that takes no notes while it works: one sent during a turn, or held for a turn that then started without it), and `why`
+ *  says why; the sender of each, when another session sent it, is told so in its own conversation ("Not delivered"). A message
  *  a turn starts with is named by that turn's `turn_started` (`messages`), not here. */
 export const MessageDeliveryEvent = sessionEvent("message_delivery", {
   messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX),

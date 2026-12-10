@@ -108,6 +108,8 @@ export const OWED_DONE_EVENT = "delivery_done";
 /** The first wait before an owed delivery is tried again, doubling to `OWED_RETRY_MAX_MS`. */
 export const OWED_RETRY_MS = 5_000;
 export const OWED_RETRY_MAX_MS = 600_000;
+/** Why a note was not delivered to a session whose driver can't fold (an ACP agent): it takes notes only at a turn's start. */
+const UNFOLDED_NOTE_WHY = "this agent takes no notes while it works";
 /** The label of the message a sender gets when its message was not delivered. */
 export const NOT_DELIVERED_LABEL = "Not delivered";
 /** The start of every delivery id the engine makes (reports, "not delivered" messages): no other sender may use it. */
@@ -1960,6 +1962,8 @@ export class DurableSessionHost implements SessionHost {
     }
     const record = this.#record(s, { type: "input", input, disposition: "note" });
     if (!running) s.pending.push({ seq: record.seq, input });
+    // A driver that can't fold never gets a note given while it works: recorded as not delivered (clients show it so).
+    else this.#tryRecord(s, { type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: [record.seq], why: UNFOLDED_NOTE_WHY, owed: [] } }, true);
     return { disposition: "note", seq: record.seq };
   }
 
@@ -2031,7 +2035,10 @@ export class DurableSessionHost implements SessionHost {
     const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq };
     s.running = running;
     const pending = driver.canFold ? s.pending : [];
+    // A driver that can't fold is never handed the notes that waited: dropped, recorded so (clients show them not delivered).
+    const unhanded = driver.canFold ? [] : s.pending;
     s.pending = [];
+    if (unhanded.length > 0) this.#tryRecord(s, { type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: unhanded.map(orderOf), why: UNFOLDED_NOTE_WHY, owed: [] } }, true);
     for (const note of pending) running.folds.emit(note);
     this.#setStatus(s, "prompting");
     const ctl: TurnControl = {

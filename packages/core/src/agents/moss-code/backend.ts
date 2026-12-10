@@ -131,8 +131,9 @@ export interface MossCodeDeps {
   wire?: (sessionId: string) => AgentWire;
   /** The blocking question bridge (bots/questions.ts's `canUseTool`, whose broker `session.answer` resolves): the session's
    *  `AskUserQuestion` is asked of the person through it, as a card in the session that waits for their answer, and the answer
-   *  goes back to the model. Without it the tool isn't offered. */
-  questions?: (sessionId: string, inner: CanUseTool) => CanUseTool;
+   *  goes back to the model. Without it the tool isn't offered. Read at each question: undefined while the bridge isn't up yet
+   *  (the bots start after the agents), and the question is then refused with a plain reason, never asked as a permission. */
+  questions?: (sessionId: string, inner: CanUseTool) => CanUseTool | undefined;
   selections?: UserSelections;
   /** Test seam. */
   query?: typeof sdkQuery;
@@ -605,12 +606,12 @@ export class MossCodeBackend implements AgentBackend {
         ...(shellServer === undefined ? {} : { [shellServer.name]: shellServer }),
       };
       const ask = o.canUseTool;
-      // The question goes to the person through the blocking bridge, never as an ACP permission request (a card asking to
-      // allow the question); every other call asks as before.
-      const question = questions?.(spec.shellSession, ask);
       const canUseTool: CanUseTool = async (name, given, opts) => {
+        // The question goes to the person through the blocking bridge, never as an ACP permission request (a card asking to
+        // allow the question); every other call asks as before.
         if (name === ASK_USER_QUESTION_TOOL) {
-          if (question === undefined) return { behavior: "deny", message: "No one can be asked a question from here." };
+          const question = questions?.(spec.shellSession, ask);
+          if (question === undefined) return { behavior: "deny", message: "The person can't be asked a question from here right now; carry on without the answer, or say what you need in your reply." };
           asked++;
           let answer: Awaited<ReturnType<CanUseTool>>;
           try {
