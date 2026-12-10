@@ -27,7 +27,7 @@
 import { refusedSessionRecords, tombstoneProblem } from "./deletion/tombstones";
 import type { HookSource } from "./runtime-sdk/turn-loop/hooks";
 import type { CanUseTool, Options, SandboxSettingsConfig, SpawnClaudeCodeProcess } from "@waifucave/clover-agent-sdk";
-import { LEVELS, type AgentDefView, type Caller, type Level } from "@waifucave/moss-protocol";
+import { LEVELS, type AgentDefView, type Caller, type Level, type TabInputEvent } from "@waifucave/moss-protocol";
 import { fencedSpawner } from "./fence/fenced-process";
 import { heldChangeNotice, putAwayNotice } from "./fence/quarantine-log";
 import { peerFence, type PeerWriteFolder } from "./fence/peer-floor";
@@ -44,7 +44,8 @@ import { sdkDenyRules } from "./settings";
 import { browserAppHandlers } from "./browser/app-port";
 import { tabHandback } from "./browser/handback";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
-import { browserStreamDataHandlers, browserViewerHandlers } from "./browser/methods";
+import { browserStreamDataHandlers, browserTakeHandlers, browserViewerHandlers } from "./browser/methods";
+import { RemoteTake } from "./browser/remote-take";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
@@ -242,6 +243,9 @@ export interface DaemonBrowserInput {
   /** Whether a window that doesn't run the pages has a view of this tab it may take input on, so it may give the tab back
    *  (`browser.hold` with `held: false`; the host door's `viewing`). Left out: only the pages' owner holds and releases. */
   windowMayGiveBack?: (conn: MossConn, tab: string) => boolean;
+  /** The person's input from another device to the host that runs the pages (`host.tab.input`); false: no host here, and the
+   *  input goes as DevTools input (`browser/remote-take.ts`). */
+  hostInput?: (tab: string, events: TabInputEvent[]) => Promise<boolean>;
   /** No app runs on this computer at all; by default, never (a desktop's tabs live in its app). */
   headless?: boolean;
   /** The browser's events (`tab_changed`, `tab_closed`), for the MOSS server's core events. */
@@ -857,8 +861,17 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const off = br.service.onEvent((e) => handback.tabEvent(e));
         closers.push(() => { off(); handback.stop(); });
       }
-      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser")));
-      if (links) br.service.serveStreams({ transport: links.transport, devices: links.registry });
+      // The person's other devices (their phone, their other computers) take a tab over and give it back: the tab held as the person,
+      // its input on a `browser.input` link stream (`browser/remote-take.ts`); the session that owns the tab is told by `handback.ts`.
+      let takeHandlers: Record<string, (conn: MossConn, params: unknown) => unknown> | undefined;
+      if (links) {
+        br.service.serveStreams({ transport: links.transport, devices: links.registry });
+        const take = new RemoteTake({ service: br.service, transport: links.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
+        closers.push(() => take.dispose());
+        takeHandlers = laneMethodHandlers(browserTakeHandlers({ take }));
+      }
+      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"]));
+      if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
     }
     // The broker closes first at the stop (closers run in reverse): its open cards are cancelled and no new one is
