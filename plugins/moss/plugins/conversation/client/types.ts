@@ -29,6 +29,11 @@ export interface Attachment {
   previewUrl?: string;
 }
 
+/** How a message the engine received stands, while it is not simply with the model (the core's `disposition` and
+ *  `message_delivery`, lead L10's M6): `queued` waits for the next turn, which it starts; `not_delivered` was dropped, with
+ *  the engine's reason when it gave one. Absent: nothing to say. */
+export type Delivery = { state: "queued" } | { state: "not_delivered"; why?: string };
+
 export interface UserItem extends ItemBase {
   /** The `seq` of the `user_message` in the session's log: how a message action names it. */
   seq?: number;
@@ -40,6 +45,7 @@ export interface UserItem extends ItemBase {
   /** Its stamp fell before output the model had already produced, so it was placed after that
    *  output; `at` still shows the real send time (spec §6.4). */
   late?: boolean;
+  delivery?: Delivery;
 }
 
 export interface BotItem extends ItemBase {
@@ -207,6 +213,7 @@ export interface RoutineResultItem extends ItemBase {
   /** The side thread, for "Open run". */
   threadId: string;
   durationMs?: number;
+  delivery?: Delivery;
 }
 
 /** A background agent or a background command finished (spec §9.3). */
@@ -221,6 +228,7 @@ export interface TaskNotificationItem extends ItemBase {
   /** Folder-tree path to the full transcript (`bots/<bot>/agents/…`). */
   transcriptPath?: string;
   durationMs?: number;
+  delivery?: Delivery;
 }
 
 /** A message another session sent this bot with `SendMessage`: a background agent reporting while it
@@ -237,6 +245,7 @@ export interface AgentReportItem extends ItemBase {
   text: string;
   /** It joined a turn already running rather than starting one. */
   folded?: boolean;
+  delivery?: Delivery;
 }
 
 /** Where a note came from. A plugin's note says which plugin (spec §5.4, `conversation.post`). */
@@ -256,6 +265,7 @@ export interface NoteItem extends ItemBase {
   variant?: "line" | "divider";
   /** The error that ends the conversation's latest turn, with nothing after it: the host may offer Try again here. */
   retry?: true;
+  delivery?: Delivery;
 }
 
 /** A run of consecutive tool calls, as the `tool` key of `conversation.message` gets it. */

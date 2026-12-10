@@ -143,6 +143,12 @@ export const S = {
   tryAgainSending: "Sending\u2026",
   tryAgainRefused: "It could not be sent again: send it from the composer.",
 
+  // Delivery: a message that waits for the next turn, or was dropped.
+  deliveryQueued: "Queued",
+  deliveryNotDelivered: "Not delivered",
+  /** A bot's agent start MOSS refused: "Codex wasn't started: <the refusal>". */
+  agentNotStarted: (backend: string, reason: string) => `${backend} wasn't started: ${reason}`,
+
   // Sealed cards with no UI runtime under them.
   sealedUnavailable: "This approval card can only show in MOSS's own window.",
 };

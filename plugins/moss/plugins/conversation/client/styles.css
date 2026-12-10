@@ -1947,3 +1947,15 @@ span.cl-conv-user__open {
   border-radius: 50%;
   border: 1px solid var(--moss-color-hairline);
 }
+
+/* Delivery: a message that waits for the next turn, or was dropped. Muted; the danger tone only on "Not delivered". */
+
+.cl-conv-delivery {
+  display: inline-block;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-control);
+}
+
+.cl-conv-delivery__word {
+  color: var(--moss-color-danger);
+}
