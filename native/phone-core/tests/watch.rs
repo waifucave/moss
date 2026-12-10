@@ -544,3 +544,48 @@ async fn taking_over_sends_input_on_a_stream_the_phone_opens_and_giving_back_end
     assert!(!w.is_held());
     assert!(w.send_input(click(MouseAction::Up)).is_err());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_computers_browser_stream_is_served_and_what_is_not_a_request_ends_only_that_stream() {
+    if !on_github() {
+        return;
+    }
+    let c = Computer::start().await;
+    let (_core, conn) = connect(&c).await;
+    conn.watchable().await.unwrap();
+    let live = c.conn.lock().unwrap().clone().expect("the phone is connected");
+    // Nothing to send to before the computer opens its stream.
+    assert!(matches!(conn.send_phone_message(r#"{"id":1,"ok":true}"#.into()), Err(CoreError::Offline { .. })));
+
+    let (mut send, mut recv) = live.open_bi().await.unwrap();
+    write_frame(&mut send, &header("browser.phone", Cbor::Null)).await.unwrap();
+    write_frame(&mut send, br#"{"id":1,"method":"tab.list","params":{}}"#).await.unwrap();
+    write_frame(&mut send, br#"{"id":2,"method":"tab.open","params":{"url":"https://example.com/"}}"#).await.unwrap();
+    let first = tokio::time::timeout(Duration::from_secs(20), conn.next_phone_request()).await.expect("a request in time").unwrap();
+    let second = tokio::time::timeout(Duration::from_secs(20), conn.next_phone_request()).await.expect("a request in time").unwrap();
+    assert_eq!(serde_json::from_str::<Value>(&first).unwrap()["method"], json!("tab.list"));
+    assert_eq!(serde_json::from_str::<Value>(&second).unwrap()["id"], json!(2));
+
+    // The app's answer reaches the computer on the same stream, one object a frame.
+    for _ in 0..100 {
+        if conn.send_phone_message(r#"{"id":1,"ok":true,"value":{"tabs":[]}}"#.into()).is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let f = tokio::time::timeout(Duration::from_secs(20), read_frame(&mut recv, 1 << 20)).await.expect("an answer in time").unwrap().unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&f).unwrap()["ok"], json!(true));
+    assert!(conn.send_phone_message("[1]".into()).is_err(), "an answer is a JSON object");
+
+    // Something that isn't a request ends that stream and nothing else.
+    write_frame(&mut send, b"not json").await.unwrap();
+    for _ in 0..100 {
+        if conn.send_phone_message(r#"{"id":3,"ok":true}"#.into()).is_err() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(conn.send_phone_message(r#"{"id":3,"ok":true}"#.into()).is_err(), "the broken stream was let go");
+    assert_eq!(conn.state(), LinkState::Up);
+    assert!(conn.watchable().await.is_ok(), "the link still carries calls");
+}

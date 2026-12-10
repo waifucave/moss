@@ -34,6 +34,7 @@ use tokio::sync::{oneshot, watch, Mutex, Notify};
 
 pub use crate::cards::CardView;
 mod tab_input;
+mod tab_phone;
 mod tab_watch;
 pub use tab_input::{KeyAction, MouseAction, MouseButton, TabInput};
 pub use tab_watch::{TabCodec, TabEnd, TabFrame, TabWatch};
@@ -406,6 +407,8 @@ struct Inner {
     serial: u64,
     /// The cards issued here and still waiting, and the resolutions heard: both bounded.
     cards: StdMutex<CardTable>,
+    /// The phone's own browser: the computer's `browser.phone` stream, across reconnects (`tab_phone.rs`).
+    phone: Arc<tab_phone::PhoneBridge>,
 }
 
 /// A paired computer's link and client connection, kept up by the core until `disconnect`.
@@ -539,6 +542,7 @@ pub fn start(ep: iroh::Endpoint, identity: Arc<Identity>, computer: PairedComput
         state: StdMutex::new(LinkState::Connecting),
         serial: SERIAL.fetch_add(1, Ordering::Relaxed),
         cards: StdMutex::new(CardTable::default()),
+        phone: Arc::default(),
     });
     let me = inner.clone();
     crate::runtime::handle().spawn(async move { me.run().await });
@@ -792,7 +796,15 @@ impl Inner {
             Some("L") => {}
             // A stream the computer wants this phone to serve: taken only when it is a tab this phone asked to watch
             // (`tab_watch.rs`), reset otherwise.
-            Some("S") => return self.take_watch_stream(s, head.as_ref().expect("decoded above"), send, recv).await,
+            Some("S") => {
+                let head = head.as_ref().expect("decoded above");
+                // The two streams a phone serves, each only as that feature asks (a watch it started, the computer's
+                // browser for the phone's own tabs); every other label is reset.
+                if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some(tab_phone::PHONE_LABEL) {
+                    return self.take_phone_stream(s, send, recv).await;
+                }
+                return self.take_watch_stream(s, head, send, recv).await;
+            }
             _ => return s.fail("the computer opened a stream of an unknown kind"),
         }
         loop {
@@ -1121,6 +1133,7 @@ impl Inner {
         if let Some(s) = self.session.borrow().clone() {
             s.conn.close(VarInt::from_u32(CLOSE_SHUTDOWN), b"the phone closed the link");
         }
+        self.phone.close();
         self.wake.notify_one();
     }
 }
@@ -1310,6 +1323,18 @@ impl Connection {
     /// `command.run`.
     pub async fn run_command(&self, name: String) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::run_command(&*i, &name))
+    }
+
+    /// The next request the computer made of the phone's own browser (a JSON object `{id, method, params}`, on its
+    /// `browser.phone` stream), waiting for one; None once the connection is closed. Safe to abandon.
+    pub async fn next_phone_request(&self) -> Option<String> {
+        self.inner.phone.next().await
+    }
+
+    /// Sends the computer one JSON object on its `browser.phone` stream: an answer `{id, ok, value | error}` or a tab
+    /// event. Refused (offline) while the computer has no such stream open.
+    pub fn send_phone_message(&self, json: String) -> Result<(), CoreError> {
+        self.inner.phone.send(&json)
     }
 
     /// `browser.watchable`: the tabs on this computer the person may watch from here, read-only.
