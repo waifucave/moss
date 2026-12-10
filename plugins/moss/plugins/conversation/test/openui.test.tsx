@@ -377,6 +377,28 @@ describe("in the conversation", () => {
 });
 
 describe("the library and its catalogue", () => {
+  // The app's window has no `process` (no Node integration): a bare read there would stop the conversation's module
+  // loading. The registry builds a client with `process.env.NODE_ENV` defined and nothing else (production; the shell's
+  // gallery test builds development).
+  for (const mode of ["production", "development"]) {
+    test(`the client built for the window (${mode}) reads no bare \`process\`, and a production build loads nothing from the web`, async () => {
+      const built = await Bun.build({
+        entrypoints: [join(import.meta.dir, "../client/index.tsx")],
+        target: "browser",
+        format: "esm",
+        minify: false,
+        define: { "process.env.NODE_ENV": JSON.stringify(mode) },
+        external: ["react", "react/jsx-runtime", "react/jsx-dev-runtime", "react-dom", "react-dom/client", "@waifucave/moss-plugin-sdk/ui"],
+        ...{ macros: false },
+      });
+      expect(built.success).toBe(true);
+      const source = await built.outputs.find((o) => o.kind === "entry-point")!.text();
+      const bare = source.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && /(?<![\w.$])process\s*(\.|\[)/.test(l) && !/typeof process/.test(l));
+      expect(bare).toEqual([]);
+      if (mode === "production") expect(source).not.toContain("cdn.jsdelivr");
+    });
+  }
+
   test("react-lang's development inspector is kept off: its once-per-page flag is set before react-lang loads", () => {
     expect((globalThis as Record<symbol, unknown>)[DEVTOOLS_OFF]).toBe(true);
     expect(document.querySelector("[data-openui-devtools-auto-mount], script")).toBeNull();
