@@ -78,7 +78,9 @@ export const ui = {
   reply: (a: unknown) => { ready().relay.reply(str(rec(a).id), rec(a).reply as PanelReply); },
   /** Has the engine fetch the editor's web build, once; the panel loads it from its own layer afterwards. */
   prepareEditor: async () => {
-    const downloads = ready().api.downloads;
+    // Feature-tested with `in`, which never throws: the call exists only where this build of MOSS serves downloads.
+    const a = ready().api;
+    const downloads = "downloads" in a ? (a as { downloads?: { fetch(name: string): Promise<unknown> } }).downloads : undefined;
     if (downloads === undefined) throw new Error("The editor's download isn't available in this build of MOSS yet.");
     await downloads.fetch("editor");
     return true;
