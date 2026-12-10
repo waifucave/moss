@@ -105,7 +105,12 @@ const S_IFDIR = 0o040000;
 const S_IFLNK = 0o120000;
 
 /** A zip into `dest`. */
-export async function unpackZip(zip: Uint8Array, dest: string): Promise<void> {
+/** Stops an unpack whose fetch was stopped (its plugin removed, its pin changed), between one entry and the next. */
+function stopIfAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted === true) refuse("it was cancelled");
+}
+
+export async function unpackZip(zip: Uint8Array, dest: string, signal?: AbortSignal): Promise<void> {
   let entries: ReturnType<typeof listEntries>;
   try {
     entries = listEntries(zip);
@@ -127,6 +132,7 @@ export async function unpackZip(zip: Uint8Array, dest: string): Promise<void> {
   });
   await mkdir(dest, { recursive: true, mode: 0o755 });
   for (const { e, path } of checked) {
+    stopIfAborted(signal);
     if (e.isDir) {
       await mkdir(join(dest, ...path.split("/")), { recursive: true, mode: 0o755 });
       continue;
@@ -143,7 +149,7 @@ export async function unpackZip(zip: Uint8Array, dest: string): Promise<void> {
 
 /** A `.tar.gz` into `dest`: inflated on zlib's thread pool, read with every check of MOSS's tar reader (`readTar`), each
  *  file written as `unpackTarGz` writes it (exclusively, 0644 or 0755). */
-export async function unpackTarGzYielding(gz: Uint8Array, dest: string): Promise<void> {
+export async function unpackTarGzYielding(gz: Uint8Array, dest: string, signal?: AbortSignal): Promise<void> {
   const limits = { root: "none" as const, maxFiles: UNPACK_MAX_FILES, maxBytes: UNPACK_MAX_BYTES };
   let tar: Uint8Array;
   try {
@@ -158,7 +164,10 @@ export async function unpackTarGzYielding(gz: Uint8Array, dest: string): Promise
     return refuse((err instanceof Error ? err.message : String(err)).replace(/^the download isn't a plugin archive MOSS takes: /, ""));
   }
   await mkdir(dest, { recursive: true, mode: 0o700 });
-  for (const f of files) await writeNew(dest, f.rel, f.data, f.exec);
+  for (const f of files) {
+    stopIfAborted(signal);
+    await writeNew(dest, f.rel, f.data, f.exec);
+  }
 }
 
 /** One file of the folder as `.moss-download.json` lists it. */
@@ -184,7 +193,8 @@ export async function listFiles(dir: string): Promise<PlacedFile[]> {
 
 /** Unpacks the archive at `archive` (already checked against its pin) as `d.unpack` says into `files` (made here), keeping
  *  only `d.root`'s contents when it names one. `work` is a fresh folder beside `files` for the whole archive. */
-export async function unpackDownload(archive: string, d: Pick<Download, "url" | "unpack" | "root">, files: string, work: string): Promise<PlacedFile[]> {
+export async function unpackDownload(archive: string, d: Pick<Download, "url" | "unpack" | "root">, files: string, work: string, signal?: AbortSignal): Promise<PlacedFile[]> {
+  stopIfAborted(signal);
   if (d.unpack === "none") {
     const name = downloadFileName(d.url) ?? refuse("its URL doesn't end in a file name");
     await mkdir(files, { recursive: true, mode: 0o755 });
@@ -194,8 +204,9 @@ export async function unpackDownload(archive: string, d: Pick<Download, "url" | 
   const all = join(work, "all");
   // The archive is read whole (a zip's directory is at its end, and a tar.gz is inflated in one call), on the I/O pool.
   const bytes = new Uint8Array(await readFile(archive));
-  if (d.unpack === "zip") await unpackZip(bytes, all);
-  else await unpackTarGzYielding(bytes, all);
+  if (d.unpack === "zip") await unpackZip(bytes, all, signal);
+  else await unpackTarGzYielding(bytes, all, signal);
+  stopIfAborted(signal);
   await mkdir(all, { recursive: true });
   let from = all;
   if (d.root !== undefined) {

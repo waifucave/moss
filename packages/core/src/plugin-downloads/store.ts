@@ -161,7 +161,15 @@ export class PluginDownloads {
   async forget(pluginId: string): Promise<void> {
     // Only a top-level plugin names downloads; a child's id would name its parent's folder of one download.
     if (pluginId.includes("/")) return;
-    for (const [key, f] of this.#flights) if (key.startsWith(`${pluginId}\u0000`)) f.abort.abort(new Error("its plugin was removed"));
+    // Its fetches are stopped, and their placements (an unpack between two entries, its staging being removed) are waited
+    // for, so nothing of theirs is written after the folder goes.
+    const placing: Promise<unknown>[] = [];
+    for (const [key, f] of this.#flights) {
+      if (!key.startsWith(`${pluginId}\u0000`)) continue;
+      f.abort.abort(new Error("its plugin was removed"));
+      placing.push(f.promise.catch(() => undefined));
+    }
+    await Promise.all(placing);
     for (const key of [...this.#failed.keys()]) if (key.startsWith(`${pluginId}\u0000`)) this.#failed.delete(key);
     for (const key of [...this.#known]) if (key.startsWith(`${pluginId}\u0000`)) this.#known.delete(key);
     try {
@@ -187,7 +195,7 @@ export class PluginDownloads {
       if (sha256 !== d.sha256) throw new Error(`its SHA-256 is ${sha256}, not the ${d.sha256} its manifest pins, so nothing was unpacked`);
       if (signal.aborted) throw new Error("it was cancelled");
       mkdirSync(stage, { mode: 0o700 });
-      const files = await unpackDownload(tmp, d, join(stage, DOWNLOAD_FILES), stage);
+      const files = await unpackDownload(tmp, d, join(stage, DOWNLOAD_FILES), stage, signal);
       const stamp: DownloadStamp = { v: 1, name, url: d.url, sha256: d.sha256, size: d.size, unpack: d.unpack, ...(d.root !== undefined ? { root: d.root } : {}), files };
       writeFileSync(join(stage, DOWNLOAD_STAMP), `${JSON.stringify(stamp, null, 2)}\n`, { mode: 0o600 });
       if (signal.aborted) throw new Error("it was cancelled");

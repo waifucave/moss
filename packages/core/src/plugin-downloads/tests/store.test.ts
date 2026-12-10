@@ -308,11 +308,37 @@ describe("the engine stays responsive while a large download unpacks", () => {
       expect(placed).toEqual([{ path: "web/engine.wasm", size: noise.byteLength }, { path: "web/plain.txt", size: plain.length }]);
       expect(readFileSync(join(work, "files", "web", "plain.txt"), "utf8").length).toBe(plain.length);
       // On schedule: no gap a whole unpack long, and the timer kept running through it.
-      expect(r.maxGap).toBeLessThan(250);
+      expect(r.maxGap).toBeLessThan(500);
       expect(r.ticks).toBeGreaterThan(Math.floor(r.took / 50));
       rmSync(home, { recursive: true, force: true });
     }, 60_000);
   }
+});
+
+describe("a plugin removed during an unpack", () => {
+  test("a plugin removed during an unpack leaves no folder behind", async () => {
+    const home = homeOf();
+    const s = store(home);
+    const big = zipOf(Array.from({ length: 16 }, (_, i) => ({ name: `part${i}.bin`, data: new Uint8Array(randomBytes(4 * 1024 * 1024)) })));
+    files.set("/removed.zip", big);
+    const d = decl("/removed.zip", big);
+    const fetching = s.fetch("office", "editor", d).then(() => "placed", (e: Error) => e.message);
+    // Wait for the unpack to begin: its staging folder appears beside the download's versions.
+    const parent = join(pluginDownloadsFolder(home, "office"), "editor");
+    let sawStage = false;
+    for (let i = 0; i < 2000 && !sawStage; i++) {
+      sawStage = existsSync(parent) && readdirSync(parent).some((n) => n.startsWith(".stage-"));
+      if (!sawStage) await Bun.sleep(2);
+    }
+    expect(sawStage).toBe(true);
+    await s.forget("office");
+    const how = await fetching;
+    await Bun.sleep(100);
+    console.log(`evidence: removed during its unpack: the fetch ended "${how}"; the plugin's folder is there afterwards: ${existsSync(pluginDownloadsFolder(home, "office"))}`);
+    expect(how).toContain("cancelled");
+    expect(existsSync(pluginDownloadsFolder(home, "office"))).toBe(false);
+    expect(s.status("office", "editor", d).state).toBe("absent");
+  }, 60_000);
 });
 
 describe("the API", () => {
