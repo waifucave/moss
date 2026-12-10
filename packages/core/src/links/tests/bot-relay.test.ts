@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { SystemClock } from "../../clock/system-clock";
 import { isContractError } from "../../contracts/common";
 import type { DeliveredInput } from "../../contracts/session-host";
-import { botDeliveryCheck, linkBotRelay, mountSessionDelivery } from "../bot-relay";
+import { linkBotRelay, mountSessionDelivery, sessionDeliveryCheck } from "../bot-relay";
 import { mountUserMessageRelay } from "../relay";
 import { makeLinkCluster } from "../testing";
 
@@ -58,53 +58,72 @@ describe("the bot relay over the link", () => {
     expect(isContractError(await relay.deliver("Nowhere", "b_alpha", { from: "routine", routine: "r", name: "n", sideThread: "s", text: "t" }).catch((e: unknown) => e), "bot_asleep")).toBe(true);
   });
 
-  test("#313's review: a delivery must be the protocol's own, name its own computer, and go to a bot's session from the bot's runner", async () => {
+  test("#313's review and L10: a delivery must be the protocol's own, name its own computer, go to a session run here, and come from the computer running its sender", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
     const laptop = c.devices.get("Laptop")!;
-    // Studio's host: Alpha's conversation and a side thread of hers, a coding session and an agent's; Beta runs on Laptop.
-    const views: Record<string, { kind: "bot" | "side-thread" | "agent" | "coding"; bot?: string }> = {
-      b_alpha: { kind: "bot", bot: "alpha" }, t_alpha1: { kind: "side-thread", bot: "alpha" },
-      c_project: { kind: "coding" }, a_helper: { kind: "agent", bot: "alpha" }, b_gone: { kind: "bot", bot: "gone" },
-    };
+    // Studio's own views: Alpha's conversation and a side thread of hers, a coding session the person started here and an
+    // agent of Alpha's here; copies of Laptop's sessions (a side thread of each bot, a coding session); Beta runs on Laptop.
+    type V = { id: string; kind: "bot" | "side-thread" | "agent" | "coding"; computer: string; bot?: string };
+    const v = (id: string, kind: V["kind"], computer: string, bot?: string): V => ({ id, kind, computer, ...(bot === undefined ? {} : { bot }) });
+    const views: Record<string, V> = Object.fromEntries([
+      v("b_alpha", "bot", "Studio", "alpha"), v("t_alpha1", "side-thread", "Studio", "alpha"), v("c_project", "coding", "Studio"),
+      v("a_helper", "agent", "Studio", "alpha"), v("b_gone", "bot", "Studio", "gone"), v("b_beta", "bot", "Laptop", "beta"),
+      v("t_alpha2", "side-thread", "Laptop", "alpha"), v("t_beta1", "side-thread", "Laptop", "beta"), v("t_beta3", "side-thread", "Studio", "beta"),
+      v("c_laptop", "coding", "Laptop"), v("c_studio2", "coding", "Studio"), v("c_elsewhere", "coding", "Laptop"),
+    ].map((x) => [x.id, x]));
     const runs: Record<string, string> = { alpha: "Studio", beta: "Laptop" };
     // Synced routines: Alpha's r_alpha runs on Laptop, r_studio on Studio; r_beta is Beta's.
     const routines: Record<string, { bot: string; computer: string }> = { r_alpha: { bot: "alpha", computer: "Laptop" }, r_studio: { bot: "alpha", computer: "Studio" }, r_beta: { bot: "beta", computer: "Laptop" } };
-    const check = botDeliveryCheck({ host: { get: (id) => views[id] }, bots: { has: (b) => b in runs, computerFor: (b) => runs[b] }, routines: { get: (id) => routines[id] } });
+    const wrote: Record<string, string[]> = {};
+    const check = sessionDeliveryCheck({
+      host: { get: (id) => views[id] }, bots: { has: (b) => b in runs, computerFor: (b) => runs[b] }, routines: { get: (id) => routines[id] },
+      computer: () => "Studio", wroteFrom: (id) => wrote[id] ?? [],
+    });
     const delivered: string[] = [];
     stops.push(mountSessionDelivery(studio.transport, studio.registry, async (session) => (delivered.push(session), { disposition: "folded", seq: 1 }), { check }));
     const relay = linkBotRelay({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" });
+    const send = (target: string, input: DeliveredInput) => relay.deliver("Studio", target, input).catch((e: unknown) => e);
     const fromBeta = { from: "bot" as const, bot: "beta", session: "b_beta", text: "hi" };
-    // Accepted: Alpha's conversation from the computer running Beta; her side thread from her own other side thread
-    // (on Laptop); her routine that runs on Laptop, into her conversation.
-    expect(await relay.deliver("Studio", "b_alpha", fromBeta)).toEqual({ disposition: "folded", seq: 1 });
-    expect(await relay.deliver("Studio", "t_alpha1", { from: "bot", bot: "alpha", session: "t_alpha2", text: "from my other thread" })).toEqual({ disposition: "folded", seq: 1 });
+    const fromSession = (session: string) => ({ from: "session" as const, session, text: "hi" });
     const routine = (id: string) => ({ from: "routine" as const, routine: id, name: "Tick", sideThread: "t_laptop1", text: "done" });
-    expect(await relay.deliver("Studio", "b_alpha", routine("r_alpha"))).toEqual({ disposition: "folded", seq: 1 });
+    const taken = { disposition: "folded", seq: 1 };
+    // Accepted: Alpha's conversation from the computer running Beta; her side thread from her own other side thread
+    // (on Laptop); her routine that runs on Laptop, into her conversation; a side thread of Beta's that runs on Laptop;
+    // the person's coding session here from Beta and from a coding session on Laptop.
+    expect(await send("b_alpha", fromBeta)).toEqual(taken);
+    expect(await send("t_alpha1", { from: "bot", bot: "alpha", session: "t_alpha2", text: "from my other thread" })).toEqual(taken);
+    expect(await send("b_alpha", routine("r_alpha"))).toEqual(taken);
+    expect(await send("b_alpha", { ...fromBeta, session: "t_beta1" })).toEqual(taken);
+    expect(await send("c_project", fromBeta)).toEqual(taken);
+    expect(await send("c_project", fromSession("c_laptop"))).toEqual(taken);
     // Refused into a side thread: another bot's message, a routine's, an agent's, an agent's report.
     for (const input of [
       fromBeta, routine("r_alpha"), { from: "agent" as const, agent: "a_1", text: "hi" },
       { from: "task-notification" as const, agent: "a_1", backend: "codex", stopReason: "end_turn" as const, text: "done", transcript: "x" },
     ]) {
-      expect(isContractError(await relay.deliver("Studio", "t_alpha1", input).catch((e: unknown) => e), "refused")).toBe(true);
+      expect(isContractError(await send("t_alpha1", input), "refused")).toBe(true);
     }
     // Refused: a routine that isn't one of Alpha's synced ones, Beta's, or one that runs on another computer.
-    for (const id of ["r_unknown", "r_beta", "r_studio"]) {
-      expect(isContractError(await relay.deliver("Studio", "b_alpha", routine(id)).catch((e: unknown) => e), "refused")).toBe(true);
-    }
-    // Refused: a coding session, an agent's, an uninstalled bot's, a session that isn't here.
-    for (const target of ["c_project", "a_helper", "b_gone", "b_nobody"]) {
-      expect(isContractError(await relay.deliver("Studio", target, fromBeta).catch((e: unknown) => e), "refused")).toBe(true);
-    }
+    for (const id of ["r_unknown", "r_beta", "r_studio"]) expect(isContractError(await send("b_alpha", routine(id)), "refused")).toBe(true);
+    // Refused: an agent of Alpha's (Beta may not reach it), an uninstalled bot's, a session that isn't here, a copy of a
+    // session Laptop runs.
+    for (const target of ["a_helper", "b_gone", "b_nobody", "c_elsewhere"]) expect(isContractError(await send(target, fromBeta), "refused")).toBe(true);
     // Refused: a forged sender — Alpha's main conversation from Laptop (she runs on Studio), another bot's main
-    // conversation named as the sender's, a bot nobody knows.
-    for (const forged of [{ bot: "alpha", session: "b_alpha" }, { bot: "alpha", session: "b_beta" }, { bot: "nobody", session: "b_nobody" }]) {
-      expect(isContractError(await relay.deliver("Studio", "b_alpha", { ...fromBeta, ...forged }).catch((e: unknown) => e), "refused")).toBe(true);
+    // conversation named as the sender's, a bot nobody knows, a side thread whose copy here runs on Studio.
+    for (const forged of [{ bot: "alpha", session: "b_alpha" }, { bot: "alpha", session: "b_beta" }, { bot: "nobody", session: "b_nobody" }, { bot: "beta", session: "t_beta3" }]) {
+      expect(isContractError(await send("b_alpha", { ...fromBeta, ...forged }), "refused")).toBe(true);
     }
-    // Taken: a side thread of Beta's, which may run on any computer.
-    expect(await relay.deliver("Studio", "b_alpha", { ...fromBeta, session: "t_beta1" })).toEqual({ disposition: "folded", seq: 1 });
-    expect(delivered).toEqual(["b_alpha", "t_alpha1", "b_alpha", "b_alpha"]);
+    // A session reaches Alpha only once Alpha messaged it first (this computer's own record); a session whose copy says it
+    // runs here is refused; one whose copy hasn't arrived yet is asked to try again (`busy`).
+    expect(isContractError(await send("b_alpha", fromSession("c_laptop")), "refused")).toBe(true);
+    wrote["c_laptop"] = ["alpha"];
+    expect(await send("b_alpha", fromSession("c_laptop"))).toEqual(taken);
+    expect(isContractError(await send("c_project", fromSession("c_studio2")), "refused")).toBe(true);
+    expect(isContractError(await send("c_project", fromSession("c_notyet")), "busy")).toBe(true);
+    expect(isContractError(await send("b_alpha", { ...fromBeta, session: "t_beta9" }), "busy")).toBe(true);
+    expect(delivered).toEqual(["b_alpha", "t_alpha1", "b_alpha", "b_alpha", "c_project", "c_project", "b_alpha"]);
     // Refused: a request naming another computer than the link's peer, and malformed inputs.
     const link = await laptop.transport.connect(studio.id);
     const ask = (params: unknown) => link.request("link.session.deliver", params).catch((e: unknown) => e);
@@ -120,6 +139,6 @@ describe("the bot relay over the link", () => {
       expect(isContractError(await ask({ id: "b_alpha", computer: "Laptop", input }), "invalid")).toBe(true);
     }
     expect(isContractError(await ask({ id: "b_alpha", input: fromBeta }), "invalid")).toBe(true);
-    expect(delivered).toEqual(["b_alpha", "t_alpha1", "b_alpha", "b_alpha"]);
+    expect(delivered).toHaveLength(7);
   });
 });

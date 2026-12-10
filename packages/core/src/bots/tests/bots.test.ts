@@ -536,6 +536,27 @@ describe("a bot's state and its sessions", () => {
     await again.shutdown();
   });
 
+  test("another computer's running side thread, copied here, is left running when the bot loads again here", async () => {
+    const clock = new FakeClock();
+    const studio = await boot({ home: tempDir(), clock, plugins: await alphaInputs() });
+    void studio.bots.runSideThread("alpha", { routine: "r_digest", name: "Digest", text: "Summarise the feeds." });
+    await flush();
+    const run = studio.drivers.made.at(-1)!.ctx.sessionId;
+    expect(studio.host.get(run)?.status).toBe("prompting");
+    // Laptop holds a copy of Studio's run (the sessions' sync), with no driver: it runs on Studio.
+    const home = tempDir();
+    const laptop = await boot({ home, clock, computer: "Laptop", plugins: await alphaInputs() });
+    laptop.host.ingest(studio.host.get(run)!, studio.host.history(run), { from: "studio-device", late: false });
+    await laptop.shutdown();
+
+    const again = await boot({ home, clock, computer: "Laptop", plugins: await alphaInputs() });
+    expect(again.host.get(run)).toMatchObject({ status: "prompting", computer: "Studio" });
+    expect(projectRecords(again.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result")).toEqual([]);
+    expect(again.warnings).toEqual([]);
+    await again.shutdown();
+    await studio.shutdown();
+  });
+
   test("a failed run says so in the conversation", async () => {
     const b = await boot({ home: tempDir(), plugins: await alphaInputs() });
     const run = b.bots.runSideThread("alpha", { routine: "r_x", name: "Deploy check", text: "Check the deploy." });
