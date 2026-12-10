@@ -20,7 +20,7 @@ public actor PhoneBrowserServer {
 
     /// `send` writes one message (a JSON object) to the computer; `computer` is the name the tabs carry (the phone's own).
     public init(backend: PhoneBrowserBackend, computer: String = "phone", send: @escaping @Sendable (String) throws -> Void) {
-        self.backend = backend; self.computer = computer; self.send = send
+        self.backend = backend; self.computer = Self.computerName(computer); self.send = send
     }
 
     /// Forwards the tabs' changes and holds to the computer, until `stop`.
@@ -62,6 +62,17 @@ public actor PhoneBrowserServer {
         } catch {
             reply(["id": id, "ok": false, "error": ["code": "app_failed", "message": "\(error.localizedDescription)"]])
         }
+    }
+
+    /// A computer's name as the engine takes it: letters, digits and single hyphens, at most 63.
+    static func computerName(_ raw: String) -> String {
+        var out = ""
+        for ch in raw.unicodeScalars {
+            if ch.isASCII, CharacterSet.alphanumerics.contains(ch) { out.unicodeScalars.append(ch) }
+            else if !out.hasSuffix("-") { out += "-" }
+        }
+        let trimmed = String(out.drop(while: { $0 == "-" }).prefix(63)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        return trimmed.isEmpty ? "phone" : trimmed
     }
 
     /// The engine knows a fixed set of error codes.
@@ -145,7 +156,7 @@ public actor PhoneBrowserServer {
     }
 
     private func reply(_ object: [String: Any]) {
-        guard let data = try? JSONSerialization.data(withJSONObject: object), let text = String(data: data, encoding: .utf8) else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]), let text = String(data: data, encoding: .utf8) else { return }
         for piece in Self.pieces(of: text) { try? send(piece) }
     }
 
@@ -161,7 +172,7 @@ public actor PhoneBrowserServer {
             from = to
         }
         return chunks.enumerated().map { i, data in
-            String(decoding: (try? JSONSerialization.data(withJSONObject: ["part": i, "of": chunks.count, "data": data])) ?? Data(), as: UTF8.self)
+            String(decoding: (try? JSONSerialization.data(withJSONObject: ["part": i, "of": chunks.count, "data": data], options: [.withoutEscapingSlashes])) ?? Data(), as: UTF8.self)
         }
     }
 }

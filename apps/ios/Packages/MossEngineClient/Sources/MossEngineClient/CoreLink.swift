@@ -160,6 +160,10 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func runCommand(name: String) async throws
     /// `browser.watchable`: the tabs on the computer this phone may watch.
     func watchable() async throws -> [ViewableTab]
+    /// The next request the computer made of the phone's own browser (JSON, on its `browser.phone` stream); nil once closed.
+    func nextPhoneRequest() async -> String?
+    /// Sends the computer one JSON message on that stream (an answer or a tab event); throws while it has none open.
+    func sendPhoneMessage(_ json: String) throws
     /// `browser.stream`: starts watching a tab, H.264 or pictures; the core's `TabWatch`, in the screens' terms.
     func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching
 

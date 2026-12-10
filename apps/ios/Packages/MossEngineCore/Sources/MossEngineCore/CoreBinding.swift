@@ -317,6 +317,8 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func runCommand(name: String) async throws { try await mapped { try await c.runCommand(name: name) } }
+    func nextPhoneRequest() async -> String? { await c.nextPhoneRequest() }
+    func sendPhoneMessage(_ json: String) throws { do { try c.sendPhoneMessage(json: json) } catch { throw linkError(error) } }
     func watchable() async throws -> [MossPhoneKit.ViewableTab] { try await mapped { try await c.watchable().map(Records.tab) } }
     func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
         try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
@@ -401,7 +403,7 @@ public enum MossEngine {
     public static let service = "com.waifucave.moss.phone"
 
     /// `relays: false` dials only the addresses the pairing gave (tests on one machine).
-    public static func client(app: MossPhoneKit.PhoneApp, service: String = MossEngine.service, deviceName: String? = nil, relays: Bool = true) -> CoreEngineClient {
+    public static func client(app: MossPhoneKit.PhoneApp, service: String = MossEngine.service, deviceName: String? = nil, relays: Bool = true, phoneBrowser: PhoneBrowserBackend? = nil) -> CoreEngineClient {
         let items = KeychainItems(service: service)
         let name = deviceName ?? "iPhone"
         let factory = CoreFactory(
@@ -415,6 +417,6 @@ public enum MossEngine {
             visible: { visibleText(text: $0, name: false) },
             visibleName: { visibleText(text: $0, name: true) }
         )
-        return CoreEngineClient(factory: factory, app: app)
+        return CoreEngineClient(factory: factory, app: app, phoneBrowser: phoneBrowser, phoneName: name)
     }
 }

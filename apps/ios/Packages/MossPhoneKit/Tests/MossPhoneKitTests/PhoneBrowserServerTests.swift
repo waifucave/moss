@@ -110,6 +110,13 @@ final class PhoneBrowserServerTests: XCTestCase {
         XCTAssertEqual(PhoneBrowserServer.pieces(of: "{}"), ["{}"])
     }
 
+    func testTheTabsComputerNameIsOneTheEngineTakes() {
+        XCTAssertEqual(PhoneBrowserServer.computerName("iPhone test"), "iPhone-test")
+        XCTAssertEqual(PhoneBrowserServer.computerName("Sam's iPhone"), "Sam-s-iPhone")
+        XCTAssertEqual(PhoneBrowserServer.computerName("  "), "phone")
+        XCTAssertEqual(PhoneBrowserServer.computerName(String(repeating: "a", count: 90)).count, 63)
+    }
+
     func testTheErrorCodesAreTheEnginesKnownOnes() {
         for (mine, wire) in [("held", "held"), ("no_tab", "no_tab"), ("bad_url", "url_refused"), ("secure", "method_refused"), ("gone", "app_failed"), ("timeout", "app_failed")] {
             XCTAssertEqual(PhoneBrowserServer.wireCode(mine), wire, mine)
