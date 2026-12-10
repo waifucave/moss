@@ -1,0 +1,49 @@
+{
+  "manifest": 1,
+  "name": "OpenSky computer use",
+  "description": "Lets your bots and agents use the apps on this Mac through OpenSky: they read an app's window and its accessibility text, and they click, type and scroll in it. It controls the screen. A helper app of its own, OpenSky Helper, holds macOS's Accessibility and Screen Recording permissions and does the work.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "platforms": [
+    "darwin-arm64"
+  ],
+  "availability": {
+    "status": "not-yet",
+    "reason": "opensky-not-ready",
+    "note": {
+      "en": "Waits for OpenSky's source to be published and for its live check on a Mac to pass."
+    }
+  },
+  "helper": {
+    "bin": {
+      "darwin-arm64": "helper/OpenSky Helper.app"
+    },
+    "permissions": [
+      "accessibility",
+      "screen-recording"
+    ]
+  },
+  "contributes": {
+    "mcpServers": {
+      "opensky": {
+        "type": "stdio",
+        "command": "bun",
+        "args": [
+          "${plugin}/runtime/src/cli.mjs",
+          "repl",
+          "--host",
+          "moss"
+        ],
+        "env": {
+          "OPENSKY_HOST": "moss",
+          "OPENSKY_BACKEND": "macos",
+          "OPENSKY_HELPER_SOCKET": "${helperSocket}"
+        },
+        "tools": {
+          "*": "preload"
+        }
+      }
+    }
+  }
+}

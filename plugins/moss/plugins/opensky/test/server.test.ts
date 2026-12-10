@@ -1,0 +1,141 @@
+// The stdio server as the engine starts it: the manifest's command, args and env with `${plugin}`, `${data}` and
+// `${helperSocket}` filled (the SDK's `interpolate`, as the engine's `resolvedPluginStdioMcpServer` does), in its data
+// folder, with a fake helper listening on the socket that answers OpenSky's line protocol (one JSON request per line,
+// `{ id, cmd, ... }`, answered `{ id, ok, result }`). It needs the runtime (scripts/fetch-runtime.ts --from <checkout>):
+// without it every row prints "SKIPPED: runtime not fetched". CI has no runtime until OpenSky is public.
+import { afterAll, describe, expect, test } from "bun:test";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, type Server } from "node:net";
+import { join } from "node:path";
+
+import { interpolate } from "../../../../../packages/plugin-sdk/src/index";
+import { RUNTIME_DIR } from "../scripts/fetch-runtime";
+
+const root = join(import.meta.dir, "..");
+const manifest = JSON.parse(readFileSync(join(root, "moss.json"), "utf8"));
+const entry = manifest.contributes.mcpServers.opensky as { command: string; args: string[]; env: Record<string, string> };
+const present = existsSync(join(RUNTIME_DIR, "src", "cli.mjs"));
+if (!present) console.log("SKIPPED: runtime not fetched (run scripts/fetch-runtime.ts --from <an OpenSky checkout>); CI has none until OpenSky is public");
+const row = present ? test : test.skip;
+
+// A short folder: a Unix socket's path is at most 104 bytes on macOS.
+const temp = present ? mkdtempSync(join(process.platform === "darwin" ? "/tmp" : (process.env.TMPDIR ?? "/tmp"), "osky-")) : "";
+const children: ChildProcessWithoutNullStreams[] = [];
+const servers: Server[] = [];
+afterAll(() => {
+  for (const c of children) c.kill("SIGKILL");
+  for (const s of servers) s.close();
+  if (temp !== "") rmSync(temp, { recursive: true, force: true });
+});
+
+/** A helper that answers every request; `list_apps` with one app. It records the commands it was sent. */
+function fakeHelper(socket: string): Promise<string[]> {
+  const seen: string[] = [];
+  const server = createServer((conn) => {
+    let buf = "";
+    conn.setEncoding("utf8");
+    conn.on("data", (chunk) => {
+      buf += chunk;
+      let i: number;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i);
+        buf = buf.slice(i + 1);
+        if (line.trim() === "") continue;
+        const req = JSON.parse(line) as { id: number; cmd: string };
+        seen.push(req.cmd);
+        const result = req.cmd === "list_apps"
+          ? { apps: [{ id: "com.apple.TextEdit", displayName: "TextEdit", path: "/System/Applications/TextEdit.app", isRunning: true, useCount: 3 }] }
+          : {};
+        conn.write(`${JSON.stringify({ id: req.id, ok: true, result })}\n`);
+      }
+    });
+  });
+  servers.push(server);
+  return new Promise((resolve) => server.listen(socket, () => resolve(seen)));
+}
+
+/** The server started as the engine starts it, and a request/answer over its stdio (newline-delimited JSON-RPC). */
+function startServer(socket: string, dataDir: string) {
+  const fill = { plugin: root, data: dataDir, helper: { socket, data: join(temp, "helper-data") }, setting: () => undefined, secret: () => undefined };
+  const args = entry.args.map((a) => interpolate(a, fill));
+  const env = Object.fromEntries(Object.entries(entry.env).map(([k, v]) => [k, interpolate(v, fill)]));
+  // `bun`: the engine runs it on its plugin Bun; here, the Bun running this test.
+  const child = spawn(entry.command === "bun" ? process.execPath : entry.command, args, {
+    cwd: dataDir,
+    env: { PATH: process.env.PATH ?? "", HOME: temp, TMPDIR: join(temp, "tmp"), ...env },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  children.push(child);
+  let out = "";
+  let err = "";
+  const waiting = new Map<number, (m: Record<string, unknown>) => void>();
+  child.stdout.setEncoding("utf8");
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (d) => (err += d));
+  child.stdout.on("data", (d) => {
+    out += d;
+    let i: number;
+    while ((i = out.indexOf("\n")) >= 0) {
+      const line = out.slice(0, i);
+      out = out.slice(i + 1);
+      if (line.trim() === "") continue;
+      const m = JSON.parse(line) as { id?: number };
+      if (typeof m.id === "number") waiting.get(m.id)?.(m);
+    }
+  });
+  let next = 1;
+  const call = (method: string, params: Record<string, unknown> = {}, timeoutMs = 20_000) => new Promise<Record<string, unknown>>((resolve, reject) => {
+    const id = next++;
+    const timer = setTimeout(() => reject(new Error(`no answer to ${method} in ${timeoutMs} ms; stderr: ${err}`)), timeoutMs);
+    waiting.set(id, (m) => {
+      clearTimeout(timer);
+      resolve(m);
+    });
+    child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
+  });
+  return { child, call, stderr: () => err };
+}
+
+describe("the OpenSky stdio server, started as the engine starts it", () => {
+  row("answers initialize as opensky and lists exactly js and js_reset", async () => {
+    const socket = join(temp, "h.sock");
+    const dataDir = join(temp, "data");
+    mkdirSync(dataDir, { recursive: true });
+    mkdirSync(join(temp, "tmp"), { recursive: true });
+    const seen = await fakeHelper(socket);
+    const s = startServer(socket, dataDir);
+
+    const init = await s.call("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "moss-test", version: "0" } }) as { result: { serverInfo: { name: string; version: string }; instructions?: string } };
+    expect(init.result.serverInfo.name).toBe("opensky");
+    console.log(`[opensky evidence] initialize: ${JSON.stringify(init.result.serverInfo)}`);
+
+    const list = await s.call("tools/list") as { result: { tools: { name: string; annotations?: Record<string, unknown> }[] } };
+    const names = list.result.tools.map((t) => t.name);
+    expect(names).toEqual(["js", "js_reset"]);
+    console.log(`[opensky evidence] tools/list: ${JSON.stringify(names)} (the model sees ${names.map((n) => `mcp__opensky__${n}`).join(", ")})`);
+
+    // A js call reaches the helper over the socket the manifest names, and only there.
+    const js = await s.call("tools/call", { name: "js", arguments: { code: "nodeRepl.write(JSON.stringify((await cua.listApps()).map((a) => a.displayName)))" } }, 30_000) as { result: { content: { type: string; text?: string }[]; isError?: boolean } };
+    const text = js.result.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
+    expect(js.result.isError === true ? text : "").toBe("");
+    expect(text).toContain("[\"TextEdit\"]");
+    expect(seen).toContain("list_apps");
+    console.log(`[opensky evidence] js listApps over the fake helper socket: helper saw ${JSON.stringify([...new Set(seen)])}`);
+  }, 60_000);
+
+  row("without the helper's socket it refuses to start (exit 2)", async () => {
+    const env = { ...entry.env };
+    delete (env as Record<string, string>).OPENSKY_HELPER_SOCKET;
+    const child = spawn(process.execPath, entry.args.map((a) => interpolate(a, { plugin: root, data: temp, setting: () => undefined, secret: () => undefined })), {
+      cwd: temp, env: { PATH: process.env.PATH ?? "", HOME: temp, ...env }, stdio: ["pipe", "pipe", "pipe"],
+    });
+    children.push(child);
+    let err = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (d) => (err += d));
+    const code = await new Promise<number | null>((resolve) => child.on("exit", (c) => resolve(c)));
+    expect(code).toBe(2);
+    expect(err).toContain("OPENSKY_HELPER_SOCKET");
+  }, 30_000);
+});

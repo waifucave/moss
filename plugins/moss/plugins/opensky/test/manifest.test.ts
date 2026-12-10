@@ -1,0 +1,84 @@
+// moss.json (spec §5.9): a child of MOSS's own tree, not available yet, that brings OpenSky Helper.app as its helper
+// (§5.2) and one stdio MCP server, OpenSky in MOSS mode, which reaches the helper only at `${helperSocket}`.
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describeOk, validateManifest } from "../../../../../packages/plugin-sdk/src/index";
+import { PIN_FILE, readPin, RUNTIME_PATHS } from "../scripts/fetch-runtime";
+import { buildArgs, HELPER_DIR, parse } from "../scripts/build-helper";
+
+const root = join(import.meta.dir, "..");
+const text = readFileSync(join(root, "moss.json"), "utf8");
+const manifest = JSON.parse(text);
+const report = validateManifest(text, { parent: { id: "moss", namespace: "moss" }, folderName: "opensky", bundled: true });
+
+describe("moss.json", () => {
+  test("validates as a child of MOSS's own tree, with no error and no warning", () => {
+    expect(report.ok).toBe(true);
+    expect(report.issues.map((i) => `${i.severity} ${i.code} ${i.path}: ${i.message}`)).toEqual([]);
+    expect(manifest.id).toBeUndefined();
+    expect(report.class).toBe("code");
+  });
+
+  test("not available yet, with its reason and a note in plain words", () => {
+    expect(manifest.availability.status).toBe("not-yet");
+    expect(manifest.availability.reason).toBe("opensky-not-ready");
+    expect(manifest.availability.note.en.length).toBeGreaterThan(0);
+  });
+
+  test("its helper is OpenSky Helper.app in its own folder, asking for Accessibility and Screen Recording", () => {
+    expect(manifest.helper).toEqual({ bin: { "darwin-arm64": "helper/OpenSky Helper.app" }, permissions: ["accessibility", "screen-recording"] });
+    expect([report.helperApp, report.helperPermissions]).toEqual(["OpenSky Helper.app", ["accessibility", "screen-recording"]]);
+    // Where scripts/build-helper.ts puts the app.
+    expect(join(HELPER_DIR, "OpenSky Helper.app")).toBe(join(root, manifest.helper.bin["darwin-arm64"]));
+  });
+
+  test("the OK card names the helper app and both permissions, as warnings", () => {
+    const ok = describeOk(report, { os: "macos" });
+    expect(ok).toContain("Careful: it starts its own app, OpenSky Helper.app, outside MOSS's sandbox, with your own access (your files, your network and your sign-ins), and its programs talk to it.");
+    expect(ok).toContain("Careful: OpenSky Helper.app asks macOS for Accessibility and Screen Recording; what you allow it there, you allow this plugin.");
+    console.log(`[opensky evidence] OK card: ${JSON.stringify(ok)}`);
+  });
+
+  test("one stdio server, OpenSky's CLI in MOSS mode from the vendored runtime, given the helper's socket", () => {
+    expect(Object.keys(manifest.contributes.mcpServers)).toEqual(["opensky"]);
+    const s = manifest.contributes.mcpServers.opensky;
+    expect([s.type, s.command, s.args]).toEqual(["stdio", "bun", ["${plugin}/runtime/src/cli.mjs", "repl", "--host", "moss"]]);
+    expect(s.env).toEqual({ OPENSKY_HOST: "moss", OPENSKY_BACKEND: "macos", OPENSKY_HELPER_SOCKET: "${helperSocket}" });
+    // The CLI it runs is one of the runtime's files.
+    expect(RUNTIME_PATHS).toContain("src");
+  });
+
+  test("no tool skips its card: none is read-only or contained", () => {
+    const s = manifest.contributes.mcpServers.opensky;
+    expect([s.readOnly, s.contained, s.webSearch, s.webFetch, s.browserTools]).toEqual([undefined, undefined, undefined, undefined, undefined]);
+    expect([report.readOnlyTools, report.containedTools]).toEqual([[], []]);
+  });
+
+  test("macOS only", () => {
+    expect(manifest.platforms).toEqual(["darwin-arm64"]);
+  });
+});
+
+describe("the runtime pin and the scripts", () => {
+  test("the pin names the repository, a full commit, and the archive hash or its placeholder", () => {
+    const pin = readPin(PIN_FILE);
+    expect(pin.repo).toBe("waifucave/opensky");
+    expect(pin.commit).toMatch(/^[0-9a-f]{40}$/);
+    expect(/^[0-9a-f]{64}$/.test(pin.archiveSha256) || pin.archiveSha256 === "TODO-at-publication").toBe(true);
+  });
+
+  test("runtime/ and helper/ are never committed", () => {
+    const ignore = readFileSync(join(root, ".gitignore"), "utf8").split("\n");
+    expect(ignore).toContain("/runtime/");
+    expect(ignore).toContain("/helper/");
+  });
+
+  test("build-helper builds into helper/, ad hoc unless a signing identity is given", () => {
+    expect(buildArgs(parse([]))).toEqual(["--out", HELPER_DIR]);
+    expect(buildArgs(parse(["--sign", "Developer ID Application: X", "--keychain", "/k/release.keychain-db"]))).toEqual(["--out", HELPER_DIR, "--sign", "Developer ID Application: X", "--keychain", "/k/release.keychain-db"]);
+    expect(() => parse(["--keychain", "/k"])).toThrow("--sign");
+    expect(() => parse(["--sign"])).toThrow("needs a value");
+  });
+});
