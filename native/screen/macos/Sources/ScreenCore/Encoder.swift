@@ -33,6 +33,8 @@ public struct EncoderInfo {
 /// with SPS and PPS in band before each keyframe.
 public final class H264Encoder: @unchecked Sendable {
     public var onFrame: ((EncodedFrame) -> Void)?
+    /// A submitted picture that came out as no frame (the encoder failed on it): its index, so what was kept for it can go.
+    public var onDropped: ((Int64) -> Void)?
     public private(set) var propertyStatus: [String: OSStatus] = [:]
     public private(set) var hardware = "unknown"
     public private(set) var encoderID = "unknown"
@@ -133,13 +135,13 @@ public final class H264Encoder: @unchecked Sendable {
         let sub = submitted.removeValue(forKey: index) ?? done
         lock.unlock()
         guard status == noErr, let sb = sb, let fd = CMSampleBufferGetFormatDescription(sb),
-              let bb = CMSampleBufferGetDataBuffer(sb) else { return }
+              let bb = CMSampleBufferGetDataBuffer(sb) else { onDropped?(index); return }
         let atts = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[CFString: Any]]
         let notSync = (atts?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false
         let key = !notSync
 
         var avcc = [UInt8](repeating: 0, count: CMBlockBufferGetDataLength(bb))
-        if CMBlockBufferCopyDataBytes(bb, atOffset: 0, dataLength: avcc.count, destination: &avcc) != noErr { return }
+        if CMBlockBufferCopyDataBytes(bb, atOffset: 0, dataLength: avcc.count, destination: &avcc) != noErr { onDropped?(index); return }
         var nalLen: Int32 = 4
         var spsPtr: UnsafePointer<UInt8>?, spsSize = 0
         var ppsPtr: UnsafePointer<UInt8>?, ppsSize = 0
@@ -148,7 +150,7 @@ public final class H264Encoder: @unchecked Sendable {
                                                                parameterSetSizeOut: &spsSize, parameterSetCountOut: &count, nalUnitHeaderLengthOut: &nalLen)
         _ = CMVideoFormatDescriptionGetH264ParameterSetAtIndex(fd, parameterSetIndex: 1, parameterSetPointerOut: &ppsPtr,
                                                                parameterSetSizeOut: &ppsSize, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil)
-        guard let nals = AnnexB.fromAVCC(avcc, lengthSize: Int(nalLen)) else { return }
+        guard let nals = AnnexB.fromAVCC(avcc, lengthSize: Int(nalLen)) else { onDropped?(index); return }
         var sps: [UInt8]? = nil, pps: [UInt8]? = nil
         if let p = spsPtr { sps = Array(UnsafeBufferPointer(start: p, count: spsSize)) }
         if let p = ppsPtr { pps = Array(UnsafeBufferPointer(start: p, count: ppsSize)) }

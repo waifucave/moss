@@ -52,7 +52,19 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     }
     public var skippedEmpty: Int { lock.lock(); defer { lock.unlock() }; return _skipped }
 
+    /// Called, once per failure, when the system ends the stream on its own (a display unplugged, a sleep, an error in ScreenCaptureKit).
+    /// Not called for a `stop()`.
+    public var onFailure: ((Error) -> Void)?
+
     public override init() { super.init() }
+
+    /// What the delegate does with a stream that ended by itself.
+    public func failed(_ error: Error) {
+        lock.lock()
+        let f = onFailure
+        lock.unlock()
+        f?(error)
+    }
 
     /// Starts the stream; returns the picture size in pixels. `size` asks for a smaller picture than the display's own
     /// (ScreenCaptureKit scales it), both sides even.
@@ -122,5 +134,5 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         handler?(pb, arrived)
     }
 
-    public func stream(_ stream: SCStream, didStopWithError error: Error) {}
+    public func stream(_ stream: SCStream, didStopWithError error: Error) { failed(error) }
 }

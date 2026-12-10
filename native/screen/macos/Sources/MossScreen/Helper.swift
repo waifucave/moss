@@ -171,6 +171,19 @@ final class Helper: @unchecked Sendable {
         running = true
         lock.unlock()
         enc.onFrame = { [weak self] f in self?.encoded(f) }
+        enc.onDropped = { [weak self] index in
+            guard let self = self else { return }
+            self.lock.lock(); self.tsByIndex[index] = nil; self.lock.unlock()
+        }
+        // The system ends the capture by itself (a display unplugged, a sleep, an error): the stream stops with `ended` and
+        // `stopped`, so no viewer waits on frames that will never come. A stream already replaced is left alone.
+        cap.onFailure = { [weak self, weak cap] _ in
+            guard let self = self, let cap = cap else { return }
+            self.ctrl.async {
+                self.lock.lock(); let same = self.capture === cap; self.lock.unlock()
+                if same { self.stopStream(reason: "failed") }
+            }
+        }
         do {
             _ = try Blocking.run { try await cap.start(displayID: d.id, fps: fps, queueDepth: 4, size: (w, h)) { [weak self] pb, arrived in
                 self?.captured(pb, arrivedNs: arrived)

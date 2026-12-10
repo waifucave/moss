@@ -55,4 +55,15 @@ final class ScalingTests: XCTestCase {
         XCTAssertTrue(g.take(nowNs: 5))
         XCTAssertFalse(g.take(nowNs: 100))
     }
+
+    func testACaptureTheSystemEndsReportsItOnce() {
+        let cap = ScreenCapture()
+        var errors: [String] = []
+        cap.onFailure = { errors.append("\($0)") }
+        struct Gone: Error {}
+        cap.failed(Gone())
+        XCTAssertEqual(errors.count, 1)
+        let none = ScreenCapture()
+        none.failed(Gone()) // no hook: nothing happens
+    }
 }
