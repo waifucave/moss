@@ -376,7 +376,7 @@ export function Composer(props: ComposerProps) {
         <span key="level" className="cl-composer__pill cl-composer__pill--static" data-level={level.level} aria-label={S.level(level.computer, levelLabel, undefined)}>
           <IconShield />
           <span className="cl-composer__pill-label">{levelLabel}</span>
-          <span className="cl-composer__pill-detail">{level.computer}</span>
+          <span className="cl-composer__pill-detail" title={level.computer}>{level.computer}</span>
         </span>,
       )
     : level
@@ -397,7 +397,7 @@ export function Composer(props: ComposerProps) {
         >
           <IconShield />
           <span className="cl-composer__pill-label">{levelLabel}</span>
-          <span className="cl-composer__pill-detail">{level.computer}</span>
+          <span className="cl-composer__pill-detail" title={level.computer}>{level.computer}</span>
           {requestedLabel && <span className="cl-composer__pill-request">{S.levelAsked(requestedLabel)}</span>}
           <IconChevronDown />
         </button>,

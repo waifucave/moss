@@ -68,14 +68,23 @@ export function toolWords(name: string): string {
   return (plugin ? plugin.tool : name).replace(/[_-]+/g, " ");
 }
 
-function phraseFor(name: string): Phrase {
+/** A long absolute path inside a tool's name (an agent that names its call "Read /a/b/c/d.ts") as the last two parts:
+ *  `…/c/d.ts`, the way a result's path line reads. A name without such a path is returned as it is. */
+export function shortenPaths(text: string): string {
+  return text.replace(/(?:[A-Za-z]:)?[\\/](?:[^\s\\/]+[\\/])+[^\s\\/]+/g, (path) => {
+    const parts = path.split(/[\\/]/).filter(Boolean);
+    return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
+  });
+}
+
+function phraseFor(name: string, full = false): Phrase {
   const known = PHRASES[name];
   if (known) return known;
   // A core tool an agent session reaches through its bridge arrives as `mcp__<Tool>` (no server part): the core tool's phrase.
   const bridged = /^mcp__([A-Z][A-Za-z]*)$/.exec(name);
   if (bridged && PHRASES[bridged[1] ?? ""]) return PHRASES[bridged[1] ?? ""]!;
   const plugin = splitPluginTool(name);
-  const thing = plugin ? `${plugin.tool.replace(/_+/g, " ")} (${plugin.namespace})` : name;
+  const thing = plugin ? `${plugin.tool.replace(/_+/g, " ")} (${plugin.namespace})` : full ? name : shortenPaths(name);
   return p("used", "using", "use", thing, `${thing} # times`);
 }
 
@@ -90,8 +99,8 @@ export function formOf(status: ToolStatus): PhraseForm {
 }
 
 /** One stretch of same-named calls in one form, as a lowercase fragment. */
-export function toolFragment(name: string, count: number, form: PhraseForm = "done"): string {
-  const phrase = phraseFor(name);
+export function toolFragment(name: string, count: number, form: PhraseForm = "done", full = false): string {
+  const phrase = phraseFor(name, full);
   const object = count === 1 ? phrase.one : phrase.many.replace("#", String(count));
   if (form === "doing") return `${phrase.doing} ${object}`;
   if (form === "waiting") return `waiting to ${phrase.base} ${object}`;
@@ -116,10 +125,10 @@ export const SUMMARY_FRAGMENTS = 3;
 
 /** The whole run as one summary line, first letter capitalized: "Ran a command, edited 2 files, and
  *  read a file"; past three stretches, the rest count as calls ("…, and 3 more"). */
-export function toolSentence(calls: readonly ToolCall[]): string {
+export function toolSentence(calls: readonly ToolCall[], full = false): string {
   const all = stretches(calls);
   const named = all.length > SUMMARY_FRAGMENTS ? all.slice(0, SUMMARY_FRAGMENTS - 1) : all;
-  const parts = named.map((s) => toolFragment(s.name, s.calls.length, s.form));
+  const parts = named.map((s) => toolFragment(s.name, s.calls.length, s.form, full));
   const rest = all.slice(named.length).reduce((n, s) => n + s.calls.length, 0);
   if (rest > 0) parts.push(rest === 1 ? "1 more" : `${rest} more`);
   const sentence =

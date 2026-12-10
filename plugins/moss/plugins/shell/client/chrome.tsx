@@ -55,12 +55,12 @@ export function ChromeTitle(): ReactNode {
   if (c === null) return null;
   return c.onTitleMenu ? (
     <button type="button" className="cl-window__title cl-chrome" aria-haspopup="menu" aria-label={S.sessionMenu(c.title)} onClick={c.onTitleMenu}>
-      <span className="cl-window__title-text">{c.title}</span>
+      <span className="cl-window__title-text" title={c.title}>{c.title}</span>
       <IconChevronDown />
     </button>
   ) : (
     <h1 className="cl-window__title cl-chrome">
-      <span className="cl-window__title-text">{c.title}</span>
+      <span className="cl-window__title-text" title={c.title}>{c.title}</span>
     </h1>
   );
 }

@@ -19,7 +19,7 @@ export function AgentStatus({ session }: { session: SessionView }) {
     <div className="cl-agent-tab__status">
       <span className="cl-agent-tab__dot" data-status={session.status} aria-hidden="true" />
       <span className="cl-agent-tab__state">{S.agentStatus[session.status] ?? session.status}</span>
-      {session.backend && <span className="cl-agent-tab__where">{S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}</span>}
+      {session.backend && <span className="cl-agent-tab__where" title={S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}>{S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}</span>}
     </div>
   );
 }

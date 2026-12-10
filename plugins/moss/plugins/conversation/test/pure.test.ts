@@ -2,11 +2,26 @@ import { describe, expect, test } from "bun:test";
 import { afterContentChange, distanceFromBottom, FOLLOW_THRESHOLD_PX, isAtBottom } from "../client/follow";
 import { basename, clip, dayKey, dayLabel, firstLine, formatDuration, formatTime, hostOf, minutesUntil } from "../client/format";
 import { buildTimeline, streamingText } from "../client/timeline";
-import { formOf, runStatus, sharedComputer, splitPluginTool, stretches, toolFragment, toolSentence } from "../client/tool-phrases";
+import { formOf, runStatus, sharedComputer, splitPluginTool, stretches, shortenPaths, toolFragment, toolSentence } from "../client/tool-phrases";
 import type { ConversationItem, ToolCall } from "../client/types";
 import { at, bot, FORMAT, NOW, note, thinking, tool, user } from "../gallery/fixtures";
 
 const call = (name: string, extra: Partial<ToolCall> = {}): ToolCall => ({ callId: `${name}-${Math.random()}`, name, status: "succeeded", ...extra });
+
+describe("a tool named with a long path", () => {
+  const name = "Read /private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/clv-ui/user/work/web-app/src/auth/session.ts";
+  test("the summary line keeps the last two parts of the path; the full text stays available", () => {
+    expect(toolSentence([call(name)])).toBe("Used Read …/auth/session.ts");
+    expect(toolSentence([call(name)], true)).toBe(`Used ${name}`);
+    expect(toolFragment(name, 1, "doing")).toBe("using Read …/auth/session.ts");
+  });
+  test("a path of two parts, a name with none and the known tools read as before", () => {
+    expect(shortenPaths("Read /a/b")).toBe("Read /a/b");
+    expect(shortenPaths("Run origin/main")).toBe("Run origin/main");
+    expect(shortenPaths("Read C:\\Users\\me\\work\\app\\main.ts")).toBe("Read …/app/main.ts");
+    expect(toolSentence([call("Read")])).toBe("Read a file");
+  });
+});
 
 describe("format", () => {
   test("times and days read in the pinned zone", () => {

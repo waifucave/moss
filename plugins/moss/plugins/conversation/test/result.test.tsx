@@ -25,6 +25,16 @@ describe("a result never reads as a JSON dump for a known tool", () => {
     expect(writeVerb(create)).toBe("created");
   });
 
+  test("an Edit named with its file (a coding agent's call) is drawn as a diff, not as field rows", () => {
+    const edit = JSON.stringify({ filePath: "/a/b/work/web-app/src/auth/session.ts", replaceAll: false, userModified: false, originalContent: "x", diff: [{ type: "remove", content: "old", oldLineNumber: 3 }, { type: "add", content: "new", newLineNumber: 3 }] });
+    const { container } = render(<>{ToolResult({ call: call("Edit /a/b/work/web-app/src/auth/session.ts", edit) })}</>);
+    expect(container.querySelector('[data-line="add"]')).not.toBeNull();
+    expect(container.querySelector('[data-line="remove"]')).not.toBeNull();
+    expect(container.textContent).toContain("…/auth/session.ts");
+    expect(container.textContent).not.toContain("originalContent");
+    expect(container.querySelector(".cl-conv-result__toggle")).toBeNull();
+  });
+
   test("a result the core cut short still yields the diff lines that survived", () => {
     const cut = create.slice(0, create.indexOf("- Passport") + 4);
     expect(diffLinesOf(cut)?.length).toBe(1);
