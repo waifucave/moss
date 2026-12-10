@@ -9,7 +9,7 @@ export interface SceneApi {
   ui: { send(event: string, data?: unknown): void | Promise<void> };
 }
 
-/** Whose tool call it is, as the core recorded it (`api.browser.toolCaller`). */
+/** Whose tool call it is, as the core recorded it (`api.tools.currentCaller`). */
 export interface ToolCaller { sessionId: string; sessionKind: string; bot?: string }
 
 /** panel -> host, `host.call("snapshotDone", …)`: one piece of the PNG (base64, at most 48 KiB, `seq` from 0, `last` on the

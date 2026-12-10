@@ -46,14 +46,14 @@ const scopeOf = (args: unknown): Scope => {
 /** The scene a tool call is about: a bot's call is its bot's scene (the panel shown with only a bot), any other session's call is that session's. */
 export const scopeOfCaller = (c: ToolCaller): Scope => (c.bot !== undefined ? { bot: c.bot } : { session: c.sessionId });
 
-/** The scope of the tool call being served, from the core's own record of it (`browser.toolCaller`: the bundled tree's
- *  host halves hold it), never from anything in the call's arguments. */
+/** The scope of the tool call being served, from the core's own record of it (`tools.currentCaller`, a host half's call
+ *  that needs no capability), never from anything in the call's arguments. */
 async function callerScope(a: HostPluginApi): Promise<Scope> {
-  const browser = "browser" in a ? (a as unknown as { browser?: { toolCaller?: () => Promise<ToolCaller> } }).browser : undefined;
-  if (browser === undefined || typeof browser.toolCaller !== "function") throw new Error("The 3D tools can't tell whose call this is (this plugin has no way to read the caller here), so nothing was changed.");
+  const tools = "tools" in a ? (a as unknown as { tools?: { currentCaller?: () => Promise<ToolCaller> } }).tools : undefined;
+  if (tools === undefined || typeof tools.currentCaller !== "function") throw new Error("The 3D tools can't tell whose call this is (this build has no way to read the caller), so nothing was changed.");
   let c: ToolCaller;
   try {
-    c = await browser.toolCaller();
+    c = await tools.currentCaller();
   } catch (e) {
     throw new Error(`The 3D tools can't tell which session this call is for (${(e instanceof Error ? e.message : String(e)).slice(0, 160)}), so nothing was changed.`);
   }

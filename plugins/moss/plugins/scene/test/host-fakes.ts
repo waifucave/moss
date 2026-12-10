@@ -34,7 +34,7 @@ export function fakeApi(o: FakeOptions = {}) {
     },
     ui: { send: (event: string, data?: unknown) => { sent.push({ event, data }); } },
     files: { stat: async (p: string) => (o.files !== undefined && p in o.files ? { type: o.files[p]! } : null) },
-    browser: { toolCaller: async () => { if (state.caller === undefined) throw new Error("not a tool call"); return { kind: "session" as const, ...state.caller }; } },
+    tools: { currentCaller: async () => { if (state.caller === undefined) throw new Error("not serving a tool call"); return { ...state.caller }; } },
   };
   return { api: api as unknown as SceneApi & Record<string, unknown>, store, sent, size, state };
 }
