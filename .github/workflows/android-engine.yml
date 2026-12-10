@@ -125,7 +125,8 @@ jobs:
         working-directory: apps/android
         run: |
           set -euo pipefail
-          hooks=(FakeEngineClient SampleData FakeLaunch FakeComposer sendFails cardStates tallQuestion botLimit providerConsent midTurn
+          # SampleData is searched by its full class path: a library's own class of that name is not ours.
+          hooks=(FakeEngineClient phone/client/SampleData FakeLaunch FakeComposer sendFails cardStates tallQuestion botLimit providerConsent midTurn
                  "Can you also look at the invoice?" "Quarterly report.pdf" "Site backup.zip" "moss-pair:sample"
                  Marlow Sorrel Tansy Briar Juniper
                  "Fix the flaky pairing test" "Move the settings page to the new form" "Rebuild the landing page header" "Trim the install script")
