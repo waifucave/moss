@@ -139,14 +139,14 @@ describe("watching", () => {
     expect(tab("Docs preview").parentElement?.hasAttribute("data-held")).toBe(false);
   });
 
-  test("a held tab has a Give back where the plugin API serves it; pressing it gives the tab back, and the bot's tab is no longer held", async () => {
+  test("a held tab has a Give back where the plugin API serves giveBack; pressing it gives the tab back, and the bot's tab is no longer held", async () => {
     const api = fakeBrowser([{ ...A, heldByUser: true }, B]);
     await mount(api);
     // Not held: no control. Held and active: Give back.
     expect(screen.queryByRole("button", { name: "Give back" })).not.toBeNull();
     await act(async () => { fireEvent.click(button("Give back")); });
     await flush();
-    expect(api.of("hold")).toEqual([["a", false]]);
+    expect(api.of("giveBack")).toEqual([["a"]]);
     expect(api.all.find((t) => t.id === "a")?.heldByUser).toBe(false);
     expect(screen.queryByRole("button", { name: "Give back" })).toBeNull();
     expect(tab("Docs preview").parentElement?.hasAttribute("data-held")).toBe(false);
@@ -154,7 +154,7 @@ describe("watching", () => {
     await act(async () => api.emit({ ...A, heldByUser: true }));
     expect(screen.queryByRole("button", { name: "Give back" })).not.toBeNull();
     // A give-back the browser refuses says so in the bar, and the tab stays held.
-    api.failNext("hold", "the host isn't running");
+    api.failNext("giveBack", "the host isn't running");
     await act(async () => { fireEvent.click(button("Give back")); });
     await flush();
     expect(screen.getByRole("alert").textContent).toContain("Couldn't give the tab back.");
@@ -168,7 +168,7 @@ describe("watching", () => {
     expect(screen.queryByRole("button", { name: "Give back" })).toBeNull();
     cleanup();
     const without = fakeBrowser([{ ...A, heldByUser: true }]);
-    (without as { hold?: unknown }).hold = undefined;
+    (without as { giveBack?: unknown }).giveBack = undefined;
     await mount(without);
     expect(tab("Docs preview").parentElement?.hasAttribute("data-held")).toBe(true);
     expect(screen.queryByRole("button", { name: "Give back" })).toBeNull();

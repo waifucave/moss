@@ -82,6 +82,14 @@ export function browserRpcHandlers(getService: () => BrowserService | undefined,
       const p = parse(M.browserHide.params, raw) as { id: string };
       return guard(async () => ({ tab: await svc().hide(caller, p.id) }));
     },
+    // The browser view's "Give back": the person lets go of a tab they took over. It only ever sets `held: false`, so it can never
+    // take a tab (taking is `browser.hold`, the app's own); like the other verbs it acts for the person through `panelCaller`, so
+    // a plugin without `browser` has no tab to give back.
+    [M.browserGiveBack.name]: (conn, raw) => {
+      panelCaller(conn, bundled);
+      const p = parse(M.browserGiveBack.params, raw) as { id: string };
+      return guard(async () => { svc().hold(p.id, false); return { ok: true }; });
+    },
     [M.browserScreenshot.name]: (conn, raw) => {
       const caller = panelCaller(conn, bundled);
       const p = parse(M.browserScreenshot.params, raw) as { id: string; format?: "png" | "jpeg" | "webp"; quality?: number };

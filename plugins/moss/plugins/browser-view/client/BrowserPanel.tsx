@@ -264,10 +264,10 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
 
   /** The person gives a held tab back to its bot (the engine tells the bot). */
   const giveBack = async (id: string) => {
-    if (!api || api.hold === undefined) return;
+    if (!api || api.giveBack === undefined) return;
     setError(null);
     try {
-      await api.hold(id, false);
+      await api.giveBack(id);
       setTabs((cur) => cur.map((t) => (t.id === id ? { ...t, heldByUser: false } : t)));
     } catch (e) {
       fail(S.failed.giveBack, e);
@@ -299,7 +299,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
         onForward={steps.forward !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.forward }) : undefined}
         onReload={active ? () => devtools(S.failed.reload, "Page.reload") : undefined}
         onNavigate={navigate}
-        onGiveBack={active !== undefined && api?.hold !== undefined ? () => void giveBack(active.id) : undefined}
+        onGiveBack={active !== undefined && api?.giveBack !== undefined ? () => void giveBack(active.id) : undefined}
       />
     </div>
   );

@@ -60,9 +60,9 @@ export interface BrowserApi {
   navigate(tab: string, url: string): Promise<TabView>;
   show(tab: string, view: string, viewport: Viewport): Promise<TabView>;
   hide(tab: string): Promise<TabView>;
-  /** Gives a tab the person took back to its bot (`held: false`). Present only where the plugin API serves it: the panel
-   *  draws its "Give back" only then. */
-  hold?(tab: string, held: boolean): Promise<void>;
+  /** Gives a tab the person took back to its bot. Present only where the plugin API serves it: the panel draws its "Give back"
+   *  only then. */
+  giveBack?(tab: string): Promise<void>;
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** What the browser reports: a tab changed (or is new), or one is gone. */
