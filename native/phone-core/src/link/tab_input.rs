@@ -300,7 +300,8 @@ mod tests {
     }
     fn drain(q: &InputQueue) -> Vec<Value> {
         let mut g = q.state();
-        g.q.drain(..).map(|(_, l)| serde_json::from_slice(&l).unwrap()).collect()
+        let all: Vec<Value> = g.q.drain(..).map(|(_, l)| serde_json::from_slice(&l).unwrap()).collect();
+        all
     }
 
     #[test]
