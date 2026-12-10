@@ -1,7 +1,7 @@
 // The channel's frames (src/channel/framing.ts) put back together from a stream whose pieces fall anywhere: a header cut
 // midway, a payload one byte at a time, several frames in one piece, no payload, empty pieces, and the ways a stream may end.
 import { describe, expect, test } from "bun:test";
-import { ByteReader, encodeFrame, readFrame, type Frame } from "../src/channel/framing";
+import { ByteReader, encodeFrame, takeFrame, type Frame } from "../src/channel/framing";
 
 const MAX = 1 << 20;
 const concat = (parts: Uint8Array[]): Uint8Array => {
@@ -35,7 +35,7 @@ const cut = (bytes: Uint8Array, at: number[]): Uint8Array[] => {
 const readAll = async (r: ByteReader): Promise<Frame[]> => {
   const out: Frame[] = [];
   for (;;) {
-    const f = await readFrame(r, MAX);
+    const f = await takeFrame(r, MAX);
     if (f === undefined) return out;
     out.push(f);
   }
@@ -78,7 +78,7 @@ describe("channel frames", () => {
     expect(await readAll(readerOf([]))).toEqual([]);
     await expect(readAll(readerOf([frameA.subarray(0, 20)]))).rejects.toThrow("middle of a message");
     await expect(readAll(readerOf([frameA.subarray(0, 5)]))).rejects.toThrow("middle of a message");
-    await expect(readFrame(readerOf([frameA]), 100)).rejects.toThrow("past the channel's 100 bytes");
+    await expect(takeFrame(readerOf([frameA]), 100)).rejects.toThrow("past the channel's 100 bytes");
     const raw = (text: string) => {
       const head = new TextEncoder().encode(text);
       const out = new Uint8Array(8 + head.length);
@@ -87,8 +87,8 @@ describe("channel frames", () => {
       return out;
     };
     const junk = raw('{"k":"zz"}');
-    await expect(readFrame(readerOf([raw("not json")]), MAX)).rejects.toThrow("isn't JSON");
-    await expect(readFrame(readerOf([junk]), MAX)).rejects.toThrow("unknown kind");
+    await expect(takeFrame(readerOf([raw("not json")]), MAX)).rejects.toThrow("isn't JSON");
+    await expect(takeFrame(readerOf([junk]), MAX)).rejects.toThrow("unknown kind");
   });
 
   test("a frame bigger than the limit is refused when it is made", () => {

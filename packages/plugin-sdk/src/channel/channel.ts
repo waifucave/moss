@@ -2,7 +2,7 @@
 // of two byte streams, one each way (`../api/streams.ts`), and puts messages on them as frames (`./framing.ts`): in
 // order, whole, of any size up to `maxMessageBytes`, each a JSON value and optional bytes, with request and reply.
 import type { Unsubscribe } from "../api/plugin-api";
-import { ByteReader, encodeFrame, readFrame, type ChunkReader, type Frame, type FrameHeader } from "./framing";
+import { ByteReader, encodeFrame, takeFrame, type ChunkReader, type Frame, type FrameHeader } from "./framing";
 
 /** The most a whole message (its header and its bytes) may be, unless the plugin says otherwise. */
 export const CHANNEL_MESSAGE_MAX_BYTES = 128 * 1024 * 1024;
@@ -297,7 +297,7 @@ export class ChannelImpl implements Channel {
   async #readLoop(): Promise<void> {
     try {
       for (;;) {
-        const frame = await readFrame(this.#bytes, this.#max);
+        const frame = await takeFrame(this.#bytes, this.#max);
         if (frame === undefined) return this.#peerGone("closed by the other end");
         const head = frame.header;
         if (head.k === "x") return this.#peerGone(typeof head.x === "string" && head.x !== "" ? head.x : "closed by the other end");

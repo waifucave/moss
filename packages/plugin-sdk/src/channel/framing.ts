@@ -116,7 +116,7 @@ export class ByteReader {
 
 /** The next whole frame, or `undefined` when the stream ended between two frames. Throws `Error` for a frame past `max`, a
  *  header that isn't one, or a stream that ended inside a frame. */
-export async function readFrame(reader: ByteReader, max: number): Promise<Frame | undefined> {
+export async function takeFrame(reader: ByteReader, max: number): Promise<Frame | undefined> {
   const prefix = await reader.read(FRAME_PREFIX_BYTES, true);
   if (prefix === undefined) return undefined;
   const { header: headerLength, payload } = readPrefix(prefix);
