@@ -57,7 +57,25 @@ export interface DaemonBrowser {
 /** The socket-table and process-table lookups behind the filter's check of who connects. Windows reads the process table
  *  through PowerShell, which takes seconds on a loaded machine; the default 5 s limit killed it (exit 143), the table
  *  "couldn't be read" and the shell's own connection was refused, so a page never loaded. A real hang still ends. */
-const slowRun: RunCommand = (cmd, args) => bunRun(cmd, args, 30_000);
+const slowRun = (log?: (line: string) => void): RunCommand => retryOnceIfKilled((cmd, args) => bunRun(cmd, args, 30_000), log);
+
+/** A read that its time limit killed (exit 143, or 137) is asked once more, and each read's time is said when it fails: a runner that is only slow
+ *  then answers the second time, and a log shows how long the first took. Any other answer, and a second failure, are passed on unchanged (the filter still refuses what it cannot read). */
+export function retryOnceIfKilled(run: RunCommand, log?: (line: string) => void, now: () => number = Date.now): RunCommand {
+  return async (cmd, args) => {
+    const t0 = now();
+    try { return await run(cmd, args); } catch (err) {
+      const killed = err instanceof Error && /\bexited (143|137)\b/.test(err.message);
+      log?.(`browser network filter: ${cmd} failed after ${now() - t0} ms (${err instanceof Error ? err.message : String(err)})${killed ? "; asking once more" : ""}`);
+      if (!killed) throw err;
+    }
+    const t1 = now();
+    try { return await run(cmd, args); } catch (err) {
+      log?.(`browser network filter: ${cmd} failed again after ${now() - t1} ms (${err instanceof Error ? err.message : String(err)})`);
+      throw err;
+    }
+  };
+}
 
 export function startBrowser(o: StartBrowserOptions): DaemonBrowser {
   let headless: HeadlessBrowser | undefined;
@@ -66,8 +84,8 @@ export function startBrowser(o: StartBrowserOptions): DaemonBrowser {
     // Only the headless shells' own processes (and their children, where their network runs) may use the filter.
     const owner = new PeerOwner({
       platform: process.platform,
-      run: slowRun,
-      allowedPids: async () => (headless === undefined ? [] : processTree(headless.browserPids(), { platform: process.platform, run: slowRun, exclude: [process.pid] })),
+      run: slowRun(o.log),
+      allowedPids: async () => (headless === undefined ? [] : processTree(headless.browserPids(), { platform: process.platform, run: slowRun(o.log), exclude: [process.pid] })),
       ...(o.log !== undefined ? { log: o.log } : {}),
     });
     filter = new NetworkFilter({ acceptPeer: (peer, port) => owner.accepts(peer, port), ...(o.log !== undefined ? { log: o.log } : {}) });

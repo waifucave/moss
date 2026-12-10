@@ -210,7 +210,7 @@ export function createAgents(o: AgentsOptions): { manager: AgentManager; moss: B
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
     backends: () => backends(),
     bridge: { ...bridgeCommand(), socketPath },
-    watchdog: new StallWatchdog({ clock: o.clock }),
+    watchdog: new StallWatchdog({ clock: o.clock, ...(o.log ? { log: o.log } : {}) }),
     oks: new FileAgentOks(o.home),
     // Only an agent of the bundled tree has its name in a card's title; by its install record (`approvals/title-name.ts`).
     bundledPlugin: (pluginId) => { const r = o.registry?.get(pluginId); return r !== undefined && isBundledMoss(r); },

@@ -6,6 +6,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPackage } from "@electron/asar";
+import { asarFiles } from "../test-build";
 import { FEED_NAME } from "../../packages/update-feed/src/index";
 import { releaseBuilderArgs } from "./build";
 import { RELEASE_OSES } from "./publish";
@@ -95,6 +96,15 @@ describe("MOSS's names in the one release", () => {
   });
 });
 
+/** `createPackage` answers before the archive's last bytes are on disk (its write stream is ended, not awaited), so a read right after it can meet a cut-short file: wait until it parses whole. */
+async function packedAsar(src: string, dest: string): Promise<void> {
+  await createPackage(src, dest);
+  for (let i = 0; i < 250; i++) {
+    try { asarFiles(new Uint8Array(readFileSync(dest))); return; } catch { await Bun.sleep(20); }
+  }
+  throw new Error(`${dest} did not read back whole within 5 s of its packing`);
+}
+
 /** A laid-out, unsigned app with an Electron-like frameworks folder and an asar whose integrity its plist names. */
 async function fakeApp(dir: string, name: string, appId: string, code: string): Promise<string> {
   const app = join(dir, `${name}.app`);
@@ -111,7 +121,7 @@ async function fakeApp(dir: string, name: string, appId: string, code: string): 
   const src = join(dir, `${name}-src`);
   mkdirSync(join(src, "out", "main"), { recursive: true });
   writeFileSync(join(src, "out", "main", "index.js"), code);
-  await createPackage(src, join(c, "Resources", "app.asar"));
+  await packedAsar(src, join(c, "Resources", "app.asar"));
   const hash = asarHeaderHash(new Uint8Array(readFileSync(join(c, "Resources", "app.asar"))));
   writeFileSync(join(c, "Info.plist"), `<?xml version="1.0"?>\n<plist version="1.0">\n<dict>\n\t<key>CFBundleExecutable</key>\n\t<string>${name}</string>\n\t<key>CFBundleIdentifier</key>\n\t<string>${appId}</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>1.2.3</string>\n\t<key>ElectronAsarIntegrity</key>\n\t<dict><key>Resources/app.asar</key><dict><key>algorithm</key><string>SHA256</string><key>hash</key><string>${hash}</string></dict></dict>\n</dict>\n</plist>\n`);
   for (const part of ["daemon", "plugins"]) { mkdirSync(join(c, "Resources", part), { recursive: true }); writeFileSync(join(c, "Resources", part, "moss-core"), `${part} bytes`); }

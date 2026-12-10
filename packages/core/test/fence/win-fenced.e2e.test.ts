@@ -7,7 +7,7 @@
 // Runs only on Windows with MOSS_WIN_FENCE_E2E=1 (the windows-fence workflow, after setup; the launcher is the protected
 // copy's, as the daemon finds it, with no override). It writes a throwaway MOSS home in the runner's own profile (`.moss-e2e`) and a few
 // files beside it, and prints only dummy values (`PROBE_SECRET=dummy123`).
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test as bunTest } from "bun:test";
 import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -92,7 +92,27 @@ function codingSpawn() {
   };
 }
 
+// The workflow runs this file in two jobs (MOSS_WIN_FENCE_E2E_PART = a or b), each with its own setup, so a slow runner's hour is split between two runners. Every row is in exactly ONE part: the rows
+// up to and including the one named below are part a, the rest part b; with no part set every row runs. Each part prints the rows it ran.
+const PART = process.env.MOSS_WIN_FENCE_E2E_PART;
+const LAST_ROW_OF_PART_A = "a stopped command whose sandbox denies a folder ABOVE the scratch root";
+let nowIn: "a" | "b" = "a";
+const rowsHere: string[] = [];
+const takes = (name: string): boolean => {
+  const mine = nowIn;
+  if (name.startsWith(LAST_ROW_OF_PART_A)) nowIn = "b";
+  const take = PART === undefined || PART === mine;
+  if (take) rowsHere.push(`${mine}: ${name.slice(0, 110)}`);
+  return take;
+};
+type Body = Parameters<typeof bunTest>[1];
+const test = Object.assign(
+  (name: string, fn: Body, timeout?: number) => { if (takes(name)) bunTest(name, fn, timeout); },
+  { skipIf: (cond: boolean) => (name: string, fn: Body, timeout?: number) => { if (takes(name)) bunTest.skipIf(cond)(name, fn, timeout); } },
+);
+
 describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
+  beforeAll(() => { console.log(`[e2e] part ${PART ?? "all"}: ${rowsHere.length} rows registered:\n${rowsHere.map((r) => `  ${r}`).join("\n")}`); });
   beforeAll(() => {
     rmSync(moss, { recursive: true, force: true });
     for (const d of [scratch, join(botRoot, "memory"), join(moss, "run"), join(moss, "notes"), join(moss, "outputs", "e2e-code")]) mkdirSync(d, { recursive: true });
@@ -1803,9 +1823,16 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     // The engine's start asks the reap task (on demand only: nothing else would) and waits for it BEFORE the first command: the survivor is gone now.
     // The OUTCOME of the start's take-off of a dead holder's stamps (not the restore command's exit code): no journal names the killed engine's pid any more, and the stamps
     // the killed engine left on the account are no longer in the list beside this engine's own (printed).
-    const pidLeft = journalsOf().filter((j) => j.includes(`"pid":${killedPid()}`));
+    let pidLeft = journalsOf().filter((j) => j.includes(`"pid":${killedPid()}`));
     console.log(`[e2e] engine killed: journals naming the dead engine's pid after the next engine's first command: ${JSON.stringify(pidLeft)}; stamp entries in the list ${/moss-sb-[^:]*:\(DENY\)/.test(acl())}`);
-    expect(pidLeft, "the dead engine's stamps were not taken off at the next engine start").toEqual([]);
+    // When the start's reap of an account is not confirmed in time (a slow runner), the engine leaves that account's stamps until the account's next lease ("the next lease's heal takes them off", its own log line), by design:
+    // they bind that pool account alone. The row then asks for more leases and requires the journal gone within two minutes; the list is compared with its start below.
+    for (const end = Date.now() + 120_000; pidLeft.length > 0 && Date.now() < end; ) {
+      await call(next.Bash!, { command: "echo lease-again" });
+      await Bun.sleep(3000);
+      pidLeft = journalsOf().filter((j) => j.includes(`"pid":${killedPid()}`));
+    }
+    expect(pidLeft, "the dead engine's stamps were not taken off by the next engine's start or by the leases after it").toEqual([]);
     const atFirstCommand = survivors();
     console.log(`[e2e] engine killed: survivors right after the next engine's first command: ${JSON.stringify(atFirstCommand)}`);
     expect(atFirstCommand, "the survivor was not ended at the next engine start, before its first command").toBe("");

@@ -22,6 +22,20 @@ describe("a running command and the process table", () => {
     expect(await wd.stalled(session())).toBe(true); // read, and nothing of the command's under the agent
   });
 
+  test("a ps read that fails doesn't make a running command stalled: it is said once, and the next read that works decides", async () => {
+    const lines: string[] = [];
+    let mode: "fail" | "ok" = "fail";
+    const clock = new FakeClock();
+    clock.advance(STALL + 1);
+    const wd = new StallWatchdog({ clock, stallMs: STALL, commandMaxMs: 10 * 60_000, wallNow: () => 1_000_500, log: (l) => lines.push(l), table: async () => { if (mode === "fail") throw new Error("/bin/ps ended with exit 1"); return [{ pid: 9001, ppid: 4242, startedAt: 1_000_200 }]; } });
+    expect(await wd.stalled(session())).toBe(false);
+    expect(await wd.stalled(session())).toBe(false);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toContain("could not be read");
+    mode = "ok";
+    expect(await wd.stalled(session())).toBe(false);
+  });
+
   test("a readable table with the command's process under the agent is progress", async () => {
     const wd = make(async () => [{ pid: 9001, ppid: 4242, startedAt: 1_000_200 }]);
     expect(await wd.stalled(session())).toBe(false);
