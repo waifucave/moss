@@ -2,7 +2,7 @@
 // of two byte streams, one each way (`../api/streams.ts`), and puts messages on them as frames (`./framing.ts`): in
 // order, whole, of any size up to `maxMessageBytes`, each a JSON value and optional bytes, with request and reply.
 import type { Unsubscribe } from "../api/plugin-api";
-import { ByteReader, encodeFrame, parseHeader, readPrefix, type ChunkReader, type Frame, type FrameHeader } from "./framing";
+import { ByteReader, encodeFrame, readFrame, type ChunkReader, type Frame, type FrameHeader } from "./framing";
 
 /** The most a whole message (its header and its bytes) may be, unless the plugin says otherwise. */
 export const CHANNEL_MESSAGE_MAX_BYTES = 128 * 1024 * 1024;
@@ -297,15 +297,12 @@ export class ChannelImpl implements Channel {
   async #readLoop(): Promise<void> {
     try {
       for (;;) {
-        const prefix = await this.#bytes.read(8, true);
-        if (prefix === undefined) return this.#peerGone("closed by the other end");
-        const { header: headerLength, payload } = readPrefix(prefix);
-        if (8 + headerLength + payload > this.#max) throw new Error(`the other end sent a message past the channel's ${this.#max} bytes`);
-        const head = parseHeader((await this.#bytes.read(headerLength))!);
-        const bytes = payload > 0 ? await this.#bytes.read(payload) : undefined;
+        const frame = await readFrame(this.#bytes, this.#max);
+        if (frame === undefined) return this.#peerGone("closed by the other end");
+        const head = frame.header;
         if (head.k === "x") return this.#peerGone(typeof head.x === "string" && head.x !== "" ? head.x : "closed by the other end");
         if (this.#state !== "open") continue;
-        await this.#deliver({ header: head, bytes });
+        await this.#deliver(frame);
       }
     } catch (err) {
       this.#fail(reasonText(err, "the channel's stream ended"));

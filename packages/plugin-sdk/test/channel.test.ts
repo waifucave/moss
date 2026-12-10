@@ -65,6 +65,17 @@ describe("a channel: messages", () => {
     expect(atHost[0]!.bytes).toBeUndefined();
   });
 
+  test("bytes that were sent empty arrive as an empty array; none sent arrive as undefined", async () => {
+    const { host, ui } = await channelPair("empty");
+    const got = hear(host);
+    await ui.send({ n: 1 }, new Uint8Array(0));
+    await ui.send({ n: 2 });
+    await until(() => got.length === 2, "two messages");
+    expect(got[0]!.bytes).toBeInstanceOf(Uint8Array);
+    expect(got[0]!.bytes!.length).toBe(0);
+    expect(got[1]!.bytes).toBeUndefined();
+  });
+
   test("a message sent before the other end set its handler waits for it and is given to it, in order", async () => {
     const { host, ui } = await channelPair("early");
     for (let i = 0; i < 5; i++) await ui.send({ i });

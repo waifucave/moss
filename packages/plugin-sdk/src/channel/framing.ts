@@ -20,6 +20,8 @@ export interface FrameHeader {
   e?: string;
   /** Why the sender closed. */
   x?: string;
+  /** The sender gave bytes, though there may be none in them: an empty array arrives as an empty array, no array as none. */
+  b?: true;
 }
 
 export interface Frame {
@@ -37,7 +39,7 @@ const decoder = new TextDecoder("utf-8", { fatal: true });
 /** A frame as one array (its own copy of the payload, so the sender's buffer is free the moment `send` returns).
  *  Throws `RangeError` when the whole frame would pass `max`. */
 export function encodeFrame(header: FrameHeader, bytes: Uint8Array | undefined, max: number): Uint8Array {
-  const text = JSON.stringify(header);
+  const text = JSON.stringify(bytes !== undefined ? { ...header, b: true } : header);
   const head = encoder.encode(text);
   const payload = bytes?.length ?? 0;
   const total = FRAME_PREFIX_BYTES + head.length + payload;
@@ -110,4 +112,16 @@ export class ByteReader {
     }
     return out;
   }
+}
+
+/** The next whole frame, or `undefined` when the stream ended between two frames. Throws `Error` for a frame past `max`, a
+ *  header that isn't one, or a stream that ended inside a frame. */
+export async function readFrame(reader: ByteReader, max: number): Promise<Frame | undefined> {
+  const prefix = await reader.read(FRAME_PREFIX_BYTES, true);
+  if (prefix === undefined) return undefined;
+  const { header: headerLength, payload } = readPrefix(prefix);
+  if (FRAME_PREFIX_BYTES + headerLength + payload > max) throw new Error(`the other end sent a message past the channel's ${max} bytes`);
+  const header = parseHeader((await reader.read(headerLength))!);
+  const read = payload > 0 ? await reader.read(payload) : undefined;
+  return { header, bytes: read ?? (header.b === true ? new Uint8Array(0) : undefined) };
 }
