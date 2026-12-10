@@ -25,6 +25,7 @@ import { outsideApi } from "../api/outside";
 import { pointsApi } from "../api/points";
 import { settingsApi } from "../api/settings";
 import { storageApi } from "../api/storage";
+import { toolsApi } from "../api/tools";
 import { activityApi } from "../../activity/api";
 import { picturesApi } from "../../pictures/api";
 import { streamsApi } from "../../streams/api";
@@ -58,6 +59,7 @@ function served(): Set<string> {
     activityApi(f),
     picturesApi(f),
     downloadsApi(f),
+    toolsApi(),
   ];
   return new Set([...lists.flatMap((l) => Object.keys(l)), ...INLINE]);
 }
@@ -123,7 +125,7 @@ describe("every call the catalog lists for host code is served", () => {
     const host = read("plugin-host/daemon-host.ts");
     const list = host.slice(host.indexOf("const handlers: ApiHandlers[] = ["), host.indexOf("const recordOf ="));
     const factories = [...list.matchAll(/\b([a-z][A-Za-z]*Api)\(/g)].map((m) => m[1]);
-    expect(factories.sort()).toEqual(["activityApi", "commandsApi", "confirmApi", "downloadsApi", "keysApi", "outsideApi", "picturesApi", "pointsApi", "settingsApi", "storageApi", "streamsApi", "turnsApi"]);
+    expect(factories.sort()).toEqual(["activityApi", "commandsApi", "confirmApi", "downloadsApi", "keysApi", "outsideApi", "picturesApi", "pointsApi", "settingsApi", "storageApi", "streamsApi", "toolsApi", "turnsApi"]);
     expect(list).toContain("areas.handlers");
     expect(list).toContain("logs.handlers");
     expect(list).toContain("...(o.handlers ?? [])");

@@ -3510,6 +3510,9 @@
     },
     "downloads.import": {
       "where": "ui"
+    },
+    "tools.currentCaller": {
+      "where": "host"
     }
   },
   "deviceTurns": [

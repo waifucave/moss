@@ -596,3 +596,11 @@ describe("browser.toolCaller", () => {
     expect(API_CALLS["browser.tabs"]?.where).toBe("both");
   });
 });
+
+describe("tools.currentCaller", () => {
+  test("needs no capability and is a host half's call only", () => {
+    expect(API_CALLS["tools.currentCaller"]).toEqual({ where: "host" });
+    expect(apiCallAllowed("tools.currentCaller", "shared", [])).toBe(true);
+    expect(apiCallAllowed("tools.currentCaller", "ui", [])).toBe(false);
+  });
+});
