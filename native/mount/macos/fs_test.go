@@ -425,6 +425,10 @@ func TestOneWalkServesEveryPageOfAListing(t *testing.T) {
 func TestAWholeFolderListedForAStatServesTheNextListing(t *testing.T) {
 	r := newRig(t, time.Second)
 	r.folder("d", 60, 10)
+	// As the kernel does: the folder looked up before its names (a listing is kept with its folder's attributes).
+	if _, err := r.fs.Lstat("d"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.fs.Lstat("d/f0000"); err != nil {
 		t.Fatal(err)
 	}
@@ -791,6 +795,34 @@ func TestGrepCostsOneListingCallPerFolder(t *testing.T) {
 	}
 }
 
+// A kept listing is never served beside newer folder attributes: the NFS client files a listing under the folder's
+// attributes sent with it, so a name made on the other computer after the walk, once the folder's attributes are
+// asked for again (their own lifetime is shorter than the listing's), must be in the listing and must not be
+// answered "not there".
+func TestAKeptListingIsNeverOlderThanItsFolderAttributes(t *testing.T) {
+	r := newRigWith(t, time.Second, 300*time.Second, 4*time.Second, false)
+	r.folder("d", 5, 10)
+	if _, err := r.fs.Lstat("d"); err != nil { // the folder's attributes, at t=0
+		t.Fatal(err)
+	}
+	time.Sleep(500 * time.Millisecond)
+	r.list("d") // the listing, at t=0.5, kept 4 s
+	// The other computer makes two names in d (its time changes); nothing is said.
+	r.e.add("d/out.o", false, []byte("o"))
+	r.e.add("d/late", false, []byte("l"))
+	r.e.mu.Lock()
+	r.e.nodes["d"].mt += 1000
+	r.e.mu.Unlock()
+	time.Sleep(700 * time.Millisecond) // t=1.2: the folder's attributes are asked for again; the listing is still kept
+	if _, err := r.fs.Lstat("d/late"); err != nil {
+		t.Fatalf("a name made after the listing, the folder's attributes newer than it: %v (answered from the old listing)", err)
+	}
+	names, _, _ := r.list("d")
+	if !contains(names, "out.o") {
+		t.Fatalf("the folder's new attributes came with its old listing: %d names, no out.o", len(names))
+	}
+}
+
 func TestAMissIsAnsweredFromAFreshWholeListing(t *testing.T) {
 	// A lifetime no stalled runner outlasts between the listing and the lookups; the row waits it out once.
 	r := newRig(t, 3*time.Second)
@@ -867,6 +899,10 @@ func TestAnInvalidateDropsTheListingAMissIsAnsweredFrom(t *testing.T) {
 func TestAWholeFolderStattedPageByPageAnswersMisses(t *testing.T) {
 	r := newRig(t, time.Second)
 	r.folder("big", 2500, 10)
+	// As the kernel does: the folder looked up before its names (a listing is kept with its folder's attributes).
+	if _, err := r.fs.Lstat("big"); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2500; i++ {
 		if _, err := r.fs.Lstat(fmt.Sprintf("big/f%04d", i)); err != nil {
 			t.Fatal(err)
