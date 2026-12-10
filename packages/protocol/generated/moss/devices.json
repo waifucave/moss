@@ -2162,7 +2162,7 @@
       }
     },
     "link.session.deliver": {
-      "doc": "A bot's, an agent's or a routine's message, or an agent's final report, to a session that runs on this computer, from the computer that sent it.",
+      "doc": "A bot's, an agent's, another session's or a routine's message, or an agent's final report, to a session that runs on this computer, from the computer that sent it.",
       "owner": "H",
       "direction": "to-daemon",
       "roles": [
@@ -2183,6 +2183,12 @@
             "minLength": 1,
             "maxLength": 63,
             "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "deliveryId": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "minLength": 8
           },
           "input": {
             "oneOf": [
@@ -2247,6 +2253,36 @@
                 "required": [
                   "from",
                   "agent",
+                  "text"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "const": "session"
+                  },
+                  "session": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
+                  },
+                  "text": {
+                    "type": "string",
+                    "maxLength": 1000000
+                  },
+                  "depth": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000
+                  }
+                },
+                "required": [
+                  "from",
+                  "session",
                   "text"
                 ],
                 "additionalProperties": false
@@ -2390,6 +2426,59 @@
         "required": [
           "disposition",
           "seq"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "link.session.stop": {
+      "doc": "Stops a session that runs on this computer, asked by the computer that holds its copy.",
+      "owner": "H",
+      "direction": "to-daemon",
+      "roles": [
+        "peer"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "computer": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 63,
+            "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+          },
+          "deliveryId": {
+            "type": "string",
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "minLength": 8
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id",
+          "computer"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "stopped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stopped"
         ],
         "additionalProperties": false
       }
