@@ -15,6 +15,7 @@ import { STAGE_TOOLS } from "../../plugins/alpha/server/tools";
 import { FIGURE_TOOLS } from "../../plugins/moss/plugins/character/server/tools";
 import { TOOL_NAME as BROWSER_TOOL } from "../../plugins/moss/plugins/browser/src/schema";
 import { TOOLS as MOCHI_TOOLS } from "../../plugins/mochi-maker/host/tools";
+import { SCENE_TOOLS } from "../../plugins/moss/plugins/scene/host/tools";
 import { WEB_TOOLS } from "../../plugins/moss/plugins/web/src/tools";
 import { TOOLS as BUILDER_TOOLS, TOOL_NEW } from "../../plugins/moss/plugins/plugin-builder/src/tools";
 import { TOOLS as OFFICE_TOOLS } from "../../plugins/office/host/tools";
@@ -32,6 +33,7 @@ const SERVERS: Record<string, readonly string[]> = {
   "moss/browser/browser": [BROWSER_TOOL],
   "moss/character/figure": FIGURE_TOOLS.map((t) => t.name),
   "moss/plugin-builder/builder": BUILDER_TOOLS.map((t) => t.name),
+  "moss/scene/scene": SCENE_TOOLS.map((t) => t.name),
   "moss/web/web": WEB_TOOLS.map((t) => t.name),
   "office/office": OFFICE_TOOLS.map((t) => t.name),
 };
@@ -51,6 +53,18 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   play_motion: { name: "acceptance-smoke" },
   toggle_outfit: { part: "acceptance-smoke", on: true },
   figure_status: {},
+  // The 3D scene: read, add a small sphere, change it, take it away; the picture and the export need an open 3D panel.
+  scene_read: {},
+  scene_add: { kind: "sphere", name: "acceptance-smoke" },
+  scene_transform: { ref: "acceptance-smoke", position: [0, 1, 0] },
+  scene_rename: { ref: "acceptance-smoke", name: "acceptance-smoke" },
+  scene_reparent: { ref: "acceptance-smoke", parent: null },
+  scene_set_visible: { ref: "acceptance-smoke", visible: true },
+  scene_set_material: { ref: "acceptance-smoke", color: "#808080" },
+  scene_remove: { ref: "acceptance-smoke" },
+  scene_clear: {},
+  scene_look: {},
+  scene_export: { path: "home/acceptance/scene-smoke.glb" },
   [BROWSER_TOOL]: { verb: "tabs" },
   WebSearch: { query: "acceptance smoke" },
   WebFetch: { url: `https://${FAKE_PUBLIC_SITE}/article` },
@@ -86,6 +100,9 @@ const HONEST: Record<string, RegExp> = {
   ...Object.fromEntries(MOCHI_TOOLS.map((t) => [t.name, /Open the Mochi Maker panel in MOSS Code/])),
   // The Office tools when no Office panel is open, or its editor isn't downloaded or started.
   ...Object.fromEntries(["OfficeOpen", "OfficeCommands", "OfficeInspect", "OfficeExecute", "OfficeRequest", "OfficeScreenshot", "OfficeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Office editor opens/])),
+  // The 3D tools that need the panel's view say so when no panel is open (plugins/moss/plugins/scene/host/tools.ts).
+  scene_look: /Open the 3D panel to let me look/,
+  scene_export: /Open the 3D panel to let me export/,
 };
 
 /** What a bundled plugin calling into a core that doesn't serve the call looks like. */
