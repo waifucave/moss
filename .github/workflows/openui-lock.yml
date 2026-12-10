@@ -1,0 +1,61 @@
+# TEMPORARY (lane l3-g1-openui, OpenUI Lang in the conversation plugin): regenerates the lockfiles for the new
+# dependencies with this workflow's own token and prints the change between two marker lines, for the lane to apply and
+# commit itself; then prints what the new packages are (licence, dependencies, files the renderer reads). Install
+# scripts are not run, and OpenUI's opt-out telemetry variables are set. No upload, no commit, no write permission.
+# Removed before the lane's final head.
+name: openui-lock
+
+on:
+  push:
+    branches: [lane/l3-g1-openui]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      OPENUI_TELEMETRY_DISABLED: "1"
+      DO_NOT_TRACK: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: bun.lock
+        run: bun install --ignore-scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: pnpm-lock.yaml
+        run: npx --yes pnpm@10.33.0 install --lockfile-only --ignore-scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: the lock change
+        run: |
+          git status --short
+          echo "=====LOCK-PATCH-BEGIN====="
+          git diff --binary -- bun.lock pnpm-lock.yaml
+          echo "=====LOCK-PATCH-END====="
+
+      - name: what the new packages are
+        run: |
+          for d in node_modules/@openuidev/* node_modules/zod; do
+            node -e 'const p=require(process.argv[1]+"/package.json"); console.log(p.name, p.version, p.license, "deps:", JSON.stringify(p.dependencies||{}), "peers:", JSON.stringify(p.peerDependencies||{}), "scripts:", JSON.stringify(Object.fromEntries(Object.entries(p.scripts||{}).filter(([k])=>/install/.test(k)))))' "$PWD/$d"
+            du -sh "$d"
+          done
+          ls node_modules/@openuidev/react-lang/dist | head -40
+          echo "== process / NODE_ENV in react-lang's web entry"
+          grep -n "NODE_ENV\|openui.devtools.autoMount\|cdn.jsdelivr" node_modules/@openuidev/react-lang/dist/index.mjs | cut -c1-220 | head -20
+          echo "== devtools' CDN loader"
+          grep -rn "cdn.jsdelivr" node_modules/@openuidev/devtools/dist | cut -c1-220 | head -5
+          echo "== network calls in lang-core's browser entries"
+          grep -n "fetch(\|sendBeacon\|XMLHttpRequest" node_modules/@openuidev/lang-core/dist/index.mjs node_modules/@openuidev/react-lang/dist/index.mjs node_modules/@openuidev/observability/dist/*.mjs | cut -c1-220 | head -20
