@@ -62,6 +62,9 @@
                   "type": "string",
                   "maxLength": 32
                 },
+                "visualAnswers": {
+                  "type": "boolean"
+                },
                 "greeting": {
                   "type": "string",
                   "maxLength": 20000
@@ -386,6 +389,9 @@
                 "type": "string",
                 "maxLength": 32
               },
+              "visualAnswers": {
+                "type": "boolean"
+              },
               "greeting": {
                 "type": "string",
                 "maxLength": 20000
@@ -617,6 +623,16 @@
                   {
                     "type": "string",
                     "maxLength": 32
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "visualAnswers": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
                   },
                   {
                     "type": "null"
@@ -984,6 +1000,9 @@
               "effort": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "visualAnswers": {
+                "type": "boolean"
               },
               "greeting": {
                 "type": "string",
@@ -1827,6 +1846,9 @@
               "effort": {
                 "type": "string",
                 "maxLength": 32
+              },
+              "visualAnswers": {
+                "type": "boolean"
               },
               "greeting": {
                 "type": "string",
