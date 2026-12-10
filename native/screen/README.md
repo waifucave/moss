@@ -32,7 +32,7 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 |---|---|---|
 | `displays` | | list the displays |
 | `encoders` | | list the H.264 encoders VideoToolbox offers |
-| `start` | `display`, `maxKbps` (6000), `fps` (60), `window` (2, 1 to 8), `encoderId` (optional); for a narrow link, all optional: `scale` (0.25 to 1), `maxWidth` (pixels), `minKbps` (300), `minFps` | start a stream of a display; a running one is replaced |
+| `start` | `display`, `maxKbps` (6000), `fps` (60), `window` (2, 1 to 8), `encoderId` (optional); `codec` (`h264`, or `jpeg` for stills), `scale` (0.25 to 1), `maxWidth` (pixels), `quality` (0.05 to 1, stills, default 0.6) | start a stream of a display; a running one is replaced, without an `ended` frame (the viewers go on from the new stream's config) |
 | `stop` | | stop the stream |
 | `keyframe` | | the next frame is a keyframe; on a still screen the last picture is encoded again |
 | `bitrate` | `kbps` | a new ceiling for the bitrate |
@@ -56,11 +56,11 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 | `ready` | `version`, `pid`; the first thing sent |
 | `displays` | `displays`: `id`, `x`, `y`, `width`, `height` (points), `pixelWidth`, `pixelHeight`, `scale`, `main` |
 | `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
-| `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `minKbps`, `minFps`, `window`, `encoder`, `hardware` |
+| `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `window`, `codec`, `encoder`, `hardware` |
 | `stopped` | `reason`: `requested`, `restarted`, `shutdown`, `failed` |
 | `cursor` | `x`, `y`, `shapeId`; only when the position or the shape changed |
 | `cursorShape` | `shapeId`, `png` (base64), `hotspot`; once per shape. The cursor is never in the video |
-| `stats` | once a second while a stream runs: `kbps`, `fps` (the rate the stream is held to now), `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty` |
+| `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty` |
 | `error` | `message` |
 
 ## Rate control
@@ -71,7 +71,7 @@ The helper paces against the viewer's acks, as the browser stream's sender does.
 - A window that stays full for longer than twice the measured round trip (at least 100 ms) lowers the bitrate to 70%, once per frame sent after the last lowering, never below 300 kbps.
 - After 3 s without trouble the bitrate rises by 15% at most once a second, up to `maxKbps`.
 - Acks that stop for 5 s clear the window and the stream goes on from a keyframe.
-- On a narrow link the engine starts a smaller picture (`scale` or `maxWidth`: ScreenCaptureKit scales it, both sides even, never under 64 or over the display's own), a lower `fps`, and a lower floor under the bitrate (`minKbps`). With `minFps` below `fps`, the trouble above lowers the frame rate first (to 70%, not under `minFps`; pictures over it are skipped before they are encoded, so no keyframe is needed) and only at `minFps` the bitrate; a calm stretch restores the bitrate first and then the frame rate. Without `minFps` the frame rate is never lowered.
+- **Stills, for a link too narrow for video** (a relayed one, about 92 KB/s): `start` with `codec: "jpeg"` sends no H.264. Each picture is one stream frame of the browser stream's `jpeg` codec (the config says `"codec":"jpeg"`, and every frame is a whole JPEG picture and a keyframe), encoded with ImageIO at `quality` and at the size `scale` or `maxWidth` ask for. `fps` is 0.2 to 2 pictures a second (default 1). A picture goes when the screen changed since the last one and an interval has passed, and one goes every 5 s with no change so a stale view is refreshed. Acks and the window are as above: with the window full the next picture waits (the plan stays due and asks again 100 ms later), so a slow viewer sees the newest picture, never a growing queue. A keyframe request sends the next picture at the next tick. The bitrate, its floor and its raising play no part.
 - Frames whose screen did not change are not captured (ScreenCaptureKit sends none, and frames with no dirty rectangles are skipped), so a still screen costs nothing.
 
 ## What it may touch

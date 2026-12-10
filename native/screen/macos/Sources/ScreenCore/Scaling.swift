@@ -20,24 +20,3 @@ public enum OutputSize {
         return (min(w, maxW), min(h, maxH))
     }
 }
-
-/// Holds the stream to a frame rate by skipping captured pictures before they are encoded (a skipped picture is never
-/// encoded, so no keyframe is needed after it). Time is passed in (nanoseconds).
-public struct FrameGate {
-    public private(set) var fps: Int
-    private var lastNs: UInt64 = 0
-    private var started = false
-
-    public init(fps: Int) { self.fps = max(1, fps) }
-
-    public mutating func setFps(_ v: Int) { fps = max(1, v) }
-
-    /// Whether the picture that arrived at `nowNs` is taken. The first is; one is taken when at least 90% of the interval has passed.
-    public mutating func take(nowNs: UInt64) -> Bool {
-        let interval = UInt64(1_000_000_000 / Double(fps) * 0.9)
-        if started, nowNs &- lastNs < interval { return false }
-        started = true
-        lastNs = nowNs
-        return true
-    }
-}

@@ -26,7 +26,11 @@ final class Helper: @unchecked Sendable {
     private var nextIndex = 0
     private var tsByIndex: [Int64: Int64] = [:]
     private var wantKey = false
-    private var gate = FrameGate(fps: 60)
+    /// Stills mode (a link too narrow for video): JPEG pictures at a low rate in place of H.264.
+    private var stills = false
+    private var stillsPlan: StillsPlan?
+    private var stillsQuality = 0.6
+    private var stillsTimer: DispatchSourceTimer?
     private var lastPB: CVPixelBuffer?
     private var lastPBNs: UInt64 = 0
     private var configSent = false
@@ -112,7 +116,6 @@ final class Helper: @unchecked Sendable {
             work.async { [self] in lock.lock(); let e = encoder; lock.unlock(); e?.setBitrate(kbps: k) }
         }
         if a.requestKeyframe { work.async { [self] in requestKeyframe() } }
-        if let f = a.newFps { lock.lock(); gate.setFps(f); lock.unlock() }
     }
 
     private func applyMax(_ kbps: Int) {
@@ -120,9 +123,15 @@ final class Helper: @unchecked Sendable {
         if let a = a { apply(a) }
     }
 
-    /// A keyframe on request. A still screen sends no pictures, so the last one is encoded again.
+    /// A keyframe on request. A still screen sends no pictures, so the last one is encoded again. In stills mode every picture
+    /// is whole, so the next picture goes out at the next tick whether or not the screen changed.
     private func requestKeyframe() {
         lock.lock()
+        if stills {
+            stillsPlan?.forceNext()
+            lock.unlock()
+            return
+        }
         wantKey = true
         let pb = lastPB
         let stale = Clock.nowNs() &- lastPBNs > 100_000_000
@@ -141,37 +150,41 @@ final class Helper: @unchecked Sendable {
             return
         }
         let maxKbps = Int(JSONWire.number(m["maxKbps"]) ?? 6000)
-        let fps = max(1, min(120, Int(JSONWire.number(m["fps"]) ?? 60)))
+        let isStills = (m["codec"] as? String) == "jpeg"
+        // Stills run at 0.2 to 2 pictures a second (default 1); video at 1 to 120 frames (default 60).
+        let rawFps = JSONWire.number(m["fps"])
+        let fps = isStills ? max(1, Int(ceil(min(StillsPlan.maxFps, rawFps ?? StillsPlan.defaultFps)))) : max(1, min(120, Int(rawFps ?? 60)))
         let window = Int(JSONWire.number(m["window"]) ?? 2)
-        // A narrow link asks for a smaller picture (`scale` 0.25 to 1, `maxWidth` in pixels), a lower bitrate floor
-        // (`minKbps`) and a frame rate that may fall before the bitrate does (`minFps`).
+        // A narrow link asks for a smaller picture (`scale` 0.25 to 1, `maxWidth` in pixels).
         let (w, h) = OutputSize.fit(pixelWidth: d.pixelWidth, pixelHeight: d.pixelHeight, scale: JSONWire.number(m["scale"]), maxWidth: JSONWire.number(m["maxWidth"]).map { Int($0) })
-        let minKbps = max(50, min(maxKbps, Int(JSONWire.number(m["minKbps"]) ?? 300)))
-        let minFps = JSONWire.number(m["minFps"]).map { max(1, min(fps, Int($0))) }
-        let hardwareId = H264Encoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id
-        let wantedEncoder = (m["encoderId"] as? String) ?? hardwareId
-        var enc: H264Encoder
-        do {
-            do { enc = try H264Encoder(width: w, height: h, bitrate: maxKbps * 1000, fps: fps, encoderID: wantedEncoder) }
-            catch { enc = try H264Encoder(width: w, height: h, bitrate: maxKbps * 1000, fps: fps) }
-        } catch {
-            send(event: ["ev": "error", "message": "the encoder could not start: \(error)"])
-            send(event: ["ev": "stopped", "reason": "failed"])
-            return
+        var enc: H264Encoder?
+        if !isStills {
+            let hardwareId = H264Encoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id
+            let wantedEncoder = (m["encoderId"] as? String) ?? hardwareId
+            do {
+                do { enc = try H264Encoder(width: w, height: h, bitrate: maxKbps * 1000, fps: fps, encoderID: wantedEncoder) }
+                catch { enc = try H264Encoder(width: w, height: h, bitrate: maxKbps * 1000, fps: fps) }
+            } catch {
+                send(event: ["ev": "error", "message": "the encoder could not start: \(error)"])
+                send(event: ["ev": "stopped", "reason": "failed"])
+                return
+            }
         }
         let cap = ScreenCapture()
         lock.lock()
         encoder = enc
         capture = cap
-        pacer = Pacer(window: window, maxKbps: maxKbps, minKbps: minKbps, fps: fps, minFps: minFps, nowMs: nowMs())
-        gate = FrameGate(fps: fps)
+        pacer = Pacer(window: window, maxKbps: maxKbps, nowMs: nowMs())
+        stills = isStills
+        stillsPlan = isStills ? StillsPlan(fps: rawFps, nowMs: nowMs()) : nil
+        stillsQuality = max(0.05, min(1.0, JSONWire.number(m["quality"]) ?? 0.6))
         nextIndex = 0; tsByIndex = [:]; wantKey = false; lastPB = nil; configSent = false
         width = w; height = h; sent = 0; bytesSent = 0; keyframes = 0; busy = 0
         startNs = Clock.nowNs()
         running = true
         lock.unlock()
-        enc.onFrame = { [weak self] f in self?.encoded(f) }
-        enc.onDropped = { [weak self] index in
+        enc?.onFrame = { [weak self] f in self?.encoded(f) }
+        enc?.onDropped = { [weak self] index in
             guard let self = self else { return }
             self.lock.lock(); self.tsByIndex[index] = nil; self.lock.unlock()
         }
@@ -185,7 +198,7 @@ final class Helper: @unchecked Sendable {
             }
         }
         do {
-            _ = try Blocking.run { try await cap.start(displayID: d.id, fps: fps, queueDepth: 4, size: (w, h)) { [weak self] pb, arrived in
+            _ = try Blocking.run { try await cap.start(displayID: d.id, fps: isStills ? 2 : fps, queueDepth: isStills ? 3 : 4, size: (w, h)) { [weak self] pb, arrived in
                 self?.captured(pb, arrivedNs: arrived)
             } }
         } catch {
@@ -193,9 +206,10 @@ final class Helper: @unchecked Sendable {
             stopStream(reason: "failed")
             return
         }
-        send(event: ["ev": "started", "display": Int(d.id), "width": w, "height": h, "scale": d.scale, "fps": fps,
-                     "maxKbps": maxKbps, "window": window, "encoder": enc.encoderID, "hardware": enc.hardware,
-                     "minKbps": minKbps, "minFps": minFps ?? fps, "outputScale": Double(w) / Double(max(1, d.pixelWidth))])
+        send(event: ["ev": "started", "display": Int(d.id), "width": w, "height": h, "scale": d.scale, "fps": isStills ? (rawFps ?? StillsPlan.defaultFps) : Double(fps),
+                     "maxKbps": maxKbps, "window": window, "encoder": enc?.encoderID ?? "jpeg", "hardware": enc?.hardware ?? false,
+                     "codec": isStills ? "jpeg" : "h264", "outputScale": Double(w) / Double(max(1, d.pixelWidth))])
+        if isStills { startStillsTimer() }
         startStatsTimer()
     }
 
@@ -204,13 +218,15 @@ final class Helper: @unchecked Sendable {
         let was = running
         running = false
         let cap = capture, enc = encoder
-        capture = nil; encoder = nil; pacer = nil; lastPB = nil
+        capture = nil; encoder = nil; pacer = nil; lastPB = nil; stills = false; stillsPlan = nil
         lock.unlock()
         statsTimer?.cancel(); statsTimer = nil
+        stillsTimer?.cancel(); stillsTimer = nil
         guard was else { return }
         if let cap = cap { _ = try? Blocking.run { await cap.stop() } }
         enc?.finish()
-        emit(Wire.video(StreamFrame.ended(reason: reason == "failed" ? "failed" : "stopped")))
+        // A stream replaced by a new `start` is not ended: its viewers go on, from the new stream's config.
+        if reason != "restarted" { emit(Wire.video(StreamFrame.ended(reason: reason == "failed" ? "failed" : "stopped"))) }
         send(event: ["ev": "stopped", "reason": reason])
     }
 
@@ -218,10 +234,9 @@ final class Helper: @unchecked Sendable {
         lock.lock()
         lastPB = pb
         lastPBNs = arrivedNs
-        let take = gate.take(nowNs: arrivedNs)
+        if stills { stillsPlan?.markChanged(); lock.unlock(); return }
         lock.unlock()
-        // Over the stream's frame rate: not encoded at all, so nothing after it needs a keyframe.
-        if take { submit(pb, arrivedNs: arrivedNs) }
+        submit(pb, arrivedNs: arrivedNs)
     }
 
     private func submit(_ pb: CVPixelBuffer, arrivedNs: UInt64) {
@@ -263,6 +278,53 @@ final class Helper: @unchecked Sendable {
         if !out.isEmpty { emit(out) }
     }
 
+    // MARK: stills
+
+    /// A tick at the pictures' interval (a tenth of it at least, so a change is not held for long): the last picture goes when
+    /// the plan says so and the viewer's window has room.
+    private func startStillsTimer() {
+        let t = DispatchSource.makeTimerSource(queue: work)
+        t.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100), leeway: .milliseconds(20))
+        t.setEventHandler { [weak self] in self?.stillsTick() }
+        stillsTimer = t
+        t.resume()
+    }
+
+    private func stillsTick() {
+        let now = nowMs()
+        lock.lock()
+        guard running, stills, let pb = lastPB, let plan = stillsPlan, plan.due(nowMs: now) else { lock.unlock(); return }
+        // A window that is full holds the picture back; the plan stays due and asks again at the next tick.
+        if let p = pacer, !p.hasRoom { lock.unlock(); return }
+        let quality = stillsQuality
+        let ts = Int64((Clock.nowNs() &- startNs) / 1000)
+        stillsPlan?.consumeChange()
+        lock.unlock()
+        guard let jpeg = StillEncoder.jpeg(pb, quality: quality) else {
+            lock.lock(); busy += 1; stillsPlan?.markChanged(); lock.unlock()
+            return
+        }
+        lock.lock()
+        guard running, stills, let p = pacer else { lock.unlock(); return }
+        let act = p.onFrame(timestampUs: ts, key: true, nowMs: nowMs())
+        var out: [UInt8] = []
+        if act.send {
+            if !configSent {
+                out += Wire.video(StreamFrame.config(width: width, height: height, codecString: "jpeg", codec: "jpeg"))
+                configSent = true
+            }
+            out += Wire.video(StreamFrame.frame(timestampUs: ts, key: true, annexB: jpeg))
+            sent += 1
+            bytesSent += jpeg.count
+            keyframes += 1
+            stillsPlan?.sent(nowMs: nowMs())
+        } else {
+            stillsPlan?.markChanged()
+        }
+        lock.unlock()
+        if !out.isEmpty { emit(out) }
+    }
+
     // MARK: stats, cursor
 
     private func startStatsTimer() {
@@ -276,7 +338,7 @@ final class Helper: @unchecked Sendable {
     private func sendStats() {
         lock.lock()
         guard let p = pacer, let c = capture else { lock.unlock(); return }
-        let e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "fps": p.fps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
+        let e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
                                 "keyframes": keyframes, "dropped": p.dropped, "lowered": p.lowered, "raised": p.raised,
                                 "rttMs": p.rttMs, "outstanding": p.outstanding, "busy": busy,
                                 "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts]

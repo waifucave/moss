@@ -86,8 +86,8 @@ public enum StreamFrame {
         return out + payload
     }
 
-    public static func config(width: Int, height: Int, codecString: String) -> [UInt8] {
-        let json = "{\"codec\":\"h264\",\"width\":\(width),\"height\":\(height),\"codecString\":\"\(codecString)\"}"
+    public static func config(width: Int, height: Int, codecString: String, codec: String = "h264") -> [UInt8] {
+        let json = "{\"codec\":\"\(codec)\",\"width\":\(width),\"height\":\(height),\"codecString\":\"\(codecString)\"}"
         return encode(kind: kindConfig, payload: Array(json.utf8))
     }
 

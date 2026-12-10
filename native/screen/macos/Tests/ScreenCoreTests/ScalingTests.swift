@@ -37,25 +37,6 @@ final class ScalingTests: XCTestCase {
         XCTAssertLessThanOrEqual(s.width, 200)
     }
 
-    func testTheFrameGateHoldsTheRate() {
-        var g = FrameGate(fps: 10)
-        var taken = 0
-        // 60 pictures a second for two seconds.
-        for i in 0..<120 where g.take(nowNs: UInt64(i) * 16_666_667) { taken += 1 }
-        XCTAssertGreaterThanOrEqual(taken, 18)
-        XCTAssertLessThanOrEqual(taken, 24)
-        g.setFps(60)
-        var more = 0
-        for i in 0..<60 where g.take(nowNs: 3_000_000_000 + UInt64(i) * 16_666_667) { more += 1 }
-        XCTAssertGreaterThanOrEqual(more, 55)
-    }
-
-    func testTheFirstPictureIsAlwaysTaken() {
-        var g = FrameGate(fps: 1)
-        XCTAssertTrue(g.take(nowNs: 5))
-        XCTAssertFalse(g.take(nowNs: 100))
-    }
-
     func testACaptureTheSystemEndsReportsItOnce() {
         let cap = ScreenCapture()
         var errors: [String] = []
