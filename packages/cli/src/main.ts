@@ -2654,6 +2654,7 @@ async function runSupervise(): Promise<void> {
   };
   process.on("SIGTERM", stopAll);
   process.on("SIGINT", stopAll);
+  console.error(`[supervise] ${new Date().toISOString()} start-time: supervise starts the engine ${Math.round(performance.now())} ms after its runtime started`);
   const result = await superviseLoop({
     spawnDaemon(): DaemonRun {
       // macOS: the daemon starts with responsibility disclaimed, so it is its own responsible process and a
@@ -3246,6 +3247,8 @@ if (import.meta.main) {
     // touches the home; `installDaemonLogFile` and `startDaemon` refuse it again on their own.
     const daemonLog = installDaemonLogFile(resolveMossHome());
     console.error(`daemon log: ${daemonLog.path}`);
+    // Where the start's seconds go (the apps' `start-time:` lines are their half): this process's age at its first log line.
+    console.error(`start-time: the engine's log opened ${Math.round(performance.now())} ms after its runtime started`);
     let daemon: Awaited<ReturnType<typeof startDaemon>>;
     try {
       // The one-time copy of an old install's home is staged: stop, and start again at once (the supervisor and the app
@@ -3277,6 +3280,7 @@ if (import.meta.main) {
       }
       throw err;
     }
+    console.error(`start-time: the engine was up ${Math.round(performance.now())} ms after its runtime started`);
     // AWAITED (P8a Task 12): `stop()` is synchronous up to the runtime-state drain, and the tail it
     // hands back is what releases the lock (→ unlinks the socket). `process.exit(0)` on the same
     // line would kill the process mid-drain and leave the stale socket this handler exists to avoid.
