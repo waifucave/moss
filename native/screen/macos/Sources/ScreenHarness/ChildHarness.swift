@@ -29,6 +29,10 @@ final class Viewer: @unchecked Sendable {
     var flipNs: UInt64 = 0
     var width = 0, height = 0
     var ackDelayMs: Double = 0
+    /// A link that carries this many kbit/s one frame at a time: acks come when the frame has been through it (0: no such link).
+    var linkKbps: Double = 0
+    private var linkFreeMs = 0.0
+    private var frameBytes: [Int64: Int] = [:]
     var scale = 1.0
     var origin = CGPoint.zero
     var warmup = 30
@@ -101,7 +105,7 @@ final class Viewer: @unchecked Sendable {
     func resetStream() {
         lock.lock()
         decoder?.finish()
-        frameInfo = [:]; nextN = 0
+        frameInfo = [:]; frameBytes = [:]; linkFreeMs = 0; nextN = 0
         g2g = []; pipeMs = []; decMs = []; decodedNs = []
         videoFrames = 0; videoBytes = 0; configs = 0; unreadable = 0; keyframesSeen = 0; samples = 0
         lastFlag = nil; flipNs = 0
@@ -118,6 +122,7 @@ final class Viewer: @unchecked Sendable {
         let n = nextN
         nextN += 1
         frameInfo[n] = (f.timestampUs, recv)
+        frameBytes[n] = f.payload.count
         videoFrames += 1
         videoBytes += f.payload.count
         if f.key { keyframesSeen += 1 }
@@ -148,7 +153,12 @@ final class Viewer: @unchecked Sendable {
                 }
             } else { unreadable += 1 }
         } else { unreadable += 1 }
-        let delay = ackDelayMs
+        var delay = ackDelayMs
+        if linkKbps > 0, let b = frameBytes.removeValue(forKey: n) {
+            let nowMs = Double(Clock.nowNs()) / 1e6
+            linkFreeMs = max(nowMs, linkFreeMs) + Double(b) * 8 / linkKbps
+            delay = (linkFreeMs - nowMs) + ackDelayMs
+        }
         lock.unlock()
         if let info = info {
             let ack: [String: Any] = ["op": "ack", "timestamp": info.ts, "needKeyframe": false]
@@ -301,6 +311,41 @@ enum ChildHarness {
             row("static_keyframe_on_request", "\(i(s2, "sent") > sentBefore && i(s2, "keyframes") >= 2)")
         } else { row("static", "can't run: no started event") }
         Harness.onMain { card.running = true }
+        v.send(["op": "stop"])
+        _ = v.wait("stopped")
+
+        // 4. A narrow link, as a relayed one is (about 0.74 Mbit/s and a 30 ms round trip): the engine asks for half the
+        // picture, 12 frames a second, a bitrate of 450 kbps with a floor of 250, and a frame rate that may fall to 5
+        // before the bitrate does. The viewer's acks come only when each frame has been through a 740 kbps link.
+        Harness.onMain { card.heavy = true; card.running = true }
+        v.resetStream()
+        v.lock.lock(); v.linkKbps = 740; v.ackDelayMs = 30; v.lock.unlock()
+        v.send(["op": "start", "display": Int(CGMainDisplayID()), "maxKbps": 450, "fps": 12, "window": 2, "scale": 0.5, "minKbps": 250, "minFps": 5])
+        if let st = v.wait("started", seconds: 20) {
+            row("relay_started", "\(i(st, "width"))x\(i(st, "height")) outputScale=\(Stats.fmt(JSONWire.number(st["outputScale"]) ?? 0)) fps=\(i(st, "fps")) maxKbps=\(i(st, "maxKbps")) minKbps=\(i(st, "minKbps")) minFps=\(i(st, "minFps"))")
+            let s0 = v.freshStats()
+            let t0 = Date()
+            var minFpsSeen = i(s0, "fps")
+            while Date().timeIntervalSince(t0) < 20 {
+                usleep(1_000_000)
+                v.lock.lock(); let last = v.statsHistory.last?.s; v.lock.unlock()
+                let f = i(last, "fps")
+                if f > 0 { minFpsSeen = min(minFpsSeen, f) }
+                row("relay_trace", "fps=\(f) kbps=\(i(last, "kbps")) sent=\(i(last, "sent")) dropped=\(i(last, "dropped")) out=\(i(last, "outstanding")) bytes=\(i(last, "bytes"))")
+            }
+            let s1 = v.freshStats()
+            let dur = Date().timeIntervalSince(t0)
+            let sent = i(s1, "sent") - i(s0, "sent"), bytes = i(s1, "bytes") - i(s0, "bytes")
+            let achieved = Double(bytes) * 8 / dur / 1000
+            row("relay_sent_fps", Stats.fmt(Double(sent) / dur))
+            row("relay_achieved_kbps", Stats.fmt(achieved))
+            row("relay_within_the_link", "\(achieved <= 740 * 1.1)")
+            row("relay_fps_start_min_end", "\(i(s0, "fps")) / \(minFpsSeen) / \(i(s1, "fps"))")
+            row("relay_kbps_end", "\(i(s1, "kbps"))")
+            row("relay_never_below_floor", "\(i(s1, "kbps") >= 250 && minFpsSeen >= 5)")
+            row("relay_rtt_ms", Stats.fmt(JSONWire.number(s1?["rttMs"]) ?? 0))
+        } else { row("relay", "can't run: no started event") }
+        v.lock.lock(); v.linkKbps = 0; v.ackDelayMs = 0; v.lock.unlock()
         v.send(["op": "stop"])
         _ = v.wait("stopped")
 

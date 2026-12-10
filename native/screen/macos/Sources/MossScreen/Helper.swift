@@ -26,6 +26,7 @@ final class Helper: @unchecked Sendable {
     private var nextIndex = 0
     private var tsByIndex: [Int64: Int64] = [:]
     private var wantKey = false
+    private var gate = FrameGate(fps: 60)
     private var lastPB: CVPixelBuffer?
     private var lastPBNs: UInt64 = 0
     private var configSent = false
@@ -111,6 +112,7 @@ final class Helper: @unchecked Sendable {
             work.async { [self] in lock.lock(); let e = encoder; lock.unlock(); e?.setBitrate(kbps: k) }
         }
         if a.requestKeyframe { work.async { [self] in requestKeyframe() } }
+        if let f = a.newFps { lock.lock(); gate.setFps(f); lock.unlock() }
     }
 
     private func applyMax(_ kbps: Int) {
@@ -141,7 +143,11 @@ final class Helper: @unchecked Sendable {
         let maxKbps = Int(JSONWire.number(m["maxKbps"]) ?? 6000)
         let fps = max(1, min(120, Int(JSONWire.number(m["fps"]) ?? 60)))
         let window = Int(JSONWire.number(m["window"]) ?? 2)
-        let w = d.pixelWidth & ~1, h = d.pixelHeight & ~1
+        // A narrow link asks for a smaller picture (`scale` 0.25 to 1, `maxWidth` in pixels), a lower bitrate floor
+        // (`minKbps`) and a frame rate that may fall before the bitrate does (`minFps`).
+        let (w, h) = OutputSize.fit(pixelWidth: d.pixelWidth, pixelHeight: d.pixelHeight, scale: JSONWire.number(m["scale"]), maxWidth: JSONWire.number(m["maxWidth"]).map { Int($0) })
+        let minKbps = max(50, min(maxKbps, Int(JSONWire.number(m["minKbps"]) ?? 300)))
+        let minFps = JSONWire.number(m["minFps"]).map { max(1, min(fps, Int($0))) }
         let hardwareId = H264Encoder.list().first(where: { $0.codec == "avc1" && $0.hardware })?.id
         let wantedEncoder = (m["encoderId"] as? String) ?? hardwareId
         var enc: H264Encoder
@@ -157,7 +163,8 @@ final class Helper: @unchecked Sendable {
         lock.lock()
         encoder = enc
         capture = cap
-        pacer = Pacer(window: window, maxKbps: maxKbps, nowMs: nowMs())
+        pacer = Pacer(window: window, maxKbps: maxKbps, minKbps: minKbps, fps: fps, minFps: minFps, nowMs: nowMs())
+        gate = FrameGate(fps: fps)
         nextIndex = 0; tsByIndex = [:]; wantKey = false; lastPB = nil; configSent = false
         width = w; height = h; sent = 0; bytesSent = 0; keyframes = 0; busy = 0
         startNs = Clock.nowNs()
@@ -165,7 +172,7 @@ final class Helper: @unchecked Sendable {
         lock.unlock()
         enc.onFrame = { [weak self] f in self?.encoded(f) }
         do {
-            _ = try Blocking.run { try await cap.start(displayID: d.id, fps: fps, queueDepth: 4) { [weak self] pb, arrived in
+            _ = try Blocking.run { try await cap.start(displayID: d.id, fps: fps, queueDepth: 4, size: (w, h)) { [weak self] pb, arrived in
                 self?.captured(pb, arrivedNs: arrived)
             } }
         } catch {
@@ -174,7 +181,8 @@ final class Helper: @unchecked Sendable {
             return
         }
         send(event: ["ev": "started", "display": Int(d.id), "width": w, "height": h, "scale": d.scale, "fps": fps,
-                     "maxKbps": maxKbps, "window": window, "encoder": enc.encoderID, "hardware": enc.hardware])
+                     "maxKbps": maxKbps, "window": window, "encoder": enc.encoderID, "hardware": enc.hardware,
+                     "minKbps": minKbps, "minFps": minFps ?? fps, "outputScale": Double(w) / Double(max(1, d.pixelWidth))])
         startStatsTimer()
     }
 
@@ -197,8 +205,10 @@ final class Helper: @unchecked Sendable {
         lock.lock()
         lastPB = pb
         lastPBNs = arrivedNs
+        let take = gate.take(nowNs: arrivedNs)
         lock.unlock()
-        submit(pb, arrivedNs: arrivedNs)
+        // Over the stream's frame rate: not encoded at all, so nothing after it needs a keyframe.
+        if take { submit(pb, arrivedNs: arrivedNs) }
     }
 
     private func submit(_ pb: CVPixelBuffer, arrivedNs: UInt64) {
@@ -253,7 +263,7 @@ final class Helper: @unchecked Sendable {
     private func sendStats() {
         lock.lock()
         guard let p = pacer, let c = capture else { lock.unlock(); return }
-        let e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
+        let e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "fps": p.fps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
                                 "keyframes": keyframes, "dropped": p.dropped, "lowered": p.lowered, "raised": p.raised,
                                 "rttMs": p.rttMs, "outstanding": p.outstanding, "busy": busy,
                                 "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts]

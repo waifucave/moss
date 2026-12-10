@@ -32,7 +32,7 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 |---|---|---|
 | `displays` | | list the displays |
 | `encoders` | | list the H.264 encoders VideoToolbox offers |
-| `start` | `display`, `maxKbps` (6000), `fps` (60), `window` (2, 1 to 8), `encoderId` (optional) | start a stream of a display; a running one is replaced |
+| `start` | `display`, `maxKbps` (6000), `fps` (60), `window` (2, 1 to 8), `encoderId` (optional); for a narrow link, all optional: `scale` (0.25 to 1), `maxWidth` (pixels), `minKbps` (300), `minFps` | start a stream of a display; a running one is replaced |
 | `stop` | | stop the stream |
 | `keyframe` | | the next frame is a keyframe; on a still screen the last picture is encoded again |
 | `bitrate` | `kbps` | a new ceiling for the bitrate |
@@ -56,11 +56,11 @@ A stream starts with a config, then a keyframe. Timestamps count microseconds fr
 | `ready` | `version`, `pid`; the first thing sent |
 | `displays` | `displays`: `id`, `x`, `y`, `width`, `height` (points), `pixelWidth`, `pixelHeight`, `scale`, `main` |
 | `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
-| `started` | `display`, `width`, `height` (pixels), `scale`, `fps`, `maxKbps`, `window`, `encoder`, `hardware` |
+| `started` | `display`, `width`, `height` (pixels, of the picture sent: the display's own, or less when `scale` or `maxWidth` asked), `scale` (the display's), `outputScale` (picture width over display pixel width), `fps`, `maxKbps`, `minKbps`, `minFps`, `window`, `encoder`, `hardware` |
 | `stopped` | `reason`: `requested`, `restarted`, `shutdown`, `failed` |
 | `cursor` | `x`, `y`, `shapeId`; only when the position or the shape changed |
 | `cursorShape` | `shapeId`, `png` (base64), `hotspot`; once per shape. The cursor is never in the video |
-| `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty` |
+| `stats` | once a second while a stream runs: `kbps`, `fps` (the rate the stream is held to now), `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty` |
 | `error` | `message` |
 
 ## Rate control
@@ -71,6 +71,7 @@ The helper paces against the viewer's acks, as the browser stream's sender does.
 - A window that stays full for longer than twice the measured round trip (at least 100 ms) lowers the bitrate to 70%, once per frame sent after the last lowering, never below 300 kbps.
 - After 3 s without trouble the bitrate rises by 15% at most once a second, up to `maxKbps`.
 - Acks that stop for 5 s clear the window and the stream goes on from a keyframe.
+- On a narrow link the engine starts a smaller picture (`scale` or `maxWidth`: ScreenCaptureKit scales it, both sides even, never under 64 or over the display's own), a lower `fps`, and a lower floor under the bitrate (`minKbps`). With `minFps` below `fps`, the trouble above lowers the frame rate first (to 70%, not under `minFps`; pictures over it are skipped before they are encoded, so no keyframe is needed) and only at `minFps` the bitrate; a calm stretch restores the bitrate first and then the frame rate. Without `minFps` the frame rate is never lowered.
 - Frames whose screen did not change are not captured (ScreenCaptureKit sends none, and frames with no dirty rectangles are skipped), so a still screen costs nothing.
 
 ## What it may touch
