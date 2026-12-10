@@ -3328,7 +3328,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           const cuOn = settings ? computerUseEnabledFrom(settings) : true;
           const legacy = computerUseLegacyComputerFrom(settings);
           const enabled = key === "computer" ? cuOn && legacy
-            : key === "computer_v2" ? cuOn && !legacy
+            : key === "computer_v2" ? cuOn && !legacy && (opts.computerUse?.helperPresent?.() ?? true)
             : key === "lsp" ? (settings ? lspEnabledFrom(settings) : true)
             : true;
           return { key, enabled, tools };

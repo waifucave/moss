@@ -87,7 +87,9 @@ async function bootDaemon(withExa: boolean): Promise<{ home: string; work: strin
   }, null, 2));
   const secrets = new FileSecretStore(join(home, "test-secrets"));
   if (withExa) await secrets.set(EXA_API_KEY_SECRET, "exa-test-key-not-real");
-  const daemon = await startDaemon({ home, secrets, agentProvider: null });
+  const daemon = await startDaemon({ home, secrets, agentProvider: null,
+    // The helper the computer tool drives is present (a fake): the tool is offered only where it is.
+    computerUse: { launcher: { installed: () => true, launch: async () => {} } } });
   const client = await TestClient.connect(daemon.socketPath);
   await client.call(METHODS.hello, { protocolVersion: PROTOCOL_VERSION, role: "harness", token: daemon.tokens.harness, clientName: "e2e" });
   // The working directory beside the MOSS home, never in it (`workDirInHomeRefusal`).

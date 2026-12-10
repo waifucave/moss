@@ -162,7 +162,9 @@ describeWithEmbeddedRuntime("code on the MOSS leg — the built binary through a
     home = join(realpathSync(mkdtempSync(join(tmpdir(), "moss-code-e2e-"))), ".moss");
     mkdirSync(home, { recursive: true });
     writeSettings();
-    daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null });
+    daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null,
+    // The helper the computer tool drives is present (a fake): the tool is offered only where it is.
+    computerUse: { launcher: { installed: () => true, launch: async () => {} } } });
     if ("unavailable" in daemon.runtimeState) throw daemon.runtimeState.unavailable;
     rt = daemon.runtimeState;
     client = await TestClient.connect(daemon.socketPath);

@@ -63,6 +63,12 @@ export interface CapabilityDeps {
    */
   computerV2?: ComputerV2CapabilityDeps;
   legacyComputer?(): boolean;
+  /**
+   * Is the helper the script computer tool drives present on this computer? Read live when a session's servers are
+   * built. `false` leaves the `computer_v2` server out, so the model is never offered a tool that cannot work (a
+   * MOSS that ships no helper offers none). Absent reads as present (a bare harness, a test with a fake helper).
+   */
+  computerV2Present?(): boolean;
 }
 
 /**
@@ -108,7 +114,7 @@ export function buildCapabilitiesFor(
   // unless `computerUse.legacyComputer` picks the old tool for an A/B.
   if (deps.computerUseEnabled()) {
     if (deps.legacyComputer?.() === true) servers.push(computerCapability(session, deps.computer));
-    else servers.push(computerV2Capability(session, deps.computerV2 ?? {}));
+    else if (deps.computerV2Present?.() !== false) servers.push(computerV2Capability(session, deps.computerV2 ?? {}));
   }
   servers.push(browserCapability(session, deps.browser));
   servers.push(officeCapability(session, deps.office));

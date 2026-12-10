@@ -29,7 +29,9 @@ afterEach(async () => {
 });
 
 async function boot(home: string): Promise<RunningDaemon> {
-  daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null });
+  daemon = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null,
+    // The helper the computer tool drives is present (a fake): the tool is offered only where it is.
+    computerUse: { launcher: { installed: () => true, launch: async () => {} } } });
   return daemon;
 }
 
@@ -222,6 +224,14 @@ describe("daemon boot — the capability servers (Tasks 6-7, P8b-36)", () => {
           expect(tool.inputSchema["type"]).toBe("object");
         }
       }
+    });
+  });
+
+  test("no helper on this computer: the computer tool is not in the session's servers", async () => {
+    await withTempHome(async (home) => {
+      const d = await startDaemon({ home, secrets: new FileSecretStore(join(home, "test-secrets")), agentProvider: null,
+        computerUse: { launcher: { installed: () => false, launch: async () => {} } } });
+      try { expect(Object.keys(d.buildSessionCapabilities(session()))).not.toContain("moss__computer_v2"); } finally { await d.stop(); }
     });
   });
 

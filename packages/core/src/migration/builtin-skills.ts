@@ -25,8 +25,8 @@
 // and boot goes on; the next boot retries.
 /// <reference path="../ambient-md.ts" />
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, readFileSync, rmdirSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import computerUseSkill from "../../skills/computer-use/SKILL.md" with { type: "text" };
 import { sdkHomeFor } from "../agent/paths";
 import { writeJsonAtomic, writeTextAtomic } from "../sdk-files";
@@ -51,7 +51,7 @@ export function seededSkillPath(home: string, name: string): string {
 
 export const sha256Hex = (data: string | Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
-export type SeedOutcome = "seeded" | "updated" | "recorded" | "unchanged" | "deleted-by-user" | "edited" | "not-ours" | "unreadable" | "failed";
+export type SeedOutcome = "retired" | "seeded" | "updated" | "recorded" | "unchanged" | "deleted-by-user" | "edited" | "not-ours" | "unreadable" | "failed";
 export interface BuiltinSkillsReport { skills: Record<string, SeedOutcome> }
 
 type Record_ = Record<string, { seededHash: string }>;
@@ -95,10 +95,11 @@ function skillDirIsLink(home: string, name: string): boolean {
  * Apply the rules above to every seeded skill. Never throws. `skills` defaults to the shipped list; a test
  * passes its own text to play a newer or older MOSS.
  */
-export function seedBuiltinSkills(home: string, opts: { skills?: readonly SeededSkill[]; log?: (line: string) => void } = {}): BuiltinSkillsReport {
+export function seedBuiltinSkills(home: string, opts: { skills?: readonly SeededSkill[]; retire?: readonly string[]; log?: (line: string) => void } = {}): BuiltinSkillsReport {
   const report: BuiltinSkillsReport = { skills: {} };
   const log = opts.log ?? (() => {});
-  const skills = opts.skills ?? BUILTIN_SEEDED_SKILLS;
+  const retire = new Set(opts.retire ?? []);
+  const skills = (opts.skills ?? BUILTIN_SEEDED_SKILLS).filter((s) => !retire.has(s.name));
   try {
     const record = readRecord(home);
     if (record === undefined) {
@@ -107,6 +108,18 @@ export function seedBuiltinSkills(home: string, opts: { skills?: readonly Seeded
       return report;
     }
     let recordChanged = false;
+    // A skill this build does not offer (its tool is not here): the managed copy MOSS wrote, still byte-for-byte as
+    // written, is taken away and forgotten, so a later build that offers it seeds it again. An edited one stays.
+    for (const name of retire) {
+      try {
+        const outcome = retireOne(home, name, record, log);
+        report.skills[name] = outcome.outcome;
+        if (outcome.recordChanged) recordChanged = true;
+      } catch (err) {
+        report.skills[name] = "failed";
+        log(`builtin skills: ${name} not retired (${(err as Error).message}) — retried at the next boot`);
+      }
+    }
     for (const skill of skills) {
       try {
         const outcome = seedOne(home, skill, record, log);
@@ -166,4 +179,18 @@ function seedOne(home: string, skill: SeededSkill, record: Record_, log: (line: 
   }
   log(`builtin skills: ${skill.name} at ${path} was edited — left as it is (to get MOSS's copy again, delete that file and the \`${skill.name}\` entry in ${builtinSkillsRecordPath(home)})`);
   return { outcome: "edited", recordChanged: false };
+}
+
+function retireOne(home: string, name: string, record: Record_, log: (line: string) => void): { outcome: SeedOutcome; recordChanged: boolean } {
+  const seeded = record[name]?.seededHash;
+  if (seeded === undefined || skillDirIsLink(home, name)) return { outcome: "not-ours", recordChanged: false };
+  const path = seededSkillPath(home, name);
+  const at = inspect(path);
+  if (at.kind === "absent") { delete record[name]; return { outcome: "unchanged", recordChanged: true }; }
+  if (at.kind === "other" || sha256Hex(at.bytes) !== seeded) return { outcome: "edited", recordChanged: false };
+  unlinkSync(path);
+  try { rmdirSync(dirname(path)); } catch { /* the folder holds something else: left */ }
+  delete record[name];
+  log(`builtin skills: ${name} is not offered on this computer — its managed copy was removed from ${path}`);
+  return { outcome: "retired", recordChanged: true };
 }
