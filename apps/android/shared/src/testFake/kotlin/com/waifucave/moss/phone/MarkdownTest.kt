@@ -222,8 +222,18 @@ class MarkdownTest {
         assertNull("no words: nothing to draw, never a finish", ChatMessage.agentMessage("a3", "codex", " ", 5))
     }
 
+    @Test fun anAgentMessageTakesTheBackendOfItsAgentsEndOnTheSamePage() {
+        val said = ChatMessage.agentMessage("a", null, "Working.", 1, "s_a")!!
+        assertEquals("Agent", said.title)
+        val end = ChatMessage.agentFinished("b", "codex", AgentEnd.finished, "Done.", 2, "s_a")
+        val other = ChatMessage.agentMessage("c", null, "Hi.", 3, "s_other")!!
+        val named = ChatMessage.named(listOf(said, end, other))
+        assertEquals(listOf("Codex", "Codex finished", "Agent"), named.map { it.title })
+        assertEquals(listOf(said, other), ChatMessage.named(listOf(said, other)))
+    }
+
     @Test fun theReportRowsOfTheSampleDataDrawTheirTitles() {
-        val rows = com.waifucave.moss.phone.client.SampleData.conversation("alpha").filter { it.id in setOf("m10", "m11", "m12", "m13", "m14", "m15", "m16") }
+        val rows = ChatMessage.named(com.waifucave.moss.phone.client.SampleData.conversation("alpha")).filter { it.id in setOf("m10", "m11", "m12", "m13", "m14", "m15", "m16") }
         assertEquals(
             listOf("Codex", "Codex finished", "Claude Code finished", "OpenCode was stopped", "Gemini needs sign-in", "Codex crashed", "Claude Code ended"),
             rows.map { it.title ?: it.text },
@@ -348,6 +358,13 @@ class ModelGroupTest {
         assertEquals("x-turbo", ModelGroup.groupOf("x-turbo", g)?.id)
         // A name that already says the label isn't doubled.
         assertEquals("A Fast", ModelGroup.groups(listOf(ModelChoice("a", "A Fast", variantOf = ModelVariant("gone", "fast"))))[0].title)
+    }
+
+    @Test fun theNewSessionPickerGroupsTheSameWay() {
+        val options = listOf(ModelOption("gpt-5", "GPT-5"), ModelOption("gpt-5-fast", "GPT-5 Fast", variantOf = ModelVariant("gpt-5", "fast")))
+        val g = ModelGroup.groups(options.map { it.choice })
+        assertEquals(listOf("gpt-5"), g.map { it.id })
+        assertEquals(listOf("Standard", "Fast"), g[0].speeds.map { it.label })
     }
 
     @Test fun choosingAModeNamesTheModesOwnRow() {

@@ -126,8 +126,8 @@ enum Records {
             return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers))
         case .assistant(let text): return m(.agent, text)
         // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
-        case .agent(_, let text): return AgentReport.message(id: i.id, backend: nil, text: text, at: i.at).map { .message($0) } ?? .other
-        case .agentFinished(_, let backend, let end, let text): return .message(AgentReport.finished(id: i.id, backend: backend, end: agentEnd(end), text: text, at: i.at))
+        case .agent(let agent, let text): return AgentReport.message(id: i.id, backend: nil, text: text, at: i.at, agent: agent).map { .message($0) } ?? .other
+        case .agentFinished(let agent, let backend, let end, let text): return .message(AgentReport.finished(id: i.id, backend: backend, end: agentEnd(end), text: text, at: i.at, agent: agent))
         case .fromBot(_, let text), .fromSession(let text), .fromPlugin(let text), .routine(_, let text), .note(_, let text), .turnError(let text): return m(.note, text)
         case .turnEnded: return .turnEnded
         case .questionAsked(let q):
@@ -296,7 +296,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         try await mapped {
             let o = try await c.startOptions(backend: backend, computer: computer)
             return MossPhoneKit.BackendOptions(backend: o.backend, known: o.known,
-                                               models: o.models.map { MossPhoneKit.ModelOption(id: $0.id, name: $0.name, efforts: $0.efforts, defaultEffort: $0.defaultEffort) },
+                                               models: o.models.map { MossPhoneKit.ModelOption(id: $0.id, name: $0.name, efforts: $0.efforts, defaultEffort: $0.defaultEffort, variantOf: Records.variant($0.variantOf)) },
                                                defaultModel: o.defaultModel, defaultEffort: o.defaultEffort)
         }
     }

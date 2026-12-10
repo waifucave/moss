@@ -90,6 +90,9 @@ data class ChatMessage(
     val question: AskedQuestion? = null,
     /** An agent's report: who it is from and how it ended ("Codex finished"), drawn above its words. */
     val title: String? = null,
+    /** An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it. */
+    val agent: String? = null,
+    val backend: String? = null,
 ) {
     companion object {
         /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
@@ -99,14 +102,26 @@ data class ChatMessage(
         }
 
         /** A background agent's end (`agent_finished`): the title, then its report as the agent's reply; with no words, the title alone as a note. */
-        fun agentFinished(id: String, backend: String?, end: AgentEnd, text: String, at: Long): ChatMessage {
+        fun agentFinished(id: String, backend: String?, end: AgentEnd, text: String, at: Long, agent: String? = null): ChatMessage {
             val title = agentTitle(backend, end)
-            return if (text.isBlank()) ChatMessage(id, MessageRole.note, title, at) else ChatMessage(id, MessageRole.agent, text, at, title = title)
+            return if (text.isBlank()) ChatMessage(id, MessageRole.note, title, at, agent = agent, backend = backend)
+            else ChatMessage(id, MessageRole.agent, text, at, title = title, agent = agent, backend = backend)
         }
 
         /** A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw. */
-        fun agentMessage(id: String, backend: String?, text: String, at: Long): ChatMessage? =
-            if (text.isBlank()) null else ChatMessage(id, MessageRole.agent, text, at, title = agentTitle(backend, null))
+        fun agentMessage(id: String, backend: String?, text: String, at: Long, agent: String? = null): ChatMessage? =
+            if (text.isBlank()) null else ChatMessage(id, MessageRole.agent, text, at, title = agentTitle(backend, null), agent = agent, backend = backend)
+
+        /** An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message takes that backend's name; with none it stays "Agent". */
+        fun named(messages: List<ChatMessage>): List<ChatMessage> {
+            val backends = HashMap<String, String>()
+            for (m in messages) { val a = m.agent; val b = m.backend; if (a != null && b != null) backends[a] = b }
+            if (backends.isEmpty()) return messages
+            return messages.map { m ->
+                val b = m.agent?.let { backends[it] }
+                if (m.role == MessageRole.agent && m.backend == null && b != null) m.copy(backend = b, title = agentTitle(b, null)) else m
+            }
+        }
     }
 }
 
@@ -304,7 +319,14 @@ class CardAnswerException(val error: CardAnswerError) : Exception(error.name)
 data class AgentBackend(val id: String, val name: String)
 
 /** A model a backend offers before any session exists (`BackendModelOption`). */
-data class ModelOption(val id: String, val name: String, val efforts: List<String> = emptyList(), val defaultEffort: String? = null)
+data class ModelOption(
+    val id: String, val name: String, val efforts: List<String> = emptyList(), val defaultEffort: String? = null,
+    /** Set when this row is a faster mode of another of the backend's models (`variantOf`). */
+    val variantOf: ModelVariant? = null,
+) {
+    /** The same row for the pickers' grouping. */
+    val choice: ModelChoice get() = ModelChoice(id, name, efforts, variantOf)
+}
 
 /** What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts. */
 data class BackendOptions(

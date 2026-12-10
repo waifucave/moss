@@ -72,7 +72,7 @@ class ConversationModel(
         try {
             val p = page(null)
             sessionID = p.session
-            messages = foldQuestions(p.messages)
+            messages = ChatMessage.named(foldQuestions(p.messages))
             hasEarlier = p.hasMore
             errorText = null
             val s = source
@@ -87,7 +87,7 @@ class ConversationModel(
         if (!hasEarlier) return
         try {
             val p = page(first.at)
-            messages = foldQuestions(p.messages + messages)
+            messages = ChatMessage.named(foldQuestions(p.messages + messages))
             hasEarlier = p.hasMore
         } catch (e: CancellationException) { throw e } catch (e: Exception) { errorText = UNREACHABLE_TEXT }
     }
@@ -100,7 +100,7 @@ class ConversationModel(
 
     suspend fun apply(event: EngineEvent) {
         when (event) {
-            is EngineEvent.Message -> if (event.subject == sessionID && messages.none { it.id == event.message.id }) messages = foldQuestions(messages + event.message)
+            is EngineEvent.Message -> if (event.subject == sessionID && messages.none { it.id == event.message.id }) messages = ChatMessage.named(foldQuestions(messages + event.message))
             is EngineEvent.StatusLine -> if (event.subject == sessionID) statusLine = event.line
             // Asked or closed here or on another device: the composer's place shows what is open now.
             is EngineEvent.QuestionChanged -> if (event.subject == sessionID) refreshQuestion()

@@ -182,6 +182,14 @@ final class AgentReportTests: XCTestCase {
         XCTAssertEqual(m.text, "Out of memory.")
         XCTAssertEqual(m.title, "Codex crashed")
     }
+    func testAnAgentMessageTakesTheBackendOfItsAgentsEndOnTheSamePage() {
+        let said = AgentReport.message(id: "a", backend: nil, text: "Working.", at: 1, agent: "s_a")!
+        XCTAssertEqual(said.title, "Agent")
+        let end = AgentReport.finished(id: "b", backend: "codex", end: .finished, text: "Done.", at: 2, agent: "s_a")
+        let other = AgentReport.message(id: "c", backend: nil, text: "Hi.", at: 3, agent: "s_other")!
+        XCTAssertEqual(AgentReport.named([said, end, other]).map(\.title), ["Codex", "Codex finished", "Agent"])
+        XCTAssertEqual(AgentReport.named([said, other]), [said, other])
+    }
     func testAnAgentMessageHasANameAndNoEnd() {
         let m = AgentReport.message(id: "s#8", backend: "codex", text: "Tests pass.", at: 5)
         XCTAssertEqual(m?.role, .agent)
@@ -225,6 +233,12 @@ final class ModelGroupTests: XCTestCase {
         XCTAssertEqual(ModelGroup.group(of: "x-turbo", in: groups)?.id, "x-turbo")
         // A name that already says the label isn't doubled.
         XCTAssertEqual(ModelGroup.groups([ModelChoice(id: "a", name: "A Fast", variantOf: ModelVariant(model: "gone", label: "fast"))])[0].title, "A Fast")
+    }
+    func testTheNewSessionPickerGroupsTheSameWay() {
+        let options = [ModelOption(id: "gpt-5", name: "GPT-5"), ModelOption(id: "gpt-5-fast", name: "GPT-5 Fast", variantOf: ModelVariant(model: "gpt-5", label: "fast"))]
+        let groups = ModelGroup.groups(options.map(\.choice))
+        XCTAssertEqual(groups.map(\.id), ["gpt-5"])
+        XCTAssertEqual(groups[0].speeds.map(\.label), ["Standard", "Fast"])
     }
     func testChoosingAModeNamesTheModesOwnRow() {
         let groups = ModelGroup.groups([gpt, fast])

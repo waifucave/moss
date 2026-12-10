@@ -286,9 +286,19 @@ fun NewSessionScreen(model: NewSessionModel, onStarted: (String) -> Unit, onCanc
                     if (model.modelChoices.isNotEmpty()) {
                         SectionTitle("Model")
                         Group {
-                            model.modelChoices.forEachIndexed { i, m ->
+                            val groups = model.modelGroups
+                            groups.forEachIndexed { i, g ->
                                 if (i > 0) HorizontalDivider(Modifier.padding(start = 16.dp), color = c.stroke)
-                                ChoiceRow(m.name, model.model == m.id, { model.chooseModel(m.id) })
+                                ChoiceRow(g.title, g.contains(model.model), { if (!g.contains(model.model)) model.chooseModel(g.base.id) })
+                            }
+                        }
+                        val group = ModelGroup.groupOf(model.model, model.modelGroups)
+                        if (group != null && group.hasModes) {
+                            SectionTitle("Speed")
+                            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                group.speeds.forEach { sp ->
+                                    FilterChip(selected = sp.choice.id == model.model, onClick = { model.chooseModel(sp.choice.id) }, label = { Text(sp.label) })
+                                }
                             }
                         }
                         if (model.efforts.isNotEmpty()) {

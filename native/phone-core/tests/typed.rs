@@ -102,6 +102,18 @@ fn a_fast_mode_names_its_base() {
 }
 
 #[test]
+fn a_backends_fast_mode_names_its_base() {
+    let o = engine::backend_options(&json!({ "backend": "moss-code", "known": true, "models": [
+        { "id": "gpt-5", "name": "GPT-5", "efforts": ["low"] },
+        { "id": "gpt-5-fast", "name": "GPT-5 Fast", "efforts": ["low"], "variantOf": { "model": "gpt-5", "label": "fast" } },
+        { "id": "z", "name": "Z", "efforts": [], "variantOf": { "model": "gpt-5" } },
+    ] }), "moss-code");
+    assert_eq!(o.models[0].variant_of, None);
+    assert_eq!(o.models[1].variant_of, Some(VariantOf { model: "gpt-5".into(), label: "fast".into() }));
+    assert_eq!(o.models[2].variant_of, None);
+}
+
+#[test]
 fn what_a_hostile_computer_sends_is_read_safely() {
     // Unknown fields are ignored; unknown kinds and states are `Other`, shown plainly.
     let b = engine::bot(&json!({ "id": "alpha", "name": { "fr": "Alpha" }, "mainSession": "s_alpha", "state": "dreaming\u{202E}", "extra": [1, 2] })).unwrap();

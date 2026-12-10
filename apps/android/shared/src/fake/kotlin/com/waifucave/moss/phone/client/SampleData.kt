@@ -79,8 +79,8 @@ object SampleData {
             ChatMessage("m8", MessageRole.bot, "", ago(130), file = ChatFile("Release notes.pdf", "12 pages · 1.2 MB")),
             ChatMessage("m9", MessageRole.bot, MARKDOWN_REPLY, ago(120)),
             // A background agent's message while it works, then each way an agent's end is told.
-            ChatMessage.agentMessage("m10", "codex", "Tests pass; opening the PR next.", ago(125))!!,
-            ChatMessage.agentFinished("m11", "codex", AgentEnd.finished, "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", ago(120)),
+            ChatMessage.agentMessage("m10", null, "Tests pass; opening the PR next.", ago(125), "s_agent_1")!!,
+            ChatMessage.agentFinished("m11", "codex", AgentEnd.finished, "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", ago(120), "s_agent_1"),
             ChatMessage.agentFinished("m12", "claude-code", AgentEnd.finished, "", ago(115)),
             ChatMessage.agentFinished("m13", "opencode", AgentEnd.of("stopped"), "", ago(110)),
             ChatMessage.agentFinished("m14", "gemini", AgentEnd.of("sign-in"), "", ago(105)),
@@ -246,14 +246,6 @@ object SampleData {
         AgentBackend("codex", "Codex"), AgentBackend("gemini", "Gemini"), AgentBackend("opencode", "OpenCode"),
     )
 
-    /** A model with a faster mode, as the composer's and the new bot's pickers list it: the mode is its own row with `variantOf`. */
-    val fastModeRows: List<ModelChoice> = listOf(
-        ModelChoice("gpt-5-fast", "GPT-5 Fast", listOf("low", "medium", "high"), ModelVariant("gpt-5", "fast")),
-    )
-
-    /** A mode whose base model isn't listed. */
-    val orphanModeRow = ModelChoice("kimi-k3-turbo", "Kimi K3 Turbo", listOf("medium"), ModelVariant("kimi-k3-base", "turbo"))
-
     fun options(backend: String): BackendOptions = when (backend) {
         "claude-code" -> BackendOptions(backend, models = listOf(
             ModelOption("claude-opus", "Opus", listOf("low", "medium", "high"), "high"),
@@ -262,7 +254,10 @@ object SampleData {
         "codex" -> BackendOptions(backend, models = listOf(ModelOption("gpt-5-codex", "GPT-5 Codex", listOf("low", "medium", "high"), "medium")),
             defaultModel = "gpt-5-codex", defaultEffort = "medium")
         "moss-code" -> BackendOptions(backend, models = listOf(ModelOption("kimi-k3", "Kimi K3", listOf("medium", "high"), "medium"),
-            ModelOption("gpt-5", "GPT-5", listOf("low", "medium", "high"), "medium")), defaultModel = "kimi-k3", defaultEffort = "medium")
+            ModelOption("gpt-5", "GPT-5", listOf("low", "medium", "high"), "medium"),
+            // A faster mode is its own row with `variantOf`; one whose base isn't listed shows as a row of its own.
+            ModelOption("gpt-5-fast", "GPT-5 Fast", listOf("low", "medium", "high"), "medium", ModelVariant("gpt-5", "fast")),
+            ModelOption("kimi-k3-turbo", "Kimi K3 Turbo", listOf("medium"), "medium", ModelVariant("kimi-k3-base", "turbo"))), defaultModel = "kimi-k3", defaultEffort = "medium")
         // An agent whose models are unknown until it starts.
         else -> BackendOptions(backend, known = false, models = emptyList())
     }

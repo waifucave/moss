@@ -128,10 +128,13 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var answersQuestionText: String?
     /// An agent's report: who it is from and how it ended ("Codex finished"), drawn above its words.
     public var title: String?
+    /// An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it.
+    public var agent: String?
+    public var backend: String?
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
-                question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil) {
+                question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
-        self.question = question; self.answersQuestion = answersQuestion; self.title = title
+        self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
     }
 }
 
@@ -490,9 +493,13 @@ public struct ModelOption: Identifiable, Hashable, Sendable {
     public var name: String
     public var efforts: [String]
     public var defaultEffort: String?
-    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil) {
-        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort
+    /// Set when this row is a faster mode of another of the backend's models (`variantOf`).
+    public var variantOf: ModelVariant?
+    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil, variantOf: ModelVariant? = nil) {
+        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort; self.variantOf = variantOf
     }
+    /// The same row for the pickers' grouping.
+    public var choice: ModelChoice { ModelChoice(id: id, name: name, efforts: efforts, variantOf: variantOf) }
 }
 
 /// What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts.
@@ -786,14 +793,26 @@ public enum AgentReport {
     }
 
     /// A background agent's end (`agent_finished`).
-    public static func finished(id: String, backend: String?, end: AgentEnd, text: String, at: Int64) -> ChatMessage {
+    public static func finished(id: String, backend: String?, end: AgentEnd, text: String, at: Int64, agent: String? = nil) -> ChatMessage {
         let title = title(backend: backend, end: end)
-        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ChatMessage(id: id, role: .note, text: title, at: at) }
-        return ChatMessage(id: id, role: .agent, text: text, at: at, title: title)
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend) }
+        return ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend)
     }
 
     /// A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw.
-    public static func message(id: String, backend: String?, text: String, at: Int64) -> ChatMessage? {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil))
+    public static func message(id: String, backend: String?, text: String, at: Int64, agent: String? = nil) -> ChatMessage? {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend)
+    }
+
+    /// An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message
+    /// takes that backend's name; with none, it stays "Agent".
+    public static func named(_ messages: [ChatMessage]) -> [ChatMessage] {
+        var backends: [String: String] = [:]
+        for m in messages { if let a = m.agent, let b = m.backend { backends[a] = b } }
+        guard !backends.isEmpty else { return messages }
+        return messages.map { m in
+            guard m.role == .agent, m.backend == nil, let a = m.agent, let b = backends[a] else { return m }
+            var n = m; n.backend = b; n.title = title(backend: b, end: nil); return n
+        }
     }
 }

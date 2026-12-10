@@ -82,8 +82,8 @@ object Typed {
             is ItemKind.User -> ChatMessage(i.id, MessageRole.user, k.text, i.at, device = k.device?.let(deviceName))
             is ItemKind.Assistant -> k.text.takeIf { it.isNotEmpty() }?.let { ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, it, i.at) }
             // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
-            is ItemKind.Agent -> ChatMessage.agentMessage(i.id, null, k.text, i.at)
-            is ItemKind.AgentFinished -> ChatMessage.agentFinished(i.id, k.backend, agentEnd(k.end), k.text, i.at)
+            is ItemKind.Agent -> ChatMessage.agentMessage(i.id, null, k.text, i.at, k.agent)
+            is ItemKind.AgentFinished -> ChatMessage.agentFinished(i.id, k.backend, agentEnd(k.end), k.text, i.at, k.agent)
             is ItemKind.FromBot -> note(k.text)
             is ItemKind.FromSession -> note(k.text)
             is ItemKind.FromPlugin -> note(k.text)
@@ -142,7 +142,7 @@ object Typed {
     }
 
     fun options(o: COptions) = BackendOptions(
-        o.backend, o.known, o.models.map { ModelOption(it.id, it.name, it.efforts, it.defaultEffort) }, o.defaultModel, o.defaultEffort,
+        o.backend, o.known, o.models.map { ModelOption(it.id, it.name, it.efforts, it.defaultEffort, variant(it.variantOf)) }, o.defaultModel, o.defaultEffort,
     )
 
     fun recent(r: CRecent) = RecentStart(
