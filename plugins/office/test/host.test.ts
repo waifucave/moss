@@ -120,6 +120,24 @@ describe("the office tools", () => {
     expect(r.content).toEqual([{ type: "image", data: "iVBORw0KGgo=", mimeType: "image/png" }]);
   });
 
+  test("Screenshot falls back to the editor's ui.render when no frame was presented", async () => {
+    const frames = new Frames();
+    const pair = await channelPair("office", { app: "deckcraft" });
+    frames.add(pair.host, pair.host.meta);
+    const asked: unknown[] = [];
+    pair.ui.on((msg, _b, reply) => {
+      const m = msg as ToPanel;
+      if (m.op !== "call") return void reply?.({ ok: true });
+      asked.push(m.args[0] ?? m.method);
+      if (m.method === "screenshot") return void reply?.fail("no frame was presented (screen locked or window hidden); use ui.render");
+      return void reply?.({ result: { data: "UkVOREVS" } });
+    });
+    await pair.ui.request({ op: "state", state: state("deckcraft") });
+    const r = await runTool(deps(frames), "OfficeScreenshot", { app: "slides" });
+    expect(r.content).toEqual([{ type: "image", data: "UkVOREVS", mimeType: "image/png" }]);
+    expect(asked).toEqual([{}, "ui.render"]);
+  });
+
   test("a relay the editor doesn't answer in time says so, and that it may still apply", async () => {
     const frames = new Frames();
     await panel(frames, "gridcraft", { answer: () => "never" });

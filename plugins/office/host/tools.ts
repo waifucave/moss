@@ -118,7 +118,15 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
       }
       case "OfficeScreenshot": {
         const app = appOf(args);
-        const shot = result(await relay(d, await readyFrame(d, app), { op: "call", method: "screenshot", args: [{}] })) as { data?: unknown } | null;
+        const frame = await readyFrame(d, app);
+        let shot: { data?: unknown } | null;
+        try {
+          shot = result(await relay(d, frame, { op: "call", method: "screenshot", args: [{}] })) as { data?: unknown } | null;
+        } catch (e) {
+          // An editor that presented no frame (a hidden window, a locked screen) still draws its document on request.
+          if (!/no frame was presented|ui\.render/i.test(message(e))) throw e;
+          shot = result(await relay(d, frame, { op: "call", method: "request", args: ["ui.render", {}] })) as { data?: unknown } | null;
+        }
         if (typeof shot?.data !== "string") refuse("the editor gave no picture");
         return { content: [{ type: "image", data: shot!.data as string, mimeType: "image/png" }] };
       }
