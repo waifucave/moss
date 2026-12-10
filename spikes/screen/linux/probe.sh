@@ -40,7 +40,8 @@ else
 fi
 if timeout 10 import -window root "$work/import.png" 2>/dev/null; then row capture_import true; else row capture_import false; fi
 
-if timeout 10 xdotool mousemove 321 234 2>/dev/null; then
+if timeout 10 xdotool mousemove --sync 321 234 2>/dev/null; then
+  sleep 0.3
   loc="$(timeout 10 xdotool getmouselocation 2>/dev/null | cut -d' ' -f1,2)"
   row input_location "$loc"
   [ "$loc" = "x:321 y:234" ] && row input true || row input false
