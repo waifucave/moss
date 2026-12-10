@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use moss_phone_core::engine::{self, BotState, ItemKind, MessageFrom, SessionKind, SessionStatus};
+use moss_phone_core::engine::{self, AgentEnd, BotState, ItemKind, MessageFrom, SessionKind, SessionStatus, VariantOf};
 use serde_json::{json, Value};
 
 fn fixture(name: &str) -> Value {
@@ -39,11 +39,66 @@ fn the_protocols_fixtures_decode() {
     assert_eq!((m.id.as_str(), m.session.as_str(), m.seq, m.at), ("s_alpha#12", "s_alpha", 12, 1781270000000));
     assert_eq!(m.kind, ItemKind::FromBot { bot: Some("pack/luna".into()), text: "The deploy finished.".into() });
     assert_eq!(item("note").kind, ItemKind::Note { label: Some("Forecast".into()), text: "Rain after 4 pm.".into() });
-    assert_eq!(item("agent_message").kind, ItemKind::Agent { text: "Tests pass; opening the PR next.".into() });
-    assert_eq!(item("agent_finished").kind, ItemKind::Agent { text: "Fixed the login bug; PR #12.".into() });
+    assert_eq!(item("agent_message").kind, ItemKind::Agent { agent: Some("s_agent_1".into()), text: "Tests pass; opening the PR next.".into() });
+    assert_eq!(
+        item("agent_finished").kind,
+        ItemKind::AgentFinished { agent: Some("s_agent_1".into()), backend: Some("claude-code".into()), end: AgentEnd::EndTurn, text: "Fixed the login bug; PR #12.".into() }
+    );
     assert_eq!(item("routine_result").kind, ItemKind::Routine { name: Some("Morning brief".into()), text: "3 new issues, no failed deploys.".into() });
     assert_eq!(item("session_message").kind, ItemKind::FromSession { text: "The API moved to v2; update the client.".into() });
     assert_eq!(item("plugin_message").kind, ItemKind::FromPlugin { text: "Render the next frame.".into() });
+}
+
+#[test]
+fn an_agents_end_is_kept_apart_from_its_message() {
+    let fin = |reason: Value, extra: Value| {
+        let mut v = json!({ "type": "agent_finished", "seq": 5, "sessionId": "s1", "ts": 1, "agent": "s_a", "backend": "codex", "stopReason": reason, "text": "" });
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        engine::session_item(&v).unwrap().kind
+    };
+    for (reason, end) in [
+        ("end_turn", AgentEnd::EndTurn),
+        ("refusal", AgentEnd::Refusal),
+        ("cancelled", AgentEnd::Cancelled),
+        ("stopped", AgentEnd::Stopped),
+        ("stalled", AgentEnd::Stalled),
+        ("sign-in", AgentEnd::SignIn),
+        ("crashed", AgentEnd::Crashed),
+        ("error", AgentEnd::Error),
+    ] {
+        assert_eq!(fin(json!(reason), json!({})), ItemKind::AgentFinished { agent: Some("s_a".into()), backend: Some("codex".into()), end, text: String::new() }, "{reason}");
+    }
+    // An end this build doesn't know, or none, is `Other`: never read as a finish.
+    assert!(matches!(fin(json!("teleported"), json!({})), ItemKind::AgentFinished { end: AgentEnd::Other { value }, .. } if value == "teleported"));
+    assert!(matches!(fin(json!(7), json!({})), ItemKind::AgentFinished { end: AgentEnd::Other { value }, .. } if value.is_empty()));
+    // A backend that holds a hidden character or is too long, and an agent that isn't a session id, are dropped.
+    assert!(matches!(fin(json!("end_turn"), json!({ "backend": "co\u{202E}dex", "agent": "not a session" })), ItemKind::AgentFinished { backend: None, agent: None, .. }));
+    assert!(matches!(fin(json!("end_turn"), json!({ "backend": "x".repeat(129) })), ItemKind::AgentFinished { backend: None, .. }));
+    // A message has no end, with or without words.
+    let m = engine::session_item(&json!({ "type": "agent_message", "seq": 6, "sessionId": "s1", "ts": 1, "agent": "s_a" })).unwrap();
+    assert_eq!(m.kind, ItemKind::Agent { agent: Some("s_a".into()), text: String::new() });
+}
+
+#[test]
+fn a_fast_mode_names_its_base() {
+    let rows = engine::models(&json!({ "models": [
+        { "id": "gpt-5", "name": "GPT-5", "efforts": ["low"], "signedIn": true },
+        { "id": "gpt-5-fast", "name": "GPT-5 Fast", "signedIn": true, "variantOf": { "model": "gpt-5", "label": "fast" } },
+        { "id": "a", "variantOf": { "model": "gpt-5" } },
+        { "id": "b", "variantOf": { "label": "fast" } },
+        { "id": "c", "variantOf": { "model": "gpt-5", "label": "x".repeat(33) } },
+        { "id": "d", "variantOf": { "model": "gpt-5", "label": "fa\u{202E}st" } },
+        { "id": "e", "variantOf": "gpt-5" },
+    ] }));
+    assert_eq!(rows.models[0].variant_of, None);
+    assert_eq!(rows.models[1].variant_of, Some(VariantOf { model: "gpt-5".into(), label: "fast".into() }));
+    assert!(rows.models[2..].iter().all(|m| m.variant_of.is_none()), "a variantOf that isn't whole is none");
+    let c = engine::composer_offers(&json!({ "kind": "bot", "models": [
+        { "id": "gpt-5", "name": "GPT-5" },
+        { "id": "gpt-5-fast", "name": "GPT-5 Fast", "variantOf": { "model": "gpt-5", "label": "fast" } },
+    ] })).unwrap();
+    assert_eq!(c.models[0].variant_of, None);
+    assert_eq!(c.models[1].variant_of, Some(VariantOf { model: "gpt-5".into(), label: "fast".into() }));
 }
 
 #[test]
