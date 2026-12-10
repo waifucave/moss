@@ -89,8 +89,9 @@ You set an approval level for each computer, from **Read only** to **Fully autom
 risky actions**, lets a bot work on its own inside its sandbox and your ordinary folders, sends unclear actions to a
 safety reviewer (a model), and asks you on a card before deleting files, buying anything, or anything the reviewer
 isn't sure of. Shell commands run in the system's sandbox (Seatbelt on macOS, bubblewrap on Linux, a separate
-restricted account on Windows) with no network; a command runs outside it only when you say yes to a card for that
-command. Coding agents keep their own sandboxes, and their permission requests go through the same level and cards.
+restricted account on Windows), which keeps them off the network. Two exceptions, as the docs state them: on Linux
+each session gets a private loopback of its own for local ports, and on Windows a command can reach this computer's
+own loopback address. A command runs outside the sandbox only when you say yes to a card for that command. Coding agents keep their own sandboxes, and their permission requests go through the same level and cards.
 This is not a guarantee: plugins are trusted code, and on Windows and Linux a plugin's code runs as you, which its
 install card says. [Approval cards and levels](https://moss.waifucave.com/docs/approvals/) has the details.
 
@@ -105,7 +106,7 @@ the files, `cd home/Studio/web-app && git status` runs on Studio, and a `cp -r` 
 directly. A bot's commands also see the other computer's folder as a real mounted folder (a live folder): on macOS,
 on Linux when installed from the `.deb` or `.rpm`, and on Windows through
 [WinFsp](https://github.com/winfsp/winfsp). Each computer judges every change to its files by its own approval level.
-[Working across computers](https://moss.waifucave.com/docs/computers/) has the details.
+[Working across computers](services/site/content/docs/computers.md) has the details.
 
 ### Phones
 
@@ -179,9 +180,10 @@ The apps build from their folders: `bun run build` in `apps/moss` (MOSS) or `app
 `bun run dist` packages one, unpublished. `bun run dev:daemon` and `bun run dev:app` run a signed dev engine and
 "MOSS Code Dev" on `~/.moss-dev`; on macOS they need MOSS's team certificate.
 
-Tests and checks:
+Tests and checks, with the pinned Bun first on your `PATH`:
 
 ```sh
+export PATH="$(scripts/pinned-bun --dir):$PATH"
 pnpm test                      # every workspace, one after another
 cd packages/core && bun test   # one package
 bun test path/to/file.test.ts  # one file
