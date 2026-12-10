@@ -94,6 +94,9 @@ const folderName = (path: string) => path.split("/").filter(Boolean).pop() ?? pa
 /** The shell's own glyphs for the apps we ship, by what they open. */
 const GLYPHS: Record<string, AppGlyph> = { archive: "archive", usage: "chart", browser: "globe", plugins: "grid" };
 
+/** How the sessions listing is asked again when it fails: its tries in all and the wait before each (a seam for the unit). */
+export const LISTING = { tries: 5, delayMs: (attempt: number): number => 1_000 * 2 ** attempt };
+
 export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
   const api = usePluginApi();
   const [sessions, setSessions] = useState<SessionView[]>([]);
@@ -117,12 +120,33 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       const name = a?.user?.name ?? a?.user?.email ?? here?.name ?? "";
       setAccount({ name, ...(here && name !== here.name ? { detail: here.name } : {}) });
     });
-    api.sessions?.list?.().then((s) => live && setSessions(s), () => undefined);
+    // What the watch has said since the window opened: it is newer than any listing, so a listing that lands later (a retry) never puts an older
+    // view of a session over one the watch delivered. (The watch has no removal event: a deleted session is archived or simply absent from
+    // the next listing, and a listing never brings back one it does not hold.)
+    const watched = new Map<string, SessionView>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A listing that fails (the engine busy at the window's first paint) is asked again, 5 tries in all, instead of leaving the list empty.
+    const load = (attempt: number): void => {
+      const asked = api.sessions?.list?.();
+      if (asked === undefined) return;
+      asked.then(
+        (listed) => { if (live) setSessions([...listed.map((x) => watched.get(x.id) ?? x), ...[...watched.values()].filter((w) => !listed.some((x) => x.id === w.id))]); },
+        (err: unknown) => {
+          console.warn(`sidebar: the sessions listing failed (attempt ${attempt + 1} of ${LISTING.tries}): ${err instanceof Error ? err.message : String(err)}`);
+          if (live && attempt + 1 < LISTING.tries) timer = setTimeout(() => { if (live) load(attempt + 1); }, LISTING.delayMs(attempt));
+        },
+      );
+    };
+    load(0);
     // A session started outside the window (the CLI, another window, a bot's coding task) or changed anywhere shows
     // without a remount (`sessions.watch`, code sessions only).
-    const stop = api.sessions?.watch?.((v: SessionView) => setSessions((list) => (list.some((x) => x.id === v.id) ? list.map((x) => (x.id === v.id ? v : x)) : [...list, v])));
+    const stop = api.sessions?.watch?.((v: SessionView) => {
+      watched.set(v.id, v);
+      setSessions((list) => (list.some((x) => x.id === v.id) ? list.map((x) => (x.id === v.id ? v : x)) : [...list, v]));
+    });
     return () => {
       live = false;
+      if (timer !== undefined) clearTimeout(timer);
       stop?.();
     };
   }, [api, core]);

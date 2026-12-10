@@ -5,7 +5,7 @@ import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { agentStatus, SidebarEntry, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
+import { agentStatus, LISTING, SidebarEntry, toShellRoute, toSidebarRoute, type ShellRoute } from "../client/entry";
 
 afterEach(cleanup);
 
@@ -18,10 +18,10 @@ const SESSIONS = [
   s("code-3", { kind: "coding", root: "home/Laptop/code/tarot", title: "Spreads" }),
 ];
 
-async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void } = {}) {
+async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void } = {}) {
   const core = fakeCore({ "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
   const api = fakeApi({
-    sessions: { list: async () => SESSIONS, get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
+    sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
     computers: { list: async () => [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })] },
   });
   const routes: ShellRoute[] = [];
@@ -151,4 +151,44 @@ describe("the sidebar entry", () => {
     expect(routes).toEqual([{ route: "agent", params: { session: "code-3" } }]);
   });
 
+});
+
+describe("the sidebar lists its sessions again when the first listing fails", () => {
+  const warn = console.warn;
+  afterEach(() => { console.warn = warn; });
+  const quiet = () => { const said: string[] = []; console.warn = (m: unknown) => { said.push(String(m)); }; return said; };
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  test("a first listing that fails and then succeeds ends with the sessions shown, one warning per failed attempt", async () => {
+    const said = quiet();
+    const real = LISTING.delayMs;
+    LISTING.delayMs = () => 5;
+    try {
+      let calls = 0;
+      await mount(undefined, { list: async () => { if (++calls < 3) throw new Error("busy"); return SESSIONS; } });
+      await act(() => wait(60));
+      expect(screen.getByText("The panels")).toBeTruthy();
+      expect(calls).toBe(3);
+      expect(said.length).toBe(2);
+      expect(said[0]).toContain("attempt 1 of 5");
+      expect(said[1]).toContain("busy");
+    } finally { LISTING.delayMs = real; }
+  });
+
+  test("a session the watch delivered before the listing succeeds is kept, and its newer view wins over the listing's", async () => {
+    quiet();
+    const real = LISTING.delayMs;
+    LISTING.delayMs = () => 5;
+    try {
+      let calls = 0;
+      let push: ((v: SessionView) => void) | undefined;
+      await mount(undefined, { onWatch: (l) => { push = l as (v: SessionView) => void; }, list: async () => { if (++calls < 2) throw new Error("busy"); return SESSIONS; } });
+      await act(async () => { push!(s("code-9", { kind: "coding", root: "home/Studio/projects/moss", title: "From the watch" })); push!(s("code-1", { kind: "coding", root: "home/Studio/projects/moss", title: "Renamed by the watch" })); });
+      await act(() => wait(60));
+      expect(screen.getByText("From the watch")).toBeTruthy();
+      expect(screen.getByText("Renamed by the watch")).toBeTruthy();
+      expect(screen.queryByText("The panels")).toBeNull();
+      expect(screen.getByText("The docs")).toBeTruthy();
+    } finally { LISTING.delayMs = real; }
+  });
 });
