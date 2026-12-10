@@ -11,7 +11,7 @@ name: installer smoke
 on:
   workflow_dispatch:
   push:
-    branches: ["release/**", "lane/l1-status-fresh-home"]
+    branches: ["release/**"]
 
 permissions:
   contents: read
