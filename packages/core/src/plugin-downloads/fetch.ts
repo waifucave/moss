@@ -43,7 +43,8 @@ export async function streamDownload(url: string, o: StreamOptions): Promise<{ s
     let res: Response | undefined;
     for (let hop = 0; ; hop++) {
       arm(l.headersMs, `it sent no answer within ${Math.round(l.headersMs / 1000)} s`);
-      res = await platform(at, { redirect: "manual", signal: ctl.signal });
+      // `identity`: the bytes as the pin counts them, never a compressed body whose length differs.
+      res = await platform(at, { redirect: "manual", signal: ctl.signal, headers: { "accept-encoding": "identity" } });
       if (res.status < 300 || res.status >= 400) break;
       const location = res.headers.get("location");
       await res.body?.cancel().catch(() => undefined);

@@ -93,6 +93,8 @@ export class PluginDownloads {
     const key = keyOf(pluginId, name, d.sha256);
     const running = this.#flights.get(key);
     if (running !== undefined) return running.promise;
+    // A fetch of another pin of the same name (the manifest changed since) is stopped: only the pin now may land.
+    for (const [k, f] of this.#flights) if (k.startsWith(`${pluginId}\u0000${name}\u0000`)) f.abort.abort(new Error("its pinned hash changed"));
     this.#failed.delete(key);
     const abort = new AbortController();
     const flight: Flight = { got: 0, abort, promise: Promise.resolve({ base: "" }) };
@@ -115,6 +117,8 @@ export class PluginDownloads {
 
   /** A removed plugin: its fetches stopped, its remembered failures and its folder gone. */
   forget(pluginId: string): void {
+    // Only a top-level plugin names downloads; a child's id would name its parent's folder of one download.
+    if (pluginId.includes("/")) return;
     for (const [key, f] of this.#flights) if (key.startsWith(`${pluginId}\u0000`)) f.abort.abort(new Error("its plugin was removed"));
     for (const key of [...this.#failed.keys()]) if (key.startsWith(`${pluginId}\u0000`)) this.#failed.delete(key);
     for (const key of [...this.#known]) if (key.startsWith(`${pluginId}\u0000`)) this.#known.delete(key);

@@ -12,6 +12,7 @@ import { tgz } from "../../registry/indexes/tests/tar-fixture";
 import { downloadsApi } from "../api";
 import { DOWNLOAD_STAMP, downloadFolder, downloadsTmp, pluginDownloadsFolder } from "../paths";
 import { PluginDownloads } from "../store";
+import { uiPluginViews } from "../../plugin-host/ui";
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
@@ -197,6 +198,9 @@ describe("a fetch", () => {
     const kept = readdirSync(join(pluginDownloadsFolder(home, "office"), "editor")).filter((n) => /^[0-9a-f]{64}$/.test(n));
     expect(kept).toEqual([sha(v2)]);
     expect(s.status("office", "editor", decl("/v1.zip", v1)).state).toBe("absent");
+    // A child's removal leaves its parent's downloads (a child names none).
+    s.forget("office/editor");
+    expect(s.status("office", "editor", decl("/v2.zip", v2)).state).toBe("ready");
     s.forget("office");
     expect(existsSync(pluginDownloadsFolder(home, "office"))).toBe(false);
   });
@@ -282,9 +286,20 @@ describe("the API", () => {
     expect(await failure(Promise.resolve().then(() => api["downloads.status"]!(ctx("office", { editor: d }), [""])))).toContain("a download's name");
   });
 
-  test("the store lives under the run folder", () => {
+  test("the store lives under the run folder, each pin's files in <name>/<sha256>/files (the app serves no other shape)", () => {
     const home = homeOf();
     mkdirSync(home, { recursive: true });
     expect(pluginDownloadsFolder(home, "office")).toBe(join(home, "run", "plugin-downloads", "office"));
+    expect(store(home).filesFolder("office", "editor", { sha256: "c".repeat(64) })).toBe(join(home, "run", "plugin-downloads", "office", "editor", "c".repeat(64), "files"));
+  });
+
+  test("the plugin's UI view names each download with its pinned hash and the engine's folder for it", () => {
+    const home = homeOf();
+    const d = decl("/editor.zip", EDITOR);
+    const record = { id: "office", name: "Office", enabled: true, state: "running", treeHash: "sha256:x", source: "local", granted: [], folder: "/p/office", manifest: { manifest: 1, id: "office", name: "Office", client: { entry: "client/index.js" }, downloads: { editor: d } } };
+    const registry = { list: () => [record], entries: () => [] } as never;
+    const [view] = uiPluginViews(registry, undefined, undefined, store(home));
+    expect(view?.downloads).toEqual([{ name: "editor", sha256: d.sha256, folder: join(home, "run", "plugin-downloads", "office", "editor", d.sha256, "files") }]);
+    expect(uiPluginViews(registry)[0]?.downloads).toBeUndefined();
   });
 });

@@ -493,7 +493,7 @@ export const DOWNLOAD_SHA256_RE = /^[0-9a-f]{64}$/;
  *  what it refuses. */
 export const DownloadSchema = z.strictObject({
   /** An https URL, without a user name, a password or a fragment. Redirects are followed (on https). */
-  url: utf16(4096, 1).regex(/^https:\/\/[^\s#@]+$/).meta({ description: "An https URL, with no user name, password or fragment." }),
+  url: utf16(4096, 1).regex(/^https:\/\/[^\s#]+$/).meta({ description: "An https URL, with no user name, password or fragment." }),
   /** The archive's SHA-256, 64 lowercase hex digits. */
   sha256: z.string().regex(DOWNLOAD_SHA256_RE),
   /** The archive's exact size in bytes, at most 256 MiB. */

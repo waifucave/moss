@@ -1,7 +1,7 @@
 // `downloads` in the manifest: archives the engine fetches for a plugin when it first asks. Each field is checked and
 // each refusal named; a child can't carry them; the OK card says what, how big, from where and that it is checked.
 import { describe, expect, test } from "bun:test";
-import { API_CALLS, COMPONENT_CALLS, describeOk, downloadFileName, downloadOkLines, downloadRoot, downloadSizeWords, downloadUrlProblem, validateManifest } from "../src/index";
+import { API_CALLS, COMPONENT_CALLS, DownloadSchema, describeOk, downloadFileName, downloadOkLines, downloadRoot, downloadSizeWords, downloadUrlProblem, validateManifest } from "../src/index";
 
 const SHA = "a".repeat(64);
 const good = { url: "https://github.com/acme/editor/releases/download/v1/editor.zip", sha256: SHA, size: 14_336_000, unpack: "zip" };
@@ -54,6 +54,10 @@ describe("the manifest field", () => {
 
   test("the helpers: the URL's rules, the kept file name, the root folder", () => {
     expect(downloadUrlProblem("https://objects.githubusercontent.com/x?token=a@b")).toBeNull();
+    // An `@` in the path (an npm scope, a version) is fine, in the validator and in the schema the JSON Schema is made from.
+    const scoped = { ...good, url: "https://cdn.jsdelivr.net/npm/@scope/pkg@1.2.3/x.tgz", unpack: "tar.gz" };
+    expect(codes({ editor: scoped })).toEqual([]);
+    expect(DownloadSchema.safeParse(scoped).success).toBe(true);
     expect(downloadFileName("https://x.example/a/engine%20v1.wasm?x=1")).toBe("engine v1.wasm");
     expect(downloadRoot("dist/web/")).toBe("dist/web");
   });
