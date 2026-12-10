@@ -184,3 +184,22 @@ fn a_card_is_typed_for_the_app() {
     assert_eq!(u, ["checkbox", "newThing", "option", "paths"]);
     assert_eq!(bad.expires_at, None, "no expiry: it waits until answered");
 }
+
+#[test]
+fn a_watchable_tab_decodes_and_one_the_phone_could_not_hand_back_is_dropped() {
+    let tab = |v: Value| engine::watchable_tab(&v);
+    let t = tab(json!({
+        "id": "tab_1", "computer": "Studio", "owner": { "kind": "session", "session": "s_code_1" }, "partition": "session-s_code_1",
+        "url": "https://example.com/a", "title": "A page", "place": "shown", "viewport": { "width": 1280, "height": 800 },
+        "loading": true, "heldByUser": true, "view": "main",
+    }))
+    .expect("a tab");
+    assert_eq!((t.id.as_str(), t.computer.as_str(), t.title.as_str(), t.url.as_str()), ("tab_1", "Studio", "A page", "https://example.com/a"));
+    assert_eq!((t.owner, t.width, t.height, t.loading, t.held_by_user), (engine::WatchOwner::Session { id: "s_code_1".into() }, 1280, 800, true, true));
+    let user = tab(json!({ "id": "t2", "computer": "Studio", "owner": { "kind": "user" }, "title": "Mine", "url": "", "viewport": { "width": 800, "height": 600 } })).unwrap();
+    assert_eq!(user.owner, engine::WatchOwner::User);
+    // An id with a hidden character is not one the phone could hand back unchanged; an owner of a kind it doesn't know is kept plainly.
+    assert!(tab(json!({ "id": "t\u{200b}3", "computer": "Studio", "owner": { "kind": "user" } })).is_none());
+    assert!(tab(json!({ "computer": "Studio", "owner": { "kind": "user" } })).is_none());
+    assert!(matches!(tab(json!({ "id": "t4", "computer": "Studio", "owner": { "kind": "robot" } })).unwrap().owner, engine::WatchOwner::Other { .. }));
+}

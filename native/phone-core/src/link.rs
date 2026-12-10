@@ -33,6 +33,8 @@ use serde_json::{json, Value};
 use tokio::sync::{oneshot, watch, Mutex, Notify};
 
 pub use crate::cards::CardView;
+mod tab_watch;
+pub use tab_watch::{TabCodec, TabEnd, TabFrame, TabWatch};
 use crate::cards::{CardState, Checked};
 use crate::names::computers_words;
 use crate::{
@@ -285,6 +287,8 @@ struct Session {
     last_out: AtomicU64,
     /// Why this side closed it, in the core's own words, for `Down`.
     failure: StdMutex<Option<&'static str>>,
+    /// The tabs this phone watches over this connection (`tab_watch.rs`).
+    watches: tab_watch::WatchBook,
 }
 
 /// One frame waiting for the writer, holding its room in the queue until written or dropped.
@@ -684,6 +688,7 @@ impl Inner {
             last_in: AtomicU64::new(0),
             last_out: AtomicU64::new(0),
             failure: StdMutex::new(None),
+            watches: tab_watch::WatchBook::default(),
         });
         // A failure seen before the session is handed out is reported through this too.
         let report = {
@@ -772,7 +777,7 @@ impl Inner {
     }
 
     /// One stream the computer opened: a lane (its answers, requests, notifications and pings), or a stream it wants
-    /// this phone to serve, which is refused.
+    /// this phone to serve, which is refused unless it is the tab this phone is watching.
     async fn incoming(self: Arc<Self>, s: Arc<Session>, mut send: SendStream, mut recv: RecvStream, hello: Arc<StdMutex<Option<oneshot::Sender<Cbor>>>>) {
         let first = match net::read_frame(&mut recv, LANE_FRAME_MAX).await {
             Ok(Some(f)) => f,
@@ -780,13 +785,12 @@ impl Inner {
             Err(_) => return s.fail("the computer sent a frame larger than a lane takes"),
         };
         s.heard();
-        match decode_with(&first, LANE_LIMITS).ok().as_ref().and_then(Cbor::as_array).and_then(|a| a.first()).and_then(Cbor::as_str) {
+        let head = decode_with(&first, LANE_LIMITS).ok();
+        match head.as_ref().and_then(Cbor::as_array).and_then(|a| a.first()).and_then(Cbor::as_str) {
             Some("L") => {}
-            Some("S") => {
-                let _ = send.reset(VarInt::from_u32(RESET_NOT_FOUND));
-                let _ = recv.stop(VarInt::from_u32(RESET_NOT_FOUND));
-                return;
-            }
+            // A stream the computer wants this phone to serve: taken only when it is a tab this phone asked to watch
+            // (`tab_watch.rs`), reset otherwise.
+            Some("S") => return self.take_watch_stream(s, head.as_ref().expect("decoded above"), send, recv).await,
             _ => return s.fail("the computer opened a stream of an unknown kind"),
         }
         loop {
@@ -1304,6 +1308,18 @@ impl Connection {
     /// `command.run`.
     pub async fn run_command(&self, name: String) -> Result<(), CoreError> {
         typed!(self, |i| crate::engine::run_command(&*i, &name))
+    }
+
+    /// `browser.watchable`: the tabs on this computer the person may watch from here, read-only.
+    pub async fn watchable(&self) -> Result<Vec<crate::engine::WatchableTab>, CoreError> {
+        typed!(self, |i| crate::engine::watchable(&*i))
+    }
+    /// Starts watching a tab (`browser.stream`; H.264 or JPEG, never VP8) and waits for the computer's stream. Take its
+    /// frames with `TabWatch::next_frame` and acknowledge each; `stop` it when done. One watch per tab at a time.
+    /// `max_kbps` caps the bitrate (50 to 50000); None lets the computer choose.
+    pub async fn watch_tab(&self, tab: String, max_kbps: Option<u32>) -> Result<Arc<TabWatch>, CoreError> {
+        let inner = self.inner.clone();
+        crate::runtime::spawn(async move { inner.watch_tab(&tab, max_kbps).await }).await
     }
 
     /// The link's state now (`next_event` tells each change).
