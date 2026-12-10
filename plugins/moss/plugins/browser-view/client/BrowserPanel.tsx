@@ -264,7 +264,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
 
   /** The person gives a held tab back to its bot (the engine tells the bot). */
   const giveBack = async (id: string) => {
-    if (!api?.hold) return;
+    if (!api || api.hold === undefined) return;
     setError(null);
     try {
       await api.hold(id, false);
