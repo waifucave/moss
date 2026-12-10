@@ -336,7 +336,7 @@ async function openPluginDaemonDoor(): Promise<MossClient | undefined> {
 function v1CliCall(clientName: string) {
   return makeV1CliCall(clientName, {
     socketPath, endpointAnswers, mossCall: (e, h, m, p, t) => mossCall(e, h, m, p, t),
-    token: () => new KeychainSecretStore().get(TOKEN_NAMES.harness).catch(() => undefined),
+    token: () => new KeychainSecretStore().get(TOKEN_NAMES.harness).then((t) => t ?? undefined, () => undefined),
   });
 }
 
