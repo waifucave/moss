@@ -228,6 +228,19 @@ function shortcutsOf(product: string): string[] {
   return [join(appData, "Microsoft", "Windows", "Start Menu", "Programs", `${product}.lnk`), join(profile, "Desktop", `${product}.lnk`), join(process.env.PUBLIC ?? "", "Desktop", `${product}.lnk`)].filter((p) => existsSync(p));
 }
 
+/** What the installers' hooks wrote to the home's log (packaging/windows/*.nsh), and the apps' records under the home (which install
+ *  the host's definition is chosen from: program, folder, release). */
+function hookLog(step: string): void {
+  const home = join(process.env.USERPROFILE ?? "", ".moss");
+  console.log(`installer-smoke: ${step}: the hooks' log (installer-hooks.log), last lines:\n${tail(join(home, "logs", "installer-hooks.log"), 8)}`);
+  for (const n of list(join(home, "apps"), /\.json$/)) {
+    try {
+      const r = JSON.parse(readFileSync(n, "utf8")) as { program?: string; bundlePath?: string; release?: string };
+      console.log(`installer-smoke: ${step}: the app record ${n}: program ${r.program}, folder ${r.bundlePath}, release ${r.release}`);
+    } catch { console.log(`installer-smoke: ${step}: the app record ${n} does not parse`); }
+  }
+}
+
 /** An app's uninstaller run the way its own stub and electron-builder's upgrade run it: copied out of the install folder, `/S _?=<folder>`, waited for. */
 function uninstall(key: AppKey, dirs: Record<AppKey, string>, version: string, scratch: string, step: string, failures: string[]): void {
   const product = APPS[key].product;
@@ -255,6 +268,7 @@ function uninstall(key: AppKey, dirs: Record<AppKey, string>, version: string, s
   const shortcuts = shortcutsOf(product);
   const keys = uninstallKeys(product, version);
   console.log(`installer-smoke: ${step}: ${product}'s uninstaller exited ${r.status} after ${secs} s${r.out === "" ? "" : `: ${r.out.slice(0, 300)}`}; its folder ${folder ? `is STILL THERE (${files.length} item(s)${files.length > 0 ? `: ${files.slice(0, 8).join(", ")}` : ""})` : "is gone"}; shortcuts: ${shortcuts.join(", ") || "(none)"}; uninstall key: ${keys.join(", ") || "(none)"}`);
+  hookLog(step);
   const fail = (what: string) => { failures.push(`${step}: ${what}`); console.log(`installer-smoke: FAILURE: ${step}: ${what}`); };
   if (r.status !== 0) fail(`${product}'s uninstaller exited ${r.status}`);
   if (folder) fail(`${product}'s install folder remains after its uninstaller (${dirs[key]})`);
@@ -352,6 +366,7 @@ function personPath(dist: string, dirs: Record<AppKey, string>, local: string, v
   const up = install("moss", dist, dirs, version);
   const afterUpdate = snapshot("the upgrade, after MOSS's installer ran again");
   const answers = /"running":\s*true/.test(run([core, "autostart", "status", "--json"], env, 20_000).out);
+  hookLog("the upgrade");
   console.log(`installer-smoke: the upgrade: MOSS's installer exited ${up.status} after ${up.secs} s${up.out === "" ? "" : `: ${up.out.slice(0, 300)}`}; moss-core processes before ${engineBefore}, after ${afterUpdate.procs.filter((l) => /^moss-core\.exe\|/i.test(l)).length}; the engine ${answers ? "still answers" : "is stopped"}`);
   if (up.status !== 0) fail(`the upgrade: MOSS's installer over a running install exited ${up.status}`);
   if (!existsSync(join(dirs.moss, "MOSS.exe"))) fail("the upgrade: MOSS.exe is missing after the installer ran again");

@@ -11,6 +11,35 @@
 !include "getProcessInfo.nsh"
 Var pid
 
+; One line in the home's log (%USERPROFILE%\.moss\logs\installer-hooks.log), only when the home exists (never created here).
+!macro mossHookLog LINE
+  ${If} ${FileExists} "$PROFILE\.moss\*.*"
+    CreateDirectory "$PROFILE\.moss\logs"
+    FileOpen $2 "$PROFILE\.moss\logs\installer-hooks.log" a
+    FileSeek $2 0 END
+    FileWrite $2 "${LINE}$\r$\n"
+    FileClose $2
+  ${EndIf}
+!macroend
+
+; The engine's command, without a console window; its exit and output go to the home's log.
+!macro mossCli CLI ARGS WHAT
+  nsExec::ExecToStack '"${CLI}" ${ARGS}'
+  Pop $0
+  Pop $1
+  !insertmacro mossHookLog "$INSTDIR: moss-core ${WHAT} (${CLI}): exit $0: $1"
+!macroend
+
+; An uninstall: whatever still runs from the home's engine folder (the engine, its link and plugin processes) gets 20 s to leave
+; after the engine was asked to stop, and is then ended, so nothing of the engine outlives it.
+!macro mossEngineGone
+  System::Call 'kernel32::SetEnvironmentVariable(t "MOSS_HOOK_BIN", t "$PROFILE\.moss\bin\")i.r0'
+  nsExec::ExecToStack `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command "$$b = $$env:MOSS_HOOK_BIN; $$left = { @(Get-CimInstance Win32_Process | Where-Object { $$_.ExecutablePath -and $$_.ExecutablePath.StartsWith($$b, [StringComparison]::OrdinalIgnoreCase) }) }; $$t = [Diagnostics.Stopwatch]::StartNew(); while ((& $$left).Count -gt 0 -and $$t.Elapsed.TotalSeconds -lt 20) { Start-Sleep -Milliseconds 500 }; $$n = (& $$left).Count; & $$left | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction SilentlyContinue }; Write-Output ('still running after 20 s, ended: ' + $$n)"`
+  Pop $0
+  Pop $1
+  !insertmacro mossHookLog "$INSTDIR: the engine's processes: exit $0: $1"
+!macroend
+
 !macro customCheckAppRunning
   ${If} ${FileExists} "$INSTDIR\resources\daemon\moss-core.exe"
     StrCpy $R9 "$PROFILE\.moss\bin\daemon\moss-core.exe"
@@ -19,24 +48,21 @@ Var pid
     ${EndIf}
     !ifdef BUILD_UNINSTALLER
       ${If} ${isUpdated}
-        nsExec::ExecToLog '"$R9" autostart stop'
-        Pop $0
+        !insertmacro mossCli "$R9" "autostart stop" "autostart stop"
       ${ElseIf} ${FileExists} "$LOCALAPPDATA\Programs\@waifucavemoss-desktop\MOSS Code.exe"
-        nsExec::ExecToLog '"$R9" autostart stop'
-        Pop $0
+        !insertmacro mossCli "$R9" "autostart stop" "autostart stop"
+        !insertmacro mossEngineGone
         StrCpy $R8 "$PROFILE\.moss\bin\daemon\moss-core.exe"
         ${IfNot} ${FileExists} "$R8"
           StrCpy $R8 "$LOCALAPPDATA\Programs\@waifucavemoss-desktop\resources\daemon\moss-core.exe"
         ${EndIf}
-        nsExec::ExecToLog '"$R8" autostart refresh --leaving "$INSTDIR"'
-        Pop $0
+        !insertmacro mossCli "$R8" `autostart refresh --leaving "$INSTDIR"` "autostart refresh --leaving"
       ${Else}
-        nsExec::ExecToLog '"$R9" autostart remove'
-        Pop $0
+        !insertmacro mossCli "$R9" "autostart remove" "autostart remove"
+        !insertmacro mossEngineGone
       ${EndIf}
     !else
-      nsExec::ExecToLog '"$R9" autostart stop'
-      Pop $0
+      !insertmacro mossCli "$R9" "autostart stop" "autostart stop"
     !endif
   ${EndIf}
   !insertmacro IS_POWERSHELL_AVAILABLE
