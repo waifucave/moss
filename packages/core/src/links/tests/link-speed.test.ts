@@ -317,7 +317,7 @@ describe.skipIf(!built)("link speed (printed, never judged)", () => {
     await wa.w.close();
     await wb.w.close();
     const logs: string[] = [];
-    const data = makeData(8);
+    const data = makeData(2);
     const pushes: Pushes = new Map();
     const seen = new Set<string>();
     const wires: { name: string; w: SidecarWire }[] = [];
@@ -364,7 +364,7 @@ describe.skipIf(!built)("link speed (printed, never judged)", () => {
       return;
     }
     const before = link.view();
-    const out: { control: number[]; read1?: number; write1?: number; read4?: number; write4?: number; stream?: number } = { control: [] };
+    const out: { control: number[]; read1?: number; write1?: number; read4?: number; stream?: number } = { control: [] };
     const ladder: string[] = [];
     let stopped: string | undefined;
     let stalled: string | undefined;
@@ -375,7 +375,8 @@ describe.skipIf(!built)("link speed (printed, never judged)", () => {
         let all = true;
         for (const bytes of [16 * 1024, 64 * 1024, 256 * 1024, CHUNK]) {
           try {
-            const sec = await blob(link, data, bytes, 15_000);
+            const sec = await blob(link, data, bytes, 40_000);
+            if (bytes === CHUNK) out.read1 = sec;
             ladder.push(`${bytes / 1024} KiB read ${ms(sec * 1000)} ms`);
           } catch (e) {
             if (e instanceof Mismatch) throw e;
@@ -386,19 +387,20 @@ describe.skipIf(!built)("link speed (printed, never judged)", () => {
           }
         }
         if (all) {
-          out.read1 = await viaRequests(link, "read", data, 8, 1, 30_000);
-          out.write1 = await viaRequests(link, "write", data, 8, 1, 30_000);
-          out.read4 = await viaRequests(link, "read", data, 4, 4, 30_000);
-          out.write4 = await viaRequests(link, "write", data, 4, 4, 30_000);
+          // Small on purpose: the relay's rate (see the line) makes eight times this a minute and a half.
+          out.write1 = await viaRequests(link, "write", data, 1, 1, 40_000);
+          const t4 = performance.now();
+          await within(Promise.all([0, 1, 2, 3].map(() => blob(link, data, 256 * 1024, 40_000))), 40_000, "four reads of 256 KiB at once");
+          out.read4 = (performance.now() - t4) / 1000;
         }
         // The file copy's stream, 1 MiB, whether or not the requests got through.
         try {
-          out.stream = await streamPull(link, data, MiB, 15_000);
+          out.stream = await streamPull(link, data, MiB, 40_000);
         } catch (e) {
           if (e instanceof Mismatch) throw e;
           ladder.push(`1 MiB stream pull: ${why(e)}`);
         }
-      })(), 100_000, "the relayed measurement");
+      })(), 150_000, "the relayed measurement");
     } catch (e) {
       if (e instanceof Mismatch) throw e;
       stopped = why(e);
@@ -421,8 +423,8 @@ describe.skipIf(!built)("link speed (printed, never judged)", () => {
     say(
       `${note}; home relays ${homes}; round trip, ${out.control.length} small requests, control lane: ${summary(out.control)}; ` +
       `bulk as the live folder moves it (requests on the files lane, 1 MiB per message, base64): ` +
-      `read B to A 8 MiB one at a time ${rate(8 * MiB, out.read1)}, write A to B 8 MiB one at a time ${rate(8 * MiB, out.write1)}; ` +
-      `4 in flight, 4 MiB: read ${rate(4 * MiB, out.read4)}, write ${rate(4 * MiB, out.write4)}; ` +
+      `read B to A 1 MiB one message ${rate(MiB, out.read1)}, write A to B 1 MiB one message ${rate(MiB, out.write1)}; ` +
+      `4 reads of 256 KiB in flight at once (1 MiB in all) ${rate(MiB, out.read4)}; ` +
       `one read of each size: ${ladder.join(", ") || "not reached"}; raw stream of 1 MiB on the files lane ${rate(MiB, out.stream)}; ` +
       `sha256 of every finished message matched${stopped ? `; stopped early: ${stopped}` : ""}${stalled ? `; where it stopped answering, each sidecar's paths: ${stalled}` : ""}; ` +
       `path before: ${pathText(before)}; after: ${pathText(after)}; every path the link reported: ${[...seen].join(" / ") || "none"}; ` +
