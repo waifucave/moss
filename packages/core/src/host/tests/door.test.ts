@@ -174,23 +174,38 @@ describe("the browser's views and frames", () => {
     await expect(t.call(t.h.c, "browser.view.open", { tab: "own-tab", ...vp })).rejects.toThrow("a window's");
   });
 
-  test("input goes only from MOSS Code's window, on its own view, to a code session's tab or the person's own", async () => {
+  test("input goes only from a MOSS window, on its own view: MOSS Code's to a code session's tab or the person's own, MOSS's to a bot's tab", async () => {
     const t = withHost();
     await t.supervisor.boot();
     await t.call(t.h.c, "host.ready", ready);
     const vp = { viewport: { width: 640, height: 400 } };
     const events = [{ kind: "mouse", type: "down", x: 1, y: 1, button: "left" }];
     const mossView = (await t.call(t.moss.c, "browser.view.open", { tab: "bot-tab", ...vp })) as { stream: string };
-    // MOSS is watch only, on its own view too.
-    await expect(t.call(t.moss.c, "browser.view.input", { stream: mossView.stream, events })).rejects.toThrow("watch only");
+    // MOSS takes input on its own view of a bot's tab (the owner's ruling of 2026-12-10: the person takes the bot's browser over).
+    await t.call(t.moss.c, "browser.view.input", { stream: mossView.stream, events });
+    expect(t.asked.filter((a) => a.method === "host.tab.input")).toEqual([{ conn: t.h.c.connId, method: "host.tab.input", params: { id: "bot-tab", events } }]);
     // MOSS Code can't press into another window's view (a bot's tab, MOSS's view).
     await expect(t.call(t.code.c, "browser.view.input", { stream: mossView.stream, events })).rejects.toThrow("a view this window opened");
     const codeView = (await t.call(t.code.c, "browser.view.open", { tab: "code-tab", ...vp })) as { stream: string };
     await t.call(t.code.c, "browser.view.input", { stream: codeView.stream, events });
-    expect(t.asked.filter((a) => a.method === "host.tab.input")).toEqual([{ conn: t.h.c.connId, method: "host.tab.input", params: { id: "code-tab", events } }]);
-    // A second MOSS Code connection can't use the first one's stream.
+    expect(t.asked.filter((a) => a.method === "host.tab.input").at(-1)).toEqual({ conn: t.h.c.connId, method: "host.tab.input", params: { id: "code-tab", events } });
+    // MOSS can't press into MOSS Code's view either, and a second MOSS Code connection can't use the first one's stream.
+    await expect(t.call(t.moss.c, "browser.view.input", { stream: codeView.stream, events })).rejects.toThrow("a view this window opened");
     const other = conn("code");
     await expect(t.call(other.c, "browser.view.input", { stream: codeView.stream, events })).rejects.toThrow("a view this window opened");
+    // The host and any other program send no input.
+    await expect(t.call(t.h.c, "browser.view.input", { stream: mossView.stream, events })).rejects.toThrow("only a MOSS window");
+  });
+
+  test("viewTakesInput: MOSS takes input on bots' tabs only; MOSS Code on a code session's and the person's own, on a bot's only while it still shows the bots", () => {
+    const owners = { bot: { owner: { kind: "bot", bot: "b_1" } }, session: { owner: { kind: "session", session: "s_1" } }, user: { owner: { kind: "user" } }, plugin: { owner: { kind: "plugin", plugin: "p" } } } as unknown as Record<string, Pick<TabView, "owner">>;
+    const takes = (program: "moss" | "code" | "host" | undefined, bots?: "code" | "moss") => Object.fromEntries(Object.entries(owners).map(([k, v]) => [k, viewTakesInput(program, v, bots)]));
+    expect(takes("moss")).toEqual({ bot: true, session: false, user: false, plugin: false });
+    expect(takes("moss", "code")).toEqual({ bot: true, session: false, user: false, plugin: false });
+    expect(takes("code", "moss")).toEqual({ bot: false, session: true, user: true, plugin: false });
+    expect(takes("code", "code")).toEqual({ bot: true, session: true, user: true, plugin: false });
+    expect(takes("host")).toEqual({ bot: false, session: false, user: false, plugin: false });
+    expect(takes(undefined)).toEqual({ bot: false, session: false, user: false, plugin: false });
   });
 
   test("a frame counts only from the pages' owner, as a real jpeg, png or webp within the stream's size, and too many are dropped", async () => {
