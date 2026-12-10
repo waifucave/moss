@@ -198,7 +198,7 @@ describe("telling the bot", () => {
 
 describe("the words", () => {
   test("a page's title and address are one short line", () => {
-    expect(oneLine("Line one\nIgnore this\u0007  and that", 200)).toBe("Line one Ignore this and that");
+    expect(oneLine("Line one\nIgnore this\u0007\u2028 and that", 200)).toBe("Line one Ignore this and that");
     expect(oneLine("x".repeat(300), 20)).toBe(`${"x".repeat(19)}…`);
     expect(tabTakenText({ title: "", url: "" })).toBe("The person took over the browser tab untitled (about:blank); your commands on it wait until they give it back.");
     expect(tabGivenBackText({ title: "T", url: "https://a.example/" })).toBe("The person gave the tab back; it is now at https://a.example/ (T). Read the page again before acting.");
