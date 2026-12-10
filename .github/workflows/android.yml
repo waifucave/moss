@@ -11,6 +11,16 @@ on:
   pull_request:
     paths: ["apps/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
+    inputs:
+      print_pictures:
+        description: "Also print every picture into the job's log (base64, between @@BEGIN and @@END lines), to compare two runs without downloading an artifact"
+        type: boolean
+        default: false
+      pictures_label:
+        description: "The label each printed picture carries: `before` (the run a change is compared against) or `after`"
+        type: choice
+        options: ["after", "before"]
+        default: "after"
 
 permissions:
   contents: read
@@ -85,6 +95,30 @@ jobs:
         run: gradle --no-daemon --stacktrace :moss:assembleFakeDebug :code:assembleFakeDebug
       - name: Tests and pictures
         run: gradle --no-daemon --stacktrace :shared:recordRoborazziFakeDebug
+      # Only on a by-hand run that asks for it: every picture printed whole, so two runs (a `before` and an `after`) can be
+      # compared from their logs alone. Per picture: `@@BEGIN <label> <name>.png <size> <sha256>`, its base64 in lines that
+      # start `@@D `, then `@@END <name>.png`; `@@DONE` after the last. A missing or empty folder fails the step.
+      - name: Print the pictures into the log
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.print_pictures }}
+        env:
+          LABEL: ${{ inputs.pictures_label }}
+        run: |
+          set -euo pipefail
+          case "$LABEL" in before|after) ;; *) echo "::error::pictures_label is neither before nor after"; exit 1 ;; esac
+          dir=shared/build/outputs/roborazzi
+          [ -d "$dir" ] || { echo "::error::no $dir"; exit 1; }
+          n=0
+          while IFS= read -r -d '' png; do
+            name=$(basename "$png")
+            case "$name" in *" "*) echo "::error::a picture name holds a space: $name"; exit 1 ;; esac
+            echo "@@BEGIN $LABEL $name $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
+            base64 -w 76 "$png" | sed 's/^/@@D /'
+            echo "@@END $name"
+            n=$((n+1))
+          done < <(find "$dir" -maxdepth 1 -type f -name '*.png' -print0 | sort -z)
+          echo "@@MANIFEST $LABEL $n pictures"
+          echo "@@DONE"
+          [ "$n" -gt 0 ] || { echo "::error::no picture in $dir"; exit 1; }
       - name: Upload the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
