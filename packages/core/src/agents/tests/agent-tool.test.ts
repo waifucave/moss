@@ -53,6 +53,11 @@ const alive = (pid: number) => {
 };
 type Notification = { from: "task-notification"; agent: string; backend: string; stopReason: string; text: string; transcript: string; usage?: unknown };
 const notification = (w: World) => w.parentInputs("task-notification")[0]?.input as Notification | undefined;
+/** A person's own start (the app's or a phone's door): the path that asks the OK of an unsandboxed program or an untested version, which a
+ *  bot's start never does (its one card is the level's). */
+const personStart = (w: World, prompt = "Fix it.") => w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "fake", prompt, root: "home/Studio/project1" });
+const endsOf = (w: World, id: string) => w.host.history(id).filter((r) => r.type === "turn_ended").map((r) => (r as unknown as { end: { reason: string; text?: string; failure?: string } }).end);
+
 
 describe("Agent", () => {
   test("starts a background agent and returns at once; the final text reaches the bot as a task notification", async () => {
@@ -735,11 +740,11 @@ afterEach(async () => {
 });
 
 describe("what never runs quietly", () => {
-  test("an agent outside its tested versions needs the OK too, even when sandboxed (review 15)", async () => {
+  test("an agent outside its tested versions needs the person's OK too, even when sandboxed (review 15)", async () => {
     const w = make({ script: [[{ say: "never" }]] });
     const detect = w.backend.detect.bind(w.backend);
     w.backend.detect = async () => ({ ...(await detect()), sandboxed: true, versionOk: false, version: "0.9.0" });
-    await w.delegate();
+    const { sessionId } = await personStart(w);
     const card = await waitFor(() => w.approvals.cards()[0], "the OK card");
     expect(card).toMatchObject({ kind: "change", change: "agent-unsandboxed" });
     expect(card.fields["title"]).toEqual({ type: "text", text: "Start an agent MOSS hasn't tested?" });
@@ -750,9 +755,18 @@ describe("what never runs quietly", () => {
     const deny = card.options.find((o) => o.kind === "deny")!;
     const frame = w.approvals.frameChannel(card.id)!;
     await w.approvals.answer(card.id, { optionId: deny.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" });
-    const n = await waitFor(() => notification(w), "the notification");
-    expect(n.text).toContain("outside the versions MOSS was tested with");
+    const end = await waitFor(() => endsOf(w, sessionId)[0], "the turn's end");
+    expect(JSON.stringify(end)).toContain("outside the versions MOSS was tested with");
     expect(w.report("started")).toEqual([]);
+  });
+
+  test("a bot's start of an agent outside its tested versions raises no card of the manager's: the bot's one card is the level's", async () => {
+    const w = make({ script: [[{ say: "ran" }]] });
+    const detect = w.backend.detect.bind(w.backend);
+    w.backend.detect = async () => ({ ...(await detect()), sandboxed: true, versionOk: false, version: "0.9.0" });
+    await w.delegate();
+    expect((await waitFor(() => notification(w), "the notification")).text).toBe("ran");
+    expect(w.approvals.cards()).toEqual([]);
   });
 
   test("at read-only, an agent that acts without asking starts in its read-only mode, or not at all (review 7)", async () => {
@@ -1089,9 +1103,9 @@ describe("the agent's own sandbox, and the OK for one without", () => {
     expect(existsSync(dir)).toBe(false);
   });
 
-  test("an agent with no sandbox MOSS counts on starts only after the user's OK, asked once per version and computer", async () => {
+  test("an agent with no sandbox MOSS counts on starts only after the person's OK, asked once per version and computer", async () => {
     const w = make({ sandbox: "none", script: [[{ say: "one" }]] });
-    const r = await w.delegate();
+    const r = await personStart(w);
     const card = await waitFor(() => w.approvals.cards()[0], "the OK card");
     expect(card).toMatchObject({ kind: "change", change: "agent-unsandboxed", session: r.sessionId });
     expect(card.options.some((o) => o.remember === "always")).toBe(false);
@@ -1099,24 +1113,32 @@ describe("the agent's own sandbox, and the OK for one without", () => {
     const approve = card.options.find((o) => o.kind === "approve")!;
     const frame = w.approvals.frameChannel(card.id)!;
     expect(await w.approvals.answer(card.id, { optionId: approve.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" })).toBe("accepted");
-    expect((await waitFor(() => notification(w), "the notification")).text).toBe("one");
-    // The OK is kept: the next delegation to the same agent starts at once.
-    await w.delegate("Again.");
-    await waitFor(() => w.parentInputs("task-notification").length === 2, "the second notification");
+    expect((await waitFor(() => endsOf(w, r.sessionId)[0], "the turn's end")).text).toBe("one");
+    // The OK is kept: the next start of the same agent is at once.
+    const again = await personStart(w, "Again.");
+    await waitFor(() => endsOf(w, again.sessionId)[0], "the second turn's end");
     expect(w.approvals.cards()).toEqual([]);
   });
 
-  test("a refused OK ends the delegation before the agent starts, and the bot is told", async () => {
+  test("a refused OK ends the person's start before the agent starts", async () => {
     const w = make({ sandbox: "none", script: [[{ say: "never" }]] });
-    await w.delegate();
+    const r = await personStart(w);
     const card = await waitFor(() => w.approvals.cards()[0], "the OK card");
     const deny = card.options.find((o) => o.kind === "deny")!;
     const frame = w.approvals.frameChannel(card.id)!;
     await w.approvals.answer(card.id, { optionId: deny.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" });
-    const n = await waitFor(() => notification(w), "the notification");
-    expect(n.stopReason).toBe("error");
-    expect(n.text).toContain("wasn't started");
+    const end = await waitFor(() => endsOf(w, r.sessionId)[0], "the turn's end");
+    expect(JSON.stringify(end)).toContain("wasn't started");
     expect(w.report("started")).toEqual([]);
+  });
+
+  test("a bot's start of an agent with no sandbox MOSS counts on raises no card of the manager's, and the agent runs; nothing is kept for the person's own start", async () => {
+    const w = make({ sandbox: "none", script: [[{ say: "one" }], [{ say: "two" }]] });
+    await w.delegate();
+    expect((await waitFor(() => notification(w), "the notification")).text).toBe("one");
+    expect(w.approvals.cards()).toEqual([]);
+    await personStart(w);
+    expect((await waitFor(() => w.approvals.cards()[0], "the person's OK card"))).toMatchObject({ kind: "change", change: "agent-unsandboxed" });
   });
 });
 

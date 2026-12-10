@@ -80,6 +80,7 @@ async function startAt(level: Level, kind: "bot" | "side-thread", backend: strin
   };
   const check = botApprovalCheck(watched, {
     hostTools: () => ["Agent", "TaskStop", "SendMessage", "ListAgents"],
+    levelOf: () => level,
     agentStart: agentStartPolicy({
       contained: async (b) => KINDS.find((k) => k.backend === b)?.contained === true,
       backends: () => KINDS.map((k) => k.backend),
@@ -178,10 +179,21 @@ describe("an outside agent's start follows the level: the backend, the whole tas
     expect(await startAt("read-only", "bot", "codex")).toMatchObject({ behavior: "deny", cards: [] });
   });
 
-  test("refused before any card: a task too long to show whole, an unknown backend or definition", async () => {
-    expect(await startAt("automatic", "bot", "codex", { prompt: "y".repeat(AGENT_TASK_CARD_MAX + 1) })).toMatchObject({ behavior: "deny", cards: [] });
+  test("refused before any card: an unknown backend or definition", async () => {
     expect(await startAt("automatic", "bot", "made-up")).toMatchObject({ behavior: "deny", cards: [] });
     expect(await startAt("automatic", "bot", "moss-code", { agent: "alpha:nope" })).toMatchObject({ behavior: "deny", cards: [] });
+  });
+
+  test("a task too long for a card to show whole is refused where a card would show it; at fully automatic, where none shows, its length is no reason", async () => {
+    const long = "y".repeat(AGENT_TASK_CARD_MAX + 1);
+    for (const level of ["ask", "ask-risky", "accept-edits"] as const) {
+      const r = await startAt(level, "bot", "codex", { prompt: long });
+      expect([level, r.behavior, r.cards.length]).toEqual([level, "deny", 0]);
+      expect(r.message).toContain("more than its card can show whole");
+    }
+    expect(await startAt("automatic", "bot", "codex", { prompt: long })).toMatchObject({ behavior: "allow", cards: [] });
+    // The longest a card holds still shows.
+    expect((await startAt("ask-risky", "bot", "codex", { prompt: "y".repeat(AGENT_TASK_CARD_MAX) })).cards).toHaveLength(1);
   });
 });
 

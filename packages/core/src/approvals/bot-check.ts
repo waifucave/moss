@@ -672,6 +672,12 @@ export function botApprovalCheck(
       known = start.kind === "contained" ? { effect: "think" }
         : { effect: "screen", ruleKey: `${AGENT_START_KEY}${start.backend}`, what: `Start ${start.backend}: a coding agent outside MOSS's sandbox` };
       if (start.kind === "card") {
+        // A card shows the whole task, so a task past what one holds is refused where a card would show it; at fully automatic no
+        // card shows, and the task's length is no reason to refuse it.
+        const level = ctx.level ?? opts.levelOf?.(ctx.computer);
+        if (level !== "automatic" && start.text.length > AGENT_TASK_CARD_MAX) {
+          return { behavior: "deny", message: `Agent was refused: the task is ${start.text.length} characters, more than its card can show whole (${AGENT_TASK_CARD_MAX}); shorten it` };
+        }
         const req = botToolRequest(ctx, turnOrigin ?? "bot", tool, {}, {
           hostTools, ...(opts.home === undefined ? {} : { home: opts.home }), ...(opts.localComputer === undefined ? {} : { localComputer: opts.localComputer }),
           effect: "screen",
@@ -930,6 +936,9 @@ export function botApprovalCheck(
     return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: ${why}.` };
   };
 }
+
+/** The longest task a start card shows whole (a card's code field holds 64,000 characters); a longer one is refused where a card would show it. */
+export const AGENT_TASK_CARD_MAX = 60_000;
 
 /** How a bot's `Agent` call is judged (`agentStartPolicy`). */
 export type AgentStartClass =

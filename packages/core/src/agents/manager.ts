@@ -98,10 +98,6 @@ export interface AgentManagerOptions {
   readRules?: () => PersonReadRules | undefined;
   /** Called once per agent backend that starts without a sandbox MOSS admitted while the person has read rules. */
   readRulesGap?: (backend: string) => void;
-  /** Whether the host judges a bot's start of an agent itself (the daemon does: `agentStartPolicy`, one card by the level, or none at
-   *  fully automatic). Default true: the manager then asks no OK of its own for a bot's start (`#requireOk`), so a start shows at most one
-   *  card. False: a bot's start asks the OK of an unsandboxed program or an untested version too, once per program, as a person's own does. */
-  botStartsJudged?: boolean;
   /** This computer's name in the folder tree. */
   computer: string;
   host: SessionHost;
@@ -1050,7 +1046,7 @@ export class AgentManager {
    *  kept for this program, or the facts can't be told). */
   async #startNeedsOk(e: Entry, b: AdapterBackend): Promise<AdapterStartFacts | undefined> {
     // A bot's start asks no OK of its own (`#requireOk`), so the download is asked alone.
-    if (this.#o.startUnsandboxedForTests === true || b.adapterStart === undefined || this.#botStartJudged(e)) return undefined;
+    if (this.#o.startUnsandboxedForTests === true || b.adapterStart === undefined || e.bot !== undefined) return undefined;
     const facts = await b.adapterStart().catch(() => undefined);
     if (facts === undefined || (facts.sandboxed && facts.versionOk)) return undefined;
     // An OK kept for this program at this run file for a copy placed under THIS pin (a copy fetched again, say) is the start's
@@ -1323,11 +1319,6 @@ export class AgentManager {
     return session;
   }
 
-  /** Whether `e` is a bot's start that the host judged already, so it asks no OK of its own (`botStartsJudged`). */
-  #botStartJudged(e: Entry): boolean {
-    return e.bot !== undefined && this.#o.botStartsJudged !== false;
-  }
-
   /** Whether the person has read rules that hold a place (so an agent outside MOSS's sandbox is said not to be held to them). */
   #readRulesHeld(): boolean {
     try { const r = this.#o.readRules?.(); return r !== undefined && (r.held.length > 0 || r.unreadable !== undefined); } catch { return false; }
@@ -1339,10 +1330,10 @@ export class AgentManager {
     if (this.#o.startUnsandboxedForTests === true) return;
     const { version } = program;
     const key = { backend: e.backend.id, computer: e.computer, ...program };
-    // A bot's start has had its one card, or none at fully automatic (`agentStartPolicy`: the level decides, and "Always allow" is
-    // kept for the bot and the backend), so this OK is for the person's own start only; and nothing is kept from a bot's, which
+    // A bot's start has had its one card, or none at fully automatic (`agentStartPolicy` and `botApprovalCheck`: the level decides, and
+    // "Always allow" is kept for the bot and the backend), so this OK is for the person's own start only; and nothing is kept from a bot's, which
     // would let the person's own later start of the same program through without its card.
-    if (this.#botStartJudged(e)) return;
+    if (e.bot !== undefined) return;
     if (this.#oks.has(key)) return;
     if (warm) throw warmNeedsCard(e);
     const signal = e.driver.currentSignal();
