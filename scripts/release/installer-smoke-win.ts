@@ -201,14 +201,15 @@ function personPath(dirs: Record<AppKey, string>, local: string, version: string
     const r = run([uninstaller, "/S", `_?=${dirs[key]}`]);
     const left = existsSync(join(dirs[key], `${APPS[key].product}.exe`)) || existsSync(join(dirs[key], "resources", "daemon", engineFile("win")));
     console.log(`installer-smoke: ${APPS[key].product}'s uninstaller exited ${r.status}${r.out === "" ? "" : `: ${r.out.slice(0, 300)}`}; the app or engine file is ${left ? "STILL THERE" : "gone"}`);
-    if (r.status !== 0) findings.push(`${APPS[key].product}'s uninstaller exited ${r.status}`);
-    if (left) findings.push(`${APPS[key].product}'s files remain after its uninstaller`);
+    if (r.status !== 0) findings.push(`${APPS[key].product}'s uninstaller exited ${r.status} while the engine and host ran (see packaging/windows/installer-moss.nsh and installer.nsh, customUnInstall)`);
+    if (left) findings.push(`${APPS[key].product}'s files remain after its uninstaller (see packaging/windows/installer-moss.nsh and installer.nsh, customUnInstall)`);
   }
   const tasks = ours(csvNames(run(["schtasks", "/query", "/fo", "csv", "/nh"]).out));
   const procs = ours(csvNames(run(["tasklist", "/fo", "csv", "/nh"]).out));
-  if (tasks.length > 0) findings.push(`scheduled tasks remain after both uninstalls: ${tasks.join(", ")}`);
-  if (procs.length > 0) findings.push(`processes still running after both uninstalls: ${procs.join(", ")}`);
+  if (tasks.length > 0) findings.push(`scheduled tasks remain after both uninstalls: ${tasks.join(", ")} (see packaging/windows/installer.nsh and installer-moss.nsh, customUnInstall)`);
+  if (procs.length > 0) findings.push(`processes still running after both uninstalls: ${procs.join(", ")} (see packaging/windows/installer.nsh and installer-moss.nsh, customUnInstall)`);
   leftovers(local, throwawayHome);
+  // These are findings, not failures, while the uninstall is being fixed (packaging/windows/*.nsh); once it is, each of them becomes a failure here.
   for (const f of findings) console.log(`installer-smoke: FINDING: ${f}`);
   console.log(`installer-smoke: the person's path ended with ${findings.length} finding(s)`);
 }
