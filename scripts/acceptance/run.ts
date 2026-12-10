@@ -1080,14 +1080,22 @@ const BUNDLED_LISTED = /\[plugins\] plugin MCP moss\/web\/web: (listed \d+ tool\
 // that runs a worker must list in time too: the web one isn't started while it isn't served, so the plugin step 4
 // installs (acceptance-echo, no network) stands for every served one on the boots after its install.
 const ECHO_LISTED = /\[plugins\] plugin MCP acceptance-echo\/echo: listed \d+ tool\(s\)/;
-const bundledBoots: { run: number; log: string; listed?: string; ms?: number; echoMs?: number; graceMs: number; waited?: Promise<void>; t0?: number; endedForCopy?: number; requestsAtListed?: number }[] = [];
+const bundledBoots: { run: number; log: string; listed?: string; ms?: number; echoMs?: number; graceMs: number; waited?: Promise<void>; t0?: number; endedForCopy?: number; requestsAtListed?: number; turnLogAt?: Map<number, number>; watchDone?: boolean }[] = [];
 /** Requests the fake had when each daemon started: the turns after it are that boot's. */
 const requestsAtBoot: number[] = [];
 function watchBundledListing(run: number, log: string, graceMs = 0): void {
   // The clock starts when the registry may open: at once, or after the run's own hold on it.
   const t0 = Date.now() + graceMs;
   requestsAtBoot[run] = fake?.requests.length ?? 0;
-  const boot: (typeof bundledBoots)[number] = { run, log, graceMs, t0 };
+  const boot: (typeof bundledBoots)[number] = { run, log, graceMs, t0, turnLogAt: new Map() };
+  // The engine log's length as each request of this boot reached the fake: where a judged turn stood in the log (to 100 ms).
+  void (async () => {
+    while (!boot.watchDone) {
+      const reqs = fake?.requests ?? [];
+      for (let i = requestsAtBoot[run] ?? 0; i < reqs.length; i++) if (!boot.turnLogAt!.has(i)) boot.turnLogAt!.set(i, readLog(log).length);
+      await sleep(100);
+    }
+  })();
   boot.waited = (async () => {
     for (;;) {
       const text = readLog(log);
@@ -1380,12 +1388,15 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
     for (const b of bundledBoots) {
       // A plugin a row crashes on purpose says so in the same line (the workshop's step 7, "acceptance crash: …"): that is
       // the row's own doing on a home every row shares (a packaged run), not a listing that failed.
-      const failed = bundledFailure(readLog(b.log));
-      if (failed !== undefined) fail(`daemon ${b.run}: ${failed.slice(0, 400)}`);
       // A turn that went out before the servers' listing is a turn made with the list as it was: the product reopens the session with the
       // new list before its NEXT turn ("the plugins' tools changed ... opened again"), so the first turn judged is the first one after the listing. A slow
       // runner lists the web server seconds after the run's first turn.
-      const first = (fake?.requests ?? []).slice(Math.max(requestsAtBoot[b.run] ?? 0, b.requestsAtListed ?? 0)).find((r) => r.path.endsWith("/messages") && r.keyMatched);
+      const judgedFrom = Math.max(requestsAtBoot[b.run] ?? 0, b.requestsAtListed ?? 0);
+      const firstAt = (fake?.requests ?? []).findIndex((r, i) => i >= judgedFrom && r.path.endsWith("/messages") && r.keyMatched);
+      const first = firstAt < 0 ? undefined : fake!.requests[firstAt];
+      // A worker that went under a listing is forgiven only when that server listed again before the judged turn (bundled-failed.ts).
+      const failed = bundledFailure(readLog(b.log), first === undefined ? undefined : b.turnLogAt?.get(firstAt));
+      if (failed !== undefined) fail(`daemon ${b.run}: ${failed.slice(0, 400)}`);
       // Without a turn on this boot, the listing's time stands in for the owner's first turn, at twice the wait.
       const limit = first === undefined ? BUNDLED_MCP_NO_TURN_MS : BUNDLED_MCP_CEILING_MS;
       const from = b.graceMs > 0 ? `the registry opening (the run holds it ${b.graceMs / 1000} s after the socket answers)` : "the socket answering";
@@ -1421,6 +1432,8 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
     record(n, "PASS", listedAll);
   } catch (err) {
     record(n, statusOf(err), why(err));
+  } finally {
+    for (const b of bundledBoots) b.watchDone = true;
   }
 }
 const lastLines = (log: string, n = 3): string => readLog(log).trim().split("\n").slice(-n).join(" | ").slice(0, 500);

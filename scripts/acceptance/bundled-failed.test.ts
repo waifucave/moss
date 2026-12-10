@@ -19,3 +19,10 @@ test("a listing that couldn't be made fails whatever follows", () => {
 test("a plugin a row crashes on purpose is not read", () => {
   expect(bundledFailure("[plugins] plugin MCP a/b: its plugin's worker went (acceptance crash: on purpose)")).toBeUndefined();
 });
+
+test("a server that lists again only after the judged turn still fails", () => {
+  const before = `${went}\n`;
+  const log = `${before}[plugins] plugin MCP acc-fields/local: listed 1 tool(s): FieldsLocal`;
+  expect(bundledFailure(log, before.length)).toBe(went);
+  expect(bundledFailure(log, log.length)).toBeUndefined();
+});

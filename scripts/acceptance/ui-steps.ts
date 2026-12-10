@@ -1313,12 +1313,23 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
       }
       await clickScrolled(addLabel, "button", addLabel);
       // A click that met the window's document loading again raises no card: as a person would, press Add again (at most 3 clicks in all), each said in the log.
-      const devCardListed = async () => (await rpc.request<{ cards: { id: string; kind: string; change?: string }[] }>("card.list").catch(() => ({ cards: [] }))).cards.some((c) => c.kind === "change" && c.change === "dev-folder");
-      for (let again = 1; again <= 2; again++) {
-        const raised = await until("its development folder card to be raised", 20_000, async () => ((await devCardListed()) ? true : undefined)).catch(() => false);
+      // A list that could not be read says nothing: it is read again (undefined), never taken as "no card", so Add is not pressed again while a card may be up.
+      const devCardListed = async () => {
+        const r = await rpc.request<{ cards: { id: string; kind: string; change?: string }[] }>("card.list").catch(() => undefined);
+        return r === undefined ? undefined : r.cards.some((c) => c.kind === "change" && c.change === "dev-folder");
+      };
+      let again = 0;
+      for (let round = 0; round < 6 && again < 2; round++) {
+        let unread = false;
+        const raised = await until("its development folder card to be raised", 20_000, async () => {
+          const l = await devCardListed();
+          unread = l === undefined;
+          return l === true ? true : undefined;
+        }).catch(() => false);
         if (raised === true) break;
-        const standing = (await treeText(cdp)).includes(addLabel);
-        if (!standing) break;
+        if (unread) continue;
+        if (!(await treeText(cdp)).includes(addLabel)) break;
+        again++;
         console.error(`acceptance: clicked Add again (${again} of 3): no card after 20 s, Add still standing`);
         await clickScrolled(addLabel, "button", addLabel);
       }
