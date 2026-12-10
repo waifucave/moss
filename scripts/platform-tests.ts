@@ -162,6 +162,22 @@ export function parseSummary(output: string): { tests: number; files: number } |
   return m ? { tests: Number(m[1]), files: Number(m[2]) } : null;
 }
 
+/**
+ * One plain line per shard saying how it ended: bun's exit code and signal, the counts parsed from its summary and
+ * its JUnit report, and each check that made the script itself exit non-zero. Print only: it decides nothing.
+ */
+export function endLine(side: string, r: { exitCode: number | null; signal?: string | null; output: string }, junit: Map<string, FileResult> | undefined, problems: readonly string[], scriptExit: number): string {
+  const s = parseSummary(r.output);
+  let counts = "no junit report";
+  if (junit !== undefined) {
+    let tests = 0, skipped = 0, failures = 0;
+    for (const v of junit.values()) { tests += v.tests; skipped += v.skipped; failures += v.failures; }
+    counts = `junit ${tests} tests, ${failures} failed, ${skipped} skipped`;
+  }
+  const why = problems.length === 0 ? "none (the script found nothing to fail)" : problems.join(" | ");
+  return `platform-tests: ${side} ended: bun exit ${r.exitCode === null ? "none" : r.exitCode}, signal ${r.signal ?? "none"}; ${s === null ? "no summary line" : `summary ${s.tests} tests across ${s.files} files`}; ${counts}; checks that failed: ${why}; the script exits ${scriptExit}`;
+}
+
 /** What is wrong with a run of `expected` files (none means it passed). */
 export function runProblems(exitCode: number | null, output: string, expected: number): string[] {
   const problems: string[] = [];
@@ -236,7 +252,7 @@ export function slowestTests(xml: string, n: number): Array<{ seconds: number; t
   return out.sort((a, b) => b.seconds - a.seconds).slice(0, n);
 }
 
-interface Run { exitCode: number | null; output: string }
+interface Run { exitCode: number | null; signal?: string | null; output: string }
 
 /** Runs one `bun test`, its output shown as it comes (a job that hangs says which file it was in) and kept for the checks below. */
 function runBun(cwd: string, files: readonly string[], junit?: string, timeoutMs?: number, show = true): Promise<Run> {
@@ -248,7 +264,7 @@ function runBun(cwd: string, files: readonly string[], junit?: string, timeoutMs
     child.stdout.on("data", take(process.stdout));
     child.stderr.on("data", take(process.stderr));
     child.on("error", (e) => resolve({ exitCode: 1, output: `${output}${e.message}\n` }));
-    child.on("close", (code) => resolve({ exitCode: code, output }));
+    child.on("close", (code, signal) => resolve({ exitCode: code, signal, output }));
   });
 }
 
@@ -286,6 +302,8 @@ async function main(): Promise<number> {
   const side = `${args.darwin ? "macOS" : "Linux"}${args.shard ? ` shard ${args.shard.k}/${args.shard.n}` : ""}`;
   console.log(`platform-tests: ${files.length} test file(s) under ${args.root} for ${side}`);
   const tmp = mkdtempSync(join(tmpdir(), "platform-tests-"));
+  let last: Run | undefined;
+  let report: Map<string, FileResult> | undefined;
   try {
     const junit = (!args.darwin && cfg) || args.slowest > 0 ? join(tmp, "junit.xml") : undefined;
     let r = await runBun(cwd, files.map(toCwd), junit, args.timeoutMs);
@@ -293,7 +311,9 @@ async function main(): Promise<number> {
       console.log(`::warning::bun crashed (${r.exitCode === null ? "a signal" : `exit ${r.exitCode}`}, no summary): re-running once`);
       r = await runBun(cwd, files.map(toCwd), junit, args.timeoutMs);
     }
+    last = r;
     problems.push(...runProblems(r.exitCode, r.output, files.length));
+    if (junit && existsSync(junit)) { try { report = parseJunit(readFileSync(junit, "utf8")); } catch { /* the line says there was no report */ } }
     if (junit && args.slowest > 0 && existsSync(junit)) {
       console.log(`platform-tests: the ${args.slowest} slowest tests of ${side}${args.timeoutMs !== undefined ? ` (the limit is ${args.timeoutMs / 1000} s)` : ""}:`);
       for (const t of slowestTests(readFileSync(junit, "utf8"), args.slowest)) console.log(`  ${t.seconds.toFixed(2).padStart(7)} s  ${t.test}`);
@@ -310,7 +330,9 @@ async function main(): Promise<number> {
     rmSync(tmp, { recursive: true, force: true });
   }
   for (const p of problems) console.error(`platform-tests: ${p}`);
-  return problems.length === 0 ? 0 : 1;
+  const code = problems.length === 0 ? 0 : 1;
+  if (last !== undefined) console.log(endLine(side, last, report, problems, code));
+  return code;
 }
 
 // exitCode, not exit(): a pipe takes the whole output (bun's report and summary) before the process ends.
