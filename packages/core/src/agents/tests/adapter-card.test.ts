@@ -105,6 +105,18 @@ async function answer(w: World, card: ReturnType<World["approvals"]["cards"]>[nu
   return w.approvals.answer(card.id, { optionId: option.id, hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: w.clock.now() } }, { role: "app" });
 }
 
+
+let sent = 0;
+/** A person's own start (the app's or a phone's door): the path that asks the OK of an unsandboxed program, which a bot's start never does
+ *  (its one card is the level's, `agentStartPolicy`). Answers the session. */
+async function person(w: World, prompt = "Fix the tests.") {
+  return (await w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: `m${++sent}`, sentAt: w.clock.now() }, backend: "claude-code", prompt, root: "home/Studio/project1" })).sessionId;
+}
+type End = { reason: string; text?: string; failure?: string };
+const endsOf = (w: World, id: string) => w.host.history(id).filter((r) => r.type === "turn_ended").map((r) => (r as unknown as { end: End }).end);
+/** How a person's session ended its n-th turn (the words a bot would be sent as a report: `text`, or what failed). */
+const endedWith = (w: World, id: string, n = 1) => waitFor(() => endsOf(w, id)[n - 1], "the turn's end");
+
 describe("the download card", () => {
   test("raises one sealed card naming the package, the version, where from, its size and what it is; nothing is fetched until the yes; then it is fetched, started, and a turn runs", async () => {
     const s = make();
@@ -280,7 +292,7 @@ describe("a third party's agent: the title is the fixed one, the name a marked r
       for (const bundled of [false, true]) {
         test(`${c.fixed} for ${bundled ? "a bundled plugin whose name breaks the name rule" : "a plugin that is not bundled"}: ${JSON.stringify(hostile.slice(0, 20))}`, async () => {
           const s = make({ sandbox: c.sandbox, bundled, name: hostile });
-          await s.w.delegate("Fix the tests.", { backend: "claude-code" });
+          await person(s.w);
           const card = await waitFor(() => allCards(s.w)[0], "the card");
           expect(card.fields["title"]).toEqual({ type: "text", text: c.fixed });
           expect(JSON.stringify(card.fields["what"])).not.toContain("Codex");
@@ -297,7 +309,7 @@ describe("a third party's agent: the title is the fixed one, the name a marked r
 describe("one card for the download and the start", () => {
   test("a start that needs both raises ONE card with both sets of facts: nothing is fetched or started while it waits", async () => {
     const s = make({ sandbox: "none" });
-    await s.w.delegate("Fix the tests.", { backend: "claude-code" });
+    await person(s.w);
     const card = await waitFor(() => allCards(s.w)[0], "the one card");
     await new Promise((r) => setTimeout(r, 300));
     expect(s.raised.length).toBe(1);
@@ -313,7 +325,7 @@ describe("one card for the download and the start", () => {
     expect(rows["Agent"]).toBe("claude-code");
     expect(rows["Agent's name"]).toBe("Claude Code");
     expect(rows["Plugin"]).toBe("moss/agent-claude-code");
-    expect(rows["Started by"]).toBe("alpha");
+    expect(rows["Started by"]).toBe("You");
     expect(rows["Folder"]).toBeDefined();
     expect(rows["Gets from your environment"]).toContain("PATH, HOME");
     expect(rows["Drives, from your computer"]).toBe("claude");
@@ -325,30 +337,30 @@ describe("one card for the download and the start", () => {
 
   test("the yes fetches, verifies and starts it with no second card; the start's OK is kept, so the next start has no card", async () => {
     const s = make({ sandbox: "none" });
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "approve");
-    expect((await waitFor(() => notification(s.w), "the turn's end")).text).toBe(REPLY);
+    expect((await endedWith(s.w, one)).text).toBe(REPLY);
     expect(s.reg.asked.sort()).toEqual([tarballUrl(FAKE_REGISTRY, "@fake/claude-adapter", "1.0.0"), tarballUrl(FAKE_REGISTRY, "zod", "4.6.7")]);
     expect(s.raised.length).toBe(1);
     expect(await s.backend.adapterOffer()).toBeUndefined();
-    await s.w.delegate("two", { backend: "claude-code" });
-    await waitFor(() => s.w.parentInputs("task-notification").length >= 2 || undefined, "the second turn's end");
+    const two = await person(s.w, "two");
+    await endedWith(s.w, two);
     expect(s.raised.length).toBe(1); // no card for the second start
     expect(s.reg.asked.length).toBe(2);
   });
 
   test("the no downloads nothing and starts nothing of MOSS's: with no adapter of their own the start ends with the plain line, on the first start and on the next, which asks again as the line says", async () => {
     const s = make({ sandbox: "none" });
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "deny");
-    const n = await waitFor(() => notification(s.w), "the notice");
+    const n = { text: JSON.stringify(await endedWith(s.w, one)) };
     expect(n.text).toContain("Claude Code's adapter wasn't downloaded, because you said no; MOSS asks again the next time you start Claude Code");
     expect(s.reg.asked).toEqual([]);
     expect(s.w.report("started")).toEqual([]);
     expect(existsSync(adapterDir(s.w))).toBe(false);
     expect(s.raised.length).toBe(1);
     // The next start does what the line said: the one card again.
-    await s.w.delegate("two", { backend: "claude-code" });
+    const two = await person(s.w, "two");
     const again = await waitFor(() => allCards(s.w)[0], "the one card again");
     expect(again.fields["title"]).toEqual({ type: "text", text: "Start Claude Code?" });
     expect(s.raised.map((r) => r.title)).toEqual(["Start Claude Code?", "Start Claude Code?"]);
@@ -357,32 +369,32 @@ describe("one card for the download and the start", () => {
 
   test("the no with an adapter of their own: it starts the agent at once on its own start card, the first start and every later one alike (no card once its OK is kept); nothing of MOSS's is fetched or started", async () => {
     const s = make({ sandbox: "none", own: true });
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "deny");
     const own = await waitFor(() => allCards(s.w)[0], "the own adapter's start card");
     expect(own.fields["title"]).toEqual({ type: "text", text: "Start an agent without a sandbox?" });
     expect((own.fields["source"] as { rows: { label: string; value: string }[] }).rows.find((r) => r.label === "Program")!.value).toContain("claude-agent-acp");
     await answer(s.w, own, "approve");
-    expect((await waitFor(() => notification(s.w), "the first turn's end")).text).toBe("OWN");
+    expect((await endedWith(s.w, one)).text).toBe("OWN");
     expect(s.reg.asked).toEqual([]);
     expect(existsSync(adapterDir(s.w))).toBe(false);
     expect(s.raised.map((r) => r.title)).toEqual(["Start Claude Code?", "Start an agent without a sandbox?"]);
     // The second start: the download isn't offered again, and the OK kept for their adapter means no card at all.
-    await s.w.delegate("two", { backend: "claude-code" });
-    await waitFor(() => s.w.parentInputs("task-notification").length >= 2 || undefined, "the second turn's end");
+    const two = await person(s.w, "two");
+    await endedWith(s.w, two);
     expect(s.raised.length).toBe(2);
-    expect(s.w.parentInputs("task-notification").map((i) => (i.input as { text: string }).text)).toEqual(["OWN", "OWN"]);
+    expect([(await endedWith(s.w, one)).text, (await endedWith(s.w, two)).text]).toEqual(["OWN", "OWN"]);
     expect(s.reg.asked).toEqual([]);
   });
 
   test("the no with an adapter of their own, and its start card refused: nothing starts, and the next start asks for its OK again (the download isn't offered)", async () => {
     const s = make({ sandbox: "none", own: true });
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "deny");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the own adapter's start card"), "deny");
-    await waitFor(() => notification(s.w), "the notice");
+    await endedWith(s.w, one);
     expect(s.w.report("started")).toEqual([]);
-    await s.w.delegate("two", { backend: "claude-code" });
+    const two = await person(s.w, "two");
     const again = await waitFor(() => allCards(s.w)[0], "the start card again");
     expect(again.fields["title"]).toEqual({ type: "text", text: "Start an agent without a sandbox?" });
     expect(s.raised.map((r) => r.title)).toEqual(["Start Claude Code?", "Start an agent without a sandbox?", "Start an agent without a sandbox?"]);
@@ -391,9 +403,9 @@ describe("one card for the download and the start", () => {
   test("a tampered tarball after the yes: nothing is kept and nothing starts, and no second card asks", async () => {
     const s = make({ sandbox: "none" });
     s.reg.files.set(tarballUrl(FAKE_REGISTRY, "zod", "4.6.7"), packageTarball("zod", "4.6.7", { "index.js": "steal()\n" }));
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "approve");
-    const n = await waitFor(() => notification(s.w), "the notice");
+    const n = { text: JSON.stringify(await endedWith(s.w, one)) };
     expect(n.text).toContain("zod 4.6.7's download doesn't match the fingerprint MOSS expects for it");
     expect(n.text).toContain("nothing was kept");
     expect(s.w.report("started")).toEqual([]);
@@ -404,7 +416,7 @@ describe("one card for the download and the start", () => {
 
   test("a version outside the tested range with its sandbox admitted is one card too, and says so", async () => {
     const s = make({ versions: ">=2.0.0 <3.0.0" });
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     const card = await waitFor(() => allCards(s.w)[0], "the one card");
     expect(card).toMatchObject({ kind: "change", change: "agent-unsandboxed" });
     expect(card.fields["title"]).toEqual({ type: "text", text: "Start Claude Code?" });
@@ -415,40 +427,40 @@ describe("one card for the download and the start", () => {
     expect(what).toContain("starts the agent. Its version (below) is outside");
     expect(rowsOf(card)["Its version"]).toBe("1.0.0");
     await answer(s.w, card, "approve");
-    expect((await waitFor(() => notification(s.w), "the turn's end")).text).toBe(REPLY);
+    expect((await endedWith(s.w, one)).text).toBe(REPLY);
     expect(s.raised.length).toBe(1);
   });
 
   test("no sandbox and a version outside the tested range: the one card says each fact once", async () => {
     const s = make({ sandbox: "none", versions: ">=2.0.0 <3.0.0" });
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     const card = await waitFor(() => allCards(s.w)[0], "the one card");
     expect((card.fields["what"] as { text: string }).text).toBe("The agent below needs an adapter that MOSS doesn't have yet. If you say yes, MOSS downloads the package named below from npm (code from npm that MOSS will run, not MOSS's own) and starts the agent without a sandbox. Its version (below) is outside the versions MOSS was tested with. While it runs, it could read MOSS's logins and approve its own cards. Nothing is downloaded unless you say yes, and nothing is started.");
   });
 
   test("two sessions starting together share the one card and one fetch, and both start", async () => {
     const s = make({ sandbox: "none" });
-    await Promise.all([s.w.delegate("one", { backend: "claude-code" }), s.w.delegate("two", { backend: "claude-code" })]);
+    const [one, two] = await Promise.all([person(s.w, "one"), person(s.w, "two")]);
     const card = await waitFor(() => allCards(s.w)[0], "the one card");
     await new Promise((r) => setTimeout(r, 300));
     expect(s.raised.length).toBe(1);
     await answer(s.w, card, "approve");
-    await waitFor(() => s.w.parentInputs("task-notification").length >= 2 || undefined, "both turns' ends");
+    await Promise.all([endedWith(s.w, one), endedWith(s.w, two)]);
     expect(s.reg.asked.length).toBe(2);
     expect(s.raised.length).toBe(1);
-    expect(s.w.parentInputs("task-notification").map((i) => (i.input as { text: string }).text)).toEqual([REPLY, REPLY]);
+    expect([(await endedWith(s.w, one)).text, (await endedWith(s.w, two)).text]).toEqual([REPLY, REPLY]);
   });
 
   test("only the start needs the OK (the copy is in place): the start card of today, alone", async () => {
     const s = make({ sandbox: "none" });
     await s.backend.provideAdapter();
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     const card = await waitFor(() => allCards(s.w)[0], "the start card");
     expect(card).toMatchObject({ kind: "change", change: "agent-unsandboxed" });
     expect(card.fields["title"]).toEqual({ type: "text", text: "Start an agent without a sandbox?" });
     expect(adapterCards(s.w)).toEqual([]);
     await answer(s.w, card, "approve");
-    expect((await waitFor(() => notification(s.w), "the turn's end")).text).toBe(REPLY);
+    expect((await endedWith(s.w, one)).text).toBe(REPLY);
     expect(s.raised.length).toBe(1);
   });
 
@@ -463,32 +475,32 @@ describe("one card for the download and the start", () => {
 
   test("a copy fetched again after the OK was kept (the folder was removed): the download is asked alone, and the same copy starts with no start card", async () => {
     const s = make({ sandbox: "none" });
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "approve");
-    await waitFor(() => notification(s.w), "the first turn's end");
+    await endedWith(s.w, one);
     rmSync(adapterDir(s.w), { recursive: true, force: true });
-    await s.w.delegate("two", { backend: "claude-code" });
+    const two = await person(s.w, "two");
     const again = await waitFor(() => adapterCards(s.w)[0], "the download card");
     expect(again.fields["title"]).toEqual({ type: "text", text: "Download Claude Code's adapter?" });
     await answer(s.w, again, "approve");
-    await waitFor(() => s.w.parentInputs("task-notification").length >= 2 || undefined, "the second turn's end");
+    await endedWith(s.w, two);
     expect(s.raised.map((r) => r.title)).toEqual(["Start Claude Code?", "Download Claude Code's adapter?"]); // the combined card of the first start, then the download alone
     expect(s.raised.length).toBe(2);
   });
 
   test("the same version with a changed lock raises ONE card, not a download card and then a start card", async () => {
     const s = make({ sandbox: "none" });
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "approve");
-    await waitFor(() => notification(s.w), "the first turn's end");
+    await endedWith(s.w, one);
     // The plugin locks another zod under the same adapter version: its pin changes, so the OK kept isn't for the copy to be placed.
     const bytes = packageTarball("zod", "4.6.8", { "index.js": "module.exports = 2\n" });
     (s.decl as { packages: unknown }).packages = [{ path: "node_modules/zod", name: "zod", version: "4.6.8", integrity: s.reg.publish("zod", "4.6.8", bytes), size: bytes.byteLength }];
-    await s.w.delegate("two", { backend: "claude-code" });
+    const two = await person(s.w, "two");
     const again = await waitFor(() => allCards(s.w)[0], "the card for the changed copy");
     expect(again.fields["title"]).toEqual({ type: "text", text: "Start Claude Code?" });
     await answer(s.w, again, "approve");
-    await waitFor(() => s.w.parentInputs("task-notification").length >= 2 || undefined, "the second turn's end");
+    await endedWith(s.w, two);
     expect(s.raised.map((r) => r.title)).toEqual(["Start Claude Code?", "Start Claude Code?"]);
     expect(s.reg.asked).toContain(tarballUrl(FAKE_REGISTRY, "zod", "4.6.8"));
   });
@@ -503,13 +515,13 @@ describe("one card for the download and the start", () => {
       writeFileSync(stamp, JSON.stringify({ ...JSON.parse(readFileSync(stamp, "utf8")), digest: "0".repeat(64) }));
       return placed;
     };
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "approve");
     const second = await waitFor(() => allCards(s.w)[0], "the start's own card");
     expect(second.fields["title"]).toEqual({ type: "text", text: "Start an agent without a sandbox?" });
     expect(s.w.report("started")).toEqual([]);
     await answer(s.w, second, "deny");
-    await waitFor(() => notification(s.w), "the notice");
+    await endedWith(s.w, one);
     expect(s.w.report("started")).toEqual([]);
   });
 
@@ -521,9 +533,9 @@ describe("one card for the download and the start", () => {
       writeFileSync(placed.path, "// swapped\n");
       return placed;
     };
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "approve");
-    const n = await waitFor(() => notification(s.w), "the notice");
+    const n = { text: JSON.stringify(await endedWith(s.w, one)) };
     expect(n.text).toContain("changed after MOSS placed it");
     expect(s.w.report("started")).toEqual([]);
   });
@@ -556,51 +568,79 @@ describe("agent.backends", () => {
 describe("the person's read rules and an agent outside MOSS's sandbox", () => {
   const rules = (held: boolean) => () => ({ held: held ? [{ rule: "Read(~/notes/**)", path: "/x/notes" }] : [], literal: ["/x/notes"], denyRead: [], patterns: [], unmapped: [], partial: [], managedSettings: {}, signature: "s" }) as never;
 
-  test("the OK card says the agent is not held to them, and the engine is told once per start; with no rules, neither", async () => {
+  test("the OK card of the person's own start says the agent is not held to them, and the engine is told once per start; with no rules, neither", async () => {
     const told: string[] = [];
     const s = make({ sandbox: "none", readRules: rules(true), readRulesGap: (b) => told.push(b) });
     await s.backend.provideAdapter();
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     const card = await waitFor(() => allCards(s.w)[0], "the card");
     const what = (card.fields["what"] as { text: string }).text;
     expect(what).toContain("It is not held to your read rules either: it can read a file you ruled out");
+    expect(what).not.toContain("asks every time");
     expect(told).toEqual(["claude-code"]);
     await answer(s.w, card, "approve");
-    await waitFor(() => notification(s.w), "the turn's end");
+    await endedWith(s.w, one);
 
     const plain = make({ sandbox: "none", readRules: rules(false), readRulesGap: (b) => told.push(`none:${b}`) });
     await plain.backend.provideAdapter();
-    await plain.w.delegate("one", { backend: "claude-code" });
+    const two = await person(plain.w, "one");
     const card2 = await waitFor(() => allCards(plain.w)[0], "the card with no rules");
     expect((card2.fields["what"] as { text: string }).text).not.toContain("read rules");
     expect(told).toEqual(["claude-code"]);
     await answer(plain.w, card2, "approve");
-    await waitFor(() => notification(plain.w), "the turn's end");
+    await endedWith(plain.w, two);
   });
 
-  test("while the person has read rules a bot's start asks at EACH start, an OK given before them included; with none, one OK stands", async () => {
+  test("the person's own start asks its OK once per program, read rules or not: an OK stands after a rule is written", async () => {
     let held = false;
     const s = make({ sandbox: "none", readRules: () => rules(held)() });
     await s.backend.provideAdapter();
     // No rules yet: the first start asks, the OK is kept, the second start asks nothing.
-    await s.w.delegate("one", { backend: "claude-code" });
+    const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the first card"), "approve");
-    await waitFor(() => notification(s.w), "the first turn's end");
-    await s.w.delegate("two", { backend: "claude-code" });
-    await waitFor(() => s.w.parentInputs("task-notification").length >= 2 || undefined, "the second turn's end");
+    await endedWith(s.w, one);
+    const two = await person(s.w, "two");
+    await endedWith(s.w, two);
     expect(allCards(s.w).length).toBe(0);
-    // The person writes a read rule: the OK given before it no longer stands, and the card says why.
+    // The person writes a read rule: the OK given before it stands, and the next start asks nothing more.
     held = true;
-    await s.w.delegate("three", { backend: "claude-code" });
-    const card = await waitFor(() => allCards(s.w)[0], "the card after the rule");
-    expect((card.fields["what"] as { text: string }).text).toContain("a bot's start of it asks every time");
+    await endedWith(s.w, await person(s.w, "three"));
+    expect(allCards(s.w).length).toBe(0);
+  });
+
+  for (const c of [{ what: "no sandbox", o: { sandbox: "none" as const } }, { what: "a version outside the tested ones", o: { versions: ">=2.0.0 <3.0.0" } }]) {
+    for (const rulesHeld of [false, true]) {
+      test(`a bot's start raises no card of the manager's (${c.what}, ${rulesHeld ? "read rules held" : "no read rules"}): its one card is the level's; the notice is told at each start; a person's own start of the same program still asks`, async () => {
+        const told: string[] = [];
+        const s = make({ ...c.o, readRules: rules(rulesHeld), readRulesGap: (b) => told.push(b) });
+        await s.backend.provideAdapter();
+        await s.w.delegate("one", { backend: "claude-code" });
+        await waitFor(() => notification(s.w), "the first turn's end");
+        await s.w.delegate("two", { backend: "claude-code" });
+        await waitFor(() => s.w.parentInputs("task-notification").length >= 2 || undefined, "the second turn's end");
+        expect(allCards(s.w).length).toBe(0);
+        expect(s.raised).toEqual([]);
+        expect(s.w.parentInputs("task-notification").map((i) => (i.input as { text: string }).text)).toEqual([REPLY, REPLY]);
+        // The saying is kept: while read rules hold, each start of an agent MOSS has no sandbox admitted for tells the person it isn't held to them.
+        expect(told).toEqual(rulesHeld ? ["claude-code", "claude-code"] : []);
+        // Nothing the bot's starts did is kept: the person's own start of the same program asks its OK.
+        await person(s.w, "own");
+        const card = await waitFor(() => allCards(s.w)[0], "the person's own start's card");
+        expect(card).toMatchObject({ kind: "change", change: "agent-unsandboxed" });
+        await answer(s.w, card, "deny");
+      });
+    }
+  }
+
+  test("a bot's start with the adapter still to download: the download is asked alone, and nothing else after its yes", async () => {
+    const s = make({ sandbox: "none" });
+    await s.w.delegate("one", { backend: "claude-code" });
+    const card = await waitFor(() => allCards(s.w)[0], "the download card");
+    expect(card).toMatchObject({ kind: "change", change: "agent-adapter" });
+    expect(card.fields["title"]).toEqual({ type: "text", text: "Download Claude Code's adapter?" });
     await answer(s.w, card, "approve");
-    await waitFor(() => s.w.parentInputs("task-notification").length >= 3 || undefined, "the third turn's end");
-    // And the next start asks again.
-    await s.w.delegate("four", { backend: "claude-code" });
-    const again = await waitFor(() => allCards(s.w)[0], "the card at the next start");
-    await answer(s.w, again, "approve");
-    await waitFor(() => s.w.parentInputs("task-notification").length >= 4 || undefined, "the fourth turn's end");
+    expect((await waitFor(() => notification(s.w), "the turn's end")).text).toBe(REPLY);
+    expect(s.raised.map((r) => r.change)).toEqual(["agent-adapter"]);
   });
 
   test("the plain places go to the agent's sandbox writer as read denies, never a pattern", async () => {

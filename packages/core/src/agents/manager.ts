@@ -94,7 +94,7 @@ export interface AgentManagerOptions {
    *  card. None without it. */
   userHome?: string;
   /** The read rules the person wrote (`fence/person-reads.ts`): their plain places go to a fenced agent's sandbox writer,
-   *  and an agent MOSS has not admitted a sandbox for is said not to be held to them (its OK card, `readRulesGap`). */
+   *  and an agent MOSS has not admitted a sandbox for is said not to be held to them (a notice, `readRulesGap`, at each of its starts; a person's own start's OK card says it too). */
   readRules?: () => PersonReadRules | undefined;
   /** Called once per agent backend that starts without a sandbox MOSS admitted while the person has read rules. */
   readRulesGap?: (backend: string) => void;
@@ -1045,7 +1045,8 @@ export class AgentManager {
    *  act and get ONE card. Undefined when only the download is asked (the sandbox is admitted, or the OK is already
    *  kept for this program, or the facts can't be told). */
   async #startNeedsOk(e: Entry, b: AdapterBackend): Promise<AdapterStartFacts | undefined> {
-    if (this.#o.startUnsandboxedForTests === true || b.adapterStart === undefined) return undefined;
+    // A bot's start asks no OK of its own (`#requireOk`), so the download is asked alone.
+    if (this.#o.startUnsandboxedForTests === true || b.adapterStart === undefined || e.bot !== undefined) return undefined;
     const facts = await b.adapterStart().catch(() => undefined);
     if (facts === undefined || (facts.sandboxed && facts.versionOk)) return undefined;
     // An OK kept for this program at this run file for a copy placed under THIS pin (a copy fetched again, say) is the start's
@@ -1318,20 +1319,22 @@ export class AgentManager {
     return session;
   }
 
-  /** The OK for an agent `#admit` doesn't let through (no admitted sandbox, or a version outside the tested ones):
-   *  asked once per backend, version and computer, as a change card. Tests may skip it. */
   /** Whether the person has read rules that hold a place (so an agent outside MOSS's sandbox is said not to be held to them). */
   #readRulesHeld(): boolean {
     try { const r = this.#o.readRules?.(); return r !== undefined && (r.held.length > 0 || r.unreadable !== undefined); } catch { return false; }
   }
 
+  /** The OK for an agent `#admit` doesn't let through (no admitted sandbox, or a version outside the tested ones):
+   *  asked once per backend, version and computer, as a change card. Tests may skip it. */
   async #requireOk(e: Entry, program: { version: string; path: string; sha256: string }, reason: string, sandboxed: boolean, warm = false): Promise<void> {
     if (this.#o.startUnsandboxedForTests === true) return;
     const { version } = program;
     const key = { backend: e.backend.id, computer: e.computer, ...program };
-    // While the person has read rules, a bot's start of an agent outside MOSS's sandbox asks at EACH start (an OK given before the
-    // rules were written, or for an earlier start, doesn't stand): the agent can read what the rules rule out.
-    if (this.#oks.has(key) && !(e.bot !== undefined && this.#readRulesHeld())) return;
+    // A bot's start has had its one card, or none at fully automatic (`agentStartPolicy` and `botApprovalCheck`: the level decides, and
+    // "Always allow" is kept for the bot and the backend), so this OK is for the person's own start only; and nothing is kept from a bot's, which
+    // would let the person's own later start of the same program through without its card.
+    if (e.bot !== undefined) return;
+    if (this.#oks.has(key)) return;
     if (warm) throw warmNeedsCard(e);
     const signal = e.driver.currentSignal();
     const decision = await this.#o.approvals.request({
@@ -1346,7 +1349,7 @@ export class AgentManager {
         title: { type: "text", text: sandboxed ? "Start an agent MOSS hasn't tested?" : "Start an agent without a sandbox?" },
         what: { type: "text", text: `${sandboxed
           ? "This version of the agent is outside the ones MOSS was tested with, so its sandbox may not hold. While it runs, it could read MOSS's logins and approve its own cards."
-          : "This agent has no sandbox MOSS can count on here. While it runs, it could read MOSS's logins and approve its own cards."}${this.#readRulesHeld() ? " It is not held to your read rules either: it can read a file you ruled out, so a bot's start of it asks every time. Once started, the bot can keep sending it requests while it runs." : ""}` },
+          : "This agent has no sandbox MOSS can count on here. While it runs, it could read MOSS's logins and approve its own cards."}${this.#readRulesHeld() ? " It is not held to your read rules either: it can read a file you ruled out. Once started, a bot can keep sending it requests while it runs." : ""}` },
         computer: { type: "text", text: e.computer },
         source: { type: "rows", rows: [
           { label: "Agent", value: sealedText(e.backend.id, 4000) },
@@ -1546,7 +1549,7 @@ export class AgentManager {
   /** Whether `backend` is one of MOSS's own sandboxed coding agents (`moss`, `moss-code`) here: the id is a
    *  reserved one (no plugin's backend may take it), it resolves to that backend, and the backend says it is installed,
    *  its own, at a tested version and sandboxed. A bot starts one with no card (the controller's ruling); any other
-   *  backend asks on a card at each start. */
+   *  backend follows the level (`agentStartPolicy`). */
   async isContainedBackend(backend: string): Promise<boolean> {
     if (!RESERVED_BACKEND_IDS.has(backend)) return false;
     const b = this.#o.backends().find((x) => x.id === backend);

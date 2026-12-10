@@ -1,15 +1,20 @@
-// How a bot's `Agent` call is judged before anything starts (the controller's ruling of 2026-11-11), for bot-check's
-// `agentStart`:
+// How a bot's `Agent` call is judged before anything starts, for bot-check's `agentStart` (the controller's ruling of
+// 2026-11-11, with the owner's word of 2026-12-10 in place of its "a card at each start, no always"):
 //
 // * **MOSS's own sandboxed coding agents** (`moss`, `moss-code`; `AgentManager.isContainedBackend`: the reserved id
 //   resolves to that backend, installed, its own, tested and sandboxed) start with no card, at every level. The start
 //   itself does nothing: the child's every act asks at its bot's level (a routine's raised level included), its
 //   commands ask on a card while the bot's do, its commands write temp alone, and the MOSS home and the user's secret
 //   places are out of its reach (the manager). At read-only it runs read-only.
-// * **Any other backend** (a coding agent outside MOSS's sandbox, a plugin's backend, one not admitted here) asks on a
-//   card at each start, naming the backend and showing the whole task as the agent gets it, at every level a card can
-//   answer (read-only refuses it), with no "always". A definition's words count in the task: an edited definition takes
-//   its plugin out of action until the user OKs it again, so the text the card showed is the text that runs.
+// * **Any other backend** (a coding agent outside MOSS's sandbox: Codex, Claude Code, Grok, a plugin's backend, one
+//   not admitted here) follows the level, as the bot's other acts do: at fully automatic it starts with no card; below
+//   it one card asks, naming the backend and showing the whole task as the agent gets it, and offers "Always allow"
+//   for this bot and this backend (the answer is kept for that pair, never for a task's words), after which that bot's
+//   later starts of that backend raise no card; read-only refuses it. The start is the one card: the manager asks
+//   nothing more for a bot's start (the person's OK of an unsandboxed program is for a start the person makes
+//   themselves), and says in a notice that the agent is not held to read rules. A definition's words count in the
+//   task: an edited definition takes its plugin out of action until the user OKs it again, so the text the card
+//   showed is the text that runs.
 // * **Who may start what, by the turn's origin:** an outside backend only in a turn the user's own message started (any
 //   other origin is refused at once, no card: no one asked for it, and a bot can bring those turns about itself);
 //   MOSS's own from the user's turn, an agent's report (`task-notification`) or a routine's run, never from a
@@ -19,8 +24,8 @@
 //   turn its agents' reports start (one budget per root conversation, reset only by a turn the user's message starts,
 //   as `SeenUrls`); a routine's run has `AGENT_STARTS_PER_ROUTINE_RUN` for the whole run. And at most
 //   `AGENTS_RUNNING_PER_BOT` of a bot's agents running at once, all backends together.
-// * **Refused before any card, besides:** an unknown backend or definition, and a task too long for a card to show
-//   whole.
+// * **Refused before any card, besides:** an unknown backend or definition. A task too long for a card to show whole
+//   (`AGENT_TASK_CARD_MAX`) is refused by the approval check where a card would show it, never at fully automatic.
 // * **One level:** an agent's own tools have no `Agent` (the in-process and moss-code tool lists, the bridge's tools),
 //   and only a bot's session is offered it.
 import type { TurnOrigin } from "@waifucave/moss-protocol";
@@ -36,8 +41,7 @@ export const AGENT_STARTS_PER_USER_MESSAGE = 8;
 export const AGENT_STARTS_PER_ROUTINE_RUN = 3;
 /** How many of one bot's agents may run at once, all backends together. */
 export const AGENTS_RUNNING_PER_BOT = 3;
-/** The longest task a start card shows whole (a card's code field holds 64,000 characters). */
-export const AGENT_TASK_CARD_MAX = 60_000;
+export { AGENT_TASK_CARD_MAX } from "../approvals/bot-check";
 
 /** The starts' budgets: each session's this turn, and each root conversation's since the user last spoke (or, for a
  *  routine's run, in the whole run). */
@@ -118,10 +122,9 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     const contained = await o.contained(backend);
     if (contained && !CONTAINED_ORIGINS.has(origin)) return refused(`Agent was refused: an agent starts only from the person's message, an agent's report or a routine's run, not from a ${origin} message`);
     if (!contained && (origin !== "user" || ctx.kind !== "bot")) {
-      return refused(`Agent was refused: ${backend} runs outside MOSS's sandbox, so it starts only when the person's own message asks for it and they answer its card; only MOSS's own agents (moss, moss-code) start from here`);
+      return refused(`Agent was refused: ${backend} runs outside MOSS's sandbox, so it starts only when the person's own message asks for it; only MOSS's own agents (moss, moss-code) start from here`);
     }
     const text = def === undefined ? brief : agentTaskText(def, brief);
-    if (!contained && text.length > AGENT_TASK_CARD_MAX) return refused(`Agent was refused: the task is ${text.length} characters, more than its card can show whole (${AGENT_TASK_CARD_MAX}); shorten it`);
     if (o.running(ctx.botId) >= AGENTS_RUNNING_PER_BOT) return refused(`Agent was refused: ${AGENTS_RUNNING_PER_BOT} of your agents are running; wait for one to finish (its report comes to you) or stop one with TaskStop`);
     const took = o.starts.take(ctx.sessionId, ctx.kind === "side-thread");
     if (!took.ok) return refused(`Agent was refused: ${took.why}`);

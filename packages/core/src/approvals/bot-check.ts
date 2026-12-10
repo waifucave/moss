@@ -68,8 +68,8 @@ const TITLES: Record<ActionEffect, string> = {
 
 /** The core's own tools a bot's host serves, beside the built-ins (§6.7), by what each does: listing is a read;
  *  stopping a task the bot started (`AgentManager.stop` refuses any session another bot or the user started) and
- *  starting an agent stay inside MOSS (an agent MOSS hasn't admitted still asks with its own card,
- *  `AgentManager`), so at ask for risky actions they run without asking (the owner's ruling). A message runs without
+ *  starting an agent stay inside MOSS (an outside agent's start is judged by `agentStartPolicy`, in `botApprovalCheck`),
+ *  so at ask for risky actions they run without asking (the owner's ruling). A message runs without
  *  asking only to the bot's own sessions or to a session at a level no wider than the bot's (`messageTarget`; the
  *  controller's ruling on the confused deputy); to any other, a card that names it. Any other core tool is judged as
  *  a tool. */
@@ -358,6 +358,8 @@ export function windowsFileToolInput(tool: string, input: unknown, cwd: string, 
  *  literally named `Bash(git push)`. */
 export const BUILTIN_KEY = "builtin:";
 export const OTHER_TOOL_KEY = "tool:";
+/** The key of a bot's kept "Always allow" for starting an outside coding agent: the backend alone (never the task). */
+export const AGENT_START_KEY = "agent-start:";
 
 /** The key an "always" saves, or none where no "always" is offered.
  *  * A command tool: the exact command, with no folder in it. That is the contract's design: a command rule allows
@@ -405,6 +407,7 @@ export function ruleShapeOf(ruleKey: string): { kind: RuleKind; target: string }
     return { kind: COMMAND_TOOLS.has(m[1]!) ? "command" : "file", target: m[2]! };
   }
   if (ruleKey.startsWith(OTHER_TOOL_KEY)) return { kind: "plugin-tool", target: ruleKey.slice(OTHER_TOOL_KEY.length) };
+  if (ruleKey.startsWith(AGENT_START_KEY)) return { kind: "tool", target: `Start ${ruleKey.slice(AGENT_START_KEY.length)}` };
   return { kind: "other", target: ruleKey };
 }
 
@@ -643,11 +646,11 @@ export function botApprovalCheck(
     /** The folders a person let the bot's FILE tools work in at accept edits (the card's "Let it work in <folder>", `EditFolderGrants`): `has` (a real path lies in one), `offer` (the folder
      *  the card offers for an edit outside the shell's folders, or undefined) and `grant` (the person said yes to it). Absent: a card for every edit outside the shell's folders. */
     editFolders?: { has(ctx: BotSessionContext, real: string): boolean; offer(ctx: BotSessionContext, real: string): string | undefined; grant(ctx: BotSessionContext, folder: string): void };
-    /** How a bot's `Agent` call starts (`agentStartPolicy`, the controller's ruling): MOSS's own sandboxed backend runs
-     *  with no card at every level (the child holds to its bot's level and fence, never more); any other asks on a card
-     *  at each start, at every level a card can answer, showing the backend and the whole task, with no "always"; or
-     *  it is refused before any card (a side thread's, past the turn's cap, a task too long to show). Without it, the
-     *  core tool rule stands. */
+    /** How a bot's `Agent` call starts (`agentStartPolicy`): MOSS's own sandboxed backend runs with no card at every level
+     *  (the child holds to its bot's level and fence, never more); any other (an outside coding agent) follows the level
+     *  (the owner's word, 2026-12-10): none at fully automatic, below it one card that shows the backend and the whole task and
+     *  offers "Always allow" for this bot and this backend, and read-only refuses; or it is refused before any card (a side
+     *  thread's, past the turn's cap, a task too long to show). Without it, the core tool rule stands. */
     agentStart?: (ctx: BotSessionContext, input: Record<string, unknown>, origin: TurnOrigin) => Promise<AgentStartClass>;
   } = {},
 ): (ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => CanUseTool {
@@ -662,18 +665,29 @@ export function botApprovalCheck(
       const start = await opts.agentStart(ctx, input, turnOrigin ?? "bot");
       if (start.kind === "refused") return { behavior: "deny", message: start.message };
       // A contained start does nothing itself: each of the child's acts asks at the bot's level, as the bot's would.
+      // An outside agent's start is decided by the level (the owner's word, 2026-12-10), in the level table's row for it: read-only
+      // refuses, fully automatic starts with no card, and in between one card asks, which offers "Always allow" for this bot and this
+      // backend. It is carried as the `screen` effect (as a Browser tab's acting calls are) because that row is exactly this one and
+      // the reviewer never answers it.
       known = start.kind === "contained" ? { effect: "think" }
-        : { effect: "execute", cardAlways: true, what: `Start ${start.backend}: a coding agent outside MOSS's sandbox` };
+        : { effect: "screen", ruleKey: `${AGENT_START_KEY}${start.backend}`, what: `Start ${start.backend}: a coding agent outside MOSS's sandbox` };
       if (start.kind === "card") {
+        // A card shows the whole task, so a task past what one holds is refused where a card would show it; at fully automatic no
+        // card shows, and the task's length is no reason to refuse it.
+        const level = ctx.level ?? opts.levelOf?.(ctx.computer);
+        if (level !== "automatic" && start.text.length > AGENT_TASK_CARD_MAX) {
+          return { behavior: "deny", message: `Agent was refused: the task is ${start.text.length} characters, more than its card can show whole (${AGENT_TASK_CARD_MAX}); shorten it` };
+        }
         const req = botToolRequest(ctx, turnOrigin ?? "bot", tool, {}, {
           hostTools, ...(opts.home === undefined ? {} : { home: opts.home }), ...(opts.localComputer === undefined ? {} : { localComputer: opts.localComputer }),
-          effect: "execute",
+          effect: "screen",
         });
+        // Kept for this bot and this backend, never the task (the broker matches a saved rule on the bot too).
+        req.ruleKey = known.ruleKey!;
         req.fields.what = { type: "code", code: plainOf(known.what!) };
         // The whole task, as the agent gets it (a definition's words, then the bot's brief), never cut.
         req.fields.detail = { type: "code", code: shownCode(start.text) };
         req.fields.title = { type: "text", text: "Start an agent" };
-        req.cardAlways = true;
         const decision = await broker.request(req, { signal: call.signal });
         if (decision.allowed) return { behavior: "allow", updatedInput: input };
         return { behavior: "deny", message: `Agent was refused: ${decision.by === "level" ? "this computer's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.` };
@@ -922,6 +936,9 @@ export function botApprovalCheck(
     return { behavior: "deny", message: `${isBuiltinTool(tool, hostTools) ? tool : "The tool"} was refused: ${why}.` };
   };
 }
+
+/** The longest task a start card shows whole (a card's code field holds 64,000 characters); a longer one is refused where a card would show it. */
+export const AGENT_TASK_CARD_MAX = 60_000;
 
 /** How a bot's `Agent` call is judged (`agentStartPolicy`). */
 export type AgentStartClass =

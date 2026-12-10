@@ -4990,8 +4990,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       drivers: ({ side, node, main, broker, fence, agents }) => {
         sessionsOf = () => side()?.host;
         // The bots' Agent tool (the controller's ruling): lane K's manager, its starts judged by `agentStartPolicy`
-        // (MOSS's own sandboxed agents with no card, any other on a card at each start, a side thread's only the
-        // former), at most AGENT_STARTS_PER_TURN a turn. A plugin's definition brings its words only.
+        // (MOSS's own sandboxed agents with no card, any other by the level: no card at fully automatic, a card with
+        // "Always allow" below it, refused at read-only; a side thread's only the former), at most AGENT_STARTS_PER_TURN a turn. A plugin's definition brings its words only.
         // One budget per root conversation, reset only by a turn the user's message starts (as `seenUrls`).
         const agentStarts = new AgentStarts({ rootOf: (id) => { const h = sessionsOf?.(); return h === undefined ? undefined : budgetRootOf(id, (s) => h.get(s)); } });
         const agentBackendIds = () => agents()?.backends().map((b) => b.id) ?? [];
