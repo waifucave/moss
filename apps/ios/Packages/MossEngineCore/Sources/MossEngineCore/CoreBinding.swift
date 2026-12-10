@@ -125,8 +125,9 @@ enum Records {
             guard !text.isEmpty else { return .other }
             return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers))
         case .assistant(let text): return m(.agent, text)
-        // An agent's report with no words is still an end: a short line says so (the core passes no end reason for it).
-        case .agent(let text): return .message(AgentReport.message(id: i.id, text: text, at: i.at))
+        // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
+        case .agent(_, let text): return AgentReport.message(id: i.id, backend: nil, text: text, at: i.at).map { .message($0) } ?? .other
+        case .agentFinished(_, let backend, let end, let text): return .message(AgentReport.finished(id: i.id, backend: backend, end: agentEnd(end), text: text, at: i.at))
         case .fromBot(_, let text), .fromSession(let text), .fromPlugin(let text), .routine(_, let text), .note(_, let text), .turnError(let text): return m(.note, text)
         case .turnEnded: return .turnEnded
         case .questionAsked(let q):
@@ -152,7 +153,20 @@ enum Records {
         }
     }
     static func page(_ p: MossPhoneCore.MessagePage) -> LinkPage { LinkPage(session: p.session, items: p.items.map { ($0.seq, item($0)) }, hasMore: p.hasMore) }
-    static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts) }
+    static func agentEnd(_ e: MossPhoneCore.AgentEnd) -> MossPhoneKit.AgentEnd {
+        switch e {
+        case .endTurn: return .finished
+        case .stopped, .cancelled: return .stopped
+        case .refusal: return .declined
+        case .stalled: return .stalled
+        case .signIn: return .signIn
+        case .crashed: return .crashed
+        case .error: return .failed
+        case .other: return .ended
+        }
+    }
+    static func variant(_ v: MossPhoneCore.VariantOf?) -> ModelVariant? { v.map { ModelVariant(model: $0.model, label: $0.label) } }
+    static func choice(_ m: MossPhoneCore.ModelOption) -> ModelChoice { ModelChoice(id: m.id, name: m.name, efforts: m.efforts, variantOf: variant(m.variantOf)) }
     static func offers(_ o: MossPhoneCore.ComposerOffers) -> MossPhoneKit.ComposerOffers {
         MossPhoneKit.ComposerOffers(pictures: o.pictures, commands: o.commands.map { MossPhoneKit.PluginCommand(id: $0.name, title: $0.description) },
                                     efforts: o.efforts, effort: o.effort, models: o.models.map(choice), model: o.model,
@@ -299,7 +313,7 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     func models(session: String?) async throws -> NewBotOptions {
         try await mapped {
             let l = try await c.models(session: session)
-            return NewBotOptions(models: l.models.filter(\.signedIn).map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts) }, defaultModel: l.defaultModel)
+            return NewBotOptions(models: l.models.filter(\.signedIn).map { ModelChoice(id: $0.id, name: $0.name, efforts: $0.efforts, variantOf: Records.variant($0.variantOf)) }, defaultModel: l.defaultModel)
         }
     }
     func runCommand(name: String) async throws { try await mapped { try await c.runCommand(name: name) } }

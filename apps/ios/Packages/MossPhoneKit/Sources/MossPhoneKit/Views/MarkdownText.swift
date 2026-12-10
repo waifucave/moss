@@ -5,13 +5,21 @@ import SwiftUI
 /// theme's neutral ones; links are tinted by the caller (`Theme.link`) and open through the system.
 struct MarkdownText: View {
     private let blocks: [MarkdownBlock]
-    init(_ text: String) { blocks = Markdown.blocks(text) }
+    private let speaker: String?
+    /// `speaker`: who says it, for VoiceOver, which reads the words as drawn (never the Markdown marks).
+    init(_ text: String, speaker: String? = nil) { blocks = Markdown.cachedBlocks(text); self.speaker = speaker }
 
+    @ViewBuilder
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let column = VStack(alignment: .leading, spacing: 8) {
             ForEach(blocks) { b in MarkdownBlockView(block: b) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        if let speaker {
+            column.accessibilityElement(children: .ignore).accessibilityLabel("\(speaker): \(Markdown.plainText(blocks))")
+        } else {
+            column
+        }
     }
 }
 

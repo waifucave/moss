@@ -191,12 +191,13 @@ struct MessageRow: View {
         case .bot, .agent:
             VStack(alignment: .leading, spacing: 4) {
                 if !message.text.isEmpty {
-                    MarkdownText(message.text)
-                        .tint(Theme.link)
-                        .padding(.horizontal, 14).padding(.vertical, 9)
-                        .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(botName): \(message.text)")
+                    VStack(alignment: .leading, spacing: 4) {
+                        // An agent's report names the agent and how it ended ("Codex finished") above its words.
+                        if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
+                        MarkdownText(message.text, speaker: message.title ?? botName).tint(Theme.link)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
                 if let f = message.file { FileCard(file: f) }
             }
@@ -211,7 +212,7 @@ struct MessageRow: View {
     }
 }
 
-/// Links in a message are coloured, not underlined.
+/// Links in a message are coloured, not underlined. Only the web and mail open (`Markdown.isOpenable`).
 enum Linked {
     static func attributed(_ text: String) -> AttributedString { linkified(AttributedString(text)) }
 
@@ -223,7 +224,8 @@ enum Linked {
         for m in d.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
             guard let url = m.url, let r = Range(m.range, in: plain), let lo = AttributedString.Index(r.lowerBound, within: a), let hi = AttributedString.Index(r.upperBound, within: a) else { continue }
             let taken = a[lo..<hi].runs.contains { $0.link != nil || ($0.inlinePresentationIntent?.contains(.code) ?? false) }
-            if taken { continue }
+            // Only the web and mail open: anything else the detector finds (a `file:`, an app's own scheme) stays words.
+            if taken || !Markdown.isOpenable(url) { continue }
             a[lo..<hi].link = url
             a[lo..<hi].underlineStyle = nil
         }

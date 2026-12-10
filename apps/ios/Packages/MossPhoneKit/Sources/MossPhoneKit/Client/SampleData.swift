@@ -55,6 +55,14 @@ public enum SampleData {
                 ChatMessage(id: "m6", role: .bot, text: "One approval is waiting: I would like to clear the old build folder.", at: ago(150)),
                 ChatMessage(id: "m7", role: .bot, text: "The release notes are written up at https://example.com/notes", at: ago(140)),
                 ChatMessage(id: "m8", role: .bot, text: "", at: ago(130), file: ChatFile(name: "Release notes.pdf", detail: "12 pages · 1.2 MB")),
+                // A background agent's message while it works, then each way an agent's end is told.
+                AgentReport.message(id: "m9", backend: "codex", text: "Tests pass; opening the PR next.", at: ago(125))!,
+                AgentReport.finished(id: "m10", backend: "codex", end: .finished, text: "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", at: ago(120)),
+                AgentReport.finished(id: "m11", backend: "claude-code", end: .finished, text: "", at: ago(115)),
+                AgentReport.finished(id: "m12", backend: "opencode", end: AgentEnd(reason: "stopped"), text: "", at: ago(110)),
+                AgentReport.finished(id: "m13", backend: "gemini", end: AgentEnd(reason: "sign-in"), text: "", at: ago(105)),
+                AgentReport.finished(id: "m14", backend: "codex", end: AgentEnd(reason: "crashed"), text: "It ran out of memory while building.", at: ago(100)),
+                AgentReport.finished(id: "m15", backend: "claude-code", end: AgentEnd(reason: "a-new-end"), text: "", at: ago(95)),
             ]
         case "luna":
             return [
@@ -278,6 +286,12 @@ public enum SampleData {
             return BackendOptions(backend: backend, known: false, models: [])
         }
     }
+    /// A model with a faster mode, as the composer's and the new bot's pickers list it: the mode is its own row with `variantOf`.
+    public static let fastModeRows: [ModelChoice] = [
+        ModelChoice(id: "gpt-5-fast", name: "GPT-5 Fast", efforts: ["low", "medium", "high"], variantOf: ModelVariant(model: "gpt-5", label: "fast")),
+    ]
+    /// A mode whose base model isn't listed.
+    public static let orphanModeRow = ModelChoice(id: "kimi-k3-turbo", name: "Kimi K3 Turbo", efforts: ["medium"], variantOf: ModelVariant(model: "kimi-k3-base", label: "turbo"))
     public static let recentStart = RecentStart(
         last: .init(backend: "claude-code", model: "claude-sonnet", effort: "medium"),
         byBackend: [.init(backend: "claude-code", model: "claude-sonnet", effort: "medium"), .init(backend: "codex", model: "gpt-5-codex", effort: "high")],
