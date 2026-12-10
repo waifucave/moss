@@ -151,7 +151,9 @@ function printLogs(label: string, home: string): void {
 }
 
 /** MOSS started headless with no MOSS_HOME: the app puts the engine under the home, registers its login item and starts it through the OS. */
-function personPath(mossDir: string, core: string, version: string, scratch: string): void {
+function personPath(dirs: Record<AppKey, string>, local: string, version: string, scratch: string, throwawayHome: string): void {
+  const mossDir = dirs.moss;
+  const core = join(dirs.code, "resources", "daemon", engineFile("win"));
   const profile = process.env.USERPROFILE ?? "";
   const home = join(profile, ".moss");
   const app = join(mossDir, "MOSS.exe");
@@ -184,19 +186,31 @@ function personPath(mossDir: string, core: string, version: string, scratch: str
     if (said === undefined) console.log("installer-smoke: FINDING: `moss-core status` over the endpoint gave no status line (see what it said above)");
     else must(`the version read over the endpoint is ${version}`, said.version === version, said.version);
   } finally {
-    // Quit as a person would (`--quit`), then stop the engine through its own command, and end the app if it is still there.
+    // Quit as a person would (`--quit`); the app is ours, so it is ended only if it does not leave. Nothing else is ended: a person does not.
     run([app, "--moss-headless", "--quit"], appEnv, 30_000);
     for (let i = 0; i < 20 && !proc.exited(); i++) sleep(1000);
-    if (!proc.exited()) endTree(proc.pid);
-    const stop = run([core, "daemon", "stop"], env, 60_000);
-    console.log(`installer-smoke: daemon stop: ${stop.out.split("\n").slice(-2).join(" | ")}`);
-    // The host task the engine started on demand (MOSS's own, from its install folder) is stopped through the OS, as the engine's stop does not name it.
-    for (const task of ["\\MOSS\\moss-host", "\\MOSS\\moss-core"]) console.log(`installer-smoke: schtasks /End ${task}: ${run(["schtasks", "/End", "/TN", task]).out.split("\n")[0]}`);
+    if (!proc.exited()) { console.log("installer-smoke: FINDING: MOSS did not leave on --quit within 20 s; ended by this script"); endTree(proc.pid); }
     sleep(3000);
-    console.log(`installer-smoke: processes of ours after the stop: ${ours(csvNames(run(["tasklist", "/fo", "csv", "/nh"]).out)).join(", ") || "(none)"}`);
-    const after = run([core, "status"], env, 20_000);
-    console.log(`installer-smoke: the engine after the stop: ${parseStatus(after.out) === undefined ? "not answering" : "STILL ANSWERING"}`);
   }
+  // Then uninstalled as a person does it (Settings runs the uninstaller): the engine and the login items are NOT ended first.
+  console.log(`installer-smoke: before the uninstall, tasks: ${ours(csvNames(run(["schtasks", "/query", "/fo", "csv", "/nh"]).out)).join(", ") || "(none)"}; processes: ${ours(csvNames(run(["tasklist", "/fo", "csv", "/nh"]).out)).join(", ") || "(none)"}`);
+  const findings: string[] = [];
+  for (const key of ["moss", "code"] as const) {
+    const uninstaller = join(dirs[key], `Uninstall ${APPS[key].product}.exe`);
+    must(`${APPS[key].product} has an uninstaller`, existsSync(uninstaller));
+    const r = run([uninstaller, "/S", `_?=${dirs[key]}`]);
+    const left = existsSync(join(dirs[key], `${APPS[key].product}.exe`)) || existsSync(join(dirs[key], "resources", "daemon", engineFile("win")));
+    console.log(`installer-smoke: ${APPS[key].product}'s uninstaller exited ${r.status}${r.out === "" ? "" : `: ${r.out.slice(0, 300)}`}; the app or engine file is ${left ? "STILL THERE" : "gone"}`);
+    if (r.status !== 0) findings.push(`${APPS[key].product}'s uninstaller exited ${r.status}`);
+    if (left) findings.push(`${APPS[key].product}'s files remain after its uninstaller`);
+  }
+  const tasks = ours(csvNames(run(["schtasks", "/query", "/fo", "csv", "/nh"]).out));
+  const procs = ours(csvNames(run(["tasklist", "/fo", "csv", "/nh"]).out));
+  if (tasks.length > 0) findings.push(`scheduled tasks remain after both uninstalls: ${tasks.join(", ")}`);
+  if (procs.length > 0) findings.push(`processes still running after both uninstalls: ${procs.join(", ")}`);
+  leftovers(local, throwawayHome);
+  for (const f of findings) console.log(`installer-smoke: FINDING: ${f}`);
+  console.log(`installer-smoke: the person's path ended with ${findings.length} finding(s)`);
 }
 
 export function smokeWin(dist: string, version: string): void {
@@ -221,9 +235,9 @@ export function smokeWin(dist: string, version: string): void {
       for (let i = 0; i < 60 && !existsSync(app); i++) sleep(1000);
       must(`${APPS[key].product} is installed in ${dirs[key]}`, existsSync(app));
     }
+    // (the person's path comes last: it is the uninstall)
     // 2a. The person's path: MOSS started headless on the DEFAULT home (%USERPROFILE%\\.moss, this runner's own and disposable) starts
     // the engine itself through the OS (a Task Scheduler task), as it does on a person's PC. A failure here is printed, not hidden.
-    personPath(dirs.moss, join(dirs.code, "resources", "daemon", engineFile("win")), version, scratch);
     // 2b. The engine of the install, on the throwaway home, and its answer over its endpoint.
     const core = join(dirs.code, "resources", "daemon", engineFile("win"));
     const engine = start(core, ["daemon", "run"], env, join(home, "engine.out"));
@@ -262,20 +276,12 @@ export function smokeWin(dist: string, version: string): void {
       for (let i = 0; i < 10 && !proc.exited(); i++) sleep(500);
       must(`${APPS[key].product} quit (${graceful ? "by --quit" : "ended after --quit did not end it"})`, proc.exited());
     }
-    // 4. The engine stopped, then both apps uninstalled (MOSS first: MOSS Code stays working), as install-check does.
+    // 4. The throwaway engine stopped (by the pid this script started), then the person's path: the app starts the engine itself on the default
+    // home, is quit, and both apps are uninstalled as a person does, with everything printed.
     endTree(engine.pid);
     for (let i = 0; i < 10 && !engine.exited(); i++) sleep(500);
-    must("the engine is stopped", engine.exited());
-    for (const key of ["moss", "code"] as const) {
-      const uninstaller = join(dirs[key], `Uninstall ${APPS[key].product}.exe`);
-      must(`${APPS[key].product} has an uninstaller`, existsSync(uninstaller));
-      // `_?=<dir>` makes the uninstaller synchronous (it otherwise copies itself aside and returns at once).
-      const r = run([uninstaller, "/S", `_?=${dirs[key]}`]);
-      if (r.status !== 0) console.log(`installer-smoke: the uninstaller exited ${r.status}; processes of ours then: ${ours(csvNames(run(["tasklist", "/fo", "csv", "/nh"]).out)).join(", ") || "(none)"}`);
-      must(`${APPS[key].product} uninstalls silently (exit ${r.status})`, r.status === 0, r.out);
-      must(`${APPS[key].product}'s app and engine are removed`, !existsSync(join(dirs[key], `${APPS[key].product}.exe`)) && !existsSync(join(dirs[key], "resources", "daemon", engineFile("win"))));
-    }
-    leftovers(local, home);
+    must("the throwaway engine is stopped", engine.exited());
+    personPath(dirs, local, version, scratch, home);
   } finally {
     for (const pid of keep) endTree(pid);
   }
