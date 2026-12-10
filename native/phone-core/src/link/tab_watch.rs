@@ -297,10 +297,11 @@ impl WatchShared {
             r = self.room.clone().acquire_many_owned(kib as u32) => match r { Ok(p) => p, Err(_) => return false },
             _ = stop.changed() => return false,
         };
-        tokio::select! {
+        let sent = tokio::select! {
             r = tx.send(Item { frame, _room: room }) => r.is_ok(),
             _ = stop.changed() => false,
-        }
+        };
+        sent
     }
 }
 
@@ -571,10 +572,11 @@ impl TabWatch {
         }
         let item = {
             let mut rx = w.rx.lock().await;
-            tokio::select! {
+            let got = tokio::select! {
                 i = rx.recv() => i,
                 _ = stop.changed() => None,
-            }
+            };
+            got
         }?;
         if let TabFrame::Frame { timestamp_us, .. } = &item.frame {
             let mut a = w.acks.lock().unwrap_or_else(PoisonError::into_inner);
