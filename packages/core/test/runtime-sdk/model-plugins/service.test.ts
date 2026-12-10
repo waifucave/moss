@@ -3,7 +3,7 @@
 // host, its key added by the core's keyed fetch where the plugin's manifest says. Recorded fakes only: no network, no
 // account, no real key.
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
@@ -19,7 +19,7 @@ import type { HostModule } from "../../../src/contracts/sdk-types";
 import { BUNDLED_CHILDREN_DIR, CODE_PLUGINS, modelPluginId } from "../../../src/runtime-sdk/model-plugins/bundled";
 import { modelPluginApiHandlers, secretStoreCredentials } from "../../../src/runtime-sdk/model-plugins/plugin-api";
 import { serveApiHandlers } from "./api-handlers-host";
-import { DESCRIBED_FILE, ModelPlugins } from "../../../src/runtime-sdk/model-plugins/service";
+import { DESCRIBED_FILE, ModelPlugins, describedKey } from "../../../src/runtime-sdk/model-plugins/service";
 import { startModelPlugins } from "../../../src/runtime-sdk/model-plugins/start";
 import { installedModelPlugins } from "../../../src/runtime-sdk/model-plugins/index";
 import { fenceLayout } from "../../../src/fence/layout";
@@ -485,10 +485,10 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
 
   /** Google's plugin whose worker takes `startMs` on the fake clock to come up; `describeAs` makes it answer as another
    *  adapter; `treeHash` sets its installed tree (the bundled tree's: a child's record carries its top plugin's). */
-  async function googleWorld(o: { home: string; startMs: number; describeAs?: string; treeHash?: string; withCodex?: boolean; describeLimitMs?: number }) {
+  async function googleWorld(o: { home: string; startMs: number; describeAs?: string; treeHash?: string; dev?: boolean; gate?: boolean; withCodex?: boolean; describeLimitMs?: number }) {
     const clock = new FakeClock();
     const keep = new Set(["moss", GOOGLE_PLUGIN, modelPluginId("groq"), ...(o.withCodex === true ? [modelPluginId("codex-oauth")] : [])]);
-    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled.filter((i) => keep.has(i.id)).map((i) => (o.treeHash !== undefined && i.id === "moss" ? { ...i, treeHash: o.treeHash } : i)) });
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled.filter((i) => keep.has(i.id)).map((i) => (i.id === "moss" && o.treeHash !== undefined ? { ...i, treeHash: o.treeHash } : i.id === GOOGLE_PLUGIN && o.dev === true ? { ...i, dev: true } : i)) });
     const host = new FakePluginHost({ clock });
     const record = registry.get(GOOGLE_PLUGIN)!;
     const real = (await import(join(record.folder, record.manifest!.host!.entry))) as HostModule & { adapter: { describe: () => Record<string, unknown> } };
@@ -499,16 +499,25 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       host.define(codex.id, (await import(join(codex.folder, codex.manifest!.host!.entry))) as HostModule, { source: "bundled", runtime: "bun" });
     }
     let asked = 0;
+    // With `gate`, each describe waits until the test lets it through (`release`), or fails it (`fail`).
+    const gates: { release: () => void; fail: () => void }[] = [];
     const invoke = host.invoke.bind(host);
     host.invoke = ((req: { pluginId: string; method: string }) => {
-      if (req.pluginId === GOOGLE_PLUGIN && req.method === "describe") asked += 1;
+      if (req.pluginId === GOOGLE_PLUGIN && req.method === "describe") {
+        asked += 1;
+        if (o.gate === true) {
+          return new Promise((resolve, reject) => {
+            gates.push({ release: () => { invoke(req as never).then((v) => resolve(v as never), reject); }, fail: () => reject(new Error("describe failed")) });
+          });
+        }
+      }
       return invoke(req as never);
     }) as typeof host.invoke;
     serveApiHandlers(host, registry).addApiHandlers(modelPluginApiHandlers({ registry, ...secretStoreCredentials(new MemorySecretStore()) }));
     const log: string[] = [];
     let changed = 0;
     const plugins = new ModelPlugins({ registry, host, home: o.home, clock, log: (l) => log.push(l), changed: () => { changed += 1; }, ...(o.describeLimitMs !== undefined ? { describeLimitMs: o.describeLimitMs } : {}) });
-    return { clock, plugins, log, registry, asked: () => asked, changed: () => changed };
+    return { clock, plugins, log, registry, gates, asked: () => asked, changed: () => changed };
   }
 
   /** A first start on `home` whose describe answers: its answer is remembered. */
@@ -701,6 +710,122 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       expect((await w.plugins.whenPublished()).served.has(GOOGLE)).toBe(false);
     } finally {
       w.plugins.stop();
+    }
+  });
+
+  /** The remembered key a build of the current tree has (what `describedKey` makes of the registry now). */
+  const keyNow = (w: Awaited<ReturnType<typeof googleWorld>>): string | undefined => {
+    const a = w.plugins.snapshot!.set.adapters.get("google")!;
+    return describedKey(w.registry.get(GOOGLE_PLUGIN), { ...a, handler: a.handler! });
+  };
+  const remembering = (home: string): { key?: string } | undefined => (existsSync(describedPath(home)) ? JSON.parse(readFileSync(describedPath(home), "utf8")).adapters[GOOGLE_PLUGIN] : undefined);
+  const catalogFiles = (home: string): string[] => readdirSync(join(home, "run", "models")).filter((n) => n.startsWith("catalog-") && n.endsWith(".json")).sort();
+  const moss = () => bundled.find((i) => i.id === "moss")!;
+  const hashOf = (c: string) => `sha256:${c.repeat(64)}`;
+  /** The plugin's tree changes (what an update does) and a plugin's state moves with it (its restart), which the service follows. */
+  const update = (w: Awaited<ReturnType<typeof googleWorld>>, c: string): void => {
+    w.registry.put({ ...moss(), treeHash: hashOf(c), approved: true });
+    w.registry.setStopped(modelPluginId("groq"), `restart-${c}`);
+  };
+  const flush = () => new Promise<void>((r) => setTimeout(r, 60));
+  const letThrough = async (w: Awaited<ReturnType<typeof googleWorld>>, i: number): Promise<void> => { w.gates[i]!.release(); await advanceAndSettle(w.clock, 1_000, 500); };
+
+  test("a registry change during a rebuild: the older build's answer is not remembered under the new tree's key, and it moves nothing", async () => {
+    const home = tempDir("moss-su3-change-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      await w.plugins.whenPublished();
+      await until(() => w.gates.length === 1);
+      const keyBefore = keyNow(w);
+      update(w, "d");
+      await until(() => w.gates.length === 2);
+      expect(keyNow(w)).not.toBe(keyBefore);
+      const changed = w.changed();
+      // The first build's answer lands first, after the registry has moved on.
+      await letThrough(w, 0);
+      await flush();
+      expect(remembering(home)).toBeUndefined();
+      expect(w.changed()).toBe(changed);
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(false);
+      expect(w.plugins.rebuilding).toBe(true);
+      // The latest build's answer is the one remembered, under its own tree's key.
+      await letThrough(w, 1);
+      const snap = await settled;
+      expect(snap.served.has(GOOGLE)).toBe(true);
+      expect(remembering(home)?.key).toBe(keyNow(w));
+      expect(remembering(home)?.key).not.toBe(keyBefore);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("a superseded build's late answers write no catalog file and remove none: the published file stays", async () => {
+    const home = tempDir("moss-su3-late-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      await w.plugins.whenPublished();
+      for (const [i, c] of ["a", "b", "c"].entries()) {
+        await until(() => w.gates.length === i + 1);
+        update(w, c);
+      }
+      await until(() => w.gates.length === 4);
+      // Build 4 answers and publishes; builds 1 to 3 answer after it (one of them failing).
+      await letThrough(w, 3);
+      const snap = await settled;
+      expect(snap.served.has(GOOGLE)).toBe(true);
+      const files = catalogFiles(home);
+      expect(files).toContain(`catalog-${snap.catalogSha256}.json`);
+      const memory = readFileSync(describedPath(home), "utf8");
+      await letThrough(w, 0);
+      w.gates[1]!.fail();
+      await letThrough(w, 2);
+      await flush();
+      expect(catalogFiles(home)).toEqual(files);
+      expect(existsSync(snap.catalogPath)).toBe(true);
+      expect(w.plugins.snapshot).toBe(snap);
+      expect(readFileSync(describedPath(home), "utf8")).toBe(memory);
+      expect(w.log.some((l) => /left out/.test(l))).toBe(false);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("a burst of registry changes is one rebuild", async () => {
+    const home = tempDir("moss-su3-burst-");
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    try {
+      const settled = w.plugins.start();
+      await w.plugins.whenPublished();
+      await until(() => w.gates.length === 1);
+      for (const c of ["a", "b", "c", "d"]) update(w, c);
+      await until(() => w.gates.length === 2);
+      await flush();
+      expect(w.gates.length).toBe(2);
+      expect(w.asked()).toBe(2);
+      await letThrough(w, 0);
+      await letThrough(w, 1);
+      expect((await settled).served.has(GOOGLE)).toBe(true);
+      expect(remembering(home)?.key).toBe(keyNow(w));
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("a development folder, and a record with no tree hash, are served on their answer but never remembered", async () => {
+    for (const o of [{ dev: true }, { treeHash: "" }] as const) {
+      const home = tempDir("moss-su3-never-");
+      const w = await googleWorld({ home, startMs: 0, ...o });
+      try {
+        const done = w.plugins.start();
+        await advanceAndSettle(w.clock, 1_000, 500);
+        expect((await done).served.has(GOOGLE)).toBe(true);
+        expect(keyNow(w)).toBeUndefined();
+        expect(remembering(home)).toBeUndefined();
+      } finally {
+        w.plugins.stop();
+      }
     }
   });
 
