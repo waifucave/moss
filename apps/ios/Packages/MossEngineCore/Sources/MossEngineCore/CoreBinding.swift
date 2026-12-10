@@ -125,7 +125,9 @@ enum Records {
             guard !text.isEmpty else { return .other }
             return .message(ChatMessage(id: i.id, role: .user, text: text, at: i.at, answersQuestion: answers))
         case .assistant(let text): return m(.agent, text)
-        case .fromBot(_, let text), .fromSession(let text), .fromPlugin(let text), .agent(let text), .routine(_, let text), .note(_, let text), .turnError(let text): return m(.note, text)
+        // An agent's report with no words is still an end: a short line says so (the core passes no end reason for it).
+        case .agent(let text): return .message(AgentReport.message(id: i.id, text: text, at: i.at))
+        case .fromBot(_, let text), .fromSession(let text), .fromPlugin(let text), .routine(_, let text), .note(_, let text), .turnError(let text): return m(.note, text)
         case .turnEnded: return .turnEnded
         case .questionAsked(let q):
             // Where it was asked, as asked: every question of the call.

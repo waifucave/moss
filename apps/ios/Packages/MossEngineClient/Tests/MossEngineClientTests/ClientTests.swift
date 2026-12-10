@@ -168,8 +168,10 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
         guard let a = answers[method] else { throw LinkError.rpc(code: -32601, words: "no such method", dataJSON: nil) }
         return (try? JSONSerialization.jsonObject(with: Data(a.utf8))) as? [String: Any] ?? [:]
     }
+    var attachSince: [UInt64?] = []
     func attach(session: String, since: UInt64?) async throws -> UInt64 {
-        (try await call("session.attach", #"{"id":"\#(session)"}"#)["lastSeq"] as? NSNumber)?.uint64Value ?? 0
+        lock.withLock { attachSince.append(since) }
+        return (try await call("session.attach", #"{"id":"\#(session)"}"#)["lastSeq"] as? NSNumber)?.uint64Value ?? 0
     }
     func detach(session: String) async throws { _ = try await call("session.detach", #"{"id":"\#(session)"}"#) }
     func pendingCardIDs() async throws -> [String] {
@@ -319,6 +321,31 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(page.messages.map(\.role), [.bot])
         XCTAssertTrue(page.hasMore)
         XCTAssertTrue(conn.calls.contains { $0.0 == "session.attach" }, "the conversation is followed live")
+    }
+
+    /// After a reconnect a followed conversation is followed again from the last event seen: the core replays what was
+    /// missed, so nothing past the newest page is lost; and the newest page is not read again over those replays.
+    func testAReconnectFollowsAgainFromTheLastEventSeen() async throws {
+        let conn = FakeConnection()
+        conn.botList = [Bot(id: "alpha", name: "Alpha", mainSession: "s1")]
+        conn.answers["session.attach"] = #"{"lastSeq":10}"#
+        conn.pages = [nil: LinkPage(session: "s1", items: [(10, .message(ChatMessage(id: "s1#10", role: .agent, text: "Hi", at: 1)))], hasMore: false)]
+        let (c, _) = client(conn)
+        let stream = await c.events()
+        _ = try await c.conversation(bot: "alpha", before: nil, limit: 60)
+        XCTAssertEqual(conn.attachSince, [nil], "first followed from now")
+        // A live event past the attach point, then the link drops and comes back.
+        conn.push(.sessionItem(session: "s1", seq: 12, item: .other))
+        conn.push(.up)
+        var seen: [EngineEvent] = []
+        var it = stream.makeAsyncIterator()
+        while let e = await it.next() {
+            if case .statusLine = e { break }
+            seen.append(e)
+        }
+        XCTAssertEqual(conn.attachSince, [nil, 12], "followed again from the last seq seen")
+        XCTAssertFalse(seen.contains { if case .message = $0 { return true }; return false }, "no page read over the replay: no message twice")
+        XCTAssertEqual(conn.pagesRead, [nil], "only the first page, read when the conversation opened")
     }
 
     func testTheEnginesReasonsAreToldApart() {

@@ -55,6 +55,27 @@ public enum SampleData {
                 ChatMessage(id: "m7", role: .bot, text: "The release notes are written up at https://example.com/notes", at: ago(140)),
                 ChatMessage(id: "m8", role: .bot, text: "", at: ago(130), file: ChatFile(name: "Release notes.pdf", detail: "12 pages · 1.2 MB")),
             ]
+        case "luna":
+            return [
+                ChatMessage(id: "luna-1", role: .bot, text: """
+                    ## This week's receipts
+
+                    I sorted **14** receipts and found *two* that need you:
+
+                    - The hotel invoice has no date
+                    - A [parking receipt](https://example.com/parking) is unreadable
+
+                    1. Send me a new photo
+                    2. Or tell me the date
+
+                    > Totals are in `receipts.csv`.
+
+                    ```
+                    total,date,place
+                    182.40,2026-12-02,Hotel Marlow
+                    ```
+                    """, at: ago(90)),
+            ]
         default:
             let name = bots.first { $0.id == bot }?.name ?? "Bot"
             return [

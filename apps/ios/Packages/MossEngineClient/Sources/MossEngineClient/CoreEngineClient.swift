@@ -197,7 +197,7 @@ public actor CoreEngineClient: EngineClient {
 
     /// After every connect nothing is carried across the gap (some events may have been missed, and the typed bot and
     /// session events carry no order): the bots, their summaries and the sessions are listed again, and each followed
-    /// conversation is followed again from now and its newest page read again (a message already shown has the same id).
+    /// conversation is followed again from the last event seen (the core replays what was missed).
     /// The core lists the cards again itself (`PendingCards`).
     private func afterReconnect() async {
         guard let c = conn else { return }
@@ -206,11 +206,17 @@ public actor CoreEngineClient: EngineClient {
         let rows = (try? await c.sessions()) ?? []
         for r in rows { emit(.sessionChanged(r)) }
         for s in attachOrder {
-            guard let last = try? await c.attach(session: s, since: nil) else { continue }
-            attached[s] = last
+            // Followed again from the last event seen: the core replays what was missed as live events, in order, each with
+            // its own id (nothing is read again as a page, so nothing shows twice and nothing past the newest page is lost).
+            let since = attached[s]
+            guard let last = try? await c.attach(session: s, since: since) else { continue }
+            attached[s] = max(last, since ?? 0)
             let bot = botOfSession[s]
-            guard let p = try? await (bot != nil ? c.conversation(bot: bot!.id, beforeSeq: nil, limit: 60) : c.history(session: s, beforeSeq: nil, limit: 60)) else { continue }
-            for m in messages(of: p, botSession: bot != nil) { emit(.message(subject: s, m)) }
+            if since == nil {
+                // Never read before: the newest page.
+                guard let p = try? await (bot != nil ? c.conversation(bot: bot!.id, beforeSeq: nil, limit: 60) : c.history(session: s, beforeSeq: nil, limit: 60)) else { continue }
+                for m in messages(of: p, botSession: bot != nil) { emit(.message(subject: s, m)) }
+            }
             let running = rows.first { $0.id == s }.map { $0.motion == .running } ?? false
             emit(.statusLine(subject: s, line: running ? (bot.map { "\($0.name) is thinking" } ?? "Working") : nil))
         }
