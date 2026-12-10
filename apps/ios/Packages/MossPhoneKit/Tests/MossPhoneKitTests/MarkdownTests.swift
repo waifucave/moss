@@ -118,7 +118,7 @@ extension MarkdownTests {
     }
 
     func testAWebAddressWithABackslashIsNotALink() {
-        let b = Markdown.blocks("[good.com](https://evil.com\\@good.com)")
+        let b = Markdown.blocks("[good.com](https://evil.com\\good.com)")
         XCTAssertTrue(b.flatMap { $0.text.runs.compactMap(\.link) }.isEmpty)
         XCTAssertFalse(Markdown.isOpenable(URL(string: "https://evil.com%5C@good.com")!))
     }

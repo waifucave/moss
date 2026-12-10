@@ -78,7 +78,14 @@ object SampleData {
             ChatMessage("m7", MessageRole.bot, "The release notes are written up at https://example.com/notes", ago(140)),
             ChatMessage("m8", MessageRole.bot, "", ago(130), file = ChatFile("Release notes.pdf", "12 pages · 1.2 MB")),
             ChatMessage("m9", MessageRole.bot, MARKDOWN_REPLY, ago(120)),
-            ChatMessage.agentReport("m10", "", ago(110)),
+            // A background agent's message while it works, then each way an agent's end is told.
+            ChatMessage.agentMessage("m10", "codex", "Tests pass; opening the PR next.", ago(125))!!,
+            ChatMessage.agentFinished("m11", "codex", AgentEnd.finished, "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", ago(120)),
+            ChatMessage.agentFinished("m12", "claude-code", AgentEnd.finished, "", ago(115)),
+            ChatMessage.agentFinished("m13", "opencode", AgentEnd.of("stopped"), "", ago(110)),
+            ChatMessage.agentFinished("m14", "gemini", AgentEnd.of("sign-in"), "", ago(105)),
+            ChatMessage.agentFinished("m15", "codex", AgentEnd.of("crashed"), "It ran out of memory while building.", ago(100)),
+            ChatMessage.agentFinished("m16", "claude-code", AgentEnd.of("a-new-end"), "", ago(95)),
         )
         else -> {
             val name = bots.firstOrNull { it.id == bot }?.name ?: "Bot"
@@ -238,6 +245,14 @@ object SampleData {
         AgentBackend("moss-code", "MOSS Code"), AgentBackend("claude-code", "Claude Code"),
         AgentBackend("codex", "Codex"), AgentBackend("gemini", "Gemini"), AgentBackend("opencode", "OpenCode"),
     )
+
+    /** A model with a faster mode, as the composer's and the new bot's pickers list it: the mode is its own row with `variantOf`. */
+    val fastModeRows: List<ModelChoice> = listOf(
+        ModelChoice("gpt-5-fast", "GPT-5 Fast", listOf("low", "medium", "high"), ModelVariant("gpt-5", "fast")),
+    )
+
+    /** A mode whose base model isn't listed. */
+    val orphanModeRow = ModelChoice("kimi-k3-turbo", "Kimi K3 Turbo", listOf("medium"), ModelVariant("kimi-k3-base", "turbo"))
 
     fun options(backend: String): BackendOptions = when (backend) {
         "claude-code" -> BackendOptions(backend, models = listOf(

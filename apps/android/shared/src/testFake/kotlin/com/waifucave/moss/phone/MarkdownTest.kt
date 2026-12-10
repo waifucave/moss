@@ -125,7 +125,10 @@ class MarkdownTest {
 
     @Test fun onlyHttpHttpsAndMailtoBecomeLinks() {
         assertEquals("https://example.com/a", inl("[x](https://example.com/a)").first { it.link != null }.link)
-        assertEquals("HTTP://example.com", inl("[x](HTTP://example.com)").first { it.link != null }.link)
+        // The scheme is read in any letter case and handed on in lower case, the form the system opens.
+        assertEquals("http://example.com", inl("[x](HTTP://example.com)").first { it.link != null }.link)
+        assertEquals("https://Example.com/A", inl("[x](HtTpS://Example.com/A)").first { it.link != null }.link)
+        assertEquals("mailto:a@b.co", inl("[mail](MAILTO:a@b.co)").first { it.link != null }.link)
         assertEquals("mailto:a@b.co", inl("[mail](mailto:a@b.co)").first { it.link != null }.link)
         for (bad in listOf("javascript:alert(1)", "JaVaScRiPt:alert(1)", "file:///etc/hosts", "data:text/html,x", "intent://x", "relative/path", "https:", "https:x", "http:/x", "https:///x", "mailto:")) {
             val r = inl("[label]($bad)")
@@ -153,15 +156,80 @@ class MarkdownTest {
         assertTrue(inl("").isEmpty())
     }
 
-    @Test fun anEmptyReportIsAFinishedNote() {
+    @Test fun aBareAddressIsLinkedInAnyLetterCase() {
+        val r = inl("see HTTPS://Example.com/Notes now")
+        assertEquals("https://Example.com/Notes", r.single { it.link != null }.link)
+        assertEquals("HTTPS://Example.com/Notes", r.single { it.link != null }.text)
+        // A bare address with a backslash is no link.
+        assertTrue(inl("see https://evil.com\\good.com now").none { it.link != null })
+    }
+
+    @Test fun aReplyPastTheCapIsPlainTextWithItsAddressesLinked() {
+        val long = "word ".repeat(MarkdownParser.MAX_CHARS / 5) + "**not bold** see https://example.com/end, and HTTP://example.org/x."
+        val p = parse(long).single() as MdBlock.Paragraph
+        assertEquals(long, plain(p.inlines))
+        assertEquals(listOf("https://example.com/end", "http://example.org/x"), p.inlines.mapNotNull { it.link })
+        assertTrue(p.inlines.none { it.bold })
+        // Many addresses: linked up to a bound, the rest stays text.
+        val many = "https://a.example/x ".repeat(2_000)
+        val linked = (parse(many).single() as MdBlock.Paragraph).inlines.count { it.link != null }
+        assertTrue("at most a bounded number are links ($linked)", linked in 1..1_000)
+        assertEquals(many, plain((parse(many).single() as MdBlock.Paragraph).inlines))
+    }
+
+    @Test fun aReportNamesTheAgentAndHowItEnded() {
+        assertEquals("Codex finished", ChatMessage.agentTitle("codex", AgentEnd.finished))
+        assertEquals("Claude Code needs sign-in", ChatMessage.agentTitle("claude-code", AgentEnd.signIn))
+        assertEquals("Codex was stopped", ChatMessage.agentTitle("codex", AgentEnd.stopped))
+        assertEquals("Codex crashed", ChatMessage.agentTitle("codex", AgentEnd.crashed))
+        assertEquals("Codex declined (the model refused)", ChatMessage.agentTitle("codex", AgentEnd.declined))
+        assertEquals("Codex stopped making progress", ChatMessage.agentTitle("codex", AgentEnd.stalled))
+        assertEquals("Codex failed", ChatMessage.agentTitle("codex", AgentEnd.failed))
+        assertEquals("Codex", ChatMessage.agentTitle("codex", null))
+        assertEquals("Agent finished", ChatMessage.agentTitle(null, AgentEnd.finished))
+    }
+
+    @Test fun anEndNobodyKnowsIsEndedNeverFinished() {
+        assertEquals(AgentEnd.ended, AgentEnd.of("a-new-end"))
+        assertEquals(AgentEnd.ended, AgentEnd.of(null))
+        assertEquals("Codex ended", ChatMessage.agentTitle("codex", AgentEnd.of("a-new-end")))
+        assertEquals(
+            listOf(AgentEnd.finished, AgentEnd.stopped, AgentEnd.stopped, AgentEnd.declined, AgentEnd.stalled, AgentEnd.signIn, AgentEnd.crashed, AgentEnd.failed),
+            listOf("end_turn", "stopped", "cancelled", "refusal", "stalled", "sign-in", "crashed", "error").map { AgentEnd.of(it) },
+        )
+    }
+
+    @Test fun aFinishWithoutWordsIsTheTitleAloneAsANote() {
         for (blank in listOf("", "  ", "\n")) {
-            val m = ChatMessage.agentReport("a1", blank, 5)
+            val m = ChatMessage.agentFinished("a1", "codex", AgentEnd.finished, blank, 5)
             assertEquals(MessageRole.note, m.role)
-            assertEquals("Agent finished", m.text)
+            assertEquals("Codex finished", m.text)
+            assertNull(m.title)
         }
-        val m = ChatMessage.agentReport("a2", "Done: 3 files changed", 5)
+    }
+
+    @Test fun aFinishWithWordsIsTheTitleThenTheReportAsTheAgentsReply() {
+        val m = ChatMessage.agentFinished("a2", "codex", AgentEnd.crashed, "Out of memory.", 5)
         assertEquals(MessageRole.agent, m.role)
-        assertEquals("Done: 3 files changed", m.text)
+        assertEquals("Out of memory.", m.text)
+        assertEquals("Codex crashed", m.title)
+    }
+
+    @Test fun anAgentMessageHasANameAndNoEnd() {
+        val m = ChatMessage.agentMessage("a3", "codex", "Tests pass.", 5)!!
+        assertEquals(MessageRole.agent, m.role)
+        assertEquals("Codex", m.title)
+        assertNull("no words: nothing to draw, never a finish", ChatMessage.agentMessage("a3", "codex", " ", 5))
+    }
+
+    @Test fun theReportRowsOfTheSampleDataDrawTheirTitles() {
+        val rows = com.waifucave.moss.phone.client.SampleData.conversation("alpha").filter { it.id in setOf("m10", "m11", "m12", "m13", "m14", "m15", "m16") }
+        assertEquals(
+            listOf("Codex", "Codex finished", "Claude Code finished", "OpenCode was stopped", "Gemini needs sign-in", "Codex crashed", "Claude Code ended"),
+            rows.map { it.title ?: it.text },
+        )
+        compose.setContent { MossTheme(false) { MarkdownText("Fixed it.", speaker = "Codex finished") } }
+        assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Codex finished: Fixed it.")).fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test fun aLinkWhoseWordsAreNotItsTargetShowsTheRealHost() {
@@ -239,5 +307,52 @@ class MarkdownTest {
         for (t in listOf("Title", "one", "two", "first", "code <b>x</b>", "<b>raw</b>")) {
             assertTrue("$t drawn", compose.onAllNodes(hasText(t)).fetchSemanticsNodes().isNotEmpty())
         }
+    }
+}
+
+/** A faster mode is its own catalog row (`variantOf`): the pickers show each base once, with its modes as a choice. */
+class ModelGroupTest {
+    private val gpt = ModelChoice("gpt-5", "GPT-5", listOf("low"))
+    private val fast = ModelChoice("gpt-5-fast", "GPT-5 Fast", listOf("low"), ModelVariant("gpt-5", "fast"))
+    private val kimi = ModelChoice("kimi", "Kimi")
+    private val orphan = ModelChoice("x-turbo", "X", variantOf = ModelVariant("x-missing", "turbo"))
+
+    @Test fun eachBaseIsShownOnceWithItsModes() {
+        val g = ModelGroup.groups(listOf(gpt, kimi, fast))
+        assertEquals(listOf("gpt-5", "kimi"), g.map { it.id })
+        assertEquals(listOf("gpt-5-fast"), g[0].modes.map { it.id })
+        assertEquals(listOf("Standard", "Fast"), g[0].speeds.map { it.label })
+        assertTrue(!g[1].hasModes)
+    }
+
+    @Test fun aModeIsFoundByItsFieldNeverItsName() {
+        val plain = ModelChoice("gpt-5-fast", "GPT-5 Fast")
+        assertEquals(listOf("gpt-5", "gpt-5-fast"), ModelGroup.groups(listOf(gpt, plain)).map { it.id })
+    }
+
+    @Test fun aModeSelectsInsideItsBase() {
+        val g = ModelGroup.groups(listOf(gpt, fast))
+        assertEquals("gpt-5", ModelGroup.groupOf("gpt-5-fast", g)?.id)
+        assertEquals("Fast", g[0].speedOf("gpt-5-fast"))
+        assertEquals("Standard", g[0].speedOf("gpt-5"))
+        assertNull(g[0].speedOf("kimi"))
+        assertEquals("GPT-5 \u00B7 Fast", ModelGroup.summary("gpt-5-fast", listOf(gpt, fast)))
+        assertEquals("GPT-5", ModelGroup.summary("gpt-5", listOf(gpt, fast)))
+    }
+
+    @Test fun aModeWhoseBaseIsNotListedIsARowOfItsOwn() {
+        val g = ModelGroup.groups(listOf(kimi, orphan))
+        assertEquals(listOf("kimi", "x-turbo"), g.map { it.id })
+        assertTrue(!g[1].hasModes)
+        assertEquals("X \u00B7 Turbo", g[1].title)
+        assertEquals("x-turbo", ModelGroup.groupOf("x-turbo", g)?.id)
+        // A name that already says the label isn't doubled.
+        assertEquals("A Fast", ModelGroup.groups(listOf(ModelChoice("a", "A Fast", variantOf = ModelVariant("gone", "fast"))))[0].title)
+    }
+
+    @Test fun choosingAModeNamesTheModesOwnRow() {
+        val sp = ModelGroup.groups(listOf(gpt, fast))[0].speeds
+        assertEquals(listOf("gpt-5", "gpt-5-fast"), sp.map { it.choice.id })
+        assertEquals(listOf("low"), sp[1].choice.efforts)
     }
 }

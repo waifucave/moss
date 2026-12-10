@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.waifucave.moss.phone.model.ModelGroup
 import com.waifucave.moss.phone.model.PairedComputer
 import com.waifucave.moss.phone.model.PairingProposal
 import androidx.compose.foundation.text.KeyboardOptions
@@ -371,15 +372,26 @@ fun NewBotSheet(model: NewBotModel, computer: String?, onCreated: (Bot) -> Unit,
             val o = model.options
             if (model.loading) Loading()
             else if (o != null && o.models.isNotEmpty()) {
+                // Each model once; a model with faster modes offers them as a Speed choice under it.
+                val groups = ModelGroup.groups(o.models)
+                val group = ModelGroup.groupOf(model.model, groups)
                 ExposedDropdownMenuBox(menu, { menu = it }) {
                     OutlinedTextField(
-                        o.models.firstOrNull { it.id == model.model }?.name ?: "", {}, readOnly = true, label = { Text("Model") },
+                        group?.title ?: "", {}, readOnly = true, label = { Text("Model") },
                         trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(menu) },
                         modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
                         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = c.text, unfocusedBorderColor = c.stroke, focusedLabelColor = c.text),
                     )
                     ExposedDropdownMenu(menu, { menu = false }) {
-                        o.models.forEach { m -> DropdownMenuItem({ Text(m.name) }, onClick = { model.model = m.id; menu = false }) }
+                        groups.forEach { g -> DropdownMenuItem({ Text(g.title) }, onClick = { model.model = g.base.id; menu = false }) }
+                    }
+                }
+                if (group != null && group.hasModes) {
+                    Text("Speed", style = MossType.footnote, color = c.secondary, modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        group.speeds.forEach { sp ->
+                            FilterChip(selected = sp.choice.id == model.model, onClick = { model.model = sp.choice.id }, label = { Text(sp.label) })
+                        }
                     }
                 }
             }

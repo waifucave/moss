@@ -5,6 +5,8 @@ import com.waifucave.moss.phonecore.ItemKind
 import com.waifucave.moss.phonecore.QuestionEnd
 import com.waifucave.moss.phonecore.SessionItem
 import com.waifucave.moss.phonecore.AgentBackend as CBackend
+import com.waifucave.moss.phonecore.AgentEnd as CEnd
+import com.waifucave.moss.phonecore.VariantOf as CVariant
 import com.waifucave.moss.phonecore.AskQuestion as CQuestion
 import com.waifucave.moss.phonecore.BackendOptions as COptions
 import com.waifucave.moss.phonecore.Bot as CBot
@@ -79,7 +81,9 @@ object Typed {
         return when (val k = i.kind) {
             is ItemKind.User -> ChatMessage(i.id, MessageRole.user, k.text, i.at, device = k.device?.let(deviceName))
             is ItemKind.Assistant -> k.text.takeIf { it.isNotEmpty() }?.let { ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, it, i.at) }
-            is ItemKind.Agent -> ChatMessage.agentReport(i.id, k.text, i.at)
+            // An agent's message names the agent (its backend isn't in the event: the plain name); its end says how it ended.
+            is ItemKind.Agent -> ChatMessage.agentMessage(i.id, null, k.text, i.at)
+            is ItemKind.AgentFinished -> ChatMessage.agentFinished(i.id, k.backend, agentEnd(k.end), k.text, i.at)
             is ItemKind.FromBot -> note(k.text)
             is ItemKind.FromSession -> note(k.text)
             is ItemKind.FromPlugin -> note(k.text)
@@ -97,6 +101,20 @@ object Typed {
             else -> null
         }
     }
+
+    /** How an agent ended, as the core read it; an end it didn't know reads "ended", never "finished". */
+    fun agentEnd(e: CEnd): AgentEnd = when (e) {
+        is CEnd.EndTurn -> AgentEnd.finished
+        is CEnd.Stopped, is CEnd.Cancelled -> AgentEnd.stopped
+        is CEnd.Refusal -> AgentEnd.declined
+        is CEnd.Stalled -> AgentEnd.stalled
+        is CEnd.SignIn -> AgentEnd.signIn
+        is CEnd.Crashed -> AgentEnd.crashed
+        is CEnd.Error -> AgentEnd.failed
+        is CEnd.Other -> AgentEnd.ended
+    }
+
+    fun variant(v: CVariant?): ModelVariant? = v?.let { ModelVariant(it.model, it.label) }
 
     /** How a question closed, as the core decided it (`QuestionEnd`), in the screens' words. */
     fun questionState(e: QuestionEnd): QuestionState = when (e) {
@@ -137,12 +155,12 @@ object Typed {
         pictures = o.pictures,
         commands = o.commands.map { PluginCommand(it.name, it.description) },
         efforts = o.efforts, effort = o.effort,
-        models = o.models.map { ModelChoice(it.id, it.name, it.efforts) }, model = o.model,
+        models = o.models.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf)) }, model = o.model,
         files = o.files != null, fileLimit = o.files?.maxBytes, fileCount = o.files?.perMessage?.toInt(),
     )
 
     /** The signed-in models a session (or a new bot) may use. */
-    fun choices(m: CModels): List<ModelChoice> = m.models.filter { it.signedIn }.map { ModelChoice(it.id, it.name, it.efforts) }
+    fun choices(m: CModels): List<ModelChoice> = m.models.filter { it.signedIn }.map { ModelChoice(it.id, it.name, it.efforts, variant(it.variantOf)) }
 
     fun newBot(m: CModels): NewBotOptions {
         val c = choices(m)

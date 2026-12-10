@@ -88,14 +88,48 @@ data class ChatMessage(
     val file: ChatFile? = null,
     /** For a `question` row: the question and how it ended. */
     val question: AskedQuestion? = null,
+    /** An agent's report: who it is from and how it ended ("Codex finished"), drawn above its words. */
+    val title: String? = null,
 ) {
     companion object {
-        /** What an agent's report with nothing in it is drawn as (a short centred note, as the iPhone draws it). */
-        const val FINISHED_LINE = "Agent finished"
+        /** "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone. */
+        fun agentTitle(backend: String?, end: AgentEnd?): String {
+            val name = com.waifucave.moss.phone.ui.AgentLook.of(backend).name
+            return if (end == null) name else "$name ${end.phrase}"
+        }
 
-        /** An agent's report: its text as the agent's reply, or, when it has none, the finished line as a note. */
-        fun agentReport(id: String, text: String, at: Long): ChatMessage =
-            if (text.isBlank()) ChatMessage(id, MessageRole.note, FINISHED_LINE, at) else ChatMessage(id, MessageRole.agent, text, at)
+        /** A background agent's end (`agent_finished`): the title, then its report as the agent's reply; with no words, the title alone as a note. */
+        fun agentFinished(id: String, backend: String?, end: AgentEnd, text: String, at: Long): ChatMessage {
+            val title = agentTitle(backend, end)
+            return if (text.isBlank()) ChatMessage(id, MessageRole.note, title, at) else ChatMessage(id, MessageRole.agent, text, at, title = title)
+        }
+
+        /** A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw. */
+        fun agentMessage(id: String, backend: String?, text: String, at: Long): ChatMessage? =
+            if (text.isBlank()) null else ChatMessage(id, MessageRole.agent, text, at, title = agentTitle(backend, null))
+    }
+}
+
+/**
+ * How a background agent ended, as the desktop tells it (`agent-end.ts`): each end its own words. An end this build
+ * doesn't know is [ended], never [finished].
+ */
+enum class AgentEnd(val phrase: String) {
+    finished("finished"), stopped("was stopped"), declined("declined (the model refused)"), stalled("stopped making progress"),
+    signIn("needs sign-in"), crashed("crashed"), failed("failed"), ended("ended");
+
+    companion object {
+        /** The end a protocol stop reason names (`agent_finished.stopReason`). */
+        fun of(reason: String?): AgentEnd = when (reason) {
+            "end_turn" -> finished
+            "stopped", "cancelled", "aborted" -> stopped
+            "refusal" -> declined
+            "stalled" -> stalled
+            "sign-in" -> signIn
+            "crashed" -> crashed
+            "error" -> failed
+            else -> ended
+        }
     }
 }
 
@@ -303,7 +337,65 @@ class StartException(val error: StartError) : Exception(error.name)
 data class PluginCommand(val id: String, val title: String)
 
 /** A model a session lets the person switch to (`models.list {session}`, `session.setModel`). */
-data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList())
+data class ModelChoice(val id: String, val name: String, val efforts: List<String> = emptyList(), val variantOf: ModelVariant? = null)
+
+/** `variantOf`: the base model's id and the provider's own word for the mode ("fast"). */
+data class ModelVariant(val model: String, val label: String)
+
+/** One speed of a model: the model row to set, and its label. */
+data class ModelSpeed(val choice: ModelChoice, val label: String)
+
+/**
+ * One model of a picker, shown once: its modes (faster speeds) are choices inside it. A mode whose base isn't listed is a
+ * group of its own with no modes. Grouping follows `variantOf` only, never a name.
+ */
+data class ModelGroup(
+    /** The base model, or an orphan mode's own row. */
+    val base: ModelChoice,
+    val modes: List<ModelChoice> = emptyList(),
+) {
+    val id: String get() = base.id
+    val hasModes: Boolean get() = modes.isNotEmpty()
+
+    /** What the row says: the model's name, and for an orphan mode its label too (unless the name already says it). */
+    val title: String
+        get() {
+            val v = base.variantOf ?: return base.name
+            return if (base.name.contains(v.label, ignoreCase = true)) base.name else "${base.name} \u00B7 ${shown(v.label)}"
+        }
+
+    /** The model is this group's base or one of its modes. */
+    fun contains(model: String?): Boolean = model != null && (base.id == model || modes.any { it.id == model })
+
+    /** Standard (the base), then each mode by its label. */
+    val speeds: List<ModelSpeed>
+        get() = listOf(ModelSpeed(base, "Standard")) + modes.map { ModelSpeed(it, shown(it.variantOf?.label ?: it.name)) }
+
+    /** What the person chose in the group, as words: "Standard" or the mode's label; `null` when the model isn't here or it has no modes. */
+    fun speedOf(model: String?): String? = if (!hasModes || !contains(model)) null else speeds.firstOrNull { it.choice.id == model }?.label
+
+    companion object {
+        /** A label as drawn: its first letter capital ("fast" is "Fast"). */
+        fun shown(label: String): String = label.replaceFirstChar { it.uppercase() }
+
+        /** Each base model once, in the order listed, with its modes; a mode with no listed base stays a row of its own. */
+        fun groups(models: List<ModelChoice>): List<ModelGroup> {
+            val baseIds = models.filter { it.variantOf == null }.map { it.id }.toSet()
+            val rows = models.filter { it.variantOf == null || it.variantOf.model !in baseIds }
+            return rows.map { row -> ModelGroup(row, if (row.variantOf == null) models.filter { it.variantOf?.model == row.id } else emptyList()) }
+        }
+
+        /** The row that holds the model. */
+        fun groupOf(model: String?, groups: List<ModelGroup>): ModelGroup? = groups.firstOrNull { it.contains(model) }
+
+        /** "GPT-5 \u00B7 Fast": what a collapsed row says for the current model. */
+        fun summary(model: String?, models: List<ModelChoice>): String? {
+            val g = groupOf(model, groups(models)) ?: return null
+            val speed = g.speedOf(model)
+            return if (speed != null && speed != "Standard") "${g.title} \u00B7 $speed" else g.title
+        }
+    }
+}
 
 /**
  * What the composer of one conversation or session may offer, read from the doors a phone may call today. A kind with nothing
