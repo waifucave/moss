@@ -366,7 +366,7 @@ describe("the login item points at the home's engine", () => {
     const l = fakeLauncher(true);
     const asked: string[] = [];
     const r = await adoptHomeEngine("dist", { install: placed(h), launcherFor: (b) => { asked.push(b); return l; }, log: () => {} });
-    expect(r).toEqual({ binary: join(h, "bin", "daemon", "moss-core"), release: "2.0.0", reregistered: true });
+    expect(r).toEqual({ binary: join(h, "bin", "daemon", "moss-core"), release: "2.0.0", reregistered: true, status: { registered: true } });
     expect(asked).toEqual([join(h, "bin", "daemon", "moss-core")]);
     expect(l.enabled).toBe(1);
   });
@@ -379,6 +379,21 @@ describe("the login item points at the home's engine", () => {
     expect((await adoptHomeEngine("dev", { install: placed(h), launcherFor: () => dev, log: () => {} }))?.reregistered).toBe(false);
     expect(dev.enabled).toBe(0);
     expect(await adoptHomeEngine("dist", { install: async () => undefined, launcherFor: () => dev, log: () => {} })).toBeUndefined();
+  });
+  test("an item that already names the home's copy word for word is not registered again; one that doesn't, is", async () => {
+    const h = home();
+    const launcherSaying = (unchanged: boolean) => {
+      const l = { enables: 0, async status() { return { registered: true, unchanged }; }, async enable() { l.enables++; return { ok: true, code: 0, out: "" }; }, async start() { return { ok: true, code: 0, out: "" }; } };
+      return l;
+    };
+    const same = launcherSaying(true);
+    const r = await adoptHomeEngine("dist", { install: placed(h), launcherFor: () => same, log: () => {} });
+    expect(same.enables).toBe(0);
+    expect(r).toEqual({ binary: join(h, "bin", "daemon", "moss-core"), release: "2.0.0", reregistered: false, status: { registered: true, unchanged: true } });
+    const changed = launcherSaying(false);
+    expect((await adoptHomeEngine("dist", { install: placed(h), launcherFor: () => changed, log: () => {} }))?.reregistered).toBe(true);
+    expect(changed.enables).toBe(1);
+    expect(parseAutostartStatus('{"registered":true,"running":false,"unchanged":true}')).toEqual({ registered: true, running: false, unchanged: true });
   });
   test("a launcher that throws leaves the app on the home's copy and says so", async () => {
     const h = home();

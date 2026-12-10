@@ -32,7 +32,7 @@ import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed
 import { coverAdvice, coverName, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
-import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, startEngineThroughOs } from "./pair/login";
+import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, startEngineThroughOs, type AutostartStatus } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { Pair, type PairState } from "./pair/pair";
 import { quitQuestion, type QuitChoice } from "./pair/quit";
@@ -1061,7 +1061,7 @@ async function ready(): Promise<void> {
       log,
     }).then((placed) => {
       if (placed === undefined) log("release: the engine wasn't put under the home; this app starts its own copy");
-      else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
+      else { installedEngine = placed.binary; adoptedStatus = placed.status; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
     });
   }
   pair = makePair();
@@ -1576,6 +1576,8 @@ function showInvisible(win: BrowserWindow): void {
 let installedEngine: string | undefined;
 /** The engine's placement under the home (`adoptHomeEngine`), run beside the first dial: every login command waits for it. */
 let adopted: Promise<void> = Promise.resolve();
+/** The login item's status the placement read: the first OS start uses it instead of asking the binary again. */
+let adoptedStatus: AutostartStatus | undefined;
 
 function makePair(): Pair {
   const bundled = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
@@ -1590,7 +1592,7 @@ function makePair(): Pair {
     // the test itself): no launcher.
     // lane HS: the host never starts the engine (the engine starts it; an app opening starts the engine, §3.1).
     // The home's copy once the placement beside the first dial is done (`afterAdopt`), else this app's own.
-    ...(bundled !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundled, home, profile: identity.profile }))) } : {}),
+    ...(bundled !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundled, home, profile: identity.profile }), () => adoptedStatus)) } : {}),
     // The token goes only to this user's own daemon, which proves it holds it (lane C's protocol.prove): on Windows a
     // pipe's name is in a namespace every user shares.
     prove: { pid: process.pid },

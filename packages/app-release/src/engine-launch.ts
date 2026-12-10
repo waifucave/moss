@@ -45,9 +45,13 @@ export function startOutcome(r: LoginResult): string {
   return r.ok ? "ok" : `failed, ${r.code}, ${startFailureWord(r.out)}`;
 }
 
+/** `autostart status`'s answer: whether the login item is installed, whether an engine answers, and whether an `enable` run now from
+ *  the binary asked would write nothing new (`unchanged`; an older engine, or Windows, doesn't say). */
+export interface AutostartStatus { registered: boolean; running?: boolean; unchanged?: boolean }
+
 export interface DaemonLauncher {
   /** Is the login item registered? `undefined` when the binary can't say. */
-  status(): Promise<{ registered: boolean; running?: boolean } | undefined>;
+  status(): Promise<AutostartStatus | undefined>;
   enable(): Promise<LoginResult>;
   start(): Promise<LoginResult>;
 }
@@ -73,12 +77,12 @@ function run(cfg: LauncherConfig, args: string[], timeoutMs?: number): Promise<L
 }
 
 /** `autostart status`'s answer: JSON when the command gives it, else lane C's line ("… [registered]"). */
-export function parseAutostartStatus(out: string): { registered: boolean; running?: boolean } | undefined {
+export function parseAutostartStatus(out: string): AutostartStatus | undefined {
   const json = out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("{")).pop();
   if (json !== undefined) {
     try {
-      const parsed = JSON.parse(json) as { registered?: unknown; running?: unknown };
-      if (typeof parsed.registered === "boolean") return { registered: parsed.registered, ...(typeof parsed.running === "boolean" ? { running: parsed.running } : {}) };
+      const parsed = JSON.parse(json) as { registered?: unknown; running?: unknown; unchanged?: unknown };
+      if (typeof parsed.registered === "boolean") return { registered: parsed.registered, ...(typeof parsed.running === "boolean" ? { running: parsed.running } : {}), ...(typeof parsed.unchanged === "boolean" ? { unchanged: parsed.unchanged } : {}) };
     } catch {
       /* the text form */
     }
@@ -90,7 +94,7 @@ export function parseAutostartStatus(out: string): { registered: boolean; runnin
 export function cliLauncher(cfg: LauncherConfig): DaemonLauncher {
   return {
     async status() {
-      const r = await run(cfg, ["autostart", "status"]);
+      const r = await run(cfg, ["autostart", "status", "--json"]);
       return r.ok ? parseAutostartStatus(r.out) : undefined;
     },
     enable: () => run(cfg, ["autostart", "enable"]),
@@ -178,14 +182,18 @@ export interface AdoptDeps {
  * one that isn't registered is left to the pair, which asks for it (through the same copy) when no engine answers. The dev
  * profile's own item is left alone. Never throws; returns the installed engine's binary, or undefined when none was placed.
  */
-export async function adoptHomeEngine(profile: "dist" | "dev", d: AdoptDeps): Promise<{ binary: string; release: string; reregistered: boolean } | undefined> {
+export async function adoptHomeEngine(profile: "dist" | "dev", d: AdoptDeps): Promise<{ binary: string; release: string; reregistered: boolean; status?: AutostartStatus } | undefined> {
   const placed = await d.install();
   if (placed === undefined) return undefined;
   if (profile === "dev") return { binary: placed.binary, release: placed.release, reregistered: false };
   let reregistered = false;
+  let status: AutostartStatus | undefined;
   try {
     const l = d.launcherFor(placed.binary);
-    if ((await l.status())?.registered === true) {
+    status = await l.status();
+    // Registered again only when that would change it: an item that already names the home's copy, word for word, is left as it is
+    // (`unchanged`; an engine too old to say is registered again, as before).
+    if (status?.registered === true && status.unchanged !== true) {
       const r = await l.enable();
       reregistered = r.ok;
       if (!r.ok) d.log(`release: the login item was not re-registered from the home's engine (exit ${r.code})`);
@@ -193,7 +201,7 @@ export async function adoptHomeEngine(profile: "dist" | "dev", d: AdoptDeps): Pr
   } catch (err) {
     d.log(`release: the login item was not re-registered from the home's engine: ${err instanceof Error ? err.message : String(err)}`);
   }
-  return { binary: placed.binary, release: placed.release, reregistered };
+  return { binary: placed.binary, release: placed.release, reregistered, ...(status !== undefined ? { status } : {}) };
 }
 
 /**
@@ -226,10 +234,17 @@ export async function startEngineThroughOs(profile: "dist" | "dev", l: DaemonLau
  * placement (`adopted`) and then runs from the binary `binary()` names then (the home's copy once placed, else the app's own). So
  * the OS is never asked to start an engine before the home's copy is in place, exactly as when the dial came after the install.
  */
-export function afterAdopt(adopted: Promise<unknown>, binary: () => DaemonLauncher): DaemonLauncher {
+export function afterAdopt(adopted: Promise<unknown>, binary: () => DaemonLauncher, known: () => AutostartStatus | undefined = () => undefined): DaemonLauncher {
   const settled = adopted.then(() => undefined, () => undefined);
+  // The status the placement just read (`adoptHomeEngine`'s), taken once instead of asking the binary again; later asks are fresh.
+  let used = false;
   return {
-    status: async () => { await settled; return binary().status(); },
+    status: async () => {
+      await settled;
+      const k = used ? undefined : known();
+      used = true;
+      return k ?? binary().status();
+    },
     enable: async () => { await settled; return binary().enable(); },
     start: async () => { await settled; return binary().start(); },
   };

@@ -58,25 +58,45 @@ function remove(path: string | null): void {
   if (path !== null && existsSync(path)) { try { rmSync(path); } catch { /* raced */ } }
 }
 
-/** Write the definitions for the OS, with the login trigger on or off. */
-function writeDefinitions(spec: LoginSpec, loginOn: boolean): { tasks: TaskDef[]; drop: string[] } {
+/** The files `enable` (login on) or `disable` (off) leaves on macOS and Linux: each one written, with its text, and each one taken
+ *  away. Windows keeps its definitions in Task Scheduler, not in files: undefined there. */
+function plannedFiles(spec: LoginSpec, loginOn: boolean): { writes: [string, string][]; removes: (string | null)[] } | undefined {
   if (spec.os === "darwin") {
     const item = loginUnitPath(spec)!;
     const parked = parkedPlistPath(spec);
-    write(loginOn ? item : parked, renderLaunchdPlist(spec));
-    remove(loginOn ? parked : item);
-    return { tasks: [], drop: [] };
+    return { writes: [[loginOn ? item : parked, renderLaunchdPlist(spec)]], removes: [loginOn ? parked : item] };
   }
   if (spec.os === "linux") {
-    write(loginUnitPath(spec)!, renderSystemdUnit(spec));
+    const writes: [string, string][] = [[loginUnitPath(spec)!, renderSystemdUnit(spec)]];
+    const removes: (string | null)[] = [];
     if (spec.app) {
-      write(appUnitPath(spec)!, renderAppSystemdUnit(spec));
-      if (loginOn) write(xdgAutostartPath(spec)!, renderXdgAutostart(spec));
+      writes.push([appUnitPath(spec)!, renderAppSystemdUnit(spec)]);
+      if (loginOn) writes.push([xdgAutostartPath(spec)!, renderXdgAutostart(spec)]);
     }
-    if (!loginOn) remove(xdgAutostartPath(spec));
+    if (!loginOn) removes.push(xdgAutostartPath(spec));
     // The host's unit, refreshed on every enable and disable (an upgrade moves the executable); with no host installed, none stays.
-    if (spec.host) write(hostUnitPath(spec)!, renderHostSystemdUnit(spec));
-    else remove(hostUnitPath(spec));
+    if (spec.host) writes.push([hostUnitPath(spec)!, renderHostSystemdUnit(spec)]);
+    else removes.push(hostUnitPath(spec));
+    return { writes, removes };
+  }
+  return undefined;
+}
+
+/** Whether `enable` from this spec would change nothing on disk (every file it writes already holds that text, every file it takes
+ *  away is gone): an app then need not run it again at every start. Undefined on Windows (its tasks are the OS's, not files). */
+export function enableWouldChangeNothing(spec: LoginSpec): boolean | undefined {
+  const plan = plannedFiles(spec, true);
+  if (plan === undefined) return undefined;
+  const same = (path: string, text: string): boolean => { try { return readFileSync(path, "utf8") === text; } catch { return false; } };
+  return plan.writes.every(([path, text]) => same(path, text)) && plan.removes.every((path) => path === null || !existsSync(path));
+}
+
+/** Write the definitions for the OS, with the login trigger on or off. */
+function writeDefinitions(spec: LoginSpec, loginOn: boolean): { tasks: TaskDef[]; drop: string[] } {
+  const plan = plannedFiles(spec, loginOn);
+  if (plan !== undefined) {
+    for (const [path, text] of plan.writes) write(path, text);
+    for (const path of plan.removes) remove(path);
     return { tasks: [], drop: [] };
   }
   const tasks: TaskDef[] = [{ name: schtasksTaskName(spec.profile), xml: renderSchtasksXml(spec, loginOn) }];

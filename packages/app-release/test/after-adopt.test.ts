@@ -32,4 +32,13 @@ describe("dialling before the engine is placed (afterAdopt)", () => {
     expect(await l.status()).toEqual({ registered: true });
     expect(seen).toEqual(["own status"]);
   });
+
+  test("the status the placement read is used once, for the first ask; a later ask goes to the binary", async () => {
+    const seen: string[] = [];
+    const l = afterAdopt(Promise.resolve(), () => launcherOf("home", seen), () => ({ registered: false }));
+    expect(await l.status()).toEqual({ registered: false });
+    expect(seen).toEqual([]);
+    expect(await l.status()).toEqual({ registered: true });
+    expect(seen).toEqual(["home status"]);
+  });
 });
