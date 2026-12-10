@@ -239,6 +239,9 @@ export interface DaemonBrowserInput {
   /** Whether a connection is the one that runs the pages (`pagesOwner`): only it reports and holds tabs. */
   pagesOwnerIs?: (conn: MossConn) => boolean;
   // lane HS: end
+  /** Whether a window that doesn't run the pages has a view of this tab it may take input on, so it may give the tab back
+   *  (`browser.hold` with `held: false`; the host door's `viewing`). Left out: only the pages' owner holds and releases. */
+  windowMayGiveBack?: (conn: MossConn, tab: string) => boolean;
   /** No app runs on this computer at all; by default, never (a desktop's tabs live in its app). */
   headless?: boolean;
   /** The browser's events (`tab_changed`, `tab_closed`), for the MOSS server's core events. */
@@ -850,7 +853,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const off = br.service.onEvent((e) => handback.tabEvent(e));
         closers.push(() => { off(); handback.stop(); });
       }
-      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser")));
+      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser")));
       if (links) br.service.serveStreams({ transport: links.transport, devices: links.registry });
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
     }

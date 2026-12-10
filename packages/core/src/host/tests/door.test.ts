@@ -325,6 +325,33 @@ test("browser.report and browser.hold are the pages' owner's alone; with the hos
   await expect(port!.list()).rejects.toThrow(/background host that runs the browser's pages isn't running; it starts again by itself/);
 });
 
+test("a window may give a tab back (browser.hold held:false) only while it has a view of it; it never takes one with that call", async () => {
+  const { browserAppHandlers } = await import("../../browser/app-port");
+  const t = setup();
+  await t.supervisor.boot();
+  const host = conn("host", { features: ["browser"] });
+  const moss = conn("moss");
+  const code = conn("code");
+  t.conns.push(host.c, moss.c, code.c);
+  await t.call(host.c, "host.ready", ready);
+  const holds: [string, boolean][] = [];
+  const service = { report: () => undefined, hold: (id: string, held: boolean) => { holds.push([id, held]); } } as never;
+  const h = browserAppHandlers(() => service, (c) => c.connId === host.c.connId, (c, tab) => t.door.viewing(c, tab));
+  const hold = (c: MossConn, p: { id: string; held: boolean }) => Promise.resolve().then(() => h["browser.hold"](c, p));
+  // No view yet: refused, either way.
+  await expect(hold(moss.c, { id: "bot-tab", held: false })).rejects.toThrow(/or a window that shows the tab/);
+  await t.call(moss.c, "browser.view.open", { tab: "bot-tab", viewport: { width: 640, height: 400 } });
+  // With its view of the bot's tab open, MOSS's window gives it back; taking is not its call, and another tab is not its to give.
+  await hold(moss.c, { id: "bot-tab", held: false });
+  await expect(hold(moss.c, { id: "bot-tab", held: true })).rejects.toThrow(/runs the browser's pages/);
+  await expect(hold(moss.c, { id: "own-tab", held: false })).rejects.toThrow(/or a window that shows the tab/);
+  // MOSS Code has no view of a bot's tab (the bots are MOSS's), and the host, which runs the pages, holds and releases as ever.
+  await expect(hold(code.c, { id: "bot-tab", held: false })).rejects.toThrow(/or a window that shows the tab/);
+  await hold(host.c, { id: "bot-tab", held: true });
+  await hold(host.c, { id: "own-tab", held: false });
+  expect(holds).toEqual([["bot-tab", false], ["bot-tab", true], ["own-tab", false]]);
+});
+
 test("R12: host.surfaces is the ready host's alone, kept as this computer's MOSS windows, and cleared when it goes", async () => {
   const kept: unknown[][] = [];
   const t = setup({ surfacesAt: (w) => { kept.push([...w]); } });
