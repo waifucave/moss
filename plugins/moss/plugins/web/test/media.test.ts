@@ -319,6 +319,16 @@ describe("HLS", () => {
     expect(files()).toEqual([]);
   });
 
+  test("an HLS playlist with EXT-X-KEY METHOD=NONE is joined", async () => {
+    const { tools } = fake({
+      "https://s.example/n.m3u8": () => ok("#EXTM3U\n#EXT-X-KEY:METHOD=NONE\n#EXTINF:2.0,\na.ts\n#EXTINF:2.0,\nb.ts\n#EXT-X-ENDLIST\n", HLS),
+      "https://s.example/a.ts": seg(1), "https://s.example/b.ts": seg(2),
+    });
+    const r = await tools.call("WebFetch", { url: "https://s.example/n.m3u8" }, plain);
+    expect(r.isError).toBeUndefined();
+    expect([...readFileSync(pathOf(links(r)[0]!))]).toEqual([...bytes(10, 1), ...bytes(10, 2)]);
+  });
+
   test("a live playlist is refused", async () => {
     const { tools } = fake({ "https://s.example/live.m3u8": () => ok("#EXTM3U\n#EXTINF:2.0,\na.ts\n", "text/plain") });
     const r = await tools.call("WebFetch", { url: "https://s.example/live.m3u8" }, plain);
@@ -355,6 +365,35 @@ describe("durations", () => {
     const f = join(dir, "c.webm");
     writeFileSync(f, webm());
     expect(await fileDuration(f)).toBe(12.5);
+  });
+
+  test("an mp4 with a version-1 (64-bit) mvhd gives its duration", async () => {
+    const mvhd = Buffer.alloc(120);
+    mvhd.writeUInt8(1, 0);
+    mvhd.writeUInt32BE(600, 20); // timescale
+    mvhd.writeBigUInt64BE(6000n * 3n, 24); // 30 s
+    const f = join(dir, "v1.mp4");
+    writeFileSync(f, Buffer.concat([box("ftyp", Buffer.from("isom\0\0\0\0isom", "latin1")), box("moov", box("mvhd", mvhd))]));
+    expect(await fileDuration(f)).toBe(30);
+  });
+
+  test("a truncated or malformed mp4/webm gives no duration and no error, and the file is still saved", async () => {
+    const cut = mp4(true).subarray(0, 40);
+    const badWebm = webm().subarray(0, 20);
+    writeFileSync(join(dir, "t.mp4"), cut);
+    writeFileSync(join(dir, "t.webm"), badWebm);
+    expect(await fileDuration(join(dir, "t.mp4"))).toBeUndefined();
+    expect(await fileDuration(join(dir, "t.webm"))).toBeUndefined();
+    const { tools } = fake({
+      "https://v.example/cut.mp4": () => ok(cut, "video/mp4"),
+      "https://v.example/cut.webm": () => ok(badWebm, "video/webm"),
+    });
+    for (const n of ["cut.mp4", "cut.webm"]) {
+      const r = await tools.call("WebFetch", { url: `https://v.example/${n}` }, plain);
+      expect(r.isError).toBeUndefined();
+      expect(links(r)).toHaveLength(1);
+      expect(textOf(r)).not.toContain("long");
+    }
   });
 
   test("a file with no header it knows has no duration", async () => {

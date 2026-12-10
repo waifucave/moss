@@ -32,7 +32,9 @@
       "description": {
         "en": "A video or audio file bigger than this is not saved. 1024 by default, at most 2048."
       },
-      "default": 1024
+      "default": 1024,
+      "min": 1,
+      "max": 2048
     }
   },
   "contributes": {

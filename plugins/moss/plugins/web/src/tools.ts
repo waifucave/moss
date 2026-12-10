@@ -217,6 +217,8 @@ export function webTools(o: WebToolsOptions) {
     }
     const type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
     const finalUrl = res.url || url.toString();
+    // A plain GET reads only the headers (and caps a body at 10 MiB / 60 s); a media address is then fetched again with
+    // `download: true`, the only form the core lets read a body up to 2 GiB.
     const direct = kindOf(type, finalUrl);
     if (direct !== undefined) {
       void res.body?.cancel().catch(() => {});
