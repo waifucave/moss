@@ -43,7 +43,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun test
       - run: bun run build
@@ -62,7 +62,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile --ignore-scripts
+      - run: bun install --frozen-lockfile --ignore-scripts
       - run: bun test test/lock.test.ts
 
   electron:
@@ -85,7 +85,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - name: Fetch the Electron binary
         run: node node_modules/electron/install.js && node -p "require('electron')"
       - run: bun run build
@@ -149,7 +149,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - run: node node_modules/electron/install.js
       - run: bun run build
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq weston >/dev/null
@@ -184,7 +184,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - run: node node_modules/electron/install.js
       - run: bun run build
       - run: scripts/ci/apparmor.sh clover-s7-electron "$(node -p "require('electron')")"
@@ -223,7 +223,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - run: node node_modules/electron/install.js
       - run: bun run build
       - name: Linux — a display server, the window tools and the AppArmor profile
@@ -283,7 +283,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - run: node node_modules/electron/install.js
       - run: bun run build
       - run: sudo apt-get install -y -qq xvfb >/dev/null && scripts/ci/apparmor.sh clover-s7-electron "$(node -p "require('electron')")"
@@ -315,7 +315,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - run: bun run build
       - name: Install both browsers from their pins (launches nothing)
         run: |
@@ -373,7 +373,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - run: node node_modules/electron/install.js
       - name: Build (with the compiled daemon)
         run: bun scripts/build.ts --daemon
@@ -426,7 +426,7 @@ jobs:
         with:
           path: spikes/s7-browser/prototype/out/all
           pattern: s7-*
-      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+      - run: bun install --frozen-lockfile
       - name: Summarize
         run: |
           bun src/summarize.ts out/all > out/s7-summary.md

@@ -58,8 +58,8 @@ jobs:
         run: cargo build --release --locked --manifest-path native/link-sidecar/Cargo.toml
       - name: install the spike's packages
         run: |
-          (cd spikes/s1-transport/bun && bash "$GITHUB_WORKSPACE/scripts/ci/bun-install-retry.sh" --frozen-lockfile)
-          (cd spikes/s1-transport/interop && bash "$GITHUB_WORKSPACE/scripts/ci/bun-install-retry.sh" --frozen-lockfile)
+          (cd spikes/s1-transport/bun && bun install --frozen-lockfile)
+          (cd spikes/s1-transport/interop && bun install --frozen-lockfile)
       - name: let safaridriver drive Safari
         if: runner.os == 'macOS'
         run: sudo safaridriver --enable
@@ -195,7 +195,7 @@ jobs:
         run: cargo build --release --locked --manifest-path native/link-sidecar/Cargo.toml
       - name: install the spike's packages
         working-directory: spikes/s1-transport/bun
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/bun-install-retry.sh" --frozen-lockfile
+        run: bun install --frozen-lockfile
       - name: bench every transport under each netem profile
         run: |
           mkdir -p spikes/s1-transport/results

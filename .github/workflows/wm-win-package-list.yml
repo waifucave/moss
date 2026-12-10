@@ -32,8 +32,7 @@ jobs:
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
       - name: Install dependencies
-        shell: bash
-        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build the installers (unsigned)
@@ -67,8 +66,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Install dependencies
-        shell: bash
-        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build both unsigned apps
