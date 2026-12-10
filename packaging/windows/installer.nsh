@@ -20,6 +20,14 @@
 !include "getProcessInfo.nsh"
 Var pid
 
+; The hook's paths are its own variables, never a $R register: electron-builder's flag tests (${isUpdated} writes $R9 "true"/"false")
+; and its other macros use those freely. The other app's command is used only by the uninstaller (a variable never referenced fails the
+; build: makensis runs with -WX).
+Var mossCoreSelf
+!ifdef BUILD_UNINSTALLER
+  Var mossCoreOther
+!endif
+
 ; One line in the home's log (%USERPROFILE%\.moss\logs\installer-hooks.log), only when the home exists (never created here).
 !macro mossHookLog LINE
   ${If} ${FileExists} "$PROFILE\.moss\*.*"
@@ -51,27 +59,27 @@ Var pid
 
 !macro customCheckAppRunning
   ${If} ${FileExists} "$INSTDIR\resources\daemon\moss-core.exe"
-    StrCpy $R9 "$PROFILE\.moss\bin\daemon\moss-core.exe"
-    ${IfNot} ${FileExists} "$R9"
-      StrCpy $R9 "$INSTDIR\resources\daemon\moss-core.exe"
+    StrCpy $mossCoreSelf "$PROFILE\.moss\bin\daemon\moss-core.exe"
+    ${IfNot} ${FileExists} "$mossCoreSelf"
+      StrCpy $mossCoreSelf "$INSTDIR\resources\daemon\moss-core.exe"
     ${EndIf}
     !ifdef BUILD_UNINSTALLER
       ${If} ${isUpdated}
-        !insertmacro mossCli "$R9" "autostart stop" "autostart stop"
+        !insertmacro mossCli "$mossCoreSelf" "autostart stop" "autostart stop"
       ${ElseIf} ${FileExists} "$LOCALAPPDATA\Programs\@waifucavemoss-moss\MOSS.exe"
-        !insertmacro mossCli "$R9" "autostart stop" "autostart stop"
+        !insertmacro mossCli "$mossCoreSelf" "autostart stop" "autostart stop"
         !insertmacro mossEngineGone
-        StrCpy $R8 "$PROFILE\.moss\bin\daemon\moss-core.exe"
-        ${IfNot} ${FileExists} "$R8"
-          StrCpy $R8 "$LOCALAPPDATA\Programs\@waifucavemoss-moss\resources\daemon\moss-core.exe"
+        StrCpy $mossCoreOther "$PROFILE\.moss\bin\daemon\moss-core.exe"
+        ${IfNot} ${FileExists} "$mossCoreOther"
+          StrCpy $mossCoreOther "$LOCALAPPDATA\Programs\@waifucavemoss-moss\resources\daemon\moss-core.exe"
         ${EndIf}
-        !insertmacro mossCli "$R8" `autostart refresh --leaving "$INSTDIR"` "autostart refresh --leaving"
+        !insertmacro mossCli "$mossCoreOther" `autostart refresh --leaving "$INSTDIR"` "autostart refresh --leaving"
       ${Else}
-        !insertmacro mossCli "$R9" "autostart remove" "autostart remove"
+        !insertmacro mossCli "$mossCoreSelf" "autostart remove" "autostart remove"
         !insertmacro mossEngineGone
       ${EndIf}
     !else
-      !insertmacro mossCli "$R9" "autostart stop" "autostart stop"
+      !insertmacro mossCli "$mossCoreSelf" "autostart stop" "autostart stop"
     !endif
   ${EndIf}
   !insertmacro IS_POWERSHELL_AVAILABLE

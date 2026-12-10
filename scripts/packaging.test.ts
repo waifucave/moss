@@ -106,15 +106,15 @@ describe("the installers' hooks", () => {
     expect(code).toContain('!include "getProcessInfo.nsh"');
     expect(code).toContain("Var pid");
     // The home's engine (the login item's copy), else this install's own.
-    expect(code).toContain('StrCpy $R9 "$PROFILE\\.moss\\bin\\daemon\\moss-core.exe"');
-    expect(code).toContain('StrCpy $R9 "$INSTDIR\\resources\\daemon\\moss-core.exe"');
+    expect(code).toContain('StrCpy $mossCoreSelf "$PROFILE\\.moss\\bin\\daemon\\moss-core.exe"');
+    expect(code).toContain('StrCpy $mossCoreSelf "$INSTDIR\\resources\\daemon\\moss-core.exe"');
     // The last app removes login start; an upgrade (installer or --updated uninstaller) only stops the engine, login start kept.
-    expect(code).toContain(`!insertmacro mossCli "$R9" "${autostartArgs("remove").join(" ")}" "autostart remove"`);
+    expect(code).toContain(`!insertmacro mossCli "$mossCoreSelf" "${autostartArgs("remove").join(" ")}" "autostart remove"`);
     expect(code).toContain("${If} ${isUpdated}");
-    expect(code.filter((l) => l === '!insertmacro mossCli "$R9" "autostart stop" "autostart stop"')).toHaveLength(3);
+    expect(code.filter((l) => l === '!insertmacro mossCli "$mossCoreSelf" "autostart stop" "autostart stop"')).toHaveLength(3);
     // With MOSS installed: stop, then the definitions handed to MOSS (nothing in this folder is a candidate).
     expect(code).toContain('${ElseIf} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-moss\\MOSS.exe"');
-    expect(code).toContain('!insertmacro mossCli "$R8" `autostart refresh --leaving "$INSTDIR"` "autostart refresh --leaving"');
+    expect(code).toContain('!insertmacro mossCli "$mossCoreOther" `autostart refresh --leaving "$INSTDIR"` "autostart refresh --leaving"');
     // The command runs without a console window (nsExec), its exit and output in the home's log; an uninstall gives what still runs
     // from the home's engine folder a bounded time, then ends it.
     expect(code).toContain(`nsExec::ExecToStack '"\${CLI}" \${ARGS}'`);
@@ -122,6 +122,10 @@ describe("the installers' hooks", () => {
     expect(code.join("\n")).toContain("$$t.Elapsed.TotalSeconds -lt 20");
     expect(code).not.toContain("ExecWait");
     expect(code).not.toContain("customUnInstall");
+    // ${isUpdated} (electron-builder's flag test) writes $R9: the hook's paths are its own variables, and it uses no $R register at all.
+    expect(code).toContain("Var mossCoreSelf");
+    expect(code).toContain("Var mossCoreOther");
+    expect(code.join("\n")).not.toMatch(/\$R\d\b/);
   });
 
   test("none reaches launchctl, systemctl or Task Scheduler itself, and none turns it on", () => {
@@ -640,8 +644,8 @@ describe("MOSS's Windows installer and Homebrew cask: removing one app leaves th
     const code = codeLines(read("packaging/windows/installer-moss.nsh"), ";");
     expect(code).toContain("!macro customCheckAppRunning");
     expect(code).toContain('${ElseIf} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\MOSS Code.exe"');
-    expect(code).toContain('StrCpy $R8 "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\resources\\daemon\\moss-core.exe"');
-    expect(code).toContain(`!insertmacro mossCli "$R9" "${autostartArgs("remove").join(" ")}" "autostart remove"`);
+    expect(code).toContain('StrCpy $mossCoreOther "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\resources\\daemon\\moss-core.exe"');
+    expect(code).toContain(`!insertmacro mossCli "$mossCoreSelf" "${autostartArgs("remove").join(" ")}" "autostart remove"`);
     // The twins differ only in which app is the other one.
     const twin = (f: string, other: RegExp) => codeLines(read(f), ";").map((l) => l.replace(other, "<other>"));
     expect(twin("packaging/windows/installer-moss.nsh", /@waifucavemoss-desktop\\(MOSS Code\.exe|resources)/)).toEqual(
