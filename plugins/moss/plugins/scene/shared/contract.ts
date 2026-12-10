@@ -2,8 +2,10 @@
 // behaviour lives here. Change it only with both lanes.
 //
 // 1. STORAGE. One scene document (shared/doc.ts) per scope, in the plugin's synced store under `sceneKey(scope)`:
-//      `scene/<sessionId>`          a session's scene (the `session` prop of the panel, a tool call's session)
-//      `scene/bot-<botId>`          a bot's own scene, when the panel is shown with no session (only a `bot` prop)
+//      `scene.s.<safe>-<hash>`      a session's scene
+//      `scene.b.<safe>-<hash>`      a bot's scene
+//    (the store refuses `/` and takes at most 128 characters, so an id is made safe and hashed: shared/key.ts). The
+//    scope is the bot when the panel's props carry a bot, else the session: the rule the host's tools use too.
 //    A missing key is an empty scene (`emptyDoc()`). The store is 1 MB for the whole plugin, so a document is held to
 //    MAX_DOC_BYTES and the host prunes the oldest scenes when it is full. ONLY the host writes the store
 //    (`storage.synced.set` is host-only); the panel reads through the `ui` table and hears changes as messages.
@@ -21,12 +23,14 @@
 //    operation, whoever made it (the person's panel, a bot's tool), so an open panel redraws. `snapshot` and `export`
 //    are REQUESTS only an open panel can answer (it holds the GPU view); the host waits a few seconds for the answer
 //    and tells its caller plainly when no panel is open.
+import { storeKeyOf } from "./key";
 import type { Op } from "./ops";
 import type { SceneDoc } from "./doc";
 
-export const STORAGE_PREFIX = "scene/";
+export const STORAGE_PREFIX = "scene.";
 export type Scope = { session: string } | { bot: string };
-export const sceneKey = (scope: Scope): string => `${STORAGE_PREFIX}${"session" in scope ? scope.session : `bot-${scope.bot}`}`;
+/** The store key (shared/key.ts): `scene.<s|b>.<safe id>-<hash>`, valid for the store whatever the id holds. */
+export const sceneKey = (scope: Scope): string => storeKeyOf(scope);
 
 /** Event names of the host's `ui.send`. */
 export const EVENT_CHANGED = "scene-changed";

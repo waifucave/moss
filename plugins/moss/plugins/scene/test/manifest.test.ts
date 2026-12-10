@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
 import { MODEL_FORMATS, modelFormatOf, modelFormatOfMediaType } from "../shared/formats";
 import { sceneKey } from "../shared/contract";
+import { sha1Hex } from "../shared/key";
 import { ModelPreview, ScenePanel } from "../client";
 import * as host from "../host/index";
 
@@ -40,9 +41,16 @@ describe("moss.json", () => {
 });
 
 describe("the contract", () => {
-  test("the storage key is per session, or per bot with no session", () => {
-    expect(sceneKey({ session: "s_1" })).toBe("scene/s_1");
-    expect(sceneKey({ bot: "b1" })).toBe("scene/bot-b1");
+  test("the storage key is valid for the store whatever the id holds, and differs by kind and id", () => {
+    expect(sha1Hex("abc")).toBe("a9993e364706816aba3e25717850c26c9cd0d89d");
+    expect(sha1Hex("")).toBe("da39a3ee5e6b4b0d3255bfef95601890afd80709");
+    const long = `${"x".repeat(100)}/y`;
+    for (const k of [sceneKey({ session: "s_1" }), sceneKey({ bot: "b:1/2" }), sceneKey({ session: long })]) {
+      expect(k).toMatch(/^scene\.[sb]\.[A-Za-z0-9_-]{1,60}-[0-9a-f]{10}$/);
+      expect(k.length).toBeLessThanOrEqual(128);
+    }
+    expect(sceneKey({ session: "a" })).not.toBe(sceneKey({ bot: "a" }));
+    expect(sceneKey({ session: "a/b" })).not.toBe(sceneKey({ session: "a:b" }));
   });
 
   test("every model type has a model/* media type, found by its path and by its type", () => {
@@ -74,7 +82,7 @@ describe("the host stub", () => {
     expect(await host.ui.get({ session: "s1" })).toEqual({ doc: { v: 1, rev: 0, next: 1, nodes: [] } });
     const ok = await host.ui.apply({ session: "s1", op: { op: "add", kind: { type: "primitive", shape: "sphere" } } });
     expect(ok).toMatchObject({ ok: true, id: "n1" });
-    expect((store.get("scene/s1") as { rev: number }).rev).toBe(1);
+    expect((store.get(sceneKey({ session: "s1" })) as { rev: number }).rev).toBe(1);
     expect(sent.map((m) => m.event)).toEqual(["scene-changed"]);
     expect((await host.ui.get({ session: "s1" })).doc.nodes).toHaveLength(1);
     const no = await host.ui.apply({ session: "s1", op: { op: "remove", ref: "nope" } });

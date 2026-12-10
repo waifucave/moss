@@ -28,8 +28,8 @@ const MODES: readonly Mode[] = ["translate", "rotate", "scale"];
 /** While a handle is dragged, its node's new transform goes to the host at most this often (the plugin's calls are 20 a second). */
 const DRAG_SEND_MS = 100;
 
-export const scopeOf = (p: ScenePanelProps | undefined): Scope | undefined =>
-  p?.session !== undefined && p.session !== "" ? { session: p.session } : p?.bot !== undefined && p.bot !== "" ? { bot: p.bot } : undefined;
+export const scopeOf = (p: { session?: string; bot?: string } | undefined): Scope | undefined =>
+  p?.bot !== undefined && p.bot !== "" ? { bot: p.bot } : p?.session !== undefined && p.session !== "" ? { session: p.session } : undefined;
 export const sameScope = (a: Scope, b: Scope): boolean => ("session" in a ? "session" in b && a.session === b.session : "bot" in b && a.bot === b.bot);
 const baseName = (name: string): string => name.replace(/\.[^.]+$/, "") || name;
 

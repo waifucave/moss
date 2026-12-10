@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { type ApplyResult } from "../shared/contract";
 import type { SceneDoc } from "../shared/doc";
 import { SceneGraph } from "./graph";
+import { scopeOf } from "./ScenePanel";
 import { loadModel } from "./model-load";
 import { S } from "./strings";
 import { SceneView, webglAvailable } from "./view";
@@ -67,7 +68,7 @@ export function ModelPreview({ props }: { props: ModelPreviewProps }) {
     };
   }, [api, path, gpu]);
 
-  const scope = mount.session !== undefined && mount.session !== "" ? { session: mount.session } : mount.bot !== undefined && mount.bot !== "" ? { bot: mount.bot } : undefined;
+  const scope = scopeOf(mount);
 
   async function openIn3d(): Promise<void> {
     if (scope === undefined) return setNote(S.noScope);
