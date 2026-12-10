@@ -235,5 +235,26 @@ say "cost.lsLa5000.unwatched.delay20ms" "$(inmount 'cd '"$M"'
   t=$(date +%s%N); n=$(ls -la big5000 | wc -l); echo lsLaCold=$(( ($(date +%s%N)-t)/1000000 ))ms\($n lines\)
   t=$(date +%s%N); ls -la big5000 >/dev/null; echo lsLaAgain=$(( ($(date +%s%N)-t)/1000000 ))ms' 900)"
 say "cost.lsLa5000.unwatched.delay20ms.calls" "$(stop_holder; calls)"
+# Print only: each cold case alone in a session of its own, its time and the fake holder's calls for it alone (the
+# sessions above sum several cases; these tell which one a change moved).
+for d in 20 150; do
+  for mode in watched unwatched; do
+    if [ $mode = watched ]; then wa="--watched"; else wa=""; fi
+    far_index
+    holder --watch subtrees $wa --delay-ms "$d"
+    say "case.gitCold.${mode}.delay${d}ms" "$(inmount 'cd '"$M"'
+      t=$(date +%s%N); git -C repo status --porcelain >/dev/null 2>&1; echo gitCold=$(( ($(date +%s%N)-t)/1000000 ))ms' 900) $(stop_holder; calls)"
+    holder --watch subtrees $wa --delay-ms "$d"
+    say "case.grepCold.${mode}.delay${d}ms" "$(inmount 'cd '"$M"'
+      t=$(date +%s%N); grep -r -l needle small >/dev/null; echo grepCold=$(( ($(date +%s%N)-t)/1000000 ))ms' 900) $(stop_holder; calls)"
+  done
+done
+for v in plain minimal; do
+  far_index
+  holder --watch subtrees --watched --read-only --delay-ms 20
+  if [ $v = minimal ]; then ga="-c core.checkStat=minimal -c core.trustctime=false"; else ga=""; fi
+  say "case.readOnly.$v.git1.delay20ms" "$(inmount 'cd '"$M"'/repo
+    t=$(date +%s%N); git '"$ga"' status --porcelain >/dev/null 2>&1; echo git1=$(( ($(date +%s%N)-t)/1000000 ))ms' 900) $(stop_holder; calls)"
+done
 say restrictionAtEnd "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)"
 exit 0

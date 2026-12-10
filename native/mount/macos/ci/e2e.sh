@@ -252,5 +252,29 @@ for d in 20; do
   unset MOSS_MOUNT_STATS
   say "cost.lsLa5000.watch-none.delay${d}ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1) $(grep -o 'misses=[0-9]* appleDouble=[0-9]*' "$W/helper.err" | tail -1)"
 done
+# Print only: each cold case alone in a session of its own, its time and the fake holder's calls for it alone (the
+# sessions above sum several cases; these tell which one a change moved).
+calls_of() { grep -o 'calls {.*}' "$W/holder.log" | tail -1; }
+for d in 20 150; do
+  for w in mount none; do
+    far_index
+    up --delay-ms "$d" --watch "$w"
+    r=$(cd "$M" && t=$(ms); git -C repo status --porcelain >/dev/null 2>&1; echo "gitCold=$(( $(ms) - t ))ms")
+    down
+    say "case.gitCold.watch-$w.delay${d}ms" "$UP $r $(calls_of)"
+    up --delay-ms "$d" --watch "$w"
+    r=$(cd "$M" && t=$(ms); grep -r -l needle small >/dev/null; echo "grepCold=$(( $(ms) - t ))ms")
+    down
+    say "case.grepCold.watch-$w.delay${d}ms" "$UP $r $(calls_of)"
+  done
+done
+for v in plain minimal; do
+  far_index
+  up --delay-ms 20 --watch mount --read-only
+  if [ $v = minimal ]; then ga="-c core.checkStat=minimal -c core.trustctime=false"; else ga=""; fi
+  r=$(cd "$M/repo" && t=$(ms); git $ga status --porcelain >/dev/null 2>&1; echo "git1=$(( $(ms) - t ))ms")
+  down
+  say "case.readOnly.$v.git1.delay20ms" "$UP $r $(calls_of)"
+done
 say leftAtEnd "$(ours) mounts"
 exit 0
