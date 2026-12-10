@@ -55,6 +55,7 @@ if (isRoot || isLayer) {
     setProps: (child, props) => ipcRenderer.send("moss:props", { child, props }),
     callback: (id, args) => ipcRenderer.send("moss:callback", { id, args }),
     reportSize: (height) => ipcRenderer.send("moss:size", { height }),
+    holdAwake: (held) => ipcRenderer.send("moss:hold", { held }),
     release: (mounts) => ipcRenderer.send("moss:release", { mounts: [...mounts] }),
     reload: (child) => ipcRenderer.invoke("moss:reload", { child }),
     sleep: (child) => ipcRenderer.send("moss:sleep", { child }),

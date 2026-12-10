@@ -828,6 +828,47 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     expect(() => s.rt.sleep(child, item.mount)).toThrow();
   });
 
+  test("a frame that holds unsaved work isn't put to sleep, its parents are told, and it holds only itself", () => {
+    const { s, shell, item, child } = withFixtureFrame();
+    const to = (f: { processId: number; routingId: number }) => `${f.processId}:${f.routingId}`;
+    const told = () => s.sent.filter((x) => x.m.type === "child-hold");
+    s.sent.length = 0;
+    s.rt.holdAwake(child, true);
+    // The page that placed it hears it, and so does the one above (a frame that sleeps takes its children with it).
+    expect(told()).toEqual([
+      { to: to(shell.shellFrame), m: { type: "child-hold", child: item.mount, held: true } },
+      { to: to(s.rootFrame), m: { type: "child-hold", child: shell.info.mount, held: true } },
+    ]);
+    expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(false);
+    // The same again is nothing; the shell holding itself holds none of its children, and gives the root nothing new.
+    s.sent.length = 0;
+    s.rt.holdAwake(child, true);
+    s.rt.holdAwake(shell.shellFrame, true);
+    expect(told()).toEqual([]);
+    // Letting go: the parent is told, the shell stays held for itself, and the frame sleeps again.
+    s.rt.holdAwake(child, false);
+    expect(told()).toEqual([{ to: to(shell.shellFrame), m: { type: "child-hold", child: item.mount, held: false } }]);
+    expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(true);
+    // A document that isn't bound to a mount holds nothing.
+    expect(() => s.rt.holdAwake(frame("moss-plugin://fixture-composer/?mount=none", shell.shellFrame), true)).toThrow();
+  });
+
+  test("a new document holds nothing: a reload lets the hold go, and a frame removed from its parent takes its hold with it", () => {
+    const { s, shell, item, child } = withFixtureFrame();
+    const told = () => s.sent.filter((x) => x.m.type === "child-hold").map((x) => (x.m as { child: string; held: boolean }));
+    s.rt.holdAwake(child, true);
+    s.sent.length = 0;
+    expect(s.rt.reload(shell.shellFrame, item.mount)).toBeDefined();
+    expect(told()).toEqual([{ type: "child-hold", child: item.mount, held: false }, { type: "child-hold", child: shell.info.mount, held: false }]);
+    expect(s.rt.sleep(shell.shellFrame, item.mount)).toBe(true);
+    // Removed from the page that placed it (released): the shell is no longer held for it.
+    const again = withFixtureFrame();
+    again.s.rt.holdAwake(again.child, true);
+    again.s.sent.length = 0;
+    again.s.rt.release(again.shell.shellFrame, [again.item.mount]);
+    expect(again.s.sent.filter((x) => x.m.type === "child-hold").map((x) => (x.m as { child: string; held: boolean }))).toContainEqual({ type: "child-hold", child: again.shell.info.mount, held: false });
+  });
+
   test("the surfaces to open: app.surface entries with a window; their roots show only their own entry", () => {
     const surface = readUiPlugins([folderView(join(FIXTURES, "fixture-surface"))] as never);
     const s = setup(surface);

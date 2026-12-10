@@ -159,6 +159,20 @@ whole thing; plugin-host, "Tools that drive a page", says what the tools may do.
   half sends before your `on` is set waits for it (up to 8 MiB). One channel is two of the plugin's 24 open streams: a
   plugin may have twelve at once. Test it with `channelPair()` and `fakeStreams()` from `@waifucave/moss-plugin-sdk/ui/testing`.
 
+## A part holding unsaved work
+
+A frame away from the screen for 60 seconds sleeps: its document is dropped and built again when it comes back, so what
+the page kept only in memory is gone. A part that holds unsaved work says so for as long as it does, and its frame is not
+put to sleep (a scrolled-away part, a hidden tab, a minimized window):
+
+```tsx
+import { useHoldAwake } from "@waifucave/moss-plugin-sdk/ui";
+useHoldAwake(dirty); // true while the document has unsaved changes; false (or unmounted) lets the usual timer apply
+```
+
+It holds only the frame it is called in, and only while it is true: closing the part still removes it, and a frame whose
+layer stopped is still shown as stopped. Save the document (or tell your host half) when the user leaves it, not only on sleep.
+
 ## Points: what other plugins add to yours, and calling their handlers
 
 A plugin that takes plugins of its own (a video editor's effects, a board's widgets) declares a point, and other plugins
