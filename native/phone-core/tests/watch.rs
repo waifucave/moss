@@ -67,6 +67,8 @@ struct Computer {
     conn: Arc<Mutex<Option<Connection>>>,
     /// While set, the computer answers `browser.stream` without opening the stream (the phone's call waits for it).
     silent: Arc<std::sync::atomic::AtomicBool>,
+    /// The `browser.input` streams the phone opened: each one's meta stream id, and the lines it wrote.
+    inputs: Arc<Mutex<Vec<(String, Vec<String>)>>>,
 }
 
 fn meta(stream: &str, tab: &str) -> Cbor {
@@ -106,19 +108,20 @@ impl Computer {
             opened: tokio::sync::Mutex::new(rx),
             conn: Arc::default(),
             silent: Arc::default(),
+            inputs: Arc::default(),
             _ep: ep.clone(),
         };
-        let (id, calls, slot, silent) = (c.id.clone(), c.calls.clone(), c.conn.clone(), c.silent.clone());
+        let (id, calls, slot, silent, inputs) = (c.id.clone(), c.calls.clone(), c.conn.clone(), c.silent.clone(), c.inputs.clone());
         tokio::spawn(async move {
             let next = Arc::new(Mutex::new(0u32));
             while let Some(inc) = ep.accept().await {
                 let Ok(conn) = inc.accept().unwrap().await else { continue };
                 *slot.lock().unwrap() = Some(conn.clone());
-                let (id, calls, tx, next, silent) = (id.clone(), calls.clone(), tx.clone(), next.clone(), silent.clone());
+                let (id, calls, tx, next, silent, inputs) = (id.clone(), calls.clone(), tx.clone(), next.clone(), silent.clone(), inputs.clone());
                 tokio::spawn(async move {
                     let lanes: Arc<tokio::sync::Mutex<Vec<SendStream>>> = Arc::default();
                     while let Ok((send, recv)) = conn.accept_bi().await {
-                        tokio::spawn(serve_stream(conn.clone(), send, recv, id.clone(), calls.clone(), lanes.clone(), tx.clone(), next.clone(), silent.clone()));
+                        tokio::spawn(serve_stream(conn.clone(), send, recv, id.clone(), calls.clone(), lanes.clone(), tx.clone(), next.clone(), silent.clone(), inputs.clone()));
                     }
                 });
             }
@@ -172,6 +175,7 @@ async fn serve_stream(
     opened: mpsc::UnboundedSender<Opened>,
     next: Arc<Mutex<u32>>,
     silent: Arc<std::sync::atomic::AtomicBool>,
+    inputs: Arc<Mutex<Vec<(String, Vec<String>)>>>,
 ) {
     let Ok(Some(first)) = read_frame(&mut recv, 1 << 24).await else { return };
     let head = decode_with(&first, LOOSE).unwrap();
@@ -189,6 +193,20 @@ async fn serve_stream(
                     lanes.lock().await.push(lane);
                 }
             }
+        }
+        Some("S") if head.as_array().and_then(|a| a.get(1)).and_then(Cbor::as_str) == Some("browser.input") => {
+            // The phone's input stream: its meta's stream id, then one line per frame.
+            assert_eq!(head.as_array().and_then(|a| a.get(2)).and_then(Cbor::as_str), Some("control"));
+            let stream = head.as_array().and_then(|a| a.get(3)).and_then(|m| m.get("stream")).and_then(Cbor::as_str).unwrap_or("").to_string();
+            let at = {
+                let mut g = inputs.lock().unwrap();
+                g.push((stream, vec![]));
+                g.len() - 1
+            };
+            while let Ok(Some(f)) = read_frame(&mut recv, 1 << 20).await {
+                inputs.lock().unwrap()[at].1.push(String::from_utf8(f).unwrap());
+            }
+            drop(send);
         }
         Some("S") => {
             while let Ok(Some(f)) = read_frame(&mut recv, 1 << 24).await {
@@ -467,4 +485,62 @@ async fn a_cancelled_watch_call_frees_the_tab_and_tells_the_computer_to_stop() {
     write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
     assert!(matches!(next(&w).await, Some(TabFrame::Config { .. })));
     w.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn taking_over_sends_input_on_a_stream_the_phone_opens_and_giving_back_ends_it() {
+    if !on_github() {
+        return;
+    }
+    use moss_phone_core::{KeyAction, MouseAction, MouseButton, TabInput};
+    let c = Computer::start().await;
+    let (_core, conn) = connect(&c).await;
+    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let _o = c.next_opened().await;
+    // Not taken yet: input is refused.
+    let click = |a| TabInput::Mouse { action: a, x: 10.5, y: 20.0, button: Some(MouseButton::Left), clicks: Some(1), modifiers: vec![] };
+    assert!(matches!(w.send_input(click(MouseAction::Down)), Err(CoreError::Refused { .. })));
+    assert!(!w.is_held());
+
+    w.take().await.unwrap();
+    assert!(w.is_held());
+    let taken = &c.calls_of("browser.take")[0];
+    assert_eq!((taken["tab"].clone(), taken["stream"].clone()), (json!("tab1"), json!("bs_1")));
+    w.send_input(click(MouseAction::Down)).unwrap();
+    w.send_input(click(MouseAction::Up)).unwrap();
+    w.send_input(TabInput::Key { action: KeyAction::Down, key: "Enter".into(), code: Some("Enter".into()), modifiers: vec![] }).unwrap();
+    w.send_input(TabInput::Ime { text: "hi".into() }).unwrap();
+    // A second take is a no-op.
+    w.take().await.unwrap();
+    assert_eq!(c.calls_of("browser.take").len(), 1);
+
+    // Giving back writes what was queued first, then tells the computer.
+    w.give_back().await.unwrap();
+    assert!(!w.is_held());
+    c.wait_call("browser.giveBack", |p| p["tab"] == json!("tab1")).await;
+    let mut lines = vec![];
+    for _ in 0..100 {
+        lines = c.inputs.lock().unwrap().first().map(|(_, l)| l.clone()).unwrap_or_default();
+        if lines.len() == 4 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(c.inputs.lock().unwrap()[0].0, "bs_1", "the input stream's meta names the watch");
+    assert_eq!(lines.len(), 4, "every queued event was written before the give-back");
+    let parsed: Vec<Value> = lines.iter().map(|l| { assert!(l.ends_with('\n') && l.len() <= 4096); serde_json::from_str(l).unwrap() }).collect();
+    assert_eq!((parsed[0]["kind"].clone(), parsed[0]["type"].clone(), parsed[0]["x"].clone(), parsed[0]["clicks"].clone()), (json!("mouse"), json!("down"), json!(10.5), json!(1)));
+    assert_eq!(parsed[1]["type"], json!("up"));
+    assert_eq!((parsed[2]["kind"].clone(), parsed[2]["key"].clone()), (json!("key"), json!("Enter")));
+    assert_eq!((parsed[3]["kind"].clone(), parsed[3]["text"].clone()), (json!("ime"), json!("hi")));
+    assert!(matches!(w.send_input(click(MouseAction::Down)), Err(CoreError::Refused { .. })), "given back: refused again");
+    // A second give-back is a no-op, and the tab can be taken again on a new input stream.
+    w.give_back().await.unwrap();
+    assert_eq!(c.calls_of("browser.giveBack").len(), 1);
+    w.take().await.unwrap();
+    w.send_input(click(MouseAction::Down)).unwrap();
+    // The watch ending lets the input go with it.
+    w.stop();
+    assert!(!w.is_held());
+    assert!(w.send_input(click(MouseAction::Up)).is_err());
 }

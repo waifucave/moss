@@ -33,7 +33,9 @@ use serde_json::{json, Value};
 use tokio::sync::{oneshot, watch, Mutex, Notify};
 
 pub use crate::cards::CardView;
+mod tab_input;
 mod tab_watch;
+pub use tab_input::{KeyAction, MouseAction, MouseButton, TabInput};
 pub use tab_watch::{TabCodec, TabEnd, TabFrame, TabWatch};
 use crate::cards::{CardState, Checked};
 use crate::names::computers_words;

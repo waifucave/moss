@@ -38,7 +38,7 @@ pub use computers::{PairedComputer, PhoneApp};
 pub use error::{CoreError, StorageError};
 pub use identity::{AnswerKeyHolder, PhoneIdentity, PhoneOs, SecretStorage};
 pub use cards::CardView;
-pub use link::{AnswerOutcome, ConnEvent, ConnectOptions, Connection, LinkState, StagedFile, TabCodec, TabEnd, TabFrame, TabWatch};
+pub use link::{AnswerOutcome, ConnEvent, ConnectOptions, Connection, LinkState, StagedFile, TabCodec, TabEnd, TabFrame, TabWatch, KeyAction, MouseAction, MouseButton, TabInput};
 pub use net::RelayChoice;
 pub use pairing::Pairing;
 
