@@ -677,7 +677,7 @@ describe("sync.config through a real startDaemon (T3 review I1)", () => {
     const c = await TestClient.connect(daemon.socketPath);
     await c.hello(daemon.tokens.harness, "phone");
 
-    const codexOauthTags = loadCatalog().models.filter((m) => m.providerId === "codex-oauth").map((m) => m.key);
+    const codexOauthTags = loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true).map((m) => m.key); // a Codex mode only once the account's list is read
 
     const before = await c.request(METHODS.syncConfig, {});
     expect(before.error).toBeUndefined();
@@ -727,7 +727,7 @@ describe("sync.config through a real startDaemon (T3 review I1)", () => {
     expect(res.error).toBeUndefined();
     expect(res.result.defaultEffort).toBe("");
     expect(res.result.defaultModel).toBe("codex-oauth/gpt-5.6-sol");
-    const codexOauthCount = loadCatalog().models.filter((m) => m.providerId === "codex-oauth").length;
+    const codexOauthCount = loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true).length;
     expect(res.result.models.length).toBe(codexOauthCount); // the catalogue is unaffected
     c.close();
   }, 20_000);
@@ -811,7 +811,7 @@ describe("sync.config `provider` through a real startDaemon (whole-branch review
     // THE ASSERTION C1 IS ABOUT: without `liveProvider` wired in daemon.ts this is "none", a value
     // that is legal, meaningful, and wrong — exactly the shape of the `liveEffort` gap above.
     expect(res.result.provider).toBe("codex-oauth");
-    const codexOauthTags = loadCatalog().models.filter((m) => m.providerId === "codex-oauth").map((m) => m.key);
+    const codexOauthTags = loadCatalog().models.filter((m) => m.providerId === "codex-oauth" && m.variant?.value.accountListed !== true).map((m) => m.key); // a Codex mode only once the account's list is read
     expect(res.result.models.map((m: any) => m.id)).toEqual(codexOauthTags);
     expect(res.result.defaultModel).toBe("codex-oauth/gpt-5.6-terra");
     c.close();
