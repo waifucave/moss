@@ -1,32 +1,40 @@
-// The 3D plugin's host half (moss/scene), a STUB that holds the contract (shared/contract.ts): it keeps each scope's
-// scene document in the synced store, applies operations through the pure `applyOp`, announces every change to the open
-// panels, and serves the `ui` table the panel calls. The bot's MCP tools, live-sync details, pruning and the
-// snapshot/export requests are lane 3D-2's, who owns host/**.
+// The 3D plugin's host half (moss/scene). It keeps each scope's scene document in the synced store, applies operations
+// through the pure `applyOp` (the person's, from the panel, and a bot's, from the `scene` MCP server's tools), announces
+// every applied change to the open panels so they redraw, and puts the requests only an open panel can answer (a
+// snapshot, an export) to it. See shared/contract.ts for the panel's side.
 //
 // Exports (the SDK's `HostModule`):
-//   start(api) / stop(reason)   the host half's lifecycle
-//   ui.get, ui.apply            the panel's reads and edits
-//   ui.snapshotDone, ui.exportDone   the panel's answers to requests (`ask`)
+//   start(api) / stop(reason)        the host half's lifecycle
+//   mcp.scene                        serves the `scene` server's tools (tools.ts) on one in-process transport
+//   ui.get, ui.apply                 the panel's reads and edits
+//   ui.snapshotDone, ui.exportDone   the panel's answers to requests
+//   ui.exportData                    a piece of a big file for an export (uploads.ts)
+//   ui.modelInfo                     what the panel found in a model file it loaded
+//   ask                              one request to the open panels and the first answer (a seam the tests use)
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
-import { emptyDoc, validateDoc, type SceneDoc } from "../shared/doc";
-import { applyOp } from "../shared/ops";
-import { EVENT_CHANGED, sceneKey, type ApplyArgs, type ApplyResult, type ChangedMessage, type ExportDone, type GetArgs, type GetResult, type Scope, type SnapshotDone } from "../shared/contract";
+import type { ApplyArgs, ApplyResult, ExportDone, GetArgs, GetResult, Scope } from "../shared/contract";
+import { serveMcp, type McpServerTransport } from "./mcp";
+import { askFirst } from "./requests";
+import { Scenes } from "./scenes";
+import { runSceneTool, SCENE_TOOLS, type ToolDeps } from "./tools";
+import type { UploadAnswer } from "./uploads";
+import type { SceneApi, SnapshotPiece, ToolCaller } from "./types";
 
-type Api = Pick<HostPluginApi, "storage" | "ui">;
-let api: Api | undefined;
-/** Requests waiting for a panel's answer, by id. */
-const waiting = new Map<string, (answer: unknown) => void>();
-let n = 0;
+let scenes: Scenes | undefined;
 
-export async function start(a: Api): Promise<void> {
-  api = a;
+export async function start(a: HostPluginApi): Promise<void> {
+  scenes = new Scenes(a as unknown as SceneApi);
 }
 
 export async function stop(): Promise<void> {
-  for (const done of waiting.values()) done(undefined);
-  waiting.clear();
-  api = undefined;
+  scenes?.stop();
+  scenes = undefined;
 }
+
+const running = (): Scenes => {
+  if (scenes === undefined) throw new Error("the 3D plugin is not running");
+  return scenes;
+};
 
 const scopeOf = (args: unknown): Scope => {
   const a = (args ?? {}) as { session?: unknown; bot?: unknown };
@@ -35,53 +43,64 @@ const scopeOf = (args: unknown): Scope => {
   throw new Error("name a session or a bot");
 };
 
-export async function readScene(a: Api, scope: Scope): Promise<SceneDoc> {
-  const stored = await a.storage.synced.get(sceneKey(scope));
-  if (stored === undefined) return emptyDoc();
-  const valid = validateDoc(stored);
-  return "doc" in valid ? valid.doc : emptyDoc();
-}
+/** The scene a tool call is about: a bot's call is its bot's scene (the panel shown with only a bot), any other session's call is that session's. */
+export const scopeOfCaller = (c: ToolCaller): Scope => (c.bot !== undefined ? { bot: c.bot } : { session: c.sessionId });
 
-/** Applies one operation to a scope's scene: saved, then announced; a refusal changes and announces nothing. */
-export async function applyToScene(a: Api, scope: Scope, op: unknown): Promise<ApplyResult> {
-  const now = await readScene(a, scope);
-  const result = applyOp(now, op);
-  if ("error" in result) return { ok: false, error: result.error };
+/** The scope of the tool call being served, from the core's own record of it (`browser.toolCaller`: the bundled tree's
+ *  host halves hold it), never from anything in the call's arguments. */
+async function callerScope(a: HostPluginApi): Promise<Scope> {
+  const browser = "browser" in a ? (a as unknown as { browser?: { toolCaller?: () => Promise<ToolCaller> } }).browser : undefined;
+  if (browser === undefined || typeof browser.toolCaller !== "function") throw new Error("The 3D tools can't tell whose call this is (this plugin has no way to read the caller here), so nothing was changed.");
+  let c: ToolCaller;
   try {
-    await a.storage.synced.set(sceneKey(scope), result.doc);
+    c = await browser.toolCaller();
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "the scene could not be saved" };
+    throw new Error(`The 3D tools can't tell which session this call is for (${(e instanceof Error ? e.message : String(e)).slice(0, 160)}), so nothing was changed.`);
   }
-  const message: ChangedMessage = { scope, doc: result.doc };
-  await a.ui.send(EVENT_CHANGED, message);
-  return { ok: true, doc: result.doc, ...(result.id === undefined ? {} : { id: result.id }), ...(result.note === undefined ? {} : { note: result.note }) };
+  return scopeOfCaller(c);
 }
 
-/** Hands one request to the open panels and waits for the first answer; undefined when none answers in `ms`. */
-export async function ask(a: Api, event: string, request: Record<string, unknown>, ms = 5_000): Promise<unknown> {
-  const id = `s${++n}-${Date.now().toString(36)}`;
-  const answered = new Promise<unknown>((resolve) => {
-    const timer = setTimeout(() => { waiting.delete(id); resolve(undefined); }, ms);
-    waiting.set(id, (answer) => { clearTimeout(timer); waiting.delete(id); resolve(answer); });
-  });
-  await a.ui.send(event, { id, ...request });
-  return answered;
+function depsFor(a: HostPluginApi, s: Scenes): ToolDeps {
+  return {
+    scopeOfCall: () => callerScope(a),
+    read: (scope) => s.read(scope),
+    apply: (scope, op) => s.apply(scope, op),
+    modelInfo: (scope, path) => s.modelInfo(scope, path),
+    stat: async (path) => {
+      const files = "files" in a ? (a as unknown as { files?: { stat(p: string): Promise<{ type: string } | null> } }).files : undefined;
+      if (files === undefined) throw new Error("this plugin has no file access here");
+      return files.stat(path);
+    },
+    snapshot: (scope, o) => s.snapshot(scope, o),
+    export: (scope, format, path) => s.export(scope, format, path),
+  };
 }
 
-const answer = (args: unknown): void => {
-  const id = (args as { id?: unknown } | undefined)?.id;
-  if (typeof id === "string") waiting.get(id)?.(args);
+export const mcp = {
+  scene: async (transport: McpServerTransport, a: HostPluginApi): Promise<void> => {
+    const s = scenes ?? (scenes = new Scenes(a as unknown as SceneApi));
+    // `a` is the api handed with this transport: its calls made inside a `tools/call` act as that call's session.
+    await serveMcp(transport, { name: "scene", version: "1.0.0", tools: SCENE_TOOLS, call: (name, args) => runSceneTool(name, args, depsFor(a, s)) });
+  },
 };
+
+/** Hands one request to the open panels and resolves with the first answer; undefined when none answers in `ms`. */
+export async function ask(a: Pick<SceneApi, "ui">, event: string, request: Record<string, unknown>, ms = 5_000): Promise<unknown> {
+  return askFirst(running().requests, a, event, request, ms);
+}
 
 export const ui = {
   get: async (args: unknown): Promise<GetResult> => {
-    if (api === undefined) throw new Error("the 3D plugin is not running");
-    return { doc: await readScene(api, scopeOf(args as GetArgs)) };
+    const s = running();
+    return { doc: await s.read(scopeOf(args as GetArgs)) };
   },
   apply: async (args: unknown): Promise<ApplyResult> => {
-    if (api === undefined) throw new Error("the 3D plugin is not running");
-    return applyToScene(api, scopeOf(args as ApplyArgs), (args as { op?: unknown }).op);
+    const s = running();
+    return s.apply(scopeOf(args as ApplyArgs), (args as { op?: unknown }).op);
   },
-  snapshotDone: (args: unknown): void => answer(args as SnapshotDone),
-  exportDone: (args: unknown): void => answer(args as ExportDone),
+  snapshotDone: (args: unknown): void => void scenes?.requests.deliver(args as SnapshotPiece),
+  exportDone: (args: unknown): void => void scenes?.requests.deliver(args as ExportDone),
+  /** A piece of a big file the panel sends for an export; the last writes it. */
+  exportData: async (args: unknown): Promise<UploadAnswer> => running().exportData(args),
+  modelInfo: (args: unknown): void => void scenes?.noteModel(args),
 };
