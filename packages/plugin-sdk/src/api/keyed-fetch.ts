@@ -29,6 +29,14 @@ export function clampKeyedIdleTimeoutMs(requested: unknown): number {
   return Math.min(MAX_KEYED_IDLE_TIMEOUT_MS, Math.max(MIN_KEYED_IDLE_TIMEOUT_MS, Math.round(requested)));
 }
 
+/** The most a `download: true` fetch of a public website (`network:public`, host half) may read: 2 GiB. */
+export const PUBLIC_DOWNLOAD_MAX_BYTES = 2 * 1024 ** 3;
+/** The longest a `download: true` fetch may run, body included: nine minutes, under a plugin tool call's ten. */
+export const PUBLIC_DOWNLOAD_TOTAL_MS = 9 * 60_000;
+/** The largest file a host half's tool may hand back by path (an MCP `resource_link` to a file in its own temp folder):
+ *  2 GiB. */
+export const TOOL_FILE_MAX_BYTES = 2 * 1024 ** 3;
+
 /** The headers a key may go in. */
 export const KEY_HEADERS = ["authorization", "x-api-key", "api-key", "x-goog-api-key"] as const;
 export type KeyHeader = (typeof KEY_HEADERS)[number];
