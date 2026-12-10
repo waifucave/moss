@@ -1,0 +1,1 @@
+STUB: this file is the text of `visualAnswersPrompt()` (plugins/moss/plugins/conversation/client/openui/catalog.ts), committed; `tests/visual-answers.test.ts` fails until it is exactly that text and prints the text when it differs.
