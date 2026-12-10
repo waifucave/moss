@@ -78,8 +78,8 @@ Each setting is a key, with:
 | `commands` | Commands people run, each with a `name`, a `description`, a `handler` and, if you like, a `key` to press. |
 | `triggers` | New ways for a [routine](/docs/routines/) to start: a `type`, a `title`, the `fields` it asks for and a `handler`. |
 | `turns` | Turns of its own another plugin may take. |
-| `computerProviders` | A provider of cloud computers, with its sign-ins and a `handler`. |
-| `computer` | One cloud computer: its `provider`, `name`, `size`, `region` and, if you like, `image`. |
+| `computerProviders` | A provider of cloud computers, with its sign-ins and a `handler`. Cloud computers are not in this release yet. |
+| `computer` | One cloud computer: its `provider`, `name`, `size`, `region` and, if you like, `image`. Not in this release yet. |
 | `relays`, `notifiers`, `companions` | Services, each with an `id` and a `handler`. |
 | `themes` | Themes, each an `id` and a theme `file` ([Themes and window parts](/docs/window-parts/)). |
 | `locales` | Translations, each a language (`lang`) and a `file`. |

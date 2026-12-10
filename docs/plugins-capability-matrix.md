@@ -1,5 +1,7 @@
 # What a plugin can contribute, and what works
 
+> **Stale: not kept up to date since 2026-11-11.** It was written around Alpha, a bot plugin format bots no longer use, and some rows are out of date (it says an `http` MCP server isn't served; it is). Read the manifest schema (`packages/plugin-sdk/src/manifest/schema.ts`) and the site's docs (`services/site/content/docs/manifest.md`) for what works now.
+
 Every kind of thing a MOSS plugin can bring, whether it works end to end today, and what Alpha (`plugins/alpha`, the
 reference plugin) does with it. Alpha uses every kind that fits a bot for a real reason; the kinds she leaves out are
 named with why.
