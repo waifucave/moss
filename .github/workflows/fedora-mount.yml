@@ -52,7 +52,7 @@ jobs:
         run: |
           set -e
           bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
-          bun install --frozen-lockfile
+          bash scripts/ci/bun-install-retry.sh --frozen-lockfile
           bun scripts/build-packages.ts --arch x64 --formats rpm
           ls -la apps/desktop/out/dist/*.rpm
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

@@ -50,7 +50,8 @@ jobs:
           bun-version-file: .bun-version
       # The mount contract and the fake holder are lane-int's own (packages/protocol/src/mount.ts, packages/core/src/mount).
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build moss-mount for macOS (go.mod and go.sum as committed; every linked module listed in CRATES.md)
@@ -104,7 +105,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
+      - run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # What ci.yml gives the release tests on Linux: xmllint and bsdtar (the name scan).
@@ -138,7 +139,8 @@ jobs:
           bun-version-file: .bun-version
       # The mount contract and the fake holder are lane-int's own (packages/protocol/src/mount.ts, packages/core/src/mount).
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Build moss-mount

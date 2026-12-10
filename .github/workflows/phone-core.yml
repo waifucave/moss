@@ -60,7 +60,8 @@ jobs:
       - name: Build moss-link
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: The phone core's tests
@@ -115,7 +116,8 @@ jobs:
       - name: Build moss-link
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Start the engine
@@ -187,7 +189,8 @@ jobs:
       - name: Build moss-link
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: Start the engine
