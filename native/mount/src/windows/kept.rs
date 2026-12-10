@@ -417,6 +417,38 @@ mod tests {
     }
 
     #[test]
+    fn an_answer_asked_before_a_note_is_not_kept() {
+        // The engine sends its notes at once and answers requests when they are done: a `mount.invalidate` may arrive
+        // while a request asked before it is still on its way. Each keep is checked, under its lock, against the drops
+        // that came after its ask.
+        let k = Kept::new(1000);
+        let a = file(31, 2, 7);
+        // A getattr whose answer comes after the note.
+        let got = k.getattr("S-A", "f", || -> Result<Option<J>, Status> {
+            k.forget();
+            Ok(Some(a.clone()))
+        });
+        assert_eq!(got.unwrap(), Some(a.clone()), "the answer is still the answer to the request");
+        assert!(k.attr("S-A", "f").is_none(), "but it isn't kept");
+        // A listing page and its inline data, a `mount.open`'s bytes: asked under the old generation, none kept.
+        let asked = k.gen();
+        let at = Instant::now();
+        k.forget();
+        k.seed(asked, at, "S-A", "", &[("f".to_string(), a.clone(), Some(b"hi".to_vec()))]);
+        assert!(k.attr("S-A", "f").is_none());
+        assert!(k.first_for("S-A", "f", &a).is_none());
+        k.put_attr(asked, at, "S-A", "f", &a);
+        k.put_data(asked, at, "S-A", "f", &a, b"hi".to_vec());
+        assert!(k.attr("S-A", "f").is_none());
+        assert!(k.first_for("S-A", "f", &a).is_none());
+        assert!(k.first_of_open(asked, at, &a, b"hi".to_vec(), true).is_none());
+        // Asked after the note: kept as ever.
+        k.seed(k.gen(), Instant::now(), "S-A", "", &[("f".to_string(), a.clone(), Some(b"hi".to_vec()))]);
+        assert!(k.attr("S-A", "f").is_some());
+        assert!(k.first_for("S-A", "f", &a).is_some());
+    }
+
+    #[test]
     fn only_whole_small_files_are_kept_and_bytes_are_bounded() {
         let k = Kept::with_first_max(1000, 8);
         let g = k.gen();

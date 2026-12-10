@@ -670,10 +670,11 @@ fn look_ahead(path: &str, sid: &str) -> Option<Result<J, NTSTATUS>> {
     Some(Ok(attr))
 }
 
-/// What this thread's lookup left for an open of `path` by `sid` (nothing once anything kept was dropped since).
-fn take_ahead(path: &str, sid: &str) -> Option<Ahead> {
+/// What this thread's lookup left for an open of `path` by `sid`: nothing once anything kept was dropped after it was
+/// asked for (`gen`, the open's own snapshot).
+fn take_ahead(path: &str, sid: &str, gen: u64) -> Option<Ahead> {
     let a = AHEAD.with(|a| a.borrow_mut().take())?;
-    (a.sid == sid && a.path == path && a.gen == kept().gen()).then_some(a)
+    (a.sid == sid && a.path == path && a.gen == gen).then_some(a)
 }
 
 fn put_sd(sd: PVOID, psize: *mut usize) -> NTSTATUS {
@@ -742,13 +743,21 @@ fn room(sid: &str) -> Result<(), NTSTATUS> {
 /// Handles made since the mount began (for the invalidation's log line).
 static OPENS_SEEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
-fn new_ctx(path: String, dir: bool, sid: String, size0: u64, first: Option<First>, pfc: *mut PVOID) {
+/// `gen`: what is kept as of when the open began (kept.rs). First bytes given to an open that a drop came after are let
+/// go once the handle is in the set the drops walk: a drop's generation is bumped before it walks the handles, so either
+/// the check below sees it or the walk sees the handle.
+fn new_ctx(path: String, dir: bool, sid: String, size0: u64, first: Option<First>, gen: u64, pfc: *mut PVOID) {
     OPENS_SEEN.fetch_add(1, Ordering::Relaxed);
     *st().opens.lock().unwrap().entry(sid.clone()).or_insert(0) += 1;
     remember(&path);
     let b = Box::new(Ctx { path: Mutex::new(path), dir, sid, listing: Mutex::new(None), ra: ReadAhead::new(readahead::global_budget()), io: Arc::new(Io::new()), first: Arc::new(Mutex::new(first)), size0 });
     let p = Box::into_raw(b);
     st().handles.lock().unwrap().insert(p as usize);
+    if kept().gen() != gen {
+        if let Ok(mut f) = unsafe { &*p }.first.lock() {
+            *f = None;
+        }
+    }
     unsafe { *pfc = p as PVOID };
     // No data cached in the kernel for this handle (the Create response's DisableCache bit, offset 124: Version, Size,
     // Kind, Hint, IoStatus, then UserContext, UserContext2, GrantedAccess, the descriptor's buffer, FileInfo, FileName):
@@ -781,7 +790,7 @@ unsafe extern "C" fn create(_fs: *mut FileSystem, name: PWSTR, options: u32, _gr
     let r = tri!(r);
     let attr = r.get("attr").cloned().unwrap_or(J::Null);
     fill(&attr, fi);
-    new_ctx(path, dir, sid, 0, None, pfc);
+    new_ctx(path, dir, sid, 0, None, kept().gen(), pfc);
     STATUS_SUCCESS
 }
 
@@ -789,7 +798,8 @@ unsafe extern "C" fn open(_fs: *mut FileSystem, name: PWSTR, _options: u32, gran
     let path = tri!(rel(name));
     let sid = opener();
     // What this Create's security lookup brought (taken in any case: it is for this open or none).
-    let ahead = take_ahead(&path, &sid);
+    let gen = kept().gen();
+    let ahead = take_ahead(&path, &sid, gen);
     if !live(&sid) {
         eprintln!("moss-mount: refused opener {sid}");
         return refusal(&sid);
@@ -806,7 +816,7 @@ unsafe extern "C" fn open(_fs: *mut FileSystem, name: PWSTR, _options: u32, gran
     let size0 = a.get("size").and_then(|v| v.num()).unwrap_or(0.0) as u64;
     // The first bytes only for a file opened to read its data: the look-ahead's, else a listing's of the same stamp.
     let first = if dir || granted & (FILE_READ_DATA | GENERIC_READ | GENERIC_ALL) == 0 { None } else { first.or_else(|| kept().first_for(&sid, &path, &a)) };
-    new_ctx(path, dir, sid, size0, first, pfc);
+    new_ctx(path, dir, sid, size0, first, gen, pfc);
     STATUS_SUCCESS
 }
 
