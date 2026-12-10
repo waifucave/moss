@@ -79,7 +79,7 @@ async function relay(d: ToolDeps, frame: Frame, msg: ToPanel): Promise<{ msg: un
     return await frame.channel.request(msg, undefined, { timeoutMs: d.timeoutMs ?? RELAY_TIMEOUT_MS });
   } catch (e) {
     const m = message(e);
-    if (/timeout|in \d+ ms/i.test(m)) refuse(`the editor didn't answer in ${Math.round((d.timeoutMs ?? RELAY_TIMEOUT_MS) / 1000)} s (answers come while the panel shows). A command that timed out may still apply later: inspect before trying it again.`);
+    if ((e as { code?: unknown }).code === "timeout") refuse(`the editor didn't answer in ${Math.round((d.timeoutMs ?? RELAY_TIMEOUT_MS) / 1000)} s (answers come while the panel shows). A command that timed out may still apply later: inspect before trying it again.`);
     return refuse(m);
   }
 }
