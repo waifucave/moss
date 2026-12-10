@@ -43,12 +43,14 @@ class ScriptedRuntime {
   #running = false;
   #queueDone = false;
   #ended = false;
+  #crashed: Error | undefined;
 
   readonly query = ((args: { prompt: AsyncIterable<string>; options: { abortController?: AbortController } }) => {
     this.opened += 1;
     this.#running = false;
     this.#queueDone = false;
     this.#ended = false;
+    this.#crashed = undefined;
     this.#frames = [];
     args.options.abortController?.signal.addEventListener("abort", () => this.#end(), { once: true });
     void (async () => {
@@ -70,6 +72,7 @@ class ScriptedRuntime {
         for (;;) {
           const f = self.#frames.shift();
           if (f !== undefined) return { done: false, value: f };
+          if (self.#crashed !== undefined) throw self.#crashed;
           if (self.#ended) return { done: true, value: undefined };
           await new Promise<void>((r) => { self.#wake = r; });
         }
@@ -131,6 +134,14 @@ class ScriptedRuntime {
     this.#emit({ type: "system", subtype: "task_started", task_id: id, description, is_backgrounded: true });
   }
 
+  /** The runtime dies: what it had waiting dies with it. */
+  crash(): void {
+    this.#crashed = new Error("the runtime crashed");
+    this.waiting.splice(0);
+    this.#running = false;
+    this.#end();
+  }
+
   /** The running turn ends; a push still waiting starts the next. */
   finish(text = "done"): void {
     this.#running = false;
@@ -140,16 +151,28 @@ class ScriptedRuntime {
 }
 
 /** The host's side of one turn, as the durable host keeps it: folds that come before the driver subscribes are held for
- *  it, and given to every subscriber after. */
+ *  it, and given to every subscriber after (none subscribed then: given to nobody). An acking driver says how many of
+ *  the turn's inputs (its own first, then each fold as given) the model took; the rest the host puts back in line. */
 interface Control extends TurnControl {
   fold(input: TurnInput): void;
+  abort(): void;
+  /** How many inputs the driver said were taken. */
+  readonly taken: number;
+  /** What the host puts back in line at the turn's end: every input past `taken`, in order. */
+  untaken(): TurnInput[];
 }
-function control(): Control {
+function control(first?: TurnInput): Control {
   const ac = new AbortController();
   const listeners = new Set<(i: TurnInput) => void>();
   let held: TurnInput[] | undefined = [];
+  const given: TurnInput[] = first === undefined ? [] : [first];
+  let taken = 0;
   return {
     origin: "user", signal: ac.signal,
+    get taken() { return taken; },
+    inputsTaken(n: number) { taken = Math.max(taken, n); },
+    untaken: () => given.slice(taken),
+    abort: () => ac.abort(),
     onFold(fn) {
       listeners.add(fn);
       const h = held;
@@ -159,17 +182,18 @@ function control(): Control {
     },
     record() {},
     fold(i) {
+      given.push(i);
       if (held !== undefined) held.push(i);
       else for (const l of listeners) l(i);
     },
   };
 }
 
-function bot(home: string, rt: ScriptedRuntime, hooks?: TurnHooks): BotSessionDriver {
+function bot(home: string, rt: ScriptedRuntime, hooks?: TurnHooks, sessionId = "b_luna"): BotSessionDriver {
   const b: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
   const ctx: BotSessionContext & { bot: EffectiveBot } = {
-    bot: b, botId: "luna", sessionId: "b_luna", kind: "bot", computer: "Alpha", paths: botPaths(home, "luna"),
-    caller: { kind: "session", sessionId: "b_luna", sessionKind: "bot", bot: "luna" },
+    bot: b, botId: "luna", sessionId, kind: "bot", computer: "Alpha", paths: botPaths(home, "luna"),
+    caller: { kind: "session", sessionId, sessionKind: "bot", bot: "luna" },
     current: () => b, memoryBlock: () => "<memory>\nnothing yet\n</memory>",
     mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
   };
@@ -253,4 +277,123 @@ test("the bot is told, once, at its next turn after MOSS stopped, of the backgro
   expect(state.cut).toBeUndefined();
   await again.stop();
   expect(existsSync(statePath(home))).toBe(true);
+});
+
+const times = (seen: readonly string[], text: string) => seen.filter((s) => s.includes(text)).length;
+
+/** The host's next turn for what it put back in line: the first such input starts it, the rest fold in as it starts. */
+async function nextTurn(d: BotSessionDriver, rt: ScriptedRuntime, inputs: TurnInput[]): Promise<Control> {
+  const [first, ...rest] = inputs;
+  const ctl = control(first);
+  for (const i of rest) ctl.fold(i);
+  const before = rt.seen.length;
+  const p = d.turn(first!, ctl);
+  await until("the next turn starts", () => rt.seen.length > before);
+  await until("its folds are pushed", () => rt.waiting.length === rest.length);
+  rt.fold();
+  rt.finish();
+  await p;
+  return ctl;
+}
+
+test("a message that arrives as the bot's turn is ending reaches the model once, in the next turn", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  // The turn's end is slow (a plugin's turn.end hook): the runtime's turn is over, the host turn not yet.
+  let ending: (() => void) | undefined;
+  const ended = new Promise<void>((r) => { ending = r; });
+  const hooks: TurnHooks = { ...NO_HOOKS, turnEnd: async () => { ending?.(); await new Promise((r) => setTimeout(r, 150)); } };
+  const d = bot(home, rt, hooks);
+  const first = user("hello");
+  const ctl = control(first);
+  const turn = d.turn(first, ctl);
+  await until("the turn starts", () => rt.seen.length === 1);
+  rt.finish();
+  await ended;
+  ctl.fold(fromBot("late note from sol"));
+  await turn;
+  // Not given to a runtime turn that had ended, and not told taken: the host has it back.
+  expect(rt.waiting).toEqual([]);
+  expect(times(rt.seen, "late note from sol")).toBe(0);
+  expect(ctl.taken).toBe(1);
+  expect(ctl.untaken().map((i) => (i as { text: string }).text)).toEqual(["late note from sol"]);
+  await nextTurn(d, rt, ctl.untaken());
+  expect(times(rt.seen, "late note from sol")).toBe(1);
+  console.log(`[turn-end] the late message reached the model ${times(rt.seen, "late note from sol")} time(s), in turn 2`);
+  await d.stop();
+});
+
+test("a fold not yet taken when the engine stops reaches the model after the restart, once; one already taken is not given again", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  const d = bot(home, rt);
+  const first = user("hello");
+  const ctl = control(first);
+  const turn = d.turn(first, ctl);
+  await until("the turn starts", () => rt.seen.length === 1);
+  ctl.fold(fromBot("taken note"));
+  await until("it is pushed", () => rt.waiting.length === 1);
+  rt.fold();
+  ctl.fold(fromBot("waiting note"));
+  await until("the second is pushed", () => rt.waiting.length === 1);
+  // The engine stops: the host ends the turn (its signal), the driver stops with its runtime.
+  ctl.abort();
+  await d.stop();
+  await turn;
+  expect(ctl.taken).toBe(2);
+  // Cleared before the close: the closed runtime never ran it.
+  expect(times(rt.seen, "waiting note")).toBe(0);
+  expect(ctl.untaken().map((i) => (i as { text: string }).text)).toEqual(["waiting note"]);
+  // The next engine: the host's line gives it to a new driver of the same session.
+  const again = bot(home, rt);
+  await nextTurn(again, rt, ctl.untaken());
+  expect(times(rt.seen, "waiting note")).toBe(1);
+  expect(times(rt.seen, "taken note")).toBe(1);
+  console.log(`[engine-stop] after the restart: waiting note seen ${times(rt.seen, "waiting note")} time(s), taken note ${times(rt.seen, "taken note")} time(s)`);
+  await again.stop();
+});
+
+test("a fold not yet taken when the runtime crashes is the host's again, and reaches the model once", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  const d = bot(home, rt);
+  const first = user("hello");
+  const ctl = control(first);
+  const turn = d.turn(first, ctl);
+  await until("the turn starts", () => rt.seen.length === 1);
+  ctl.fold(fromBot("note before the crash"));
+  await until("it is pushed", () => rt.waiting.length === 1);
+  rt.crash();
+  const end = await turn;
+  expect(end.reason).toBe("failed");
+  expect(ctl.taken).toBe(1);
+  expect(ctl.untaken().map((i) => (i as { text: string }).text)).toEqual(["note before the crash"]);
+  await nextTurn(d, rt, ctl.untaken());
+  expect(times(rt.seen, "note before the crash")).toBe(1);
+  console.log(`[runtime-crash] the note reached the model ${times(rt.seen, "note before the crash")} time(s), after the crash`);
+  await d.stop();
+});
+
+test("the person's interrupt: a fold not yet taken is cleared from the runtime and given back to the host, never carried by the driver", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  const d = bot(home, rt);
+  const first = user("hello");
+  const ctl = control(first);
+  const turn = d.turn(first, ctl);
+  await until("the turn starts", () => rt.seen.length === 1);
+  ctl.fold(fromBot("note from sol"));
+  await until("it is pushed", () => rt.waiting.length === 1);
+  ctl.abort();
+  expect((await turn).reason).toBe("interrupted");
+  expect(rt.waiting).toEqual([]);
+  expect(ctl.untaken().map((i) => (i as { text: string }).text)).toEqual(["note from sol"]);
+  // The driver's next turn carries nothing of it: the host's line decides where it goes.
+  const next = control(user("stop that"));
+  const p = d.turn(user("stop that"), next);
+  await until("the next turn starts", () => rt.seen.length === 2);
+  rt.finish();
+  await p;
+  expect(times(rt.seen, "note from sol")).toBe(0);
+  await d.stop();
 });
