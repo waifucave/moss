@@ -32,7 +32,7 @@ import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed
 import { coverAdvice, coverName, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
-import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
+import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { Pair, type PairState } from "./pair/pair";
 import { quitQuestion, type QuitChoice } from "./pair/quit";
@@ -1056,7 +1056,9 @@ async function ready(): Promise<void> {
   // It runs beside the first dial (below): an engine that already answers is connected at once, and the pair's login commands wait for it.
   if (program === "code" && bundledEngine !== undefined && app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string") {
     // One run of the engine for all of it (`engine prepare`: placement, login item, start); the older steps only if it gave no answer.
-    adopted = startClock.time("engine prepare", () => prepareHomeEngine({ binary: bundledEngine, home, profile: identity.profile, bundlePath: ownBundle })).then(async (prep) => {
+    adopted = startClock.time("engine prepare", () => prepareHomeEngine({ binary: bundledEngine, home, profile: identity.profile, bundlePath: ownBundle, signal: prepareStop.signal })).then(async (prep) => {
+      // Quitting: the placement finished in the engine's own run; nothing more is asked of the OS for an app that leaves.
+      if (prepareStop.signal.aborted) return;
       const placed = prep !== undefined
         ? (prep.placed === undefined ? undefined : { ...prep.placed, reregistered: prep.reregistered, status: prep.status })
         : await adoptHomeEngine(identity.profile, {
@@ -1065,9 +1067,10 @@ async function ready(): Promise<void> {
           log,
         });
       // Kept for the first OS start only while not yet connected (a dial that connected meanwhile needs neither).
-      if (pair?.client === undefined) {
+      if (pair === undefined || !engineAnswered(pair.state.kind)) {
         adoptedStatus.put(prep !== undefined ? prep.status : placed?.status);
         adoptedStart.put(prep?.start);
+        adoptedNoUnit.put(identity.profile === "dev" && preparedNoLoginUnit(prep));
       }
       if (placed === undefined) log("release: the engine wasn't put under the home; this app starts its own copy");
       else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
@@ -1589,6 +1592,11 @@ let adopted: Promise<void> = Promise.resolve();
 const adoptedStatus = new TakeOnce<AutostartStatus>();
 /** The start `engine prepare` already asked the OS for (nothing answered), and how it went: the first OS start answers with it. */
 const adoptedStart = new TakeOnce<LoginResult>();
+/** Stopped once the app really quits (`will-quit`: a quit the person called off doesn't count): an `engine prepare` still running is told to start nothing (its SIGTERM). */
+const prepareStop = new AbortController();
+app.on?.("will-quit", () => prepareStop.abort());
+/** The dev profile's `engine prepare` found no login unit: the pair's first `autostart enable` is skipped (it registers none there). */
+const adoptedNoUnit = new TakeOnce<boolean>();
 
 function makePair(): Pair {
   const bundled = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
@@ -1603,7 +1611,7 @@ function makePair(): Pair {
     // the test itself): no launcher.
     // lane HS: the host never starts the engine (the engine starts it; an app opening starts the engine, §3.1).
     // The home's copy once the placement beside the first dial is done (`afterAdopt`), else this app's own.
-    ...(bundled !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundled, home, profile: identity.profile }), () => adoptedStatus.take(), () => adoptedStart.take())) } : {}),
+    ...(bundled !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundled, home, profile: identity.profile }), () => adoptedStatus.take(), () => adoptedStart.take(), () => adoptedNoUnit.take() === true)) } : {}),
     // The token goes only to this user's own daemon, which proves it holds it (lane C's protocol.prove): on Windows a
     // pipe's name is in a namespace every user shares.
     prove: { pid: process.pid },
@@ -1616,9 +1624,6 @@ function makePair(): Pair {
       await bringWatch.start(ownRelease, ownBundle);
     },
     onConnected: (client, hello) => {
-      // What the placement read at launch is for the first start only: once connected, a later start asks the OS afresh.
-      adoptedStatus.clear();
-      adoptedStart.clear();
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
       // This desktop's answer key, registered on every connection (lane H's `device.answerKey.set`), and tried again on a
@@ -2185,6 +2190,9 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
 }
 
 function stateChanged(s: PairState): void {
+  // What the placement read at launch is for the first start only: once an engine answered (connected, ahead or behind: an update's
+  // engine swap comes through the last two), a later start asks the OS afresh.
+  if (engineAnswered(s.kind)) { adoptedStatus.clear(); adoptedStart.clear(); adoptedNoUnit.clear(); }
   // Through a release switch the engine goes away and the new one comes up: watched (release.ts `BringWatch.connection`).
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.

@@ -11,7 +11,7 @@ const root = mkdtempSync(join(tmpdir(), "moss-prepare-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 let n = 0;
 
-function world(o: { answering?: boolean; startAnswers?: boolean; unsafe?: boolean; profile?: "dist" | "dev" } = {}) {
+function world(o: { answering?: boolean; startAnswers?: boolean; unsafe?: boolean; profile?: "dist" | "dev"; homeRelease?: string; os?: "darwin" | "linux"; leaving?: boolean } = {}) {
   const dir = join(root, `w${n++}`);
   const bin = join(dir, ".moss", "bin", "daemon", "moss-core");
   mkdirSync(join(bin, ".."), { recursive: true });
@@ -25,9 +25,9 @@ function world(o: { answering?: boolean; startAnswers?: boolean; unsafe?: boolea
   };
   let answering = o.answering === true;
   const lines: string[] = [];
-  const specOf = (b: string | undefined): LoginSpec => ({ os: "darwin", bin: b ?? "/app/moss-core", home: join(dir, ".moss"), logsDir: join(dir, ".moss", "logs"), profile: o.profile ?? "dist", homedir: dir });
+  const specOf = (b: string | undefined): LoginSpec => ({ os: o.os ?? "darwin", bin: b ?? "/app/moss-core", home: join(dir, ".moss"), logsDir: join(dir, ".moss", "logs"), profile: o.profile ?? "dist", homedir: dir });
   const run = (argv: string[] = ["--app", "/App.app", "--start"]) => enginePrepare(argv, {
-    install: async (_a, out) => { calls.push("install"); out(JSON.stringify({ installed: false, binary: bin, release: "1.0.0", ...(o.unsafe ? { unsafe: true } : {}) })); return 0; },
+    install: async (_a, out) => { calls.push("install"); out(JSON.stringify({ installed: false, binary: bin, release: o.homeRelease ?? "1.0.0", ...(o.unsafe ? { unsafe: true } : {}) })); return 0; },
     spec: async (homeCopy) => specOf(homeCopy),
     os,
     startThroughOs: async () => { calls.push("start"); if (o.startAnswers !== false) answering = true; return "started"; },
@@ -36,6 +36,9 @@ function world(o: { answering?: boolean; startAnswers?: boolean; unsafe?: boolea
     now: (() => { let t = 0; return () => (t += 1_000); })(),
     out: (l) => lines.push(l),
     err: () => {},
+    own: { release: "1.0.0" },
+    enableFrom: async (b) => { calls.push(`enable from ${b === bin ? "the home's copy" : b}`); state = "on"; return true; },
+    gone: () => o.leaving === true,
   });
   return { run, calls, lines, specOf, bin, last: () => JSON.parse(lines.at(-1)!) as Record<string, unknown> };
 }
@@ -77,5 +80,34 @@ describe("engine prepare", () => {
     await unsafe.run(["--app", "/App.app"]);
     expect(unsafe.calls).toEqual(["install"]);
     expect(unsafe.last()).toMatchObject({ unsafe: true, registered: false });
+  });
+
+  test("a home copy newer than this binary writes its own definition (autostart enable run from it), never this binary's older one", async () => {
+    const w = world({ homeRelease: "1.1.0" });
+    expect(await w.run()).toBe(0);
+    expect(w.calls).toEqual(["install", "enable from the home's copy", "start"]);
+    const on = world({ homeRelease: "1.1.0", answering: true });
+    const { loginEnable } = await import("@waifucave/moss-core");
+    await loginEnable(on.specOf(on.bin), { register: async () => true, unregister: async () => {}, query: async () => "on" });
+    await on.run();
+    expect(on.calls).toEqual(["install", "enable from the home's copy"]);
+    expect(on.last()).toMatchObject({ reregistered: true, start: "running" });
+  });
+
+  test("an item the person turned off stays off, on macOS and on Linux: no re-registration, no registration at the start", async () => {
+    const { loginDisable } = await import("@waifucave/moss-core");
+    for (const os of ["darwin", "linux"] as const) {
+      const w = world({ os });
+      await loginDisable(w.specOf(w.bin), { register: async () => true, unregister: async () => {}, query: async () => "off" });
+      await w.run();
+      expect([os, w.calls.filter((c) => c.startsWith("register") || c.startsWith("enable"))]).toEqual([os, []]);
+    }
+  });
+
+  test("an app that is leaving (it sent SIGTERM) has its placement finished and nothing started", async () => {
+    const w = world({ leaving: true });
+    expect(await w.run()).toBe(0);
+    expect(w.calls).toEqual(["install"]);
+    expect(w.last().start).toBe("left");
   });
 });

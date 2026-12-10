@@ -9,7 +9,7 @@ import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
-import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
+import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
@@ -157,6 +157,9 @@ let adopted: Promise<void> = Promise.resolve();
 const adoptedStatus = new TakeOnce<AutostartStatus>();
 /** The start `engine prepare` already asked the OS for (nothing answered), and how it went: the first OS start answers with it. */
 const adoptedStart = new TakeOnce<LoginResult>();
+/** Stopped once the app really quits (`will-quit`: a quit the person called off doesn't count): an `engine prepare` still running is told to start nothing (its SIGTERM). */
+const prepareStop = new AbortController();
+app.on?.("will-quit", () => prepareStop.abort());
 let updater: Updater | undefined;
 /** When MOSS's downloaded update installs: at the engine's first idle moment, the engine (and the host) stopped first
  *  (release.ts `mossInstallGateDeps`); never at the person's Quit. */
@@ -304,9 +307,6 @@ connection.handle("app.show", async (params) => {
 
 async function connected(client: DaemonClient, hello: MossHelloResult): Promise<void> {
   startClock.at("connected");
-  // What the placement read at launch is for the first start only: once connected, a later start asks the OS afresh.
-  adoptedStatus.clear();
-  adoptedStart.clear();
   // On the engine's release: whatever a release switch waited for is done.
   bringWatch.done();
   device = hello.device;
@@ -323,6 +323,9 @@ async function connected(client: DaemonClient, hello: MossHelloResult): Promise<
 function stateChanged(s: ConnectionState): void {
   log(`connection: ${s.kind}`);
   startClock.at(`connection ${s.kind}`);
+  // What the placement read at launch is for the first start only: once an engine answered (connected, ahead or behind: an update's
+  // engine swap comes through the last two), a later start asks the OS afresh.
+  if (engineAnswered(s.kind)) { adoptedStatus.clear(); adoptedStart.clear(); }
   if (s.kind !== "connected") presence.disconnected();
   // Through a release switch the engine goes away and the new one comes up (BringWatch watches it).
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
@@ -1232,7 +1235,9 @@ if (!app.requestSingleInstanceLock()) {
     // It runs beside the first dial: an engine that already answers is connected at once, and an OS start waits for it (`startEngine`).
     if (bundledEngine !== undefined && app.isPackaged && !(typeof __MOSS_TEST_BUILD__ === "string")) {
       // One run of the engine for all of it (`engine prepare`: placement, login item, start); the older steps only if it gave no answer.
-      adopted = startClock.time("engine prepare", () => prepareHomeEngine({ binary: bundledEngine, home, profile, bundlePath: ownBundle() })).then(async (prep) => {
+      adopted = startClock.time("engine prepare", () => prepareHomeEngine({ binary: bundledEngine, home, profile, bundlePath: ownBundle(), signal: prepareStop.signal })).then(async (prep) => {
+      // Quitting: the placement finished in the engine's own run; nothing more is asked of the OS for an app that leaves.
+      if (prepareStop.signal.aborted) return;
         const placed = prep !== undefined
           ? (prep.placed === undefined ? undefined : { ...prep.placed, reregistered: prep.reregistered, status: prep.status })
           : await adoptHomeEngine(profile, {
@@ -1241,7 +1246,7 @@ if (!app.requestSingleInstanceLock()) {
             log,
           });
         // Kept for the first OS start only while not yet connected (a dial that connected meanwhile needs neither).
-        if (connection.state.kind !== "connected") {
+        if (!engineAnswered(connection.state.kind)) {
           adoptedStatus.put(prep !== undefined ? prep.status : placed?.status);
           adoptedStart.put(prep?.start);
         }

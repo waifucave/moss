@@ -394,6 +394,10 @@ describe("the login item points at the home's engine", () => {
     expect((await adoptHomeEngine("dist", { install: placed(h), launcherFor: () => changed, log: () => {} }))?.reregistered).toBe(true);
     expect(changed.enables).toBe(1);
     expect(parseAutostartStatus('{"registered":true,"running":false,"unchanged":true}')).toEqual({ registered: true, running: false, unchanged: true });
+    // Turned off by the person: left off, whatever the file says.
+    const off = { enables: 0, async status() { return { registered: true, unchanged: false, loginStart: false }; }, async enable() { off.enables++; return { ok: true, code: 0, out: "" }; }, async start() { return { ok: true, code: 0, out: "" }; } };
+    expect((await adoptHomeEngine("dist", { install: placed(h), launcherFor: () => off, log: () => {} }))?.reregistered).toBe(false);
+    expect(off.enables).toBe(0);
   });
   test("a launcher that throws leaves the app on the home's copy and says so", async () => {
     const h = home();

@@ -189,6 +189,28 @@ describe("starting the daemon through the OS", () => {
     expect(calls.some((c) => c.startsWith("launchctl bootout"))).toBe(false);
   });
 
+  test("macOS: a bootstrap that fails once right after the bootout is failed; the next start, the job no longer loaded, bootstraps it", async () => {
+    const s = spec("darwin");
+    mkdirSync(join(loginUnitPath(s)!, ".."), { recursive: true });
+    writeFileSync(loginUnitPath(s)!, renderLaunchdPlist(s));
+    let loaded = true, bootstraps = 0;
+    const calls: string[] = [];
+    const run: Runner = async (argv) => {
+      const line = argv.join(" ");
+      calls.push(line);
+      if (/^launchctl print gui\/\d+\/com\.waifucave/.test(line)) return loaded ? { ok: true, out: "\tspawn type = background (5)\n\tstate = not running\n" } : { ok: false, out: "" };
+      if (line.startsWith("launchctl bootout")) { loaded = false; return { ok: true, out: "" }; }
+      if (line.startsWith("launchctl kickstart")) return { ok: loaded, out: "" };
+      if (line.startsWith("launchctl bootstrap")) { if (++bootstraps === 1) return { ok: false, out: "" }; loaded = true; return { ok: true, out: "" }; }
+      return { ok: true, out: "" };
+    };
+    expect(await startDaemonThroughOs(s, run)).toBe("failed");
+    calls.length = 0;
+    expect(await startDaemonThroughOs(s, run)).toBe("started");
+    expect(calls.some((c) => c.startsWith("launchctl bootout"))).toBe(false);
+    expect(calls.filter((c) => /^launchctl (kickstart|bootstrap)/.test(c)).map((c) => c.split(" ")[1])).toEqual(["kickstart", "bootstrap"]);
+  });
+
   test("Linux and Windows: start the unit or run the task; tell a missing one from a failure", async () => {
     expect(await startDaemonThroughOs(spec("linux"), recorder().run)).toBe("started");
     expect(await startDaemonThroughOs(spec("linux"), recorder([["systemctl --user start", false]]).run)).toBe("not-installed");

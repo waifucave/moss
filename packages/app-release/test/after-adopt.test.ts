@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { afterAdopt, parseEnginePrepare, TakeOnce, type AutostartStatus, type DaemonLauncher, type LoginResult } from "../src/engine-launch";
+import { afterAdopt, engineAnswered, parseEnginePrepare, prepareHomeEngine, preparedNoLoginUnit, TakeOnce, type AutostartStatus, type DaemonLauncher, type LoginResult } from "../src/engine-launch";
 
 function launcherOf(name: string, seen: string[]): DaemonLauncher {
   return {
@@ -74,6 +74,43 @@ describe("the app's starts after the first (a launcher made afresh for each, as 
     status.clear();
     await startOnce();
     expect(seen).toEqual(["home status", "home start", "home status", "home start"]);
+  });
+});
+
+describe("what the launch read is dropped once an engine answered", () => {
+  test("ahead and behind count, as connected does (an update's engine swap comes through them); waiting states don't", () => {
+    for (const k of ["connected", "ahead", "behind"]) expect([k, engineAnswered(k)]).toEqual([k, true]);
+    for (const k of ["connecting", "starting-engine", "starting-daemon", "reconnecting", "unavailable", "refused", "stopped"]) expect([k, engineAnswered(k)]).toEqual([k, false]);
+  });
+
+  test("after an ahead connection the saved answer is gone: the next start (the new engine's, after the swap) reaches the OS", async () => {
+    const seen: string[] = [];
+    const started = new TakeOnce<LoginResult>();
+    started.put({ ok: true, code: 0, out: "moss-core is already running" });
+    // What the app's state change does on `ahead`.
+    if (engineAnswered("ahead")) started.clear();
+    await afterAdopt(Promise.resolve(), () => launcherOf("home", seen), () => undefined, () => started.take()).start();
+    expect(seen).toEqual(["home start"]);
+  });
+});
+
+describe("the dev profile and a quit", () => {
+  test("after prepare found no login unit, the first enable is skipped; a later one runs", async () => {
+    const seen: string[] = [];
+    const skip = new TakeOnce<boolean>();
+    skip.put(preparedNoLoginUnit({ reregistered: false, start: { ok: false, code: 1, out: "moss-core has no login unit for this profile" } }));
+    const make = () => afterAdopt(Promise.resolve(), () => launcherOf("own", seen), () => undefined, () => undefined, () => skip.take() === true);
+    expect((await make().enable()).ok).toBe(false);
+    expect(seen).toEqual([]);
+    await make().enable();
+    expect(seen).toEqual(["own enable"]);
+    expect(preparedNoLoginUnit({ reregistered: false, start: { ok: false, code: 1, out: "the OS refused to start moss-core" } })).toBe(false);
+  });
+
+  test("an app already quitting runs no engine prepare at all", async () => {
+    const stop = new AbortController();
+    stop.abort();
+    expect(await prepareHomeEngine({ binary: "/nonexistent/moss-core", home: "/nonexistent", profile: "dist", bundlePath: "/App.app", signal: stop.signal })).toBeUndefined();
   });
 });
 
