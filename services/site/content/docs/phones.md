@@ -31,7 +31,7 @@ A paired phone is a remote control for your computer. From it you can:
 - make a bot, with a name and a model;
 - send a file to a bot or a session, up to 50 MiB a file and 10 files a message;
 - see activity, routines and usage;
-- change a computer's approval level, choose which computer is the main one, and rename or remove your devices;
+- lower a computer's approval level, so it asks more (a phone can't raise one: do that on the computer), choose which computer is the main one, and rename or remove your devices (choosing the main computer and removing a device each raise a card);
 - watch a bot's browser.
 
 It can't delete or edit a bot, pair a new device, install plugins or change MOSS's other settings.
@@ -40,7 +40,7 @@ It can't delete or edit a bot, pair a new device, install plugins or change MOSS
 
 ## Notifications
 
-When something needs you, the phone gets a push that says only how many things are waiting: *You have 3 updates*. It never carries what they are. The app then connects to your computer itself to fetch them, so the push service never sees your bots' words.
+**Not in this release yet:** the push service isn't running. When it is, this is how it works. When something needs you, the phone gets a push that says only how many things are waiting: *You have 3 updates*. It never carries what they are. The app then connects to your computer itself to fetch them, so the push service never sees your bots' words.
 
 ## If you lose a phone
 
