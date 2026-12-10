@@ -12,18 +12,24 @@ rts = [r for r in sj("list", "runtimes")["runtimes"] if r.get("isAvailable") and
 if not rts:
     sys.exit("no available iOS runtime")
 rts.sort(key=lambda r: [int(x) for x in r["version"].split(".")])
-rt = rts[-1]
-devs = sj("list", "devices", "available")["devices"].get(rt["identifier"], [])
-print("runtime " + rt["name"] + " (" + rt["version"] + "); devices there: " + ", ".join(d["name"] for d in devs), file=sys.stderr)
-hit = [d for d in devs if d["name"] == name]
-if hit:
-    udid = hit[0]["udid"]
-else:
+alld = sj("list", "devices", "available")["devices"]
+print("runtimes: " + "; ".join(r["name"] + " [" + r["identifier"].split(".")[-1] + "]: " + ", ".join(d["name"] for d in alld.get(r["identifier"], [])) for r in rts), file=sys.stderr)
+# Newest runtime that has a device of this name (the image can hold two runtimes of one iOS version).
+udid = None
+for rt in reversed(rts):
+    hit = [d for d in alld.get(rt["identifier"], []) if d["name"] == name]
+    if hit:
+        udid = hit[0]["udid"]; break
+if udid is None:
     types = [t for t in sj("list", "devicetypes")["devicetypes"] if t["name"] == name]
     if not types:
         sys.exit("no device or device type named " + name)
-    udid = subprocess.check_output(["xcrun", "simctl", "create", "moss-ci " + name, types[0]["identifier"], rt["identifier"]]).decode().strip()
-    print("created " + name + " in " + rt["name"], file=sys.stderr)
+    for rt in reversed(rts):
+        if any(t["identifier"] == types[0]["identifier"] for t in rt.get("supportedDeviceTypes", [])):
+            udid = subprocess.check_output(["xcrun", "simctl", "create", "moss-ci " + name, types[0]["identifier"], rt["identifier"]]).decode().strip()
+            print("created " + name + " in " + rt["name"], file=sys.stderr); break
+    if udid is None:
+        sys.exit("no runtime supports " + name)
 print("simulator: " + name + " in " + rt["name"] + " (" + udid + ")", file=sys.stderr)
 print(udid)
 PY
