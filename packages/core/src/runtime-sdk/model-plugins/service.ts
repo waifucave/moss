@@ -13,8 +13,8 @@
 //
 // A start never waits for a describe. Each rebuild publishes its catalog at once with what is known: a code adapter
 // whose plugin is the same tree as at its last answered describe is served on that answer (remembered in the engine's
-// own run folder, `described.json`, keyed on the plugin's installed tree; never in a folder a bot or a plugin can
-// write), and one that isn't yet stays out (a bundled provider on this build's own adapter, `mergeWithCompiled`). Every
+// own run folder, `described.json`, keyed on the plugin's installed tree; the run folder is denied to bots' reads and
+// writes, and a record there is served only on its tree's key and its catalog file's adapter id), and one that isn't yet stays out (a bundled provider on this build's own adapter, `mergeWithCompiled`). Every
 // code adapter is still asked, in the background; when the answers are in, the catalog is published again when they
 // moved it, a remembered answer the adapter no longer gives is forgotten, and a mismatch leaves it out as before.
 //
@@ -191,6 +191,8 @@ export function mergeWithCompiled(set: ModelPluginSet, served: ReadonlyMap<strin
  *  plugin's worker to start: after an install the whole bundled tree is new and starts cold at once, and that took longer
  *  (the owner's log: "ran past 10000 ms", at the first start after each of four installs). */
 export const DESCRIBE_LIMIT_MS = 60_000;
+/** How long a registry change waits for the ones that follow it before the rebuild they share. */
+export const REFRESH_FOLD_MS = 25;
 /** A left-out adapter is asked again after these waits (each build that still leaves one out arms the next). */
 export const DESCRIBE_RETRY_MS: readonly number[] = [15_000, 60_000, 180_000, 600_000];
 
@@ -210,6 +212,11 @@ export class ModelPlugins {
   /** The remembered describes (`DESCRIBED_FILE`), by plugin id; read once, at the first build. */
   #remembered: Map<string, RememberedDescription> | undefined;
   #off: Unsubscribe | undefined;
+  /** A registry change's rebuild, folded with the changes that come within `REFRESH_FOLD_MS`. */
+  #foldTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The remembered describes this process asked and got no answer from (a worker that is slow or can't start): not
+   *  served on what was remembered again until one answers, so a retry doesn't put back what the last answers left out. */
+  #unanswered = new Set<string>();
   #retryTimer: TimerHandle | ReturnType<typeof setTimeout> | undefined;
   #retries = 0;
 
@@ -240,7 +247,7 @@ export class ModelPlugins {
   /** Whether a rebuild is running (a plugin just installed, turned on or off, or a code adapter still being asked who it
    *  is): what the sessions are given may still move. */
   get rebuilding(): boolean {
-    return this.#gen !== this.#settledGen;
+    return this.#foldTimer !== undefined || this.#gen !== this.#settledGen;
   }
 
   /** The catalog the sessions resolve against; undefined (the SDK's own) while no model plugin is active. */
@@ -253,7 +260,15 @@ export class ModelPlugins {
     this.#off ??= this.#o.registry.watch((change) => {
       if (change.type === "entries" && change.point !== "models") return;
       this.#retries = 0;
-      void this.refresh().catch((err: unknown) => this.#o.log?.(`model plugins: rebuild failed (${err instanceof Error ? err.message : String(err)})`));
+      // A burst of changes (every plugin starting at boot) is one rebuild: a rebuild reads the whole registry and
+      // writes the catalog on this thread.
+      if (this.#foldTimer !== undefined) return;
+      this.#foldTimer = setTimeout(() => {
+        this.#foldTimer = undefined;
+        if (this.#off === undefined) return; // stopped
+        void this.refresh().catch((err: unknown) => this.#o.log?.(`model plugins: rebuild failed (${err instanceof Error ? err.message : String(err)})`));
+      }, REFRESH_FOLD_MS);
+      (this.#foldTimer as { unref?: () => void }).unref?.();
     });
     return this.refresh();
   }
@@ -262,6 +277,8 @@ export class ModelPlugins {
     this.#off?.();
     this.#off = undefined;
     this.#cancelRetry();
+    if (this.#foldTimer !== undefined) clearTimeout(this.#foldTimer);
+    this.#foldTimer = undefined;
   }
 
   #cancelRetry(): void {
@@ -367,7 +384,7 @@ export class ModelPlugins {
       let description: ModelAdapterDescription | undefined;
       if (key !== undefined) {
         const r = remembered.get(a.pluginId);
-        if (r !== undefined && r.key === key && validDescription(r.description, a.adapterId)) description = r.description;
+        if (r !== undefined && r.key === key && !this.#unanswered.has(key) && validDescription(r.description, a.adapterId)) description = r.description;
       } else {
         const now = this.#snapshot?.served.get(a.adapterId);
         if (now !== undefined && now.pluginId === a.pluginId && now.handler === a.handler) description = now.description;
@@ -407,14 +424,17 @@ export class ModelPlugins {
       const key = describedKey(this.#o.registry.get(r.a.pluginId), r.a);
       if (!("err" in r)) {
         served.set(r.a.adapterId, { adapterId: r.a.adapterId, pluginId: r.a.pluginId, provider: r.provider, handler: r.a.handler, description: r.description });
-        if (key !== undefined) remembered.set(r.a.pluginId, { key, description: r.description });
-        else remembered.delete(r.a.pluginId);
+        if (key !== undefined) {
+          remembered.set(r.a.pluginId, { key, description: r.description });
+          this.#unanswered.delete(key);
+        } else remembered.delete(r.a.pluginId);
       } else {
         // An adapter that answered as another one, or on another interface version, stays out until its plugin changes,
         // and what was remembered of it is forgotten; one that didn't answer in time or whose worker failed to start is
         // asked again (`#armRetry`), and a remembered answer of the same tree is kept for the next start.
         const permanent = r.err instanceof IdentityMismatch || (isContractError(r.err) && r.err.code === "failed" && /adapter (interface|did not describe)/.test(r.err.message));
         if (permanent || remembered.get(r.a.pluginId)?.key !== key) remembered.delete(r.a.pluginId);
+        else if (key !== undefined) this.#unanswered.add(key);
         refused.push({ pluginId: r.a.pluginId, provider: r.provider, code: "adapter-unavailable", message: `${r.err instanceof Error ? r.err.message : String(r.err)} (after ${r.took} ms)`, retryable: !permanent });
       }
     }
@@ -435,8 +455,8 @@ export class ModelPlugins {
     return { set: { ...set, catalog: merged }, catalogPath: path, catalogSha256: sha256, served, refused, override, describing };
   }
 
-  /** The remembered describes, read from the engine's run folder once (the run folder is the engine's own: denied to
-   *  bots' reads and writes, and outside every plugin's fence). An unreadable or oversized file is no memory. */
+  /** The remembered describes, read from the engine's run folder once (the engine's own state, denied to bots' reads and
+   *  writes). An unreadable or oversized file is no memory. */
   #rememberedNow(): Map<string, RememberedDescription> {
     if (this.#remembered !== undefined) return this.#remembered;
     const out = new Map<string, RememberedDescription>();

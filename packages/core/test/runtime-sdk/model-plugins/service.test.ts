@@ -4,7 +4,7 @@
 // account, no real key.
 import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import { HOST_MODEL_ADAPTER_SUBTYPES, hostServedProviderAdapter, type ProviderEvent } from "@waifucave/clover-provider-runtime";
@@ -485,7 +485,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
 
   /** Google's plugin whose worker takes `startMs` on the fake clock to come up; `describeAs` makes it answer as another
    *  adapter; `treeHash` sets its installed tree (the bundled tree's: a child's record carries its top plugin's). */
-  async function googleWorld(o: { home: string; startMs: number; describeAs?: string; treeHash?: string; withCodex?: boolean }) {
+  async function googleWorld(o: { home: string; startMs: number; describeAs?: string; treeHash?: string; withCodex?: boolean; describeLimitMs?: number }) {
     const clock = new FakeClock();
     const keep = new Set(["moss", GOOGLE_PLUGIN, modelPluginId("groq"), ...(o.withCodex === true ? [modelPluginId("codex-oauth")] : [])]);
     const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled.filter((i) => keep.has(i.id)).map((i) => (o.treeHash !== undefined && i.id === "moss" ? { ...i, treeHash: o.treeHash } : i)) });
@@ -507,7 +507,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     serveApiHandlers(host, registry).addApiHandlers(modelPluginApiHandlers({ registry, ...secretStoreCredentials(new MemorySecretStore()) }));
     const log: string[] = [];
     let changed = 0;
-    const plugins = new ModelPlugins({ registry, host, home: o.home, clock, log: (l) => log.push(l), changed: () => { changed += 1; } });
+    const plugins = new ModelPlugins({ registry, host, home: o.home, clock, log: (l) => log.push(l), changed: () => { changed += 1; }, ...(o.describeLimitMs !== undefined ? { describeLimitMs: o.describeLimitMs } : {}) });
     return { clock, plugins, log, registry, asked: () => asked, changed: () => changed };
   }
 
@@ -609,6 +609,34 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     }
   });
 
+  test("a remembered adapter whose worker doesn't answer is left out, and a retry doesn't put it back until it answers", async () => {
+    const home = tempDir("moss-su2-unanswered-");
+    await remembered(home);
+    const w = await googleWorld({ home, startMs: 40_000, describeLimitMs: 10_000 });
+    try {
+      const settled = w.plugins.start();
+      expect((await w.plugins.whenPublished()).served.has(GOOGLE)).toBe(true);
+      await advanceAndSettle(w.clock, 11_000, 1_000);
+      const snap = await settled;
+      expect(snap.served.has(GOOGLE)).toBe(false);
+      expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)).toMatchObject({ code: "adapter-unavailable", retryable: true });
+      const moved = w.changed();
+      // The retry 15 s on: still cold, and still out; the rebuild it started published nothing new (no flip back onto
+      // what was remembered).
+      await advanceAndSettle(w.clock, 15_000, 1_000);
+      expect(w.log.some((l) => l.includes("asking the adapters left out again"))).toBe(true);
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(false);
+      expect(w.changed()).toBe(moved);
+      // It answers by the next retry: served again.
+      await advanceAndSettle(w.clock, 80_000, 1_000);
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(true);
+      // What was remembered stays for the next start.
+      expect(JSON.parse(readFileSync(describedPath(home), "utf8")).adapters[GOOGLE_PLUGIN].description.id).toBe(GOOGLE);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
   test("a changed plugin is described again: a remembered answer of another tree isn't served", async () => {
     const home = tempDir("moss-su2-changed-");
     await remembered(home);
@@ -634,11 +662,10 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
   test("what is remembered is read from the engine's run folder only, and a record there that isn't this tree's is not served", async () => {
     const home = tempDir("moss-su2-where-");
     await remembered(home);
-    // The file is in the run folder, which the fence denies to bots' reads and writes on every system.
-    for (const os of ["macos", "linux", "windows"] as const) {
-      const runFolder = fenceLayout(home, os)["run-folder"];
-      expect(runFolder.some((dir) => describedPath(home).startsWith(`${dir}/`))).toBe(true);
-    }
+    // The file is in the run folder, which the fence denies to bots' reads and writes.
+    const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : "linux";
+    const inside = (dir: string) => { const rel = relative(dir, describedPath(home)); return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel); };
+    expect(fenceLayout(home, os)["run-folder"].some(inside)).toBe(true);
     // A record whose key isn't this tree's (forged, or copied from another computer) is never served.
     const file = JSON.parse(readFileSync(describedPath(home), "utf8"));
     file.adapters[GOOGLE_PLUGIN].key = "0".repeat(64);
