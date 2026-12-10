@@ -46,7 +46,7 @@ final class PhoneBrowserTests: XCTestCase {
 
     func testATouchHoldsTheTabAndTheBotsCommandsWait() async throws {
         let backend = FakePhoneBrowserBackend()
-        let tab = try await backend.openTab(url: "https://example.com/")
+        let tab = try await backend.openTab(id: nil, url: "https://example.com/")
         let m = PhoneBrowserModel(tab: tab, backend: backend)
         m.start()
         XCTAssertFalse(m.held)
@@ -67,7 +67,7 @@ final class PhoneBrowserTests: XCTestCase {
 
     func testLeavingTheSheetGivesTheTabBackAndAClosedTabIsSaid() async throws {
         let backend = FakePhoneBrowserBackend()
-        let tab = try await backend.openTab(url: "https://example.com/")
+        let tab = try await backend.openTab(id: nil, url: "https://example.com/")
         let m = PhoneBrowserModel(tab: tab, backend: backend)
         m.start()
         m.userTouched()
@@ -129,8 +129,8 @@ final class PhoneBrowserTests: XCTestCase {
 
     func testTheBackendRefusesAnAddressThatIsNotAWebPage() async throws {
         let backend = WebKitBrowserBackend()
-        do { _ = try await backend.openTab(url: "file:///etc/hosts"); XCTFail("a file is not a web page") } catch let e as PhoneBrowserError { XCTAssertEqual(e.code, "bad_url") }
-        let tab = try await backend.openTab(url: nil)
+        do { _ = try await backend.openTab(id: nil, url: "file:///etc/hosts"); XCTFail("a file is not a web page") } catch let e as PhoneBrowserError { XCTAssertEqual(e.code, "bad_url") }
+        let tab = try await backend.openTab(id: nil, url: nil)
         do { _ = try await backend.run(.navigate(url: "javascript:alert(1)"), in: tab.id); XCTFail("a script is not a web page") } catch let e as PhoneBrowserError { XCTAssertEqual(e.code, "bad_url") }
     }
 }

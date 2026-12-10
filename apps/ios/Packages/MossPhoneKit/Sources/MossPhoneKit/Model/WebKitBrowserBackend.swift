@@ -15,6 +15,8 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         let id: String
         let web: WKWebView
         var nextRef = 1
+        /// Which document the tab shows: a new one at every commit (`Page.getFrameTree`'s loader id).
+        var loader = 0
         var held = false
         var loaded: CheckedContinuation<Void, Error>?
         var onChange: (Tab) -> Void = { _ in }
@@ -29,6 +31,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
             if let error { k.resume(throwing: error) } else { k.resume() }
         }
         func webView(_ w: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { onChange(self) }
+        func webView(_ w: WKWebView, didCommit n: WKNavigation!) { loader += 1 }
         func webView(_ w: WKWebView, didFinish n: WKNavigation!) { settle(nil); onChange(self) }
         func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) { settle(e); onChange(self) }
         func webView(_ w: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) { settle(e); onChange(self) }
@@ -39,11 +42,11 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         }
     }
 
-    private var tabs: [String: Tab] = [:]
+    var tabs: [String: Tab] = [:]
     private var order: [String] = []
     private var subscribers: [UUID: AsyncStream<PhoneTabEvent>.Continuation] = [:]
-    private let world = WKContentWorld.world(name: "moss-browser-tool")
-    private let pageSource: String
+    let world = WKContentWorld.world(name: "moss-browser-tool")
+    let pageSource: String
     private var counter = 0
     /// The size a tab is laid out at when no sheet shows it (an iPhone's).
     public static let defaultSize = CGSize(width: 390, height: 700)
@@ -57,26 +60,27 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
 
     // MARK: Tabs
 
-    public func openTab(url: String?) async throws -> PhoneTab {
+    public func openTab(id: String?, url: String?) async throws -> PhoneTab {
         if let url, !PhoneBrowserRules.allowed(url: url) { throw PhoneBrowserError("bad_url", "Only http and https pages can be opened.") }
-        let tab = makeTab()
+        if let id, tabs[id] != nil { throw PhoneBrowserError("bad_args", "A tab \(id) is already open.") }
+        let tab = makeTab(id: id)
         if let url { try await load(tab) { $0.load(URLRequest(url: URL(string: url)!)) } }
         return tab.view
     }
 
     /// A tab showing HTML (for tests of the page script, which have no server).
     func openTab(html: String) async throws -> PhoneTab {
-        let tab = makeTab()
+        let tab = makeTab(id: nil)
         try await load(tab) { $0.loadHTMLString(html, baseURL: URL(string: "https://example.com/")) }
         return tab.view
     }
 
-    private func makeTab() -> Tab {
+    private func makeTab(id: String?) -> Tab {
         counter += 1
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         let web = WKWebView(frame: CGRect(origin: .zero, size: Self.defaultSize), configuration: config)
-        let tab = Tab(id: "pt_\(counter)", web: web)
+        let tab = Tab(id: id ?? "pt_\(counter)", web: web)
         tab.onChange = { [weak self] t in self?.emit(.changed(t.view)) }
         tabs[tab.id] = tab
         order.append(tab.id)
@@ -134,8 +138,10 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         case .reload:
             try await load(tab) { $0.reload() }
             return .ok
-        case .screenshot:
-            return try await screenshot(tab)
+        case .screenshot(let png, let quality):
+            return try await screenshot(tab, png: png, quality: quality)
+        case .devtools(let method, let paramsJSON):
+            return .json(try await devtools(tab, method: method, paramsJSON: paramsJSON))
         case .read(let maxText, let maxElements):
             var args: [String: Any] = [:]
             if let maxText { args["maxText"] = maxText }
@@ -162,7 +168,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
     }
 
     /// Starts a navigation and waits for it to finish (30 s at most).
-    private func load(_ tab: Tab, _ start: (WKWebView) -> Void) async throws {
+    func load(_ tab: Tab, _ start: (WKWebView) -> Void) async throws {
         tab.settle(CancellationError())
         let timeout = Task { [weak tab] in
             try? await Task.sleep(for: Self.loadTimeout)
@@ -175,12 +181,13 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         }
     }
 
-    private func screenshot(_ tab: Tab) async throws -> PhoneTabResult {
+    private func screenshot(_ tab: Tab, png: Bool, quality: Int?) async throws -> PhoneTabResult {
         let config = WKSnapshotConfiguration()
         config.afterScreenUpdates = true
         let image: UIImage = try await tab.web.takeSnapshot(configuration: config)
-        guard let data = image.jpegData(compressionQuality: 0.7) else { throw PhoneBrowserError("screenshot", "The page could not be photographed.") }
-        return .screenshot(data: data, mime: "image/jpeg", width: Int(image.size.width), height: Int(image.size.height))
+        let data = png ? image.pngData() : image.jpegData(compressionQuality: CGFloat(min(max(quality ?? 70, 1), 100)) / 100)
+        guard let data else { throw PhoneBrowserError("screenshot", "The page could not be photographed.") }
+        return .screenshot(data: data, mime: png ? "image/png" : "image/jpeg", width: Int(image.size.width), height: Int(image.size.height))
     }
 
     /// One call of the page script (`op`) in the tab's isolated world.
@@ -198,12 +205,12 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         return reply["value"]
     }
 
-    private static func json(_ v: Any?) throws -> String {
+    static func json(_ v: Any?) throws -> String {
         guard let v, !(v is NSNull), JSONSerialization.isValidJSONObject(v) || v is String || v is NSNumber else { return "null" }
         return String(decoding: try JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed]), as: UTF8.self)
     }
 
-    private func facts(_ reply: Any?) -> (type: String?, autocomplete: String?) {
+    func facts(_ reply: Any?) -> (type: String?, autocomplete: String?) {
         let f = (reply as? [String: Any])?["facts"] as? [String: Any]
         return (f?["type"] as? String, f?["autocomplete"] as? String)
     }

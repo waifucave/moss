@@ -24,7 +24,10 @@ public enum PhoneTabCommand: Sendable, Equatable {
     case forward
     case reload
     /// A picture of the page as it is drawn.
-    case screenshot
+    case screenshot(png: Bool = false, quality: Int? = nil)
+    /// One of the nine DevTools methods the Browser tool uses (`Runtime.evaluate`, `Input.dispatchMouseEvent`, ...), its
+    /// parameters as a JSON object. The phone carries them out with its own web view (`PhoneDevTools.swift`).
+    case devtools(method: String, paramsJSON: String)
     /// The page's text and its interactive elements, each with a ref (`e12`) the other commands take.
     case read(maxText: Int?, maxElements: Int?)
     /// A click on an element (by ref) or at a point of the page (CSS pixels from the top left of the view).
@@ -66,7 +69,8 @@ public struct PhoneBrowserError: Error, Equatable, Sendable, CustomStringConvert
 
 /// The phone's tabs, as the computer drives them. `WebKitBrowserBackend` is the real one.
 public protocol PhoneBrowserBackend: AnyObject, Sendable {
-    func openTab(url: String?) async throws -> PhoneTab
+    /// `id` is the one the computer chose for the tab (the phone makes one when it names none).
+    func openTab(id: String?, url: String?) async throws -> PhoneTab
     func listTabs() async -> [PhoneTab]
     func closeTab(id: String) async throws
     /// Runs a command; throws `PhoneBrowserError.held` while the person holds the tab.

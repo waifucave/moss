@@ -14,10 +14,10 @@ public actor FakePhoneBrowserBackend: PhoneBrowserBackend {
 
     public init(tabs: [PhoneTab] = []) { for t in tabs { self.tabs[t.id] = t } }
 
-    public func openTab(url: String?) async throws -> PhoneTab {
+    public func openTab(id: String?, url: String?) async throws -> PhoneTab {
         if let url, !PhoneBrowserRules.allowed(url: url) { throw PhoneBrowserError("bad_url", "Only http and https pages can be opened.") }
         counter += 1
-        let t = PhoneTab(id: "pt_\(counter)", url: url ?? "")
+        let t = PhoneTab(id: id ?? "pt_\(counter)", url: url ?? "")
         tabs[t.id] = t
         emit(.changed(t))
         return t
