@@ -1,0 +1,149 @@
+// A card the app has no line of its own for (a plugin's OK, a confirm, a link, a change, an agent's call without a line) shows
+// its title, the ONE thing it asks about and its buttons; every other row sits behind "Show everything this approves", whole.
+// The "Always allow" sentence stays beside its button, in plain words (card-summary.ts `mainFieldNames`, `mainView`; sealed-pages.ts `ownCardPage`).
+import { describe, expect, test } from "bun:test";
+import { alwaysSentence, mainFieldNames, ruleSentence } from "../src/main/card-summary";
+import { ownCardPage } from "../src/main/sealed-pages";
+
+const LONG = "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/clv-ui-opFplT/user/.acceptance/story_of_egypt.md";
+const options = [
+  { id: "deny", kind: "deny" as const, label: "Deny" },
+  { id: "always", kind: "approve" as const, label: "Always allow", remember: "always" as const },
+  { id: "approve", kind: "approve" as const, label: "Approve" },
+];
+const base = { cardId: "card_x", token: "se_1", origin: "user", issuedAt: 0, expiresAt: null, options };
+const text = (t: string) => ({ type: "text" as const, text: t });
+const rows = (r: [string, string][]) => ({ type: "rows" as const, rows: r.map(([label, value]) => ({ label, value })) });
+
+/** What shows before the control, and what sits inside it. */
+const parts = (page: string) => {
+  const open = page.indexOf("<details");
+  const close = page.indexOf("</details>");
+  const main = page.indexOf("<main");
+  return {
+    first: page.slice(main, open === -1 ? undefined : open),
+    inside: open === -1 ? "" : page.slice(open, close),
+    after: close === -1 ? "" : page.slice(close),
+  };
+};
+
+const agentEdit = {
+  title: text("An agent wants to edit files"),
+  what: text("Edit"),
+  computer: text("Delta"),
+  source: rows([["Agent", "moss-code"], ["Started by", "You"], ["Folder", "home/work/docs-site"], ["The agent's title", `Edit ${LONG}`]]),
+  paths: { type: "list" as const, items: [LONG] },
+  rule: rows([["kind", "file"], ["target", LONG], ["bot", ""], ["computers", "Delta"]]),
+};
+
+describe("a card with no line of its own: the main item, the rest behind one control", () => {
+  test("an agent's edit shows the title, the file (shortened, as a preview shortens it) and the buttons; the rows are behind the control", () => {
+    const always = alwaysSentence({ fields: agentEdit, options }, undefined, "/Users/k")!;
+    const page = ownCardPage({ ...base, fields: agentEdit, computer: "Delta", always });
+    const { first, inside, after } = parts(page);
+    expect(first).toContain("An agent wants to edit files");
+    expect(first).toContain('data-name="paths"');
+    expect(first).toContain("…(6 folders)/.acceptance/story_of_egypt.md");
+    expect(first).not.toContain("clv-ui-opFplT");
+    expect(first).toContain("Shortened here");
+    for (const word of ["Started by", "moss-code", "docs-site", "The agent&#39;s title", "The agent's title"]) expect(first, word).not.toContain(word);
+    expect(page).toContain("Show everything this approves");
+    // Behind the control: the rows and the whole path, one press away.
+    expect(inside).toContain("Started by");
+    expect(inside).toContain("moss-code");
+    expect(inside).toContain(`<li>${LONG}</li>`);
+    expect(inside).toContain(`Edit ${LONG}`);
+    // The always sentence stays outside the control, by its button, and the buttons keep their order.
+    expect(first).not.toContain("class=\"always\"");
+    expect(after.indexOf('class="always"')).toBeGreaterThanOrEqual(0);
+    expect(after.indexOf('class="always"')).toBeLessThan(after.indexOf('data-option="deny"'));
+    expect(after.indexOf('data-option="deny"')).toBeLessThan(after.indexOf('data-option="always"'));
+    expect(after.indexOf('data-option="always"')).toBeLessThan(after.indexOf('data-option="approve"'));
+  });
+
+  test("nothing is dropped: every sealed word of the card is on the page", () => {
+    const page = ownCardPage({ ...base, fields: agentEdit, computer: "Delta" });
+    for (const word of ["An agent wants to edit files", "Edit", "Delta", "Agent", "moss-code", "Started by", "You", "Folder", "home/work/docs-site", "The agent&#39;s title", LONG]) expect(page, word).toContain(word);
+  });
+
+  test("a short main item is not cut and not repeated behind the control", () => {
+    const page = ownCardPage({ ...base, fields: { title: text("Edit?"), paths: { type: "list", items: ["/a/b.md"] }, source: rows([["Agent", "x"]]) } });
+    const { first, inside } = parts(page);
+    expect(first).toContain("<li>/a/b.md</li>");
+    expect(first).not.toContain("Shortened here");
+    expect(inside).not.toContain("<li>/a/b.md</li>");
+    expect(inside).toContain("Agent");
+  });
+
+  test("a command is the main item; a long one says it is shortened and is whole behind the control", () => {
+    const many = Array.from({ length: 20 }, (_, i) => `echo line ${i}`).join("\n");
+    const page = ownCardPage({ ...base, fields: { title: text("Run a command?"), command: { type: "code", code: many }, risk: text("Writes files") } });
+    const { first, inside } = parts(page);
+    expect(first).toContain("echo line 0");
+    expect(first).not.toContain("echo line 19");
+    expect(first.indexOf("Shortened here")).toBeGreaterThanOrEqual(0);
+    expect(first.indexOf("Shortened here")).toBeLessThan(first.indexOf('data-name="command"'));
+    expect(first).not.toContain("Writes files");
+    expect(inside).toContain("echo line 19");
+    expect(inside).toContain("Writes files");
+  });
+
+  test("a link: its site and the whole link are the main item", () => {
+    const page = ownCardPage({ ...base, fields: { title: text("Sign in?"), host: text("accounts.example.com"), command: { type: "code", code: "https://accounts.example.com/device?code=XYZ" }, source: text("example MCP server") } });
+    const { first, inside } = parts(page);
+    expect(first).toContain("accounts.example.com");
+    expect(first).toContain("https://accounts.example.com/device?code=XYZ");
+    expect(first).not.toContain("example MCP server");
+    expect(inside).toContain("example MCP server");
+  });
+
+  test("a plugin's OK shows what it says it does; who wrote it is behind the control", () => {
+    const page = ownCardPage({ ...base, fields: { title: text("word-count"), what: { type: "list", items: ["It runs code on your computers.", "Its code reaches no host."] }, source: text("Written by Someone") } });
+    const { first, inside } = parts(page);
+    expect(first).toContain("<li>It runs code on your computers.</li>");
+    expect(first).toContain("<li>Its code reaches no host.</li>");
+    expect(first).not.toContain("Written by Someone");
+    expect(inside).toContain("Written by Someone");
+  });
+
+  test("a change card shows what it asks; its rows are behind the control", () => {
+    const page = ownCardPage({ ...base, fields: { title: text("Delete this bot?"), what: text("Nova and its history go."), detail: rows([["Bot", "Nova"], ["Keeps", "nothing"]]) } });
+    const { first, inside } = parts(page);
+    expect(first).toContain("Nova and its history go.");
+    expect(first).not.toContain("<dt>Keeps</dt>");
+    expect(inside).toContain("<dt>Keeps</dt>");
+  });
+
+  test("a card with only a title and its place has no control: the head says it all", () => {
+    const page = ownCardPage({ ...base, fields: { title: text("Raise Studio?"), computer: text("Studio") }, computer: "Studio" });
+    expect(page).not.toContain("<details");
+    expect(page).toContain("Raise Studio?");
+  });
+
+  test("the main item is chosen by the fields the card holds", () => {
+    const names = (...have: string[]) => mainFieldNames((n) => have.includes(n));
+    expect(names("title", "what", "paths", "command")).toEqual(["paths"]);
+    expect(names("host", "command", "what")).toEqual(["host", "command"]);
+    expect(names("what", "detail", "source")).toEqual(["what"]);
+    expect(names("detail", "source")).toEqual(["detail"]);
+    expect(names("title", "computer")).toEqual([]);
+  });
+});
+
+describe("the \"Always allow\" sentence is plain", () => {
+  const rule = (kind: string, target: string, bot: string, computers: string) => ({ kind, target, bot, computers: computers.split("\n") });
+  test("a session of the person's own is \"your own sessions\", and the paths are shortened as a preview shortens them", () => {
+    const s = ruleSentence(rule("file", LONG, "", "Delta"), undefined, "/Users/k");
+    expect(s).toBe("Always allow: edits to /private/var/…(6 folders)/.acceptance/story_of_egypt.md, for your own sessions, on Delta only.");
+    expect(s).not.toContain("name no bot");
+  });
+  test("a file under the home reads as ~/…", () => {
+    expect(ruleSentence(rule("file", "/Users/k/notes/a.md", "", "Delta"), undefined, "/Users/k")).toBe("Always allow: edits to ~/notes/a.md, for your own sessions, on Delta only.");
+  });
+  test("a bot's rule still names the bot and every computer", () => {
+    expect(ruleSentence(rule("command", "git status", "alpha", "Delta\nStudio"), "Alpha", "/Users/k")).toBe("Always allow: this exact command (git status), in any folder, for Alpha, on Delta, Studio only.");
+  });
+  test("the sentence keeps the shape the acceptance run reads", () => {
+    expect(ruleSentence(rule("tool", "Read", "", "Delta"))).toMatch(/Always allow: .* for \S.* on .* only\./);
+  });
+});

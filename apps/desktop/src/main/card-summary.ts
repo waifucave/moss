@@ -155,7 +155,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
     : rule.kind === "tool" ? `every ${rule.target} call, whatever it touches`
     : rule.kind === "plugin-tool" ? `every call to ${rule.target}, whatever it is given`
     : `this exact request (${clip(rule.target.replace(/\s+/g, " "))})`;
-  const who = rule.bot === "" ? "requests that name no bot" : botName ?? nameFromId(rule.bot);
+  const who = rule.bot === "" ? "your own sessions" : botName ?? nameFromId(rule.bot);
   const where = rule.computers.length === 0 ? "no computer" : rule.computers.join(", ");
   return `Always allow: ${what}, for ${who}, on ${where} only.`;
 }
@@ -165,6 +165,55 @@ export function alwaysSentence(card: { fields: Readonly<Record<string, unknown>>
   if (card.options?.some((o) => o.remember === "always") !== true) return undefined;
   const rule = ruleOf(card);
   return rule === undefined ? undefined : ruleSentence(rule, card.bot === rule.bot ? botName : undefined, home);
+}
+
+/** The most characters of one line of a main item that is a sentence (a plugin's own words) before it is cut. */
+export const MAIN_TEXT_COLUMNS = 400;
+
+/** The ONE thing a card without a line of the app's own is asking about, by the fields it holds: the files, else the site
+ *  and the link, else the command, else what it asks, else its rows. The title and the place are the card's head and the
+ *  rest sits behind "Show everything this approves". */
+export function mainFieldNames(has: (name: string) => boolean): readonly string[] {
+  if (has("paths")) return ["paths"];
+  if (has("host") && has("command")) return ["host", "command"];
+  for (const name of ["host", "command", "what", "detail", "source", "reason", "risk"]) if (has(name)) return [name];
+  return [];
+}
+
+/** A main item as the card shows it first: a few lines, each cut where it is long, the files' paths shortened the way a tool
+ *  preview shortens them (the first folders and the file name stay). `cut` says anything was left out or shortened, so the
+ *  card says so and keeps the whole of it under "Show everything this approves". */
+export function mainView(name: string, value: SealedValue): { value: SealedValue; cut: boolean } {
+  let cut = false;
+  const line = (text: string, columns: number): string => {
+    if (text.length <= columns) return text;
+    cut = true;
+    return `${text.slice(0, columns - 1)}…`;
+  };
+  const lines = (all: readonly string[], columns: number, map: (s: string) => string = (s) => s): string[] => {
+    if (all.length > PREVIEW_LINES) cut = true;
+    return all.slice(0, PREVIEW_LINES).map((l) => line(map(l), columns));
+  };
+  switch (value.type) {
+    case "text": {
+      const all = value.text.replace(/\r\n/g, "\n").split("\n");
+      return { value: { type: "text", text: lines(all, MAIN_TEXT_COLUMNS).join("\n") }, cut };
+    }
+    case "code": {
+      const all = value.code.replace(/\r\n/g, "\n").split("\n");
+      if (all.length > 1 && all[all.length - 1] === "") all.pop();
+      const shown = lines(all, PREVIEW_COLUMNS).join("\n");
+      return { value: { ...value, code: shown }, cut };
+    }
+    case "list": {
+      const items = lines(value.items, name === "paths" ? PREVIEW_COLUMNS : MAIN_TEXT_COLUMNS, name === "paths" ? (p) => { const s = shortenPath(p); if (s !== p) cut = true; return s; } : undefined);
+      return { value: { type: "list", items }, cut };
+    }
+    case "rows": {
+      if (value.rows.length > PREVIEW_ROWS) cut = true;
+      return { value: { type: "rows", rows: value.rows.slice(0, PREVIEW_ROWS).map((r) => ({ ...r, value: line(r.value.replace(/\s+/g, " "), PREVIEW_COLUMNS) })) }, cut };
+    }
+  }
 }
 
 /** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
