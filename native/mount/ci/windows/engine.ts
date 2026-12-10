@@ -148,12 +148,24 @@ const heartbeat = (every: number, timeout: number) => {
           if (msg.method === "mount.mounted") { note({ event: "mounted", params: p }); result = { ok: true }; }
           else if (msg.method === "mount.callersApplied") { note({ event: "applied", generation: p["generation"] }); result = { ok: true }; }
           else if (msg.method === "mount.read" && denied.has(String(p["path"]))) throw new MountRefusal("EACCES", "a read rule refuses it");
+          // A read rule refuses the file's bytes however they are asked for (as the engine's read judge does): `mount.open`
+          // refused, and a listing's inline data left out (`refused`).
+          else if (msg.method === "mount.open" && denied.has(String(p["path"]))) throw new MountRefusal("EACCES", "a read rule refuses it");
           else if (msg.method === "mount.write" && deniedWrites.has(String(p["path"]))) { note({ event: "write-refused", path: p["path"] }); throw new MountRefusal("EACCES", "a rule refuses writes to it"); }
           else if (msg.method === "mount.getattr" && hidden.has(String(p["path"]).split("/").pop()!)) result = { attr: null };
+          else if (msg.method === "mount.open" && hidden.has(String(p["path"]).split("/").pop()!)) throw new MountRefusal("ENOENT", "not there");
+          // The hostile holder's made-up entries answer `mount.open` as an engine without it would: the helper asks again by getattr.
+          else if (msg.method === "mount.open" && hostile && /^(hostile|hostile-utf16|million)(\/|$)/.test(String(p["path"] ?? ""))) throw new MountRefusal("ENOTSUP", "no such request");
           else result = hostileAnswer(msg.method!, p) ?? await holder.handle(msg.method!, p);
           if (msg.method === "mount.readdir" && hidden.size > 0 && result && Array.isArray((result as { entries?: unknown[] }).entries)) {
             const r = result as { entries: { name: string }[] };
             r.entries = r.entries.filter((e) => !hidden.has(e.name));
+          }
+          if (msg.method === "mount.readdir" && denied.size > 0 && result && Array.isArray((result as { entries?: unknown[] }).entries)) {
+            const dirPath = String(p["path"] ?? "");
+            for (const e of (result as { entries: { name: string; data?: string; refused?: true }[] }).entries) {
+              if (denied.has(dirPath === "" ? e.name : `${dirPath}/${e.name}`) && e.data !== undefined) { delete e.data; e.refused = true; }
+            }
           }
           if (msg.method === "mount.hello" && watchedMax !== null) (result as { cache: { watchedMaxMs: number } }).cache.watchedMaxMs = watchedMax;
           if (msg.method === "mount.hello") { (result as { deadlineMs: number }).deadlineMs = deadlineMs; note({ event: "deadline", ms: deadlineMs }); }
