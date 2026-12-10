@@ -829,6 +829,59 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     }
   });
 
+  /** A running engine whose google plugin has been described once (gate 0), then its installed files change (tree "e"):
+   *  the new tree's describe is the gate at index 1. */
+  async function updatedWhileRunning(home: string) {
+    const w = await googleWorld({ home, startMs: 0, gate: true });
+    const settled = w.plugins.start();
+    await w.plugins.whenPublished();
+    await until(() => w.gates.length === 1);
+    await letThrough(w, 0);
+    expect((await settled).served.has(GOOGLE)).toBe(true);
+    const keyBefore = w.plugins.providerKey("google");
+    update(w, "e");
+    await until(() => w.gates.length === 2);
+    return { w, keyBefore };
+  }
+
+  test("a plugin whose files change while the engine runs keeps its provider, models and sessions until the new describe answers, then the new answer is served", async () => {
+    const home = tempDir("moss-l4k-keep-");
+    const { w, keyBefore } = await updatedWhileRunning(home);
+    try {
+      const changed = w.changed();
+      // The gap: nothing remembered for the new tree, the new describe not answered yet.
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(true);
+      expect(w.plugins.catalog!.providers.some((p) => p.id === "google")).toBe(true);
+      expect(w.plugins.catalog!.models.some((m) => m.providerId === "google")).toBe(true);
+      expect(w.plugins.providerKey("google")).toBe(keyBefore);
+      expect(w.plugins.providerKey("google")).not.toBe("absent");
+      expect(w.changed()).toBe(changed);
+      expect(w.plugins.providerAdapterFor("google", { caller: { kind: "core" } })).toBeDefined();
+      await letThrough(w, 1);
+      await flush();
+      expect(w.plugins.snapshot!.served.has(GOOGLE)).toBe(true);
+      expect(remembering(home)?.key).toBe(keyNow(w));
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
+  test("a new describe that fails then leaves the provider out with its reason", async () => {
+    const home = tempDir("moss-l4k-fail-");
+    const { w, keyBefore } = await updatedWhileRunning(home);
+    try {
+      expect(w.plugins.providerKey("google")).toBe(keyBefore);
+      w.gates[1]!.fail();
+      await flush();
+      const snap = w.plugins.snapshot!;
+      expect(snap.served.has(GOOGLE)).toBe(false);
+      expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)).toMatchObject({ code: "adapter-unavailable", retryable: true });
+      expect(w.plugins.providerKey("google")).toStartWith(`compiled:${GOOGLE}:`);
+    } finally {
+      w.plugins.stop();
+    }
+  });
+
   test("startModelPlugins is up within its grace while a describe is still slow, says when, and logs `up` once the answers are in", async () => {
     const home = tempDir("moss-su2-start-");
     const clock = new FakeClock();
