@@ -63,6 +63,8 @@ export function toShellRoute(r: SidebarRoute): ShellRoute {
 export function agentStatus(s: SessionView): AgentStatus {
   if (s.needsYou && s.needsYou.cards + s.needsYou.questions > 0) return "needs-you";
   if (s.failure === "stalled") return "stalled";
+  if (s.failure === "sign-in") return "sign-in";
+  if (s.failure === "crashed") return "crashed";
   switch (s.status) {
     case "starting":
     case "ready":

@@ -31,8 +31,10 @@ export const S = {
   agentStatus: {
     running: "Running",
     "needs-you": "Needs you",
-    completed: "Done",
+    completed: "Finished",
     failed: "Failed",
+    crashed: "Crashed",
+    "sign-in": "Needs sign-in",
     stopped: "Stopped",
     stalled: "Stalled",
     idle: "",

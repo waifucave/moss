@@ -13,7 +13,12 @@ describe("liveAgents", () => {
   });
   test("a finish wins over the session's last status", () => {
     const items = [{ id: "f1", kind: "task-notification", at: 3, task: { kind: "agent", agentId: "s1", name: "x", backend: "codex" }, status: "failed" }] as unknown as ConversationItem[];
-    expect(liveAgents(items, { s1: { definition: "p:d", status: "idle" } })[0]).toMatchObject({ name: "d", backend: "codex", status: "failed" });
+    expect(liveAgents(items, { s1: { definition: "p:d", status: "idle" } })[0]).toMatchObject({ name: "d", backend: "codex", status: "Failed" });
+  });
+  test("each end reads in the table's words; an unknown end reads Ended", () => {
+    const at = (end: string) => liveAgents([{ id: "f", kind: "task-notification", at: 1, task: { kind: "agent", agentId: "s1", name: "x" }, status: "failed", end } as unknown as ConversationItem], undefined)[0]!.status;
+    expect([["finished", "Finished"], ["stopped", "Stopped"], ["declined", "Declined (the model refused)"], ["stalled", "Stalled"], ["sign-in", "Needs sign-in"], ["crashed", "Crashed"], ["failed", "Failed"], ["ended", "Ended"]].map(([e]) => at(e!)))
+      .toEqual(["Finished", "Stopped", "Declined (the model refused)", "Stalled", "Needs sign-in", "Crashed", "Failed", "Ended"]);
   });
   test("nothing, with no agents", () => expect(liveAgents([], undefined)).toEqual([]));
 });

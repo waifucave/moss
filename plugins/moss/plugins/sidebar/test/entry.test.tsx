@@ -59,6 +59,10 @@ describe("the sidebar entry", () => {
     expect(agentStatus(s("x", { status: "idle", failure: "error" }))).toBe("failed");
     expect(agentStatus(s("x", { status: "idle", failure: "stalled" }))).toBe("stalled");
     expect(agentStatus(s("x", { status: "idle" }))).toBe("completed");
+    expect(agentStatus(s("x", { status: "idle", failure: "sign-in" }))).toBe("sign-in");
+    expect(agentStatus(s("x", { status: "failed", failure: "crashed" }))).toBe("crashed");
+    expect(agentStatus(s("x", { status: "failed", failure: "error" }))).toBe("failed");
+    expect(agentStatus(s("x", { status: "stopped" }))).toBe("stopped");
   });
 
   test("a session with no title yet reads as the canvas's \"Untitled session\", never its raw id", async () => {
