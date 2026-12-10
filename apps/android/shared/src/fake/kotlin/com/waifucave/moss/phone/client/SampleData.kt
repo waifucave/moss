@@ -62,6 +62,11 @@ object SampleData {
         )
     }
 
+    /** A reply with every Markdown block the phone draws, for the screen pictures. */
+    const val MARKDOWN_REPLY = "## Deploy summary\n\nThe **docs fix** is out, and *nothing* needed a retry. Details at [the notes](https://example.com/notes), or `moss status`.\n\n" +
+        "- Checks passed\n  - lint\n  - tests\n- Build folder cleared\n\n1. Review the notes\n2. Tell me if it looks wrong\n\n" +
+        "> One approval is still waiting.\n\n```sh\nmoss deploy --channel stable --notes ./release-notes.md --verbose\n```"
+
     fun conversation(bot: String): List<ChatMessage> = when (bot) {
         "alpha" -> listOf(
             ChatMessage("m1", MessageRole.user, "Can you ship the docs fix tonight?", ago(3900)),
@@ -72,6 +77,8 @@ object SampleData {
             ChatMessage("m6", MessageRole.bot, "One approval is waiting: I would like to clear the old build folder.", ago(150)),
             ChatMessage("m7", MessageRole.bot, "The release notes are written up at https://example.com/notes", ago(140)),
             ChatMessage("m8", MessageRole.bot, "", ago(130), file = ChatFile("Release notes.pdf", "12 pages · 1.2 MB")),
+            ChatMessage("m9", MessageRole.bot, MARKDOWN_REPLY, ago(120)),
+            ChatMessage.agentReport("m10", "", ago(110)),
         )
         else -> {
             val name = bots.firstOrNull { it.id == bot }?.name ?: "Bot"
