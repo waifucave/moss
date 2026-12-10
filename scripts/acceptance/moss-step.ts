@@ -1500,7 +1500,7 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.waitFor("Send answer enabled once an option is chosen", `(() => { const b = document.querySelector(${JSON.stringify(`${pendingSel} .cl-conv-question__send`)}); return b && !b.disabled ? 'ready' : null; })()`, 10_000);
   await s.w.click(`${pendingSel} .cl-conv-question__send`);
   await s.x.until("the model's next request carries the person's answer as their message", 120_000, () => s.x.fake.requests.slice(asked0).find((r) => r.lastUserText.includes('My answer to your question') && r.lastUserText.includes("Use opus")));
-  await s.w.waitFor("the answer drawn as the person's own bubble, a small Q line over an A line", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Q: ' + ${JSON.stringify(t)}) && b.textContent.includes('A: Use opus')) ? 'drawn' : null`, 60_000)
+  await s.w.waitFor("the answer drawn as the person's own bubble, a small Q line over an A line", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Q: ') && b.textContent.includes(${JSON.stringify(t)}) && b.textContent.includes('A: Use opus')) ? 'drawn' : null`, 60_000)
     .catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}]`));
   await s.w.waitFor("her turn after the answer ended", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   const answered = await s.w.eval<{ state: string; text: string; controls: number; n: number }>(`(() => { const all = [...document.querySelectorAll('.messages [data-kind=question]')].filter((q) => q.textContent.includes(${JSON.stringify(t)})); const q = all[0]; return { n: all.length, state: q?.getAttribute('data-state') ?? '', text: q?.querySelector('dd')?.textContent ?? '', controls: q ? q.querySelectorAll('button, input').length : -1 }; })()`);
@@ -1517,7 +1517,7 @@ async function questionRow(s: UnitState): Promise<string> {
   await s.w.waitFor("her turn ended with the second question open", `!document.querySelector('[data-composer] [data-stop]') ? 'quiet' : null`, 120_000);
   const skipped0 = s.x.fake.requests.length;
   await s.w.click(`${pendingSel} [data-question-skip]`);
-  await s.w.waitFor("the second question skipped", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Q: ' + ${JSON.stringify(u)}) && b.textContent.includes('A: Skipped')) ? 'skipped' : null`, 60_000)
+  await s.w.waitFor("the second question skipped", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('Q: ') && b.textContent.includes(${JSON.stringify(u)}) && b.textContent.includes('A: Skipped')) ? 'skipped' : null`, 60_000)
     .catch(async (err) => s.x.fail(`${s.x.why(err)} [the card shows: ${await mood(".messages [data-kind=question]")}]`));
   await s.x.until("the model's next request carries the skip as the person's message", 120_000, () => s.x.fake.requests.slice(skipped0).find((r) => r.lastUserText.includes("I skipped your question")));
   await s.w.waitFor("the skip drawn as the person's own bubble, no card left", `[...document.querySelectorAll('.bubble--user')].some((b) => b.textContent.includes('A: Skipped') && b.textContent.includes(${JSON.stringify(u)})) && ![...document.querySelectorAll('.messages [data-kind=question]')].some((q) => q.textContent.includes(${JSON.stringify(u)})) ? 'drawn' : null`, 60_000);
