@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import type { TabInputEvent } from "@waifucave/moss-protocol";
 import { hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "../src/main/host-runtime";
-import { electronInput, takesTab } from "../src/main/browser/tab-input";
+import { electronInput, electronInputs, takesTab } from "../src/main/browser/tab-input";
 
 function deps(over: Partial<HostRuntimeDeps> = {}) {
   const calls: { method: string; params: unknown }[] = [];
@@ -118,4 +118,14 @@ test("the person's press, wheel, key and typed text take the tab; a move, a rele
   const afterGiveBack: TabInputEvent[] = [{ kind: "mouse", type: "move", x: 5, y: 5 }, { kind: "mouse", type: "up", x: 5, y: 5, button: "left" }];
   expect(afterGiveBack.some(takesTab)).toBe(false);
   expect([...afterGiveBack, { kind: "mouse", type: "down", x: 5, y: 5, button: "left" } as TabInputEvent].some(takesTab)).toBe(true);
+});
+
+test("Enter as a down and an up alone submits (its down is followed by the carriage return's char); Backspace deletes on its down; a sender's own char is not doubled", () => {
+  expect(electronInputs({ kind: "key", type: "down", key: "Enter" })).toEqual([{ type: "keyDown", keyCode: "Enter" }, { type: "char", keyCode: "\r" }]);
+  expect(electronInputs({ kind: "key", type: "down", key: "Enter", modifiers: ["Shift"] })).toEqual([{ type: "keyDown", keyCode: "Enter", modifiers: ["shift"] }, { type: "char", keyCode: "\r", modifiers: ["shift"] }]);
+  expect(electronInputs({ kind: "key", type: "up", key: "Enter" })).toEqual([{ type: "keyUp", keyCode: "Enter" }]);
+  expect(electronInputs({ kind: "key", type: "down", key: "Backspace" })).toEqual([{ type: "keyDown", keyCode: "Backspace" }]);
+  expect(electronInputs({ kind: "key", type: "up", key: "Backspace" })).toEqual([{ type: "keyUp", keyCode: "Backspace" }]);
+  expect(electronInputs({ kind: "key", type: "down", key: "a" })).toEqual([{ type: "keyDown", keyCode: "a" }]);
+  expect(electronInputs({ kind: "mouse", type: "down", x: 1, y: 2 })).toEqual([electronInput({ kind: "mouse", type: "down", x: 1, y: 2 })]);
 });

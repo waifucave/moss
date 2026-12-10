@@ -129,6 +129,13 @@ export type StreamChunkWire = z.infer<typeof StreamChunkWire>;
 const Tab = z.object({ id: utf16(128, 1) });
 const API = { roles: ["app", "layer"] as const, capability: "browser" };
 
+/** The link stream a device that took a tab (`browser.take`) sends its input on, and its meta. */
+export const BROWSER_INPUT_LABEL = "browser.input";
+export const BrowserInputMeta = z.object({ stream: utf16(128, 1) });
+export type BrowserInputMeta = z.infer<typeof BrowserInputMeta>;
+/** The most bytes one line of input (one `TabInputEvent` as JSON) may be. */
+export const BROWSER_INPUT_LINE_MAX = 4096;
+
 export const BROWSER_METHODS = {
   // For plugins with `browser`, and the browser view.
   browserTabs: defineMethod({
@@ -174,11 +181,38 @@ export const BROWSER_METHODS = {
     params: z.object({ id: utf16(128, 1), held: z.boolean() }), result: Ok,
     doc: "The user takes or gives back a tab in the view; an agent's commands on it are refused while held.",
   }),
+  browserTake: defineMethod({
+    /** The person takes over a computer's tab from another of their devices (the owner's ruling of 2026-12-10, "take over
+     *  the browser the agent is controlling", for the phone and the person's other computers). The device is already
+     *  watching the tab (`browser.stream`): `stream` is that stream's id, and it must be THIS device's own (the engine reads
+     *  the device from the authenticated link, never from the params, and refuses a stream another device opened or a
+     *  stream of another tab). Taking sets the tab held as the person: the agents' commands on it are refused, and the
+     *  session that owns it is told in its own conversation ("The person took over the browser tab …"). Only the person's
+     *  own call (`noSessions`: never a session's, a plugin's or the core's, here or on the calling computer).
+     *
+     *  What follows is the input, on a link stream and not a call: the viewer opens a stream labelled `browser.input`
+     *  (`BROWSER_INPUT_LABEL`) at `control` priority, with meta `{ stream }` (`BrowserInputMeta`), the `stream` it took with.
+     *  The engine takes it only from the device that holds the tab through that stream, and aborts it otherwise. Its body is
+     *  UTF-8 JSON lines, one `TabInputEvent` (host.ts: mouse, wheel, key, ime) per line ending in `\n`, each line at most
+     *  `BROWSER_INPUT_LINE_MAX` bytes with its newline (one event per link frame is the sender's usual shape, but the engine
+     *  also takes several lines in one chunk and a line split across chunks), Enter and Backspace as key `down` and `up` alone
+     *  (the engine adds what the page needs to submit and to delete), in the tab's own CSS pixels (the stream's config width and height). A wheel's `dx`
+     *  and `dy` are in the sign MOSS Code's browser view sends them (negative `dy` scrolls the page down). A line that is
+     *  not an event, or that comes after the device lost the tab, is dropped. The hold ends when the device gives the tab
+     *  back (`browser.giveBack`), when its watch stream ends, its link drops or the device is revoked, and when the tab
+     *  closes or leaves the view. */
+    name: "browser.take", owner: "L", roles: ["remote", "peer"], capability: "browser", noSessions: true,
+    params: z.object({ id: utf16(128, 1), stream: utf16(128, 1) }),
+    result: Ok,
+    doc: "The person takes over a tab they are watching from another device (`id`, as the other browser verbs name it); their input follows on a `browser.input` link stream.",
+  }),
   browserGiveBack: defineMethod({
-    /** From a plugin's layer holding `browser` (the browser view panel's Give back button). It only RELEASES a hold the
-     *  person had taken (`held: false`): giving back can never take a tab, and taking stays `browser.hold`'s, the person's
-     *  own gesture seen by the app (a layer's calls are a plugin's, which `userOnly` refuses). */
-    name: "browser.giveBack", owner: "L", roles: ["layer"], capability: "browser",
+    /** From a plugin's layer holding `browser` (the browser view panel's Give back button), and from the device that took a
+     *  tab with `browser.take` (a phone's link, or another computer's `peer.call`; only the person's own call there, which
+     *  the handler checks, since a `noSessions` flag would refuse the layer's plugin caller too). It only RELEASES a hold the
+     *  person had taken (`held: false`): giving back can never take a tab, and taking stays `browser.hold`'s (the app) and
+     *  `browser.take`'s (another device). A device can give back only a tab it took itself. */
+    name: "browser.giveBack", owner: "L", roles: ["layer", "remote", "peer"], capability: "browser",
     params: Tab, result: Ok,
     doc: "Gives a held tab back to the agents: the hold ends; it never takes a tab.",
   }),

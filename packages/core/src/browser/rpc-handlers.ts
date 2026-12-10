@@ -30,7 +30,12 @@ export const hearsTabsOf = (holds: HoldsBrowser) => (conn: Pick<MossConn, "role"
 
 const M = BROWSER_METHODS;
 
-export function browserRpcHandlers(getService: () => BrowserService | undefined, bundled: HoldsBrowser): Record<string, MossHandler> {
+export function browserRpcHandlers(
+  getService: () => BrowserService | undefined,
+  bundled: HoldsBrowser,
+  /** `browser.giveBack` from any role but a layer: another device that took the tab (`methods.ts`, `browserTakeHandlers`). */
+  deviceGiveBack?: MossHandler,
+): Record<string, MossHandler> {
   const svc = (): BrowserService => {
     const s = getService();
     if (s === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet");
@@ -86,6 +91,7 @@ export function browserRpcHandlers(getService: () => BrowserService | undefined,
     // take a tab (taking is `browser.hold`, the app's own); like the other verbs it acts for the person through `panelCaller`, so
     // a plugin without `browser` has no tab to give back.
     [M.browserGiveBack.name]: (conn, raw) => {
+      if (conn.role !== "layer" && deviceGiveBack !== undefined) return deviceGiveBack(conn, raw);
       panelCaller(conn, bundled);
       const p = parse(M.browserGiveBack.params, raw) as { id: string };
       return guard(async () => { svc().hold(p.id, false); return { ok: true }; });

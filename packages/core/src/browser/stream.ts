@@ -541,6 +541,12 @@ export class TabStreams {
     for (const v of [...this.viewers.values()]) if (v.device === device) this.remove(v, "gone", false);
   }
 
+  /** The tab and device of a stream a viewer is watching (by the id `browser.stream` answered), or undefined once it ended. */
+  viewerOf(stream: string): { tab: string; device: string } | undefined {
+    const v = this.viewers.get(stream);
+    return v === undefined || v.done ? undefined : { tab: v.tab, device: v.device };
+  }
+
   list(): StreamInfo[] {
     return [...this.viewers.values()].map((v) => ({
       stream: v.id, tab: v.tab, device: v.device, appStream: v.group.id, ...(v.group.config !== undefined ? { codec: v.group.config.codec } : {}),

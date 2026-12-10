@@ -24,7 +24,7 @@ import { guardPage, isSessionReady, prepareTabSession, resetViewportSession } fr
 import { TabStreamer, type StreamPageAssets, type StreamStats } from "./stream";
 import { BrowserTab, HostTab, OffscreenTab, tabWebPreferences, type TabEnv } from "./tab";
 import { Viewport, type ViewportAssets } from "./viewport";
-import { electronInput, takesTab } from "./tab-input";
+import { electronInputs, takesTab } from "./tab-input";
 import type { TabInputEvent } from "@waifucave/moss-protocol";
 
 export { BROWSER_ASSETS } from "./assets";
@@ -199,10 +199,12 @@ export class BrowserHost {
     const tab = this.tabs.get(id);
     if (tab === undefined || tab.closed) throw new Error(`there's no tab ${id}`);
     if (events.some(takesTab)) this.took(id);
+    // An Enter that comes as a down alone is followed by its `char`, so the page submits and breaks the line (`electronInputs`).
     for (const ev of events) {
-      const e = electronInput(ev);
-      if (e.type === "insertText") void tab.contents.insertText(e.text);
-      else tab.contents.sendInputEvent(e as Parameters<typeof tab.contents.sendInputEvent>[0]);
+      for (const e of electronInputs(ev)) {
+        if (e.type === "insertText") void tab.contents.insertText(e.text);
+        else tab.contents.sendInputEvent(e as Parameters<typeof tab.contents.sendInputEvent>[0]);
+      }
     }
   }
 

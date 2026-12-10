@@ -13,6 +13,14 @@ const MOUSE = { down: "mouseDown", up: "mouseUp", move: "mouseMove", enter: "mou
 const KEY = { down: "keyDown", up: "keyUp", char: "char" } as const;
 const MODIFIERS = new Set(["shift", "control", "ctrl", "alt", "meta", "cmd", "command", "isautorepeat", "capslock", "numlock", "left", "right"]);
 
+/** One forwarded event as the input events a page takes: `electronInput`'s, and after an Enter key going down the `char` of its
+ *  carriage return when the sender sent none (another device sends Enter as a down and an up alone), which a form's submit and a
+ *  text area's new line wait for. Backspace needs no char: its down deletes. */
+export function electronInputs(ev: TabInputEvent): ElectronInput[] {
+  const e = electronInput(ev);
+  return ev.kind === "key" && ev.type === "down" && ev.key === "Enter" ? [e, { type: "char", keyCode: "\r", ...("modifiers" in e && e.modifiers !== undefined ? { modifiers: e.modifiers } : {}) }] : [e];
+}
+
 /** One forwarded event as Electron's, its modifiers limited to the names Electron knows. */
 export function electronInput(ev: TabInputEvent): ElectronInput {
   const mods = (m: readonly string[] | undefined) => (m === undefined ? undefined : m.map((x) => x.toLowerCase()).filter((x) => MODIFIERS.has(x)));
