@@ -414,7 +414,7 @@
         "properties": {
           "areas": {
             "minItems": 1,
-            "maxItems": 14,
+            "maxItems": 15,
             "type": "array",
             "items": {
               "type": "string",
@@ -432,7 +432,8 @@
                 "host",
                 "release",
                 "activity",
-                "bots"
+                "bots",
+                "screen"
               ]
             }
           }
@@ -474,7 +475,7 @@
         "properties": {
           "areas": {
             "minItems": 1,
-            "maxItems": 14,
+            "maxItems": 15,
             "type": "array",
             "items": {
               "type": "string",
@@ -492,7 +493,8 @@
                 "host",
                 "release",
                 "activity",
-                "bots"
+                "bots",
+                "screen"
               ]
             }
           }
