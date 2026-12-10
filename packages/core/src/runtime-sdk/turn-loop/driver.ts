@@ -56,7 +56,7 @@ import { createProjector, type Projector } from "../../projector";
 import { ToolDisplays } from "../tool-display";
 import { ToolApps, type AppSite, type McpAppsService } from "../../mcp-apps/service";
 import type { UiResourceContent } from "../../mcp-apps/resource";
-import { hostInputFoldedCount } from "../fold";
+import { clearQueuedInput, hostInputFoldedCount } from "../fold";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
 import { testProviderNameFor } from "../provider-selection";
 import { modelProviderKey } from "../model-plugins";
@@ -450,28 +450,53 @@ export function cutTasksNote(cut: readonly KeptTask[]): string {
   return `${cut.length === 1 ? "This background task of yours was" : "These background tasks of yours were"} cut off when your runtime stopped (MOSS stopped or restarted, or the runtime ended), and no longer ${cut.length === 1 ? "runs" : "run"}. Nothing restarts ${cut.length === 1 ? "it" : "them"}: start ${cut.length === 1 ? "it" : "them"} again if you still need ${cut.length === 1 ? "it" : "them"}.\n${lines.join("\n")}`;
 }
 
-/** One running host turn. */
+/** What the driver pushes to its runtime: the text, and which of the host turn's inputs it is (`TurnControl.inputsTaken`:
+ *  1 the turn's own, then each fold in the order `onFold` gave them); none for the driver's own (a core tool's note). */
+interface Push {
+  text: string;
+  index?: number;
+  /** Called once, when the runtime has it in its conversation. */
+  onTaken?: () => void;
+}
+
+/** One host turn's inputs (`TurnControl.inputsTaken`): how many `onFold` gave, which the runtime has taken, and how many
+ *  of them, from the first on, the host has been told of. What the host is never told was taken it puts back in line at
+ *  the turn's end (and at a restart), in order: so nothing the driver gave up on lives only in its memory. */
+interface InputBook {
+  ctl: TurnControl;
+  /** Inputs given so far: the turn's own is 1. */
+  given: number;
+  taken: Set<number>;
+  /** The first `told` inputs are taken, and the host was told so. */
+  told: number;
+  /** The host turn is over (its `turn` returned): what comes now is the host's to put back in line. */
+  closed: boolean;
+  /** Folds through their hooks while no runtime turn of this host turn ran (between two of them): pushed after the next
+   *  one's start, or, when none comes, left to the host. */
+  waiting: Push[];
+}
+
+/** One running runtime turn of a host turn. */
 interface RunningTurn {
   ctl: TurnControl;
+  book: InputBook;
+  inc: Incarnation;
   /** Pushes not yet answered: the first, and each one folded in that the runtime hasn't taken. */
   owed: number;
   /** What was pushed to fold in and not yet taken, oldest first. */
-  unfolded: string[];
+  unfolded: Push[];
   usage: { inputTokens: number; outputTokens: number; contextTokens?: number };
   text?: string;
   interrupted: boolean;
-  /** The text that started the turn: carried into the next one when an interrupt lands while the pause holds it. */
-  first: string;
+  /** The push the runtime's current turn started from (the first, then each one it ran as a turn of its own). */
+  start: Push;
   /** Why the pause hold blocked the turn's start (the session ended, or the lease went): it ends `stopped`. */
   heldOff?: string;
-  offFold: Unsubscribe;
   offAbort: () => void;
   /** The last record a `message.out` hook holds back; the turn ends after it. */
   pending?: Promise<void>;
-  /** Whether the push the runtime's current turn started from is in its conversation yet (`takesTurnInput`). */
+  /** Whether `start` is in the runtime's conversation yet (`takesTurnInput`). */
   startTaken: boolean;
-  /** Called once when the runtime's first turn has taken the push that started it. */
-  onStartTaken?: () => void;
   finish(end: TurnEnd): void;
   ended: boolean;
 }
@@ -590,6 +615,9 @@ const PROMPT_HOLD_TIMEOUT_S = Math.floor(2_147_483_647 / 1000);
 /** The most times one host turn goes on after a core tool ended the runtime's turn (`CoreToolResult.endTurn`). */
 export const MAX_CONTINUATIONS = 4;
 
+/** How long the driver waits for the runtime to clear what was pushed and not taken (`clearQueuedInput`). */
+const CLEAR_GRACE_MS = 2_000;
+
 /** A plugin id's top-level tree (`moss` for `moss/web`). */
 const top = (id: string) => (id.includes("/") ? id.slice(0, id.indexOf("/")) : id);
 
@@ -664,6 +692,8 @@ function backendIdFor(): string {
 
 export class BotSessionDriver implements SessionDriver {
   readonly canFold = true;
+  /** Tells the host which of a turn's inputs the model took (`TurnControl.inputsTaken`); the host keeps the rest. */
+  readonly acksInputs = true;
   readonly #ctx: BotSessionContext;
   readonly #fileFence: FileFence | undefined;
   /** The session's tree router (lane XC), with Bash's folder on another computer. */
@@ -894,7 +924,9 @@ export class BotSessionDriver implements SessionDriver {
   readonly #runtimeReservedSaid = new Set<string>();
   #turn: RunningTurn | undefined;
   #origin: TurnOrigin | undefined;
-  /** Pushes an interrupt cleared, carried into the next turn ahead of its message. */
+  /** What the runtime was given that is no input of the host's (its own task notification, a core tool's note) and that a
+   *  reopen or an interrupt kept from the model: it leads the next turn. The host's own inputs are never carried: one
+   *  not taken goes back to the host's line (`InputBook`). */
   #carry: string[] = [];
   #stopped = false;
   /** A core tool asked for the runtime's turn to end and the host turn to go on (`CoreToolResult.endTurn`): its note. */
@@ -1181,10 +1213,13 @@ export class BotSessionDriver implements SessionDriver {
           : reopening ? "The bot's runtime restarted while the bots were paused; this is kept for the next turn."
             : hold.why === "closing" || this.#stopped ? "The session ended while the bots were paused."
               : signal.aborted ? "The bots stayed paused too long." : "Stopped: this computer no longer runs the bot.";
-        if (reopening && typeof prompt === "string") this.#carry.push(prompt);
-        else if (t !== undefined && typeof prompt === "string" && prompt === t.first) {
-          if (hold.why === "interrupt") this.#carry.push(prompt);
-          else t.heldOff = reason;
+        // One of the host's inputs is never carried: not taken, it goes back to the host's line.
+        const hostInput = t !== undefined && typeof prompt === "string" && [t.start, ...t.unfolded].some((p) => p.index !== undefined && p.text === prompt);
+        if (reopening && typeof prompt === "string" && !hostInput) this.#carry.push(prompt);
+        else if (t !== undefined && typeof prompt === "string" && prompt === t.start.text) {
+          if (hold.why === "interrupt") {
+            if (!hostInput) this.#carry.push(prompt);
+          } else t.heldOff = reason;
         }
         return { decision: "block" as const, reason };
       }],
@@ -2076,14 +2111,12 @@ export class BotSessionDriver implements SessionDriver {
     if (t === undefined || t.ended) return;
     if (main && !t.startTaken && takesTurnInput(msg)) {
       t.startTaken = true;
-      const taken = t.onStartTaken;
-      t.onStartTaken = undefined;
-      try { taken?.(); } catch (err) { this.#log(`bot driver ${this.#ctx.sessionId}: a taken turn input's follow-up failed: ${err instanceof Error ? err.message : String(err)}`); }
+      this.#taken(t.book, t.start);
     }
     const folded = hostInputFoldedCount(msg);
     if (folded !== undefined) {
       const n = Math.min(folded, t.unfolded.length);
-      t.unfolded.splice(0, n);
+      for (const p of t.unfolded.splice(0, n)) this.#taken(t.book, p);
       t.owed -= n;
       return;
     }
@@ -2101,8 +2134,16 @@ export class BotSessionDriver implements SessionDriver {
       t.owed -= 1;
       const interrupted = msg.interrupted === true || t.interrupted;
       // A push the runtime didn't fold runs as its next turn, which this host turn covers.
+      // The turn's own input a hook stopped (the pause let go of it): never in the conversation. What was pushed behind
+      // it is cleared from the runtime, so nothing after an input the host gets back is taken (the host is told how
+      // many, from the first on), and the host turn ends here.
+      const blocked = !t.startTaken && msg.terminal_reason === "hook_stopped" && t.start.index !== undefined;
+      if (blocked && t.unfolded.length > 0) {
+        void this.#clearPushes(inc, t).finally(() => t.finish(t.heldOff !== undefined ? { reason: "stopped", text: t.heldOff } : { reason: interrupted ? "interrupted" : "stopped" }));
+        return;
+      }
       if (!interrupted && t.owed > 0 && t.unfolded.length > 0) {
-        t.unfolded.shift();
+        t.start = t.unfolded.shift()!;
         t.startTaken = false;
         return;
       }
@@ -2294,6 +2335,10 @@ export class BotSessionDriver implements SessionDriver {
     this.#releasePromptHolds("closing");
     if (inc.taskWatch !== undefined) clearInterval(inc.taskWatch);
     inc.taskWatch = undefined;
+    // What was pushed and not taken is cleared first: a closed queue's waiting pushes would still run, after the host had
+    // them back.
+    const t = this.#turn;
+    if (t !== undefined && t.inc === inc) await this.#clearPushes(inc, t);
     if (!inc.queue.closed) inc.queue.close();
     const grace = this.#d.stopGraceMs ?? 10_000;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -2385,10 +2430,29 @@ export class BotSessionDriver implements SessionDriver {
       this.#d.observe?.input?.(this.#ctx, input);
     } catch { /* an observer never fails the turn */ }
     const notes = await this.#hooks.turnStart(hs, ctl.signal).catch(() => []);
-    const first = await this.#messageIn(formatTurnInput(input, this.#ctx.kind), ctl.signal);
+    const book: InputBook = { ctl, given: 1, taken: new Set(), told: 0, closed: false, waiting: [] };
+    // The turn's own input first through the hooks, then each fold behind it (`#inChain`). Subscribed for the whole host
+    // turn, its runtime turns and the gaps between and after them: a fold that comes while no runtime turn runs is never
+    // lost to an empty channel; it waits for the next runtime turn, or goes back to the host's line when none comes.
+    const firstIn = this.#messageIn(formatTurnInput(input, this.#ctx.kind), ctl.signal);
+    const offFold = ctl.onFold((folded) => {
+      try { this.#d.observe?.input?.(this.#ctx, folded); } catch { /* an observer never fails the turn */ }
+      const index = ++book.given;
+      this.#messageIn(formatTurnInput(folded, this.#ctx.kind), ctl.signal, (text) => this.#foldIn(book, { text, index }), () => book.closed);
+    });
+    try {
+      return await this.#hostTurn(ctl, inc, book, notes, await firstIn);
+    } finally {
+      book.closed = true;
+      offFold();
+    }
+  }
+
+  /** A host turn once its input went through the hooks: its runtime turns, then its end. */
+  async #hostTurn(ctl: TurnControl, inc: Incarnation, book: InputBook, notes: readonly { label: string; text: string; pluginId: string; hook: string }[], first: string): Promise<TurnEnd> {
+    const hs = this.#hookSession;
     const nowServers = this.#promptServers(keptServers(this.#mcpServers(), this.#reservedNames()));
     const mcpNote = mcpChangesSince(this.#builtMcp, nowServers);
-    if (mcpNote !== undefined) this.#builtMcp = mcpFingerprint(nowServers);
     const carried = this.#carry.splice(0);
     // Background tasks a runtime that went away took with it (`#tasksCutOff`): said once, cleared when this turn's input
     // is in the conversation (an input the runtime never took leaves them to be said at the next turn).
@@ -2402,7 +2466,12 @@ export class BotSessionDriver implements SessionDriver {
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
     if (ctl.signal.aborted) return { reason: "interrupted" };
     this.#continueWith = undefined;
-    let end = await this.#runtimeTurn(inc, text, ctl, cut.length === 0 ? undefined : () => this.#cutToldOf(cut));
+    // What the lead says is said when the runtime takes it; not taken, the next turn says it again.
+    const onTaken = () => {
+      if (mcpNote !== undefined) this.#builtMcp = mcpFingerprint(nowServers);
+      if (cut.length > 0) this.#cutToldOf(cut);
+    };
+    let end = await this.#runtimeTurn(inc, { text, index: 1, onTaken }, book);
     // A core tool ended the runtime's turn to go on (`CoreToolResult.endTurn`): the runtime opens again if the host's
     // sandbox changed (`#ensureOpen`), and a new runtime turn led by the tool's note runs inside this host turn. No new
     // turn for the observers (a fetch budget never starts again here) nor for the plugins' turn hooks.
@@ -2417,7 +2486,7 @@ export class BotSessionDriver implements SessionDriver {
         break;
       }
       const before = end.usage;
-      end = await this.#runtimeTurn(inc, formatTurnInput({ from: "note", label: "MOSS", text: note, by: { kind: "core" } }, this.#ctx.kind), ctl);
+      end = await this.#runtimeTurn(inc, { text: formatTurnInput({ from: "note", label: "MOSS", text: note, by: { kind: "core" } }, this.#ctx.kind) }, book);
       if (before !== undefined) {
         end = { ...end, usage: { inputTokens: before.inputTokens + (end.usage?.inputTokens ?? 0), outputTokens: before.outputTokens + (end.usage?.outputTokens ?? 0), ...(end.usage?.contextTokens === undefined ? {} : { contextTokens: end.usage.contextTokens }) } };
       }
@@ -2443,15 +2512,15 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** One runtime turn of a host turn: `text` pushed, inputs folded into it, until its result. */
-  #runtimeTurn(inc: Incarnation, text: string, ctl: TurnControl, onStartTaken?: () => void): Promise<TurnEnd> {
+  #runtimeTurn(inc: Incarnation, start: Push, book: InputBook): Promise<TurnEnd> {
+    const ctl = book.ctl;
     return new Promise<TurnEnd>((resolve) => {
       const t: RunningTurn = {
-        ctl, owed: 1, unfolded: [], usage: { inputTokens: 0, outputTokens: 0 }, interrupted: false, ended: false, first: text,
-        offFold: () => {}, offAbort: () => {}, startTaken: false, ...(onStartTaken === undefined ? {} : { onStartTaken }),
+        ctl, book, inc, owed: 1, unfolded: [], usage: { inputTokens: 0, outputTokens: 0 }, interrupted: false, ended: false, start,
+        offAbort: () => {}, startTaken: false,
         finish: (e) => {
           if (t.ended) return;
           t.ended = true;
-          t.offFold();
           t.offAbort();
           if (this.#turn === t) this.#turn = undefined;
           resolve(e);
@@ -2462,33 +2531,75 @@ export class BotSessionDriver implements SessionDriver {
       ctl.signal.addEventListener("abort", onAbort, { once: true });
       t.offAbort = () => ctl.signal.removeEventListener("abort", onAbort);
       try {
-        this.#push(inc, text);
+        this.#push(inc, start.text);
+        // Folds that came between two runtime turns of this host turn follow its start, in order.
+        for (const p of book.waiting.splice(0)) this.#foldIn(book, p);
       } catch (err) {
         t.finish({ reason: "failed", failure: "crashed", text: err instanceof Error ? err.message : String(err) });
-        return;
       }
-      t.offFold = ctl.onFold((folded) => {
-        try { this.#d.observe?.input?.(this.#ctx, folded); } catch { /* an observer never fails the turn */ }
-        const raw = formatTurnInput(folded, this.#ctx.kind);
-        void this.#messageIn(raw, ctl.signal, (tx) => {
-          // Taken after the turn ended (a slow hook): it leads the next turn instead.
-          if (t.ended || t.interrupted || this.#inc !== inc || inc.queue.closed) {
-            this.#carry.push(tx);
-            return;
-          }
-          t.owed += 1;
-          t.unfolded.push(tx);
-          this.#push(inc, tx);
-        });
-      });
     });
+  }
+
+  /** A fold through its hooks: pushed to the running runtime turn of its host turn (the runtime folds it in after its next
+   *  tool round, or runs it as a turn of its own), kept for the next runtime turn while none runs, and dropped once the
+   *  host turn is over or interrupted: never taken, it is the host's to put back in line. */
+  #foldIn(book: InputBook, p: Push): void {
+    if (book.closed) return;
+    const t = this.#turn;
+    const inc = this.#inc;
+    if (t === undefined || t.book !== book || t.ended) {
+      book.waiting.push(p);
+      return;
+    }
+    if (t.interrupted || inc === undefined || t.inc !== inc || inc.queue.closed) return;
+    t.owed += 1;
+    t.unfolded.push(p);
+    this.#push(inc, p.text);
+  }
+
+  /** `p` is in the runtime's conversation: what it says is said, and the host is told how many of its turn's inputs are
+   *  taken, from the first on. */
+  #taken(book: InputBook, p: Push): void {
+    const done = p.onTaken;
+    p.onTaken = undefined;
+    try { done?.(); } catch (err) { this.#log(`bot driver ${this.#ctx.sessionId}: a taken turn input's follow-up failed: ${err instanceof Error ? err.message : String(err)}`); }
+    if (p.index === undefined) return;
+    book.taken.add(p.index);
+    const before = book.told;
+    while (book.taken.has(book.told + 1)) book.told += 1;
+    if (book.told === before) return;
+    try {
+      book.ctl.inputsTaken(book.told);
+    } catch (err) {
+      this.#log(`bot driver ${this.#ctx.sessionId}: telling the host its inputs were taken failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** Clears what was pushed to `t`'s runtime and not yet taken (agent SDK 0.0.44's `clearQueuedInput`): those the
+   *  runtime cleared (the newest) are dropped, never carried: the host puts them back in line. Bounded: a runtime that
+   *  doesn't answer leaves them, and they are taken or not as it goes on. */
+  async #clearPushes(inc: Incarnation, t: RunningTurn): Promise<void> {
+    if (t.unfolded.length === 0 || inc.closed) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleared = await Promise.race([
+      clearQueuedInput(inc.query, (line) => this.#log(`bot driver ${this.#ctx.sessionId}: ${line}`)),
+      new Promise<number>((r) => { timer = setTimeout(() => r(0), CLEAR_GRACE_MS); }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+    const n = Math.min(cleared, t.unfolded.length);
+    if (n > 0) {
+      t.unfolded.splice(t.unfolded.length - n, n);
+      t.owed -= n;
+    }
   }
 
   /** An input through the `message.in` hooks, behind every input that arrived before it (`#inChain`): what the hooks
    *  made of it, or the input as it was when a hook fails. */
-  #messageIn(raw: string, signal: AbortSignal, use?: (text: string) => void): Promise<string> {
+  #messageIn(raw: string, signal: AbortSignal, use?: (text: string) => void, skip?: () => boolean): Promise<string> {
     const hs = this.#hookSession;
-    const out = this.#inChain.then(() => this.#hooks.messageIn(hs, raw, signal)).catch(() => raw).then((text) => {
+    // An input whose host turn ended before its hooks' turn came (`skip`) isn't run through them: the host has it back.
+    const out = this.#inChain.then(() => (skip?.() === true ? raw : this.#hooks.messageIn(hs, raw, signal))).catch(() => raw).then((text) => {
+      if (skip?.() === true) return text;
       // Used inside the chain's link, so the next input's hooks start only after this one is where it goes.
       try { use?.(text); } catch (err) { this.#log(`bot driver ${this.#ctx.sessionId}: an input after its hooks failed: ${err instanceof Error ? err.message : String(err)}`); }
       return text;
@@ -2522,15 +2633,9 @@ export class BotSessionDriver implements SessionDriver {
     t.interrupted = true;
     // What was pushed to fold and not yet taken is cleared from the runtime and leads the next turn (§6.4: other
     // bots' messages are never lost to the user's interrupt).
-    if (t.unfolded.length > 0 && typeof inc.query.clearQueuedInput === "function") {
-      try {
-        const { cleared } = await inc.query.clearQueuedInput();
-        const n = typeof cleared === "number" ? Math.min(cleared, t.unfolded.length) : 0;
-        if (n > 0) this.#carry.push(...t.unfolded.splice(t.unfolded.length - n, n));
-      } catch {
-        // an older runtime: they run as its next turns, inside this one
-      }
-    }
+    // Cleared, they are never taken, and the host puts them back in line, behind the person's message where its rule says
+    // so (§6.4); what the runtime already folded in is told taken by its fold frame, which comes before the turn's result.
+    await this.#clearPushes(inc, t);
     try {
       await inc.query.interrupt();
     } catch (err) {
