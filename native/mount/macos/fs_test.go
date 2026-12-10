@@ -749,7 +749,8 @@ func TestAFewSmallReadsDontBringDataWithListings(t *testing.T) {
 }
 
 func TestAMissIsAnsweredFromAFreshWholeListing(t *testing.T) {
-	r := newRig(t, 150*time.Millisecond)
+	// A lifetime no stalled runner outlasts between the listing and the lookups; the row waits it out once.
+	r := newRig(t, 3*time.Second)
 	r.folder("d", 20, 10)
 	r.list("d")
 	for i := 0; i < 20; i++ {
@@ -770,9 +771,32 @@ func TestAMissIsAnsweredFromAFreshWholeListing(t *testing.T) {
 	if _, err := r.fs.Lstat("d/late"); err == nil {
 		t.Fatal("a name made after the listing was found within its lifetime: the listing wasn't used")
 	}
-	time.Sleep(200 * time.Millisecond)
+	time.Sleep(3100 * time.Millisecond)
 	if _, err := r.fs.Lstat("d/late"); err != nil {
 		t.Fatalf("a name made on the other computer, the listing older than its lifetime: %v", err)
+	}
+}
+
+// The other computer's disk may be case-insensitive: a name that equals a listed one but for case (or isn't ASCII)
+// is asked for, never answered "not there" from the listing.
+func TestANameDifferingOnlyByCaseIsAskedFor(t *testing.T) {
+	r := newRig(t, 5*time.Second)
+	r.e.add("d", true, nil)
+	r.e.add("d/readme", false, []byte("x"))
+	r.list("d")
+	r.fs.Lstat("d/README")
+	r.fs.Lstat("d/re\u0301sume\u0301")
+	if n, _ := r.e.count("mount.getattr", "d/README"); n != 1 {
+		t.Fatalf("README beside a listed readme: %d getattr, want 1", n)
+	}
+	if n, _ := r.e.count("mount.getattr", "d/re\u0301sume\u0301"); n != 1 {
+		t.Fatalf("a name outside ASCII: %d getattr, want 1", n)
+	}
+	if _, err := r.fs.Lstat("d/other"); err == nil {
+		t.Fatal("a missing name was found")
+	}
+	if n, _ := r.e.count("mount.getattr", "d/other"); n != 0 {
+		t.Fatalf("a plain miss: %d getattr, want 0", n)
 	}
 }
 

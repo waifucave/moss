@@ -88,7 +88,7 @@ const INLINE_MAX: u64 = 64 * 1024;
 /// How long after small files were being read listings keep asking for small files' data; and how many small-file
 /// reads within it mean a program is reading a tree.
 const READS_RECENT: Duration = Duration::from_secs(2);
-const READS_TO_TURN_ON: u32 = 16;
+const READS_TO_TURN_ON: usize = 16;
 /// How long the listing pages a small file's read asked for (`siblings`) serve their folder before they are asked again.
 const DATA_WINDOW: Duration = Duration::from_secs(5);
 /// The most listing pages one small file's read asks for: one, the next not yet asked for in this window. A program
@@ -175,8 +175,8 @@ pub struct Server {
     /// When small files were last being read through this mount (`READS_TO_TURN_ON` of them within `READS_RECENT`):
     /// while that is recent, a listing asks for small files' data too (a program reading a tree goes on to the next
     /// folder's files); otherwise attributes only. A few reads (git's HEAD and config) don't turn it on. (when it was
-    /// on, the window's start, the reads in it)
-    reads_at: Mutex<(Option<Instant>, Option<Instant>, u32)>,
+    /// last on, and when each of the last `READS_TO_TURN_ON` small files was first read through its handle)
+    reads_at: Mutex<(Option<Instant>, VecDeque<Instant>)>,
     /// The kernel's caches are invalidated on their own thread: an invalidation can wait on a page a request holds,
     /// and the request may be waiting on the link's reader.
     kernel_notes: Mutex<mpsc::Sender<(i32, Vec<u8>)>>,
@@ -261,7 +261,7 @@ impl Server {
             next_fh: AtomicU64::new(1),
             tree_lock: Mutex::new(()),
             data_walks: Mutex::new(HashMap::new()),
-            reads_at: Mutex::new((None, None, 0)),
+            reads_at: Mutex::new((None, VecDeque::new())),
             kernel_notes: Mutex::new(tx),
             debug,
         });
@@ -1015,26 +1015,28 @@ impl Server {
         let me = self.arc();
         let path = self.path(nodeid)?;
         let (fh, off, size) = (get64(body, 0).ok_or(libc::EIO)?, get64(body, 8).ok_or(libc::EIO)?, get32(body, 16).ok_or(libc::EIO)? as u64);
-        let (stamp, in_order) = {
+        let (stamp, in_order, first) = {
             let mut f = self.files.lock().unwrap();
             match f.get_mut(&fh) {
                 Some(o) => {
                     let in_order = o.next == off;
+                    let first = o.next == 0;
                     o.next = off + size;
-                    (o.stamp, in_order)
+                    (o.stamp, in_order, first)
                 }
                 None => return Err(libc::EBADF),
             }
         };
-        if stamp.1 > 0 && stamp.1 <= INLINE_MAX {
+        // A small file's first read through its handle counts once; on when the last 16 such reads all fall within
+        // the last 2 s (a sliding window).
+        if first && stamp.1 > 0 && stamp.1 <= INLINE_MAX {
             let mut r = self.reads_at.lock().unwrap();
             let now = Instant::now();
-            if !r.1.is_some_and(|w| w.elapsed() < READS_RECENT) {
-                r.1 = Some(now);
-                r.2 = 0;
+            r.1.push_back(now);
+            while r.1.len() > READS_TO_TURN_ON {
+                r.1.pop_front();
             }
-            r.2 += 1;
-            if r.2 >= READS_TO_TURN_ON {
+            if r.1.len() == READS_TO_TURN_ON && r.1.front().is_some_and(|t| t.elapsed() < READS_RECENT) {
                 r.0 = Some(now);
             }
         }

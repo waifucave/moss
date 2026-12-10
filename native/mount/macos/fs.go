@@ -20,6 +20,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	"unicode"
 
 	billy "github.com/go-git/go-billy/v5"
 	nfsfile "github.com/willscott/go-nfs/file"
@@ -100,9 +101,9 @@ type linkFS struct {
 	// When small files were last being read through this mount (readsToTurnOn of them within readsRecentFor): while
 	// that is recent, listings ask for small files' data too (a program reading a tree goes on to the next folder's
 	// files); otherwise attributes only. A few reads (git's HEAD and config) don't turn it on.
-	readsAt  time.Time
-	readsWin time.Time
-	readsN   int
+	readsAt   time.Time
+	readTimes []time.Time // when each of the last readsToTurnOn small files was read from its start
+	lastRead  string
 	// Names answered "not there", all and AppleDouble (`._*`): printed at the end with MOSS_MOUNT_STATS=1.
 	misses, missesAD atomic.Int64
 }
@@ -118,17 +119,27 @@ func (f *linkFS) readsRecent() bool {
 	return !f.readsAt.IsZero() && time.Since(f.readsAt) < readsRecentFor
 }
 
-func (f *linkFS) smallRead() {
-	f.mu.Lock()
-	now := time.Now()
-	if now.Sub(f.readsWin) >= readsRecentFor {
-		f.readsWin, f.readsN = now, 0
+// smallRead: a small file read from its start (NFSv3 has no opens: one count per file read through, the same file
+// read again at once counted once). On when the last readsToTurnOn of them all fall within readsRecentFor (a sliding
+// window).
+func (f *linkFS) smallRead(p string, off int64) {
+	if off != 0 {
+		return
 	}
-	f.readsN++
-	if f.readsN >= readsToTurnOn {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if p == f.lastRead {
+		return
+	}
+	f.lastRead = p
+	now := time.Now()
+	f.readTimes = append(f.readTimes, now)
+	if len(f.readTimes) > readsToTurnOn {
+		f.readTimes = f.readTimes[len(f.readTimes)-readsToTurnOn:]
+	}
+	if len(f.readTimes) == readsToTurnOn && now.Sub(f.readTimes[0]) < readsRecentFor {
 		f.readsAt = now
 	}
-	f.mu.Unlock()
 }
 
 // miss counts a name answered "not there".
@@ -490,7 +501,7 @@ func (f *linkFS) ReadDir(name string) ([]os.FileInfo, error) {
 
 type keptDir struct {
 	list  []os.FileInfo
-	names map[string]struct{}
+	names map[string]struct{} // by foldKey
 	v     uint64
 	at    time.Time
 }
@@ -537,7 +548,7 @@ func (f *linkFS) keepDir(p string, w *walkMark, start time.Time, list []os.FileI
 	v := verifierOf(p, kept)
 	names := make(map[string]struct{}, len(kept))
 	for _, c := range kept {
-		names[c.Name()] = struct{}{}
+		names[foldKey(c.Name())] = struct{}{}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -666,6 +677,35 @@ type listed struct {
 	at    time.Time
 }
 
+// foldKey: a name with every letter at the smallest of its Unicode simple case folds, so two names that a
+// case-insensitive disk (a Mac's APFS, Windows) takes for one have one key.
+func foldKey(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		m := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			if f < m {
+				m = f
+			}
+		}
+		b.WriteRune(m)
+	}
+	return b.String()
+}
+
+// mayBeThere: whether a name might be one of a listing's names on the other computer's disk, which may be
+// case-insensitive and (APFS) normalization-insensitive: any name with a letter outside ASCII, or one that equals a
+// listed name but for case, is asked for.
+func mayBeThere(name string, folded map[string]struct{}) bool {
+	for i := 0; i < len(name); i++ {
+		if name[i] >= 0x80 {
+			return true
+		}
+	}
+	_, there := folded[foldKey(name)]
+	return there
+}
+
 // absent: in a watched mount, p's folder was listed whole within the attribute lifetime and p wasn't in it (the
 // engine's invalidate notes drop the listing when a name comes or goes); or, watched or not, p's folder's WHOLE
 // listing (every page) was read within the entry lifetime and p isn't in it (the contract's CACHING: a listing is
@@ -678,8 +718,7 @@ func (f *linkFS) absent(p string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if d, ok := f.dirs[parent]; ok && time.Since(d.at) < f.entryTTL {
-		_, there := d.names[name]
-		return !there
+		return !mayBeThere(name, d.names)
 	}
 	if !f.watched {
 		return false
@@ -688,8 +727,11 @@ func (f *linkFS) absent(p string) bool {
 	if !ok || time.Since(l.at) >= f.ttl {
 		return false
 	}
-	_, there := l.names[name]
-	return !there
+	folded := make(map[string]struct{}, len(l.names))
+	for n := range l.names {
+		folded[foldKey(n)] = struct{}{}
+	}
+	return !mayBeThere(name, folded)
 }
 
 // lacksData: whether a listing lacks a small file's data that could have come with it.
@@ -1017,7 +1059,7 @@ func (h *file) Name() string { return h.name }
 func (h *file) ReadAt(b []byte, off int64) (int, error) {
 	// A small file: from the data kept with its folder's listing, when it is the file as its attributes are now.
 	if a, ok := h.fs.attrKept(h.p); ok && a.Type == "file" && a.Size > 0 && a.Size <= inlineMax {
-		h.fs.smallRead()
+		h.fs.smallRead(h.p, off)
 		d := h.fs.dataOf(h.p, a)
 		if d == nil {
 			h.fs.siblingsData(h.p)
