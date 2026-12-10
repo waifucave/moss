@@ -72,7 +72,7 @@ function world(o: { status?: DownloadStatus; fetch?: () => Promise<{ base: strin
   const picks: { kind: string; opts: unknown }[] = [];
   const api = fakeApi({
     pluginId: "office",
-    downloads: { status: async () => status, fetch: o.fetch ?? (async () => ({ base: "/_x/office/gridcraft/" })), read: (async () => { throw new Error("no read in this test"); }) as never },
+    downloads: { status: async () => status, fetch: o.fetch ?? (async () => ({ base: "/_x/office/gridcraft/" })), read: (async () => { throw new Error("no read in this test"); }) as never, import: (async () => { throw new Error("no import in this test"); }) as never },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeFiles({
@@ -139,7 +139,7 @@ describe("the download card", () => {
   test("the editor's glue is loaded through the runtime's downloads.import, from its own download; without it there is no loader", async () => {
     const imported: [string, string][] = [];
     const w = world({ status: { state: "ready", size: sheets.size, base: "/_x/office/gridcraft/" } });
-    (w.api.downloads as unknown as { import: (n: string, p: string) => Promise<unknown> }).import = async (n, p) => { imported.push([n, p]); return { default: async () => undefined }; };
+    (w.api.downloads as { import: unknown }).import = async (n: string, p: string) => { imported.push([n, p]); return { default: async () => undefined }; };
     const editor = new FakeEditor(sheets);
     const c = new PanelController({ api: w.api, app: sheets, editor });
     await c.init();
@@ -147,7 +147,7 @@ describe("the download card", () => {
     expect(typeof mod.default).toBe("function");
     expect(imported).toEqual([["gridcraft", "gridcraft-web-1e8d4f6cb124dea7.js"]]);
     c.dispose();
-    expect(glueLoaderOf({ downloads: { status: async () => undefined } }, sheets)).toBeUndefined();
+    expect(glueLoaderOf({ downloads: {} }, sheets)).toBeUndefined();
     expect(NO_LOADER).toContain("downloads.import");
   });
 

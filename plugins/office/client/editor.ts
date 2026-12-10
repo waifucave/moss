@@ -4,6 +4,7 @@
 // document, so the canvas and the editor are kept here for the document's life and moved into whichever element shows
 // them. What the editor hands over (`<app>:save`) is ours only while we asked for it; anything else is held for the
 // person's Save as… and never written over the open file.
+import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { routeSaveEvent, type SaveEvent } from "../shared/save";
 import { withExt, type OfficeApp } from "../shared/apps";
 
@@ -234,10 +235,10 @@ export class Editor implements EditorLike {
 export type GlueLoader = (glueFile: string) => Promise<{ default(o: { module_or_path: string }): Promise<unknown> }>;
 
 /** The loader for `app` from a component's plugin API, or undefined on a MOSS whose runtime has no `downloads.import`. */
-export function glueLoaderOf(api: { readonly downloads?: unknown }, app: OfficeApp): GlueLoader | undefined {
-  const imp = (api.downloads as { import?: (name: string, path: string) => Promise<unknown> } | undefined)?.import;
-  if (typeof imp !== "function") return undefined;
-  return async (glueFile) => (await imp.call(api.downloads, app.id, glueFile)) as Awaited<ReturnType<GlueLoader>>;
+export function glueLoaderOf(api: { readonly downloads?: Partial<Pick<DownloadsApi, "import">> }, app: OfficeApp): GlueLoader | undefined {
+  const downloads = api.downloads;
+  if (typeof downloads?.import !== "function") return undefined;
+  return async (glueFile) => (await downloads.import!(app.id, glueFile)) as unknown as Awaited<ReturnType<GlueLoader>>;
 }
 export const NO_LOADER = "this version of MOSS can't load a downloaded editor into a plugin's panel (it has no downloads.import)";
 
