@@ -16,7 +16,8 @@
     "runtime": "bun"
   },
   "capabilities": [
-    "files"
+    "files",
+    "shell.control"
   ],
   "contributes": {
     "ui": [

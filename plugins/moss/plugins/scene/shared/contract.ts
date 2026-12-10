@@ -11,8 +11,10 @@
 // 2. THE HOST'S `ui` TABLE (what the panel calls with `host.call(name, args)`; 64 KiB of args, 20 calls a second per plugin):
 //      get(GetArgs) -> GetResult                 the scene now
 //      apply(ApplyArgs) -> ApplyResult           one operation (shared/ops.ts `applyOp`), saved and announced
-//      snapshotDone(SnapshotDone) -> void        the panel's answer to a `snapshot` request
+//      snapshotDone(SnapshotDone) -> void        a piece of the panel's answer to a `snapshot` request, or its failure
+//      exportData(ExportChunk) -> ExportData     a piece of a file the panel could not write in one call (see ExportChunk)
 //      exportDone(ExportDone) -> void            the panel's answer to an `export` request
+//      modelInfo(ModelInfo) -> void              what the panel found in a model after loading it
 //
 // 3. HOST -> PANEL MESSAGES (`api.ui.send(event, value)`, heard with `host.on(event, fn)`; 64 KiB, 50 a second per
 //    plugin). Every message names its scope; a panel acts only on its own. `changed` goes out after every applied
@@ -42,37 +44,72 @@ export type ApplyResult =
 /** host -> panel: the scene changed (the whole document: it is at most MAX_DOC_BYTES). */
 export interface ChangedMessage { readonly scope: Scope; readonly doc: SceneDoc }
 
-/** host -> panel: draw the view to a PNG. `path`, when given, is a file the panel writes the PNG to (`files.write`, up to
- *  1.5 MB) and answers with that path; without one the panel answers with the PNG inline, which must fit a call's 64 KiB
- *  (a small picture). */
+/** Both chunked streams (a picture, a file) go through calls of at most 64 KiB, 20 a second per plugin; a piece is at
+ *  most CHUNK_B64 characters of base64 (a multiple of 4, so each piece decodes alone and the host just appends). The
+ *  panel sends at most 10 pieces a second, leaving the rest of the 20 for edits. */
+export const CHUNK_B64 = 48 * 1024;
+/** A whole snapshot, as PNG bytes, at most; a bigger picture is drawn again at half the size until it fits. */
+export const MAX_SNAPSHOT_BYTES = 2 * 1024 * 1024;
+/** A file the panel may write in ONE `files.write` call (the call carries 1.5 MB serialized, bytes as base64);
+ *  bigger goes through `exportData`. */
+export const DIRECT_WRITE_MAX_BYTES = 1024 * 1024;
+/** The largest scene file the panel will produce, by either road. */
+export const MAX_EXPORT_BYTES = 256 * 1024 * 1024;
+
+/** host -> panel: draw the view to a PNG and send it back in pieces. `focus` is a node (id) to frame; the whole scene
+ *  when absent. */
 export interface SnapshotRequest {
   readonly id: string;
   readonly scope: Scope;
   readonly width?: number;
   readonly height?: number;
-  readonly path?: string;
-  /** A node to frame, by id; the whole scene when absent. */
   readonly focus?: string;
 }
-/** panel -> host, `host.call("snapshotDone", …)`. Exactly one of `png` (base64), `path` or `error`. */
-export interface SnapshotDone {
-  readonly id: string;
-  readonly png?: string;
-  readonly path?: string;
-  readonly error?: string;
-}
+/** panel -> host, `host.call("snapshotDone", …)`: pieces `seq` 0, 1, 2… of the PNG's base64, each at most CHUNK_B64
+ *  characters, the final one with `last: true`; or `{ id, error }` once, when no picture could be made (no view, no
+ *  GPU). The whole picture is at most MAX_SNAPSHOT_BYTES. */
+export type SnapshotDone =
+  | { readonly id: string; readonly seq: number; readonly last: boolean; readonly png: string }
+  | { readonly id: string; readonly error: string };
 
-/** host -> panel: write the scene out as a file in `format` (one of MODEL_FORMATS with `exports`) at `path`. */
+/** host -> panel: write the scene out as a file in `format` (a MODEL_FORMATS ext with `exports`) at `path` (a tree path,
+ *  or a `grant:` token). The panel answers with `exportDone`; a file past DIRECT_WRITE_MAX_BYTES reaches the file
+ *  through `exportData` first. */
 export interface ExportRequest {
   readonly id: string;
   readonly scope: Scope;
   readonly format: string;
   readonly path: string;
 }
-/** panel -> host, `host.call("exportDone", …)`. */
+/** panel -> host, `host.call("exportData", …)`: piece `seq` (from 0) of a file's bytes as base64, for the host to write at
+ *  `path` (the host half writes any path or token the plugin holds, with no size cap of a page's). Pieces come in order, one
+ *  call after the other; the host appends them and, on `last`, writes the file and answers `{ ok, bytes }` or
+ *  `{ ok: false, error }`. A piece that is out of order is refused (`ok: false`) and the file dropped. */
+export interface ExportChunk {
+  readonly id: string;
+  readonly path: string;
+  readonly seq: number;
+  readonly last: boolean;
+  readonly data: string;
+}
+export type ExportData = { readonly ok: true; readonly bytes?: number } | { readonly ok: false; readonly error: string };
+/** panel -> host, `host.call("exportDone", …)`: the answer to an `ExportRequest`. */
 export interface ExportDone {
   readonly id: string;
   readonly ok: boolean;
   readonly error?: string;
   readonly bytes?: number;
+}
+
+/** panel -> host, `host.call("modelInfo", …)`, after each model load (and a failed one, with `error`): what the model has,
+ *  in the model's own units and its own space (before the node's transform), for the bot to place it by. The names lists
+ *  are cut to fit one call. */
+export interface ModelInfo {
+  readonly scope: Scope;
+  readonly path: string;
+  readonly bounds?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
+  readonly nodeNames: readonly string[];
+  readonly boneNames: readonly string[];
+  readonly triangles: number;
+  readonly error?: string;
 }

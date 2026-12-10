@@ -16,6 +16,7 @@ import * as panelFiles from "@waifucave/moss-plugin-panel-files/client";
 import * as panelTerminal from "@waifucave/moss-plugin-panel-terminal/client";
 import * as pill from "@waifucave/moss-plugin-pill/client";
 import * as pluginIndex from "@waifucave/moss-plugin-plugin-index/client";
+import * as scene from "@waifucave/moss-plugin-scene/client";
 import * as settings from "@waifucave/moss-plugin-settings/client";
 import * as shell from "@waifucave/moss-plugin-shell/client";
 import * as sidebar from "@waifucave/moss-plugin-sidebar/client";
@@ -48,5 +49,7 @@ export const modules: Record<MossChildId, Record<string, unknown>> = {
   "moss/voice": voice,
   "moss/devices": devices,
   "moss/vrm": vrm,
+  // The 3D panel (a `panel` entry keyed `scene`) and the model preview in Files.
+  "moss/scene": scene,
   "moss/live2d": live2d,
 };

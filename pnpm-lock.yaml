@@ -103,6 +103,9 @@ importers:
       '@waifucave/moss-plugin-plugin-index':
         specifier: workspace:*
         version: link:../../plugins/moss/plugins/plugin-index
+      '@waifucave/moss-plugin-scene':
+        specifier: workspace:*
+        version: link:../../plugins/moss/plugins/scene
       '@waifucave/moss-plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
