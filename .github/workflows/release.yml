@@ -147,6 +147,8 @@ jobs:
             apps/desktop/out/dist/SHA256SUMS-*.txt
             apps/desktop/out/dist/BUILD-COMMIT-*.txt
           if-no-files-found: error
+          # A run from another ref than main (a dry run's) keeps its files one day; 0 is the repository's default.
+          retention-days: ${{ inputs.off_main && 1 || 0 }}
 
   linux:
     name: release · linux-${{ matrix.arch }}
@@ -212,6 +214,8 @@ jobs:
             apps/desktop/out/dist/SHA256SUMS-*.txt
             apps/desktop/out/dist/BUILD-COMMIT-*.txt
           if-no-files-found: error
+          # A run from another ref than main (a dry run's) keeps its files one day; 0 is the repository's default.
+          retention-days: ${{ inputs.off_main && 1 || 0 }}
 
   # The Linux package repositories' metadata (scripts/release/linux-repo.ts): apt's pool and dists for the suite
   # (stable for latest, beta for beta) and dnf's repodata, from both architectures' packages. Unsigned: the owner signs
@@ -260,3 +264,5 @@ jobs:
           name: moss-linux-repo-${{ inputs.channel }}
           path: linux-repo
           if-no-files-found: error
+          # A run from another ref than main (a dry run's) keeps its files one day; 0 is the repository's default.
+          retention-days: ${{ inputs.off_main && 1 || 0 }}
