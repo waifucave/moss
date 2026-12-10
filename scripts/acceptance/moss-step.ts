@@ -1467,11 +1467,12 @@ async function questionRow(s: UnitState): Promise<string> {
     s.x.fail(`the model's next request doesn't carry the fixed words of the ask: ${missing} (its tool results: ${after.map((r) => JSON.stringify(r.toolResult?.text.slice(0, 80))).join(" | ")})`);
   }
   // The Agent tool the bot is offered is MOSS's own (packages/core/src/agents/tools.ts, shadowing the runtime's built-in one). The
-  // runtime puts one family's aliases (fable, opus, sonnet, haiku) into the `model` property of any tool named Agent, so MOSS's takes
-  // `model_id` (a plain string pointing at AgentModels) and has no `model` at all.
-  const offeredAgent = s.x.fake.requests.map((r) => r.agentModel).find((m) => m !== undefined) as { model?: unknown; model_id?: { type?: string; enum?: unknown; description?: string } } | undefined;
+  // runtime puts one family's aliases (fable, opus, sonnet, haiku) into the `model` property of any tool named Agent, so MOSS's names
+  // the agent and its model in one plain `worker` string pointing at AgentModels ("<agent>" or "<agent>/<model>"), and has no `model`,
+  // `model_id` or `backend` at all.
+  const offeredAgent = s.x.fake.requests.map((r) => r.agentModel).find((m) => m !== undefined) as { model?: unknown; model_id?: unknown; backend?: unknown; worker?: { type?: string; enum?: unknown; description?: string } } | undefined;
   if (offeredAgent === undefined) s.x.fail("the bot's request offered no Agent tool");
-  else if (offeredAgent.model !== undefined || offeredAgent.model_id?.type !== "string" || offeredAgent.model_id.enum !== undefined || !/AgentModels/.test(offeredAgent.model_id.description ?? "")) s.x.fail(`the bot's Agent tool tells the model its model fields are ${JSON.stringify(offeredAgent).slice(0, 400)}, not a plain model_id string that points at AgentModels and no model enum`);
+  else if (offeredAgent.model !== undefined || offeredAgent.model_id !== undefined || offeredAgent.backend !== undefined || offeredAgent.worker?.type !== "string" || offeredAgent.worker.enum !== undefined || !/AgentModels/.test(offeredAgent.worker.description ?? "")) s.x.fail(`the bot's Agent tool tells the model its fields are ${JSON.stringify(offeredAgent).slice(0, 400)}, not one plain worker string that points at AgentModels and no model, model_id or backend`);
 
   const card = await s.w.eval<{ chip: string; options: string[]; described: string[]; send: boolean; box: boolean; skip: boolean }>(`(() => { const q = document.querySelector(${JSON.stringify(pendingSel)}); const o = [...q.querySelectorAll('.cl-conv-question__option')]; return { chip: q.querySelector('.cl-conv-question__chip')?.textContent ?? '', options: o.map((x) => x.querySelector('.cl-conv-question__option-label')?.textContent ?? ''), described: o.map((x) => x.querySelector('.cl-conv-question__option-description')?.textContent ?? ''), send: !q.querySelector('.cl-conv-question__send').disabled, box: !!q.querySelector('input[type=text]'), skip: !!q.querySelector('[data-question-skip]') }; })()`);
   if (card.chip !== "Model") s.x.fail(`the question's header is "${card.chip}", not "Model"`);

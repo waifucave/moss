@@ -31,7 +31,7 @@
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentStartClass } from "../approvals/bot-check";
 import type { BotSessionContext } from "../bots/service";
-import { agentTaskText, type AgentDefinitionView } from "./tools";
+import { agentTaskText, splitWorker, type AgentDefinitionView } from "./tools";
 
 /** How many agents a bot's session may start in one turn. */
 export const AGENT_STARTS_PER_TURN = 3;
@@ -113,7 +113,8 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
   return async (ctx, input, origin) => {
     const refused = (message: string): AgentStartClass => ({ kind: "refused", message });
     if (ctx.kind !== "bot" && ctx.kind !== "side-thread") return refused("Agent was refused: only a bot's own conversation starts agents, never an agent");
-    const backend = typeof input.backend === "string" ? input.backend : "";
+    // The agent is `worker`'s part before its first "/" (`splitWorker`); its model is the tool's to check.
+    const backend = typeof input.worker === "string" ? splitWorker(input.worker).agent : "";
     const brief = typeof input.prompt === "string" ? input.prompt : "";
     if (backend === "" || !o.backends().includes(backend)) return refused(`Agent was refused: no agent backend ${backend.slice(0, 64) || "was named"} here (${o.backends().join(", ") || "none"})`);
     const named = typeof input.agent === "string" ? input.agent : undefined;

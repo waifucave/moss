@@ -49,33 +49,59 @@ export interface AgentToolOptions {
   /** The bot's own model now: MOSS's own agents (`moss`, `moss-code`) run on it when the bot names none, rather
    *  than on the user's default, which may be a provider the bot doesn't use. */
   botModel?: () => string | undefined;
-  /** What a backend offers to start with, before any session exists (`agent.options`: the plugin's declared list, or what a
-   *  session of it once reported). Reading it starts nothing. Without it `Agent` passes the model on as given. */
+  /** What a backend offers to start with, before any session exists (`agent.options`: MOSS's coding agent's model catalog,
+   *  an agent plugin's declared list, or what a session of it once reported). Reading it starts nothing. It gives the lines
+   *  `worker` takes; without it `Agent` passes the model on as given. */
   modelsOf?: (backend: string) => Promise<AgentBackendOptions | undefined>;
 }
 
-/** The most models a refusal or a listing names. */
-const MODELS_SHOWN = 24;
+/** The most lines a refusal names, and the most AgentModels lists at once (`search` narrows it). */
+const LINES_SHOWN = 60;
 
-/** The model `asked` names among `models`: its id, else an id by case, else a display name (never a prefix or a guess). */
-export function modelOffered(models: readonly BackendModelOption[], asked: string): BackendModelOption | undefined {
-  const want = asked.trim().toLowerCase();
-  return models.find((m) => m.id === asked) ?? models.find((m) => m.id.toLowerCase() === want) ?? models.find((m) => nameText(m).toLowerCase() === want);
+/**
+ * `worker`, the one line naming who runs a bot's task (the owner's word, 2026-12-10): `"<agent>"` for the agent's
+ * default model, or `"<agent>/<model>"` where `<model>` is that agent's OWN id for it exactly as AgentModels lists it
+ * (MOSS's own agents, `moss` and `moss-code`, take a catalog id: `moss-code/anthropic/claude-opus-5-5`, and its fast mode
+ * `moss-code/anthropic/claude-opus-5-5-fast`). Split at the FIRST "/": nothing is inferred from a model's name.
+ */
+export function splitWorker(worker: string): { agent: string; model?: string } {
+  const slash = worker.indexOf("/");
+  if (slash < 0) return { agent: worker };
+  const model = worker.slice(slash + 1);
+  return model.length > 0 ? { agent: worker.slice(0, slash), model } : { agent: worker.slice(0, slash) };
 }
 
 function nameText(m: BackendModelOption): string {
   return typeof m.name === "string" ? m.name : m.name.en;
 }
 
-/** A backend's models in words: each id with its name where that differs, its efforts, and the default. */
-export function modelsWords(o: AgentBackendOptions): string {
-  const shown = o.models.slice(0, MODELS_SHOWN).map((m) => {
-    const name = nameText(m);
-    return `${m.id}${name !== "" && name !== m.id ? ` (${name})` : ""}${m.efforts.length > 0 ? ` [efforts: ${m.efforts.join(", ")}]` : ""}`;
+/** One model of an agent as an AgentModels line: `<agent>/<id>`, its name where that differs, the faster mode it is
+ *  (the catalog row's own `variantOf`, never its name), and its efforts. */
+function lineWords(agent: string, m: BackendModelOption): string {
+  const name = nameText(m);
+  const mode = m.variantOf !== undefined ? ` [${m.variantOf.label} mode of ${agent}/${m.variantOf.model}]` : "";
+  return `${agent}/${m.id}${name !== "" && name !== m.id ? ` (${name})` : ""}${mode}${m.efforts.length > 0 ? ` [efforts: ${m.efforts.join(", ")}]` : ""}`;
+}
+
+/** An agent's valid lines: `<agent>` (its default) and `<agent>/<id>` for each model its list gives, each once. */
+export function workerLines(agent: string, models: readonly BackendModelOption[]): string[] {
+  return [...new Set([agent, ...models.map((m) => `${agent}/${m.id}`)])];
+}
+
+/** The lines in words, at most `LINES_SHOWN`, the default named. */
+function linesWords(agent: string, o: AgentBackendOptions, search?: string): string {
+  const want = search?.trim().toLowerCase();
+  const seen = new Set<string>();
+  const models = o.models.filter((m) => {
+    const line = `${agent}/${m.id}`;
+    if (seen.has(line)) return false;
+    seen.add(line);
+    return want === undefined || want === "" || line.toLowerCase().includes(want) || nameText(m).toLowerCase().includes(want);
   });
-  const more = o.models.length > MODELS_SHOWN ? `; and ${o.models.length - MODELS_SHOWN} more` : "";
-  const def = o.default?.model !== undefined ? ` Its default is ${o.default.model}.` : "";
-  return `${shown.join("; ")}${more}.${def}`;
+  const shown = models.slice(0, LINES_SHOWN).map((m) => lineWords(agent, m));
+  const more = models.length > LINES_SHOWN ? `\n… and ${models.length - LINES_SHOWN} more (narrow them with search)` : "";
+  const def = o.default?.model !== undefined ? ` (now ${o.default.model})` : "";
+  return [`${agent} (its default model${def})`, ...shown].join("\n") + more;
 }
 
 /** What the Agent tool takes of a plugin's agent definition (glossary.ts `AgentDefinition`). */
@@ -97,34 +123,36 @@ export function agentTaskText(def: Pick<AgentDefinitionView, "prompt">, brief: s
 
 export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, opts: AgentToolOptions = {}): CoreToolDef[] {
   const backends = opts.backends?.() ?? [];
+  // MOSS's own agents (`moss`, `moss-code`) run on the model catalog: their lines are its models, as moss-code lists them.
+  const listFor = (agent: string): string => (RESERVED_BACKEND_IDS.has(agent) ? "moss-code" : agent);
   return [
     {
       name: "Agent",
       description: [
-        "Start a background coding agent (Claude Code, Codex, Cursor, Antigravity …) on a task, in a folder of the",
-        "folder tree. It returns at once with the agent's session id; the agent works in the background, can message",
+        "Start a background coding agent (Claude Code, Codex, Cursor, Antigravity, MOSS's own …) on a task, in a folder of",
+        "the folder tree. It returns at once with the agent's session id; the agent works in the background, can message",
         "you with SendMessage while it works, and when it finishes you get a task notification with its final report",
         "and the path to its full transcript. Use ListAgents to see it and TaskStop to stop it; a message you send it",
         "with SendMessage becomes its next prompt. Write the prompt as a complete brief: the agent sees nothing of this",
-        "conversation. `model_id` is the chosen agent's OWN model id, never another agent's (Codex takes Codex's models, not",
-        "fable or opus); leave it out for the agent's default, and AgentModels shows what an agent offers (it starts",
-        "nothing). A model the agent doesn't offer is refused with the ones it does.",
+        "conversation. `worker` names the agent and its model in one line: \"<agent>\" for its default model, or",
+        "\"<agent>/<model>\" copied EXACTLY from a line AgentModels lists (it starts nothing). A model's faster modes, where",
+        "its provider offers them, are lines of their own (\"moss-code/anthropic/claude-opus-5-5-fast\"). A line AgentModels",
+        "doesn't list is refused with the ones it does.",
       ].join(" "),
       inputSchema: {
         type: "object",
         properties: {
           description: { type: "string", description: "A short title for the task, three to six words." },
           prompt: { type: "string", description: "The task, as a complete brief." },
-          backend: backends.length > 0 ? { type: "string", enum: backends, description: "Which agent runs it." } : { type: "string", description: "Which agent runs it (an agent backend's id)." },
-          root: { type: "string", description: "The folder it works in, as a folder-tree path: home/<Computer>/…" },
           // Not named `model`: the runtime puts one family's aliases (fable, opus, sonnet, haiku) into the `model` property of any tool
           // named Agent, this one included, so the model would be told those are the only choices.
-          model_id: { type: "string", description: "The model id the chosen backend itself offers (AgentModels lists them), or leave out for its default. Not a model of another family." },
-          effort: { type: "string", description: "The agent's effort level, where it offers one." },
+          worker: { type: "string", description: `Who runs it: "<agent>" for its default model, or "<agent>/<model>" exactly as AgentModels lists it.${backends.length > 0 ? ` Agents here: ${backends.join(", ")}.` : ""}` },
+          root: { type: "string", description: "The folder it works in, as a folder-tree path: home/<Computer>/…" },
+          effort: { type: "string", description: "The agent's effort level, where its model offers one (AgentModels lists them)." },
           computer: { type: "string", description: "The computer to run on; the one holding the root by default." },
-          ...(opts.definition === undefined ? {} : { agent: { type: "string", description: "A plugin's agent definition to start from, by the name Glossary lists (<plugin>:<id>): its instructions go before your brief. It brings words only: the backend, the folder and the rest stay yours to give." } }),
+          ...(opts.definition === undefined ? {} : { agent: { type: "string", description: "A plugin's agent definition to start from, by the name Glossary lists (<plugin>:<id>): its instructions go before your brief. It brings words only: the worker, the folder and the rest stay yours to give." } }),
         },
-        required: ["prompt", "backend", "root"],
+        required: ["prompt", "worker", "root"],
         additionalProperties: false,
       },
       run: async (input) => {
@@ -133,19 +161,21 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         if (named !== undefined && def === undefined) return fail(new ContractError("not_found", `no agent definition ${named.slice(0, 120)} (Glossary lists them as <plugin>:<id>)`));
         const brief = str(input, "prompt");
         const prompt = def === undefined || brief === undefined ? brief : agentTaskText(def, brief);
-        const backend = str(input, "backend");
+        const worker = str(input, "worker");
         const root = str(input, "root");
-        if (!prompt || !backend || !root) return fail(new ContractError("invalid", "Agent needs a prompt, a backend and a root folder"));
-        if (backends.length > 0 && !backends.includes(backend)) return fail(new ContractError("invalid", `no agent backend ${backend.slice(0, 64)} (${backends.join(", ")})`));
+        if (!prompt || !worker || !root) return fail(new ContractError("invalid", "Agent needs a prompt, a worker (\"<agent>\" or \"<agent>/<model>\") and a root folder"));
+        const { agent: backend, model: asked } = splitWorker(worker);
+        if (asked === undefined && worker !== backend) return fail(new ContractError("invalid", `"${worker.slice(0, 120)}" names no model after the "/"; use "${backend.slice(0, 64)}" alone for its default`));
+        if (backends.length > 0 && !backends.includes(backend)) return fail(new ContractError("invalid", `no agent ${backend.slice(0, 64)} here (${backends.join(", ")}); AgentModels lists each one's lines`));
         try {
-          let model = str(input, "model_id") ?? str(input, "model");
-          if (model !== undefined && opts.modelsOf !== undefined && !RESERVED_BACKEND_IDS.has(backend)) {
-            // An agent's own list, where it is known: the model is one of its own, by its id; any other is refused with the ones it has.
-            const offered = await opts.modelsOf(backend).catch(() => undefined);
-            if (offered !== undefined && offered.known && offered.models.length > 0) {
-              const hit = modelOffered(offered.models, model);
-              if (hit === undefined) return fail(new ContractError("invalid", `${backend} doesn't offer a model "${model.slice(0, 80)}". It offers: ${modelsWords(offered)} Start it again with one of these ids, or leave the model out for its default.`));
-              model = hit.id;
+          let model = asked;
+          if (model !== undefined && opts.modelsOf !== undefined) {
+            // The agent's own list (MOSS's own agents: the model catalog): the line must be one it lists, exactly.
+            const offered = await opts.modelsOf(listFor(backend)).catch(() => undefined);
+            const known = offered !== undefined && offered.known && offered.models.length > 0;
+            if (!known) return fail(new ContractError("invalid", `${backend}'s models aren't known until it runs, so "${worker.slice(0, 120)}" can't be checked; start it with worker "${backend}" for its default model.`));
+            if (!workerLines(backend, offered.models).includes(worker)) {
+              return fail(new ContractError("invalid", `"${worker.slice(0, 120)}" isn't a line ${backend} offers. Its lines:\n${linesWords(backend, offered)}\nStart it again with one of these, exactly as written (AgentModels with search finds one).`));
             }
           }
           model ??= RESERVED_BACKEND_IDS.has(backend) ? opts.botModel?.() : undefined;
@@ -163,7 +193,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
           });
           const from = def === undefined ? "" : ` with ${def.pluginId}'s agent definition ${def.id}`;
           return {
-            text: `Started agent ${r.sessionId} (${backend})${from} in ${root}. It runs in the background: you'll get a task notification when it finishes, with its report and its transcript (${r.transcript}). ListAgents shows it; TaskStop stops it.`,
+            text: `Started agent ${r.sessionId} (${model === undefined ? backend : `${backend}/${model}`})${from} in ${root}. It runs in the background: you'll get a task notification when it finishes, with its report and its transcript (${r.transcript}). ListAgents shows it; TaskStop stops it.`,
             isError: false,
           };
         } catch (err) {
@@ -173,22 +203,25 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
     },
     {
       name: "AgentModels",
-      description: "The models a coding agent backend offers (its own ids, its efforts and its default), for the `model` of Agent. It starts no session and calls no model provider, but the first look at an agent may run that agent's own list command as a local child process; an agent whose models aren't known until it runs says so, and then Agent takes no model (leave it out) or a model you are told.",
+      description: "The lines Agent's `worker` takes for one agent: \"<agent>\" (its default model) and \"<agent>/<model>\" for each model it offers, with each model's efforts, and a model's faster modes as lines of their own. Copy a line exactly. It starts no session and calls no model provider, but the first look at an agent may run that agent's own list command as a local child process; an agent whose models aren't known until it runs says so, and then only \"<agent>\" starts it.",
       inputSchema: {
         type: "object",
-        properties: { backend: backends.length > 0 ? { type: "string", enum: backends, description: "Which agent." } : { type: "string", description: "Which agent (an agent backend's id)." } },
-        required: ["backend"],
+        properties: {
+          agent: backends.length > 0 ? { type: "string", enum: backends, description: "Which agent." } : { type: "string", description: "Which agent (an agent backend's id)." },
+          search: { type: "string", description: "Only the lines containing this text (a provider, a model's name); the list is long for MOSS's own agents." },
+        },
+        required: ["agent"],
         additionalProperties: false,
       },
       run: async (input) => {
-        const backend = str(input, "backend");
-        if (!backend) return fail(new ContractError("invalid", "AgentModels needs a backend"));
-        if (backends.length > 0 && !backends.includes(backend)) return fail(new ContractError("invalid", `no agent backend ${backend.slice(0, 64)} (${backends.join(", ")})`));
-        if (opts.modelsOf === undefined) return { text: `The models ${backend} offers aren't known here; leave the model out of Agent for its default.`, isError: false };
+        const backend = str(input, "agent") ?? str(input, "backend");
+        if (!backend) return fail(new ContractError("invalid", "AgentModels needs an agent"));
+        if (backends.length > 0 && !backends.includes(backend)) return fail(new ContractError("invalid", `no agent ${backend.slice(0, 64)} (${backends.join(", ")})`));
+        if (opts.modelsOf === undefined) return { text: `The models ${backend} offers aren't known here; start it with worker "${backend}" for its default model.`, isError: false };
         try {
-          const o = await opts.modelsOf(backend);
-          if (o === undefined || !o.known || o.models.length === 0) return { text: `${backend}'s models aren't known until it runs; leave the model out of Agent for its default.${o?.default?.model !== undefined ? ` Its default is ${o.default.model}.` : ""}`, isError: false };
-          return { text: `${backend} offers: ${modelsWords(o)}`, isError: false };
+          const o = await opts.modelsOf(listFor(backend));
+          if (o === undefined || !o.known || o.models.length === 0) return { text: `${backend}'s models aren't known until it runs; start it with worker "${backend}" for its default model.${o?.default?.model !== undefined ? ` Its default is ${o.default.model}.` : ""}`, isError: false };
+          return { text: `${backend}'s lines:\n${linesWords(backend, o, str(input, "search"))}`, isError: false };
         } catch (err) {
           return fail(err);
         }

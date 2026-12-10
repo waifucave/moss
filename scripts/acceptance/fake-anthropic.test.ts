@@ -177,7 +177,7 @@ describe("the outside-the-sandbox step's scripted calls", () => {
     expect(routine.tool).toBe("Routine");
     expect(netCommandCall(`<routine name="Outside probe" id="r_1">\n${String(routine.input.instructions)}\n</routine>`)?.input.dangerouslyDisableSandbox).toBe(true);
     const agent = netCommandCall(`ACCEPTANCE-AGENT-NETCMD home/mac/agent-notes ${url}`)!;
-    expect(agent).toMatchObject({ tool: "Agent", input: { backend: "moss-code", root: "home/mac/agent-notes" } });
+    expect(agent).toMatchObject({ tool: "Agent", input: { worker: "moss-code", root: "home/mac/agent-notes" } });
     expect(netCommandCall(String(agent.input.prompt))?.input.dangerouslyDisableSandbox).toBe(true);
   });
   test("each is the newest directive in its text, and other text calls nothing", () => {
@@ -195,7 +195,7 @@ describe("the agent row's echo probe (row 1.93): an agent calls the echo plugin'
         body: JSON.stringify({ model: "claude-sonnet-5", max_tokens: 10, tools: tools.map((name) => ({ name, input_schema: { type: "object" } })), messages: [{ role: "user", content: [{ type: "text", text }] }] }),
       })).json()) as { content: { type: string; name?: string; input?: Record<string, unknown>; text?: string }[] };
       const agent = await send("ACCEPTANCE-AGENT-ECHO home/mac/agent-echo", ["Agent", "Glossary"]);
-      expect(agent.content[0]).toMatchObject({ type: "tool_use", name: "Agent", input: { backend: "moss-code", root: "home/mac/agent-echo" } });
+      expect(agent.content[0]).toMatchObject({ type: "tool_use", name: "Agent", input: { worker: "moss-code", root: "home/mac/agent-echo" } });
       const brief = String(agent.content[0]!.input!.prompt);
       expect(brief).toStartWith("ACCEPTANCE-CHILD-ECHO");
       const bridged = "mcp__moss_0123456789abcdef__acceptance-echo-echo__Echo";

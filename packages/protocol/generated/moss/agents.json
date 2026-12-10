@@ -465,6 +465,26 @@
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 32
+                },
+                "variantOf": {
+                  "type": "object",
+                  "properties": {
+                    "model": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 32
+                    }
+                  },
+                  "required": [
+                    "model",
+                    "label"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
