@@ -18,7 +18,7 @@
 // * How long: until the user removes it (the plugin's page in Settings lists them, `plugin.grant.list`) or the plugin
 //   is removed. Records live in `<moss home>/plugins-state/grants.json`, inside the MOSS home's default-deny: no
 //   bot, plugin or session writes it; the core is its only writer.
-import { closeSync, constants as FS, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, writeSync, type Stats } from "node:fs";
+import { closeSync, constants as FS, fchmodSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readSync, realpathSync, renameSync, unlinkSync, writeSync, type Stats } from "node:fs";
 import { basename, dirname, isAbsolute, join, posix, win32 } from "node:path";
 import { isAnyPluginId, PLUGINS_METHODS, type FileStat, type Os } from "@waifucave/moss-protocol";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
@@ -27,6 +27,7 @@ import { secretReadPlaces, type FencedPath } from "../contracts/fence";
 import { readJsonFile, writeJsonFile } from "../devices/json-file";
 import { foldPath, pathWithin } from "./fold";
 import { opaqueWindowsPath } from "../agents/memory";
+import { piecedTempName, type PiecedBackend } from "../files-pieced/pieced";
 
 /** A token as main mints it: `grant:` and a UUID. */
 export const GRANT_TOKEN = /^grant:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -292,6 +293,52 @@ export function grantFiles(grants: PluginGrants) {
         let done = 0;
         while (done < data.length) done += writeSync(fd, data, done, data.length - done);
       } finally { closeSync(fd); }
+    },
+    /** A pieced write (`files-pieced/pieced.ts`) to a file the plugin may write: its temp beside the file, in the file's
+     *  folder (a save grant gives only the file, so the engine makes the temp; the plugin never names it). At the commit
+     *  the grant is resolved again and must still lead to the same file. */
+    pieced(pluginId: string, ref: string, o: { createDirs?: boolean; executable?: boolean } = {}): PiecedBackend {
+      const { path, grant } = grants.resolve(pluginId, ref, "write");
+      if (o.createDirs === true && grant.kind === "folder") mkdirSync(dirname(path), { recursive: true });
+      let old: Stats | undefined;
+      try { old = lstatSync(path); } catch { /* a new file */ }
+      if (old?.isDirectory()) throw new ContractError("invalid", "that is a folder");
+      // The old file's mode is kept (a rename would drop it), or the call's executable bit on a plain file's.
+      const base = old?.isFile() ? old.mode & 0o777 : 0o644;
+      const mode = o.executable === undefined ? base : o.executable ? base | ((base & 0o444) >> 2) | 0o100 : base & ~0o111;
+      const temp = join(dirname(path), piecedTempName(basename(path)));
+      const fd = openSync(temp, FS.O_WRONLY | FS.O_CREAT | FS.O_EXCL | (FS.O_NOFOLLOW ?? 0), 0o600);
+      let made: Stats;
+      try {
+        if (process.platform !== "win32") fchmodSync(fd, mode);
+        made = fstatSync(fd);
+      } finally { closeSync(fd); }
+      /** The temp, opened only when it is still the file made here. */
+      const openTemp = (): number => {
+        const t = openChecked(temp, FS.O_WRONLY);
+        const st = fstatSync(t);
+        if (st.dev !== made.dev || st.ino !== made.ino) { closeSync(t); throw new ContractError("refused", "the write's temp file changed"); }
+        return t;
+      };
+      return {
+        async piece(offset, bytes) {
+          const t = openTemp();
+          try {
+            let done = 0;
+            while (done < bytes.length) done += writeSync(t, bytes, done, bytes.length - done, offset + done);
+            fsyncSync(t);
+          } finally { closeSync(t); }
+        },
+        async commit() {
+          const again = grants.resolve(pluginId, ref, "write");
+          if (again.path !== path) throw new ContractError("refused", "the picked file moved while it was written");
+          closeSync(openTemp());
+          renameSync(temp, path);
+        },
+        async abort() {
+          try { unlinkSync(temp); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+        },
+      };
     },
     list(pluginId: string, ref: string): FileStat[] {
       const { path, grant } = grants.resolve(pluginId, ref, "read");

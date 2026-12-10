@@ -17,6 +17,8 @@ import { strictText } from "../tree/holder";
 import type { CoreTree } from "../tree/tree";
 import type { TreeWatchEvent } from "../tree/watch";
 import type { grantFiles } from "../fence/plugin-grants";
+import { piecedWritesFor, type PiecedWrites } from "../files-pieced/pieced";
+import { treePiecedBackend } from "../files-pieced/tree-backend";
 
 /** One call's handler: the call's arguments, as the plugin passed them, and who made it. */
 export type ApiRoute = (args: unknown[], ctx: { pluginId: string; caller: Caller }) => Promise<unknown>;
@@ -88,7 +90,9 @@ export function computersApiRoutes(registry: ComputerRegistry, holds?: HoldRoute
  *  the plugin's own grant (`fence/plugin-grants.ts`), never the tree. */
 const isGrantRef = (p: string) => p.startsWith("grant:");
 
-export function filesApiRoutes(tree: CoreTree, picked?: () => ReturnType<typeof grantFiles> | undefined): Record<string, ApiRoute> {
+/** `pieced`: the store of pieced writes (`files-pieced/pieced.ts`); by default the tree's own, which outlives these routes
+ *  (they are made again for each call). */
+export function filesApiRoutes(tree: CoreTree, picked?: () => ReturnType<typeof grantFiles> | undefined, pieced: PiecedWrites = piecedWritesFor(tree)): Record<string, ApiRoute> {
   const as = (ctx: { pluginId: string }): { as: Caller } => ({ as: { kind: "plugin", pluginId: ctx.pluginId } });
   const grant = () => {
     const g = picked?.();
@@ -142,6 +146,26 @@ export function filesApiRoutes(tree: CoreTree, picked?: () => ReturnType<typeof 
       if (typeof data === "string") return tree.write(p, { encoding: "utf8", text: data }, as(ctx));
       if (data instanceof Uint8Array) return tree.write(p, { encoding: "base64", data: Buffer.from(data).toString("base64") }, as(ctx));
       throw new ContractError("invalid", "data is a string or bytes");
+    },
+    // A file bigger than one call carries, in pieces, seen whole or not at all (`files-pieced/pieced.ts`).
+    "files.writeBegin": async ([path, o], ctx) => {
+      const p = s(path, "path");
+      const q = opt(o);
+      if (q.executable !== undefined && typeof q.executable !== "boolean") throw new ContractError("invalid", "executable is true or false");
+      const w = { ...(q.createDirs === true ? { createDirs: true } : {}), ...(typeof q.executable === "boolean" ? { executable: q.executable } : {}) };
+      const handle = await pieced.begin(ctx.pluginId, async () => (isGrantRef(p) ? grant().pieced(ctx.pluginId, p, w) : treePiecedBackend(tree, p, as(ctx).as, w)));
+      return { handle };
+    },
+    "files.writePiece": async ([handle, data, offset], ctx) => {
+      const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data instanceof Uint8Array ? data : undefined;
+      if (bytes === undefined) throw new ContractError("invalid", "data is a string or bytes");
+      if (typeof offset !== "number") throw new ContractError("invalid", "offset is a number");
+      return pieced.piece(ctx.pluginId, s(handle, "handle"), offset, bytes);
+    },
+    "files.writeEnd": async ([handle, o], ctx) => {
+      const commit = opt(o).commit;
+      if (typeof commit !== "boolean") throw new ContractError("invalid", "commit is true or false");
+      await pieced.end(ctx.pluginId, s(handle, "handle"), commit);
     },
     "files.list": async ([path], ctx) => (isGrantRef(s(path, "path")) ? grant().list(ctx.pluginId, s(path, "path")) : tree.list(s(path, "path"), as(ctx))),
     // The real path of a picked file, for the host half to hand to a program of its own (ffmpeg takes paths). The

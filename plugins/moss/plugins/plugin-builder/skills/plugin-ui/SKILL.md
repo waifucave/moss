@@ -332,6 +332,9 @@ paths:
   says why. It returns the function that stops listening.
 - `api.files.url(token)`: a URL on the page's own origin that a `<video>`, `<audio>` or `<img>` plays directly, served
   in ranges, so a large file never passes through the page's memory. It works for a file the plugin may read.
+- A file bigger than one call carries (a page's call holds about 1 MB): `writeLarge(api, path, bytes)` from
+  `@waifucave/moss-plugin-sdk/ui` writes it in pieces of 1,000,000 bytes, seen whole or not at all (plugin-host,
+  "Picked files", says how). It takes a tree path or a save pick's token.
 - Everything else with a picked file happens in the host half: pass the token with `api.host.call` (plugin-host,
   "Picked files").
 - Places no plugin may hold (the whole disk, the home folder itself, MOSS's own folder, secret places) are refused

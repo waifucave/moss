@@ -694,6 +694,16 @@ export interface FilesApi {
   readText(path: string, opts?: { offset?: number; length?: number; noFollow?: boolean }): Promise<string>;
   readBytes(path: string, opts?: { offset?: number; length?: number; noFollow?: boolean }): Promise<Uint8Array>;
   write(path: string, data: string | Uint8Array, opts?: { createDirs?: boolean }): Promise<void>;
+  /** A pieced write: a file bigger than one `write` carries (16 MiB; a page's call about 1 MB), seen whole or not at
+   *  all. Use the SDK's `writeLarge`, which makes these three calls. `writeBegin` makes a hidden temp beside `path` (a
+   *  tree path or a `grant:` save file; the checks of a write there apply) and answers a handle that is this plugin's
+   *  alone. Each piece (at most 16 MiB) lands at `offset`, which is at most the length written so far (no gap).
+   *  `writeEnd` with `commit: true` puts the temp in the file's place in one rename (a reader sees the old file or the
+   *  whole new one); `commit: false` removes it. A handle with no piece for ten minutes is ended and its temp removed.
+   *  The old file's executable bit is kept unless `executable` says. Optional in the type so a stand-in needn't carry them. */
+  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean }): Promise<{ handle: string }>;
+  writePiece?(handle: string, data: Uint8Array, offset: number): Promise<{ written: number }>;
+  writeEnd?(handle: string, opts: { commit: boolean }): Promise<void>;
   list(path: string): Promise<FileStat[]>;
   /** The real path of a file or folder the user picked in this plugin's page (`grant:<uuid>`, or `grant:<uuid>/<path>`
    *  under a picked folder), for a program the host half starts (ffmpeg takes paths). The host half only, never the
