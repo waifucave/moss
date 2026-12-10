@@ -183,7 +183,11 @@ export interface QuestionState {
 
 export interface Message {
   id: string;
-  from: "user" | "bot" | "note" | "question";
+  from: "user" | "bot" | "note" | "question" | "report";
+  /** A report or a message from someone else (a coding agent, another bot, a session, a plugin), when `from` is `report`: a small card
+   *  with its title ("Codex finished", "From Juniper"), tinted by how it ended; `text` is its body, which may be empty (the title still
+   *  says it). Markdown unless a plugin wrote it. */
+  report?: { title: string; tone: "ok" | "bad" | "quiet"; markdown: boolean };
   /** A bot's question, when `from` is `question` (its text is empty). The same id again is the same question, changed. */
   question?: QuestionState;
   /** The person's and a note's words are drawn as text; the bot's reply as Markdown (bold, lists, code, links), never as

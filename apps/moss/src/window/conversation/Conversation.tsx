@@ -184,6 +184,7 @@ export function merge(older: readonly Message[], now: readonly Message[]): Messa
 const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** The bot whose conversation this is, for a question it asked. */ asker: string; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
+  if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
   if (m.from === "note" && props.bot !== undefined) return <FailedNote text={m.text} bot={props.bot} />;
   if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}</p>;
   return (
@@ -206,6 +207,34 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
     </div>
   );
 });
+
+/** Text past this many characters or lines starts folded to a few lines, with "Show all" under it. */
+const FOLD_CHARS = 600;
+const FOLD_LINES = 8;
+
+/** A report or message from someone else (a coding agent, another bot, a session, a plugin): a small card with its title, and its
+ *  words under it, folded when long. Never a tool call, never the person's bubble. MOSS Code's event look, as its styles give it. */
+function ReportCard(props: { m: Message }) {
+  const { m } = props;
+  const r = m.report!;
+  const [open, setOpen] = useState(false);
+  const long = m.text.length > FOLD_CHARS || m.text.split("\n").length > FOLD_LINES;
+  const body = r.markdown ? <div className="cl-conv-md"><MarkdownText text={m.text} onOpenLink={openLink} /></div> : <div className="cl-conv-event__plain">{m.text}</div>;
+  return (
+    <section className="cl-conv-event report" style={{ alignSelf: "flex-start", maxWidth: "min(620px, 78%)", margin: "6px 0" }} data-kind="agent-report" data-bubble="report" data-tone={r.tone} {...(r.tone === "bad" ? { "data-status": "failed" } : {})}>
+      <header className="cl-conv-event__head">
+        <span className="cl-conv-event__title" data-report-title>{r.title}</span>
+        <span className="cl-conv-event__facts">{shortTime(m.at)}</span>
+      </header>
+      {m.text.trim() === "" ? null : long ? (
+        <div className="cl-conv-fold cl-conv-event__body" data-report-body {...(open ? { "data-open": "" } : {})}>
+          <div className="cl-conv-fold__body">{body}</div>
+          <button type="button" className="cl-conv-fold__toggle" aria-expanded={open} data-report-toggle onClick={() => setOpen((o) => !o)}>{open ? "Show less" : "Show all"}</button>
+        </div>
+      ) : <div className="cl-conv-event__body" data-report-body>{body}</div>}
+    </section>
+  );
+}
 
 /** A link of a bot's reply: main opens it in the person's browser after their click (http, https or mailto only). */
 const openLink = (url: string): void => { void bridge().openLink(url); };
