@@ -10,6 +10,10 @@ name: release
 # The files a run makes are the artifact table's (scripts/release/artifacts.ts), checked at the end of each build.
 # Only from main: every job refuses another ref first. Each build records the commit it is of
 # (BUILD-COMMIT-<os>.txt), and the owner's step tags the release at it.
+# The one other way in is `workflow_call` from another workflow of this repository (installer-smoke.yml's build): `off_main`
+# lifts the main-only guard for that run, and `scope: smoke` builds only what the smoke needs (Windows and Linux x64, no macOS,
+# no arm64, no repository metadata). Neither is a dispatch input, so a release dispatched by hand has the guard and every OS.
+# The run still only builds and uploads its artifacts: nothing here publishes.
 
 on:
   workflow_dispatch:
@@ -19,6 +23,19 @@ on:
         type: choice
         options: [latest, beta]
         default: latest
+  workflow_call:
+    inputs:
+      channel:
+        type: string
+        default: latest
+      off_main:
+        description: Build from a ref that is not main (the caller's); never set by a dispatch
+        type: boolean
+        default: false
+      scope:
+        description: "all (every OS), or smoke (Windows and Linux x64 only)"
+        type: string
+        default: all
 
 concurrency:
   group: release-${{ github.ref }}
@@ -40,14 +57,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: mac, runner: macos-latest }
-          - { os: win, runner: windows-latest }
+        include: ${{ fromJSON(inputs.scope == 'smoke' && '[{"os":"win","runner":"windows-latest"}]' || '[{"os":"mac","runner":"macos-latest"},{"os":"win","runner":"windows-latest"}]') }}
     defaults:
       run:
         shell: bash
     steps:
       - name: Only from main
+        if: ${{ !inputs.off_main }}
         env:
           REF: ${{ github.ref }}
         run: test "$REF" = refs/heads/main || { echo "::error::a release builds from main, not $REF"; exit 1; }
@@ -139,11 +155,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { arch: x64, runner: ubuntu-24.04 }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
+        include: ${{ fromJSON(inputs.scope == 'smoke' && '[{"arch":"x64","runner":"ubuntu-24.04"}]' || '[{"arch":"x64","runner":"ubuntu-24.04"},{"arch":"arm64","runner":"ubuntu-24.04-arm"}]') }}
     steps:
       - name: Only from main
+        if: ${{ !inputs.off_main }}
         env:
           REF: ${{ github.ref }}
         run: test "$REF" = refs/heads/main || { echo "::error::a release builds from main, not $REF"; exit 1; }
@@ -204,10 +219,12 @@ jobs:
   linux-repo:
     name: release · linux repositories
     needs: linux
+    if: ${{ inputs.scope != 'smoke' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - name: Only from main
+        if: ${{ !inputs.off_main }}
         env:
           REF: ${{ github.ref }}
         run: test "$REF" = refs/heads/main || { echo "::error::a release builds from main, not $REF"; exit 1; }
