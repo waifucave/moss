@@ -1,9 +1,11 @@
 // One `openui-lang` block of a reply, drawn live by OpenUI's Renderer with MOSS's library (`library.tsx`).
 //
-// * While the block is still arriving (the reply streams and its fence isn't closed yet) it draws what has come, as
-//   OpenUI's streaming parser allows; its fields and buttons wait until it is whole.
-// * A whole block that doesn't parse to a program, or names a component the library hasn't, shows as the plain code
-//   block it is (`fallback`): the reply is never broken by it. So does a block whose drawing throws.
+// * While the reply streams, the block draws what has come, as OpenUI's streaming parser allows (`isStreaming`); its
+//   fields and buttons wait until the reply is whole (a press mid-turn would be a message into the running turn, and
+//   the reply's parts are drawn again when it finishes, which would drop what was typed).
+// * A closed block that doesn't parse to a program, or names a component the library hasn't, shows as the plain code
+//   block it is (`fallback`): the reply is never broken by it. So does a block whose drawing throws. An open block is
+//   judged once it closes or the reply ends.
 // * A press acts only on the person's own input (`event.isTrusted`): then OpenUI runs the button's action, and a step
 //   that would go to the assistant becomes the person's next message through `onAction`, as plain words (the button's
 //   label, or a form's "Label: value" lines). `@OpenUrl` opens only what `links.ts` allows, through `onOpenLink`.
@@ -48,8 +50,9 @@ class Boundary extends Component<{ code: string; fallback: ReactNode; children: 
 const quiet = () => undefined;
 
 export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fallback }: FenceBlock) {
-  const live = streaming && !closed;
-  const ok = useMemo(() => live || drawable(code), [code, live]);
+  const live = streaming;
+  const arriving = streaming && !closed;
+  const ok = useMemo(() => arriving || drawable(code), [code, arriving]);
   // The message a press may send, set only for the moment OpenUI runs that press's action.
   const pending = useRef<string | undefined>(undefined);
   const latest = useRef({ onAction, onOpenLink });

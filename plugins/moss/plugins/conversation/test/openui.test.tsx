@@ -187,15 +187,36 @@ describe("streaming", () => {
     expect(screen.getByRole("img")).toBeTruthy();
   });
 
-  test("a closed block in a reply that still streams is whole: its buttons work", () => {
+  test("a closed block in a reply that still streams draws whole, but its controls wait for the reply to end", () => {
     const onAction = mock((_: string) => undefined);
-    render(
+    const block = openuiBlock(`root = Card([Button("Go"), Form("f", [FormControl("Name", Input("name"))], Buttons([Button("Send")]))])`);
+    const view = render(
       <div className="cl-conv-md">
-        <StreamingMarkdown text={`${openuiBlock(`root = Card([Button("Go")])`)}\n\nAnd more words are com`} renderFence={openUIFence} onAction={onAction} />
+        <StreamingMarkdown text={`${block}\n\nAnd more words are com`} renderFence={openUIFence} onAction={onAction} />
+      </div>,
+    );
+    const go = screen.getByRole("button", { name: "Go" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    expect((screen.getByLabelText("Name") as HTMLInputElement).disabled).toBe(true);
+    press(go);
+    expect(onAction).not.toHaveBeenCalled();
+    view.rerender(
+      <div className="cl-conv-md">
+        <MarkdownText text={`${block}\n\nAnd more words are coming.`} renderFence={openUIFence} onAction={onAction} />
       </div>,
     );
     press(screen.getByRole("button", { name: "Go" }));
     expect(onAction.mock.calls).toEqual([["Go"]]);
+  });
+
+  test("a closed block that can't be drawn shows as code while the reply still streams", () => {
+    render(
+      <div className="cl-conv-md">
+        <StreamingMarkdown text={`${openuiBlock(`root = Card([Map("x")])`)}\n\nMore`} renderFence={openUIFence} />
+      </div>,
+    );
+    expect(codeBlocks().length).toBe(1);
+    expect(ui()).toBeNull();
   });
 });
 

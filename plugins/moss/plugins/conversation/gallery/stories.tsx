@@ -246,7 +246,7 @@ export const stories: Story[] = [
   {
     id: "conversation/visual-answer-streaming",
     title: "Interface arriving mid-stream",
-    notes: "The block draws as it comes: the header and the table are there, the chart is still being written; the buttons wait for the block to finish.",
+    notes: "The block draws as it comes: the header and the table are there, the chart is still being written; the buttons wait for the reply to finish.",
     render: () => <View items={VISUAL_STREAMING} turn={{ running: true, phase: "working" }} onVisualPress={noop} />,
   },
   {
