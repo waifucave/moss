@@ -550,7 +550,9 @@ describe("a bot's state and its sessions", () => {
     await laptop.shutdown();
 
     const again = await boot({ home, clock, computer: "Laptop", plugins: await alphaInputs() });
-    expect(again.host.get(run)).toMatchObject({ status: "prompting", computer: "Studio" });
+    // Not ended here, and nothing posted: Studio ends its own run and posts its result.
+    expect(again.host.get(run)?.computer).toBe("Studio");
+    expect(["stopped", "failed"]).not.toContain(again.host.get(run)?.status);
     expect(projectRecords(again.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result")).toEqual([]);
     expect(again.warnings).toEqual([]);
     await again.shutdown();
