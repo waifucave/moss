@@ -717,7 +717,7 @@ impl TabWatch {
             if shared.held.swap(true, Ordering::AcqRel) {
                 return Ok(());
             }
-            let r = session.request("browser.take", json!({ "tab": shared.tab, "stream": shared.stream }), Some(TAKE_CALL)).await;
+            let r = session.request("browser.take", json!({ "id": shared.tab, "stream": shared.stream }), Some(TAKE_CALL)).await;
             let taken = match r {
                 Ok(v) if v.is_object() && v.get("ok").and_then(Value::as_bool) != Some(false) => Ok(()),
                 Ok(_) => Err(CoreError::refused("the computer didn't let this phone take the tab")),
@@ -739,7 +739,7 @@ impl TabWatch {
                 Err(e) => {
                     shared.held.store(false, Ordering::Release);
                     let tab = shared.tab.clone();
-                    let _ = session.request("browser.giveBack", json!({ "tab": tab }), Some(TAKE_CALL)).await;
+                    let _ = session.request("browser.giveBack", json!({ "id": tab }), Some(TAKE_CALL)).await;
                     Err(e)
                 }
             }
@@ -759,7 +759,7 @@ impl TabWatch {
             if let Some(q) = q {
                 q.finish().await;
             }
-            session.request("browser.giveBack", json!({ "tab": shared.tab }), Some(TAKE_CALL)).await.map(|_| ())
+            session.request("browser.giveBack", json!({ "id": shared.tab }), Some(TAKE_CALL)).await.map(|_| ())
         })
         .await
     }

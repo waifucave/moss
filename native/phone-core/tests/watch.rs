@@ -505,7 +505,7 @@ async fn taking_over_sends_input_on_a_stream_the_phone_opens_and_giving_back_end
     w.take().await.unwrap();
     assert!(w.is_held());
     let taken = &c.calls_of("browser.take")[0];
-    assert_eq!((taken["tab"].clone(), taken["stream"].clone()), (json!("tab1"), json!("bs_1")));
+    assert_eq!((taken["id"].clone(), taken["stream"].clone()), (json!("tab1"), json!("bs_1")));
     w.send_input(click(MouseAction::Down)).unwrap();
     w.send_input(click(MouseAction::Up)).unwrap();
     w.send_input(TabInput::Key { action: KeyAction::Down, key: "Enter".into(), code: Some("Enter".into()), modifiers: vec![] }).unwrap();
@@ -517,7 +517,7 @@ async fn taking_over_sends_input_on_a_stream_the_phone_opens_and_giving_back_end
     // Giving back writes what was queued first, then tells the computer.
     w.give_back().await.unwrap();
     assert!(!w.is_held());
-    c.wait_call("browser.giveBack", |p| p["tab"] == json!("tab1")).await;
+    c.wait_call("browser.giveBack", |p| p["id"] == json!("tab1")).await;
     let mut lines = vec![];
     for _ in 0..100 {
         lines = c.inputs.lock().unwrap().first().map(|(_, l)| l.clone()).unwrap_or_default();
