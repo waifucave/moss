@@ -745,8 +745,10 @@ func TestAMissIsAnsweredFromAFreshWholeListing(t *testing.T) {
 			t.Fatal("a missing name was found")
 		}
 	}
-	if ga, _ := r.e.count("mount.getattr", "*"); ga != 0 {
-		t.Fatalf("20 misses in a folder listed whole just now: %d getattr, want 0", ga)
+	all, _ := r.e.count("mount.getattr", "*")
+	root, _ := r.e.count("mount.getattr", "") // READDIRPLUS's `..`
+	if all-root != 0 {
+		t.Fatalf("20 misses in a folder listed whole just now: %d getattr, want 0", all-root)
 	}
 	if r.fs.misses.Load() != 20 || r.fs.missesAD.Load() != 20 {
 		t.Fatalf("misses counted %d (AppleDouble %d), want 20 (20)", r.fs.misses.Load(), r.fs.missesAD.Load())
