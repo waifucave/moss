@@ -50,10 +50,11 @@ function Slot({ name, lines }: { name: SealedField; lines?: number }) {
 /** One sealed button per option: the deny options first, then an "always" approve, then the plain
  *  approve, so the one-time OK sits last, where the eye ends. With no options known, the first of
  *  each kind. */
-function Buttons({ options }: { options: readonly ApprovalOption[] | undefined }) {
+function Buttons({ options, lead }: { options: readonly ApprovalOption[] | undefined; lead?: ReactElement | null }) {
   if (!options || options.length === 0) {
     return (
       <div className="cl-conv-approval__buttons">
+        {lead}
         <span className="cl-conv-approval__button">
           <Card.Deny />
         </span>
@@ -70,6 +71,7 @@ function Buttons({ options }: { options: readonly ApprovalOption[] | undefined }
   ];
   return (
     <div className="cl-conv-approval__buttons">
+      {lead}
       {ordered.map((o) => (
         <span key={o.id} className="cl-conv-approval__button" data-kind={o.kind} data-always={o.remember === "always" || undefined}>
           {o.kind === "approve" ? <Card.Approve option={o.id} /> : <Card.Deny option={o.id} />}
@@ -136,9 +138,6 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
                   <Slot name="command" />
                 </div>
               ) : null}
-              <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
-                {all ? S.showLess : S.approvalShowAll}
-              </button>
             </>
           ) : (
             <>
@@ -156,7 +155,15 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           <Slot name="reason" />
           <Slot name="always" />
           <Slot name="expires" />
-          <Buttons options={item.options} />
+          <Buttons
+            options={item.options}
+            lead={tool ? (
+              // On the buttons' own row, at its start: the card stays as tall as it was.
+              <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
+                {all ? S.showLess : S.approvalShowAll}
+              </button>
+            ) : null}
+          />
         </div>
       </Card>
     </section>

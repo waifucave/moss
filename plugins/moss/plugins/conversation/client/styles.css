@@ -870,6 +870,11 @@ button.cl-conv-diff:hover {
   margin-top: var(--moss-space-xs);
 }
 
+/* "Show everything this approves" sits at the start of the buttons' row, the buttons stay at its end. */
+.cl-conv-approval__show-all {
+  margin-right: auto;
+}
+
 /* A sealed button keeps at least the 24 by 24 the core counts clicks on. */
 .cl-conv-approval__button {
   display: inline-flex;
