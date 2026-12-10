@@ -1,0 +1,148 @@
+// MOSS protocol area: remote control of a computer's screen. Built in, like the browser (not a plugin). On each
+// computer the engine runs one native helper per OS (macOS first: `moss-screen`, native/screen); the person's phones
+// and his other computers watch a display and drive it over the EXISTING device link, on link streams of their own:
+// no new port, key or pairing.
+//
+// ## The calls
+//
+// * `screen.displays`: this computer's displays, from its helper. Where there is no helper (Windows and Linux for now,
+//   or an engine run from source) the list is empty and says why (`reason`).
+// * `screen.watch { display, maxKbps?, window? }`: starts a session for the calling device and answers `{ stream, display,
+//   window }`. The computer then OPENS a link stream to that device (`screen.stream`, below). Asking again for the same
+//   display from the same device answers the same session. The computer shares ONE capture among the devices watching
+//   (one display at a time: a watch for another display while one is being watched is refused until its viewers have gone).
+// * `screen.stop { stream }`: ends the caller's own session. A session ends by itself when its link goes down, when the
+//   device is revoked, or when the helper stops. The capture runs while any viewer watches and stops with the last one.
+//
+// Who the caller is comes from the authenticated link, never from the params: a phone's `remote` link client is "the
+// user on that device"; another computer calls through `peer.call` (`screen.watch` is `userOnly`, so it needs the
+// person's signed answer, given on the computer he is using: the rule every `userOnly` call from a peer has).
+//
+// ## `screen.stream` (computer to viewer, video)
+//
+// The computer opens `link.openStream("screen.stream", "screenshots", meta)` with
+// `meta = { v: 1, stream, display, acks: true, window }`. The frames are the helper's, unchanged: the browser stream's
+// frame format (`packages/core/src/browser/stream.ts`: a 16-byte header, then a config, H.264 Annex B frames or an
+// ended), a config first and then a keyframe. The viewer acknowledges each frame it decodes or drops with an ack on the
+// same stream (kind 4, the frame's timestamp, flags bit 0 = "I need a keyframe"); the computer keeps at most `window`
+// frames unacknowledged for it and drops deltas for a viewer that falls behind. One slow viewer never holds back another.
+//
+// ## `screen.control` (both ways, input and cursor)
+//
+// After `screen.watch` the viewer opens `link.openStream("screen.control", "control", { stream })` to the computer, for a
+// session its OWN device started (a stream for another device's session is refused, as is a second one for the same
+// session). Both ways it carries UTF-8 JSON lines: one object per line, ended by "\n", at most `SCREEN_CONTROL_LINE_MAX`
+// bytes.
+//
+// * Viewer to computer: `ScreenInput`. Coordinates are in the watched display's own POINTS, from its top-left corner
+//   (0 to the display's `width` and `height`): the computer adds the display's origin, so a viewer never needs the
+//   desktop's global layout. A position outside the display is brought to its edge. Keys are the computer's virtual key
+//   codes (macOS: Carbon's `kVK_*`), with the held modifiers named in `flags`. When the control stream ends, or the
+//   session does, every button and key still held is released.
+// * Computer to viewer: `ScreenControlEvent`. `cursor` says where the pointer is, in the same display points (it may lie
+//   outside the display when the pointer is on another one), and which shape it has; each shape is sent once, with its
+//   picture (`cursorShape`), before the first `cursor` that names it, and a viewer that opens its control stream late is
+//   sent the shapes known so far. The pointer is never in the video.
+import { z } from "zod";
+import { Ok } from "./common";
+import { coreEvent, defineEvent, defineMethod } from "./rpc";
+import { utf16 } from "./strings";
+
+/** The link stream a session's video goes on, computer to viewer. */
+export const SCREEN_STREAM_LABEL = "screen.stream";
+/** The link stream a session's input and cursor go on, both ways. */
+export const SCREEN_CONTROL_LABEL = "screen.control";
+/** The largest `window` a viewer may ask for: frames in flight before the computer waits for an ack. */
+export const SCREEN_WINDOW_MAX = 8;
+/** The default `window`. */
+export const SCREEN_WINDOW_DEFAULT = 2;
+/** A line on the control stream is at most this many bytes, "\n" included: a longer one ends the stream. */
+export const SCREEN_CONTROL_LINE_MAX = 64 * 1024;
+/** The most text one `text` input carries, in UTF-16 code units. */
+export const SCREEN_TEXT_MAX = 1024;
+
+/** A display's id, as the helper names it (macOS: `CGDirectDisplayID`, an unsigned 32-bit number). */
+export const ScreenDisplayId = z.number().int().min(0).max(2 ** 32 - 1);
+
+/** One display of the computer. Points are the operating system's layout units; pixels are the display's own. */
+export const ScreenDisplay = z.object({
+  id: ScreenDisplayId,
+  /** The display's top-left corner in the computer's global layout, in points. */
+  x: z.number(),
+  y: z.number(),
+  width: z.number().positive(),
+  height: z.number().positive(),
+  pixelWidth: z.number().int().positive(),
+  pixelHeight: z.number().int().positive(),
+  /** Pixels per point (2 on a Retina display). */
+  scale: z.number().positive(),
+  main: z.boolean(),
+});
+export type ScreenDisplay = z.infer<typeof ScreenDisplay>;
+
+const Point = z.number().finite().min(-1_000_000).max(1_000_000);
+const Button = z.enum(["left", "right", "middle"]);
+const Modifier = z.enum(["shift", "control", "option", "command"]);
+
+/** One input event, viewer to computer, a line of the control stream. */
+export const ScreenInput = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("move"), x: Point, y: Point }),
+  z.object({ kind: z.literal("down"), button: Button.default("left"), x: Point, y: Point, clicks: z.number().int().min(1).max(3).default(1) }),
+  z.object({ kind: z.literal("up"), button: Button.default("left"), x: Point, y: Point, clicks: z.number().int().min(1).max(3).default(1) }),
+  /** Pixels; a wheel acts where the pointer is. */
+  z.object({ kind: z.literal("wheel"), dx: z.number().finite().min(-100_000).max(100_000), dy: z.number().finite().min(-100_000).max(100_000) }),
+  z.object({ kind: z.literal("keyDown"), code: z.number().int().min(0).max(0xffff), flags: z.array(Modifier).max(4).optional() }),
+  z.object({ kind: z.literal("keyUp"), code: z.number().int().min(0).max(0xffff), flags: z.array(Modifier).max(4).optional() }),
+  z.object({ kind: z.literal("text"), text: utf16(SCREEN_TEXT_MAX, 1) }),
+]);
+export type ScreenInput = z.infer<typeof ScreenInput>;
+
+/** One event, computer to viewer, a line of the control stream. */
+export const ScreenControlEvent = z.discriminatedUnion("ev", [
+  z.object({ ev: z.literal("cursor"), x: z.number().finite(), y: z.number().finite(), shapeId: utf16(128) }),
+  z.object({ ev: z.literal("cursorShape"), shapeId: utf16(128), /** The picture, base64 PNG. */ png: z.string().max(2 * 1024 * 1024), hotspot: z.object({ x: z.number().finite(), y: z.number().finite() }) }),
+]);
+export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
+
+/** Why a session ended without its viewer asking. */
+export const ScreenEndReason = z.enum(["failed", "unavailable", "gone"]);
+export type ScreenEndReason = z.infer<typeof ScreenEndReason>;
+
+export const SCREEN_METHODS = {
+  screenDisplays: defineMethod({
+    name: "screen.displays", owner: "L", roles: ["remote", "peer"], noSessions: true,
+    params: z.object({}),
+    result: z.object({ displays: z.array(ScreenDisplay).max(64), /** Why the list is empty, when it is empty for a reason. */ reason: utf16(256).optional() }),
+    doc: "This computer's displays another of the person's devices may watch.",
+  }),
+  screenWatch: defineMethod({
+    /** Starts watching a display from the calling device, whose id the core takes from the authenticated link (never from
+     *  these params). The computer opens the `screen.stream` link stream to that device; `window` asks for more frames in
+     *  flight (default 2, at most 8: a longer round trip needs a larger one) and the answer says what the computer uses. */
+    name: "screen.watch", owner: "L", roles: ["remote", "peer"], userOnly: true,
+    params: z.object({
+      display: ScreenDisplayId,
+      maxKbps: z.number().int().min(50).max(50_000).optional(),
+      window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
+    }),
+    result: z.object({ stream: utf16(128, 1), display: ScreenDisplayId, window: z.number().int().min(1).max(SCREEN_WINDOW_MAX) }),
+    doc: "Streams a display of this computer to the calling device as video, and opens its input and cursor stream.",
+  }),
+  screenStop: defineMethod({
+    name: "screen.stop", owner: "L", roles: ["remote", "peer"], noSessions: true,
+    params: z.object({ stream: utf16(128, 1) }), result: Ok,
+    doc: "Ends the calling device's own screen session.",
+  }),
+} as const;
+
+export const ScreenEndedEvent = coreEvent("screen_ended", { stream: utf16(128, 1), display: ScreenDisplayId, reason: ScreenEndReason, message: utf16(256).optional() });
+
+export const SCREEN_EVENTS = {
+  screenEnded: defineEvent({
+    /** A session ended without its viewer asking (the helper stopped, the capture failed, or the helper isn't there any
+     *  more). Sent to the session's device only; the video stream's own `ended` frame says the same on the stream. */
+    type: "screen_ended", owner: "L", roles: ["remote"], schema: ScreenEndedEvent,
+    fixture: { type: "screen_ended", ts: 1781270000000, stream: "sc_k3x9a7mq2c4d", display: 1, reason: "failed", message: "the screen helper stopped" },
+    doc: "A screen session ended on its own.",
+  }),
+} as const;
