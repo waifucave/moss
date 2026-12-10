@@ -559,6 +559,9 @@ async fn the_computers_browser_stream_is_served_and_what_is_not_a_request_ends_o
 
     let (mut send, mut recv) = live.open_bi().await.unwrap();
     write_frame(&mut send, &header("browser.phone", Cbor::Null)).await.unwrap();
+    // The phone says ready first.
+    let ready = tokio::time::timeout(Duration::from_secs(20), read_frame(&mut recv, 1 << 20)).await.expect("ready in time").unwrap().unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&ready).unwrap(), json!({ "ev": "ready", "v": 1 }));
     write_frame(&mut send, br#"{"id":1,"method":"tab.list","params":{}}"#).await.unwrap();
     write_frame(&mut send, br#"{"id":2,"method":"tab.open","params":{"url":"https://example.com/"}}"#).await.unwrap();
     let first = tokio::time::timeout(Duration::from_secs(20), conn.next_phone_request()).await.expect("a request in time").unwrap();

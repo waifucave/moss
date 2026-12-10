@@ -23,6 +23,8 @@ pub const REQUEST_MAX: usize = 1024 * 1024;
 /// stops the computer.
 const QUEUE: usize = 32;
 const RESET_ABORTED: u32 = 1;
+/// What the phone says first on the stream.
+const READY: &[u8] = br#"{"ev":"ready","v":1}"#;
 
 pub(super) struct PhoneBridge {
     tx: mpsc::Sender<String>,
@@ -92,12 +94,15 @@ impl Inner {
     pub(super) async fn take_phone_stream(self: Arc<Self>, s: Arc<Session>, mut send: SendStream, mut recv: RecvStream) {
         let bridge = self.phone.clone();
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+        let out_tx_ready = out_tx.clone();
         let mine = {
             let mut g = bridge.out();
             g.0 += 1;
             g.1 = Some(out_tx);
             g.0
         };
+        // MOSS is open on this phone, so the browser is awake: the computer waits for this first, a few seconds at most.
+        let _ = out_tx_ready.send(READY.to_vec());
         let writer = tokio::spawn(async move {
             while let Some(f) = out_rx.recv().await {
                 if net::write_frame(&mut send, &f).await.is_err() {
