@@ -26,10 +26,15 @@ jobs:
   # computer node's Bash fenced end to end with every refusal against a positive control
   # (packages/core/test/fence/win-fenced.e2e.test.ts), then `sandbox remove` (twice) and a check that nothing is left.
   e2e:
-    name: windows fence · setup, Bash and PowerShell, remove
+    name: windows fence · setup, Bash and PowerShell, remove · part ${{ matrix.part }}
     if: ${{ inputs.skip_e2e != true }}
     runs-on: windows-latest
     timeout-minutes: 180
+    # Two runners share the end-to-end rows (each row is in exactly one part: win-fenced.e2e.test.ts says which, and each part prints the rows it ran): the whole file took 60 to 80 minutes on a slow runner, next to the 4800 s cap.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [a, b]
     defaults:
       run:
         shell: pwsh
@@ -79,6 +84,7 @@ jobs:
         run: |
           $env:MOSS_WIN_FENCE_E2E = "1"
           $env:MOSS_WIN_FENCE_TIMING = "1"
+          $env:MOSS_WIN_FENCE_E2E_PART = "${{ matrix.part }}"
           . "$env:GITHUB_WORKSPACE/scripts/ci/windows-fence/lib.ps1"
           $code = Invoke-Streamed "the e2e suite" (Get-Command bun).Source @("test", "--timeout", "900000", "test/fence/win-fenced.e2e.test.ts") 4800
           if ($code -ne 0) { exit 1 }
