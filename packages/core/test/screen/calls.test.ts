@@ -83,6 +83,16 @@ describe("a paired phone", () => {
     await until(() => s.helper.ops("stop").length === 1);
   });
 
+  test("a phone on a relayed link is told so and gets the relay's profile", async () => {
+    const s = setup();
+    s.transport.paths.set(PHONE, "relay");
+    const conn = await s.phone();
+    expect(await s.server.handle(conn, "screen.watch", { display: 1 })).toEqual({ stream: "sc_1", display: 1, window: 2, relayed: true });
+    expect(s.helper.ops("start")[0]).toMatchObject({ maxKbps: 450, fps: 12, scale: 0.5, minKbps: 250, minFps: 5 });
+    expect(SCREEN_METHODS.screenWatch.result.safeParse({ stream: "sc_1", display: 1, window: 2, relayed: true }).success).toBe(true);
+    expect(SCREEN_METHODS.screenWatch.result.safeParse({ stream: "sc_1", display: 1, window: 2, relayed: false }).success).toBe(false);
+  });
+
   test("another phone's stream id is no session of its own, and its control stream is refused", async () => {
     const s = setup();
     const one = await s.phone(PHONE);

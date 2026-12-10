@@ -1,6 +1,6 @@
 // Remote control of this computer's screen from another of the person's devices (protocol `screen.ts`).
 export { screenBinaryName, bundledScreenBinary, screenHelperFor, type ScreenHelperChoice } from "./binary";
-export { ScreenHost, ScreenError, DEFAULT_SCREEN_TUNING, windowOf, LineReader, type ScreenHostOptions, type ScreenSessionInfo, type ScreenTuning, type ScreenErrorCode } from "./host";
+export { ScreenHost, ScreenError, DEFAULT_SCREEN_TUNING, windowOf, LineReader, type ScreenHostOptions, type ScreenSessionInfo, type ScreenTuning, type ScreenErrorCode, type WatchAnswer } from "./host";
 export { HelperClient, HelperError, type HelperIo, type HelperProcess, type SpawnHelper } from "./helper";
 export { screenMethodHandlers, type ScreenMethodOptions } from "./methods";
 export { mountScreen, type MountScreenOptions, type MountedScreen } from "./mount";

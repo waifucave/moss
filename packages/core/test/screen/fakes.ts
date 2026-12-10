@@ -1,6 +1,6 @@
 // The fakes the screen rows run on: a helper that speaks the real wire's bytes (so the codec is covered), and a link
 // transport whose streams are in memory. No process, no screen, no network.
-import type { LinkView } from "@waifucave/moss-protocol";
+import type { LinkPath, LinkView } from "@waifucave/moss-protocol";
 import type { Link, LinkPriority, LinkStream, LinkTransport } from "../../src/contracts/link-transport";
 import { encodeStreamFrame, decodeStreamFrame } from "../../src/browser/stream";
 import type { StreamChunk } from "../../src/browser/contract";
@@ -259,6 +259,8 @@ export class FakeTransport implements Pick<LinkTransport, "connect" | "watch" | 
   readonly streams: ViewerStream[] = [];
   readonly connected: string[] = [];
   offline = new Set<string>();
+  /** The path each device's link runs on (none set: the link says none, as a direct one may). */
+  readonly paths = new Map<string, LinkPath>();
   private watchers = new Set<(v: LinkView) => void>();
   private handlers = new Map<string, (stream: LinkStream, meta: unknown, from: string) => void>();
 
@@ -267,7 +269,7 @@ export class FakeTransport implements Pick<LinkTransport, "connect" | "watch" | 
     if (this.offline.has(peer)) throw new Error(`${peer} can't be reached`);
     return {
       peer,
-      view: () => ({ peer, up: true }) as LinkView,
+      view: () => ({ peer, up: true, ...(this.paths.has(peer) ? { path: this.paths.get(peer) } : {}) }) as LinkView,
       request: async () => undefined as never,
       notify: () => {},
       openStream: (label: string, priority: LinkPriority, meta?: unknown) => {
@@ -295,6 +297,12 @@ export class FakeTransport implements Pick<LinkTransport, "connect" | "watch" | 
     if (fn === undefined) throw new Error(`no ${label} handler`);
     fn(s, meta, from);
     return s;
+  }
+
+  /** The device's link moved to another path: the transport tells its watchers, as the link does. */
+  linkPath(peer: string, path: LinkPath): void {
+    this.paths.set(peer, path);
+    for (const fn of this.watchers) fn({ peer, up: true, path } as LinkView);
   }
 
   linkDown(peer: string): void {

@@ -107,7 +107,7 @@ export class HelperClient {
   }
 
   /** Starts the stream; resolves with what the helper says it started, rejects with its error. Only one request of this kind should be in flight. */
-  async start(args: { display: number; maxKbps: number; fps: number; window: number }): Promise<StartedInfo> {
+  async start(args: { display: number; maxKbps: number; fps: number; window: number; scale?: number; minKbps?: number; minFps?: number }): Promise<StartedInfo> {
     const pending = this.wait((ev) => {
       if (ev.ev === "started") {
         const w = typeof ev.width === "number" ? ev.width : 0;
@@ -118,7 +118,11 @@ export class HelperClient {
       if (ev.ev === "stopped" && ev.reason === "failed") throw new HelperError("the screen capture failed to start");
       return undefined;
     }, this.timeouts.startMs, "the screen helper didn't start the capture");
-    this.send({ op: "start", display: args.display, maxKbps: args.maxKbps, fps: args.fps, window: args.window });
+    // The narrow-link options go only when asked for: a helper that doesn't know them is never sent them.
+    this.send({
+      op: "start", display: args.display, maxKbps: args.maxKbps, fps: args.fps, window: args.window,
+      ...(args.scale !== undefined ? { scale: args.scale } : {}), ...(args.minKbps !== undefined ? { minKbps: args.minKbps } : {}), ...(args.minFps !== undefined ? { minFps: args.minFps } : {}),
+    });
     return (await pending) as StartedInfo;
   }
 

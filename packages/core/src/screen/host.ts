@@ -63,6 +63,14 @@ export interface ScreenTuning {
   ackSlowMs: number;
   /** The frame rate asked of the helper. */
   fps: number;
+  /** A relayed link (about 0.7 Mbit/s): the bitrate a watch starts at, the most a caller may ask for, the picture's scale,
+   *  the frame rate, the bitrate floor and the frame-rate floor (the rate falls to it before the bitrate falls at all). */
+  relayKbps: number;
+  relayMaxKbps: number;
+  relayScale: number;
+  relayFps: number;
+  relayMinKbps: number;
+  relayMinFps: number;
   /** The helper's own ack window. The per-viewer windows are the engine's, so this is only room for them. */
   helperWindow: number;
   /** The helper is shut down this long after the last viewer (or display list) is done with it. */
@@ -86,6 +94,12 @@ export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
   ackTimeoutMs: 5000,
   ackSlowMs: 400,
   fps: 60,
+  relayKbps: 450,
+  relayMaxKbps: 600,
+  relayScale: 0.5,
+  relayFps: 12,
+  relayMinKbps: 250,
+  relayMinFps: 5,
   helperWindow: SCREEN_WINDOW_MAX,
   idleMs: 30_000,
   controlBacklogMax: 64 * 1024,
@@ -113,6 +127,7 @@ export interface ScreenSessionInfo {
   device: string;
   display: number;
   window: number;
+  relayed: boolean;
   kbps: number;
   maxKbps: number;
   backlogBytes: number;
@@ -145,6 +160,8 @@ interface Viewer {
   window: number;
   maxKbps: number;
   kbps: number;
+  /** The link to this device runs through a relay. */
+  relayed: boolean;
   backlog: number;
   configSent: boolean;
   needKey: boolean;
@@ -186,6 +203,18 @@ interface Capture {
   frames: Map<number, FrameRec>;
 }
 
+/** What `screen.watch` answers: the session, the display, the window, and `relayed: true` on a relayed link. */
+export interface WatchAnswer {
+  stream: string;
+  display: number;
+  window: number;
+  relayed?: true;
+}
+
+function answerOf(v: Pick<Viewer, "id" | "display" | "window" | "relayed">): WatchAnswer {
+  return { stream: v.id, display: v.display, window: v.window, ...(v.relayed ? { relayed: true as const } : {}) };
+}
+
 const utf8 = new TextEncoder();
 const MAX_SHAPES = 64;
 
@@ -216,7 +245,10 @@ export class ScreenHost {
     this.timeouts = { ...DEFAULT_HELPER_TIMEOUTS, ...opts.helperTimeouts };
     this.now = opts.now ?? Date.now;
     this.newId = opts.newId ?? (() => `sc_${randomBytes(9).toString("base64url")}`);
-    this.offWatch = opts.transport.watch((view) => { if (!view.up) this.deviceGone(view.peer); });
+    this.offWatch = opts.transport.watch((view) => {
+      if (!view.up) this.deviceGone(view.peer);
+      else if (view.path === "relay") this.relayedNow(view.peer);
+    });
     this.offDevices = opts.devices?.watch((change) => { if (change.type === "revoked") this.deviceGone(change.id); });
   }
 
@@ -241,7 +273,7 @@ export class ScreenHost {
   }
 
   /** `screen.watch`: a session for `device` on `display`, its video stream opened to that device. Asking again for the same display answers the same session. */
-  watch(args: { device: string; display: number; maxKbps?: number; window?: number }): Promise<{ stream: string; display: number; window: number }> {
+  watch(args: { device: string; display: number; maxKbps?: number; window?: number }): Promise<WatchAnswer> {
     this.busy++;
     this.clearIdle();
     return this.exclusive(() => this.watchLocked(args)).finally(() => {
@@ -285,7 +317,7 @@ export class ScreenHost {
 
   sessions(): ScreenSessionInfo[] {
     return [...this.viewers.values()].map((v) => ({
-      stream: v.id, device: v.device, display: v.display, window: v.window, kbps: v.kbps, maxKbps: v.maxKbps, backlogBytes: v.backlog,
+      stream: v.id, device: v.device, display: v.display, window: v.window, relayed: v.relayed, kbps: v.kbps, maxKbps: v.maxKbps, backlogBytes: v.backlog,
       waitingForKey: v.needKey, unacked: v.unacked.length, sent: v.sent, dropped: v.dropped, lowered: v.lowered, raised: v.raised, control: v.control !== undefined,
     }));
   }
@@ -323,12 +355,12 @@ export class ScreenHost {
     return undefined;
   }
 
-  private async watchLocked(a: { device: string; display: number; maxKbps?: number; window?: number }): Promise<{ stream: string; display: number; window: number }> {
+  private async watchLocked(a: { device: string; display: number; maxKbps?: number; window?: number }): Promise<WatchAnswer> {
     if (this.closed) throw new ScreenError("closed", "this computer's screen control is closing");
     const none = this.unavailable;
     if (none !== undefined) throw new ScreenError("unavailable", `screen control is not on this computer yet (${none})`);
     const same = this.find(a.device, a.display);
-    if (same !== undefined && same.live) return { stream: same.id, display: same.display, window: same.window };
+    if (same !== undefined && same.live) return answerOf(same);
     const helper = await this.ensureHelper();
     this.clearIdle();
     const display = (await helper.displays()).find((d) => d.id === a.display);
@@ -353,11 +385,15 @@ export class ScreenHost {
       throw new ScreenError("busy", `this computer's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
     }
     const window = windowOf(a.window);
-    const maxKbps = Math.max(this.tuning.minKbps, Math.round(a.maxKbps ?? this.tuning.defaultKbps));
+    // A relayed link carries about 0.7 Mbit/s: it starts low and is never asked for more than the relay's ceiling.
+    const relayed = link.view().path === "relay";
+    const maxKbps = relayed
+      ? Math.max(this.tuning.relayMinKbps, Math.min(this.tuning.relayMaxKbps, Math.round(a.maxKbps ?? this.tuning.relayKbps)))
+      : Math.max(this.tuning.minKbps, Math.round(a.maxKbps ?? this.tuning.defaultKbps));
     const id = this.newId();
-    const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window });
+    const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window, ...(relayed ? { relayed: true } : {}) });
     const viewer: Viewer = {
-      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, backlog: 0, configSent: false, needKey: true,
+      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, relayed, backlog: 0, configSent: false, needKey: true,
       calmSince: this.now(), unacked: [], acks: new ScreenAckReader(), live: false, done: false, offData: () => {}, offEnd: () => {},
       sent: 0, dropped: 0, lowered: 0, raised: 0,
     };
@@ -367,7 +403,12 @@ export class ScreenHost {
     const fresh = cap === undefined;
     if (cap === undefined) {
       const made: Capture = { display, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
-      made.started = helper.start({ display: display.id, maxKbps, fps: this.tuning.fps, window: this.tuning.helperWindow }).then(
+      // The capture keeps the profile of the first viewer's link while it runs.
+      const t = this.tuning;
+      made.started = helper.start({
+        display: display.id, maxKbps, fps: relayed ? t.relayFps : t.fps, window: t.helperWindow,
+        ...(relayed ? { scale: t.relayScale, minKbps: t.relayMinKbps, minFps: t.relayMinFps } : {}),
+      }).then(
         () => true,
         (e: unknown) => {
           made.startError = e instanceof Error ? e.message : "the screen helper couldn't start the capture";
@@ -398,7 +439,19 @@ export class ScreenHost {
     }
     if (viewer.done) throw new ScreenError("failed", "the screen session ended before it began");
     viewer.live = true;
-    return { stream: id, display: display.id, window };
+    return answerOf(viewer);
+  }
+
+  /** A device's link now runs through a relay: its sessions' bitrate ceilings come down to the relay's, and the helper's with them. */
+  private relayedNow(device: string): void {
+    const cap = this.capture;
+    for (const v of this.viewers.values()) {
+      if (v.device !== device || v.relayed || v.done) continue;
+      v.relayed = true;
+      v.maxKbps = Math.min(v.maxKbps, this.tuning.relayMaxKbps);
+      v.kbps = Math.min(v.kbps, v.maxKbps);
+    }
+    if (cap !== undefined) this.syncKbps(cap);
   }
 
   // -----------------------------------------------------------------------------------------------

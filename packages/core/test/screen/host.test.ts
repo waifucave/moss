@@ -541,6 +541,63 @@ describe("the helper and the links going away", () => {
   });
 });
 
+describe("a relayed link", () => {
+  test("starts a smaller picture at a lower rate and bitrate, and says so in the answer and the stream's meta", async () => {
+    const s = setup();
+    s.transport.paths.set(A, "relay");
+    const out = await begin(s, A, 1);
+    expect(out).toEqual({ stream: "sc_1", display: 1, window: 2, relayed: true });
+    expect(lastViewerStream(s).meta).toEqual({ v: 1, stream: "sc_1", display: 1, acks: true, window: 2, relayed: true });
+    expect(s.helper.ops("start")).toEqual([{ op: "start", display: 1, maxKbps: 450, fps: 12, window: 8, scale: 0.5, minKbps: 250, minFps: 5 }]);
+    expect(s.host.sessions()[0]).toMatchObject({ relayed: true, maxKbps: 450, kbps: 450 });
+  });
+
+  test("holds what a caller asks for to the relay's ceiling and floor", async () => {
+    const s = setup();
+    s.transport.paths.set(A, "relay");
+    s.transport.paths.set(B, "relay");
+    await begin(s, A, 1, { maxKbps: 5000 });
+    expect(s.host.sessions().find((x) => x.device === A)!.maxKbps).toBe(600);
+    await begin(s, B, 1, { maxKbps: 80 });
+    expect(s.host.sessions().find((x) => x.device === B)!.maxKbps).toBe(250);
+  });
+
+  test("a direct or a LAN link, and one whose path isn't known, start as they always did and say nothing of a relay", async () => {
+    for (const path of ["direct", "lan", undefined] as const) {
+      const s = setup();
+      if (path !== undefined) s.transport.paths.set(A, path);
+      const out = await begin(s, A, 1, { maxKbps: 5000 });
+      expect(Object.keys(out).sort()).toEqual(["display", "stream", "window"]);
+      expect(Object.keys(lastViewerStream(s).meta as object).sort()).toEqual(["acks", "display", "stream", "v", "window"]);
+      expect(s.helper.ops("start")).toEqual([{ op: "start", display: 1, maxKbps: 5000, fps: 60, window: 8 }]);
+      expect(s.host.sessions()[0]!.relayed).toBe(false);
+      s.host.close();
+    }
+  });
+
+  test("a session whose link falls back to a relay has its ceiling brought down to the relay's, the helper's too", async () => {
+    const s = setup();
+    await begin(s, A, 1, { maxKbps: 6000 });
+    s.transport.linkPath(A, "direct");
+    expect(s.host.sessions()[0]).toMatchObject({ relayed: false, maxKbps: 6000 });
+    s.transport.linkPath(A, "relay");
+    expect(s.host.sessions()[0]).toMatchObject({ relayed: true, maxKbps: 600, kbps: 600 });
+    expect(s.helper.ops("bitrate").at(-1)).toEqual({ op: "bitrate", kbps: 600 });
+    // The answer to a repeated watch now says so.
+    expect(await begin(s, A, 1)).toEqual({ stream: "sc_1", display: 1, window: 2, relayed: true });
+  });
+
+  test("a relayed viewer joining a running capture shares it; the helper's ceiling comes down to what it can take", async () => {
+    const s = setup();
+    await begin(s, A, 1, { maxKbps: 6000 });
+    s.transport.paths.set(B, "relay");
+    const out = await begin(s, B, 1);
+    expect(out.relayed).toBe(true);
+    expect(s.helper.ops("start")).toHaveLength(1);
+    expect(s.helper.ops("bitrate").at(-1)).toEqual({ op: "bitrate", kbps: 450 });
+  });
+});
+
 // Keeps the two displays' geometry honest for the rows above.
 test("the fake displays are the geometry the rows assume", () => {
   expect([MAIN.x, MAIN.y, SIDE.x, SIDE.y, SIDE.width]).toEqual([0, 0, 1440, 0, 1920]);
