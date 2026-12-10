@@ -9,9 +9,9 @@
 // * Two calls for the same download share one fetch; a failed one is remembered (its reason, for `status`) until the
 //   next `fetch` tries again. A plugin's removal stops its fetches and removes its folder.
 import { randomBytes } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import type { Download } from "@waifucave/moss-plugin-sdk";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, normalize, relative } from "node:path";
+import { DOWNLOAD_READ_MAX_BYTES, type Download } from "@waifucave/moss-plugin-sdk";
 import { ContractError } from "../contracts/common";
 import type { FetchLimits } from "../registry/indexes/client";
 import type { PlatformFetch } from "../plugin-host/pinned-fetch";
@@ -113,6 +113,46 @@ export class PluginDownloads {
     );
     this.#flights.set(key, flight);
     return flight.promise;
+  }
+
+  /** One file of a ready download, for its plugin's host half (`downloads.read`): inside the folder of the hash pinned
+   *  now, with the `/_x/` route's checks (no `..`, no empty part, no absolute path, no link out by real path), at most
+   *  `DOWNLOAD_READ_MAX_BYTES`. Any kind of file. */
+  read(pluginId: string, name: string, d: Download, path: string, encoding?: "utf8"): string | Uint8Array {
+    if (!this.ready(pluginId, name, d)) throw new ContractError("refused", `${name} isn't ready: fetch it first (downloads.fetch)`, { reason: "not_ready" });
+    if (path === "" || path.includes("\0") || path.includes("\\") || isAbsolute(path) || /^[A-Za-z]:/.test(path)) throw new ContractError("invalid", `${JSON.stringify(path.slice(0, 200))} isn't a relative path in ${name}`);
+    const parts = path.split("/");
+    if (parts.some((p) => p === ".." || p === "" || p === ".")) throw new ContractError("invalid", `${JSON.stringify(path.slice(0, 200))} isn't a plain path in ${name}`);
+    const inside = (base: string, p: string) => { const rel = relative(base, p); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
+    let real: string;
+    let base: string;
+    try {
+      base = realpathSync(this.filesFolder(pluginId, name, d));
+      const full = normalize(join(base, ...parts));
+      if (!inside(base, full)) throw new Error("outside");
+      real = realpathSync(full);
+    } catch {
+      throw new ContractError("not_found", `${name} has no file ${path}`);
+    }
+    if (!inside(base, real)) throw new ContractError("refused", `${path} in ${name} leads out of its folder`);
+    let fd: number | undefined;
+    try {
+      fd = openSync(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+      const st = fstatSync(fd);
+      if (!st.isFile()) throw new ContractError("not_found", `${path} in ${name} isn't a file`);
+      if (st.size > DOWNLOAD_READ_MAX_BYTES) throw new ContractError("refused", `${path} in ${name} is ${st.size} bytes; downloads.read answers at most ${DOWNLOAD_READ_MAX_BYTES}`);
+      const bytes = new Uint8Array(st.size);
+      let at = 0;
+      while (at < st.size) {
+        const n = readSync(fd, bytes, at, st.size - at, at);
+        if (n <= 0) break;
+        at += n;
+      }
+      const out = bytes.subarray(0, at);
+      return encoding === "utf8" ? new TextDecoder().decode(out) : out;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
   }
 
   /** A removed plugin: its fetches stopped, its remembered failures and its folder gone. */

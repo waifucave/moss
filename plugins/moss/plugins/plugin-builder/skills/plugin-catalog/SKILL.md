@@ -22,7 +22,8 @@ How to read it:
 - Your own points and spots are named `<your-id>.<name>` (plugin-examples shows one).
 - `downloads.status` and `downloads.fetch` need no capability: the manifest's `downloads` names what they reach, and
   the OK card names each one (plugin-manifest, "`downloads`"). A plugin reaches only its own; `fetch` resolves with the
-  `base` its pages load the files from.
+  `base` its pages load the files from, and `downloads.read` (host halves only) reads one file of a ready download, such
+  as its `index.html`.
 
 <!-- generated: the catalogs (bun run gen in plugins/moss/plugins/plugin-builder) -->
 
@@ -137,7 +138,7 @@ How to read it:
 
 `where`: `host` a host half, `ui` a component, `both` either, `own` a host half in a process of its own (`host.process: "own"`), `moss` MOSS's own process only.
 
-- **(none: every plugin)**: `commands.list` (both), `confirm` (both), `confirmCard` (both), `desktop.close` (moss), `desktop.show` (moss), `downloads.fetch` (both), `downloads.status` (both), `host.call` (ui), `host.on` (ui), `keys.delete` (moss), `keys.open` (moss), `keys.publicKey` (moss), `logs.follow` (both), `logs.read` (both), `memory.list` (both), `memory.read` (both), `outside.run` (host), `pictures.publish` (host), `points.active` (both), `points.call` (both), `points.entries` (both), `points.onActive` (both), `points.onMessage` (both), `points.send` (both), `points.stream` (both), `points.watch` (both), `routines.fire` (host), `routines.list` (both), `routines.runs` (both), `secrets.get` (own), `settings.get` (both), `settings.set` (both), `settings.watch` (both), `storage.synced.delete` (host), `storage.synced.get` (both), `storage.synced.keys` (both), `storage.synced.set` (host), `storage.synced.watch` (host), `streams.accept` (both), `streams.ack` (both), `streams.cancel` (both), `streams.end` (both), `streams.open` (both), `streams.write` (both), `t` (ui), `turns.done` (both), `turns.extend` (both), `turns.state` (both), `turns.take` (both), `turns.watch` (both), `ui.send` (host)
+- **(none: every plugin)**: `commands.list` (both), `confirm` (both), `confirmCard` (both), `desktop.close` (moss), `desktop.show` (moss), `downloads.fetch` (both), `downloads.read` (host), `downloads.status` (both), `host.call` (ui), `host.on` (ui), `keys.delete` (moss), `keys.open` (moss), `keys.publicKey` (moss), `logs.follow` (both), `logs.read` (both), `memory.list` (both), `memory.read` (both), `outside.run` (host), `pictures.publish` (host), `points.active` (both), `points.call` (both), `points.entries` (both), `points.onActive` (both), `points.onMessage` (both), `points.send` (both), `points.stream` (both), `points.watch` (both), `routines.fire` (host), `routines.list` (both), `routines.runs` (both), `secrets.get` (own), `settings.get` (both), `settings.set` (both), `settings.watch` (both), `storage.synced.delete` (host), `storage.synced.get` (both), `storage.synced.keys` (both), `storage.synced.set` (host), `storage.synced.watch` (host), `streams.accept` (both), `streams.ack` (both), `streams.cancel` (both), `streams.end` (both), `streams.open` (both), `streams.write` (both), `t` (ui), `turns.done` (both), `turns.extend` (both), `turns.state` (both), `turns.take` (both), `turns.watch` (both), `ui.send` (host)
 - **call:***: `commands.run` (both)
 - **network:***: `net.fetch` (both)
 - **conversation.read**: `conversation.follow` (both), `conversation.get` (both), `conversation.history` (both), `conversation.list` (both), `conversation.watch` (both)

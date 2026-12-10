@@ -90,7 +90,14 @@ Nothing is fetched at install. The plugin calls `api.downloads.fetch("editor")` 
 it first needs it, and its pages load the files from the `base` it resolves with, `/_x/<plugin id>/editor/`, on their
 own origin: scripts, styles, JSON, images, fonts, audio, video and wasm, never HTML. `api.downloads.status("editor")`
 says `absent`, `fetching` (with `got` of `size` bytes), `ready` (with `base`) or `failed` (with `error`); poll it for
-a progress bar.
+a progress bar. A page's `fetch` waits as long as the download takes, past a single call's time limit: it resolves when
+the download is ready and rejects only when it failed.
+
+Your pages can't load the archive's `index.html` (`/_x/` never serves HTML). When a web build names its hashed scripts
+only there, the host half reads it: `api.downloads.read("editor", "index.html", { encoding: "utf8" })` answers the text
+(without `encoding`, the bytes) of one file of a ready download, any kind, at most 4 MiB, inside its folder only; then
+tell the page which scripts to load. It is a host half's call only, and is refused with why until the download is
+ready.
 
 The OK card names each download: "It downloads "the editor" (about 14 MB) from github.com when it first needs it,
 checked against the hash in its manifest." Adding a download or changing any field of one asks for the OK again. A

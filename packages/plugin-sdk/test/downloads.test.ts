@@ -1,7 +1,7 @@
 // `downloads` in the manifest: archives the engine fetches for a plugin when it first asks. Each field is checked and
 // each refusal named; a child can't carry them; the OK card says what, how big, from where and that it is checked.
 import { describe, expect, test } from "bun:test";
-import { API_CALLS, COMPONENT_CALLS, DownloadSchema, describeOk, downloadFileName, downloadOkLines, downloadRoot, downloadSizeWords, downloadUrlProblem, validateManifest } from "../src/index";
+import { API_CALLS, COMPONENT_CALLS, DownloadSchema, fetchUntilReady, describeOk, downloadFileName, downloadOkLines, downloadRoot, downloadSizeWords, downloadUrlProblem, validateManifest } from "../src/index";
 
 const SHA = "a".repeat(64);
 const good = { url: "https://github.com/acme/editor/releases/download/v1/editor.zip", sha256: SHA, size: 14_336_000, unpack: "zip" };
@@ -80,11 +80,40 @@ describe("the OK card", () => {
   });
 });
 
+describe("a page's fetch", () => {
+  test("a page's fetch of a download that takes longer than one layer call resolves when it is ready", async () => {
+    const states = ["fetching", "fetching", "ready"];
+    const asked: string[] = [];
+    const call = async (path: string) => {
+      asked.push(path);
+      if (path === "downloads.fetch") throw new Error("plugin.layer.call timed out after 30000 ms");
+      const state = states.shift()!;
+      return state === "ready" ? { state, size: 10, base: "/_x/office/editor/" } : { state, size: 10, got: 4 };
+    };
+    const out = await fetchUntilReady(call, "editor", { sleep: async () => undefined });
+    console.log(`evidence: page fetch past one layer call resolved ${JSON.stringify(out)} after ${asked.join(", ")}`);
+    expect(out).toEqual({ base: "/_x/office/editor/" });
+    expect(asked).toEqual(["downloads.fetch", "downloads.status", "downloads.status", "downloads.status"]);
+  });
+
+  test("it rejects with the reason when the download failed, and with the call's own error when nothing is going", async () => {
+    const failed = async (path: string) => { if (path === "downloads.fetch") throw new Error("timed out"); return { state: "failed", size: 10, error: "it answered 404" }; };
+    expect(await fetchUntilReady(failed, "editor").then(() => "ok", (e: Error) => e.message)).toBe("it answered 404");
+    const refused = async (path: string) => { if (path === "downloads.fetch") throw new Error("office's manifest names no download \"x\""); throw new Error("no such download"); };
+    expect(await fetchUntilReady(refused, "x").then(() => "ok", (e: Error) => e.message)).toBe("office's manifest names no download \"x\"");
+    const quick = async () => ({ base: "/_x/office/editor/" });
+    expect(await fetchUntilReady(quick, "editor")).toEqual({ base: "/_x/office/editor/" });
+  });
+});
+
 describe("the API catalog", () => {
   test("status and fetch are in both halves with no capability, and components have them", () => {
     expect(API_CALLS["downloads.status"]).toEqual({ where: "both" });
     expect(API_CALLS["downloads.fetch"]).toEqual({ where: "both" });
     expect(COMPONENT_CALLS.has("downloads.status")).toBe(true);
     expect(COMPONENT_CALLS.has("downloads.fetch")).toBe(true);
+    // `read` is a host half's own read (any kind of file, HTML included), never a component's.
+    expect(API_CALLS["downloads.read"]).toEqual({ where: "host" });
+    expect(COMPONENT_CALLS.has("downloads.read")).toBe(false);
   });
 });

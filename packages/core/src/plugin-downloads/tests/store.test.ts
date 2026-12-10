@@ -3,7 +3,7 @@
 // placed whole or not at all under a temp home's `run/plugin-downloads/`, and reached only by the plugin that names it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
@@ -284,6 +284,36 @@ describe("the API", () => {
     // Even one that names the same download for itself reaches only its own folder (absent until it fetches).
     expect(await api["downloads.status"]!(ctx("notes", { editor: d }), ["editor"])).toEqual({ state: "absent", size: d.size });
     expect(await failure(Promise.resolve().then(() => api["downloads.status"]!(ctx("office", { editor: d }), [""])))).toContain("a download's name");
+  });
+
+  test("a host half reads a file of its own ready download, index.html included; `..`, a link out, over 4 MiB, not ready and another plugin's are refused", async () => {
+    const home = homeOf();
+    const s = store(home);
+    const api = downloadsApi(s);
+    const web = zipOf([{ name: "index.html", data: "<script src=\"main-4f2a.js\"></script>" }, { name: "snippets/eframe-x/inline0.js", data: "1" }]);
+    files.set("/web.zip", web);
+    const d = decl("/web.zip", web);
+    const own = (path: string, opts?: unknown) => Promise.resolve().then(() => api["downloads.read"]!(ctx("office", { web: d }), opts === undefined ? ["web", path] : ["web", path, opts]));
+    const notReady = await failure(own("index.html", { encoding: "utf8" }));
+    await s.fetch("office", "web", d);
+    const html = await own("index.html", { encoding: "utf8" });
+    console.log(`evidence: downloads.read index.html: ${JSON.stringify(html)}`);
+    expect(html).toBe('<script src="main-4f2a.js"></script>');
+    expect(await own("snippets/eframe-x/inline0.js")).toEqual(new TextEncoder().encode("1"));
+    const files_ = join(downloadFolder(home, "office", "web", d.sha256), "files");
+    writeFileSync(join(home, "secret.txt"), "PROBE_SECRET=dummy123");
+    symlinkSync(join(home, "secret.txt"), join(files_, "out.txt"));
+    writeFileSync(join(files_, "big.bin"), new Uint8Array(4 * 1024 * 1024 + 1));
+    const dots = await failure(own("../web/files/index.html"));
+    const link = await failure(own("out.txt", { encoding: "utf8" }));
+    const big = await failure(own("big.bin"));
+    const other = await failure(Promise.resolve().then(() => api["downloads.read"]!(ctx("notes"), ["web", "index.html"])));
+    console.log(`evidence: downloads.read refused: not ready: ${notReady} | ..: ${dots} | link: ${link} | big: ${big} | other plugin: ${other}`);
+    expect(notReady).toContain("isn't ready");
+    expect(dots).toContain("isn't a plain path");
+    expect(link).toContain("leads out of its folder");
+    expect(big).toContain("4194305 bytes");
+    expect(other).toBe('notes\'s manifest names no download "web"');
   });
 
   test("the store lives under the run folder, each pin's files in <name>/<sha256>/files (the app serves no other shape)", () => {

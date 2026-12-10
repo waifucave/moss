@@ -15,7 +15,7 @@ function ownDownload(ctx: ApiCallContext, args: readonly unknown[]): { name: str
   return { name, d };
 }
 
-export function downloadsApi(store: Pick<PluginDownloads, "status" | "fetch">): ApiHandlers {
+export function downloadsApi(store: Pick<PluginDownloads, "status" | "fetch" | "read">): ApiHandlers {
   return {
     "downloads.status": (ctx, args) => {
       const { name, d } = ownDownload(ctx, args);
@@ -24,6 +24,13 @@ export function downloadsApi(store: Pick<PluginDownloads, "status" | "fetch">): 
     "downloads.fetch": (ctx, args) => {
       const { name, d } = ownDownload(ctx, args);
       return store.fetch(ctx.pluginId, name, d);
+    },
+    "downloads.read": (ctx, args) => {
+      const { name, d } = ownDownload(ctx, args);
+      const path = stringArg(args, 1, "a file's path", 4096);
+      const encoding = (args[2] as { encoding?: unknown } | undefined)?.encoding;
+      if (encoding !== undefined && encoding !== "utf8") throw new ContractError("invalid", "downloads.read's encoding is \"utf8\", or none for bytes");
+      return store.read(ctx.pluginId, name, d, path, encoding);
     },
   };
 }

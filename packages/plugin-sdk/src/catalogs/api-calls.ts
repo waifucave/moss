@@ -177,6 +177,8 @@ export const API_CALLS = {
   /** The archives its own manifest names (`downloads`), in both halves, with no capability: the OK card names each one,
    *  and a plugin reaches only its own. */
   "downloads.status": both(), "downloads.fetch": both(),
+  /** A file of its own ready download, read by its host half (a page's `index.html`, up to 4 MiB). */
+  "downloads.read": { where: "host" },
 } as const satisfies Record<ApiCallPath, ApiCallInfo>;
 
 /** Whether a plugin with these capabilities has a call, where it runs (§5.4: without the capability, the call doesn't

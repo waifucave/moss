@@ -914,6 +914,13 @@ export interface DownloadsApi {
    *  resolves with its `base` once it is; rejects with why when it fails (a later call tries again). A bundled plugin,
    *  which has no OK card, calls it from the person's own press (a "Get the editor (14 MB from github.com)" button). */
   fetch(name: string): Promise<{ base: string }>;
+  /** A host half's own read of one file of `name` once it is ready (a page's `index.html` that names its hashed scripts,
+   *  a config): `path` inside the files `base` serves, no `..`, no link out, at most 4 MiB. `{ encoding: "utf8" }` answers
+   *  text, else bytes. Any kind of file, HTML included: it is the plugin's own read, never a page served. Refused with
+   *  why while it isn't ready. Host halves only. */
+  read(name: string, path: string, opts: { encoding: "utf8" }): Promise<string>;
+  read(name: string, path: string, opts?: { encoding?: undefined }): Promise<Uint8Array>;
+  read(name: string, path: string, opts?: { encoding?: "utf8" }): Promise<string | Uint8Array>;
 }
 
 /** `notify`: a notification to the user through the notifiers (§10), always under the plugin's own name. The core
