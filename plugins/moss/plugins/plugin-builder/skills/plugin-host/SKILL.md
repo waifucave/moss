@@ -162,16 +162,48 @@ await out.close();      // out.abort("why") cancels it
 - A component opens to its host half and a host half to one of its components. Wait for `accept(...).opened` before you
   tell the other half you are ready; an open with no acceptor on the other side is refused, with why.
 - A write waits until the daemon has room, so a slow reader slows the writer instead of filling memory. The daemon
-  buffers 256 KiB a stream and sends in chunks of at most 32 KiB; the SDK cuts bigger writes for you. At most 8 streams
-  open at once per plugin, 16 accepted names.
+  buffers 256 KiB a stream and sends in chunks of at most 32 KiB; the SDK cuts bigger writes for you.
 - Either side can cancel (`abort(reason)` on the writable, `cancel(reason)` on the readable) and the other hears why
   (its stream errors). A stream also ends when a frame goes, a host process exits, the plugin stops or the app quits.
   Close the writable when you are done: the reader's stream ends after the last chunk.
+- At most 24 streams open at once per plugin, 48 accepted names (a channel, below, uses two streams and a name or two).
 - A point handler may answer another plugin with a stream: return a `Uint8Array`, an async iterable or a
   `ReadableStream` of bytes from the handler, and the declarer calls it with
   `await api.points.stream("ex-editor.sources", { pluginId, entryId }, "<field>", args)`, which gives a
   `ReadableStream` (the same checks as `points.call`; a failing handler errors the stream; leaving it cancels the
   handler).
+
+### Channels: a conversation with your pages
+
+For more than notices: a page that sends a document and asks for answers, a host half (or a bot's tool) that must ASK an
+open page something. A channel is ordered, lossless messages of any size, each a JSON value and optional bytes, with
+request and reply and timeouts, built on two streams. The page calls `openChannel`; the host half accepts:
+
+```ts
+import { acceptChannels } from "@waifucave/moss-plugin-sdk";
+const pages = acceptChannels(api, "doc", (ch, meta) => {   // once for each page that opens "doc"; meta is what it gave
+  ch.on(async (msg, bytes, reply) => {                     // its messages, and its requests (reply is set for those)
+    if (msg.type === "save") { await store(meta.path, bytes!); await reply!({ saved: true }); }
+  });
+  ch.onClose((why) => forget(ch));                         // the page was closed, reloaded, or went to sleep
+  open.set(meta.path, ch);
+});
+await pages.opened;                                        // the name is accepted: tell the pages they may open
+const { msg } = await open.get(path)!.request({ ask: "text" }, undefined, { timeoutMs: 10_000 }); // ask THAT page
+```
+
+- Each open page has its own `Channel`; `pages.channels()` lists them and `ch.id` tells them apart. Address a page by the
+  channel you keep for it. `ch.send(msg, bytes?)`, `ch.request(msg, bytes?, { timeoutMs, signal })`, `ch.on(handler)`,
+  `ch.close(reason?)`, `ch.onClose(listener)` are the same at both ends (`plugin-ui`, "Talking to the host half").
+- Do set `ch.on` inside the accept callback: what the page sends first is kept for it (up to 8 MiB), then the channel
+  stops reading and the page's `send` waits. A page going (closed, reloaded, asleep) closes its channel and rejects every
+  request still waiting on it with why; a reloaded page opens a new channel.
+- A message may be up to 128 MiB (`maxMessageBytes` lowers it). A handler is not awaited, so a handler may `request` back.
+  Frames are written one at a time: a very large message holds the ones queued behind it.
+- A request's rejection has a `code` (`ChannelError`): `closed`, `timeout`, `aborted`, `failed`, `unavailable` (nothing
+  accepts the name, or the plugin's stream caps are reached), `too_large`, `invalid`. A late answer is dropped.
+- Test with `channelPair()` and `fakeStreams()` from `@waifucave/moss-plugin-sdk/ui/testing`: `fakeApi({ streams: fake.host })`
+  is your host half's API and `fake.frame()` is a page's; `frame.drop()` is that page going.
 
 ## Picked files
 

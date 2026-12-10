@@ -14,13 +14,20 @@ import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent, S
 export const STREAM_CHUNK_MAX = 32 * 1024;
 /** What the daemon holds for a stream the reader hasn't been sent yet: a `write` waits while it would pass this. */
 export const STREAM_BUFFER_MAX = 256 * 1024;
-/** What the daemon has sent a reader and the reader hasn't acknowledged, at most (a piece may start under it). Eight
- *  streams of a plugin at once keep a component's connection well under the 4 MiB the app lets a reader fall behind. */
+/** What the daemon has sent a reader and the reader hasn't acknowledged, at most (a piece may start under it). Only the
+ *  streams a component READS cross its plugin's connection to the app (base64: about 256 KiB at a full window each), and
+ *  the app lets a reader fall behind 4 MiB: at STREAMS_OPEN_PER_PLUGIN, a plugin whose streams were all host half to
+ *  component, all at a full window, with the app not reading at all, would be at 6 MiB. A channel has one such stream
+ *  (the other goes to the host half), so its worst case is half that: 3 MiB, under the limit. */
 export const STREAM_WINDOW_MAX = 192 * 1024;
-/** Streams open at once, per plugin (a points stream counts for its caller and for its contributor). */
-export const STREAMS_OPEN_PER_PLUGIN = 8;
-/** Names a plugin accepts at once (all its halves together). */
-export const STREAM_ACCEPTORS_PER_PLUGIN = 16;
+/** Streams open at once, per plugin (a points stream counts for its caller and for its contributor). A channel
+ *  (`openChannel`) uses two, so this is twelve channels at once (it was eight streams, before channels). Each stream holds
+ *  at most STREAM_BUFFER_MAX in the daemon, so the daemon's memory for a plugin's streams stays under 6 MiB. A component
+ *  holds two watches for each of its channels, of the 32 a plugin's connection may have. */
+export const STREAMS_OPEN_PER_PLUGIN = 24;
+/** Names a plugin accepts at once (all its halves together): a channel's frame accepts one (its own `<name>/<id>`), and
+ *  a host half one for each name it accepts channels by. */
+export const STREAM_ACCEPTORS_PER_PLUGIN = 48;
 /** A stream's `meta`, serialized, at most. */
 export const STREAM_META_MAX_BYTES = 4096;
 /** A stream's name. */

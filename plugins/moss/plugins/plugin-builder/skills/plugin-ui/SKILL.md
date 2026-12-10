@@ -137,6 +137,27 @@ whole thing; plugin-host, "Tools that drive a page", says what the tools may do.
   (plugin-host, "Streams"): a Web `WritableStream<Uint8Array>` to your host half and a `ReadableStream<Uint8Array>` from
   it, for audio, frames and files, with back-pressure. A component opens to its host half and accepts what it opens;
   a stream ends when the frame goes. `api.points.stream(...)` reads a stream another plugin's point handler answers with.
+- A conversation with your host half (messages of any size, requests with answers, the host asking the page something) is
+  a channel, made from two streams:
+
+  ```tsx
+  import { openChannel, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+  const api = usePluginApi();
+  const ch = await openChannel(api, "doc", { path }); // your host half's acceptChannels("doc", …) has said it is ready
+  ch.on(async (msg, bytes, reply) => {                // the host half's messages, and its requests (reply is set)
+    if (msg.ask === "text") await reply!({ text: editor.getText() });
+  });
+  await ch.send({ type: "edited" });                         // a JSON value, and optionally bytes
+  const { msg, bytes } = await ch.request({ save: true }, docBytes, { timeoutMs: 20_000 });
+  ch.onClose((reason) => …);                                 // the host half or this page went, or either closed it
+  ```
+
+  Messages arrive whole and in order; a request's promise rejects on `timeout`, `failed` (the other end's handler threw
+  or called `reply.fail`) or `closed` (the channel ended first: its reason is the message). `send` and `request` resolve
+  once the stream has taken the message, so a host half that isn't reading holds the page back instead of filling memory.
+  A message is at most 128 MiB; a handler is never awaited, so it may itself `request` on the same channel. What the host
+  half sends before your `on` is set waits for it (up to 8 MiB). One channel is two of the plugin's 24 open streams: a
+  plugin may have twelve at once. Test it with `channelPair()` and `fakeStreams()` from `@waifucave/moss-plugin-sdk/ui/testing`.
 
 ## Points: what other plugins add to yours, and calling their handlers
 
