@@ -27,6 +27,9 @@ export const S = {
   expand: (title: string) => `Expand ${title}`,
   /** The question before a panel with unsaved work closes. */
   unsavedClose: (title: string) => `Close ${title}? It has changes that aren't saved.`,
+  /** The question before a tab switch that would drop a panel with unsaved work. */
+  unsavedLeave: (title: string) => `Leave this tab? ${title} has changes that aren't saved.`,
+  leaveAnyway: "Leave anyway",
   keepOpen: "Keep open",
   closeAnyway: "Close anyway",
   panel: "Panel",

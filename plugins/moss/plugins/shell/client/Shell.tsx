@@ -142,6 +142,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
 
   const navigate = (next: ShellRoute) => {
     if (keptRouteOf(next) === undefined) return;
+    // Another tab drops this tab's panels (their frames are released with them): a panel holding unsaved work asks first.
+    // Settings opens over the tab, which stays, so it and closing it change no tab. Even a view id the next tab has open
+    // too is asked about: whether React keeps its frame there isn't known here.
+    const target = next.route === "settings" ? shown : next;
+    if (key !== "" && tabKey(target) !== key) {
+      const heldId = open.find((id) => guard.holds(elOfView(id)));
+      if (heldId !== undefined) {
+        guard.request(titleOfView(heldId), elOfView(heldId), () => go(next), { leave: true });
+        return;
+      }
+    }
+    go(next);
+  };
+  const go = (next: ShellRoute) => {
     if (next.route === "settings" && route?.route !== "settings") setUnder(route ?? null);
     setRoute(next);
   };
@@ -152,6 +166,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const guard = useCloseGuard();
   const elOfView = (id: string): Element | null =>
     id === "session" ? document.querySelector("[data-side-panel]") : ([...document.querySelectorAll("[data-view]")].find((e) => e.getAttribute("data-view") === id) ?? null);
+
+  const titleOfView = (id: string) => views.find((v) => v.id === id)?.title ?? S.views[id] ?? id;
 
   // Any card this window will draw: one in a session it shows (the tab's, the agent's in the panel), or one raised
   // from a dialog (a level change, removing a device), which has no session.
@@ -245,7 +261,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   const setOpenAsking = (next: string[]) => {
     const lost = open.find((id) => !next.includes(id) && guard.holds(elOfView(id)));
     if (lost === undefined) setOpen(next);
-    else guard.request(views.find((v) => v.id === lost)?.title ?? S.views[lost] ?? lost, elOfView(lost), () => setOpen(next));
+    else guard.request(titleOfView(lost), elOfView(lost), () => setOpen(next));
   };
 
   const side: ReactNode = kind && open.includes("session")

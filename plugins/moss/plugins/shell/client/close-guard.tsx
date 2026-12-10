@@ -27,7 +27,7 @@ export function useHeldFrames(): { holdsUnder(el: Element | null | undefined): b
 }
 
 /** The question: neutral, "Keep open" is the default and has the focus; Escape keeps it open too. */
-export function CloseConfirm({ title, onKeep, onClose }: { title: string; onKeep: () => void; onClose: () => void }) {
+export function CloseConfirm({ title, leave = false, onKeep, onClose }: { title: string; /** The question is about leaving the tab, not closing the panel. */ leave?: boolean; onKeep: () => void; onClose: () => void }) {
   const keep = useRef<HTMLButtonElement>(null);
   const anyway = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -51,10 +51,10 @@ export function CloseConfirm({ title, onKeep, onClose }: { title: string; onKeep
   return (
     <div className="cl-confirm" data-close-confirm="" onKeyDown={onKeyDown}>
       <div className="cl-confirm__box" role="alertdialog" aria-modal="true" aria-labelledby="cl-confirm-text">
-        <p className="cl-confirm__text" id="cl-confirm-text">{S.unsavedClose(title)}</p>
+        <p className="cl-confirm__text" id="cl-confirm-text">{leave ? S.unsavedLeave(title) : S.unsavedClose(title)}</p>
         <div className="cl-confirm__actions">
           <button ref={keep} type="button" className="cl-confirm__button" data-default="" onClick={onKeep}>{S.keepOpen}</button>
-          <button ref={anyway} type="button" className="cl-confirm__button" onClick={onClose}>{S.closeAnyway}</button>
+          <button ref={anyway} type="button" className="cl-confirm__button" onClick={onClose}>{leave ? S.leaveAnyway : S.closeAnyway}</button>
         </div>
       </div>
     </div>
@@ -66,20 +66,21 @@ export function CloseConfirm({ title, onKeep, onClose }: { title: string; onKeep
  *  (the frame's removal clears its hold in the core). `dialog` is what to render, once, beside the part that asks. */
 export function useCloseGuard(): {
   holds(el: Element | null | undefined): boolean;
-  request(title: string, el: Element | null | undefined, proceed: () => void): void;
+  request(title: string, el: Element | null | undefined, proceed: () => void, opts?: { leave?: boolean }): void;
   dialog: ReactNode;
 } {
   const frames = useHeldFrames();
-  const [asking, setAsking] = useState<{ title: string; proceed: () => void } | undefined>(undefined);
+  const [asking, setAsking] = useState<{ title: string; leave: boolean; proceed: () => void } | undefined>(undefined);
   return {
     holds: frames.holdsUnder,
-    request(title, el, proceed) {
-      if (frames.holdsUnder(el)) setAsking({ title, proceed });
+    request(title, el, proceed, opts) {
+      if (frames.holdsUnder(el)) setAsking({ title, leave: opts?.leave === true, proceed });
       else proceed();
     },
     dialog: asking === undefined ? null : (
       <CloseConfirm
         title={asking.title}
+        leave={asking.leave}
         onKeep={() => setAsking(undefined)}
         onClose={() => {
           const go = asking.proceed;
