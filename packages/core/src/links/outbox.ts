@@ -131,7 +131,13 @@ export interface OutboxHooks {
   writerOf?(input: DeliveredInput): string | undefined;
   /** A delivery that won't arrive, after its sender was told it waits: refused by the receiver, or given up on. */
   onUndeliverable?(entry: OutboxEntryView, reason: string): void;
+  /** How a message its sender was told waits stands: `waiting` for `computer` (once, as the sender is told), then `taken`
+   *  or `not_delivered` (and why) when that computer answers or it is given up on. Stops aren't told here. */
+  onState?(entry: OutboxEntryView, state: OutboxState): void;
 }
+
+/** A waiting message's state, for the sending session's own record (wiring.ts `OUTBOUND_DELIVERY_EVENT`). */
+export type OutboxState = { state: "waiting"; computer: string } | { state: "taken" } | { state: "not_delivered"; why: string };
 
 export type OutboxEntryView =
   | { kind: "deliver"; id: string; computer: string; session: string; input: DeliveredInput; at: number }
@@ -187,6 +193,8 @@ export class LinkOutbox {
   #closed = false;
   readonly #offs: Unsubscribe[] = [];
   readonly #writes: ForwardedWrites;
+  /** The messages whose senders were told they wait (`onState`), and those waiting from before a restart. */
+  readonly #told = new Set<string>();
 
   constructor(o: LinkOutboxOptions) {
     this.#o = o;
@@ -292,6 +300,7 @@ export class LinkOutbox {
         if (done) return;
         done = true;
         clearTimeout(timer);
+        if ("waiting" in a) this.#tell(e, { state: "waiting", computer: a.waiting });
         if (this.#waiters.get(e.id) === finish) this.#waiters.delete(e.id);
         earlier?.(a);
         resolve(a);
@@ -336,6 +345,8 @@ export class LinkOutbox {
       }
     }
     loaded.sort((a, b) => a.seq - b.seq);
+    // Their senders were told they wait before the restart.
+    for (const e of loaded) this.#told.add(e.id);
     this.#queue = loaded;
     this.#nextSeq = loaded.length === 0 ? 0 : loaded[loaded.length - 1]!.seq + 1;
     if (loaded.length > 0) this.#o.log?.(`[outbox] ${loaded.length} deliveries wait from before the restart`);
@@ -450,6 +461,9 @@ export class LinkOutbox {
       this.#o.log?.(`[outbox] ${e.id} wasn't removed: ${err instanceof Error ? err.message : String(err)}`);
     }
     const w = this.#waiters.get(e.id);
+    // A message its sender was told waits: how it ended, in the sender's own record.
+    if (w === undefined && this.#told.has(e.id)) this.#tell(e, "ok" in answer ? { state: "taken" } : "refused" in answer ? { state: "not_delivered", why: finalReason(answer.refused, e.session) } : { state: "waiting", computer: e.computer });
+    this.#told.delete(e.id);
     if ("ok" in answer && e.kind === "deliver") {
       let bot: string | undefined;
       try { bot = this.#hooks.writerOf?.(e.input); } catch { /* none */ }
@@ -464,6 +478,16 @@ export class LinkOutbox {
       this.#o.log?.(`[outbox] ${e.kind === "stop" ? "a stop" : "a message"} for ${e.session} on ${e.computer} won't arrive: ${reason}`);
       try { this.#hooks.onUndeliverable?.(viewOf(e), reason); } catch { /* said in the log */ }
     }
+  }
+
+  /** Says how a message stands (`onState`): `waiting` once per message; an end only after its `waiting`. */
+  #tell(e: Entry, state: OutboxState): void {
+    if (e.kind !== "deliver" || this.#hooks.onState === undefined) return;
+    if (state.state === "waiting") {
+      if (this.#told.has(e.id) || !this.#queue.includes(e)) return;
+      this.#told.add(e.id);
+    }
+    try { this.#hooks.onState(viewOf(e), state); } catch (err) { this.#o.log?.(`[outbox] the state of ${e.id} wasn't recorded: ${err instanceof Error ? err.message : String(err)}`); }
   }
 
   /** While anything waits and nothing is going: the next try after the backoff. */

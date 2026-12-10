@@ -241,6 +241,11 @@ function senderOfInput(input: DeliveredInput): string | undefined {
   }
 }
 
+/** The core record in a sending session's own log of a message it sent that waits for another computer (the outbox's
+ *  `onState`): `{ state: "waiting", computer, toSession, delivery }`, then `taken` or `not_delivered` with `why`. Not on the
+ *  wire yet (sessions/wire.ts drops a type it doesn't know). */
+export const OUTBOUND_DELIVERY_EVENT = "outbound_delivery";
+
 /** The label of an agent's report carried as the engine's notice (`placedAgentReport`). */
 export const AGENT_REPORT_LABEL = "Agent report";
 
@@ -279,6 +284,15 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
       if (input.from !== "bot" && input.from !== "session") return undefined;
       const v = host.get(input.session);
       return v?.bot !== undefined && (v.kind === "bot" || v.kind === "side-thread") ? v.bot : undefined;
+    },
+    onState: (entry, state) => {
+      if (entry.kind !== "deliver") return;
+      const sender = senderOfInput(entry.input);
+      const v = sender === undefined ? undefined : host.get(sender);
+      // Only in a sending session this computer runs, never in a copy of one another computer runs.
+      if (sender === undefined || v === undefined || v.status === "stopped" || v.status === "failed") return;
+      if (v.kind === "bot" ? !main.runsHere() : host.runsElsewhere(sender)) return;
+      host.recordCore(sender, { type: OUTBOUND_DELIVERY_EVENT, ...state, toSession: entry.session, delivery: entry.id });
     },
     onUndeliverable: (entry, reason) => {
       if (entry.kind !== "deliver") return;

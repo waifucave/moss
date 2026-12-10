@@ -12,7 +12,7 @@ import { ContractError, isContractError } from "../../contracts/common";
 import type { DeliveredInput } from "../../contracts/session-host";
 import type { MainComputer } from "../../bots/main-computer";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../../bots/tests/fixtures";
-import { AGENT_REPORT_LABEL } from "../../bots/wiring";
+import { AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT } from "../../bots/wiring";
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
 import { makeLinkCluster } from "../testing";
@@ -128,6 +128,21 @@ describe("a session's message to a session another computer runs", () => {
     expect(w.laptop.outbox.waiting).toBe(0);
     const inputs = w.studio.host.history("c_project1").filter((x) => x.type === "input").map((x) => (x.input as { text: string }).text);
     expect(inputs).toEqual(["one", "two", "three"]);
+  });
+
+  test("a message held for a computer that is off is recorded in the sending session, and so is its arrival", async () => {
+    const w = await twoComputers();
+    const states = () => w.laptop.host.history("b_alpha").flatMap((x) => (x.type === "driver" && x.event.type === OUTBOUND_DELIVERY_EVENT ? [x.event] : []));
+    w.c.net.partition(w.studio.dev.key.publicKey);
+    expect(await w.laptop.host.deliver("c_project1", fromAlpha("held"))).toMatchObject({ disposition: "queued", waitingFor: "Studio" });
+    expect(states()).toMatchObject([{ state: "waiting", computer: "Studio", toSession: "c_project1" }]);
+    w.c.net.heal(w.studio.dev.key.publicKey);
+    await until(() => states().length > 1);
+    expect(states().map((e) => e["state"])).toEqual(["waiting", "taken"]);
+    expect(states()[0]!["delivery"]).toBe(states()[1]!["delivery"]);
+    // A message that lands at once records nothing.
+    await w.laptop.host.deliver("c_project1", fromAlpha("at once"));
+    expect(states()).toHaveLength(2);
   });
 
   test("the engine's Not delivered notice for a session the other computer runs reaches it there, as the engine's", async () => {
