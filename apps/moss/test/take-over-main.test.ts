@@ -12,7 +12,7 @@ const move = { kind: "mouse", type: "move", x: 11, y: 21 } as const;
 const wheel = { kind: "wheel", x: 11, y: 21, dx: 0, dy: -40 } as const;
 const settle = () => new Promise((r) => setTimeout(r, 5));
 
-function world(tabs: TabLite[] = [tab("tab_1")], opts: { publisher?: string; presses?: boolean[]; failInput?: boolean; failHold?: boolean } = {}) {
+function world(tabs: TabLite[] = [tab("tab_1")], opts: { publisher?: string; presses?: boolean[]; failInput?: boolean; failHold?: boolean; holdMs?: number } = {}) {
   const asked: { method: string; params: unknown }[] = [];
   const opened: string[] = [];
   const closed: string[] = [];
@@ -24,6 +24,7 @@ function world(tabs: TabLite[] = [tab("tab_1")], opts: { publisher?: string; pre
       if (method === "browser.tabs") return { tabs } as never;
       if (method === "browser.view.open") return { stream: `view-${++streams}` } as never;
       if (method === "browser.view.input" && opts.failInput === true) throw new Error("the host isn't running");
+      if (method === "browser.hold" && opts.holdMs !== undefined) await new Promise((r) => setTimeout(r, opts.holdMs));
       if (method === "browser.hold" && opts.failHold === true) throw new Error("refused");
       return { ok: true } as never;
     },
@@ -153,6 +154,54 @@ describe("giving it back", () => {
     await v.take.tab("pic1");
     await v.take.release("pic1");
     expect(v.of("browser.hold")).toEqual([]);
+  });
+});
+
+describe("leaving", () => {
+  test("a picture of the same tab that arrives while a release waits keeps its entry; with nothing showing the tab afterwards the entry goes", async () => {
+    const w = world([tab("tab_1")], { presses: [true, true], holdMs: 30 });
+    await w.take.tab("pic1");
+    w.take.input("tab_1", [down]);
+    await settle();
+    // The panel opens the same bot's tab again while the give-back of the old one is still on its way.
+    const releasing = w.take.release("pic1");
+    await w.take.tab("pic1");
+    await releasing;
+    w.take.input("tab_1", [down]);
+    await settle();
+    expect(w.of("browser.view.input")).toHaveLength(2);
+    // Nothing showing the tab afterwards: its entry goes and input for it is dropped.
+    const gone = world([tab("tab_1")], { presses: [true] });
+    await gone.take.tab("pic1");
+    await gone.take.release("pic1");
+    gone.take.input("tab_1", [down]);
+    await settle();
+    expect(gone.of("browser.view.input")).toEqual([]);
+  });
+
+  test("the window closing or the app quitting gives every tab the window holds back (the bots are told) and closes every view", async () => {
+    const w = world([tab("tab_1")], { presses: [true] });
+    await w.take.tab("pic1");
+    w.take.input("tab_1", [down]);
+    await settle();
+    await w.take.releaseAll();
+    const order = w.asked.map((a) => a.method).filter((m) => m === "browser.hold" || m === "browser.view.close");
+    expect(order).toEqual(["browser.hold", "browser.view.close"]);
+    expect(w.of("browser.hold")).toEqual([{ id: "tab_1", held: false }]);
+    expect(w.closed).toEqual(["view-1"]);
+    // Nothing is held afterwards: input and give-backs for the tab go nowhere, and a second call asks the engine nothing more.
+    const asked = w.asked.length;
+    w.take.input("tab_1", [down]);
+    expect(await w.take.giveBack("tab_1")).toBe(false);
+    await w.take.releaseAll();
+    expect(w.asked.length).toBe(asked);
+    // A tab the person only looked at has no give-back to make, and an engine that is already gone doesn't stop the rest.
+    const quiet = world([tab("tab_1")], { failHold: true, presses: [true] });
+    await quiet.take.tab("pic1");
+    quiet.take.input("tab_1", [down]);
+    await settle();
+    await expect(quiet.take.releaseAll()).resolves.toBeUndefined();
+    expect(quiet.closed).toEqual(["view-1"]);
   });
 });
 

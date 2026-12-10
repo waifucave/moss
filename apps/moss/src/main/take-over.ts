@@ -126,16 +126,31 @@ export class BotTabTakeOver implements TabTakeOver {
     this.#pictures.delete(pictureId);
     if (tab === undefined) return;
     if ([...this.#pictures.values()].includes(tab)) return;
-    await this.#chain(tab, async () => {
-      if (this.#taken.has(tab)) {
-        try { await this.deps.request("browser.hold", { id: tab, held: false }, 10_000); } catch { /* the tab is gone */ }
-        this.#taken.delete(tab);
-      }
-      const stream = await this.#views.get(tab);
-      this.#dropView(tab);
-      if (stream !== undefined) await this.deps.request("browser.view.close", { stream }, 5_000).catch(() => undefined);
-    });
-    this.#tabs.delete(tab);
+    // The entry as it was when the panel let go: a picture of the same tab that arrives while this waits brings a fresh one,
+    // which this release must not drop.
+    const entry = this.#tabs.get(tab);
+    await this.#chain(tab, () => this.#letGo(tab));
+    if (this.#tabs.get(tab) === entry && ![...this.#pictures.values()].includes(tab)) this.#tabs.delete(tab);
+  }
+
+  /** The window closed or the app is quitting: every tab this window holds is given back (the bots are told) and every view of
+   *  a tab closed, so no bot is left waiting on a tab nobody can give back. */
+  async releaseAll(): Promise<void> {
+    const tabs = [...this.#tabs.keys()];
+    this.#pictures.clear();
+    await Promise.all(tabs.map((tab) => this.#chain(tab, () => this.#letGo(tab))));
+    for (const tab of tabs) this.#tabs.delete(tab);
+  }
+
+  /** A held tab given back (the engine needs the view for it), then the view closed. */
+  async #letGo(tab: string): Promise<void> {
+    if (this.#taken.has(tab)) {
+      try { await this.deps.request("browser.hold", { id: tab, held: false }, 10_000); } catch { /* the tab is gone */ }
+      this.#taken.delete(tab);
+    }
+    const stream = await this.#views.get(tab);
+    this.#dropView(tab);
+    if (stream !== undefined) await this.deps.request("browser.view.close", { stream }, 5_000).catch(() => undefined);
   }
 
   /** The engine's `tab_changed` and `tab_closed` (the whole stream: only a bot's tab this window resolved is read). */

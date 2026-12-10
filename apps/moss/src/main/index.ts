@@ -481,6 +481,8 @@ async function openWindow(): Promise<BrowserWindow> {
   });
   for (const e of ["focus", "blur", "show", "hide", "minimize", "restore"] as const) win.on(e as "focus", () => { if (e === "blur" || e === "hide" || e === "minimize") talk.cancel(); pushPresence(); });
   win.on("closed", () => {
+    // The person left with a bot's tab in hand: it is given back, so the bot is told and isn't left waiting.
+    void takeOver.releaseAll();
     record.forget(id);
     talk.cancel();
     if (mainWindow === win) mainWindow = undefined;
@@ -1207,7 +1209,9 @@ if (!app.requestSingleInstanceLock()) {
     if (!quitTold) {
       e.preventDefault();
       quitTold = true;
-      void tellQuit({ client: connection.client, engineAsked: connection.engineStopped, log }).finally(() => {
+      // A bot's tab the person holds is given back first (the bot is told), for at most two seconds.
+      const gaveBack = connection.engineStopped ? Promise.resolve() : Promise.race([takeOver.releaseAll(), new Promise<void>((done) => setTimeout(done, 2_000))]).catch(() => undefined);
+      void gaveBack.then(() => tellQuit({ client: connection.client, engineAsked: connection.engineStopped, log })).finally(() => {
         presence.stop();
         connection.stop();
         installs.stop();
