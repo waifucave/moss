@@ -949,6 +949,8 @@ export function botApprovalCheck(
       if (used !== undefined) return used.ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: used.message };
       // Decided with no card (the level, a saved rule, the reviewer): as before. Left to a card: raised without waiting.
       decision = await decideOnly!(req);
+      // Stopped while the reviewer judged it: no card is raised, as `request` does.
+      if (call.signal.aborted) return { behavior: "deny", message: `${tool} was refused: the turn was stopped.` };
       if (decision === undefined) return { behavior: "deny", message: deferred.ask(ctx, call.toolUseID, tool, input, req, levelNow) };
     }
     try {

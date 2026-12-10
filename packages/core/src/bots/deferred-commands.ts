@@ -203,16 +203,18 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     return state;
   };
 
-  /** The live grant for exactly this input in this session, ignoring the folder (the folder is checked by `use`). */
-  const grantOf = (sessionId: string, computer: string, tool: string, input: string): Asked | undefined => {
+  /** The live grant for exactly this input in this session and working folder; failing that, one for this input whose
+   *  folder is gone (`use` refuses it with why, and uses it up). A grant for another folder that still exists is not this one. */
+  const grantOf = (sessionId: string, computer: string, tool: string, input: string, cwd: string): Asked | undefined => {
     const state = stateOf(sessionId);
     const now = o.clock.now();
+    const live: Asked[] = [];
     for (const [callId, answer] of state.answers) {
       if (!answer.allowed || state.used.has(callId) || state.lapsed.has(callId) || now - answer.at > GRANT_TTL_MS) continue;
       const a = state.asked.get(callId);
-      if (a !== undefined && a.tool === tool && a.input === input && a.computer === computer) return a;
+      if (a !== undefined && a.tool === tool && a.input === input && a.computer === computer) live.push(a);
     }
-    return undefined;
+    return live.find((a) => a.cwd === cwd) ?? live.find((a) => !existsSync(a.cwd));
   };
 
   /** The card ended: an answer is recorded, then sent; the engine's stop leaves it for the next start. */
@@ -229,7 +231,12 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
         ...(d.cardId === undefined ? {} : { cardId: d.cardId }), ...(d.optionId === undefined ? {} : { optionId: d.optionId }), ...(device === undefined ? {} : { device }),
       });
     } catch (err) {
-      warn(`${sessionId}: the person's answer to the command ${callId} could not be recorded: ${err instanceof Error ? err.message : String(err)}`);
+      // The broker settled the card, but the answer isn't kept: the card is raised again at once, so the person answers again
+      // and nothing runs or is told on an answer the log doesn't hold.
+      warn(`${sessionId}: the person's answer to the command ${callId} could not be recorded, so its card is asked again: ${err instanceof Error ? err.message : String(err)}`);
+      cards.delete(cardKey(sessionId, callId));
+      const a = state.asked.get(callId);
+      if (a !== undefined) raise(sessionId, a);
       return;
     }
     state.open.delete(callId);
@@ -245,6 +252,8 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     const asked = state.asked.get(callId);
     const answer = state.answers.get(callId);
     if (asked === undefined || answer === undefined || state.delivered.has(callId)) return false;
+    // An approval whose day passed before it could be told (the engine was stopped meanwhile): only its lapse is told.
+    if (answer.allowed && (state.lapsed.has(callId) || o.clock.now() - answer.at > GRANT_TTL_MS)) return false;
     state.delivered.add(callId);
     const input: DeliveredInput = { from: "notice", label: ANSWER_LABEL, text: answerMessage(asked.tool, commandOf(asked), answer.allowed), deliveryId: deliveryIdOf(callId) };
     try {
@@ -334,11 +343,11 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
 
   return {
     covers: (ctx, tool) => ctx.kind === "bot" && DEFERRED_TOOLS.has(tool),
-    hasGrant: (ctx, tool, input) => grantOf(ctx.sessionId, ctx.computer, tool, canonicalJson(input)) !== undefined,
+    hasGrant: (ctx, tool, input) => grantOf(ctx.sessionId, ctx.computer, tool, canonicalJson(input), realOrSelf(ctx.paths.scratch)) !== undefined,
     use(ctx, tool, input, levelNow) {
-      const grant = grantOf(ctx.sessionId, ctx.computer, tool, canonicalJson(input));
-      if (grant === undefined) return undefined;
       const cwd = realOrSelf(ctx.paths.scratch);
+      const grant = grantOf(ctx.sessionId, ctx.computer, tool, canonicalJson(input), cwd);
+      if (grant === undefined) return undefined;
       const why = !existsSync(grant.cwd) ? `its working folder (${grant.cwd}) is gone`
         : cwd !== grant.cwd ? `it was allowed in ${grant.cwd}, and this conversation now works in ${cwd}`
         : levelNow === "read-only" ? "this computer's level is read-only now"

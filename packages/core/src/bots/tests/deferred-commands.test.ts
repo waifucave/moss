@@ -22,14 +22,26 @@ const PHONE = "phone0000000000000";
 type Result = { behavior: string; message?: string; updatedInput?: Record<string, unknown> };
 
 /** A bot side on `home` with the real broker, the deferred commands and the approval check over them. */
-async function world(o: { home?: string; level?: Level; clock?: FakeClock } = {}) {
+async function world(o: { home?: string; level?: Level; clock?: FakeClock; failAnswerOnce?: boolean } = {}) {
   const home = o.home ?? tempDir();
   const clock = o.clock ?? new FakeClock();
   const levels = { now: o.level ?? ("ask-risky" as Level) };
   const broker = new MossApprovalBroker({ clock, levels: () => levels.now, localComputer: "Studio", verify: () => true });
   const plugins = (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs;
   const b = await boot({ home, plugins, clock, approvals: broker });
-  const deferred = deferredCommands({ host: b.host, broker, clock });
+  // The bot side's host, as the module sees it; `failAnswerOnce`: the first answer's record fails (a full disk).
+  let failAnswer = o.failAnswerOnce === true;
+  const host = {
+    get: (id: string) => b.host.get(id),
+    history: (id: string, x?: { afterSeq?: number; limit?: number }) => b.host.history(id, x),
+    length: (id: string) => b.host.length(id),
+    deliver: (id: string, input: Parameters<typeof b.host.deliver>[1]) => b.host.deliver(id, input),
+    recordCore: (id: string, event: { type: string; [key: string]: unknown }) => {
+      if (failAnswer && event.type === ANSWERED_EVENT) { failAnswer = false; throw new Error("no space left on the disk"); }
+      return b.host.recordCore(id, event);
+    },
+  };
+  const deferred = deferredCommands({ host, broker, clock });
   const check = botApprovalCheck(broker, { deferred, levelOf: () => levels.now, localComputer: "Studio" });
   const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_alpha")!.ctx;
   mkdirSync(ctx.paths.scratch, { recursive: true });
@@ -45,7 +57,7 @@ async function world(o: { home?: string; level?: Level; clock?: FakeClock } = {}
       : broker.answer(card.id, { optionId, hash: card.hash, proof: { via: "device", device: PHONE, at: clock.now(), signature: "AAAA" } }, { role: "remote", device: PHONE });
   const events = (type: string) => b.host.history("b_alpha").flatMap((r) => (r.type === "driver" && r.event.type === type ? [r.event as Record<string, unknown>] : []));
   const notices = () => b.host.history("b_alpha").flatMap((r) => (r.type === "input" && r.input.from === "notice" ? [r.input as { text: string; deliveryId?: string }] : []));
-  return { b, broker, clock, deferred, ctx, origin, levels, call, cards, answer, events, notices, home, shutdown: () => b.shutdown() };
+  return { b, broker, clock, deferred, ctx, check: (c: BotSessionContext) => check(c, () => origin.now), origin, levels, call, cards, answer, events, notices, home, shutdown: () => b.shutdown() };
 }
 
 const cmd = (command: string, extra: Record<string, unknown> = {}) => ({ command, ...extra });
@@ -326,6 +338,62 @@ describe("restarts", () => {
   });
 });
 
+describe("answers that can't be kept or told", () => {
+  test("an answer whose record fails: the card is asked again at once; nothing is told and nothing runs on it; the second answer holds", async () => {
+    const w = await world({ failAnswerOnce: true });
+    await w.call("Bash", cmd("make deploy"));
+    const first = w.cards()[0]!;
+    expect(await w.answer(first, "approve")).toBe("accepted");
+    await flush();
+    expect(w.events(ANSWERED_EVENT)).toHaveLength(0);
+    expect(w.notices()).toHaveLength(0);
+    expect(w.cards()).toHaveLength(1);
+    expect(w.cards()[0]!.id).not.toBe(first.id);
+    w.origin.now = "plugin";
+    expect((await w.call("Bash", cmd("make deploy"))).message).toBe(ALREADY_WAITING_REPLY);
+    await w.answer(w.cards()[0]!, "approve");
+    await flush();
+    expect(w.events(ANSWERED_EVENT)).toHaveLength(1);
+    expect(w.notices()).toHaveLength(1);
+    expect((await w.call("Bash", cmd("make deploy"))).behavior).toBe("allow");
+    await w.shutdown();
+  });
+
+  test("an approval recorded but not told, whose day passed before the next start: only its lapse is told, never 'Approved: run it now'", async () => {
+    const home = tempDir();
+    const clock = new FakeClock();
+    const first = await world({ home, clock });
+    await first.call("Bash", cmd("make deploy"));
+    const callId = first.events(ASKED_EVENT)[0]!.callId as string;
+    first.b.host.recordCore("b_alpha", { type: ANSWERED_EVENT, callId, allowed: true, by: "person", at: clock.now() });
+    await first.shutdown();
+    const again = await world({ home, clock: new FakeClock({ start: clock.now() + GRANT_TTL_MS + 5 }) });
+    expect(await again.deferred.restore("b_alpha")).toEqual({ raised: 0, delivered: 0 });
+    await flush();
+    expect(again.notices().map((n) => n.deliveryId)).toEqual([lapsedDeliveryIdOf(callId)]);
+    await again.shutdown();
+  });
+
+  test("two grants for one command in two folders: each folder's run uses its own", async () => {
+    const w = await world();
+    const other = tempDir();
+    const there = { ...w.ctx, paths: { ...w.ctx.paths, scratch: other } } as BotSessionContext;
+    const inThere = w.check(there);
+    await w.call("Bash", cmd("make deploy"));
+    await w.call("Bash", cmd("make deploy"), {}, inThere);
+    expect(w.cards()).toHaveLength(2);
+    const asked = w.events(ASKED_EVENT);
+    for (const c of w.cards()) await w.answer(c, "approve");
+    await flush();
+    w.origin.now = "plugin";
+    expect((await w.call("Bash", cmd("make deploy"), {}, inThere)).behavior).toBe("allow");
+    expect(w.events(USED_EVENT).map((e) => e.callId)).toEqual([asked[1]!.callId]);
+    expect((await w.call("Bash", cmd("make deploy"))).behavior).toBe("allow");
+    expect(w.events(USED_EVENT).map((e) => e.callId)).toEqual([asked[1]!.callId, asked[0]!.callId]);
+    await w.shutdown();
+  });
+});
+
 describe("D3 the checks that hold at the re-run", () => {
   test("the working folder gone: refused with why, and the grant is used up", async () => {
     const w = await world();
@@ -419,7 +487,7 @@ describe("D10 everything else keeps the blocking card", () => {
     await w.shutdown();
   });
 
-  test("a side thread's Bash, a subagent's, an agent's and a coding session's commands block on their card", async () => {
+  test("a side thread's Bash, a subagent's, a bot's agent's and the person's own coding session's commands block on their card", async () => {
     const w = await world();
     const check = botApprovalCheck(w.broker, { deferred: w.deferred, levelOf: () => w.levels.now, localComputer: "Studio" });
     const side = { ...w.ctx, kind: "side-thread", sessionId: "s_routine", caller: { ...w.ctx.caller, sessionId: "s_routine", sessionKind: "side-thread" } } as unknown as BotSessionContext;
@@ -427,6 +495,9 @@ describe("D10 everything else keeps the blocking card", () => {
     expect(await blocks(w, w.call("Bash", cmd("make deploy"), { agentID: "sub_1" }))).toBe(true);
     const agent = { ...w.ctx, sessionId: "agent_x", agentAsking: { backend: "moss-code", bot: "alpha", folder: "/tmp" } } as unknown as BotSessionContext;
     expect(await blocks(w, w.call("Bash", cmd("make deploy"), {}, check(agent, () => "user")), "agent_x")).toBe(true);
+    // The person's own MOSS Code session (no bot): its calls reach this check as the agent asking (agents/plugin-reach.ts).
+    const code = { ...w.ctx, botId: undefined, sessionId: "code_1", agentAsking: { backend: "moss-code", folder: "/tmp" } } as unknown as BotSessionContext;
+    expect(await blocks(w, w.call("Bash", cmd("make deploy"), {}, check(code, () => "user")), "code_1")).toBe(true);
     expect(w.events(ASKED_EVENT)).toHaveLength(0);
     await w.shutdown();
   });
