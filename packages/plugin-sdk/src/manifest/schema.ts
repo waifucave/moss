@@ -473,6 +473,39 @@ export const ContributionsSchema = z.object({
 
 export const HELPER_PERMISSIONS = ["accessibility", "screen-recording", "input-monitoring", "microphone", "camera"] as const;
 
+// -------------------------------------------------------------------------------------------------
+// downloads: archives the engine fetches for the plugin when it first asks
+// -------------------------------------------------------------------------------------------------
+
+/** A download's name: what `api.downloads.status` and `fetch` take, and the folder under `/_x/<plugin id>/`. */
+export const DOWNLOAD_NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
+/** The most downloads one plugin names. */
+export const DOWNLOADS_MAX = 8;
+/** The most one archive may be, in bytes (its `size`). */
+export const DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
+/** How an archive is unpacked: a zip, a gzipped tar, or `none` (one file, kept under its URL's last path segment). */
+export const DOWNLOAD_UNPACK = ["zip", "tar.gz", "none"] as const;
+export const DOWNLOAD_SHA256_RE = /^[0-9a-f]{64}$/;
+
+/** One archive the engine fetches when the plugin first asks (`api.downloads.fetch`), checked against `sha256` and
+ *  `size` before anything is unpacked, kept where no plugin's process can write, and served read-only to the plugin's
+ *  own pages at `/_x/<plugin id>/<name>/`. A top-level plugin's only. `validateManifest` checks each field and names
+ *  what it refuses. */
+export const DownloadSchema = z.strictObject({
+  /** An https URL, without a user name, a password or a fragment. Redirects are followed (on https). */
+  url: utf16(4096, 1).regex(/^https:\/\/[^\s#@]+$/).meta({ description: "An https URL, with no user name, password or fragment." }),
+  /** The archive's SHA-256, 64 lowercase hex digits. */
+  sha256: z.string().regex(DOWNLOAD_SHA256_RE),
+  /** The archive's exact size in bytes, at most 256 MiB. */
+  size: z.number().int().min(1).max(DOWNLOAD_MAX_BYTES),
+  unpack: z.enum(DOWNLOAD_UNPACK),
+  /** A folder inside the archive whose contents are served; the rest is left out. Not with `unpack: "none"`. */
+  root: utf16(1024, 1).optional(),
+  /** What its OK card line and the plugin's lists call it; the name when absent. */
+  title: Text.optional(),
+});
+export const DownloadsSchema = z.record(utf16(32, 1).regex(DOWNLOAD_NAME_RE), DownloadSchema);
+
 export const ManifestSchema = z.strictObject({
   /** An editor's hint (the JSON Schema's URL); ignored. */
   $schema: utf16(2048).optional(),
@@ -564,6 +597,8 @@ export const ManifestSchema = z.strictObject({
   auth: z.array(AuthSchema).max(32).optional(),
   /** Runs add-ons of its own, in a format it chooses (§5.4). */
   addons: z.strictObject({ description: Text }).optional(),
+  /** Archives the engine fetches for it when it first asks (`DownloadSchema`), by name; at most 8. Top level only. */
+  downloads: DownloadsSchema.optional(),
   contributes: ContributionsSchema.optional(),
   /** Written by MOSS's release build (`buildPluginForShipping`, core `registry/ship.ts`), never by hand: `host.entry`,
    *  `client.entry` and each program a `stdio` server or agent backend runs with `bun` or `node` name built ES modules

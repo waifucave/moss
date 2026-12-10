@@ -888,6 +888,34 @@ export interface LogsApi {
   follow(source: "core" | { plugin: string }, listener: (line: string) => void): Unsubscribe;
 }
 
+/** Where one of a plugin's downloads stands (`downloads.status`):
+ *  * `absent`: not fetched on this computer (or its pinned hash changed since);
+ *  * `fetching`: on its way, `got` of `size` bytes so far;
+ *  * `ready`: checked against its pinned SHA-256, unpacked, and served to the plugin's own pages under `base`;
+ *  * `failed`: the last fetch failed, with `error` (what went wrong, in a few words); `fetch` tries again.
+ *  `size` is the archive's size from the manifest. */
+export interface DownloadStatus {
+  state: "absent" | "fetching" | "ready" | "failed";
+  size: number;
+  got?: number;
+  error?: string;
+  /** The URL prefix the files are served under on the plugin's own origin, `/_x/<plugin id>/<name>/`, once ready. */
+  base?: string;
+}
+
+/** The archives a plugin's manifest names (`downloads`), in both halves, with no capability: its OK card names each
+ *  one. A plugin reaches only its own. The engine fetches one when the plugin first asks, checks its size and SHA-256
+ *  before unpacking anything, keeps it where no plugin process can write, and serves its files read-only to the
+ *  plugin's own pages at `base` (scripts, styles, JSON, images, fonts, media and wasm; never HTML). */
+export interface DownloadsApi {
+  /** Where `name` stands now. A page polls it for progress while a fetch runs. */
+  status(name: string): Promise<DownloadStatus>;
+  /** Fetches `name` if it isn't ready (one fetch at a time per download: a second call waits for the same one) and
+   *  resolves with its `base` once it is; rejects with why when it fails (a later call tries again). A bundled plugin,
+   *  which has no OK card, calls it from the person's own press (a "Get the editor (14 MB from github.com)" button). */
+  fetch(name: string): Promise<{ base: string }>;
+}
+
 /** `notify`: a notification to the user through the notifiers (§10), always under the plugin's own name. The core
  *  holds it to a rate per plugin (`NOTIFY_PER_MINUTE`, `NOTIFY_PER_HOUR`), drops it when the user muted the plugin, and
  *  refuses it while an approval card waits on this computer. A title of at most 120 characters and a body of at most
@@ -1089,6 +1117,8 @@ export interface PluginApi {
   readonly turns: TurnsApi;
   /** Byte streams between its own two halves (§5.4 "Streams"). */
   readonly streams: StreamsApi;
+  /** The archives its manifest names (`downloads`): fetched when it first asks, served to its own pages. */
+  readonly downloads: DownloadsApi;
   /** Spec revision 19 (§3.6): code sessions (`sessions.read`), the activity feed (`activity.read.sessions`,
    *  `activity.read.bots`) and live pictures (`picture.read.sessions`, `picture.read.bots`) by kind. `pictures.publish`
    *  is a host half's alone, for a server whose manifest says `picture: true`. */

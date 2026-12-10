@@ -25,12 +25,12 @@ import { treePathProblem } from "../formats/tree-hash";
 import { parseJsonc } from "../jsonc";
 import { isRange, satisfies } from "../semver";
 import { FORMATS, MANIFEST_FILE, PLUGIN_API_VERSION } from "../version";
-import { DOTTED_POINT_NAME_RE, NAMESPACE_RE, POINT_NAME_RE } from "./fields";
+import { DOTTED_POINT_NAME_RE, NAMESPACE_RE, POINT_NAME_RE, Text as TextField } from "./fields";
 import { checkArgsSchema } from "./args";
 import { TEXT_EDITING_KEYS } from "./keys";
 import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, usesSecretFiles, usesSecrets } from "./interpolation";
 import { fetchesCodeAtRunTime, toolWireName } from "./names";
-import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
+import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, DOWNLOAD_MAX_BYTES, DOWNLOAD_NAME_RE, DOWNLOAD_SHA256_RE, DOWNLOAD_UNPACK, DOWNLOADS_MAX, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
 import type { Manifest, PointDecl } from "./types";
 
 /** The OK card's line for a plugin whose tools publish a live picture (spec revision 19, item 115's words). */
@@ -373,6 +373,96 @@ function checkDeclares(f: Findings, topId: string | undefined, declares: unknown
   }
 }
 
+/** The fields a download entry has (`DownloadSchema`). */
+const DOWNLOAD_FIELDS: ReadonlySet<string> = new Set(["url", "sha256", "size", "unpack", "root", "title"]);
+
+/** Why a download's `url` isn't one the engine fetches (https only, no user name or password, no fragment), or null. */
+export function downloadUrlProblem(raw: string): string | null {
+  if (raw.length > 4096 || /\s/.test(raw)) return "not a URL";
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return "not a URL";
+  }
+  if (u.protocol !== "https:") return "not https";
+  // An empty user name (`https://@host/`) parses to none: the authority is read as written too.
+  if (u.username !== "" || u.password !== "" || (raw.slice("https://".length).split(/[/?#]/)[0] ?? "").includes("@")) return "it carries a user name or password";
+  if (raw.includes("#")) return "it has a fragment";
+  if (u.hostname === "") return "it has no host";
+  return null;
+}
+
+/** The file name an `unpack: "none"` download is kept under: its URL's last path segment, decoded; or undefined when
+ *  that isn't a plain file name (empty, a dot file, `..`, a separator or a control character). */
+export function downloadFileName(raw: string): string | undefined {
+  let name: string;
+  try {
+    const path = new URL(raw).pathname;
+    name = decodeURIComponent(path.slice(path.lastIndexOf("/") + 1));
+  } catch {
+    return undefined;
+  }
+  // eslint-disable-next-line no-control-regex
+  if (name === "" || name.length > 255 || name.startsWith(".") || /[\/\\:\u0000-\u001f\u007f]/.test(name)) return undefined;
+  return name;
+}
+
+/** A download's `root` as a folder path inside the archive (`/`-separated, no leading or trailing `/`), or undefined
+ *  when it isn't one (absolute, `..`, `.`, an empty part, a backslash or a control character). */
+export function downloadRoot(raw: string): string | undefined {
+  const p = raw.replace(/\/+$/, "");
+  // eslint-disable-next-line no-control-regex
+  if (p === "" || p.length > 1024 || p.startsWith("/") || /^[A-Za-z]:/.test(p) || /[\\\u0000-\u001f\u007f]/.test(p)) return undefined;
+  const parts = p.split("/");
+  if (parts.length > 32 || parts.some((x) => x === "" || x === "." || x === "..")) return undefined;
+  return p;
+}
+
+/** `downloads` (`DownloadSchema`): a top-level plugin's alone, at most `DOWNLOADS_MAX`, each field checked, each
+ *  refusal by its own code. Every one refuses the plugin: a plugin that relies on a download it can't have would never work. */
+function checkDownloads(f: Findings, raw: unknown, isChild: boolean): void {
+  if (isChild) {
+    f.error("plugin", "downloads_child", ["downloads"], "only a top-level plugin names downloads; move them to the top plugin");
+    return;
+  }
+  if (!isObject(raw)) {
+    f.error("plugin", "downloads_not_object", ["downloads"], "`downloads` is an object of downloads by name");
+    return;
+  }
+  const names = Object.keys(raw);
+  if (names.length > DOWNLOADS_MAX) f.error("plugin", "downloads_too_many", ["downloads"], `a plugin names at most ${DOWNLOADS_MAX} downloads; this one names ${names.length}`);
+  for (const name of names) {
+    const at = ["downloads", name];
+    if (!DOWNLOAD_NAME_RE.test(name)) f.error("plugin", "download_name_invalid", at, `"${name.slice(0, 64)}" isn't a download name: a lowercase letter, then up to 31 lowercase letters, digits and "-"`);
+    const d = raw[name];
+    if (!isObject(d)) {
+      f.error("plugin", "download_not_object", at, "a download is an object with `url`, `sha256`, `size` and `unpack`");
+      continue;
+    }
+    for (const k of Object.keys(d)) if (!DOWNLOAD_FIELDS.has(k)) f.error("plugin", "download_field_unknown", [...at, k], `a download has no field \`${k.slice(0, 64)}\``);
+    const url = d.url;
+    const urlProblem = typeof url === "string" ? downloadUrlProblem(url) : "missing";
+    if (urlProblem !== null) f.error("plugin", "download_url_invalid", [...at, "url"], `\`url\` is an https URL with no user name, password or fragment (${urlProblem})`);
+    if (typeof d.sha256 !== "string" || !DOWNLOAD_SHA256_RE.test(d.sha256)) f.error("plugin", "download_sha256_invalid", [...at, "sha256"], "`sha256` is the archive's SHA-256: 64 lowercase hex digits");
+    if (typeof d.size !== "number" || !Number.isInteger(d.size) || d.size < 1 || d.size > DOWNLOAD_MAX_BYTES) {
+      f.error("plugin", "download_size_invalid", [...at, "size"], `\`size\` is the archive's exact size in bytes, a whole number from 1 to ${DOWNLOAD_MAX_BYTES} (256 MiB)`);
+    }
+    const unpack = d.unpack;
+    if (typeof unpack !== "string" || !(DOWNLOAD_UNPACK as readonly string[]).includes(unpack)) {
+      f.error("plugin", "download_unpack_invalid", [...at, "unpack"], `\`unpack\` is one of ${DOWNLOAD_UNPACK.map((u) => `"${u}"`).join(", ")}`);
+    }
+    if (d.root !== undefined) {
+      if (unpack === "none") f.error("plugin", "download_root_invalid", [...at, "root"], "a download that isn't unpacked (`unpack: \"none\"`) has no `root`");
+      else if (typeof d.root !== "string" || downloadRoot(d.root) === undefined) f.error("plugin", "download_root_invalid", [...at, "root"], "`root` is a folder inside the archive: a relative path with `/`, no `..`, `.` or empty part");
+    }
+    if (unpack === "none" && typeof url === "string" && urlProblem === null && downloadFileName(url) === undefined) {
+      f.error("plugin", "download_file_name_invalid", [...at, "url"], "a download that isn't unpacked is kept under its URL's last path segment, which must be a plain file name");
+    }
+    if (d.title !== undefined && !TextField.safeParse(d.title).success) f.error("plugin", "download_title_invalid", [...at, "title"], "`title` is text: a string, or translations with English");
+  }
+}
+
 /** The report of a plugin refused before its manifest could be read. */
 export function refusedReport(issues: ValidationIssue[], id?: string, namespace?: string): ManifestReport {
   return {
@@ -413,7 +503,9 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
 
   // The envelope: everything but `contributes`.
   const { contributes: rawContributes, ...top } = raw;
-  const topParsed = ManifestSchema.omit({ contributes: true }).safeParse(top);
+  // `downloads` is checked field by field below, each refusal named (`checkDownloads`), not by the schema's words.
+  const { downloads: _downloads, ...withoutDownloads } = top;
+  const topParsed = ManifestSchema.omit({ contributes: true, downloads: true }).safeParse(withoutDownloads);
   if (!topParsed.success) schemaFindings(f, "plugin", topParsed.error, []);
 
   const isChild = opts.parent !== undefined;
@@ -456,6 +548,8 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   if (top.availability !== undefined && topId !== BUNDLED_ROOT_PLUGIN) {
     f.error("plugin", "availability_bundled_only", ["availability"], "only the plugins MOSS ships can be marked not available yet");
   }
+
+  if (top.downloads !== undefined) checkDownloads(f, top.downloads, isChild);
 
   const capabilities = Array.isArray(top.capabilities) ? top.capabilities.filter((c): c is string => typeof c === "string") : [];
   capabilities.forEach((c, i) => {
@@ -642,7 +736,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   }
 
   const contributes = kept as NonNullable<Manifest["contributes"]>;
-  const manifestOut = { ...(topParsed.success ? topParsed.data : (top as Record<string, unknown>)), ...(rawContributes !== undefined ? { contributes } : {}) } as Manifest;
+  const manifestOut = { ...(topParsed.success ? topParsed.data : (top as Record<string, unknown>)), ...(top.downloads !== undefined ? { downloads: top.downloads } : {}), ...(rawContributes !== undefined ? { contributes } : {}) } as Manifest;
   const klass = classify(manifestOut);
 
   // engines.moss is required when the plugin has code, and must take in this app's plugin API (§5.1).
@@ -1564,6 +1658,29 @@ export function ownPanelLines(manifest: Manifest | undefined): string[] {
   return lines;
 }
 
+/** An archive's size as the OK card says it: "about 14 MB" (decimal megabytes), "about 300 KB" under one. */
+export function downloadSizeWords(bytes: number): string {
+  return bytes >= 1_000_000 ? `about ${Math.round(bytes / 1_000_000)} MB` : `about ${Math.max(1, Math.round(bytes / 1_000))} KB`;
+}
+
+/** The OK card's line for each download a plugin names (`downloads`): what, how big, from which host, and that it is
+ *  fetched only when the plugin first needs it, checked against its pinned hash. In the manifest's order. */
+export function downloadOkLines(manifest: Manifest | undefined): string[] {
+  const lines: string[] = [];
+  for (const [name, d] of Object.entries(manifest?.downloads ?? {})) {
+    const raw = d.title === undefined ? undefined : typeof d.title === "string" ? d.title : d.title.en;
+    const title = raw === undefined ? "" : plainLine(raw, FILLS_NAME_MAX);
+    let host: string;
+    try {
+      host = new URL(d.url).hostname;
+    } catch {
+      continue;
+    }
+    lines.push(`It downloads "${title === "" ? name : title}" (${downloadSizeWords(d.size)}) from ${host} when it first needs it, checked against the hash in its manifest.`);
+  }
+  return lines;
+}
+
 /** The OK card's line for a plugin that restyles approval cards (`approvals`, or a theme setting `card.*` tokens). */
 export const RESTYLES_CARDS_OK_LINE = "It restyles approval cards.";
 
@@ -1657,6 +1774,7 @@ export function describeOk(
   if (report.hostPrograms === true) lines.push(opts.sandboxed === false ? HOST_PROGRAMS_OK_LINE_UNFENCED : HOST_PROGRAMS_OK_LINE);
   if (opts.sandboxed === false && report.class === "code") lines.push("Its programs run without MOSS's sandbox on this computer.");
   lines.push(...outsideOkLines(report.outside ?? { programs: [], read: [] }));
+  lines.push(...downloadOkLines(report.manifest));
   if (report.addons) lines.push("It loads add-ons of its own, which MOSS doesn't check.");
   if (report.adult) lines.push("It may contain adult content.");
   return lines;
