@@ -172,11 +172,11 @@ describe("another computer", () => {
 
 describe("who may call", () => {
   test("only the phone's role and the peer's reach screen control; no app, terminal, plugin, web page or host does", () => {
-    for (const spec of Object.values(SCREEN_METHODS)) expect([spec.name, [...spec.roles]]).toEqual([spec.name, ["remote", "peer"]]);
+    for (const spec of Object.values(SCREEN_LINK_METHODS)) expect([spec.name, [...spec.roles]]).toEqual([spec.name, ["remote", "peer"]]);
     for (const role of ["app", "cli", "layer", "plugin-host", "bridge", "web"] as const) {
       for (const name of ["screen.displays", "screen.watch", "screen.stop"]) expect([role, name, allowedMethods(role).has(name)]).toEqual([role, name, false]);
     }
-    for (const spec of Object.values(SCREEN_METHODS)) expect([spec.name, spec.noSessions, spec.userOnly]).toEqual([spec.name, true, false]);
+    for (const spec of Object.values(SCREEN_LINK_METHODS)) expect([spec.name, spec.noSessions, spec.userOnly]).toEqual([spec.name, true, false]);
   });
 
   test("a call that didn't come on a device's link is refused: the screen goes to a device", async () => {

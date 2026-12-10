@@ -891,10 +891,12 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(sc?.helper !== undefined ? { helper: sc.helper } : {}),
         ...(sc?.idleMs !== undefined ? { tuning: { idleMs: sc.idleMs } } : {}),
         ...(coreEvent ? { emit: (device, event) => void coreEvent(event, { to: (c) => c.caller.kind === "user" && c.caller.device === device }) } : {}),
+        // The person's own app watching another of their computers through this engine: a computer by the name on the device list.
+        remote: { deviceOf: (name) => links.registry.list().find((d) => d.revokedAt === undefined && d.runsCore && d.computer === name)?.id },
         log: (line) => log(`[screen] ${line}`),
       });
       closers.push(() => screen.close());
-      Object.assign(input.handlers, laneMethodHandlers(screen.handlers));
+      Object.assign(input.handlers, laneMethodHandlers(screen.handlers), screen.remoteHandlers ?? {});
     }
     // The broker closes first at the stop (closers run in reverse): its open cards are cancelled and no new one is
     // raised, so nothing the bot side or the agents wait on is left hanging while they stop.

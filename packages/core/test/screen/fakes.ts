@@ -199,6 +199,40 @@ export class ViewerStream extends MemStream {
   }
 }
 
+/** The app view's end of a remote screen session (the engine's core streams, as one duplex): what the engine wrote to it, and what the view sends. */
+export class AppDuplex extends MemStream {
+  constructor() {
+    super("app", "screen.remote", "control", {});
+  }
+  /** The frames the engine wrote, whole, by their own lengths. */
+  frames(): Uint8Array[] {
+    const out: Uint8Array[] = [];
+    const all = concat(this.written);
+    let at = 0;
+    while (all.byteLength - at >= 16) {
+      const n = new DataView(all.buffer, all.byteOffset + at, 16).getUint32(12);
+      out.push(all.slice(at, at + 16 + n));
+      at += 16 + n;
+    }
+    return out;
+  }
+  /** The kinds of those frames: config, key, delta, ended, event. */
+  kinds(): string[] {
+    return this.frames().map((f) => {
+      const k = f[1]!;
+      return k === 1 ? "config" : k === 2 ? ((f[2]! & 1) === 1 ? "key" : "delta") : k === 3 ? "ended" : k === 5 ? "event" : `kind${k}`;
+    });
+  }
+  /** The JSON of each event frame (kind 5). */
+  events(): Record<string, unknown>[] {
+    return this.frames().filter((f) => f[1] === 5).map((f) => JSON.parse(new TextDecoder().decode(f.subarray(16))) as Record<string, unknown>);
+  }
+  /** The view sends bytes up. */
+  up(...frames: Uint8Array[]): void {
+    for (const f of frames) this.push(f);
+  }
+}
+
 /** A stream a viewer opened to the computer (`screen.control`): the viewer writes lines, the computer's lines are read back. */
 export class ControlStream extends MemStream {
   lines(): Record<string, unknown>[] {
