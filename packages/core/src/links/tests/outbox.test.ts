@@ -165,19 +165,20 @@ describe("the outbox for other computers' sessions", () => {
     expect(entries(dir)).toEqual([]);
   });
 
-  test("the receiver's refusal is the sender's answer, and nothing is kept", async () => {
+  test("the receiver's answer for an ended session is the sender's answer, and nothing is kept", async () => {
     const dir = tempDir();
-    const send: DeliverySender = { deliver: async () => { throw new ContractError("refused", "c_studio1 has ended"); }, stop: async () => ({ stopped: true }) };
+    // The receiving host's own answer for a session that ended (`#live`), as the link passes it through.
+    const send: DeliverySender = { deliver: async () => { throw new ContractError("closed", "session c_studio1 has ended"); }, stop: async () => ({ stopped: true }) };
     const outbox = new LinkOutbox({ dir, now: () => clock.now(), send });
     stops.push(() => outbox.close());
-    expect(isContractError(await outbox.deliver("Studio", "c_studio1", msg("late")).catch((e: unknown) => e), "refused")).toBe(true);
+    expect(isContractError(await outbox.deliver("Studio", "c_studio1", msg("late")).catch((e: unknown) => e), "closed")).toBe(true);
     expect(entries(dir)).toEqual([]);
   });
 
-  test("a refusal that comes after the sender was told it waits is said to the sending session", async () => {
+  test("an ended session's answer that comes after the sender was told it waits is said to the sending session", async () => {
     let open = false;
     const send: DeliverySender = {
-      deliver: async () => { throw open ? new ContractError("refused", "c_studio1 has ended") : new ContractError("offline", "away"); },
+      deliver: async () => { throw open ? new ContractError("closed", "session c_studio1 has ended") : new ContractError("offline", "away"); },
       stop: async () => ({ stopped: true }),
     };
     const told: { session: string; reason: string }[] = [];
@@ -189,6 +190,106 @@ describe("the outbox for other computers' sessions", () => {
     await until("the refusal", () => told.length === 1);
     expect(told).toEqual([{ session: "c_studio1", reason: "c_studio1 has ended" }]);
     expect(outbox.waiting).toBe(0);
+  });
+
+  test("a session that ended there holds nothing back: the next message to that computer goes at once", async () => {
+    const got: string[] = [];
+    const send: DeliverySender = {
+      deliver: async (_c, s, i) => {
+        if (s === "c_ended") throw new ContractError("closed", `session ${s} has ended`);
+        got.push(`${s}:${(i as { text: string }).text}`);
+        return { disposition: "turn", seq: 1 };
+      },
+      stop: async () => ({ stopped: true }),
+    };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send });
+    stops.push(() => outbox.close());
+    expect(isContractError(await outbox.deliver("Studio", "c_ended", msg("to the ended one")).catch((e: unknown) => e), "closed")).toBe(true);
+    expect(await outbox.deliver("Studio", "c_studio1", msg("next"))).toEqual({ disposition: "turn", seq: 1 });
+    expect(got).toEqual(["c_studio1:next"]);
+    expect(outbox.waiting).toBe(0);
+  });
+
+  test("one session asking to be sent again later holds back only that sender's messages to it, in order", async () => {
+    let copyArrived = false;
+    const got: string[] = [];
+    const send: DeliverySender = {
+      deliver: async (_c, s, i) => {
+        // c_slow's computer lacks the sender's copy yet (the receiver's own `busy`); c_studio1 takes everything.
+        if (s === "c_slow" && !copyArrived) throw new ContractError("busy", "c_laptop1's copy hasn't reached Studio yet");
+        got.push(`${s}:${(i as { text: string }).text}`);
+        return { disposition: "turn", seq: got.length };
+      },
+      stop: async () => ({ stopped: true }),
+    };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20, retryMaxMs: 40, answerWaitMs: 300 });
+    stops.push(() => outbox.close());
+    expect(await outbox.deliver("Studio", "c_slow", msg("a"))).toMatchObject({ waitingFor: "Studio" });
+    expect(await outbox.deliver("Studio", "c_slow", msg("b"))).toMatchObject({ waitingFor: "Studio" });
+    expect(await outbox.deliver("Studio", "c_studio1", msg("other"))).toEqual({ disposition: "turn", seq: 1 });
+    copyArrived = true;
+    await until("the held lane", () => outbox.waiting === 0);
+    expect(got).toEqual(["c_studio1:other", "c_slow:a", "c_slow:b"]);
+  });
+
+  test("only busy answers in a row count toward giving up: a long time off never turns the first busy into a refusal", async () => {
+    let calls = 0;
+    const send: DeliverySender = {
+      deliver: async () => {
+        calls++;
+        if (calls <= 6) throw new ContractError("offline", "away");
+        if (calls === 7) throw new ContractError("busy", "the copy hasn't arrived yet");
+        return { disposition: "turn", seq: 3 };
+      },
+      stop: async () => ({ stopped: true }),
+    };
+    const told: string[] = [];
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, busyTries: 2, retryFirstMs: 10, retryMaxMs: 20, answerWaitMs: 200 });
+    stops.push(() => outbox.close());
+    outbox.attach({ onUndeliverable: (_e, why) => told.push(why) });
+    await outbox.deliver("Studio", "c_studio1", msg("x"));
+    await until("delivered", () => outbox.waiting === 0);
+    expect(calls).toBe(8);
+    expect(told).toEqual([]);
+  });
+
+  test("the host's own delivery id goes on the link as one stable id, the same after a restart", async () => {
+    const dir = tempDir();
+    const ids: string[] = [];
+    const away: DeliverySender = { deliver: async (_c, _s, _i, o) => { ids.push(o.deliveryId); throw new ContractError("offline", "away"); }, stop: async () => ({ stopped: false }) };
+    const report = { from: "task-notification", agent: "a_x", backend: "fake", stopReason: "stopped", text: "Stopped.", transcript: "t", deliveryId: "report:a_x:stop" } as DeliveredInput;
+    const first = new LinkOutbox({ dir, now: () => clock.now(), send: away, answerWaitMs: 200 });
+    await first.deliver("Studio", "b_alpha", report);
+    await first.deliver("Studio", "b_alpha", report);
+    expect(first.waiting).toBe(1);
+    first.close();
+    const again = new LinkOutbox({ dir, now: () => clock.now(), send: away, answerWaitMs: 200 });
+    stops.push(() => again.close());
+    await again.deliver("Studio", "b_alpha", report);
+    expect(again.waiting).toBe(1);
+    expect(ids.length).toBeGreaterThan(0);
+    expect(new Set(ids).size).toBe(1);
+    expect(ids[0]).toMatch(/^h_[A-Za-z0-9_-]{43}$/);
+  });
+
+  test("a stop that waited past its limit is dropped and said so; a stop carries the copy's length", async () => {
+    let now = clock.now();
+    const seen: (number | undefined)[] = [];
+    let open = false;
+    const send: DeliverySender = {
+      deliver: async () => ({ disposition: "turn", seq: 1 }),
+      stop: async (_c, _s, _r, o) => { if (!open) throw new ContractError("offline", "away"); seen.push(o.seenSeq); return { stopped: true }; },
+    };
+    const told: string[] = [];
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => now, send, answerWaitMs: 200, stopMaxAgeMs: 60_000 });
+    stops.push(() => outbox.close());
+    outbox.attach({ onUndeliverable: (e, why) => told.push(`${e.kind} ${why}`) });
+    expect(await outbox.stop("Studio", "a_old", "stopped", { seenSeq: 4 })).toEqual({ stopped: false, waitingFor: "Studio" });
+    now += 61_000;
+    open = true;
+    expect(await outbox.stop("Studio", "a_new", "stopped", { seenSeq: 9 })).toEqual({ stopped: true });
+    expect(seen).toEqual([9]);
+    expect(told).toEqual(["stop Studio wasn't back within 1 minutes of the stop, so a_old wasn't stopped and goes on there"]);
   });
 
   test("a full outbox refuses a new message at once and writes nothing", async () => {
@@ -239,6 +340,23 @@ describe("the outbox for other computers' sessions", () => {
       expect(isContractError(await outbox.stop("Studio", target).catch((e: unknown) => e), "refused")).toBe(true);
     }
     expect(stopped).toEqual(["agent_onstudio"]);
+  });
+});
+
+describe("a stop that waited", () => {
+  test("is refused when the person wrote to the session after the copy it was asked on, and taken when they didn't", () => {
+    const log = [
+      { seq: 0, type: "input", input: { from: "session" } }, { seq: 1, type: "turn_started" },
+      { seq: 2, type: "input", input: { from: "user" } },
+    ];
+    const check = sessionStopCheck({
+      host: { get: () => ({ id: "c_studio1", kind: "coding", computer: "Studio" }) }, computer: () => "Studio",
+      history: (_id, o) => log.filter((r) => r.seq > (o.afterSeq ?? -1)),
+    });
+    const peer = { device: "laptop", computer: "Laptop" };
+    expect(() => check("c_studio1", peer, { seenSeq: 2 })).toThrow("had the person's own message");
+    expect(() => check("c_studio1", peer, { seenSeq: 3 })).not.toThrow();
+    expect(() => check("c_studio1", peer, {})).not.toThrow();
   });
 });
 

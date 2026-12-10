@@ -157,7 +157,7 @@ export interface BotRelay {
    *  recorded nowhere yet), and arrives once when it does. */
   deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number; waitingFor?: string }>;
   /** Stops a session that runs on `computer` (`TaskStop` on a copy here): `stopped` once it did, else `waitingFor`. */
-  stop?(computer: string, session: string, reason?: string): Promise<{ stopped: boolean; waitingFor?: string }>;
+  stop?(computer: string, session: string, reason?: string, o?: { seenSeq?: number }): Promise<{ stopped: boolean; waitingFor?: string }>;
   /** The outbox's hooks into this side's host (links/outbox.ts `LinkOutbox.attach`), set once the host exists. */
   attach?(hooks: OutboxHooks): void;
 }

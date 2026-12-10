@@ -27,7 +27,7 @@ import { BotGate } from "./gate";
 import { soleComputer, type MainComputer } from "./main-computer";
 import { sessionsMethods, type MethodHandler, type SessionsMethodsDeps } from "./rpc";
 import { BotService, type BotRelay, type BotServiceOptions, type DriverFactory } from "./service";
-import type { OutboxHooks } from "../links/outbox";
+import { OUTBOX_STOP_MAX_AGE_MS, type OutboxHooks } from "../links/outbox";
 import { botToolDefs, SendLimiter, type AgentRows, type CoreToolDef } from "./tools";
 import { turnMayStart, type UpdateGateLike } from "./update-gate";
 import { RoutineEngine, type RoutineEngineOptions } from "../routines/engine";
@@ -230,6 +230,20 @@ export function triggerOwnersFrom(registry: Pick<PluginRegistry, "entries">): (t
  *  conversation follows the lease, here included), this host for one that runs here now, which bot's session sent a
  *  delivery (for "that bot messaged it first"), and a note in the sending session when what it was told waits won't
  *  arrive. */
+/** The session that sent a delivered input, when one did. */
+function senderOfInput(input: DeliveredInput): string | undefined {
+  switch (input.from) {
+    case "bot":
+    case "session":
+      return input.session;
+    case "agent":
+    case "task-notification":
+      return input.agent;
+    default:
+      return undefined;
+  }
+}
+
 export function outboxHooks(host: DurableSessionHost, main: MainComputer, computer: string, warn?: (line: string) => void): OutboxHooks {
   return {
     route: (session) => {
@@ -283,21 +297,34 @@ export function createBotSide(o: BotSideOptions): BotSide {
       // What arrives here for a session another computer runs goes there, through the outbox (links/outbox.ts): a bot's
       // main conversation to the computer running the bots (the lease), any other session to the computer its view
       // names (it never moves).
-      forward: (view: SessionView, input: DeliveredInput) => {
+      // The host's delivery id (in the input, or beside it) goes with it: the outbox keeps it on every try and the
+      // receiving host takes the delivery once by it.
+      forward: (view: SessionView, input: DeliveredInput, meta?: { deliveryId?: string }) => {
+        const sent: DeliveredInput = meta?.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId };
         if (view.kind === "bot") {
           const runner = main.runner();
           if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no computer runs ${view.bot ?? view.id}'s conversation now`);
-          return relay.deliver(runner, view.id, input);
+          return relay.deliver(runner, view.id, sent);
         }
         if (view.computer === o.computer) throw new ContractError("closed", `session ${view.id} isn't running on this computer`);
-        return relay.deliver(view.computer, view.id, input);
+        // An agent this computer runs for one of its bots on another computer (its view names that computer) has no copy
+        // there, so that computer can't confirm it sent the message: said at once, holding nothing back.
+        const sender = senderOfInput(input);
+        const from = sender === undefined ? undefined : host.get(sender);
+        if (from !== undefined && from.computer !== o.computer && !host.runsElsewhere(from.id) && from.kind !== "bot") {
+          throw new ContractError("refused", `${view.computer} can't confirm the session that sent it (${from.id} runs its agent there for this computer)`);
+        }
+        return relay.deliver(view.computer, view.id, sent);
       },
       // `TaskStop` (or a session's end) on a copy here: the computer running it stops it. Until that computer answers,
       // nothing is stopped, and the caller hears that the stop waits for it (it goes when that computer is back).
       ...(relay.stop === undefined ? {} : {
+        // The copy's length goes with it: the other computer refuses the stop if the person wrote to the session since.
         forwardStop: async (view: SessionView, reason: string) => {
-          const r = await relay.stop!(view.computer, view.id, reason);
-          if (!r.stopped) throw new ContractError("computer_offline", `${r.waitingFor ?? view.computer} is off; ${view.id} is still running there, and the stop goes when that computer is back`);
+          const r = await relay.stop!(view.computer, view.id, reason, { seenSeq: host.length(view.id) });
+          if (!r.stopped) {
+            throw new ContractError("computer_offline", `${r.waitingFor ?? view.computer} is off; ${view.id} is still running there. The stop goes if that computer is back within ${Math.round(OUTBOX_STOP_MAX_AGE_MS / 60_000)} minutes; after that it is dropped and the session goes on`);
+          }
         },
       }),
     }),

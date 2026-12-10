@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { SystemClock } from "../../clock/system-clock";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import { isContractError } from "../../contracts/common";
 import type { DeliveredInput } from "../../contracts/session-host";
 import type { MainComputer } from "../../bots/main-computer";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../../bots/tests/fixtures";
@@ -97,6 +98,26 @@ describe("a session's message to a session another computer runs", () => {
     expect(w.laptop.outbox.waiting).toBe(0);
     const inputs = w.studio.host.history("c_project1").filter((x) => x.type === "input").map((x) => (x.input as { text: string }).text);
     expect(inputs).toEqual(["one", "two", "three"]);
+  });
+
+  test("the engine's Not delivered notice for a session the other computer runs reaches it there, as the engine's", async () => {
+    const w = await twoComputers();
+    const r = await w.studio.host.deliver("b_alpha", { from: "notice", label: "Not delivered", text: "Your message to c_gone was not delivered: it ended." });
+    expect(r.seq).toBeGreaterThanOrEqual(0);
+    const got = w.laptop.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "notice");
+    expect(got.map((x) => (x.type === "input" ? (x.input as { text: string }).text : ""))).toEqual(["Your message to c_gone was not delivered: it ended."]);
+    expect(w.studio.host.history("b_alpha").some((x) => x.type === "input" && x.input.from === "notice")).toBe(false);
+  });
+
+  test("an agent this computer runs on the other computer's files can't message a session there: said at once, nothing held back", async () => {
+    const w = await twoComputers();
+    // Laptop runs Alpha's agent for her, its view naming Studio (where it works); Studio holds no copy of it.
+    w.laptop.host.open({ id: "a_remote1", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", title: "remote" }, new FakeSessionDriver());
+    const err = await w.laptop.host.deliver("c_project1", { from: "session", session: "a_remote1", text: "hi" }).catch((e: unknown) => e);
+    expect(isContractError(err, "refused")).toBe(true);
+    expect((err as Error).message).toContain("can't confirm the session that sent it");
+    expect(w.laptop.outbox.waiting).toBe(0);
+    expect((await w.laptop.host.deliver("c_project1", fromAlpha("still goes"))).disposition).toBe("turn");
   });
 
   test("TaskStop of a session that runs on the other computer stops it there", async () => {

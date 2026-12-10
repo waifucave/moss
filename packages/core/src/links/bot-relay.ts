@@ -43,7 +43,7 @@ export const SESSION_STOP = "link.session.stop";
 
 /** What `link.session.deliver` takes (B's #187): a bot's, an agent's, another session's, a routine's message, or a task
  *  notification. */
-const DELIVERED_FROM = new Set(["bot", "agent", "session", "task-notification", "routine"]);
+const DELIVERED_FROM = new Set(["bot", "agent", "session", "task-notification", "routine", "notice"]);
 
 /** How long one try waits for the receiver's answer before the outbox counts it as not answered (and tries again). */
 const DELIVERY_TIMEOUT_MS = 30_000;
@@ -76,7 +76,10 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
     },
     async stop(computer, session, reason, x) {
       const link = await o.transport.connect(device(computer));
-      return link.request<{ stopped: boolean }>(SESSION_STOP, { id: session, computer: o.self(), deliveryId: x.deliveryId, ...(reason === undefined ? {} : { reason: reason.slice(0, 200) }), ...(x.fence ? { fence: x.fence } : {}) }, { timeoutMs });
+      return link.request<{ stopped: boolean }>(SESSION_STOP, {
+        id: session, computer: o.self(), deliveryId: x.deliveryId, ...(reason === undefined ? {} : { reason: reason.slice(0, 200) }),
+        ...(x.seenSeq === undefined ? {} : { seenSeq: x.seenSeq }), ...(x.fence ? { fence: x.fence } : {}),
+      }, { timeoutMs });
     },
   };
 }
@@ -157,6 +160,9 @@ export function sessionDeliveryCheck(o: DeliveryViews): DeliveryCheck {
     } else if (!sameName(view.computer, here)) {
       throw new ContractError("refused", `${session} runs on ${view.computer}, not ${here}`);
     }
+    // The engine's own notice (a message the session sent wasn't delivered) has no sender to judge: it goes to the session
+    // that runs here, never as the person's.
+    if (input.from === "notice") return;
     // A side thread takes only its own bot's message (as SendMessage here refuses another bot's side thread).
     if (view.kind === "side-thread" && !(input.from === "bot" && input.bot === view.bot)) {
       throw new ContractError("refused", `${session} is a side thread of ${view.bot}: only ${view.bot}'s own message reaches it`);
@@ -270,14 +276,24 @@ export function mountSessionDelivery(
   });
 }
 
-/** What the receiving side checks of a stop: the session runs here, and is never a bot's main conversation. Throws. */
-export type StopCheck = (session: string, peer: { device: string; computer: string }) => void;
+/** What the receiving side checks of a stop: the session runs here, and is never a bot's main conversation; asked on a
+ *  copy that held `seenSeq` records, the person wrote nothing to it since. Throws. */
+export type StopCheck = (session: string, peer: { device: string; computer: string }, o?: { seenSeq?: number }) => void;
 
-export function sessionStopCheck(o: Pick<DeliveryViews, "host" | "computer">): StopCheck {
-  return (session) => {
+/** How many records after the copy's last one a stop's check reads for the person's message. */
+const STOP_SCAN_RECORDS = 5_000;
+
+export function sessionStopCheck(o: Pick<DeliveryViews, "host" | "computer"> & { history?(id: string, opts: { afterSeq?: number; limit?: number }): readonly { type: string; input?: { from?: string } }[] }): StopCheck {
+  return (session, _peer, x) => {
     const view = o.host.get(session);
     if (view === undefined || view.kind === "bot") throw new ContractError("refused", `${session} isn't a session here that can be stopped`);
     if (!sameName(view.computer, o.computer())) throw new ContractError("refused", `${session} runs on ${view.computer}, not ${o.computer()}`);
+    if (x?.seenSeq !== undefined && o.history !== undefined) {
+      const since = o.history(session, { afterSeq: x.seenSeq - 1, limit: STOP_SCAN_RECORDS });
+      if (since.some((r) => r.type === "input" && r.input?.from === "user")) {
+        throw new ContractError("refused", `${session} had the person's own message on ${o.computer()} after the stop was asked, so it goes on`);
+      }
+    }
   };
 }
 
@@ -294,7 +310,7 @@ export function mountSessionStop(
     const p = DEVICES_METHODS.linkSessionStop.params.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "not a session's stop");
     const computer = peerComputer(registry, from, p.data.computer, raw, opts.isStale);
-    opts.check(p.data.id, { device: from, computer });
+    opts.check(p.data.id, { device: from, computer }, p.data.seenSeq === undefined ? {} : { seenSeq: p.data.seenSeq });
     await stop(p.data.id, p.data.reason, from);
     return { stopped: true };
   });
@@ -307,7 +323,7 @@ export function outboxRelay(relay: LinkBotRelay, outbox: LinkOutbox | undefined)
   return {
     sendUser: (computer, session, p) => relay.sendUser(computer, session, p),
     deliver: (computer, session, input) => outbox.deliver(computer, session, input),
-    stop: (computer, session, reason) => outbox.stop(computer, session, reason),
+    stop: (computer, session, reason, o) => outbox.stop(computer, session, reason, o),
     attach: (hooks) => outbox.attach(hooks),
   };
 }
@@ -320,6 +336,7 @@ export function mountSessionDoors(o: {
   host: DeliveryViews["host"] & {
     deliver(session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }>;
     stop(session: string, reason?: string): Promise<void>;
+    history(id: string, opts: { afterSeq?: number; limit?: number }): readonly { type: string; input?: { from?: string } }[];
   };
   bots: DeliveryViews["bots"];
   routines?: DeliveryViews["routines"];
@@ -337,7 +354,7 @@ export function mountSessionDoors(o: {
     }),
   });
   const offStop = mountSessionStop(o.transport, o.registry, (session, reason) => o.host.stop(session, reason ?? "stopped"), {
-    ...stale, check: sessionStopCheck({ host: o.host, computer: o.computer }),
+    ...stale, check: sessionStopCheck({ host: o.host, computer: o.computer, history: (id, h) => o.host.history(id, h) }),
   });
   return () => {
     offDeliver();

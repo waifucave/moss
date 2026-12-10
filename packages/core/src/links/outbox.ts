@@ -2,27 +2,31 @@
 // never fail a delivery"): a bot's or a session's message, an agent's report, a routine's result, and a stop. Owner: lane
 // H's link (links/bot-relay.ts sends; this keeps what is sent until it is answered).
 //
-// * **Written before it is sent.** Each delivery gets an id once (`deliveryId`, kept on every try and across a restart)
-//   and is written, flushed to the drive, in the engine's run folder (`<MOSS home>/run/outbox/`, owner-only) before the
+// * **Written before it is sent.** Each delivery gets an id once (`deliveryId`, kept on every try and across a restart;
+//   the host's own id when it gave one, made into one the link carries, `wireDeliveryId`) and is written, flushed to the drive, in the engine's run folder (`<MOSS home>/run/outbox/`, owner-only) before the
 //   first try. It leaves the folder only when the receiver answered: taken (the answer goes to the sender) or refused
 //   (the refusal goes to the sender).
 // * **Exactly once.** A try whose answer was lost may have landed: the next try carries the same id, and the receiver
 //   takes a delivery once by its id and answers a repeat with the first answer.
-// * **In order.** Entries keep the order they were written in. The entries for one computer go one at a time, oldest
-//   first, and one that can't go now holds back every later one for that computer, so a sender's messages to a session
-//   arrive in the order it sent them.
-// * **Retried.** An entry that couldn't go (the computer is off, the link dropped, the answer never came, the receiver
-//   doesn't have the sending session's copy yet) is tried again when that computer's link comes back, and on a backoff
-//   (1 s doubling to a minute) while anything waits. No timer runs while the outbox is empty.
+// * **In order, per sender and session.** The entries for one computer go one at a time, oldest first. One that can't
+//   go now because the computer is out of reach holds back everything for that computer; one the receiver asks to send
+//   again (`busy`) holds back only its lane, that sender's later messages to that session (`laneOf`).
+// * **Retried.** An entry that couldn't go (the computer is off or still starting, the link dropped, the answer never
+//   came, the receiver doesn't have the sending session's copy yet) is tried again when that computer's link comes back,
+//   and on a backoff (1 s doubling to a minute) while anything waits. No timer runs while the outbox is empty. The
+//   receiver's `busy` is given up on after `OUTBOX_BUSY_TRIES` in a row; an ended or unknown session (`closed`,
+//   `not_found`) and every other answer is final at once (`failureOf`).
 // * **The truth to the sender.** A send waits a moment for its answer: taken, the receiver's own answer; refused, the
 //   refusal; otherwise "waiting for <computer> to come back" (`waitingFor`), never "not sent" for what may have landed.
 //   What is refused or given up on after the sender was told it waits is said to the sending session (`onUndeliverable`).
 // * **Bounded.** At most `OUTBOX_MAX_ENTRIES` entries and `OUTBOX_MAX_BYTES` bytes wait; past that a new send is refused
-//   at once, said so (nothing is written). An entry still waiting after `OUTBOX_MAX_AGE_MS` is given up on, said so.
+//   at once, said so (nothing is written). A message still waiting after `OUTBOX_MAX_AGE_MS` is given up on, said so; a
+//   stop after `OUTBOX_STOP_MAX_AGE_MS` (15 minutes), and the receiver refuses a stop if the person wrote to the
+//   session after the copy the stop was asked on (`seenSeq`).
 // * **The fence** (H-M2's review: an old main's message is refused, not taken late): each entry carries the lease fence
 //   it was written under, on every try; a receiver that has since seen a newer lease refuses it (`not_main`), and that
 //   refusal is final.
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -30,40 +34,79 @@ import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import { removeFileDurably, writeJsonAtomic } from "../sessions/atomic-file";
 import type { CallFence } from "./peer-call";
 
+/** A delivery id as the protocol carries it (`DeliveryId`). */
+const DELIVERY_ID = /^[A-Za-z0-9_-]{8,128}$/;
+
 /** The most entries that wait at once, and their size together on the drive. */
 export const OUTBOX_MAX_ENTRIES = 2_000;
 export const OUTBOX_MAX_BYTES = 64 * 1024 * 1024;
-/** How long an entry may wait for its computer before it is given up on (and the sender told). */
+/** How long a message may wait for its computer before it is given up on (and the sender told). */
 export const OUTBOX_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
+/** How long a stop may wait: a stop asked long ago must not end a session the person has gone on using since. Past
+ *  it, the stop is dropped and the session goes on there. */
+export const OUTBOX_STOP_MAX_AGE_MS = 15 * 60_000;
 /** How long a send waits for its answer before the sender is told it waits for the computer. */
 export const OUTBOX_ANSWER_WAIT_MS = 15_000;
 /** The backoff between tries while something waits: from the first delay, doubling, to the last. */
 export const OUTBOX_RETRY_FIRST_MS = 1_000;
 export const OUTBOX_RETRY_MAX_MS = 60_000;
-/** How many times an entry goes again while the receiver answers `busy` (about half an hour at the backoff's top). */
+/** How many `busy` answers in a row an entry goes again on (about half an hour at the backoff's top): only the
+ *  receiver's own `busy` counts, never a time the computer was off or still starting. */
 export const OUTBOX_BUSY_TRIES = 30;
 
-/** The errors after which the same delivery may still land: the computer or its answer couldn't be reached, or the
- *  receiver asks to be tried again (it doesn't hold the sending session's copy yet: `busy`). Anything else the
- *  receiver answered is its answer. */
-const RETRYABLE = new Set(["offline", "computer_offline", "timeout", "closed", "busy", "bot_asleep", "cancelled"]);
-
-export function retryable(err: unknown): boolean {
-  if (!(err instanceof ContractError)) return true;
-  return RETRYABLE.has(err.code);
+/** Why a try didn't land, and what that holds back:
+ *  * `computer`: the computer, or its answer, couldn't be reached (it is off, still starting, or the link dropped): may
+ *    have landed; everything for that computer waits;
+ *  * `lane`: the receiver asks to be tried again (`busy`: it lacks the sending session's copy yet; `bot_asleep`: the
+ *    bot's runner moved on): only that sender's messages to that session wait;
+ *  * `final`: anything else the receiver answered (a refusal, an ended or unknown session: `closed`, `not_found`) is
+ *    its answer. */
+export function failureOf(err: unknown): "computer" | "lane" | "final" {
+  if (!(err instanceof ContractError)) return "computer";
+  switch (err.code) {
+    case "offline":
+    case "computer_offline":
+    case "timeout":
+    case "cancelled":
+      return "computer";
+    case "busy":
+      // The receiving transport's own "still starting" is the computer's, not this lane's.
+      return err.detail?.["reason"] === "starting" ? "computer" : "lane";
+    case "bot_asleep":
+      return "lane";
+    default:
+      return "final";
+  }
 }
 
-const isBusy = (err: unknown): boolean => err instanceof ContractError && err.code === "busy";
+/** Whether the same delivery may still land after `err` (the sender is then told it waits). */
+export function retryable(err: unknown): boolean {
+  return failureOf(err) !== "final";
+}
+
+const isLaneBusy = (err: unknown): boolean => err instanceof ContractError && err.code === "busy" && failureOf(err) === "lane";
 
 /** A new delivery id: `d_` and 22 base64url characters (128 bits). */
 export function mintDeliveryId(): string {
   return `d_${randomBytes(16).toString("base64url")}`;
 }
 
+/** The delivery id the link carries for the host's own id: the same id when the protocol can carry it, else one derived
+ *  from it (`h_` and a SHA-256's base64url), so a host that sends the same delivery again sends the same id. */
+export function wireDeliveryId(hostId: string): string {
+  return DELIVERY_ID.test(hostId) ? hostId : `h_${createHash("sha256").update(hostId).digest("base64url")}`;
+}
+
+/** Words for a final answer the sender reads: an ended or unknown session plainly, anything else as the receiver said. */
+function finalReason(err: unknown, session: string): string {
+  if (err instanceof ContractError && (err.code === "closed" || err.code === "not_found")) return `${session} has ended`;
+  return err instanceof Error ? err.message : String(err);
+}
+
 /** The link's own legs, which this outbox drives (links/bot-relay.ts `linkDeliverySender`). */
 export interface DeliverySender {
   deliver(computer: string, session: string, input: DeliveredInput, o: { deliveryId: string; fence?: CallFence }): Promise<{ disposition: Disposition; seq: number }>;
-  stop(computer: string, session: string, reason: string | undefined, o: { deliveryId: string; fence?: CallFence }): Promise<{ stopped: boolean }>;
+  stop(computer: string, session: string, reason: string | undefined, o: { deliveryId: string; fence?: CallFence; seenSeq?: number }): Promise<{ stopped: boolean }>;
 }
 
 /** Where an entry goes now: another computer, or this one (a bot's conversation whose runner moved here meanwhile). */
@@ -85,12 +128,15 @@ export interface OutboxHooks {
 
 export type OutboxEntryView =
   | { kind: "deliver"; id: string; computer: string; session: string; input: DeliveredInput; at: number }
-  | { kind: "stop"; id: string; computer: string; session: string; reason?: string; at: number };
+  /** `seenSeq`: how many of the session's records this computer's copy held when the stop was asked; the receiver
+   *  refuses the stop if the person wrote to the session after that. */
+  | { kind: "stop"; id: string; computer: string; session: string; reason?: string; seenSeq?: number; at: number };
 
 /** An entry before it is stamped with its time (each kind of the union). */
 type Unstamped = OutboxEntryView extends infer V ? (V extends OutboxEntryView ? Omit<V, "at"> : never) : never;
 
-type Entry = OutboxEntryView & { v: 1; seq: number; fence?: CallFence; tries: number };
+/** `busy`: the receiver's `busy` answers in a row. */
+type Entry = OutboxEntryView & { v: 1; seq: number; fence?: CallFence; tries: number; busy?: number };
 
 type Answer = { ok: { disposition: Disposition; seq: number } | { stopped: boolean } } | { refused: unknown } | { waiting: string };
 
@@ -109,12 +155,12 @@ export interface LinkOutboxOptions {
   maxEntries?: number;
   maxBytes?: number;
   maxAgeMs?: number;
+  stopMaxAgeMs?: number;
   busyTries?: number;
   log?(line: string): void;
 }
 
-/** A delivery id as the protocol carries it (`DeliveryId`). */
-const DELIVERY_ID = /^[A-Za-z0-9_-]{8,128}$/;
+
 const ENTRY_FILE = /^(\d{16})-([A-Za-z0-9_-]{8,128})\.json$/;
 
 /** The sender's outbox for one computer's deliveries to sessions other computers run. */
@@ -169,7 +215,8 @@ export class LinkOutbox {
    *  waits for that computer; rejects with the receiver's refusal, or at once when the outbox is full. */
   async deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number; waitingFor?: string }> {
     const { deliveryId, ...rest } = input as DeliveredInput & { deliveryId?: string };
-    const id = typeof deliveryId === "string" && DELIVERY_ID.test(deliveryId) ? deliveryId : mintDeliveryId();
+    // The host's own id when it gave one (made one the link can carry, the same each time), else a new one.
+    const id = typeof deliveryId === "string" && deliveryId.length > 0 ? wireDeliveryId(deliveryId) : mintDeliveryId();
     const answer = await this.#enqueue({ kind: "deliver", id, computer, session, input: rest as DeliveredInput });
     if ("refused" in answer) throw answer.refused;
     if ("waiting" in answer) return { disposition: "queued", seq: 0, waitingFor: answer.waiting };
@@ -177,8 +224,8 @@ export class LinkOutbox {
   }
 
   /** A stop of `session`, which runs on `computer`: `stopped` once that computer stopped it, else `waitingFor`. */
-  async stop(computer: string, session: string, reason?: string): Promise<{ stopped: boolean; waitingFor?: string }> {
-    const answer = await this.#enqueue({ kind: "stop", id: mintDeliveryId(), computer, session, ...(reason === undefined ? {} : { reason }) });
+  async stop(computer: string, session: string, reason?: string, o: { seenSeq?: number } = {}): Promise<{ stopped: boolean; waitingFor?: string }> {
+    const answer = await this.#enqueue({ kind: "stop", id: mintDeliveryId(), computer, session, ...(reason === undefined ? {} : { reason }), ...(o.seenSeq === undefined ? {} : { seenSeq: o.seenSeq }) });
     if ("refused" in answer) throw answer.refused;
     if ("waiting" in answer) return { stopped: false, waitingFor: answer.waiting };
     return answer.ok as { stopped: boolean };
@@ -317,15 +364,25 @@ export class LinkOutbox {
     });
   }
 
-  /** Sends one computer's entries, oldest first, until one can't go now. */
+  /** Sends one computer's entries, oldest first. One that can't go now holds back everything for that computer when the
+   *  computer is out of reach, else only its own lane (that sender's messages to that session), so one session's trouble
+   *  never holds back another's messages. */
   async #pump(key: string): Promise<void> {
     let blocked = false;
+    const held = new Set<string>();
+    const tried = new Set<Entry>();
     for (;;) {
       if (this.#closed) return;
-      const e = this.#queue.find((q) => this.#routeKey(q) === key);
+      const e = this.#queue.find((q) => !tried.has(q) && !held.has(laneOf(q)) && this.#routeKey(q) === key);
       if (e === undefined) break;
-      if (this.#o.now() - e.at > (this.#o.maxAgeMs ?? OUTBOX_MAX_AGE_MS)) {
-        this.#settle(e, { refused: new ContractError("offline", `${e.computer} hasn't been back for ${Math.round((this.#o.now() - e.at) / 86_400_000)} days`) });
+      tried.add(e);
+      const age = this.#o.now() - e.at;
+      if (e.kind === "stop" && age > (this.#o.stopMaxAgeMs ?? OUTBOX_STOP_MAX_AGE_MS)) {
+        this.#settle(e, { refused: new ContractError("offline", `${e.computer} wasn't back within ${Math.round((this.#o.stopMaxAgeMs ?? OUTBOX_STOP_MAX_AGE_MS) / 60_000)} minutes of the stop, so ${e.session} wasn't stopped and goes on there`) });
+        continue;
+      }
+      if (age > (this.#o.maxAgeMs ?? OUTBOX_MAX_AGE_MS)) {
+        this.#settle(e, { refused: new ContractError("offline", `${e.computer} hasn't been back for ${Math.round(age / 86_400_000)} days`) });
         continue;
       }
       const route = this.#route(e);
@@ -334,13 +391,16 @@ export class LinkOutbox {
         answer = { ok: await this.#try(e, route) };
       } catch (err) {
         e.tries++;
-        // `busy` (the receiver lacks the sending session's copy yet) goes again a bounded number of times: a sender it
-        // never gets a copy of must not hold back what follows for that computer.
-        const busyTooLong = isBusy(err) && e.tries >= (this.#o.busyTries ?? OUTBOX_BUSY_TRIES);
-        if (retryable(err) && !busyTooLong) {
+        const kind = failureOf(err);
+        e.busy = isLaneBusy(err) ? (e.busy ?? 0) + 1 : 0;
+        // A receiver that keeps answering `busy` (it never gets the sender's copy) is given up on after a bounded run.
+        const busyTooLong = (e.busy ?? 0) >= (this.#o.busyTries ?? OUTBOX_BUSY_TRIES);
+        if (kind !== "final" && !busyTooLong) {
           blocked = true;
           this.#o.log?.(`[outbox] ${e.kind === "stop" ? "a stop" : "a message"} for ${e.session} on ${"here" in route ? "this computer" : route.computer} waits (try ${e.tries}): ${err instanceof Error ? err.message : String(err)}`);
-          break;
+          if (kind === "computer") break;
+          held.add(laneOf(e));
+          continue;
         }
         answer = { refused: err };
       }
@@ -348,7 +408,7 @@ export class LinkOutbox {
     }
     if (blocked) this.#failedPasses++;
     else this.#failedPasses = 0;
-    // What this pass didn't reach waits for the computer: its senders are told so now, not at their answer wait's end.
+    // What this pass didn't deliver waits: its senders are told so now, not at their answer wait's end.
     for (const e of this.#queue) {
       if (this.#routeKey(e) !== key) continue;
       const route = this.#route(e);
@@ -367,7 +427,7 @@ export class LinkOutbox {
       }
       return local.deliver(e.session, { ...e.input, deliveryId: e.id });
     }
-    if (e.kind === "stop") return this.#o.send.stop(route.computer, e.session, e.reason, { deliveryId: e.id, ...fence });
+    if (e.kind === "stop") return this.#o.send.stop(route.computer, e.session, e.reason, { deliveryId: e.id, ...fence, ...(e.seenSeq === undefined ? {} : { seenSeq: e.seenSeq }) });
     return this.#o.send.deliver(route.computer, e.session, e.input, { deliveryId: e.id, ...fence });
   }
 
@@ -393,7 +453,7 @@ export class LinkOutbox {
       return;
     }
     if ("refused" in answer) {
-      const reason = answer.refused instanceof Error ? answer.refused.message : String(answer.refused);
+      const reason = finalReason(answer.refused, e.session);
       this.#o.log?.(`[outbox] ${e.kind === "stop" ? "a stop" : "a message"} for ${e.session} on ${e.computer} won't arrive: ${reason}`);
       try { this.#hooks.onUndeliverable?.(viewOf(e), reason); } catch { /* said in the log */ }
     }
@@ -413,10 +473,20 @@ export class LinkOutbox {
   }
 }
 
+/** The lane an entry keeps its order in: its sender (a session, a routine, the engine, a stop) and its session. */
+function laneOf(e: Entry): string {
+  let from = "stop";
+  if (e.kind === "deliver") {
+    const i = e.input;
+    from = i.from === "bot" || i.from === "session" ? i.session : i.from === "agent" || i.from === "task-notification" ? i.agent : i.from === "routine" ? `routine:${i.routine}` : `engine:${i.from}`;
+  }
+  return `${from}\u0000${e.session}`;
+}
+
 function viewOf(e: Entry): OutboxEntryView {
   return e.kind === "deliver"
     ? { kind: "deliver", id: e.id, computer: e.computer, session: e.session, input: structuredClone(e.input), at: e.at }
-    : { kind: "stop", id: e.id, computer: e.computer, session: e.session, ...(e.reason === undefined ? {} : { reason: e.reason }), at: e.at };
+    : { kind: "stop", id: e.id, computer: e.computer, session: e.session, ...(e.reason === undefined ? {} : { reason: e.reason }), ...(e.seenSeq === undefined ? {} : { seenSeq: e.seenSeq }), at: e.at };
 }
 
 
