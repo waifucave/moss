@@ -12,15 +12,13 @@ const flush = () => act(async () => void (await new Promise((r) => setTimeout(r,
 const notes = () => screen.getAllByRole("status").map((e) => e.textContent).join(" | ");
 const OBJ = "o tri\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n";
 
-/** A fake of the plugin API's `host`, `files` and `shell`: the host half is the real `applyOp` over one document. */
+/** A fake of the plugin API's `host`, `points` (the 3D files plugin's `scene.models`, which streams the files) and `shell`: the host half is the real `applyOp` over one document. */
 function fakes(start: SceneDoc = emptyDoc()) {
   let doc = start;
   const calls: { name: string; args: any }[] = [];
   const listeners = new Map<string, (d: unknown) => void>();
-  const written: { path: string; n: number }[] = [];
   const opened: string[] = [];
-  let picks: unknown = { cancelled: true };
-  let drop: ((g: any[], refused?: string) => void) | undefined;
+  const heard = new Set<(m: { from: string; value: unknown }) => void>();
   const api = {
     host: {
       call: async (name: string, args: any) => {
@@ -37,21 +35,23 @@ function fakes(start: SceneDoc = emptyDoc()) {
       },
       on: (event: string, listener: (d: unknown) => void) => { listeners.set(event, listener); return () => void listeners.delete(event); },
     },
-    files: {
-      stat: async (p: string) => (p === "home/Mac/t.obj" ? { size: OBJ.length } : null),
-      readBytes: async (p: string, o?: { offset?: number; length?: number }) => (p === "home/Mac/t.obj" || p.startsWith("grant:") ? new TextEncoder().encode(OBJ).slice(o?.offset ?? 0, (o?.offset ?? 0) + (o?.length ?? OBJ.length)) : new Uint8Array(0)),
-      write: async (path: string, data: Uint8Array) => void written.push({ path, n: data.length }),
-      pickOpen: async () => picks,
-      pickSave: async () => picks,
-      onDrop: (l: (g: any[], refused?: string) => void) => { drop = l; return () => { drop = undefined; }; },
+    points: {
+      entries: async (point: string) => (point === "scene.models" ? [{ pluginId: "scene-files", entryId: "files", value: {} }] : []),
+      stream: async (_point: string, _entry: unknown, _field: string, a: { path: string; offset?: number; length?: number }) => {
+        if (!(a.path === "home/Mac/t.obj" || a.path.startsWith("grant:"))) throw new Error("not found");
+        const bytes = new TextEncoder().encode(OBJ).slice(a.offset ?? 0, (a.offset ?? 0) + (a.length ?? OBJ.length));
+        return new ReadableStream<Uint8Array>({ start(c) { if (bytes.length > 0) c.enqueue(bytes); c.close(); } });
+      },
+      onMessage: (_point: string, l: (m: { from: string; value: unknown }) => void) => { heard.add(l); return () => void heard.delete(l); },
+      send: async () => {},
     },
     shell: { openPanel: async (v: string) => void opened.push(v) },
   };
   return {
-    api, calls, written, opened,
-    setPicks: (p: unknown) => { picks = p; },
+    api, calls, opened,
+    /** The files plugin's toolbar message to the panel (a point message on `scene.toolbar`). */
+    toolbar: (value: unknown) => act(async () => void [...heard].forEach((l) => l({ from: "scene-files", value }))),
     emit: (event: string, data: unknown) => act(async () => void listeners.get(event)?.(data)),
-    drop: (g: any[], refused?: string) => act(async () => void drop?.(g, refused)),
     get doc() { return doc; },
     ops: () => calls.filter((c) => c.name === "apply").map((c) => c.args.op),
   };
@@ -166,21 +166,27 @@ describe("the 3D panel", () => {
     expect(screen.getByRole("button", { name: "Select lamp" })).toBeTruthy();
   });
 
-  test("Open model adds each picked model file by its token; a file that isn't a model is refused; a drop does the same", async () => {
+  test("what the files plugin's buttons open is added by token; a file that isn't a model is refused; another scene's message is ignored", async () => {
     const f = fakes();
     mount(f);
     await flush();
-    f.setPicks({ grants: [{ token: "grant:aaa", name: "robot.glb", kind: "file", access: "read" }, { token: "grant:bbb", name: "notes.txt", kind: "file", access: "read" }] });
-    fireEvent.click(screen.getByRole("button", { name: "Open model…" }));
+    await f.toolbar({ scope: { session: "s1" }, models: [{ token: "grant:aaa", name: "robot.glb" }, { token: "grant:bbb", name: "notes.txt" }] });
     await flush();
     expect(f.ops()).toEqual([{ op: "add", name: "robot", kind: { type: "model", path: "grant:aaa" } }]);
     expect(notes()).toMatch(/notes\.txt isn't a 3D model/);
-    await f.drop([{ token: "grant:ccc", name: "chair.STL", kind: "file", access: "read" }]);
+    await f.toolbar({ scope: { session: "s1" }, models: [{ token: "grant:ccc", name: "chair.STL" }] });
     await flush();
     expect(f.ops().at(-1)).toEqual({ op: "add", name: "chair", kind: { type: "model", path: "grant:ccc" } });
+    const before = f.ops().length;
+    await f.toolbar({ scope: { session: "other" }, models: [{ token: "grant:ddd", name: "x.glb" }] });
+    await flush();
+    expect(f.ops()).toHaveLength(before);
+    await f.toolbar({ scope: { session: "s1" }, models: [], refused: "That isn't something it can open." });
+    await flush();
+    expect(notes()).toMatch(/That isn't something/);
   });
 
-  test("a model in the scene is read through the files API and reported to the host with what it has", async () => {
+  test("a model in the scene is read through the files plugin's point and reported to the host with what it has", async () => {
     const start = applyOp(emptyDoc(), { op: "add", kind: { type: "model", path: "home/Mac/t.obj" } });
     if ("error" in start) throw new Error(start.error);
     const f = fakes(start.doc);
@@ -205,24 +211,7 @@ describe("the 3D panel", () => {
     expect(notes()).toMatch(/Couldn't load missing\.obj/);
   });
 
-  test("Save as writes the scene to the picked file; cancelling writes nothing", async () => {
-    const start = applyOp(emptyDoc(), { op: "add", kind: { type: "primitive", shape: "box" } });
-    if ("error" in start) throw new Error(start.error);
-    const f = fakes(start.doc);
-    mount(f);
-    await flush();
-    fireEvent.change(screen.getByLabelText("Save as"), { target: { value: "stl" } });
-    await flush();
-    expect(f.written).toHaveLength(0);
-    f.setPicks({ grants: [{ token: "grant:out", name: "scene.stl", kind: "file", access: "write" }] });
-    fireEvent.change(screen.getByLabelText("Save as"), { target: { value: "stl" } });
-    await flush();
-    await flush();
-    expect(f.written).toEqual([{ path: "grant:out", n: 84 + 50 * 12 }]);
-    expect(notes()).toContain("Saved scene.stl.");
-  });
-
-  test("the host's snapshot request is answered with an error when there is no view; its export request is written and answered", async () => {
+  test("the host's snapshot request is answered with an error when there is no view; its export request is answered with the bytes sent to the host", async () => {
     const start = applyOp(emptyDoc(), { op: "add", kind: { type: "primitive", shape: "box" } });
     if ("error" in start) throw new Error(start.error);
     const f = fakes(start.doc);
@@ -235,7 +224,6 @@ describe("the 3D panel", () => {
     await flush();
     await flush();
     // The host's request is always bot-initiated: its bytes go to the host half, never a direct write.
-    expect(f.written).toEqual([]);
     const piece = f.calls.find((c) => c.name === "exportData")!.args;
     expect(piece).toMatchObject({ id: "x1", path: "home/Mac/out.stl", seq: 0, last: true });
     expect(atob(piece.data).length).toBe(684);
