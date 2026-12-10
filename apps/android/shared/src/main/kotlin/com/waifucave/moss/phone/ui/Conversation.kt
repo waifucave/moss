@@ -251,8 +251,8 @@ private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier
         MessageRole.bot, MessageRole.agent -> Column(modifier.fillMaxWidth().padding(end = 64.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (message.text.isNotEmpty()) {
                 MarkdownText(message.text,
-                    modifier = Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp)
-                        .semantics(mergeDescendants = true) { contentDescription = "$speaker: ${message.text}" })
+                    modifier = Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp),
+                    speaker = speaker)
             }
             message.file?.let { FileCard(it) }
         }

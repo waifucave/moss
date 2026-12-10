@@ -9,6 +9,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -49,6 +51,8 @@ data class MdInline(
     val strike: Boolean = false,
     val code: Boolean = false,
     val link: String? = null,
+    /** A note beside a link (its real host), drawn small and muted. */
+    val muted: Boolean = false,
 )
 
 object MarkdownParser {
@@ -58,16 +62,90 @@ object MarkdownParser {
     fun safeLink(target: String): String? {
         val t = target.trim()
         val scheme = t.substringBefore(':', "").lowercase()
-        return t.takeIf { t.contains(':') && scheme in ALLOWED && t.length > scheme.length + 1 && t.none { it.isWhitespace() || it.isISOControl() } }
+        if (!t.contains(':') || scheme !in ALLOWED || t.any { it.isWhitespace() || it.isISOControl() }) return null
+        val rest = t.substring(scheme.length + 1)
+        // http and https need `//` and a host; mailto needs an address.
+        val ok = if (scheme == "mailto") rest.isNotEmpty() else rest.length > 2 && rest.startsWith("//") && rest[2] != '/'
+        return t.takeIf { ok }
     }
 
-    private val FENCE = Regex("""^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)[^`]*$""")
-    private val HEADING = Regex("""^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$""")
-    private val RULE = Regex("""^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$""")
+    /** Where a link goes, for the note beside it: a web link's host (any `user@` before it left out), a mailto's address. */
+    fun hostOf(link: String): String {
+        val scheme = link.substringBefore(':').lowercase()
+        val rest = link.substring(scheme.length + 1)
+        if (scheme == "mailto") return rest.substringBefore('?')
+        val authority = rest.removePrefix("//").takeWhile { it != '/' && it != '?' && it != '#' }
+        return authority.substringAfterLast('@').lowercase()
+    }
+
+    /** Past this many characters a reply is drawn as plain text. */
+    const val MAX_CHARS = 20_000
+    /** Past this nesting (quotes, lists, emphasis, link labels) the rest is plain text. */
+    const val MAX_DEPTH = 16
+    /** How far an unmatched opener looks for its closer. */
+    private const val WINDOW = 2_000
+
+    /** The text of the blocks as it reads once drawn (what a screen reader says). */
+    fun plainText(blocks: List<MdBlock>): String = blocks.joinToString("\n") { b ->
+        when (b) {
+            is MdBlock.Paragraph -> b.inlines.joinToString("") { it.text }
+            is MdBlock.Heading -> b.inlines.joinToString("") { it.text }
+            is MdBlock.Quote -> plainText(b.blocks)
+            is MdBlock.Code -> b.text
+            is MdBlock.ListBlock -> b.items.mapIndexed { n, item -> (b.start?.let { "${it + n}." } ?: "\u2022") + " " + plainText(item) }.joinToString("\n")
+            MdBlock.Rule -> ""
+        }
+    }
+
+    /** A fence line: its run (3 or more of the same mark), its language word, or `null`. */
+    private class Fence(val mark: String, val lang: String?)
+
+    private fun fenceOf(line: String): Fence? {
+        if (indentOf(line) > 3) return null
+        val t = line.trim()
+        val c = t.firstOrNull() ?: return null
+        if (c != '`' && c != '~') return null
+        var n = 0
+        while (n < t.length && t[n] == c) n++
+        if (n < 3) return null
+        val info = t.substring(n).trim()
+        if (c == '`' && info.contains('`')) return null
+        return Fence(t.substring(0, n), info.takeWhile { !it.isWhitespace() }.ifEmpty { null })
+    }
+
+    /** A heading line: its level and its text, or `null`. */
+    private fun headingOf(line: String): Pair<Int, String>? {
+        if (indentOf(line) > 3) return null
+        val t = line.trim()
+        var n = 0
+        while (n < t.length && t[n] == '#') n++
+        if (n !in 1..6) return null
+        if (n < t.length && t[n] != ' ' && t[n] != '\t') return null
+        var body = t.substring(n).trim()
+        // An optional closing run of `#`, set off by a space.
+        val end = body.trimEnd('#')
+        if (end.length < body.length && (end.isEmpty() || end.last() == ' ' || end.last() == '\t')) body = end.trim()
+        return n to body
+    }
+
+    private fun isRule(line: String): Boolean {
+        if (indentOf(line) > 3) return false
+        val t = line.trim()
+        val c = t.firstOrNull() ?: return false
+        if (c != '-' && c != '*' && c != '_') return false
+        var n = 0
+        for (ch in t) { if (ch == c) n++ else if (ch != ' ' && ch != '\t') return false }
+        return n >= 3
+    }
     private val BULLET = Regex("""^( {0,3})([-*+])([ \t]+|$)""")
     private val ORDERED = Regex("""^( {0,3})(\d{1,9})([.)])([ \t]+|$)""")
 
-    fun parse(text: String): List<MdBlock> = blocks(text.replace("\r\n", "\n").replace('\r', '\n').split('\n'))
+    fun parse(text: String): List<MdBlock> {
+        if (text.isBlank()) return emptyList()
+        // Past the cap the reply is text, so a huge one costs one pass and nothing more.
+        if (text.length > MAX_CHARS) return listOf(MdBlock.Paragraph(listOf(MdInline(text))))
+        return blocks(text.replace("\r\n", "\n").replace('\r', '\n').split('\n'), 0)
+    }
 
     private fun indentOf(s: String): Int {
         var n = 0
@@ -89,7 +167,7 @@ object MarkdownParser {
     private fun marker(line: String): Marker? {
         BULLET.find(line)?.let { m ->
             val rest = line.substring(m.value.length)
-            if (RULE.matches(line)) return null
+            if (isRule(line)) return null
             return Marker(false, 0, m.groupValues[1].length + 2, rest)
         }
         ORDERED.find(line)?.let { m ->
@@ -100,19 +178,24 @@ object MarkdownParser {
     }
 
     private fun startsBlock(line: String): Boolean =
-        FENCE.matches(line) || HEADING.matches(line) || RULE.matches(line) || line.trimStart().startsWith(">") ||
+        fenceOf(line) != null || headingOf(line) != null || isRule(line) || line.trimStart().startsWith(">") ||
             marker(line).let { it != null && it.rest.isNotBlank() && (!it.ordered || it.number == 1) }
 
-    private fun blocks(lines: List<String>): List<MdBlock> {
+    private fun blocks(lines: List<String>, depth: Int): List<MdBlock> {
+        // Too deep: the rest is one paragraph of plain text.
+        if (depth >= MAX_DEPTH) {
+            val t = lines.joinToString("\n").trim()
+            return if (t.isEmpty()) emptyList() else listOf(MdBlock.Paragraph(listOf(MdInline(t))))
+        }
         val out = ArrayList<MdBlock>()
         var i = 0
         while (i < lines.size) {
             val line = lines[i]
             if (line.isBlank()) { i++; continue }
-            val fence = FENCE.find(line)
+            val fence = fenceOf(line)
             if (fence != null) {
-                val mark = fence.groupValues[1]
-                val lang = fence.groupValues[2].takeIf { it.isNotEmpty() }
+                val mark = fence.mark
+                val lang = fence.lang
                 val body = ArrayList<String>()
                 val opener = indentOf(line)
                 i++
@@ -124,18 +207,18 @@ object MarkdownParser {
                 out.add(MdBlock.Code(lang, body.joinToString("\n")))
                 continue
             }
-            val heading = HEADING.find(line)
+            val heading = headingOf(line)
             if (heading != null) {
-                out.add(MdBlock.Heading(heading.groupValues[1].length, inlines(heading.groupValues[2].trim())))
+                out.add(MdBlock.Heading(heading.first, inlines(heading.second, depth)))
                 i++; continue
             }
-            if (RULE.matches(line)) { out.add(MdBlock.Rule); i++; continue }
+            if (isRule(line)) { out.add(MdBlock.Rule); i++; continue }
             if (line.trimStart().startsWith(">")) {
                 val inner = ArrayList<String>()
                 while (i < lines.size && lines[i].trimStart().startsWith(">")) {
                     inner.add(lines[i].trimStart().removePrefix(">").removePrefix(" ")); i++
                 }
-                out.add(MdBlock.Quote(blocks(inner)))
+                out.add(MdBlock.Quote(blocks(inner, depth + 1)))
                 continue
             }
             val first = marker(line)
@@ -154,6 +237,7 @@ object MarkdownParser {
                             var j = i
                             while (j < lines.size && lines[j].isBlank()) j++
                             if (j < lines.size && indentOf(lines[j]) >= contentIndent) { while (i < j) { body.add(""); i++ }; continue }
+                            i = j
                             break
                         }
                         if (indentOf(l) >= contentIndent) { body.add(dedent(l, contentIndent)); i++; continue }
@@ -163,7 +247,7 @@ object MarkdownParser {
                         if (body.last().isNotBlank() && !startsBlock(l)) { body.add(l.trim()); i++; continue }
                         break
                     }
-                    items.add(blocks(body))
+                    items.add(blocks(body, depth + 1))
                     cur = next
                 }
                 out.add(MdBlock.ListBlock(if (first.ordered) first.number else null, items))
@@ -172,7 +256,7 @@ object MarkdownParser {
             val para = arrayListOf(line.trim())
             i++
             while (i < lines.size && lines[i].isNotBlank() && !startsBlock(lines[i])) { para.add(lines[i].trim()); i++ }
-            out.add(MdBlock.Paragraph(inlines(para.joinToString("\n"))))
+            out.add(MdBlock.Paragraph(inlines(para.joinToString("\n"), depth)))
         }
         return out
     }
@@ -181,9 +265,9 @@ object MarkdownParser {
 
     private val URL = Regex("""https?://[^\s<>]+[^\s<>.,;:!?)"'*_~\]]""")
 
-    fun inlines(text: String): List<MdInline> {
+    fun inlines(text: String, depth: Int = 0): List<MdInline> {
         val out = ArrayList<MdInline>()
-        inline(text, MdInline(""), out)
+        inline(text, MdInline(""), out, depth)
         // Neighbouring runs with the same style are one.
         val merged = ArrayList<MdInline>()
         for (r in out) {
@@ -196,7 +280,8 @@ object MarkdownParser {
 
     private fun isPunct(c: Char) = c in "\\`*_{}[]()#+-.!~<>|\"'&$%/:;=?@^,"
 
-    private fun inline(s: String, style: MdInline, out: MutableList<MdInline>) {
+    private fun inline(s: String, style: MdInline, out: MutableList<MdInline>, depth: Int) {
+        if (depth >= MAX_DEPTH) { out.add(style.copy(text = s)); return }
         val buf = StringBuilder()
         fun flush() { if (buf.isNotEmpty()) { out.add(style.copy(text = buf.toString())); buf.clear() } }
         var i = 0
@@ -222,7 +307,15 @@ object MarkdownParser {
                         flush()
                         val safe = safeLink(link.target)
                         // An unsafe target keeps its label as plain text.
-                        inline(link.label, if (safe != null && style.link == null) style.copy(link = safe) else style, out)
+                        val linked = safe != null && style.link == null
+                        inline(link.label, if (linked) style.copy(link = safe) else style, out, depth + 1)
+                        if (linked) {
+                            val label = link.label.trim().lowercase()
+                            val host = hostOf(safe!!)
+                            val shown = label == safe.lowercase() || label == host
+                            // A link's words may not be where it goes: the real host is drawn beside them.
+                            if (host.isNotEmpty() && !shown) out.add(style.copy(text = " ($host)", muted = true))
+                        }
                         i = link.end
                     }
                 }
@@ -247,7 +340,7 @@ object MarkdownParser {
                             }
                             if (extra > 0) buf.append(c.toString().repeat(extra))
                             flush()
-                            inline(inner, st, out)
+                            inline(inner, st, out, depth + 1)
                             i = close + use
                             done = true
                         }
@@ -255,10 +348,10 @@ object MarkdownParser {
                     if (!done) { buf.append(s, i, i + n); i += n }
                 }
                 c == '~' && s.startsWith("~~", i) -> {
-                    val close = s.indexOf("~~", i + 3)
+                    val close = indexOfBounded(s, "~~", i + 3)
                     val after = s.getOrNull(i + 2)
                     if (close < 0 || after == null || after.isWhitespace() || s[close - 1].isWhitespace()) { buf.append("~~"); i += 2 } else {
-                        flush(); inline(s.substring(i + 2, close), style.copy(strike = true), out); i = close + 2
+                        flush(); inline(s.substring(i + 2, close), style.copy(strike = true), out, depth + 1); i = close + 2
                     }
                 }
                 (c == 'h') && style.link == null && !style.code && (i == 0 || !s[i - 1].isLetterOrDigit()) && URL.matchAt(s, i) != null -> {
@@ -276,7 +369,8 @@ object MarkdownParser {
     /** The start of the next run of exactly `n` of `ch`, from `from`, or -1. */
     private fun findRun(s: String, ch: Char, n: Int, from: Int): Int {
         var i = from
-        while (i < s.length) {
+        val limit = minOf(s.length, from + WINDOW)
+        while (i < limit) {
             if (s[i] == ch) {
                 var k = 0
                 while (i + k < s.length && s[i + k] == ch) k++
@@ -290,7 +384,8 @@ object MarkdownParser {
     /** The closing run of `use` of `ch`: not after whitespace, and (for `_`) not inside a word. Skips code spans. */
     private fun findClose(s: String, ch: Char, use: Int, from: Int): Int {
         var i = from
-        while (i < s.length) {
+        val limit = minOf(s.length, from + WINDOW)
+        while (i < limit) {
             val c = s[i]
             if (c == '\\') { i += 2; continue }
             if (c == '`') {
@@ -313,13 +408,21 @@ object MarkdownParser {
         return -1
     }
 
+    private fun indexOfBounded(s: String, what: String, from: Int): Int {
+        val limit = minOf(s.length - what.length, from + WINDOW)
+        var i = from
+        while (i <= limit) { if (s.startsWith(what, i)) return i; i++ }
+        return -1
+    }
+
     private class LinkAt(val label: String, val target: String, val end: Int)
 
     private fun linkAt(s: String, start: Int): LinkAt? {
         var depth = 0
         var i = start
         var close = -1
-        while (i < s.length) {
+        val limit = minOf(s.length, start + WINDOW)
+        while (i < limit) {
             when (s[i]) {
                 '\\' -> i++
                 '[' -> depth++
@@ -331,7 +434,7 @@ object MarkdownParser {
         var j = close + 2
         var paren = 1
         val t = StringBuilder()
-        while (j < s.length) {
+        while (j < limit) {
             val c = s[j]
             if (c == '\n') return null
             if (c == '(') paren++
@@ -349,6 +452,7 @@ object MarkdownParser {
 @Composable
 fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graphics.Color = MossTheme.colors.code): AnnotatedString {
     val link = MossTheme.colors.link
+    val muted = MossTheme.colors.secondary
     return buildAnnotatedString {
         for (r in runs) {
             val style = SpanStyle(
@@ -360,7 +464,9 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
                 fontSize = if (r.code) 14.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
             )
             val target = r.link
-            if (target != null) {
+            if (r.muted) {
+                withStyle(SpanStyle(color = muted, fontSize = 13.sp)) { append(r.text) }
+            } else if (target != null) {
                 pushLink(LinkAnnotation.Url(target, TextLinkStyles(style.merge(SpanStyle(color = link)))))
                 append(r.text); pop()
             } else {
@@ -372,9 +478,13 @@ fun markdownText(runs: List<MdInline>, codeBackground: androidx.compose.ui.graph
 
 /** A reply's Markdown, drawn block by block. Colours come from [MossTheme]. */
 @Composable
-fun MarkdownText(text: String, modifier: Modifier = Modifier) {
+fun MarkdownText(text: String, modifier: Modifier = Modifier, speaker: String? = null) {
     val blocks = androidx.compose.runtime.remember(text) { MarkdownParser.parse(text) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) { blocks.forEach { MarkdownBlockView(it) } }
+    // A screen reader says the reply as it reads once drawn, not the Markdown marks.
+    val said = if (speaker == null) modifier else modifier.semantics(mergeDescendants = true) {
+        contentDescription = "$speaker: ${MarkdownParser.plainText(blocks)}"
+    }
+    Column(said, verticalArrangement = Arrangement.spacedBy(8.dp)) { blocks.forEach { MarkdownBlockView(it) } }
 }
 
 @Composable

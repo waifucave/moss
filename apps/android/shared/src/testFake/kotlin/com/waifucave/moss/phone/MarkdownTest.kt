@@ -124,10 +124,10 @@ class MarkdownTest {
     }
 
     @Test fun onlyHttpHttpsAndMailtoBecomeLinks() {
-        assertEquals("https://example.com/a", inl("[x](https://example.com/a)").single().link)
-        assertEquals("HTTP://example.com", inl("[x](HTTP://example.com)").single().link)
-        assertEquals("mailto:a@b.co", inl("[mail](mailto:a@b.co)").single().link)
-        for (bad in listOf("javascript:alert(1)", "JaVaScRiPt:alert(1)", "file:///etc/hosts", "data:text/html,x", "intent://x", "relative/path", "https:")) {
+        assertEquals("https://example.com/a", inl("[x](https://example.com/a)").first { it.link != null }.link)
+        assertEquals("HTTP://example.com", inl("[x](HTTP://example.com)").first { it.link != null }.link)
+        assertEquals("mailto:a@b.co", inl("[mail](mailto:a@b.co)").first { it.link != null }.link)
+        for (bad in listOf("javascript:alert(1)", "JaVaScRiPt:alert(1)", "file:///etc/hosts", "data:text/html,x", "intent://x", "relative/path", "https:", "https:x", "http:/x", "https:///x", "mailto:")) {
             val r = inl("[label]($bad)")
             assertEquals("label", plain(r))
             assertTrue("$bad is no link", r.all { it.link == null })
@@ -162,6 +162,68 @@ class MarkdownTest {
         val m = ChatMessage.agentReport("a2", "Done: 3 files changed", 5)
         assertEquals(MessageRole.agent, m.role)
         assertEquals("Done: 3 files changed", m.text)
+    }
+
+    @Test fun aLinkWhoseWordsAreNotItsTargetShowsTheRealHost() {
+        val r = inl("[https://bank.com](https://evil.example/login)")
+        val note = r.single { it.muted }
+        assertEquals(" (evil.example)", note.text)
+        assertTrue(note.link == null)
+        // The host after a user@ is the real one.
+        assertEquals(" (evil.example)", inl("[bank](https://bank.com@Evil.Example/x)").single { it.muted }.text)
+        assertEquals(" (a@b.co)", inl("[write](mailto:a@b.co)").single { it.muted }.text)
+        // Words that are the target or its host need no note; a bare URL none either.
+        assertTrue(inl("[https://example.com/a](https://example.com/a)").none { it.muted })
+        assertTrue(inl("[example.com](https://example.com/a)").none { it.muted })
+        assertTrue(inl("see https://example.com/a").none { it.muted })
+        // A refused target gets no link and no note.
+        assertTrue(inl("[x](javascript:alert(1))").none { it.muted || it.link != null })
+    }
+
+    @Test fun aScreenReaderGetsTheRenderedText() {
+        val plainText = MarkdownParser.plainText(parse("## Title\n\n**bold** and [a link](https://example.com/x)\n\n- one\n- two\n\n1. first"))
+        assertEquals("Title\nbold and a link (example.com)\n\u2022 one\n\u2022 two\n1. first", plainText)
+        assertTrue(!plainText.contains("**") && !plainText.contains("]("))
+        compose.setContent { MossTheme(false) { MarkdownText("**bold** [a link](https://example.com/x)", speaker = "Alpha") } }
+        assertTrue(compose.onAllNodes(androidx.compose.ui.test.hasContentDescription("Alpha: bold a link (example.com)")).fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test fun deepNestingDoesNotThrow() {
+        val n = 15_000
+        val cases = listOf(
+            ">".repeat(n) + " x", "- ".repeat(n) + "x", "1. ".repeat(n / 2) + "x", "> - ".repeat(n / 3) + "x",
+            "[".repeat(n) + "x" + "](https://a.b)".repeat(n / 14), "*a ".repeat(n / 3) + "x" + "*".repeat(n / 3),
+            "**".repeat(n / 2) + "x" + "**".repeat(n / 2), "~~a ".repeat(n / 4), "`".repeat(n),
+        )
+        for (c in cases) { val b = parse(c); assertTrue(MarkdownParser.plainText(b).contains("x") || c.startsWith("~~") || c.startsWith("`")) }
+        // Past the depth cap the rest is text, not a deeper structure.
+        val deep = parse(">".repeat(40) + " tail").single()
+        var q: MdBlock = deep; var depth = 0
+        while (q is MdBlock.Quote) { q = q.blocks.single(); depth++ }
+        assertTrue(depth <= MarkdownParser.MAX_DEPTH)
+        assertTrue(q is MdBlock.Paragraph)
+    }
+
+    @Test fun hostileTextFinishesInTime() {
+        val big = 200_000
+        val lines = listOf(
+            "#" + " ".repeat(big) + "x", "```" + "a".repeat(big) + "`", "[".repeat(big), "*a ".repeat(big / 3), "_a ".repeat(big / 3), "`a ".repeat(big / 3),
+            "~~a ".repeat(big / 4), "h".repeat(big), "https://".repeat(big / 8), "\n".repeat(big), "> ".repeat(big / 2), "- \n".repeat(big / 3),
+        )
+        for (l in lines) {
+            val t0 = System.nanoTime()
+            val over = parse(l)
+            assertTrue("a reply past the cap is plain text", over.size <= 1)
+            // Just under the cap, where the full parser runs.
+            val under = l.take(MarkdownParser.MAX_CHARS)
+            val t1 = System.nanoTime()
+            parse(under)
+            val ms = (System.nanoTime() - t1) / 1_000_000
+            assertTrue("${l.take(8)} took $ms ms", ms < 3_000 && (t1 - t0) / 1_000_000 < 3_000)
+        }
+        val long = parse("word ".repeat(MarkdownParser.MAX_CHARS)).single() as MdBlock.Paragraph
+        assertEquals(1, long.inlines.size)
+        assertNull(long.inlines.single().link)
     }
 
     @Test fun theBlocksAreDrawnAsText() {
