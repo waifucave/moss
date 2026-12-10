@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { fileDuration, IMAGE_MAX_BYTES, videoCapBytes, WEB_FETCH_TOTAL_MS } from "../src/media";
 import type { ResourceLinkItem } from "../src/core-contract";
@@ -14,7 +15,7 @@ beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "web-media-test-")); });
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); });
 
 const bytes = (n: number, v = 7) => new Uint8Array(n).fill(v);
-const ok = (body: BodyInit | null, type: string, extra: Record<string, string> = {}) => new Response(body, { headers: { "content-type": type, ...extra } });
+const ok = (body: BodyInit | Buffer | null, type: string, extra: Record<string, string> = {}) => new Response(Buffer.isBuffer(body) ? new Uint8Array(body) : body, { headers: { "content-type": type, ...extra } });
 const html = (head: string, body = "<p>the post</p>") => ok(`<html><head><title>Post</title>${head}</head><body>${body}</body></html>`, "text/html");
 const plain = new AbortController().signal;
 
@@ -33,7 +34,7 @@ function fake(table: Record<string, () => Response>, free = 100 * 1024 ** 3, mor
 const links = (r: ToolResult) => r.content.filter((c): c is ResourceLinkItem => c.type === "resource_link");
 const textOf = (r: ToolResult) => r.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
 const files = () => readdirSync(dir);
-const pathOf = (l: { uri?: string }) => new URL(l.uri!).pathname;
+const pathOf = (l: { uri?: string }) => fileURLToPath(l.uri!);
 
 // A small MP4: ftyp, then moov (mvhd: timescale 1000, 10000 units = 10 s) and mdat in either order.
 const box = (type: string, ...payload: Uint8Array[]) => {

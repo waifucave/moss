@@ -10,6 +10,7 @@
 import { randomUUID } from "node:crypto";
 import { open, rm, statfs, type FileHandle } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { isDomainBlocked, mergeDomainLists, unfetchableUrlReason, upgradeToHttps } from "@waifucave/clover-web";
 import { PUBLIC_DOWNLOAD_MAX_BYTES, TOOL_FILE_MAX_BYTES, type DownloadFetchOptions, type ResourceLinkItem } from "./core-contract";
 
@@ -508,7 +509,7 @@ async function saveHls(ctx: MediaCtx, url: string, text: string): Promise<Saved>
     throw err;
   }
   await sink.close();
-  const link: ResourceLinkItem = { type: "resource_link", uri: `file://${sink.path}`, name: basename(sink.path), mimeType: type };
+  const link: ResourceLinkItem = { type: "resource_link", uri: pathToFileURL(sink.path).href, name: basename(sink.path), mimeType: type };
   return { link, kind: "hls", type, bytes: sink.written, ...(plan.duration > 0 ? { durationSec: plan.duration } : {}), url };
 }
 
@@ -542,7 +543,7 @@ export async function saveResponse(ctx: MediaCtx, res: Response, url: string, wa
   }
   await sink.close();
   const durationSec = k.kind === "image" ? undefined : await fileDuration(sink.path);
-  const link: ResourceLinkItem = { type: "resource_link", uri: `file://${sink.path}`, name: basename(sink.path), mimeType: k.type };
+  const link: ResourceLinkItem = { type: "resource_link", uri: pathToFileURL(sink.path).href, name: basename(sink.path), mimeType: k.type };
   return { link, kind: k.kind, type: k.type, bytes: sink.written, ...(durationSec === undefined ? {} : { durationSec }), url: finalUrl };
 }
 
