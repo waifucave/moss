@@ -91,6 +91,36 @@ try {
   await sleep(200);
   check("engine_stop_ended_frame", viewer.lastEnded()?.reason === "stopped" && viewer.ended);
   check("engine_no_session_left", host.sessions().length === 0);
+
+  // A relayed viewer: half the picture, 12 frames a second at 450 kbps, the answer and the stream's meta saying so.
+  const RELAYED = "r".repeat(32);
+  transport.paths.set(RELAYED, "relay");
+  const relayed = await host.watch({ device: RELAYED, display: display.id, window: 4 });
+  check("engine_relay_answer_relayed", relayed.relayed === true);
+  const rv = transport.streams[1]!;
+  check("engine_relay_meta_relayed", (rv.meta as { relayed?: boolean }).relayed === true);
+  let racked = 0;
+  const rtimer = setInterval(() => {
+    for (const c of rv.chunks().slice(racked)) {
+      racked++;
+      if (c.kind === "frame") rv.push(encodeScreenAck(c.timestamp));
+    }
+  }, 20);
+  const rKey = await until(() => rv.chunks().some((c) => c.kind === "frame" && c.key), 15_000);
+  const rConfig = rv.chunks().find((c) => c.kind === "config");
+  check("engine_relay_config_then_keyframe", rKey && rConfig !== undefined);
+  if (rConfig?.kind === "config") {
+    const full = Math.round(display.width * display.scale);
+    row("engine_relay_config_size", `${rConfig.width}x${rConfig.height} of ${full}x${Math.round(display.height * display.scale)}`);
+    check("engine_relay_half_picture", Math.abs(rConfig.width - full / 2) <= 2);
+  }
+  await sleep(3000);
+  clearInterval(rtimer);
+  const rFrames = rv.chunks().filter((c) => c.kind === "frame").length;
+  row("engine_relay_frames_in_3s_plus", rFrames);
+  check("engine_relay_stays_up", host.sessions().length === 1 && !rv.ended);
+  host.stop({ device: RELAYED, stream: relayed.stream });
+  await sleep(200);
 } catch (e) {
   row("engine_error", e instanceof Error ? e.message : String(e));
   failed = true;
