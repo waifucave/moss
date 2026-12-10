@@ -1875,7 +1875,7 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", `no session ${id}`);
     if (isEnded(s.view.status) || s.stopping) {
-      const why = s.stopping ? `it is stopping (${s.stopReason ?? "stopped"})` : this.endedWhy(id);
+      const why = isEnded(s.view.status) ? this.endedWhy(id) : `it is stopping (${s.stopReason ?? "stopped"})`;
       throw new ContractError("closed", `session ${id} has ended${why === undefined ? "" : `: ${why}`}`);
     }
     return s;
@@ -2128,12 +2128,12 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** The inputs of a turn that ends now that go back in line, in order: what no listener was handed, and, for a driver that
-   *  says what its model took, every input past its count (the starting input too, unless the turn failed: put back, it
-   *  would run the failing turn again at once). */
+   *  says what its model took, every input past its count. The starting input goes back only when the turn was cut off
+   *  (`interrupted`): a turn that ended on its own (or failed) answered it, and putting it back would run it again at once. */
   #untaken(running: Running, end: TurnEnd): QueueItem[] {
     const held = running.folds.unclaimed();
     if (!running.acks) return held;
-    const all = [end.reason === "failed" ? undefined : running.start, ...running.folds.handed(), ...held];
+    const all = [end.reason === "interrupted" ? running.start : undefined, ...running.folds.handed(), ...held];
     return all.slice(running.taken).filter((i): i is QueueItem => i !== undefined);
   }
 

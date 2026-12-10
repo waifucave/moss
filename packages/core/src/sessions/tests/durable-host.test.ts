@@ -1213,7 +1213,7 @@ describe("DurableSessionHost: every delivery arrives once", () => {
     expect(third.waiting("a_one")).toBe(0);
   });
 
-  test("an acking driver's failed turn puts back its untaken folds, never its starting input", async () => {
+  test("an acking driver's failed turn, or one that ended on its own, puts back its untaken folds, never its starting input", async () => {
     const { host } = durable();
     const d = new AckingDriver();
     host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);

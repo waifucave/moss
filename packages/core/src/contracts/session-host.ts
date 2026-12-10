@@ -192,11 +192,11 @@ export interface TurnControl {
 export interface SessionDriver {
   /** True where input can join a running turn after its next tool call (the embedded runtime); false for ACP agents. */
   readonly canFold: boolean;
-  /** Set when the driver says how many of a turn's inputs its model took (`TurnControl.inputsTaken`). Then every input of
-   *  a turn not taken goes back in line when the turn ends in any way but a failure (a release, an engine stop, the user's
-   *  interrupt, a restart that finds the turn cut off): the starting input first, then the folds in order, each recorded
-   *  with `requeues` so no client shows it twice. A failed turn puts back its untaken folds, never its starting input (that
-   *  would run the failing turn again at once). Without it, only the folds no listener was handed go back. */
+  /** Set when the driver says how many of a turn's inputs its model took (`TurnControl.inputsTaken`). Then the folds a turn
+   *  didn't take go back in line however it ends, and its starting input too when the turn was cut off (`interrupted`: a
+   *  release, an engine stop, the user's interrupt, a restart that finds the turn cut off), first, each recorded with
+   *  `requeues` so no client shows it twice. A turn that ended on its own or failed answered its starting input: putting it
+   *  back would run it again at once. Without it, only the folds no listener was handed go back. */
   readonly acksInputs?: true;
   /** Set for a session an outside ACP client drives (its name): MOSS's own surfaces don't message it; a sender is told to
    *  message it there. */
