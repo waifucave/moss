@@ -28,7 +28,7 @@ A path in the manifest is relative to the plugin's folder and must stay inside i
 | `onlyBackends` | Only these coding agents get it, such as `["claude-code"]`. |
 | `host` | The plugin's code that runs in the background (below). |
 | `client` | The plugin's parts of the window: `entry`, one JavaScript module of React components, or TypeScript that MOSS builds; `css`, its stylesheets; `isolated`, for a part that needs threaded WebAssembly. |
-| `helper` | A native program MOSS starts and watches over: `bin`, the file for each platform (a signed `.app` on macOS); `permissions` it needs from the system (`accessibility`, `screen-recording`, `input-monitoring`, `microphone`, `camera`); and `ipc`, `socket` or `stdio`. |
+| `helper` | Not in this version: `moss plugin validate` refuses it. Run a program from the host half instead (`host.process: "own"` with `host.programs: true`), or as a `stdio` MCP server. Its fields are `bin`, `permissions` and `ipc`. |
 | `capabilities` | What it may do through the plugin API, such as `conversation.read`, `notify` or `network:<host>`. Its OK card names them. |
 | `settings` | Its settings (below). |
 | `auth` | Sign-ins for its own service. |
