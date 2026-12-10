@@ -74,13 +74,15 @@ class FakeTransport implements Pick<LinkTransport, "connect" | "watch"> {
   readonly streams: SlowStream[] = [];
   private watchers = new Set<(v: LinkView) => void>();
   offline = new Set<string>();
+  /** The path the link takes (`relay` for the stills); none says nothing, as an older transport did. */
+  path: "lan" | "direct" | "relay" | undefined;
 
   async connect(peer: string): Promise<Link> {
     if (this.offline.has(peer)) throw new Error(`${peer} can't be reached`);
     const streams = this.streams;
     return {
       peer,
-      view: () => ({ peer, up: true }),
+      view: () => ({ peer, up: true, ...(this.path !== undefined ? { path: this.path } : {}) }),
       request: async () => undefined as never,
       notify: () => {},
       openStream: (label: string, priority: LinkPriority, meta?: unknown) => {
@@ -94,6 +96,12 @@ class FakeTransport implements Pick<LinkTransport, "connect" | "watch"> {
   watch(fn: (v: LinkView) => void): () => void {
     this.watchers.add(fn);
     return () => this.watchers.delete(fn);
+  }
+
+  /** The link fell back to a relay (or got back to a direct path): the transport tells its watchers. */
+  pathNow(peer: string, path: "lan" | "direct" | "relay"): void {
+    this.path = path;
+    for (const fn of this.watchers) fn({ peer, up: true, path });
   }
 
   down(peer: string): void {
@@ -583,5 +591,117 @@ describe("frame acknowledgements", () => {
     const big = encodeStreamFrame({ kind: "config", codec: "h264", width: 16384, height: 16384, codecString: "avc1.42E028" });
     expect(() => decodeStreamFrame(big)).toThrow();
     expect(() => decodeStreamFrame(encodeStreamFrame({ kind: "config", codec: "h264", width: 7680, height: 4320, codecString: "avc1.42E028" }))).not.toThrow();
+  });
+});
+
+describe("a relayed link: stills, no video", () => {
+  const jpegConfig: StreamChunk = { kind: "config", codec: "jpeg", width: 960, height: 600, codecString: "jpeg" };
+  const still = (t: number, size: number): StreamChunk => ({ kind: "frame", key: true, timestamp: t * 1000, data: new Uint8Array(size).fill(size % 251) });
+  const streamCmds = (app: FakeApp) => app.of("stream") as Extract<AppTabCommand, { kind: "stream" }>[];
+
+  test("on a relay the stream is jpeg stills whatever was asked, scaled and slow, and the answer and the meta say so", async () => {
+    const { transport, app, streams } = setup();
+    transport.path = "relay";
+    const got = await streams.start({ tab: "tab_1", device: "phone", maxKbps: 5000, codecs: ["h264", "vp8"] });
+    expect(got).toMatchObject({ mode: "stills" });
+    expect((transport.streams[0]!.meta as StreamLinkMeta)).toEqual({ v: 1, stream: got.stream, tab: "tab_1", computer: "Studio", acks: true, relayed: true, mode: "stills" });
+    expect(streamCmds(app)[0]).toMatchObject({ on: true, codecs: ["jpeg"], maxKbps: 120, maxWidth: 960 });
+  });
+
+  test("a picture is looked at once a second and sent when the page changed, or after 5 s whatever it did", async () => {
+    const { transport, streams, appStream, tick } = setup();
+    transport.path = "relay";
+    await streams.start({ tab: "tab_1", device: "phone" });
+    const link = transport.streams[0]!;
+    streams.data(appStream(), jpegConfig);
+    streams.data(appStream(), still(0, 2000)); // the first goes at once
+    streams.data(appStream(), still(1, 2100)); // changed, but looked at less than a second after the last look: dropped
+    await flush();
+    expect(link.kinds()).toEqual(["config", "key"]);
+    tick(1000);
+    streams.data(appStream(), still(2, 2000)); // the same picture as the one sent: not sent
+    await flush();
+    expect(link.kinds()).toEqual(["config", "key"]);
+    tick(1000);
+    streams.data(appStream(), still(3, 2300)); // changed: sent
+    await flush();
+    expect(link.kinds()).toEqual(["config", "key", "key"]);
+    tick(1000);
+    streams.data(appStream(), still(4, 2300)); // unchanged, 1 s after the last send
+    await flush();
+    expect(link.kinds()).toHaveLength(3);
+    tick(4000);
+    streams.data(appStream(), still(5, 2300)); // unchanged, 5 s after the last send: sent anyway
+    await flush();
+    expect(link.kinds()).toHaveLength(4);
+  });
+
+  test("a page that draws nothing: after 5 s the app is asked for its newest picture", async () => {
+    const { transport, app, streams, appStream, tick } = setup();
+    transport.path = "relay";
+    await streams.start({ tab: "tab_1", device: "phone" });
+    streams.data(appStream(), jpegConfig);
+    streams.data(appStream(), still(0, 2000));
+    await flush();
+    const asks = () => app.of("stream-control").filter((c) => (c as { keyframe?: boolean }).keyframe === true).length;
+    const before = asks();
+    tick(3000);
+    streams.refreshStills();
+    expect(asks()).toBe(before);
+    tick(2000);
+    streams.refreshStills();
+    expect(asks()).toBe(before + 1);
+    streams.close();
+  });
+
+  test("a direct link is as it was: video, no stills fields in the meta, no scaling asked of the app", async () => {
+    const { transport, app, streams } = setup();
+    transport.path = "direct";
+    const got = await streams.start({ tab: "tab_1", device: "phone", codecs: ["h264"] });
+    expect(got).toEqual({ stream: got.stream, window: 2 });
+    expect(transport.streams[0]!.meta as StreamLinkMeta).toEqual({ v: 1, stream: got.stream, tab: "tab_1", computer: "Studio", acks: true });
+    expect(streamCmds(app)[0]).toEqual({ kind: "stream", stream: streamCmds(app)[0]!.stream, on: true, maxKbps: 2500, codecs: ["h264"] });
+    streams.close();
+  });
+
+  test("a link that falls back to a relay mid-stream turns its viewer to stills: a jpeg config, then pictures; the video encoder stops", async () => {
+    const { transport, app, streams, appStream } = setup();
+    transport.path = "direct";
+    await streams.start({ tab: "tab_1", device: "phone", codecs: ["h264"] });
+    const link = transport.streams[0]!;
+    const videoStream = appStream();
+    streams.data(videoStream, config);
+    streams.data(videoStream, frame(true, 0));
+    await flush();
+    expect(link.kinds()).toEqual(["config", "key"]);
+    transport.pathNow("phone", "relay");
+    await flush();
+    const cmds = streamCmds(app);
+    expect(cmds.at(-2)).toMatchObject({ stream: videoStream, on: false });
+    expect(cmds.at(-1)).toMatchObject({ on: true, codecs: ["jpeg"], maxKbps: 120, maxWidth: 960 });
+    const stillsStream = cmds.at(-1)!.stream;
+    expect(stillsStream).not.toBe(videoStream);
+    streams.data(videoStream, frame(false, 1)); // the old encoder's last chunks go nowhere
+    streams.data(stillsStream, jpegConfig);
+    streams.data(stillsStream, still(2, 2000));
+    await flush();
+    expect(link.kinds()).toEqual(["config", "key", "config", "key"]);
+    expect(link.written[2]).toMatchObject({ kind: "config", codec: "jpeg", width: 960 });
+    expect(streams.list()).toHaveLength(1);
+    // And a viewer already on stills stays one when the watcher says relay again.
+    transport.pathNow("phone", "relay");
+    await flush();
+    expect(streamCmds(app).at(-1)!.stream).toBe(stillsStream);
+    streams.close();
+  });
+
+  test("a relay viewer and a direct jpeg viewer of one tab never share an encoder", async () => {
+    const { transport, app, streams } = setup();
+    transport.path = "relay";
+    await streams.start({ tab: "tab_1", device: "phone" });
+    transport.path = "direct";
+    await streams.start({ tab: "tab_1", device: "laptop", codecs: ["jpeg"] });
+    expect(streamCmds(app).map((c) => c.maxWidth)).toEqual([960, undefined]);
+    streams.close();
   });
 });

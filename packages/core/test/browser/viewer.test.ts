@@ -40,11 +40,12 @@ class ViewerStream implements LinkStream {
 class Wire implements Pick<LinkTransport, "connect" | "watch"> {
   readonly streams: ViewerStream[] = [];
   readonly connected: string[] = [];
+  path: "lan" | "direct" | "relay" | undefined;
   async connect(peer: string): Promise<Link> {
     this.connected.push(peer);
     return {
       peer,
-      view: () => ({ peer, up: true }) as LinkView,
+      view: () => ({ peer, up: true, ...(this.path !== undefined ? { path: this.path } : {}) }) as LinkView,
       request: async () => undefined as never,
       notify: () => {},
       openStream: (label: string, priority: LinkPriority, meta?: unknown) => {
@@ -162,6 +163,20 @@ describe("a phone watches a tab of the computer it is linked to", () => {
     expect(s.wire.streams[0]!.meta).toEqual({ v: 1, stream: six.stream, tab: botTab, computer: "Studio", acks: true, window: 6 });
     const big = (await s.server.handle(conn, "browser.stream", { id: sessionTab, on: true, window: 50 })) as { window: number };
     expect(big.window).toBe(8);
+  });
+});
+
+describe("a phone on a relayed link", () => {
+  test("is told it gets stills: relayed and mode in the answer and in the link stream's meta; the app is asked for scaled jpeg", async () => {
+    const s = setup();
+    s.wire.path = "relay";
+    const [botTab] = await threeTabs(s);
+    const conn = await s.phone();
+    const answer = (await s.server.handle(conn, "browser.stream", { id: botTab, on: true, codecs: ["h264"] })) as Record<string, unknown>;
+    expect(answer).toEqual({ stream: answer.stream, relayed: true, mode: "stills" });
+    expect(s.wire.streams[0]!.meta).toMatchObject({ relayed: true, mode: "stills" });
+    expect(s.app.commands.find((x) => x.command.kind === "stream" && x.command.on)!.command).toMatchObject({ codecs: ["jpeg"], maxWidth: 960 });
+    expect(BROWSER_METHODS.browserStream.result.safeParse(answer).success).toBe(true);
   });
 });
 
