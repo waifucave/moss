@@ -75,10 +75,13 @@ function effortsOf(row: WinterModelDescriptor): { efforts: string[]; defaultEffo
 export type AccountTiers = (provider: string) => ReadonlyMap<string, ReadonlySet<string>> | undefined;
 
 let installedAccountTiers: AccountTiers | undefined;
+let refreshAccountTiers: (() => Promise<void>) | undefined;
 
-/** The engine's reader of the account tier lists (the model plugins' discovery); left out, no account-listed mode is offered. */
-export function installAccountTiers(read: AccountTiers | undefined): void {
-  installedAccountTiers = read;
+/** The engine's reader of the account tier lists (`account-tiers.ts`); left out, no account-listed mode is offered.
+ *  `refresh` is asked before `models.list` lists, as the local servers are. */
+export function installAccountTiers(lists: { read: AccountTiers; refresh(): Promise<void> } | undefined): void {
+  installedAccountTiers = lists?.read;
+  refreshAccountTiers = lists === undefined ? undefined : () => lists.refresh();
 }
 
 /**
@@ -199,6 +202,8 @@ export async function listModels(deps: ModelsListDeps, params: { session?: strin
   const catalog = (deps.catalog ?? activeCatalog)();
   // The local servers asked first (on demand, cached 30 s): their live models are the ones listed.
   await localServers()?.refresh().catch(() => undefined);
+  // And the accounts' own model lists, for the faster modes an account's plan decides (the Codex tiers).
+  await refreshAccountTiers?.().catch(() => undefined);
   return withDefault(catalogModelListings(catalog, await deps.signedIn()));
 }
 
