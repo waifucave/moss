@@ -52,3 +52,27 @@ export function hostCallChannel(host: HostCalls, limit: number = HOST_CALL_LIMIT
     },
   };
 }
+
+/** The part of the plugin SDK's `Channel` (lane L5's `openChannel`) this adapter uses: requests with a JSON message. */
+export interface ChannelLike {
+  request(msg: unknown, bytes?: Uint8Array, options?: { timeoutMs?: number }): Promise<{ msg: unknown; bytes?: Uint8Array }>;
+}
+
+/** The panel's link once the plugin channel is in use: requests go over `channel` (any size up to its own cap); the host
+ *  half's requests for a call's session still come by `host.on` (a message sent inside the call carries its session).
+ *  Wiring it is: `openChannel(api, CHANNEL_NAME)` in the panel, `serveChannel` in the host half, and this in place of
+ *  `hostCallChannel`. */
+export function channelAdapter(channel: ChannelLike, host: Pick<HostCalls, "on">, limit: number = Infinity): PanelChannel {
+  return {
+    limit,
+    async request<R = unknown>(method: string, args?: unknown, opts?: { timeoutMs?: number }): Promise<R> {
+      const size = bytesOf(args);
+      if (size > limit) throw new ChannelTooLarge(method, size, limit);
+      return (await channel.request({ method, args: args ?? null }, undefined, opts)).msg as R;
+    },
+    onRequest: (listener) => hostCallChannel({ call: () => Promise.reject(new Error("unused")), on: host.on }).onRequest(listener),
+  };
+}
+
+/** The name the panel opens its channel by. */
+export const CHANNEL_NAME = "mochi";
