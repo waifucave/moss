@@ -195,6 +195,42 @@ describe("an outside agent's start follows the level: the backend, the whole tas
     // The longest a card holds still shows.
     expect((await startAt("ask-risky", "bot", "codex", { prompt: "y".repeat(AGENT_TASK_CARD_MAX) })).cards).toHaveLength(1);
   });
+
+  /** A start through the real broker itself (its decision with no card is asked for a task too long for a card). */
+  async function startDirect(broker: MossApprovalBroker, level: Level, starts: AgentStarts, prompt: string) {
+    const check = botApprovalCheck(broker, {
+      hostTools: () => ["Agent"], levelOf: () => level,
+      agentStart: agentStartPolicy({ contained: async () => false, backends: () => ["codex"], starts, running: () => 0 }),
+    });
+    const ac = new AbortController();
+    const off = broker.watch((e) => { if (e.type === "requested") ac.abort(); });
+    try {
+      return (await check(ctxOf("bot"), () => "user")("Agent", { backend: "codex", prompt }, { ...run(), signal: ac.signal })) as { behavior: string; message?: string };
+    } finally { off(); }
+  }
+
+  test("a kept Always allow means no card shows: a task too long for a card starts all the same; the level's yes at fully automatic likewise", async () => {
+    const long = "y".repeat(AGENT_TASK_CARD_MAX + 1);
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask-risky", localComputer: "Studio" });
+    // Refused while a card would show it.
+    expect((await startDirect(broker, "ask-risky", fresh("bot"), long)).message).toContain("more than its card can show whole");
+    // Kept for this bot and backend: the long task starts with no card.
+    await startAt("ask-risky", "bot", "codex", { answer: "always", broker });
+    expect(await startDirect(broker, "ask-risky", fresh("bot"), long)).toMatchObject({ behavior: "allow" });
+    const automatic = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic", localComputer: "Studio" });
+    expect(await startDirect(automatic, "automatic", fresh("bot"), long)).toMatchObject({ behavior: "allow" });
+  });
+
+  test("a start refused for its length uses none of the turn's starts", async () => {
+    const long = "y".repeat(AGENT_TASK_CARD_MAX + 1);
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic", localComputer: "Studio" });
+    const starts = fresh("bot");
+    const strict = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask-risky", localComputer: "Studio" });
+    for (let i = 0; i < AGENT_STARTS_PER_TURN + 2; i++) expect((await startDirect(strict, "ask-risky", starts, long)).message).toContain("more than its card can show whole");
+    // Every start of the turn is still there.
+    for (let i = 0; i < AGENT_STARTS_PER_TURN; i++) expect((await startDirect(broker, "automatic", starts, "Fix it.")).behavior).toBe("allow");
+    expect((await startDirect(broker, "automatic", starts, "Fix it.")).message).toContain(`at most ${AGENT_STARTS_PER_TURN} agents start in one turn`);
+  });
 });
 
 describe("budgets the bot can't reset itself", () => {
