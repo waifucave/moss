@@ -221,6 +221,31 @@ describe("an outside agent's start follows the level: the backend, the whole tas
     expect(await startDirect(automatic, "automatic", fresh("bot"), long)).toMatchObject({ behavior: "allow" });
   });
 
+  test("a refused start is recorded in the conversation for the person (the budget, the origin rule, the length, a declined card); a start that goes on records nothing", async () => {
+    const records: { session: string; event: Record<string, unknown> }[] = [];
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask-risky", localComputer: "Studio" });
+    const starts = fresh("bot");
+    const check = (origin: TurnOrigin) => botApprovalCheck(broker, {
+      hostTools: () => ["Agent"], levelOf: () => "ask-risky", recordCore: (session, event) => void records.push({ session, event }),
+      agentStart: agentStartPolicy({ contained: async (b) => b === "moss-code", backends: () => ["codex", "moss-code"], starts, running: () => 0 }),
+    })(ctxOf("bot"), () => origin);
+    const ac = new AbortController();
+    const off = broker.watch((e) => { if (e.type === "requested") queueMicrotask(() => void broker.answer(e.card.id, { optionId: "deny", hash: e.card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(e.card.id)!, input: "click", at: 1 } }, { role: "app" })); });
+    const go = async (origin: TurnOrigin, input: Record<string, unknown>) => (await check(origin)("Agent", input, { ...run(), signal: ac.signal })) as { behavior: string; message?: string };
+    const outside = await go("plugin", { backend: "codex", prompt: "Fix it." });
+    const long = await go("user", { backend: "codex", prompt: "y".repeat(AGENT_TASK_CARD_MAX + 1) });
+    const declined = await go("user", { backend: "codex", prompt: "Fix it." });
+    expect((await go("user", { backend: "moss-code", prompt: "Fix it." })).behavior).toBe("allow");
+    off();
+    expect(records.map((r) => r.session)).toEqual(["b_alpha", "b_alpha", "b_alpha"]);
+    expect(records.map((r) => r.event)).toEqual([
+      { type: "agent_start_refused", backend: "codex", reason: outside.message },
+      { type: "agent_start_refused", backend: "codex", reason: long.message },
+      { type: "agent_start_refused", backend: "codex", reason: declined.message },
+    ]);
+    expect(declined.message).toContain("the person declined it");
+  });
+
   test("a start refused for its length uses none of the turn's starts", async () => {
     const long = "y".repeat(AGENT_TASK_CARD_MAX + 1);
     const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic", localComputer: "Studio" });
