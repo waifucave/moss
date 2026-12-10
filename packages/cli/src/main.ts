@@ -1644,6 +1644,19 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
   }
 }
 
+/** After asking the OS to start the engine: wait for it to answer, up to `OS_STARTED_WAIT_MS` when the OS took the start. A start the OS
+ *  refused (`failed`) is said at once after one look (an engine someone else's start brought up meanwhile): waiting it out only
+ *  delayed the caller's own next ask, which the app makes on its own schedule. */
+export async function waitForOsStart(d: { result: "started" | "failed"; answers: () => Promise<boolean>; sleep: (ms: number) => Promise<unknown>; now: () => number }): Promise<"answered" | "refused" | "timeout"> {
+  if (d.result === "failed") return (await d.answers()) ? "answered" : "refused";
+  const deadline = d.now() + OS_STARTED_WAIT_MS;
+  while (d.now() < deadline) {
+    if (await d.answers()) return "answered";
+    await d.sleep(AUTOLAUNCH_POLL_MS);
+  }
+  return "timeout";
+}
+
 /** `moss daemon start`: start the daemon through the OS (never as this process's child) and wait
  *  until it answers. The app's side runs this when no daemon answers (spec §3.1). */
 async function runDaemonStart(): Promise<void> {
@@ -1662,12 +1675,9 @@ async function runDaemonStart(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const deadline = Date.now() + (r === "started" ? OS_STARTED_WAIT_MS : AUTOLAUNCH_TIMEOUT_MS);
-  while (Date.now() < deadline) {
-    if (await endpointAnswers(path)) { console.log("moss-core started"); return; }
-    await Bun.sleep(AUTOLAUNCH_POLL_MS);
-  }
-  console.error(r === "failed" ? "the OS refused to start moss-core" : "moss-core did not answer in time");
+  const outcome = await waitForOsStart({ result: r, answers: () => endpointAnswers(path), sleep: (ms) => Bun.sleep(ms), now: Date.now });
+  if (outcome === "answered") { console.log("moss-core started"); return; }
+  console.error(outcome === "refused" ? "the OS refused to start moss-core" : "moss-core did not answer in time");
   process.exitCode = 1;
 }
 

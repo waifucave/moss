@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ensureDaemonReachable } from "../src/main";
+import { ensureDaemonReachable, waitForOsStart } from "../src/main";
 
 // Lifecycle Task 5, C-M1: `moss` starts the daemon through the OS when it is down (and on a desktop
 // the daemon starts the app). `ensureDaemonReachable` is the pure, injectable core (OS/clock/env seams
@@ -33,5 +33,23 @@ describe("ensureDaemonReachable — the three outcomes", () => {
     let t = 0;
     await expect(ensureDaemonReachable({ endpointUp: () => false,
       startThroughOs: async () => "failed", sleepMs: async () => {}, now: () => (t += 1000), noAutoLaunch: false })).rejects.toThrow(/isn't responding/);
+  });
+});
+
+describe("after asking the OS to start the engine (`autostart start`)", () => {
+  test("a refused start is said at once, after one look, with no wait", async () => {
+    let looks = 0, slept = 0;
+    const r = await waitForOsStart({ result: "failed", answers: async () => { looks++; return false; }, sleep: async () => { slept++; }, now: () => 0 });
+    expect(r).toBe("refused");
+    expect([looks, slept]).toEqual([1, 0]);
+    expect(await waitForOsStart({ result: "failed", answers: async () => true, sleep: async () => {}, now: () => 0 })).toBe("answered");
+  });
+
+  test("a start the OS took is waited for until the engine answers, or until the wait runs out", async () => {
+    let t = 0, n = 0;
+    expect(await waitForOsStart({ result: "started", answers: async () => ++n >= 3, sleep: async (ms) => { t += ms; }, now: () => t })).toBe("answered");
+    t = 0;
+    expect(await waitForOsStart({ result: "started", answers: async () => false, sleep: async (ms) => { t += ms; }, now: () => t })).toBe("timeout");
+    expect(t).toBeGreaterThanOrEqual(30_000);
   });
 });
