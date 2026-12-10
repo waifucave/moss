@@ -328,7 +328,8 @@ export function mountSessionDoors(o: {
   isStale?(epoch: number, scope?: string): boolean;
 }): Unsubscribe {
   const stale = o.isStale === undefined ? {} : { isStale: o.isStale };
-  const offDeliver = mountSessionDelivery(o.transport, o.registry, (session, input) => o.host.deliver(session, input), {
+  // The sender's delivery id goes to the host with the input: a repeat answers the first answer and records nothing.
+  const offDeliver = mountSessionDelivery(o.transport, o.registry, (session, input, _from, meta) => o.host.deliver(session, meta.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId }), {
     ...stale,
     check: sessionDeliveryCheck({
       host: o.host, bots: o.bots, computer: o.computer, ...(o.routines ? { routines: o.routines } : {}),

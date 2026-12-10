@@ -362,7 +362,7 @@ export class LinkOutbox {
         await local.stop(e.session, e.reason);
         return { stopped: true };
       }
-      return local.deliver(e.session, e.input);
+      return local.deliver(e.session, { ...e.input, deliveryId: e.id });
     }
     if (e.kind === "stop") return this.#o.send.stop(route.computer, e.session, e.reason, { deliveryId: e.id, ...fence });
     return this.#o.send.deliver(route.computer, e.session, e.input, { deliveryId: e.id, ...fence });

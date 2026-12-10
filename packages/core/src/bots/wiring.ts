@@ -290,6 +290,14 @@ export function createBotSide(o: BotSideOptions): BotSide {
         if (view.computer === o.computer) throw new ContractError("closed", `session ${view.id} isn't running on this computer`);
         return relay.deliver(view.computer, view.id, input);
       },
+      // `TaskStop` (or a session's end) on a copy here: the computer running it stops it. Until that computer answers,
+      // nothing is stopped, and the caller hears that the stop waits for it (it goes when that computer is back).
+      ...(relay.stop === undefined ? {} : {
+        forwardStop: async (view: SessionView, reason: string) => {
+          const r = await relay.stop!(view.computer, view.id, reason);
+          if (!r.stopped) throw new ContractError("computer_offline", `${r.waitingFor ?? view.computer} is off; ${view.id} is still running there, and the stop goes when that computer is back`);
+        },
+      }),
     }),
     ...(o.approvals === undefined ? {} : { approvals: o.approvals }), ...(o.warn === undefined ? {} : { warn: o.warn }),
   });
