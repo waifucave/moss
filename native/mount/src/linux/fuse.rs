@@ -85,8 +85,10 @@ pub const MAX_IO: u32 = 1024 * 1024;
 const BUF: usize = MAX_IO as usize + 64 * 1024;
 /// Small files come with their listing up to this size (MOUNT_READDIR_INLINE_MAX).
 const INLINE_MAX: u64 = 64 * 1024;
-/// How long after a small file's read listings keep asking for small files' data.
+/// How long after small files were being read listings keep asking for small files' data; and how many small-file
+/// reads within it mean a program is reading a tree.
 const READS_RECENT: Duration = Duration::from_secs(2);
+const READS_TO_TURN_ON: u32 = 16;
 /// How long the listing pages a small file's read asked for (`siblings`) serve their folder before they are asked again.
 const DATA_WINDOW: Duration = Duration::from_secs(5);
 /// The most listing pages one small file's read asks for: one, the next not yet asked for in this window. A program
@@ -170,9 +172,11 @@ pub struct Server {
     tree_lock: Mutex<()>,
     /// Folders whose listing pages were fetched for their small files' data (`siblings`) in this window.
     data_walks: Mutex<HashMap<String, DataWalk>>,
-    /// When a small file was last read through this mount: while that is recent (`READS_RECENT`), a listing asks for
-    /// small files' data too (a program reading a tree goes on to the next folder's files); otherwise attributes only.
-    reads_at: Mutex<Option<Instant>>,
+    /// When small files were last being read through this mount (`READS_TO_TURN_ON` of them within `READS_RECENT`):
+    /// while that is recent, a listing asks for small files' data too (a program reading a tree goes on to the next
+    /// folder's files); otherwise attributes only. A few reads (git's HEAD and config) don't turn it on. (when it was
+    /// on, the window's start, the reads in it)
+    reads_at: Mutex<(Option<Instant>, Option<Instant>, u32)>,
     /// The kernel's caches are invalidated on their own thread: an invalidation can wait on a page a request holds,
     /// and the request may be waiting on the link's reader.
     kernel_notes: Mutex<mpsc::Sender<(i32, Vec<u8>)>>,
@@ -257,7 +261,7 @@ impl Server {
             next_fh: AtomicU64::new(1),
             tree_lock: Mutex::new(()),
             data_walks: Mutex::new(HashMap::new()),
-            reads_at: Mutex::new(None),
+            reads_at: Mutex::new((None, None, 0)),
             kernel_notes: Mutex::new(tx),
             debug,
         });
@@ -582,7 +586,7 @@ impl Server {
     }
 
     fn reads_recent(&self) -> bool {
-        self.reads_at.lock().unwrap().is_some_and(|t| t.elapsed() < READS_RECENT)
+        self.reads_at.lock().unwrap().0.is_some_and(|t| t.elapsed() < READS_RECENT)
     }
 
     /// A folder's listing; with `with_data`, small files' data too (asked only while small files are being read through
@@ -1023,7 +1027,16 @@ impl Server {
             }
         };
         if stamp.1 > 0 && stamp.1 <= INLINE_MAX {
-            *self.reads_at.lock().unwrap() = Some(Instant::now());
+            let mut r = self.reads_at.lock().unwrap();
+            let now = Instant::now();
+            if !r.1.is_some_and(|w| w.elapsed() < READS_RECENT) {
+                r.1 = Some(now);
+                r.2 = 0;
+            }
+            r.2 += 1;
+            if r.2 >= READS_TO_TURN_ON {
+                r.0 = Some(now);
+            }
         }
         if let Some(d) = self.mirror.data(&path, stamp) {
             let start = (off as usize).min(d.len());
@@ -1431,6 +1444,15 @@ mod tests {
         assert_eq!(fake.count("mount.readdir", "s/d1"), (1, 1), "after small files were read: one listing, with data");
         assert_eq!(fake.count("mount.readdir", "s/d2"), (1, 1), "after small files were read: one listing, with data");
         assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
+    }
+
+    #[test]
+    fn a_few_small_reads_dont_bring_data_with_listings() {
+        let (srv, fake) = rig(vec![("g", 3, 10), ("d", 20, 10)]);
+        srv.opendir(srv.nodes.remember("g")).unwrap();
+        read_all(&srv, &["g/f0000".to_string(), "g/f0001".to_string(), "g/f0002".to_string()]);
+        srv.opendir(srv.nodes.remember("d")).unwrap();
+        assert_eq!(fake.count("mount.readdir", "d"), (1, 0), "after three small reads a listing asks for no data");
     }
 
     #[test]

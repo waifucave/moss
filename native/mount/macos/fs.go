@@ -97,15 +97,20 @@ type linkFS struct {
 	dirs       map[string]keptDir
 	dirEntries int
 	walks      map[*walkMark]struct{}
-	// When a small file was last read through this mount: while that is recent, listings ask for small files' data
-	// too (a program reading a tree goes on to the next folder's files); otherwise attributes only.
-	readsAt time.Time
+	// When small files were last being read through this mount (readsToTurnOn of them within readsRecentFor): while
+	// that is recent, listings ask for small files' data too (a program reading a tree goes on to the next folder's
+	// files); otherwise attributes only. A few reads (git's HEAD and config) don't turn it on.
+	readsAt  time.Time
+	readsWin time.Time
+	readsN   int
 	// Names answered "not there", all and AppleDouble (`._*`): printed at the end with MOSS_MOUNT_STATS=1.
 	misses, missesAD atomic.Int64
 }
 
-// readsRecentFor: how long after a small file's read listings keep asking for small files' data.
+// readsRecentFor: how long after small files were being read listings keep asking for small files' data; and how many
+// small-file reads within it mean a program is reading a tree.
 const readsRecentFor = 2 * time.Second
+const readsToTurnOn = 16
 
 func (f *linkFS) readsRecent() bool {
 	f.mu.Lock()
@@ -115,7 +120,14 @@ func (f *linkFS) readsRecent() bool {
 
 func (f *linkFS) smallRead() {
 	f.mu.Lock()
-	f.readsAt = time.Now()
+	now := time.Now()
+	if now.Sub(f.readsWin) >= readsRecentFor {
+		f.readsWin, f.readsN = now, 0
+	}
+	f.readsN++
+	if f.readsN >= readsToTurnOn {
+		f.readsAt = now
+	}
 	f.mu.Unlock()
 }
 

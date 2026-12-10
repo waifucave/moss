@@ -736,6 +736,18 @@ func TestWhileSmallFilesAreReadListingsBringTheirData(t *testing.T) {
 	}
 }
 
+// git reads a few small files (HEAD, config): that doesn't make every listing bring files' data.
+func TestAFewSmallReadsDontBringDataWithListings(t *testing.T) {
+	r := newRig(t, time.Second)
+	r.folder("g", 3, 10)
+	r.folder("d", 20, 10)
+	readAll(t, r.fs, []string{"g/f0000", "g/f0001", "g/f0002"})
+	r.list("d")
+	if _, inline := r.e.count("mount.readdir", "d"); inline != 0 {
+		t.Fatalf("after three small reads a listing asked for data (%d calls)", inline)
+	}
+}
+
 func TestAMissIsAnsweredFromAFreshWholeListing(t *testing.T) {
 	r := newRig(t, 150*time.Millisecond)
 	r.folder("d", 20, 10)
