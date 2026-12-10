@@ -120,8 +120,10 @@ describe("a fetch", () => {
     expect(s.status("office", "editor", d)).toEqual({ state: "ready", size: big.byteLength, base: "/_x/office/editor/" });
     const dir = downloadFolder(home, "office", "editor", d.sha256);
     expect(readFileSync(join(dir, "files", "big.bin"), "utf8").length).toBe(200_000);
-    const stamp = JSON.parse(readFileSync(join(dir, DOWNLOAD_STAMP), "utf8")) as { sha256: string; files: unknown };
+    const stamp = JSON.parse(readFileSync(join(dir, DOWNLOAD_STAMP), "utf8")) as { sha256: string; files: unknown; mtimes: Record<string, number> };
     expect([stamp.sha256, stamp.files]).toEqual([d.sha256, [{ path: "big.bin", size: 200_000 }]]);
+    // Each file's time as placed, for a program in it to be started only while it is still the file checked.
+    expect(stamp.mtimes).toEqual({ "big.bin": statSync(join(dir, "files", "big.bin")).mtimeMs });
     expect(tmpEmpty(home)).toBe(true);
     // Read from the disk: a new store (a restart) sees it ready.
     expect(store(home).status("office", "editor", d).state).toBe("ready");

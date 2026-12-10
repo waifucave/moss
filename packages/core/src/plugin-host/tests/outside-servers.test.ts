@@ -1,0 +1,344 @@
+// A plugin's own servers (`api.outside.serve`, `outside-servers.ts`): a tiny echo server on 127.0.0.1, started by the
+// engine's supervisor from a temp MOSS home with a throwaway HOME in its env, and a fake registry. Only loopback is
+// used: the check that a server answers on no other address of this computer is given a fake address list.
+import { afterAll, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { OUTSIDE_SERVER_RESTARTED_EVENT } from "@waifucave/moss-plugin-sdk/api-calls";
+import type { PluginRecord, RegistryChange } from "../../contracts/plugin-registry";
+import { DOWNLOAD_STAMP, downloadFolder, PluginDownloads } from "../../plugin-downloads";
+import { outsideApi } from "../api/outside";
+import { PluginServers, realServerWorld, type ServerChild, type ServerWorld } from "../api/outside-servers";
+
+const temps: string[] = [];
+const temp = (prefix: string) => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), prefix)));
+  temps.push(d);
+  return d;
+};
+const children: ServerChild[] = [];
+afterAll(() => {
+  for (const c of children) try { c.kill("SIGKILL"); } catch { /* ended */ }
+  for (const d of temps) rmSync(d, { recursive: true, force: true });
+});
+
+const until = async (cond: () => boolean, ms = 5_000) => {
+  const end = Date.now() + ms;
+  while (!cond() && Date.now() < end) await Bun.sleep(10);
+  return cond();
+};
+
+/** The echo server: answers "hello" to a request that carries its token, 401 otherwise. `crash-once`: the first run
+ *  (no marker file yet) exits soon after it is ready. */
+const ECHO = `
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+const [port, tokenFile, mode, marker] = process.argv.slice(2);
+const token = readFileSync(tokenFile, "utf8");
+Bun.serve({ hostname: "127.0.0.1", port: Number(port), fetch(req) {
+  return req.headers.get("x-token") === token ? new Response("hello " + (process.env.ECHO_NAME ?? "")) : new Response("no", { status: 401 });
+} });
+console.log("echo listening on " + port);
+if (mode === "crash-once" && !existsSync(marker)) { writeFileSync(marker, "1"); setTimeout(() => process.exit(3), 200); }
+`;
+const bun = process.execPath;
+const scripts = temp("moss-servers-scripts-");
+const echo = join(scripts, "echo.js");
+writeFileSync(echo, ECHO);
+
+/** A registry of a few records that says when one changes. */
+function registryOf(...records: PluginRecord[]) {
+  const map = new Map(records.map((r) => [r.id, r]));
+  const fns = new Set<(c: RegistryChange) => void>();
+  return {
+    get: (id: string) => map.get(id),
+    watch: (fn: (c: RegistryChange) => void) => {
+      fns.add(fn);
+      return () => fns.delete(fn);
+    },
+    set(id: string, patch: Partial<PluginRecord>) {
+      map.set(id, { ...map.get(id)!, ...patch } as PluginRecord);
+      for (const fn of fns) fn({ type: "plugin", id, state: map.get(id)!.state });
+    },
+    remove(id: string) {
+      map.delete(id);
+      for (const fn of fns) fn({ type: "removed", id });
+    },
+  };
+}
+
+function record(id: string, outside: Record<string, unknown>, downloads?: Record<string, unknown>): PluginRecord {
+  const folder = temp(`moss-servers-plugin-${id}-`);
+  return { id, folder, enabled: true, state: "running", treeHash: "tree-1", granted: [], manifest: { manifest: 1, id, name: id, host: { entry: "host/index.js", process: "own", outside }, ...(downloads !== undefined ? { downloads } : {}) } } as unknown as PluginRecord;
+}
+
+/** The real world on loopback, every child recorded; no address of this computer but loopback is ever tried: the
+ *  "other addresses" are the test's own (`others`), answered by `elsewhere`. */
+function world(o: { others?: string[]; elsewhere?: (host: string) => boolean } = {}): ServerWorld & { started: ServerChild[] } {
+  const started: ServerChild[] = [];
+  return {
+    started,
+    spawn: (argv, opts) => {
+      const c = realServerWorld.spawn(argv, opts);
+      started.push(c);
+      children.push(c);
+      return c;
+    },
+    freePort: realServerWorld.freePort,
+    connects: (host, port, ms) => (host === "127.0.0.1" ? realServerWorld.connects(host, port, ms) : Promise.resolve(o.elsewhere?.(host) ?? false)),
+    otherAddresses: () => o.others ?? [],
+  };
+}
+
+function setup(records: PluginRecord[], o: { world?: ServerWorld & { started: ServerChild[] }; downloads?: PluginDownloads; home?: string } = {}) {
+  const home = o.home ?? temp("moss-servers-home-");
+  const userHome = temp("moss-servers-user-");
+  const registry = registryOf(...records);
+  const lines: string[] = [];
+  const heard: { pluginId: string; event: string; value: unknown }[] = [];
+  const w = o.world ?? world();
+  const servers = new PluginServers({
+    home, userHome, registry, log: (l) => lines.push(l), world: w, notify: (pluginId, event, value) => heard.push({ pluginId, event, value }),
+    readyMs: 15_000, restart: { delaysMs: [50, 100], crashLimit: 3, crashWindowMs: 10_000 }, stopGraceMs: 200,
+    ...(o.downloads !== undefined ? { downloads: o.downloads } : {}),
+  });
+  return { home, userHome, registry, lines, heard, world: w, servers };
+}
+
+const ARGS = ["${port}", "${tokenFile}"];
+const ctxOf = (r: PluginRecord) => ({ pluginId: r.id, record: r });
+const ended = (c: ServerChild, ms = 5_000) => Promise.race([c.exited.then(() => true), Bun.sleep(ms).then(() => false)]);
+
+describe("a plugin's own servers (outside.serve)", () => {
+  test("a declared program starts as the person and its url answers, with the token from its token file", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const { servers, world: w, userHome, home } = setup([r]);
+    const env = { HOME: userHome, ECHO_NAME: "editor" };
+    const answer = await servers.serve(ctxOf(r), bun, [echo, ...ARGS], { env, readyLine: "echo listening", name: "web" });
+    expect(answer.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/$/);
+    expect(answer.token).toMatch(/^[0-9a-f]{64}$/);
+    const tokenFile = join(home, "plugin-data", "editor", ".moss-servers", "web.token");
+    expect(readFileSync(tokenFile, "utf8")).toBe(answer.token);
+    if (process.platform !== "win32") expect(statSync(tokenFile).mode & 0o777).toBe(0o600);
+    const ok = await fetch(answer.url, { headers: { "x-token": answer.token } });
+    expect([ok.status, await ok.text()]).toEqual([200, "hello editor"]);
+    expect((await fetch(answer.url)).status).toBe(401);
+    servers.close();
+    expect(await ended(w.started[0]!)).toBe(true);
+  });
+
+  test("without a readyLine it is ready when its port takes a connection", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const { servers, world: w } = setup([r]);
+    const answer = await servers.serve(ctxOf(r), bun, [echo, ...ARGS], {});
+    expect((await fetch(answer.url, { headers: { "x-token": answer.token } })).status).toBe(200);
+    servers.close();
+    expect(await ended(w.started[0]!)).toBe(true);
+  });
+
+  test("a second serve with the same name returns the running one", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const { servers, world: w } = setup([r]);
+    const a = await servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening" });
+    const b = await servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening", name: "web" });
+    expect(b).toEqual(a);
+    expect(w.started.length).toBe(1);
+    servers.close();
+  });
+
+  test("an undeclared program is refused, and so is one under another server's name; nothing starts", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }], programs: ["/usr/bin/true"] });
+    const { servers, world: w } = setup([r]);
+    await expect(servers.serve(ctxOf(r), "/usr/bin/true", [...ARGS], {})).rejects.toThrow(/isn't a server editor's manifest lists/);
+    await expect(servers.serve(ctxOf(r), "/usr/bin/true", [...ARGS], { name: "web" })).rejects.toThrow(/isn't a server editor's manifest lists/);
+    const none = record("plain", {});
+    const s2 = setup([none], { world: w });
+    await expect(s2.servers.serve(ctxOf(none), bun, [echo, ...ARGS], {})).rejects.toThrow(/isn't a server plain's manifest lists/);
+    expect(w.started.length).toBe(0);
+  });
+
+  test("args and env that don't name the token file are refused; nothing starts", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const { servers, world: w } = setup([r]);
+    await expect(servers.serve(ctxOf(r), bun, [echo, "${port}"], {})).rejects.toThrow(/don't name \$\{tokenFile\}/);
+    expect(w.started.length).toBe(0);
+  });
+
+  test("the server is stopped when the plugin stops, is turned off, is removed, and when the engine stops", async () => {
+    for (const how of ["stopped", "off", "removed", "engine"] as const) {
+      const r = record("editor", { servers: [{ name: "web", program: bun }] });
+      const { servers, world: w, registry, lines } = setup([r]);
+      await servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening" });
+      const c = w.started[0]!;
+      if (how === "stopped") registry.set("editor", { state: "stopped" } as Partial<PluginRecord>);
+      else if (how === "off") registry.set("editor", { enabled: false });
+      else if (how === "removed") registry.remove("editor");
+      else servers.close();
+      expect([how, await ended(c)]).toEqual([how, true]);
+      expect(servers.pidOf("editor", "web")).toBeUndefined();
+      expect(lines.some((l) => l.includes(`server web stopped (pid ${c.pid})`))).toBe(true);
+      servers.close();
+    }
+  });
+
+  test("outside.stop stops it, and nothing restarts it", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const { servers, world: w } = setup([r]);
+    const api = outsideApi({ mossHome: temp("moss-servers-api-"), servers });
+    await api["outside.serve"]!({ pluginId: r.id, record: r } as never, [bun, [echo, ...ARGS], { readyLine: "echo listening" }]);
+    await api["outside.stop"]!({ pluginId: r.id, record: r } as never, ["web"]);
+    expect(await ended(w.started[0]!)).toBe(true);
+    await Bun.sleep(300);
+    expect(w.started.length).toBe(1);
+    servers.close();
+  });
+
+  test("a crash restarts it with backoff on the same port and token, and the component hears it", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const { servers, world: w, heard, lines } = setup([r]);
+    const marker = join(temp("moss-servers-marker-"), "ran");
+    const a = await servers.serve(ctxOf(r), bun, [echo, ...ARGS, "crash-once", marker], { readyLine: "echo listening" });
+    expect(await until(() => heard.length === 1, 8_000)).toBe(true);
+    expect(heard[0]).toEqual({ pluginId: "editor", event: OUTSIDE_SERVER_RESTARTED_EVENT, value: { name: "web", url: a.url } });
+    expect(lines.some((l) => /server web restarting in 50 ms: it exited \(pid \d+, code 3\)/.test(l))).toBe(true);
+    expect(w.started.length).toBe(2);
+    expect((await fetch(a.url, { headers: { "x-token": a.token } })).status).toBe(200);
+    servers.close();
+    expect(await ended(w.started[1]!)).toBe(true);
+  });
+
+  test("a server reachable on a non-loopback address is stopped and refused", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const w = world({ others: ["192.0.2.10"], elsewhere: (h) => h === "192.0.2.10" });
+    const { servers, lines } = setup([r], { world: w });
+    await expect(servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening" })).rejects.toThrow(/answers on another address of this computer/);
+    expect(await ended(w.started[0]!)).toBe(true);
+    expect(servers.pidOf("editor", "web")).toBeUndefined();
+    expect(lines.some((l) => l.includes("answers on another address of this computer"))).toBe(true);
+    servers.close();
+  });
+
+  test("one that exits before it is ready fails with its reason and its last lines in the log", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const { servers, lines } = setup([r]);
+    await expect(servers.serve(ctxOf(r), bun, ["-e", "console.log('bad start ${tokenFile}'.length); process.exit(7)"], { readyLine: "never" })).rejects.toThrow(/exited \(code 7\) before it was ready/);
+    expect(await until(() => lines.some((l) => l.includes("its last lines")))).toBe(true);
+    servers.close();
+  });
+});
+
+/** A download placed by hand as the store places one: its files, and a stamp naming them (with their times, unless
+ *  `old`). */
+function placeDownload(home: string, pluginId: string, name: string, files: Record<string, string>, o: { old?: boolean } = {}): { sha256: string; dir: string } {
+  const sha256 = createHash("sha256").update(name + JSON.stringify(files)).digest("hex");
+  const dir = downloadFolder(home, pluginId, name, sha256);
+  const placed: { path: string; size: number }[] = [];
+  const mtimes: Record<string, number> = {};
+  for (const [path, text] of Object.entries(files)) {
+    const at = join(dir, "files", ...path.split("/"));
+    mkdirSync(join(at, ".."), { recursive: true });
+    writeFileSync(at, text, { mode: 0o644 });
+    placed.push({ path, size: Buffer.byteLength(text) });
+    mtimes[path] = statSync(at).mtimeMs;
+  }
+  writeFileSync(join(dir, DOWNLOAD_STAMP), JSON.stringify({ v: 1, name, url: "https://example.invalid/x.zip", sha256, size: 1, unpack: "zip", files: placed, ...(o.old === true ? {} : { mtimes }) }));
+  return { sha256, dir };
+}
+
+const posix = process.platform !== "win32";
+// A program in a download is a file the engine executes directly: a script with a `#!` line here. Windows starts no
+// such script, so the rows that run one are skipped there (they prove nothing on Windows).
+describe("a program in the plugin's own download", () => {
+  const launcher = (dir: string) => `#!/bin/sh\nexec "${bun}" "${dir}/echo.js" "$@"\n`;
+
+  test.skipIf(!posix)("a declared download program starts as the person and its url answers", async () => {
+    const home = temp("moss-servers-dl-home-");
+    const sha256 = "ab".repeat(32);
+    const files = join(downloadFolder(home, "editor", "server", sha256), "files");
+    const placed = placeDownloadAt(home, "editor", "server", sha256, { "bin/serve.sh": launcher(files), "echo.js": ECHO });
+    const r = record("editor", { servers: [{ name: "web", program: "download:server/bin/serve.sh" }] }, { server: { url: "https://example.invalid/x.zip", sha256, size: 1, unpack: "zip" } });
+    const { servers, world: w } = setup([r], { home, downloads: new PluginDownloads({ home }) });
+    const a = await servers.serve(ctxOf(r), "download:server/bin/serve.sh", ARGS, { readyLine: "echo listening" });
+    expect((await fetch(a.url, { headers: { "x-token": a.token } })).status).toBe(200);
+    // It was given the execute bit; its size and time are still the ones checked.
+    expect(statSync(join(placed, "files", "bin", "serve.sh")).mode & 0o100).toBe(0o100);
+    servers.close();
+    expect(await ended(w.started[0]!)).toBe(true);
+  });
+
+  test("a download file whose size or mtime changed is refused", async () => {
+    for (const change of ["size", "mtime"] as const) {
+      const home = temp("moss-servers-dl-home-");
+      const { sha256, dir } = placeDownload(home, "editor", "server", { "serve.sh": "#!/bin/sh\n" });
+      const file = join(dir, "files", "serve.sh");
+      if (change === "size") writeFileSync(file, "#!/bin/sh\necho changed\n");
+      else utimesSync(file, new Date(), new Date(Date.now() + 60_000));
+      const r = record("editor", { servers: [{ name: "web", program: "download:server/serve.sh" }] }, { server: { url: "https://example.invalid/x.zip", sha256, size: 1, unpack: "zip" } });
+      const { servers, world: w } = setup([r], { home, downloads: new PluginDownloads({ home }) });
+      await expect(servers.serve(ctxOf(r), "download:server/serve.sh", ARGS, {})).rejects.toThrow(/changed since it was checked/);
+      expect(w.started.length).toBe(0);
+      servers.close();
+    }
+  });
+
+  test("a download placed before times were recorded: its time is recorded when first asked, and a later change is refused", () => {
+    const home = temp("moss-servers-dl-home-");
+    const { sha256, dir } = placeDownload(home, "editor", "server", { "serve.sh": "#!/bin/sh\n" }, { old: true });
+    const store = new PluginDownloads({ home });
+    expect(store.program("editor", "server", { sha256 }, "serve.sh").path).toBe(join(realpathSync(join(dir, "files")), "serve.sh"));
+    expect(existsSync(join(dir, ".moss-checked.json"))).toBe(true);
+    utimesSync(join(dir, "files", "serve.sh"), new Date(), new Date(Date.now() + 60_000));
+    expect(() => store.program("editor", "server", { sha256 }, "serve.sh")).toThrow(/changed since it was checked/);
+  });
+
+  test("a path outside the download is refused, and so is one through a link or a file it didn't place", async () => {
+    const home = temp("moss-servers-dl-home-");
+    const { sha256, dir } = placeDownload(home, "editor", "server", { "bin/serve.sh": "#!/bin/sh\n" });
+    const store = new PluginDownloads({ home });
+    expect(() => store.program("editor", "server", { sha256 }, "../x")).toThrow(/isn't a plain path/);
+    expect(() => store.program("editor", "server", { sha256 }, "/etc/hosts")).toThrow(/isn't a relative path/);
+    expect(() => store.program("editor", "server", { sha256 }, "bin/../bin/serve.sh")).toThrow(/isn't a plain path/);
+    expect(() => store.program("editor", "server", { sha256 }, "other.sh")).toThrow(/has no file/);
+    if (posix) {
+      // A folder on the way swapped for a link to a copy of it.
+      const copy = temp("moss-servers-dl-copy-");
+      mkdirSync(join(copy, "bin"));
+      writeFileSync(join(copy, "bin", "serve.sh"), "#!/bin/sh\n");
+      rmSync(join(dir, "files", "bin"), { recursive: true });
+      symlinkSync(join(copy, "bin"), join(dir, "files", "bin"));
+      expect(() => store.program("editor", "server", { sha256 }, "bin/serve.sh")).toThrow(/leads through a link/);
+    }
+    // Through the server's own call: a `download:` program whose path leaves the download isn't one.
+    const r = record("editor", { servers: [{ name: "web", program: "download:server/../../x" }] }, { server: { url: "https://example.invalid/x.zip", sha256, size: 1, unpack: "zip" } });
+    const { servers, world: w } = setup([r], { home, downloads: store });
+    await expect(servers.serve(ctxOf(r), "download:server/../../x", ARGS, {})).rejects.toThrow(/isn't a file of one of its downloads/);
+    expect(w.started.length).toBe(0);
+    servers.close();
+  });
+
+  test("outside.run takes a download program its manifest names, checked the same way", async () => {
+    const home = temp("moss-servers-dl-home-");
+    const { sha256, dir } = placeDownload(home, "editor", "tools", { "tool.sh": "#!/bin/sh\n" });
+    const r = record("editor", { programs: ["download:tools/tool.sh"] }, { tools: { url: "https://example.invalid/x.zip", sha256, size: 1, unpack: "zip" } });
+    writeFileSync(join(dir, "files", "tool.sh"), "#!/bin/sh\necho changed\n");
+    const api = outsideApi({ mossHome: home, userHome: temp("moss-servers-user-"), downloads: new PluginDownloads({ home }) });
+    await expect(Promise.resolve().then(() => api["outside.run"]!({ pluginId: r.id, record: r } as never, ["download:tools/tool.sh"]))).rejects.toThrow(/changed since it was checked/);
+  });
+});
+
+/** As `placeDownload`, at a given hash (for a file whose text names the folder it lands in). Answers the folder. */
+function placeDownloadAt(home: string, pluginId: string, name: string, sha256: string, files: Record<string, string>): string {
+  const dir = downloadFolder(home, pluginId, name, sha256);
+  const placed: { path: string; size: number }[] = [];
+  const mtimes: Record<string, number> = {};
+  for (const [path, text] of Object.entries(files)) {
+    const at = join(dir, "files", ...path.split("/"));
+    mkdirSync(join(at, ".."), { recursive: true });
+    writeFileSync(at, text, { mode: 0o644 });
+    placed.push({ path, size: Buffer.byteLength(text) });
+    mtimes[path] = statSync(at).mtimeMs;
+  }
+  writeFileSync(join(dir, DOWNLOAD_STAMP), JSON.stringify({ v: 1, name, url: "https://example.invalid/x.zip", sha256, size: 1, unpack: "zip", files: placed, mtimes }));
+  return dir;
+}

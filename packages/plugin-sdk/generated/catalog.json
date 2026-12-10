@@ -3026,6 +3026,12 @@
     "outside.run": {
       "where": "host"
     },
+    "outside.serve": {
+      "where": "own"
+    },
+    "outside.stop": {
+      "where": "own"
+    },
     "ui.send": {
       "where": "host"
     },

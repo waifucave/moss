@@ -36,6 +36,11 @@ export const NOTIFY_PER_MINUTE = 3;
 export const OUTSIDE_OUTPUT_MAX = 1_048_576;
 export const OUTSIDE_TIMEOUT_MS = 60_000;
 export const OUTSIDE_TIMEOUT_MAX_MS = 600_000;
+/** `outside.serve`: how long a server has to print its ready line, or take a connection on its port. */
+export const OUTSIDE_SERVE_READY_MS = 60_000;
+/** The event a plugin's components hear on `host.on` each time one of its servers was started again after an exit nobody
+ *  asked for: `{ name, url }`. */
+export const OUTSIDE_SERVER_RESTARTED_EVENT = "moss.outside.server-restarted";
 export const NOTIFY_PER_HOUR = 20;
 /** Point messages (`points.send`): the most one may carry, serialized, and how many a plugin may send a second (its host
  *  half and its parts together, every point). */
@@ -81,6 +86,9 @@ export const API_CALLS = {
   /** P5: the programs its manifest names (`host.outside.programs`, each on its OK card with a warning), run outside the
    *  sandbox with the user's own access; the list is the grant, so no capability. Host halves only. */
   "outside.run": { where: "host" },
+  /** Its manifest's servers (`host.outside.servers`), started as the person and kept running; the list is the grant.
+   *  Only a host half in a process of its own. */
+  "outside.serve": { where: "own" }, "outside.stop": { where: "own" },
   "ui.send": { where: "host" },
   /** A layer reads its own store (`plugin.layer.call`) and hears its changes (`plugin_store_changed`); only its host half
    *  writes it, so what a component hands over is checked by the plugin's own code first. */

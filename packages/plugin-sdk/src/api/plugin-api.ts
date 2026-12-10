@@ -423,6 +423,32 @@ export interface OutsideRun {
  *  (`timedOut`), unless the program ends first. Without it the input is written and closed at once. */
 export interface OutsideApi {
   run(program: string, args?: readonly string[], opts?: { cwd?: string; input?: string; timeoutMs?: number; closeInputAfter?: string }): Promise<OutsideRun>;
+  /** Starts one of its manifest's servers (`host.outside.servers`), or answers the one already running under that
+   *  name. The engine starts `program` as the person, outside the sandbox, as `run` does, but keeps it running: it is
+   *  stopped by `stop`, when the plugin stops, is turned off or removed, and when MOSS stops; an exit nobody asked for
+   *  starts it again after a delay that grows (each restart reaches the plugin's components as the event
+   *  `OUTSIDE_SERVER_RESTARTED_EVENT` on `host.on`, with `{ name, url }`).
+   *
+   *  In `args` and in `env`'s values the engine puts: `${port}`, a free loopback port it picked; `${host}`,
+   *  `127.0.0.1`; `${tokenFile}`, a file in the plugin's own data folder holding a fresh random token (mode 0600);
+   *  `${downloadDir}`, for a program in one of its downloads, that download's folder. The args or env must name
+   *  `${tokenFile}`: requiring the token on every request is the program's own business (for example
+   *  `--connection-token-file ${tokenFile}`), and so is listening on `${host}` only.
+   *
+   *  It resolves once `readyLine` (plain text) shows on the program's output, or without one once its port takes a
+   *  connection, within `OUTSIDE_SERVE_READY_MS`; and only when the port answers on 127.0.0.1 and on no other address
+   *  of this computer (one that does is stopped and refused). `name`: the server's name in the manifest; without it,
+   *  the first server the manifest lists with this program. The token is for the host half: a component asks its host
+   *  half for it. Host halves in a process of their own only. */
+  serve(program: string, args?: readonly string[], opts?: { env?: Readonly<Record<string, string>>; readyLine?: string; name?: string }): Promise<OutsideServe>;
+  /** Stops its server `name`, if it runs; nothing restarts it until the next `serve`. */
+  stop(name: string): Promise<void>;
+}
+
+/** A running server of the plugin's (`outside.serve`): where its pages are, on this computer only, and its token. */
+export interface OutsideServe {
+  url: string;
+  token: string;
 }
 
 /** A host half reaches its components' `host.on` (§5.4 "Its components"). */
