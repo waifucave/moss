@@ -1,0 +1,336 @@
+// One Office panel's state and actions, apart from how it is drawn: its editor's download (fetched only on the
+// person's press of "Get the editor"), the editor's start, the open document and where its Save writes, the person's
+// Open…, Save and Save as…, a file the editor handed over that waits for a Save as…, and the channel to the host half
+// that relays a bot's calls and carries every write.
+import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
+import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
+import { baseName, extOf, type OfficeApp } from "../shared/apps";
+import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../shared/save";
+import { CHANNEL, WHO_EVENT, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
+import type { EditorLike, HeldFile } from "./editor";
+
+export interface PanelView {
+  fetched: PanelState["fetched"];
+  got?: number;
+  size: number;
+  fetchError?: string;
+  editor: EditorLike["status"];
+  editorError?: string;
+  name?: string;
+  target?: Target;
+  dirty: boolean;
+  held?: HeldFile;
+  /** One line under the header: what the last action did, or why it couldn't. */
+  note?: { text: string; error?: boolean };
+  busy?: string;
+}
+
+type Api = Pick<PluginApi, "downloads" | "host" | "streams"> & { readonly files?: PluginApi["files"] };
+
+export interface ControllerOptions {
+  api: Api;
+  app: OfficeApp;
+  session?: string;
+  editor: EditorLike;
+  doc?: Pick<Document, "hidden" | "addEventListener" | "removeEventListener">;
+  /** How often the download's progress is read while it runs. */
+  pollMs?: number;
+  /** How long after the editor starts a document is made when none was opened. */
+  newAfterMs?: number;
+  reconnectMs?: number;
+  now?: () => number;
+}
+
+const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
+
+export class PanelController {
+  view: PanelView;
+  readonly #o: ControllerOptions;
+  readonly #listeners = new Set<() => void>();
+  #channel?: Channel;
+  #disposed = false;
+  #activeAt: number;
+  readonly #undo: (() => void)[] = [];
+
+  constructor(o: ControllerOptions) {
+    this.#o = o;
+    this.#activeAt = (o.now ?? Date.now)();
+    this.view = { fetched: "absent", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
+    this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
+    this.#undo.push(o.editor.onHeld((f) => this.#update({ held: f, note: { text: `${o.app.title} made ${f.name}: use Save as… to keep it.` } })));
+    const doc = o.doc ?? (typeof document === "undefined" ? undefined : document);
+    if (doc !== undefined) {
+      const vis = () => this.#push();
+      doc.addEventListener("visibilitychange", vis);
+      this.#undo.push(() => doc.removeEventListener("visibilitychange", vis));
+    }
+    this.#undo.push(o.api.host.on(WHO_EVENT, (data, call) => {
+      const d = data as { nonce?: unknown; app?: unknown } | null;
+      if (o.session === undefined || call?.session !== o.session || d?.app !== o.app.id || typeof d.nonce !== "string") return;
+      void this.#channel?.send({ op: "mine", nonce: d.nonce }).catch(() => undefined);
+    }));
+  }
+
+  subscribe(fn: () => void): () => void {
+    this.#listeners.add(fn);
+    return () => this.#listeners.delete(fn);
+  }
+
+  #update(patch: Partial<PanelView>): void {
+    this.view = { ...this.view, ...patch };
+    for (const fn of [...this.#listeners]) fn();
+    this.#push();
+  }
+
+  #fromEditor(): void {
+    const e = this.#o.editor;
+    const wasReady = this.view.editor === "ready";
+    this.#update({ editor: e.status, ...(e.error !== undefined ? { editorError: e.error } : {}), dirty: e.dirty, ...(e.name !== undefined ? { name: e.name } : {}) });
+    if (!wasReady && e.status === "ready") this.#afterReady();
+  }
+
+  /** The state the host half keeps for this panel. */
+  state(): PanelState {
+    const v = this.view;
+    const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
+    return {
+      app: this.#o.app.id, ...(this.#o.session !== undefined ? { session: this.#o.session } : {}),
+      fetched: v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
+      ...(v.name !== undefined ? { name: v.name } : {}),
+      ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
+      ...(v.held !== undefined ? { held: v.held.name } : {}),
+      activeAt: this.#activeAt,
+    };
+  }
+
+  #push(): void {
+    void this.#channel?.send({ op: "state", state: this.state() }).catch(() => undefined);
+  }
+
+  /** The person used the panel. */
+  touched(): void {
+    this.#activeAt = (this.#o.now ?? Date.now)();
+    this.#push();
+  }
+
+  /** Reads where the download stands; starts the editor if it is already there. Connects to the host half. */
+  async init(): Promise<void> {
+    void this.#connect();
+    try {
+      const s = await this.#o.api.downloads.status(this.#o.app.id);
+      this.#update({ fetched: s.state, size: s.size || this.#o.app.size, ...(s.got !== undefined ? { got: s.got } : {}), ...(s.error !== undefined ? { fetchError: s.error } : {}) });
+      if (s.state === "ready" && s.base !== undefined) void this.#start(s.base);
+      else if (s.state === "fetching") void this.#follow();
+    } catch (e) {
+      this.#update({ fetched: "failed", fetchError: message(e) });
+    }
+  }
+
+  /** "Get the editor" (and its retry): the person's own press fetches the download. */
+  getEditor(): Promise<void> {
+    this.#update({ fetched: "fetching", got: 0, fetchError: undefined });
+    const fetching = this.#o.api.downloads.fetch(this.#o.app.id);
+    void this.#follow();
+    return fetching.then(
+      (r) => {
+        this.#update({ fetched: "ready", got: this.view.size });
+        void this.#start(r.base);
+      },
+      (e) => this.#update({ fetched: "failed", fetchError: message(e) }),
+    );
+  }
+
+  async #follow(): Promise<void> {
+    while (!this.#disposed && this.view.fetched === "fetching") {
+      await new Promise((r) => setTimeout(r, this.#o.pollMs ?? 500));
+      const s = await this.#o.api.downloads.status(this.#o.app.id).catch(() => undefined);
+      if (s === undefined || this.view.fetched !== "fetching") continue;
+      if (s.state === "fetching") this.#update({ got: s.got ?? 0 });
+      else if (s.state === "failed") this.#update({ fetched: "failed", fetchError: s.error ?? "the download failed" });
+      else if (s.state === "ready" && s.base !== undefined) {
+        this.#update({ fetched: "ready", got: this.view.size });
+        void this.#start(s.base);
+      }
+    }
+  }
+
+  async #start(base: string): Promise<void> {
+    await this.#o.editor.start(base);
+  }
+
+  #afterReady(): void {
+    // Documents (WordCraft) starts with no document: one is made when nothing was opened meanwhile.
+    if (this.#o.app.id !== "wordcraft") return;
+    setTimeout(() => {
+      if (this.#disposed || this.view.name !== undefined) return;
+      void this.#o.editor.call("execute", ["file.new", {}]).catch(() => undefined);
+    }, this.#o.newAfterMs ?? 1500);
+  }
+
+  async #connect(): Promise<void> {
+    while (!this.#disposed && this.#channel === undefined) {
+      try {
+        await this.#o.api.host.call("hello", {});
+        const ch = await openChannel(this.#o.api, CHANNEL, { app: this.#o.app.id, ...(this.#o.session !== undefined ? { session: this.#o.session } : {}) });
+        if (this.#disposed) {
+          void ch.close("the panel closed");
+          return;
+        }
+        this.#channel = ch;
+        ch.on((msg, bytes, reply) => this.#serve(msg as ToPanel, bytes, reply));
+        ch.onClose(() => {
+          if (this.#channel === ch) this.#channel = undefined;
+          if (!this.#disposed) setTimeout(() => void this.#connect(), this.#o.reconnectMs ?? 2000);
+        });
+        this.#push();
+        return;
+      } catch {
+        await new Promise((r) => setTimeout(r, this.#o.reconnectMs ?? 2000));
+      }
+    }
+  }
+
+  async #serve(m: ToPanel, bytes: Uint8Array | undefined, reply: ((msg: unknown, bytes?: Uint8Array) => Promise<void>) & { fail?(t: string): Promise<void> } | undefined): Promise<void> {
+    if (reply === undefined) return;
+    const e = this.#o.editor;
+    switch (m.op) {
+      case "open":
+        if (bytes === undefined) throw new Error("no file came with the open");
+        this.openBytes(m.name, bytes, m.path !== undefined ? { kind: "path", path: m.path } : undefined);
+        return reply({ ok: true });
+      case "call":
+        return reply({ result: await e.call(m.method, m.args) });
+      case "save":
+        return reply(await this.save(false));
+      case "copy": {
+        const r = await e.copy(m.format, m.name);
+        return reply({ name: r.name }, r.bytes);
+      }
+      case "adopt":
+        this.#update({ target: { kind: "path", path: m.path }, name: baseName(m.path) });
+        return reply({ ok: true });
+    }
+  }
+
+  /** A document handed to the editor: from the host half (a path), or from the person's Open… (a read-only pick). */
+  openBytes(name: string, bytes: Uint8Array, target?: Target): void {
+    this.#o.editor.open(name, bytes);
+    this.#update({ name, dirty: false, note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
+  }
+
+  /** Open…: the person picks a file (the pick first, inside their press), read through its media URL. */
+  async open(): Promise<void> {
+    const files = this.#o.api.files;
+    const a = this.#o.app;
+    if (files?.pickOpen === undefined || files.url === undefined) return this.#update({ note: { text: "Open… isn't available here.", error: true } });
+    const picked = await files.pickOpen({ filters: [{ name: a.title, extensions: [...a.writes, ...a.importOnly] }] });
+    if ("cancelled" in picked) return;
+    const g = picked.grants[0];
+    if (g === undefined) return;
+    try {
+      this.#update({ busy: `Opening ${g.name}…` });
+      const res = await fetch(files.url(g.token));
+      if (!res.ok) throw new Error(`reading ${g.name} failed (${res.status})`);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      this.openBytes(g.name, bytes, { kind: "grant", token: g.token, name: g.name, writable: false });
+    } catch (e) {
+      this.#update({ note: { text: message(e), error: true } });
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  async #write(to: Target, bytes: Uint8Array): Promise<void> {
+    const ch = this.#channel;
+    if (ch === undefined) throw new Error("the Office plugin isn't connected; try again in a moment");
+    const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
+    await ch.request({ op: "write", to: wire }, bytes, { timeoutMs: 120_000 });
+  }
+
+  /** Save: to the document's own file, in its own format; anything else goes to Save as… (from the person's press), or
+   *  is refused with why (a bot's). Never reports a save that didn't happen. */
+  async save(fromPress = true): Promise<SaveAnswer> {
+    const a = this.#o.app;
+    const plan = planSave(a, { name: this.view.name ?? "", ...(this.view.target !== undefined ? { target: this.view.target } : {}) });
+    if (plan.action === "save-as") {
+      if (fromPress) {
+        await this.saveAs(plan.suggestedName);
+        return this.view.note?.error === true ? { saved: false, reason: this.view.note.text } : { saved: true, name: this.view.name ?? plan.suggestedName, to: this.view.target !== undefined ? targetName(this.view.target) : plan.suggestedName };
+      }
+      return { saved: false, reason: `${plan.reason}; save it with a path ending .${a.native}` };
+    }
+    try {
+      this.#update({ busy: "Saving…" });
+      const r = await this.#o.editor.save(plan.format);
+      if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
+      await this.#write(plan.target, r.bytes);
+      const to = plan.target.kind === "path" ? plan.target.path : plan.target.name;
+      this.#o.editor.saved(targetName(plan.target));
+      this.#update({ note: { text: `Saved to ${to}.` } });
+      return { saved: true, name: targetName(plan.target), to };
+    } catch (e) {
+      this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
+      return { saved: false, reason: message(e) };
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  /** Save as…: the person picks where (the pick first, inside their press), in a format the editor writes. The
+   *  document's Save writes there from now on. */
+  async saveAs(suggested?: string): Promise<void> {
+    const files = this.#o.api.files;
+    const a = this.#o.app;
+    if (files?.pickSave === undefined) return this.#update({ note: { text: "Save as… isn't available here.", error: true } });
+    const name = suggested ?? `${baseName(this.view.name ?? a.untitled).replace(/\.[^.]*$/, "")}.${a.native}`;
+    const picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...a.writes] }] });
+    if ("cancelled" in picked) return;
+    const g: FileGrant | undefined = picked.grants[0];
+    if (g === undefined) return;
+    const f = saveAsFormat(a, g.name);
+    if ("refused" in f) return this.#update({ note: { text: f.refused, error: true } });
+    try {
+      this.#update({ busy: "Saving…" });
+      const r = await this.#o.editor.copy(f.format, g.name);
+      if (!looksLike(f.format, r.bytes)) throw new Error(`the editor's file isn't a .${f.format} file, so nothing was written`);
+      const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
+      await this.#write(target, r.bytes);
+      this.#o.editor.saved(g.name);
+      this.#update({ target, name: g.name, note: { text: `Saved as ${g.name}.` } });
+    } catch (e) {
+      this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
+    } finally {
+      this.#update({ busy: undefined });
+    }
+  }
+
+  /** The file the editor handed over (an export, its own Save As), kept where the person picks: never the open file. */
+  async saveHeld(): Promise<void> {
+    const held = this.view.held;
+    const files = this.#o.api.files;
+    if (held === undefined) return;
+    if (files?.pickSave === undefined) return this.#update({ note: { text: "Save as… isn't available here.", error: true } });
+    const ext = extOf(held.name);
+    const picked = await files.pickSave({ suggestedName: held.name, ...(ext !== "" ? { filters: [{ name: ext.toUpperCase(), extensions: [ext] }] } : {}) });
+    if ("cancelled" in picked) return;
+    const g = picked.grants[0];
+    if (g === undefined) return;
+    try {
+      await this.#write({ kind: "grant", token: g.token, name: g.name, writable: true }, held.bytes);
+      this.#update({ held: undefined, note: { text: `Saved ${g.name}.` } });
+    } catch (e) {
+      this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
+    }
+  }
+
+  dismissHeld(): void {
+    this.#update({ held: undefined, note: undefined });
+  }
+
+  dispose(): void {
+    this.#disposed = true;
+    for (const u of this.#undo.splice(0)) u();
+    void this.#channel?.close("the panel closed").catch(() => undefined);
+    this.#channel = undefined;
+  }
+}

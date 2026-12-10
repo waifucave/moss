@@ -1,0 +1,136 @@
+// The three editors the Office panels run, one per panel: Documents (WordCraft), Sheets (GridCraft), Slides (DeckCraft),
+// each an unmodified web build from its GitHub release (the manifest's `downloads`, fetched by the engine on the person's
+// press). What each one's files are called inside its download, the canvas id and global its page host mode looks up,
+// and which formats it opens and writes.
+
+export type AppId = "wordcraft" | "gridcraft" | "deckcraft";
+export type PanelKey = "documents" | "sheets" | "slides";
+
+export interface OfficeApp {
+  /** The editor's own id: its download's name, its canvas id's prefix, its global and its event names' prefix. */
+  id: AppId;
+  /** The panel's key in the manifest (`panel` entry) and what `shell.openPanel` takes. */
+  panel: PanelKey;
+  /** The panel's title. */
+  title: string;
+  /** The editor, by name, for the credit line only (never in a title or a name). */
+  editor: string;
+  /** What it is, in a few words. */
+  kind: string;
+  /** Where it comes from, as the person reads it. */
+  source: string;
+  version: string;
+  /** The download's size in bytes (the manifest's `size`). */
+  size: number;
+  glue: string;
+  wasm: string;
+  /** The format it writes a document in, and the ones it writes besides (Save keeps one of these). */
+  native: string;
+  writes: readonly string[];
+  /** Formats it opens but never writes back: Save goes to Save as…, in `native`. */
+  importOnly: readonly string[];
+  /** Formats it exports as copies only: never the open file's target. */
+  exports: readonly string[];
+  /** The formats a copy can be made in at a path of its own (a bot's OfficeSave with a path): `file.saveBytes` for
+   *  GridCraft and DeckCraft, `file.saveAs` with `copy` for WordCraft. */
+  copies: readonly string[];
+  /** The media types the Files panel's preview sends here. */
+  mediaTypes: readonly string[];
+  /** A name for a new document. */
+  untitled: string;
+}
+
+export const MEDIA = {
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  odt: "application/vnd.oasis.opendocument.text",
+  ods: "application/vnd.oasis.opendocument.spreadsheet",
+  doc: "application/msword",
+  xls: "application/vnd.ms-excel",
+  ppt: "application/vnd.ms-powerpoint",
+} as const;
+
+export const APPS: readonly OfficeApp[] = [
+  {
+    id: "wordcraft", panel: "documents", title: "Documents", editor: "WordCraft", kind: "a word processor",
+    source: "github.com/storytold/wordcraft", version: "0.21.0", size: 44087302,
+    glue: "wordcraft-web-b872e7deba1bf0a8.js", wasm: "wordcraft-web-b872e7deba1bf0a8_bg.wasm",
+    native: "docx", writes: ["docx", "odt"], importOnly: ["doc"], exports: ["pdf", "png", "md", "txt", "html", "rtf"],
+    copies: ["docx", "odt", "rtf", "html", "md", "txt", "pdf"],
+    mediaTypes: [MEDIA.docx, MEDIA.doc, MEDIA.odt], untitled: "Document",
+  },
+  {
+    id: "gridcraft", panel: "sheets", title: "Sheets", editor: "GridCraft", kind: "a spreadsheet editor",
+    source: "github.com/storytold/gridcraft", version: "0.20.0", size: 14452431,
+    glue: "gridcraft-web-1e8d4f6cb124dea7.js", wasm: "gridcraft-web-1e8d4f6cb124dea7_bg.wasm",
+    native: "xlsx", writes: ["xlsx"], importOnly: ["xls", "ods", "xlsb", "csv", "tsv"], exports: ["pdf", "csv", "tsv", "html", "json"],
+    copies: ["xlsx", "csv", "tsv", "json", "html"],
+    mediaTypes: [MEDIA.xlsx, MEDIA.xls, MEDIA.ods], untitled: "Workbook",
+  },
+  {
+    id: "deckcraft", panel: "slides", title: "Slides", editor: "DeckCraft", kind: "a presentation editor",
+    source: "github.com/storytold/deckcraft", version: "0.20.0", size: 14201850,
+    glue: "deckcraft-web-27935687ad1ad1bb.js", wasm: "deckcraft-web-27935687ad1ad1bb_bg.wasm",
+    native: "pptx", writes: ["pptx"], importOnly: ["ppt", "pot", "pps"], exports: ["pdf", "png", "jpg", "gif", "deckcraft"],
+    copies: ["pptx"],
+    mediaTypes: [MEDIA.pptx, MEDIA.ppt], untitled: "Presentation",
+  },
+];
+
+export function appById(id: string): OfficeApp | undefined {
+  return APPS.find((a) => a.id === id);
+}
+
+/** The editor a bot names: its id, its panel's key or title (any case). */
+export function appNamed(name: string): OfficeApp | undefined {
+  const n = name.trim().toLowerCase();
+  return APPS.find((a) => a.id === n || a.panel === n || a.title.toLowerCase() === n || a.editor.toLowerCase() === n);
+}
+
+/** A file name's extension, lower case, without the dot ("" when none). */
+export function extOf(name: string): string {
+  const base = name.slice(name.lastIndexOf("/") + 1);
+  const dot = base.lastIndexOf(".");
+  return dot <= 0 ? "" : base.slice(dot + 1).toLowerCase();
+}
+
+/** The last part of a path or tree path. */
+export function baseName(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1);
+}
+
+/** A name with its extension changed (or added). */
+export function withExt(name: string, ext: string): string {
+  const base = baseName(name);
+  const dot = base.lastIndexOf(".");
+  return `${dot <= 0 ? base : base.slice(0, dot)}.${ext}`;
+}
+
+/** The editor that opens a file, by its name's extension. */
+export function appForFile(name: string): OfficeApp | undefined {
+  const ext = extOf(name);
+  return APPS.find((a) => a.writes.includes(ext) || a.importOnly.includes(ext));
+}
+
+/** The editor the Files panel's preview sends a media type to. */
+export function appForMediaType(mediaType: string): OfficeApp | undefined {
+  return APPS.find((a) => a.mediaTypes.includes(mediaType));
+}
+
+/** "about 14 MB" */
+export function aboutSize(bytes: number): string {
+  return `about ${Math.round(bytes / 1_000_000)} MB`;
+}
+
+/** The credit line under the panel's first card. */
+export function creditOf(app: OfficeApp): string {
+  return `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
+}
+
+/** The most a host-side write carries: a file's bytes cross the host link as base64 in one line. */
+export const WRITE_MAX = 16 * 1024 * 1024 - 64 * 1024;
+/** The most a document the plugin opens may be (the editors refuse past 512 MiB). */
+export const OPEN_MAX = 256 * 1024 * 1024;
+/** One piece of a host read. */
+export const READ_PIECE = 1024 * 1024;

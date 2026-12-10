@@ -1,0 +1,141 @@
+{
+  "manifest": 1,
+  "id": "office",
+  "name": "Office",
+  "description": "Documents, Sheets and Slides panels beside a session: a word processor, a spreadsheet editor and a presentation editor for .docx, .xlsx and .pptx files. Each editor is open source, downloaded unmodified from its GitHub release when you first ask for it. Files open from the Files panel or with Open…, and save back through MOSS; bots read and edit the open document with its tools.",
+  "version": "1.0.0",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "client": {
+    "entry": "client/index.tsx",
+    "css": [
+      "client/styles.css"
+    ]
+  },
+  "capabilities": [
+    "files",
+    "shell.control"
+  ],
+  "downloads": {
+    "wordcraft": {
+      "url": "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-web-0.21.0.zip",
+      "sha256": "56bb1f196094694004d5439115df44375d40f852d810f1506e2b443fa4451b3f",
+      "size": 44087302,
+      "unpack": "zip",
+      "root": "wordcraft-web-0.21.0",
+      "title": "WordCraft 0.21.0 (word processor)"
+    },
+    "gridcraft": {
+      "url": "https://github.com/storytold/gridcraft/releases/download/v0.20.0/gridcraft-web-0.20.0.zip",
+      "sha256": "0ae1cc078775c692fcdb1f034367024d56f41cd143d9e47086f1b63796f07e4e",
+      "size": 14452431,
+      "unpack": "zip",
+      "root": "gridcraft-web-0.20.0",
+      "title": "GridCraft 0.20.0 (spreadsheet editor)"
+    },
+    "deckcraft": {
+      "url": "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-web-0.20.0.zip",
+      "sha256": "43df09982a8472b7abf3519b9018c049f3b5024e77f7983ed7fd9644860e0551",
+      "size": 14201850,
+      "unpack": "zip",
+      "root": "deckcraft-web-0.20.0",
+      "title": "DeckCraft 0.20.0 (presentation editor)"
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "office": {
+        "type": "host",
+        "tools": {
+          "*": "preload"
+        },
+        "instructions": "host/instructions.md",
+        "readOnly": [
+          "OfficeStatus",
+          "OfficeCommands",
+          "OfficeInspect",
+          "OfficeScreenshot"
+        ]
+      }
+    },
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "documents",
+        "key": "documents",
+        "title": "Documents",
+        "icon": "assets/documents.svg",
+        "component": "DocumentsPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "sheets",
+        "key": "sheets",
+        "title": "Sheets",
+        "icon": "assets/sheets.svg",
+        "component": "SheetsPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "slides",
+        "key": "slides",
+        "title": "Slides",
+        "icon": "assets/slides.svg",
+        "component": "SlidesPanel"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-docx",
+        "key": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-doc",
+        "key": "application/msword",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-odt",
+        "key": "application/vnd.oasis.opendocument.text",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-xlsx",
+        "key": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-xls",
+        "key": "application/vnd.ms-excel",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-ods",
+        "key": "application/vnd.oasis.opendocument.spreadsheet",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-pptx",
+        "key": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "component": "OfficePreview"
+      },
+      {
+        "spot": "file.preview",
+        "id": "preview-ppt",
+        "key": "application/vnd.ms-powerpoint",
+        "component": "OfficePreview"
+      }
+    ]
+  }
+}
