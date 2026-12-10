@@ -7,6 +7,7 @@ import type { SceneDoc } from "../shared/doc";
 import { SceneGraph } from "./graph";
 import { scopeOf } from "./ScenePanel";
 import { loadModel } from "./model-load";
+import { pointsReader } from "./reader";
 import { S } from "./strings";
 import { SceneView, webglAvailable } from "./view";
 
@@ -31,10 +32,11 @@ export function ModelPreview({ props }: { props: ModelPreviewProps }) {
 
   useEffect(() => {
     setState("loading");
+    const reader = pointsReader(api.points as never);
     let view: SceneView | undefined;
     let fitted = false;
     const graph = new SceneGraph({
-      loadModel: (p) => loadModel(api.files as never, p),
+      loadModel: (p) => loadModel(reader, p),
       modelLoaded: (_p, source, error) => {
         if (error !== undefined || source === undefined) {
           setState("failed");

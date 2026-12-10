@@ -14,10 +14,10 @@ const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
 const vrm = JSON.parse(readFileSync(join(root, "../vrm/package.json"), "utf8"));
 
 describe("moss.json", () => {
-  test("a child of `moss` with no findings from the core's validator", () => {
-    const report = validateManifest(readFileSync(join(root, "moss.json"), "utf8"), { folderName: basename(root), parent: { id: "moss", namespace: "moss" }, bundled: true, file: "moss.json" });
+  test("a top-level plugin with no findings from the core's validator", () => {
+    const report = validateManifest(readFileSync(join(root, "moss.json"), "utf8"), { folderName: basename(root), bundled: true, file: "moss.json" });
     expect(report.issues.map((i) => `${i.severity} ${i.code} ${i.path}: ${i.message}`)).toEqual([]);
-    expect(manifest.id).toBeUndefined();
+    expect(manifest.id).toBe("scene");
     expect(manifest.name).toBe("3D");
     expect(pkg.name).toBe("@waifucave/moss-plugin-scene");
   });
@@ -31,7 +31,10 @@ describe("moss.json", () => {
     expect(existsSync(join(root, manifest.host.entry))).toBe(true);
     expect(existsSync(join(root, manifest.contributes.mcpServers.scene.instructions))).toBe(true);
     expect(manifest.contributes.mcpServers.scene).toMatchObject({ type: "host", tools: { "*": "on-demand" } });
-    expect(manifest.capabilities).toContain("files");
+    // No file access here: opening and saving model files is the 3D files plugin's, reached through points.
+    expect(manifest.capabilities).toEqual(["shell.control"]);
+    expect(Object.keys(manifest.contributes)).toContain("scene-files.scenes");
+    expect(Object.keys(manifest.host.declares)).toEqual(["scene.models"]);
   });
 
   test("three and three-vrm are at the vrm plugin's pins, and nothing else third-party but react and zod", () => {

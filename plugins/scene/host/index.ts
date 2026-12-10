@@ -11,12 +11,18 @@
 //   ui.exportData                    a piece of a big file for an export (uploads.ts)
 //   ui.modelInfo                     what the panel found in a model file it loaded
 //   ask                              one request to the open panels and the first answer (a seam the tests use)
+//   exportScene, addModel            the handlers of this plugin's entry in the 3D files plugin's point `scene-files.scenes`: the
+//                                    scene as file bytes (a stream), and a model node added for a bot's `scene_add_model`
+//
+// This half holds no file capability: the files plugin reads and writes the files, and reaches this half only through
+// those handlers (its point's declarer calls them) and, the other way, through the point `scene.models` this plugin declares.
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import type { ApplyArgs, ApplyResult, ExportDone, GetArgs, GetResult, Scope } from "../shared/contract";
+import { MODEL_FORMATS, modelFormatOf } from "../shared/formats";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { askFirst } from "./requests";
 import { Scenes } from "./scenes";
-import { runSceneTool, SCENE_TOOLS, type ToolDeps } from "./tools";
+import { nodeLine, runSceneTool, SCENE_TOOLS, type ToolDeps } from "./tools";
 import type { UploadAnswer } from "./uploads";
 import type { SceneApi, SnapshotPiece, ToolCaller } from "./types";
 
@@ -66,18 +72,7 @@ function depsFor(a: HostPluginApi, s: Scenes): ToolDeps {
     read: (scope) => s.read(scope),
     apply: (scope, op) => s.apply(scope, op),
     modelInfo: (scope, path) => s.modelInfo(scope, path),
-    stat: async (path) => {
-      const files = "files" in a ? (a as unknown as { files?: { stat(p: string): Promise<{ type: string } | null> } }).files : undefined;
-      if (files === undefined) throw new Error("this plugin has no file access here");
-      return files.stat(path);
-    },
     snapshot: (scope, o) => s.snapshot(scope, o),
-    // The file is written by this call, as the call's caller (the api handed with the transport carries the tool call).
-    export: (scope, format, path) => s.export(scope, format, path, undefined, { write: async (p, data) => {
-      const files = "files" in a ? (a as unknown as { files?: { write(p: string, d: Uint8Array): Promise<void> } }).files : undefined;
-      if (files === undefined) throw new Error("this plugin has no file access here");
-      await files.write(p, data);
-    } }),
   };
 }
 
@@ -109,3 +104,36 @@ export const ui = {
   exportData: async (args: unknown): Promise<UploadAnswer> => running().exportData(args),
   modelInfo: (args: unknown): void => void scenes?.noteModel(args),
 };
+
+const NO_PANEL_EXPORT = "Open the 3D panel to let me export: nothing answered, so no file was written. (Open it from the panel buttons beside this session, then ask again.)";
+const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
+const FORMAT_RE = /^[a-z0-9]{2,5}$/;
+
+/** `scene-files.scenes`' `exportScene`: the scene as the open panel holds it, as the bytes of a file of `format`. The panel
+ *  sends it in pieces and they are held here; the caller (the files plugin) writes them where its own caller may. */
+export async function exportScene(args: unknown): Promise<Uint8Array> {
+  const a = (args ?? {}) as { format?: unknown };
+  const scope = scopeOf(args);
+  if (typeof a.format !== "string" || !FORMAT_RE.test(a.format)) throw new Error("name a format, like glb");
+  let held: Uint8Array | undefined;
+  const r = await running().export(scope, a.format, `scene.${a.format}`, undefined, { write: async (_path, data) => { held = data; } });
+  if (r === undefined) throw new Error(NO_PANEL_EXPORT);
+  if (!r.ok) throw new Error(`The panel couldn't write it: ${r.error}.`);
+  if (held === undefined) throw new Error("the panel sent no file");
+  return held;
+}
+
+/** `scene-files.scenes`' `addModel`: puts a model file's node into a scope's scene (the files plugin has checked the file is
+ *  there). The operation is validated as the panel's own are (shared/ops.ts). */
+export async function addModel(args: unknown): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
+  const a = (args ?? {}) as Record<string, unknown>;
+  const scope = scopeOf(args);
+  const { path, node, scope: _scope, ...rest } = a;
+  if (typeof path !== "string" || path === "") return { ok: false, error: "A model needs a path: the model file's path in the file tree." };
+  const f = modelFormatOf(path);
+  if (f === undefined) return { ok: false, error: `${JSON.stringify(path.slice(0, 120))} isn't a model file the 3D panel knows: it takes ${MODEL_FORMATS.map((x) => x.ext).join(", ")}.` };
+  const r = await running().apply(scope, { op: "add", ...rest, kind: { type: "model", path, ...(typeof node === "string" ? { node } : {}) } });
+  if (!r.ok) return { ok: false, error: r.error };
+  const added = r.doc.nodes.find((x) => x.id === r.id);
+  return { ok: true, text: `Added ${added === undefined ? "the model" : nodeLine(added)}${r.note === undefined ? "" : ` (${r.note})`}. The scene has ${plural(r.doc.nodes.length, "node")} (rev ${r.doc.rev}).` };
+}

@@ -13,11 +13,6 @@ export const S = {
   addPlaceholder: "Add…",
   shapes: { box: "Box", sphere: "Sphere", cylinder: "Cylinder", cone: "Cone", torus: "Torus", plane: "Plane", capsule: "Capsule" } satisfies Record<Shape, string>,
   group: "Group",
-  open: "Open model…",
-  openFilter: "3D models",
-  saveAs: "Save as",
-  savePlaceholder: "Save as…",
-  saved: (name: string) => `Saved ${name}.`,
   saveFailed: "Couldn't save the file.",
   tooBig: (mb: number) => `The file would be ${mb} MB, more than the ${256} MB the panel writes.`,
   fit: "Fit to view",
@@ -49,5 +44,6 @@ export const S = {
   addedTo3d: "Added to the 3D scene.",
   previewFailed: "Couldn't show this model.",
   refused: (why: string) => why,
+  noFilesPlugin: "Opening files needs the 3D files plugin, which isn't running.",
   callFailed: "The 3D plugin didn't answer.",
 };

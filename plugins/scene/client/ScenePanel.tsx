@@ -2,17 +2,18 @@
 // (shared/doc.ts); the panel asks it for the document, sends every change as an operation (shared/ops.ts) and draws what
 // comes back, so the person's edits and the bot's land the same way. The picture is three.js in a canvas (view.ts);
 // the list and the fields beside it work without it, so a machine with no GPU can still edit the scene.
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import type { FileGrant } from "@waifucave/moss-plugin-sdk";
+import { Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   EVENT_CHANGED, EVENT_EXPORT, EVENT_SNAPSHOT, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type ModelInfo, type Scope, type SnapshotRequest,
 } from "../shared/contract";
+import { TOOLBAR_SPOT, type OpenedMessage } from "../shared/points";
 import { SHAPES, emptyDoc, type SceneDoc, type Shape } from "../shared/doc";
 import { MODEL_FORMATS, modelFormatOf } from "../shared/formats";
 import type { Op } from "../shared/ops";
 import { chunkBytes, sendPaced } from "./chunks";
 import { EXPORT_FORMATS, exportObject } from "./export";
+import { pointsReader } from "./reader";
 import { Properties } from "./Properties";
 import { SceneGraph, transformOf } from "./graph";
 import { describeModel } from "./model-info";
@@ -78,9 +79,9 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
 
   // ---- the graph and the view ---------------------------------------------------------------------------------
   useEffect(() => {
-    const files = api.files;
+    const reader = pointsReader(api.points as never);
     const graph = new SceneGraph({
-      loadModel: (path) => loadModel(files as never, path),
+      loadModel: (path) => loadModel(reader, path),
       modelLoaded: (path, source, error) => {
         const info: ModelInfo = { scope, path, ...(source !== undefined ? describeModel(source) : { nodeNames: [], boneNames: [], triangles: 0 }), ...(error !== undefined ? { error } : {}) };
         void api.host.call("modelInfo", info).catch(() => {});
@@ -181,10 +182,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   }
 
   const writer = useMemo<WriteDeps>(() => ({
-    write: async (path, data) => {
-      if (api.files === undefined) throw new Error(S.saveFailed);
-      await api.files.write(path, data);
-    },
+    // A scene is only ever written by the host half (an export request's `viaHost`): this plugin holds no file access.
+    write: async () => { throw new Error(S.saveFailed); },
     exportData: (chunk: ExportChunk) => call<ExportData>("exportData", chunk),
   }), [api, call]);
 
@@ -202,9 +201,9 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   }
 
   // ---- what the person does -----------------------------------------------------------------------------------
-  const addGrants = useCallback(async (grants: readonly FileGrant[]) => {
+  const addGrants = useCallback(async (grants: readonly { token: string; name: string }[]) => {
     for (const g of grants) {
-      if (g.kind !== "file" || modelFormatOf(g.name) === undefined) {
+      if (modelFormatOf(g.name) === undefined) {
         setMessage(S.notAModel(g.name));
         continue;
       }
@@ -213,36 +212,16 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
     }
   }, []);
 
+  // What the person opened or dropped in the files plugin's buttons (the toolbar spot): its message names the models.
   useEffect(() => {
-    const off = api.files?.onDrop?.((grants, refused) => {
-      if (refused !== undefined && refused !== "") setMessage(refused);
-      void addGrants(grants);
+    const off = api.points?.onMessage?.(TOOLBAR_SPOT, (m) => {
+      const v = m.value as Partial<OpenedMessage> | null;
+      if (v === null || typeof v !== "object" || v.scope === undefined || !sameScope(v.scope, scope)) return;
+      if (typeof v.refused === "string" && v.refused !== "") setMessage(v.refused);
+      if (Array.isArray(v.models)) void addGrants(v.models.filter((x) => typeof x?.token === "string" && typeof x?.name === "string"));
     });
     return () => off?.();
-  }, [api, addGrants]);
-
-  async function openModel(): Promise<void> {
-    const pick = api.files?.pickOpen;
-    if (pick === undefined) return;
-    const r = await pick({ filters: [{ name: S.openFilter, extensions: MODEL_FORMATS.map((f) => f.ext) }] });
-    if ("grants" in r) await addGrants(r.grants);
-  }
-
-  async function saveAs(ext: string): Promise<void> {
-    const files = api.files;
-    const graph = graphRef.current;
-    if (files?.pickSave === undefined || graph === undefined) return;
-    const r = await files.pickSave({ suggestedName: `scene.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
-    if (!("grants" in r) || r.grants[0] === undefined) return;
-    const grant = r.grants[0];
-    try {
-      const bytes = await exportObject(graph.root, ext);
-      const out = await writeOut(writer, `save-${Date.now().toString(36)}`, grant.token, bytes);
-      setMessage(out.ok ? S.saved(grant.name) : out.error);
-    } catch (e) {
-      setMessage(e instanceof Error && e.message !== "" ? e.message : S.saveFailed);
-    }
-  }
+  }, [api, addGrants, scope]);
 
   const node = doc.nodes.find((n) => n.id === selected);
   return (
@@ -257,15 +236,11 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
           {SHAPES.map((s) => <option key={s} value={s}>{S.shapes[s]}</option>)}
           <option value="group">{S.group}</option>
         </select>
-        <button type="button" onClick={() => void openModel()}>{S.open}</button>
         <span role="group" aria-label="Handles" className="moss-scene__modes">
           {MODES.map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{S.modes[m]}</button>)}
         </span>
         <button type="button" onClick={() => viewRef.current?.fit(selected === null ? undefined : graphRef.current?.objectOf(selected))}>{S.fit}</button>
-        <select aria-label={S.saveAs} value="" onChange={(e) => { const v = e.target.value; if (v !== "") void saveAs(v); }}>
-          <option value="">{S.savePlaceholder}</option>
-          {EXPORT_FORMATS.map((f) => <option key={f.ext} value={f.ext}>{f.ext.toUpperCase()}</option>)}
-        </select>
+        <Spot name={TOOLBAR_SPOT} props={{ scope, formats: MODEL_FORMATS.map((f) => f.ext), exports: EXPORT_FORMATS.map((f) => f.ext) }} />
       </div>
       {message !== null ? <p className="moss-scene__note" role="status">{message}</p> : null}
       <div className="moss-scene__view" ref={boxRef}>

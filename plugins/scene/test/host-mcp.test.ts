@@ -36,7 +36,7 @@ describe("the server", () => {
     const s = await up();
     expect((await s.rpc("initialize", { protocolVersion: "2025-06-18" })).result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "scene" } });
     expect((await s.rpc("ping")).result).toEqual({});
-    expect((await s.rpc("tools/list")).result.tools).toHaveLength(11);
+    expect((await s.rpc("tools/list")).result.tools).toHaveLength(10);
     expect((await s.rpc("tools/call", { name: "nope" })).error.code).toBe(-32602);
     expect((await s.rpc("nope")).error.code).toBe(-32601);
   });
@@ -78,46 +78,49 @@ describe("the server", () => {
     expect([...s.store.keys()]).toEqual([]);
   });
 
-  test("look and export go to the open panel through the ui table, and no panel is the sentence", async () => {
+  test("look goes to the open panel through the ui table", async () => {
     const s = await up();
-    const answering = (event: string, reply: (id: string) => void) => {
-      const orig = s.api.ui.send;
-      s.api.ui.send = (e: string, d?: unknown) => { orig(e, d); if (e === event) setTimeout(() => reply((d as { id: string }).id), 0); };
-    };
-    answering("scene-snapshot", (id) => { host.ui.snapshotDone({ id, seq: 0, last: false, png: "iVBORw0K" }); host.ui.snapshotDone({ id, seq: 1, last: true, png: "GgoAAAAA" }); });
+    const orig = s.api.ui.send;
+    s.api.ui.send = (e: string, d?: unknown) => { orig(e, d); if (e === "scene-snapshot") setTimeout(() => { const id = (d as { id: string }).id; host.ui.snapshotDone({ id, seq: 0, last: false, png: "iVBORw0K" }); host.ui.snapshotDone({ id, seq: 1, last: true, png: "GgoAAAAA" }); }, 0); };
     const look = await s.call("scene_look", { width: 64, height: 64 });
     expect(look.error).toBe(false);
     expect(look.content[1]).toMatchObject({ type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAAA" });
-    answering("scene-export", (id) => void host.ui.exportData({ id, path: "home/Mac/o.glb", seq: 0, last: true, data: Buffer.from("glb-7!!").toString("base64") }).then(() => host.ui.exportDone({ id, ok: true, bytes: 7 })));
-    expect((await s.call("scene_export", { path: "home/Mac/o.glb" })).text).toContain("Wrote the scene to home/Mac/o.glb as glb (7 bytes)");
   });
 
   test("a model the panel reports through the ui table shows in the read", async () => {
-    const s = await up({ caller: { sessionId: "s1", sessionKind: "coding" }, files: { "home/Mac/m.glb": "file" } });
-    expect((await s.call("scene_add", { kind: "model", path: "home/Mac/m.glb" })).error).toBe(false);
+    const s = await up({ caller: { sessionId: "s1", sessionKind: "coding" } });
+    expect(await host.addModel({ scope: { session: "s1" }, path: "home/Mac/m.glb" })).toMatchObject({ ok: true });
     host.ui.modelInfo({ scope: { session: "s1" }, path: "home/Mac/m.glb", bounds: { min: [0, 0, 0], max: [1, 1, 1] }, nodeNames: ["Root"], boneNames: ["hips"], triangles: 12 });
     expect((await s.call("scene_read")).text).toContain("nodes: Root; bones: hips");
   });
+});
 
-  test("a bot's export is written by the tool call's own api, not the plugin's start api", async () => {
-    const start = fakeApi({ caller: { sessionId: "s1", sessionKind: "bot", bot: "bots/mia" } });
-    const tool = fakeApi({ caller: { sessionId: "s1", sessionKind: "bot", bot: "bots/mia" } });
-    await host.start(start.api as never);
-    const tr = transport();
-    await host.mcp.scene(tr.t, tool.api as never);
-    const orig = start.api.ui.send;
-    start.api.ui.send = (e: string, d?: unknown) => {
+describe("the handlers the files plugin calls", () => {
+  test("addModel puts a model node in the named scene, with the optional fields; a path that isn't a model, or a bad field, is refused", async () => {
+    const f = fakeApi();
+    await host.start(f.api as never);
+    const r = await host.addModel({ scope: { bot: "bots/mia" }, path: "home/Mac/chair.glb", name: "Chair", position: [1, 0, 0], node: "Seat" });
+    expect(r).toMatchObject({ ok: true, text: expect.stringContaining('"Chair" model "home/Mac/chair.glb" node "Seat"') });
+    expect((await host.ui.get({ bot: "bots/mia" })).doc.nodes).toHaveLength(1);
+    expect(await host.addModel({ scope: { bot: "bots/mia" }, path: "home/Mac/notes.txt" })).toMatchObject({ ok: false, error: expect.stringMatching(/takes glb, gltf, vrm/) });
+    expect(await host.addModel({ scope: { bot: "bots/mia" }, path: "a.glb", position: [1] })).toMatchObject({ ok: false });
+    await expect(host.addModel({ path: "a.glb" })).rejects.toThrow(/session or a bot/);
+  });
+
+  test("exportScene answers with the bytes the open panel sent, for the scene it names", async () => {
+    const f = fakeApi();
+    await host.start(f.api as never);
+    await expect(host.exportScene({ scope: { session: "s1" }, format: "../x" })).rejects.toThrow(/name a format/);
+    const orig = f.api.ui.send;
+    f.api.ui.send = (e: string, d?: unknown) => {
       orig(e, d);
       if (e !== "scene-export") return;
       const id = (d as { id: string }).id;
       setTimeout(async () => {
-        await host.ui.exportData({ id, path: "home/Mac/o.glb", seq: 0, last: true, data: Buffer.from("glb!").toString("base64") });
+        await host.ui.exportData({ id, path: "scene.glb", seq: 0, last: true, data: Buffer.from("glb!").toString("base64") });
         host.ui.exportDone({ id, ok: true, bytes: 4 });
       }, 0);
     };
-    const r = await tr.call("scene_export", { path: "home/Mac/o.glb" });
-    expect(r.text).toContain("Wrote the scene to home/Mac/o.glb as glb (4 bytes)");
-    expect(tool.written).toEqual([{ path: "home/Mac/o.glb", text: "glb!" }]);
-    expect(start.written).toEqual([]);
+    expect(Buffer.from(await host.exportScene({ scope: { session: "s1" }, format: "glb" })).toString()).toBe("glb!");
   });
 });

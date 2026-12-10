@@ -2,7 +2,7 @@
   "manifest": 1,
   "id": "scene",
   "name": "3D",
-  "description": "A 3D view beside your sessions: put shapes and 3D model files in a scene, move them, colour them and look around, and let your bot do the same. Also shows a preview of 3D model files in Files.",
+  "description": "A 3D view beside your sessions: put shapes in a scene, move them, colour them and look around, and let your bot do the same. Opening and saving 3D model files is the 3D files plugin's.",
   "engines": {
     "moss": "^1.0.0"
   },
@@ -14,10 +14,27 @@
   },
   "host": {
     "entry": "host/index.ts",
-    "runtime": "bun"
+    "runtime": "bun",
+    "declares": {
+      "scene.models": {
+        "shape": "list",
+        "fields": {
+          "type": "object",
+          "required": ["id", "read"],
+          "properties": {
+            "id": { "type": "string" },
+            "read": { "type": "string", "format": "handler" }
+          }
+        },
+        "title": "3D model files",
+        "doc": "Where the 3D panel and the model preview read model files from. `read` answers `{ path, offset?, length? }` with that part of the file's bytes as a stream (a path in the file tree, or a `grant:` token the entry's own plugin holds). The 3D plugin itself holds no file access.",
+        "fills": {
+          "ok": "the 3D panel asks it for the bytes of every model file the person or a bot puts in a scene, and shows what it reads"
+        }
+      }
+    }
   },
   "capabilities": [
-    "files",
     "shell.control"
   ],
   "contributes": {
@@ -33,6 +50,24 @@
             "coding",
             "bot"
           ]
+        },
+        "declares": {
+          "scene.toolbar": {
+            "shape": "list",
+            "props": {
+              "type": "object",
+              "properties": {
+                "scope": { "type": "object" },
+                "formats": { "type": "array" },
+                "exports": { "type": "array" }
+              }
+            },
+            "title": "3D panel buttons",
+            "doc": "Buttons in the 3D panel's bar. Props: `scope` (`{ session }` or `{ bot }`), `formats` (the model file extensions the panel loads) and `exports` (those it writes). A filler tells the panel what the person opened by a point message on this point: `{ scope, models: [{ token, name }], refused? }`, each token a path the panel reads through `scene.models`.",
+            "fills": {
+              "ok": "it draws buttons in the 3D panel's bar, is told which scene is open, and can add model files to it"
+            }
+          }
         }
       },
       {
@@ -42,6 +77,13 @@
         "component": "ModelPreview"
       }
     ],
+    "scene-files.scenes": [
+      {
+        "id": "scene",
+        "exportScene": "exportScene",
+        "addModel": "addModel"
+      }
+    ],
     "mcpServers": {
       "scene": {
         "type": "host",
@@ -49,8 +91,16 @@
           "*": "on-demand"
         },
         "instructions": "host/instructions.md",
-        "readOnly": [
+        "contained": [
           "scene_read",
+          "scene_add",
+          "scene_transform",
+          "scene_rename",
+          "scene_reparent",
+          "scene_set_visible",
+          "scene_set_material",
+          "scene_remove",
+          "scene_clear",
           "scene_look"
         ]
       }

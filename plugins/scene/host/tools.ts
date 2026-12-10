@@ -2,16 +2,13 @@
 // uses (shared/ops.ts: one tool, one `applyOp`), looks at it through the open panel's view and exports it. Every refusal is
 // a sentence that says what to change. `ToolDeps` is what the tools need of the host half; a test hands fakes.
 import { z } from "zod";
-import { MAX_NAME, MAX_PATH, MaterialSchema, SHAPES, SHAPE_PARAMS, type SceneDoc, type SceneNode } from "../shared/doc";
-import { MODEL_FORMATS, modelFormatOf } from "../shared/formats";
+import { MAX_NAME, MaterialSchema, SHAPES, SHAPE_PARAMS, type SceneDoc, type SceneNode } from "../shared/doc";
 import type { ApplyResult, Scope } from "../shared/contract";
 import type { ToolDef, ToolResult } from "./mcp";
 import type { ModelInfo } from "./types";
-import type { ExportResult } from "./scenes";
 import type { Picture } from "./requests";
 
 export const NO_PANEL_LOOK = "Open the 3D panel to let me look: nothing answered, so I couldn't draw the scene. (Open it from the panel buttons beside this session, then ask again.)";
-export const NO_PANEL_EXPORT = "Open the 3D panel to let me export: nothing answered, so no file was written. (Open it from the panel buttons beside this session, then ask again.)";
 /** The most base64 text of a picture handed to the model: a tool result is held to 1 MiB of JSON by the core, and a picture past it would be dropped. */
 export const IMAGE_MAX_CHARS = 900_000;
 export const LOOK_DEFAULT = { width: 768, height: 512 } as const;
@@ -24,10 +21,7 @@ export interface ToolDeps {
   read(scope: Scope): Promise<SceneDoc>;
   apply(scope: Scope, op: unknown): Promise<ApplyResult>;
   modelInfo(scope: Scope, path: string): ModelInfo | undefined;
-  /** A file's kind (`file`, `dir`…) or null when there is none; throws when the path can't be reached. */
-  stat(path: string): Promise<{ type: string } | null>;
   snapshot(scope: Scope, o: { width: number; height: number; focus?: string }): Promise<Picture | undefined>;
-  export(scope: Scope, format: string, path: string): Promise<ExportResult>;
 }
 
 // ---- the tool list ---------------------------------------------------------------------------------------------
@@ -44,13 +38,11 @@ const nullable = (type: string, description: string, extra: Record<string, unkno
 
 export const SCENE_TOOLS: readonly ToolDef[] = [
   tool("scene_read", "Read the 3D scene", "Read the scene as a tree: each node's id, name, kind, transform and material, and for each model file what the panel found in it (size, parts, bones) once the panel has loaded it. Read it first, and again after the person may have edited it.", {}, [], true),
-  tool("scene_add", "Add to the 3D scene", `Add a shape (${SHAPE_HELP}), an empty group, or a 3D model file (a path in the file tree, e.g. home/<Computer>/models/chair.glb) to the scene. ${UNITS} Parts of a model are loaded by the panel; use scene_read to see their names.`, {
-    kind: { type: "string", enum: [...SHAPES, "group", "model"], description: "A shape, \"group\" or \"model\"." },
+  tool("scene_add", "Add to the 3D scene", `Add a shape (${SHAPE_HELP}), or an empty group to the scene (a 3D model file goes in with scene_add_model, from the 3D files plugin). ${UNITS} Use scene_read to see what is there.`, {
+    kind: { type: "string", enum: [...SHAPES, "group"], description: "A shape or \"group\"." },
     name: { type: "string", minLength: 1, maxLength: MAX_NAME, description: "A name for it (defaults to its shape or file name)." },
     parent: nullable("string", "A node (id or name) to put it under; omit for the top level."),
     params: { type: "object", additionalProperties: { type: "number" }, description: "The shape's sizes in metres, e.g. {\"width\":2,\"height\":0.1,\"depth\":1} for a box; a missing one takes its default." },
-    path: { type: "string", maxLength: MAX_PATH, description: "For kind \"model\": the model file's path (glb, gltf, vrm, obj, stl, ply, fbx or usdz)." },
-    node: { type: "string", maxLength: MAX_PATH, description: "For kind \"model\": show only one node of the file (names joined with /, as scene_read lists them)." },
     position: vec3("[x, y, z] metres."), rotation: vec3("[x, y, z] Euler degrees."),
     scale: { oneOf: [{ type: "number" }, vec3("[x, y, z]")], description: "One number for all axes, or [x, y, z]; above 0." },
     visible: { type: "boolean" },
@@ -75,9 +67,6 @@ export const SCENE_TOOLS: readonly ToolDef[] = [
     height: { type: "integer", minimum: LOOK_MIN, maximum: LOOK_MAX, description: `Pixels (default ${LOOK_DEFAULT.height}).` },
     focus: { ...ref, description: "A node (id or name) to frame; the whole scene when omitted." },
   }, [], true),
-  tool("scene_export", "Export the 3D scene to a file", `Write the scene, as the open 3D panel holds it, to a file. The 3D panel must be open. The file's extension names the format: ${MODEL_FORMATS.filter((f) => f.exports).map((f) => f.ext).join(", ")}.`, {
-    path: { type: "string", minLength: 1, maxLength: MAX_PATH, description: "Where to write it, e.g. home/<Computer>/models/scene.glb." },
-  }, ["path"]),
 ];
 
 // ---- results -------------------------------------------------------------------------------------------------
@@ -90,12 +79,10 @@ const Vec = z.tuple([Num, Num, Num]);
 const Scale = z.union([Num, Vec]).transform((s): [number, number, number] => (typeof s === "number" ? [s, s, s] : s));
 const Ref = z.string().min(1).max(80);
 const Name = z.string().min(1).max(MAX_NAME);
-const Path = z.string().min(1).max(MAX_PATH);
 
 const AddArgs = z.object({
-  kind: z.enum([...SHAPES, "group", "model"] as const),
+  kind: z.enum([...SHAPES, "group"] as const),
   name: Name.optional(), parent: Ref.nullable().optional(), params: z.record(z.string(), Num).optional(),
-  path: Path.optional(), node: Path.optional(),
   position: Vec.optional(), rotation: Vec.optional(), scale: Scale.optional(), visible: z.boolean().optional(), material: MaterialSchema.optional(),
 }).strict();
 const TransformArgs = z.object({ ref: Ref, mode: z.enum(["absolute", "relative"]).optional(), position: Vec.optional(), rotation: Vec.optional(), scale: Scale.optional() }).strict();
@@ -106,7 +93,6 @@ const MaterialArgs = z.object({ ref: Ref, color: z.string().nullable().optional(
 const RefArgs = z.object({ ref: Ref }).strict();
 const NoArgs = z.object({}).strict();
 const LookArgs = z.object({ width: z.number().int().min(LOOK_MIN).max(LOOK_MAX).optional(), height: z.number().int().min(LOOK_MIN).max(LOOK_MAX).optional(), focus: Ref.optional() }).strict();
-const ExportArgs = z.object({ path: Path }).strict();
 
 function parse<S extends z.ZodType>(schema: S, args: unknown): { value: z.output<S> } | { refusal: ToolResult } {
   const r = schema.safeParse(args ?? {});
@@ -120,7 +106,7 @@ const n = (x: number) => String(Math.round(x * 1e5) / 1e5);
 const v3 = (v: readonly number[]) => `[${v.map(n).join(", ")}]`;
 const plural = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
 
-function nodeLine(node: SceneNode): string {
+export function nodeLine(node: SceneNode): string {
   const k = node.kind;
   const kind = k.type === "primitive" ? `${k.shape} ${Object.entries(k.params).map(([p, x]) => `${p}=${n(x)}`).join(" ")}` : k.type === "model" ? `model ${JSON.stringify(k.path)}${k.node === undefined ? "" : ` node ${JSON.stringify(k.node)}`}` : "group";
   const bits = [`${node.id} ${JSON.stringify(node.name)} ${kind}`];
@@ -161,9 +147,6 @@ const BIG = /^the scene is (too big|full)/;
 /** An operation's refusal, with what to do when the scene hit one of its own limits. */
 const refusalOf = (error: string): ToolResult => refuse(BIG.test(error) ? `${error}. Remove nodes you no longer need (scene_remove, scene_clear) or use fewer, simpler ones.` : error);
 
-const supported = () => MODEL_FORMATS.map((f) => f.ext).join(", ");
-const noFile = (path: string, why: string) => `${why} Name the file by its path in the file tree (like home/<Computer>/models/chair.glb): ${JSON.stringify(path.slice(0, 120))}`;
-
 /** Runs one tool. A failure of the host half itself (not the call's) is thrown and the server reports it as the tool's error. */
 export async function runSceneTool(name: string, args: unknown, d: ToolDeps): Promise<ToolResult> {
   const known = SCENE_TOOLS.some((t) => t.name === name);
@@ -197,28 +180,11 @@ export async function runSceneTool(name: string, args: unknown, d: ToolDeps): Pr
         ...(a.visible === undefined ? {} : { visible: a.visible }), ...(a.material === undefined ? {} : { material: a.material }),
       };
       let kind: Record<string, unknown>;
-      if (a.kind === "model") {
-        if (a.path === undefined) return refuse("A model needs a path: the model file's path in the file tree.");
-        if (a.params !== undefined) return refuse("A model takes no params: they are for shapes.");
-        const f = modelFormatOf(a.path);
-        if (f === undefined) return refuse(`${JSON.stringify(a.path.slice(0, 120))} isn't a model file the 3D panel knows: it takes ${supported()}.`);
-        let st: { type: string } | null;
-        try {
-          st = await d.stat(a.path);
-        } catch (e) {
-          return refuse(noFile(a.path, `I can't reach that file (${(e instanceof Error ? e.message : String(e)).slice(0, 160)}).`));
-        }
-        if (st === null) return refuse(noFile(a.path, "There is no file there."));
-        if (st.type !== "file") return refuse(`${JSON.stringify(a.path.slice(0, 120))} is a ${st.type}, not a file.`);
-        kind = { type: "model", path: a.path, ...(a.node === undefined ? {} : { node: a.node }) };
+      if (a.kind === "group") {
+        if (a.params !== undefined) return refuse("A group takes no params: they are for shapes.");
+        kind = { type: "group" };
       } else {
-        if (a.path !== undefined || a.node !== undefined) return refuse("path and node are for kind \"model\" only.");
-        if (a.kind === "group") {
-          if (a.params !== undefined) return refuse("A group takes no params: they are for shapes.");
-          kind = { type: "group" };
-        } else {
-          kind = { type: "primitive", shape: a.kind, ...(a.params === undefined ? {} : { params: a.params }) };
-        }
+        kind = { type: "primitive", shape: a.kind, ...(a.params === undefined ? {} : { params: a.params }) };
       }
       return edit({ op: "add", kind, ...common }, (r) => {
         const node = r.doc.nodes.find((x) => x.id === r.id);
@@ -284,16 +250,6 @@ export async function runSceneTool(name: string, args: unknown, d: ToolDeps): Pr
       if ("error" in pic) return refuse(`The panel couldn't draw the scene: ${pic.error}.`);
       if (pic.png.length > IMAGE_MAX_CHARS) return refuse(`The picture came out too big to show (${Math.round(pic.png.length / 1024)} KB): look again with a smaller width and height.`);
       return { content: [{ type: "text", text: `The scene as the 3D panel draws it${focus === undefined ? "" : `, framed on ${focus}`} (${width}×${height}).` }, { type: "image", data: pic.png, mimeType: "image/png" }] };
-    }
-    case "scene_export": {
-      const p = parse(ExportArgs, args);
-      if ("refusal" in p) return p.refusal;
-      const f = modelFormatOf(p.value.path);
-      if (f === undefined || !f.exports) return refuse(`The file's extension names the format; the 3D panel writes ${MODEL_FORMATS.filter((x) => x.exports).map((x) => x.ext).join(", ")}${f === undefined ? "" : `, not ${f.ext}`}: name the file like scene.glb.`);
-      const r = await d.export(scope, f.ext, p.value.path);
-      if (r === undefined) return refuse(NO_PANEL_EXPORT);
-      if (!r.ok) return refuse(`The panel couldn't write it: ${r.error}.`);
-      return say(`Wrote the scene to ${p.value.path} as ${f.ext}${r.bytes === undefined ? "" : ` (${r.bytes} bytes)`}.`);
     }
     default:
       return refuse(`unknown tool ${name.slice(0, 64)}`);
