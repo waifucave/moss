@@ -15,7 +15,8 @@
 //   came, the receiver doesn't have the sending session's copy yet) is tried again when that computer's link comes back,
 //   and on a backoff (1 s doubling to a minute) while anything waits. No timer runs while the outbox is empty. The
 //   receiver's `busy` is given up on after `OUTBOX_BUSY_TRIES` in a row; an ended or unknown session (`closed`,
-//   `not_found`) and every other answer is final at once (`failureOf`).
+//   `not_found`) and every other answer is final at once (`failureOf`), but for a computer whose doors aren't up (its
+//   transport "serves no" the method, as while it starts or stops), which is that computer's to come back from.
 // * **The truth to the sender.** A send waits a moment for its answer: taken, the receiver's own answer; refused, the
 //   refusal; otherwise "waiting for <computer> to come back" (`waitingFor`), never "not sent" for what may have landed.
 //   What is refused or given up on after the sender was told it waits is said to the sending session (`onUndeliverable`).
@@ -74,6 +75,10 @@ export function failureOf(err: unknown): "computer" | "lane" | "final" {
       return err.detail?.["reason"] === "starting" ? "computer" : "lane";
     case "bot_asleep":
       return "lane";
+    case "not_found":
+      // The receiving transport's own "serves no `link.session.deliver`": its doors aren't up (it is starting or stopping,
+      // an update's restart among them), so the computer's; the host's own "no session" is final.
+      return /\bserves no `/.test(err.message) ? "computer" : "final";
     default:
       return "final";
   }

@@ -98,6 +98,24 @@ describe("the outbox for other computers' sessions", () => {
     expect(entries(dir)).toEqual([]);
   });
 
+  test("a message to a computer whose doors aren't up (it is starting or stopping for an update) waits and lands once they are", async () => {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!;
+    const laptop = c.devices.get("Laptop")!;
+    const told: string[] = [];
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), retryFirstMs: 20, retryMaxMs: 40, answerWaitMs: 2_000, send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }) });
+    stops.push(() => outbox.close());
+    outbox.attach({ onUndeliverable: (_e, why) => told.push(why) });
+    // Studio's link is up but serves no `link.session.deliver` yet: never "the session has ended".
+    expect(await outbox.deliver("Studio", "c_studio1", msg("during the restart"))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
+    const r = onceById();
+    stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take));
+    await until("delivered once the doors are up", () => outbox.waiting === 0);
+    expect(r.taken.map((t) => t.text)).toEqual(["during the restart"]);
+    expect(told).toEqual([]);
+  });
+
   test("a try whose answer was lost goes again with the same id, and the receiver takes it once", async () => {
     const r = onceById();
     const ids: string[] = [];

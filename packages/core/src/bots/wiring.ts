@@ -226,10 +226,6 @@ export function triggerOwnersFrom(registry: Pick<PluginRegistry, "entries">): (t
     .map((c) => c.pluginId);
 }
 
-/** The outbox's hooks into this side's host (links/outbox.ts): where a waiting delivery's session runs now (a bot's
- *  conversation follows the lease, here included), this host for one that runs here now, which bot's session sent a
- *  delivery (for "that bot messaged it first"), and a note in the sending session when what it was told waits won't
- *  arrive. */
 /** The session that sent a delivered input, when one did. */
 function senderOfInput(input: DeliveredInput): string | undefined {
   switch (input.from) {
@@ -244,6 +240,10 @@ function senderOfInput(input: DeliveredInput): string | undefined {
   }
 }
 
+/** The outbox's hooks into this side's host (links/outbox.ts): where a waiting delivery's session runs now (a bot's
+ *  conversation follows the lease, here included), this host for one that runs here now, which bot's session sent a
+ *  delivery (for "that bot messaged it first"), and a note in the sending session when what it was told waits won't
+ *  arrive. */
 export function outboxHooks(host: DurableSessionHost, main: MainComputer, computer: string, warn?: (line: string) => void): OutboxHooks {
   return {
     route: (session) => {
