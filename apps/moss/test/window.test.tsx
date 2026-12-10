@@ -484,6 +484,7 @@ describe("the setup guide (2026-11-20)", () => {
     });
     expect(r.container.querySelector("[data-setup-step=providers]")).not.toBeNull();
     expect(r.container.querySelector("[data-setup-provider='moss/model-anthropic']")).not.toBeNull();
+    expect(r.container.querySelector("[data-setup-ways='moss/model-anthropic']")?.textContent).toBe("API key");
     // Next waits for a provider.
     expect((r.container.querySelector("[data-setup=next]") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { (r.container.querySelector("[data-setup=skip]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 10)); });
@@ -581,7 +582,7 @@ describe("the setup guide (2026-11-20)", () => {
     expect(step2).toBe("Claude Opus 5.5 · medium · Anthropic");
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(r.container.querySelector("[data-setup-done-model]")?.getAttribute("data-setup-done-model")).toBe(step2);
-    expect(r.container.querySelector("[data-setup-step=done]")?.textContent).toContain(step2);
+    expect(r.container.querySelector("[data-setup-step=done]")?.textContent).toContain("MOSS will answer with Claude Opus 5.5 (medium effort) through Anthropic. You can change this");
     expect(stored).toEqual([]);
     r.unmount();
   });
@@ -604,7 +605,7 @@ describe("the setup guide (2026-11-20)", () => {
     await act(async () => { select.value = "openai/a"; select.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(async () => { (r.container.querySelector("[data-setup=next]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 20)); });
     expect(picked).toEqual(["openai/a"]);
-    expect(r.container.querySelector("[data-setup-step=done]")?.textContent).toContain("A · OpenAI answers Juniper's first message");
+    expect(r.container.querySelector("[data-setup-step=done]")?.textContent).toContain("MOSS will answer with A through OpenAI.");
     await act(async () => { (r.container.querySelector("[data-setup=start]") as HTMLButtonElement).click(); await new Promise((res) => setTimeout(res, 80)); });
     expect(r.container.querySelector("[data-setup-step]")).toBeNull();
     r.unmount();

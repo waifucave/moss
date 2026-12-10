@@ -225,7 +225,7 @@ export function PairDevice(props: { pairing: PairingRow | undefined }) {
                   <details className="ma2-pair__text"><summary className="muted small">The same, as text to type or paste on the other device</summary><p className="ma2-pair__code" data-pair-text><code>{p.qr}</code></p></details>
                 </>
               ) : null}
-              {p.expiresAt !== undefined ? <p className="muted small" data-pair-expiry>{`Works until ${new Date(p.expiresAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}.`}</p> : null}
+              {p.expiresAt !== undefined ? <p className="muted small" data-pair-expiry>{`Works until ${new Date(p.expiresAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`}</p> : null}
             </>
           )}
           <div className="ma2-pair__row">
@@ -278,7 +278,7 @@ export function RelayChoice() {
       {option("custom", "A server of your own")}
       {mode === "custom" ? <input className="field" type="url" placeholder="https://relay.example.com" aria-label="Relay server's address" value={url} onChange={(e) => { setNote(undefined); setUrl(e.target.value); }} data-relay-url /> : null}
       {option("off", "No relay", "Devices that can't reach each other directly won't connect at all.")}
-      {(saved?.plugins ?? []).map((r) => <p key={r.id} className="muted small" data-relay-plugin={r.id}>{`${r.name}: not offered yet${r.why !== undefined ? ` (${r.why})` : ""}. The links don't take a relay plugin in this build.`}</p>)}
+      {(saved?.plugins ?? []).map((r) => <p key={r.id} className="muted small" data-relay-plugin={r.id}>{`${r.name}: Coming in a later version.${r.why !== undefined ? ` (${r.why})` : ""}`}</p>)}
       <div className="ma2-pair__row">
         <button type="button" className="text-button" data-relay-save disabled={!changed || !valid || (mode === "custom" && url.trim() === "")} onClick={() => void save()}>Save</button>
       </div>
@@ -339,7 +339,7 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
         ) : null}
         {r.method === "api-key" && signedIn && !editing ? <button type="button" className="text-button" onClick={() => setEditing(true)}>Replace key</button> : null}
         {(r.method === "oauth-pkce" || r.method === "custom") && !signedIn ? <button type="button" className="text-button text-button--solid" onClick={() => void browser()}>Sign in…</button> : null}
-        {signedIn && r.method !== "core" && !editing ? <button type="button" className="text-button" onClick={() => void signOut()}>Sign out</button> : null}
+        {signedIn && r.method !== "core" && !editing ? <button type="button" className="text-button" onClick={() => void signOut()}>{r.method === "api-key" ? "Remove key" : "Sign out"}</button> : null}
       </span>
       {note !== undefined ? <p className="add__note ma2-key__note" role="status">{note}</p> : null}
     </li>
@@ -385,8 +385,10 @@ function BotPage(props: { bot: BotRow }) {
       {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
       <Card title="Model" id="model">
         {models === undefined ? <Pending /> : models === "waiting" ? <Waiting what="models" /> : (
-          <>
-            <Pick
+          <ul className="kv ma2-plugin-settings">
+            <li className="ma2-setting">
+              <span className="ma2-setting__text"><span>Model</span></span>
+              <span className="ma2-setting__control"><Pick
               value={rec.model ?? ""} label={`${rec.name}'s model`} data="model-picker"
               onSave={(v) => {
                 // The effort stays only when the new model lists it; else the same edit clears it.
@@ -400,21 +402,22 @@ function BotPage(props: { bot: BotRow }) {
                 ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
                 ...models.map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
               ]}
-            />
+              /></span>
+            </li>
             {levels.length > 0 ? (
-              <div className="ma2-effort" data-settings="effort">
-                <span className="muted small">Effort</span>{" "}
-                <Pick
+              <li className="ma2-setting" data-settings="effort">
+                <span className="ma2-setting__text"><span>Effort</span></span>
+                <span className="ma2-setting__control"><Pick
                   value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
                   options={[
                     { value: "", label: runsOn?.defaultEffort !== undefined ? `Model's default (${runsOn.defaultEffort})` : "Model's default" },
                     ...(rec.effort !== undefined && !levels.includes(rec.effort) ? [{ value: rec.effort, label: rec.effort }] : []),
                     ...levels.map((l) => ({ value: l, label: l })),
                   ]}
-                />
-              </div>
+                /></span>
+              </li>
             ) : null}
-          </>
+          </ul>
         )}
       </Card>
       <PluginSettings bot={id} />
@@ -429,8 +432,10 @@ function BotPage(props: { bot: BotRow }) {
         <button type="button" className="text-button" data-archive-bot={rec.id} onClick={() => void bridge().archiveBot(rec.id).then((ok) => { if (!ok) setNote("The engine didn't archive the bot."); })}>Archive {rec.name}</button>
       </Card>
       <Card title="Delete" id="delete" note={`Deleting is for good, on this computer. Your other computers keep their copies until you delete it there too; this computer never takes them back. You confirm on a card that says what goes and what stays.`}>
+        <div className="ma2-pair__row">
         <button type="button" className="text-button" data-delete-conversation={rec.id} onClick={() => void bridge().deleteConversation(rec.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the conversation."); })}>Delete the conversation with {rec.name}</button>
         <button type="button" className="text-button text-button--danger" data-delete-bot={rec.id} onClick={() => void bridge().deleteBot(rec.id).then((ok) => { if (!ok) setNote("The engine didn't take the ask to delete the bot."); })}>Delete {rec.name}</button>
+        </div>
       </Card>
     </div>
   );

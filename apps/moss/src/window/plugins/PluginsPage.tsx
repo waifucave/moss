@@ -23,7 +23,7 @@ export const PERMISSION: readonly { value: ToolRow["permission"]; label: string 
 ];
 
 /** What MOSS shows of a plugin, said once for the page (MOSS can't tell a plugin's parts apart without its manifest). */
-export const WHAT_MOSS_SHOWS = "In MOSS, a plugin's tools, models and voices work right away. Parts that draw on your screen run in the background, with no window. Parts that need a window wait for MOSS Code.";
+export const WHAT_MOSS_SHOWS = "Plugins add tools, models and voices to your bots. Some plugins also add windows or panels: those open in MOSS Code.";
 
 export function PluginsPage(props: { strip?: React.ReactNode }) {
   const [plugins, setPlugins] = useState<PluginRow[] | "waiting" | undefined>(undefined);
@@ -49,7 +49,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
     <main className="page" data-col="conversation" data-page="plugins" aria-label="Plugins">
       <header className="page__head"><h1>Plugins</h1></header>
       {props.strip}
-      <div className="page__body ma2-body">
+      <div className="ma2-scroll"><div className="page__body ma2-body">
         <p className="ma2-lede" data-what-moss-shows>{WHAT_MOSS_SHOWS}</p>
         <section className="add">
           <h2>Add a plugin</h2>
@@ -89,7 +89,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
             )}
           </section>
         )) : null}
-      </div>
+      </div></div>
     </main>
   );
 }

@@ -108,7 +108,8 @@ describe("the side panel", () => {
     const from = r.container.querySelector("[data-publisher]");
     expect(from?.getAttribute("data-publisher")?.length).toBeGreaterThan(0);
     expect(from?.textContent).toContain(from?.getAttribute("data-publisher") ?? "-");
-    expect(from?.textContent?.replace(/\u00a0/g, " ")).toContain("From MOSS Browser (moss/browser) · watch only");
+    expect(from?.textContent?.replace(/\u00a0/g, " ")).toContain("From MOSS Browser · watch only");
+    expect(from?.textContent).not.toContain("moss/browser");
     expect(from?.textContent).toContain("watch only");
     expect(r.container.textContent).toContain("Juniper's screen");
     // The routines: three, one of them paused, each with its schedule in words.
@@ -241,7 +242,7 @@ describe("Settings", () => {
     if (replace !== undefined) { await act(async () => { fireEvent.click(replace); }); }
     expect(visible()).toBe(false);
     // The signed-in model provider offers sign-out, which the engine asks about on a card.
-    const out = [...r.container.querySelectorAll("[data-sign-in=\"moss/model-anthropic#0\"] button")].find((b) => b.textContent === "Sign out")!;
+    const out = [...r.container.querySelectorAll("[data-sign-in=\"moss/model-anthropic#0\"] button")].find((b) => b.textContent === "Remove key")!;
     await act(async () => { fireEvent.click(out); });
     await until(() => callsOf(e, "plugin.auth.signOut").length === 1);
     expect(callsOf(e, "plugin.auth.signOut")[0]).toEqual({ id: "moss/model-anthropic", index: 0, card: true });
@@ -444,7 +445,7 @@ describe("Settings", () => {
     const r = render(h(SettingsPage, { bots: [], devicesRev: 0 }));
     await until(() => r.container.querySelector("[data-relay=n0] input") !== null && (r.container.querySelector("[data-relay=n0] input") as HTMLInputElement).disabled === false);
     expect((r.container.querySelector("[data-relay=n0] input") as HTMLInputElement).checked).toBe(true);
-    expect(r.container.querySelector("[data-relay-plugin='moss/relay-cloudflare']")?.textContent).toContain("Cloudflare relay: not offered yet");
+    expect(r.container.querySelector("[data-relay-plugin='moss/relay-cloudflare']")?.textContent).toContain("Cloudflare relay: Coming in a later version.");
     expect((r.container.querySelector("[data-relay-save]") as HTMLButtonElement).disabled).toBe(true);
     await act(async () => { fireEvent.click(r.container.querySelector("[data-relay=custom] input")!); });
     await act(async () => { fireEvent.change(r.container.querySelector("[data-relay-url]")!, { target: { value: "http://not-https.example.test" } }); });
@@ -474,7 +475,7 @@ describe("Settings", () => {
     await until(() => r.container.querySelector("[data-setup-relay='plugin:moss/relay-cloudflare'] input") !== null);
     expect((r.container.querySelector("[data-setup-relay='plugin:moss/relay-cloudflare'] input") as HTMLInputElement).disabled).toBe(true);
     expect(r.container.textContent).toContain("Cloudflare relay");
-    expect(r.container.textContent).toContain("not offered yet");
+    expect(r.container.textContent).toContain("Coming in a later version.");
     // The person's own server: its address, saved through the engine's relay method.
     await act(async () => { fireEvent.click(r.container.querySelector("[data-setup-relay=custom] input")!); });
     await act(async () => { fireEvent.change(r.container.querySelector("[data-setup-relay-url]")!, { target: { value: "http://not-https.example.test" } }); });
