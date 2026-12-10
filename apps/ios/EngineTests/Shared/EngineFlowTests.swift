@@ -203,6 +203,34 @@ class EngineFlowTests: XCTestCase {
             XCTAssertTrue(listed.contains { $0.id == made.id })
         }
 
+        // The tab the bot (or the coding session) has open on the computer: the Browser button is there for it, its stream
+        // is watched (the engine's config, then each keyframe in order), every frame acknowledged, and leaving tells the
+        // engine to stop the encoder.
+        let tabOwner: [String: Any] = app == .moss ? ["bot": bot?["id"] as? String ?? ""] : ["session": codingSession ?? ""]
+        let tabId = (try await harness.run("openTab", tabOwner) as! [String: Any])["id"] as! String
+        try await eventually("the Browser button's tab") { await conversation.refreshBrowser(); return conversation.browserTab?.id == tabId }
+        let watch = try await client.watchTab(id: tabId)
+        final class Heard: @unchecked Sendable { let lock = NSLock(); var pieces: [TabPiece] = [] }
+        let heard = Heard()
+        let reader = Task {
+            while let piece = await watch.nextPiece() {
+                heard.lock.withLock { heard.pieces.append(piece) }
+                if case .frame(_, let ts, _) = piece { watch.ack(timestamp: ts) }
+            }
+        }
+        _ = try await harness.run("feedTab", ["tab": tabId, "from": 1, "count": 3])
+        try await eventually("the config and three frames") { heard.lock.withLock { heard.pieces.count } >= 4 }
+        _ = try await harness.run("feedTab", ["tab": tabId, "from": 4, "count": 1, "config": false])
+        try await eventually("a fourth frame once the first were acknowledged") { heard.lock.withLock { heard.pieces.count } >= 5 }
+        let got = heard.lock.withLock { heard.pieces }
+        XCTAssertEqual(got.first, .config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"))
+        let frames: [(Int64, Data)] = got.compactMap { if case .frame(_, let ts, let d) = $0 { return (ts, d) } else { return nil } }
+        XCTAssertEqual(frames.map(\.0), [1000, 2000, 3000, 4000])
+        XCTAssertEqual(frames.map(\.1), (1...4).map { Data([0xff, 0xd8, UInt8($0), 0xff, 0xd9]) })
+        watch.stop()
+        reader.cancel()
+        try await eventually("the engine told the app to stop the encoder") { ((try? await harness.run("tabStreams", ["tab": tabId])) as? [String])?.last == "off" }
+
         // The engine restarts on the same home: the phone dials back, and the conversation keeps working.
         let before = conversation.messages.count
         _ = try await harness.run("restart")
