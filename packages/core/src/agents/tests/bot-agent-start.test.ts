@@ -1,7 +1,8 @@
-// A bot's Agent call, by class (the controller's ruling of 2026-11-11), through the real broker: one row per backend
-// kind × approval level × session kind. MOSS's own sandboxed agents start with no card at every level; any other
-// backend asks on a card at each start (showing the backend and the whole task, with no "always"), and a read-only
-// computer refuses it; a side thread starts only the former. Then what holds the child to its bot: the backend's
+// A bot's Agent call, by class (the controller's ruling of 2026-11-11, and the owner's word of 2026-12-10), through the
+// real broker: one row per backend kind × approval level × session kind. MOSS's own sandboxed agents start with no card
+// at every level; any other backend follows the level: no card at fully automatic, below it one card (showing the backend
+// and the whole task) that offers "Always allow" for that bot and that backend, and a read-only computer refuses it; a
+// side thread starts only the former. Then what holds the child to its bot: the backend's
 // identity, its commands asking while the bot's do, its commands writing temp alone, no Agent of its own, and its
 // sandbox never off.
 import { afterEach, describe, expect, test } from "bun:test";
@@ -29,8 +30,14 @@ import { AGENT_REPORT_MAX, agentReportText } from "../../sessions/durable-host";
 import { formatTurnInput, TASK_NOTIFICATION_FRAME } from "../../runtime-sdk/turn-loop/input";
 
 const run = () => ({ signal: new AbortController().signal, toolUseID: "t", requestId: "r" });
-const ctxOf = (kind: "bot" | "side-thread", session = kind === "bot" ? "b_alpha" : "s_routine"): BotSessionContext =>
-  ({ botId: "alpha", sessionId: session, kind, computer: "Studio", paths: { scratch: "/tmp" }, caller: { kind: "session", sessionId: session, sessionKind: kind, bot: "alpha" } }) as unknown as BotSessionContext;
+const ctxOf = (kind: "bot" | "side-thread", session = kind === "bot" ? "b_alpha" : "s_routine", bot = "alpha"): BotSessionContext =>
+  ({ botId: bot, sessionId: session, kind, computer: "Studio", paths: { scratch: "/tmp" }, caller: { kind: "session", sessionId: session, sessionKind: kind, bot } }) as unknown as BotSessionContext;
+/** The budget of another bot's conversation, as its turn begins on the person's message. */
+function otherBot(bot: string): AgentStarts {
+  const s = new AgentStarts();
+  s.turnStarted(`b_${bot}`, "user");
+  return s;
+}
 
 /** The backends of each kind, as the manager would answer `isContainedBackend` for them. */
 const KINDS = [
@@ -52,8 +59,8 @@ function fresh(kind: "bot" | "side-thread", origin?: TurnOrigin): AgentStarts {
 }
 
 /** One Agent call through the check and the real broker at `level`: allowed or refused, and the cards it raised. */
-async function startAt(level: Level, kind: "bot" | "side-thread", backend: string, o: { answer?: "approve" | "none"; prompt?: string; agent?: string; starts?: AgentStarts; origin?: TurnOrigin; running?: number } = {}) {
-  const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio" });
+async function startAt(level: Level, kind: "bot" | "side-thread", backend: string, o: { answer?: "approve" | "always" | "none"; prompt?: string; agent?: string; starts?: AgentStarts; origin?: TurnOrigin; running?: number; broker?: MossApprovalBroker; bot?: string; reviewer?: "safe" } = {}) {
+  const broker = o.broker ?? new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", ...(o.reviewer === undefined ? {} : { reviewer: async () => o.reviewer! }) });
   const ac = new AbortController();
   const cards: ApprovalRequest[] = [];
   const shown: string[] = [];
@@ -63,9 +70,10 @@ async function startAt(level: Level, kind: "bot" | "side-thread", backend: strin
       onCard: (id) => {
         cards.push(r);
         shown.push(id);
-        if (o.answer === "approve") {
+        if (o.answer === "approve" || o.answer === "always") {
           const card = broker.cards().find((c) => c.id === id)!;
-          queueMicrotask(() => void broker.answer(id, { optionId: card.options.find((op) => op.kind === "approve")!.id, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(id)!, input: "click", at: 1 } }, { role: "app" }).catch(() => ac.abort()));
+          const chosen = o.answer === "always" ? card.options.find((op) => op.remember === "always")! : card.options.find((op) => op.kind === "approve")!;
+          queueMicrotask(() => void broker.answer(id, { optionId: chosen.id, hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(id)!, input: "click", at: 1 } }, { role: "app" }).catch(() => ac.abort()));
         } else ac.abort();
       },
     }),
@@ -76,12 +84,12 @@ async function startAt(level: Level, kind: "bot" | "side-thread", backend: strin
       contained: async (b) => KINDS.find((k) => k.backend === b)?.contained === true,
       backends: () => KINDS.map((k) => k.backend),
       definition: (_c, name) => (name === "alpha:study-buddy" ? { pluginId: "alpha", id: "study-buddy", name: "Study buddy", prompt: "Read the folder; write notes.md." } : undefined),
-      starts: o.starts ?? fresh(kind, o.origin),
+      starts: o.starts ?? (o.bot === undefined ? fresh(kind, o.origin) : otherBot(o.bot)),
       running: () => o.running ?? 0,
     }),
   });
   const input = { backend, prompt: o.prompt ?? "Fix the failing test.", root: "home/Studio/project", ...(o.agent ? { agent: o.agent } : {}) };
-  const r = await check(ctxOf(kind), () => o.origin ?? (kind === "bot" ? "user" : "routine"))("Agent", input, { ...run(), signal: ac.signal });
+  const r = await check(o.bot === undefined ? ctxOf(kind) : ctxOf(kind, `b_${o.bot}`, o.bot), () => o.origin ?? (kind === "bot" ? "user" : "routine"))("Agent", input, { ...run(), signal: ac.signal });
   return { input, updatedInput: (r as { updatedInput?: unknown } | null)?.updatedInput, behavior: r!.behavior, message: (r as { message?: string } | null)?.message, cards, card: shown[0] === undefined ? undefined : broker.get(shown[0])?.card };
 }
 
@@ -90,6 +98,7 @@ describe("the class table: backend kind × level × session kind", () => {
     const want = k.contained ? "allow, no card"
       : session === "side-thread" ? "refused, no card"
       : level === "read-only" ? "refused, no card"
+      : level === "automatic" ? "allow, no card"
       : "a card";
     test(`${k.kind} (${k.backend}) at ${level}, from a ${session === "bot" ? "bot's conversation" : "side thread"}: ${want}`, async () => {
       const r = await startAt(level, session, k.backend);
@@ -97,27 +106,76 @@ describe("the class table: backend kind × level × session kind", () => {
       else if (want === "refused, no card") expect([r.behavior, r.cards.length]).toEqual(["deny", 0]);
       else {
         expect(r.cards).toHaveLength(1);
-        expect(r.cards[0]).toMatchObject({ cardAlways: true, effect: "execute" });
+        expect(r.cards[0]).toMatchObject({ ruleKey: `agent-start:${k.backend}` });
+        expect((r.cards[0] as { cardAlways?: boolean }).cardAlways).toBeUndefined();
+        expect(r.card!.options.some((op) => op.remember === "always")).toBe(true);
       }
     });
   }
 });
 
-describe("a card on each start: the backend, the whole task, no always; answered yes it starts", () => {
-  test("the card names the backend and shows the definition's words and the brief, whole; it offers no Always", async () => {
+describe("an outside agent's start follows the level: the backend, the whole task, Always allow; answered yes it starts", () => {
+  test("the card names the backend and shows the definition's words and the brief, whole; it offers Always allow for this bot and backend", async () => {
     const brief = `Fix the failing test.\n${"x".repeat(10_000)}`;
-    const r = await startAt("automatic", "bot", "codex", { prompt: brief, agent: "alpha:study-buddy" });
+    const r = await startAt("ask-risky", "bot", "codex", { prompt: brief, agent: "alpha:study-buddy" });
     expect(r.cards).toHaveLength(1);
     const fields = r.cards[0]!.fields as Record<string, { code?: string; text?: string }>;
     expect(fields.what!.code).toContain("codex");
     expect(fields.detail!.code).toBe(`Read the folder; write notes.md.\n\n---\n\n${brief}`);
-    expect(r.card!.options.some((op) => op.remember !== undefined)).toBe(false);
+    expect(r.card!.options.map((op) => [op.kind, op.remember])).toEqual([["approve", undefined], ["approve", "always"], ["deny", undefined]]);
+    // The kept answer is for the bot and the backend, never the task's words.
+    expect(r.cards[0]!.ruleKey).toBe("agent-start:codex");
+    expect(JSON.stringify((r.card!.fields as Record<string, unknown>).rule)).toContain("Start codex");
+    expect(JSON.stringify((r.card!.fields as Record<string, unknown>).rule)).not.toContain("failing test");
   });
 
-  test("answered yes, the start goes on; every start asks again", async () => {
+  test("at fully automatic an outside backend starts with no card, whatever the task", async () => {
+    for (const backend of ["codex", "acme-agent", "cursor"]) {
+      expect(await startAt("automatic", "bot", backend, { prompt: "Fix it." })).toMatchObject({ behavior: "allow", cards: [] });
+    }
+  });
+
+  test("the safety reviewer never answers it: at the default level the card is raised even where the reviewer would say safe", async () => {
+    for (const level of ["ask-risky", "accept-edits", "ask"] as const) {
+      const r = await startAt(level, "bot", "codex", { reviewer: "safe" });
+      expect([level, r.cards.length]).toEqual([level, 1]);
+    }
+  });
+
+  test("answered yes, the start goes on; with no Always the next start asks again", async () => {
     const starts = fresh("bot");
-    expect((await startAt("automatic", "bot", "codex", { answer: "approve", starts })).behavior).toBe("allow");
-    expect((await startAt("automatic", "bot", "codex", { answer: "approve", starts })).cards).toHaveLength(1);
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask-risky", localComputer: "Studio" });
+    expect((await startAt("ask-risky", "bot", "codex", { answer: "approve", starts, broker })).behavior).toBe("allow");
+    expect((await startAt("ask-risky", "bot", "codex", { answer: "approve", starts, broker })).cards).toHaveLength(1);
+  });
+
+  test("Always allow: that bot's later starts of that backend raise no card; another backend and another bot still ask", async () => {
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask-risky", localComputer: "Studio" });
+    expect((await startAt("ask-risky", "bot", "codex", { answer: "always", broker })).behavior).toBe("allow");
+    // A different task, the same bot and backend: no card.
+    expect(await startAt("ask-risky", "bot", "codex", { prompt: "Something else entirely.", broker })).toMatchObject({ behavior: "allow", cards: [] });
+    expect(broker.rules().map((r) => r.bot)).toEqual(["alpha"]);
+    // Another backend asks; another bot asks.
+    expect((await startAt("ask-risky", "bot", "acme-agent", { answer: "approve", broker })).cards).toHaveLength(1);
+    expect((await startAt("ask-risky", "bot", "codex", { answer: "approve", broker, bot: "beta" })).cards).toHaveLength(1);
+  });
+
+  test("a kept Always never lifts read-only, and the budget, the running cap and the origin rule still stand with it", async () => {
+    let level: Level = "ask-risky";
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio" });
+    await startAt("ask-risky", "bot", "codex", { answer: "always", broker });
+    expect(await startAt("ask-risky", "bot", "codex", { broker })).toMatchObject({ behavior: "allow", cards: [] });
+    expect(await startAt("ask-risky", "bot", "codex", { broker, running: AGENTS_RUNNING_PER_BOT })).toMatchObject({ behavior: "deny", cards: [] });
+    expect(await startAt("ask-risky", "bot", "codex", { broker, origin: "task-notification" })).toMatchObject({ behavior: "deny", cards: [] });
+    const spent = fresh("bot");
+    for (let i = 0; i < AGENT_STARTS_PER_TURN; i++) expect((await startAt("ask-risky", "bot", "codex", { broker, starts: spent })).behavior).toBe("allow");
+    expect(await startAt("ask-risky", "bot", "codex", { broker, starts: spent })).toMatchObject({ behavior: "deny", cards: [] });
+    level = "read-only";
+    expect(await startAt("read-only", "bot", "codex", { broker })).toMatchObject({ behavior: "deny", cards: [] });
+  });
+
+  test("at read-only an outside backend is refused with no card, at every start", async () => {
+    expect(await startAt("read-only", "bot", "codex")).toMatchObject({ behavior: "deny", cards: [] });
   });
 
   test("refused before any card: a task too long to show whole, an unknown backend or definition", async () => {
@@ -208,7 +266,7 @@ describe("who may start what, by the turn's origin", () => {
     test(`from a ${origin} turn: MOSS's own agent ${contained === "allow" ? "starts" : "is refused"}; an outside one ${outside === "card" ? "asks on a card" : "is refused at once, no card"}`, async () => {
       const inside = await startAt("ask-risky", "bot", "moss-code", { origin });
       expect([inside.behavior, inside.cards.length]).toEqual([contained, 0]);
-      const out = await startAt("automatic", "bot", "codex", { origin });
+      const out = await startAt("ask-risky", "bot", "codex", { origin });
       if (outside === "card") expect(out.cards).toHaveLength(1);
       else expect([out.behavior, out.cards.length]).toEqual(["deny", 0]);
     });

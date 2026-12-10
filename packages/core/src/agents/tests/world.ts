@@ -55,6 +55,9 @@ export interface WorldOptions {
   /** `AgentManagerOptions.readRules` and `readRulesGap`: the person's read rules, and the notice for an agent outside the sandbox. */
   readRules?: AgentManagerOptions["readRules"];
   readRulesGap?: AgentManagerOptions["readRulesGap"];
+  /** `AgentManagerOptions.botStartsJudged`. Default false here, so a bot's `delegate` meets the OK card as a person's own start does
+   *  (the daemon's default is true: its policy judged the start). */
+  botStartsJudged?: boolean;
   /** The manager's log lines. */
   log?: (line: string) => void;
   /** `AgentManagerOptions.bundledPlugin`: which plugin ids are of the bundled tree (default none, so every card title is the fixed one). */
@@ -208,6 +211,7 @@ export class World {
       ...(o.depths ? { depths: o.depths } : {}),
       ...(o.readRules ? { readRules: o.readRules } : {}),
       ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
+      botStartsJudged: o.botStartsJudged ?? false,
       ...(o.bundledPlugin ? { bundledPlugin: o.bundledPlugin } : {}),
       ...(o.noApprovals ? {} : { pluginTools: o.pluginTools ?? ALLOWS_SENDS }),
       ...(o.watchTools ? { watchTools: o.watchTools } : {}),

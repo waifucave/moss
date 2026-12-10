@@ -1,15 +1,20 @@
-// How a bot's `Agent` call is judged before anything starts (the controller's ruling of 2026-11-11), for bot-check's
-// `agentStart`:
+// How a bot's `Agent` call is judged before anything starts, for bot-check's `agentStart` (the controller's ruling of
+// 2026-11-11, with the owner's word of 2026-12-10 in place of its "a card at each start, no always"):
 //
 // * **MOSS's own sandboxed coding agents** (`moss`, `moss-code`; `AgentManager.isContainedBackend`: the reserved id
 //   resolves to that backend, installed, its own, tested and sandboxed) start with no card, at every level. The start
 //   itself does nothing: the child's every act asks at its bot's level (a routine's raised level included), its
 //   commands ask on a card while the bot's do, its commands write temp alone, and the MOSS home and the user's secret
 //   places are out of its reach (the manager). At read-only it runs read-only.
-// * **Any other backend** (a coding agent outside MOSS's sandbox, a plugin's backend, one not admitted here) asks on a
-//   card at each start, naming the backend and showing the whole task as the agent gets it, at every level a card can
-//   answer (read-only refuses it), with no "always". A definition's words count in the task: an edited definition takes
-//   its plugin out of action until the user OKs it again, so the text the card showed is the text that runs.
+// * **Any other backend** (a coding agent outside MOSS's sandbox: Codex, Claude Code, Grok, a plugin's backend, one
+//   not admitted here) follows the level, as the bot's other acts do: at fully automatic it starts with no card; below
+//   it one card asks, naming the backend and showing the whole task as the agent gets it, and offers "Always allow"
+//   for this bot and this backend (the answer is kept for that pair, never for a task's words), after which that bot's
+//   later starts of that backend raise no card; read-only refuses it. The start is the one card: the manager asks
+//   nothing more for a bot's start (the person's OK of an unsandboxed program is for a start the person makes
+//   themselves), and says in a notice that the agent is not held to read rules. A definition's words count in the
+//   task: an edited definition takes its plugin out of action until the user OKs it again, so the text the card
+//   showed is the text that runs.
 // * **Who may start what, by the turn's origin:** an outside backend only in a turn the user's own message started (any
 //   other origin is refused at once, no card: no one asked for it, and a bot can bring those turns about itself);
 //   MOSS's own from the user's turn, an agent's report (`task-notification`) or a routine's run, never from a
@@ -118,7 +123,7 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     const contained = await o.contained(backend);
     if (contained && !CONTAINED_ORIGINS.has(origin)) return refused(`Agent was refused: an agent starts only from the person's message, an agent's report or a routine's run, not from a ${origin} message`);
     if (!contained && (origin !== "user" || ctx.kind !== "bot")) {
-      return refused(`Agent was refused: ${backend} runs outside MOSS's sandbox, so it starts only when the person's own message asks for it and they answer its card; only MOSS's own agents (moss, moss-code) start from here`);
+      return refused(`Agent was refused: ${backend} runs outside MOSS's sandbox, so it starts only when the person's own message asks for it; only MOSS's own agents (moss, moss-code) start from here`);
     }
     const text = def === undefined ? brief : agentTaskText(def, brief);
     if (!contained && text.length > AGENT_TASK_CARD_MAX) return refused(`Agent was refused: the task is ${text.length} characters, more than its card can show whole (${AGENT_TASK_CARD_MAX}); shorten it`);

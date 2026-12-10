@@ -47,12 +47,13 @@ interface Setup {
 /** A world whose manager also knows `claude-code`, an adapter backend: its adapter's run file is the scripted fake agent
  *  (what a published adapter package would hold); `claude` is a stand-in program on its PATH. `own`: the person's own
  *  adapter installed too (a program that is the same scripted agent, saying "OWN"). */
-function make(o: { readRules?: WorldOptions["readRules"]; readRulesGap?: WorldOptions["readRulesGap"]; own?: boolean; claude?: boolean; sandbox?: "protected" | "none"; versions?: string; verify?: WorldOptions["verify"]; bundled?: boolean; name?: string; pluginId?: string } = {}): Setup {
+function make(o: { readRules?: WorldOptions["readRules"]; readRulesGap?: WorldOptions["readRulesGap"]; botStartsJudged?: boolean; own?: boolean; claude?: boolean; sandbox?: "protected" | "none"; versions?: string; verify?: WorldOptions["verify"]; bundled?: boolean; name?: string; pluginId?: string } = {}): Setup {
   const reg = new FakeRegistry();
   let setup!: Setup;
   const w = new World({
     ...(o.readRules ? { readRules: o.readRules } : {}),
     ...(o.readRulesGap ? { readRulesGap: o.readRulesGap } : {}),
+    ...(o.botStartsJudged === undefined ? {} : { botStartsJudged: o.botStartsJudged }),
     ...(o.verify ? { verify: o.verify } : {}),
     // The daemon's own answer, by the plugin's install record: the stand-in for the bundled tree's Claude Code plugin is bundled, a third party's is not.
     bundledPlugin: (id) => o.bundled !== false && id.startsWith("moss/"),
@@ -578,7 +579,7 @@ describe("the person's read rules and an agent outside MOSS's sandbox", () => {
     await waitFor(() => notification(plain.w), "the turn's end");
   });
 
-  test("while the person has read rules a bot's start asks at EACH start, an OK given before them included; with none, one OK stands", async () => {
+  test("a start the host does not judge asks its OK once per program, read rules or not: an OK stands after a rule is written", async () => {
     let held = false;
     const s = make({ sandbox: "none", readRules: () => rules(held)() });
     await s.backend.provideAdapter();
@@ -589,18 +590,49 @@ describe("the person's read rules and an agent outside MOSS's sandbox", () => {
     await s.w.delegate("two", { backend: "claude-code" });
     await waitFor(() => s.w.parentInputs("task-notification").length >= 2 || undefined, "the second turn's end");
     expect(allCards(s.w).length).toBe(0);
-    // The person writes a read rule: the OK given before it no longer stands, and the card says why.
+    // The person writes a read rule: the OK given before it stands, and the next start asks nothing more.
     held = true;
     await s.w.delegate("three", { backend: "claude-code" });
-    const card = await waitFor(() => allCards(s.w)[0], "the card after the rule");
-    expect((card.fields["what"] as { text: string }).text).toContain("a bot's start of it asks every time");
-    await answer(s.w, card, "approve");
     await waitFor(() => s.w.parentInputs("task-notification").length >= 3 || undefined, "the third turn's end");
-    // And the next start asks again.
-    await s.w.delegate("four", { backend: "claude-code" });
-    const again = await waitFor(() => allCards(s.w)[0], "the card at the next start");
-    await answer(s.w, again, "approve");
-    await waitFor(() => s.w.parentInputs("task-notification").length >= 4 || undefined, "the fourth turn's end");
+    expect(allCards(s.w).length).toBe(0);
+  });
+
+  /** A person's own start (no bot), as the app's or a phone's door makes it. */
+  const ownStart = (w: World) => w.manager.start({ caller: { kind: "user", device: "d".repeat(16), clientMessageId: "m1", sentAt: w.clock.now() }, backend: "claude-code", prompt: "Hi.", root: "home/Studio/project1" });
+
+  for (const c of [{ what: "no sandbox", o: { sandbox: "none" as const } }, { what: "a version outside the tested ones", o: { versions: ">=2.0.0 <3.0.0" } }]) {
+    for (const rulesHeld of [false, true]) {
+      test(`a bot's start the host judged raises no card of the manager's (${c.what}, ${rulesHeld ? "read rules held" : "no read rules"}); the notice is told at each start; a person's own start of the same program still asks`, async () => {
+        const told: string[] = [];
+        const s = make({ ...c.o, readRules: rules(rulesHeld), readRulesGap: (b) => told.push(b), botStartsJudged: true });
+        await s.backend.provideAdapter();
+        await s.w.delegate("one", { backend: "claude-code" });
+        await waitFor(() => notification(s.w), "the first turn's end");
+        await s.w.delegate("two", { backend: "claude-code" });
+        await waitFor(() => s.w.parentInputs("task-notification").length >= 2 || undefined, "the second turn's end");
+        expect(allCards(s.w).length).toBe(0);
+        expect(s.raised).toEqual([]);
+        expect(s.w.parentInputs("task-notification").map((i) => (i.input as { text: string }).text)).toEqual([REPLY, REPLY]);
+        // The saying is kept: while read rules hold, each start of an agent MOSS has no sandbox admitted for tells the person it isn't held to them.
+        expect(told).toEqual(rulesHeld ? ["claude-code", "claude-code"] : []);
+        // Nothing the bot's starts did is kept: the person's own start of the same program asks its OK.
+        await ownStart(s.w);
+        const card = await waitFor(() => allCards(s.w)[0], "the person's own start's card");
+        expect(card).toMatchObject({ kind: "change", change: "agent-unsandboxed" });
+        await answer(s.w, card, "deny");
+      });
+    }
+  }
+
+  test("a bot's start the host judged, with the adapter still to download: the download is asked alone, and nothing else after its yes", async () => {
+    const s = make({ sandbox: "none", botStartsJudged: true });
+    await s.w.delegate("one", { backend: "claude-code" });
+    const card = await waitFor(() => allCards(s.w)[0], "the download card");
+    expect(card).toMatchObject({ kind: "change", change: "agent-adapter" });
+    expect(card.fields["title"]).toEqual({ type: "text", text: "Download Claude Code's adapter?" });
+    await answer(s.w, card, "approve");
+    expect((await waitFor(() => notification(s.w), "the turn's end")).text).toBe(REPLY);
+    expect(s.raised.map((r) => r.change)).toEqual(["agent-adapter"]);
   });
 
   test("the plain places go to the agent's sandbox writer as read denies, never a pattern", async () => {
