@@ -367,14 +367,22 @@ fn sid_str(sid: PVOID) -> String {
     v
 }
 
-/// The lease of the request being served: `<account SID>/<logon SID>` from its Create's access token.
+/// The lease of the request being served: `<account SID>/<logon SID>` from its access token, which a Create carries
+/// and so does a rename (WinFsp asks the security of a rename's target by name when the rename replaces a file, inside
+/// the SetInformation request: its token is the renamer's). Any other request carries none: no lease.
 fn opener() -> String {
     unsafe {
         let oc = (st().wf.get_operation_context)();
         if oc.is_null() || (*oc).Request.is_null() {
             return String::new();
         }
-        let tok = std::ptr::read_unaligned((*oc).Request.add(REQ_CREATE_ACCESS_TOKEN) as *const u64);
+        let rq = (*oc).Request;
+        let at = match std::ptr::read_unaligned(rq.add(REQ_KIND) as *const u32) {
+            KIND_CREATE => REQ_CREATE_ACCESS_TOKEN,
+            KIND_SET_INFORMATION if matches!(std::ptr::read_unaligned(rq.add(REQ_SET_INFORMATION_CLASS) as *const u32), FILE_RENAME_INFORMATION_CLASS | FILE_RENAME_INFORMATION_EX_CLASS) => REQ_RENAME_ACCESS_TOKEN,
+            _ => return String::new(),
+        };
+        let tok = std::ptr::read_unaligned(rq.add(at) as *const u64);
         let h = (tok & 0xffff_ffff) as usize as HANDLE;
         let mut buf = vec![0u8; 4096];
         let mut len = 0u32;

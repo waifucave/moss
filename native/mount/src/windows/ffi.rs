@@ -162,6 +162,15 @@ pub struct OperationContext {
     pub Response: *mut u8,
 }
 pub const REQ_CREATE_ACCESS_TOKEN: usize = 40;
+/// The request kinds (WinFsp's fsctl.h, in order from Reserved, 0): a Create, and a SetInformation.
+pub const KIND_CREATE: u32 = 1;
+pub const KIND_SET_INFORMATION: u32 = 8;
+/// A SetInformation request: `UserContext`, `UserContext2`, then `FileInformationClass` at 32 and its `Info` union at
+/// 40; a rename's `Info.Rename` is its new name's buffer (4 bytes) and then, at 48, the renamer's `AccessToken`.
+pub const REQ_SET_INFORMATION_CLASS: usize = 32;
+pub const REQ_RENAME_ACCESS_TOKEN: usize = 48;
+pub const FILE_RENAME_INFORMATION_CLASS: u32 = 10;
+pub const FILE_RENAME_INFORMATION_EX_CLASS: u32 = 65;
 /// The request's `Hint` (Version, Size, Kind come first): a pending request's answer carries it back.
 pub const REQ_HINT: usize = 8;
 pub const REQ_KIND: usize = 4;
