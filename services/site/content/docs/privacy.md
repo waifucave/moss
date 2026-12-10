@@ -28,6 +28,10 @@ A few background jobs use the same provider, without a message from you:
 - **MOSS Code's memory**: at most every two hours, MOSS reads what happened in your MOSS Code dispatch session, up to 200,000 characters at a time, and keeps notes from it.
 - **Clearing empty sessions**: a coding session idle for a day or more is read, up to 4,000 characters of it, and deleted if the model judges there is nothing in it worth keeping. Each pass judges at most 10 sessions. A session with nothing in it at all is deleted after a while without asking the model.
 
+With Anthropic's own API, MOSS uses Anthropic's message threads (a beta) so each turn sends only what is new; Anthropic holds that conversation in memory, encrypted, for at most an hour after its last use, never on disk, and threads are not covered by zero data retention.
+
+With OpenAI's and xAI's own APIs, MOSS keeps one connection per conversation and sends only what is new; nothing is stored at the provider: storing stays off.
+
 Coding agents you install, such as Claude Code or Codex, talk to their own company under your account with them, by their own terms. MOSS starts them; it doesn't sit between them and their company.
 
 ## Your voice provider
