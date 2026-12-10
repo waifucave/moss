@@ -736,6 +736,40 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("a bot's visual answers: its own card with the short line, on unless the record says false; each press is a bot.edit with the field", async () => {
+    const { e, engine, bridge } = await setup();
+    const bots = engine.view().bots;
+    let rec: { id: string; name: string; model?: string; visualAnswers?: boolean; instructionsBytes: number } = { id: "juniper", name: "Juniper", instructionsBytes: 10 };
+    const over: Partial<MossBridge> = { botRecord: async () => rec };
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const open = async () => {
+      const r = render(h(SettingsPage, { bots, bot: "juniper" }));
+      await until(() => r.container.querySelector("[data-bot-page=juniper] [data-visual-answers]") !== null);
+      return r;
+    };
+    // No field in the record: on, in a card of its own (not the Model card), with the muted line.
+    let r = await open();
+    const card = r.container.querySelector("[data-settings=visual-answers]")!;
+    expect(card.querySelector("h2")!.textContent).toBe("Visual answers");
+    expect(card.textContent).toContain("Replies can include buttons, charts and forms.");
+    expect(r.container.querySelector("[data-settings=model] [data-visual-answers]")).toBeNull();
+    let sw = r.container.querySelector("[data-visual-answers]") as HTMLInputElement;
+    expect(sw.checked).toBe(true);
+    await act(async () => { fireEvent.click(sw); });
+    await until(() => callsOf(e, "bot.edit").length === 1);
+    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { visualAnswers: false } });
+    r.unmount();
+    // Saved off: the switch is off, and a press turns it on.
+    rec = { ...rec, visualAnswers: false };
+    r = await open();
+    sw = r.container.querySelector("[data-visual-answers]") as HTMLInputElement;
+    expect(sw.checked).toBe(false);
+    await act(async () => { fireEvent.click(sw); });
+    await until(() => callsOf(e, "bot.edit").length === 2);
+    expect(callsOf(e, "bot.edit")[1]).toEqual({ id: "juniper", patch: { visualAnswers: true } });
+    r.unmount();
+  });
+
   test("deleting (the deletion lane): a bot, its conversation, and everything here are each one press that asks the engine, whose card decides", async () => {
     const { e, engine } = await setup();
     const bots = engine.view().bots;

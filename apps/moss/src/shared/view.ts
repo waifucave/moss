@@ -311,6 +311,8 @@ export interface BotRecordRow {
   name: string;
   model?: string;
   effort?: string;
+  /** The "visual answers" switch: absent reads as on. */
+  visualAnswers?: boolean;
   face?: BotFace;
   instructionsBytes: number;
 }
@@ -321,6 +323,8 @@ export interface BotEdit {
   instructions?: string;
   model?: string | null;
   effort?: string | null;
+  /** `null` is on again (the switch's default). */
+  visualAnswers?: boolean | null;
   face?: BotFace | null;
 }
 

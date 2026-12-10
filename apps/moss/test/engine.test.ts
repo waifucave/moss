@@ -368,6 +368,17 @@ describe("a bot's record: an event always wins over an answer taken before it", 
     expect(engine.view().bots).toEqual([]);
   });
 
+  test("a bot's visual answers switch comes through as the engine's record has it, and is left out when the record has none", async () => {
+    const { client, nova } = heldRecords();
+    const engine = new MossEngine(new SealedFrames("moss"));
+    await engine.attach(client);
+    expect(await engine.botRecord("nova")).not.toHaveProperty("visualAnswers");
+    const off = { request: async <T,>(method: string): Promise<T> => (method === "bot.records" ? ({ bots: [{ ...nova, visualAnswers: false }] } as T) : client.request<T>(method)) };
+    const engine2 = new MossEngine(new SealedFrames("moss"));
+    await engine2.attach(off);
+    expect(await engine2.botRecord("nova")).toMatchObject({ id: "nova", visualAnswers: false });
+  });
+
   test("a read that fails (an engine too busy to answer in time) shows the record the events keep (the editor row's flake)", async () => {
     const { client, nova } = heldRecords();
     const engine = new MossEngine(new SealedFrames("moss"));

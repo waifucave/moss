@@ -442,6 +442,15 @@ function BotPage(props: { bot: BotRow }) {
         )}
       </Card>
       <PluginSettings bot={id} />
+      <Card title="Visual answers" id="visual-answers" note="Replies can include buttons, charts and forms.">
+        <label className="ma2-switch">
+          <input
+            type="checkbox" role="switch" data-visual-answers checked={rec.visualAnswers !== false} aria-label={`${rec.name}'s visual answers`}
+            onChange={(e) => void edit({ visualAnswers: e.target.checked }, e.target.checked ? "Visual answers are on." : "Visual answers are off.")}
+          />
+          <span aria-hidden="true" />
+        </label>
+      </Card>
       <Card title="Face" id="face" note="A face is made from the name. Pin any of its four traits to keep it.">
         <FacePicker name={rec.name} {...(rec.face !== undefined ? { face: rec.face } : {})} onPick={(face, said) => void edit({ face }, said)} />
       </Card>
