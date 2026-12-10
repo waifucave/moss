@@ -362,13 +362,14 @@ export function mountSessionStop(
 
 /** The relay over the outbox (links/outbox.ts): another session's message and a stop wait in it until the computer
  *  answers; the user's own message goes at once (or is kept as a draft, §6.4). Without an outbox, each goes once. */
-export function outboxRelay(relay: LinkBotRelay, outbox: LinkOutbox | undefined): LinkBotRelay & { stop?: LinkOutbox["stop"]; attach?: LinkOutbox["attach"] } {
+export function outboxRelay(relay: LinkBotRelay, outbox: LinkOutbox | undefined): LinkBotRelay & { stop?: LinkOutbox["stop"]; attach?: LinkOutbox["attach"]; flush?: () => void } {
   if (outbox === undefined) return relay;
   return {
     sendUser: (computer, session, p) => relay.sendUser(computer, session, p),
     deliver: (computer, session, input) => outbox.deliver(computer, session, input),
     stop: (computer, session, reason, o) => outbox.stop(computer, session, reason, o),
     attach: (hooks) => outbox.attach(hooks),
+    flush: () => outbox.flush(),
   };
 }
 

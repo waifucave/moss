@@ -19,7 +19,8 @@ import { grantsInForce, type PluginRegistry } from "../contracts/plugin-registry
 import type { PluginHost } from "../contracts/plugin-host";
 import { userSendMethods } from "../pill/rpc";
 import { CacheTimedCompaction, type CompactionPolicy } from "../sessions/compaction";
-import { DurableSessionHost, NOT_DELIVERED_LABEL, notDeliveredText, type DurableSessionHostOptions } from "../sessions/durable-host";
+import { DurableSessionHost, ENGINE_DELIVERY_PREFIX, NOT_DELIVERED_LABEL, notDeliveredText, type DurableSessionHostOptions } from "../sessions/durable-host";
+import { mainSessionIdFor } from "../sessions/ids";
 import { SessionGrants } from "../sessions/grants";
 import { BotProviderConsent } from "./provider-consent";
 import { botQuestions, type BotQuestions } from "./questions";
@@ -275,6 +276,9 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
       if (v.kind === "bot") {
         if (main.runsHere()) return { here: true };
         const runner = main.runner();
+        // This computer holds the lease but can't act on it yet (right after a wake): never a call to itself. Its own host
+        // answers `bot_asleep` until then (`forward`'s guard), and the entry waits.
+        if (runner !== undefined && runner.toLowerCase() === computer.toLowerCase()) return { here: true };
         return runner === undefined ? undefined : { computer: runner };
       }
       return v.computer === computer ? { here: true } : { computer: v.computer };
@@ -297,6 +301,20 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
     onUndeliverable: (entry, reason) => {
       if (entry.kind !== "deliver") return;
       const i = entry.input;
+      // An agent's report that won't reach the session it was for goes to its bot's main conversation, as the host's owed
+      // report does when that session has ended (the host counted it delivered once the outbox held it). Never dropped
+      // while the bot's conversation can take it.
+      if (i.from === "task-notification") {
+        const bot = host.get(i.agent)?.bot;
+        const to = bot === undefined ? undefined : mainSessionIdFor(bot);
+        if (to === undefined || to === entry.session || host.get(to) === undefined) {
+          warn?.(`the report of ${i.agent} didn't reach ${entry.session} on ${entry.computer} (${reason}), and has nowhere else to go`);
+          return;
+        }
+        host.deliver(to, { ...i, deliveryId: `${ENGINE_DELIVERY_PREFIX}redirect:${entry.id}`.slice(0, DELIVERY_ID_MAX) } as DeliveredInput, { engine: true })
+          .catch((err: unknown) => warn?.(`the report of ${i.agent} didn't reach ${to} either: ${err instanceof Error ? err.message : String(err)}`));
+        return;
+      }
       const sender = i.from === "bot" || i.from === "session" ? i.session : i.from === "agent" ? i.agent : undefined;
       const v = sender === undefined ? undefined : host.get(sender);
       if (sender === undefined || v === undefined || v.status === "stopped" || v.status === "failed") return;
@@ -369,6 +387,9 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.approvals === undefined ? {} : { approvals: o.approvals }), ...(o.warn === undefined ? {} : { warn: o.warn }),
   });
   relay?.attach?.(outboxHooks(host, main, o.computer, o.warn));
+  // The lease moved (here, or away): what waits for a bot's conversation goes now, before a sender's later message can
+  // land first, never only at the next backoff.
+  const offRunnerKick = relay?.flush === undefined ? undefined : main.watch(() => relay.flush!());
   const levelOf = o.levelOf ?? (() => undefined);
   const limiter = new SendLimiter(() => o.clock.now());
   const agents = o.agents?.({ host, levelOf });
@@ -570,6 +591,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       offBusy?.();
       offQuestions?.();
       offReopen?.();
+      offRunnerKick?.();
       ingress?.stop();
       routines?.stop();
       offEnded?.();

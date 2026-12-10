@@ -402,6 +402,8 @@ interface Hosted {
   deliveryIds: Map<string, { seq: number; disposition: Disposition }>;
   /** The deliveries it owes, by id, and the retry waiting for them. */
   owed: Map<string, Owed>;
+  /** An ended session's delivery ids, read from its log when an owed delivery asks (`#tookFromLog`). */
+  loggedIds?: Set<string>;
   owedRetry?: { handle: ReturnType<Clock["setTimeout"]>; wait: number };
   owedBusy?: boolean;
   /** Something was owed while a pass ran. */
@@ -903,7 +905,12 @@ export class DurableSessionHost implements SessionHost {
         throw new ContractError("conflict", `session ${id} is another ${existing.meta.kind} session`);
       }
       existing.driver = driver;
-      if (!driver.canFold) existing.pending = [];
+      // A driver that can't fold takes no notes: what waited for one is dropped, recorded so, its senders told.
+      if (!driver.canFold && existing.pending.length > 0) {
+        const notes = existing.pending;
+        existing.pending = [];
+        this.#dropItems(existing, notes, UNFOLDED_NOTE_WHY);
+      }
       this.#patchMeta(existing, specPatchOf(spec));
       this.#emitView(existing);
       this.#pump(existing);
@@ -1592,7 +1599,13 @@ export class DurableSessionHost implements SessionHost {
       }
       return { device: opts.from, computer: opts.computer, seq: r.seq, ts: r.ts, ...(r.epoch === undefined ? {} : { epoch: r.epoch }) };
     };
-    const fresh = records.filter((r) => r.type !== "status" && !late.seen.has(lateKey(origin(r))));
+    // A delivery this session took already (the outbox delivered it here after the conversation followed the lease) is
+    // the same message, by its id: never kept twice.
+    const took = (r: SessionRecord): boolean => {
+      const d = r.type === "input" ? deliveryIdOf(r.input) : undefined;
+      return d !== undefined && seenDelivery(s.deliveryIds, d) !== undefined;
+    };
+    const fresh = records.filter((r) => r.type !== "status" && !late.seen.has(lateKey(origin(r))) && !took(r));
     if (fresh.length === 0) return 0;
     const log = this.#logOf(s);
     const write = (record: LateRecord) => {
@@ -1623,10 +1636,14 @@ export class DurableSessionHost implements SessionHost {
       };
       let kept = body as SessionRecordBody;
       if (kept.type === "driver" && kept.event.type === "session_grant") kept = { ...kept, event: { ...kept.event, type: COPIED_GRANT_EVENT_TYPE } };
+      const seq = log.length;
       write({
-        ...kept, seq: log.length, sessionId: id, ts: r.ts, ...(r.epoch === undefined ? {} : { epoch: r.epoch }),
+        ...kept, seq, sessionId: id, ts: r.ts, ...(r.epoch === undefined ? {} : { epoch: r.epoch }),
         late: true, copiedFrom: typeof copiedFrom === "string" ? copiedFrom : opts.from, lateFrom: from,
       } as unknown as LateRecord);
+      // Its delivery, taken on that computer, is this session's now: the same id arriving later is a repeat.
+      const d = kept.type === "input" ? deliveryIdOf(kept.input) : undefined;
+      if (d !== undefined && kept.type === "input") rememberDeliveryId(s.deliveryIds, d, { seq, disposition: kept.disposition });
     }
     s.view = { ...s.view, updatedAt: this.#clock.now() };
     this.#emitView(s);
@@ -2054,10 +2071,10 @@ export class DurableSessionHost implements SessionHost {
     const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq };
     s.running = running;
     const pending = driver.canFold ? s.pending : [];
-    // A driver that can't fold is never handed the notes that waited: dropped, recorded so (clients show them not delivered).
-    const unhanded = driver.canFold ? [] : s.pending;
+    // A driver that can't fold is never handed the notes that waited: dropped, recorded so (clients show them not delivered),
+    // their senders told.
+    if (!driver.canFold && s.pending.length > 0) this.#dropItems(s, s.pending, UNFOLDED_NOTE_WHY);
     s.pending = [];
-    if (unhanded.length > 0) this.#tryRecord(s, { type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: unhanded.map(orderOf), why: UNFOLDED_NOTE_WHY, owed: [] } }, true);
     for (const note of pending) running.folds.emit(note);
     this.#setStatus(s, "prompting");
     const ctl: TurnControl = {
@@ -2242,7 +2259,9 @@ export class DurableSessionHost implements SessionHost {
     this.#putBack(s, back);
     // An agent's report of this turn, owed before the turn's end is recorded (a crash between the two delivers it at the
     // next start): one per turn end, named by the turn's start, so a retry is taken once. A stop reports on its own.
-    if (s.meta.kind === "agent" && !s.stopping && !isEnded(s.view.status)) {
+    // A turn that ended by itself while a stop was on its way (it finished first) still reports, before the stop's own.
+    const finishedFirst = s.stopping === true && (end.reason === "end_turn" || end.reason === "refusal");
+    if (s.meta.kind === "agent" && (!s.stopping || finishedFirst) && !isEnded(s.view.status)) {
       this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`));
     }
     // If the disk refuses it, the turn has still ended, and a restart records it interrupted.
@@ -2352,6 +2371,12 @@ export class DurableSessionHost implements SessionHost {
           this.#owedDone(s, id, "nowhere to go");
           continue;
         }
+        // Taken already by a session that has ended since (its log says so, after a restart): done, never sent again.
+        const ended = this.#sessions.get(target);
+        if (ended !== undefined && this.#tookFromLog(ended, owed.input.deliveryId)) {
+          this.#owedDone(s, id);
+          continue;
+        }
         try {
           await this.deliver(target, structuredClone(owed.input), { engine: true });
           this.#owedDone(s, id);
@@ -2369,13 +2394,12 @@ export class DurableSessionHost implements SessionHost {
         }
       }
       s.owedBusy = false;
-      if (failed && s.owed.size > 0) this.#retryOwed(s);
-      else {
-        if (s.owedRetry !== undefined) {
-          this.#clock.clearTimeout(s.owedRetry.handle);
-          delete s.owedRetry;
-        }
-        if (s.owedAgain === true) this.#settleOwed(s);
+      // Something owed during this pass goes now, whatever else failed (that one waits its turn again).
+      if (s.owedAgain === true) this.#settleOwed(s);
+      else if (failed && s.owed.size > 0) this.#retryOwed(s);
+      else if (s.owedRetry !== undefined) {
+        this.#clock.clearTimeout(s.owedRetry.handle);
+        delete s.owedRetry;
       }
     })().catch((err: unknown) => {
       s.owedBusy = false;
@@ -2403,10 +2427,29 @@ export class DurableSessionHost implements SessionHost {
   #owedTarget(owed: Owed): string | undefined {
     const to = this.#sessions.get(owed.to);
     if (to !== undefined && !isEnded(to.view.status) && !to.stopping) return owed.to;
-    if (to !== undefined && seenDelivery(to.deliveryIds, owed.input.deliveryId) !== undefined) return owed.to;
+    if (to !== undefined && (seenDelivery(to.deliveryIds, owed.input.deliveryId) !== undefined || this.#tookFromLog(to, owed.input.deliveryId))) return owed.to;
     const bot = owed.bot ?? to?.meta.bot ?? (to?.meta.parent === undefined ? undefined : this.#sessions.get(to.meta.parent)?.meta.bot);
     const main = bot === undefined ? undefined : this.#sessions.get(mainSessionIdFor(bot));
     return main === undefined ? undefined : main.meta.id;
+  }
+
+  /** Whether an ended session's log holds a delivery (its own id or the link's): an ended session is restored without its
+   *  log, so a delivery it took before a restart isn't in its remembered ids. Read once per session (`loggedIds`). */
+  #tookFromLog(s: Hosted, id: string): boolean {
+    if (!isEnded(s.view.status)) return false;
+    if (s.loggedIds === undefined) {
+      const ids = new Set<string>();
+      try {
+        for (const r of this.history(s.meta.id)) {
+          const d = r.type === "input" ? deliveryIdOf(r.input) : undefined;
+          if (d !== undefined) { ids.add(d); ids.add(wireDeliveryId(d)); }
+        }
+      } catch (err) {
+        this.#warn(`session ${s.meta.id}: its log wasn't read for what it took: ${errorText(err)}`);
+      }
+      s.loggedIds = ids;
+    }
+    return s.loggedIds.has(id) || s.loggedIds.has(wireDeliveryId(id));
   }
 
   /** `undeliverable`: why it was given up instead of delivered. */
@@ -2433,10 +2476,29 @@ export class DurableSessionHost implements SessionHost {
     const dropped = [...s.queue, ...s.pending];
     s.queue = [];
     s.pending = [];
+    this.#dropItems(s, dropped, why);
+  }
+
+  /** Drops `dropped` from the session (already out of its line), recorded so. Another session's message owes its sender
+   *  "Not delivered"; an agent's report and the engine's own notice, which have no sender to tell, go to the session's bot's
+   *  main conversation (never dropped while that conversation can take them; the drop alone is recorded otherwise). */
+  #dropItems(s: Hosted, dropped: readonly QueueItem[], why: string): void {
     if (dropped.length === 0) return;
     const name = s.meta.title === undefined ? s.meta.id : `${s.meta.title} (${s.meta.id})`;
     const owed: Owed[] = [];
+    const sessionBot = this.#botOf(s);
     for (const item of dropped) {
+      if (item.input.from === "task-notification" || item.input.from === "notice") {
+        const bot = sessionBot ?? (item.input.from === "task-notification" ? this.#sessions.get(item.input.agent)?.meta.bot : undefined);
+        const main = bot === undefined ? undefined : mainSessionIdFor(bot);
+        if (bot === undefined || main === undefined || main === s.meta.id || this.#botLetGo(bot)) continue;
+        const { deliveryId: _id, ...input } = item.input as DeliveredInput & { deliveryId?: string };
+        const o: Owed = { to: main, bot, input: { ...input, deliveryId: `${ENGINE_DELIVERY_PREFIX}redirect:${s.meta.id}:${orderOf(item)}`.slice(0, DELIVERY_ID_MAX) } as Owed["input"] };
+        if (s.owed.has(o.input.deliveryId)) continue;
+        owed.push(o);
+        s.owed.set(o.input.deliveryId, o);
+        continue;
+      }
       const sender = senderOf(item.input);
       if (sender === undefined || sender === s.meta.id) continue;
       const from = this.#sessions.get(sender);

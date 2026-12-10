@@ -44,7 +44,7 @@ import {
 import type { Clock } from "../contracts/clock";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type { PluginRegistry } from "../contracts/plugin-registry";
-import type { DeliveredInput, Disposition, SessionDriver, TurnEnd, UserInput } from "../contracts/session-host";
+import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDriver, type TurnEnd, type UserInput } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
@@ -160,9 +160,17 @@ export interface BotRelay {
   stop?(computer: string, session: string, reason?: string, o?: { seenSeq?: number }): Promise<{ stopped: boolean; waitingFor?: string }>;
   /** The outbox's hooks into this side's host (links/outbox.ts `LinkOutbox.attach`), set once the host exists. */
   attach?(hooks: OutboxHooks): void;
+  /** Tries what waits in the outbox now (the lease moved). */
+  flush?(): void;
 }
 
 export type DriverFactory = (ctx: BotSessionContext) => SessionDriver;
+
+/** The delivery id of a side thread's result in its bot's conversation: the same for the run's real result and for the
+ *  "interrupted" a restart posts for it, so the conversation takes one of them. */
+export function routineResultId(sideThread: string): string {
+  return `routine-result:${sideThread}`.slice(0, DELIVERY_ID_MAX);
+}
 
 /** Why a bot stopped running here: switched off, or let go of for good (archived, or its plugin removed). */
 export type BotRemovedReason = "off" | "archived" | "removed";
@@ -624,7 +632,9 @@ export class BotService {
     if (main !== undefined && main.status !== "stopped" && main.status !== "failed") {
       // To the computer running the bot, wherever that is (the host forwards it, review S1).
       try {
-        await host.deliver(live.mainSession, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text: summary, failed });
+        // One id per side thread's result: the restart sweep's "interrupted" for the same run is the same delivery, so it never
+        // lands beside the real result (held in the outbox, or taken already).
+        await host.deliver(live.mainSession, { from: "routine", routine: run.routine, name: run.name, sideThread: session, text: summary, failed, deliveryId: routineResultId(session) } as DeliveredInput);
       } catch (err) {
         this.#warn(`the side thread ${session}'s result didn't reach ${live.mainSession}: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -1107,7 +1117,7 @@ export class BotService {
       try {
         const main = host.get(mainSession);
         if (s.routine !== undefined && main !== undefined && main.status !== "stopped" && main.status !== "failed") {
-          await host.deliver(mainSession, { from: "routine", routine: s.routine, name: s.title ?? s.routine, sideThread: s.id, text: sideThreadResult({ reason: "interrupted" }), failed: true });
+          await host.deliver(mainSession, { from: "routine", routine: s.routine, name: s.title ?? s.routine, sideThread: s.id, text: sideThreadResult({ reason: "interrupted" }), failed: true, deliveryId: routineResultId(s.id) } as DeliveredInput);
         }
         await host.stop(s.id, "the daemon restarted");
       } catch (err) {

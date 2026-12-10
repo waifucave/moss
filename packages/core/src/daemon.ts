@@ -4926,9 +4926,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // A bot-built plugin's OK card names its builder as the user sees the bot (the workshop rule, §5.6).
         partsRegistry?.folders.setBotNames((id) => (side.bots.has(id) ? plainText(side.bots.effective(id).name) : undefined));
         const offBots = side.bots.onEvent((e) => {
-          if (e.type === "bot_removed") { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); }
+          // Archived or removed lets the bot go: its kept shell grants, its waiting command cards and its socket disk go. One
+          // only switched off (its plugin disabled or not loading) keeps them, and has them back as it was.
+          const letGo = e.type === "bot_removed" && e.reason !== "off";
+          if (letGo) { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); }
           if (e.type === "session_removed") waitingCommands?.forgetSession(e.id);
-          if (e.type === "bot_removed" || e.type === "bot_deleted") void socketDisks?.remove(e.id);
+          if (letGo || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
         });
