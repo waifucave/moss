@@ -692,7 +692,7 @@ mod tests {
         assert!(parse_frame(&frame(1, 0, 0, br#"{"codec":"av1","width":10,"height":10,"codecString":"x"}"#), false).is_err());
         assert!(parse_frame(&frame(1, 0, 0, br#"{"codec":"h264","width":0,"height":10,"codecString":"x"}"#), false).is_err());
         assert!(parse_frame(&frame(1, 0, 0, br#"{"codec":"h264","width":16384,"height":16384,"codecString":"x"}"#), false).is_err());
-        assert!(parse_frame(&frame(1, 0, 0, br#"{"codec":"h264","width":10,"height":10,"codecString":"a‍b"}"#), false).is_err());
+        assert!(parse_frame(&frame(1, 0, 0, br#"{"codec":"h264","width":10,"height":10,"codecString":"a\u200db"}"#), false).is_err());
         assert!(parse_frame(&frame(3, 0, 0, b"[]"), true).is_err());
         // Kinds this doesn't read (an ack, a newer one) are skipped by their own length.
         assert_eq!(parse_frame(&frame(4, 0, 7, &[]), true), Ok(None));

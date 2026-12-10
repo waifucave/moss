@@ -43,7 +43,7 @@ use crate::{
     computers::PairedComputer,
     error::CoreError,
     identity::Identity,
-    net::{self, Target, ALPN_LINK, CLOSE_PROTOCOL, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED, RESET_NOT_FOUND},
+    net::{self, Target, ALPN_LINK, CLOSE_PROTOCOL, CLOSE_REVOKED, CLOSE_SHUTDOWN, CLOSE_SUPERSEDED, CLOSE_UNPAIRED},
     pairing::now_ms,
 };
 
@@ -778,7 +778,7 @@ impl Inner {
 
     /// One stream the computer opened: a lane (its answers, requests, notifications and pings), or a stream it wants
     /// this phone to serve, which is refused unless it is the tab this phone is watching.
-    async fn incoming(self: Arc<Self>, s: Arc<Session>, mut send: SendStream, mut recv: RecvStream, hello: Arc<StdMutex<Option<oneshot::Sender<Cbor>>>>) {
+    async fn incoming(self: Arc<Self>, s: Arc<Session>, send: SendStream, mut recv: RecvStream, hello: Arc<StdMutex<Option<oneshot::Sender<Cbor>>>>) {
         let first = match net::read_frame(&mut recv, LANE_FRAME_MAX).await {
             Ok(Some(f)) => f,
             Ok(None) => return,
