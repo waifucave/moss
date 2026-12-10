@@ -26,8 +26,9 @@ import type { ActionEffect, ApprovalBroker } from "../contracts/approval-broker"
 import { ContractError } from "../contracts/common";
 import { DECISION_RANK, WRITE_EFFECTS, levelDecision } from "../contracts/approval-broker";
 import { fenceContextFor, type Fence } from "../contracts/fence";
-import { FOLDER_OPTION_ID, type MossApprovalRequest } from "./broker";
+import { FOLDER_OPTION_ID, type MossApprovalBroker, type MossApprovalRequest } from "./broker";
 import type { BotSessionContext } from "../bots/service";
+import type { DeferredCommands } from "../bots/deferred-commands";
 import { FETCHES_PER_DOMAIN, FETCHES_PER_TURN, normalUrl, type FetchBudget } from "./seen-urls";
 import { browserActionWords, type ReadElement } from "./browser-words";
 import { looksCredentialBearing, plainOf, shownCode } from "./strings";
@@ -652,8 +653,23 @@ export function botApprovalCheck(
      *  offers "Always allow" for this bot and this backend, and read-only refuses; or it is refused before any card (a side
      *  thread's, past the turn's cap, a task too long to show). Without it, the core tool rule stands. */
     agentStart?: (ctx: BotSessionContext, input: Record<string, unknown>, origin: TurnOrigin) => Promise<AgentStartClass>;
+    /** A bot's main conversation's commands that need the person (lane M4, `bots/deferred-commands.ts`): the built-in
+     *  `Bash` or `PowerShell` call of the bot's own model whose decision is a card raises it without waiting and is told
+     *  so at once; the person's answer reaches the bot as a message, and an allowed command runs once when the bot runs
+     *  exactly it again. Used only with a broker that can raise such a card (`MossApprovalBroker`); without either, every
+     *  card blocks as before. */
+    deferred?: DeferredCommands;
+    /** Writes an engine record into a session's own log (the host's `recordCore`): a bot's `Agent` call that was refused is
+     *  recorded there (`AGENT_START_REFUSED_EVENT`) so the apps can show the person; the model has the tool's refusal
+     *  already. Without it, nothing is written. */
+    recordCore?: (sessionId: string, event: { type: string; [key: string]: unknown }) => void;
   } = {},
 ): (ctx: BotSessionContext, origin: () => TurnOrigin | undefined) => CanUseTool {
+  // The broker's two halves (`MossApprovalBroker`): a decision with no card, and a card raised without waiting. A broker
+  // without them (a probe, a test's fake) keeps every card blocking, and the start card's length rule as before.
+  const halves = broker as Pick<ApprovalBroker, "request"> & Partial<Pick<MossApprovalBroker, "decideOnly" | "raiseHeld">>;
+  const decideOnly = typeof halves.decideOnly === "function" ? halves.decideOnly.bind(broker) : undefined;
+  const canHold = decideOnly !== undefined && typeof halves.raiseHeld === "function";
   return (ctx, origin) => async (tool, input, call) => {
     const hostTools = new Set(opts.hostTools?.(ctx) ?? []);
     let known = await knownEffect(ctx, tool, input, hostTools, opts);
@@ -662,8 +678,15 @@ export function botApprovalCheck(
     // because the card still goes to the user who started the turn. Unknown is not the user's.
     const turnOrigin = origin();
     if (tool === "Agent" && hostTools.has("Agent") && opts.agentStart !== undefined) {
+      // A refused start is told to the person too: one engine record in the conversation, in MOSS's own words.
+      const refuse = (message: string): { behavior: "deny"; message: string } => {
+        try {
+          opts.recordCore?.(ctx.sessionId, { type: AGENT_START_REFUSED_EVENT, backend: typeof input.backend === "string" ? plainOf(input.backend).slice(0, 64) : "", reason: message });
+        } catch { /* the conversation is gone: the model's refusal stands */ }
+        return { behavior: "deny", message };
+      };
       const start = await opts.agentStart(ctx, input, turnOrigin ?? "bot");
-      if (start.kind === "refused") return { behavior: "deny", message: start.message };
+      if (start.kind === "refused") return refuse(start.message);
       // A contained start does nothing itself: each of the child's acts asks at the bot's level, as the bot's would.
       // An outside agent's start is decided by the level (the owner's word, 2026-12-10), in the level table's row for it: read-only
       // refuses, fully automatic starts with no card, and in between one card asks, which offers "Always allow" for this bot and this
@@ -672,12 +695,6 @@ export function botApprovalCheck(
       known = start.kind === "contained" ? { effect: "think" }
         : { effect: "screen", ruleKey: `${AGENT_START_KEY}${start.backend}`, what: `Start ${start.backend}: a coding agent outside MOSS's sandbox` };
       if (start.kind === "card") {
-        // A card shows the whole task, so a task past what one holds is refused where a card would show it; at fully automatic no
-        // card shows, and the task's length is no reason to refuse it.
-        const level = ctx.level ?? opts.levelOf?.(ctx.computer);
-        if (level !== "automatic" && start.text.length > AGENT_TASK_CARD_MAX) {
-          return { behavior: "deny", message: `Agent was refused: the task is ${start.text.length} characters, more than its card can show whole (${AGENT_TASK_CARD_MAX}); shorten it` };
-        }
         const req = botToolRequest(ctx, turnOrigin ?? "bot", tool, {}, {
           hostTools, ...(opts.home === undefined ? {} : { home: opts.home }), ...(opts.localComputer === undefined ? {} : { localComputer: opts.localComputer }),
           effect: "screen",
@@ -688,9 +705,23 @@ export function botApprovalCheck(
         // The whole task, as the agent gets it (a definition's words, then the bot's brief), never cut.
         req.fields.detail = { type: "code", code: shownCode(start.text) };
         req.fields.title = { type: "text", text: "Start an agent" };
-        const decision = await broker.request(req, { signal: call.signal });
+        // A card shows the whole task, so a task past what one holds is refused where a card would show it. Where none will
+        // show (fully automatic, a kept "Always allow"), the task's length is no reason to refuse it: the broker's decision
+        // with no card is asked first, and used as the decision.
+        let decided: Awaited<ReturnType<typeof broker.request>> | undefined;
+        if (start.text.length > AGENT_TASK_CARD_MAX) {
+          const tooLong = { behavior: "deny" as const, message: `Agent was refused: the task is ${start.text.length} characters, more than its card can show whole (${AGENT_TASK_CARD_MAX}); shorten it` };
+          if (decideOnly !== undefined) {
+            decided = await decideOnly(req);
+            if (decided === undefined) return refuse(tooLong.message);
+          } else if ((ctx.level ?? opts.levelOf?.(ctx.computer)) !== "automatic") return refuse(tooLong.message);
+        }
+        // The start is taken from the turn's budgets only now, past every refusal that comes before the card.
+        const over = start.take?.();
+        if (over !== undefined) return refuse(over);
+        const decision = decided ?? await broker.request(req, { signal: call.signal });
         if (decision.allowed) return { behavior: "allow", updatedInput: input };
-        return { behavior: "deny", message: `Agent was refused: ${decision.by === "level" ? "this computer's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.` };
+        return refuse(`Agent was refused: ${decision.by === "level" ? "this computer's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.`);
       }
     }
     const req = botToolRequest(ctx, turnOrigin ?? "bot", tool, input, {
@@ -820,6 +851,8 @@ export function botApprovalCheck(
     // A shell call asking to leave the sandbox (`dangerouslyDisableSandbox`) is never contained and never answered
     // without its own card (below): only a call with the flag absent or `false` may run in it.
     const escape: OutsideSandboxFlag = builtin ? outsideSandboxFlagOf(tool, input) : "off";
+    // A bot's own model's shell call in its main conversation (lane M4): a card for it doesn't hold the turn.
+    const deferred = canHold && builtin && opts.deferred?.covers(ctx, tool) === true && !subagentCall(ctx, call) && page === undefined ? opts.deferred : undefined;
     if (escape === "odd") {
       // A value the runtime would never honor (`resolveExecutionPath` tests `=== true`, and its Bash validator
       // refuses a non-boolean flag): refused outright, never passed through unflagged, with no card.
@@ -837,7 +870,9 @@ export function botApprovalCheck(
       }
       // Nobody to answer: only a turn the user started may ask. A turn a plugin's message, another bot, a hook or a
       // routine started has no user in the conversation, so its card would only wait to expire. Unknown is not the user.
-      if (turnOrigin !== "user") {
+      // The person's own yes on this exact command (a waiting command they allowed) is that answer: its run again, in the
+      // turn their answer started, goes on to use it below.
+      if (turnOrigin !== "user" && deferred?.hasGrant(ctx, tool, input) !== true) {
         return { behavior: "deny", message: `${tool} was refused: a command outside the sandbox needs the user to be in the conversation (this turn was started by ${turnOrigin ?? "an unknown origin"}). Run the command in the sandbox instead.` };
       }
       const command = (input as Record<string, unknown>).command;
@@ -907,8 +942,19 @@ export function botApprovalCheck(
       }
     }
     let decision: Awaited<ReturnType<typeof broker.request>> | undefined;
+    if (deferred !== undefined) {
+      const levelNow = ctx.level ?? opts.levelOf?.(ctx.computer);
+      // The person allowed exactly this command, in this folder, while it waited: it runs once, under the checks that hold now.
+      const used = deferred.use(ctx, tool, input, levelNow);
+      if (used !== undefined) return used.ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: used.message };
+      // Decided with no card (the level, a saved rule, the reviewer): as before. Left to a card: raised without waiting.
+      decision = await decideOnly!(req);
+      // Stopped while the reviewer judged it: no card is raised, as `request` does.
+      if (call.signal.aborted) return { behavior: "deny", message: `${tool} was refused: the turn was stopped.` };
+      if (decision === undefined) return { behavior: "deny", message: deferred.ask(ctx, call.toolUseID, tool, input, req, levelNow) };
+    }
     try {
-      decision = await broker.request(req, { signal: call.signal });
+      decision ??= await broker.request(req, { signal: call.signal });
     } finally {
       // A fetch the person answered, or that was refused, gives its place in the turn's budget back: the budget counts
       // the fetches that ran without a card (by the level, the reviewer or a saved rule).
@@ -937,13 +983,19 @@ export function botApprovalCheck(
   };
 }
 
+/** The engine record a refused `Agent` call leaves in the bot's conversation (`botApprovalCheck`'s `recordCore`): `backend`
+ *  as the call named it (plain, at most 64 characters), `reason` MOSS's own refusal, the words the model was given. */
+export const AGENT_START_REFUSED_EVENT = "agent_start_refused";
+
 /** The longest task a start card shows whole (a card's code field holds 64,000 characters); a longer one is refused where a card would show it. */
 export const AGENT_TASK_CARD_MAX = 60_000;
 
 /** How a bot's `Agent` call is judged (`agentStartPolicy`). */
 export type AgentStartClass =
   | { kind: "contained" }
-  | { kind: "card"; backend: string; text: string }
+  /** `take`: the start taken from the turn's budgets, called once every refusal before the card has passed (a task too
+   *  long for its card first); a message is the budget's refusal. */
+  | { kind: "card"; backend: string; text: string; take?: () => string | undefined }
   | { kind: "refused"; message: string };
 
 /** Where a bot's `SendMessage` goes, for the approvals (`sendMessageTarget`). */

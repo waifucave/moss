@@ -126,8 +126,14 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     }
     const text = def === undefined ? brief : agentTaskText(def, brief);
     if (o.running(ctx.botId) >= AGENTS_RUNNING_PER_BOT) return refused(`Agent was refused: ${AGENTS_RUNNING_PER_BOT} of your agents are running; wait for one to finish (its report comes to you) or stop one with TaskStop`);
-    const took = o.starts.take(ctx.sessionId, ctx.kind === "side-thread");
-    if (!took.ok) return refused(`Agent was refused: ${took.why}`);
-    return contained ? { kind: "contained" } : { kind: "card", backend, text };
+    const take = (): string | undefined => {
+      const took = o.starts.take(ctx.sessionId, ctx.kind === "side-thread");
+      return took.ok ? undefined : `Agent was refused: ${took.why}`;
+    };
+    // An outside agent's start is taken from the budgets by the approval check, once its own refusals (a task too long for
+    // its card) have passed: a refused start never uses one up.
+    if (!contained) return { kind: "card", backend, text, take };
+    const over = take();
+    return over === undefined ? { kind: "contained" } : refused(over);
   };
 }

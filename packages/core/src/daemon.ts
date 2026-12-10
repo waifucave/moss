@@ -131,6 +131,7 @@ import { defaultDeviceName, openOnBroker, startDaemonLinks, type DaemonLinks, ty
 import { testBuildLinks } from "./ipc/test-build-links";
 import { mailRelaysOf, PluginRelayMailbox } from "./sync/relay-mailbox";
 import { botApprovalCheck, botPathsJudge, botToolRequest, fileToolCheckOptions, type BundledToolKind } from "./approvals/bot-check";
+import { deferredCommands, type DeferredCommands } from "./bots/deferred-commands";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
 import type { BotSessionContext } from "./bots/service";
@@ -3922,6 +3923,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let partsBrokerSettled: (b: MossApprovalBroker | undefined) => void = () => {};
   const partsBroker = new Promise<MossApprovalBroker | undefined>((resolve) => { partsBrokerSettled = resolve; });
   const pluginsBroker = lateApprovalBroker(partsBroker);
+  /** A bot's commands that wait for the person without holding its turn (bots/deferred-commands.ts): made with the bots'
+   *  approval check, raised again at each start, withdrawn with the bot or its conversation. */
+  let waitingCommands: DeferredCommands | undefined;
   let selfUpdate: SelfUpdate | undefined;
   // Lane D's app methods: the archive of the previous app's sessions (this home's own store, read-only), and the user's
   // own apps' plan readings (the usage service's readers), named for this computer as the tree names it.
@@ -4886,7 +4890,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // A bot-built plugin's OK card names its builder as the user sees the bot (the workshop rule, §5.6).
         partsRegistry?.folders.setBotNames((id) => (side.bots.has(id) ? plainText(side.bots.effective(id).name) : undefined));
         const offBots = side.bots.onEvent((e) => {
-          if (e.type === "bot_removed") { shellGrants?.forgetBot(e.id); }
+          if (e.type === "bot_removed") { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); }
+          if (e.type === "session_removed") waitingCommands?.forgetSession(e.id);
           if (e.type === "bot_removed" || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -5115,6 +5120,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             backends: agentBackendIds, definition: (ctx, name) => agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: ctx.kind, ...(ctx.botId === undefined ? {} : { bot: ctx.botId }) }, entryScope)), starts: agentStarts,
             running: (bot) => agents()?.manager.running(bot) ?? 0,
           }),
+          // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
+          recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
+          // A bot's command that needs the person raises its card and doesn't hold the turn (bots/deferred-commands.ts).
+          ...(broker === undefined ? {} : { deferred: waitingCommands ??= deferredCommands({
+            broker, clock: partsClock, warn: (line) => console.error(`[approvals] ${line}`),
+            // The bot side's host, read at each use (it comes up with the bots).
+            host: {
+              get: (id) => side()?.host.get(id),
+              history: (id, x) => side()?.host.history(id, x) ?? [],
+              length: (id) => side()?.host.length(id) ?? 0,
+              recordCore: (id, event) => { const h = side()?.host; if (h === undefined) throw new Error("the bots aren't running"); return h.recordCore(id, event); },
+              deliver: (id, input) => side()?.host.deliver(id, input) ?? Promise.reject(new Error("the bots aren't running")),
+            },
+          }) }),
           bundledTool,
           toolPlugin,
           // The site the session's own browser tab is on (a bot's tab, or a user's coding session's own, which has no bot),
@@ -5719,6 +5738,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The lease is read now: a `host.start: "main"` host half starts here when this computer is the main (no lease
       // here: it is its own).
       setPluginMain(daemonParts.main);
+      // A bot's commands that were waiting for the person when MOSS last stopped: their cards raised again, and an answer
+      // recorded but not yet told sent now (bots/deferred-commands.ts). Never awaited: a paused bot's message only waits.
+      const waitingSide = daemonParts.bots;
+      if (waitingSide !== undefined && waitingCommands !== undefined) {
+        const waiting = waitingCommands;
+        for (const id of waitingSide.bots.botsRunHere()) {
+          void waiting.restore(waitingSide.bots.mainSession(id)).catch((err: unknown) => console.error(`[approvals] ${id}: its waiting commands weren't raised again: ${err instanceof Error ? err.message : String(err)}`));
+        }
+      }
       // Windows background commands (lane WS7, the WS7 reviewer's item 2; spec §9.2: the pause switch pauses everything,
       // and a background command can't be held at a tool call as a turn is): MOSS ends a conversation's background
       // commands, each told why, when the bots are paused or this computer stops running them, when the bot is removed or
