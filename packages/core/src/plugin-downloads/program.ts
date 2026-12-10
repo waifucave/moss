@@ -9,7 +9,7 @@
 //   the first time one of its programs is asked for (`.moss-checked.json` beside the stamp), and checked from then on.
 //
 // A mismatch refuses with a plain reason; nothing is started.
-import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
+import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import { ContractError } from "../contracts/common";
 import { DOWNLOAD_STAMP, downloadFilesFolder, downloadFolder } from "./paths";
@@ -54,7 +54,7 @@ export function checkDownloadProgram(home: string, pluginId: string, name: strin
   }
   // No link anywhere on the way: each part is looked at as it is.
   let at = base;
-  let st: ReturnType<typeof lstatSync> | undefined;
+  let st: Stats | undefined;
   for (const part of parts) {
     at = join(at, part);
     try {
