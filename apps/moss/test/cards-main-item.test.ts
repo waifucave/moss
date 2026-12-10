@@ -163,6 +163,10 @@ describe("a card with no line of its own: the main item, the rest behind one con
     expect(first).not.toContain("/usr/local/bin/codex");
     // Behind the control, as labelled rows: never a block of JSON.
     for (const word of ["<dt>Agent&#39;s name</dt>", "<dt>Started by</dt>", "<dt>Folder</dt>", "<dt>Why</dt>", "<dt>Version</dt>", "<dt>Program</dt>", "/usr/local/bin/codex"]) expect(inside, word).toContain(word);
+    // Not a call's input: its rows are headed "Details", while a tool call's input as code keeps "Everything it sends".
+    expect(inside).toContain(">Details<");
+    expect(inside).not.toContain("Everything it sends");
+    expect(ownCardPage({ ...base, fields: { title: text("Run?"), what: text("mcp__x__Tool"), detail: { type: "code", code: "{}", language: "json" } } })).toContain(">Everything it sends<");
     expect(page).not.toContain("&quot;Program&quot;");
     expect(page).not.toContain('{"');
   });
