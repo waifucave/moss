@@ -1,4 +1,5 @@
 import { beginUpdatedBoot, bootWasGood, coreTargetOf, GOOD_BOOT_MS, healFromOld, oldBinary, SelfUpdater, superviseTarget, updateWatched } from "./self-update";
+import { makeV1CliCall } from "./v1-call";
 import { daemonBunVersion, ensurePluginBun, serverPluginBun } from "./plugin-bun-install";
 import { ensureServerPlugins, PluginsLock, recoverServerPlugins, serverPluginsDir, stageServerPlugins } from "./plugins-install";
 import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serverInstall, serverUninstall, SERVER_USAGE } from "./server-install";
@@ -329,6 +330,14 @@ async function openPluginDaemonDoor(): Promise<MossClient | undefined> {
   } catch {
     return undefined;
   }
+}
+
+/** The v1 `cli` request for `moss code`, `moss task` and the like (v1-call.ts). */
+function v1CliCall(clientName: string) {
+  return makeV1CliCall(clientName, {
+    socketPath, endpointAnswers, mossCall: (e, h, m, p, t) => mossCall(e, h, m, p, t),
+    token: () => new KeychainSecretStore().get(TOKEN_NAMES.harness).then((t) => t ?? undefined, () => undefined),
+  });
 }
 
 async function connect(name: string, onEvent: (e: any) => void = () => {}): Promise<MossClient> {
@@ -3379,8 +3388,19 @@ if (import.meta.main) {
     break;
   }
   case "code": {
+    // `agent.start` is a v1 method: the v1 `cli` role's socket, not the v0 harness client `connect()` (v0 answers METHOD_NOT_FOUND).
     const { runCodeCommand } = await import("./code-cli");
-    process.exit(await runCodeCommand(argv.slice(1), { connect: (name) => connect(name), log: (l) => console.log(l), error: (l) => console.error(l) }));
+    const call = v1CliCall("moss-code");
+    process.exit(await runCodeCommand(argv.slice(1), { call, log: (l) => console.log(l), error: (l) => console.error(l) }));
+  }
+  case "task": {
+    // `moss task`: other apps delegate work to a bot or a coding agent (task/core.ts); the same module backs `moss mcp serve`.
+    const { runTaskCommand } = await import("./task/cli");
+    const call = v1CliCall("moss-task");
+    process.exit(await runTaskCommand(argv.slice(1), {
+      call, log: (l) => console.log(l), error: (l) => console.error(l),
+      readStdin: async () => await Bun.stdin.text(),
+    }));
   }
   case "app": {
     // `moss-core app screenshot` / `app frames` (app-cli.ts): what this computer's app draws, the app's own capture of
@@ -5045,6 +5065,9 @@ if (import.meta.main) {
   steer <sessionId> <text> | interrupt <sessionId> | compact <sessionId>
   doctor [--repair <op> [--session <id>] [--backend <uuid>] [--backup <path>]]   runtime-state diagnostics and repair (runs without a daemon)
   agents                                          live roster of background/active sessions (stop, background, archive, resume)
+  code [folder] --backend <id> [--model <m>] [--effort <e>] [--computer <Name>] [-p <prompt>]   start a coding session in a folder
+  task start --bot <name|id> "<text>" | start --agent <backend> --folder <path> "<prompt>"   hand a task to a bot or a coding agent
+  task status|result|cancel <id> | wait <id> [--timeout <s>]   (--json on each; exit 0 done, 1 failed, 2 timed out; a card waits for you in MOSS)
   resume [id] [msg]   list sessions, or continue an existing one
   trust <dir> [--list] | trust list | trust remove <path>
   skills                                          list discovered skills for this directory

@@ -1,0 +1,334 @@
+// `moss task` and its module (src/task): a fake engine answers `call`; no engine, no socket.
+import { describe, expect, test } from "bun:test";
+import { botVerdict, cancelTask, parseTaskId, startAgentTask, startBotTask, taskResult, taskStatus, waitTask, type Call, type Ev } from "../src/task";
+import { runTaskCommand } from "../src/task/cli";
+
+const BOTS = [
+  { id: "luna", name: "Luna", mainSession: "s_luna", state: "idle" },
+  { id: "pack/kai", name: "Kai", mainSession: "s_kai", state: "asleep" },
+];
+
+type Log = Ev[];
+const ev = (seq: number, type: string, extra: Record<string, unknown> = {}): Ev => ({ type, seq, sessionId: "s", ts: seq, ...extra });
+const user = (seq: number, text = "hi") => ev(seq, "user_message", { text });
+const started = (seq: number) => ev(seq, "turn_started");
+const said = (seq: number, text: string) => ev(seq, "assistant_message", { text });
+const ended = (seq: number, stopReason = "end_turn") => ev(seq, "turn_completed", { stopReason });
+
+/** A fake engine: sessions with a log and a view; records every call. */
+function engine(opts: { logs?: Record<string, Log>; views?: Record<string, Record<string, unknown>>; sendSeq?: number; sendError?: Error; startSession?: string } = {}) {
+  const calls: [string, any][] = [];
+  const call: Call = async (method, params: any) => {
+    calls.push([method, params]);
+    switch (method) {
+      case "bot.list": return { bots: BOTS };
+      case "session.send": if (opts.sendError) throw opts.sendError; return { seq: opts.sendSeq ?? 5 };
+      case "agent.start": return { session: opts.startSession ?? "agent_1" };
+      case "session.get": {
+        const v = opts.views?.[params.id];
+        if (!v) throw new Error(`no session ${params.id}`);
+        return { session: { id: params.id, status: "idle", ...v } };
+      }
+      case "session.history": {
+        const all = (opts.logs?.[params.id] ?? []).filter((e) => params.before === undefined || e.seq < params.before);
+        const page = all.slice(-params.limit);
+        return { events: page, hasMore: all.length > page.length };
+      }
+      case "session.interrupt": return { ok: true };
+      default: throw new Error(`unexpected ${method}`);
+    }
+  };
+  return { call, calls };
+}
+
+describe("task ids", () => {
+  test("round trip, session ids with colons", () => {
+    expect(parseTaskId("bot:12:s_luna")).toEqual({ kind: "bot", seq: 12, session: "s_luna" });
+    expect(parseTaskId("bot:3:a:b.c")).toEqual({ kind: "bot", seq: 3, session: "a:b.c" });
+    expect(parseTaskId("agent:agent_1")).toEqual({ kind: "agent", session: "agent_1" });
+    expect(() => parseTaskId("nope")).toThrow("isn't a task id");
+  });
+});
+
+describe("bot tasks", () => {
+  test("a bot by name (any case) or id; the message goes to its main conversation with a fresh id", async () => {
+    const e = engine({ sendSeq: 9 });
+    const r = await startBotTask({ call: e.call, newId: () => "task-fixed" }, { bot: "luna", text: "check the build" });
+    expect(r).toEqual({ task: "bot:9:s_luna", kind: "bot", session: "s_luna", seq: 9, bot: { id: "luna", name: "Luna" } });
+    expect(e.calls[1]).toEqual(["session.send", { id: "s_luna", message: { text: "check the build", clientMessageId: "task-fixed" } }]);
+    const byName = await startBotTask({ call: e.call }, { bot: "KAI", text: "x" });
+    expect(byName.session).toBe("s_kai");
+    const ids = e.calls.filter((c) => c[0] === "session.send").map((c) => c[1].message.clientMessageId);
+    expect(ids[1]).toMatch(/^task-/);
+    const e2 = engine();
+    await startBotTask({ call: e2.call }, { bot: "pack/kai", text: "again" });
+    expect(e2.calls[1]![1].id).toBe("s_kai");
+  });
+
+  test("files become [File #n] tokens", async () => {
+    const e = engine();
+    await startBotTask({ call: e.call }, { bot: "luna", text: "read these", files: ["home/Mac/a.txt", "home/Mac/b.txt"] });
+    expect(e.calls[1]![1].message).toMatchObject({ text: "read these\n[File #1]\n[File #2]", files: [{ n: 1, path: "home/Mac/a.txt" }, { n: 2, path: "home/Mac/b.txt" }] });
+  });
+
+  test("an unknown bot is refused before anything is sent; an empty task too", async () => {
+    const e = engine();
+    await expect(startBotTask({ call: e.call }, { bot: "Zed", text: "x" })).rejects.toThrow("no bot Zed (the bots here: Luna, Kai)");
+    await expect(startBotTask({ call: e.call }, { bot: "luna", text: "  " })).rejects.toThrow("needs words");
+    expect(e.calls.some((c) => c[0] === "session.send")).toBe(false);
+  });
+
+  test("an asleep bot: the engine's own refusal reaches the caller", async () => {
+    const e = engine({ sendError: Object.assign(new Error("can't reach Mac2, the computer running Kai; the draft is kept"), { code: -32001 }) });
+    await expect(startBotTask({ call: e.call }, { bot: "Kai", text: "x" })).rejects.toThrow("can't reach Mac2");
+    const lines: string[] = [];
+    const code = await runTaskCommand(["start", "--bot", "Kai", "--json", "x"], { call: e.call, log: (l) => lines.push(l), error: () => {} });
+    expect(code).toBe(1);
+    expect(JSON.parse(lines[0]!)).toEqual({ ok: false, error: "can't reach Mac2, the computer running Kai; the draft is kept", code: "error" });
+  });
+});
+
+describe("matching the bot's reply to our message", () => {
+  const OUR = 10;
+  test("the idle case: the turn after our message answers it", () => {
+    const log = [user(1), started(2), said(3, "old"), ended(4), user(OUR, "ours"), started(11), said(12, "first"), said(14, "the answer"), ended(15)];
+    expect(botVerdict(log, OUR)).toEqual({ state: "done", text: "the answer" });
+  });
+
+  test("the person writes before ours and again after: neither reply is ours", () => {
+    const log = [
+      user(1, "person one"), started(2), said(3, "reply to person one"), ended(4),
+      user(OUR, "ours"), started(11), said(12, "reply to ours"), ended(13),
+      user(14, "person two"), started(15), said(16, "reply to person two"), ended(17),
+    ];
+    expect(botVerdict(log, OUR)).toEqual({ state: "done", text: "reply to ours" });
+  });
+
+  test("a turn the person's message was still running when ours came is interrupted: the next turn answers", () => {
+    const log = [user(1, "person"), started(2), said(3, "partial for the person"), user(OUR, "ours"), ended(11, "aborted"), started(12), said(13, "for ours"), ended(14)];
+    expect(botVerdict(log, OUR)).toEqual({ state: "done", text: "for ours" });
+  });
+
+  test("ours folded into a running turn: only what it said after our seq is read", () => {
+    const log = [user(1, "person"), started(2), said(3, "before ours"), user(OUR, "ours"), said(11, "with ours in mind"), ended(12)];
+    expect(botVerdict(log, OUR)).toEqual({ state: "done", text: "with ours in mind" });
+  });
+
+  test("a running turn that ends without a word after ours did not answer it", () => {
+    const log = [started(2), said(3, "before ours"), user(OUR), ended(11), started(12), said(13, "ours"), ended(14)];
+    expect(botVerdict(log, OUR)).toEqual({ state: "done", text: "ours" });
+  });
+
+  test("the person's message inside our turn which then aborts: cancelled, the next reply is theirs and is not read", () => {
+    const log = [user(OUR), started(11), said(12, "starting"), user(13, "person butts in"), ended(14, "aborted"), started(15), said(16, "for the person"), ended(17)];
+    expect(botVerdict(log, OUR)).toEqual({ state: "cancelled", reason: "a message the person wrote stopped it; the next reply is theirs", text: "starting" });
+  });
+
+  test("a subagent's thread is not the bot's reply", () => {
+    const log = [user(OUR), started(11), ev(12, "tool_call", { threadId: "toolu_1" }), said(13, "bot says"), ev(14, "assistant_message", { text: "subagent says", threadId: "toolu_1" }), ended(15)];
+    expect(botVerdict(log, OUR)).toEqual({ state: "done", text: "bot says" });
+  });
+
+  test("a seq that isn't our message in this log is refused, not matched", () => {
+    expect(() => botVerdict([started(11), said(12, "x"), ended(13)], OUR)).toThrow("isn't the message this task sent");
+    expect(() => botVerdict([said(OUR, "x")], OUR)).toThrow("isn't the message this task sent");
+  });
+
+  test("our turn stopped with nobody else's message in it: cancelled, with what it said", () => {
+    const log = [user(OUR), started(11), said(12, "half"), ended(13, "aborted")];
+    expect(botVerdict(log, OUR)).toEqual({ state: "cancelled", reason: "the turn was stopped", text: "half" });
+  });
+
+  test("an error turn fails; an open turn and no turn are running", () => {
+    expect(botVerdict([user(OUR), started(11), ev(12, "agent_error", { message: "no key" }), ended(13, "error")], OUR)).toEqual({ state: "failed", reason: "no key" });
+    expect(botVerdict([user(OUR), started(11), said(12, "so far")], OUR).state).toBe("running");
+    expect(botVerdict([user(OUR)], OUR).state).toBe("running");
+  });
+});
+
+describe("status, result, wait, cancel (bot)", () => {
+  const log = [user(1), started(2), ended(3), user(5), started(6), said(7, "done it"), ended(8)];
+
+  test("status and result of a finished task", async () => {
+    const e = engine({ logs: { s_luna: log }, views: { s_luna: {} } });
+    expect(await taskStatus({ call: e.call }, "bot:5:s_luna")).toEqual({ task: "bot:5:s_luna", kind: "bot", session: "s_luna", state: "done", sessionStatus: "idle" });
+    expect((await taskResult({ call: e.call }, "bot:5:s_luna")).text).toBe("done it");
+  });
+
+  test("a task waiting on a card says so, and the card is never answered", async () => {
+    const e = engine({ logs: { s_luna: [user(5), started(6)] }, views: { s_luna: { status: "prompting", needsYou: { cards: 1, questions: 0 } } } });
+    const i = await taskStatus({ call: e.call }, "bot:5:s_luna");
+    expect(i).toMatchObject({ state: "waiting_for_you", waitingFor: { cards: 1, questions: 0 } });
+    expect(e.calls.some(([m]) => m.startsWith("card.") || m.includes("answer"))).toBe(false);
+  });
+
+  test("history is read back past one page", async () => {
+    const filler = Array.from({ length: 1200 }, (_, i) => ev(100 + i, "tool_call"));
+    const e = engine({ logs: { s_luna: [user(5), started(6), said(7, "early"), ended(8), ...filler] }, views: { s_luna: {} } });
+    // 1200 newer events: the turn is found three pages back.
+    expect((await taskResult({ call: e.call }, "bot:5:s_luna")).text).toBe("early");
+    expect(e.calls.filter(([m]) => m === "session.history").length).toBeGreaterThan(2);
+  });
+
+  test("wait polls until the reply is there", async () => {
+    let step = 0;
+    const logs: Log[] = [[user(5), started(6)], [user(5), started(6)], log];
+    const e = engine({ views: { s_luna: {} } });
+    const call: Call = async (m, p: any) => (m === "session.history" ? { events: logs[Math.min(step++, 2)], hasMore: false } : e.call(m, p));
+    const slept: number[] = [];
+    const states: string[] = [];
+    const r = await waitTask({ call, sleep: async (ms) => { slept.push(ms); }, now: () => 0, pollMs: 50 }, "bot:5:s_luna", { onState: (s) => states.push(s.state) });
+    expect(r).toMatchObject({ state: "done", text: "done it" });
+    expect(slept).toEqual([50, 50]);
+    expect(states).toEqual(["running", "done"]);
+  });
+
+  test("wait times out with the last state", async () => {
+    const e = engine({ logs: { s_luna: [user(5), started(6)] }, views: { s_luna: { status: "prompting" } } });
+    let t = 0;
+    const r = await waitTask({ call: e.call, now: () => t, sleep: async (ms) => { t += ms; }, pollMs: 1000 }, "bot:5:s_luna", { timeoutSec: 3 });
+    expect(r).toMatchObject({ state: "running", timedOut: true });
+  });
+
+  test("cancel interrupts a running task, and leaves a finished one alone", async () => {
+    const run = engine({ logs: { s_luna: [user(5), started(6)] }, views: { s_luna: { status: "prompting" } } });
+    expect(await cancelTask({ call: run.call }, "bot:5:s_luna")).toMatchObject({ cancelled: true });
+    expect(run.calls.at(-1)).toEqual(["session.interrupt", { id: "s_luna" }]);
+    const fin = engine({ logs: { s_luna: log }, views: { s_luna: {} } });
+    expect(await cancelTask({ call: fin.call }, "bot:5:s_luna")).toMatchObject({ cancelled: false, state: "done" });
+    expect(fin.calls.some(([m]) => m === "session.interrupt")).toBe(false);
+  });
+
+  test("a session that is gone", async () => {
+    const e = engine({ views: {} });
+    await expect(taskStatus({ call: e.call }, "bot:5:s_gone")).rejects.toThrow("no session behind bot:5:s_gone");
+  });
+});
+
+describe("agent tasks", () => {
+  test("start resolves the folder to a tree root and passes the options", async () => {
+    const e = engine({ startSession: "agent_9" });
+    const r = await startAgentTask({ call: e.call }, { backend: "cursor", folder: "work/app", computer: "Studio", model: "m1", effort: "high", prompt: "fix the tests", cwd: "/Users/me", home: "/Users/me" });
+    expect(r).toEqual({ task: "agent:agent_9", kind: "agent", session: "agent_9", backend: "cursor", root: "home/Studio/work/app" });
+    expect(e.calls[0]).toEqual(["agent.start", { backend: "cursor", computer: "Studio", root: "home/Studio/work/app", prompt: "fix the tests", model: "m1", effort: "high" }]);
+    await expect(startAgentTask({ call: e.call }, { backend: "cursor", folder: "/etc", computer: "Studio", prompt: "x", cwd: "/", home: "/Users/me" })).rejects.toThrow("isn't inside your home folder");
+  });
+
+  test("the result is the first turn's last run of text, joined", async () => {
+    const log = [user(1), started(2), said(3, "looking"), ev(4, "tool_call"), ev(5, "tool_result"), said(6, "All tests "), said(7, "pass now."), ended(8), user(9, "person follows up"), started(10), said(11, "other"), ended(12)];
+    const e = engine({ logs: { agent_1: log }, views: { agent_1: {} } });
+    expect(await taskResult({ call: e.call }, "agent:agent_1")).toMatchObject({ state: "done", text: "All tests pass now." });
+  });
+
+  test("a long log still yields the FIRST turn; a busy session is read from its status alone", async () => {
+    const filler = Array.from({ length: 25000 }, (_, i) => ev(100 + i, "tool_call"));
+    const log = [user(1), started(2), said(3, "first answer"), ended(4), ...filler, started(30000), said(30001, "later"), ended(30002)];
+    const e = engine({ logs: { agent_1: log }, views: { agent_1: {} } });
+    expect(await taskResult({ call: e.call }, "agent:agent_1")).toMatchObject({ state: "done", text: "first answer" });
+    const busy = engine({ logs: { agent_1: log }, views: { agent_1: { status: "prompting" } } });
+    expect((await taskStatus({ call: busy.call }, "agent:agent_1")).state).toBe("running");
+    expect(busy.calls.some(([m]) => m === "session.history")).toBe(false);
+  });
+
+  test("still going, then failed or stopped", async () => {
+    const run = engine({ logs: { agent_1: [user(1), started(2), said(3, "x")] }, views: { agent_1: { status: "prompting" } } });
+    expect((await taskStatus({ call: run.call }, "agent:agent_1")).state).toBe("running");
+    const failed = engine({ logs: { agent_1: [] }, views: { agent_1: { status: "failed", failure: "crashed" } } });
+    expect(await taskStatus({ call: failed.call }, "agent:agent_1")).toMatchObject({ state: "failed", reason: "the session failed (crashed)" });
+    const stopped = engine({ logs: { agent_1: [] }, views: { agent_1: { status: "stopped" } } });
+    expect((await taskStatus({ call: stopped.call }, "agent:agent_1")).state).toBe("cancelled");
+    const card = engine({ logs: { agent_1: [user(1)] }, views: { agent_1: { status: "prompting", needsYou: { cards: 0, questions: 2 } } } });
+    expect(await taskStatus({ call: card.call }, "agent:agent_1")).toMatchObject({ state: "waiting_for_you", waitingFor: { cards: 0, questions: 2 } });
+  });
+});
+
+describe("the command line", () => {
+  function run(argv: string[], e = engine({ logs: { s_luna: [user(5), started(6), said(7, "ok then"), ended(8)], agent_1: [user(1), started(2), said(3, "agent says"), ended(4)] }, views: { s_luna: {}, agent_1: {} } })) {
+    const out: string[] = [];
+    const err: string[] = [];
+    return run2(argv, e, out, err);
+  }
+  async function run2(argv: string[], e: ReturnType<typeof engine>, out: string[], err: string[]) {
+    const code = await runTaskCommand(argv, { call: e.call, log: (l) => out.push(l), error: (l) => err.push(l), cwd: "/Users/me", home: "/Users/me", env: { MOSS_COMPUTER: "Studio" }, sleep: async () => {}, now: () => 0 });
+    return { code, out, err, e };
+  }
+
+  test("start --bot, human and --json", async () => {
+    const h = await run(["start", "--bot", "luna", "hello", "there"]);
+    expect(h.code).toBe(0);
+    expect(h.out).toEqual(["Started bot:5:s_luna (Luna)."]);
+    expect(h.e.calls[1]![1].message.text).toBe("hello there");
+    const j = await run(["start", "--bot", "luna", "--json", "hello"]);
+    expect(JSON.parse(j.out[0]!)).toEqual({ ok: true, task: "bot:5:s_luna", kind: "bot", session: "s_luna", seq: 5, bot: { id: "luna", name: "Luna" } });
+  });
+
+  test("start --agent, human and --json", async () => {
+    const h = await run(["start", "--agent", "cursor", "--folder", "proj", "--effort", "low", "do it"]);
+    expect(h.out).toEqual(["Started agent:agent_1 (cursor) in home/Studio/proj."]);
+    expect(h.e.calls[0]).toEqual(["agent.start", { backend: "cursor", computer: "Studio", root: "home/Studio/proj", prompt: "do it", effort: "low" }]);
+    const j = await run(["start", "--agent", "cursor", "--folder", "proj", "--json", "do it"]);
+    expect(JSON.parse(j.out[0]!)).toEqual({ ok: true, task: "agent:agent_1", kind: "agent", session: "agent_1", backend: "cursor", root: "home/Studio/proj" });
+  });
+
+  test("start needs one target, words and, for an agent, a folder", async () => {
+    expect((await run(["start", "hello"])).code).toBe(1);
+    expect((await run(["start", "--bot", "luna", "--agent", "x", "hello"])).code).toBe(1);
+    expect((await run(["start", "--bot", "luna"])).code).toBe(1);
+    expect((await run(["start", "--agent", "cursor", "go"])).err.join("\n")).toContain("needs --folder");
+  });
+
+  test("result: text on stdout, exit 0; json shape", async () => {
+    const h = await run(["result", "bot:5:s_luna"]);
+    expect(h.code).toBe(0);
+    expect(h.out).toEqual(["bot:5:s_luna: done", "ok then"]);
+    const j = await run(["result", "agent:agent_1", "--json"]);
+    expect(JSON.parse(j.out[0]!)).toEqual({ ok: true, task: "agent:agent_1", kind: "agent", session: "agent_1", state: "done", text: "agent says", sessionStatus: "idle" });
+  });
+
+  test("status exits 0 while it runs, 1 when it failed; result is 2 while unfinished", async () => {
+    const e = engine({ logs: { s_luna: [user(5), started(6)], agent_1: [] }, views: { s_luna: { status: "prompting" }, agent_1: { status: "failed" } } });
+    expect((await run2(["status", "bot:5:s_luna"], e, [], [])).code).toBe(0);
+    expect((await run2(["result", "bot:5:s_luna"], e, [], [])).code).toBe(2);
+    expect((await run2(["status", "agent:agent_1"], e, [], [])).code).toBe(1);
+  });
+
+  test("wait: 0 done, 2 timed out, and the waiting card is said once on stderr", async () => {
+    expect((await run(["wait", "bot:5:s_luna"])).code).toBe(0);
+    const e = engine({ logs: { s_luna: [user(5), started(6)] }, views: { s_luna: { status: "prompting", needsYou: { cards: 1, questions: 0 } } } });
+    const out: string[] = [];
+    const err: string[] = [];
+    let t = 0;
+    const code = await runTaskCommand(["wait", "bot:5:s_luna", "--timeout", "2"], { call: e.call, log: (l) => out.push(l), error: (l) => err.push(l), sleep: async (ms) => { t += ms; }, now: () => t, pollMs: 1000 });
+    expect(code).toBe(2);
+    expect(err).toHaveLength(1);
+    expect(err[0]).toContain("waiting for you: 1 card in MOSS");
+    expect(err[0]).toContain("cannot answer it");
+    expect(out[0]).toBe("bot:5:s_luna: waiting for you: 1 card in MOSS (or on your phone) must be answered before it goes on; moss task cannot answer it");
+    const j: string[] = [];
+    t = 0;
+    await runTaskCommand(["wait", "bot:5:s_luna", "--timeout", "1", "--json"], { call: e.call, log: (l) => j.push(l), error: () => {}, sleep: async (ms) => { t += ms; }, now: () => t, pollMs: 1000 });
+    expect(JSON.parse(j[0]!)).toMatchObject({ ok: true, state: "waiting_for_you", timedOut: true, waitingFor: { cards: 1, questions: 0 } });
+    expect((await run(["wait", "bot:5:s_luna", "--timeout", "x"])).code).toBe(1);
+  });
+
+  test("cancel and a failed task's exit", async () => {
+    const e = engine({ logs: { s_luna: [user(5), started(6)] }, views: { s_luna: { status: "prompting" } } });
+    const c = await run2(["cancel", "bot:5:s_luna"], e, [], []);
+    expect(c.code).toBe(0);
+    expect(c.out.at(-1)).toBe("Asked it to stop.");
+    const bad = engine({ logs: { s_luna: [user(5), started(6), ended(7, "error")] }, views: { s_luna: {} } });
+    expect((await run2(["result", "bot:5:s_luna"], bad, [], [])).code).toBe(1);
+  });
+
+  test("help and unknown things", async () => {
+    const h = await run(["--help"]);
+    expect(h.code).toBe(0);
+    expect(h.out[0]).toContain("moss task start --bot");
+    expect(h.e.calls).toEqual([]);
+    expect((await run([])).code).toBe(1);
+    expect((await run(["frob"])).code).toBe(1);
+    expect((await run(["status", "nonsense"])).err.join("")).toContain("isn't a task id");
+    const j = await run(["status", "nonsense", "--json"]);
+    expect(JSON.parse(j.out[0]!)).toMatchObject({ ok: false, code: "bad_id" });
+  });
+});
