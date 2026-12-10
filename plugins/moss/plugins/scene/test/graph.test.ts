@@ -194,6 +194,20 @@ describe("models' lifetime", () => {
     expect(made).toHaveLength(2);
   });
 
+  test("a model whose path is a prefix of another's is freed on its own", async () => {
+    const made: Record<string, Group> = {};
+    const graph = new SceneGraph({ loadModel: async (p) => (made[p] = fakeModel()), changed: () => {} });
+    const m = (id: string, path: string) => node(id, { kind: { type: "model", path } });
+    graph.apply(doc([m("a", "a"), m("b", "a:b")]));
+    await settle();
+    let freed = 0;
+    const g = (made["a"]!.children[0] as Mesh).geometry;
+    const d = g.dispose.bind(g);
+    g.dispose = () => { freed++; d(); };
+    graph.apply(doc([m("b", "a:b")], 2));
+    expect(freed).toBe(1);
+  });
+
   test("a node rebuilt on the same model does not free it in between", async () => {
     const made: Group[] = [];
     const graph = new SceneGraph({ loadModel: async () => { const g = fakeModel(); made.push(g); return g; }, changed: () => {} });

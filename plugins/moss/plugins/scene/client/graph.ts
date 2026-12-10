@@ -30,6 +30,8 @@ interface Entry {
   applied: string;
   /** Set while a model is still loading. */
   loading: boolean;
+  /** A model node's file path. */
+  path?: string;
 }
 
 export const signatureOf = (n: SceneNode): string => (n.kind.type === "model" ? `model:${n.kind.path}:${n.kind.node ?? ""}` : JSON.stringify(n.kind));
@@ -190,6 +192,7 @@ export class SceneGraph {
     const entry: Entry = { object, signature, applied: "", loading: false };
     if (n.kind.type === "model") {
       entry.loading = true;
+      entry.path = n.kind.path;
       void this.fill(entry, n.id, n.kind.path, n.kind.node);
     }
     return entry;
@@ -223,7 +226,7 @@ export class SceneGraph {
   /** Frees each loaded model no node uses any more. */
   private sweep(): void {
     for (const [path, object] of [...this.loaded]) {
-      if ([...this.entries.values()].some((e) => e.signature.startsWith(`model:${path}:`))) continue;
+      if ([...this.entries.values()].some((e) => e.path === path)) continue;
       disposeObject(object, true);
       this.loaded.delete(path);
       this.sources.delete(path);

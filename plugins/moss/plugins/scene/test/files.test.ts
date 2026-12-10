@@ -162,6 +162,14 @@ describe("writing a file out", () => {
     expect(d.chunks).toHaveLength(0);
   });
 
+  test("viaHost sends even a small file to the host half, never a direct write", async () => {
+    const d = deps();
+    expect(await writeOut(d.deps, "e9", "home/Mac/o.stl", bytes(10), 1000, true)).toEqual({ ok: true, bytes: 10 });
+    expect(d.writes).toHaveLength(0);
+    expect(d.chunks).toHaveLength(1);
+    expect(d.chunks[0]).toMatchObject({ seq: 0, last: true, path: "home/Mac/o.stl" });
+  });
+
   test("a bigger file goes to the host in order, each piece carrying the path, the last marked", async () => {
     const d = deps();
     const n = DIRECT_WRITE_MAX_BYTES + 5;

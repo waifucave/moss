@@ -30,6 +30,7 @@ function fakes(start: SceneDoc = emptyDoc()) {
           doc = r.doc;
           return { ok: true, doc, ...(r.id !== undefined ? { id: r.id } : {}) };
         }
+        if (name === "exportData") return { ok: true };
         return undefined;
       },
       on: (event: string, listener: (d: unknown) => void) => { listeners.set(event, listener); return () => void listeners.delete(event); },
@@ -231,7 +232,11 @@ describe("the 3D panel", () => {
     await f.emit("scene-export", { id: "x1", scope: { session: "s1" }, format: "stl", path: "home/Mac/out.stl" });
     await flush();
     await flush();
-    expect(f.written).toEqual([{ path: "home/Mac/out.stl", n: 684 }]);
+    // The host's request is always bot-initiated: its bytes go to the host half, never a direct write.
+    expect(f.written).toEqual([]);
+    const piece = f.calls.find((c) => c.name === "exportData")!.args;
+    expect(piece).toMatchObject({ id: "x1", path: "home/Mac/out.stl", seq: 0, last: true });
+    expect(atob(piece.data).length).toBe(684);
     expect(f.calls.find((c) => c.name === "exportDone")!.args).toEqual({ id: "x1", ok: true, bytes: 684 });
     await f.emit("scene-export", { id: "x2", scope: { session: "s1" }, format: "fbx", path: "home/Mac/out.fbx" });
     await flush();

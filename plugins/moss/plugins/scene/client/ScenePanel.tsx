@@ -194,7 +194,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
     if (graph === undefined) return void (await done({ ok: false, error: S.callFailed }));
     try {
       const bytes = await exportObject(graph.root, req.format);
-      const r = await writeOut(writer, req.id, req.path, bytes);
+      const r = await writeOut(writer, req.id, req.path, bytes, 10, true);
       await done(r.ok ? { ok: true, bytes: r.bytes } : { ok: false, error: r.error });
     } catch (e) {
       await done({ ok: false, error: e instanceof Error ? e.message : String(e) });

@@ -11,10 +11,11 @@ export interface WriteDeps {
   exportData(chunk: ExportChunk): Promise<ExportData>;
 }
 
-/** Writes `bytes` at `path` (a tree path or a `grant:` token) by the road its size needs. Returns `{ ok: true }` or why not, in a sentence. */
-export async function writeOut(deps: WriteDeps, id: string, path: string, bytes: Uint8Array, perSecond = 10): Promise<{ ok: true; bytes: number } | { ok: false; error: string }> {
+/** `viaHost` sends it to the host half whatever its size (a bot's export is written there, as the bot's call).
+ *  Writes `bytes` at `path` (a tree path or a `grant:` token) by the road its size needs. Returns `{ ok: true }` or why not, in a sentence. */
+export async function writeOut(deps: WriteDeps, id: string, path: string, bytes: Uint8Array, perSecond = 10, viaHost = false): Promise<{ ok: true; bytes: number } | { ok: false; error: string }> {
   if (bytes.length > MAX_EXPORT_BYTES) return { ok: false, error: S.tooBig(Math.ceil(bytes.length / 1048576)) };
-  if (bytes.length <= DIRECT_WRITE_MAX_BYTES) {
+  if (!viaHost && bytes.length <= DIRECT_WRITE_MAX_BYTES) {
     try {
       await deps.write(path, bytes);
       return { ok: true, bytes: bytes.length };
