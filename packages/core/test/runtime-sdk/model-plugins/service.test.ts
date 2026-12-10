@@ -572,7 +572,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
   test("a mismatch found once the worker answers leaves it out with the reason, forgets it, and a turn on it is refused typed", async () => {
     const home = tempDir("moss-su2-mismatch-");
     await remembered(home);
-    const w = await googleWorld({ home, startMs: 25_000, describeAs: "winter.someone-else", withCodex: true });
+    const w = await googleWorld({ home, startMs: 25_000, describeAs: "acme.someone-else", withCodex: true });
     try {
       const settled = w.plugins.start();
       expect((await w.plugins.whenPublished()).served.has(GOOGLE)).toBe(true);
@@ -583,7 +583,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       const snap = await settled;
       expect(snap.served.has(GOOGLE)).toBe(false);
       expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)).toMatchObject({ code: "adapter-unavailable", retryable: false });
-      expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)!.message).toContain("its adapter says it is winter.someone-else");
+      expect(snap.refused.find((r) => r.pluginId === GOOGLE_PLUGIN)!.message).toContain("its adapter says it is acme.someone-else");
       // The sessions were told, and the provider's key moved: a session on it is replaced, onto this build's own adapter.
       expect(w.changed()).toBe(2);
       expect(w.plugins.providerKey("google")).toStartWith(`compiled:${GOOGLE}:`);
@@ -600,7 +600,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       w.plugins.stop();
     }
     // The next start doesn't serve it on what was remembered: it waits for its answer.
-    const again = await googleWorld({ home, startMs: 25_000, describeAs: "winter.someone-else" });
+    const again = await googleWorld({ home, startMs: 25_000, describeAs: "acme.someone-else" });
     try {
       void again.plugins.start().catch(() => undefined);
       expect((await again.plugins.whenPublished()).served.has(GOOGLE)).toBe(false);
@@ -653,7 +653,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
     // The right key with another adapter's id in it isn't served either (the identity check applies to what is read).
     await remembered(home);
     const file2 = JSON.parse(readFileSync(describedPath(home), "utf8"));
-    file2.adapters[GOOGLE_PLUGIN].description.id = "winter.someone-else";
+    file2.adapters[GOOGLE_PLUGIN].description.id = "acme.someone-else";
     writeFileSync(describedPath(home), JSON.stringify(file2));
     w = await googleWorld({ home, startMs: 25_000 });
     try {

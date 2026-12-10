@@ -106,6 +106,7 @@ describe("a third-party code model plugin through a real plugin host", () => {
       await broker.answer(card!, { optionId: "approve", hash: shown.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card!)!, input: "click", at: Date.now() }, ...((shown.children ?? []).some((c) => c.checked) ? { children: shown.children!.filter((c) => c.checked).map((c) => c.id) } : {}) }, { role: "app" });
       for (let i = 0; i < 200 && opened.registry.get("acme-models")?.state === "found"; i++) await Bun.sleep(20);
       started = await startModelPlugins({ registry: opened.registry, host: ph.host, pluginSecrets: ph.pluginSecrets, home, secrets: slots, fetch: wire, addApiHandlers: (h) => ph.addApiHandlers(h) });
+      await started.settled; // every code adapter has answered (the catalog is up before that)
       const snap = started.plugins.snapshot!;
       expect(snap.refused.filter((r) => r.pluginId === "acme-models")).toEqual([]);
       expect(snap.served.get("plugin.acme-models.adapter")).toMatchObject({ pluginId: "acme-models", provider: "acme-models" });
@@ -152,6 +153,7 @@ describe("a third-party code model plugin through a real plugin host", () => {
       for (let i = 0; i < 200 && opened.registry.get("acceptance-models")?.state === "found"; i++) await Bun.sleep(20);
       // No `fetch`: the production pinned fetch, which reaches this computer only for a host the OK names with its port.
       started = await startModelPlugins({ registry: opened.registry, host: ph.host, pluginSecrets: ph.pluginSecrets, home, secrets: new DaemonStore(), addApiHandlers: (h) => ph.addApiHandlers(h) });
+      await started.settled; // every code adapter has answered (the catalog is up before that)
       expect(started.plugins.snapshot!.refused.filter((r) => r.pluginId === "acceptance-models")).toEqual([]);
       expect(started.plugins.snapshot!.set.catalog.models.some((m) => m.key === "acceptance-models/acceptance-fast")).toBe(true);
       // What a bot session's runtime is opened on names its served adapter (the driver reopens one opened on another).
