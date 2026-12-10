@@ -43,6 +43,14 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
   const seq = typeof e.seq === "number" ? e.seq : undefined;
   const at = typeof e.ts === "number" ? e.ts : 0;
   const id = `${String(e.sessionId ?? "s")}:${seq ?? at}`;
+  const m = messageBody(e, id, at, bubbleOf, botName);
+  if (m === undefined) return undefined;
+  // The message as the log first showed it: its seq (a later delivery change names it) and whether it waits for the next turn
+  // (the engine's `disposition`, read as unknown until the protocol's own types are here).
+  return { ...m, ...(seq !== undefined ? { seq } : {}), ...(e.disposition === "queued" ? { delivery: { state: "queued" as const } } : {}) };
+}
+
+function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string } | undefined, botName?: (id: string) => string | undefined): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
     const images = Array.isArray(e.images) ? (e.images as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const }] : []) : [];
@@ -87,6 +95,13 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
     // A plugin wrote it: plain text, as a plugin's note is.
     return { id, from: "report", text: body, at, report: { title: `From ${plugin}`, tone: "quiet", markdown: false } };
   }
+  // A bot's agent start MOSS refused before anything began: one note, "<Backend> wasn't started: <reason>".
+  if (e.type === "agent_start_refused" && typeof e.backend === "string" && typeof e.reason === "string") {
+    const backend = agentName(e.backend);
+    const reason = e.reason.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 500);
+    if (reason === "") return undefined;
+    return { id, from: "note", text: `${backend.charAt(0).toUpperCase()}${backend.slice(1)} wasn't started: ${reason}`, at };
+  }
   if (e.type === "note") {
     const label = typeof e.label === "string" ? e.label.trim().slice(0, 120) : "";
     const said = body.trim();
@@ -94,6 +109,61 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
     return { id, from: "note", text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
   }
   return undefined;
+}
+
+/** The seqs a `turn_started.messages` or a `message_delivery.messages` names: numbers, or a record holding one as `seq`. */
+function seqsOf(v: unknown): number[] {
+  if (!Array.isArray(v)) return [];
+  return v.flatMap((x): number[] => {
+    const n = typeof x === "number" && Number.isFinite(x) ? x : (x as { seq?: unknown } | null)?.seq;
+    return typeof n === "number" && Number.isFinite(n) ? [n] : [];
+  });
+}
+
+/** What the engine's later events said about messages already shown, for one session: a turn that starts with a message and
+ *  a `message_delivery` of `taken` clear its Queued mark, `waiting` puts it back, `not_delivered` says why. The latest event
+ *  (by its own seq) wins, whichever page of the log it was read with. */
+export class DeliveryLog {
+  private said = new Map<number, { at: number; delivery: MessageDelivery | null }>();
+  private shown = new Map<number, Message>();
+
+  /** An event that may change how messages stand; the messages already shown whose mark changed, as they now read. */
+  change(e: Record<string, unknown>): Message[] {
+    const at = typeof e.seq === "number" ? e.seq : 0;
+    let delivery: MessageDelivery | null;
+    if (e.type === "turn_started") delivery = null;
+    else if (e.type === "message_delivery" && e.state === "taken") delivery = null;
+    else if (e.type === "message_delivery" && e.state === "waiting") delivery = { state: "queued" };
+    else if (e.type === "message_delivery" && e.state === "not_delivered") {
+      const why = typeof e.why === "string" ? e.why.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 500) : "";
+      delivery = { state: "not_delivered", ...(why !== "" ? { why } : {}) };
+    } else return [];
+    const out: Message[] = [];
+    for (const n of seqsOf(e.messages)) {
+      const before = this.said.get(n);
+      if (before !== undefined && before.at > at) continue;
+      // A turn's start only lifts a mark; it never says a message was dropped or put back.
+      this.said.set(n, { at, delivery });
+      if (this.said.size > 4_000) this.said.delete(this.said.keys().next().value!);
+      const m = this.shown.get(n);
+      if (m === undefined) continue;
+      const next = this.apply(m);
+      if (JSON.stringify(next.delivery) !== JSON.stringify(m.delivery)) out.push(next);
+    }
+    return out;
+  }
+
+  /** A message as it stands now, and remembered so a later change can name it. */
+  apply(m: Message): Message {
+    if (m.seq === undefined) return m;
+    const said = this.said.get(m.seq);
+    const { delivery: _first, ...rest } = m;
+    const next: Message = said === undefined ? m : said.delivery === null ? rest : { ...rest, delivery: said.delivery };
+    this.shown.delete(m.seq);
+    this.shown.set(m.seq, next);
+    if (this.shown.size > 1_000) this.shown.delete(this.shown.keys().next().value!);
+    return next;
+  }
 }
 
 /** How a coding agent's end reads after its name (the same words MOSS Code's conversation uses), and how the card is tinted. */
@@ -206,6 +276,8 @@ export class MossEngine {
   private liveCall = new Map<string, { name: string; detail?: string; title?: string }>();
   /** Which bot's main session is which, for the conversation's live events. */
   private sessionBot = new Map<string, string>();
+  /** What later events said about each session's messages already shown (delivery marks). */
+  private deliveries = new Map<string, DeliveryLog>();
   /** The live pictures this window follows: stream → picture id. */
   private streams = new Map<string, string>();
   /** The bot and publisher of each picture this window listed (`pictures`), for taking a bot's browser tab over. */
@@ -759,6 +831,12 @@ export class MossEngine {
     this.changed();
   }
 
+  private deliveryOf(session: string): DeliveryLog {
+    let log = this.deliveries.get(session);
+    if (log === undefined) { log = new DeliveryLog(); this.deliveries.set(session, log); }
+    return log;
+  }
+
   /** A bot's main session's own event: a new bubble in its conversation. */
   private sessionEvent(params: unknown): void {
     const e = params as Record<string, unknown>;
@@ -774,8 +852,12 @@ export class MossEngine {
     } else if ((e.type === "tool_result" || e.type === "assistant_message" || e.type === "turn_completed" || e.type === "user_message") && this.liveCall.delete(bot)) this.changed();
     // A bot's question, and how it ended (answered here or elsewhere, no answer in time, its turn stopped): the same message again.
     for (const q of this.questions.live(e)) for (const l of this.messageListeners) l(bot, q);
-    const m = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); });
-    if (m === undefined) return;
+    const log = this.deliveryOf(e.sessionId as string);
+    // A change to how messages already shown stand (a turn took them, they were dropped): each comes again with its id.
+    for (const changed of log.change(e)) for (const l of this.messageListeners) l(bot, changed);
+    const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); });
+    if (first === undefined) return;
+    const m = log.apply(first);
     for (const l of this.messageListeners) l(bot, m);
   }
 
@@ -807,7 +889,10 @@ export class MossEngine {
     if (r === undefined) return { waiting: true };
     this.sessionBot.set(r.session, bot);
     this.questions.learn(r.events);
-    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }); return m === undefined ? [] : [m]; });
+    const log = this.deliveryOf(r.session);
+    // What later events said about messages (a turn took them, they were dropped) is read first, whichever page it is on.
+    for (const e of r.events) log.change(e);
+    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }); return m === undefined ? [] : [e.type === "question_asked" ? m : log.apply(m)]; });
     const first = r.events.find((e) => typeof e.seq === "number");
     const last = [...r.events].reverse().find((e) => typeof e.seq === "number");
     // Follow the conversation live from the last event read (MOSS's own connection; the window draws what comes).
