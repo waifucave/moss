@@ -2,7 +2,7 @@
 //! at `<scratch>\home\<Computer>`, served by this process, which runs as the PERSON's account (the engine's), never as
 //! a pool account.
 //!
-//!   moss-mount --mount <scratch>\home\<Computer> --expect <serial>:<file id>,<serial>:<file id>   (token on stdin)
+//!   moss-mount --mount <scratch>\home\<Computer> --expect <serial>:<file id>,<serial>:<file id> [--trace]   (token on stdin)
 //!   moss-mount --probe-create                    (prints whether this account may create a WinFsp volume; CI rows)
 //!
 //! THE POINT, by handle (the security review's change 3): the scratch folder is opened with no link followed, then
@@ -18,6 +18,7 @@
 mod devices;
 mod ffi;
 mod fs;
+mod iotrace;
 mod link;
 mod readahead;
 
@@ -44,11 +45,14 @@ struct Args {
     expect: Vec<(u32, u64)>,
     /// `--clear-leftover`: remove a point a helper that died left, instead of mounting.
     clear: bool,
+    /// `--trace` (the acceptance's measurement, as the Linux helper takes it): a line per kernel request of a file's
+    /// first few and one per file handle as it closes, sizes and times only (iotrace.rs).
+    trace: bool,
 }
 
 fn args() -> Result<Option<Args>, String> {
     let mut a = std::env::args().skip(1);
-    let (mut mount, mut expect, mut clear) = (None, None, false);
+    let (mut mount, mut expect, mut clear, mut trace) = (None, None, false, false);
     while let Some(x) = a.next() {
         match x.as_str() {
             "--mount" => mount = a.next(),
@@ -56,6 +60,7 @@ fn args() -> Result<Option<Args>, String> {
             "--probe-create" => return Ok(None),
             "--probe-hold" => {}
             "--clear-leftover" => clear = true,
+            "--trace" => trace = true,
             _ => return Err(format!("unknown argument {x}")),
         }
     }
@@ -71,7 +76,7 @@ fn args() -> Result<Option<Args>, String> {
     if expect.len() != 2 {
         return Err("--expect names the scratch folder and home".into());
     }
-    Ok(Some(Args { mount, expect, clear }))
+    Ok(Some(Args { mount, expect, clear, trace }))
 }
 
 struct H(HANDLE);
@@ -433,6 +438,7 @@ fn run() -> Result<i32, String> {
     if a.clear {
         return clear_leftover(&a);
     }
+    iotrace::TRACE.store(a.trace, std::sync::atomic::Ordering::SeqCst);
     let mut input = std::io::BufReader::with_capacity(1 << 20, std::io::stdin());
     let token = link::read_token(&mut input)?;
     let l = link::Link::start(input, Duration::from_millis(HELPER_MS));
@@ -576,6 +582,8 @@ fn run() -> Result<i32, String> {
         eprintln!("moss-mount: the backstop invalidated {n} path(s)");
     }).ok();
     let why = rx.recv().unwrap_or_else(|_| "the link ended".into());
+    // What was served, once more as the mount ends (sizes and times only), before the reason it ends.
+    iotrace::say(true);
     eprintln!("moss-mount: {why}");
     STATE.get().unwrap().stopping.store(true, std::sync::atomic::Ordering::SeqCst);
     unsafe { (wfr.stop_dispatcher)(fsp) };
