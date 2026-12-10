@@ -759,7 +759,11 @@ export async function toSessionTab(ctx: ExampleCtx, rowText?: string): Promise<v
   if (!(await drawn())) {
     const seen: string[] = [];
     for (const d of await treeDocs(cdp)) seen.push(String(await cdp.evaluate(d.session, `(() => { const cur = [...document.querySelectorAll('.cl-sidebar [aria-current]')].map((e) => (e.textContent || '').trim().slice(0, 30)); const rows = document.querySelectorAll('.cl-sidebar .cl-sidebar__agent .cl-sidebar__row').length; const tabs = [...document.querySelectorAll('.cl-window__content [class*=tab]')].map((e) => e.className).slice(0, 3); const r0 = document.querySelector('.cl-sidebar .cl-sidebar__agent .cl-sidebar__row'); let at = ''; if (r0) { const b = r0.getBoundingClientRect(); const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); at = ' first row at ' + Math.round(b.left + b.width / 2) + ',' + Math.round(b.top + b.height / 2) + ' (' + innerWidth + 'x' + innerHeight + ') under the point: ' + (e ? e.tagName + '.' + String(e.className).slice(0, 40) + ' ' + (e.textContent || '').slice(0, 30) : 'nothing') + ' main: ' + (document.querySelector('.cl-window__content')?.textContent || '').slice(0, 60); } return 'current=' + JSON.stringify(cur) + ' rows=' + rows + ' tabs=' + JSON.stringify(tabs) + at; })()`).catch(() => "?")));
-    fail(`no code session's tab is up, and the sidebar's session row didn't bring one back (${seen.join(" || ")}; the row asked for: ${rowText ?? "the first"})`);
+    // Every document the window has (not only the tree's), whether it holds the sidebar, how many sessions the engine lists, and the window's own load lines.
+    const all = await Promise.all((await cdp.documents()).map(async (d) => `${d.url.split("?")[0]!.slice(0, 50)} sidebar=${String(await cdp.evaluate(d.session, "document.querySelectorAll('.cl-sidebar').length").catch(() => "unreadable"))}`));
+    const listed = await rpc.request<{ sessions: unknown[] }>("session.list", {}).then((r) => String(r.sessions.length)).catch(() => "unreadable");
+    const loads = ctx.appLog().split("\n").filter((l) => /window: .*(load|reload|crash|gone)|render-process-gone|did-fail-load/i.test(l)).slice(-4).map((l) => l.replace(/^\S+\s+/, "").slice(0, 140)).join(" | ") || "none";
+    fail(`no code session's tab is up, and the sidebar's session row didn't bring one back (${seen.join(" || ")}; the row asked for: ${rowText ?? "the first"}) [documents: ${all.join(" ; ")}; session.list: ${listed}; the window's load lines: ${loads}]`);
   }
 }
 

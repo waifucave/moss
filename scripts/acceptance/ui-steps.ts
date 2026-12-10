@@ -1312,7 +1312,22 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         fail(`${addLabel}: never shown after 3 picks | ${text.slice(0, 200)} | its Development folders part: ${text.slice(Math.max(0, at), at + 400)}`);
       }
       await clickScrolled(addLabel, "button", addLabel);
-      const devCard = await ctx.pressCard!("its development folder card", (c) => c.kind === "change" && c.change === "dev-folder");
+      // A click that met the window's document loading again raises no card: as a person would, press Add again (at most 3 clicks in all), each said in the log.
+      const devCardListed = async () => (await rpc.request<{ cards: { id: string; kind: string; change?: string }[] }>("card.list").catch(() => ({ cards: [] }))).cards.some((c) => c.kind === "change" && c.change === "dev-folder");
+      for (let again = 1; again <= 2; again++) {
+        const raised = await until("its development folder card to be raised", 20_000, async () => ((await devCardListed()) ? true : undefined)).catch(() => false);
+        if (raised === true) break;
+        const standing = (await treeText(cdp)).includes(addLabel);
+        if (!standing) break;
+        console.error(`acceptance: clicked Add again (${again} of 3): no card after 20 s, Add still standing`);
+        await clickScrolled(addLabel, "button", addLabel);
+      }
+      const devCard = await ctx.pressCard!("its development folder card", (c) => c.kind === "change" && c.change === "dev-folder").catch(async (err: unknown) => {
+        const text = (await treeText(cdp).catch(() => "")).replace(/\s+/g, " ");
+        const at = text.indexOf("Development folders");
+        const lines = ctx.appLog().split("\n").filter((l) => /dev-folder|development folder|plugin\.dev/i.test(l)).slice(-6).join(" | ");
+        return fail(`${err instanceof Error ? err.message : String(err)} [its Development folders part: ${text.slice(Math.max(0, at), at + 300)}; the app's dev-folder lines: ${lines || "none"}]`);
+      });
       const added = await until("the development folder listed", 30_000, async () => { const f = await mine(); return f?.pluginId === devId ? f : undefined; });
       const devState = await until(`${devId} running`, 30_000, async () => {
         const r = await rpc.request<{ plugin: { state: string; dev: boolean } }>("plugin.get", { id: devId }).catch(() => undefined);

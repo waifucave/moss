@@ -201,7 +201,12 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
     setFront(false);
     await until("the OK card moved back to the island", 20_000, async () => (times(toIsland) > movesBefore ? true : undefined));
     await until("the copy island to draw the frames again", 30_000, async () => ((await sealedFramesOf(ctx, MIRROR_ID.island, card.id)) >= 3 ? true : undefined));
-    if (!(await islandDrawsOkCard(cdp))) fail("no document draws the OK card's Review after the copy island took it back");
+    // Read as the browser row reads it: asked again until a document draws the Review (a one-shot read met the island laying the card out again).
+    await until("the island's Review", 20_000, async () => ((await islandDrawsOkCard(cdp)) ? true : undefined), async () => {
+      const docs = await cdp.documents();
+      const looks = await Promise.all(docs.map(async (d) => `${d.url.split("?")[0]!.slice(0, 60)} cards=${String(await cdp.evaluate(d.session, `document.querySelectorAll('[data-moss-card="${card.id}"]').length`).catch(() => "unreadable"))}`));
+      return `no document draws the OK card's Review after the copy island took it back: ${looks.join(" ; ")}; ${cdp.silent.length} frame(s) silent (${cdp.silent.map((f) => f.url.slice(0, 40)).join(", ")})`;
+    });
     said.push("one place at a time: the copy island let go of the frames with the window in front and drew them again with it back");
 
     // 5. The press on the copy's own sealed buttons answers the card.

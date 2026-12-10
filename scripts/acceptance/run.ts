@@ -67,6 +67,7 @@
 // to a sibling folder: on 2026-11-13 the inside home turned rows 48, 50 and 55 red on three product bugs a sibling home
 // had hidden (a bot's Write into its scratch refused as a project's `.moss`; a pasted `bun -e` server refused by the
 // load guard under a dot-folder; a wrapped skill folder missing from Glossary), the last two in a shipped build.
+import { bundledFailure } from "./bundled-failed";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { createHash, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, randomUUID, sign } from "node:crypto";
 import { createSocket } from "node:dgram";
@@ -632,7 +633,7 @@ async function oneCardEach(appCdp: Cdp, appLog: string, hostCdp: Cdp, hostLog: s
   }).catch(() => undefined);
   // The window half of the browser: MOSS Code's panel shows the person's own tab the host runs, from its pictures, and
   // only a real press in the panel reaches the page.
-  const panel = await panelShowsHostTab(appCdp, appLog, hostCdp, c, viewportPressFile, session);
+  const panel = await panelShowsHostTab(appCdp, appLog, hostCdp, c, viewportPressFile, session, hostLog);
   // The Browser tool with the window and the host both up: the page loads in the host (its pages stay there).
   const seen = browserFixture!.seen.length;
   await turn(c, session, `ACCEPTANCE-CALL Browser ${JSON.stringify({ verb: "open", url: browserFixture!.url })}`, 150_000, { always: true, log: appLog });
@@ -646,7 +647,7 @@ async function oneCardEach(appCdp: Cdp, appLog: string, hostCdp: Cdp, hostLog: s
  *  place; the person's own tab, opened by the run into that view, runs in the host. The window draws it from the engine's
  *  `picture.frame`s (its viewport's canvas painted); an input its page makes up (no real press) never reaches the tab; a
  *  real press at the page's button (DevTools input on the viewport's own contents) clicks it in the host's page. */
-async function panelShowsHostTab(appCdp: Cdp, appLog: string, hostCdp: Cdp, c: MossClient, viewportPressFile: string, session: string): Promise<string> {
+async function panelShowsHostTab(appCdp: Cdp, appLog: string, hostCdp: Cdp, c: MossClient, viewportPressFile: string, session: string, hostLog?: string): Promise<string> {
   const header = await until("the Browser button in the code session's tab", 30_000, async () => {
     for (const d of (await appCdp.documents()).filter((x) => x.url.startsWith("moss-plugin://"))) {
       const at = await appCdp.centerOf(d.session, "button", "Browser").catch(() => undefined);
@@ -665,7 +666,11 @@ async function panelShowsHostTab(appCdp: Cdp, appLog: string, hostCdp: Cdp, c: M
     await until("the window's panel showing the host's tab", 30_000, () => (readLog(appLog).includes(`browser: view browser shows the host's tab ${id}`) ? true : undefined), 300);
     // The browser's contents are closed to DevTools (the window's debug guard): the panel says when it drew a picture, and
     // the run's press reaches it through the test build's seam, the main process's own click into the view's contents.
-    const drew = await until("the panel's viewport drawing the host's pictures", 30_000, () => /browser: the panel drew the host's tab \((\d+x\d+)\)/.exec(readLog(appLog))?.[1], 300);
+    const drew = await until("the panel's viewport drawing the host's pictures", 30_000, () => /browser: the panel drew the host's tab \((\d+x\d+)\)/.exec(readLog(appLog))?.[1], 300).catch((err: unknown) => {
+      // What the host and the engine said of the tab's pictures, and the window's own lines about its panel, at the cut.
+      const pick = (log: string | undefined, re: RegExp) => (log === undefined ? "no log" : readLog(log).split("\n").filter((l) => re.test(l)).slice(-5).map((l) => l.replace(/^\S+\s+/, "").slice(0, 160)).join(" | ") || "none");
+      return fail(`${why(err)} [the host's lines: ${pick(hostLog, /a tab's stream|tab's picture|browser: .*(stream|picture)/)}; the engine's lines: ${pick(lastDaemon?.log, /a tab's picture|tab's pictures|\[host\] .*(tab|picture)/)}; the window's lines: ${pick(appLog, /browser: view|panel drew|remote/)}]`);
+    });
     const page = await until("the tab's page in the host", 30_000, async () => (await hostCdp.documents()).find((d) => d.url.startsWith(browserFixture!.url)), 300);
     const button = await until("the page's Say hello button", 15_000, async () => hostCdp.centerOf(page.session, "button", "Say hello").catch(() => undefined), 300);
     const clicked = async () => String(await hostCdp.evaluate(page.session, "document.body.innerText").catch(() => "")).includes("hello was clicked");
@@ -1074,7 +1079,6 @@ const BUNDLED_LISTED = /\[plugins\] plugin MCP moss\/web\/web: (listed \d+ tool\
 // Any plugin's host server whose listing failed, or whose worker went under it, fails the step. And a served server
 // that runs a worker must list in time too: the web one isn't started while it isn't served, so the plugin step 4
 // installs (acceptance-echo, no network) stands for every served one on the boots after its install.
-const BUNDLED_FAILED = /\[plugins\] plugin MCP [^:\n]*: (?:its tools couldn't be listed|its plugin's worker went)[^\n]*/;
 const ECHO_LISTED = /\[plugins\] plugin MCP acceptance-echo\/echo: listed \d+ tool\(s\)/;
 const bundledBoots: { run: number; log: string; listed?: string; ms?: number; echoMs?: number; graceMs: number; waited?: Promise<void>; t0?: number; endedForCopy?: number; requestsAtListed?: number }[] = [];
 /** Requests the fake had when each daemon started: the turns after it are that boot's. */
@@ -1376,7 +1380,7 @@ async function bundledMcpStep(n = stepNo("each boot lists the bundled web tools"
     for (const b of bundledBoots) {
       // A plugin a row crashes on purpose says so in the same line (the workshop's step 7, "acceptance crash: …"): that is
       // the row's own doing on a home every row shares (a packaged run), not a listing that failed.
-      const failed = readLog(b.log).split("\n").map((l) => l.match(BUNDLED_FAILED)?.[0]).find((m) => m !== undefined && !/acceptance crash:/.test(m));
+      const failed = bundledFailure(readLog(b.log));
       if (failed !== undefined) fail(`daemon ${b.run}: ${failed.slice(0, 400)}`);
       // A turn that went out before the servers' listing is a turn made with the list as it was: the product reopens the session with the
       // new list before its NEXT turn ("the plugins' tools changed ... opened again"), so the first turn judged is the first one after the listing. A slow
@@ -1831,7 +1835,15 @@ async function pressDiagnosis(cdp: Cdp, card: Card, appLog: string): Promise<str
     const now = await pressSeen(cdp, card, appLog);
     await sleep(5_000);
     const later = await pressSeen(cdp, card, appLog);
-    return pressDiagnosisLine(now, later, loadNote(), await islandCardLayout(cdp, card.id).catch(() => "unreadable"));
+    // Which cards each plugin document of the island holds, and whether the engine's card_pending reached the island's layer (the app's "pending told" lines).
+    const held: string[] = [];
+    for (const d of await cdp.documents()) {
+      if (!d.url.startsWith("moss-plugin://")) continue;
+      const ids = await cdp.evaluate(d.session, "JSON.stringify([...document.querySelectorAll('[data-moss-card]')].map((e) => e.getAttribute('data-moss-card')))").catch(() => "unreadable");
+      held.push(`${d.url.split("?")[0]!.slice(0, 50)} holds ${String(ids).replace(card.id, "<card>").slice(0, 120)}`);
+    }
+    const told = readLog(appLog).split("\n").filter((l) => l.includes(card.id) && /pending told|asks in/.test(l)).slice(-4).map((l) => l.replace(/^\S+\s+/, "").replaceAll(card.id, "<card>")).join(" | ") || "no 'pending told' line for the card";
+    return `${pressDiagnosisLine(now, later, loadNote(), await islandCardLayout(cdp, card.id).catch(() => "unreadable"))} [the island layer: ${told}; plugin documents: ${held.join(" ; ").slice(0, 600) || "none"}]`;
   } catch (e) { return ` [press diagnosis unreadable: ${String(e).slice(0, 120)}]`; }
 }
 async function pressOnIslandHeld(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), which: "approve" | "always" = "approve"): Promise<string> {
@@ -7506,7 +7518,7 @@ async function reopenSteps(app: { exe: string; args: string[] }): Promise<void> 
           const quitTaken = await until("the old daemon to take the app's quit", 30_000, () => (!alive(old.proc) || /\[pair\] stopping the daemon/.test(readLog(old.log).slice(oldLogAt)) ? true : undefined), 200).catch(() => false);
           if (quitTaken !== true) {
             if (!quitAlone) block(`the app didn't quit within 20 s on this machine and was killed, so the old daemon never got its quit: the step didn't test a quit (${lastLines(appA.log, 2)})`);
-            fail(`the app quit, but the old daemon never took the quit (no "[pair] stopping the daemon" in 30 s, and it still runs): ${lastLines(old.log, 2)}`);
+            fail(`the app quit, but the old daemon never took the quit (no "[pair] stopping the daemon" in 30 s, and it still runs): ${lastLines(old.log, 2)} [the old daemon's lines since the quit: ${readLog(old.log).slice(oldLogAt).split("\n").filter((l) => /\[pair\]|app connection|connection \d+|stopping|\[stop\]/.test(l)).slice(-12).map((l) => l.replace(/^\S+\s+/, "").slice(0, 150)).join(" | ") || "none"}; the app's last lines: ${lastLines(appA.log, 3)}]`);
           }
           await sleep(step.delayMs);
           const oldAlive = alive(old.proc);

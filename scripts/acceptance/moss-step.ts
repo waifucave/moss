@@ -409,7 +409,14 @@ class MossWindow {
         console.error(`acceptance: sealed press (MOSS): the card said press again (${said}); one more press`);
         continue;
       }
-      if (said === "covered") this.x.fail(`the press on the card's Approve in MOSS was read as covered (never pressed again)${tried.length > 0 ? `; the press before it said ${tried.join(", ")}` : ""}`);
+      if (said === "covered") {
+        // What lay over the button: the main document's topmost element at the frame's centre, the app's own press lines and its latest window moves.
+        const top = await this.eval<string>(`(() => { const f = document.querySelector('iframe[data-card-frame=${JSON.stringify(cardId)}]'); if (!f) return 'no frame'; const r = f.getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return (e ? e.tagName + '.' + String(e.className).slice(0, 60) : 'none') + (e === f ? ' (the frame itself)' : ' (not the frame)') + ' window ' + innerWidth + 'x' + innerHeight + ' frame ' + [r.x, r.y, r.width, r.height].map(Math.round).join(','); })()`).catch(() => "unreadable");
+        const lines = this.x.readLog(this.log).slice(from).split("\n");
+        const press = lines.filter((l) => l.includes(`press on ${cardId}`)).slice(-3).map((l) => l.replace(/^\S+\s+/, "").slice(0, 200)).join(" | ") || "no press line";
+        const wins = this.x.readLog(this.log).split("\n").filter((l) => /surface: .*(bounds|sized|summoned|put away|back)|window: .*(bounds|shown|moved)/.test(l)).slice(-6).map((l) => l.replace(/^\S+\s+/, "").slice(0, 120)).join(" | ") || "none";
+        this.x.fail(`the press on the card's Approve in MOSS was read as covered (never pressed again)${tried.length > 0 ? `; the press before it said ${tried.join(", ")}` : ""} [the topmost element at the card's centre: ${top}; the app's press lines: ${press}; its latest window lines: ${wins}]`);
+      }
       if (tried.length > 0) this.x.fail(`the card's Approve in MOSS said press again twice (${tried.join(", ")}, then ${said}): ${said}`);
       this.x.fail(`the press on the card's Approve in MOSS: ${said}`);
     }
