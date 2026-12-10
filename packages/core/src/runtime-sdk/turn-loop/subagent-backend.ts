@@ -197,6 +197,9 @@ class InProcessSession implements AgentSession {
   readonly #listeners = new Set<(e: AgentEvent) => void>();
   #progressAt = Date.now();
   #turn: RunningTurn | undefined;
+  /** What the runtime answered on its own after the last turn ended (its background task finished and it took the result
+   *  up): carried into the next turn's end, so that turn's report has it. */
+  #after: string[] = [];
   /** An interrupt the runtime hasn't answered yet. */
   #interruptOut: Promise<void> | undefined;
   #pump: Promise<void> | undefined;
@@ -517,9 +520,15 @@ class InProcessSession implements AgentSession {
       const u = { inputTokens: (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0) + (usage?.cache_creation_input_tokens ?? 0), outputTokens: usage?.output_tokens ?? 0 };
       this.#emit({ type: "usage", ...u });
       const t = this.#turn;
-      if (t === undefined) return;
+      if (t === undefined) {
+        // A turn the runtime ran by itself for a background task that finished after the last turn: kept, never dropped.
+        if (typeof msg.result === "string" && msg.result !== "") this.#after.push(msg.result);
+        return;
+      }
       this.#turn = undefined;
-      const text = typeof msg.result === "string" ? msg.result : t.text;
+      const own = typeof msg.result === "string" ? msg.result : t.text;
+      const after = this.#after.splice(0);
+      const text = after.length === 0 ? own : `After its last turn, when its background work finished, it said:\n${after.join("\n\n")}\n\nThis turn:\n${own}`;
       const interrupted = msg.interrupted === true || this.#state === "cancelling";
       const stopReason: AgentTurnEnd["stopReason"] = interrupted ? "cancelled" : msg.terminal_reason === "refusal" ? "refusal" : msg.is_error === true || (typeof msg.subtype === "string" && msg.subtype.startsWith("error_")) ? "error" : "end_turn";
       if (this.#state !== "stopped") this.#state = "idle";

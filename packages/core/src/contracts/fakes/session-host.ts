@@ -7,7 +7,7 @@ import type { ApprovalBroker } from "../approval-broker";
 import { compareStamps, type Clock } from "../clock";
 import { ContractError, Listeners, type Unsubscribe } from "../common";
 import {
-  originOf,
+  DELIVERY_ID_MAX, originOf,
   type AgentStopReason, type DeliveredInput, type Disposition, type SessionDriver, type SessionHost, type SessionRecord,
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
 } from "../session-host";
@@ -28,6 +28,8 @@ interface Hosted {
   asleep: boolean;
   /** The bots whose conversation or side thread delivered to it. */
   wrote: Set<string>;
+  /** The deliveries' ids it recorded, with the first answer each got. */
+  deliveryIds: Map<string, { disposition: Disposition }>;
 }
 
 export class FakeSessionHost implements SessionHost {
@@ -59,7 +61,7 @@ export class FakeSessionHost implements SessionHost {
       ...(spec.routine === undefined ? {} : { routine: spec.routine }),
       ...(spec.definition === undefined ? {} : { definition: spec.definition }),
     };
-    const s: Hosted = { view, driver, log: [], subscribers: new Listeners(), queue: [], asleep: false, wrote: new Set() };
+    const s: Hosted = { view, driver, log: [], subscribers: new Listeners(), queue: [], asleep: false, wrote: new Set(), deliveryIds: new Map() };
     this.#sessions.set(id, s);
     this.#record(s, { type: "status", status: "ready" });
     this.#watchers.emit({ ...view });
@@ -104,11 +106,19 @@ export class FakeSessionHost implements SessionHost {
 
   async deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition }> {
     const s = this.#live(id);
+    // The same delivery sent again answers its first answer and records nothing.
+    if (input.deliveryId !== undefined) {
+      if (input.deliveryId.length === 0 || input.deliveryId.length > DELIVERY_ID_MAX) throw new ContractError("invalid", `a delivery id is 1 to ${DELIVERY_ID_MAX} characters`);
+      const seen = s.deliveryIds.get(input.deliveryId);
+      if (seen !== undefined) return { ...seen };
+    }
     if (input.from === "note") {
       this.#record(s, { type: "input", input, disposition: "note" });
+      if (input.deliveryId !== undefined) s.deliveryIds.set(input.deliveryId, { disposition: "note" });
       return { disposition: "note" };
     }
     const accepted = this.#accept(s, input);
+    if (input.deliveryId !== undefined) s.deliveryIds.set(input.deliveryId, accepted);
     // A bot's own conversation or side thread delivering to it: remembered (the real host's record, `botsThatWrote`).
     const from = input.from === "session" ? input.session : input.from === "bot" ? input.session : undefined;
     const sender = from === undefined ? undefined : this.#sessions.get(from)?.view;

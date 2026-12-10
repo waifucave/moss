@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join } from "node:path";
 import type { AgentQuirks } from "../../contracts/agent-backend";
 import { S5_ANTIGRAVITY_QUIRKS, S5_CURSOR_QUIRKS, WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
-import { advanceAndSettle } from "../../contracts/fakes/clock";
+import { advanceAndSettle, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { isContractError } from "../../contracts/common";
 import { UserSelections } from "../acp/selections";
@@ -114,7 +114,8 @@ describe("Agent", () => {
     const n = await waitFor(() => notification(w), "the task notification");
     expect(n.text).toBe("Done.");
     expect(w.parentInputs("agent").map((x) => x.input)).toEqual([{ from: "agent", agent: r.sessionId, text: "Halfway: 6 of 12 fixed.", depth: 2 }]);
-    expect(w.report("mcp-result").map((x) => x["text"])).toEqual(["Sent.", JSON.stringify({ results: [], loaded: [] }, null, 2)]);
+    // The agent is told where it went and what became of it, as a bot's SendMessage says.
+    expect(w.report("mcp-result").map((x) => x["text"])).toEqual([expect.stringMatching(/^Sent to s_alpha: (it joins their running turn after its next tool call|it starts their next turn now|it waits for their next turn)\.$/), JSON.stringify({ results: [], loaded: [] }, null, 2)]);
     expect(w.approvals.cards()).toEqual([]);
     const calls = readFileSync(join(w.mossHome, "bots", "alpha", "agents", r.sessionId, "calls.ndjson"), "utf8");
     expect(calls.trim().split("\n").map((l) => (JSON.parse(l) as { by: string }).by)).toEqual(["bridge", "bridge"]);
@@ -694,6 +695,47 @@ describe("models and sessions", () => {
     expect(m2.reattach({ ...view, status: "stopped" })).toBe(false);
     rmSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`));
     expect(m2.reattach({ ...view, status: "idle" })).toBe(false);
+  });
+
+  test("a reattach refused for a reason that won't pass stops the session with why, so its bot hears it", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = w.host.get(r.sessionId)!;
+    const { m2, host2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    host2.open({ id: r.sessionId, kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Studio", backend: "fake", root: view.root! }, new FakeSessionDriver());
+    rmSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`));
+    expect(m2.reattach({ ...view, status: "idle" })).toBe(false);
+    await waitFor(() => host2.get(r.sessionId)?.status === "stopped", "the session stopped");
+    expect(host2.history("s_alpha").some((x) => x.type === "input" && x.input.from === "task-notification" && x.input.agent === r.sessionId && x.input.stopReason === "stopped")).toBe(true);
+  });
+
+  test("a reattach whose backend isn't there yet waits for it, and is tried again as the backends change, never stopped", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = { ...w.host.get(r.sessionId)!, backend: "later", status: "idle" as const };
+    const file = join(w.mossHome, "run", "agents", `${r.sessionId}.json`);
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), backend: "later" }));
+    const { m2, host2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    host2.open({ id: r.sessionId, kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Studio", backend: "later", root: view.root! }, new FakeSessionDriver());
+    expect(m2.reattach(view)).toBe(false);
+    m2.backendsChanged();
+    await flush();
+    expect(host2.get(r.sessionId)?.status).not.toBe("stopped");
+  });
+
+  test("a reattach whose root folder isn't there yet (a drive not mounted) waits for it and is tried again, never stopped", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = { ...w.host.get(r.sessionId)!, status: "idle" as const };
+    const { m2, host2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    host2.open({ id: r.sessionId, kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Studio", backend: "fake", root: view.root! }, new FakeSessionDriver());
+    rmSync(w.project, { recursive: true, force: true });
+    expect(m2.reattach(view)).toBe(false);
+    await advanceAndSettle(w.clock, 61_000);
+    expect(host2.get(r.sessionId)?.status).not.toBe("stopped");
   });
 
   test("a code session the user opened and never typed into answers after a restart: its agent starts new in that turn", async () => {

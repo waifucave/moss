@@ -19,7 +19,8 @@ export interface BridgeHandlers {
   sessionInfo(sessionId: string): { bot?: string } | undefined;
   tools(sessionId: string): Promise<{ tools: BridgeToolDef[]; instructions: string }>;
   call(sessionId: string, call: { callId: string; tool: string; input: unknown }): Promise<{ content: unknown[]; isError: boolean }>;
-  sendMessage(sessionId: string, m: { text: string; to?: string }): Promise<void>;
+  /** `said`: what the agent's `SendMessage` answers (where it went and what became of it); without it, "Sent.". */
+  sendMessage(sessionId: string, m: { text: string; to?: string }): Promise<void | { said: string }>;
   /** `ListSessions`: the sessions this session's `SendMessage` would deliver to (spec §9.5), and no others. */
   listSessions(sessionId: string): Promise<{ sessions: ReachableSession[] }>;
   glossary(sessionId: string, q: { query?: string | string[]; load?: string | string[] }): Promise<GlossaryAnswer>;
@@ -39,9 +40,18 @@ export function bridgeMossParts(tokens: BridgeTokens, h: BridgeHandlers): Bridge
     ...bridgeMethodHandlers({
       tools: (id) => h.tools(id),
       call: (id, c) => h.call(id, c),
-      sendMessage: (id, m) => h.sendMessage(id, m),
+      sendMessage: async (id, m) => {
+        await h.sendMessage(id, m);
+      },
       glossary: (id, q) => h.glossary(id, q),
     }),
+    // Answers what the send said beside `ok` (`said`), so an agent's bridge process tells the agent what became of it.
+    "bridge.sendMessage": async (conn, p) => {
+      if (conn.caller.kind !== "session") throw new MossRpcError(MOSS_ERR.ROLE_REFUSED, "not a bridge connection");
+      const m = p as { text: string; to?: string };
+      const sent = await h.sendMessage(conn.caller.sessionId, { text: m.text, ...(m.to === undefined ? {} : { to: m.to }) });
+      return { ok: true, ...(sent === undefined ? {} : { said: sent.said }) };
+    },
     // Mounted here, inside the live-token check below, as the other four are.
     "bridge.listSessions": (conn) => {
       if (conn.caller.kind !== "session") throw new MossRpcError(MOSS_ERR.ROLE_REFUSED, "not a bridge connection");

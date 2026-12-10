@@ -39,7 +39,7 @@ import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, type Level, type Os, type SealedValu
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
-import { ContractError } from "../contracts/common";
+import { ContractError, isContractError } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
 import type { SessionDriver, SessionHost, TurnInput } from "../contracts/session-host";
 import type { Tree } from "../contracts/tree";
@@ -57,7 +57,7 @@ import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
-import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, sendSlots, type SendSlots } from "./bridge/messenger";
+import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlots, type SendSlots } from "./bridge/messenger";
 import type { ExchangeDepths } from "../sessions/exchange-depth";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
@@ -307,6 +307,8 @@ export function toolsSignature(v: { tools: readonly BridgeToolDef[]; instruction
 
 /** How long the plugins' changes settle before the running sessions' parts are placed again. */
 const PARTS_SETTLE_MS = 250;
+/** How often a session whose backend or root wasn't there at the reattach is tried again. */
+export const REATTACH_RETRY_MS = 60_000;
 /** How long a turn waits at its start for a plugin server just installed or enabled to list its tools (the bots' wait, `MCP_FIRST_LISTING_WAIT_MS`). */
 const MCP_SETTLE_WAIT_MS = 5_000;
 
@@ -345,6 +347,8 @@ export class AgentManager {
       sessions: () => opts.host.list(),
       deliver: (to, input) => opts.host.deliver(to, input),
       botsThatWrote: (session) => opts.host.botsThatWrote(session),
+      endedWhy: (session) => (opts.host as { endedWhy?(id: string): string | undefined }).endedWhy?.(session),
+      drivenFrom: (session) => (opts.host as { drivenFrom?(id: string): string | undefined }).drivenFrom?.(session),
       // The session graph hears a delivery through the host (lane CG's `session_link`); nothing to tell it here.
       now: () => opts.clock.now(),
     }, opts.sendSlots ?? sendSlots(() => opts.clock.now()), opts.depths);
@@ -372,6 +376,7 @@ export class AgentManager {
       this.#partsTimer = setTimeout(() => {
         this.#partsTimer = undefined;
         void this.placePartsAgain();
+        this.backendsChanged();
         void this.refreshBridgeTools().catch((err) => this.#o.log?.(`[agents] bridge tools weren't refreshed: ${err instanceof Error ? err.message : String(err)}`));
       }, PARTS_SETTLE_MS);
     });
@@ -713,27 +718,65 @@ export class AgentManager {
    *  token. Who the session is comes from the host's view; the daemon's own record must agree with it and adds only
    *  the agent's session id and a routine's raised level; the root is checked again (review 1). False, and logged,
    *  when any of that fails: the session stays as the host left it. */
+  /** Sessions whose backend or root folder wasn't there at the reattach (a plugin's backend that registers later, a drive
+   *  not mounted yet), tried again as backends change and every `REATTACH_RETRY_MS`. */
+  readonly #awaitingBackend = new Map<string, SessionView>();
+  #reattachTimer: ReturnType<Clock["setTimeout"]> | undefined;
+
+  #retryReattachLater(view: SessionView): void {
+    this.#awaitingBackend.set(view.id, view);
+    if (this.#reattachTimer !== undefined) return;
+    this.#reattachTimer = this.#o.clock.setTimeout(() => {
+      this.#reattachTimer = undefined;
+      this.backendsChanged();
+    }, REATTACH_RETRY_MS);
+  }
+
+  /** The backends may have changed (a plugin registered or removed one): each session that waits for its backend or its
+   *  root is reattached again. */
+  backendsChanged(): void {
+    for (const [id, view] of [...this.#awaitingBackend]) {
+      this.#awaitingBackend.delete(id);
+      const now = this.#o.host.get(id);
+      if (now === undefined || now.status === "stopped" || now.status === "failed") continue;
+      this.reattach(now);
+    }
+  }
+
   reattach(view: SessionView): boolean {
     if ((view.kind !== "agent" && view.kind !== "coding") || this.#entries.has(view.id)) return false;
     const refuse = (why: string) => {
       this.#o.log?.(`agents: not reattaching ${view.id}: ${why}`);
       return false;
     };
+    // A reason that won't pass by itself: the session is stopped with it, so its bot gets its report and what was sent to
+    // it is answered "not delivered", instead of waiting forever on a session told "queued".
+    const refuseForGood = (why: string) => {
+      refuse(why);
+      void this.#o.host.stop(view.id, `it couldn't be reopened after MOSS restarted: ${why}`).catch(() => {});
+      return false;
+    };
     if (view.status === "stopped" || view.status === "failed") return refuse("it has ended");
-    if (view.computer !== this.#o.computer) return this.#reattachRemote(view, refuse);
-    if (!view.backend || !view.root) return refuse("the host's view names no backend or root");
-    if ((view.kind === "agent") !== (view.bot !== undefined)) return refuse("its kind and its bot disagree");
+    // A synced copy of a session another computer runs is that computer's: never reopened or stopped here.
+    if ((this.#o.host as { runsElsewhere?(id: string): boolean }).runsElsewhere?.(view.id) === true) return refuse(`${view.computer} runs it`);
+    if (view.computer !== this.#o.computer) return this.#reattachRemote(view, refuse, refuseForGood);
+    if (!view.backend || !view.root) return refuseForGood("the host's view names no backend or root");
+    if ((view.kind === "agent") !== (view.bot !== undefined)) return refuseForGood("its kind and its bot disagree");
     const daemon = readAgentRecord(this.#o.home, view.id);
-    if (!daemon) return refuse("the daemon's record of it is missing");
+    if (!daemon) return refuseForGood("the daemon's record of it is missing");
     if (daemon.backend !== view.backend || daemon.root !== view.root || daemon.computer !== view.computer || daemon.bot !== view.bot || daemon.parent !== view.parent) {
-      return refuse("the daemon's record doesn't match the session");
+      return refuseForGood("the daemon's record doesn't match the session");
     }
     // A session whose agent never launched (a code session the user opened and hasn't typed into yet: the agent starts
     // in the first turn) has no agent session id to resume: it reattaches all the same, and its next turn starts the
     // agent new, as that first turn would have.
     const resume = daemon.agentSessionId === undefined ? undefined : { agentSessionId: daemon.agentSessionId };
     const backend = this.#o.backends().find((b) => b.id === view.backend);
-    if (!backend) return refuse(`no backend named ${view.backend}`);
+    if (!backend) {
+      // A plugin's backend may register after this pass: tried again when the backends change.
+      this.#retryReattachLater(view);
+      return refuse(`no backend named ${view.backend} yet`);
+    }
     // Another plugin that took the id since (the bundled one switched off, a third party's on) never gets the session:
     // its program would see the agent's session id and root. The session ends, saying why.
     // A record from before the plugin was kept goes on only with MOSS's own backend (the bundled `moss/agent-<id>`,
@@ -759,7 +802,12 @@ export class AgentManager {
     try {
       rootPath = this.#rootPath(view.root);
     } catch (err) {
-      return refuse(err instanceof Error ? err.message : String(err));
+      // A root that isn't there may only not be yet (a drive not mounted at the start): tried again later, not stopped.
+      if (isContractError(err, "not_found")) {
+        this.#retryReattachLater(view);
+        return refuse(err.message);
+      }
+      return refuseForGood(err instanceof Error ? err.message : String(err));
     }
     const transcript = new AgentTranscript(this.#o.home, view.id, view.bot);
     const record: AgentRecordFile = {
@@ -779,15 +827,15 @@ export class AgentManager {
 
   /** A: an agent this computer's bot placed on another computer, after this daemon restarted: its session is opened
    *  here again, and its first turn opens the agent there again, resuming its own session. */
-  #reattachRemote(view: SessionView, refuse: (why: string) => boolean): boolean {
+  #reattachRemote(view: SessionView, refuse: (why: string) => boolean, refuseForGood: (why: string) => boolean): boolean {
     if (!this.#peers) return refuse(`it runs on ${view.computer}, and this computer has no link yet`);
     if (this.#remote.has(view.id)) return false;
-    if (!view.backend || !view.root) return refuse("the host's view names no backend or root");
-    if ((view.kind === "agent") !== (view.bot !== undefined)) return refuse("its kind and its bot disagree");
+    if (!view.backend || !view.root) return refuseForGood("the host's view names no backend or root");
+    if ((view.kind === "agent") !== (view.bot !== undefined)) return refuseForGood("its kind and its bot disagree");
     const daemon = readAgentRecord(this.#o.home, view.id);
-    if (!daemon) return refuse("the daemon's record of it is missing");
+    if (!daemon) return refuseForGood("the daemon's record of it is missing");
     if (daemon.backend !== view.backend || daemon.root !== view.root || daemon.computer !== view.computer || daemon.bot !== view.bot || daemon.parent !== view.parent) {
-      return refuse("the daemon's record doesn't match the session");
+      return refuseForGood("the daemon's record doesn't match the session");
     }
     const record: AgentRecordFile = {
       v: 1, sessionId: view.id, backend: daemon.backend, computer: daemon.computer, root: daemon.root, startedAt: daemon.startedAt,
@@ -1635,6 +1683,9 @@ export class AgentManager {
     this.#unwatchCards?.();
     this.#unwatchParts?.();
     if (this.#partsTimer !== undefined) clearTimeout(this.#partsTimer);
+    if (this.#reattachTimer !== undefined) this.#o.clock.clearTimeout(this.#reattachTimer);
+    this.#reattachTimer = undefined;
+    this.#awaitingBackend.clear();
     this.#offPeerPause?.();
     // Agents on other computers stay there for the next daemon, which opens them again.
     for (const r of this.#remote.values()) r.driver.detach();
@@ -1837,7 +1888,9 @@ export class AgentManager {
   }
 
   /** An agent's `SendMessage` (§9.3, §9.5): a message to another session it may reach, under the protocol's one rule. */
-  async agentMessage(sessionId: string, text: string, to?: string): Promise<void> {
+  /** What the agent's `SendMessage` answers: where it went and what became of it (`said`); an agent run here for another
+   *  computer's bot hears only that it was sent. */
+  async agentMessage(sessionId: string, text: string, to?: string): Promise<void | { said: string }> {
     const e = this.#entries.get(sessionId);
     if (!e) throw new ContractError("not_found", `no agent ${sessionId}`);
     // An agent run here for another computer's bot: that computer checks where it may go and delivers it.
@@ -1845,12 +1898,13 @@ export class AgentManager {
       if (!this.#peers) throw new ContractError("closed", "this computer has no link to the bot's computer");
       return this.#peers.sendMessage(e.peer.device, sessionId, text, to);
     }
-    await this.#send(sessionId, text, to);
+    return this.#send(sessionId, text, to);
   }
 
-  async #send(sessionId: string, text: string, to?: string): Promise<void> {
+  async #send(sessionId: string, text: string, to?: string): Promise<{ said: string }> {
     const r = await this.#messenger.send(sessionId, { message: text, ...(to === undefined ? {} : { to }) }, this.#messageApproval(sessionId, text));
     if ("refused" in r) throw new ContractError("refused", r.refused);
+    return { said: `Sent to ${r.delivered}: ${deliveryOutcome(r.disposition, r.waitingFor)}.` };
   }
 }
 

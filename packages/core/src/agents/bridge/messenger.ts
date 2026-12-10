@@ -23,7 +23,7 @@ import {
   mayReach, reachRefusal, resolveSessionTo, type SessionView, type WroteFirst,
 } from "@waifucave/moss-protocol";
 import type { SessionMessenger, SessionMessengerWorld } from "../../contracts/session-reach";
-import type { DeliveredInput, TurnInput } from "../../contracts/session-host";
+import type { DeliveredInput, Disposition, TurnInput } from "../../contracts/session-host";
 import { EXCHANGE_DEPTH_LIMIT, ExchangeDepths, brakeRefusal } from "../../sessions/exchange-depth";
 
 export { EXCHANGE_DEPTH_LIMIT };
@@ -57,9 +57,33 @@ export interface EngineMessengerWorld extends Omit<SessionMessengerWorld, "deliv
   botsThatWrote?(session: string): readonly string[];
   deliver(session: string, input: DeliveredInput): void | Promise<unknown>;
   link?(from: string, to: string): void;
+  /** Why an ended session takes nothing (`DurableSessionHost.endedWhy`). */
+  endedWhy?(session: string): string | undefined;
+  /** The outside client a session is driven from (`DurableSessionHost.drivenFrom`): such a session takes no messages from MOSS. */
+  drivenFrom?(session: string): string | undefined;
 }
 
 const MAX_CHAIN = 8;
+
+/** What a sent message's answer tells its sender, the same words for a bot's `SendMessage` and an agent's. `waitingFor`: the
+ *  target's computer is off, and the message lands when it is back. */
+export function deliveryOutcome(disposition: Disposition | undefined, waitingFor?: string): string {
+  if (waitingFor !== undefined) return `waiting for ${waitingFor} to come back`;
+  switch (disposition) {
+    case "folded":
+      return "it joins their running turn after its next tool call";
+    case "turn":
+      return "it starts their next turn now";
+    case "queued":
+      return "it waits for their next turn";
+    case "interrupted":
+      return "it interrupted their turn";
+    case "note":
+      return "it was added as a note";
+    default:
+      return "delivered";
+  }
+}
 
 /** The views as the rule reads them: each carries its bot as `callerOf` gives it (its own, else its parent's). */
 function withBots(sessions: readonly SessionView[]): Map<string, SessionView> {
@@ -138,7 +162,8 @@ export class EngineSessionMessenger implements SessionMessenger {
 
   /** `approve`: the approval a bot's agent's message waits for after the rule and the brake have judged it (the manager's, over the
    *  bots' approval check): the plain refusal to give the agent, or undefined to go on. Never run for a target the sender may not reach. */
-  async send(from: string, raw: SendMessageToolInput, approve?: (target: SessionView) => Promise<string | undefined>): Promise<{ delivered: string } | { refused: string }> {
+  /** `waitingFor`: the target's computer is off, and the message lands when it is back. */
+  async send(from: string, raw: SendMessageToolInput, approve?: (target: SessionView) => Promise<string | undefined>): Promise<{ delivered: string; disposition?: Disposition; waitingFor?: string } | { refused: string }> {
     // Every send counts, the refused ones too: first, before anything is read.
     if (!this.#slots.take(from)) return { refused: `Too many messages: at most ${SESSION_SEND_LIMIT} a minute. If you and another session are answering each other, stop.` };
     const text = (raw as { message?: unknown } | null | undefined)?.message;
@@ -167,7 +192,13 @@ export class EngineSessionMessenger implements SessionMessenger {
     if (target === undefined || reachRefusal(me, target, wrote) !== undefined) {
       return { refused: input.data.to === undefined ? "The session that started you can't be messaged now." : `No session you may message is "${input.data.to.trim()}"; ListSessions lists the ones you may.` };
     }
-    if (isEnded(target)) return { refused: `${to} has ended; it takes no messages.` };
+    if (isEnded(target)) {
+      const why = this.#world.endedWhy?.(to);
+      return { refused: `${to} has ended${why === undefined ? "" : ` (${why})`}; it takes no messages.` };
+    }
+    // A session an outside client drives answers MOSS's messages with a refusal: refused here, before "Sent".
+    const client = this.#world.drivenFrom?.(to);
+    if (client !== undefined) return { refused: `This session is driven from ${client}: message it there.` };
     // The brake, after the rule has judged the target (so what it says tells nothing of a session the sender may not reach):
     // the depth of the sender's own turn, which the engine kept, and never anything the model wrote.
     const depth = this.depthOf(from);
@@ -180,12 +211,15 @@ export class EngineSessionMessenger implements SessionMessenger {
     // A message to a session the person started reaches it as that session's own (`session_message`, with the sender's title
     // and id), whoever sent it, a bot's session too: never the person's. Between bot sessions it stays the bots' own forms.
     const delivered = deliveredAs(me, target, input.data.message, at);
+    let answer: unknown;
     try {
-      await this.#world.deliver(to, delivered);
+      answer = await this.#world.deliver(to, delivered);
     } catch (err) {
       return { refused: `The message wasn't sent: ${err instanceof Error ? err.message : String(err)}` };
     }
     this.#world.link?.(from, to);
-    return { delivered: to };
+    const said = answer as { disposition?: unknown; waitingFor?: unknown } | undefined;
+    const disposition = typeof said?.disposition === "string" ? (said.disposition as Disposition) : undefined;
+    return { delivered: to, ...(disposition === undefined ? {} : { disposition }), ...(typeof said?.waitingFor === "string" ? { waitingFor: said.waitingFor } : {}) };
   }
 }

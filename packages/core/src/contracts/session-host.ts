@@ -59,7 +59,17 @@ export type UserInput = {
   relayed?: { by: string; signed: boolean };
 };
 
-export type DeliveredInput =
+/** The most characters a delivery id has (`DeliveredInput.deliveryId`). */
+export const DELIVERY_ID_MAX = 128;
+
+/** Every input but the user's. `deliveryId` (1 to `DELIVERY_ID_MAX` characters), when the sender gives one: the same delivery
+ *  sent again (a retry after a restart, a crash, or a refusal) with the same id is recorded once, and the host answers the
+ *  first answer (`{ disposition, seq }`) without recording anything. Remembered from the session's log across a restart,
+ *  newest kept (`DELIVERY_IDS_KEPT` per session in the durable host). A sender that must deliver exactly once (an agent's
+ *  report, a retried message) names its delivery so. */
+export type DeliveredInput = DeliveredBody & { deliveryId?: string };
+
+type DeliveredBody =
   /** `depth` (bot, agent and session messages sent through the bridge's `SendMessage`): how many messages this exchange has
    *  gone between sessions without the person, this one counted. The engine sets it from its own record of the sender's turn,
    *  never from what the sender wrote (the loop brake, agents/bridge/messenger.ts). Recorded with the input, so a delivery
@@ -164,16 +174,33 @@ export interface TurnControl {
   readonly origin: TurnOrigin;
   /** Aborted when the user interrupts the step or the session stops. */
   readonly signal: AbortSignal;
-  /** Input folded into this turn: the driver takes it after its next tool call. */
+  /** Input folded into this turn: the driver takes it after its next tool call. What folds while no listener is subscribed
+   *  (before the first `onFold`, or after the driver unsubscribed and before the turn ends) is held and handed to the next
+   *  listener, or put back in line when the turn ends; it is never dropped. */
   onFold(fn: (input: TurnInput) => void): Unsubscribe;
   /** Adds the driver's own event to the session's log. */
   record(event: { type: string; [key: string]: unknown }): void;
+  /** For a driver with `acksInputs`: how many of this turn's inputs its model has really taken, counted from the turn's
+   *  start: the input that started the turn is #1, then each fold in the order `onFold` handed them. A count never goes
+   *  down; one past what was handed is read as all of it. The host records it durably; the inputs not taken when the turn
+   *  ends (or when a restart finds it cut off) are put back in line once. The host always supplies it; it is optional here
+   *  only so a test's or a remote's own control needn't. */
+  inputsTaken?(count: number): void;
 }
 
 /** Runs one session's turns. */
 export interface SessionDriver {
   /** True where input can join a running turn after its next tool call (the embedded runtime); false for ACP agents. */
   readonly canFold: boolean;
+  /** Set when the driver says how many of a turn's inputs its model took (`TurnControl.inputsTaken`). Then the folds a turn
+   *  didn't take go back in line however it ends, and its starting input too when the turn was cut off (`interrupted`: a
+   *  release, an engine stop, the user's interrupt, a restart that finds the turn cut off), first, each recorded with
+   *  `requeues` so no client shows it twice. A turn that ended on its own or failed answered its starting input: putting it
+   *  back would run it again at once. Without it, only the folds no listener was handed go back. */
+  readonly acksInputs?: true;
+  /** Set for a session an outside ACP client drives (its name): MOSS's own surfaces don't message it; a sender is told to
+   *  message it there. */
+  readonly drivenFrom?: string;
   turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd>;
   /** Stops the current step; the turn then ends `interrupted`. */
   interrupt(): Promise<void>;
@@ -198,8 +225,8 @@ export interface SessionDriver {
 export type CompactReason = "cache" | "full" | "user";
 
 export type SessionRecordBody =
-  | { type: "input"; input: TurnInput; disposition: Disposition; /** The seq of the earlier record of this same input, put
-     *  back in line (a fold the turn's driver never took): not shown again. */ requeues?: number }
+  | { type: "input"; input: TurnInput; disposition: Disposition; /** The seq of the first record of this same input, put
+     *  back in line (an input the turn's driver never took): not shown again, and placed in line where it first arrived. */ requeues?: number }
   | { type: "turn_started"; origin: TurnOrigin }
   | { type: "turn_ended"; end: TurnEnd }
   | { type: "status"; status: SessionStatus; failure?: SessionFailure }
@@ -220,14 +247,19 @@ export interface SessionHost {
   get(id: string): SessionView | undefined;
   /** The user's message. Its `sentAt` is clamped to the host's clock plus or minus `SENT_AT_WINDOW_MS` first (N5). */
   sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition }>;
-  deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition }>;
+  /** Another session's, a routine's or a plugin's input. A `deliveryId` the session has already recorded answers the first
+   *  answer and records nothing. A session another computer runs (a synced copy, no driver here) is never written into: the
+   *  input goes to that computer, or is refused when it can't be reached. */
+  deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition; /** Set when the delivery waits for that
+   *  computer, which runs the session and is off now, to come back before it lands (the link's outbox). */ waitingFor?: string }>;
   /** The bots whose own conversation or side thread has delivered a message to this session (the engine's own record, made as the
    *  delivery is accepted, never from anything a model wrote), for the session's life: what the reach rule reads as "that bot has
    *  messaged it first" (§9.5). A session that is not known, or has none, answers none. */
   botsThatWrote(id: string): readonly string[];
   /** The user's interrupt of this session's current step. */
   interrupt(id: string): Promise<void>;
-  /** `TaskStop`, or the session ending. */
+  /** `TaskStop`, or the session ending. A session another computer runs (a synced copy, no driver here) is stopped there,
+   *  never in the copy; refused when that computer can't be reached. */
   stop(id: string, reason?: string): Promise<void>;
   history(id: string, opts?: { afterSeq?: number; limit?: number }): SessionRecord[];
   subscribe(id: string, fn: (record: SessionRecord) => void): Unsubscribe;

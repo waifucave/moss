@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { SessionView } from "@waifucave/moss-protocol";
 import { ContractError, isContractError } from "../../contracts/common";
 import { FakeApprovalBroker } from "../../contracts/fakes/approval-broker";
 import { advanceAndSettle, FakeClock, flush } from "../../contracts/fakes/clock";
@@ -857,8 +858,11 @@ describe("a coding session whose turn failed stays open", () => {
       d.end({ reason: "failed", failure, text: "why" });
       await flush();
       expect(t.host.get(id)).toMatchObject({ status: "idle", failure });
-      // The queued message went with the failed turn (it was never answered; the person sends again).
+      // The queued message went with the failed turn (it was never answered; the person sends again), recorded dropped so a
+      // restart never brings it back; the person's own message needs no "not delivered" (the failed turn shows).
       expect(d.turns).toHaveLength(1);
+      expect(t.host.history(id).filter((r) => r.type === "driver" && r.event.type === "inputs_dropped")).toHaveLength(1);
+      expect(t.host.waiting(id)).toBe(0);
       await t.host.sendUser(id, user("again"));
       await flush();
       expect(d.turns).toHaveLength(2);
@@ -1060,5 +1064,526 @@ describe("Try again: resendFailedTurn", () => {
     await t.host.resendFailedTurn("b_alpha", by);
     await flush();
     await refused(t.host.resendFailedTurn("b_alpha", by), /running|already/);
+  });
+});
+
+/** A driver that folds and says how many of a turn's inputs its model took; each turn waits for `end`. */
+class AckingDriver implements SessionDriver {
+  readonly canFold = true;
+  /** `false`: a driver that folds but doesn't say what it took. */
+  constructor(acks = true) {
+    if (acks) this.acksInputs = true;
+  }
+  readonly acksInputs?: true;
+  readonly turns: { input: TurnInput; ctl: TurnControl; folded: TurnInput[]; off?: () => void; end: (e: TurnEnd) => void }[] = [];
+  turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
+    return new Promise<TurnEnd>((end) => {
+      const t: AckingDriver["turns"][number] = { input, ctl, folded: [], end };
+      t.off = ctl.onFold((i) => t.folded.push(i));
+      this.turns.push(t);
+    });
+  }
+  get last() {
+    return this.turns[this.turns.length - 1]!;
+  }
+  // An interrupt or a stop answers at once and never ends the turn (the host ends it).
+  async interrupt(): Promise<void> {}
+  async stop(): Promise<void> {}
+}
+
+const textOf = (i: TurnInput) => ("text" in i ? i.text : "");
+const plugin = (text: string): DeliveredInput => ({ from: "plugin", pluginId: "weather", text });
+
+describe("DurableSessionHost: every delivery arrives once", () => {
+  test("a delivery sent twice with one id is recorded once and answers the first answer, across a restart", async () => {
+    const { home, clock, host } = durable();
+    const d1 = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", computer: "Studio" }, d1);
+    const report: DeliveredInput = { ...fromBot, deliveryId: "report:a_one:7" };
+    const first = await host.deliver("a_one", report);
+    expect(first.disposition).toBe("turn");
+    await flush();
+    expect(await host.deliver("a_one", { ...report })).toEqual(first);
+    await host.close();
+
+    const again = new DurableSessionHost({ home, clock });
+    expect(await again.deliver("a_one", { ...report })).toEqual(first);
+    const withId = again.history("a_one").filter((r) => r.type === "input" && (r.input as { deliveryId?: string }).deliveryId === "report:a_one:7" && r.requeues === undefined);
+    expect(withId).toHaveLength(1);
+    // A new id is a new delivery.
+    expect((await again.deliver("a_one", { ...report, deliveryId: "report:a_one:8" })).seq).toBeGreaterThan(first.seq);
+  });
+
+  test("a fold that lands after the driver unsubscribed goes back in line", async () => {
+    const { host } = durable();
+    // This driver doesn't say what it took: only what no listener was handed goes back.
+    const d = new AckingDriver(false);
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    await host.deliver("b_alpha", plugin("start"));
+    await flush();
+    d.last.off!();
+    expect(await host.deliver("b_alpha", fromBot)).toMatchObject({ disposition: "folded" });
+    expect(d.last.folded).toEqual([]);
+    d.last.end({ reason: "end_turn" });
+    await flush();
+    expect(d.turns.map((t) => textOf(t.input))).toEqual(["start", fromBot.text]);
+    const requeued = host.history("b_alpha").filter((r) => r.type === "input" && r.requeues !== undefined);
+    expect(requeued).toMatchObject([{ disposition: "queued", input: { from: "bot", text: fromBot.text } }]);
+    expect(projectRecords(host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "bot_message")).toHaveLength(1);
+  });
+
+  test("an acking driver's untaken fold and untaken starting input go back in line at the turn's end and after a restart, once", async () => {
+    // At the turn's end (a release): taken 1 of 3, so the two folds go back, in order.
+    const { home, clock, host } = durable();
+    const d1 = new AckingDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d1);
+    await host.deliver("b_alpha", plugin("a"));
+    await flush();
+    await host.deliver("b_alpha", plugin("b"));
+    await host.deliver("b_alpha", plugin("c"));
+    expect(d1.last.folded.map(textOf)).toEqual(["b", "c"]);
+    d1.last.ctl.inputsTaken!(1);
+    void host.release("b_alpha");
+    await flush();
+    const back = () => host.history("b_alpha").filter((r) => r.type === "input" && r.requeues !== undefined).map((r) => (r.type === "input" ? textOf(r.input) : ""));
+    expect(back()).toEqual(["b", "c"]);
+    // The put-backs are recorded before the turn's end.
+    const types = host.history("b_alpha").map((r) => r.type);
+    expect(types.lastIndexOf("turn_ended")).toBeGreaterThan(host.history("b_alpha").findLastIndex((r) => r.type === "input"));
+
+    // The starting input not taken goes back too, ahead of its folds; a restart puts nothing back twice.
+    const d2 = new AckingDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d2);
+    await flush();
+    expect(textOf(d2.last.input)).toBe("b");
+    void host.release("b_alpha");
+    await flush();
+    expect(back()).toEqual(["b", "c", "b"]);
+    await host.close();
+
+    const again = new DurableSessionHost({ home, clock });
+    const d3 = new AckingDriver();
+    again.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d3);
+    await flush();
+    expect(d3.turns.map((t) => textOf(t.input))).toEqual(["b"]);
+    d3.last.ctl.inputsTaken!(1);
+    d3.last.end({ reason: "end_turn" });
+    await flush();
+    expect(d3.turns.map((t) => textOf(t.input))).toEqual(["b", "c"]);
+    d3.last.ctl.inputsTaken!(1);
+    d3.last.end({ reason: "end_turn" });
+    await flush();
+    expect(d3.turns).toHaveLength(2);
+  });
+
+  test("a turn a crash cut off: what its acking driver didn't take goes back once, ahead of what waited behind it", async () => {
+    const { home, clock, host } = durable();
+    const d1 = new AckingDriver();
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", computer: "Studio" }, d1);
+    await host.deliver("a_one", plugin("a"));
+    await flush();
+    await host.deliver("a_one", plugin("b"));
+    // The person's message to an agent waits for the next turn.
+    expect(await host.sendUser("a_one", user("after"))).toMatchObject({ disposition: "queued" });
+    d1.last.ctl.inputsTaken!(1);
+    // The engine dies here, with the turn running.
+
+    const again = new DurableSessionHost({ home, clock });
+    const hist = again.history("a_one");
+    const backs = hist.filter((r) => r.type === "input" && r.requeues !== undefined);
+    expect(backs.map((r) => (r.type === "input" ? textOf(r.input) : ""))).toEqual(["b"]);
+    // Put back before the cut-off turn's end is recorded.
+    const ended = hist.findLastIndex((r) => r.type === "turn_ended");
+    expect(hist[ended]).toMatchObject({ type: "turn_ended", end: { reason: "interrupted" } });
+    expect(hist.findIndex((r) => r.type === "input" && r.requeues !== undefined)).toBeLessThan(ended);
+    const d2 = new AckingDriver();
+    again.open({ id: "a_one", kind: "agent", bot: "alpha", computer: "Studio" }, d2);
+    await flush();
+    d2.last.ctl.inputsTaken!(1);
+    d2.last.end({ reason: "end_turn" });
+    await flush();
+    expect(d2.turns.map((t) => textOf(t.input))).toEqual(["b", "after"]);
+    d2.last.end({ reason: "end_turn" });
+    await flush();
+    await again.close();
+
+    // A third start puts nothing back again.
+    const third = new DurableSessionHost({ home, clock });
+    expect(third.history("a_one").filter((r) => r.type === "input" && r.requeues !== undefined)).toHaveLength(1);
+    expect(third.waiting("a_one")).toBe(0);
+  });
+
+  test("an acking driver's failed turn, or one that ended on its own, puts back its untaken folds, never its starting input", async () => {
+    const { host } = durable();
+    const d = new AckingDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    await host.deliver("b_alpha", plugin("a"));
+    await flush();
+    await host.deliver("b_alpha", plugin("b"));
+    d.last.end({ reason: "failed", failure: "error", text: "no key" });
+    await flush();
+    expect(d.turns.map((t) => textOf(t.input))).toEqual(["a", "b"]);
+  });
+
+  function copyOnLaptop(opts: { forward?: boolean; forwardStop?: boolean } = {}) {
+    const clock = new FakeClock();
+    const studio = new DurableSessionHost({ home: tempHome(), clock, computer: "Studio" });
+    studio.open({ id: "a_far", kind: "agent", bot: "alpha", computer: "Studio" }, new FakeSessionDriver({ canFold: false }));
+    const forwarded: { id: string; input: DeliveredInput; deliveryId?: string }[] = [];
+    const stops: { id: string; reason: string }[] = [];
+    const laptop = new DurableSessionHost({
+      home: tempHome(), clock, computer: "Laptop",
+      ...(opts.forward === false ? {} : { forward: async (view: SessionView, input: DeliveredInput, o: { deliveryId?: string }) => { forwarded.push({ id: view.id, input, ...(o.deliveryId === undefined ? {} : { deliveryId: o.deliveryId }) }); return { disposition: "turn" as const, seq: 9 }; } }),
+      ...(opts.forwardStop === false ? {} : { forwardStop: async (view: SessionView, reason: string) => void stops.push({ id: view.id, reason }) }),
+    });
+    // The laptop's copy, synced from the studio.
+    laptop.ingest(studio.get("a_far")!, studio.history("a_far"), { from: "studio-device", late: false });
+    return { laptop, forwarded, stops };
+  }
+
+  test("a message to another computer's session is forwarded, never written into the copy", async () => {
+    const { laptop, forwarded } = copyOnLaptop();
+    const before = laptop.length("a_far");
+    expect(laptop.runsElsewhere("a_far")).toBe(true);
+    expect(await laptop.deliver("a_far", { ...fromBot, deliveryId: "m:1" })).toEqual({ disposition: "turn", seq: 9 });
+    // The input goes as it was sent, its id beside it (the link's own form carries no id inside an input).
+    expect(forwarded).toEqual([{ id: "a_far", input: fromBot, deliveryId: "m:1" }]);
+    expect(laptop.length("a_far")).toBe(before);
+    // With no way there, it is refused with why.
+    const { laptop: alone } = copyOnLaptop({ forward: false });
+    const err = await alone.deliver("a_far", fromBot).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ContractError);
+    expect((err as ContractError).code).toBe("computer_offline");
+    expect((err as ContractError).message).toBe("can't reach Studio, which runs this session");
+    expect(alone.length("a_far")).toBe(before);
+    // This computer's own dormant session still takes it, queued for when it is attached, and so does an agent this
+    // computer's bot placed on another computer (its own session, not a copy).
+    const own = new DurableSessionHost({ home: tempHome(), clock: new FakeClock(), computer: "Laptop" });
+    own.open({ id: "a_own", kind: "agent", bot: "alpha", computer: "Laptop" }, new FakeSessionDriver({ canFold: false }));
+    await own.release("a_own");
+    expect(await own.deliver("a_own", fromBot)).toMatchObject({ disposition: "queued" });
+    own.open({ id: "a_placed", kind: "agent", bot: "alpha", computer: "Studio" }, new FakeSessionDriver({ canFold: false }));
+    await own.release("a_placed");
+    expect(own.runsElsewhere("a_placed")).toBe(false);
+    expect(await own.deliver("a_placed", fromBot)).toMatchObject({ disposition: "queued" });
+  });
+
+  test("TaskStop on another computer's session is forwarded", async () => {
+    const { laptop, stops } = copyOnLaptop();
+    const before = laptop.length("a_far");
+    await laptop.stop("a_far", "stopped by the bot");
+    expect(stops).toEqual([{ id: "a_far", reason: "stopped by the bot" }]);
+    expect(laptop.length("a_far")).toBe(before);
+    expect(laptop.get("a_far")?.status).not.toBe("stopped");
+    const { laptop: alone } = copyOnLaptop({ forwardStop: false });
+    const err = await alone.stop("a_far").catch((e: unknown) => e);
+    expect((err as ContractError).code).toBe("computer_offline");
+    // The person's delete of the copy is this computer's own: it goes.
+    expect((await alone.remove("a_far")).map((r) => r.id)).toEqual(["a_far"]);
+  });
+});
+
+describe("DurableSessionHost: an agent's report and a sender's message are never lost", () => {
+  /** A bot's conversation and one agent it started, on one home. */
+  function botAndAgent(home = tempHome(), clock = new FakeClock(), extra: Partial<ConstructorParameters<typeof DurableSessionHost>[0]> = {}) {
+    const host = new DurableSessionHost({ home, clock, ...extra });
+    const bot = new FakeSessionDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, bot);
+    const agent = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, agent);
+    return { home, clock, host, bot, agent };
+  }
+  const reports = (host: DurableSessionHost, to = "b_alpha") =>
+    host.history(to).filter((r) => r.type === "input" && r.requeues === undefined && r.input.from === "task-notification").map((r) => (r.type === "input" ? r.input : undefined)) as Extract<TurnInput, { from: "task-notification" }>[];
+
+  test("a report reaches the bot when an engine stop cuts its agent off mid-turn, saying so, and a restart adds none", async () => {
+    const { home, clock, host } = botAndAgent();
+    await host.deliver("a_one", { ...fromBot, session: "b_alpha", bot: "alpha" });
+    await flush();
+    await host.endTurnsForStop();
+    await flush();
+    expect(reports(host)).toMatchObject([{ agent: "a_one", stopReason: "cancelled" }]);
+    expect(reports(host)[0]!.text).toStartWith("Cut off: MOSS stopped while it worked");
+    await host.close();
+    const again = new DurableSessionHost({ home, clock });
+    await flush();
+    expect(reports(again)).toHaveLength(1);
+  });
+
+  test("a report reaches the bot after the engine crashes mid-turn, once across two restarts", async () => {
+    const { home, clock, host } = botAndAgent();
+    await host.deliver("a_one", { ...fromBot, session: "b_alpha", bot: "alpha" });
+    await flush();
+    // The engine dies here.
+    const again = new DurableSessionHost({ home, clock });
+    await flush();
+    expect(reports(again)).toMatchObject([{ agent: "a_one", stopReason: "cancelled" }]);
+    expect(reports(again)[0]!.text).toContain("MOSS stopped unexpectedly");
+    await again.close();
+    const third = new DurableSessionHost({ home, clock });
+    await flush();
+    expect(reports(third)).toHaveLength(1);
+  });
+
+  test("the person's interrupt of an agent: its bot hears it was cut off by the person, and it isn't resumed", async () => {
+    const { host, agent } = botAndAgent();
+    await host.deliver("a_one", { ...fromBot, session: "b_alpha", bot: "alpha" });
+    await flush();
+    await host.interrupt("a_one");
+    await flush();
+    expect(reports(host)).toHaveLength(1);
+    expect(reports(host)[0]!.text).toStartWith("Cut off: the person interrupted it.");
+    expect(agent.turns).toHaveLength(1);
+  });
+
+  test("each turn end is reported, even with a message queued behind it", async () => {
+    const { host, agent } = botAndAgent();
+    await host.deliver("a_one", { ...fromBot, session: "b_alpha", bot: "alpha", text: "one" });
+    await flush();
+    expect(await host.deliver("a_one", { ...fromBot, session: "b_alpha", bot: "alpha", text: "two" })).toMatchObject({ disposition: "queued" });
+    agent.end({ text: "did one" });
+    await flush();
+    agent.end({ text: "did two" });
+    await flush();
+    expect(reports(host).map((r) => r.text)).toEqual(["did one", "did two"]);
+  });
+
+  test("a report whose starting session ended goes to its bot's conversation", async () => {
+    const host = new DurableSessionHost({ home: tempHome(), clock: new FakeClock() });
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    host.open({ id: "t_run", kind: "side-thread", bot: "alpha", parent: "b_alpha", computer: "Studio", routine: "r_1" }, new FakeSessionDriver());
+    const agent = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "t_run", computer: "Studio", backend: "fake" }, agent);
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "t_run", text: "go" });
+    await flush();
+    await host.stop("t_run", "the run ended");
+    agent.end({ text: "done after the run" });
+    await flush();
+    expect(reports(host).map((r) => r.text)).toEqual(["done after the run"]);
+  });
+
+  test("a report the bot's computer can't take now is kept, tried again, and taken once", async () => {
+    let reachable = false;
+    const forwarded: (DeliveredInput & { id?: string })[] = [];
+    const { host, clock } = botAndAgent(tempHome(), new FakeClock(), {
+      runsHere: () => false,
+      forward: async (_view: SessionView, input: DeliveredInput, o: { deliveryId?: string }) => {
+        if (!reachable) throw new ContractError("bot_asleep", "can't reach Studio");
+        forwarded.push({ ...input, ...(o.deliveryId === undefined ? {} : { id: o.deliveryId }) });
+        return { disposition: "turn" as const, seq: 1 };
+      },
+    });
+    await host.deliver("a_one", { ...fromBot, session: "b_alpha", bot: "alpha" });
+    await flush();
+    host.stop("a_one", "done with it");
+    await flush();
+    expect(forwarded).toEqual([]);
+    expect(host.history("a_one").some((r) => r.type === "driver" && r.event.type === "delivery_owed")).toBe(true);
+    reachable = true;
+    await advanceAndSettle(clock, 5_001);
+    expect(forwarded).toMatchObject([{ from: "task-notification", agent: "a_one", stopReason: "stopped", id: "engine:report:a_one:stop" }]);
+    expect((forwarded[0] as { deliveryId?: unknown }).deliveryId).toBeUndefined();
+    expect(host.history("a_one").some((r) => r.type === "driver" && r.event.type === "delivery_done")).toBe(true);
+    await advanceAndSettle(clock, 20_001);
+    expect(forwarded).toHaveLength(1);
+  });
+
+  test("messages queued to an agent whose turn fails are dropped for good, and each sender is told why", async () => {
+    const { home, clock, host, agent } = botAndAgent();
+    host.open({ id: "c_mine", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "first" });
+    await flush();
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "second" });
+    await host.deliver("a_one", { from: "session", session: "c_mine", text: "from a session" });
+    agent.end({ reason: "failed", failure: "error", text: "no key" });
+    await flush();
+    const told = (to: string, h: DurableSessionHost = host) => h.history(to).filter((r) => r.type === "input" && r.input.from === "notice").map((r) => (r.type === "input" ? r.input : undefined)) as Extract<TurnInput, { from: "notice" }>[];
+    expect(told("b_alpha")).toMatchObject([{ label: "Not delivered", text: "Your message to a_one was not delivered: its turn failed (error: no key)." }]);
+    expect(told("c_mine")).toHaveLength(1);
+    await host.close();
+    // A restart never brings them back.
+    const again = new DurableSessionHost({ home, clock });
+    expect(again.waiting("a_one")).toBe(0);
+    await flush();
+    expect(told("b_alpha", again)).toHaveLength(1);
+  });
+
+  test("a message queued to an agent that is stopped: its sender is told, and the stopped agent's refusal says why", async () => {
+    const { host } = botAndAgent();
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "first" });
+    await flush();
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "second" });
+    await host.stop("a_one", "TaskStop from its bot");
+    await flush();
+    const notices = host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "notice");
+    expect(notices).toMatchObject([{ input: { text: "Your message to a_one was not delivered: a_one was stopped (TaskStop from its bot)." } }]);
+    const err = await host.deliver("a_one", fromBot).catch((e: unknown) => e);
+    expect((err as ContractError).message).toBe("session a_one has ended: it was stopped (TaskStop from its bot)");
+  });
+
+  test("a fold the driver took after a release recorded its turn's end is taken back out of line, and a restart agrees", async () => {
+    const { home, clock, host } = durable();
+    const d1 = new AckingDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d1);
+    await host.deliver("b_alpha", plugin("a"));
+    await flush();
+    await host.deliver("b_alpha", plugin("b"));
+    d1.last.ctl.inputsTaken!(1);
+    const released = host.release("b_alpha");
+    // The runtime commits the fold in the gap between the recorded end and its interrupt's answer.
+    d1.last.ctl.inputsTaken!(2);
+    await released;
+    expect(host.waiting("b_alpha")).toBe(0);
+    await host.close();
+    const again = new DurableSessionHost({ home, clock });
+    expect(again.waiting("b_alpha")).toBe(0);
+  });
+});
+
+describe("DurableSessionHost: a bot that let go of its conversation is told nothing", () => {
+  test("an agent stopped after its bot let go of its conversation (archived or removed) owes it no report, and its senders' messages start no turn there", async () => {
+    const host = new DurableSessionHost({ home: tempHome(), clock: new FakeClock() });
+    host.open({ id: "b_nova", kind: "bot", bot: "nova", computer: "Studio" }, new FakeSessionDriver());
+    const agent = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_task", kind: "agent", bot: "nova", parent: "b_nova", computer: "Studio", backend: "fake" }, agent);
+    await host.deliver("a_task", { from: "bot", bot: "nova", session: "b_nova", text: "first" });
+    await flush();
+    await host.deliver("a_task", { from: "bot", bot: "nova", session: "b_nova", text: "second" });
+    // The bot is archived: its conversation is let go, then its agents are stopped.
+    await host.release("b_nova");
+    const before = host.length("b_nova");
+    await host.stop("a_task", "its bot was archived");
+    await flush();
+    expect(host.length("b_nova")).toBe(before);
+    expect(host.waiting("b_nova")).toBe(0);
+  });
+});
+
+describe("DurableSessionHost: what is owed is delivered by the computer that runs the session, once, or given up for good", () => {
+  /** A bot's conversation on another computer (its lease elsewhere), and an agent here that reports to it. */
+  function far(forward: (input: DeliveredInput) => Promise<{ disposition: "turn"; seq: number }>, home = tempHome(), clock = new FakeClock()) {
+    const host = new DurableSessionHost({ home, clock, runsHere: () => false, forward: (_v: SessionView, input: DeliveredInput) => forward(input) });
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const agent = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, agent);
+    return { host, clock, home, agent };
+  }
+  const done = (host: DurableSessionHost) => host.history("a_one").filter((r) => r.type === "driver" && r.event.type === "delivery_done").map((r) => (r.type === "driver" ? r.event : undefined));
+
+  test("a permanent refusal from the computer running the bot is final: given up, logged, never tried again", async () => {
+    let calls = 0;
+    const { host, clock } = far(async () => {
+      calls++;
+      throw new ContractError("invalid", "the link takes no such input");
+    });
+    await host.stop("a_one", "done");
+    await flush();
+    expect(calls).toBe(1);
+    expect(done(host)).toMatchObject([{ id: "engine:report:a_one:stop", undeliverable: "refused: the link takes no such input" }]);
+    await advanceAndSettle(clock, 700_000);
+    expect(calls).toBe(1);
+  });
+
+  test("a closed host tries nothing again, and something owed while a pass runs is delivered when that pass ends", async () => {
+    let calls = 0;
+    const { host, clock } = far(async () => {
+      calls++;
+      throw new ContractError("bot_asleep", "can't reach Studio");
+    });
+    await host.stop("a_one", "done");
+    await flush();
+    expect(calls).toBe(1);
+    await host.close();
+    await advanceAndSettle(clock, 700_000);
+    expect(calls).toBe(1);
+
+    // Owed while a pass waits on the link: delivered right after that pass, not at the next start.
+    let release!: () => void;
+    const seen: string[] = [];
+    const t = far(async (input) => {
+      seen.push((input as { agent?: string; text: string }).text);
+      if (seen.length === 1) await new Promise<void>((r) => (release = r));
+      return { disposition: "turn", seq: 1 };
+    });
+    const second = new FakeSessionDriver({ canFold: false });
+    t.host.open({ id: "a_two", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, second);
+    await t.host.deliver("a_two", { from: "bot", bot: "alpha", session: "b_alpha", text: "go" });
+    await flush();
+    second.end({ text: "first report" });
+    await flush();
+    await t.host.deliver("a_two", { from: "bot", bot: "alpha", session: "b_alpha", text: "again" });
+    await flush();
+    second.end({ text: "second report" });
+    await flush();
+    release();
+    await flush();
+    expect(seen).toEqual(["first report", "second report"]);
+  });
+
+  test("a restart of the computer holding a copy with an unsettled delivery delivers nothing and writes nothing into it", async () => {
+    const studio = far(async () => {
+      throw new ContractError("bot_asleep", "can't reach the bot's computer");
+    });
+    await studio.host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "go" });
+    await flush();
+    studio.agent.end({ text: "done" });
+    await flush();
+    expect(studio.host.get("a_one")?.status).toBe("idle");
+    expect(studio.host.history("a_one").some((r) => r.type === "driver" && r.event.type === "delivery_owed")).toBe(true);
+    const home = tempHome();
+    const clock = new FakeClock();
+    const laptop = new DurableSessionHost({ home, clock, computer: "Laptop" });
+    laptop.ingest({ ...studio.host.get("a_one")!, computer: "Studio" }, studio.host.history("a_one"), { from: "studio-device", late: false });
+    const length = laptop.length("a_one");
+    await laptop.close();
+    let calls = 0;
+    const again = new DurableSessionHost({ home, clock, computer: "Laptop", forward: async () => { calls++; return { disposition: "turn" as const, seq: 1 }; } });
+    await advanceAndSettle(clock, 700_000);
+    expect(calls).toBe(0);
+    expect(again.length("a_one")).toBe(length);
+  });
+
+  test("TaskStop while folds wait in the turn: their senders are told they were not delivered", async () => {
+    const { host } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    // An agent's runtime that folds, unsubscribed, and never ends its turn by itself.
+    const d = new AckingDriver(false);
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, d);
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "start" });
+    await flush();
+    d.last.off!();
+    expect(await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "a fold" })).toMatchObject({ disposition: "folded" });
+    await host.stop("a_one", "TaskStop from its bot");
+    await flush();
+    const notices = host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "notice");
+    expect(notices).toHaveLength(1);
+  });
+
+  test("an agent cut off by an engine stop is never resumed by itself: its starting input doesn't go back in line", async () => {
+    const { home, clock, host } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const d = new AckingDriver();
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, d);
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "start" });
+    await flush();
+    await host.endTurnsForStop();
+    expect(host.waiting("a_one")).toBe(0);
+    await host.close();
+    // Nor after a crash cut it off.
+    const again = new DurableSessionHost({ home, clock });
+    const d2 = new AckingDriver();
+    again.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, d2);
+    await again.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "next" });
+    await flush();
+    const third = new DurableSessionHost({ home, clock });
+    expect(third.waiting("a_one")).toBe(0);
+  });
+
+  test("a delivery id the engine keeps for itself is refused from any other sender", async () => {
+    const { host } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const err = await host.deliver("b_alpha", { ...fromBot, deliveryId: "engine:report:a_x:1" }).catch((e: unknown) => e);
+    expect((err as ContractError).code).toBe("invalid");
+    expect(await host.deliver("b_alpha", { ...fromBot, deliveryId: "engine:report:a_x:1" }, { engine: true })).toMatchObject({ disposition: "turn" });
   });
 });

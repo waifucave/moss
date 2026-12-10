@@ -344,7 +344,9 @@ export class CodeAgentService {
   #driver(relay: Relay): SessionDriver {
     return {
       canFold: false,
-      // The client drives it: a message from MOSS's own surfaces is answered, never sent on.
+      // The client drives it: a sender is refused up front (`drivenFrom`), and a message that reaches it anyway is answered,
+      // never sent on.
+      drivenFrom: relay.conn.clientName,
       turn: async (): Promise<TurnEnd> => ({ reason: "refusal", text: `This session is driven from ${relay.conn.clientName}: message it there.` }),
       // The user's interrupt from MOSS cancels the client's running prompt.
       interrupt: async () => {

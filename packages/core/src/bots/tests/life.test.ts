@@ -428,7 +428,7 @@ describe("SendMessage and ListAgents (§6.7, §9.3)", () => {
     // The reply lands as that session's message: its words, its id, a `session` input at the next depth.
     await flush();
     b.host.depths.turnStarted("s_code", b.host.history("s_code").flatMap((r) => (r.type === "input" ? [r.input] : [])).at(-1) as never);
-    expect(await messenger.send("s_code", { message: "thanks, noted", to: "b_alpha" })).toEqual({ delivered: "b_alpha" });
+    expect(await messenger.send("s_code", { message: "thanks, noted", to: "b_alpha" })).toMatchObject({ delivered: "b_alpha" });
     const reply = b.host.history("b_alpha").flatMap((r) => (r.type === "input" ? [r.input] : [])).at(-1);
     expect(reply).toMatchObject({ from: "session", session: "s_code", text: "thanks, noted", depth: 2 });
     expect(b.host.history("b_alpha").some((r) => r.type === "input" && r.input.from === "user" && JSON.stringify(r.input).includes("thanks, noted"))).toBe(false);

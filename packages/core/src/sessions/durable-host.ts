@@ -28,7 +28,14 @@
 //   main conversation, it folds into a running turn like any message, but when the bot is idle it waits like a note
 //   instead of starting a turn, so a routine every 15 minutes doesn't run the main conversation every 15 minutes
 //   (§6.4 "Background work never runs in the main conversation"). In a side thread, the routine's input starts the run.
-// * **A resend is not a second message.** The user's `clientMessageId` is remembered (`session.send`).
+// * **A resend is not a second message.** The user's `clientMessageId` is remembered (`session.send`), and so is a
+//   delivery's `deliveryId`: the same delivery sent again answers the first answer and records nothing.
+// * **What a turn didn't take goes back in line.** A fold that lands while no listener is subscribed is held for the next
+//   one, or put back when the turn ends. A driver that says what its model took (`acksInputs`) has every input of the turn
+//   it didn't take put back as the turn ends, and at the next start for a turn a crash cut off: once, recorded before the
+//   turn's end, so a crash between the two never loses one or puts one back twice.
+// * **Another computer's session is never written here.** A message or a stop to a synced copy (its meta names another
+//   computer, and no driver runs it here) goes to that computer (`forward`, `forwardStop`), or is refused.
 // * **Needs-you counts.** Each view carries its pending cards (from the approval broker) and its unanswered
 //   `AskUserQuestion`s (from the driver's `question_asked` and `question_resolved` events).
 // * **Folds wait for the driver.** What folds into a turn (and the notes waiting for it) is held until the driver first
@@ -68,6 +75,7 @@ import { ContractError, Listeners, type Unsubscribe } from "../contracts/common"
 import { CUT_QUESTION_TAIL, engineCutQuestion } from "./cut-questions";
 import {
   originOf,
+  DELIVERY_ID_MAX,
   type AgentStopReason, type DeliveredInput, type Disposition, type SessionDriver, type SessionHost, type SessionRecord,
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
 } from "../contracts/session-host";
@@ -82,6 +90,35 @@ import { EngineSessionTitles, titleText, type TitleStore, type Titler } from "./
 export const INTERRUPT_GRACE_MS = 5_000;
 /** How many of the user's client message ids a session remembers, newest kept: a resend comes within minutes. */
 export const CLIENT_IDS_KEPT = 1_000;
+/** How many delivery ids (`DeliveredInput.deliveryId`) a session remembers, newest kept: a retry comes within hours, and a
+ *  session takes far fewer deliveries than that between a send and its retry. */
+export const DELIVERY_IDS_KEPT = 1_000;
+/** The core's record of how many of a turn's inputs the driver's model took (`TurnControl.inputsTaken`), as a driver
+ *  event the core alone writes (`CORE_ONLY_EVENT_TYPES`): never sent to clients, never written by a driver. */
+export const INPUTS_TAKEN_EVENT = "inputs_taken";
+/** The core's record of inputs taken back out of line: an ack that came after its turn's end had put them back. */
+export const INPUTS_WITHDRAWN_EVENT = "inputs_withdrawn";
+/** The core's record of inputs dropped from a session's line (its turn failed, it was stopped), so a replay never brings
+ *  them back. */
+export const INPUTS_DROPPED_EVENT = "inputs_dropped";
+/** The core's record of a delivery this session owes another (an agent's report, a sender's "not delivered"), written
+ *  before it is tried, and of its end (`OWED_DONE_EVENT`): a restart or a failed try delivers what is still owed, once. */
+export const OWED_EVENT = "delivery_owed";
+export const OWED_DONE_EVENT = "delivery_done";
+/** The first wait before an owed delivery is tried again, doubling to `OWED_RETRY_MAX_MS`. */
+export const OWED_RETRY_MS = 5_000;
+export const OWED_RETRY_MAX_MS = 600_000;
+/** The label of the message a sender gets when its message was not delivered. */
+export const NOT_DELIVERED_LABEL = "Not delivered";
+/** The start of every delivery id the engine makes (reports, "not delivered" messages): no other sender may use it. */
+export const ENGINE_DELIVERY_PREFIX = "engine:";
+/** The refusals of an owed delivery that won't pass by trying again: it is given up, logged. Any other is tried again. */
+const FINAL_REFUSALS: ReadonlySet<string> = new Set(["invalid", "refused", "not_found", "closed"]);
+
+/** What a sender is told when a message it sent was dropped: one wording for every cause. */
+export function notDeliveredText(target: string, why: string): string {
+  return `Your message to ${target} was not delivered: ${why}.`;
+}
 /** How many of a session's last records `resendFailedTurn` reads to find the failed turn and its start. */
 const RESEND_SCAN_RECORDS = 2_000;
 /** After the disk refused a turn's start, when it is tried again. */
@@ -125,7 +162,7 @@ export const DELIVERED_FROM: ReadonlySet<string> = new Set(["bot", "agent", "ses
 
 /** Records only the core writes (`recordCore`): a driver's event of one of these types is dropped, so a runtime or
  *  an agent can't grant its own session anything (grants.ts). */
-export const CORE_ONLY_EVENT_TYPES: ReadonlySet<string> = new Set(["session_grant", "session_grant_copied", "session_grant_declined", "session_grant_lifted"]);
+export const CORE_ONLY_EVENT_TYPES: ReadonlySet<string> = new Set(["session_grant", "session_grant_copied", "session_grant_declined", "session_grant_lifted", INPUTS_TAKEN_EVENT, INPUTS_WITHDRAWN_EVENT, INPUTS_DROPPED_EVENT, OWED_EVENT, OWED_DONE_EVENT]);
 
 /** What a copied `session_grant` becomes in this computer's log (review N7, H-M3): a record of another computer's grant,
  *  which grants nothing here (`SessionGrants` reads only `session_grant`) and, core-only, is never sent to clients. */
@@ -183,7 +220,9 @@ export interface SessionMeta {
   /** This computer's records set aside when its copy forked from the computer running the session (`setAside`). */
   earlier?: EarlierLog[];
   /** Set when the session ends, so a start needn't read its log. */
-  ended?: { status: "stopped" | "failed"; at: number; failure?: SessionFailure };
+  ended?: { status: "stopped" | "failed"; at: number; failure?: SessionFailure; /** Why it was stopped (`stop`'s reason). */ reason?: string };
+  /** It owes deliveries (an ended session's log is read at the start to deliver them). */
+  owes?: true;
 }
 
 /** The fields `update` and a reattaching `open` may change; who the session is (kind, bot, parent) never changes.
@@ -215,51 +254,100 @@ export interface DurableSessionHostOptions {
   runsHere?: (view: SessionView) => boolean;
   /** Delivers to the computer running a bot's main conversation (lane H's link, `peer.session.deliver`); without it,
    *  such an input is refused `bot_asleep`. */
-  forward?: (view: SessionView, input: DeliveredInput) => Promise<{ disposition: Disposition; seq: number }>;
+  /** `opts.deliveryId`: the delivery's id, beside the input (never inside it), for the computer running it to remember;
+   *  `opts.engine`: the engine's own delivery, whose id that computer takes as the engine's. */
+  forward?: (view: SessionView, input: DeliveredInput, opts: { deliveryId?: string; engine?: boolean }) => Promise<Delivered>;
+  /** Stops a session another computer runs (`view.computer`), there: `stop` on a synced copy of it calls this and never
+   *  writes into the copy. Without it, such a stop is refused `computer_offline`. */
+  forwardStop?: (view: SessionView, reason: string) => Promise<void>;
   warn?: (message: string) => void;
   /** Titles a code session after a turn of it ends (§9.5 "Titles"): the titler, on a model tag, and the light model of a
    *  session's model's family. Without it no session is titled by the engine. */
   titles?: { titler: Titler; lightModelFor: (model: string | undefined) => string };
 }
 
+/** What `deliver` answers: the disposition and the record's seq, and, when the delivery waits for another computer to come
+ *  back before it lands (`forward`'s outbox), that computer. */
+export type Delivered = { disposition: Disposition; seq: number; waitingFor?: string };
+
+/** A delivery a session owes: to `to` (else its bot's main conversation, when `to` has ended or is gone), `input` with its
+ *  `deliveryId`. */
+interface Owed {
+  to: string;
+  bot?: string;
+  input: DeliveredInput & { deliveryId: string };
+}
+
 /** An input waiting for a turn, or to be folded into one, with the seq of the record that brought it. */
 interface QueueItem {
   seq: number;
   input: TurnInput;
+  /** When it first arrived: the seq of its first record, for an input put back in line (`requeues`); else `seq`. */
+  order?: number;
+  /** The user's interrupting message, which stays ahead of what waits. */
+  ahead?: true;
 }
 
-/** What folds into a running turn, held until the driver first subscribes. Closed when the host ends the turn: what
- *  it held went back in line, so a driver that subscribes late is handed none of it. */
+const orderOf = (item: QueueItem) => item.order ?? item.seq;
+
+/** Puts an input back in line where its first arrival puts it: behind the user's interrupting messages, before what
+ *  arrived after it. The same live and on replay, so a restart keeps the order. */
+function putBack(list: QueueItem[], item: QueueItem): void {
+  const order = orderOf(item);
+  const at = list.findIndex((q) => q.ahead !== true && orderOf(q) > order);
+  list.splice(at < 0 ? list.length : at, 0, { seq: item.seq, input: item.input, order });
+}
+
+/** What folds into a running turn. Held while no listener is subscribed (before the driver first subscribes, or after it
+ *  unsubscribed), and handed to the next one; what is still held when the turn ends goes back in line. Closed when the
+ *  host ends the turn, so a driver that subscribes late is handed none of it. */
 class FoldChannel {
   readonly #listeners = new Listeners<TurnInput>();
-  #held: QueueItem[] | undefined = [];
+  #held: QueueItem[] = [];
+  /** What a listener was handed, in the order it was: a driver's `inputsTaken` counts these after the starting input. */
+  readonly #handed: QueueItem[] = [];
   #closed = false;
 
   close(): void {
     this.#closed = true;
-    this.#held = undefined;
+    this.#held = [];
   }
 
   subscribe(fn: (input: TurnInput) => void): Unsubscribe {
     if (this.#closed) return () => {};
     const off = this.#listeners.add(fn);
     const held = this.#held;
-    if (held !== undefined) {
-      this.#held = undefined;
-      for (const item of held) fn(structuredClone(item.input));
+    this.#held = [];
+    for (const item of held) {
+      this.#handed.push(item);
+      try {
+        fn(structuredClone(item.input));
+      } catch {
+        // The listener's own failure is its own, as with `Listeners`.
+      }
     }
     return off;
   }
 
   emit(item: QueueItem): void {
     if (this.#closed) return;
-    if (this.#held !== undefined) this.#held.push(structuredClone(item));
-    else this.#listeners.emit(structuredClone(item.input));
+    const copy = structuredClone(item);
+    if (this.#listeners.size === 0) {
+      this.#held.push(copy);
+      return;
+    }
+    this.#handed.push(copy);
+    this.#listeners.emit(structuredClone(item.input));
   }
 
-  /** What no subscriber ever took. */
+  /** What listeners were handed, in order. */
+  handed(): QueueItem[] {
+    return [...this.#handed];
+  }
+
+  /** What no listener was handed. */
   unclaimed(): QueueItem[] {
-    return this.#held ?? [];
+    return [...this.#held];
   }
 }
 
@@ -269,6 +357,14 @@ interface Running {
   folds: FoldChannel;
   /** The turn's tool calls with no result yet, by call id: a release ends them interrupted before it ends the turn. */
   openCalls: Map<string, string>;
+  /** The input that started the turn. */
+  start: QueueItem;
+  /** Its driver says what its model took (`SessionDriver.acksInputs`). */
+  acks: boolean;
+  /** How many of the turn's inputs (the start, then what `folds` handed) the model took, as the driver said. */
+  taken: number;
+  /** The seq of the turn's `turn_started` record: what names its report. */
+  startedSeq: number;
 }
 
 interface Hosted {
@@ -292,6 +388,20 @@ interface Hosted {
   released?: Promise<void>;
   asleep: boolean;
   clientIds: Map<string, { seq: number; disposition: Disposition }>;
+  /** The deliveries' ids it has recorded, with the first answer each got (`DeliveredInput.deliveryId`). */
+  deliveryIds: Map<string, { seq: number; disposition: Disposition }>;
+  /** The deliveries it owes, by id, and the retry waiting for them. */
+  owed: Map<string, Owed>;
+  owedRetry?: { handle: ReturnType<Clock["setTimeout"]>; wait: number };
+  owedBusy?: boolean;
+  /** Something was owed while a pass ran. */
+  owedAgain?: boolean;
+  /** A synced copy: its log came from another computer (its first record is a copy). */
+  copy: boolean;
+  /** Why it was stopped, once `stop` began. */
+  stopReason?: string;
+  /** The turn a release or an engine stop just ended, whose late acks may still take its put-back inputs out of line. */
+  lastEnded?: Running;
   questions: Map<string, OpenQuestion>;
   cards: number;
   /** A turn's start the disk refused, to be tried again. */
@@ -350,12 +460,57 @@ function enqueue(queue: QueueItem[], item: QueueItem, aheadOfOthers: boolean): v
 
 /** The `turn_started` record names the input it started by its seq, so a replay takes that one out of line, even when
  *  a record before it was lost. (Lane D's addition to the contract's record; a request to lane B.) */
-type TurnStartedBody = Extract<SessionRecordBody, { type: "turn_started" }> & { inputSeq: number; on?: string };
+type TurnStartedBody = Extract<SessionRecordBody, { type: "turn_started" }> & { inputSeq: number; on?: string; /** Its driver
+ *  says what its model took (`acksInputs`): a restart puts back what the turn's `inputs_taken` records don't count. */ acks?: true };
 
 function rememberClientId(map: Hosted["clientIds"], id: string, entry: { seq: number; disposition: Disposition }): void {
   map.delete(id);
   map.set(id, entry);
   while (map.size > CLIENT_IDS_KEPT) map.delete(map.keys().next().value as string);
+}
+
+/** Keeps a delivery's first answer; a second record of the same id (an input put back in line) changes nothing. */
+function rememberDeliveryId(map: Hosted["deliveryIds"], id: string, entry: { seq: number; disposition: Disposition }): void {
+  if (map.has(id)) return;
+  map.set(id, entry);
+  while (map.size > DELIVERY_IDS_KEPT) map.delete(map.keys().next().value as string);
+}
+
+/** The id a delivered input names, when it is a usable one. */
+function deliveryIdOf(input: TurnInput): string | undefined {
+  const id = (input as { deliveryId?: unknown }).deliveryId;
+  return typeof id === "string" && id.length > 0 && id.length <= DELIVERY_ID_MAX ? id : undefined;
+}
+
+/** An owed delivery as its record holds it. */
+function owedOf(event: { type: string; [key: string]: unknown }): Owed | undefined {
+  const input = event["input"] as (DeliveredInput & { deliveryId?: unknown }) | undefined;
+  if (typeof event["to"] !== "string" || typeof input !== "object" || input === null || typeof input.deliveryId !== "string") return undefined;
+  return { to: event["to"], ...(typeof event["bot"] === "string" ? { bot: event["bot"] } : {}), input: input as Owed["input"] };
+}
+
+/** The session a delivered input came from, when it is one that can be told its message was dropped. */
+function senderOf(input: TurnInput): string | undefined {
+  switch (input.from) {
+    case "bot":
+    case "session":
+      return input.session;
+    case "agent":
+      return input.agent;
+    default:
+      return undefined;
+  }
+}
+
+/** Whether a cut-off turn's starting input goes back in line: a bot's conversation's or a side thread's, never an agent's
+ *  or a coding session's, which are never resumed by themselves. */
+function startGoesBack(kind: SessionKind): boolean {
+  return kind === "bot" || kind === "side-thread";
+}
+
+/** The inputs a note or a posted routine result is: they wait for the next turn instead of starting one. */
+function waitsForTurn(input: TurnInput, kind: SessionKind): boolean {
+  return input.from === "note" || (input.from === "routine" && kind === "bot");
 }
 
 /** An `AskUserQuestion` asked and not yet answered: its call, the record that asked it, when, and the questions as the log holds them
@@ -393,7 +548,16 @@ class Replay {
   failure: SessionFailure | undefined;
   updatedAt: number | undefined;
   readonly clientIds: Hosted["clientIds"] = new Map();
+  readonly deliveryIds: Hosted["deliveryIds"] = new Map();
+  readonly owed = new Map<string, Owed>();
+  /** The running turn's `turn_started` seq. */
+  runningSeq = -1;
+  /** Whether the log's first record is a copy from another computer. */
+  copy: boolean | undefined;
   readonly questions = new Map<string, OpenQuestion>();
+  /** The running turn's own inputs when its driver says what it took (`acks`): its start, what folded into it in the order
+   *  it was handed, how many were taken, and which were put back already (by their first record's seq). */
+  turn: { start: QueueItem | undefined; folds: QueueItem[]; taken: number; back: Set<number> } | undefined;
   /** The calls the core closed as interrupted (`closedCalls`). */
   readonly closedCalls = new Set<string>();
   /** The driver events that start or end a subagent row, in order, with their times (§9.5 "Subagents"). */
@@ -403,36 +567,52 @@ class Replay {
   apply(r: SessionRecord): void {
     // A late record (another lease's, or another computer's set aside) is history only: it never moves the status,
     // the line of inputs or a turn.
+    this.copy ??= isCopiedRecord(r);
     if ((r as { late?: unknown }).late === true) return;
     switch (r.type) {
-      case "input":
+      case "input": {
+        // An input put back in line: where the host put it, and never a second answer to its sender's id.
+        if (r.requeues !== undefined) {
+          this.turn?.back.add(r.requeues);
+          putBack(r.disposition === "note" ? this.pending : this.queue, { seq: r.seq, input: r.input, order: r.requeues });
+          break;
+        }
         if (r.input.from === "user") rememberClientId(this.clientIds, r.input.clientMessageId, { seq: r.seq, disposition: r.disposition });
+        const deliveryId = deliveryIdOf(r.input);
+        if (deliveryId !== undefined) rememberDeliveryId(this.deliveryIds, deliveryId, { seq: r.seq, disposition: r.disposition });
         switch (r.disposition) {
           case "turn":
           case "queued":
             enqueue(this.queue, { seq: r.seq, input: r.input }, false);
             break;
           case "interrupted":
-            enqueue(this.queue, { seq: r.seq, input: r.input }, true);
+            enqueue(this.queue, { seq: r.seq, input: r.input, ahead: true }, true);
             break;
           case "note":
             // While a turn ran, a note folded into it (or, for a driver that can't fold, was only recorded).
             if (!this.running) this.pending.push({ seq: r.seq, input: r.input });
+            else this.turn?.folds.push({ seq: r.seq, input: r.input });
             break;
           case "folded":
+            this.turn?.folds.push({ seq: r.seq, input: r.input });
             break;
         }
         break;
+      }
       case "turn_started": {
         // By the seq it names: an input whose record was lost is no longer in line, and nothing else is taken for it.
         const inputSeq = (r as Partial<TurnStartedBody>).inputSeq;
-        if (typeof inputSeq !== "number") this.queue.shift();
+        let start: QueueItem | undefined;
+        if (typeof inputSeq !== "number") start = this.queue.shift();
         else {
           const at = this.queue.findIndex((q) => q.seq === inputSeq);
-          if (at >= 0) this.queue.splice(at, 1);
+          if (at >= 0) start = this.queue.splice(at, 1)[0];
         }
+        // The notes waiting for it were the first folds handed to it.
+        this.turn = (r as Partial<TurnStartedBody>).acks === true ? { start, folds: [...this.pending], taken: 0, back: new Set() } : undefined;
         this.pending = [];
         this.running = true;
+        this.runningSeq = r.seq;
         this.runningOn = typeof (r as Partial<TurnStartedBody>).on === "string" ? (r as Partial<TurnStartedBody>).on : undefined;
         this.openCalls.clear();
         break;
@@ -440,6 +620,7 @@ class Replay {
       case "turn_ended":
         this.running = false;
         this.openCalls.clear();
+        this.turn = undefined;
         break;
       case "status":
         this.status = r.status;
@@ -453,6 +634,25 @@ class Replay {
         }
         break;
       case "driver":
+        if (r.event.type === INPUTS_TAKEN_EVENT && this.running && this.turn !== undefined && typeof r.event["count"] === "number") {
+          this.turn.taken = Math.max(this.turn.taken, r.event["count"]);
+        }
+        if (r.event.type === INPUTS_WITHDRAWN_EVENT || r.event.type === INPUTS_DROPPED_EVENT) {
+          const gone = new Set(Array.isArray(r.event["orders"]) ? (r.event["orders"] as unknown[]).filter((n): n is number => typeof n === "number") : []);
+          this.queue = this.queue.filter((q) => !gone.has(orderOf(q)));
+          this.pending = this.pending.filter((q) => !gone.has(orderOf(q)));
+          if (Array.isArray(r.event["owed"])) {
+            for (const e of r.event["owed"] as { [key: string]: unknown }[]) {
+              const owed = typeof e === "object" && e !== null ? owedOf({ type: OWED_EVENT, ...e }) : undefined;
+              if (owed !== undefined) this.owed.set(owed.input.deliveryId, owed);
+            }
+          }
+        }
+        if (r.event.type === OWED_EVENT) {
+          const owed = owedOf(r.event);
+          if (owed !== undefined) this.owed.set(owed.input.deliveryId, owed);
+        }
+        if (r.event.type === OWED_DONE_EVENT && typeof r.event["id"] === "string") this.owed.delete(r.event["id"]);
         trackQuestion(this.questions, r.event, { seq: r.seq, ts: r.ts });
         if (this.running) trackCall(this.openCalls, r.event);
         if (isInterruptedClose(r.event)) this.closedCalls.add(callIdOf(r.event)!);
@@ -468,6 +668,13 @@ class Replay {
         }
         break;
     }
+  }
+
+  /** The running turn's inputs its driver never said it took and that weren't put back yet, in order (`acks` turns only). */
+  untaken(withStart: boolean): QueueItem[] {
+    const t = this.turn;
+    if (!this.running || t === undefined) return [];
+    return [withStart ? t.start : undefined, ...t.folds].slice(t.taken).filter((i): i is QueueItem => i !== undefined && !t.back.has(orderOf(i)));
   }
 }
 
@@ -600,8 +807,11 @@ export class DurableSessionHost implements SessionHost {
   readonly #computer: string | undefined;
   readonly #runsHere: ((view: SessionView) => boolean) | undefined;
   readonly #forward: DurableSessionHostOptions["forward"];
+  readonly #forwardStop: DurableSessionHostOptions["forwardStop"];
   readonly #warn: (message: string) => void;
   readonly #sessions = new Map<string, Hosted>();
+  /** `close` ran: nothing owed is delivered after it. */
+  #closed = false;
   readonly #watchers = new Listeners<SessionView>();
   readonly #taps = new Listeners<{ record: SessionRecord; view: SessionView }>();
   readonly #offApprovals: Unsubscribe | undefined;
@@ -622,6 +832,7 @@ export class DurableSessionHost implements SessionHost {
     this.#computer = opts.computer;
     this.#runsHere = opts.runsHere;
     this.#forward = opts.forward;
+    this.#forwardStop = opts.forwardStop;
     this.#warn = opts.warn ?? (() => {});
     // Its record of links between sessions beside the transcripts, so a restart keeps it (§9.5).
     const linksFile = join(transcriptsDir(this.#home), SESSION_LINKS_FILE);
@@ -757,7 +968,7 @@ export class DurableSessionHost implements SessionHost {
     if (s.running && s.meta.kind === "bot") {
       const record = this.#record(s, { type: "input", input: full, disposition: "interrupted" });
       rememberClientId(s.clientIds, full.clientMessageId, { seq: record.seq, disposition: "interrupted" });
-      enqueue(s.queue, { seq: record.seq, input: full }, true);
+      enqueue(s.queue, { seq: record.seq, input: full, ahead: true }, true);
       // A compaction the context forced finishes first (§6.3); the step is interrupted as it ends, or after
       // `COMPACTION_HOLD_MAX_MS` at most.
       if (s.turnCompaction) {
@@ -842,20 +1053,47 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** Another bot's, an agent's, a routine's or a plugin's message, a task notification, or a note. Also returns the
-   *  record's `seq`. */
-  async deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }> {
-    const s = this.#live(id);
+   *  record's `seq`. A `deliveryId` this session has recorded answers that record's disposition and seq and records
+   *  nothing (asked before the session's end is: a retry of what landed before it ended gets its first answer). A synced
+   *  copy of a session another computer runs is never written into: the input goes there (`forward`), or is refused
+   *  `computer_offline`. */
+  /** `opts.engine`: the engine's own delivery (an owed report or "not delivered" message, here or relayed from a paired
+   *  computer's engine), whose id may carry `ENGINE_DELIVERY_PREFIX`; any other sender's may not. */
+  async deliver(id: string, input: DeliveredInput, opts: { engine?: boolean } = {}): Promise<Delivered> {
+    const known = this.#sessions.get(id);
+    if (!known) throw new ContractError("not_found", `no session ${id}`);
     // Never the user's: their messages come only through `sendUser` (review S2).
     if (!DELIVERED_FROM.has((input as { from?: unknown }).from as string)) {
       throw new ContractError("invalid", `deliver takes another session's, a routine's or a plugin's input, not "${String((input as { from?: unknown }).from).slice(0, 40)}"`);
     }
+    const deliveryId = (input as { deliveryId?: unknown }).deliveryId;
+    if (deliveryId !== undefined) {
+      if (typeof deliveryId !== "string" || deliveryId.length === 0 || deliveryId.length > DELIVERY_ID_MAX) {
+        throw new ContractError("invalid", `a delivery id is 1 to ${DELIVERY_ID_MAX} characters`);
+      }
+      if (deliveryId.startsWith(ENGINE_DELIVERY_PREFIX) && opts.engine !== true) throw new ContractError("invalid", `a delivery id starting "${ENGINE_DELIVERY_PREFIX}" is the engine's own`);
+      const seen = known.deliveryIds.get(deliveryId);
+      if (seen !== undefined) return { ...seen };
+    }
+    const s = this.#live(id);
+    // Sent on as it was sent (no id inside the input, which the link's own form doesn't carry); the id rides beside it.
+    const sendOn = () => {
+      const { deliveryId: _id, ...bare } = structuredClone(input) as DeliveredInput & { deliveryId?: string };
+      return this.#forward!(this.#viewOf(s), bare as DeliveredInput, typeof deliveryId === "string" ? { deliveryId, ...(opts.engine === true ? { engine: true } : {}) } : {});
+    };
+    if (this.#elsewhere(s)) {
+      if (!this.#forward) throw new ContractError("computer_offline", `can't reach ${s.meta.computer}, which runs this session`);
+      return sendOn();
+    }
     if (!this.#runHere(s)) {
       if (!this.#forward) throw new ContractError("bot_asleep", `can't reach the computer running ${s.meta.bot ?? id}'s conversation`);
-      return this.#forward(this.#viewOf(s), structuredClone(input));
+      return sendOn();
     }
     const copy = structuredClone(input);
-    if (copy.from === "note" || (copy.from === "routine" && s.meta.kind === "bot")) return this.#post(s, copy);
-    const accepted = this.#accept(s, copy);
+    const posts = copy.from === "note" || (copy.from === "routine" && s.meta.kind === "bot");
+    const accepted = posts ? this.#post(s, copy) : this.#accept(s, copy);
+    if (deliveryId !== undefined) rememberDeliveryId(s.deliveryIds, deliveryId, accepted);
+    if (posts) return accepted;
     // A bot's own conversation or side thread has written to this session: remembered, from the sender's own record here (never
     // from the input's words), so the session may answer that bot.
     if (copy.from === "session" || copy.from === "bot") this.#noteBotWrote(s, copy.session);
@@ -934,26 +1172,79 @@ export class DurableSessionHost implements SessionHost {
     if (s.running) await this.#interruptStep(s);
   }
 
+  /** `TaskStop`, or the session ending. A synced copy of a session another computer runs is stopped there
+   *  (`forwardStop`), never in the copy; without a way there, refused `computer_offline`. */
   async stop(id: string, reason = "stopped"): Promise<void> {
     const s = this.#sessions.get(id);
     if (!s || isEnded(s.view.status) || s.stopping) return;
+    if (this.#elsewhere(s)) {
+      if (!this.#forwardStop) throw new ContractError("computer_offline", `can't reach ${s.meta.computer}, which runs this session`);
+      return this.#forwardStop(this.#viewOf(s), reason);
+    }
+    await this.#stopHere(s, reason);
+  }
+
+  /** Whether the session is a synced copy of one another computer runs: not a bot's main conversation (the lease decides
+   *  where that one runs), its log came from another computer, its meta names that computer, and no driver runs it here.
+   *  (An agent this computer's bot placed on another computer is this computer's own session, run here through a remote
+   *  driver.) */
+  #elsewhere(s: Hosted): boolean {
+    return s.meta.kind !== "bot" && s.copy && s.driver === undefined && this.#computer !== undefined && s.meta.computer !== this.#computer;
+  }
+
+  /** Whether `deliver` and `stop` send this session's input and stops to the computer that runs it. */
+  runsElsewhere(id: string): boolean {
+    const s = this.#sessions.get(id);
+    return s !== undefined && this.#elsewhere(s);
+  }
+
+  /** `deleting`: the person's delete, whose files go right after: nothing is owed from a log about to be removed. */
+  async #stopHere(s: Hosted, reason: string, deleting = false): Promise<void> {
+    if (isEnded(s.view.status) || s.stopping) return;
+    const id = s.meta.id;
     s.stopping = true;
-    s.queue = [];
-    s.pending = [];
+    s.stopReason = reason;
     s.compacting?.abort.abort(reason);
     const running = s.running;
     running?.abort.abort(reason);
     this.#approvals?.cancelSession(id);
     if (s.driver) await this.#bounded(s, s.driver, (d) => d.stop(), "stop");
     if (running && s.running === running) {
+      // What the turn held and never handed (or, for an acking driver, never took) goes in line first, so the drop
+      // below answers its senders too.
+      this.#putBack(s, this.#untaken(s, running, { reason: "stopped" }));
+      running.folds.close();
       this.#closeOpenCalls(s, running.openCalls);
       this.#closeOpenQuestions(s);
       this.#tryRecord(s, { type: "turn_ended", end: { reason: "stopped" } });
       delete s.running;
     }
     delete s.driver;
+    // What waited is dropped, recorded so, and each sender told; the agent's bot hears it stopped. Owed before the end.
+    if (deleting) {
+      s.queue = [];
+      s.pending = [];
+      s.owed.clear();
+    } else this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
+    // A bot that let go of its conversation (archived or removed: its sessions are stopped after) is told nothing: nothing may
+    // start a turn in a conversation that is leaving.
+    if (s.meta.kind === "agent" && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop`));
     this.#setStatus(s, "stopped");
-    if (s.meta.kind === "agent") this.#notifyParent(s, "stopped", { reason: "stopped" });
+    this.#settleOwed(s);
+  }
+
+  /** Why an ended session takes nothing: its stop's reason, when it was stopped. */
+  endedWhy(id: string): string | undefined {
+    const s = this.#sessions.get(id);
+    if (s === undefined || !isEnded(s.view.status)) return undefined;
+    const reason = s.stopReason ?? s.meta.ended?.reason;
+    return s.view.status === "stopped" ? `it was stopped${reason === undefined ? "" : ` (${reason})`}` : "it failed";
+  }
+
+  /** The client an outside ACP client's session is driven from (`SessionDriver.drivenFrom`): such a session takes no
+   *  messages from MOSS. */
+  drivenFrom(id: string): string | undefined {
+    return this.#sessions.get(id)?.driver?.drivenFrom;
   }
 
   history(id: string, opts: { afterSeq?: number; limit?: number } = {}): SessionRecord[] {
@@ -1052,6 +1343,7 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#sessions.get(id);
     if (s === undefined) return;
     if (s.driver !== undefined) throw new ContractError("conflict", `session ${id} is still open; release it first`);
+    this.#stopOwedRetry(s);
     this.#sessions.delete(id);
     this.graph.forget(id);
     this.depths.ended(id);
@@ -1076,7 +1368,10 @@ export class DurableSessionHost implements SessionHost {
     const out: { id: string; bot?: string; kind: SessionKind }[] = [];
     for (const s of order) {
       const sid = s.meta.id;
-      await this.stop(sid, "deleted");
+      // The person's delete is of this computer's copy too: stopped here, never sent on.
+      await this.#stopHere(s, "deleted", true);
+      s.owed.clear();
+      if (s.owedRetry !== undefined) this.#clock.clearTimeout(s.owedRetry.handle);
       await this.release(sid);
       if (s.driver !== undefined) await this.#bounded(s, s.driver, (d) => d.stop(), "stop");
       delete s.driver;
@@ -1099,6 +1394,8 @@ export class DurableSessionHost implements SessionHost {
   /** Releases every attached session (a daemon shutdown) and stops counting cards. */
   async close(): Promise<void> {
     this.#offApprovals?.();
+    this.#closed = true;
+    for (const s of this.#sessions.values()) this.#stopOwedRetry(s);
     // The record of links waiting for its write is written now: nothing kept is lost across a clean stop.
     this.graph.flush();
     for (const s of [...this.#sessions.values()]) if (s.driver) await this.release(s.meta.id);
@@ -1339,6 +1636,8 @@ export class DurableSessionHost implements SessionHost {
     s.pending = replay.pending;
     s.clientIds.clear();
     for (const [k, v] of replay.clientIds) s.clientIds.set(k, v);
+    s.deliveryIds.clear();
+    for (const [k, v] of replay.deliveryIds) s.deliveryIds.set(k, v);
     s.questions.clear();
     for (const [k, q] of replay.questions) s.questions.set(k, q);
     if (replay.running && replay.runningOn !== undefined && replay.runningOn !== this.#computer) s.foreignTurn = { on: replay.runningOn };
@@ -1407,6 +1706,7 @@ export class DurableSessionHost implements SessionHost {
       const file = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
       file.load();
       s = this.#hosted(meta, file);
+      s.copy = true;
       this.#sessions.set(meta.id, s);
       this.#graphAdd(s);
     } else if (view.computer !== s.meta.computer) {
@@ -1424,6 +1724,7 @@ export class DurableSessionHost implements SessionHost {
     replay.status = hosted.view.status;
     replay.failure = hosted.view.failure;
     for (const [k, v] of hosted.clientIds) replay.clientIds.set(k, v);
+    for (const [k, v] of hosted.deliveryIds) replay.deliveryIds.set(k, v);
     for (const [k, q] of hosted.questions) replay.questions.set(k, q);
     let appended = 0;
     for (const r of records) {
@@ -1439,6 +1740,7 @@ export class DurableSessionHost implements SessionHost {
     hosted.queue = replay.queue;
     hosted.pending = replay.pending;
     for (const [k, v] of replay.clientIds) hosted.clientIds.set(k, v);
+    for (const [k, v] of replay.deliveryIds) hosted.deliveryIds.set(k, v);
     hosted.questions.clear();
     for (const [k, q] of replay.questions) hosted.questions.set(k, q);
     // A turn the runner has open is caught up only if this computer takes the session over.
@@ -1611,7 +1913,10 @@ export class DurableSessionHost implements SessionHost {
   #live(id: string): Hosted {
     const s = this.#sessions.get(id);
     if (!s) throw new ContractError("not_found", `no session ${id}`);
-    if (isEnded(s.view.status) || s.stopping) throw new ContractError("closed", `session ${id} has ended`);
+    if (isEnded(s.view.status) || s.stopping) {
+      const why = isEnded(s.view.status) ? this.endedWhy(id) : `it is stopping (${s.stopReason ?? "stopped"})`;
+      throw new ContractError("closed", `session ${id} has ended${why === undefined ? "" : `: ${why}`}`);
+    }
     return s;
   }
 
@@ -1689,11 +1994,19 @@ export class DurableSessionHost implements SessionHost {
       return;
     }
     if (s.queue.length === 0) return;
-    const { seq: inputSeq, input } = s.queue[0]!;
+    const first = s.queue[0]!;
+    const { seq: inputSeq, input } = first;
     const origin = originOf(input);
     // The turn's start is recorded before anything changes: if the disk refuses it, the input stays first in line.
-    const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }) };
-    if (!this.#tryRecord(s, started)) {
+    const acks = driver.acksInputs === true;
+    const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }), ...(acks ? { acks: true as const } : {}) };
+    let startedSeq = -1;
+    try {
+      startedSeq = this.#record(s, started).seq;
+    } catch (err) {
+      this.#warn(`session ${s.meta.id}: a turn_started record wasn't written: ${errorText(err)}`);
+    }
+    if (startedSeq < 0) {
       if (s.retry === undefined && s.log?.broken === undefined) {
         s.retry = this.#clock.setTimeout(() => {
           delete s.retry;
@@ -1703,9 +2016,10 @@ export class DurableSessionHost implements SessionHost {
       return;
     }
     s.queue.shift();
+    delete s.lastEnded;
     s.turnCompaction = false;
     s.interruptAfterCompaction = false;
-    const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map() };
+    const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq };
     s.running = running;
     const pending = driver.canFold ? s.pending : [];
     s.pending = [];
@@ -1734,6 +2048,17 @@ export class DurableSessionHost implements SessionHost {
           this.#trackSubagent(s, event, this.#clock.now());
           if (s.running === running) this.#trackTurnCompaction(s, event);
         }
+      },
+      inputsTaken: (count) => {
+        if (!running.acks || typeof count !== "number" || !Number.isFinite(count)) return;
+        // After a release or an engine stop recorded the turn's end: what the model took meanwhile comes back out of line.
+        if (s.running !== running) return this.#lateTaken(s, running, count);
+        // Never more than it was handed (the start and the folds), and never down.
+        const n = Math.min(Math.floor(count), 1 + running.folds.handed().length);
+        if (n <= running.taken) return;
+        running.taken = n;
+        // Durable: a restart puts back only what this doesn't count.
+        this.#tryRecord(s, { type: "driver", event: { type: INPUTS_TAKEN_EVENT, count: n } }, true);
       },
     };
     void Promise.resolve()
@@ -1841,37 +2166,60 @@ export class DurableSessionHost implements SessionHost {
     void titles.turnEnded({ session: s.meta.id, kind: s.meta.kind, ...(s.meta.model === undefined ? {} : { model: s.meta.model }), ...(s.meta.backend === undefined ? {} : { backend: s.meta.backend }), firstMessage: first }).catch(() => {});
   }
 
+  /** The inputs of a turn that ends now that go back in line, in order: what no listener was handed, and, for a driver that
+   *  says what its model took, every input past its count. The starting input goes back only when the turn was cut off
+   *  (`interrupted`): a turn that ended on its own (or failed) answered it, and putting it back would run it again at once. */
+  #untaken(s: Hosted, running: Running, end: TurnEnd): QueueItem[] {
+    const held = running.folds.unclaimed();
+    if (!running.acks) return held;
+    // Never an agent's or a coding session's: one cut off is never resumed by itself (its report says so).
+    const start = end.reason === "interrupted" && startGoesBack(s.meta.kind) ? running.start : undefined;
+    const all = [start, ...running.folds.handed(), ...held];
+    return all.slice(running.taken).filter((i): i is QueueItem => i !== undefined);
+  }
+
+  /** Puts inputs back in line, each recorded so (`requeues`: the record repeats an earlier one, so no client is shown it
+   *  twice, and a restart keeps it): notes and posted routine results wait for the next turn, the rest get turns. */
+  #putBack(s: Hosted, items: QueueItem[]): void {
+    for (const item of items) {
+      const waits = waitsForTurn(item.input, s.meta.kind);
+      let seq = item.seq;
+      try {
+        seq = this.#record(s, { type: "input", input: item.input, disposition: waits ? "note" : "queued", requeues: orderOf(item) }).seq;
+      } catch (err) {
+        this.#warn(`session ${s.meta.id}: recording a message put back in line failed: ${errorText(err)}`);
+      }
+      putBack(waits ? s.pending : s.queue, { seq, input: item.input, order: orderOf(item) });
+    }
+  }
+
   #ended(s: Hosted, running: Running, end: TurnEnd): void {
     if (s.running !== running) return;
-    // What the driver never subscribed to take: notes wait for the next turn, and messages get a turn of their own.
-    const held = running.folds.unclaimed();
+    const back = this.#untaken(s, running, end);
     running.folds.close();
     // A call still open when the turn ended (its agent stopped, or failed, without saying the call ended) ended with it:
     // recorded interrupted, so it never reads as running or as done.
     this.#closeOpenCalls(s, running.openCalls);
-    // Recorded first; if the disk refuses it, the turn has still ended, and a restart records it interrupted.
+    // What the turn didn't take goes back in line before its end is recorded: a crash between the two leaves the turn
+    // running in the log, and the next start puts back only what isn't back yet.
+    this.#putBack(s, back);
+    // An agent's report of this turn, owed before the turn's end is recorded (a crash between the two delivers it at the
+    // next start): one per turn end, named by the turn's start, so a retry is taken once. A stop reports on its own.
+    if (s.meta.kind === "agent" && !s.stopping && !isEnded(s.view.status)) {
+      this.#owe(s, this.#report(s, stopReasonOf(end), { ...end, text: this.#reportText(s, end) }, `${ENGINE_DELIVERY_PREFIX}report:${s.meta.id}:${running.startedSeq}`));
+    }
+    // If the disk refuses it, the turn has still ended, and a restart records it interrupted.
     this.#tryRecord(s, { type: "turn_ended", end });
     delete s.running;
+    // A release's or an engine stop's late acks may still take what went back out of line.
+    s.lastEnded = running.acks && s.releasing ? running : undefined;
     if (!s.stopping && !isEnded(s.view.status)) this.#titleAfterTurn(s);
     s.turnCompaction = false;
     s.interruptAfterCompaction = false;
-    const waits = (i: QueueItem) => i.input.from === "note" || (i.input.from === "routine" && s.meta.kind === "bot");
-    // Back in line, and recorded so (their first record says `folded`, which a replay drops): a restart right after
-    // keeps them. The record repeats an earlier one (`requeues`), so no client is shown the message twice.
-    const unclaimed = held.map((item): QueueItem => {
-      try {
-        const again = this.#record(s, { type: "input", input: item.input, disposition: waits(item) ? "note" : "queued", requeues: item.seq });
-        return { seq: again.seq, input: item.input };
-      } catch (err) {
-        this.#warn(`session ${s.meta.id}: recording a message put back in line failed: ${errorText(err)}`);
-        return item;
-      }
-    });
-    s.pending.unshift(...unclaimed.filter(waits));
-    for (const item of unclaimed.filter((i) => !waits(i))) enqueue(s.queue, item, false);
     if (s.stopping || isEnded(s.view.status)) return;
     if (s.releasing) {
       this.#setStatus(s, "idle");
+      this.#settleOwed(s);
       return;
     }
     // A failed turn's cards have no turn left to answer (the broker's rule 7): they resolve cancelled.
@@ -1883,52 +2231,224 @@ export class DurableSessionHost implements SessionHost {
       return;
     }
     if (end.reason === "failed") {
-      s.queue = [];
-      s.pending = [];
+      // What waited is dropped, recorded so (a replay never brings it back), and each sender is told why.
+      this.#dropWaiting(s, `its turn failed (${end.failure ?? "error"}${end.text === undefined || end.text === "" ? "" : `: ${end.text.slice(0, 300)}`})`);
       if (s.meta.kind === "coding" || s.meta.kind === "agent") {
         // A coding session stays open when its turn fails (a key missing, a provider's refusal, a dropped connection): its
         // error row shows, it is idle, and the next message starts a new turn. The failure stays on its view, so a feed reads
         // it stuck, until a turn ends well.
         this.#setStatus(s, "idle", end.failure ?? "error");
         this.#idleChild(s);
-        if (s.meta.kind === "agent") this.#notifyParent(s, stopReasonOf(end), end);
+        this.#settleOwed(s);
         return;
       }
       this.#setStatus(s, "failed", end.failure ?? "error");
+      this.#settleOwed(s);
       return;
     }
     this.#setStatus(s, "idle", s.view.failure === undefined ? undefined : null);
+    this.#settleOwed(s);
     if (s.queue.length > 0 || s.deferredCompact.length > 0) {
       this.#pump(s);
       if (s.queue.length > 0 || s.running || s.compacting) return;
     }
     this.#idleChild(s);
-    if (s.meta.kind === "agent" && end.reason !== "interrupted") this.#notifyParent(s, stopReasonOf(end), end);
+  }
+
+  /** The words of an agent's report: its final text, after a line saying it was cut off and why when it was. */
+  #reportText(s: Hosted, end: Partial<TurnEnd>): string {
+    if (end.reason !== "interrupted") return end.text ?? "";
+    const why = s.releasing ? "MOSS stopped while it worked (a restart or a shutdown)" : "the person interrupted it";
+    return `Cut off: ${why}. It was not resumed; message it to go on.${end.text === undefined || end.text === "" ? "" : `\n\n${end.text}`}`;
+  }
+
+  /** A background agent's report to its bot (§9.3, S5 §8): to the session that started it, or its bot's main conversation
+   *  when that one has ended. */
+  #report(s: Hosted, stopReason: AgentStopReason, end: Partial<TurnEnd>, deliveryId: string): Owed {
+    const parent = s.meta.parent === undefined ? undefined : this.#sessions.get(s.meta.parent);
+    const bot = s.meta.bot ?? parent?.meta.bot;
+    return {
+      to: s.meta.parent ?? (bot === undefined ? "" : mainSessionIdFor(bot)),
+      ...(bot === undefined ? {} : { bot }),
+      input: {
+        from: "task-notification",
+        agent: s.meta.id,
+        backend: s.meta.backend ?? "unknown",
+        stopReason: stopReason === "end_turn" && end.reason === "interrupted" ? "cancelled" : stopReason,
+        // Capped: an agent's report is data its bot reads, never a way to fill its context; the whole is in its transcript.
+        text: agentReportText(end.text ?? ""),
+        transcript: `bots/${pluginIdToSegment(bot ?? "bot")}/agents/${s.meta.id}/acp.ndjson`,
+        ...(end.usage === undefined ? {} : { usage: { inputTokens: end.usage.inputTokens, outputTokens: end.usage.outputTokens } }),
+        deliveryId: deliveryId.slice(0, DELIVERY_ID_MAX),
+      },
+    };
+  }
+
+  /** Records a delivery the session owes (durably, before it is tried); `#settleOwed` tries it. One already owed is kept. */
+  #owe(s: Hosted, owed: Owed): void {
+    if (owed.to === "" || s.owed.has(owed.input.deliveryId)) return;
+    s.owed.set(owed.input.deliveryId, owed);
+    this.#tryRecord(s, { type: "driver", event: { type: OWED_EVENT, to: owed.to, ...(owed.bot === undefined ? {} : { bot: owed.bot }), input: owed.input } }, true);
+  }
+
+  /** Tries every delivery the session owes, in the order owed. A refused one (the target can't be reached now, the disk)
+   *  stays owed and is tried again after a wait that doubles up to `OWED_RETRY_MAX_MS`, and at the next start; one whose
+   *  target and its bot's conversation are both gone is given up, logged. */
+  #settleOwed(s: Hosted): void {
+    // Only the computer that runs a session delivers what it owes: a synced copy's are the other computer's, and nothing is
+    // ever written into a copy. A host that closed, or a session it let go of, delivers nothing more.
+    if (s.owed.size === 0 || s.copy || this.#closed || !this.#sessions.has(s.meta.id)) return;
+    if (s.owedBusy === true) {
+      // Owed while a pass runs: that pass runs once more at its end.
+      s.owedAgain = true;
+      return;
+    }
+    s.owedBusy = true;
+    s.owedAgain = false;
+    void (async () => {
+      let failed = false;
+      for (const [id, owed] of [...s.owed]) {
+        if (this.#closed) break;
+        const target = this.#owedTarget(owed);
+        if (target === undefined) {
+          this.#warn(`session ${s.meta.id}: its delivery ${id} has nowhere to go (${owed.to} and its bot's conversation are gone); given up`);
+          this.#owedDone(s, id, "nowhere to go");
+          continue;
+        }
+        try {
+          await this.deliver(target, structuredClone(owed.input), { engine: true });
+          this.#owedDone(s, id);
+        } catch (err) {
+          // A refusal that won't pass by trying again is final: given up, logged. Anything else (the computer is off or
+          // asleep, busy, the disk) is tried again.
+          const code = err instanceof ContractError ? err.code : undefined;
+          if (code !== undefined && FINAL_REFUSALS.has(code)) {
+            this.#warn(`session ${s.meta.id}: its delivery ${id} to ${target} was refused (${errorText(err)}); given up`);
+            this.#owedDone(s, id, `refused: ${errorText(err).slice(0, 300)}`);
+            continue;
+          }
+          failed = true;
+          this.#warn(`session ${s.meta.id}: its delivery ${id} to ${target} wasn't taken yet: ${errorText(err)}`);
+        }
+      }
+      s.owedBusy = false;
+      if (failed && s.owed.size > 0) this.#retryOwed(s);
+      else {
+        if (s.owedRetry !== undefined) {
+          this.#clock.clearTimeout(s.owedRetry.handle);
+          delete s.owedRetry;
+        }
+        if (s.owedAgain === true) this.#settleOwed(s);
+      }
+    })().catch((err: unknown) => {
+      s.owedBusy = false;
+      this.#warn(`session ${s.meta.id}: delivering what it owes failed: ${errorText(err)}`);
+    });
+  }
+
+  #stopOwedRetry(s: Hosted): void {
+    if (s.owedRetry === undefined) return;
+    this.#clock.clearTimeout(s.owedRetry.handle);
+    delete s.owedRetry;
+  }
+
+  #retryOwed(s: Hosted): void {
+    const wait = Math.min(OWED_RETRY_MAX_MS, s.owedRetry === undefined ? OWED_RETRY_MS : s.owedRetry.wait * 2);
+    if (s.owedRetry !== undefined) this.#clock.clearTimeout(s.owedRetry.handle);
+    const handle = this.#clock.setTimeout(() => {
+      if (s.owedRetry?.handle === handle) s.owedRetry = { handle, wait };
+      this.#settleOwed(s);
+    }, wait);
+    s.owedRetry = { handle, wait };
+  }
+
+  /** Where an owed delivery goes now: its session while it takes messages, else its bot's main conversation. */
+  #owedTarget(owed: Owed): string | undefined {
+    const to = this.#sessions.get(owed.to);
+    if (to !== undefined && !isEnded(to.view.status) && !to.stopping) return owed.to;
+    if (to !== undefined && to.deliveryIds.has(owed.input.deliveryId)) return owed.to;
+    const bot = owed.bot ?? to?.meta.bot ?? (to?.meta.parent === undefined ? undefined : this.#sessions.get(to.meta.parent)?.meta.bot);
+    const main = bot === undefined ? undefined : this.#sessions.get(mainSessionIdFor(bot));
+    return main === undefined ? undefined : main.meta.id;
+  }
+
+  /** `undeliverable`: why it was given up instead of delivered. */
+  #owedDone(s: Hosted, id: string, undeliverable?: string): void {
+    if (!s.owed.delete(id)) return;
+    this.#tryRecord(s, { type: "driver", event: { type: OWED_DONE_EVENT, id, ...(undeliverable === undefined ? {} : { undeliverable }) } }, true);
+    if (s.owed.size === 0 && s.meta.owes === true) {
+      const { owes: _o, ...rest } = s.meta;
+      try {
+        writeJsonAtomic(sessionMetaPath(this.#home, rest.bot, rest.id), rest);
+        s.meta = rest;
+      } catch (err) {
+        this.#warn(`session ${s.meta.id}: its meta wasn't updated: ${errorText(err)}`);
+      }
+    }
+  }
+
+  /** Drops what waits in the session's line (its turn failed, it is stopping): recorded, so a replay never brings it back,
+   *  and each sender (another session, a bot's, an agent) is owed a message saying it was not delivered and why. The
+   *  person's own messages and notes need none. */
+  #dropWaiting(s: Hosted, why: string): void {
+    const dropped = [...s.queue, ...s.pending];
+    s.queue = [];
+    s.pending = [];
+    if (dropped.length === 0) return;
+    const name = s.meta.title === undefined ? s.meta.id : `${s.meta.title} (${s.meta.id})`;
+    const owed: Owed[] = [];
+    for (const item of dropped) {
+      const sender = senderOf(item.input);
+      if (sender === undefined || sender === s.meta.id) continue;
+      const from = this.#sessions.get(sender);
+      const bot = from?.meta.bot ?? (from?.meta.parent === undefined ? undefined : this.#sessions.get(from.meta.parent)?.meta.bot) ?? (item.input.from === "bot" ? item.input.bot : undefined);
+      // A bot that let go of its conversation (archived, removed) is told nothing.
+      if (this.#botLetGo(bot)) continue;
+      const o: Owed = {
+        to: sender, ...(bot === undefined ? {} : { bot }),
+        input: { from: "notice", label: NOT_DELIVERED_LABEL, text: notDeliveredText(name, why), deliveryId: `${ENGINE_DELIVERY_PREFIX}undelivered:${s.meta.id}:${orderOf(item)}`.slice(0, DELIVERY_ID_MAX) },
+      };
+      if (s.owed.has(o.input.deliveryId)) continue;
+      owed.push(o);
+      s.owed.set(o.input.deliveryId, o);
+    }
+    // One record: the drop and the messages it owes its senders, so a crash never keeps one without the other.
+    this.#tryRecord(s, { type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: dropped.map(orderOf), why: why.slice(0, 500), owed: owed.map((o) => ({ to: o.to, ...(o.bot === undefined ? {} : { bot: o.bot }), input: o.input })) } }, true);
+  }
+
+  /** The bot a session belongs to: its own, or the session that started it's. */
+  #botOf(s: Hosted): string | undefined {
+    return s.meta.bot ?? (s.meta.parent === undefined ? undefined : this.#sessions.get(s.meta.parent)?.meta.bot);
+  }
+
+  /** Whether the bot's main conversation is held here with no driver while the engine runs: the bot side let it go (the bot was
+   *  archived or removed), since a live bot keeps its conversation's driver on every computer. */
+  #botLetGo(bot: string | undefined): boolean {
+    if (bot === undefined) return false;
+    const main = this.#sessions.get(mainSessionIdFor(bot));
+    return main !== undefined && main.driver === undefined && !isEnded(main.view.status);
+  }
+
+  /** An ack that came after a release or an engine stop recorded its turn's end: what the model took meanwhile is taken back
+   *  out of line (recorded, so a restart agrees), if it hasn't started another turn yet. */
+  #lateTaken(s: Hosted, running: Running, count: number): void {
+    if (s.lastEnded !== running || s.running !== undefined) return;
+    const n = Math.min(Math.floor(count), 1 + running.folds.handed().length);
+    if (n <= running.taken) return;
+    const took = [running.start, ...running.folds.handed()].slice(running.taken, n).map(orderOf);
+    running.taken = n;
+    const orders = new Set(took);
+    const before = s.queue.length + s.pending.length;
+    s.queue = s.queue.filter((q) => !orders.has(orderOf(q)));
+    s.pending = s.pending.filter((q) => !orders.has(orderOf(q)));
+    if (s.queue.length + s.pending.length === before) return;
+    this.#tryRecord(s, { type: "driver", event: { type: INPUTS_WITHDRAWN_EVENT, orders: took } }, true);
   }
 
   /** A session's turn ended and nothing waits for it to run: the session that started it no longer waits for it (§9.5
    *  "Waiting"; backlog 522). Its next turn makes it a child to wait for again (`#setStatus`). */
   #idleChild(s: Hosted): void {
     if (this.graph.has(s.meta.id)) this.graph.idled(s.meta.id);
-  }
-
-  /** A background agent's task notification to its bot's main conversation (§9.3, S5 §8). */
-  #notifyParent(s: Hosted, stopReason: AgentStopReason, end: Partial<TurnEnd>): void {
-    const parent = s.meta.parent ? this.#sessions.get(s.meta.parent) : undefined;
-    if (!parent || isEnded(parent.view.status)) return;
-    const bot = s.meta.bot ?? parent.meta.bot ?? "bot";
-    this.deliver(parent.meta.id, {
-      from: "task-notification",
-      agent: s.meta.id,
-      backend: s.meta.backend ?? "unknown",
-      stopReason,
-      // Capped: an agent's report is data its bot reads, never a way to fill its context; the whole is in its transcript.
-      text: agentReportText(end.text ?? ""),
-      transcript: `bots/${pluginIdToSegment(bot)}/agents/${s.meta.id}/acp.ndjson`,
-      ...(end.usage === undefined ? {} : { usage: end.usage }),
-    }).catch(() => {
-      // The parent ended meanwhile; the agent's transcript keeps the result.
-    });
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -1948,6 +2468,9 @@ export class DurableSessionHost implements SessionHost {
       releasing: false,
       asleep: false,
       clientIds: new Map(),
+      deliveryIds: new Map(),
+      owed: new Map(),
+      copy: false,
       questions: new Map(),
       closedCalls: new Set(),
       cards: 0,
@@ -1976,14 +2499,25 @@ export class DurableSessionHost implements SessionHost {
         }
         if (this.#sessions.has(meta.id)) continue;
         if (meta.ended !== undefined) {
-          // Its log is read when someone asks for it.
+          // Its log is read when someone asks for it, or now when it still owes deliveries.
           const s = this.#hosted(meta, undefined);
           s.view = viewOfMeta(meta, meta.ended.status, meta.ended.at, meta.ended.failure);
           this.#sessions.set(meta.id, s);
           this.#graphAdd(s);
+          if (meta.owes === true) {
+            const replay = new Replay();
+            const log = new SessionLogFile(sessionLogPath(this.#home, meta.bot, meta.id), meta.id, this.#warn);
+            log.load((r) => replay.apply(r));
+            s.log = log;
+            s.copy = replay.copy === true;
+            // A copy's owed deliveries are the computer running it's to deliver.
+            if (!s.copy) for (const [k, v] of replay.owed) s.owed.set(k, v);
+          }
         } else this.#load(meta);
       }
     }
+    // What was owed when the engine stopped (or crashed) is delivered now, once (each names its delivery).
+    for (const s of this.#sessions.values()) if (s.owed.size > 0) this.#settleOwed(s);
   }
 
   /** The session's log, read now if it wasn't at the start (an ended session). */
@@ -2005,6 +2539,10 @@ export class DurableSessionHost implements SessionHost {
     s.queue = replay.queue;
     s.pending = replay.pending;
     for (const [k, v] of replay.clientIds) s.clientIds.set(k, v);
+    for (const [k, v] of replay.deliveryIds) s.deliveryIds.set(k, v);
+    s.copy = replay.copy === true;
+    // A copy's owed deliveries are the computer running it's to deliver.
+    if (!s.copy) for (const [k, v] of replay.owed) s.owed.set(k, v);
     for (const [k, q] of replay.questions) s.questions.set(k, q);
     for (const c of replay.closedCalls) s.closedCalls.add(c);
     this.#sessions.set(meta.id, s);
@@ -2017,6 +2555,13 @@ export class DurableSessionHost implements SessionHost {
       s.foreignTurn = { on: replay.runningOn };
     } else if (replay.running) {
       this.#closeOpenCalls(s, replay.openCalls);
+      // What its driver never said it took goes back in line, before the end is recorded (what an earlier start put back
+      // already is not put back again).
+      this.#putBack(s, replay.untaken(startGoesBack(meta.kind)));
+      // An agent cut off by a crash: its bot is told, once (the same report a clean stop would have owed is not owed twice).
+      if (meta.kind === "agent" && replay.runningSeq >= 0) {
+        this.#owe(s, this.#report(s, "cancelled", { reason: "interrupted", text: "Cut off: MOSS stopped unexpectedly while it worked (a crash). It was not resumed; message it to go on." }, `${ENGINE_DELIVERY_PREFIX}report:${meta.id}:${replay.runningSeq}`));
+      }
       this.#tryRecord(s, { type: "turn_ended", end: { reason: "interrupted" } });
     }
     // Nothing waits on a question after a restart: a blocking one is withdrawn (its cause is the engine's going away), so "Needs you"
@@ -2042,7 +2587,7 @@ export class DurableSessionHost implements SessionHost {
     }
   }
 
-  #record(s: Hosted, body: SessionRecordBody): SessionRecord {
+  #record(s: Hosted, body: SessionRecordBody, durableDriver = false): SessionRecord {
     // A blocking question the engine's going away withdrew says so (`cause`), whoever wrote the withdrawal: the person's Stop and a turn
     // that failed do not set `stopping` or `releasing`.
     if (body.type === "driver" && body.event.type === "question_resolved" && body.event["by"] === "aborted" && body.event["cause"] === undefined && (s.stopping === true || s.releasing === true)) {
@@ -2057,7 +2602,7 @@ export class DurableSessionHost implements SessionHost {
       ts: this.#clock.now(),
       ...(epoch === undefined ? {} : { epoch }),
     } as SessionRecord;
-    const durable = { durable: body.type !== "driver" };
+    const durable = { durable: body.type !== "driver" || durableDriver };
     try {
       log.append(record, durable);
     } catch (err) {
@@ -2075,9 +2620,9 @@ export class DurableSessionHost implements SessionHost {
   }
 
   /** Writes a record, or says why it couldn't; true when it was written. */
-  #tryRecord(s: Hosted, body: SessionRecordBody): boolean {
+  #tryRecord(s: Hosted, body: SessionRecordBody, durableDriver = false): boolean {
     try {
-      this.#record(s, body);
+      this.#record(s, body, durableDriver);
       return true;
     } catch (err) {
       this.#warn(`session ${s.meta.id}: a ${body.type} record wasn't written: ${errorText(err)}`);
@@ -2105,7 +2650,11 @@ export class DurableSessionHost implements SessionHost {
   #markEnded(s: Hosted): void {
     const status = s.view.status;
     if (status !== "stopped" && status !== "failed") return;
-    const next: SessionMeta = { ...s.meta, ended: { status, at: s.view.updatedAt, ...(s.view.failure === undefined ? {} : { failure: s.view.failure }) } };
+    const next: SessionMeta = {
+      ...s.meta,
+      ended: { status, at: s.view.updatedAt, ...(s.view.failure === undefined ? {} : { failure: s.view.failure }), ...(s.stopReason === undefined ? {} : { reason: s.stopReason.slice(0, 500) }) },
+      ...(s.owed.size > 0 ? { owes: true as const } : {}),
+    };
     try {
       writeJsonAtomic(sessionMetaPath(this.#home, next.bot, next.id), next);
       s.meta = next;

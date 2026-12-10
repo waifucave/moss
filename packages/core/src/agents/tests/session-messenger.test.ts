@@ -152,3 +152,36 @@ describe("what the real messenger does that the contract's fake does not", () =>
     expect("refused" in (await m.send("s_a", { message: "", to: "s_b" }))).toBe(true);
   });
 });
+
+describe("a send says only what is true", () => {
+  const me: SessionView = { id: "a_mine", kind: "agent", bot: "moss", parent: "b_moss", computer: "Studio", status: "prompting", startedAt: 1, updatedAt: 1, startedBy: { kind: "session", session: "b_moss" } };
+  const theirs: SessionView = { id: "c_theirs", kind: "coding", computer: "Laptop", status: "idle", startedAt: 1, updatedAt: 1, startedBy: { kind: "user" } };
+  const make = (o: { parentStopped?: boolean; answer?: unknown; drivenFrom?: string; endedWhy?: string }) => {
+    const sent: DeliveredInput[] = [];
+    const world: EngineMessengerWorld = {
+      sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: o.parentStopped === true ? "stopped" : "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
+      deliver: (_to, input) => { sent.push(input); return Promise.resolve(o.answer); },
+      now: () => 0,
+      ...(o.drivenFrom === undefined ? {} : { drivenFrom: () => o.drivenFrom }),
+      ...(o.endedWhy === undefined ? {} : { endedWhy: () => o.endedWhy }),
+    };
+    return { m: new EngineSessionMessenger(world), sent };
+  };
+
+  test("a session an outside client drives is refused up front, saying where to message it", async () => {
+    expect(reachRefusal(me, theirs, () => false)).toBeUndefined();
+    const { m, sent } = make({ drivenFrom: "Zed" });
+    expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ refused: "This session is driven from Zed: message it there." });
+    expect(sent).toEqual([]);
+  });
+
+  test("a send that waits for another computer says which", async () => {
+    const { m } = make({ answer: { disposition: "queued", seq: -1, waitingFor: "Laptop" } });
+    expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ delivered: "c_theirs", disposition: "queued", waitingFor: "Laptop" });
+  });
+
+  test("an ended session's refusal says why it ended", async () => {
+    const { m } = make({ parentStopped: true, endedWhy: "it was stopped (TaskStop)" });
+    expect(await m.send("a_mine", { message: "hi" })).toEqual({ refused: "b_moss has ended (it was stopped (TaskStop)); it takes no messages." });
+  });
+});
