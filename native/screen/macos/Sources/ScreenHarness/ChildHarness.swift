@@ -292,6 +292,7 @@ enum ChildHarness {
             let dirties = v.statsHistory.suffix(6).map { ($0.s["dirty"] as? String) ?? "?" }
             v.lock.unlock()
             row("static_dirty_samples", dirties.joined(separator: " | "))
+            row("static_frame_statuses", (s?["statuses"] as? String) ?? "?")
             // A keyframe asked for on a still screen is made from the last picture.
             let sentBefore = i(s, "sent")
             v.send(["op": "keyframe"])

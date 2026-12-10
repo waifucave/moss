@@ -38,10 +38,18 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var _skipped = 0
     private var _first = true
     private var _lastDirty = ""
+    private var _statuses: [Int: Int] = [:]
+    private var _noInfo = 0
 
     public var delivered: Int { lock.lock(); defer { lock.unlock() }; return _delivered }
     /// What the last frame said it changed: the number of rectangles and their union, in pixels.
     public var lastDirty: String { lock.lock(); defer { lock.unlock() }; return _lastDirty }
+    /// Frame statuses seen so far (SCFrameStatus raw values: 0 complete, 1 idle, 2 blank, 3 suspended, 4 started, 5 stopped),
+    /// and how many sample buffers carried no readable frame info at all.
+    public var statusCounts: String {
+        lock.lock(); defer { lock.unlock() }
+        return _statuses.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ",") + " noInfo=\(_noInfo)"
+    }
     public var skippedEmpty: Int { lock.lock(); defer { lock.unlock() }; return _skipped }
 
     public override init() { super.init() }
@@ -81,7 +89,10 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         var dirty: Int? = nil
         if let arr = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
            let info = arr.first {
-            if let st = info[.status] as? Int, st != SCFrameStatus.complete.rawValue { return }
+            if let st = info[.status] as? Int {
+                lock.lock(); _statuses[st, default: 0] += 1; lock.unlock()
+                if st != SCFrameStatus.complete.rawValue { return }
+            }
             if let rects = info[.dirtyRects] as? [Any] {
                 dirty = rects.count
                 var union = CGRect.null
@@ -92,6 +103,9 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
                 let desc = union.isNull ? "n=\(rects.count)" : "n=\(rects.count) union=\(Int(union.minX)),\(Int(union.minY)) \(Int(union.width))x\(Int(union.height))"
                 lock.lock(); _lastDirty = desc; lock.unlock()
             }
+        }
+        if CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]] == nil {
+            lock.lock(); _noInfo += 1; lock.unlock()
         }
         guard let pb = CMSampleBufferGetImageBuffer(sb) else { return }
         lock.lock()

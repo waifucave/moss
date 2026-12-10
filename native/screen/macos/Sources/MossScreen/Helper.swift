@@ -256,7 +256,7 @@ final class Helper: @unchecked Sendable {
         let e: [String: Any] = ["ev": "stats", "kbps": p.kbps, "maxKbps": p.maxKbps, "sent": sent, "bytes": bytesSent,
                                 "keyframes": keyframes, "dropped": p.dropped, "lowered": p.lowered, "raised": p.raised,
                                 "rttMs": p.rttMs, "outstanding": p.outstanding, "busy": busy,
-                                "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty]
+                                "captured": c.delivered, "skippedEmpty": c.skippedEmpty, "dirty": c.lastDirty, "statuses": c.statusCounts]
         lock.unlock()
         send(event: e)
     }
