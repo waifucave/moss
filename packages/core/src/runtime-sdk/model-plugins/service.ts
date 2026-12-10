@@ -335,8 +335,8 @@ export class ModelPlugins {
       return settled;
     }
     this.#publish(interim);
-    void this.#answers(prepared).then(
-      (snap) => this.#settle(gen, { snap }),
+    void this.#answers(prepared, gen).then(
+      (snap) => { if (snap !== undefined) this.#settle(gen, { snap }); },
       (err: unknown) => this.#settle(gen, { err }),
     );
     return settled;
@@ -395,8 +395,11 @@ export class ModelPlugins {
   }
 
   /** Asks every code adapter who it is, and builds the snapshot of the answers. */
-  async #answers(prepared: Prepared): Promise<ModelPluginsSnapshot> {
+  async #answers(prepared: Prepared, gen: number): Promise<ModelPluginsSnapshot | undefined> {
     const { set, asked } = prepared;
+    // The remembered key is the tree this build asked about, taken before the await: a plugin updated meanwhile is
+    // another build's to remember.
+    const keys = new Map(asked.map(([, a]) => [a.pluginId, describedKey(this.#o.registry.get(a.pluginId), a)] as const));
     const refused = this.#baseRefusals(set);
     const served = new Map<string, ServedModelAdapter>();
     // All at once: each is its own plugin's worker, and the start of one never waits for another's (a cold start of
@@ -417,11 +420,13 @@ export class ModelPlugins {
         return { provider, a, err, took: Math.round(now() - began) } as const;
       }
     }));
+    // A later build supersedes this one: its answers are dropped, with no memory and no catalog file written.
+    if (gen !== this.#gen) return undefined;
     const remembered = new Map(this.#rememberedNow());
     const askedIds = new Set(asked.map(([, a]) => a.pluginId));
     for (const id of [...remembered.keys()]) if (!askedIds.has(id)) remembered.delete(id);
     for (const r of answers) {
-      const key = describedKey(this.#o.registry.get(r.a.pluginId), r.a);
+      const key = keys.get(r.a.pluginId);
       if (!("err" in r)) {
         served.set(r.a.adapterId, { adapterId: r.a.adapterId, pluginId: r.a.pluginId, provider: r.provider, handler: r.a.handler, description: r.description });
         if (key !== undefined) {
@@ -506,7 +511,12 @@ export class ModelPlugins {
     renameSync(tmp, path);
     // Keep the newest few: the file names carry no time, so order by when this process wrote them.
     this.#written = [path, ...this.#written.filter((p) => p !== path)];
-    for (const old of this.#written.splice(KEPT_CATALOG_FILES)) rmSync(old, { force: true });
+    // Never the file the sessions are on now.
+    const live = this.#snapshot?.catalogPath;
+    for (const old of this.#written.splice(KEPT_CATALOG_FILES)) {
+      if (old === live) this.#written.push(old);
+      else rmSync(old, { force: true });
+    }
     for (const name of readdirSync(dir)) if (name.endsWith(".tmp")) rmSync(join(dir, name), { force: true });
     return { path, sha256 };
   }
