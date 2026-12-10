@@ -3913,11 +3913,33 @@ if (import.meta.main) {
       process.exit(outcome.ok ? 0 : 1);
     }
 
-    // Skipped, deliberately (see the report): `serve` (MOSS has no "act as an MCP server" mode),
-    // `add-from-claude-desktop` (an Ink dialog over Claude Desktop's OWN config format — not
+    // `serve`: MOSS as an MCP server on stdio for other apps (mcp-serve/). stdout carries MCP messages and nothing else.
+    // The engine is reached per request over the v1 socket, and only when it is already running.
+    if (sub === "serve") {
+      const { createMcpServer, mcpServeUsage } = await import("./mcp-serve");
+      const base = basename(process.execPath).replace(/\.exe$/i, "");
+      const command = /^moss(-core)?$/.test(base) ? process.execPath : "moss";
+      if (rest.includes("--help") || rest.includes("-h") || rest.includes("help")) { console.log(mcpServeUsage(command)); process.exit(0); }
+      if (rest.length > 0) { console.error(`moss mcp serve takes no arguments (${rest[0]!.slice(0, 40)})\n${mcpServeUsage(command)}`); process.exit(1); }
+      const server = createMcpServer({
+        call: v1CliCall("moss-mcp"), version: CORE_VERSION,
+        log: (l) => console.error(l),
+        ...(process.env["MOSS_COMPUTER"] ? { computer: process.env["MOSS_COMPUTER"] } : {}),
+      }, (l) => { process.stdout.write(`${l}\n`); });
+      const stop = () => { server.abortAll(); process.exit(0); };
+      process.on("SIGTERM", stop);
+      process.on("SIGINT", stop);
+      process.stdin.on("data", (c) => server.feed(c));
+      await new Promise<void>((resolve) => process.stdin.on("end", () => resolve()));
+      server.close();
+      await Promise.race([server.idle(), Bun.sleep(5000)]);
+      process.exit(0);
+    }
+
+    // Skipped, deliberately (see the report): `add-from-claude-desktop` (an Ink dialog over Claude Desktop's OWN config format — not
     // trivially mappable), `reset-project-choices` (MOSS has no per-project approve/reject ledger
     // for `.mcp.json` servers — `moss trust`'s directory-level TrustStore is the only gate).
-    console.error("usage: moss mcp [list] | get <name> | login <name> [--yes] [--confirm-issuer-change] | logout <name> [--forget-client] | set-secret <name> [--from-clipboard [--issuer <issuer>]] | add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...] | add-json [-s local|user|project] <name> <json> | remove <name> [-s local|user|project] | rename <old> <new> [-s local|user|project] | permissions <server> [<tool> | '*'] [allow|ask|deny|default]");
+    console.error("usage: moss mcp [list] | get <name> | login <name> [--yes] [--confirm-issuer-change] | logout <name> [--forget-client] | set-secret <name> [--from-clipboard [--issuer <issuer>]] | add [-s local|user|project] [-t stdio|sse|http] [-e KEY=value...] [-H \"Name: value\"...] [--version-negotiation legacy|auto|<revision>] <name> <commandOrUrl> [-- args...] | add-json [-s local|user|project] <name> <json> | remove <name> [-s local|user|project] | rename <old> <new> [-s local|user|project] | permissions <server> [<tool> | '*'] [allow|ask|deny|default] | serve [--help]");
     process.exit(1);
   }
   case "device": {
