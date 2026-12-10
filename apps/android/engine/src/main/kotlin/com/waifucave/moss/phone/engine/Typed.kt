@@ -79,7 +79,7 @@ object Typed {
         return when (val k = i.kind) {
             is ItemKind.User -> ChatMessage(i.id, MessageRole.user, k.text, i.at, device = k.device?.let(deviceName))
             is ItemKind.Assistant -> k.text.takeIf { it.isNotEmpty() }?.let { ChatMessage(i.id, if (bot) MessageRole.bot else MessageRole.agent, it, i.at) }
-            is ItemKind.Agent -> ChatMessage(i.id, MessageRole.agent, k.text, i.at)
+            is ItemKind.Agent -> ChatMessage.agentReport(i.id, k.text, i.at)
             is ItemKind.FromBot -> note(k.text)
             is ItemKind.FromSession -> note(k.text)
             is ItemKind.FromPlugin -> note(k.text)

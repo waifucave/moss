@@ -235,25 +235,6 @@ private fun ConversationHeader(model: ConversationModel, onBack: () -> Unit) {
     }
 }
 
-/** Links in a message are coloured, not underlined. */
-private val URL = Regex("""https?://[^\s]+[^\s.,;:!?)"']""")
-
-@Composable
-private fun linked(text: String): AnnotatedString {
-    val link = MossTheme.colors.link
-    return buildAnnotatedString {
-        var at = 0
-        for (m in URL.findAll(text)) {
-            append(text.substring(at, m.range.first))
-            pushLink(LinkAnnotation.Url(m.value, TextLinkStyles(SpanStyle(color = link))))
-            append(m.value)
-            pop()
-            at = m.range.last + 1
-        }
-        append(text.substring(at))
-    }
-}
-
 @Composable
 private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier = Modifier) {
     val c = MossTheme.colors
@@ -269,9 +250,9 @@ private fun MessageRow(message: ChatMessage, speaker: String, modifier: Modifier
         }
         MessageRole.bot, MessageRole.agent -> Column(modifier.fillMaxWidth().padding(end = 64.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (message.text.isNotEmpty()) {
-                Text(linked(message.text), style = MossType.body.copy(color = c.text),
+                MarkdownText(message.text,
                     modifier = Modifier.background(c.botBubble, shape).padding(horizontal = 14.dp, vertical = 9.dp)
-                        .semantics { contentDescription = "$speaker: ${message.text}" })
+                        .semantics(mergeDescendants = true) { contentDescription = "$speaker: ${message.text}" })
             }
             message.file?.let { FileCard(it) }
         }

@@ -88,7 +88,16 @@ data class ChatMessage(
     val file: ChatFile? = null,
     /** For a `question` row: the question and how it ended. */
     val question: AskedQuestion? = null,
-)
+) {
+    companion object {
+        /** What an agent's report with nothing in it is drawn as (a short centred note, as the iPhone draws it). */
+        const val FINISHED_LINE = "Agent finished"
+
+        /** An agent's report: its text as the agent's reply, or, when it has none, the finished line as a note. */
+        fun agentReport(id: String, text: String, at: Long): ChatMessage =
+            if (text.isBlank()) ChatMessage(id, MessageRole.note, FINISHED_LINE, at) else ChatMessage(id, MessageRole.agent, text, at)
+    }
+}
 
 /**
  * Messages as a conversation shows them: a record that closes a question (a `question_resolved`) sets the state of the row
