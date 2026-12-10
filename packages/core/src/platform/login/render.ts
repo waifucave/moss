@@ -148,6 +148,11 @@ function systemdEnv(key: string, value: string): string {
   return `Environment="${noControl(`${key}=${value}`).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/%/g, "%%")}"`;
 }
 
+/** The launchd job's `ProcessType`. The engine serves the person's windows and runs their bots' work, so it is `Interactive` (an app's
+ *  resource limits, that is none), never `Background` (whose throttled CPU and disk made a start under load take many seconds). A job
+ *  loaded with another type is loaded again from the new item the next time it is started while not running (start.ts). */
+export const LAUNCHD_PROCESS_TYPE = "Interactive";
+
 /** A macOS LaunchAgent. `KeepAlive` is crash-only (`SuccessfulExit: false`), so a clean Quit holds
  *  until the next login (§3.1). `ThrottleInterval` 1: without it launchd waits up to 10 s before
  *  restarting a crashed job (S7 §5 measured a restart in 0.26–1.2 s with it). `MOSS_APP` names the
@@ -173,7 +178,7 @@ export function renderLaunchdPlist(spec: LoginSpec): string {
   <key>KeepAlive</key>
   <dict><key>SuccessfulExit</key><false/></dict>
   <key>ThrottleInterval</key><integer>1</integer>
-  <key>ProcessType</key><string>Background</string>
+  <key>ProcessType</key><string>${LAUNCHD_PROCESS_TYPE}</string>
   <key>StandardOutPath</key><string>${xmlEscape(join(spec.logsDir, "supervise.out.log"))}</string>
   <key>StandardErrorPath</key><string>${xmlEscape(join(spec.logsDir, "supervise.err.log"))}</string>
 </dict>
