@@ -606,6 +606,29 @@ button.cl-window__title:hover {
   flex: none;
 }
 
+/* A narrow bar (a side panel open) keeps the title readable: it holds about 12 characters before the state shrinks any
+   further, so the state drops its "<agent> on <computer>" line entirely and, if still short, ends in an ellipsis. */
+@container (max-width: 640px) {
+  .cl-window__bar .cl-window__title {
+    min-width: calc(12ch + 14px);
+  }
+
+  .cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status:has(.cl-agent-tab__where) {
+    min-width: 0;
+  }
+
+  .cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__where {
+    display: none;
+  }
+
+  .cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__state {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
 .cl-agent-tab__status {
   box-sizing: border-box;
   display: flex;

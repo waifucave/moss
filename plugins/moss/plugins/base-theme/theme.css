@@ -26,8 +26,10 @@
   outline-offset: 2px;
 }
 
+/* Links are neutral (the owner's plain theme, no blue): the text colour, set apart by an underline. */
 a {
   color: var(--moss-color-accent-text);
+  text-decoration: underline;
   text-underline-offset: 0.2em;
 }
 

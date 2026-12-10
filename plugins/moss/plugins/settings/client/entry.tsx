@@ -332,9 +332,9 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     levels: computers.map((c) => ({ computer: c.name, ...(c.link === "self" ? { here: true } : {}), level: c.level })),
     levelOptions: [
       { id: "read-only", label: "Read only" },
-      { id: "ask", label: "Ask first" },
-      { id: "ask-risky", label: "Ask when risky" },
-      { id: "accept-edits", label: "Accept edits" },
+      { id: "ask", label: "Ask before every action" },
+      { id: "ask-risky", label: "Ask before risky actions" },
+      { id: "accept-edits", label: "Ask before risky actions, edits allowed" },
       { id: "automatic", label: "Fully automatic" },
     ],
     devices: devices.map((d) => ({ id: d.id, name: d.name, kind: deviceKind(d), ...(d.isThis ? { here: true } : {}), ...(d.isMain ? { main: true } : {}), ...(d.online ? { online: true } : {}), ...(d.lastSeenAt !== undefined ? { lastSeen: d.lastSeenAt } : {}), ...(d.keys !== undefined && d.keys.length > 0 ? { keys: d.keys.map((k) => ({ program: k.program, words: k.words.join(" ") })) } : {}) })),

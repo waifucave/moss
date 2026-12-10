@@ -83,7 +83,7 @@
 }
 
 .clv-working {
-  color: var(--moss-island-working, #4180E3);
+  color: var(--moss-island-working, #F2F2F2);
 }
 
 /* A card's panel, its liquid birth and its shell. */
@@ -320,8 +320,8 @@
 
 .clv-circle[data-role="accept"],
 .clv-sealed-slot[data-role="accept"] {
-  background: var(--moss-island-accept, #4180E3);
-  color: var(--moss-island-accept-text, #FFFFFF);
+  background: var(--moss-island-accept, #F2F2F2);
+  color: var(--moss-island-accept-text, #111111);
 }
 
 /* An answer that carries its own sealed label ("Always allow"): a capsule as tall as the circles. */
@@ -367,8 +367,8 @@
 .clv-circle[data-role="accept"][data-hover="true"]::before,
 .clv-sealed-slot[data-role="accept"][data-hover="true"]::before {
   box-shadow:
-    0 0 8px color-mix(in srgb, var(--moss-island-accept, #4180E3) 45%, transparent),
-    0 0 20px color-mix(in srgb, var(--moss-island-accept, #4180E3) 22%, transparent);
+    0 0 8px color-mix(in srgb, var(--moss-island-accept, #F2F2F2) 45%, transparent),
+    0 0 20px color-mix(in srgb, var(--moss-island-accept, #F2F2F2) 22%, transparent);
 }
 
 .clv-circle:disabled {

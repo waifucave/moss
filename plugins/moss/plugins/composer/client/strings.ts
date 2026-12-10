@@ -25,9 +25,10 @@ export const S = {
   levelNote: "A change raises a card for you to answer, and applies only then.",
   levels: {
     "read-only": { label: "Read only", detail: "Looks around, never changes anything" },
-    ask: { label: "Ask first", detail: "Asks before every action" },
-    "ask-risky": { label: "Ask when risky", detail: "Asks only before risky actions" },
-    "accept-edits": { label: "Accept edits", detail: "Edits files freely, asks for the rest" },
+    // MOSS's words (apps/moss's Settings). A detail the label already says is left empty, and the menu draws none.
+    ask: { label: "Ask before every action", detail: "" },
+    "ask-risky": { label: "Ask before risky actions", detail: "" },
+    "accept-edits": { label: "Ask before risky actions, edits allowed", detail: "Edits files freely, asks for the rest" },
     automatic: { label: "Fully automatic", detail: "Never asks; the fences still hold" },
   } as const,
   effort: "Effort",

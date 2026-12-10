@@ -149,14 +149,17 @@ function Output({ call }: { call: ToolCall }) {
 function CallDetail({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
   const detail = call.detail;
   const open = ctx.actions.onOpenFile;
-  if (detail && open && FILE_TOOLS.has(call.name)) {
+  // A file tool's header shows the path the way the result's path line does (`…/auth/session.ts`), the whole path in the tooltip.
+  const file = detail !== undefined && FILE_TOOLS.has(call.name);
+  if (detail && open && file) {
     return (
-      <button type="button" className="cl-conv-call__path" onClick={() => open(detail)} title={detail}>
-        <bdi>{detail}</bdi>
+      <button type="button" className="cl-conv-call__path" onClick={() => open(detail)} title={detail} aria-label={detail}>
+        <bdi>{shortPath(detail)}</bdi>
       </button>
     );
   }
-  return detail === undefined ? null : <span className="cl-conv-call__detail"><bdi>{detail}</bdi></span>;
+  if (detail === undefined) return null;
+  return file ? <span className="cl-conv-call__detail" title={detail}><bdi>{shortPath(detail)}</bdi></span> : <span className="cl-conv-call__detail"><bdi>{detail}</bdi></span>;
 }
 
 export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRunProps) {

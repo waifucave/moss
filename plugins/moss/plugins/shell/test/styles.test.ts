@@ -126,6 +126,15 @@ describe("the title bar's title keeps its place", () => {
     expect(decl(".cl-agent-tab__where", "white-space")).toBe("nowrap");
   });
 
+  test("in a narrow bar (a side panel open) the title keeps about 12 characters and the state drops its agent and computer line", () => {
+    const narrow = (selector: string, property: string) =>
+      rules.find((r) => r.context.some((c) => c.startsWith("@container") && c.includes("max-width: 640px")) && r.prelude === selector)?.declarations.find((d) => d.property === property)?.value;
+    expect(narrow(".cl-window__bar .cl-window__title", "min-width")).toBe("calc(12ch + 14px)");
+    expect(narrow(`${inBar} > .cl-agent-tab__status:has(.cl-agent-tab__where)`, "min-width")).toBe("0");
+    expect(narrow(".cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__where", "display")).toBe("none");
+    expect(narrow(".cl-window__toggles > .cl-agent-tab__status .cl-agent-tab__state", "text-overflow")).toBe("ellipsis");
+  });
+
   test("the state and its dot keep their size, and the panel toggles never shrink", () => {
     expect(decl(".cl-agent-tab__state", "flex")).toBe("none");
     expect(decl(".cl-agent-tab__state", "white-space")).toBe("nowrap");
