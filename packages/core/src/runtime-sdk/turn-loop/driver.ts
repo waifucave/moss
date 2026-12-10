@@ -2569,7 +2569,7 @@ export class BotSessionDriver implements SessionDriver {
     while (book.taken.has(book.told + 1)) book.told += 1;
     if (book.told === before) return;
     try {
-      book.ctl.inputsTaken(book.told);
+      book.ctl.inputsTaken?.(book.told);
     } catch (err) {
       this.#log(`bot driver ${this.#ctx.sessionId}: telling the host its inputs were taken failed: ${err instanceof Error ? err.message : String(err)}`);
     }
