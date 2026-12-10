@@ -171,7 +171,12 @@
 //     size and mtime) until `mount.invalidate` names them or `mount.unwatched` drops the subtree, and re-checks at most
 //     every `MOUNT_CACHE.watchedMaxMs` as a backstop. The engine forwards every change the holder's watch reports.
 //   * Anywhere else: attributes and listings for `attrTtlMs`/`entryTtlMs`, misses never (`negativeTtlMs: 0`), file
-//     data close-to-open (re-checked at each open by its attributes).
+//     data close-to-open (re-checked at each open by its attributes). One exception, macOS's helper only: a name
+//     asked for in a folder whose WHOLE listing (every page) the helper read within `entryTtlMs` and that isn't in
+//     it may be answered "not there" from that listing, by the freshness a listing already has; the listing is
+//     dropped on every `mount.invalidate` naming the folder or a name in it (and `all`), on `mount.unwatched`, and
+//     on any change the mount itself makes in the folder. The kernel is still told nothing is kept
+//     (`negativeTtlMs: 0`).
 //   What a holder can watch: macOS FSEvents and Windows ReadDirectoryChangesW watch a subtree whole at one cost; Linux
 //   inotify needs one watch per folder (`fs.inotify.max_user_watches`: 8,192 on older kernels, about 1% of memory's
 //   worth since 5.11) and refuses past it, so a subtree with many folders may be answered `watched: false`. A holder

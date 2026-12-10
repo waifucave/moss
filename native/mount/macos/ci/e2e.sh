@@ -238,5 +238,19 @@ for v in plain minimal; do
   down
   say "cost.readOnly.$v.delay20ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1)"
 done
+# Print only: `ls -la` of a 5,000-entry folder (the NFS client reads it in many READDIRPLUS pages), first then again,
+# on a mount with nothing watched (as in production), and the fake holder's calls for that session alone. At 20 ms
+# only: at 150 ms the listing before one walk served every page took 35 to 39 minutes of the job's 100.
+# MOSS_MOUNT_STATS=1: the helper says at its end how many names it answered "not there", and how many were AppleDouble.
+for d in 20; do
+  export MOSS_MOUNT_STATS=1
+  up --delay-ms "$d" --watch none
+  r=$(cd "$M" && t=$(ms); n=$(ls -la big5000 | wc -l | tr -d ' '); a=$(( $(ms) - t ))
+    t=$(ms); ls -la big5000 >/dev/null; b=$(( $(ms) - t ))
+    echo "lsLaCold=${a}ms(${n} lines) lsLaAgain=${b}ms")
+  down
+  unset MOSS_MOUNT_STATS
+  say "cost.lsLa5000.watch-none.delay${d}ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1) $(grep -o 'misses=[0-9]* appleDouble=[0-9]*' "$W/helper.err" | tail -1)"
+done
 say leftAtEnd "$(ours) mounts"
 exit 0
