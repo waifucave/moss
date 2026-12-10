@@ -42,6 +42,7 @@ import { mergePersonReadRules, personReadRulesFromRules } from "./fence/win-read
 import { sdkHomeFor, sdkSettingsPath } from "./agent/paths";
 import { sdkDenyRules } from "./settings";
 import { browserAppHandlers } from "./browser/app-port";
+import { tabHandback } from "./browser/handback";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
 import { browserStreamDataHandlers, browserViewerHandlers } from "./browser/methods";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
@@ -834,6 +835,21 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       });
       closers.push(() => br.shutdown());
       browser = br;
+      // The person takes a bot's (or a coding session's) tab over and gives it back: the session that owns it is told in its own
+      // conversation, a give-back waking it (`browser/handback.ts`, through the session host's own delivery).
+      const botSide = side as BotSide | undefined;
+      if (botSide !== undefined) {
+        const s = botSide;
+        const handback = tabHandback({
+          computer: here,
+          log: (line) => log(`[browser] ${line}`),
+          deliver: (owner, delivered) => (owner.kind === "bot"
+            ? (s.bots.has(owner.bot) ? s.bots.deliverTo(owner.bot, delivered) : Promise.reject(new Error(`the bot ${owner.bot} isn't on this computer`)))
+            : s.host.deliver(owner.session, delivered)),
+        });
+        const off = br.service.onEvent((e) => handback.tabEvent(e));
+        closers.push(() => { off(); handback.stop(); });
+      }
       Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser")));
       if (links) br.service.serveStreams({ transport: links.transport, devices: links.registry });
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
