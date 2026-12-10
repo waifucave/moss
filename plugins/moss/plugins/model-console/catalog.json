@@ -30,7 +30,8 @@
       "citation": "spec:WS-13b §0 D20",
       "tier": "spec-ruling"
     },
-    "scope": "llm"
+    "scope": "llm",
+    "continuity": "message-threads"
   },
   "rows": [
     {
