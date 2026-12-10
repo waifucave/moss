@@ -23,6 +23,16 @@
         "en": "Domains WebSearch leaves out and WebFetch never reads, besides MOSS's own list. Separate them with commas or spaces."
       },
       "default": ""
+    },
+    "maxVideoMB": {
+      "type": "number",
+      "title": {
+        "en": "Largest video WebFetch saves (MB)"
+      },
+      "description": {
+        "en": "A video or audio file bigger than this is not saved. 1024 by default, at most 2048."
+      },
+      "default": 1024
     }
   },
   "contributes": {

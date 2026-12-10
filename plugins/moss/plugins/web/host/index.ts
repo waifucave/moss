@@ -46,15 +46,26 @@ export const mcp = {
     // the daemon's, so it answers later, and it is read again before each call. A read that fails keeps the last list;
     // it never rejects unawaited.
     let blockedNow: readonly string[] = [];
+    let maxVideoNow: unknown;
     const readBlocked = async (): Promise<void> => {
       try {
         blockedNow = domainList(await api.settings?.get("blockedDomains"));
       } catch {
         // keeps the last list
       }
+      try {
+        maxVideoNow = await api.settings?.get("maxVideoMB");
+      } catch {
+        // keeps the last value
+      }
     };
     await readBlocked();
-    const tools = webTools({ fetch: (url, init) => api.net.fetch(url, init), blockedDomains: () => blockedNow });
+    const tools = webTools({
+      // `opts` is the core's download option (`{ download: true }`, see src/core-contract.ts).
+      fetch: (url, init, opts) => api.net.fetch(url, init, opts as never),
+      blockedDomains: () => blockedNow,
+      maxVideoMB: () => maxVideoNow,
+    });
     const text = instructions();
     const call = async (n: string, a: unknown, s: AbortSignal) => {
       await readBlocked();
