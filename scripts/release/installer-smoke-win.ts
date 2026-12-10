@@ -235,7 +235,10 @@ function uninstall(key: AppKey, dirs: Record<AppKey, string>, version: string, s
   const otherInstalled = existsSync(join(dirs[other], `${APPS[other].product}.exe`));
   const uninstaller = join(dirs[key], `Uninstall ${product}.exe`);
   must(`${product} has an uninstaller`, existsSync(uninstaller));
-  snapshot(`${step}, before ${product}'s uninstaller`);
+  const before = snapshot(`${step}, before ${product}'s uninstaller`);
+  // Whether either app itself still runs as the uninstaller starts (it changes what the uninstaller faces).
+  const appsUp = (["moss", "code"] as const).filter((k) => before.procs.some((l) => isInside(l.split("|")[1] ?? "", join(dirs[k], `${APPS[k].product}.exe`))));
+  console.log(`installer-smoke: ${step}: as ${product}'s uninstaller starts, ${appsUp.length === 0 ? "neither app is running" : `${appsUp.map((k) => `${APPS[k].product}.exe`).join(" and ")} IS RUNNING${appsUp.includes("code") ? " (MOSS Code.exe is also the host's program, --moss-program=host)" : ""}`}`);
   const copyDir = join(scratch, `moss-smoke-un-${key}-${process.pid}-${Date.now()}`);
   mkdirSync(copyDir, { recursive: true });
   const copy = join(copyDir, "Un.exe");
