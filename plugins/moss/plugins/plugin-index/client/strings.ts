@@ -91,7 +91,7 @@ export const S = {
   signIn: "Sign in",
   signOut: "Sign out…",
   signOutAsked: "Answer the card to sign out.",
-  log: "Log",
+  log: "Its log",
   logNone: "Nothing logged.",
   pinned: "Updates held back",
   failed: (why: string) => `That didn't work: ${why}`,

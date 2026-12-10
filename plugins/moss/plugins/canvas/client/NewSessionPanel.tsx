@@ -217,6 +217,7 @@ function AgentChip({ choice, checked, onPick }: { choice: AgentChoice; checked: 
     <button type="button" role="radio" aria-checked={checked} className="cv-chip" data-agent={choice.id} disabled={!choice.installed} title={choice.installed ? choice.name : `${choice.name} · ${S.notInstalled}`} onClick={onPick} style={{ ...(choice.color !== undefined ? { "--brand": choice.color } : {}), ...(choice.color2 !== undefined ? { "--brand2": choice.color2 } : {}) } as React.CSSProperties}>
       <AgentMark backend={choice} size={22} />
       <span className="cv-chip__name">{choice.name}</span>
+      {!choice.installed && <span className="cv-chip__note">{S.notInstalled}</span>}
     </button>
   );
 }
