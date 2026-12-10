@@ -220,6 +220,13 @@ export async function startFakeDaemon(opts: FakeOptions): Promise<FakeDaemon> {
         if (call === "sessions.list") return reply({ result: [FAKE_CODE_SESSION] });
         if (call === "sessions.get") return args[0] === FAKE_CODE_SESSION.id ? reply({ result: FAKE_CODE_SESSION }) : fail(-32004, "no such session");
         if (call === "sessions.history") return reply({ result: { events: [], hasMore: false } });
+        // A plugin's pinned download, already placed (the view names its folder): ready at its base.
+        if (call === "downloads.fetch" || call === "downloads.status") {
+          const owner = (opts.ui ?? []).map((v) => v as { pluginId: string; downloads?: { name: string }[] }).find((v) => v.downloads?.some((d) => d.name === args[0]));
+          if (owner === undefined) return fail(-32004, `no download named ${String(args[0])}`);
+          const base = `/_x/${owner.pluginId}/${String(args[0])}/`;
+          return reply({ result: call === "downloads.fetch" ? { base } : { state: "ready", size: 1, base } });
+        }
         return fail(-32003, `a layer doesn't call ${call} here`);
       }
       if (method === "plugin.layer.watch") return String(params.call).startsWith("sessions.") ? reply({ watch: `w_${++watches}` }) : fail(-32003, `a layer doesn't watch ${String(params.call)} here`);
