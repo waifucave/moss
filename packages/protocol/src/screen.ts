@@ -90,6 +90,13 @@ import { utf16 } from "./strings";
 export const SCREEN_STREAM_LABEL = "screen.stream";
 /** The link stream a session's input and cursor go on, both ways. */
 export const SCREEN_CONTROL_LABEL = "screen.control";
+/** A frame of the screen link's frame format that carries one JSON `ScreenControlEvent` (engine to app view). */
+export const SCREEN_FRAME_EVENT = 5;
+/** A frame of the screen link's frame format that carries one JSON `ScreenInput` (app view to engine). */
+export const SCREEN_FRAME_INPUT = 6;
+/** The most a `screen.remote.watch` session may wait for its app view's attach. */
+export const SCREEN_REMOTE_ATTACH_MS = 15_000;
+
 /** What a viewer shows while `screen.watch` says `relayed: true`: the relay carries no video, so the computer sends still pictures. */
 export const SCREEN_RELAY_NOTICE = "Connected through a slow relay: video is not available";
 /** The largest `window` a viewer may ask for: frames in flight before the computer waits for an ack. */
