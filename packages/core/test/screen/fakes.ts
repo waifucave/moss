@@ -106,6 +106,8 @@ export class FakeHelper {
         queueMicrotask(() => this.event({ ev: "displays", displays: this.displays }));
         break;
       case "start":
+        // A stream still running is replaced, as the real helper does it: told with `stopped` (restarted), no ended frame.
+        if (this.running) queueMicrotask(() => this.event({ ev: "stopped", reason: "restarted" }));
         if (this.failStart === undefined) this.running = true;
         if (this.holdStart) break;
         queueMicrotask(() => {

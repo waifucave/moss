@@ -2,7 +2,7 @@
 // hello and its allow list, another computer through `peer.call`, and the daemon's own mount (`mountScreen`) taking the
 // link transport the way `daemon-parts.ts` gives it. The wire is in memory: no network, no helper process, no screen.
 import { afterEach, describe, expect, test } from "bun:test";
-import { ERR, MOSS_ERR, MOSS_PROTOCOL_VERSION, SCREEN_METHODS, allowedMethods, peerCallVerdict, type Caller } from "@waifucave/moss-protocol";
+import { ERR, MOSS_ERR, MOSS_PROTOCOL_VERSION, SCREEN_METHODS, SCREEN_RELAY_NOTICE, allowedMethods, peerCallVerdict, type Caller } from "@waifucave/moss-protocol";
 import { SessionProcesses } from "../../src/auth/moss-caller";
 import { MossTokens } from "../../src/auth/moss-tokens";
 import { createMossServer, laneMethodHandlers, type MossConn } from "../../src/ipc/moss";
@@ -83,14 +83,21 @@ describe("a paired phone", () => {
     await until(() => s.helper.ops("stop").length === 1);
   });
 
-  test("a phone on a relayed link is told so and gets the relay's profile", async () => {
+  test("a phone on a relayed link is told so, in the words it shows, and gets stills", async () => {
     const s = setup();
     s.transport.paths.set(PHONE, "relay");
     const conn = await s.phone();
-    expect(await s.server.handle(conn, "screen.watch", { display: 1 })).toEqual({ stream: "sc_1", display: 1, window: 2, relayed: true });
-    expect(s.helper.ops("start")[0]).toMatchObject({ maxKbps: 450, fps: 12, scale: 0.5, minKbps: 250, minFps: 5 });
-    expect(SCREEN_METHODS.screenWatch.result.safeParse({ stream: "sc_1", display: 1, window: 2, relayed: true }).success).toBe(true);
+    expect(await s.server.handle(conn, "screen.watch", { display: 1 })).toEqual({ stream: "sc_1", display: 1, window: 1, relayed: true, mode: "stills" });
+    expect(s.helper.ops("start")[0]).toMatchObject({ codec: "jpeg", scale: 0.5, fps: 1, quality: 0.6 });
+    expect(s.transport.streams[0]!.meta).toMatchObject({ relayed: true, mode: "stills" });
+    expect(SCREEN_RELAY_NOTICE).toBe("Connected through a slow relay: video is not available");
+    expect(SCREEN_METHODS.screenWatch.result.safeParse({ stream: "sc_1", display: 1, window: 1, relayed: true, mode: "stills" }).success).toBe(true);
     expect(SCREEN_METHODS.screenWatch.result.safeParse({ stream: "sc_1", display: 1, window: 2, relayed: false }).success).toBe(false);
+    expect(SCREEN_METHODS.screenWatch.result.safeParse({ stream: "sc_1", display: 1, window: 2, mode: "video" }).success).toBe(false);
+    // Input works on a relay: its messages are tiny.
+    const control = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, PHONE);
+    control.send({ kind: "move", x: 5, y: 6 });
+    expect(s.helper.ops("input")).toEqual([{ op: "input", kind: "move", x: 5, y: 6 }]);
   });
 
   test("another phone's stream id is no session of its own, and its control stream is refused", async () => {

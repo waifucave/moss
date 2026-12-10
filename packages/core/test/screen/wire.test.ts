@@ -117,15 +117,15 @@ describe("the helper's client", () => {
     await expect(client.displays()).rejects.toBeInstanceOf(HelperError);
   });
 
-  test("the narrow-link options go to the helper only when asked for", async () => {
+  test("the stills options go to the helper only when asked for", async () => {
     const helper = new FakeHelper();
     const client = new HelperClient(helper.spawn, { video: () => {}, event: () => {}, closed: () => {} }, { readyMs: 100, displaysMs: 100, startMs: 100, stopMs: 100 });
     await client.ready();
-    await client.start({ display: 1, maxKbps: 450, fps: 12, window: 8, scale: 0.5, minKbps: 250, minFps: 5 });
+    await client.start({ display: 1, maxKbps: 450, fps: 1, window: 8, codec: "jpeg", scale: 0.5, quality: 0.6 });
     await client.stop();
     await client.start({ display: 1, maxKbps: 6000, fps: 60, window: 8 });
     expect(helper.ops("start")).toEqual([
-      { op: "start", display: 1, maxKbps: 450, fps: 12, window: 8, scale: 0.5, minKbps: 250, minFps: 5 },
+      { op: "start", display: 1, maxKbps: 450, fps: 1, window: 8, codec: "jpeg", scale: 0.5, quality: 0.6 },
       { op: "start", display: 1, maxKbps: 6000, fps: 60, window: 8 },
     ]);
   });

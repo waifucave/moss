@@ -63,14 +63,14 @@ export interface ScreenTuning {
   ackSlowMs: number;
   /** The frame rate asked of the helper. */
   fps: number;
-  /** A relayed link (about 0.7 Mbit/s): the bitrate a watch starts at, the most a caller may ask for, the picture's scale,
-   *  the frame rate, the bitrate floor and the frame-rate floor (the rate falls to it before the bitrate falls at all). */
+  /** A relayed link (about 92 KB/s) carries no video: stills. The bitrate its pacing thresholds assume and the most a caller
+   *  may ask for, the pictures' scale, rate and JPEG quality, and the viewer's window when it asks for none. */
   relayKbps: number;
   relayMaxKbps: number;
   relayScale: number;
-  relayFps: number;
-  relayMinKbps: number;
-  relayMinFps: number;
+  stillsFps: number;
+  stillsQuality: number;
+  relayWindow: number;
   /** The helper's own ack window. The per-viewer windows are the engine's, so this is only room for them. */
   helperWindow: number;
   /** The helper is shut down this long after the last viewer (or display list) is done with it. */
@@ -97,9 +97,9 @@ export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
   relayKbps: 450,
   relayMaxKbps: 600,
   relayScale: 0.5,
-  relayFps: 12,
-  relayMinKbps: 250,
-  relayMinFps: 5,
+  stillsFps: 1,
+  stillsQuality: 0.6,
+  relayWindow: 1,
   helperWindow: SCREEN_WINDOW_MAX,
   idleMs: 30_000,
   controlBacklogMax: 64 * 1024,
@@ -128,6 +128,7 @@ export interface ScreenSessionInfo {
   display: number;
   window: number;
   relayed: boolean;
+  mode: CaptureMode;
   kbps: number;
   maxKbps: number;
   backlogBytes: number;
@@ -162,6 +163,8 @@ interface Viewer {
   kbps: number;
   /** The link to this device runs through a relay. */
   relayed: boolean;
+  /** What the capture sends it: video, or stills (a relayed link's, or a capture another viewer's relay made stills). */
+  mode: CaptureMode;
   backlog: number;
   configSent: boolean;
   needKey: boolean;
@@ -189,8 +192,12 @@ interface FrameRec {
   receivers: Set<Viewer>;
 }
 
+export type CaptureMode = "video" | "stills";
+
 interface Capture {
   display: ScreenDisplay;
+  /** What the helper is capturing for: video (H.264), or stills (JPEG pictures). One capture serves every viewer, so one relayed viewer makes it stills for all. */
+  mode: CaptureMode;
   viewers: Set<Viewer>;
   /** Resolves (never rejects) with whether the helper started it. */
   started: Promise<boolean>;
@@ -203,16 +210,18 @@ interface Capture {
   frames: Map<number, FrameRec>;
 }
 
-/** What `screen.watch` answers: the session, the display, the window, and `relayed: true` on a relayed link. */
+/** What `screen.watch` answers: the session, the display, the window, `relayed: true` on a relayed link, and `mode: "stills"` when
+ *  the pictures are stills (always on a relayed link). */
 export interface WatchAnswer {
   stream: string;
   display: number;
   window: number;
   relayed?: true;
+  mode?: "stills";
 }
 
-function answerOf(v: Pick<Viewer, "id" | "display" | "window" | "relayed">): WatchAnswer {
-  return { stream: v.id, display: v.display, window: v.window, ...(v.relayed ? { relayed: true as const } : {}) };
+function answerOf(v: Pick<Viewer, "id" | "display" | "window" | "relayed" | "mode">): WatchAnswer {
+  return { stream: v.id, display: v.display, window: v.window, ...(v.relayed ? { relayed: true as const } : {}), ...(v.mode === "stills" ? { mode: "stills" as const } : {}) };
 }
 
 const utf8 = new TextEncoder();
@@ -320,7 +329,7 @@ export class ScreenHost {
 
   sessions(): ScreenSessionInfo[] {
     return [...this.viewers.values()].map((v) => ({
-      stream: v.id, device: v.device, display: v.display, window: v.window, relayed: v.relayed, kbps: v.kbps, maxKbps: v.maxKbps, backlogBytes: v.backlog,
+      stream: v.id, device: v.device, display: v.display, window: v.window, relayed: v.relayed, mode: v.mode, kbps: v.kbps, maxKbps: v.maxKbps, backlogBytes: v.backlog,
       waitingForKey: v.needKey, unacked: v.unacked.length, sent: v.sent, dropped: v.dropped, lowered: v.lowered, raised: v.raised, control: v.control !== undefined,
     }));
   }
@@ -387,16 +396,19 @@ export class ScreenHost {
     if (this.capture !== undefined && this.capture.display.id !== display.id) {
       throw new ScreenError("busy", `this computer's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
     }
-    const window = windowOf(a.window);
-    // A relayed link carries about 0.7 Mbit/s: it starts low and is never asked for more than the relay's ceiling.
+    // A relayed link carries about 92 KB/s: no video, but still pictures (JPEG, half size, one a second). The capture is one for
+    // every viewer, so a relayed viewer makes it stills for the others too, until its viewers have gone.
     const relayed = link.view().path === "relay";
+    const t = this.tuning;
+    const window = a.window === undefined && relayed ? t.relayWindow : windowOf(a.window);
     const maxKbps = relayed
-      ? Math.max(this.tuning.relayMinKbps, Math.min(this.tuning.relayMaxKbps, Math.round(a.maxKbps ?? this.tuning.relayKbps)))
-      : Math.max(this.tuning.minKbps, Math.round(a.maxKbps ?? this.tuning.defaultKbps));
+      ? Math.max(t.minKbps, Math.min(t.relayMaxKbps, Math.round(a.maxKbps ?? t.relayKbps)))
+      : Math.max(t.minKbps, Math.round(a.maxKbps ?? t.defaultKbps));
+    const mode: CaptureMode = relayed || this.capture?.mode === "stills" ? "stills" : "video";
     const id = this.newId();
-    const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window, ...(relayed ? { relayed: true } : {}) });
+    const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window, ...(relayed ? { relayed: true } : {}), ...(mode === "stills" ? { mode: "stills" } : {}) });
     const viewer: Viewer = {
-      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, relayed, backlog: 0, configSent: false, needKey: true,
+      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, relayed, mode, backlog: 0, configSent: false, needKey: true,
       calmSince: this.now(), unacked: [], acks: new ScreenAckReader(), live: false, done: false, offData: () => {}, offEnd: () => {},
       sent: 0, dropped: 0, lowered: 0, raised: 0,
     };
@@ -405,26 +417,18 @@ export class ScreenHost {
     let cap = this.capture;
     const fresh = cap === undefined;
     if (cap === undefined) {
-      const made: Capture = { display, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
-      // The capture keeps the profile of the first viewer's link while it runs.
-      const t = this.tuning;
-      made.started = helper.start({
-        display: display.id, maxKbps, fps: relayed ? t.relayFps : t.fps, window: t.helperWindow,
-        ...(relayed ? { scale: t.relayScale, minKbps: t.relayMinKbps, minFps: t.relayMinFps } : {}),
-      }).then(
-        () => true,
-        (e: unknown) => {
-          made.startError = e instanceof Error ? e.message : "the screen helper couldn't start the capture";
-          return false;
-        },
-      );
+      const made: Capture = { display, mode, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
+      made.started = this.startCapture(helper, made, maxKbps);
       this.capture = made;
       cap = made;
+    } else if (cap.mode === "video" && mode === "stills") {
+      // A relayed viewer joins a running video capture: it goes stills, for everyone watching, with a brief gap.
+      this.restartAsStills(helper, cap, false);
     }
     cap.viewers.add(viewer);
     this.viewers.set(id, viewer);
     if (!fresh) {
-      // Joining a running capture: its config first, then a keyframe of its own.
+      // Joining a running capture: its config first (a restart has none yet: it comes with the new stream), then a keyframe of its own.
       if (cap.config !== undefined) this.send(viewer, cap.config, peekFrame(cap.config)!);
       this.askKey(cap, true);
       this.syncKbps(cap);
@@ -445,16 +449,53 @@ export class ScreenHost {
     return answerOf(viewer);
   }
 
-  /** A device's link now runs through a relay: its sessions' bitrate ceilings come down to the relay's, and the helper's with them. */
+  /** A device's link now runs through a relay: its sessions are marked, and a capture that is sending video goes stills (a brief gap), for
+   *  every viewer on it. A link that goes back to a direct path changes nothing until the next watch. */
   private relayedNow(device: string): void {
     const cap = this.capture;
+    let any = false;
     for (const v of this.viewers.values()) {
       if (v.device !== device || v.relayed || v.done) continue;
       v.relayed = true;
       v.maxKbps = Math.min(v.maxKbps, this.tuning.relayMaxKbps);
       v.kbps = Math.min(v.kbps, v.maxKbps);
+      any = true;
     }
-    if (cap !== undefined) this.syncKbps(cap);
+    const helper = this.helper;
+    if (any && cap !== undefined && helper !== undefined && cap.mode === "video") this.restartAsStills(helper, cap, true);
+  }
+
+  /** The helper's `start` for `cap`, in its mode: H.264 at `maxKbps`, or JPEG stills at the relay's scale, rate and quality. Resolves (never rejects) with whether it started. */
+  private startCapture(helper: HelperClient, cap: Capture, maxKbps: number): Promise<boolean> {
+    const t = this.tuning;
+    const args = cap.mode === "stills"
+      ? { display: cap.display.id, maxKbps: t.relayKbps, fps: t.stillsFps, window: t.helperWindow, codec: "jpeg" as const, scale: t.relayScale, quality: t.stillsQuality }
+      : { display: cap.display.id, maxKbps, fps: t.fps, window: t.helperWindow };
+    return helper.start(args).then(
+      () => true,
+      (e: unknown) => {
+        cap.startError = e instanceof Error ? e.message : "the screen helper couldn't start the capture";
+        return false;
+      },
+    );
+  }
+
+  /** Replaces a running video capture with stills: every viewer waits for the new stream's config, and the helper (told to start again) doesn't end the old stream, so nobody is told it ended. */
+  private restartAsStills(helper: HelperClient, cap: Capture, fromFallback: boolean): void {
+    cap.mode = "stills";
+    cap.config = undefined;
+    cap.keyAskedAt = undefined;
+    cap.frames.clear();
+    for (const v of cap.viewers) {
+      v.mode = "stills";
+      v.unacked.length = 0;
+      v.configSent = false;
+      v.needKey = true;
+      v.backlog = 0;
+    }
+    this.opts.log?.(fromFallback ? "a link fell back to a relay: the capture goes to stills" : "a relayed viewer joined: the capture goes to stills");
+    cap.started = this.startCapture(helper, cap, cap.kbps);
+    if (fromFallback) void cap.started.then((ok) => { if (!ok && this.capture === cap) this.failCapture(cap, cap.startError ?? "the screen helper couldn't start stills", "failed"); });
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -510,6 +551,8 @@ export class ScreenHost {
   private onEvent(ev: Record<string, unknown> & { ev: string }): void {
     switch (ev.ev) {
       case "stopped": {
+        // A stream the helper replaced (a restart we asked for) is not an end.
+        if (ev.reason === "restarted") return;
         // One we asked for has no capture any more; one with a capture is the helper's own.
         const cap = this.capture;
         if (cap !== undefined) this.failCapture(cap, `the screen capture stopped${typeof ev.reason === "string" ? ` (${ev.reason})` : ""}`, ev.reason === "failed" ? "failed" : "stopped");
@@ -725,7 +768,7 @@ export class ScreenHost {
 
   /** The helper's bitrate ceiling is the lowest any viewer can take. */
   private syncKbps(cap: Capture): void {
-    if (this.capture !== cap || cap.viewers.size === 0) return;
+    if (this.capture !== cap || cap.viewers.size === 0 || cap.mode === "stills") return;
     const kbps = Math.min(...[...cap.viewers].map((v) => v.kbps));
     if (kbps === cap.kbps) return;
     cap.kbps = kbps;
