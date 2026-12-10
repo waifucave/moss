@@ -68,8 +68,8 @@ const TITLES: Record<ActionEffect, string> = {
 
 /** The core's own tools a bot's host serves, beside the built-ins (§6.7), by what each does: listing is a read;
  *  stopping a task the bot started (`AgentManager.stop` refuses any session another bot or the user started) and
- *  starting an agent stay inside MOSS (an agent MOSS hasn't admitted still asks with its own card,
- *  `AgentManager`), so at ask for risky actions they run without asking (the owner's ruling). A message runs without
+ *  starting an agent stay inside MOSS (an outside agent's start is judged by `agentStartPolicy`, in `botApprovalCheck`),
+ *  so at ask for risky actions they run without asking (the owner's ruling). A message runs without
  *  asking only to the bot's own sessions or to a session at a level no wider than the bot's (`messageTarget`; the
  *  controller's ruling on the confused deputy); to any other, a card that names it. Any other core tool is judged as
  *  a tool. */
@@ -682,7 +682,6 @@ export function botApprovalCheck(
         // The whole task, as the agent gets it (a definition's words, then the bot's brief), never cut.
         req.fields.detail = { type: "code", code: shownCode(start.text) };
         req.fields.title = { type: "text", text: "Start an agent" };
-        req.fields.reason = { type: "text", text: "This agent runs outside MOSS's sandbox: it is not held to your read rules, and while it runs it could read MOSS's logins and approve its own cards." };
         const decision = await broker.request(req, { signal: call.signal });
         if (decision.allowed) return { behavior: "allow", updatedInput: input };
         return { behavior: "deny", message: `Agent was refused: ${decision.by === "level" ? "this computer's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.` };
