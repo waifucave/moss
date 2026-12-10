@@ -159,6 +159,20 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     if (next.route === "settings" && route?.route !== "settings") setUnder(route ?? null);
     setRoute(next);
   };
+  // The sidebar's close button on a session's tab. Only the tab shown has panels to drop: it goes to the start page, asking
+  // first when one of its panels holds unsaved work (then the answer comes later, so this says "not now"). Another tab has
+  // nothing of this window's to drop.
+  const closeTab = (id: string): boolean => {
+    if (shown?.route !== "agent" || shown.params.session !== id) return true;
+    const away: ShellRoute = { route: "start", params: {} };
+    const heldId = open.find((v) => guard.holds(elOfView(v)));
+    if (heldId === undefined) {
+      go(away);
+      return true;
+    }
+    guard.request(titleOfView(heldId), elOfView(heldId), () => go(away));
+    return false;
+  };
   const closeDialog = () => setRoute(under ?? null);
   const setOpen = (next: string[]) => setPanels((p) => ({ ...p, [key]: next }));
   // A panel whose frame (or one under it) holds unsaved work isn't closed without asking: closing by its toggle, by a
@@ -381,7 +395,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
       provides={props.provides}
       onSidebarWidth={setSidebarWidth}
       safeArea={safeArea}
-      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed }} />}
+      sidebar={<Spot name="sidebar" props={{ route: shown ?? { route: "start", params: {} }, navigate, collapsed: sidebarCollapsed, onCollapsedChange: setCollapsed, onClose: closeTab }} />}
       title={title}
       {...(barOwn !== undefined && shown ? { pageBar: <Spot key={`bar:${pageRoute}`} name="page.bar" spotKey={pageRoute} entry={entryRef(barOwn)} props={{ route: pageRoute, params: shown.params, navigate, barHeight }} /> } : {})}
       onBarHeight={setBarMeasured}

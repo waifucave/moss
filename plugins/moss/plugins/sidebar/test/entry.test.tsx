@@ -18,7 +18,7 @@ const SESSIONS = [
   s("code-3", { kind: "coding", root: "home/Laptop/code/tarot", title: "Spreads" }),
 ];
 
-async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void } = {}) {
+async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean } = {}) {
   const core = fakeCore({ "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
   const api = fakeApi({
     sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
@@ -37,12 +37,29 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
   });
   render(
     <TestLayer runtime={runtime}>
-      <SidebarEntry props={{ route, navigate: (r) => routes.push(r) }} />
+      <SidebarEntry props={{ route, navigate: (r) => routes.push(r), ...(opts.onClose ? { onClose: opts.onClose } : {}) }} />
     </TestLayer>,
   );
   await act(() => settle());
   return { routes, core };
 }
+
+describe("closing a session's tab", () => {
+  const closeButton = () => screen.queryByRole("button", { name: /^Close The docs/ });
+  test("with the shell's say (onClose) the finished row's close button asks it, by id, and nothing else moves", async () => {
+    const closed: string[] = [];
+    const { routes } = await mount(undefined, { onClose: (id) => (closed.push(id), false) });
+    fireEvent.click(closeButton()!);
+    await act(() => settle());
+    expect(closed).toEqual(["code-2"]);
+    expect(routes).toEqual([]);
+  });
+
+  test("without it, as before: no tab-close button", async () => {
+    await mount();
+    expect(closeButton()).toBeNull();
+  });
+});
 
 describe("the sidebar entry", () => {
   test("routes map both ways; a bot's route has no place here", () => {
