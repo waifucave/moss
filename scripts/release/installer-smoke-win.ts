@@ -12,7 +12,7 @@
 //
 // Refuses to run anywhere but a GitHub-hosted runner: it installs and removes programs.
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installersOf, type AppKey } from "./artifacts";
@@ -183,8 +183,8 @@ function personPath(dirs: Record<AppKey, string>, local: string, version: string
     const said2 = /moss-core (\S+) listening on/.exec(tail(join(home, "logs", "daemon.log"), 400))?.[1];
     console.log(`installer-smoke: the engine's own log says version ${said2 ?? "(no line)"}`);
     must("MOSS started headless on the default home had the engine up through the OS (a login item, the endpoint answering)", running);
-    if (said === undefined) console.log("installer-smoke: FINDING: `moss-core status` over the endpoint gave no status line (see what it said above)");
-    else must(`the version read over the endpoint is ${version}`, said.version === version, said.version);
+    must("`moss-core status` over the endpoint gives a status line on the fresh default home", said !== undefined, lastAsk);
+    must(`the version read over the endpoint is ${version}`, said!.version === version, said!.version);
   } finally {
     // Quit as a person would (`--quit`); the app is ours, so it is ended only if it does not leave. Nothing else is ended: a person does not.
     run([app, "--moss-headless", "--quit"], appEnv, 30_000);
@@ -222,8 +222,7 @@ export function smokeWin(dist: string, version: string): void {
   if (scratch === "") throw new Error("no RUNNER_TEMP");
   const home = join(scratch, `moss-smoke-home-${process.pid}`);
   mkdirSync(home, { recursive: true });
-  // A default model named, as a person who has chosen one has: the engine's status answer carries it.
-  writeFileSync(join(home, "settings.json"), JSON.stringify({ schemaVersion: 3, provider: { model: "codex-oauth/gpt-5.6-sol" } }));
+  // A fresh home: no settings, no default model. `moss-core status` has to answer on it.
   const env = { MOSS_HOME: home, MOSS_NO_AUTOLAUNCH: "1" };
   const keep: number[] = [];
   try {
