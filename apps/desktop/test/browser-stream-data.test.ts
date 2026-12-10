@@ -4,7 +4,7 @@
 // request is a function the test answers.
 import { describe, expect, test } from "bun:test";
 import { BROWSER_METHODS } from "@waifucave/moss-protocol";
-import { TabFrameSender, TabVideoSender, VIDEO_FAILS_MAX, VIDEO_IN_FLIGHT_MAX, tabStreamData, type HostStreamDataParams, type HostTabFrameParams } from "../src/main/browser/frame-sender";
+import { TabFrameSender, TabVideoSender, VIDEO_FAILS_MAX, VIDEO_FRAME_MAX_BYTES, VIDEO_IN_FLIGHT_MAX, tabStreamData, type HostStreamDataParams, type HostTabFrameParams } from "../src/main/browser/frame-sender";
 
 const config = { kind: "config" as const, codec: "h264" as const, width: 1280, height: 800, codecString: "avc1.42E028" };
 const frame = (key: boolean, ts: number, bytes: number[] = [1, 2, 3]) => ({ kind: "frame" as const, key, timestamp: ts, data: new Uint8Array(bytes) });
@@ -76,6 +76,16 @@ describe("a tab's video to the engine", () => {
     await tick();
     expect(sent.at(-1)!.chunk.kind).toBe("frame");
     expect(sent.at(-2)!.chunk.kind).toBe("frame");
+  });
+
+  test("a frame too large for the connection's line is dropped, and the engine is told to wait for a keyframe", async () => {
+    const { sender, sent } = rig();
+    sender.chunk("bs_1", config);
+    sender.chunk("bs_1", { kind: "frame", key: true, timestamp: 0, data: new Uint8Array(VIDEO_FRAME_MAX_BYTES + 1) });
+    expect(sender.dropped).toBe(1);
+    sender.chunk("bs_1", frame(true, 1));
+    await tick();
+    expect(sent.map((p) => p.chunk.kind)).toEqual(["config", "config", "frame"]);
   });
 
   test("an engine that keeps refusing is given up on until the stream's next config", async () => {

@@ -82,6 +82,9 @@ export class TabFrameSender {
 export const WINDOW_VIEW_STREAM_PREFIX = "frames-";
 /** Chunks sent and not yet answered, per stream, before the sender stops sending (a stalled engine never makes it queue). */
 export const VIDEO_IN_FLIGHT_MAX = 60;
+/** The most a frame's bytes may be here: its base64 and the request around it must fit the app connection's 8 MiB line
+ *  (`NDJSON_MAX_LINE_BYTES`), which the link format's own 16 MiB cap doesn't. A larger frame is dropped, as when the queue is full. */
+export const VIDEO_FRAME_MAX_BYTES = 5 * 1024 * 1024;
 /** Consecutive refusals after which a stream sends nothing more (the engine isn't taking this program's chunks). */
 export const VIDEO_FAILS_MAX = 5;
 
@@ -138,7 +141,7 @@ export class TabVideoSender {
       return;
     }
     if (s === undefined || s.dead) return;
-    if (s.inflight >= VIDEO_IN_FLIGHT_MAX) {
+    if (s.inflight >= VIDEO_IN_FLIGHT_MAX || chunk.data.byteLength > VIDEO_FRAME_MAX_BYTES) {
       this.dropped++;
       s.resync = true;
       return;
