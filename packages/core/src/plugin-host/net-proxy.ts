@@ -13,6 +13,11 @@
 // * A listed name is resolved here and connected to by the address it resolved to (no second lookup to rebind). A name
 //   that resolves to a loopback or private address is refused (a plugin's own DNS record could otherwise point its
 //   listed host at this computer's or the LAN's services), unless the name says so itself (`localhost`, `*.local`).
+// * `network:public` (a tree whose enabled plugins hold it): any other public website, by the web floors the core's own
+//   fetch keeps (`model-plugins/public-fetch.ts`): a CONNECT on port 443 or a plain-HTTP request on port 80 only, never a
+//   raw address or a name that says it's local, every address the name resolves to public (the check above, with no
+//   exemption), and not on the dangerous-domain list with the user's additions (read at each connection). No key is
+//   ever added. One log line and one audit line for each host opened or refused, with the host and the port only.
 // * Anything else: `403 Forbidden`, and the connection closes. A refusal names the host in the proxy's log.
 // * Each proxy has its own random token, in the URL its processes get (`http://moss:<token>@127.0.0.1:<port>`), and a
 //   request without it is `407`: a plugin granted `localhost` can't use another plugin's proxy by its port. macOS lets a
@@ -31,7 +36,8 @@ import { lookup } from "node:dns/promises";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { isIP } from "node:net";
 import { ipAddressClass } from "../agent/tools/web";
-import { FIXED_CAPABILITIES } from "@waifucave/moss-plugin-sdk";
+import { FIXED_CAPABILITIES, reachesPublicNetwork } from "@waifucave/moss-plugin-sdk";
+import { checkDangerousDomain } from "../agent/tools/page-core";
 
 /** One `network:` entry as the proxy reads it. */
 interface HostRule {
@@ -166,6 +172,10 @@ export function startPluginProxy(o: {
   connect?: typeof Bun.connect;
   resolve?: ResolveHost;
   limits?: Partial<ProxyLimits>;
+  /** The user's additions to the dangerous-domain list, read at each connection (a `network:public` host is checked against it). */
+  dangerousAdded?: () => readonly string[];
+  /** The audit sink: one line for each public host opened or refused. */
+  audit?: (line: Record<string, unknown>) => void;
 }): PluginProxy {
   const connect = o.connect ?? Bun.connect;
   const resolve = o.resolve ?? systemResolve;
@@ -197,7 +207,23 @@ export function startPluginProxy(o: {
     o.log?.(`[net ${o.pluginId}] ${why}`);
     reply(sock, status, why);
   };
-  const open = async (sock: Socket<ConnState>, host: string, port: number, first: Buffer | undefined, tunnel: boolean) => {
+  // A public website's line, in the audit and the log: the host and the port, never a path or a query.
+  const auditPublic = (host: string, port: number, outcome: "opened" | "refused" | "failed") => {
+    o.log?.(`[net ${o.pluginId}] network:public ${outcome} ${host}:${port}`);
+    o.audit?.({ kind: "network", tool: "proxy", via: "network:public", plugin: o.pluginId, host, port, outcome });
+  };
+  /** Whether `host:port` is a public website the tree may reach (it holds `network:public`): undefined when it isn't
+   *  a public route at all (the tree's list alone decides), "ok", or the refusal. CONNECT is 443, plain HTTP is 80. */
+  const publicRoute = (caps: readonly string[], host: string, port: number, tunnel: boolean): "ok" | string | undefined => {
+    if (!reachesPublicNetwork(caps)) return undefined;
+    const want = tunnel ? 443 : 80;
+    if (port !== want) return `${host}:${port}, a public website is reached on port ${want} here only`;
+    if (isIP(host) !== 0) return `${host}, a raw address isn't a public website's name`;
+    if (localName(host)) return `${host}, a name that says it's on this computer or its network`;
+    if (checkDangerousDomain(`https://${host}/`, o.dangerousAdded?.() ?? []) !== null) return `${host} is on the list of domains MOSS never fetches`;
+    return "ok";
+  };
+  const open = async (sock: Socket<ConnState>, host: string, port: number, first: Buffer | undefined, tunnel: boolean, viaPublic = false) => {
     const st = sock.data;
     let upstream: Upstream;
     try {
@@ -207,7 +233,7 @@ export function startPluginProxy(o: {
           addresses = await resolve(host);
           // Every address the name resolves to is checked, before any is tried: one private address among public
           // ones refuses the name (a public-only grant never reaches the private one by its turn in the list).
-          const inside = localName(host) ? undefined : addresses.find((a) => ipAddressClass(a) !== null);
+          const inside = localName(host) && !viaPublic ? undefined : addresses.find((a) => ipAddressClass(a) !== null);
           if (addresses.length === 0 || inside !== undefined) throw Object.assign(new Error(`${host}, which resolves to ${inside ?? "nothing"}, a private address`), { refused: true });
         }
         // Each address in order, as pinnedFetch does (`localhost` is ::1 first on macOS, and a service bound to
@@ -253,9 +279,14 @@ export function startPluginProxy(o: {
     } catch (err) {
       const e = err as Error & { refused?: boolean; gone?: boolean };
       if (e.gone || st.done) return;
-      if (e.refused) return refuse(sock, e.message);
+      if (e.refused) {
+        if (viaPublic) auditPublic(host, port, "refused");
+        return refuse(sock, e.message);
+      }
+      if (viaPublic) auditPublic(host, port, "failed");
       return fail(sock, /within/.test(e.message) ? "504 Gateway Timeout" : "502 Bad Gateway", `${host}:${port} unreachable: ${e.message}`);
     }
+    if (viaPublic) auditPublic(host, port, "opened");
     st.upstream = upstream;
     st.toUpstream.write = (d) => upstream.write(d);
     if (tunnel) sock.write("HTTP/1.1 200 Connection Established\r\n\r\n");
@@ -322,11 +353,19 @@ export function startPluginProxy(o: {
           if (t === null) return refuse(sock, `CONNECT ${m[2]}`);
           const host = t[1]!.replace(/^\[|\]$/g, "");
           const port = Number(t[2]);
-          if (!hostAllowed(rules, host, port)) return refuse(sock, `${host}:${port}, which isn't on ${o.pluginId}'s network list`);
+          let viaPublic = false;
+          if (!hostAllowed(rules, host, port)) {
+            const route = publicRoute(o.capabilities(), host, port, true);
+            if (route === "ok") viaPublic = true;
+            else {
+              if (route !== undefined) auditPublic(host, port, "refused");
+              return refuse(sock, route ?? `${host}:${port}, which isn't on ${o.pluginId}'s network list`);
+            }
+          }
           if (rest.length > 0) send(st.toUpstream, rest);
           // Not paused while it connects: a client that leaves meanwhile must be seen (a paused socket reads no EOF);
           // what it sends is held up to the bound, past which it is paused.
-          return void open(sock, host, port, undefined, true);
+          return void open(sock, host, port, undefined, true, viaPublic);
         }
         let url: URL;
         try {
@@ -337,11 +376,19 @@ export function startPluginProxy(o: {
         if (url.protocol !== "http:") return refuse(sock, `${url.protocol} through a plain request`);
         const host = url.hostname.replace(/^\[|\]$/g, "");
         const port = url.port === "" ? 80 : Number(url.port);
-        if (!hostAllowed(rules, host, port)) return refuse(sock, `${host}:${port}, which isn't on ${o.pluginId}'s network list`);
+        let viaPublic = false;
+        if (!hostAllowed(rules, host, port)) {
+          const route = publicRoute(o.capabilities(), host, port, false);
+          if (route === "ok") viaPublic = true;
+          else {
+            if (route !== undefined) auditPublic(host, port, "refused");
+            return refuse(sock, route ?? `${host}:${port}, which isn't on ${o.pluginId}'s network list`);
+          }
+        }
         // One request per connection: a kept-alive one would carry the client's next request, to another host, down
         // this host's connection, unchecked.
         const rewritten = [`${m[1]} ${url.pathname}${url.search} HTTP/1.1`, ...headers.filter((h) => !/^(proxy-|connection:|keep-alive:)/i.test(h)), "Connection: close"].join("\r\n");
-        void open(sock, host, port, Buffer.concat([Buffer.from(`${rewritten}\r\n\r\n`, "latin1"), rest]), false);
+        void open(sock, host, port, Buffer.concat([Buffer.from(`${rewritten}\r\n\r\n`, "latin1"), rest]), false, viaPublic);
       },
       close(sock) {
         const st = sock.data;

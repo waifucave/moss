@@ -593,8 +593,10 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   if (isObject(top.host) && top.host.programs === true && top.host.process !== "own") {
     f.error("plugin", "host_programs_own_process", ["host", "programs"], "a host half that runs programs runs in a process of its own: add `\"process\": \"own\"` beside it");
   }
-  // The OK card that says so is the top plugin's: a child's host may not run programs.
-  if (isChild && isObject(top.host) && top.host.programs === true) {
+  // The OK card that says so is the top plugin's: a child's host may not run programs, unless it is a child of MOSS's
+  // own plugins (it has no card of its own, as a helper's rule: `checkHelper`).
+  const mayRunPrograms = !isChild || opts.parent!.id === BUNDLED_ROOT_PLUGIN;
+  if (!mayRunPrograms && isObject(top.host) && top.host.programs === true) {
     f.error("plugin", "host_programs_top_only", ["host", "programs"], "only a top-level plugin's host runs programs; move it to the top plugin");
   }
   // P5: programs and folders of the user's outside the sandbox, each named (the OK card lists them).
@@ -857,7 +859,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
 
   const ownPrograms = helperApp !== undefined
     || (isObject(contributes.mcpServers) && Object.values(contributes.mcpServers).some((s) => s.type === "stdio"));
-  const hostPrograms = !isChild && isObject(top.host) && top.host.programs === true && top.host.process === "own";
+  const hostPrograms = mayRunPrograms && isObject(top.host) && top.host.programs === true && top.host.process === "own";
   const outside = {
     programs: [...new Set(outsideField !== undefined && Array.isArray(outsideField.programs) ? (outsideField.programs as unknown[]).filter((p): p is string => typeof p === "string") : [])],
     read: [...new Set(outsideField !== undefined && Array.isArray(outsideField.read) ? (outsideField.read as unknown[]).filter((p): p is string => typeof p === "string") : [])],
