@@ -115,7 +115,8 @@ desktop release doesn't wait for them.
 
 ## Status
 
-- The first public release is not out. There is no version number to quote yet.
+- The first public release is not out. There is no version number to quote yet. The releases already on the
+  Releases page are the earlier Mac app's (below), not MOSS.
 - **Windows:** the installers are not code-signed at first, so Windows may warn that it doesn't know the publisher.
 - **macOS:** the release builds are signed with a Developer ID and notarized by Apple.
 - **Linux:** the packages themselves are unsigned; the apt and dnf repositories' metadata is signed. The repositories'
