@@ -12,7 +12,7 @@ import { FakeClock, flush } from "../../contracts/fakes/clock";
 import type { BotSessionContext } from "../service";
 import {
   ALREADY_WAITING_REPLY, ANSWERED_EVENT, ASKED_EVENT, CARD_SENTENCE, GRANT_TTL_MS, USED_EVENT, WAITING_MAX, WAITING_REPLY, WITHDRAWN_EVENT,
-  answerMessage, deferredCommands, deliveryIdOf, tooManyWaitingReply,
+  LAPSED_EVENT, answerMessage, deferredCommands, deliveryIdOf, lapsedDeliveryIdOf, lapsedMessage, tooManyWaitingReply,
 } from "../deferred-commands";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
 
@@ -118,6 +118,67 @@ describe("a bot's command that needs the person doesn't hold its turn", () => {
     expect(w.cards()).toHaveLength(2);
     w.clock.advance(GRANT_TTL_MS + 1);
     expect((await w.call("Bash", cmd("make deploy"))).message).toBe(WAITING_REPLY);
+    await w.shutdown();
+  });
+
+  test("the words leave no doubt: approved says run it now, exactly this command in this folder, once; declined says it did not run", () => {
+    expect(answerMessage("Bash", "make deploy", true)).toStartWith("Approved: run it now; this approval is for exactly this command in this folder, once.");
+    expect(answerMessage("Bash", "make deploy", true)).toEndWith("```sh\nmake deploy\n```");
+    expect(answerMessage("Bash", "make deploy", false)).toStartWith("The person declined your Bash command; it did not run");
+    expect(lapsedMessage("PowerShell", "Get-Item x")).toContain("lapsed unused; it did not run. Ask again if you still need it");
+    expect(lapsedMessage("PowerShell", "Get-Item x")).toEndWith("```powershell\nGet-Item x\n```");
+    // A command holding backticks is still one block of code.
+    expect(answerMessage("Bash", "echo ```x```", false)).toContain("````sh\necho ```x```\n````");
+  });
+
+  test("an allowed command not run again within its day lapses: recorded, the bot told once, and the grant gone; after a restart it isn't told twice", async () => {
+    const home = tempDir();
+    const clock = new FakeClock();
+    const w = await world({ home, clock });
+    await w.call("Bash", cmd("make deploy"));
+    const callId = w.events(ASKED_EVENT)[0]!.callId as string;
+    await w.answer(w.cards()[0]!, "approve");
+    await flush();
+    clock.advance(GRANT_TTL_MS + 2);
+    await flush();
+    expect(w.events(LAPSED_EVENT)).toHaveLength(1);
+    expect(w.notices().map((n) => n.deliveryId)).toEqual([deliveryIdOf(callId), lapsedDeliveryIdOf(callId)]);
+    expect(w.notices()[1]!.text).toBe(lapsedMessage("Bash", "make deploy"));
+    await w.shutdown();
+    const again = await world({ home, clock });
+    await again.deferred.restore("b_alpha");
+    await flush();
+    expect(again.notices()).toHaveLength(2);
+    expect(again.events(LAPSED_EVENT)).toHaveLength(1);
+    await again.shutdown();
+  });
+
+  test("a lapse that fell while the engine was stopped is recorded and told at the next start", async () => {
+    const home = tempDir();
+    const clock = new FakeClock();
+    const first = await world({ home, clock });
+    await first.call("Bash", cmd("make deploy"));
+    await first.answer(first.cards()[0]!, "approve");
+    await flush();
+    await first.shutdown();
+    const later = new FakeClock({ start: clock.now() + GRANT_TTL_MS + 5 });
+    const again = await world({ home, clock: later });
+    await again.deferred.restore("b_alpha");
+    await flush();
+    expect(again.events(LAPSED_EVENT)).toHaveLength(1);
+    expect(again.notices().map((n) => n.text)).toContain(lapsedMessage("Bash", "make deploy"));
+    await again.shutdown();
+  });
+
+  test("an approval reaches an idle bot and starts its turn", async () => {
+    const w = await world();
+    await w.call("Bash", cmd("make deploy"));
+    const driver = w.b.drivers.for("b_alpha");
+    expect(driver.turns).toHaveLength(0);
+    await w.answer(w.cards()[0]!, "approve");
+    await flush();
+    expect(driver.turns).toHaveLength(1);
+    expect(driver.turns[0]!.input).toMatchObject({ from: "notice", text: answerMessage("Bash", "make deploy", true) });
     await w.shutdown();
   });
 

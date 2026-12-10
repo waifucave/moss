@@ -22,7 +22,9 @@
 //   computer, run once without a card, for `GRANT_TTL_MS` after the answer. The bot's next call with exactly that input
 //   uses it (`command_approval_used`, recorded before the allow) under every check that applies now: the level now
 //   (read-only, or any level stricter than the one it was asked at, refuses), the working folder still there. A refusal
-//   uses the grant up too, so the next run asks on a new card. A changed command is a new card.
+//   uses the grant up too, so the next run asks on a new card. A changed command is a new card. A grant not used in
+//   time lapses (`command_approval_lapsed`), and the bot is told so once (`lapsedMessage`, delivery id
+//   `approval-lapsed:<callId>`), at its time or at the next start after it.
 // * **Only the engine's own records count:** the grant is read from this computer's own log of the conversation, under
 //   the MOSS home, where no bot writes; a record copied from another computer (`isCopiedRecord`) or naming another
 //   computer is never read as one.
@@ -31,6 +33,7 @@ import { LEVELS, canonicalJson, type Level } from "@waifucave/moss-protocol";
 import type { ApprovalDecision, ApprovalRequest } from "../contracts/approval-broker";
 import type { DeliveredInput, SessionRecord } from "../contracts/session-host";
 import type { MossApprovalBroker } from "../approvals/broker";
+import type { Clock, TimerHandle } from "../contracts/clock";
 import { isCopiedRecord, type DurableSessionHost } from "../sessions/durable-host";
 import type { BotSessionContext } from "./service";
 
@@ -39,6 +42,8 @@ export const ASKED_EVENT = "command_approval_asked";
 export const ANSWERED_EVENT = "command_approval_answered";
 export const USED_EVENT = "command_approval_used";
 export const WITHDRAWN_EVENT = "command_approval_withdrawn";
+/** An allowed command not run again within `GRANT_TTL_MS`: its grant lapsed, and the bot is told so once. */
+export const LAPSED_EVENT = "command_approval_lapsed";
 
 /** The tools whose calls may wait for the person without holding the turn. */
 export const DEFERRED_TOOLS: ReadonlySet<string> = new Set(["Bash", "PowerShell"]);
@@ -51,6 +56,8 @@ export const GRANT_TTL_MS = 24 * 60 * 60 * 1000;
 const LOG_SCAN = 50_000;
 /** The delivery id of the message that carries the person's answer to the bot. */
 export const deliveryIdOf = (callId: string): string => `approval:${callId}`;
+/** The delivery id of the message that says an allowed command's grant lapsed unused. */
+export const lapsedDeliveryIdOf = (callId: string): string => `approval-lapsed:${callId}`;
 /** The label the answer's message is shown under. */
 export const ANSWER_LABEL = "Command approval";
 
@@ -70,8 +77,13 @@ function fenced(tool: string, command: string): string {
 /** The bot's message for the person's answer. */
 export function answerMessage(tool: string, command: string, allowed: boolean): string {
   return allowed
-    ? `The person allowed your ${tool} command. It has not run yet: run exactly the same command again, in the same folder, within 24 hours, and it runs once without asking:\n${fenced(tool, command)}`
+    ? `Approved: run it now; this approval is for exactly this command in this folder, once. It has not run yet: call ${tool} again with exactly this command (within 24 hours) and it runs without asking:\n${fenced(tool, command)}`
     : `The person declined your ${tool} command; it did not run:\n${fenced(tool, command)}`;
+}
+
+/** The bot's message when an allowed command wasn't run again in time. */
+export function lapsedMessage(tool: string, command: string): string {
+  return `The approval for your ${tool} command lapsed unused; it did not run. Ask again if you still need it:\n${fenced(tool, command)}`;
 }
 
 /** One waiting (or answered) command, as its ask was recorded. */
@@ -100,6 +112,9 @@ interface State {
   withdrawn: Set<string>;
   /** Answers already delivered (an input record with the delivery id), or being delivered now. */
   delivered: Set<string>;
+  /** Grants that lapsed (recorded), and those whose lapse was told to the bot. */
+  lapsed: Set<string>;
+  lapseDelivered: Set<string>;
 }
 
 /** What `use` makes of a grant: the command runs, or is refused with why. */
@@ -128,7 +143,7 @@ export interface DeferredCommands {
 export interface DeferredCommandsOptions {
   host: Pick<DurableSessionHost, "get" | "recordCore" | "history" | "length" | "deliver">;
   broker: Pick<MossApprovalBroker, "raiseHeld" | "withdrawHeld" | "get">;
-  clock: { now(): number };
+  clock: Pick<Clock, "now" | "setTimeout" | "clearTimeout">;
   warn?: (line: string) => void;
 }
 
@@ -149,7 +164,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
   const stateOf = (sessionId: string): State => {
     const had = states.get(sessionId);
     if (had !== undefined) return had;
-    const state: State = { asked: new Map(), open: new Set(), answers: new Map(), used: new Set(), withdrawn: new Set(), delivered: new Set() };
+    const state: State = { asked: new Map(), open: new Set(), answers: new Map(), used: new Set(), withdrawn: new Set(), delivered: new Set(), lapsed: new Set(), lapseDelivered: new Set() };
     let log: SessionRecord[] = [];
     try { log = o.host.history(sessionId, { afterSeq: Math.max(-1, o.host.length(sessionId) - LOG_SCAN - 1) }); } catch { log = []; }
     for (const r of log) {
@@ -157,6 +172,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
       if (r.type === "input") {
         const id = (r.input as { deliveryId?: unknown }).deliveryId;
         if (typeof id === "string" && id.startsWith("approval:")) state.delivered.add(id.slice("approval:".length));
+        else if (typeof id === "string" && id.startsWith("approval-lapsed:")) state.lapseDelivered.add(id.slice("approval-lapsed:".length));
         continue;
       }
       if (r.type !== "driver") continue;
@@ -176,6 +192,8 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
         state.open.delete(callId);
       } else if (e.type === USED_EVENT) {
         state.used.add(callId);
+      } else if (e.type === LAPSED_EVENT) {
+        state.lapsed.add(callId);
       } else if (e.type === WITHDRAWN_EVENT) {
         state.withdrawn.add(callId);
         state.open.delete(callId);
@@ -190,7 +208,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     const state = stateOf(sessionId);
     const now = o.clock.now();
     for (const [callId, answer] of state.answers) {
-      if (!answer.allowed || state.used.has(callId) || now - answer.at > GRANT_TTL_MS) continue;
+      if (!answer.allowed || state.used.has(callId) || state.lapsed.has(callId) || now - answer.at > GRANT_TTL_MS) continue;
       const a = state.asked.get(callId);
       if (a !== undefined && a.tool === tool && a.input === input && a.computer === computer) return a;
     }
@@ -218,6 +236,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     cards.delete(cardKey(sessionId, callId));
     state.answers.set(callId, { allowed: d.allowed, at });
     void deliver(sessionId, callId);
+    watchLapse(sessionId, callId);
   };
 
   /** Sends the answer of `callId` to the bot, once: never when the log already holds its delivery. */
@@ -226,10 +245,8 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     const asked = state.asked.get(callId);
     const answer = state.answers.get(callId);
     if (asked === undefined || answer === undefined || state.delivered.has(callId)) return false;
-    let command = "";
-    try { command = String((JSON.parse(asked.input) as { command?: unknown }).command ?? ""); } catch { command = ""; }
     state.delivered.add(callId);
-    const input = { from: "notice", label: ANSWER_LABEL, text: answerMessage(asked.tool, command, answer.allowed), deliveryId: deliveryIdOf(callId) } as const;
+    const input = { from: "notice", label: ANSWER_LABEL, text: answerMessage(asked.tool, commandOf(asked), answer.allowed), deliveryId: deliveryIdOf(callId) } as const;
     try {
       await o.host.deliver(sessionId, input as unknown as DeliveredInput);
       return true;
@@ -238,6 +255,56 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
       warn(`${sessionId}: the person's answer to the command ${callId} was recorded but not sent to the bot yet (it is sent at the next start): ${err instanceof Error ? err.message : String(err)}`);
       return false;
     }
+  };
+
+  /** The command of an ask, as its input names it. */
+  const commandOf = (a: Asked): string => {
+    try { return String((JSON.parse(a.input) as { command?: unknown }).command ?? ""); } catch { return ""; }
+  };
+
+  /** Each allowed command's lapse timer in this run. */
+  const timers = new Map<string, TimerHandle>();
+
+  /** An allowed command not run again in time: recorded as lapsed (once), then the bot is told once. */
+  const lapse = async (sessionId: string, callId: string): Promise<boolean> => {
+    timers.delete(cardKey(sessionId, callId));
+    if (o.host.get(sessionId) === undefined) return false;
+    const state = stateOf(sessionId);
+    const asked = state.asked.get(callId);
+    const answer = state.answers.get(callId);
+    if (asked === undefined || answer === undefined || !answer.allowed || state.used.has(callId)) return false;
+    if (!state.lapsed.has(callId)) {
+      try { o.host.recordCore(sessionId, { type: LAPSED_EVENT, callId, at: o.clock.now() }); } catch { return false; }
+      state.lapsed.add(callId);
+    }
+    if (state.lapseDelivered.has(callId)) return false;
+    state.lapseDelivered.add(callId);
+    const input = { from: "notice", label: ANSWER_LABEL, text: lapsedMessage(asked.tool, commandOf(asked)), deliveryId: lapsedDeliveryIdOf(callId) } as const;
+    try {
+      await o.host.deliver(sessionId, input as unknown as DeliveredInput);
+      return true;
+    } catch (err) {
+      state.lapseDelivered.delete(callId);
+      warn(`${sessionId}: the lapse of the approval of ${callId} was recorded but not told to the bot yet (it is at the next start): ${err instanceof Error ? err.message : String(err)}`);
+      return false;
+    }
+  };
+
+  /** Starts (or restarts) the lapse timer of an allowed, unused grant; one past its time lapses now. */
+  const watchLapse = (sessionId: string, callId: string): void => {
+    const state = stateOf(sessionId);
+    const answer = state.answers.get(callId);
+    if (answer === undefined || !answer.allowed || state.used.has(callId)) return;
+    const k = cardKey(sessionId, callId);
+    const had = timers.get(k);
+    if (had !== undefined) o.clock.clearTimeout(had);
+    const left = answer.at + GRANT_TTL_MS - o.clock.now();
+    if (left <= 0 || state.lapsed.has(callId)) {
+      timers.delete(k);
+      void lapse(sessionId, callId);
+      return;
+    }
+    timers.set(k, o.clock.setTimeout(() => void lapse(sessionId, callId), left + 1));
   };
 
   /** Raises (again) the held card of an open ask. */
@@ -284,6 +351,8 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
         return { ok: false, message: `${tool} was refused: its approval could not be recorded as used (${err instanceof Error ? err.message : String(err)}).` };
       }
       stateOf(ctx.sessionId).used.add(grant.callId);
+      const t = timers.get(cardKey(ctx.sessionId, grant.callId));
+      if (t !== undefined) { o.clock.clearTimeout(t); timers.delete(cardKey(ctx.sessionId, grant.callId)); }
       if (why !== undefined) return { ok: false, message: `${tool} was refused: the person allowed it, but ${why}. It did not run; running it again asks the person on a new card.` };
       return { ok: true };
     },
@@ -329,7 +398,11 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
         if (raise(sessionId, a) !== undefined) raised++;
       }
       let delivered = 0;
-      for (const callId of [...state.answers.keys()]) if (await deliver(sessionId, callId)) delivered++;
+      for (const callId of [...state.answers.keys()]) {
+        if (await deliver(sessionId, callId)) delivered++;
+        // A grant still unused: its lapse is watched again (one already past its time lapses now, and is told once).
+        watchLapse(sessionId, callId);
+      }
       return { raised, delivered };
     },
     forgetSession: (sessionId) => {
