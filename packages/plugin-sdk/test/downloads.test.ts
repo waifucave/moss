@@ -1,7 +1,7 @@
 // `downloads` in the manifest: archives the engine fetches for a plugin when it first asks. Each field is checked and
 // each refusal named; a child can't carry them; the OK card says what, how big, from where and that it is checked.
 import { describe, expect, test } from "bun:test";
-import { API_CALLS, COMPONENT_CALLS, DownloadSchema, fetchUntilReady, describeOk, downloadFileName, downloadOkLines, downloadRoot, downloadSizeWords, downloadUrlProblem, validateManifest } from "../src/index";
+import { API_CALLS, COMPONENT_CALLS, DownloadSchema, downloadModuleUrl, fetchUntilReady, importFromDownload, describeOk, downloadFileName, downloadOkLines, downloadRoot, downloadSizeWords, downloadUrlProblem, validateManifest } from "../src/index";
 
 const SHA = "a".repeat(64);
 const good = { url: "https://github.com/acme/editor/releases/download/v1/editor.zip", sha256: SHA, size: 14_336_000, unpack: "zip" };
@@ -106,6 +106,98 @@ describe("a page's fetch", () => {
   });
 });
 
+describe("a page's import of a download's module", () => {
+  const ORIGIN = "moss-plugin://office";
+  const BASE = "/_x/office/editor/";
+  const ready = async (path: string) => (path === "downloads.fetch" ? { base: BASE } : { state: "ready", size: 1, base: BASE });
+  const why = (p: Promise<unknown>) => p.then(() => "imported", (e: Error) => e.message);
+
+  test("a ready download's module is imported and its export is called; its URL stays under its base on the part's origin", async () => {
+    const loaded: string[] = [];
+    const load = async (url: string) => { loaded.push(url); return { default: (n: number) => n * 2 } as Record<string, unknown>; };
+    const mod = await importFromDownload(ready, "editor", "pkg/gridcraft-web-1a2b.js", { origin: ORIGIN, load });
+    const out = (mod!.default as (n: number) => number)(21);
+    console.log(`evidence: imported ${loaded[0]} and its export answered ${out}`);
+    expect(loaded).toEqual(["moss-plugin://office/_x/office/editor/pkg/gridcraft-web-1a2b.js"]);
+    expect(out).toBe(42);
+    expect(downloadModuleUrl(ORIGIN, BASE, "a.mjs")).toBe("moss-plugin://office/_x/office/editor/a.mjs");
+  });
+
+  test("`..`, an absolute URL, `?x`, a non-js file and a not-ready download are each refused, with the reason; nothing is loaded", async () => {
+    const loaded: string[] = [];
+    const load = async (url: string) => { loaded.push(url); return {}; };
+    const o = { origin: ORIGIN, load };
+    const dots = await why(importFromDownload(ready, "editor", "../other/x.js", o));
+    const abs = await why(importFromDownload(ready, "editor", "https://evil.example/x.js", o));
+    const rooted = await why(importFromDownload(ready, "editor", "/_x/other/editor/x.js", o));
+    const query = await why(importFromDownload(ready, "editor", "x.js?x", o));
+    const notJs = await why(importFromDownload(ready, "editor", "engine.wasm", o));
+    const notReady = await why(importFromDownload(async (p) => { if (p === "downloads.fetch") throw new Error("timed out"); return { state: "failed", size: 1, error: "it answered 404" }; }, "editor", "x.js", o));
+    const other = await why(importFromDownload(async () => { throw new Error('office\'s manifest names no download "theirs"'); }, "theirs", "x.js", o));
+    console.log(`evidence: import refused: ..: ${dots} | absolute: ${abs} | ?x: ${query} | wasm: ${notJs} | not ready: ${notReady} | another's: ${other}`);
+    expect(dots).toContain("has an empty, . or .. part");
+    expect(abs).toContain("holds a character");
+    expect(rooted).toContain("is absolute");
+    expect(query).toContain("holds a character");
+    expect(notJs).toContain("isn't a .js or .mjs file");
+    expect(notReady).toBe("it answered 404");
+    expect(other).toBe('office\'s manifest names no download "theirs"');
+    expect(loaded).toEqual([]);
+    expect(() => downloadModuleUrl(ORIGIN, "/_x/office/editor/../", "x.js")).toThrow("isn't one MOSS serves");
+  });
+
+  /** A frame as a layer's document has one, structurally: its document records the scripts added to it. */
+  function frameOf(own: object, o: { src?: string; url?: string; origin?: string; fail?: boolean } = {}) {
+    const added: { type: string; src: string }[] = [];
+    const win = { origin: o.origin ?? ORIGIN, mochiDesktop: undefined as unknown };
+    const doc = {
+      URL: o.url ?? "about:blank",
+      createElement: () => {
+        const listeners: Record<string, () => void> = {};
+        return { type: "", src: "", addEventListener: (t: "load" | "error", fn: () => void) => { listeners[t] = fn; }, listeners };
+      },
+      head: {
+        appendChild: (n: { type: string; src: string; listeners: Record<string, () => void> }) => {
+          added.push({ type: n.type, src: n.src });
+          // The module runs in the frame's realm: here, it sets a value on the frame's window, then loads.
+          queueMicrotask(() => { if (o.fail) n.listeners.error?.(); else { win.mochiDesktop = { booted: true }; n.listeners.load?.(); } });
+        },
+      },
+    };
+    return { frame: { ownerDocument: own, getAttribute: (k: string) => (k === "src" ? o.src ?? null : null), contentWindow: win, contentDocument: doc }, added, win };
+  }
+
+  test("with { frame }: a module script runs in the child frame and sets a value on the frame's window", async () => {
+    const own = {};
+    const { frame, added, win } = frameOf(own);
+    const out = await importFromDownload(ready, "editor", "assets/index-9f8e.js", { origin: ORIGIN, document: own, frame, load: async () => { throw new Error("not in the part's realm"); } });
+    console.log(`evidence: frame import added ${JSON.stringify(added)} and the frame's window has ${JSON.stringify(win.mochiDesktop)}`);
+    expect(out).toBeUndefined();
+    expect(added).toEqual([{ type: "module", src: "moss-plugin://office/_x/office/editor/assets/index-9f8e.js" }]);
+    expect(win.mochiDesktop).toEqual({ booted: true });
+    expect(await why(importFromDownload(ready, "editor", "assets/x.js", { origin: ORIGIN, document: own, frame: frameOf(own, { fail: true }).frame, load: async () => ({}) }))).toContain("didn't load in the frame");
+  });
+
+  test("with { frame }: a frame from another document, one with a src, or one on another origin is refused before anything is fetched", async () => {
+    const own = {};
+    let fetched = 0;
+    const counting = async (p: string) => { fetched++; return ready(p); };
+    const load = async () => ({});
+    const foreign = await why(importFromDownload(counting, "editor", "a.js", { origin: ORIGIN, document: own, frame: frameOf({}).frame, load }));
+    const withSrc = await why(importFromDownload(counting, "editor", "a.js", { origin: ORIGIN, document: own, frame: frameOf(own, { src: "https://evil.example/" }).frame, load }));
+    const navigated = await why(importFromDownload(counting, "editor", "a.js", { origin: ORIGIN, document: own, frame: frameOf(own, { url: "moss-plugin://office/x" }).frame, load }));
+    const otherOrigin = await why(importFromDownload(counting, "editor", "a.js", { origin: ORIGIN, document: own, frame: frameOf(own, { origin: "null" }).frame, load }));
+    const notFrame = await why(importFromDownload(counting, "editor", "a.js", { origin: ORIGIN, document: own, frame: { nodeName: "DIV" }, load }));
+    console.log(`evidence: frame refused: another document: ${foreign} | src: ${withSrc} | another origin: ${otherOrigin}`);
+    expect(foreign).toContain("isn't a frame of this part's own document");
+    expect(withSrc).toContain("has a src or srcdoc");
+    expect(navigated).toContain("isn't about:blank");
+    expect(otherOrigin).toContain("isn't on this part's own origin");
+    expect(notFrame).toContain("isn't a frame");
+    expect(fetched).toBe(0);
+  });
+});
+
 describe("the SDK's fake API", () => {
   test("has downloads: absent by default, fetch and read name what they lack, and a test can hand its own", async () => {
     const { fakeApi } = await import("../src/ui/testing");
@@ -113,7 +205,8 @@ describe("the SDK's fake API", () => {
     expect(await api.downloads.status("editor")).toEqual({ state: "absent", size: 0 });
     expect(await api.downloads.fetch("editor").then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.fetch");
     expect(await api.downloads.read("editor", "index.html", { encoding: "utf8" }).then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.read");
-    const mine = fakeApi({ downloads: { status: async () => ({ state: "ready", size: 3, base: "/_x/test.plugin/editor/" }), fetch: async () => ({ base: "/_x/test.plugin/editor/" }), read: (async () => "<p>") as never } });
+    expect(await api.downloads.import("editor", "glue.js").then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.import");
+    const mine = fakeApi({ downloads: { status: async () => ({ state: "ready", size: 3, base: "/_x/test.plugin/editor/" }), fetch: async () => ({ base: "/_x/test.plugin/editor/" }), read: (async () => "<p>") as never, import: (async () => ({})) as never } });
     expect(await mine.downloads.fetch("editor")).toEqual({ base: "/_x/test.plugin/editor/" });
   });
 });
@@ -127,5 +220,8 @@ describe("the API catalog", () => {
     // `read` is a host half's own read (any kind of file, HTML included), never a component's.
     expect(API_CALLS["downloads.read"]).toEqual({ where: "host" });
     expect(COMPONENT_CALLS.has("downloads.read")).toBe(false);
+    // `import` is a component's, made in its layer by the SDK (a host half has `read`).
+    expect(API_CALLS["downloads.import"]).toEqual({ where: "ui" });
+    expect(COMPONENT_CALLS.has("downloads.import")).toBe(true);
   });
 });

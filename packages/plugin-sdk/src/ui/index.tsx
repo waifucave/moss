@@ -16,7 +16,7 @@ import type { CardMeta } from "@waifucave/moss-protocol";
 import type { TokenValue } from "../catalogs/tokens";
 import { cssProperty } from "../catalogs/tokens";
 import { COMPONENT_CALLS, fromLayerWire, listenerArgOf, toLayerWire } from "../catalogs/layer-calls";
-import { fetchUntilReady } from "../api/downloads";
+import { fetchUntilReady, importFromDownload } from "../api/downloads";
 import type { HostMessageCall, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
 import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent } from "../api/plugin-api";
 import { acceptStreams, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
@@ -1093,6 +1093,12 @@ export function usePluginApi(): PluginApi {
       // A page's fetch outlives one layer call: it resolves when the download is ready (`fetchUntilReady`).
       downloads: {
         fetch: (name: string) => fetchUntilReady((path, args) => layerCall(part.mount, path, args), name),
+        // Made here, in the layer, on its own origin: the core serves the files (`/_x/`), never this call.
+        import: (name: string, path: string, opts?: { frame?: HTMLIFrameElement }) => importFromDownload((p, args) => layerCall(part.mount, p, args), name, path, {
+          origin: location.origin, document,
+          load: (url) => import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>,
+          ...(opts?.frame !== undefined ? { frame: opts.frame } : {}),
+        }),
       } as unknown as Partial<PluginApi["downloads"]>,
       turns: {
         take: (name: string, opts?: { limitMs?: number; note?: string; signal?: AbortSignal }, onEvent?: (e: unknown) => void) => layerTurnTake(part.mount, part.entry.pluginId, name, opts, onEvent),

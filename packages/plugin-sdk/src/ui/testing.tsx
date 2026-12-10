@@ -184,7 +184,7 @@ export function fakeApi(
     logs: { read: none("logs.read"), follow: () => () => undefined },
     turns: { take: none("turns.take"), done: none("turns.done"), extend: none("turns.extend"), state: none("turns.state"), watch: () => () => undefined },
     // A plugin's downloads: absent until a test hands its own (`fakeApi({ downloads: { … } })`), so fetching names what it lacks.
-    downloads: { status: async () => ({ state: "absent", size: 0 }), fetch: none("downloads.fetch"), read: none("downloads.read") },
+    downloads: { status: async () => ({ state: "absent", size: 0 }), fetch: none("downloads.fetch"), read: none("downloads.read"), import: none("downloads.import") },
     streams: { open: none("streams.open"), accept: () => Object.assign(() => undefined, { opened: Promise.resolve() }), write: none("streams.write"), end: none("streams.end"), cancel: none("streams.cancel"), ack: none("streams.ack") },
     points: {
       entries: async <T,>(point: string) => (points[point] ?? []) as PointEntry<T>[],
