@@ -92,7 +92,7 @@ describe("the page goes see-through only where it has a material", () => {
 
 describe("nothing is born hidden under a bar", () => {
   test("the scrolling areas start below the bar (their top padding holds it), unless a card waits", () => {
-    expect(css).toMatch(/\.messages \{[^}]*padding: calc\(var\(--under\) \+ 18px\) 22px 8px/);
+    expect(css).toMatch(/\.messages \{[^}]*padding: calc\(var\(--under\) \+ 18px\) 22px 28px/);
     expect(css).toMatch(/\.page__body \{[^}]*padding: calc\(var\(--under\) \+ 18px\) 22px 28px/);
     expect(pages).toMatch(/\.ma2-settings__nav \{[^}]*padding: calc\(var\(--under\) \+ 14px\)/);
     expect(css).toMatch(/--under: var\(--bar-h\)/);
