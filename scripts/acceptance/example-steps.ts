@@ -763,7 +763,17 @@ export async function toSessionTab(ctx: ExampleCtx, rowText?: string): Promise<v
     const all = await Promise.all((await cdp.documents()).map(async (d) => `${d.url.split("?")[0]!.slice(0, 50)} sidebar=${String(await cdp.evaluate(d.session, "document.querySelectorAll('.cl-sidebar').length").catch(() => "unreadable"))}`));
     const listed = await rpc.request<{ sessions: unknown[] }>("session.list", {}).then((r) => String(r.sessions.length)).catch(() => "unreadable");
     const loads = ctx.appLog().split("\n").filter((l) => /window: .*(load|reload|crash|gone)|render-process-gone|did-fail-load/i.test(l)).slice(-4).map((l) => l.replace(/^\S+\s+/, "").slice(0, 140)).join(" | ") || "none";
-    fail(`no code session's tab is up, and the sidebar's session row didn't bring one back (${seen.join(" || ")}; the row asked for: ${rowText ?? "the first"}) [documents: ${all.join(" ; ")}; session.list: ${listed}; the window's load lines: ${loads}]`);
+    // The sidebar documents' own console (errors and warnings since the window opened) and what each draws in place of session rows.
+    const sidebarSessions = new Set<string>();
+    const drawn: string[] = [];
+    for (const d of await cdp.documents()) {
+      const t = await cdp.evaluate(d.session, "(() => { const e = document.querySelector('.cl-sidebar'); if (!e) return null; return JSON.stringify({ text: (e.innerText || '').replace(/\\s+/g, ' ').slice(0, 200), agents: e.querySelectorAll('.cl-sidebar__agent').length, projects: e.querySelectorAll('.cl-sidebar__project-toggle').length, empty: [...e.querySelectorAll('[class*=empty],[class*=loading],[aria-busy=true]')].map((x) => (x.className + ': ' + (x.textContent || '').trim()).slice(0, 60)) }); })()").catch(() => "unreadable");
+      if (t === null) continue;
+      sidebarSessions.add(d.session);
+      drawn.push(String(t));
+    }
+    const consoleOf = cdp.console.filter((c) => sidebarSessions.has(c.session) && /^(error|warning|warn|exception|log\.(error|warning))/.test(c.level)).slice(-8).map((c) => `${c.level}: ${c.text.slice(0, 160)}`).join(" | ") || "none";
+    fail(`no code session's tab is up, and the sidebar's session row didn't bring one back (${seen.join(" || ")}; the row asked for: ${rowText ?? "the first"}) [documents: ${all.join(" ; ")}; session.list: ${listed}; the window's load lines: ${loads}; what the sidebar draws: ${drawn.join(" ; ") || "no sidebar"}; the sidebar's console errors and warnings: ${consoleOf}]`);
   }
 }
 
