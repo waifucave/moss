@@ -5,7 +5,7 @@ import AppKit
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 Thread.detachNewThread {
-    Harness.run()
+    Harness.run(mode: CommandLine.arguments.dropFirst().first ?? "all")
     exit(0)
 }
 app.run()

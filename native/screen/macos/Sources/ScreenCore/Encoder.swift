@@ -11,6 +11,21 @@ public struct EncodedFrame {
     public let index: Int64
     public let submittedNs: UInt64
     public let doneNs: UInt64
+    /// The sequence parameter set, on keyframes.
+    public let sps: [UInt8]?
+
+    /// "avc1.PPCCLL" from the SPS, as a receiver's decoder wants it.
+    public var codecString: String? {
+        guard let s = sps, s.count >= 4 else { return nil }
+        return String(format: "avc1.%02X%02X%02X", s[1], s[2], s[3])
+    }
+}
+
+public struct EncoderInfo {
+    public let id: String
+    public let name: String
+    public let codec: String
+    public let hardware: Bool
 }
 
 /// VideoToolbox H.264 in the low-latency session: real time, no frame reordering, a CBR-like
@@ -20,6 +35,7 @@ public final class H264Encoder: @unchecked Sendable {
     public var onFrame: ((EncodedFrame) -> Void)?
     public private(set) var propertyStatus: [String: OSStatus] = [:]
     public private(set) var hardware = "unknown"
+    public private(set) var encoderID = "unknown"
     private var session: VTCompressionSession?
     private let lock = NSLock()
     private var submitted: [Int64: UInt64] = [:]
@@ -27,9 +43,10 @@ public final class H264Encoder: @unchecked Sendable {
     private let maxInflight = 6
     private let fps: Int
 
-    public init(width: Int, height: Int, bitrate: Int, fps: Int = 60) throws {
+    public init(width: Int, height: Int, bitrate: Int, fps: Int = 60, encoderID wanted: String? = nil) throws {
         self.fps = fps
-        let spec: [CFString: Any] = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true]
+        var spec: [CFString: Any] = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true]
+        if let id = wanted { spec[kVTVideoEncoderSpecification_EncoderID] = id }
         var s: VTCompressionSession?
         let st = VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),
                                             codecType: kCMVideoCodecType_H264, encoderSpecification: spec as CFDictionary,
@@ -54,6 +71,36 @@ public final class H264Encoder: @unchecked Sendable {
             VTSessionCopyProperty(sess, key: kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder, allocator: nil, valueOut: $0)
         }
         hardware = qst == noErr ? "\((hw as? NSNumber)?.boolValue ?? false)" : "unknown (status \(qst))"
+        var eid: CFTypeRef?
+        let est = withUnsafeMutablePointer(to: &eid) {
+            VTSessionCopyProperty(sess, key: kVTCompressionPropertyKey_EncoderID, allocator: nil, valueOut: $0)
+        }
+        encoderID = est == noErr ? ((eid as? String) ?? "unknown") : "unknown (status \(est))"
+    }
+
+    /// Changes the average bitrate (and the matching data-rate limit) of the running session.
+    @discardableResult
+    public func setBitrate(kbps: Int) -> OSStatus {
+        guard let s = session else { return -1 }
+        let bps = kbps * 1000
+        let a = VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: bps))
+        _ = VTSessionSetProperty(s, key: kVTCompressionPropertyKey_DataRateLimits, value: [NSNumber(value: bps / 8), NSNumber(value: 1)] as CFArray)
+        return a
+    }
+
+    /// The H.264 encoders VideoToolbox lists on this machine.
+    public static func list() -> [EncoderInfo] {
+        var cf: CFArray?
+        guard VTCopyVideoEncoderList(nil, &cf) == noErr, let arr = cf as? [[String: Any]] else { return [] }
+        var out: [EncoderInfo] = []
+        for d in arr {
+            let ct = (d["CodecType"] as? NSNumber)?.uint32Value ?? 0
+            let bytes = [UInt8(ct >> 24), UInt8((ct >> 16) & 0xff), UInt8((ct >> 8) & 0xff), UInt8(ct & 0xff)]
+            let fourcc = String(bytes: bytes, encoding: .ascii) ?? "?"
+            out.append(EncoderInfo(id: (d["EncoderID"] as? String) ?? "", name: (d["DisplayName"] as? String) ?? (d["EncoderName"] as? String) ?? "",
+                                   codec: fourcc, hardware: (d["IsHardwareAccelerated"] as? NSNumber)?.boolValue ?? false))
+        }
+        return out
     }
 
     /// Submits one picture. False when the encoder is already holding too many frames.
@@ -105,7 +152,7 @@ public final class H264Encoder: @unchecked Sendable {
         if let p = spsPtr { sps = Array(UnsafeBufferPointer(start: p, count: spsSize)) }
         if let p = ppsPtr { pps = Array(UnsafeBufferPointer(start: p, count: ppsSize)) }
         let bytes = AnnexB.frame(nals: nals, keyframe: key, sps: sps, pps: pps)
-        onFrame?(EncodedFrame(bytes: bytes, keyframe: key, index: index, submittedNs: sub, doneNs: done))
+        onFrame?(EncodedFrame(bytes: bytes, keyframe: key, index: index, submittedNs: sub, doneNs: done, sps: key ? sps : nil))
     }
 
     public func finish() {

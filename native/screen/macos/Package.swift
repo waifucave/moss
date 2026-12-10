@@ -9,10 +9,12 @@ let package = Package(
     products: [
         .library(name: "ScreenCore", targets: ["ScreenCore"]),
         .executable(name: "screen-harness", targets: ["ScreenHarness"]),
+        .executable(name: "moss-screen", targets: ["MossScreen"]),
     ],
     targets: [
         .target(name: "ScreenCore"),
         .executableTarget(name: "ScreenHarness", dependencies: ["ScreenCore"]),
+        .executableTarget(name: "MossScreen", dependencies: ["ScreenCore"]),
         .testTarget(name: "ScreenCoreTests", dependencies: ["ScreenCore"]),
     ],
     swiftLanguageVersions: [.v5]

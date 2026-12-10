@@ -12,6 +12,7 @@ final class CardView: NSView {
     var flag = false
     var clicks = 0
     var keys = 0
+    var wheels = 0
     var lastMouseDownNs: UInt64 = 0
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -26,6 +27,7 @@ final class CardView: NSView {
         lastMouseDownNs = t
     }
     override func keyDown(with event: NSEvent) { keys += 1 }
+    override func scrollWheel(with event: NSEvent) { wheels += 1 }
 }
 
 /// The window that shows the card, redrawn 60 times a second. All of it runs on the main thread.
@@ -36,6 +38,9 @@ final class Card {
     private var drawn = [UInt64](repeating: 0, count: 2_000_000)
     private var counter: UInt32 = 0
     private var timer: DispatchSourceTimer?
+    /// Main thread only: fresh noise in the card, and whether it is redrawn at all.
+    var heavy = false
+    var running = true
 
     init() {
         let screen = NSScreen.main ?? NSScreen.screens[0]
@@ -74,12 +79,13 @@ final class Card {
     }
 
     private func tick() {
+        if !running { return }
         let c = counter
         guard let ctx = CGContext(data: nil, width: TestCard.width, height: TestCard.height, bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue),
               let data = ctx.data else { return }
-        TestCard.render(counter: c, flag: view.flag, into: data, stride: ctx.bytesPerRow)
+        TestCard.render(counter: c, flag: view.flag, heavy: heavy, into: data, stride: ctx.bytesPerRow)
         guard let img = ctx.makeImage() else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)

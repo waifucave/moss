@@ -1,0 +1,167 @@
+import Foundation
+import AppKit
+import CoreGraphics
+
+/// Turns the engine's `input` messages into CGEvents. Coordinates are global display points, top-left origin.
+///   {"kind":"move","x":,"y":}                       {"kind":"down"|"up","button":"left"|"right"|"middle","x":,"y":,"clicks":1}
+///   {"kind":"wheel","dx":,"dy":}   (pixels)         {"kind":"keyDown"|"keyUp","code":,"flags":["shift","control","option","command"]}
+///   {"kind":"text","text":"…"}     (Unicode typing)
+public final class InputInjector {
+    private let source = CGEventSource(stateID: .hidSystemState)
+    private let lock = NSLock()
+    private var heldButtons = Set<String>()
+    private var lastPoint = CGPoint.zero
+
+    public init() {}
+
+    /// Nil when it worked, otherwise the reason it did not.
+    public func handle(_ m: [String: Any]) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        guard let kind = m["kind"] as? String else { return "input needs a kind" }
+        func num(_ k: String) -> Double? { JSONWire.number(m[k]) }
+        switch kind {
+        case "move":
+            guard let x = num("x"), let y = num("y") else { return "move needs x and y" }
+            let p = CGPoint(x: x, y: y)
+            lastPoint = p
+            let (type, button): (CGEventType, CGMouseButton) =
+                heldButtons.contains("left") ? (.leftMouseDragged, .left)
+                : heldButtons.contains("right") ? (.rightMouseDragged, .right)
+                : heldButtons.contains("middle") ? (.otherMouseDragged, .center) : (.mouseMoved, .left)
+            return post(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: button))
+        case "down", "up":
+            let name = (m["button"] as? String) ?? "left"
+            let p = CGPoint(x: num("x") ?? lastPoint.x, y: num("y") ?? lastPoint.y)
+            lastPoint = p
+            let down = kind == "down"
+            let type: CGEventType, button: CGMouseButton
+            switch name {
+            case "right": type = down ? .rightMouseDown : .rightMouseUp; button = .right
+            case "middle": type = down ? .otherMouseDown : .otherMouseUp; button = .center
+            case "left": type = down ? .leftMouseDown : .leftMouseUp; button = .left
+            default: return "unknown button \(name)"
+            }
+            if down { heldButtons.insert(name) } else { heldButtons.remove(name) }
+            let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: button)
+            e?.setIntegerValueField(.mouseEventClickState, value: Int64(num("clicks") ?? 1))
+            return post(e)
+        case "wheel":
+            let dx = Int32(num("dx") ?? 0), dy = Int32(num("dy") ?? 0)
+            return post(CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0))
+        case "keyDown", "keyUp":
+            guard let code = num("code") else { return "key needs a code" }
+            let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code), keyDown: kind == "keyDown")
+            e?.flags = flags(m["flags"])
+            return post(e)
+        case "text":
+            guard let text = m["text"] as? String else { return "text needs text" }
+            let units = Array(text.utf16)
+            var i = 0
+            while i < units.count {
+                var chunk = Array(units[i..<min(i + 16, units.count)])
+                i += 16
+                for down in [true, false] {
+                    guard let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down) else { return "could not make a key event" }
+                    e.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+                    e.post(tap: .cghidEventTap)
+                }
+            }
+            return nil
+        default:
+            return "unknown input kind \(kind)"
+        }
+    }
+
+    private func post(_ e: CGEvent?) -> String? {
+        guard let e = e else { return "could not make the event" }
+        e.post(tap: .cghidEventTap)
+        return nil
+    }
+
+    private func flags(_ v: Any?) -> CGEventFlags {
+        var f: CGEventFlags = []
+        for name in (v as? [String]) ?? [] {
+            switch name {
+            case "shift": f.insert(.maskShift)
+            case "control": f.insert(.maskControl)
+            case "option": f.insert(.maskAlternate)
+            case "command": f.insert(.maskCommand)
+            default: break
+            }
+        }
+        return f
+    }
+}
+
+public struct DisplayInfo {
+    public let id: UInt32
+    public let x: Double
+    public let y: Double
+    public let width: Double
+    public let height: Double
+    public let pixelWidth: Int
+    public let pixelHeight: Int
+    public let scale: Double
+    public let main: Bool
+
+    public var json: [String: Any] {
+        ["id": id, "x": x, "y": y, "width": width, "height": height, "pixelWidth": pixelWidth,
+         "pixelHeight": pixelHeight, "scale": scale, "main": main]
+    }
+
+    public static func list() -> [DisplayInfo] {
+        var n: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &n)
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(n))
+        CGGetActiveDisplayList(n, &ids, &n)
+        return ids.prefix(Int(n)).map { id in
+            let b = CGDisplayBounds(id)
+            let pw = CGDisplayPixelsWide(id), ph = CGDisplayPixelsHigh(id)
+            return DisplayInfo(id: id, x: Double(b.minX), y: Double(b.minY), width: Double(b.width), height: Double(b.height),
+                               pixelWidth: pw, pixelHeight: ph, scale: b.width > 0 ? Double(pw) / Double(b.width) : 1,
+                               main: id == CGMainDisplayID())
+        }
+    }
+}
+
+/// Reports the cursor's position when it moves and its shape once, as it is first seen.
+public final class CursorTracker {
+    public struct Shape {
+        public let id: String
+        public let png: [UInt8]
+        public let hotspotX: Double
+        public let hotspotY: Double
+    }
+    private var lastX = Double.nan
+    private var lastY = Double.nan
+    private var lastShape = ""
+    private var seen = Set<String>()
+
+    public init() {}
+
+    /// Call on the main thread. The move is nil when nothing changed; the shape is non-nil the first time it is seen.
+    public func poll() -> (move: (x: Double, y: Double, shapeId: String)?, newShape: Shape?) {
+        let loc = CGEvent(source: nil)?.location ?? .zero
+        var id = "unknown"
+        var shape: Shape? = nil
+        if let c = NSCursor.currentSystem {
+            let known: [(String, NSCursor)] = [("arrow", .arrow), ("iBeam", .iBeam), ("pointingHand", .pointingHand),
+                                               ("crosshair", .crosshair), ("openHand", .openHand), ("closedHand", .closedHand),
+                                               ("resizeLeftRight", .resizeLeftRight), ("resizeUpDown", .resizeUpDown)]
+            id = known.first(where: { $0.1 == c })?.0
+                ?? "c\(Int(c.image.size.width))x\(Int(c.image.size.height))h\(Int(c.hotSpot.x)),\(Int(c.hotSpot.y))"
+            if !seen.contains(id) {
+                seen.insert(id)
+                var png: [UInt8] = []
+                if let tiff = c.image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                   let d = rep.representation(using: .png, properties: [:]) { png = [UInt8](d) }
+                shape = Shape(id: id, png: png, hotspotX: Double(c.hotSpot.x), hotspotY: Double(c.hotSpot.y))
+            }
+        }
+        let x = Double(loc.x), y = Double(loc.y)
+        var move: (x: Double, y: Double, shapeId: String)? = nil
+        if x != lastX || y != lastY || id != lastShape { move = (x, y, id) }
+        lastX = x; lastY = y; lastShape = id
+        return (move, shape)
+    }
+}

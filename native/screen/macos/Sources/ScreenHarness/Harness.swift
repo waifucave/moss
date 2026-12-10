@@ -35,7 +35,7 @@ enum Harness {
 
     static func onMain<T>(_ f: () -> T) -> T { DispatchQueue.main.sync(execute: f) }
 
-    static func run() {
+    static func run(mode: String) {
         let card: Card = onMain {
             let c = Card()
             c.startTimer()
@@ -45,10 +45,13 @@ enum Harness {
         let cur = onMain { CursorProbe.current() }
         row("cursor", "\(Int(cur.x)),\(Int(cur.y)) shape=\(cur.shape)")
         row("card_origin", onMain { "\(Int(card.origin.x)),\(Int(card.origin.y)) scale=\(card.scale)" })
-        for kbps in [2000, 6000, 12000] {
-            do { try session(kbps: kbps, frames: 630, clicks: kbps == 6000 ? 50 : 0, card: card) }
-            catch { row("session_\(kbps)kbps", "can't run: \(error)") }
+        if mode == "all" || mode == "inproc" {
+            for kbps in [2000, 6000, 12000] {
+                do { try session(kbps: kbps, frames: 630, clicks: kbps == 6000 ? 50 : 0, card: card) }
+                catch { row("session_\(kbps)kbps", "can't run: \(error)") }
+            }
         }
+        if mode == "all" || mode == "child" { ChildHarness.run(card: card) }
         row("done", "true")
     }
 

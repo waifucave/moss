@@ -44,9 +44,9 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     public override init() { super.init() }
 
     /// Starts the stream; returns the picture size in pixels.
-    public func start(fps: Int = 60, queueDepth: Int = 4, handler: @escaping Handler) async throws -> (width: Int, height: Int) {
+    public func start(displayID: CGDirectDisplayID? = nil, fps: Int = 60, queueDepth: Int = 4, handler: @escaping Handler) async throws -> (width: Int, height: Int) {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        guard let d = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
+        guard let d = content.displays.first(where: { $0.displayID == (displayID ?? CGMainDisplayID()) }) ?? (displayID == nil ? content.displays.first : nil) else {
             throw CaptureError.noDisplay
         }
         let w = CGDisplayPixelsWide(d.displayID) & ~1

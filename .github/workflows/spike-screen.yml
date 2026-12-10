@@ -52,7 +52,7 @@ jobs:
   host:
     name: host core · ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -67,9 +67,9 @@ jobs:
       - name: unit tests
         timeout-minutes: 8
         run: swift test --package-path native/screen/macos
-      - name: glass-to-glass harness
-        timeout-minutes: 8
-        run: native/screen/macos/.build/release/screen-harness
+      - name: glass-to-glass harness, in process and through the helper
+        timeout-minutes: 14
+        run: native/screen/macos/.build/release/screen-harness all
 
   windows:
     name: screen probe · windows-2025

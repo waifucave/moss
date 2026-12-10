@@ -45,7 +45,7 @@ public enum TestCard {
     public static let blockH = 120
     public static var blockCenter: (x: Int, y: Int) { (blockX + blockW / 2, blockY + blockH / 2) }
 
-    public static func render(counter: UInt32, flag: Bool, into base: UnsafeMutableRawPointer, stride: Int) {
+    public static func render(counter: UInt32, flag: Bool, heavy: Bool = false, into base: UnsafeMutableRawPointer, stride: Int) {
         let p = base.assumingMemoryBound(to: UInt8.self)
         func fill(_ x0: Int, _ y0: Int, _ w: Int, _ h: Int, _ b: UInt8, _ g: UInt8, _ r: UInt8) {
             for y in y0..<(y0 + h) {
@@ -59,6 +59,20 @@ public enum TestCard {
             fill(i * cell, 0, cell, codeHeight, v, v, v)
         }
         if flag { fill(blockX, blockY, blockW, blockH, 0, 200, 0) } else { fill(blockX, blockY, blockW, blockH, 0, 0, 255) }
+        if heavy {
+            // Fresh coloured noise every frame in the rest of the card: nothing for the encoder to reuse.
+            var s: UInt32 = counter &* 2_654_435_761 &+ 12_345
+            var y = codeHeight
+            while y < height {
+                var x = blockX + blockW
+                while x < width {
+                    s ^= s << 13; s ^= s >> 17; s ^= s << 5
+                    fill(x, y, 4, 4, UInt8(s & 255), UInt8((s >> 8) & 255), UInt8((s >> 16) & 255))
+                    x += 4
+                }
+                y += 4
+            }
+        }
     }
 
     /// Reads the card from a BGRA picture. `scale` is pixels per point; `originX/Y` is where the
