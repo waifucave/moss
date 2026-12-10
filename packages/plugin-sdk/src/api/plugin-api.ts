@@ -973,7 +973,7 @@ export type StreamsAcceptHandle = Unsubscribe & { readonly opened: Promise<void>
  *
  *  A half `accept`s a name; the other half `open`s it (a component to its host half, a host half to one of its
  *  components: the newest acceptor of the name there is picked, and none is a refusal naming why). The opener writes, the
- *  acceptor reads. At most 8 streams open at once per plugin; a write waits while the reader hasn't consumed what it was
+ *  acceptor reads. At most 24 streams open at once per plugin, and its halves accept at most 48 names; a write waits while the reader hasn't consumed what it was
  *  sent (the daemon buffers 256 KiB and has 192 KiB unacknowledged at most, in pieces of at most 32 KiB). */
 export interface StreamsApi {
   /** Opens `name` to the other half. Resolves once an acceptor took it, with the writable end: `write` any number of
