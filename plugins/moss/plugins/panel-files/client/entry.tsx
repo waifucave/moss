@@ -93,7 +93,7 @@ export function FilesEntry({ props }: { props: FilesEntryProps }) {
         onList={list}
         onOpen={(path) => {
           if (!files || !inside(where.root, path)) return;
-          // A picture goes to the `file.preview` spot (no text read); any other file is read as text.
+          // A file with a known media type goes to the `file.preview` spot (no text read); any other file is read as text.
           const mediaType = previewTypeOf(path);
           if (mediaType !== undefined) setOpen({ path, text: "", mediaType });
           else files.readText(path).then((text) => setOpen({ path, text }), () => undefined);

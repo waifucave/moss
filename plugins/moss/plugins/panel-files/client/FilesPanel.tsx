@@ -53,7 +53,7 @@ interface Shown {
   listing?: true;
 }
 
-/** A picture's preview: the part that fills `file.preview` for its media type draws it; with none, a note says so. */
+/** A file's preview: the part that fills `file.preview` for its media type draws it; with none, a note says so. */
 function Preview({ path, mediaType }: { path: string; mediaType: string }): ReactElement {
   const { entries } = useSpotEntries("file.preview", mediaType);
   return (
