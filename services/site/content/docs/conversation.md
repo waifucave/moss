@@ -11,7 +11,7 @@ Each bot has one conversation, like texting a person. You never start a new chat
 
 When the conversation grows long, the bot sums up what came before and carries on from the summary. It does this when its context is nearly full, and also, on a long conversation, just before the model's cached copy of it would expire, which is when summing up costs least.
 
-You can change a bot's model in its settings at any time; the next turn uses it.
+You can change a bot's model, and its effort where the model offers levels, in its settings at any time; the next turn uses them.
 
 ## Sending
 
