@@ -3,21 +3,18 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
-import { ChannelTooLarge } from "../client/channel";
 import { MossDesktop, READ_PART, WHOLE_READ, WRITE_ONE } from "../client/editor-files";
 import { assetName, bytes, channelFor, fakeFiles, startHost, text, type FakeFiles, type Hub } from "./fakes";
 
 let files: FakeFiles;
 let hub: Hub;
 let desktop: MossDesktop;
-let notices: string[];
 let requests: { method: string; size: number }[];
 
 function make(limit = Infinity): void {
   const link = channelFor(hub, limit);
   requests = link.requests;
-  notices = [];
-  desktop = new MossDesktop({ files, channel: link.channel, notice: (t) => notices.push(t) });
+  desktop = new MossDesktop({ files, channel: link.channel });
 }
 
 beforeEach(() => {
@@ -103,19 +100,21 @@ describe("saving a project", () => {
     expect(files.writes).toEqual(["grant:g9/mochi-project.json"]);
   });
 
-  test("a file over one call's size is written through the channel, by the host half, inside the grant", async () => {
-    const big = new Uint8Array(WRITE_ONE + 1);
+  test("a 5 MB project file is saved through the channel, whole, by the host half, inside the grant", async () => {
+    const big = new Uint8Array(5 * 1024 * 1024).map((_, i) => i % 253);
     await desktop.openProject();
     const name = `assets/sha256-${"c".repeat(64)}.png`;
     await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], [name, big]], "k");
-    expect(requests.some((r) => r.method === "writeFile")).toBe(true);
-    expect(files.tree.get(`grant:g1/${name}`)?.length).toBe(big.length);
+    const sent = requests.find((r) => r.method === "writeFile")!;
+    expect(sent.size).toBeGreaterThanOrEqual(big.length);
+    const written = files.tree.get(`grant:g1/${name}`)!;
+    expect(written.length).toBe(big.length);
+    expect(written.every((v, i) => v === big[i])).toBe(true);
   });
 
-  test("the link that carries little refuses a large file with its size and limit", async () => {
-    make(60 * 1024);
-    await desktop.openProject();
-    await expect(desktop.saveProject("Hana", "Hana", [[`assets/sha256-${"d".repeat(64)}.png`, new Uint8Array(WRITE_ONE + 1)]], "k")).rejects.toBeInstanceOf(ChannelTooLarge);
+  test("a file the host half is asked to write must be inside a folder the person picked", async () => {
+    await expect(desktop["o"].channel.request("writeFile", { path: "/etc/x" }, { bytes: bytes("x") })).rejects.toThrow(/inside a folder the person picked/);
+    await expect(desktop["o"].channel.request("writeFile", { path: "grant:g1/../x" }, { bytes: bytes("x") })).rejects.toThrow(/inside a folder the person picked/);
   });
 });
 
@@ -128,6 +127,13 @@ describe("exports", () => {
     expect(files.writes).toEqual(["grant:g1/export/Hana.moc3", "grant:g1/export/motions/idle.motion3.json"]);
     expect(desktop.lastExport).toEqual({ dir: "Hana/export", files: 2 });
     await expect(desktop.exportToFolder([["../out.moc3", bytes("x")]])).rejects.toThrow(/not a relative path/);
+    // An export of several MB: a large file goes to the host half through the channel, the small ones directly.
+    const moc = new Uint8Array(3 * 1024 * 1024).map((_, i) => i % 241);
+    const out = await desktop.exportToFolder([["Hana.moc3", moc], ["Hana.model3.json", bytes("{}")], ["Hana.4096/texture_00.png", new Uint8Array(1_200_000)]]);
+    expect(out).toEqual({ dir: "Hana/export" });
+    expect(requests.filter((r) => r.method === "writeFile").length).toBe(2);
+    expect(files.tree.get("grant:g1/export/Hana.moc3")?.length).toBe(moc.length);
+    expect(text(files.tree.get("grant:g1/export/Hana.model3.json"))).toBe("{}");
     desktop.exportInto = "../elsewhere";
     await expect(desktop.exportToFolder([["a.moc3", bytes("x")]])).rejects.toThrow(/not a relative folder/);
   });
@@ -177,12 +183,12 @@ describe("recent projects, autosave and recovery", () => {
     await expect(desktop.autosave("../escape", "x", null, [["mochi-project.json", bytes("{}")]])).rejects.toThrow(/auto-save key/);
   });
 
-  test("a project too large for the link is skipped with one notice, and the editor goes on", async () => {
-    make(1024);
-    const big: [string, Uint8Array][] = [["mochi-project.json", new Uint8Array(4000)]];
-    expect(await desktop.autosave("p3", "Big", null, big)).toEqual({ skipped: true });
-    await desktop.autosave("p3", "Big", null, big);
-    expect(notices.length).toBe(1);
+  test("an autosave of several MB goes through the channel and comes back whole", async () => {
+    const big = new Uint8Array(3 * 1024 * 1024).map((_, i) => i % 249);
+    await desktop.autosave("p3", "Big", null, [["mochi-project.json", bytes("{}")], [assetName("e"), big]]);
+    const [m] = await desktop.recovery();
+    const back = await desktop.readAutosave("p3", m!.time);
+    expect(back.find(([p]) => p === assetName("e"))?.[1].every((v, i) => v === big[i])).toBe(true);
   });
 });
 

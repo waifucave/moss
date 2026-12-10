@@ -5,7 +5,7 @@
 //
 // A "dir" the editor holds is a label (the folder's name); this keeps the grant token behind it.
 import type { FileStat, FilesApi, FilePickResult } from "@waifucave/moss-plugin-sdk";
-import { ChannelTooLarge, type PanelChannel } from "./channel";
+import type { PanelChannel } from "./channel";
 import { filesFromWire, filesToWire, type Files, type WireFiles } from "../shared/blobs";
 import { CAPS, isProjectFile, isRelativeInside, KEEP, PROJECT_FILE, type FolderCaps } from "../shared/project-files";
 
@@ -61,8 +61,6 @@ export interface MossDesktopOptions {
   channel: PanelChannel;
   /** Hears the editor's unsaved-work flag (the panel may show it). */
   onDirty?(state: { dirty: boolean; name: string; key: string }): void;
-  /** Says something to the person (one line). */
-  notice?(text: string): void;
 }
 
 export class MossDesktop implements DesktopApi {
@@ -71,7 +69,6 @@ export class MossDesktop implements DesktopApi {
   private artListener: ((path: string) => void) | undefined;
   private stopWatch: (() => void) | undefined;
   private saveAndClose: (() => void) | undefined;
-  private noticed = false;
   /** The folder of the project the editor has open (its label), when it has one: where an agent's exports go. */
   project: string | undefined;
 
@@ -176,7 +173,7 @@ export class MossDesktop implements DesktopApi {
   /** Writes one file inside a grant; a large one goes to the host half through the channel. */
   private async writeFile(path: string, bytes: Uint8Array): Promise<void> {
     if (bytes.length <= WRITE_ONE) return this.o.files.write(path, bytes, { createDirs: true });
-    await this.o.channel.request("writeFile", { path, data: filesToWire([["f", bytes]])[0]![1] });
+    await this.o.channel.request("writeFile", { path }, { bytes });
   }
 
   /** The project files a folder already holds, by path, with their sizes. */
@@ -320,15 +317,7 @@ export class MossDesktop implements DesktopApi {
   }
 
   async autosave(key: string, name: string, dir: string | null, files: Files): Promise<unknown> {
-    try {
-      return await this.o.channel.request("autosavePut", { key, name, dir, files: filesToWire(files) satisfies WireFiles });
-    } catch (err) {
-      // An auto-save that doesn't fit the link is skipped, said once; the editor goes on.
-      if (!(err instanceof ChannelTooLarge)) throw err;
-      if (!this.noticed) this.o.notice?.("This project is too large to auto-save until MOSS's plugin channel is in use; save it with File › Save.");
-      this.noticed = true;
-      return { skipped: true };
-    }
+    return this.o.channel.request("autosavePut", { key, name, dir, files: filesToWire(files) satisfies WireFiles });
   }
 
   async recovery(): Promise<{ key: string; name: string; dir: string | null; time: number }[]> {

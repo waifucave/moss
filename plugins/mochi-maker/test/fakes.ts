@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FileStat } from "@waifucave/moss-plugin-sdk";
 import { answerRequests } from "../client/answer";
-import { hostCallChannel, type CallOf, type HostCalls, type PanelChannel } from "../client/channel";
+import { channelAdapter, type CallOf, type ChannelLike, type PanelChannel } from "../client/channel";
+import { serveChannel } from "../host/channel";
 import type { FilesLike } from "../client/editor-files";
 import type { Scaler } from "../client/images";
 import { runPanelTool, type MochiLike, type RunDeps } from "../client/run-tool";
@@ -191,20 +192,22 @@ export function startHost(files?: FakeFiles): Hub {
   return hub;
 }
 
-/** The panel's channel to the real host half's `ui` table, as `host.call` would reach it. `limit` is the message size it carries. */
+/** The panel's channel to the real host half's `ui` table, over the plugin channel's shape (`serveChannel` answers each request
+ *  by name, with the bytes beside it). `limit` is the message size the panel's end allows (a test of the picture fallback). */
 export function channelFor(hub: Hub, limit = Infinity): { channel: PanelChannel; requests: { method: string; size: number }[] } {
   const listeners = (hub as Hub & { listeners: Set<(data: unknown, call?: CallOf) => void> }).listeners;
   const requests: { method: string; size: number }[] = [];
-  const calls: HostCalls = {
-    async call(name, args) {
-      requests.push({ method: name, size: JSON.stringify(args ?? null).length });
-      const handler = (host.ui as Record<string, (a: unknown) => unknown>)[name];
-      if (handler === undefined) throw new Error(`no handler ${name}`);
-      return (await handler(args)) as never;
-    },
-    on(_event, listener) { listeners.add(listener); return () => listeners.delete(listener); },
+  let handler: ((msg: unknown, bytes: Uint8Array | undefined, reply: never) => void | Promise<void>) | undefined;
+  serveChannel(host.ui as Record<string, (a: unknown, bytes?: Uint8Array) => unknown>)({ on: (h) => { handler = h as typeof handler; return () => {}; } });
+  const like: ChannelLike = {
+    request: (msg, bytes) => new Promise((resolve, reject) => {
+      const m = msg as { method: string; args?: unknown };
+      requests.push({ method: m.method, size: JSON.stringify(m.args ?? null).length + (bytes?.length ?? 0) });
+      const reply = Object.assign(async (r: unknown) => resolve({ msg: r }), { fail: async (t: string) => reject(new Error(t)) });
+      void handler?.(msg, bytes, reply as never);
+    }),
   };
-  return { channel: hostCallChannel(calls, limit), requests };
+  return { channel: channelAdapter(like, { on: (_e, listener) => { listeners.add(listener); return () => listeners.delete(listener); } }, limit), requests };
 }
 
 /** Opens a panel for `session` on the hub: registered with the host half, answering with the given `window.mochi`. */

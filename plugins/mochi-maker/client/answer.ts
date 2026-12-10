@@ -9,6 +9,8 @@ export function answerRequests(o: {
   session: string | undefined;
   peer: string;
   run(req: PanelRequest): Promise<PanelReply>;
+  /** Told when a request starts and ends, so the panel can be kept awake while a long one runs. */
+  busy?(working: boolean): void;
 }): () => void {
   return o.channel.onRequest((req, call) => {
     void (async () => {
@@ -17,7 +19,8 @@ export function answerRequests(o: {
         return;
       }
       await o.channel.request("ack", { id: req.id }).catch(() => {});
-      const reply = await o.run(req);
+      o.busy?.(true);
+      const reply = await o.run(req).finally(() => o.busy?.(false));
       try {
         await o.channel.request("reply", { id: req.id, reply });
       } catch (err) {

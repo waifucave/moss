@@ -1,47 +1,51 @@
-// The panel's link to its host half, behind one small interface (`PanelChannel`), so that the transport can change without
-// the code that uses it. Today it is `host.call` and `host.on`: a message carries 64 KiB at most. The plugin channel
-// (lane L5: messages of any size, ordered, request and reply over core streams) replaces `hostCallChannel` with a
-// channel of the same interface and the same `limit` read from it; nothing else here changes.
+// The panel's link to its host half, behind one small interface (`PanelChannel`). Requests go over the plugin channel
+// (`openChannel`: ordered, lossless messages of any size with request and reply); the host half's requests for a tool call's
+// session come by `host.on`, because a message sent inside a call carries the call's session and a channel message does not.
 import type { PanelRequest } from "../shared/protocol";
-import { REQUEST_EVENT } from "../shared/protocol";
+import { CHANNEL_NAME, REQUEST_EVENT } from "../shared/protocol";
+
+export { CHANNEL_NAME };
 
 /** Whose call a host half's message was sent inside: the session, as the core recorded it. */
 export interface CallOf { session: string }
 
 export interface PanelChannel {
-  /** The most bytes one message carries (its JSON, serialized). A channel of any size says `Infinity`. */
+  /** The most bytes one message carries (its JSON, serialized): `Infinity` on the plugin channel, which takes 128 MiB. */
   readonly limit: number;
-  /** A request to the host half: its handler's answer. */
-  request<R = unknown>(method: string, args?: unknown, opts?: { timeoutMs?: number }): Promise<R>;
+  /** A request to the host half: its handler's answer. `bytes` travel beside the JSON, whole. */
+  request<R = unknown>(method: string, args?: unknown, opts?: { timeoutMs?: number; bytes?: Uint8Array }): Promise<R>;
   /** The host half's requests, each with the session of the tool call it was sent inside (if it was sent inside one). */
   onRequest(listener: (request: PanelRequest, call?: CallOf) => void): () => void;
 }
 
 export class ChannelTooLarge extends Error {
   constructor(method: string, readonly size: number, readonly limit: number) {
-    super(`${method} is ${size} bytes; the link to the host half carries ${limit} bytes in a message until the plugin channel is in use.`);
+    super(`${method} is ${size} bytes; the link to the host half carries ${limit} bytes in a message.`);
     this.name = "ChannelTooLarge";
   }
 }
 
-/** The slice of the plugin API's `host` this adapter uses. */
-export interface HostCalls {
-  call<R = unknown>(name: string, args?: unknown, opts?: { timeoutMs?: number }): Promise<R>;
+/** The slice of the plugin API's `host` this uses: the messages a host half sends inside a call. */
+export interface HostEvents {
   on(event: string, listener: (data: unknown, call?: CallOf) => void): () => void;
 }
 
-/** Leaves room under the core's 64 KiB for the call's own envelope. */
-export const HOST_CALL_LIMIT = 60 * 1024;
+/** The part of the plugin SDK's `Channel` this uses: a request with a JSON message and bytes. */
+export interface ChannelLike {
+  request(msg: unknown, bytes?: Uint8Array, options?: { timeoutMs?: number }): Promise<{ msg: unknown; bytes?: Uint8Array }>;
+}
 
 const bytesOf = (v: unknown): number => new TextEncoder().encode(JSON.stringify(v ?? null)).length;
 
-export function hostCallChannel(host: HostCalls, limit: number = HOST_CALL_LIMIT): PanelChannel {
+/** The panel's link on an open channel. `limit` is `Infinity` unless a smaller one is asked for (a test of the picture fallback). */
+export function channelAdapter(channel: ChannelLike, host: HostEvents, limit: number = Infinity): PanelChannel {
   return {
     limit,
-    request<R = unknown>(method: string, args?: unknown, opts?: { timeoutMs?: number }): Promise<R> {
+    async request<R = unknown>(method: string, args?: unknown, opts?: { timeoutMs?: number; bytes?: Uint8Array }): Promise<R> {
       const size = bytesOf(args);
-      if (size > limit) return Promise.reject(new ChannelTooLarge(method, size, limit));
-      return host.call<R>(method, args, opts);
+      if (size > limit) throw new ChannelTooLarge(method, size, limit);
+      const { msg } = await channel.request({ method, args: args ?? null }, opts?.bytes, opts?.timeoutMs === undefined ? undefined : { timeoutMs: opts.timeoutMs });
+      return msg as R;
     },
     onRequest(listener) {
       return host.on(REQUEST_EVENT, (data, call) => {
@@ -52,27 +56,3 @@ export function hostCallChannel(host: HostCalls, limit: number = HOST_CALL_LIMIT
     },
   };
 }
-
-/** The part of the plugin SDK's `Channel` (lane L5's `openChannel`) this adapter uses: requests with a JSON message. */
-export interface ChannelLike {
-  request(msg: unknown, bytes?: Uint8Array, options?: { timeoutMs?: number }): Promise<{ msg: unknown; bytes?: Uint8Array }>;
-}
-
-/** The panel's link once the plugin channel is in use: requests go over `channel` (any size up to its own cap); the host
- *  half's requests for a call's session still come by `host.on` (a message sent inside the call carries its session).
- *  Wiring it is: `openChannel(api, CHANNEL_NAME)` in the panel, `serveChannel` in the host half, and this in place of
- *  `hostCallChannel`. */
-export function channelAdapter(channel: ChannelLike, host: Pick<HostCalls, "on">, limit: number = Infinity): PanelChannel {
-  return {
-    limit,
-    async request<R = unknown>(method: string, args?: unknown, opts?: { timeoutMs?: number }): Promise<R> {
-      const size = bytesOf(args);
-      if (size > limit) throw new ChannelTooLarge(method, size, limit);
-      return (await channel.request({ method, args: args ?? null }, undefined, opts)).msg as R;
-    },
-    onRequest: (listener) => hostCallChannel({ call: () => Promise.reject(new Error("unused")), on: host.on }).onRequest(listener),
-  };
-}
-
-/** The name the panel opens its channel by. */
-export const CHANNEL_NAME = "mochi";

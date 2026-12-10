@@ -5,17 +5,21 @@
 //   start(api) / stop()    the data folder and the relay to the panels
 //   mcp.editor             the `mochi_*` tools (tools.ts)
 //   ui                     what the panel calls: register, unregister, ack, decline, reply, editorEntry, recent*, autosave*
+import { acceptChannels } from "@waifucave/moss-plugin-sdk";
+import { serveChannel } from "./channel";
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { PanelRelay } from "./relay";
 import { PluginData } from "./store";
 import { runTool, TOOLS } from "./tools";
 import { filesFromWire, filesToWire, fromBase64, type WireFiles } from "../shared/blobs";
-import type { PanelReply } from "../shared/protocol";
+import { CHANNEL_NAME, type PanelReply } from "../shared/protocol";
 
 /** The parts of the plugin API this half uses. */
 export interface MochiHostApi {
   readonly ui: { send(event: string, data?: unknown): void };
   readonly storage: { readonly dataFolder?: string };
+  /** The streams the plugin channel stands on; absent in a test that has no channel. */
+  readonly streams?: Parameters<typeof acceptChannels>[0]["streams"];
   /** The `files` capability: a file in a folder the person picked (a grant), which a page can't write whole past 1 MB. */
   readonly files?: { write(path: string, data: Uint8Array, opts?: { createDirs?: boolean }): Promise<void> };
 }
@@ -30,6 +34,7 @@ let api: MochiHostApi | undefined;
 let data: PluginData | undefined;
 let relay: PanelRelay | undefined;
 /** The API the MCP server was given: the host runs each tool call inside its call, so `ui.send` through it carries the call's session. */
+let stopChannels: (() => void) | undefined;
 let callApi: MochiHostApi | undefined;
 
 const ready = (): { api: MochiHostApi; relay: PanelRelay } => {
@@ -45,9 +50,13 @@ export function start(a: MochiHostApi): void {
   api = a;
   data = a.storage.dataFolder === undefined ? undefined : new PluginData(a.storage.dataFolder);
   relay = new PanelRelay({ send: (event, value) => (callApi ?? ready().api).ui.send(event, value) });
+  // Each panel opens a channel by this name; its requests are answered by the handlers below.
+  stopChannels = a.streams === undefined ? undefined : acceptChannels({ streams: a.streams }, CHANNEL_NAME, serveChannel(ui as Record<string, (args: unknown, bytes?: Uint8Array) => unknown>)) as () => void;
 }
 
 export function stop(): void {
+  stopChannels?.();
+  stopChannels = undefined;
   api = undefined;
   data = undefined;
   relay = undefined;
@@ -79,13 +88,15 @@ export const ui = {
     throw new Error("The editor's download isn't available in this build of MOSS yet.");
   },
   /** A file too large for the page to write in one call, into a folder the person picked (a grant path only). */
-  writeFile: async (a: unknown) => {
+  writeFile: async (a: unknown, bytes?: Uint8Array) => {
     const r = rec(a);
     const path = str(r.path, 4096);
     if (!path.startsWith("grant:") || path.split("/").includes("..")) throw new Error("A file is written only inside a folder the person picked.");
     const files = ready().api.files;
     if (files === undefined) throw new Error("The files capability isn't available.");
-    await files.write(path, fromBase64(str(r.data, 4_000_000)), { createDirs: true });
+    const data = bytes ?? (typeof r.data === "string" ? fromBase64(r.data) : undefined);
+    if (data === undefined) throw new Error("writeFile takes the file's bytes.");
+    await files.write(path, data, { createDirs: true });
   },
   recentList: async () => (await store().recent()),
   recentAdd: async (a: unknown) => (await store().addRecent(str(rec(a).label), str(rec(a).token, 512))),

@@ -28,3 +28,6 @@ export type PanelReply =
 
 /** Said when no panel answers for the call's session. */
 export const NO_PANEL = "Open the Mochi Maker panel in MOSS Code to work on a model.";
+
+/** The name the panel opens its channel by (the host half accepts it). */
+export const CHANNEL_NAME = "mochi";
