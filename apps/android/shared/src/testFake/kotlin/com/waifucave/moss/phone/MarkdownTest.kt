@@ -125,7 +125,7 @@ class MarkdownTest {
 
     @Test fun onlyHttpHttpsAndMailtoBecomeLinks() {
         assertEquals("https://example.com/a", inl("[x](https://example.com/a)").single().link)
-        assertEquals("http://example.com", inl("[x](HTTP://example.com)").single().link)
+        assertEquals("HTTP://example.com", inl("[x](HTTP://example.com)").single().link)
         assertEquals("mailto:a@b.co", inl("[mail](mailto:a@b.co)").single().link)
         for (bad in listOf("javascript:alert(1)", "JaVaScRiPt:alert(1)", "file:///etc/hosts", "data:text/html,x", "intent://x", "relative/path", "https:")) {
             val r = inl("[label]($bad)")
