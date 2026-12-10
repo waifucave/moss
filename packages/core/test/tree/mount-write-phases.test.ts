@@ -1,7 +1,7 @@
 // The speed question for the live folder (measured, never judged): where the holder's own time goes for a mount's write
 // and read, on the system this runs on. `writeAt` and `read` are called as a live folder's request reaches them (a peer
 // under a write grant, its level, base64 data, this computer's real fence) on a throwaway home, in pieces of 64 KiB,
-// 128 KiB, 256 KiB and 1 MiB, 8 MiB each, one after another as a program's copy sends them. Printed per size: each call's
+// 128 KiB, 256 KiB and 1 MiB (8, 8, 4 and 2 calls), one after another as a program's copy sends them. Printed per size: each call's
 // time and each phase's (the holder's `phases` seam), and three floors on the same disk: one open with a datasync after
 // each piece, an open, write, datasync and close for each piece, and one open with a single datasync at the end. Only the
 // bytes are judged: what was written is on disk whole, and what is read back is what was written. Each size runs twice:
@@ -20,8 +20,9 @@ import { onDarwin } from "../helpers/darwin-only";
 
 const KIB = 1024;
 const MIB = 1024 * KIB;
-const TOTAL = 8 * MIB;
-const PIECES = [64 * KIB, 128 * KIB, 256 * KIB, MIB] as const;
+/** Each piece size and the bytes written and read in it: a few calls each, so the row costs about 20 s on a Windows
+ *  runner with the engine's fence (each call there about 0.45 s to write and 0.2 s to read, run 48554834100). */
+const SIZES = [[64 * KIB, 512 * KIB], [128 * KIB, MIB], [256 * KIB, MIB], [MIB, 2 * MIB]] as const;
 
 const roots: string[] = [];
 afterAll(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
@@ -69,8 +70,8 @@ const system = onDarwin ? "macos" : process.platform;
 const line = (form: FenceForm, piece: number, what: string) => console.log(`write-phases: ${system} ${form} fence ${label(piece)} pieces: ${what}`);
 
 describe("a live folder's writes and reads on the holder, timed (printed, never judged)", () => {
-  for (const form of ["engine", "test"] as const) for (const piece of PIECES) {
-    test(`${form} fence, ${label(piece)} pieces, ${TOTAL / MIB} MiB: every byte written lands, every byte read back is the written one`, async () => {
+  for (const form of ["engine", "test"] as const) for (const [piece, TOTAL] of SIZES) {
+    test(`${form} fence, ${label(piece)} pieces, ${label(TOTAL)}: every byte written lands, every byte read back is the written one`, async () => {
       const { h, home, seen, change, read, t } = await setup(form);
       const data = randomBytes(TOTAL);
       const n = TOTAL / piece;
