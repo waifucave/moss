@@ -24,6 +24,8 @@ public final class ConversationModel {
     public private(set) var staged: [StagedImage] = []
     public private(set) var stagedFiles: [StagedFile] = []
     public private(set) var isInterrupting = false
+    /// The tab this conversation's bot or session has open on the computer, when there is one to watch: the Browser button.
+    public private(set) var browserTab: ViewableTab?
     /// The first page has been read (or failed to be): the conversation is drawn only then, so it opens where it should.
     public private(set) var loaded = false
     /// The person deleted this conversation (or its bot) on their computer: nothing more is sent to it.
@@ -98,6 +100,7 @@ public final class ConversationModel {
             let stream = await client.events()
             await self.load()
             await self.loadComposer()
+            await self.refreshBrowser()
             if let t = self.autoSend { self.draft = t; await self.send() }
             for await event in stream { self.apply(event) }
         }
@@ -110,6 +113,8 @@ public final class ConversationModel {
             if !messages.contains(where: { $0.id == m.id }) { messages.append(m) }
         case .statusLine(let subject, let line) where subject == sessionID:
             statusLine = line
+            // A turn starting or ending is when a tab opens or closes.
+            Task { await self.refreshBrowser() }
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state) where subject == sessionID:
@@ -149,6 +154,25 @@ public final class ConversationModel {
             return false
         }
     }
+
+    // MARK: Browser
+
+    /// The tab this conversation drives on the computer, if the computer offers watching and there is one (a held tab
+    /// is still watchable). Nothing to show, and no button, when it doesn't.
+    public func refreshBrowser() async {
+        guard !gone, let tabs = try? await client.watchableTabs() else { browserTab = nil; return }
+        let mine = tabs.first { t in
+            switch (source, t.owner) {
+            case (.bot(let b), .bot(let id)): return id == b.id
+            case (.session(let s), .session(let id)): return id == s.id
+            default: return false
+            }
+        }
+        if mine != browserTab { browserTab = mine }
+    }
+
+    /// The watching of the conversation's tab, for the Browser screen.
+    public func watchModel() -> TabWatchModel? { browserTab.map { TabWatchModel(tab: $0, client: client) } }
 
     // MARK: Composer
 

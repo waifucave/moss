@@ -1,0 +1,225 @@
+import CoreMedia
+import CoreVideo
+import UIKit
+import VideoToolbox
+import XCTest
+@testable import MossPhoneKit
+
+/// Watching a tab: the Browser button, the live view's model on the fake client, and the decoder.
+@MainActor
+final class TabWatchTests: XCTestCase {
+    func fake(_ s: FakeEngineClient.Scenario = .browserTab) -> FakeEngineClient { FakeEngineClient(scenario: s) }
+
+    /// Polls until the condition holds (or fails after ten seconds).
+    func until(_ what: String, _ condition: @MainActor () async -> Bool) async {
+        for _ in 0..<200 {
+            if await condition() { return }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        XCTFail("timed out waiting for \(what)")
+    }
+
+    // MARK: The Browser button
+
+    func testOnlyTheBotThatHasATabOffersTheBrowser() async {
+        let c = fake()
+        let alpha = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await alpha.refreshBrowser()
+        XCTAssertEqual(alpha.browserTab?.id, "tab_alpha_1")
+        XCTAssertNotNil(alpha.watchModel())
+
+        let other = ConversationModel(source: .bot(SampleData.bots[1]), client: c)
+        await other.refreshBrowser()
+        XCTAssertNil(other.browserTab, "another bot has no tab")
+
+        let coding = ConversationModel(source: .session(SampleData.sessions[0]), client: c)
+        await coding.refreshBrowser()
+        XCTAssertNil(coding.browserTab, "a session has none of its own here")
+
+        let quiet = ConversationModel(source: .bot(SampleData.bots[0]), client: fake(.idle))
+        await quiet.refreshBrowser()
+        XCTAssertNil(quiet.browserTab, "nothing to watch, no button")
+    }
+
+    func testAnEngineWithoutTheDoorShowsNoButton() async {
+        let c = fake()
+        await c.setOffersWatching(false)
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await m.refreshBrowser()
+        XCTAssertNil(m.browserTab)
+    }
+
+    // MARK: The live view
+
+    func testPicturesAreShownAndEveryFrameIsAcknowledgedInOrder() async {
+        let c = fake()
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        m.start()
+        await until("three pictures shown") { m.framesShown == 3 }
+        XCTAssertEqual(m.state, .live)
+        XCTAssertNotNil(m.picture)
+        XCTAssertFalse(m.showsVideo)
+        XCTAssertEqual(m.size, CGSize(width: 640, height: 400))
+        let w = await c.watches
+        XCTAssertEqual(w.count, 1)
+        await until("three acks") { w[0].acked.count == 3 }
+        XCTAssertEqual(w[0].acked, [1_000, 2_000, 3_000])
+        m.stop()
+        XCTAssertTrue(w[0].stopped, "leaving the screen stops the watch")
+    }
+
+    func testAFrameThatDoesNotDecodeIsDroppedAndStillAcknowledged() async {
+        let c = fake()
+        await c.setTabScript([
+            .config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"),
+            .frame(key: true, timestamp: 10, data: Data([1, 2, 3])),
+            .frame(key: true, timestamp: 20, data: SampleData.tabJPEG(shade: 0.9)),
+        ])
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        m.start()
+        await until("one picture shown") { m.framesShown == 1 }
+        let w = await c.watches
+        await until("both acks") { w[0].acked.count == 2 }
+        XCTAssertEqual(w[0].acked, [10, 20], "a dropped frame is answered too, or the computer stops sending")
+        m.stop()
+    }
+
+    func testVP8IsSaidPlainlyAndTheStreamIsLetGo() async {
+        let c = fake()
+        await c.setTabScript([.config(codec: .vp8, width: 1280, height: 800, codecString: "vp8"), .frame(key: true, timestamp: 1, data: Data([0]))])
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        m.start()
+        await until("the unsupported state") { m.state == .unsupported }
+        let w = await c.watches
+        XCTAssertTrue(w[0].stopped)
+        XCTAssertEqual(m.framesShown, 0)
+    }
+
+    func testTheEndIsExplainedAndTheTabCanBeWatchedAgain() async {
+        let c = fake()
+        await c.setTabScript([.config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"), .ended(reason: .closed, message: nil)])
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        m.start()
+        await until("the end") { m.state == .ended("The tab was closed.") }
+        await c.setTabScript(nil)
+        m.retry()
+        await until("pictures again") { m.framesShown == 3 }
+        let w = await c.watches
+        XCTAssertEqual(w.count, 2)
+        m.stop()
+    }
+
+    func testATabTheComputerWillNotStreamIsSaidPlainly() async {
+        let m = TabWatchModel(tab: ViewableTab(id: "tab_gone", computer: "Studio", owner: .bot("alpha"), title: "", url: ""), client: fake())
+        m.start()
+        await until("the failure") { if case .failed = m.state { return true } else { return false } }
+        XCTAssertEqual(m.state, .failed("This tab can't be watched right now."))
+    }
+
+    // MARK: Annex B and the H.264 decoder
+
+    func testAnnexBSplitsOnBothStartCodes() {
+        let a: [UInt8] = [9, 9, 0, 0, 0, 1, 0x67, 1, 2, 0, 0, 1, 0x68, 3, 0, 0, 0, 1, 0x65, 4, 5, 6]
+        let nals = AnnexB.nalUnits(Data(a))
+        XCTAssertEqual(nals.map { [UInt8]($0) }, [[0x67, 1, 2], [0x68, 3], [0x65, 4, 5, 6]])
+        XCTAssertEqual(nals.map(AnnexB.type), [7, 8, 5])
+        XCTAssertEqual([UInt8](AnnexB.avcc(nals)), [0, 0, 0, 3, 0x67, 1, 2, 0, 0, 0, 2, 0x68, 3, 0, 0, 0, 4, 0x65, 4, 5, 6])
+        XCTAssertEqual(AnnexB.nalUnits(Data([1, 2, 3])).count, 0, "no start code, no unit")
+    }
+
+    /// H.264 made here by VideoToolbox, as the computer's encoder makes it (Annex B, the SPS and PPS before each keyframe).
+    private func encodeSamples(frames: Int) throws -> [(data: Data, key: Bool, timestamp: Int64)] {
+        var session: VTCompressionSession?
+        let made = VTCompressionSessionCreate(allocator: nil, width: 64, height: 64, codecType: kCMVideoCodecType_H264, encoderSpecification: nil, imageBufferAttributes: nil, compressedDataAllocator: nil, outputCallback: nil, refcon: nil, compressionSessionOut: &session)
+        guard made == noErr, let session else { throw XCTSkip("no H.264 encoder on this machine (status \(made))") }
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
+        VTSessionSetProperty(session, key: kVTCompressionPropertyKey_ProfileLevel, value: kVTProfileLevel_H264_Baseline_AutoLevel)
+        final class Out: @unchecked Sendable { let lock = NSLock(); var items: [(Data, Bool, Int64)] = [] }
+        let out = Out()
+        for i in 0..<frames {
+            var pixels: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &pixels)
+            guard let pixels else { throw XCTSkip("no pixel buffer") }
+            CVPixelBufferLockBaseAddress(pixels, [])
+            memset(CVPixelBufferGetBaseAddress(pixels), Int32(40 + i * 60), CVPixelBufferGetDataSize(pixels))
+            CVPixelBufferUnlockBaseAddress(pixels, [])
+            let ts = Int64(i) * 33_333
+            let status = VTCompressionSessionEncodeFrame(session, imageBuffer: pixels, presentationTimeStamp: CMTime(value: ts, timescale: 1_000_000), duration: .invalid, frameProperties: i == 0 ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary : nil, infoFlagsOut: nil) { status, _, sample in
+                guard status == noErr, let sample, let annexB = Self.annexB(sample) else { return }
+                out.lock.withLock { out.items.append((annexB.data, annexB.key, ts)) }
+            }
+            if status != noErr { throw XCTSkip("the encoder refused a frame (status \(status))") }
+        }
+        VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
+        VTCompressionSessionInvalidate(session)
+        return out.lock.withLock { out.items.map { (data: $0.0, key: $0.1, timestamp: $0.2) } }
+    }
+
+    nonisolated private static func annexB(_ sample: CMSampleBuffer) -> (data: Data, key: Bool)? {
+        guard let block = CMSampleBufferGetDataBuffer(sample), let format = CMSampleBufferGetFormatDescription(sample) else { return nil }
+        var length = 0
+        var pointer: UnsafeMutablePointer<CChar>?
+        guard CMBlockBufferGetDataPointer(block, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &pointer) == kCMBlockBufferNoErr, let pointer else { return nil }
+        let bytes = Data(bytes: pointer, count: length)
+        let attachments = CMSampleBufferGetSampleAttachmentsArray(sample, createIfNecessary: false) as? [[CFString: Any]]
+        let key = !((attachments?.first?[kCMSampleAttachmentKey_NotSync] as? Bool) ?? false)
+        let code = Data([0, 0, 0, 1])
+        var out = Data()
+        if key {
+            for index in 0..<2 {
+                var p: UnsafePointer<UInt8>?
+                var n = 0
+                guard CMVideoFormatDescriptionGetH264ParameterSetAtIndex(format, parameterSetIndex: index, parameterSetPointerOut: &p, parameterSetSizeOut: &n, parameterSetCountOut: nil, nalUnitHeaderLengthOut: nil) == noErr, let p else { return nil }
+                out.append(code); out.append(Data(bytes: p, count: n))
+            }
+        }
+        var at = 0
+        while at + 4 <= bytes.count {
+            let n = bytes[at..<at + 4].reduce(0) { ($0 << 8) | Int($1) }
+            guard at + 4 + n <= bytes.count else { return nil }
+            out.append(code); out.append(bytes[at + 4..<at + 4 + n])
+            at += 4 + n
+        }
+        return (out, key)
+    }
+
+    func testH264MadeHereIsDecodedAndAFrameBeforeAKeyframeIsDropped() async throws {
+        let frames = try encodeSamples(frames: 3)
+        XCTAssertEqual(frames.count, 3)
+        XCTAssertTrue(frames[0].key)
+        XCTAssertFalse(frames[1].key)
+        let decoder = H264TabDecoder()
+        // A delta frame with no keyframe before it is dropped.
+        let early = await decoder.decode(annexB: frames[1].data, key: false, timestampUs: frames[1].timestamp)
+        XCTAssertNil(early)
+        XCTAssertTrue(decoder.needsKey)
+        let first = await decoder.decode(annexB: frames[0].data, key: true, timestampUs: frames[0].timestamp)
+        XCTAssertEqual(first.map { CVPixelBufferGetWidth($0) }, 64)
+        XCTAssertEqual(first.map { CVPixelBufferGetHeight($0) }, 64)
+        XCTAssertFalse(decoder.needsKey)
+        let next = await decoder.decode(annexB: frames[1].data, key: false, timestampUs: frames[1].timestamp)
+        XCTAssertNotNil(next)
+        // A picture of the decoded frame can be put on the display layer's queue.
+        if let image = next { XCTAssertNotNil(TabPictureSample.make(image, timestampUs: frames[1].timestamp)) }
+    }
+
+    func testTheModelShowsH264VideoAndAcknowledgesEveryFrame() async throws {
+        let frames = try encodeSamples(frames: 3)
+        let c = fake()
+        var script: [TabPiece] = [.config(codec: .h264, width: 64, height: 64, codecString: "avc1.42E01E")]
+        // The first delta frame comes before any keyframe was seen: dropped, and answered.
+        script.append(.frame(key: false, timestamp: 5, data: frames[1].data))
+        for f in frames { script.append(.frame(key: f.key, timestamp: f.timestamp + 100, data: f.data)) }
+        await c.setTabScript(script)
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        m.start()
+        await until("the video shown") { m.framesShown == 3 }
+        XCTAssertTrue(m.showsVideo)
+        XCTAssertEqual(m.state, .live)
+        let w = await c.watches
+        await until("every frame acknowledged") { w[0].acked.count == 4 }
+        XCTAssertEqual(w[0].acked, [5] + frames.map { $0.timestamp + 100 })
+        m.stop()
+    }
+}

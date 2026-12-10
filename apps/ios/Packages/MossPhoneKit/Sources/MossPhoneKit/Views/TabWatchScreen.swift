@@ -1,0 +1,99 @@
+import SwiftUI
+import UIKit
+
+extension TabWatchModel: Identifiable {
+    public var id: String { tab.id }
+}
+
+/// The live view of a tab a bot or a coding session is driving on the person's computer. Watching only.
+public struct TabWatchScreen: View {
+    @Bindable var model: TabWatchModel
+    @Environment(\.dismiss) private var dismiss
+
+    public init(model: TabWatchModel) { self.model = model }
+
+    public var body: some View {
+        VStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.tab.name).font(.headline).lineLimit(2)
+                if let host = URL(string: model.tab.url)?.host {
+                    Text(host).font(.footnote).foregroundStyle(Theme.subtle).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+
+            screen
+                .frame(maxWidth: .infinity)
+                .aspectRatio(aspect, contentMode: .fit)
+                .background(Theme.softButton, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityIdentifier("tab-picture")
+
+            status
+            if model.tab.heldByUser {
+                Text("You are using this tab on your computer.").font(.footnote).foregroundStyle(Theme.subtle)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).padding(.top, 8)
+        .navigationTitle("Browser")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+        .task { model.start() }
+        .onDisappear { model.stop() }
+    }
+
+    private var aspect: CGFloat {
+        guard let s = model.size, s.width > 0, s.height > 0 else { return 1280.0 / 800.0 }
+        return s.width / s.height
+    }
+
+    @ViewBuilder private var screen: some View {
+        switch model.state {
+        case .unsupported:
+            Text("This computer's stream isn't supported on iPhone yet.")
+                .font(.callout).multilineTextAlignment(.center).foregroundStyle(Theme.subtle).padding(24)
+        case .failed(let words), .ended(let words):
+            if model.framesShown > 0 { picture } else {
+                Text(words).font(.callout).multilineTextAlignment(.center).foregroundStyle(Theme.subtle).padding(24)
+            }
+        case .starting where model.framesShown == 0:
+            ProgressView().controlSize(.large)
+        default:
+            picture
+        }
+    }
+
+    @ViewBuilder private var picture: some View {
+        if model.showsVideo {
+            TabVideoRepresentable(view: model.video)
+        } else if let image = model.picture {
+            Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
+                .accessibilityLabel("Live view of \(model.tab.name)")
+        } else {
+            Color.clear
+        }
+    }
+
+    @ViewBuilder private var status: some View {
+        switch model.state {
+        case .starting: Text("Connecting to your computer…").font(.footnote).foregroundStyle(Theme.subtle)
+        case .live: Label("Live", systemImage: "circle.fill").font(.footnote).foregroundStyle(Theme.subtle)
+        case .unsupported: EmptyView()
+        case .ended(let words), .failed(let words):
+            VStack(spacing: 8) {
+                if model.framesShown > 0 { Text(words).font(.footnote).foregroundStyle(Theme.subtle) }
+                Button("Watch again") { model.retry() }
+                    .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary)
+                    .frame(minHeight: 44)
+            }
+        }
+    }
+}
+
+struct TabVideoRepresentable: UIViewRepresentable {
+    let view: TabVideoView
+    func makeUIView(context: Context) -> TabVideoView { view }
+    func updateUIView(_ uiView: TabVideoView, context: Context) {}
+}
