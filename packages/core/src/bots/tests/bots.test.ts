@@ -8,11 +8,12 @@ import { isContractError } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import type { DeliveredInput } from "../../contracts/session-host";
 import type { FakePluginInput } from "../../contracts/fakes/plugin-registry";
 import { sessionLogPath } from "../../sessions/ids";
 import { projectRecords } from "../../sessions/wire";
 import { botPaths, userLayerFile } from "../paths";
-import type { BotServiceEvent } from "../service";
+import { routineResultId, type BotServiceEvent } from "../service";
 import { ALPHA_FOLDER, boot, botManifest, pluginFromFolder, removeTemps, tempDir, writePlugin } from "./fixtures";
 
 afterEach(removeTemps);
@@ -536,6 +537,22 @@ describe("a bot's state and its sessions", () => {
     expect(main.at(-1)).toMatchObject({ type: "routine_result", routine: "r_digest", name: "Digest", sideThread: side.ctx.sessionId, text: "The run was interrupted." });
     expect(again.drivers.made.map((m) => m.ctx.kind)).toEqual(["bot"]);
     expect(again.warnings).toEqual([]);
+    await again.shutdown();
+  });
+
+  test("a run whose result its conversation holds already is not posted again as interrupted after a crash", async () => {
+    const home = tempDir();
+    const clock = new FakeClock();
+    const first = await boot({ home, clock, plugins: await alphaInputs() });
+    void first.bots.runSideThread("alpha", { routine: "r_digest", name: "Digest", text: "Summarise the feeds." });
+    await flush();
+    const side = first.drivers.made.at(-1)!.ctx.sessionId;
+    // Its result reached the conversation (or waits in the outbox under the same id) before the crash cut the run off.
+    await first.host.deliver("b_alpha", { from: "routine", routine: "r_digest", name: "Digest", sideThread: side, text: "Two new posts.", deliveryId: routineResultId(side) } as DeliveredInput);
+    const again = await boot({ home, clock, plugins: await alphaInputs() });
+    expect(again.host.get(side)?.status).toBe("stopped");
+    const results = projectRecords(again.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result");
+    expect(results.map((e) => (e as unknown as { text: string }).text)).toEqual(["Two new posts."]);
     await again.shutdown();
   });
 

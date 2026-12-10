@@ -2,7 +2,7 @@
 // (../bot-relay.ts): written before it is sent, retried until the other computer answers, taken there once by its id, in
 // order; the sender told the truth. On the in-memory network, temp folders only.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SystemClock } from "../../clock/system-clock";
@@ -310,14 +310,14 @@ describe("the outbox for other computers' sessions", () => {
     expect(told).toEqual(["stop Studio wasn't back within 1 minutes of the stop, so a_old wasn't stopped and goes on there"]);
   });
 
-  test("a full outbox refuses a new message at once and writes nothing", async () => {
+  test("a full outbox answers a new message busy at once (its sender tries again later) and writes nothing", async () => {
     const dir = tempDir();
     const send: DeliverySender = { deliver: async () => { throw new ContractError("offline", "away"); }, stop: async () => ({ stopped: false }) };
     const outbox = new LinkOutbox({ dir, now: () => clock.now(), send, maxEntries: 1, answerWaitMs: 300 });
     stops.push(() => outbox.close());
     await outbox.deliver("Studio", "c_studio1", msg("first"));
     const err = await outbox.deliver("Studio", "c_studio1", msg("second")).catch((e: unknown) => e);
-    expect(isContractError(err, "refused")).toBe(true);
+    expect(isContractError(err, "busy")).toBe(true);
     expect((err as Error).message).toContain("not sent");
     expect(entries(dir)).toHaveLength(1);
   });
@@ -479,5 +479,91 @@ describe("a message for a computer the person removed", () => {
     await until("given up", () => outbox.waiting === 0);
     expect(told).toEqual(["Studio was removed from your computers"]);
     expect(r.taken).toEqual([]);
+  });
+});
+
+describe("what an outbox entry waits through", () => {
+  test("each try carries this computer's fence as it is then: a message written before the lease's epoch rose is taken", async () => {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!;
+    const laptop = c.devices.get("Laptop")!;
+    const r = onceById();
+    // Studio has seen the lease at epoch 4: anything stamped earlier is an old main's.
+    stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take, { isStale: (epoch) => epoch < 4 }));
+    let epoch = 3;
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }), fence: () => ({ scope: "group:1", epoch }), answerWaitMs: 300, retryFirstMs: 20, retryMaxMs: 40 });
+    stops.push(() => outbox.close());
+    const told: string[] = [];
+    outbox.attach({ onUndeliverable: (_e, why) => void told.push(why) });
+    // Written while this computer's view is behind: refused not_main, and it waits (never final).
+    expect(await outbox.deliver("Studio", "c_studio1", msg("report"))).toMatchObject({ disposition: "queued" });
+    await Bun.sleep(150);
+    expect(outbox.waiting).toBe(1);
+    expect(r.taken).toEqual([]);
+    // Its view catches up (the lease renewed at epoch 4): the next try carries the new fence and lands, once.
+    epoch = 4;
+    await until("delivered", () => outbox.waiting === 0);
+    expect(r.taken.map((t) => t.text)).toEqual(["report"]);
+    expect(told).toEqual([]);
+  });
+
+  test("a receiver's own trouble (a plain error, its disk) is tried again, not final", async () => {
+    let calls = 0;
+    const send: DeliverySender = {
+      deliver: async () => {
+        calls++;
+        if (calls === 1) throw new ContractError("failed", "ENOSPC: no space left on device");
+        return { disposition: "turn", seq: 2 };
+      },
+      stop: async () => ({ stopped: true }),
+    };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 10, retryMaxMs: 20, answerWaitMs: 50 });
+    stops.push(() => outbox.close());
+    const told: string[] = [];
+    outbox.attach({ onUndeliverable: (_e, why) => void told.push(why) });
+    await outbox.deliver("Studio", "c_studio1", msg("x"));
+    await until("delivered", () => outbox.waiting === 0);
+    expect(calls).toBe(2);
+    expect(told).toEqual([]);
+  });
+
+  test("busy answers give up only after enough time as well as enough tries", async () => {
+    let now = clock.now();
+    const send: DeliverySender = { deliver: async () => { throw new ContractError("busy", "the copy hasn't arrived yet"); }, stop: async () => ({ stopped: true }) };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => now, send, busyTries: 3, busyMaxMs: 60_000, retryFirstMs: 5, retryMaxMs: 10, answerWaitMs: 20 });
+    stops.push(() => outbox.close());
+    const told: string[] = [];
+    outbox.attach({ onUndeliverable: (_e, why) => void told.push(why) });
+    await outbox.deliver("Studio", "c_studio1", msg("x"));
+    // Many tries within the minute: still waiting.
+    await Bun.sleep(200);
+    expect(outbox.waiting).toBe(1);
+    expect(told).toEqual([]);
+    // A minute later, the next busy gives it up, said so.
+    now += 61_000;
+    await until("given up", () => outbox.waiting === 0);
+    expect(told).toEqual(["the copy hasn't arrived yet"]);
+  });
+
+  test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("an entry a start can't read now is kept and read again; only one that isn't an entry is removed", async () => {
+    const dir = tempDir();
+    const away: DeliverySender = { deliver: async () => { throw new ContractError("offline", "away"); }, stop: async () => ({ stopped: false }) };
+    const first = new LinkOutbox({ dir, now: () => clock.now(), send: away, answerWaitMs: 20, retryFirstMs: 60_000 });
+    await first.deliver("Studio", "c_studio1", msg("kept"));
+    first.close();
+    const [name] = entries(dir);
+    writeFileSync(join(dir, "0000000000000099-d_notAnEntry000000000000.json"), "{ not json");
+    chmodSync(join(dir, name!), 0o000);
+    const taken: string[] = [];
+    const ok: DeliverySender = { deliver: async (_c, _s, i) => { taken.push((i as { text: string }).text); return { disposition: "turn", seq: 1 }; }, stop: async () => ({ stopped: true }) };
+    const again = new LinkOutbox({ dir, now: () => clock.now(), send: ok, retryFirstMs: 20, retryMaxMs: 40 });
+    stops.push(() => again.close());
+    again.attach({});
+    expect(again.waiting).toBe(0);
+    expect(entries(dir)).toEqual([name!]);
+    chmodSync(join(dir, name!), 0o600);
+    await until("read again and delivered", () => taken.length === 1);
+    expect(taken).toEqual(["kept"]);
   });
 });

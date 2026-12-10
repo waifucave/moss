@@ -12,7 +12,7 @@ import { ContractError, isContractError } from "../../contracts/common";
 import type { DeliveredInput } from "../../contracts/session-host";
 import type { MainComputer } from "../../bots/main-computer";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../../bots/tests/fixtures";
-import { AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT } from "../../bots/wiring";
+import { AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks } from "../../bots/wiring";
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
 import { makeLinkCluster } from "../testing";
@@ -246,5 +246,39 @@ describe("a session's message to a session another computer runs", () => {
     const err = await w.laptop.host.stop("c_project1", "stopped").catch((e: unknown) => e);
     expect(isContractError(err, "computer_offline")).toBe(true);
     expect(w.laptop.outbox.waiting).toBe(1);
+  });
+});
+
+describe("the outbox's hooks into this computer's bot side", () => {
+  const report: DeliveredInput = { from: "task-notification", agent: "a_one", backend: "fake", stopReason: "end_turn", text: "The build passed.", transcript: "t" };
+
+  test("an agent's report the outbox gives up on goes to its bot's main conversation", async () => {
+    const b = await boot({ home: tempDir(), clock: new FakeClock(), computer: "Studio", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, main: alphaOn("Studio")("Studio") });
+    stops.push(() => b.shutdown());
+    b.host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "s_far1", computer: "Studio", backend: "fake" }, new FakeSessionDriver());
+    outboxHooks(b.host, alphaOn("Studio")("Studio"), "Studio").onUndeliverable!({ kind: "deliver", id: "d_givenUp00000000000001", computer: "Laptop", session: "s_far1", input: report, at: 0 }, "s_far1 has ended");
+    await flush();
+    const got = b.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "task-notification");
+    expect(got.map((x) => (x.type === "input" ? (x.input as { text: string }).text : ""))).toEqual(["The build passed."]);
+  });
+
+  test("a computer that holds the lease but can't act on it yet never sends a bot's conversation's message to itself", async () => {
+    const b = await boot({ home: tempDir(), clock: new FakeClock(), computer: "Studio", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, main: alphaOn("Laptop")("Studio") });
+    stops.push(() => b.shutdown());
+    const waking: MainComputer = { ...alphaOn("Studio")("Studio"), runsHere: () => false };
+    expect(outboxHooks(b.host, waking, "Studio").route!("b_alpha")).toEqual({ here: true });
+    expect(outboxHooks(b.host, alphaOn("Laptop")("Studio"), "Studio").route!("b_alpha")).toEqual({ computer: "Laptop" });
+  });
+
+  test("the outbox tries what waits as soon as the lease moves", async () => {
+    let moved: (() => void) | undefined;
+    let flushed = 0;
+    const main: MainComputer = { ...alphaOn("Laptop")("Studio"), watch: (fn) => { moved = fn; return () => { moved = undefined; }; } };
+    const relay = { sendUser: async () => ({ seq: 0 }), deliver: async () => ({ disposition: "queued" as const, seq: 0 }), flush: () => void flushed++ };
+    const b = await boot({ home: tempDir(), clock: new FakeClock(), computer: "Studio", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, main, relay });
+    stops.push(() => b.shutdown());
+    const before = flushed;
+    moved?.();
+    expect(flushed).toBe(before + 1);
   });
 });

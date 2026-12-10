@@ -1797,3 +1797,124 @@ describe("DurableSessionHost: a stop answers every message it drops", () => {
     expect(host.history("c_two").some((r) => r.type === "input" && r.input.from === "notice")).toBe(false);
   });
 });
+
+describe("DurableSessionHost: an agent's report and the engine's notice are never dropped while the bot can take them", () => {
+  const report = (text: string): DeliveredInput => ({ from: "task-notification", agent: "a_one", backend: "fake", stopReason: "end_turn", text, transcript: "t" });
+  const reportsIn = (host: DurableSessionHost, id: string) => host.history(id).filter((r) => r.type === "input" && r.input.from === "task-notification").map((r) => (r.type === "input" ? textOf(r.input) : ""));
+
+  test("a report waiting in its side thread's line when the side thread is stopped goes to the bot's main conversation", async () => {
+    const { host } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    host.open({ id: "s_side", kind: "side-thread", bot: "alpha", parent: "b_alpha", computer: "Studio" }, new FakeSessionDriver({ canFold: false }));
+    await host.deliver("s_side", { from: "bot", bot: "alpha", session: "b_alpha", text: "work" });
+    await flush();
+    await host.deliver("s_side", report("The build passed."));
+    expect(host.waiting("s_side")).toBe(1);
+    await host.stop("s_side", "stopped");
+    await flush();
+    expect(reportsIn(host, "b_alpha")).toEqual(["The build passed."]);
+  });
+
+  test("a Not delivered notice waiting in an agent whose turn fails goes to its bot's main conversation", async () => {
+    const { host } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const agent = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, agent);
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "start" });
+    await flush();
+    await host.deliver("a_one", { from: "notice", label: "Not delivered", text: "Your message to c_gone was not delivered: it ended." });
+    agent.end({ reason: "failed" });
+    await flush();
+    const notices = host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "notice").map((r) => (r.type === "input" ? textOf(r.input) : ""));
+    expect(notices).toContain("Your message to c_gone was not delivered: it ended.");
+  });
+
+  test("notes a reattached driver can't take are dropped with a record, never silently", async () => {
+    const { host } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const spec = { id: "a_one", kind: "agent" as const, bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" };
+    host.open(spec, new FakeSessionDriver());
+    await host.deliver("a_one", { from: "note", label: "Heads up", text: "the disk is nearly full", by: { kind: "core" } });
+    expect(host.history("a_one").some((r) => r.type === "input" && r.disposition === "note")).toBe(true);
+    await host.release("a_one");
+    host.open(spec, new FakeSessionDriver({ canFold: false }));
+    const drops = host.history("a_one").filter((r) => r.type === "driver" && r.event.type === "inputs_dropped").map((r) => (r.type === "driver" ? r.event["why"] : ""));
+    expect(drops).toEqual(["its agent takes no notes"]);
+  });
+
+  test("a stop that races the agent's own end of its turn still sends that turn's report, then the stop's", async () => {
+    class FinishesOnStop extends FakeSessionDriver {
+      override async stop(): Promise<void> {
+        this.end({ reason: "end_turn", text: "All twelve tests pass." });
+        await new Promise((r) => setTimeout(r, 0));
+      }
+    }
+    const { host } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver({ canFold: false }));
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, new FinishesOnStop({ canFold: false }));
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "run the tests" });
+    await flush();
+    await host.stop("a_one", "stopped");
+    await flush();
+    expect(reportsIn(host, "b_alpha")).toEqual(["All twelve tests pass.", "Stopped."]);
+  });
+
+  test("a delivery taken on another computer and later handed over as late records is kept once, by its id", async () => {
+    const { host } = durable();
+    const d = new FakeSessionDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    await host.deliver("b_alpha", { ...fromBot, deliveryId: "d_taken0000000000000001" } as DeliveredInput);
+    await flush();
+    d.end();
+    await flush();
+    const lateInput = (deliveryId: string, seq: number): SessionRecord => ({ type: "input", seq, sessionId: "b_alpha", ts: 1, disposition: "turn", input: { ...fromBot, deliveryId } as DeliveredInput } as SessionRecord);
+    expect(host.appendLate("b_alpha", [lateInput("d_taken0000000000000001", 4)], { from: "dev-laptop", computer: "Laptop" })).toBe(0);
+    expect(host.appendLate("b_alpha", [lateInput("d_elsewhere00000000001", 5)], { from: "dev-laptop", computer: "Laptop" })).toBe(1);
+    const before = host.history("b_alpha").length;
+    await host.deliver("b_alpha", { ...fromBot, deliveryId: "d_elsewhere00000000001" } as DeliveredInput);
+    expect(host.history("b_alpha").length).toBe(before);
+  });
+
+  test("a report its first target took before that target ended is not sent again to the main conversation after a restart", async () => {
+    const { home, clock, host } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    host.open({ id: "s_side", kind: "side-thread", bot: "alpha", parent: "b_alpha", computer: "Studio" }, new FakeSessionDriver());
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "s_side", computer: "Studio", backend: "fake" }, new FakeSessionDriver());
+    // The side thread took the report; the crash came before the agent's record that it was delivered.
+    const owed = { ...report("Done."), deliveryId: "engine:report:a_one:7" } as DeliveredInput;
+    host.recordCore("a_one", { type: "delivery_owed", to: "s_side", bot: "alpha", input: owed });
+    await host.deliver("s_side", owed, { engine: true });
+    await host.stop("s_side", "stopped");
+    await host.close();
+    const again = new DurableSessionHost({ home, clock });
+    again.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    await flush();
+    expect(reportsIn(again, "b_alpha")).toEqual([]);
+  });
+
+  test("something owed while a failing pass runs goes at once, not after the backoff", async () => {
+    let first: ((e: unknown) => void) | undefined;
+    const sent: string[] = [];
+    const host = new DurableSessionHost({
+      home: tempHome(), clock: new FakeClock(), runsHere: () => false,
+      forward: (_v: SessionView, input: DeliveredInput) => {
+        sent.push(textOf(input));
+        if (first === undefined) return new Promise((_r, reject) => { first = reject; });
+        return Promise.resolve({ disposition: "turn" as const, seq: sent.length });
+      },
+    });
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const agent = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "fake" }, agent);
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "go" });
+    await flush();
+    agent.end({ text: "Half done." });
+    await flush();
+    expect(sent).toEqual(["Half done."]);
+    // Owed while that pass waits on its first delivery, which then fails.
+    await host.stop("a_one", "stopped");
+    first!(new ContractError("computer_offline", "Laptop is off"));
+    await flush();
+    expect(sent).toEqual(["Half done.", "Half done.", "Stopped."]);
+  });
+});
