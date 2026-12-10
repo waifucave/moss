@@ -69,17 +69,21 @@ const MAX_PAGES = 40;
 // ---------------------------------------------------------------------------------------------------------------
 // Ids
 
-export type ParsedTaskId = { kind: "bot"; session: string; seq: number } | { kind: "agent"; session: string };
+export type ParsedTaskId = { kind: "bot"; session: string; seq: number } | { kind: "agent"; session: string } | { kind: "follow"; session: string; seq: number };
 
 export function botTaskId(session: string, seq: number): string { return `bot:${seq}:${session}`; }
 export function agentTaskId(session: string): string { return `agent:${session}`; }
+/** A later message into a coding session (`send_followup`): read like a bot's, with an agent's chunked replies joined. */
+export function followTaskId(session: string, seq: number): string { return `follow:${seq}:${session}`; }
 
 export function parseTaskId(id: string): ParsedTaskId {
   const bot = /^bot:(\d+):([A-Za-z0-9._:-]+)$/.exec(id);
   if (bot) return { kind: "bot", seq: Number(bot[1]), session: bot[2]! };
+  const follow = /^follow:(\d+):([A-Za-z0-9._:-]+)$/.exec(id);
+  if (follow) return { kind: "follow", seq: Number(follow[1]), session: follow[2]! };
   const agent = /^agent:([A-Za-z0-9._:-]+)$/.exec(id);
   if (agent) return { kind: "agent", session: agent[1]! };
-  throw new TaskError(`${id.slice(0, 80)} isn't a task id (they look like bot:<n>:<session> or agent:<session>)`, "bad_id");
+  throw new TaskError(`${id.slice(0, 80)} isn't a task id (they look like bot:<n>:<session>, agent:<session> or follow:<n>:<session>)`, "bad_id");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -207,14 +211,15 @@ type Verdict = { state: TaskState; text?: string; reason?: string };
 const joinRun = (run: readonly { text: string }[]) => run.map((r) => r.text).join("");
 
 /** The reply to our message at `ourSeq`, per the rules at the top of this file. */
-export function botVerdict(events: readonly Ev[], ourSeq: number): Verdict {
+export function botVerdict(events: readonly Ev[], ourSeq: number, o: { joined?: boolean } = {}): Verdict {
   const ours = events.find((e) => e.seq === ourSeq);
   // The seq `session.send` gave is our message's place in this log; if the log says otherwise (another computer's copy
   // numbers its records its own way) nothing is matched, rather than someone else's reply taken.
   if (ours?.type !== "user_message") throw new TaskError(`the record at ${ourSeq} in this conversation isn't the message this task sent, so its reply can't be told from another's`, "not_ours");
   for (const t of turnsOf(events, ourSeq)) {
     const after = t.texts.filter((x) => x.seq > ourSeq);
-    const last = after.at(-1)?.text;
+    // A coding agent's reply arrives in chunks: its last run of text after our seq, joined.
+    const last = o.joined ? (after.length > 0 ? joinRun(t.run.filter((x) => x.seq > ourSeq)) || undefined : undefined) : after.at(-1)?.text;
     if (t.end !== undefined && t.end < ourSeq) continue;
     if (t.start < ourSeq) {
       // Running when ours arrived.
@@ -270,7 +275,7 @@ export async function taskInfo(deps: TaskDeps, id: string, o: { withText: boolea
   } catch (err) {
     throw new TaskError(`no session behind ${id}: ${err instanceof Error ? err.message : String(err)}`, "not_found");
   }
-  const base = { task: id, kind: p.kind, session: p.session, ...(row.status ? { sessionStatus: row.status } : {}) } as const;
+  const base = { task: id, kind: p.kind === "follow" ? "agent" : p.kind, session: p.session, ...(row.status ? { sessionStatus: row.status } : {}) } as const;
   const waiting = row.needsYou && (row.needsYou.cards > 0 || row.needsYou.questions > 0) ? row.needsYou : undefined;
   let v: Verdict;
   if (p.kind === "agent") {
@@ -281,7 +286,7 @@ export async function taskInfo(deps: TaskDeps, id: string, o: { withText: boolea
     const busy = row.status === "starting" || row.status === "ready" || row.status === "prompting" || row.status === "cancelling";
     v = busy ? { state: "running" } : agentVerdict(await readHistory(deps.call, p.session, () => false, Infinity));
   } else {
-    v = botVerdict(await readHistory(deps.call, p.session, reachedBefore(p.seq)), p.seq);
+    v = botVerdict(await readHistory(deps.call, p.session, reachedBefore(p.seq)), p.seq, { joined: p.kind === "follow" });
   }
   if (v.state === "running") {
     if (row.status === "failed") v = { state: "failed", reason: row.failure ? `the session failed (${row.failure})` : "the session failed" };
