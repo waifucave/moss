@@ -17,6 +17,7 @@ import { TOOL_NAME as BROWSER_TOOL } from "../../plugins/moss/plugins/browser/sr
 import { TOOLS as MOCHI_TOOLS } from "../../plugins/mochi-maker/host/tools";
 import { WEB_TOOLS } from "../../plugins/moss/plugins/web/src/tools";
 import { TOOLS as BUILDER_TOOLS, TOOL_NEW } from "../../plugins/moss/plugins/plugin-builder/src/tools";
+import { TOOLS as OFFICE_TOOLS } from "../../plugins/office/host/tools";
 import { callTurn, type ExampleCtx } from "./example-steps";
 import { FAKE_PUBLIC_SITE } from "./fake-exa";
 
@@ -32,6 +33,7 @@ const SERVERS: Record<string, readonly string[]> = {
   "moss/character/figure": FIGURE_TOOLS.map((t) => t.name),
   "moss/plugin-builder/builder": BUILDER_TOOLS.map((t) => t.name),
   "moss/web/web": WEB_TOOLS.map((t) => t.name),
+  "office/office": OFFICE_TOOLS.map((t) => t.name),
 };
 const WEB: ReadonlySet<string> = new Set(WEB_TOOLS.map((t) => t.name));
 /** Servers only a bot is offered: not called in a code session. */
@@ -61,6 +63,16 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   mochi_run: { label: "acceptance smoke", commands: [], dryRun: true },
   mochi_undo: { steps: 1 }, mochi_redo: { steps: 1 },
   mochi_export: { into: "acceptance-smoke" }, mochi_export_movie: { motion: "acceptance-smoke", into: "acceptance-smoke" },
+  // The Office tools with no Office panel open (plugins/office/host/tools.ts): each reads, or is refused before it reaches
+  // anything (OfficeOpen of a .txt is refused by its name, before any file is read).
+  OfficeStatus: {},
+  OfficeOpen: { path: "acceptance-smoke.txt" },
+  OfficeCommands: { app: "sheets" },
+  OfficeInspect: { app: "sheets" },
+  OfficeExecute: { app: "sheets", command: "acceptance.smoke" },
+  OfficeRequest: { app: "sheets", method: "acceptance.smoke" },
+  OfficeScreenshot: { app: "sheets" },
+  OfficeSave: { app: "sheets" },
 };
 
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
@@ -72,6 +84,8 @@ const HONEST: Record<string, RegExp> = {
   figure_status: /no avatar is shown/,
   // The Mochi Maker tools say so when no Mochi Maker panel is open for the session (the run opens none).
   ...Object.fromEntries(MOCHI_TOOLS.map((t) => [t.name, /Open the Mochi Maker panel in MOSS Code/])),
+  // The Office tools when no Office panel is open, or its editor isn't downloaded or started.
+  ...Object.fromEntries(["OfficeOpen", "OfficeCommands", "OfficeInspect", "OfficeExecute", "OfficeRequest", "OfficeScreenshot", "OfficeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Office editor opens/])),
 };
 
 /** What a bundled plugin calling into a core that doesn't serve the call looks like. */

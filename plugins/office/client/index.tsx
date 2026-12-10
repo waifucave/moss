@@ -114,7 +114,7 @@ export function OfficePreview({ props }: { props: { path: string; mediaType: str
   if (app === undefined) return <p className="office__line">No Office editor opens {baseName(props.path)}.</p>;
   const press = () => {
     // The panel first, inside the press (the window takes it only from the person's own press), then the file.
-    void api.shell?.openPanel(app.panel).catch(() => undefined);
+    void api.shell?.openPanel?.(app.panel)?.catch(() => undefined);
     setSaid({ text: `Opening in ${app.title}…` });
     api.host.call<{ delivered: boolean }>("open", { path: props.path, mediaType: props.mediaType }, { timeoutMs: 120_000 }).then(
       (r) => setSaid({ text: r.delivered ? `Opened in ${app.title}.` : `It opens in ${app.title} once its editor is there.` }),
