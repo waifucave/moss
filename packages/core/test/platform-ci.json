@@ -28,6 +28,7 @@
     "src/clock/tests/shared-clock.test.ts": "one live SNTP query against the public servers runs only with MOSS_LIVE_TIME=1, on every OS",
     "src/links/tests/daemon-sidecar.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (it reads ps, so not on Windows)",
     "src/links/tests/daemon-two-engines.test.ts": "needs the built moss-link sidecar: the link job builds it and runs this on Linux and macOS (two daemons, each its own sidecar; not on Windows)",
+    "src/links/tests/link-speed.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
     "src/links/tests/live-window.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
     "src/links/tests/sidecar.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
     "src/links/tests/sidecar-online-again.test.ts": "needs the built moss-link sidecar: the link job builds it and runs these on Linux, Windows and macOS",
