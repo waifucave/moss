@@ -724,7 +724,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (input.coreEvent) {
         const send = input.coreEvent;
         closers.push(s.bots.onEvent((e) => {
-          if (e.type === "bot_changed" || e.type === "bot_removed" || e.type === "bots_paused") send(e);
+          // `bot_removed` as the protocol has it: the engine's own reason (switched off, or let go of) stays here.
+          if (e.type === "bot_removed") send({ type: e.type, ts: e.ts, id: e.id });
+          else if (e.type === "bot_changed" || e.type === "bots_paused") send(e);
           // A session's view as it changes (§9.5: who started it, what it waits on, its subagents, its title), heard by
           // each reader of its kind (`sendCoreEvent`'s gate).
           else if (e.type === "session_changed" || e.type === "session_removed") send(e);

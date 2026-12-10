@@ -164,9 +164,15 @@ export interface BotRelay {
 
 export type DriverFactory = (ctx: BotSessionContext) => SessionDriver;
 
+/** Why a bot stopped running here: switched off, or let go of for good (archived, or its plugin removed). */
+export type BotRemovedReason = "off" | "archived" | "removed";
+
 export type BotServiceEvent =
   | { type: "bot_changed"; ts: number; bot: BotView }
-  | { type: "bot_removed"; ts: number; id: string }
+  /** `reason`: `off`, the bot is only switched off (its plugin disabled, or not loading): it keeps what it is owed and comes back
+   *  as it was; `archived` or `removed`, it let go of its conversation for good (`BotService.letGo`). The engine's own: the
+   *  protocol's event carries no reason (daemon-parts.ts sends it without). */
+  | { type: "bot_removed"; ts: number; id: string; reason: BotRemovedReason }
   | { type: "session_changed"; ts: number; session: SessionView }
   /** The person deleted a session (`session.delete`). */
   | { type: "session_removed"; ts: number; id: string }
@@ -317,6 +323,8 @@ export class BotService {
   /** Each session's merged `event` wakes, waiting for its turn to end. */
   readonly #wakes = new Map<string, PendingWakes>();
   readonly #events = new Listeners<BotServiceEvent>();
+  /** Bots being archived now: let go of before their record leaves the store. */
+  readonly #lettingGo = new Set<string>();
   readonly #warn: (message: string) => void;
   #offs: Unsubscribe[] = [];
   #sync: Promise<void> = Promise.resolve();
@@ -407,6 +415,16 @@ export class BotService {
 
   has(id: string): boolean {
     return this.#bots.has(id);
+  }
+
+  /** Whether `id` let go of its conversation for good: it is being archived, or this computer's own records say it is gone
+   *  (a record bot no longer listed: archived or deleted; a plugin bot whose plugin is no longer installed). A bot that is
+   *  only switched off (its plugin disabled or not loading) hasn't: it keeps its owed reports and its cards. Read from the
+   *  records, never from what runs now, so it is the same after a restart. */
+  letGo(id: string): boolean {
+    if (this.#lettingGo.has(id)) return true;
+    if (this.#records !== undefined) return !this.#records.has(id);
+    return this.#o.registry.get(id) === undefined;
   }
 
   effective(id: string): EffectiveBot {
@@ -674,18 +692,24 @@ export class BotService {
     const store = this.#need();
     if (!store.has(id)) throw new ContractError("not_found", `no bot ${id}`);
     await this.#serial(async () => {
-      const live = this.#bots.get(id);
-      if (live !== undefined) await this.#remove(id, live);
-      const host = this.#o.host;
-      for (const s of host.list({ bot: id })) {
-        // A synced copy of a session another computer runs is that computer's: never stopped from here.
-        if (s.status !== "stopped" && s.status !== "failed" && s.kind !== "bot" && !host.runsElsewhere(s.id)) await host.stop(s.id, "its bot was archived");
-        if (host.isAttached(s.id)) await host.release(s.id);
+      // Let go of from here on: its sessions stopped below owe it nothing.
+      this.#lettingGo.add(id);
+      try {
+        const live = this.#bots.get(id);
+        if (live !== undefined) await this.#remove(id, live, "archived");
+        const host = this.#o.host;
+        for (const s of host.list({ bot: id })) {
+          // A synced copy of a session another computer runs is that computer's: never stopped from here.
+          if (s.status !== "stopped" && s.status !== "failed" && s.kind !== "bot" && !host.runsElsewhere(s.id)) await host.stop(s.id, "its bot was archived");
+          if (host.isAttached(s.id)) await host.release(s.id);
+        }
+        for (const s of host.list({ bot: id })) {
+          try { host.forget(s.id); } catch (err) { this.#warn(`${s.id} wasn't let go: ${err instanceof Error ? err.message : String(err)}`); }
+        }
+        await store.remove(id);
+      } finally {
+        this.#lettingGo.delete(id);
       }
-      for (const s of host.list({ bot: id })) {
-        try { host.forget(s.id); } catch (err) { this.#warn(`${s.id} wasn't let go: ${err instanceof Error ? err.message : String(err)}`); }
-      }
-      await store.remove(id);
     });
     await this.settled();
   }
@@ -810,7 +834,7 @@ export class BotService {
 
   async #syncRecords(store: BotRecordStore): Promise<void> {
     const found = new Set(store.list().map((v) => v.id));
-    for (const [id, live] of [...this.#bots]) if (!found.has(id)) await this.#remove(id, live);
+    for (const [id, live] of [...this.#bots]) if (!found.has(id)) await this.#remove(id, live, "archived");
     for (const id of found) {
       const live = this.#bots.get(id);
       if (live === undefined) await this.#add(id);
@@ -1008,7 +1032,8 @@ export class BotService {
       }
       found.set(load.bot.id, this.#bundled(load.bot));
     }
-    for (const [id, live] of [...this.#bots]) if (!found.has(id)) await this.#remove(id, live);
+    // Its plugin removed lets the bot go; one only switched off (disabled, or not loading) keeps what it is owed.
+    for (const [id, live] of [...this.#bots]) if (!found.has(id)) await this.#remove(id, live, this.#o.registry.get(id) === undefined ? "removed" : "off");
     // A plugin removed while the daemon was off: its bot's LAN switch goes too.
     for (const id of this.#layers.lanStored()) if (!this.#bots.has(id) && !found.has(id) && this.#o.registry.get(id) === undefined) this.#layers.clearLan(id);
     for (const [id, bot] of found) {
@@ -1097,7 +1122,7 @@ export class BotService {
     this.#emitBot(live);
   }
 
-  async #remove(id: string, live: Live): Promise<void> {
+  async #remove(id: string, live: Live, reason: BotRemovedReason): Promise<void> {
     this.#bots.delete(id);
     live.offSummary?.();
     // Its plugin removed (not just switched off): the LAN switch goes, so it never carries over to whatever plugin
@@ -1109,7 +1134,7 @@ export class BotService {
     for (const s of host.list({ bot: id, kind: "side-thread" })) {
       if (s.status !== "stopped" && s.status !== "failed" && !host.runsElsewhere(s.id)) await host.stop(s.id, "its bot was removed");
     }
-    this.#events.emit({ type: "bot_removed", ts: this.#o.clock.now(), id });
+    this.#events.emit({ type: "bot_removed", ts: this.#o.clock.now(), id, reason });
   }
 
   /** The bot's memory, agents' and scratch folders (§6.5), which the system prompt names. */

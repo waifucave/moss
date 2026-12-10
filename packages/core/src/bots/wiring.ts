@@ -286,8 +286,12 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const gate = new BotGate({ home: o.home, main, ...(o.warn === undefined ? {} : { warn: o.warn }) });
   const relay = o.relay;
   const updates = o.updateGate;
+  // The bot service, once it exists (it is made over this host): whether a bot let go of its conversation for good.
+  let letGo: ((bot: string) => boolean) | undefined;
   const host: DurableSessionHost = new DurableSessionHost({
     home: o.home, clock: o.clock, computer: o.computer, epoch: () => main.epoch(),
+    // Archived or removed, not only switched off (bots/service.ts `letGo`): before the service exists, as before it.
+    botLetGo: (bot) => letGo === undefined || letGo(bot),
     ...(o.titles === undefined ? {} : { titles: o.titles }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates),
@@ -382,6 +386,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.assetUrl === undefined ? {} : { assetUrl: o.assetUrl }),
     ...(o.warn === undefined ? {} : { warn: o.warn }),
   });
+  letGo = (bot) => bots.letGo(bot);
   const computerLevel = (): Level => levelOf(o.computer) ?? "ask-risky";
   let ingress: WebhookIngress | undefined;
   const routines: RoutineEngine | undefined = o.routines === undefined ? undefined : new RoutineEngine({

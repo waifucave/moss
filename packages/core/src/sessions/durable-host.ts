@@ -266,6 +266,10 @@ export interface DurableSessionHostOptions {
   /** Stops a session another computer runs (`view.computer`), there: `stop` on a synced copy of it calls this and never
    *  writes into the copy. Without it, such a stop is refused `computer_offline`. */
   forwardStop?: (view: SessionView, reason: string) => Promise<void>;
+  /** Whether a bot let go of its conversation for good (archived or removed), as the bot side's own records say: a bot that
+   *  is only switched off (its plugin disabled, or not loading) keeps what its sessions owe it, delivered when it is back.
+   *  Left out, a bot whose conversation is held here with no driver counts as let go. */
+  botLetGo?: (bot: string) => boolean;
   warn?: (message: string) => void;
   /** Titles a code session after a turn of it ends (§9.5 "Titles"): the titler, on a model tag, and the light model of a
    *  session's model's family. Without it no session is titled by the engine. */
@@ -827,6 +831,7 @@ export class DurableSessionHost implements SessionHost {
   readonly #runsHere: ((view: SessionView) => boolean) | undefined;
   readonly #forward: DurableSessionHostOptions["forward"];
   readonly #forwardStop: DurableSessionHostOptions["forwardStop"];
+  readonly #botLetGoOf: DurableSessionHostOptions["botLetGo"];
   readonly #warn: (message: string) => void;
   readonly #sessions = new Map<string, Hosted>();
   /** `close` ran: nothing owed is delivered after it. */
@@ -852,6 +857,7 @@ export class DurableSessionHost implements SessionHost {
     this.#runsHere = opts.runsHere;
     this.#forward = opts.forward;
     this.#forwardStop = opts.forwardStop;
+    this.#botLetGoOf = opts.botLetGo;
     this.#warn = opts.warn ?? (() => {});
     // Its record of links between sessions beside the transcripts, so a restart keeps it (§9.5).
     const linksFile = join(transcriptsDir(this.#home), SESSION_LINKS_FILE);
@@ -2448,12 +2454,15 @@ export class DurableSessionHost implements SessionHost {
     return s.meta.bot ?? (s.meta.parent === undefined ? undefined : this.#sessions.get(s.meta.parent)?.meta.bot);
   }
 
-  /** Whether the bot's main conversation is held here with no driver while the engine runs: the bot side let it go (the bot was
-   *  archived or removed), since a live bot keeps its conversation's driver on every computer. */
+  /** Whether the bot let go of its conversation (it was archived or removed): its main conversation is held here with no
+   *  driver while the engine runs (a live bot keeps its conversation's driver on every computer), and the bot side's own
+   *  records say it is gone for good (`botLetGo`), not only switched off: a switched-off bot's conversation takes what it is
+   *  owed and waits, and the bot hears it when it is back. Read from those records at each use, so a restart agrees. */
   #botLetGo(bot: string | undefined): boolean {
     if (bot === undefined) return false;
     const main = this.#sessions.get(mainSessionIdFor(bot));
-    return main !== undefined && main.driver === undefined && !isEnded(main.view.status);
+    if (main === undefined || main.driver !== undefined || isEnded(main.view.status)) return false;
+    return this.#botLetGoOf === undefined || this.#botLetGoOf(bot);
   }
 
   /** An ack that came after a release or an engine stop recorded its turn's end: what the model took meanwhile is taken back

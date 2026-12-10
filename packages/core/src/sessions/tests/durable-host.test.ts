@@ -1458,6 +1458,31 @@ describe("DurableSessionHost: a bot that let go of its conversation is told noth
     expect(host.length("b_nova")).toBe(before);
     expect(host.waiting("b_nova")).toBe(0);
   });
+
+  test("a bot only switched off keeps its agent's report: its conversation takes it and runs it when the bot is back, after a restart too", async () => {
+    const home = tempHome();
+    const clock = new FakeClock();
+    // The bot side's records say the bot is switched off (its plugin disabled), not archived or removed.
+    const host = new DurableSessionHost({ home, clock, botLetGo: () => false });
+    host.open({ id: "b_nova", kind: "bot", bot: "nova", computer: "Studio" }, new FakeSessionDriver());
+    const agent = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_task", kind: "agent", bot: "nova", parent: "b_nova", computer: "Studio", backend: "fake" }, agent);
+    await host.deliver("a_task", { from: "bot", bot: "nova", session: "b_nova", text: "first" });
+    await flush();
+    // Switched off: its conversation is let go of here (no driver), and then its agent is stopped.
+    await host.release("b_nova");
+    await host.stop("a_task", "stopped");
+    await flush();
+    expect(host.waiting("b_nova")).toBe(1);
+    await host.close();
+    // Back on after a restart: the report runs one turn of its conversation.
+    const again = new DurableSessionHost({ home, clock, botLetGo: () => false });
+    const back = new FakeSessionDriver();
+    again.open({ id: "b_nova", kind: "bot", bot: "nova", computer: "Studio" }, back);
+    await flush();
+    expect(back.turns.map((t) => [t.input.from, (t.input as { agent?: string }).agent])).toEqual([["task-notification", "a_task"]]);
+    expect(again.history("b_nova").filter((r) => r.type === "input" && r.input.from === "task-notification")).toHaveLength(1);
+  });
 });
 
 describe("DurableSessionHost: what is owed is delivered by the computer that runs the session, once, or given up for good", () => {

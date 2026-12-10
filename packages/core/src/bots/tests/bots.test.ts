@@ -181,7 +181,9 @@ describe("bots from plugins", () => {
     await b.registry.setEnabled("pack/luna", false);
     await b.bots.settled();
     expect(b.bots.list().map((v) => v.id)).toEqual(["pack/nova"]);
-    expect(events.filter((e) => e.type === "bot_removed")).toEqual([{ type: "bot_removed", ts: b.clock.now(), id: "pack/luna" }]);
+    // Switched off, not let go of: it keeps what it is owed (`letGo` reads the registry, so a restart agrees).
+    expect(events.filter((e) => e.type === "bot_removed")).toEqual([{ type: "bot_removed", ts: b.clock.now(), id: "pack/luna", reason: "off" }]);
+    expect(b.bots.letGo("pack/luna")).toBe(false);
     expect(b.host.isAttached("b_pack--luna")).toBe(false);
     expect(b.drivers.for("b_pack--luna").stopped).toBe(true);
     SESSIONS_EVENTS.botRemoved.schema.parse(events.find((e) => e.type === "bot_removed"));
