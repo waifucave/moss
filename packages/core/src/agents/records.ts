@@ -28,6 +28,9 @@ export interface DaemonAgentRecord {
   agentSessionId?: string;
   /** The plugin agent definition it started from, `<plugin>:<id>`. */
   definition?: string;
+  /** The person opened it from MOSS's own window (`agent.start` from the app), which draws what an agent writes in
+   *  OpenUI Lang: its instructions carry the visual answers section, at each start of the session (a reattach too). */
+  visual?: true;
   /** The name of the session's bridge server (`moss_` and 16 hex digits). It is the session's for good: the agent's own
    *  history holds the tools it was offered under that name (`mcp__<server>__<tool>`, its frozen tool list and the tools it
    *  loaded), so a reattach after a restart goes on under the same name, never a new one that leaves that history naming a
@@ -91,6 +94,7 @@ export function readAgentRecordFully(home: string, sessionId: string, read: (pat
   if (r.level !== undefined && !(LEVELS as readonly string[]).includes(r.level)) return { kind: "malformed" };
   // A name of any other shape is dropped, not trusted: the session then gets a new one.
   if (r.bridge !== undefined && !(typeof r.bridge === "string" && BRIDGE_NAME_RE.test(r.bridge))) delete r.bridge;
+  if (r.visual !== undefined && r.visual !== true) delete r.visual;
   return { kind: "ok", record: r as DaemonAgentRecord };
 }
 
