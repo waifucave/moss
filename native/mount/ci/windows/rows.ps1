@@ -11,7 +11,7 @@ $env:WM_PROBE = '1'
 # Each part runs on a runner of its own (the workflow's matrix): the shared setup, then only its sections, so a runner
 # that stops answering takes no other part's evidence with it. No part named: every section.
 $sectionsOf = @{
-  mount = @('install.core', 'point', 'R1', 'R2', 'R3', 'R4.core', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11', 'R12', 'resync', 'resyncFlood', 'openFlood', 'purgeMany', 'noThread', 'renameHeld', 'cleanupCheck', 'hiddenName', 'dirtyPages', 'sharedSection', 'inflight', 'slow5s', 'slowClose', 'slow40', 'slow200', 'irpTimeout', 'hardening', 'end')
+  mount = @('install.core', 'readahead.unit', 'point', 'R1', 'R2', 'R3', 'R4.core', 'R5', 'R6', 'R7', 'R8', 'R9', 'R10', 'R11', 'R12', 'resync', 'resyncFlood', 'openFlood', 'purgeMany', 'noThread', 'renameHeld', 'cleanupCheck', 'hiddenName', 'dirtyPages', 'sharedSection', 'inflight', 'slow5s', 'slowClose', 'slow40', 'slow200', 'irpTimeout', 'hardening', 'end')
   loads = @('install.core', 'devices', 'close.tasks', 'close.setup', 'close.ctl.a', 'close.ctl.c', 'close.repairTask', 'close.stampClass', 'close.a', 'close.c', 'R4.blocked', 'R2b', 'close.poolLoads', 'close.remove')
   launcher = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'install.developer', 'close.afterInstaller', 'R4.developer', 'close.b', 'close.d', 'close.remove', 'close.ctl.b', 'close.ctl.d')
   repair = @('install.core', 'close.tasks', 'close.setup', 'close.stampClass', 'close.repair')
@@ -46,6 +46,19 @@ icacls $bin /grant '*S-1-5-32-545:(OI)(CI)RX' | Out-Null
 Section 'install.core' { Fact 'install.core' (Install-WinFsp '') }
 $launchctl = (Get-ChildItem 'C:\Program Files (x86)\WinFsp' -Recurse -Filter 'launchctl-x64.exe' | Select-Object -First 1).FullName
 $fsptool = (Get-ChildItem 'C:\Program Files (x86)\WinFsp' -Recurse -Filter 'fsptool-x64.exe' | Select-Object -First 1).FullName
+
+# The helper's read-ahead buffer (src/windows/readahead.rs): its unit tests, run here on the Windows runner by their
+# module path (the build step's `cargo test lease_keys` runs only the lease-key test).
+Section 'readahead.unit' {
+  $manifest = (Resolve-Path "$PSScriptRoot/../../Cargo.toml").Path
+  $out = & cargo test --release --locked --manifest-path $manifest 'windows::readahead::' 2>&1
+  $rc = $LASTEXITCODE
+  $lines = @($out | ForEach-Object { "$_" })
+  $result = ($lines | Where-Object { $_ -match '^test result:' } | Select-Object -Last 1)
+  Fact 'readahead.unit' @{ rc = $rc; result = "$result" }
+  if ($rc -ne 0) { Write-Output ($lines | Select-Object -Last 80) }
+  Expect 'readahead.unit' (($rc -eq 0) -and ("$result" -match ' 0 failed') -and ("$result" -notmatch ' 0 passed'))
+}
 
 $person = New-Account 'wmperson'
 $pool1 = New-Account 'wmpool1'
@@ -141,11 +154,19 @@ function Lease([string]$sid, [string]$logon, [string]$access = 'rw') { @{ sid = 
 # A row's reads count only with its callers in force: each `callers` waits for the helper's answer (up to a minute), an answer
 # slower than the engine's own wait (10 s) is a fact of its own, and one that never comes fails the row by its name.
 function Callers($p, [int]$gen, $list) {
+  # A lease with no logon is the runner's pool giving none (its process never wrote one, in 90 s), not the helper's answer: the row is
+  # failed by that name and nothing is sent, instead of a lease for nobody and a minute's wait for the helper (run 47820995122, R1).
+  if (@($list | Where-Object { $_.sid -match '/$' }).Count -gt 0) {
+    $k = "callers $gen at $($p.point): the runner's pool gave no logon in 90 s (the runner's, not the helper's)"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"
+    return -1
+  }
   Ctl $p ("callers $gen " + (ConvertTo-Json -Compress -InputObject @($list)))
   $ms = Wait-Applied $p $gen
   # Written to the host, not the output: the answer's time is this function's one return value.
   if ($ms -gt 10000) { Write-Host "[wm] callers.slow={`"point`":$(ConvertTo-Json $p.point),`"generation`":$gen,`"ms`":$ms}" }
   if ($ms -lt 0) { $k = "callers $gen at $($p.point): the helper answered within a minute"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k" }
+  # What the helper was sent and what it said, so a set it refused (a lease with no logon) is told apart from one it was slow with.
+  if ($ms -lt 0) { Write-Host ("[wm] callers.failed=" + (ConvertTo-Json -Compress -Depth 6 @{ generation = $gen; sent = @($list); emptyLogons = @($list | Where-Object { "$($_.sid)" -match '/$' }).Count; helperLog = @(Log $p 15) })) }
   return $ms
 }
 
@@ -191,9 +212,17 @@ while (-not (Test-Path '$dir\go2')) { Start-Sleep -Milliseconds 50 }
 "@
 }
 function Wait-Logon($j) {
+  # The file exists before its text is written: a read of it is taken only once it holds the SID.
   $sw = [Diagnostics.Stopwatch]::StartNew()
-  while (-not (Test-Path "$($j.dir)\logon.txt") -and $sw.ElapsedMilliseconds -lt 30000) { if ($j.p -and $j.p.HasExited) { break }; Start-Sleep -Milliseconds 100 }
-  $j.logon = ((Get-Content "$($j.dir)\logon.txt" -ErrorAction SilentlyContinue) -join '').Trim()
+  # Up to 90 s, as Start-SrtPool: a pool process on a busy runner has taken past 30 s to write its logon.
+  $logon = ''
+  while ($sw.ElapsedMilliseconds -lt 90000) {
+    if (Test-Path "$($j.dir)\logon.txt") { $logon = ((Get-Content "$($j.dir)\logon.txt" -ErrorAction SilentlyContinue) -join '').Trim(); if ($logon) { break } }
+    if ($j.p -and $j.p.HasExited) { break }
+    Start-Sleep -Milliseconds 100
+  }
+  if (-not $logon) { $logon = ((Get-Content "$($j.dir)\logon.txt" -ErrorAction SilentlyContinue) -join '').Trim() }
+  $j.logon = $logon
   return $j
 }
 function New-PoolDir([string]$name, [string]$sid) {
@@ -301,6 +330,8 @@ Probe 'viewTouchedPage' { `$global:va.ReadByte(0) }
 Probe 'viewNewPage' { `$global:va.ReadByte(3MB) }
 "@
   $j = Start-Pool $pool1.cred 'r1' $sa $sb
+  # No logon from the runner's pool: the row has nothing to lease, so it fails by that name rather than leasing nobody (as R2 does).
+  if (-not $j.logon) { $k = "R1 the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; return }
   Fact 'R1.lease' @{ logon = $j.logon; applied1Ms = (Callers $PA 1 @(Lease $pool1.sid $j.logon)) }
   Fact 'R1.whileLeased' (Step $j 'go1' 'ready.txt')
   $ms = Callers $PA 2 @()

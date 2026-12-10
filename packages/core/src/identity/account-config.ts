@@ -10,8 +10,9 @@
 //      device's sign-in and its device key's statements at a server of its choosing.
 //   2. `<moss home>/account.json`, read strictly: an unknown key (a token or secret put there by mistake included)
 //      refuses the whole file, which is then not used. A release build takes from it only the settings production
-//      leaves unset (today the sign-in project's, `authUrl` and `anonKey`, both public), never the account service or
-//      the handshake, and says once that it did; once production has them all, a release build ignores the file.
+//      leaves unset, never the account service or the handshake, and says once that it did; production now has them
+//      all (the sign-in project's `authUrl` and `anonKey`, both public, set on 2026-12-09), so a release build ignores
+//      the file.
 //   3. The built-in production values.
 //
 // With no sign-in project (`authUrl` and `anonKey`) the account is off: the daemon runs signed out and a sign-in says
@@ -46,11 +47,30 @@ export type AccountSetting = keyof typeof ACCOUNT_SETTINGS;
 
 const URL_SETTINGS: readonly AccountSetting[] = ["authUrl", "serviceUrl", "emailSignInUrl", "handshakeUrl"];
 
-/** The built-in values. The sign-in project's are the owner's to set (live gate); until then a build has none. */
+/** The built-in values. The sign-in project is waifucave.com's (its URL and its publishable key, both public). */
 export const PRODUCTION_ACCOUNT_SETTINGS: Readonly<Partial<Record<AccountSetting, string>>> = Object.freeze({
+  authUrl: "https://vdxauezsjjjpxsovmzjg.supabase.co",
+  anonKey: "sb_publishable_jf7CpjMzj3O6Bnw69USHFQ_gsEjDCQQ",
   serviceUrl: PRODUCTION_ACCOUNT_SERVICE,
   handshakeUrl: WAIFUCAVE_DEVICE_SERVICES.handshake.url,
 });
+
+/** Why a value is not the sign-in project's PUBLIC key, or undefined when it is: a publishable key (`sb_publishable_…`)
+ *  or the legacy anon key (a three-part JWT whose payload's `role` is exactly `anon`). Used by a test that guards what
+ *  is committed in `PRODUCTION_ACCOUNT_SETTINGS`; the engine never calls it. The answer never repeats the value. */
+export function publicSignInKeyProblem(key: string): string | undefined {
+  const refused = "not a public sign-in key: only a publishable key (sb_publishable_…) or the anon JWT may be committed, a secret key never";
+  if (key.startsWith("sb_publishable_") && key.length > "sb_publishable_".length) return undefined;
+  const parts = key.split(".");
+  if (parts.length !== 3 || parts.some((p) => !/^[A-Za-z0-9_-]+$/.test(p))) return refused;
+  try {
+    const payload = JSON.parse(Buffer.from(parts[1]!, "base64url").toString("utf8")) as unknown;
+    if (payload !== null && typeof payload === "object" && (payload as { role?: unknown }).role === "anon") return undefined;
+  } catch {
+    // Not JSON: refused below.
+  }
+  return refused;
+}
 
 /** A refused key is named in a log only when it looks like a setting's name; anything else could be a pasted secret. */
 const NAMEABLE_KEY = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
@@ -226,6 +246,8 @@ export interface WaifucaveAccountOptions {
   env?: Record<string, string | undefined>;
   /** Tests only, as `resolveAccountConfig`'s: the daemon leaves it to the compile-time `DIST_BUILD`. */
   distBuild?: boolean;
+  /** Tests only, as `resolveAccountConfig`'s. */
+  production?: Readonly<Partial<Record<AccountSetting, string>>>;
   fetch?: (req: Request) => Promise<Response>;
   log?(line: string): void;
 }
@@ -244,7 +266,7 @@ export interface WaifucaveAccount {
  *  settings above, with this device's key from the secret store (the same key the links load). */
 export async function waifucaveAccount(o: WaifucaveAccountOptions): Promise<WaifucaveAccount> {
   const log = o.log ?? ((l: string) => console.error(l));
-  const config = resolveAccountConfig({ home: o.home, ...(o.env ? { env: o.env } : {}), ...(o.distBuild !== undefined ? { distBuild: o.distBuild } : {}), log });
+  const config = resolveAccountConfig({ home: o.home, ...(o.env ? { env: o.env } : {}), ...(o.distBuild !== undefined ? { distBuild: o.distBuild } : {}), ...(o.production ? { production: o.production } : {}), log });
   for (const p of config.problems) log(`[account] ${p}`);
   if (config.off) log(`[account] ${config.off}: this device runs signed out`);
   const rendezvous = new HandshakeRendezvous({ baseUrl: config.handshakeUrl, ...(o.fetch ? { fetch: o.fetch } : {}) });

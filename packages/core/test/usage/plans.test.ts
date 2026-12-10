@@ -121,6 +121,15 @@ describe("the Codex plan", () => {
     expect(logs.some((l) => l.includes("timeout"))).toBe(true);
   });
 
+  test("an app-server that ends when its input ends, and answers 300 ms after it read the question, still answers (the input is held open until the reply)", async () => {
+    const fake = fakeCodex(tempDir("bin"), "late");
+    const { svc } = service({ codexExecutable: () => fake.path, codexHome: tempDir("codex") });
+    const plan = await svc.sourcePlan("codex");
+    expect(plan.source).toBe("codex-app-server");
+    expect(plan.windows.map((w) => [w.kind, w.usedPercent])).toEqual([["five_hour", 12], ["weekly", 40]]);
+    for (const m of marks(fake.markerPath)) expect(await goneWithin(m.pid)).toBe(true);
+  });
+
   test("a banner line before the replies is ignored (the app-server still answers)", async () => {
     const fake = fakeCodex(tempDir("bin"), "banner");
     const { svc } = service({ codexExecutable: () => fake.path });

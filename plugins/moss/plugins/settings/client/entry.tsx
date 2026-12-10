@@ -12,6 +12,7 @@ import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntri
 import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useRef, useState } from "react";
+import { useAccount } from "./account";
 import { APPEARANCE_KEYS, NOTIFICATION_KEYS, OWN_SETTING_KEYS, settingKey } from "./keys";
 import { LanguageChooser } from "./LanguageChooser";
 import { SettingsModal } from "./SettingsModal";
@@ -38,6 +39,8 @@ export interface SettingsEntryProps {
   params?: { section?: string; item?: string };
   navigate?: (route: { route: string; params: Record<string, string> }) => void;
   close?: () => void;
+  /** How long a sign-in is waited for and how often the account is read meanwhile (the engine's 10 minutes and 2 seconds; a test's shorter ones). */
+  accountTimers?: { waitMs?: number; pollMs?: number };
 }
 
 /** What each capability lets a plugin do, in plain words, as its OK says. */
@@ -101,6 +104,8 @@ const languageOf = (lang: string): Language => ({ id: lang, ...(LANGUAGE_NAMES[l
 interface Loaded {
   plugins: PluginSummary[];
   account?: string;
+  /** What `account.status` said; undefined when it couldn't be read. */
+  signedIn?: boolean;
   language: string;
   globalTheme?: string;
   /** The core's light / dark / system choice (`ui.settings`), the one the app's main process applies to every window. */
@@ -127,6 +132,7 @@ async function load(core: CoreClient): Promise<Loaded> {
   return {
     plugins,
     ...(account?.user ? { account: account.user.name ?? account.user.email ?? "" } : {}),
+    ...(account !== undefined ? { signedIn: account.signedIn === true } : {}),
     language: ui?.language ?? "en-US",
     ...(ui?.globalTheme ? { globalTheme: ui.globalTheme } : {}),
     ...(ui?.appearance ? { appearance: ui.appearance } : {}),
@@ -301,6 +307,12 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
   });
 
   const main = computers.find((c) => c.isMain)?.name ?? "";
+  const accountControls = useAccount({
+    call: core ? (m, p) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, p) : undefined,
+    signedIn: loaded?.signedIn,
+    reload: () => setRevision((r) => r + 1),
+    ...(props.accountTimers ?? {}),
+  });
   const values: SettingsValues = {
     account: { name: loaded?.account ?? "", main },
     appearance: { ...(own.appearance ?? DEFAULT_APPEARANCE), theme: themePick ?? loaded?.appearance ?? "system" } as SettingsValues["appearance"],
@@ -396,6 +408,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
       values={values}
       onChange={onChange}
       onOpenLanguage={() => setPicking(true)}
+      {...(accountControls !== undefined ? { account: accountControls } : {})}
       {...(core
         ? {
             // The setup guide is the app's own page over the window: Settings steps aside for it.

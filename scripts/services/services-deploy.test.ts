@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { envFileProblem, main, type Io, type RunResult } from "./deploy";
+import { envFileProblem, main, parseArgs, type Io, type RunResult } from "./deploy";
 import { defaultWebPrefix, generateSecret, nameStates, orderServices, parseEnvFile, parseJsonc, renderConfig, resolveSettings, settingsProblems, workerName, REPO_ROOT } from "./lib";
 import { BUILT_IN_ADDRESSES, ENV_NAMES, SERVICES } from "./manifest";
 import { main as postDeploy, settingsReport, smoke } from "./post-deploy";
@@ -92,7 +92,11 @@ describe("rendering and order", () => {
       expect(text).not.toContain("example.invalid");
     }
     const accounts = renderConfig(REPO_ROOT, SERVICES[0]!, s).config as { routes: unknown[]; vars: Record<string, string>; main: string; name: string };
-    expect(accounts.routes).toEqual([{ pattern: "example.test/auth/*", zone_name: "example.test" }]);
+    // Only the paths the accounts Worker answers: the rest of /auth (a website's own /auth/callback) stays the site's.
+    expect(accounts.routes).toEqual([
+      { pattern: "example.test/auth/v1/*", zone_name: "example.test" },
+      { pattern: "example.test/auth/.well-known/*", zone_name: "example.test" },
+    ]);
     expect(accounts.vars.ISSUER).toBe("https://example.test/auth");
     expect(accounts.vars.AUDIENCES).toBe("hooks.example.test,push.example.test,handshake.example.test");
     expect(accounts.vars).not.toHaveProperty("EPHEMERAL_KEYS");
@@ -183,9 +187,17 @@ describe("the dry run", () => {
   });
 });
 
-/** A fake wrangler for a real deploy: `secret list` answers from `remote` (Worker name to the secret names it has; absent = no such Worker), everything else succeeds. */
+/** wrangler 4.153's WRANGLER_LOG levels: its errors print from "error" up, and its normal output, `secret list --format json` included, only from "log" (its default) up. */
+const WRANGLER_LEVELS = ["none", "error", "warn", "info", "log", "debug"];
+function asWranglerPrints(r: RunResult, env?: Record<string, string>): RunResult {
+  const level = WRANGLER_LEVELS.indexOf(env?.WRANGLER_LOG ?? "log");
+  return { ...r, stdout: level >= WRANGLER_LEVELS.indexOf("log") ? r.stdout : "", stderr: level >= WRANGLER_LEVELS.indexOf("error") ? r.stderr : "" };
+}
+
+/** A fake wrangler for a real deploy: `secret list` answers from `remote` (Worker name to the secret names it has; absent = no such Worker), everything else succeeds. What it prints follows WRANGLER_LOG as wrangler's does. */
 function liveHandler(remote: Record<string, string[]>, fail?: (cmd: readonly string[]) => RunResult | undefined, record = true) {
-  return (cmd: readonly string[], input?: string): RunResult => {
+  return (cmd: readonly string[], input?: string, env?: Record<string, string>): RunResult => asWranglerPrints(answer(cmd, input), env);
+  function answer(cmd: readonly string[], input?: string): RunResult {
     const failure = fail?.(cmd);
     if (failure) return failure;
     // A deploy that carries secrets leaves them on the Worker (what wrangler does).
@@ -199,7 +211,7 @@ function liveHandler(remote: Record<string, string[]>, fail?: (cmd: readonly str
       return { status: 0, stdout: JSON.stringify(remote[name]!.map((n) => ({ name: n, type: "secret_text" }))), stderr: "" };
     }
     return { status: 0, stdout: "", stderr: "" };
-  };
+  }
 }
 const LIVE = { CLOUDFLARE_API_TOKEN: `${SENTINEL}-token`, CLOUDFLARE_ACCOUNT_ID: "acct-0123456789abcd" };
 const CONFIRM = "deploy abcd";
@@ -236,6 +248,32 @@ describe("a real deploy", () => {
     const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
     expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv(LIVE), f.io)).toBe(0);
     expect(f.out.join("\n")).toContain("account: ...abcd");
+  });
+
+  test("--wrangler-login: no token needed, wrangler is given none (its own login) and the account the env names, and it still asks for the typed words", async () => {
+    const acct = { CLOUDFLARE_ACCOUNT_ID: LIVE.CLOUDFLARE_ACCOUNT_ID };
+    const none = fakeIo(REPO_ROOT, liveHandler({}), []);
+    expect(await main(["--deploy", "--wrangler-login", "--no-build", "--only", "accounts"], fixtureEnv(acct), none.io)).toBe(2);
+    expect(deploys(none.runs)).toHaveLength(0);
+    const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
+    expect(await main(["--deploy", "--wrangler-login", "--no-build", "--only", "accounts"], fixtureEnv(acct), f.io)).toBe(0);
+    expect(deploys(f.runs)).toHaveLength(1);
+    for (const r of f.runs) {
+      expect("CLOUDFLARE_API_TOKEN" in r.env).toBe(false);
+      expect(r.env.CLOUDFLARE_ACCOUNT_ID).toBe(LIVE.CLOUDFLARE_ACCOUNT_ID);
+    }
+  });
+
+  test("--wrangler-login is refused with a token also set, without an account id, and without --deploy", async () => {
+    const both = fakeIo();
+    expect(await main(["--deploy", "--wrangler-login"], fixtureEnv(LIVE), both.io)).toBe(2);
+    expect(both.err.join("\n")).toContain("pick one");
+    const noAcct = fakeIo();
+    expect(await main(["--deploy", "--wrangler-login"], fixtureEnv(), noAcct.io)).toBe(2);
+    expect(noAcct.err.join("\n")).toContain("CLOUDFLARE_ACCOUNT_ID is not set");
+    expect(noAcct.err.join("\n")).not.toContain("CLOUDFLARE_API_TOKEN is not set");
+    expect(both.runs.length + noAcct.runs.length).toBe(0);
+    expect(parseArgs(["--wrangler-login"])).toBe("--wrangler-login only goes with --deploy (a dry run never logs in)");
   });
 
   test("reads every Worker's secret names first, then deploys each Worker's code and missing secrets in ONE call, over standard input", async () => {
@@ -305,7 +343,37 @@ describe("a real deploy", () => {
     expect(f.err.join("\n")).toContain("can't read accounts's secret list");
   });
 
-  test("only wrangler's own missing-Worker code reads as 'no such Worker': any other failure, even one saying 'not found', stops before any deploy", async () => {
+  test("wrangler 4.15x's missing-Worker sentence (no code) for THIS Worker reads as 'no such Worker', so a first deploy goes on; naming another Worker it stops, and says why without colour codes", async () => {
+    // wrangler 4.153.0's own words (colours included) for a Worker that doesn't exist yet: no [code: 10007].
+    const sentence = (name: string) => `\x1b[31m✘ \x1b[41;31m[\x1b[41;97mERROR\x1b[41;31m]\x1b[0m \x1b[1mWorker "${name}" not found.\x1b[0m\n\n  If this is a new Worker, run \`wrangler deploy\` first to create it.\n`;
+    const workerOf = (cmd: readonly string[]) => (JSON.parse(readFileSync(cmd[cmd.indexOf("--config") + 1]!, "utf8")) as { name: string }).name;
+    const remote: Record<string, string[]> = {};
+    const f = fakeIo(REPO_ROOT, liveHandler(remote, (cmd) => (cmd.includes("list") && !(workerOf(cmd) in remote) ? { status: 1, stdout: "", stderr: sentence(workerOf(cmd)) } : undefined)), [CONFIRM]);
+    expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv(LIVE), f.io)).toBe(0);
+    expect(deploys(f.runs)).toHaveLength(1);
+    expect(f.out.join("\n")).toContain("deployed accounts (secrets put:");
+
+    const g = fakeIo(REPO_ROOT, liveHandler({}, (cmd) => (cmd.includes("list") ? { status: 1, stdout: "", stderr: sentence("some-other-worker") } : undefined)), [CONFIRM]);
+    expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv(LIVE), g.io)).toBe(1);
+    expect(deploys(g.runs)).toHaveLength(0);
+    expect(g.err.join("\n")).toContain('Worker "some-other-worker" not found.');
+    expect(g.err.join("\n")).not.toContain("\x1b[");
+  });
+
+  test("wrangler runs at WRANGLER_LOG=log, its default: below it the secret list prints nothing (the check after a deploy read that as 'not JSON'), and at none even its errors are silent", async () => {
+    const levels: (string | undefined)[] = [];
+    const f = fakeIo(REPO_ROOT, liveHandler({}), [CONFIRM]);
+    const wrap = f.io.run;
+    f.io.run = (cmd, opts) => {
+      if (cmd.some((c) => c.endsWith("wrangler"))) levels.push(opts.env.WRANGLER_LOG);
+      return wrap(cmd, opts);
+    };
+    expect(await main(["--deploy", "--no-build", "--only", "accounts"], fixtureEnv(LIVE), f.io)).toBe(0);
+    expect(levels.length).toBeGreaterThan(0);
+    for (const l of levels) expect(l).toBe("log");
+  });
+
+  test("only wrangler's own missing-Worker answer reads as 'no such Worker': any other failure, even one saying 'not found', stops before any deploy", async () => {
     for (const stderr of ["Binding ACCOUNT_SERVICE not found", "The route does not exist", "config file not found", "This Worker does not exist (no code)"]) {
       const f = fakeIo(REPO_ROOT, liveHandler({}, (cmd) => (cmd.includes("list") ? { status: 1, stdout: "", stderr } : undefined)), [CONFIRM]);
       expect(await main(["--deploy", "--no-build", "--only", "forwarder"], fixtureEnv({ ...LIVE, MOSS_ACCOUNT_ID_KEY: "would-overwrite" }), f.io)).toBe(1);
@@ -320,6 +388,8 @@ describe("a real deploy", () => {
     const text = f.err.join("\n");
     expect(text).toContain("STOPPED at accounts");
     expect(text).toContain("SIGNING_JWKS is not on the Worker afterwards");
+    // Its code went live, so the stop names it as deployed (it said "nothing" before).
+    expect(text).toContain("already deployed: accounts.");
     expect(deploys(f.runs)).toHaveLength(1);
     expect(f.out.join("\n")).not.toContain("done.");
   });
@@ -457,7 +527,7 @@ describe("generated secrets", () => {
 
 describe("post-deploy", () => {
   test("the report says nothing changes for the built-in addresses, and what to rebuild for any other", () => {
-    const builtIn = settingsReport(resolveSettings({ MOSS_SERVICES_DOMAIN: "waifucave.com", MOSS_SUPABASE_URL: "https://p.example.test" }), true).join("\n");
+    const builtIn = settingsReport(resolveSettings({ MOSS_SERVICES_DOMAIN: "waifucave.com", MOSS_SUPABASE_URL: "https://p.example.test" }), true, {}).join("\n");
     expect(builtIn).toContain("no other engine setting changes");
     expect(builtIn).toContain('"authUrl": "https://p.example.test"');
     expect(builtIn).toContain("push  (now: not-yet, push-origin)");
@@ -465,6 +535,28 @@ describe("post-deploy", () => {
     expect(other).toContain("NOT the addresses built into today's builds");
     expect(other).toContain("packages/core/src/identity/account-config.ts");
     expect(other).toContain(`https://${defaultWebPrefix()}.example.test`);
+  });
+
+  test("step 1 follows what production holds: the file's instructions without a sign-in project, the built-in project's name with one", () => {
+    const env = resolveSettings({ MOSS_SERVICES_DOMAIN: "waifucave.com", MOSS_SUPABASE_URL: "https://p.example.test" });
+    const none = settingsReport(env, true, {}).join("\n");
+    expect(none).toContain("put its URL and its public anon key in <MOSS home>/account.json");
+    expect(none).toContain('"authUrl": "https://p.example.test"');
+    expect(none).not.toContain("DIFFERENT");
+
+    const key = "sb_publishable_made_up_key";
+    const held = { authUrl: "https://p.example.test", anonKey: key };
+    const same = settingsReport(env, true, held).join("\n");
+    expect(same).toContain("the builds already carry it (https://p.example.test)");
+    expect(same).toContain("no longer takes it from <MOSS home>/account.json");
+    expect(same).not.toContain("put its URL");
+    expect(same).not.toContain("DIFFERENT");
+    expect(same).not.toContain(key);
+
+    const differs = settingsReport(env, true, { authUrl: "https://built-in.example.test", anonKey: key }).join("\n");
+    expect(differs).toContain("the builds already carry it (https://built-in.example.test)");
+    expect(differs).toContain("name DIFFERENT sign-in projects");
+    expect(differs).not.toContain(key);
   });
 
   test("the smoke check passes live-looking Workers and fails an absent route, an empty key set and a private key", async () => {

@@ -9,7 +9,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isContractError } from "../../contracts/common";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
+import { readJsonFile } from "../../devices/json-file";
 import { FileDeviceRegistry } from "../../devices/registry";
+import { knownAddressesFile } from "../known-addresses";
 import { SystemClock } from "../../clock/system-clock";
 import { fromBase64, fromUtf8, toHex, utf8 } from "../../identity/bytes";
 import { DeviceKey } from "../../identity/device-key";
@@ -129,6 +131,12 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
     await waitFor(() => a.registry.get(b.key.id) !== undefined && b.registry.get(a.key.id) !== undefined);
     b.transport.handle("who", () => "laptop");
     expect(await (await a.transport.connect(b.key.id)).request<string>("who", null)).toBe("laptop");
+    // The link process said where each peer was reached, and each engine kept it beside its registry (for a start with no directory).
+    const keptFor = (i: number, device: string): string[] => readJsonFile<{ devices: Record<string, string[]> }>(knownAddressesFile(homes[i]!))?.devices[device] ?? [];
+    const loopback = (l: DeviceLinks): string => l.localAddresses().direct.find((x) => x.startsWith("127.0.0.1:"))!;
+    await waitFor(() => keptFor(0, b.key.id).length > 0 && keptFor(1, a.key.id).length > 0);
+    expect(keptFor(0, b.key.id)[0]).toBe(loopback(b));
+    expect(keptFor(1, a.key.id)[0]).toBe(loopback(a));
 
     // A restart: the same key and pairing, a new sidecar on a new port, and the link comes back.
     const id = b.key.id;
@@ -140,6 +148,8 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
     const link = await a.transport.connect(id);
     await waitFor(() => link.view().up, 15_000);
     expect(await link.request<string>("who", null)).toBe("laptop again");
+    // The new sidecar's address is the newest one kept for it.
+    await waitFor(() => keptFor(0, id)[0] === loopback(b));
   }, 40_000);
 
   test("a revoked device is told so at the sidecar's door, and stops dialling (S1 of H-M1's review)", async () => {

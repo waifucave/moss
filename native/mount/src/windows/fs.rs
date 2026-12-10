@@ -10,6 +10,7 @@
 //!   * Names the peer sends that Windows would read otherwise are hidden (the name filter below).
 use super::ffi::*;
 use super::link::Link;
+use super::readahead::{self, Fetch, Fetched, ReadAhead};
 use crate::json::{b64_decode, b64_encode, obj, s, u, Get, J};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -107,6 +108,7 @@ pub fn invalidate(paths: Option<Vec<String>>) -> (usize, NTSTATUS) {
     // The helper's own listings and attributes first: the next page of an enumeration already started is read afresh.
     drop_listings(&paths);
     forget_attrs();
+    forget_data(paths.as_deref());
     let list: Vec<String> = match paths {
         Some(p) => p,
         None => {
@@ -249,6 +251,8 @@ struct Ctx {
     listing: Mutex<Option<(std::time::Instant, Vec<(String, J)>)>>,
     /// The lease whose open made this handle (`<account SID>/<logon SID>`).
     sid: String,
+    /// This handle's read-ahead (readahead.rs): the helper's own short-lived buffer for a file read in order.
+    ra: Arc<ReadAhead>,
 }
 
 /// A lease key as the engine must send it: `<account SID>/<logon SID>`, the logon SID being `S-1-5-5-<x>-<y>`
@@ -418,11 +422,63 @@ fn call_by(method: &str, params: J, sid: &str, until: Option<std::time::Instant>
     if reads_only(method) {
         return call_link(method, params, sid, until);
     }
-    // A change: what was kept of the other computer's files is dropped before it is sent and again once it is answered.
+    // A change: what was kept of the other computer's files is dropped before it is sent and again once it is answered,
+    // and so are the read-ahead buffers of the files it names (a write, a size change, a rename, a delete).
+    let touched = if method == "mount.fsync" { Vec::new() } else { touched_paths(&params) };
     forget_attrs();
+    forget_data(Some(&touched));
     let r = call_link(method, params, sid, until);
     forget_attrs();
+    forget_data(Some(&touched));
     r
+}
+
+/// After a change of leases: the read-ahead buffers of every handle whose lease is no longer live dropped, and the calls
+/// they have on their way thrown away when they arrive, never waited for (readahead.rs). Nothing is served from a buffer
+/// of an unleased handle in any case (each copy out checks the lease); this lets go of its bytes and its budget at once.
+pub fn drop_unleased_data() {
+    for h in st().handles.lock().unwrap().iter() {
+        let c = unsafe { &*(*h as *const Ctx) };
+        if !c.dir && !live(&c.sid) {
+            c.ra.drop_all();
+        }
+    }
+}
+
+/// The paths a request names (`path`, and a rename's `from` and `to`).
+fn touched_paths(params: &J) -> Vec<String> {
+    let mut out = Vec::new();
+    for k in ["path", "from", "to"] {
+        if let Some(p) = params.get(k).and_then(|v| v.str()) {
+            out.push(p.to_string());
+        }
+    }
+    out
+}
+
+/// The read-ahead buffers of these paths dropped (all of them when `paths` is None): each file open at or inside a
+/// named path, whatever the spelling's case. Never held while a buffer's own lock is waited on.
+fn forget_data(paths: Option<&[String]>) {
+    let low: Option<Vec<String>> = paths.map(|ps| ps.iter().map(|p| p.to_lowercase()).collect());
+    if low.as_ref().is_some_and(|l| l.is_empty()) {
+        return;
+    }
+    for h in st().handles.lock().unwrap().iter() {
+        let c = unsafe { &*(*h as *const Ctx) };
+        if c.dir {
+            continue;
+        }
+        let hit = match &low {
+            None => true,
+            Some(ps) => {
+                let here = c.path.lock().unwrap().to_lowercase();
+                ps.iter().any(|p| here == *p || here.starts_with(&format!("{p}/")))
+            }
+        };
+        if hit {
+            c.ra.drop_all();
+        }
+    }
 }
 
 fn call_link(method: &str, mut params: J, sid: &str, until: Option<std::time::Instant>) -> Result<J, NTSTATUS> {
@@ -616,7 +672,7 @@ fn new_ctx(path: String, dir: bool, sid: String, pfc: *mut PVOID) {
     OPENS_SEEN.fetch_add(1, Ordering::Relaxed);
     *st().opens.lock().unwrap().entry(sid.clone()).or_insert(0) += 1;
     remember(&path);
-    let b = Box::new(Ctx { path: Mutex::new(path), dir, sid, listing: Mutex::new(None) });
+    let b = Box::new(Ctx { path: Mutex::new(path), dir, sid, listing: Mutex::new(None), ra: ReadAhead::new(readahead::global_budget()) });
     let p = Box::into_raw(b);
     st().handles.lock().unwrap().insert(p as usize);
     unsafe { *pfc = p as PVOID };
@@ -693,6 +749,8 @@ unsafe extern "C" fn cleanup(_fs: *mut FileSystem, fc: PVOID, _name: PWSTR, flag
 unsafe extern "C" fn close(_fs: *mut FileSystem, fc: PVOID) {
     st().handles.lock().unwrap().remove(&(fc as usize));
     let b = Box::from_raw(fc as *mut Ctx);
+    // Nothing is kept after close; a call still on its way is thrown away when it comes.
+    b.ra.close();
     if let Some((_, l)) = b.listing.lock().unwrap().as_ref() {
         st().listed.fetch_sub(l.len(), Ordering::SeqCst);
     }
@@ -731,32 +789,40 @@ fn answer(fs: usize, hint: u64, kind: u32, status: NTSTATUS, n: u32, fi: Option<
     unsafe { (st().wf.send_response)(fs as *mut FileSystem, r.as_mut_ptr()) };
 }
 
-/// A read, carried to the engine. The lease is checked again first (it may have been dropped while this waited).
-fn do_read(path: &str, sid: &str, buf: *mut u8, offset: u64, len: u32, until: std::time::Instant) -> (NTSTATUS, u32) {
+/// One `mount.read` for the read-ahead's use (a direct read when it has a budget, a call ahead when it has none): the
+/// lease is checked first, the answer's bytes, its end-of-file mark and the file's size as its attributes give it.
+fn fetcher(path: String, sid: String) -> Fetch {
+    Arc::new(move |offset: u64, want: usize, until: Option<std::time::Instant>| -> Result<Fetched, NTSTATUS> {
+        if !live(&sid) {
+            return Err(STATUS_ACCESS_DENIED);
+        }
+        let r = call_by("mount.read", obj(vec![("path", s(&path)), ("offset", u(offset)), ("length", u(want as u64))]), &sid, until)?;
+        let data = b64_decode(r.get("data").and_then(|d| d.str()).unwrap_or("")).unwrap_or_default();
+        let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(false);
+        let size = r.get("attr").and_then(|a| a.get("size")).and_then(|v| v.num()).map(|v| v as u64);
+        Ok(Fetched { data, eof, size })
+    })
+}
+
+/// A read, carried to the engine, through the handle's read-ahead (readahead.rs): a file read in order is asked for
+/// ahead in 1 MiB calls; any other read is one direct request per megabyte, as it always was. The lease is checked
+/// again first (it may have been dropped while this waited), and again before anything is served from the buffer.
+fn do_read(ra: &Arc<ReadAhead>, path: &str, sid: &str, buf: *mut u8, offset: u64, len: u32, until: std::time::Instant) -> (NTSTATUS, u32) {
     if !live(sid) {
         return (STATUS_ACCESS_DENIED, 0);
     }
-    let mut done = 0usize;
-    while done < len as usize {
-        let want = ((len as usize) - done).min(1 << 20);
-        let r = call_by("mount.read", obj(vec![("path", s(path)), ("offset", u(offset + done as u64)), ("length", u(want as u64))]), sid, Some(until));
-        let r = match r {
-            Ok(r) => r,
-            Err(e) if done == 0 => return (e, 0),
-            Err(_) => break,
-        };
-        let data = b64_decode(r.get("data").and_then(|d| d.str()).unwrap_or("")).unwrap_or_default();
-        let n = data.len().min(want);
-        unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), buf.add(done), n) };
-        done += n;
-        if n == 0 || r.get("eof").and_then(|e| e.boolean()).unwrap_or(false) {
-            break;
-        }
+    if len == 0 {
+        return (STATUS_SUCCESS, 0);
     }
-    if done == 0 && len > 0 {
-        return (STATUS_END_OF_FILE, 0);
+    let out = unsafe { std::slice::from_raw_parts_mut(buf, len as usize) };
+    let fetch = fetcher(path.to_string(), sid.to_string());
+    let max_age = std::time::Duration::from_millis(st().watched_max_ms.load(Ordering::SeqCst).min(readahead::AGE_MAX_MS));
+    let alive = || live(sid);
+    match ra.read(offset, out, &fetch, &alive, max_age, until) {
+        Ok(0) => (STATUS_END_OF_FILE, 0),
+        Ok(n) => (STATUS_SUCCESS, n as u32),
+        Err(e) => (e, 0),
     }
-    (STATUS_SUCCESS, done as u32)
 }
 
 /// A write, carried to the engine; the lease checked again first.
@@ -813,10 +879,11 @@ unsafe extern "C" fn read(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u6
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     let sid = c.sid.clone();
+    let ra = c.ra.clone();
     if let Some((hint, kind)) = pending_of() {
         let (fsu, bufu) = (fs as usize, buf as usize);
         if !inject::no_thread(&path) && std::thread::Builder::new().name("mount-read".into()).spawn(move || {
-            let (status, n) = do_read(&path, &sid, bufu as *mut u8, offset, len, until);
+            let (status, n) = do_read(&ra, &path, &sid, bufu as *mut u8, offset, len, until);
             answer(fsu, hint, kind, status, n, None);
         }).is_ok() {
             return STATUS_PENDING;
@@ -824,7 +891,7 @@ unsafe extern "C" fn read(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u6
         // No thread to answer it later: refused, never served on the dispatcher's own thread.
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-    let (status, n) = do_read(&path, &sid, buf as *mut u8, offset, len, until);
+    let (status, n) = do_read(&ra, &path, &sid, buf as *mut u8, offset, len, until);
     *pbt = n;
     status
 }

@@ -7,7 +7,7 @@
 //
 // It never touches a real home: the tests give it a temp folder. Everything it is asked goes to `<home>/fake/calls.jsonl`.
 import { createHmac, randomBytes } from "node:crypto";
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
 import { join } from "node:path";
 import {
@@ -63,6 +63,8 @@ export interface FakeEngineOptions {
   /** No approval cards at all (a render of a scene that is about something else: its sealed fields cannot draw offscreen). */
   noCards?: boolean;
   longTalk?: { bot: string; messages: number; /** The words of message `i` (0-based; even ones are the person's). Default: "Long message N". */ text?: (i: number) => string };
+  /** While this file exists `account.status` answers signed out (the renders' signed-out Account scene: the page's own process writes it). */
+  signedOutWhileFile?: string;
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
 }
@@ -113,6 +115,10 @@ export interface FakeEngine {
   say(bot: string, e: Record<string, unknown>): Record<string, unknown>;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
   devicesEvent(e: Record<string, unknown>): void;
+  /** The account `account.status` answers from now on; `emit` also sends `account_changed`, as the engine does when the sign-in finishes. */
+  setAccount(account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } }, emit?: boolean): void;
+  /** What `account.signIn` answers next: the page to open (default an https address), or a refusal's sentence. */
+  setSignIn(answer: { url: string } | { refuse: string }): void;
   /** Ends every connection (the engine went away, as a release switch does). */
   dropAll(): void;
   /** Starts serving a piece that was dropped (the engine's bot side came up). */
@@ -133,6 +139,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const answered: { id: string; option: string; program: string }[] = [];
   let actingNow = false;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
+  let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
+  let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
   let beforeList: (() => void) | undefined;
 
   const now = Date.now();
@@ -529,7 +537,14 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.install":
         return { id: "added-plugin", state: "found", card: "card_added_plugin" };
       case "account.status":
-        return { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
+        return o.signedOutWhileFile !== undefined && existsSync(o.signedOutWhileFile) ? { signedIn: false } : account;
+      case "account.signIn":
+        if ("refuse" in signInAnswer) throw new RpcError(-32600, signInAnswer.refuse);
+        return { url: signInAnswer.url };
+      case "account.signOut":
+        account = { signedIn: false };
+        event("devices", { type: "account_changed", account });
+        return { ok: true };
       case "device.list":
         return { devices: [{ id: FAKE_DEVICE, name: "Studio", kind: "desktop", isThis: true }, { id: "devphone000000000001", name: "Phone", kind: "phone", lastSeenAt: 1_780_000_000_000 }] };
       case "computer.list":
@@ -630,6 +645,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),
+    setAccount: (a, emit = false) => { account = a; if (emit) event("devices", { type: "account_changed", account }); },
+    setSignIn: (a) => { signInAnswer = a; },
     serve: (p) => { drop.delete(p); },
     dropAll: () => { for (const c of conns.values()) c.socket.destroy(); },
     ask: async (method, params = {}) => Promise.all([...conns.values()].filter((c) => c.authed).map((c) => new Promise((resolve) => {

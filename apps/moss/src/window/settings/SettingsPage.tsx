@@ -96,19 +96,7 @@ function General(props: { onSetupGuide?: () => void; pairing?: PairingRow | unde
   };
   return (
     <>
-      <Card title="Account" id="account">
-        {s === undefined ? <Pending /> : s.account === "waiting" ? <Waiting what="account" /> : s.account.signedIn ? (
-          <div className="ma2-account">
-            <span className="account__dot" aria-hidden="true">{(s.account.name ?? s.account.email ?? "?").slice(0, 1).toUpperCase()}</span>
-            <span className="ma2-account__who">
-              {s.account.name !== undefined ? <strong>{s.account.name}</strong> : null}
-              {s.account.email !== undefined ? <span className="muted">{s.account.email}</span> : null}
-            </span>
-            <span className="chip chip--on">Signed in</span>
-          </div>
-        ) : <p className="muted">Not signed in. Signing in links your computers and phone.</p>}
-        {s !== undefined && s.account !== "waiting" && s.account.signedIn ? <DeleteAccount /> : null}
-      </Card>
+      <AccountCard account={s?.account} onChanged={load} />
       {props.onSetupGuide !== undefined ? (
         <Card title="Setup guide" id="setup" note="Add a model provider and pick your default model, step by step.">
           <button type="button" className="text-button" onClick={props.onSetupGuide} data-open-setup>Open the setup guide</button>
@@ -459,6 +447,81 @@ function Memory(props: { bot: string; name: string }) {
             ))}
           </ul>
         )}
+    </Card>
+  );
+}
+
+/** How long the engine keeps a sign-in nobody finishes (10 minutes); the card's "Finish signing in" line goes with it. */
+export const ACCOUNT_SIGN_IN_WAIT_MS = 10 * 60_000;
+
+/** The waifucave account: signed out, a line and the two sign-in buttons (Discord, Google); signed in, the name, a Sign out
+ *  button and the deletion. A press asks the engine to start the sign-in; main opens its page in the person's browser. The
+ *  card turns to signed in when the engine's `account_changed` makes Settings read the account again; the "Finish signing
+ *  in" line goes when it does, when a button is pressed again (the engine ends the earlier sign-in), or after the engine's
+ *  own 10 minutes. The buttons are off only while a call is out. */
+export function AccountCard(props: { account: SettingsView["account"] | undefined; onChanged: () => void; waitMs?: number }) {
+  const a = props.account;
+  const signedIn = a !== undefined && a !== "waiting" && a.signedIn;
+  const [busy, setBusy] = useState(false);
+  const [waiting, setWaiting] = useState(0); // 0 = no sign-in pending; else the count of presses, so a new press restarts the clock
+  const [note, setNote] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (waiting === 0) return;
+    const t = setTimeout(() => setWaiting(0), props.waitMs ?? ACCOUNT_SIGN_IN_WAIT_MS);
+    return () => clearTimeout(t);
+  }, [waiting, props.waitMs]);
+  useEffect(() => { if (signedIn) { setWaiting(0); setNote(undefined); } }, [signedIn]);
+  const signIn = async (provider: "discord" | "google"): Promise<void> => {
+    setNote(undefined);
+    setWaiting(0);
+    setBusy(true);
+    try {
+      const r = await bridge().accountSignIn(provider);
+      if (r.ok) setWaiting((n) => n + 1);
+      else setNote(r.why);
+    } catch {
+      setNote("The engine didn't take the sign-in.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const signOut = async (): Promise<void> => {
+    setNote(undefined);
+    setBusy(true);
+    try {
+      const r = await bridge().accountSignOut();
+      if (r.ok) props.onChanged();
+      else setNote(r.why);
+    } catch {
+      setNote("The engine didn't take it.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card title="Account" id="account">
+      {a === undefined ? <Pending /> : a === "waiting" ? <Waiting what="account" /> : a.signedIn ? (
+        <div className="ma2-account">
+          <span className="account__dot" aria-hidden="true">{(a.name ?? a.email ?? "?").slice(0, 1).toUpperCase()}</span>
+          <span className="ma2-account__who">
+            {a.name !== undefined ? <strong>{a.name}</strong> : null}
+            {a.email !== undefined ? <span className="muted">{a.email}</span> : null}
+          </span>
+          <span className="chip chip--on">Signed in</span>
+          <button type="button" className="text-button" data-account-sign-out disabled={busy} onClick={() => void signOut()}>Sign out</button>
+        </div>
+      ) : (
+        <>
+          <p className="muted">Not signed in. Signing in links your computers and phone.</p>
+          <div className="ma2-account__signin">
+            <button type="button" className="text-button text-button--solid" data-account-sign-in="discord" disabled={busy} onClick={() => void signIn("discord")}>Sign in with Discord</button>
+            <button type="button" className="text-button text-button--solid" data-account-sign-in="google" disabled={busy} onClick={() => void signIn("google")}>Sign in with Google</button>
+          </div>
+          {waiting > 0 ? <p className="add__note" role="status" data-account-waiting>Finish signing in in your browser.</p> : null}
+        </>
+      )}
+      {note !== undefined ? <p className="add__note" role="status" data-account-note>{note}</p> : null}
+      {signedIn ? <DeleteAccount /> : null}
     </Card>
   );
 }

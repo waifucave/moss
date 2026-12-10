@@ -23,11 +23,11 @@ signed and notarized; the Linux packages are unsigned and their repositories' me
 | :- | :- | :- |
 | Developer ID Application certificate of MOSS's team | the login Keychain; `MOSS_MAC_IDENTITY` names it ("Developer ID Application: name (TEAMID)") | owner's |
 | Notarization profile | `xcrun notarytool store-credentials`; `APPLE_KEYCHAIN_PROFILE` names it | owner's |
-| The update feed's Ed25519 key | the login Keychain, item `com.waifucave.moss.core.release` / `update-feed-ed25519`; the public half in `packages/update-feed/src/key.ts` | NOT made: `UPDATE_FEED_PUBLIC_KEY` is `null`. Run `bun scripts/release/feed-key.ts --generate` once and commit `key.ts` BEFORE the build the first release is made from (the apps carry the public half; `--create-draft` refuses without the key) |
-| The Linux repositories' OpenPGP key | the login Keychain, item `com.waifucave.moss.core.release` / `linux-repo-openpgp`; the public half in `packaging/linux/moss-archive-keyring.asc` | NOT made: no keyring file. See "The Linux repositories' key" below. The release workflow's Linux build (`build-packages.ts --require-keyring`) and the real `publish.ts` plan both refuse, with the reason, until the file is committed |
+| The update feed's Ed25519 key | the login Keychain, item `com.waifucave.moss.core.release` / `update-feed-ed25519`; the public half in `packages/update-feed/src/key.ts` | made on 2026-12-08: the public half is committed in `key.ts` and every build from then on carries it; the private half exists only in the owner's login Keychain (with a second copy in his password manager). Losing it means installed copies can never update again |
+| The Linux repositories' OpenPGP key | the login Keychain, item `com.waifucave.moss.core.release` / `linux-repo-openpgp`; the public half in `packaging/linux/moss-archive-keyring.asc` | made on 2026-12-08: `packaging/linux/moss-archive-keyring.asc` is committed; the private half exists only in the owner's login Keychain. See "The Linux repositories' key" below |
 | Where the Linux repositories are hosted | `REPO_BASE_URL` and `REPO_BUCKET` in `scripts/release/linux-repo.ts` (R2 bucket, `wrangler` signed in on the Mac) | placeholders pending the owner's choice |
 | The hosted OAuth client document | the Worker in `infra/winter-oauth-client/`, served at the URL the SDK names as the client id; `bun scripts/check-cimd-live.ts` compares the live document with the committed one | deployed under its old name (live infrastructure keeps its name); the owner confirms it is live before a release |
-| The production sign-in project's values | the public `authUrl` and `anonKey` in `PRODUCTION_ACCOUNT_SETTINGS` (`packages/core/src/identity/account-config.ts`): a release build ignores the environment | unset: a build without them runs signed out and says a sign-in is not set up |
+| The production sign-in project's values | the public `authUrl` and `anonKey` in `PRODUCTION_ACCOUNT_SETTINGS` (`packages/core/src/identity/account-config.ts`): a release build ignores the environment | set on 2026-12-09: `https://vdxauezsjjjpxsovmzjg.supabase.co` (waifucave.com's project: Discord, Google and email sign-in on) and its publishable key; the key's kind is pinned by `publicSignInKeyProblem`'s row in `account-config.test.ts`. The project's Redirect URLs must allow the app's loopback return, `http://127.0.0.1:*/callback**` |
 | The Homebrew tap | a repository `waifucave/homebrew-moss` | the owner copies the two casks in |
 | winget | a pull request to `microsoft/winget-pkgs` per app (`waifucave.MOSS`, `waifucave.MOSSCode`); the first one is reviewed by hand, later ones can use `wingetcreate` | the owner submits |
 | Windows code signing (later) | `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD`, `MOSS_WIN_PUBLISHER` | not for the first release |
@@ -60,8 +60,8 @@ signed and notarized; the Linux packages are unsigned and their repositories' me
 
 ## The Linux repositories' key
 
-`packaging/linux/moss-archive-keyring.asc` is the repositories' PUBLIC key; it cannot exist until the owner makes the key pair, so it is not in
-the repository today. Nothing may ship Linux packages without it (people verify the apt and dnf repositories against it, and `sign` and `upload`
+`packaging/linux/moss-archive-keyring.asc` is the repositories' PUBLIC key; the owner made the key pair on 2026-12-08 and the file is
+committed. Nothing may ship Linux packages without it (people verify the apt and dnf repositories against it, and `sign` and `upload`
 refuse without it). To make it, once, on the owner's Mac (login Keychain unlocked, never in CI):
 
 1. `bun scripts/release/linux-repo.ts key --generate`: makes an OpenPGP Ed25519 key, keeps the private half in the login Keychain item above, and

@@ -210,16 +210,20 @@ export function planFromAppServer(result: unknown, at: number, now: number): Usa
 }
 
 export const CODEX_APP_SERVER_TIMEOUT_MS = 8_000;
+/** Codex prints `"id"` first, one reply to a line: the reply to `account/rateLimits/read` (id 2) starts with this. */
+const REPLY_TO_READ = "{\"id\":2,";
 
 /**
  * Ask the user's `codex app-server` (stdio JSON-RPC, Codex's own protocol — no `jsonrpc` field): `initialize`, the
  * `initialized` notification, `account/rateLimits/read`. Codex answers with its OWN login; this reads no Codex
- * credential. `outside.run` writes its `input` and closes the program's input, so the three messages go in one piece,
- * in order, and the answers are read from what the program printed. `undefined` reading on any failure (its time ran
- * out and it printed no answer, an error reply, a malformed reply, no program).
+ * credential. The three messages go in one piece, in order, and the input is held open (`closeInputAfter`) until the
+ * reply to id 2 is printed, then closed so the program ends; the answers are read from what the program printed.
+ * `undefined` reading on any failure (its time ran out and it printed no answer, an error reply, a malformed reply, no
+ * program).
  *
- * UNVERIFIED against a real Codex (no test ever runs the user's own): a Codex that stops at the end of its input
- * before answering gives no reading here, and the ladder falls to the newest rollout's `rate_limits`.
+ * Seen on Codex 0.171.0: `codex app-server` answers `initialize` at once, but exits 0 about 0.5 s after its input
+ * closes, BEFORE it answers `account/rateLimits/read`. With the input held open that reply comes after about 1 s, and
+ * the program ends by itself 0.01 s after the input is then closed.
  */
 export async function codexPlanFromAppServer(outside: Outside, opts: { timeoutMs?: number; version?: string; now: () => number }):
   Promise<{ reading?: UsagePlanReading; failure?: string }> {
@@ -228,7 +232,7 @@ export async function codexPlanFromAppServer(outside: Outside, opts: { timeoutMs
     { method: "initialized" },
     { id: 2, method: "account/rateLimits/read", params: { excludeResetCreditDetails: true } },
   ].map((m) => JSON.stringify(m)).join("\n") + "\n";
-  const ran = await runOutside(outside, "codex", ["app-server"], { timeoutMs: opts.timeoutMs ?? CODEX_APP_SERVER_TIMEOUT_MS, input });
+  const ran = await runOutside(outside, "codex", ["app-server"], { timeoutMs: opts.timeoutMs ?? CODEX_APP_SERVER_TIMEOUT_MS, input, closeInputAfter: REPLY_TO_READ });
   if (ran.kind === "not-installed" || ran.kind === "spawn-failed" || ran.kind === "too-large") return { failure: ran.kind };
   for (const raw of ran.stdout.split("\n")) {
     const line = raw.trim();

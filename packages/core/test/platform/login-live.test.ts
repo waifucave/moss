@@ -131,6 +131,25 @@ describe("starting the daemon through the OS", () => {
     expect(unloaded.calls.at(-1)).toEndWith(parkedPlistPath(s));
   });
 
+  test("macOS: a bootstrap that fails because the job was loaded meanwhile is followed by one more kickstart", async () => {
+    const s = spec("darwin");
+    mkdirSync(join(s.home, "login"), { recursive: true });
+    writeFileSync(parkedPlistPath(s), "<plist/>");
+    let kicks = 0;
+    const calls: string[] = [];
+    const run: Runner = async (argv) => {
+      const line = argv.join(" ");
+      calls.push(line);
+      if (line.startsWith("launchctl kickstart")) return { ok: ++kicks > 1, out: "" };
+      if (line.startsWith("launchctl bootstrap")) return { ok: false, out: "" };
+      return { ok: true, out: "" };
+    };
+    expect(await startDaemonThroughOs(s, run)).toBe("started");
+    expect(calls.filter((c) => c.startsWith("launchctl kickstart")).length).toBe(2);
+    const both = recorder([["launchctl kickstart", false], ["launchctl bootstrap", false]]);
+    expect(await startDaemonThroughOs(s, both.run)).toBe("failed");
+  });
+
   test("Linux and Windows: start the unit or run the task; tell a missing one from a failure", async () => {
     expect(await startDaemonThroughOs(spec("linux"), recorder().run)).toBe("started");
     expect(await startDaemonThroughOs(spec("linux"), recorder([["systemctl --user start", false]]).run)).toBe("not-installed");

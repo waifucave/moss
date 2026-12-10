@@ -1,0 +1,19 @@
+// The account card's "Sign in with Discord / Google": asks the engine to start the sign-in (`account.signIn`) and opens the
+// page it answers in the person's own browser, an `https:` address only. Main passes the opener (a headless run's opens
+// nothing; a test's records the address), so the window never sees the link.
+
+export type AccountProvider = "discord" | "google";
+
+export interface AccountSignInEngine {
+  accountSignIn(provider: AccountProvider): Promise<{ url: string } | { ok: false; why: string }>;
+}
+
+export async function startAccountSignIn(engine: AccountSignInEngine, provider: AccountProvider, open: (url: string) => void): Promise<{ ok: true } | { ok: false; why: string }> {
+  const r = await engine.accountSignIn(provider);
+  if (!("url" in r)) return r;
+  let secure = false;
+  try { secure = new URL(r.url).protocol === "https:"; } catch { /* not an address at all */ }
+  if (!secure) return { ok: false, why: "The engine gave a sign-in page MOSS won't open, because it isn't a secure web address." };
+  open(r.url);
+  return { ok: true };
+}

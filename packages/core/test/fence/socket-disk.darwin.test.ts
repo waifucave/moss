@@ -20,6 +20,24 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
   const H = join(base, "h"), M = join(H, ".moss"), TMP = join(base, "t");
   for (const d of [H, M, TMP]) mkdirSync(d, { recursive: true });
   const ops = hdiutilOps();
+  // The test's OWN direct hdiutil calls (a fresh image, the stranger's disk, a row's own detach) go through here. A hosted runner's hdiutil sometimes answers a create or attach with
+  // exit 1 and no text, or a detach with `hdiutil 16 ... Resource busy`; exactly those two answers are tried again, up to three times, a second apart, each with a printed line.
+  // Any other answer, and the engine's own calls (`SocketDisks` uses `ops` itself), are unchanged.
+  const KNOWN_ANSWER = /\(hdiutil 1:\s*\)|\(hdiutil 16:[\s\S]*Resource busy/i;
+  const retried = async <T,>(what: string, call: () => Promise<T>): Promise<T> => {
+    for (let n = 0; ; n++) {
+      try { return await call(); } catch (err) {
+        if (!(err instanceof DiskError) || !KNOWN_ANSWER.test(err.message) || n >= 3) throw err;
+        console.log(`SOCKETDISK retry ${n + 1} of 3: the test's own ${what} was answered "${err.message.slice(0, 120)}"; trying again in a second`);
+        await Bun.sleep(1000);
+      }
+    }
+  };
+  const own = {
+    create: (image: string, sizeMb: number, volname: string) => retried("create", () => ops.create(image, sizeMb, volname)),
+    attach: (image: string, mountPoint: string) => retried("attach", () => ops.attach(image, mountPoint)),
+    detach: (mountPoint: string, force: boolean) => retried("detach", () => ops.detach(mountPoint, force)),
+  };
   const measures: Measure[] = [];
   const mk = () => new SocketDisks({ home: M, ops, measure: (m) => { measures.push(m); console.log(`SOCKETDISK first command: ${JSON.stringify(m)} (budget ${ATTACH_BUDGET_MS} ms)`); }, log: (l) => console.log(`SOCKETDISK ${l}`) });
   const disks = mk();
@@ -127,7 +145,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     // A fresh image the bot's own folder holds (made here, outside the sandbox, so it is the bot's to attach if the sandbox allowed it), and the mount point it would take.
     const fresh = join(sc, "fresh.sparseimage"), freshMp = join(sc, "fresh-mp");
     rmSync(fresh, { force: true }); rmSync(freshMp, { recursive: true, force: true });
-    await ops.create(fresh, 8, "fresh");
+    await own.create(fresh, 8, "fresh");
     mkdirSync(freshMp);
     const steps: Step[] = [
       { id: "detach", script: '/usr/bin/hdiutil detach "$1"', args: [r.root] },
@@ -173,7 +191,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       "rm-image": plain(steps[6]!.script, join(twin, "image.x")),
     };
     const attachedAfterControl = (await ops.attached()).some((e) => same(e.image, fresh));
-    await ops.detach(freshMp, true).catch(() => undefined);
+    await own.detach(freshMp, true).catch(() => undefined);
     for (const b of ["dd1", "dd2", "dd3", "dd4", "dd5"]) await disks.remove(b);
     const notCredited = new Set(["raw-disk"]);
     for (const st of steps) {
@@ -198,7 +216,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
   // tried a few times before the row is failed for it.
   const detachPlain = async (mp: string): Promise<void> => {
     for (let n = 1; ; n++) {
-      try { await ops.detach(mp, true); return; } catch (err) {
+      try { await own.detach(mp, true); return; } catch (err) {
         if (!(err instanceof DiskError) || !err.transient || n >= 5) throw err;
         console.log(`SOCKETDISK across-detach: the row's own detach was answered "${err.message.slice(0, 120)}" (try ${n}); trying again`);
         await Bun.sleep(1500);
@@ -331,8 +349,8 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
     // A stranger's disk image on the same machine stays attached through all of it.
     const strangerImg = join(base, "stranger.sparseimage"), strangerMp = join(base, "stranger-mp");
     mkdirSync(strangerMp);
-    await ops.create(strangerImg, 8, "stranger");
-    await ops.attach(strangerImg, strangerMp);
+    await own.create(strangerImg, 8, "stranger");
+    await own.attach(strangerImg, strangerMp);
     try {
       const next = mk(); // the same home, a new engine: `disks`' in-memory state is the crashed one's
       const reaped = await next.reapOrphans();
@@ -353,7 +371,7 @@ describe.if(runner)("the socket disk, real hdiutil, on a GitHub-hosted runner", 
       expect(existsSync(join(M, "socket-disks"))).toBe(false);
       expect(readdirSync(M).filter((n) => n !== "scratch")).toEqual([]); // the bot\'s scratch folder is the profile helper\'s, not the disk\'s
     } finally {
-      await ops.detach(strangerMp, true).catch(() => undefined);
+      await own.detach(strangerMp, true).catch(() => undefined);
     }
   }, 240_000);
 

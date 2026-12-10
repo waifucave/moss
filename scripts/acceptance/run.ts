@@ -148,7 +148,7 @@ import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, se
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP } from "./mount-step";
-import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
+import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
 import { placeOAuthFixture, startFakeOAuth, type FakeOAuth } from "./fake-oauth";
@@ -1645,7 +1645,9 @@ let pressCdp: Cdp | undefined;
 /** How many island presses of this run were made on the app's own fallback card because the island showed none (a count in the run's summary). */
 let fallbackUsed = 0;
 const PLAIN_APPROVE = ".seal-button[data-kind=approve]:not(.quiet):not([data-remember])";
-async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")): Promise<"island" | "fallback"> {
+/** Thrown by `pressApprove` when its `moved` check says the card is no longer where this press looks for it (a card the router moved from the window to the host's island while the window was searched: the caller presses where the card is now). */
+class CardMoved extends Error {}
+async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log"), moved?: () => boolean): Promise<"island" | "fallback"> {
   await appGotCard(card, appLog);
   const from = readLog(appLog).length;
   const cardSeenAt = Date.now();
@@ -1668,6 +1670,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
   const inWindow = placedAt === "strip" || placedAt === "conversation";
   let reviewed = (card.children ?? []).length === 0 || inWindow;
   while (Date.now() < deadline) {
+    if (moved?.() === true) throw new CardMoved();
     if (!reviewed) {
       reviewed = true;
       const review = await until(`the ${card.kind} card's "Review in MOSS" on the island`, scaled(8_000), async () => {
@@ -1694,6 +1697,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
     }
     const searchedAt = Date.now();
     const found = await until(`the ${card.kind} card's Approve (the island's button or the fallback page, drawn offscreen)`, Math.max(100, Math.min(20_000, (deadline - Date.now()) / TIME_SCALE)), async () => {
+      if (moved?.() === true) throw new CardMoved();
       const docs = await cdp.documents();
       const own = docs.find((d) => d.url.startsWith(`${cardUrl}own`));
       if (own !== undefined) return own;
@@ -1714,6 +1718,7 @@ async function pressApprove(cdp: Cdp, card: Card, appLog = join(logs, "app.log")
       }
       return first;
     }, 300).catch(async (err: unknown) => {
+      if (err instanceof CardMoved) throw err;
       // Where the card's pages were when none could be pressed (a card in the conversation is never pressed here; a page the island folded away is gone):
       // which of its documents exist, whether each holds the plain Approve, and whether the conversation holds it.
       const seen = await (async () => {
@@ -4205,7 +4210,7 @@ async function computersRun(): Promise<void> {
   // its link sidecar and its mount helper by its own layout, takes its link through the test build's variables
   // (packages/core/src/ipc/test-build-links.ts) and lets this run say hello as the app (MOSS_TEST_APP_PEER_PID).
   const packaged = packagedComputers();
-  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS] : PACKAGED_COMPUTERS_STEPS;
+  const unitSteps: readonly string[] = packaged === undefined ? [...COMPUTERS_STEPS, ...MOUNT_STEPS, ...COMPUTERS_LAST_STEPS] : PACKAGED_COMPUTERS_STEPS;
   const runs = (name: string) => unitSteps.includes(name);
   if (packaged !== undefined && "problem" in packaged) {
     for (const s of unitSteps) record(row(s), "BLOCKED", packaged.problem);
@@ -4771,13 +4776,20 @@ async function computersRun(): Promise<void> {
         const t0 = Date.now();
         let r: Seen | undefined;
         try {
-          r = await callOn("Bash", { command: `true && cp home/Beta/project/${down} ./${down} && cp ./${up} home/Beta/project/${up} && echo copied-${mib}`, description: `${mib} MiB both ways`, timeout: 600_000 }, 700_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
+          // The shell's own `time` (Git Bash) for each copy, so the read and the write have a figure of their own.
+          r = await callOn("Bash", { command: `true && { export TIMEFORMAT='%R'; echo read-secs; time cp home/Beta/project/${down} ./${down} && echo write-secs && time cp ./${up} home/Beta/project/${up} && echo copied-${mib}; } 2>&1`, description: `${mib} MiB both ways`, timeout: 600_000 }, 700_000, a.answer).catch((e: unknown) => ({ isError: true, text: `the call failed: ${why(e)}` }) as Seen);
         } finally {
           rmSync(betaSlowFile, { force: true });
           await bothAt("automatic");
         }
         const took = Date.now() - t0;
-        console.error(`acceptance: the large-file row (Windows): ${mib} MiB at ${ms} ms a call, both ways in ${(took / 1000).toFixed(1)} s`);
+        // Each copy's own time from the shell (printed on success too; never judged): the read out of the live folder and the
+        // write into it, so a change to one shows apart from the other.
+        const timed = /read-secs\s+(\d+(?:[.,]\d+)?)\s+write-secs\s+(\d+(?:[.,]\d+)?)/.exec(r?.text ?? "");
+        const readS = timed === null ? undefined : Number(timed[1]!.replace(",", "."));
+        const writeS = timed === null ? undefined : Number(timed[2]!.replace(",", "."));
+        const figures = readS === undefined || writeS === undefined ? "read and write times not measured" : `read ${readS.toFixed(1)} s (${(readS / mib).toFixed(2)} s a MiB), write ${writeS.toFixed(1)} s (${(writeS / mib).toFixed(2)} s a MiB)`;
+        console.error(`acceptance: the large-file row (Windows): ${mib} MiB at ${ms} ms a call: ${figures}; both ways in ${(took / 1000).toFixed(1)} s`);
         const gotDown = existsSync(join(own!, down)) ? readFileSync(join(own!, down)) : undefined;
         const gotUp = existsSync(onBeta(up)) ? readFileSync(onBeta(up)) : undefined;
         const bad = [
@@ -4792,7 +4804,7 @@ async function computersRun(): Promise<void> {
           console.error(`acceptance: the large-file row (Windows) at ${ms} ms a call, ${mib} MiB:\n--- Alpha's engine:\n${traced(alpha.log, alphaFrom).join("\n")}\n--- Beta's engine:\n${beta === undefined ? "" : traced(beta.log, betaFrom).join("\n")}`);
           fail(`${mib} MiB at ${ms} ms a call, after ${took} ms: ${bad.join("; ")}`);
         }
-        seen.push(`${mib} MiB at ${ms} ms a call: read and write whole in ${(took / 1000).toFixed(1)} s`);
+        seen.push(`${mib} MiB at ${ms} ms a call: ${figures}, both ways whole in ${(took / 1000).toFixed(1)} s`);
       }
       return `a bot's command copied a file of Beta's out of home/Beta and one of its own into it, the bytes equal on both sides: ${seen.join("; ")}`;
     };
@@ -5076,10 +5088,9 @@ async function computersRun(): Promise<void> {
     });
     await step(COMPUTERS_REINSTALL_STEP, async () => {
       // A key lost with no hand-over, as it can happen today: Alpha's program-key table is gone while its device stays (the
-      // same home, device and link port), and MOSS registers a new first key there. Only Alpha restarts: with no handshake
-      // service and no address lookup, where a peer is lives only in the running link sidecars, so Beta (still up, its
-      // sidecar knowing Alpha's fixed port) is the one that dials Alpha back; had both restarted, neither could find the
-      // other (docs/across-computers-owed.md).
+      // same home, device and link port), and MOSS registers a new first key there. Only Alpha restarts here, so Beta
+      // (still up, its sidecar knowing Alpha's fixed port) is the one that dials Alpha back; the last row of the unit
+      // restarts both, which is found again by the addresses each engine kept (COMPUTERS_BOTH_RESTART_STEP).
       const stop = async (p: ChildProcess, who: string) => {
         p.kill("SIGTERM");
         await until(`${who}'s engine to stop`, 30_000, () => (alive(p) ? undefined : true));
@@ -5421,6 +5432,32 @@ async function computersRun(): Promise<void> {
       const counts = `${v.engines.length} engine log(s) traced (${v.engines.map((e) => `${e.file}: ${e.calls} call(s), ${e.modules} module(s) on the traced node:fs`).join("; ")})`;
       if (v.into.length > 0) fail(`${v.into.length} distinct caller(s) on the engine's main thread opened a path at or in a live folder: ${v.into.map((e) => `${e.fn} (${e.kind}) x${e.count}, e.g. ${e.path}, from ${e.stack.split(" | ").filter((f) => !f.includes("sync-open-trace")).slice(0, 6).join(" < ")}`).join(" || ")}`);
       return `${counts}; no synchronous file call of the engines' main threads went to a live folder or its path`;
+    });
+    // Both engines stopped and started again, with nothing to ask where the other is (no handshake service, no relay, no
+    // lookup in this unit): what each engine kept of the other's address from its authenticated link is what finds it.
+    // Last, after the trace row has judged the engines' logs, so the restarts change none of the rows before it.
+    await step(COMPUTERS_BOTH_RESTART_STEP, async () => {
+      const kept = (h: string): Record<string, string[]> => {
+        try { return (JSON.parse(readFileSync(join(h, "devices", "addresses.json"), "utf8")) as { devices?: Record<string, string[]> }).devices ?? {}; } catch { return {}; }
+      };
+      const alphaPort = (alphaEnv as Record<string, string>)[packaged === undefined ? "MOSS_ACCEPTANCE_LINK_PORT" : "MOSS_TEST_LINK_PORT"];
+      const alphaKept = Object.values(kept(home)).flat();
+      const betaKept = kept(betaHome)[alphaDevice] ?? [];
+      if (!alphaKept.some((a) => a.endsWith(`:${betaPort}`))) fail(`Alpha's engine had kept no address for Beta's link (port ${betaPort}); its file holds ${JSON.stringify(kept(home))}`);
+      if (!betaKept.some((a) => a.endsWith(`:${alphaPort}`))) fail(`Beta's engine had kept no address for Alpha's link (port ${alphaPort}); its file holds ${JSON.stringify(kept(betaHome))}`);
+      const stopped = async (p: ChildProcess, who: string) => {
+        if (!alive(p)) return;
+        p.kill("SIGTERM");
+        await until(`${who}'s engine to stop`, 30_000, () => (alive(p) ? undefined : true));
+      };
+      await stopped(betaProc, "Beta");
+      await stopped(alpha.proc, "Alpha");
+      alpha = await startAlpha();
+      c = (await appDriver(appRelease)).client;
+      ta = await terminal(home);
+      // Beta's engine started on its home, its app and terminal connected, and Beta online on Alpha again (or the run says what the link showed).
+      await betaRunning();
+      return `both engines stopped and started again on their homes with no handshake service, relay or lookup: Alpha had kept ${alphaKept.join(", ")} for Beta and Beta ${betaKept.join(", ")} for Alpha; Beta is online on Alpha again`;
     });
   } catch (err) {
     for (const s of unitSteps) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
@@ -6480,7 +6517,14 @@ async function browserOnlyRun(app: { exe: string; args: string[] }, o: { withHos
     };
     const pressWhereHeld = async (card: Card) => {
       if (hostCdp !== undefined) await until(`the router placing ${card.id}`, 20_000, () => (lastPlace(card) !== undefined ? true : undefined), 200).catch(() => undefined);
-      if (onHostIsland(card)) { hostPresses++; await pressOnIsland(hostCdp!, card, hostLog); } else { windowPresses++; await pressApprove(cdp!, card, log); }
+      // The router can move the card between the window and the host's island while the press looks for it (run 47824376346: the card went
+      // to the strip and back to the island, and the window's search ran its whole time on documents that were never going to hold it):
+      // the window's search lets go when the card is on the host's island, and the press is made where the card is now.
+      for (let attempt = 0; ; attempt++) {
+        if (onHostIsland(card)) { hostPresses++; await pressOnIsland(hostCdp!, card, hostLog); return; }
+        windowPresses++;
+        try { await pressApprove(cdp!, card, log, () => onHostIsland(card)); return; } catch (err) { if (!(err instanceof CardMoved) || attempt >= 4) throw err; windowPresses--; }
+      }
     };
     const ctx: ExampleCtx = {
       cdp: cdp!, islandCdp: hostCdp, rpc, home, root, userHome, keychainFile: keychain, childReport: CHILD_REPORT,

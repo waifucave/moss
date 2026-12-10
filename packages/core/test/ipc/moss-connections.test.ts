@@ -863,8 +863,11 @@ describe("MOSS connections (C-M1)", () => {
     });
   });
 
+  // The limit in the two tests that expect an answering app to STAY is above the gap that counts as a sleep (2.02 s at a
+  // 20 ms beat), as the real limit (15 s) is above the real gap (10 s): with a shorter one, a stall of this test's own
+  // process (a busy runner held it for more than 150 ms twice on 2026-12-06) ended an app that answered every ping.
   test("the heartbeat (R9): an app that answers app.ping stays; one that stops is ended and restarts in safe mode", async () => {
-    const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 150 } });
+    const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 2_500 } });
     const alive = await Client.connect(b.socketPath);
     await alive.hello("app", b.appToken);
     await Bun.sleep(300);
@@ -876,15 +879,15 @@ describe("MOSS connections (C-M1)", () => {
     const hung = await Client.connect(b.socketPath);
     hung.answerPings = false;
     await hung.hello("app", b.appToken);
-    for (let i = 0; i < 100 && b.killed.length === 0; i++) await Bun.sleep(10);
+    for (let i = 0; i < 600 && b.killed.length === 0; i++) await Bun.sleep(10);
     expect(b.killed).toEqual([4242]); // the peer's pid, from the caller check
     hung.close(); // what the kill does
     for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
     expect(b.pair.status().safeMode).toBe(true);
     // One line while the app can still be looked at (half of the way to the end), and one at the end; never twice for one silence.
     expect(b.logs.filter((l) => /has not answered app\.ping for \d+ ms/.test(l))).toHaveLength(1);
-    expect(b.logs.filter((l) => /didn't answer app\.ping for 150 ms/.test(l))).toHaveLength(1);
-  });
+    expect(b.logs.filter((l) => /didn't answer app\.ping for 2500 ms/.test(l))).toHaveLength(1);
+  }, 20_000);
 
   test("the heartbeat: a stall of this process after the half-way line restarts the count but never writes the line again for the same silence", async () => {
     let slept = 0;
@@ -944,7 +947,7 @@ describe("MOSS connections (C-M1)", () => {
   test("the heartbeat after a sleep: the time the computer slept is not the app's silence; a real hang after the wake still ends it", async () => {
     // The daemon's clock, which a sleep moves on while no timer runs.
     let slept = 0;
-    const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 150, now: () => Date.now() + slept } });
+    const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 2_500, now: () => Date.now() + slept } });
     const app = await Client.connect(b.socketPath);
     await app.hello("app", b.appToken);
     await Bun.sleep(100);
@@ -964,12 +967,12 @@ describe("MOSS connections (C-M1)", () => {
     expect(b.killed).toEqual([]);
     // An app that really stops answering after the wake is still ended.
     app.answerPings = false;
-    for (let i = 0; i < 100 && b.killed.length === 0; i++) await Bun.sleep(10);
+    for (let i = 0; i < 600 && b.killed.length === 0; i++) await Bun.sleep(10);
     expect(b.killed).toEqual([4242]);
     app.close();
     for (let i = 0; i < 100 && b.pair.status().appConnected; i++) await Bun.sleep(5);
     expect(b.pair.status().safeMode).toBe(true);
-  });
+  }, 20_000);
 
   test("the heartbeat ends the app through its connection's handle, never a pid alone (review S5)", async () => {
     const b = await boot({ heartbeat: { intervalMs: 20, timeoutMs: 100 }, realPeer: true });

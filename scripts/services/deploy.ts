@@ -6,7 +6,8 @@
 //       (no login, nothing sent) for each Worker, and prints what a real deploy would do, where, and in what order.
 //   bun scripts/services/deploy.ts --deploy --env-file <file> [--skip-secrets] [--rotate <NAME,...>] [--rotate-account-id-key]
 //       the real thing. Refused unless CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are set (in the env file, which must
-//       be mode 600, or in the environment) and every required name is set. It reads each Worker's secret list first
+//       be mode 600, or in the environment) and every required name is set. With --wrangler-login no token is taken:
+//       wrangler uses this machine's own `wrangler login` (its OAuth session under HOME), for the account CLOUDFLARE_ACCOUNT_ID names. It reads each Worker's secret list first
 //       (names only), puts the secrets a Worker lacks together with its code, leaves the ones already there alone (a re-run
 //       never re-puts them), and asks for a typed confirmation before the first deploy. Secrets go to wrangler on its
 //       standard input, never on a command line or to a file.
@@ -15,7 +16,7 @@
 //
 // docs/services-deploy.md has the whole story. Exit codes: 0 done, 1 something failed or is missing, 2 refused.
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -63,6 +64,7 @@ interface Args {
   noBuild: boolean;
   skipSecrets: boolean;
   rotateAccountIdKey: boolean;
+  wranglerLogin: boolean;
   rotate: string[];
   envFile?: string;
   only?: string[];
@@ -71,7 +73,7 @@ interface Args {
 }
 
 export function parseArgs(argv: readonly string[]): Args | string {
-  const a: Args = { deploy: false, strict: false, noBuild: false, skipSecrets: false, rotateAccountIdKey: false, rotate: [] };
+  const a: Args = { deploy: false, strict: false, noBuild: false, skipSecrets: false, rotateAccountIdKey: false, wranglerLogin: false, rotate: [] };
   let problem: string | null = null;
   for (let i = 0; i < argv.length && problem === null; i++) {
     const k = argv[i]!;
@@ -92,6 +94,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
     else if (k === "--no-build") a.noBuild = true;
     else if (k === "--skip-secrets") a.skipSecrets = true;
     else if (k === "--rotate-account-id-key") a.rotateAccountIdKey = true;
+    else if (k === "--wrangler-login") a.wranglerLogin = true;
     else if (k === "--rotate") a.rotate.push(...list());
     else if (k === "--env-file") a.envFile = value();
     else if (k === "--out") a.out = value();
@@ -102,6 +105,7 @@ export function parseArgs(argv: readonly string[]): Args | string {
   if (problem) return problem;
   if (a.deploy && argv.includes("--dry-run")) return "--deploy and --dry-run together: pick one";
   if (a.skipSecrets && (a.rotate.length > 0 || a.rotateAccountIdKey)) return "--skip-secrets and --rotate together: pick one";
+  if (a.wranglerLogin && !a.deploy) return "--wrangler-login only goes with --deploy (a dry run never logs in)";
   if (a.generate !== undefined && !a.out) return "--generate needs --out <file>: the values are written to a new mode-600 file, never printed";
   return a;
 }
@@ -121,19 +125,24 @@ function dryRunEnv(home: string): Record<string, string> {
   };
 }
 
-/** What wrangler is given for a real run. Its debug log goes to a folder of ours (mode 700, removed afterwards), not under HOME. */
-function realEnv(env: Env, logDir: string): Record<string, string> {
-  return {
+/** What wrangler is given for a real run. Its debug log goes to a folder of ours (mode 700, removed afterwards), not under HOME.
+ *  With `wranglerLogin` it is given no token at all, so it uses the machine's own `wrangler login` under HOME. */
+function realEnv(env: Env, logDir: string, wranglerLogin = false): Record<string, string> {
+  const e: Record<string, string> = {
     PATH: process.env.PATH ?? "",
     HOME: process.env.HOME ?? "",
     TMPDIR: tmpdir(),
     CI: "1",
     WRANGLER_SEND_METRICS: "false",
-    WRANGLER_LOG: "none",
+    // "log", wrangler's default: its `--format json` output goes through the same logger, so any lower level empties the secret list,
+    // and "none" silences its error lines too (every stop below quotes them). Its output is captured here, never shown whole.
+    WRANGLER_LOG: "log",
     WRANGLER_LOG_PATH: logDir,
     CLOUDFLARE_API_TOKEN: env.CLOUDFLARE_API_TOKEN ?? "",
     CLOUDFLARE_ACCOUNT_ID: env.CLOUDFLARE_ACCOUNT_ID ?? "",
   };
+  if (wranglerLogin) delete e.CLOUDFLARE_API_TOKEN;
+  return e;
 }
 
 function wranglerFor(root: string, spec: ServiceSpec): string | null {
@@ -168,8 +177,15 @@ const ACCOUNT_ID_KEY = "MOSS_ACCOUNT_ID_KEY";
 function remoteSecrets(run: Runner, wrangler: string, configPath: string, cwd: string, env: Record<string, string>): Set<string> | null {
   const r = run([wrangler, "secret", "list", "--format", "json", "--config", configPath], { cwd, env });
   if (r.status !== 0) {
-    // Only wrangler's own code for a missing Worker means "none there yet". Any other failure, whatever words it uses, throws: a wrong "none" would make every secret look missing and put the env file's values over the deployed ones.
-    if (/\[code:\s*10007\]/.test(r.stderr + r.stdout)) return null;
+    // Only wrangler's own answer for a missing Worker means "none there yet": its code 10007, or (wrangler 4.15x, which drops the code) its sentence naming THIS Worker. Any other failure, whatever words it uses, throws: a wrong "none" would make every secret look missing and put the env file's values over the deployed ones.
+    const said = plain(r.stderr + r.stdout);
+    let worker: unknown;
+    try {
+      worker = (JSON.parse(readFileSync(configPath, "utf8")) as { name?: unknown }).name;
+    } catch {
+      worker = undefined;
+    }
+    if (/\[code:\s*10007\]/.test(said) || (typeof worker === "string" && worker !== "" && said.includes(`Worker "${worker}" not found.`))) return null;
     throw new Error(tail(r.stderr || r.stdout));
   }
   try {
@@ -235,7 +251,11 @@ export async function main(argv: readonly string[], env: Env, io: Io = defaultIo
 
   if (args.deploy) {
     const refusals: string[] = [];
-    for (const c of CLOUDFLARE_CREDENTIALS) if ((merged[c] ?? "").trim() === "") refusals.push(`${c} is not set (in the env file or the environment)`);
+    for (const c of CLOUDFLARE_CREDENTIALS) {
+      if (args.wranglerLogin && c === "CLOUDFLARE_API_TOKEN") continue;
+      if ((merged[c] ?? "").trim() === "") refusals.push(`${c} is not set (in the env file or the environment)`);
+    }
+    if (args.wranglerLogin && (merged.CLOUDFLARE_API_TOKEN ?? "").trim() !== "") refusals.push("--wrangler-login with CLOUDFLARE_API_TOKEN set: pick one (take the token out of the env file, or drop --wrangler-login)");
     if (placeholderDomain && ids.some((id) => id !== "relay")) refusals.push("MOSS_SERVICES_DOMAIN is not set");
     for (const st of unset) refusals.push(`${st.name} is not set`);
     for (const p of problems) refusals.push(p);
@@ -308,6 +328,7 @@ export async function main(argv: readonly string[], env: Env, io: Io = defaultIo
   io.out("");
   io.out(unset.length > 0 ? `still to supply before a real deploy: ${unset.map((x) => x.name).join(", ")}` : "every required name is set");
   io.out("to deploy for real: put CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in the env file (mode 600), then run this again with --deploy");
+  io.out("  (or only CLOUDFLARE_ACCOUNT_ID, and --deploy --wrangler-login to use this machine's own `wrangler login`)");
   io.out("afterwards: bun scripts/services/post-deploy.ts (prints the settings the product needs, and --smoke checks the live Workers)");
   return failed ? 1 : 0;
 }
@@ -317,7 +338,7 @@ async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], setti
   const logDir = mkdtempSync(join(tmpdir(), "moss-wrangler-log-"));
   chmodSync(logDir, 0o700);
   try {
-    const env = realEnv(merged, logDir);
+    const env = realEnv(merged, logDir, args.wranglerLogin);
 
     // 1. Before anything is deployed: wrangler for every Worker, and each Worker's secret NAMES, so a refusal leaves nothing half done.
     const actions = new Map<string, Record<string, SecretAction>>();
@@ -393,6 +414,8 @@ async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], setti
       const cmd = [wrangler, "deploy", "--config", configs.get(spec.id)!, ...(Object.keys(put).length > 0 ? ["--secrets-file", "/dev/stdin"] : [])];
       const d = io.run(cmd, { cwd, env, ...(Object.keys(put).length > 0 ? { input: JSON.stringify(put) } : {}) });
       if (d.status !== 0) return stop(`wrangler's deploy failed\n${indent(tail(d.stderr || d.stdout))}`);
+      // From here this Worker's code is live, so a stop names it among the deployed ones.
+      done.push(spec.id);
       // The secrets this deploy was to put must now be on the Worker: the secrets file is wrangler's to read, so check rather than trust.
       if (Object.keys(put).length > 0) {
         let after: Set<string> | null = null;
@@ -404,7 +427,6 @@ async function realDeploy(args: Args, merged: Env, ordered: ServiceSpec[], setti
         const absent = Object.keys(put).filter((n) => !after?.has(n));
         if (absent.length > 0) return stop(`deployed, but ${absent.join(", ")} ${absent.length === 1 ? "is" : "are"} not on the Worker afterwards; the Worker is live without ${absent.length === 1 ? "it" : "them"}. Run the same command again`);
       }
-      done.push(spec.id);
       io.out(`deployed ${spec.id}${Object.keys(put).length > 0 ? ` (secrets put: ${Object.keys(put).join(", ")})` : ""}`);
     }
     io.out("");
@@ -468,7 +490,8 @@ async function generate(spec: string, out: string, io: Io): Promise<number> {
   return 0;
 }
 
-const tail = (s: string) => s.trim().split("\n").slice(-12).join("\n");
+const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+const tail = (s: string) => plain(s).trim().split("\n").slice(-12).join("\n");
 const indent = (s: string) => s.split("\n").map((l) => `      ${l}`).join("\n");
 
 if (import.meta.main) {

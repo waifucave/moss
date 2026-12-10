@@ -31,8 +31,10 @@ computers. "Live check" means only a person with two machines can show it.
   deployed) is what the not-yet Cloudflare relay plugin would use.
 
 ## Account sign-in (§8.2) and the sign-in project
-- `account-config.ts` reads `authUrl` and `anonKey` from `<home>/account.json` (or env in dev builds). The values are the owner's
-  to supply; none is committed. `services/accounts` is the service behind it (not deployed).
+- `PRODUCTION_ACCOUNT_SETTINGS` in `account-config.ts` carries the sign-in project's public `authUrl` and `anonKey`
+  (waifucave.com's project). A release build uses them and ignores the environment and `<home>/account.json` for these two;
+  a dev build may still set them from either. `services/accounts` is the service behind it (not deployed). The project's
+  Redirect URLs must allow `http://127.0.0.1:*/callback**`: the sign-in comes back to the app on a loopback port.
 
 ## The device plugins (lane DV, 2026-11-24): what runs, what is parked and why
 The forwarder and the webhook trigger run in this build; the six below are listed off as not available (the reason slug in
@@ -73,7 +75,7 @@ each `moss.json` `availability`). Every bundled host half now reads only the plu
 1. Build the link sidecar (`cargo build --release` in `native/link`) on two Macs. Working: `moss-link` starts, two engines list each other after pairing by QR.
 2. Pair two real computers by QR from Settings (either app): the card appears on each by itself, the same four words show on both cards, both lists show both. Remove one: its card asks first.
 3. Deploy `services/handshake` (Cloudflare account, route) for the short code. Working: a short code from machine A joins on B with no QR.
-4. Supply the sign-in project's URL and key (`<home>/account.json`), then deploy `services/accounts`. Working: sign-in on two machines shows one account.
+4. Deploy `services/accounts` (the sign-in project's URL and public key are already in the build). Working: sign-in with Discord or Google from the Account card on two machines shows one account.
 5. Deploy `services/relay`, `services/push`, `services/forwarder`, `services/web` as each plugin above is wanted.
 6. Live check: with the relay page set to n0's relays, a pair across two networks connects; set to none, it connects only directly.
 

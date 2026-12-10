@@ -476,6 +476,8 @@ const EXPECTED: Record<string, { needs: string[]; /** Every one of these as well
   // The deletion lane: each a press that asks; the engine's sealed card decides.
   "session.delete": { needs: ["sessions.delete"], gesture: true },
   "account.delete": { needs: ["data.delete"], gesture: true },
+  "account.signIn": { needs: ["data.delete"], gesture: true },
+  "account.signOut": { needs: ["data.delete"], gesture: true },
   "home.erase": { needs: ["data.delete"], gesture: true },
   "bot.delete": { needs: ["bots.edit"], gesture: true },
   "archive.history": { needs: [], all: ["sessions.read", "conversation.read"], gesture: false },
@@ -519,6 +521,7 @@ async function appConnection(method: string, params?: unknown): Promise<unknown>
   if (method === "plugin.get") return { plugin: { id: "tarot", manifest: { settings: { k: { type: "string" }, region: { type: "string" }, token: { type: "secret" } } } } };
   if (method === "bot.list") return { bots: [{ id: "alpha" }, { id: "tarot-panel" }] };
   if (method === "session.resend") return { seq: 9 };
+  if (method === "account.signIn") return { url: "https://accounts.example.test/start" };
   if (method === "plugin.auth.list") return { auth: [{ index: 0, method: "api-key", state: "signed-out" }, { index: 1, method: "oauth-pkce", state: "signed-out" }] };
   return "app";
 }
@@ -560,6 +563,8 @@ const WORST: Record<string, Worst> = {
   // The deletion lane: each ask raises the engine's sealed card (naming what goes and what stays); `applied: false` comes back until the user answers it.
   "session.delete": "sealed card",
   "account.delete": "sealed card",
+  "account.signIn": "main-owned dialog", // the engine's own sign-in page, opened by main in the person's browser (https only); the part is told only that it opened
+  "account.signOut": "harmless change", // this computer signs out of the account; the person's own press
   "home.erase": "sealed card",
   "bot.delete": "sealed card",
   "tool.setPermission": "user's permission press", // always allow, ask or always block: the user's own press in Settings, never another part
@@ -634,6 +639,8 @@ function paramsFor(method: string, part: string, tokens: PickTokens, cap = ""): 
       return { kind: "folder", use: cap === "sessions.start" ? "agent.start" : "plugin.install" };
     case "ui.secret":
       return { id: cap === "bots.edit" ? "alpha" : "tarot", key: "token" };
+    case "account.signIn":
+      return { provider: "discord" };
     case "session.resend":
       return { session: "b_alpha" };
     case "conversation.messageAction":
@@ -678,7 +685,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
         for (const gesture of [true, false]) {
           const tokens = new PickTokens();
           const calls: string[] = [];
-          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
+          const { r } = route({ tree: { windowId: 1, pluginId: THIRD }, caps: [...(cap === "" ? [] : [cap]), ...(want.all ?? [])], method, params: paramsFor(method, THIRD, tokens, cap), gesture, tokens, pick: async () => "/picked/folder", openKey: async () => true, openGuide: async () => undefined, openLink: () => undefined, entries: () => PIN_ENTRY, request: async (m, p) => { calls.push(m); return appConnection(m, p); } });
           const ok = gesture || !want.gesture;
           const got = await routeCall(r).then(() => "ok", (e: Error) => e.message);
           expect([method, cap, gesture, got]).toEqual([method, cap, gesture, ok ? "ok" : expect.stringContaining("only right after the user's own")]);
@@ -700,7 +707,7 @@ describe("the door, table by table: what each entry needs, with what press", () 
   test("no test or table names a bundled id to allow a call: the bundled parts pass by the capabilities their manifests list", async () => {
     // Every call each bundled part makes today, from its own manifest's capabilities.
     const makes: Record<string, string[]> = {
-      "moss/settings": ["ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase"],
+      "moss/settings": ["ui.settings", "ui.set", "plugin.setEnabled", "plugin.logs", "plugin.list", "plugin.ui", "account.status", "tool.permissions", "tool.setPermission", "tool.setAvailability", "point.active.list", "point.active.set", "computer.list", "account.delete", "home.erase", "account.signIn", "account.signOut"],
       [PLUGINS_PART]: ["plugin.install", "plugin.remove", "plugin.get", "plugin.settings.get", "plugin.settings.set", "ui.pick", "ui.secret", "plugin.logs", "notify.setMuted", "computer.list", "command.list"],
       [BOT_EDITOR_PART]: ["bot.setUserLayer", "models.list", "plugin.list", "plugin.ui", "ui.secret", "ui.settings"],
       [CONVERSATION_PART]: ["archive.history", "session.resend", "conversation.messageAction"],
@@ -741,6 +748,84 @@ describe("the door, table by table: what each entry needs, with what press", () 
       });
       expect(await routeCall(page.r)).toBe("app");
     }
+  });
+});
+
+// The waifucave account's sign-in and sign-out go through the door `account.delete` does: the settings part's `data.delete`, each
+// on the person's own press; a sign-in's page is opened by main (https only) and the part never sees it.
+describe("the account's sign-in and sign-out", () => {
+  const SETTINGS = { windowId: 1, pluginId: "moss/settings" };
+  const go = (method: string, over: Partial<Parameters<typeof route>[0]> & { url?: unknown } = {}) => {
+    const sent: [string, unknown][] = [];
+    const opened: string[] = [];
+    const { url, ...rest } = over;
+    const { r, logs } = route({
+      tree: SETTINGS, method, params: method === "account.signIn" ? { provider: "discord" } : {}, gesture: true,
+      request: async (m, p) => { sent.push([m, p]); return m === "account.signIn" ? { url: url ?? "https://accounts.example.test/start" } : { ok: true }; },
+      openLink: (u) => { opened.push(u); },
+      ...rest,
+    });
+    return { run: routeCall(r).then((v) => v, (e: Error) => e.message), sent, opened, logs };
+  };
+
+  test("Settings signs in with Discord or Google on the person's press: the engine is asked once, its page is opened once, and the part is told only that it opened", async () => {
+    for (const provider of ["discord", "google"]) {
+      const c = go("account.signIn", { params: { provider } });
+      expect(await c.run).toEqual({ opened: true });
+      expect(c.sent).toEqual([["account.signIn", { provider }]]);
+      expect(c.opened).toEqual(["https://accounts.example.test/start"]);
+    }
+  });
+
+  test("Settings signs out on the person's press", async () => {
+    const c = go("account.signOut");
+    expect(await c.run).toEqual({ ok: true });
+    expect(c.sent).toEqual([["account.signOut", {}]]);
+  });
+
+  test("with no key press or click just before, neither call reaches the engine and nothing is opened", async () => {
+    for (const method of ["account.signIn", "account.signOut"]) {
+      const c = go(method, { gesture: false });
+      expect(await c.run).toContain("only right after the user's own key press or click");
+      expect(c.sent).toEqual([]);
+      expect(c.opened).toEqual([]);
+    }
+  });
+
+  test("a part whose plugin lacks data.delete is refused, as for account.delete; so is a mount that acts in no plugin's name", async () => {
+    for (const method of ["account.signIn", "account.signOut", "account.delete"]) {
+      for (const tree of [{ windowId: 1, pluginId: "moss/composer" }, { windowId: 1, pluginId: THIRD }]) {
+        const c = go(method, { tree, params: { provider: "discord" } });
+        expect([method, tree.pluginId, await c.run]).toEqual([method, tree.pluginId, `${method} needs the data.delete capability`]);
+        expect(c.sent).toEqual([]);
+        expect(c.opened).toEqual([]);
+      }
+      expect(await go(method, { tree: undefined }).run).toBe("layer");
+    }
+    // A part that holds data.delete passes, whichever plugin it is.
+    expect(await go("account.signOut", { tree: { windowId: 1, pluginId: THIRD }, caps: ["data.delete"] }).run).toEqual({ ok: true });
+  });
+
+  test("only Discord and Google: another provider is refused before the engine is asked", async () => {
+    for (const params of [{ provider: "email" }, { provider: "github" }, {}, undefined]) {
+      const c = go("account.signIn", { params });
+      expect(await c.run).toBe("sign in with Discord or Google");
+      expect(c.sent).toEqual([]);
+    }
+  });
+
+  test("a page that is not an https address is not opened, and the refusal says so", async () => {
+    for (const url of ["http://accounts.example.test/start", "javascript:alert(1)", "file:///etc/hosts", "not an address", 7]) {
+      const c = go("account.signIn", { url });
+      expect(await c.run).toContain("isn't a secure web address");
+      expect(c.opened).toEqual([]);
+    }
+  });
+
+  test("an app with no opener refuses before it asks the engine to start a sign-in", async () => {
+    const c = go("account.signIn", { openLink: undefined });
+    expect(await c.run).toContain("can't open a sign-in page");
+    expect(c.sent).toEqual([]);
   });
 });
 

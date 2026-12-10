@@ -54,6 +54,7 @@
 .ma2-pair__code code, .ma2-pair__words { overflow-wrap: anywhere; user-select: text; }
 .ma2-account .account__dot { width: 34px; height: 34px; font-size: 14px; }
 .ma2-account__who { display: grid; flex: 1; min-width: 0; }
+.ma2-account__signin { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .ma2-key { flex-wrap: wrap; }
 .ma2-key__who { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 160px; }
 .ma2-key__do { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }

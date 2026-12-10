@@ -415,9 +415,12 @@ export interface OutsideRun {
  *  which its OK card listed with a warning, run with the user's own access; any other is refused. Host halves only.
  *  `program` is the name as the manifest has it; `args` go to it as they are (no shell); `cwd` is the user's home
  *  unless given (an absolute path or `~/…`); `input` is written to its standard input; `timeoutMs` is 60 s by default,
- *  at most 10 minutes. */
+ *  at most 10 minutes. `closeInputAfter` (needs `input`) keeps the program's input open after `input` is written, until
+ *  its output holds that text (1 to 1000 characters); then the input closes and the program has 2 s to end by itself,
+ *  after which it is ended. A call that saw its text is not `timedOut`; one whose text never came runs to its time limit
+ *  (`timedOut`), unless the program ends first. Without it the input is written and closed at once. */
 export interface OutsideApi {
-  run(program: string, args?: readonly string[], opts?: { cwd?: string; input?: string; timeoutMs?: number }): Promise<OutsideRun>;
+  run(program: string, args?: readonly string[], opts?: { cwd?: string; input?: string; timeoutMs?: number; closeInputAfter?: string }): Promise<OutsideRun>;
 }
 
 /** A host half reaches its components' `host.on` (§5.4 "Its components"). */

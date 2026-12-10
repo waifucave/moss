@@ -112,6 +112,21 @@ export async function surfaceCopyStep(ctx: ExampleCtx, session: string): Promise
       await ctx.pressCard(`the ${kind} copy's OK card`, (c) => c.id === card.id);
       await until(`the ${kind} copy running`, 60_000, async () => ((await rpc.request<{ plugin: { state: string } }>("plugin.get", { id: r.id }).catch(() => undefined))?.plugin.state === "running" ? true : undefined),
         async () => JSON.stringify(await rpc.request("plugin.get", { id: r.id }).catch(() => null)).slice(0, 300));
+      // A copy island that runs has not yet mounted its surface: it mounts on the island's layer a moment later, and the island window lays itself out
+      // again as it does (run 47826613231: the pill copy's OK card, 2.3 s old, was pressed on the bundled island just as the copy island's first
+      // ask came in; the press met the re-layout and the app refused it as covered, as it must). The next card is raised only once the copy
+      // island's surface is up and the app's surface and layer lines have been quiet for a second, so no press of this row meets a re-layout.
+      if (kind === "island") {
+        await until("the copy island's surface to mount before the next card", 40_000, async () => ((await layerDocs(cdp, MIRROR_ID.island)).length > 0 ? true : undefined), async () => ctx.appLog().split("\n").filter((l) => /surface|mirror/.test(l)).slice(-6).join(" | "));
+        const lastMove = () => ctx.appLog().split("\n").filter((l) => /surface: .*bounds|layers: /.test(l)).length;
+        let seenCount = lastMove();
+        let quietSince = Date.now();
+        await until("the island's surface and layer lines to be quiet for a second", 20_000, async () => {
+          const now = lastMove();
+          if (now !== seenCount) { seenCount = now; quietSince = Date.now(); return undefined; }
+          return Date.now() - quietSince >= 1_000 ? true : undefined;
+        }).catch(() => undefined); // a log that never goes quiet is not a failure of the row: the press's own checks still stand
+      }
     }
     said.push("both copies installed behind OK cards that name what they hold, and run after the press");
     // R12 (the controller's ruling): a third-party on-screen part that holds no card, painted where the island draws, stands

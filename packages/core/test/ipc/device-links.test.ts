@@ -121,6 +121,8 @@ describe("the daemon's links (H-M1 wiring)", () => {
     const d = await startDaemonLinks({
       home, store, clock, self: { name: "Studio", os: "macos" }, handlers: {}, binary: null,
       publicTime: null, mainComputer: { watchSleep: false }, driver: false,
+      // Production without a sign-in project: the rows below say what the file adds, whatever the real settings hold.
+      accountProduction: { serviceUrl: "https://waifucave.com/auth" },
       wire: (key) => net.endpoint(key.publicKey),
       dispatch: async () => null, watch: () => () => {}, log: (l) => lines.push(l),
     });

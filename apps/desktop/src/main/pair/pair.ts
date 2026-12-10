@@ -20,7 +20,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { MOSS_ERR, APP_METHODS, type MossHelloParams, type MossHelloResult } from "@waifucave/moss-protocol";
 import { dial as dialSocket, RpcCallError, type DaemonClient, type RequestHandler } from "../protocol/client";
 import { behindFrom } from "../release";
-import type { DaemonLauncher } from "./login";
+import { startOutcome, type DaemonLauncher } from "./login";
 
 export type PairState =
   | { kind: "connecting" }
@@ -348,7 +348,7 @@ export class Pair {
     }
     this.kicks++;
     const r = await this.opts.launcher.start();
-    this.log(`pair: started the daemon through the OS (${why}): ${r.ok ? "ok" : `failed, ${r.code}`}`);
+    this.log(`pair: started the daemon through the OS (${why}): ${startOutcome(r)}`);
   }
 
   /** Connects, starting the daemon through the OS when none answers. Resolves once connected or given up for now

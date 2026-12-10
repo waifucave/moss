@@ -17,9 +17,9 @@ export type OutsideOutcome =
 /** `outside.run` refuses a program it does not find on the PATH with a message that says so; that is "not installed". */
 const NOT_ON_PATH = /isn't on your PATH/;
 
-export async function runOutside(outside: Outside, program: string, args: readonly string[], opts: { timeoutMs: number; input?: string }): Promise<OutsideOutcome> {
+export async function runOutside(outside: Outside, program: string, args: readonly string[], opts: { timeoutMs: number; input?: string; closeInputAfter?: string }): Promise<OutsideOutcome> {
   try {
-    const r = await outside.run(program, args, { timeoutMs: opts.timeoutMs, ...(opts.input === undefined ? {} : { input: opts.input }) });
+    const r = await outside.run(program, args, { timeoutMs: opts.timeoutMs, ...(opts.input === undefined ? {} : { input: opts.input }), ...(opts.closeInputAfter === undefined ? {} : { closeInputAfter: opts.closeInputAfter }) });
     if (r.truncated === true) return { kind: "too-large" };
     if (r.timedOut === true) return { kind: "timeout", stdout: r.stdout };
     return { kind: "exited", code: r.code, stdout: r.stdout };
