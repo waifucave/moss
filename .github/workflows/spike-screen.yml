@@ -7,10 +7,12 @@ name: spike-screen
 
 on:
   push:
-    branches: ['lane/l9-a0-*']
+    branches: ['lane/l9-a0-*', 'lane/l9-a2-*']
     paths:
       - spikes/screen/**
       - native/screen/**
+      - packages/core/src/screen/**
+      - packages/core/test/screen/**
       - .github/workflows/spike-screen.yml
   workflow_dispatch:
 
@@ -70,6 +72,38 @@ jobs:
       - name: glass-to-glass harness, in process and through the helper
         timeout-minutes: 14
         run: native/screen/macos/.build/release/screen-harness all
+
+  # The engine's own side (packages/core/src/screen) against the real helper: ScreenHost over an in-memory link, a fake
+  # viewer that acknowledges what it gets. Config, keyframe, a keyframe on request and the stop, printed as rows.
+  engine:
+    name: engine host · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        timeout-minutes: 6
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: build the helper
+        timeout-minutes: 8
+        run: swift build -c release --package-path native/screen/macos --product moss-screen
+      - name: the engine's ScreenHost against the real helper
+        timeout-minutes: 5
+        run: bun packages/core/test/screen/real-helper.row.ts native/screen/macos/.build/release/moss-screen
 
   windows:
     name: screen probe · windows-2025
