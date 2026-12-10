@@ -399,16 +399,14 @@ func (f *linkFS) ReadDir(name string) ([]os.FileInfo, error) {
 	if err != nil {
 		return nil, pathErr("readdir", name, err)
 	}
-	w := &walkMark{p: p}
+	// A listing kept within the entry lifetime (a walk, or a whole folder in one page asked for by a stat or a read)
+	// serves a new listing too: go-nfs asks for the walk again at every listing's first page. A copy: go-nfs sorts it.
+	if l := f.freshListing(p); l != nil {
+		return l, nil
+	}
 	start := time.Now()
-	f.mu.Lock()
-	f.walks[w] = struct{}{}
-	f.mu.Unlock()
-	defer func() {
-		f.mu.Lock()
-		delete(f.walks, w)
-		f.mu.Unlock()
-	}()
+	w := f.startWalk(p)
+	defer f.endWalk(w)
 	var out []os.FileInfo
 	cookie := ""
 	for {
@@ -441,6 +439,31 @@ type keptDir struct {
 type walkMark struct {
 	p     string
 	stale bool
+}
+
+func (f *linkFS) startWalk(p string) *walkMark {
+	w := &walkMark{p: p}
+	f.mu.Lock()
+	f.walks[w] = struct{}{}
+	f.mu.Unlock()
+	return w
+}
+
+func (f *linkFS) endWalk(w *walkMark) {
+	f.mu.Lock()
+	delete(f.walks, w)
+	f.mu.Unlock()
+}
+
+// freshListing: a copy of p's kept listing while it is younger than the entry lifetime; nil otherwise.
+func (f *linkFS) freshListing(p string) []os.FileInfo {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	d, ok := f.dirs[p]
+	if !ok || time.Since(d.at) >= f.entryTTL {
+		return nil
+	}
+	return append([]os.FileInfo(nil), d.list...)
 }
 
 // At most this many listings and entries kept (beyond them, the expired go first, then all).
@@ -530,6 +553,13 @@ func (f *linkFS) readdirPage(p, cookie string, withData bool) (dirPage, string, 
 		} `json:"entries"`
 		Cookie string `json:"cookie"`
 	}
+	// A first page may be the whole folder: then it is kept as the folder's listing, unless a drop overtook it.
+	var w *walkMark
+	start := time.Now()
+	if cookie == "" && f.entryTTL > 0 {
+		w = f.startWalk(p)
+		defer f.endWalk(w)
+	}
 	if err := f.l.call("mount.readdir", params, &r); err != nil {
 		return dirPage{}, "", err
 	}
@@ -559,6 +589,11 @@ func (f *linkFS) readdirPage(p, cookie string, withData bool) (dirPage, string, 
 		}
 		f.listed[p] = listed{out.names, time.Now()}
 		f.mu.Unlock()
+		if w != nil {
+			whole := append([]os.FileInfo(nil), out.infos...)
+			sort.Slice(whole, func(i, j int) bool { return whole[i].Name() < whole[j].Name() })
+			f.keepDir(p, w, start, whole)
+		}
 	}
 	return out, r.Cookie, nil
 }

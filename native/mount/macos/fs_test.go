@@ -411,6 +411,19 @@ func TestOneWalkServesEveryPageOfAListing(t *testing.T) {
 	}
 }
 
+func TestAWholeFolderListedForAStatServesTheNextListing(t *testing.T) {
+	r := newRig(t, time.Second)
+	r.folder("d", 60, 10)
+	if _, err := r.fs.Lstat("d/f0000"); err != nil {
+		t.Fatal(err)
+	}
+	r.list("d")
+	r.list("d")
+	if walks, inline := r.e.count("mount.readdir", "d"); walks != 1 || inline != 0 {
+		t.Fatalf("a stat, then two listings within the entry lifetime: %d calls (%d with data), want 1 (0)", walks, inline)
+	}
+}
+
 func TestAChangeBetweenPagesMakesTheClientStartOver(t *testing.T) {
 	r := newRig(t, time.Second)
 	r.folder("d", 30, 10)
