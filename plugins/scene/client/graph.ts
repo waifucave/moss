@@ -10,8 +10,8 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import type { Material, SceneDoc, SceneNode } from "../shared/doc";
 
 const RAD = Math.PI / 180;
-const ORIGINAL = "originalMaterial";
-const OWN = "ownMaterial";
+export const ORIGINAL = "originalMaterial";
+export const OWN = "ownMaterial";
 
 export interface GraphHooks {
   /** Loads a model's objects (read and parse); the graph keeps what it returns and clones it for each node. */

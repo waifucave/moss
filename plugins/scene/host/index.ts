@@ -7,7 +7,8 @@
 //   start(api) / stop(reason)        the host half's lifecycle
 //   mcp.scene                        serves the `scene` server's tools (tools.ts) on one in-process transport
 //   ui.get, ui.apply                 the panel's reads and edits
-//   ui.snapshotDone, ui.exportDone   the panel's answers to requests
+//   ui.snapshotDone, ui.exportDone,
+//   ui.meshOpDone                    the panel's answers to requests
 //   ui.exportData                    a piece of a big file for an export (uploads.ts)
 //   ui.modelInfo                     what the panel found in a model file it loaded
 //   ask                              one request to the open panels and the first answer (a seam the tests use)
@@ -20,6 +21,7 @@ import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import type { ApplyArgs, ApplyResult, ExportDone, GetArgs, GetResult, Scope } from "../shared/contract";
 import { MODEL_FORMATS, modelFormatOf } from "../shared/formats";
 import { serveMcp, type McpServerTransport } from "./mcp";
+import { askMeshOp } from "./mesh-tools";
 import { askFirst } from "./requests";
 import { Scenes } from "./scenes";
 import { nodeLine, runSceneTool, SCENE_TOOLS, type ToolDeps } from "./tools";
@@ -73,6 +75,7 @@ function depsFor(a: HostPluginApi, s: Scenes): ToolDeps {
     apply: (scope, op) => s.apply(scope, op),
     modelInfo: (scope, path) => s.modelInfo(scope, path),
     snapshot: (scope, o) => s.snapshot(scope, o),
+    meshOp: (scope, op) => askMeshOp(s.requests, a as unknown as SceneApi, scope, op),
   };
 }
 
@@ -100,6 +103,8 @@ export const ui = {
   },
   snapshotDone: (args: unknown): void => void scenes?.requests.deliver(args as SnapshotPiece),
   exportDone: (args: unknown): void => void scenes?.requests.deliver(args as ExportDone),
+  /** The panel's answer to a mesh operation (the bot's `scene_decimate`, `scene_paint`). */
+  meshOpDone: (args: unknown): void => void scenes?.requests.deliver(args),
   /** A piece of a big file the panel sends for an export; the last writes it. */
   exportData: async (args: unknown): Promise<UploadAnswer> => running().exportData(args),
   modelInfo: (args: unknown): void => void scenes?.noteModel(args),

@@ -7,6 +7,7 @@ import type { ApplyResult, Scope } from "../shared/contract";
 import type { ToolDef, ToolResult } from "./mcp";
 import type { ModelInfo } from "./types";
 import type { Picture } from "./requests";
+import { isMeshTool, MESH_TOOLS, runMeshTool, type MeshDeps } from "./mesh-tools";
 
 export const NO_PANEL_LOOK = "Open the 3D panel to let me look: nothing answered, so I couldn't draw the scene. (Open it from the panel buttons beside this session, then ask again.)";
 /** The most base64 text of a picture handed to the model: a tool result is held to 1 MiB of JSON by the core, and a picture past it would be dropped. */
@@ -15,7 +16,7 @@ export const LOOK_DEFAULT = { width: 768, height: 512 } as const;
 export const LOOK_MIN = 64;
 export const LOOK_MAX = 1600;
 
-export interface ToolDeps {
+export interface ToolDeps extends Partial<Pick<MeshDeps, "meshOp">> {
   /** The scope (session or bot) whose scene this call is about, from the core's own record of the call; throws a sentence when it can't be told. */
   scopeOfCall(): Promise<Scope>;
   read(scope: Scope): Promise<SceneDoc>;
@@ -67,6 +68,7 @@ export const SCENE_TOOLS: readonly ToolDef[] = [
     height: { type: "integer", minimum: LOOK_MIN, maximum: LOOK_MAX, description: `Pixels (default ${LOOK_DEFAULT.height}).` },
     focus: { ...ref, description: "A node (id or name) to frame; the whole scene when omitted." },
   }, [], true),
+  ...MESH_TOOLS,
 ];
 
 // ---- results -------------------------------------------------------------------------------------------------
@@ -156,6 +158,10 @@ export async function runSceneTool(name: string, args: unknown, d: ToolDeps): Pr
     scope = await d.scopeOfCall();
   } catch (e) {
     return refuse(e instanceof Error ? e.message : String(e));
+  }
+  if (isMeshTool(name)) {
+    if (d.meshOp === undefined) return refuse("Mesh editing isn't available in this build.");
+    return runMeshTool(name, args, scope, { read: d.read, meshOp: d.meshOp });
   }
   /** One operation, run and described. */
   const edit = async (op: Record<string, unknown>, did: (r: Extract<ApplyResult, { ok: true }>) => string): Promise<ToolResult> => {

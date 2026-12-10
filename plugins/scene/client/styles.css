@@ -79,3 +79,10 @@
   font: inherit;
 }
 .moss-scene--preview .moss-scene__view { flex-basis: 180px; }
+
+/* The mesh-editing bar under the toolbar. */
+.moss-scene__edit { border-top: 1px solid var(--moss-color-hairline); }
+.moss-scene__edit button:disabled { opacity: 0.5; }
+.moss-scene__hint-inline { color: var(--moss-color-text-muted); }
+.moss-scene__edit .moss-scene__line { gap: 4px; }
+.moss-scene__edit input[type="range"] { width: 96px; }

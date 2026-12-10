@@ -68,6 +68,8 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   scene_look: {},
   scene_export: { path: "home/acceptance/scene-smoke.glb" },
   scene_add_model: { path: "home/acceptance/none.glb" },
+  scene_decimate: { node: "acceptance-smoke", ratio: 0.5 },
+  scene_paint: { node: "acceptance-smoke", color: "#808080" },
   [BROWSER_TOOL]: { verb: "tabs" },
   WebSearch: { query: "acceptance smoke" },
   WebFetch: { url: `https://${FAKE_PUBLIC_SITE}/article` },
@@ -108,6 +110,9 @@ const HONEST: Record<string, RegExp> = {
   scene_export: /Open the 3D panel to let me export/,
   // The 3D files plugin names the file it could not find (plugins/scene-files/host/tools.ts).
   scene_add_model: /There is no file there|I can't reach that file/,
+  // The mesh tools resolve the node first (the smoke sphere is gone by then) and then ask the panel.
+  scene_decimate: /Open the 3D panel to let me edit a mesh|no node "acceptance-smoke"/,
+  scene_paint: /Open the 3D panel to let me edit a mesh|no node "acceptance-smoke"/,
 };
 
 /** What a bundled plugin calling into a core that doesn't serve the call looks like. */

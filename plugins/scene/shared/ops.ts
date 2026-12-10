@@ -41,6 +41,9 @@ export const OpSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("reparent"), ref: Ref, parent: Ref.nullable() }).strict(),
   z.object({ op: z.literal("setVisible"), ref: Ref, visible: z.boolean() }).strict(),
   z.object({ op: z.literal("setMaterial"), ref: Ref, material: MaterialPatch }).strict(),
+  // The node now shows the model file at `path` (a mesh the person edited and saved as a new file): its kind becomes a
+  // model, its transform, parent, children and material stay. A model's `node` is dropped (the new file holds just the part).
+  z.object({ op: z.literal("setModel"), ref: Ref, path: z.string().min(1).max(512) }).strict(),
   z.object({ op: z.literal("clear") }).strict(),
 ]);
 export type Op = z.infer<typeof OpSchema>;
@@ -256,6 +259,13 @@ export function applyOp(doc: SceneDoc, op: unknown): OpResult {
       const f = find(doc, o.ref);
       if ("error" in f) return f;
       return done(doc, withNode(doc, { ...f.node, visible: o.visible }), { id: f.node.id });
+    }
+
+    case "setModel": {
+      const f = find(doc, o.ref);
+      if ("error" in f) return f;
+      if (f.node.kind.type === "group") return fail(`${f.node.id} is a group: only a shape or a model can show a file`);
+      return done(doc, withNode(doc, { ...f.node, kind: { type: "model", path: o.path } }), { id: f.node.id });
     }
 
     case "setMaterial": {

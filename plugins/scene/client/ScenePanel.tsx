@@ -5,7 +5,7 @@
 import { Spot, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  EVENT_CHANGED, EVENT_EXPORT, EVENT_SNAPSHOT, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type ModelInfo, type Scope, type SnapshotRequest,
+  EVENT_CHANGED, EVENT_EXPORT, EVENT_MESH_OP, EVENT_SNAPSHOT, type ApplyResult, type ChangedMessage, type ExportChunk, type ExportData, type ExportRequest, type MeshOpRequest, type ModelInfo, type Scope, type SnapshotRequest,
 } from "../shared/contract";
 import { TOOLBAR_SPOT, type OpenedMessage } from "../shared/points";
 import { SHAPES, emptyDoc, type SceneDoc, type Shape } from "../shared/doc";
@@ -15,11 +15,15 @@ import { chunkBytes, sendPaced } from "./chunks";
 import { EXPORT_FORMATS, exportObject } from "./export";
 import { pointsReader } from "./reader";
 import { Properties } from "./Properties";
+import { Editors } from "./sculpt/editors";
+import { SculptBar } from "./sculpt/SculptBar";
+import { E } from "./sculpt/strings";
 import { SceneGraph, transformOf } from "./graph";
 import { describeModel } from "./model-info";
 import { loadModel } from "./model-load";
 import { S } from "./strings";
 import { Tree } from "./Tree";
+import { partsOf } from "./sculpt/parts";
 import { SceneView, webglAvailable, type Mode } from "./view";
 import { writeOut, type WriteDeps } from "./write-out";
 
@@ -55,6 +59,9 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
   const viewRef = useRef<SceneView | undefined>(undefined);
   const docRef = useRef(doc);
   docRef.current = doc;
+  const editorsRef = useRef<Editors | undefined>(undefined);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editTick, setEditTick] = useState(0);
   const dragging = useRef<string | undefined>(undefined);
   const lastDragSend = useRef(0);
 
@@ -116,6 +123,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       }
     }
     viewRef.current = view;
+    const editors = new Editors({ changed: () => viewRef.current?.render(), state: () => setEditTick((n) => n + 1) }, () => viewRef.current?.camera);
+    editorsRef.current = editors;
     graph.apply(docRef.current);
     const box = boxRef.current;
     let observer: ResizeObserver | undefined;
@@ -127,6 +136,8 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
     }
     return () => {
       observer?.disconnect();
+      editors.dispose();
+      editorsRef.current = undefined;
       view?.dispose();
       graph.dispose();
       viewRef.current = undefined;
@@ -155,6 +166,10 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         const req = d as SnapshotRequest;
         if (live && sameScope(req.scope, scope)) void answerSnapshot(req);
       }),
+      api.host.on(EVENT_MESH_OP, (d) => {
+        const req = d as MeshOpRequest;
+        if (live && sameScope(req.scope, scope)) void answerMeshOp(req);
+      }),
       api.host.on(EVENT_EXPORT, (d) => {
         const req = d as ExportRequest;
         if (live && sameScope(req.scope, scope)) void answerExport(req);
@@ -178,6 +193,21 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
       if (!sent.ok) await fail(sent.error);
     } catch (e) {
       await fail(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** The bot's `scene_decimate` / `scene_paint`: the same steps the person's buttons take, with the same undo. */
+  async function answerMeshOp(req: MeshOpRequest): Promise<void> {
+    const done = (r: { ok: true; note: string } | { ok: false; error: string }) => call("meshOpDone", { id: req.id, ...r }).catch(() => {});
+    const graph = graphRef.current, editors = editorsRef.current;
+    if (graph === undefined || editors === undefined || viewRef.current === undefined) return void (await done({ ok: false, error: E.noView }));
+    try {
+      const object = graph.objectOf(req.node);
+      if (object === undefined) return void (await done({ ok: false, error: `no node ${req.node} in the scene` }));
+      if (graph.loading > 0 && partsOf(object, req.node).length === 0) return void (await done({ ok: false, error: "the model is still loading in the panel: try again in a moment" }));
+      await done(req.op === "decimate" ? await editors.decimateNode(object, req.node, req.ratio) : editors.paintNode(object, req.node, req.color));
+    } catch (e) {
+      await done({ ok: false, error: e instanceof Error ? e.message : String(e) });
     }
   }
 
@@ -239,9 +269,13 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         <span role="group" aria-label="Handles" className="moss-scene__modes">
           {MODES.map((m) => <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}>{S.modes[m]}</button>)}
         </span>
+        {gpu ? <button type="button" aria-pressed={editOpen} onClick={() => setEditOpen((v) => !v)}>{E.edit}</button> : null}
         <button type="button" onClick={() => viewRef.current?.fit(selected === null ? undefined : graphRef.current?.objectOf(selected))}>{S.fit}</button>
         <Spot name={TOOLBAR_SPOT} props={{ scope, formats: MODEL_FORMATS.map((f) => f.ext), exports: EXPORT_FORMATS.map((f) => f.ext) }} />
       </div>
+      {editOpen && gpu ? (
+        <SculptBar ctx={{ graph: graphRef.current, view: viewRef.current, editors: editorsRef.current, node, tick: editTick, send, say: setMessage, files: api.files, writer }} />
+      ) : null}
       {message !== null ? <p className="moss-scene__note" role="status">{message}</p> : null}
       <div className="moss-scene__view" ref={boxRef}>
         {gpu ? <canvas ref={canvasRef} aria-label={S.viewport} /> : <p className="moss-scene__hint">{S.noGpu}</p>}

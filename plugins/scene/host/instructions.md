@@ -13,6 +13,9 @@ Look after you change things
 - scene_look needs the 3D panel open beside the session, because only the panel can draw. If it isn't open you are told "Open the 3D panel to let me look": ask the person to open it. Editing works without it; the person sees the result when they open the panel.
 - scene_export (the 3D files plugin's tool, which also needs the panel open) writes the scene to a file; the extension names the format (glb, gltf, obj, stl, ply, usdz). Name a path in the file tree.
 
+Meshes
+- scene_decimate {node, ratio} simplifies a node's mesh to the share of triangles in ratio (0.5 halves them) and scene_paint {node, color} paints it one colour as vertex colours saved with the mesh. Both act through the open 3D panel (you are told "Open the 3D panel to let me edit a mesh" when it is closed), can be undone there by the person, and stay in the panel until the scene is exported (scene_export) or the person saves the mesh. A rigged (skinned) or multi-material mesh is left alone and named. Union, subtract and intersect are not available yet.
+
 Limits
 - At most 200 nodes and about 56 KB of scene. When a tool says the scene is too big or full, remove what you don't need or use fewer, simpler shapes. A model file is a single node, however detailed it is.
 - Every refusal says what to change; nothing is changed by a refused call.

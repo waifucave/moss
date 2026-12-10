@@ -4,7 +4,7 @@
 // panel knows about the scene is in the graph (graph.ts), which this view only looks at.
 import {
   AmbientLight, Box3, BoxHelper, Color, DirectionalLight, GridHelper, HemisphereLight, Object3D, PerspectiveCamera, Raycaster, Scene,
-  SRGBColorSpace, Vector2, Vector3, WebGLRenderer,
+  MOUSE, SRGBColorSpace, TOUCH, Vector2, Vector3, WebGLRenderer,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
@@ -47,6 +47,8 @@ export class SceneView {
   /** A frame was due while the page was hidden. */
   private stale = false;
   private dragging = false;
+  /** A mesh is being sculpted or painted: the left button is the brush's, so the handles and picking step aside. */
+  private editing = false;
   private down: { x: number; y: number } | undefined;
   private width = 0;
   private height = 0;
@@ -95,7 +97,7 @@ export class SceneView {
       const onUp = (e: PointerEvent) => {
         const d = this.down;
         this.down = undefined;
-        if (d === undefined || this.dragging || this.handles?.axis != null) return;
+        if (d === undefined || this.editing || this.dragging || this.handles?.axis != null) return;
         if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > 4) return;
         this.pickAt(e);
       };
@@ -103,6 +105,26 @@ export class SceneView {
       canvas.addEventListener("pointerup", onUp);
       this.off.push(() => canvas.removeEventListener("pointerdown", onDown), () => canvas.removeEventListener("pointerup", onUp));
     }
+  }
+
+  /** The canvas, for the mesh editor's pointer strokes. */
+  get element(): HTMLCanvasElement {
+    return this.canvas;
+  }
+
+  /** While editing a mesh: the left button (and one finger) belongs to the brush, the right button and two fingers move the
+   *  view, the handles are hidden and a click doesn't pick. */
+  setEditing(on: boolean): void {
+    if (this.editing === on) return;
+    this.editing = on;
+    const buttons = this.orbit.mouseButtons as { LEFT: number | null };
+    const touches = this.orbit.touches as { ONE: number | null };
+    buttons.LEFT = on ? null : MOUSE.ROTATE;
+    touches.ONE = on ? null : TOUCH.ROTATE;
+    const helper = this.handles?.getHelper();
+    if (helper !== undefined) helper.visible = !on;
+    if (this.handles !== undefined) this.handles.enabled = !on;
+    this.render();
   }
 
   get isDragging(): boolean {

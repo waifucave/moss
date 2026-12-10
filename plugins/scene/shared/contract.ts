@@ -36,6 +36,7 @@ export const sceneKey = (scope: Scope): string => storeKeyOf(scope);
 export const EVENT_CHANGED = "scene-changed";
 export const EVENT_SNAPSHOT = "scene-snapshot";
 export const EVENT_EXPORT = "scene-export";
+export const EVENT_MESH_OP = "scene-mesh-op";
 
 export type GetArgs = Scope;
 export interface GetResult { readonly doc: SceneDoc }
@@ -117,3 +118,17 @@ export interface ModelInfo {
   readonly triangles: number;
   readonly error?: string;
 }
+
+/** host -> panel: change one node's mesh in the open panel (the bot's `scene_decimate` and `scene_paint`). The panel does it
+ *  as the person's own buttons do (one undo step each) and answers with `meshOpDone`; the edit stays in the panel, unsaved,
+ *  until the person saves it as a new file (or the bot exports the scene). `node` is a node id the host resolved. */
+export type MeshOpRequest = {
+  readonly id: string;
+  readonly scope: Scope;
+  readonly node: string;
+} & (
+  | { readonly op: "decimate"; readonly ratio: number }
+  | { readonly op: "paint"; readonly color: string }
+);
+/** panel -> host, `host.call("meshOpDone", …)`: the answer to a `MeshOpRequest`: what happened in a sentence, or why not. */
+export type MeshOpDone = { readonly id: string; readonly ok: true; readonly note: string } | { readonly id: string; readonly ok: false; readonly error: string };

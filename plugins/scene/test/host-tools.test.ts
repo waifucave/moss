@@ -24,7 +24,7 @@ function setup(over: Partial<ToolDeps> = {}) {
 
 describe("the tool list", () => {
   test("snake_case names, only the reads marked read-only, every schema closed", () => {
-    expect(SCENE_TOOLS.map((t) => t.name)).toEqual(["scene_read", "scene_add", "scene_transform", "scene_rename", "scene_reparent", "scene_set_visible", "scene_set_material", "scene_remove", "scene_clear", "scene_look"]);
+    expect(SCENE_TOOLS.map((t) => t.name)).toEqual(["scene_read", "scene_add", "scene_transform", "scene_rename", "scene_reparent", "scene_set_visible", "scene_set_material", "scene_remove", "scene_clear", "scene_look", "scene_decimate", "scene_paint"]);
     expect(SCENE_TOOLS.filter((t) => t.annotations.readOnlyHint).map((t) => t.name)).toEqual(["scene_read", "scene_look"]);
     for (const t of SCENE_TOOLS) expect(t.inputSchema.additionalProperties).toBe(false);
   });
