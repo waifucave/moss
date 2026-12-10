@@ -118,7 +118,7 @@ import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
 import { CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
-import { OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep } from "./office-step";
+import { OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS } from "./office-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
 import { SECOND_PROVIDER, SETUP_STEPS, setupUnit } from "./setup-step";
@@ -5791,7 +5791,10 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     const unitAppearance = join(root, "unit-appearance");
     // A key held in the window (the listen row's Ctrl+Shift+Space): main's own sendInputEvent from this file, as the full run's.
     const unitKeys = join(root, "unit-press-key");
-    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_KEY_FILE: unitKeys, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+    // The file pickers' answers (MOSS_TEST_PICK_FILES, `open=`/`save=` lines read at each pick; none = cancel): the office rows write it.
+    const unitFilePicks = join(root, UNIT_FILE_PICKS);
+    writeFileSync(unitFilePicks, "");
+    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_KEY_FILE: unitKeys, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
     proc = startChild("unit-app", app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
     await until("the window's DevTools port", 120_000, async () => {
       if (!alive(proc!.proc)) fail(`the app exited (${proc!.proc.exitCode ?? proc!.proc.signalCode}): ${lastLines(proc!.log)}`);
@@ -5912,9 +5915,10 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [WORKSHOP_POINTS_STEP, () => workshopPointsStep(ctx, bot)],
     // The Office plugin: its Sheets panel (the engine's download on the runner), a bot's edit and save of a file opened from the Files preview, an export, the panel's own Save.
     [OFFICE_FETCH_STEP, () => officeFetchStep(ctx)],
-    [OFFICE_SAVE_STEP, () => officeSaveStep(ctx, session)],
+    [OFFICE_SAVE_STEP, () => officeSaveStep(ctx)],
     [OFFICE_EXPORT_STEP, () => officeExportStep(ctx)],
-    [OFFICE_PANEL_SAVE_STEP, () => officePanelSaveStep(ctx, session)],
+    [OFFICE_PANEL_SAVE_STEP, () => officePanelSaveStep(ctx)],
+    [OFFICE_DOCS_STEP, () => officeDocsStep(ctx)],
     // A plugin that holds a plugin, and the core's updates reaching the notifier plugins.
     [CHILD_STEP, () => childStep(ctx, bot)],
     [NOTIFY_STEP, () => notifyStep(ctx, session)],
