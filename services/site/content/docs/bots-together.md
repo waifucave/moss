@@ -17,6 +17,8 @@ A bot can start a coding agent in the background, for a job such as *"Fix the fa
 
 Starting MOSS's own coding agent needs no card. Starting any other agent, such as Claude Code or Codex, follows the level: no card at **Fully automatic**, one card below it, which offers **Always allow** for that bot and that agent, and refused at **Read only**. [A bot starting a coding agent](/docs/approvals/#a-bot-starting-a-coding-agent) has the details.
 
+The bot names the agent and its model in one line: the agent alone, such as `codex`, for the agent's default model, or the agent and one of its models exactly as the agent lists it, such as `moss-code/anthropic/claude-opus-5-5`. A model's faster modes are lines of their own (`moss-code/anthropic/claude-opus-5-5-fast`). A line the agent doesn't list is refused, and the bot is shown the ones it does. When an agent's models aren't known until it runs, only the agent alone starts it.
+
 When the agent finishes, its report comes back to the bot, which tells you. While it works:
 
 - the job shows in the bot's conversation as it goes;
