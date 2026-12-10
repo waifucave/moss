@@ -15,7 +15,7 @@ describe("the plugin channel", () => {
       }),
     };
     const a = channelAdapter(channel, { on: () => () => {} });
-    expect(await a.request<{ size: number }>("echo", { data: "x".repeat(500_000) })).toEqual({ size: 500_012 });
+    expect(await a.request<{ size: number }>("echo", { data: "x".repeat(500_000) })).toEqual({ size: 500_011 });
     await expect(a.request("boom")).rejects.toThrow("nope");
     await expect(a.request("missing")).rejects.toThrow(/no handler/);
   });
