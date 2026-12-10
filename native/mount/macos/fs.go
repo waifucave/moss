@@ -75,10 +75,13 @@ type cached struct {
 type linkFS struct {
 	l        *link
 	uid, gid uint32
-	ttl      time.Duration
-	writable func() bool
-	mu       sync.Mutex
-	attrs    map[string]cached
+	// The attribute lifetimes: short where nothing is watched (the hello's attrTtlMs), long while the engine watches
+	// the whole mount (watchedMaxMs). Which one applies follows `watched`: mount.unwatched falls back to the short
+	// one at once, mount.watching brings the long one back (the contract's CACHING).
+	short, long time.Duration
+	writable    func() bool
+	mu          sync.Mutex
+	attrs       map[string]cached
 	// Small files' data by path, valid only for the stamp it was read at (every listing brings it).
 	data      map[string]cdata
 	dataBytes int
@@ -108,10 +111,24 @@ func (f *linkFS) miss(p string) {
 	}
 }
 
-func newLinkFS(l *link, ttl, entryTTL time.Duration, writable func() bool, watched bool) *linkFS {
-	return &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{},
+func newLinkFS(l *link, short, long, entryTTL time.Duration, writable func() bool, watched bool) *linkFS {
+	return &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), short: short, long: long, writable: writable, attrs: map[string]cached{},
 		data: map[string]cdata{}, pageWalks: map[string]*pageWalk{}, listed: map[string]listed{},
 		watched: watched, entryTTL: entryTTL, dirs: map[string]keptDir{}, walks: map[*walkMark]struct{}{}}
+}
+
+// ttlLocked: the attribute lifetime that applies now.
+func (f *linkFS) ttlLocked() time.Duration {
+	if f.watched && f.long > 0 {
+		return f.long
+	}
+	return f.short
+}
+
+func (f *linkFS) ttlNow() time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ttlLocked()
 }
 
 func parentOf(p string) string { return strings.Trim(path.Dir("/"+p), "/") }
@@ -138,12 +155,12 @@ func pathErr(op, p string, err error) error {
 }
 
 func (f *linkFS) put(p string, a mattr) {
-	if f.ttl <= 0 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ttlLocked() <= 0 {
 		return
 	}
-	f.mu.Lock()
 	f.attrs[p] = cached{a, time.Now()}
-	f.mu.Unlock()
 }
 
 // wrote keeps the attributes a write answered with (its size and times as the far computer has them now), so the
@@ -157,7 +174,7 @@ func (f *linkFS) wrote(p string, a mattr) {
 	f.dropDataLocked(p)
 	// The folder's kept listing carries this file's size and times: it goes (its names don't change).
 	f.dropDirLocked(parentOf(p))
-	if f.ttl <= 0 {
+	if f.ttlLocked() <= 0 {
 		delete(f.attrs, p)
 		return
 	}
@@ -249,7 +266,7 @@ func (f *linkFS) attrKept(p string) (mattr, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, ok := f.attrs[p]
-	if ok && time.Since(c.at) < f.ttl {
+	if ok && time.Since(c.at) < f.ttlLocked() {
 		return c.a, true
 	}
 	return mattr{}, false
@@ -269,14 +286,15 @@ func (f *linkFS) mustWrite(op, p string) error {
 func (f *linkFS) attr(p string) (mattr, error) {
 	f.mu.Lock()
 	c, ok := f.attrs[p]
+	ttl := f.ttlLocked()
 	f.mu.Unlock()
-	if ok && time.Since(c.at) < f.ttl {
+	if ok && time.Since(c.at) < ttl {
 		return c.a, nil
 	}
 	// Not kept: the folder's first listing page brings this name's attributes and its neighbours' in one round trip
 	// (the kernel looks up a tree's names one by one; at most once per folder per 5 s). Attributes only: a stat never
 	// needs a file's data, and each small file inlined is one more open and read on the other computer.
-	if p != "" && f.ttl > 0 {
+	if p != "" && ttl > 0 {
 		if f.absent(p) {
 			f.miss(p)
 			return mattr{}, syscall.ENOENT
@@ -605,7 +623,7 @@ func (f *linkFS) readdirPage(p, cookie string) (dirPage, string, error) {
 		out.names[e.Name] = struct{}{}
 	}
 	// The whole folder in one page: which names it has, as of now (a miss within the attribute lifetime needs no call).
-	if cookie == "" && r.Cookie == "" && f.ttl > 0 {
+	if cookie == "" && r.Cookie == "" && f.ttlNow() > 0 {
 		f.mu.Lock()
 		if len(f.listed) >= 4096 {
 			f.listed = map[string]listed{}
@@ -673,7 +691,7 @@ func (f *linkFS) absent(p string) bool {
 		return false
 	}
 	l, ok := f.listed[parent]
-	if !ok || time.Since(l.at) >= f.ttl {
+	if !ok || time.Since(l.at) >= f.ttlLocked() {
 		return false
 	}
 	folded := make(map[string]struct{}, len(l.names))
@@ -736,8 +754,8 @@ func (f *linkFS) dataOf(p string, a mattr) []byte {
 // after that a miss lists the folder again (one call) instead of asking for each name.
 func (f *linkFS) siblingsWindow() time.Duration {
 	window := 5 * time.Second
-	if f.ttl > 0 && f.ttl < window {
-		window = f.ttl
+	if ttl := f.ttlNow(); ttl > 0 && ttl < window {
+		window = ttl
 	}
 	return window
 }
@@ -934,12 +952,21 @@ func (f *linkFS) note(n note) {
 		var v struct {
 			Path string `json:"path"`
 		}
-		if json.Unmarshal(n.params, &v) == nil {
-			f.dropUnder(v.Path)
-		}
-		// Somewhere is no longer watched: misses are no longer kept anywhere, for the rest of this mount.
+		// Somewhere is no longer watched: from now on the short lifetimes everywhere (what was kept is good only as
+		// long as they allow) and no miss kept, until the engine says the whole mount is watched again; what was kept
+		// under the path goes now (the contract's mount.unwatched).
 		f.mu.Lock()
 		f.watched = false
+		f.mu.Unlock()
+		if json.Unmarshal(n.params, &v) == nil {
+			f.dropUnder(v.Path)
+		} else {
+			f.dropUnder("")
+		}
+	case "mount.watching":
+		// The whole mount is watched again: the long lifetimes apply from now.
+		f.mu.Lock()
+		f.watched = f.long > 0
 		f.mu.Unlock()
 	}
 }

@@ -94,6 +94,12 @@ func (e *fakeEngine) count(method, p string) (n, inline int) {
 	return
 }
 
+func (e *fakeEngine) total() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.calls)
+}
+
 func (e *fakeEngine) answer(method string, params map[string]any) (any, string) {
 	p, _ := params["path"].(string)
 	_, inline := params["inlineMax"]
@@ -238,14 +244,19 @@ type rig struct {
 }
 
 func newRig(t *testing.T, entryTTL time.Duration) *rig {
+	// Attributes kept 5 s (the window of a folder's listing asked for with data, too), so a slow runner's rows don't
+	// cross a lifetime; listings for the row's entry lifetime; nothing watched.
+	return newRigWith(t, 5*time.Second, 300*time.Second, entryTTL, false)
+}
+
+// newRigWith: attributes `short` where unwatched, `long` while the whole mount is watched; listings `entryTTL`.
+func newRigWith(t *testing.T, short, long, entryTTL time.Duration, watched bool) *rig {
 	t.Helper()
 	e := newFakeEngine()
 	a, b := net.Pipe()
 	go e.serve(b)
 	l := startLink(a, bufio.NewReader(a), 2*time.Second, 32)
-	// Attributes kept 5 s (the window of a folder's listing asked for with data, too), so a slow runner's rows don't
-	// cross a lifetime; listings for the row's entry lifetime.
-	f := newLinkFS(l, 5*time.Second, entryTTL, func() bool { return true }, false)
+	f := newLinkFS(l, short, long, entryTTL, func() bool { return true }, watched)
 	h := newHandler(f, "/test")
 	ln := &pipeListener{conns: make(chan net.Conn, 1), done: make(chan struct{})}
 	go func() { _ = nfs.Serve(ln, h) }()
@@ -827,6 +838,43 @@ func TestAWholeFolderStattedPageByPageAnswersMisses(t *testing.T) {
 	ga, _ := r.e.count("mount.getattr", "*")
 	if n != 3 || ga != 0 {
 		t.Fatalf("2,500 stats then 25 misses: %d listing pages, %d getattr; want 3, 0", n, ga)
+	}
+}
+
+// The engine's watch ends (the holder restarted, its watcher overflowed): from then on the short lifetimes, so a change
+// on the other computer that no note will report is seen once they run out, never after the long ones; a watch armed
+// again brings the long ones back.
+func TestUnwatchedFallsBackToTheShortLifetimes(t *testing.T) {
+	r := newRigWith(t, 150*time.Millisecond, time.Hour, time.Second, true)
+	r.folder("d", 3, 10)
+	if a, err := r.fs.Lstat("d/f0001"); err != nil || a.Size() != 10 {
+		t.Fatalf("watched: %v %v", a, err)
+	}
+	r.fs.note(note{"mount.unwatched", json.RawMessage(`{"path":""}`)})
+	if a, err := r.fs.Lstat("d/f0001"); err != nil || a.Size() != 10 {
+		t.Fatalf("after unwatched: %v %v", a, err)
+	}
+	// Changed on the other computer with no note (nothing watches it any more).
+	r.e.mu.Lock()
+	r.e.nodes["d/f0001"].data = []byte("yyyyyyyyyyyyyyyyyyyy")
+	r.e.nodes["d/f0001"].mt += 1000
+	r.e.mu.Unlock()
+	time.Sleep(400 * time.Millisecond)
+	if a, err := r.fs.Lstat("d/f0001"); err != nil || a.Size() != 20 {
+		t.Fatalf("a change after mount.unwatched, past the short lifetime: size %v (%v), want 20", a.Size(), err)
+	}
+	// Watched again: the long lifetimes, so what is kept now is answered without a call past the short one.
+	r.fs.note(note{"mount.watching", json.RawMessage(`{}`)})
+	if _, err := r.fs.Lstat("d/f0002"); err != nil {
+		t.Fatal(err)
+	}
+	before := r.e.total()
+	time.Sleep(400 * time.Millisecond)
+	if _, err := r.fs.Lstat("d/f0002"); err != nil {
+		t.Fatal(err)
+	}
+	if after := r.e.total(); after != before {
+		t.Fatalf("after mount.watching, a stat within the long lifetime asked the engine (%d calls)", after-before)
 	}
 }
 
