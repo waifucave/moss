@@ -1240,8 +1240,11 @@ if (!app.requestSingleInstanceLock()) {
             launcherFor: (binary) => startClock.launcher(cliLauncher({ binary, home, profile })),
             log,
           });
-        adoptedStatus.put(prep !== undefined ? prep.status : placed?.status);
-        adoptedStart.put(prep?.start);
+        // Kept for the first OS start only while not yet connected (a dial that connected meanwhile needs neither).
+        if (connection.state.kind !== "connected") {
+          adoptedStatus.put(prep !== undefined ? prep.status : placed?.status);
+          adoptedStart.put(prep?.start);
+        }
         if (placed === undefined) log("release: the engine wasn't put under the home; MOSS starts its own copy");
         else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
       });
