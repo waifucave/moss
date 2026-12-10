@@ -110,7 +110,9 @@ export interface LinkOutboxOptions {
   log?(line: string): void;
 }
 
-const ENTRY_FILE = /^(\d{16})-(d_[A-Za-z0-9_-]{8,120})\.json$/;
+/** A delivery id as the protocol carries it (`DeliveryId`). */
+const DELIVERY_ID = /^[A-Za-z0-9_-]{8,128}$/;
+const ENTRY_FILE = /^(\d{16})-([A-Za-z0-9_-]{8,128})\.json$/;
 
 /** The sender's outbox for one computer's deliveries to sessions other computers run. */
 export class LinkOutbox {
@@ -164,7 +166,7 @@ export class LinkOutbox {
    *  waits for that computer; rejects with the receiver's refusal, or at once when the outbox is full. */
   async deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number; waitingFor?: string }> {
     const { deliveryId, ...rest } = input as DeliveredInput & { deliveryId?: string };
-    const id = typeof deliveryId === "string" && /^d_[A-Za-z0-9_-]{8,120}$/.test(deliveryId) ? deliveryId : mintDeliveryId();
+    const id = typeof deliveryId === "string" && DELIVERY_ID.test(deliveryId) ? deliveryId : mintDeliveryId();
     const answer = await this.#enqueue({ kind: "deliver", id, computer, session, input: rest as DeliveredInput });
     if ("refused" in answer) throw answer.refused;
     if ("waiting" in answer) return { disposition: "queued", seq: -1, waitingFor: answer.waiting };

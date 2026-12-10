@@ -32,7 +32,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { type CallFence, fenceOf } from "./peer-call";
-import type { DeliverySender } from "./outbox";
+import type { DeliverySender, LinkOutbox } from "./outbox";
 import { relayUserMessage, type RelayParams } from "./relay";
 import { fromPeer } from "../sessions/exchange-depth";
 
@@ -298,4 +298,48 @@ export function mountSessionStop(
     await stop(p.data.id, p.data.reason, from);
     return { stopped: true };
   });
+}
+
+/** The relay over the outbox (links/outbox.ts): another session's message and a stop wait in it until the computer
+ *  answers; the user's own message goes at once (or is kept as a draft, §6.4). Without an outbox, each goes once. */
+export function outboxRelay(relay: LinkBotRelay, outbox: LinkOutbox | undefined): LinkBotRelay & { stop?: LinkOutbox["stop"]; attach?: LinkOutbox["attach"] } {
+  if (outbox === undefined) return relay;
+  return {
+    sendUser: (computer, session, p) => relay.sendUser(computer, session, p),
+    deliver: (computer, session, input) => outbox.deliver(computer, session, input),
+    stop: (computer, session, reason) => outbox.stop(computer, session, reason),
+    attach: (hooks) => outbox.attach(hooks),
+  };
+}
+
+/** This computer's doors for the others' deliveries and stops to the sessions it runs, each judged with its own views
+ *  (`sessionDeliveryCheck`, `sessionStopCheck`), the delivery id handed to the host with the input. */
+export function mountSessionDoors(o: {
+  transport: Pick<LinkTransport, "handle">;
+  registry: Pick<FileDeviceRegistry, "get">;
+  host: DeliveryViews["host"] & {
+    deliver(session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }>;
+    stop(session: string, reason?: string): Promise<void>;
+  };
+  bots: DeliveryViews["bots"];
+  routines?: DeliveryViews["routines"];
+  computer: () => string;
+  outbox?: Pick<LinkOutbox, "wroteFrom">;
+  isStale?(epoch: number, scope?: string): boolean;
+}): Unsubscribe {
+  const stale = o.isStale === undefined ? {} : { isStale: o.isStale };
+  const offDeliver = mountSessionDelivery(o.transport, o.registry, (session, input) => o.host.deliver(session, input), {
+    ...stale,
+    check: sessionDeliveryCheck({
+      host: o.host, bots: o.bots, computer: o.computer, ...(o.routines ? { routines: o.routines } : {}),
+      ...(o.outbox ? { wroteFrom: (id: string) => o.outbox!.wroteFrom(id) } : {}),
+    }),
+  });
+  const offStop = mountSessionStop(o.transport, o.registry, (session, reason) => o.host.stop(session, reason ?? "stopped"), {
+    ...stale, check: sessionStopCheck({ host: o.host, computer: o.computer }),
+  });
+  return () => {
+    offDeliver();
+    offStop();
+  };
 }

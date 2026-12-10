@@ -95,7 +95,7 @@ import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
 import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-reads";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
-import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionStop, sessionDeliveryCheck, sessionStopCheck } from "./links/bot-relay";
+import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
 import { peerSessionMethods } from "./bots/rpc";
@@ -737,17 +737,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         // Only a session this computer runs takes another computer's message, judged with this computer's own views: the
         // sending session runs on the sending computer (its copy here says so), and the reach rule lets it reach this one
         // (#313's review; lead L10). Its stop the same way, never a bot's main conversation.
-        const isStale = links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {};
-        const offDelivery = mountSessionDelivery(links.transport, links.registry, (session, input) => s.host.deliver(session, input), {
-          ...isStale,
-          check: sessionDeliveryCheck({
-            host: s.host, bots: s.bots, computer: () => runner.self, ...(s.routines ? { routines: s.routines } : {}),
-            ...(outbox ? { wroteFrom: (id: string) => outbox.wroteFrom(id) } : {}),
-          }),
-        });
-        closers.push(offDelivery);
-        closers.push(mountSessionStop(links.transport, links.registry, (session, reason) => s.host.stop(session, reason ?? "stopped"), {
-          ...isStale, check: sessionStopCheck({ host: s.host, computer: () => runner.self }),
+        closers.push(mountSessionDoors({
+          transport: links.transport, registry: links.registry, host: s.host, bots: s.bots, computer: () => runner.self,
+          ...(s.routines ? { routines: s.routines } : {}), ...(outbox ? { outbox } : {}),
+          ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
         }));
         Object.assign(input.handlers, laneMethodHandlers(peerSessionMethods({
           bots: s.bots, host: s.host, clock: input.clock, devices: links.registry, ...(s.routines ? { routines: s.routines } : {}),
@@ -889,18 +882,6 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
     ...(b.compaction ? { compaction: b.compaction } : {}),
     ...(b.assetUrl ? { assetUrl: b.assetUrl } : {}),
     ...(b.titles ? { titles: b.titles } : {}),
-  };
-}
-
-/** The relay over the outbox: another session's message and a stop wait in it until the computer answers; the user's
- *  own message goes at once (or is kept as a draft, §6.4). Without an outbox, each goes once, as before. */
-function outboxRelay(relay: NonNullable<BotSideOptions["relay"]>, outbox: LinkOutbox | undefined): NonNullable<BotSideOptions["relay"]> {
-  if (outbox === undefined) return relay;
-  return {
-    sendUser: (computer, session, p) => relay.sendUser(computer, session, p),
-    deliver: (computer, session, input) => outbox.deliver(computer, session, input),
-    stop: (computer, session, reason) => outbox.stop(computer, session, reason),
-    attach: (hooks) => outbox.attach(hooks),
   };
 }
 
