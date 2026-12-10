@@ -17,11 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - image: macos-26
-            runs-on: macos-26
-          - image: xcode-27
-            runs-on: xcode-27
-    name: trial · ${{ matrix.image }}
+          - {image: macos-26, runs-on: macos-26, which: newest}
+          - {image: macos-26, runs-on: macos-26, which: oldest}
+          - {image: xcode-27, runs-on: xcode-27, which: newest}
+          - {image: xcode-27, runs-on: xcode-27, which: oldest}
+    name: trial · ${{ matrix.image }} · ${{ matrix.which }}
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 40
     steps:
@@ -29,4 +29,4 @@ jobs:
       - name: Run the trial (rows are printed in this log)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash spikes/sim-trial/run.sh "${{ matrix.image }}"
+        run: bash spikes/sim-trial/run.sh "${{ matrix.image }}" "${{ matrix.which }}"

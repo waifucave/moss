@@ -6,6 +6,7 @@ set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
 PY="$HERE/tools.py"
 IMAGE="${1:-unknown}"
+WHICH="${2:-newest}"   # newest | oldest installed iOS runtime
 WORK="${RUNNER_TEMP:-/tmp}/simtrial"
 mkdir -p "$WORK/bin"
 export PATH="$WORK/bin:$PATH"
@@ -24,6 +25,7 @@ waited=0
 while [ "$waited" -lt 480 ] && awk "BEGIN{exit !($(load1) > 2.0)}"; do sleep 10; waited=$((waited+10)); done
 row step=load_wait start_load="$START_LOAD" waited_s=$waited end_load="$(load1)"
 
+ANIM_URL='data:text/html,<body style=margin:0><script>function f(t){document.body.style.background="hsl("+((t/4)%25360)+",90%25,50%25)";requestAnimationFrame(f)}f(0)</script>'
 log "system"
 sw_vers; xcode-select -p; xcodebuild -version
 xcrun simctl list runtimes
@@ -73,11 +75,10 @@ RUNTIMES="$(xcrun simctl list runtimes -j | python3 -I -c '
 import json,sys
 rs=[r for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and r["identifier"].startswith("com.apple.CoreSimulator.SimRuntime.iOS")]
 rs.sort(key=lambda r:[int(x) for x in r["version"].split(".")])
-out=[]
-if rs: out.append(rs[-1])
-if len(rs)>1: out.append(rs[0])
-for r in out: print(r["identifier"]+"|"+r["version"])
-')"
+if rs:
+    r = rs[0] if sys.argv[1]=="oldest" else rs[-1]
+    print(r["identifier"]+"|"+r["version"])
+' "$WHICH")"
 echo "runtimes under test: $RUNTIMES"
 [ -n "$RUNTIMES" ] || { row step=runtimes FAIL reason="no iOS runtime"; exit 1; }
 
@@ -99,8 +100,8 @@ hash_of() { shasum -a 256 "$1" | awk '{print $1}'; }
 T_UDID=""; T_W=0; T_H=0
 t_describe() { # out file
   case "$TOOL" in
-    idb) python3 "$PY" run 30 idb ui describe-all --udid "$T_UDID" --json > "$1" 2>"$1.err" || python3 "$PY" run 30 idb ui describe-all --udid "$T_UDID" > "$1" 2>>"$1.err" ;;
-    baguette) python3 "$PY" run 30 baguette describe-ui --udid "$T_UDID" > "$1" 2>"$1.err" ;;
+    idb) python3 "$PY" run 20 idb ui describe-all --udid "$T_UDID" --json > "$1" 2>"$1.err" || python3 "$PY" run 20 idb ui describe-all --udid "$T_UDID" > "$1" 2>>"$1.err" ;;
+    baguette) python3 "$PY" run 20 baguette describe-ui --udid "$T_UDID" > "$1" 2>"$1.err" ;;
   esac
 }
 t_tap() {
@@ -127,10 +128,15 @@ launch_settings() { xcrun simctl terminate "$T_UDID" com.apple.Preferences >/dev
 # tap the AX element named $1; sets TAP_SRC=ax|none
 tap_label() {
   local f="$WORK/ax-$TOOL.json" xy; TAP_XY=""
-  t_describe "$f"
-  if xy="$(python3 "$PY" find "$f" "$1" 2>/dev/null)"; then
-    TAP_XY="$xy"; set -- $xy; t_tap "$1" "$2"; return 0
-  fi
+  local label="$1" try
+  for try in 1 2 3; do
+    t_describe "$f"
+    if xy="$(python3 "$PY" find "$f" "$label" 2>/dev/null)"; then
+      TAP_XY="$xy"; set -- $xy; t_tap "$1" "$2"; return 0
+    fi
+    sleep 5
+  done
+  set -- "$label"
   echo "no element '$1' found in $TOOL's tree; first 600 bytes of it and of its stderr:"; head -c 600 "$f"; echo; head -c 400 "$f.err"; echo
   return 1
 }
@@ -140,11 +146,12 @@ run_tool() { # $1 tool, $2 runtime id|version
   dv="$(pick_device "$rt")"; T_UDID="${dv%%|*}"; name="${dv##*|}"
   local base="tool=$TOOL os=$os device=\"$name\""
   [ -n "$T_UDID" ] || { row $base FAIL reason="no iPhone simulator for this runtime"; return; }
-  xcrun simctl shutdown "$T_UDID" >/dev/null 2>&1; xcrun simctl erase "$T_UDID" >/dev/null 2>&1
+  xcrun simctl shutdown "$T_UDID" >/dev/null 2>&1; [ "$TOOL" = idb ] && xcrun simctl erase "$T_UDID" >/dev/null 2>&1
   local t0=$SECONDS
   xcrun simctl boot "$T_UDID" && python3 "$PY" run 240 xcrun simctl bootstatus "$T_UDID" -b >/dev/null 2>&1 \
     || { row $base FAIL reason="boot failed"; return; }
   row $base step=boot boot_s=$((SECONDS-t0))
+  row $base step=device_hub_key value="$(xcrun simctl spawn "$T_UDID" notifyutil -g com.apple.coredevice.dtuhidd.active 2>&1 | tr '\n' ' ')"
   xcrun simctl status_bar "$T_UDID" override --time 9:41 >/dev/null 2>&1
   launch_settings
   shot "$T_UDID" "$WORK/s0.png" || { row $base FAIL reason="simctl screenshot failed"; return; }
@@ -157,16 +164,32 @@ run_tool() { # $1 tool, $2 runtime id|version
   local fmts; [ "$TOOL" = idb ] && fmts="mjpeg h264" || fmts="mjpeg avcc"
   local f cmdline res
   for f in $fmts; do
-    ( while :; do xcrun simctl ui "$T_UDID" appearance dark >/dev/null 2>&1; sleep 1; xcrun simctl ui "$T_UDID" appearance light >/dev/null 2>&1; sleep 1; done ) & local TOG=$!
+    xcrun simctl openurl "$T_UDID" "$ANIM_URL" >/dev/null 2>&1; sleep 4
+    local TOG=0
     local pf=$f; [ "$f" = avcc ] && pf=avcc
     cmdline="$(t_stream_cmd "$f")"
     res="$(python3 "$PY" stream "$pf" $STREAM_SECS "$WORK/stream.err" $cmdline 2>&1 | tail -1)"
-    kill "$TOG" 2>/dev/null; wait "$TOG" 2>/dev/null
-    xcrun simctl ui "$T_UDID" appearance light >/dev/null 2>&1
-    row $base stream_format=$f activity=appearance_toggle_1hz $res
+    row $base stream_format=$f activity=safari_raf_color_page $res
+    if [ "$TOOL" = baguette ]; then
+      case "$res" in frames_10s=0*)
+        python3 "$PY" run 30 baguette screenshot --udid "$T_UDID" --output "$WORK/bshot.jpg" >/dev/null 2>&1; row $base step=baguette_screenshot_diag ok=$([ -s "$WORK/bshot.jpg" ] && echo true || echo false)
+        res="$(python3 "$PY" stream $f 5 "$WORK/stream2.err" baguette stream --udid "$T_UDID" --format $f --fps 30 --scale 2 2>&1 | tail -1)"; row $base stream_format=$f variant=fps30_scale2 $res;;
+      esac
+    fi
     case "$res" in frames_10s=0*) echo "stream stderr:"; head -c 600 "$WORK/stream.err"; echo;; esac
+    xcrun simctl terminate "$T_UDID" com.apple.mobilesafari >/dev/null 2>&1
     sleep 1
   done
+
+  # text: focus Settings' search field, type, compare
+  launch_settings
+  if tap_label Search >/dev/null 2>&1; then
+    sleep 2; shot "$T_UDID" "$WORK/before.png"; t_text "hello" >/dev/null 2>&1; sleep 2; shot "$T_UDID" "$WORK/after.png"
+    c=false; [ "$(hash_of "$WORK/before.png")" != "$(hash_of "$WORK/after.png")" ] && c=true
+    row $base step=text text_changed=$c
+  else
+    row $base step=text text_changed=n/a reason="search field not found in the tool's tree"
+  fi
 
   # tap
   launch_settings
@@ -183,8 +206,8 @@ run_tool() { # $1 tool, $2 runtime id|version
   if [ "$changed" = false ]; then
     launch_settings; shot "$T_UDID" "$WORK/before.png"; h0="$(hash_of "$WORK/before.png")"
     local yy sc=false
-    for yy in 0.28 0.36 0.44 0.52; do
-      t_tap "$((T_W/2))" "$(awk "BEGIN{printf \"%d\", $T_H*$yy}")" >/dev/null 2>&1; sleep 2
+    for yy in 28 36 44 52; do
+      t_tap "$((T_W/2))" "$((T_H*yy/100))" >/dev/null 2>&1; sleep 2
       shot "$T_UDID" "$WORK/after.png"; [ "$(hash_of "$WORK/after.png")" != "$h0" ] && { sc=true; break; }
     done
     row $base step=tap_sweep tap_changed=$sc
@@ -195,16 +218,6 @@ run_tool() { # $1 tool, $2 runtime id|version
       c=false; [ "$(hash_of "$WORK/after.png")" != "$h0" ] && c=true
       row $base step=tap_after_heal tap_changed=$c
     fi
-  fi
-
-  # text: focus Settings' search field, type, compare
-  launch_settings
-  if tap_label Search >/dev/null 2>&1; then
-    sleep 2; shot "$T_UDID" "$WORK/before.png"; t_text "hello" >/dev/null 2>&1; sleep 2; shot "$T_UDID" "$WORK/after.png"
-    c=false; [ "$(hash_of "$WORK/before.png")" != "$(hash_of "$WORK/after.png")" ] && c=true
-    row $base step=text text_changed=$c
-  else
-    row $base step=text text_changed=n/a reason="search field not found in the tool's tree"
   fi
 
   [ "$TOOL" = idb ] && { kill "$COMP" 2>/dev/null; wait "$COMP" 2>/dev/null; }
