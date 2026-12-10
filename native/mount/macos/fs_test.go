@@ -44,6 +44,9 @@ type fakeEngine struct {
 	next   int
 	calls  []fcall
 	before func(method, path string) // run before a request is answered (outside the lock)
+	// run after a request's answer is made and before it is sent (outside the lock): an engine that sends a note
+	// while an answer made before the change is still on its way.
+	after func(method, path string)
 }
 
 func newFakeEngine() *fakeEngine {
@@ -202,6 +205,10 @@ func (e *fakeEngine) serve(c net.Conn) {
 		}
 		go func() {
 			res, errno := e.answer(m.Method, m.Params)
+			if e.after != nil {
+				p, _ := m.Params["path"].(string)
+				e.after(m.Method, p)
+			}
 			var out []byte
 			if errno != "" {
 				out, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32000, "message": errno, "data": map[string]any{"errno": errno, "message": errno}}})
@@ -577,6 +584,42 @@ func TestAWalkDuringAChangeIsNotKept(t *testing.T) {
 
 // git status: every name stat'ed, then the files the index can't vouch for read. The stats' one listing call brings
 // the small files' data too, so the reads cost nothing more.
+// The engine's note for a change can arrive while an answer made before the change is on its way: that answer is
+// served, never kept, so the next stat and read see the change.
+func TestAnAnswerMadeBeforeANoteIsNotKept(t *testing.T) {
+	r := newRig(t, 5*time.Second)
+	r.folder("d", 3, 10)
+	once := sync.Once{}
+	r.e.after = func(method, p string) {
+		if method != "mount.readdir" || p != "d" {
+			return
+		}
+		once.Do(func() {
+			r.e.mu.Lock()
+			r.e.nodes["d/f0001"].data = []byte("yyyyyyyyyyyyyyyyyyyy")
+			r.e.nodes["d/f0001"].mt += 1000
+			r.e.mu.Unlock()
+			r.fs.note(note{"mount.invalidate", json.RawMessage(`{"paths":["d/f0001"]}`)})
+		})
+	}
+	if _, err := r.fs.ReadDir("d"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := r.fs.Lstat("d/f0001")
+	if err != nil || a.Size() != 20 {
+		t.Fatalf("after the note, the file's size: %v (%v), want 20 (the listing's 10 was made before the change)", a.Size(), err)
+	}
+	h, err := r.fs.Open("d/f0001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 64)
+	n, _ := h.(*file).ReadAt(b, 0)
+	if string(b[:n]) != "yyyyyyyyyyyyyyyyyyyy" {
+		t.Fatalf("read %q after the note", b[:n])
+	}
+}
+
 func TestAStatAndTheReadsAfterItShareOneCall(t *testing.T) {
 	r := newRig(t, time.Second)
 	r.folder("d", 50, 10)

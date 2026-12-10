@@ -99,8 +99,59 @@ type linkFS struct {
 	dirs       map[string]keptDir
 	dirEntries int
 	walks      map[*walkMark]struct{}
+	// Every drop, numbered (the engine's notes and this mount's own changes): an answer asked for before a drop that
+	// covers its path is never kept. The engine answers asynchronously and sends a note at once
+	// (packages/core/src/mount/link.ts), so an answer made before a change can arrive after the note for it.
+	ep       uint64
+	dropLog  []dropRec
+	logFloor uint64
 	// Names answered "not there", all and AppleDouble (`._*`): printed at the end with MOSS_MOUNT_STATS=1.
 	misses, missesAD atomic.Int64
+}
+
+type dropRec struct {
+	ep uint64
+	p  string
+	// A write's own answer through this mount (wrote): it overtakes answers asked before it, never another write's,
+	// whose answers wrote orders itself.
+	write bool
+}
+
+// dropsKept: the most drops remembered; an answer older than all of them is never kept.
+const dropsKept = 4096
+
+// epochNow: where the drops stand, taken before a request; its answer is kept only if staleLocked says no.
+func (f *linkFS) epochNow() uint64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ep
+}
+
+func (f *linkFS) logDropLocked(p string, write bool) {
+	f.ep++
+	f.dropLog = append(f.dropLog, dropRec{f.ep, p, write})
+	if len(f.dropLog) > dropsKept {
+		f.logFloor = f.dropLog[len(f.dropLog)-dropsKept-1].ep
+		f.dropLog = append([]dropRec(nil), f.dropLog[len(f.dropLog)-dropsKept:]...)
+	}
+}
+
+// staleLocked: whether a drop since `since` covers x (x itself, anything above it, or a name in it); `writes`: a
+// write's own drop counts too.
+func (f *linkFS) staleLocked(x string, since uint64, writes bool) bool {
+	if since < f.logFloor {
+		return true
+	}
+	for i := len(f.dropLog) - 1; i >= 0 && f.dropLog[i].ep > since; i-- {
+		if f.dropLog[i].write && !writes {
+			continue
+		}
+		p := f.dropLog[i].p
+		if p == "" || x == p || strings.HasPrefix(x, p+"/") || x == parentOf(p) {
+			return true
+		}
+	}
+	return false
 }
 
 // miss counts a name answered "not there".
@@ -154,10 +205,11 @@ func pathErr(op, p string, err error) error {
 	return &os.PathError{Op: op, Path: p, Err: err}
 }
 
-func (f *linkFS) put(p string, a mattr) {
+// put keeps an answer's attributes for p, unless a drop since its ask (`since`) covers p.
+func (f *linkFS) put(p string, a mattr, since uint64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.ttlLocked() <= 0 {
+	if f.ttlLocked() <= 0 || f.staleLocked(p, since, true) {
 		return
 	}
 	f.attrs[p] = cached{a, time.Now()}
@@ -168,13 +220,15 @@ func (f *linkFS) put(p string, a mattr) {
 // by a round trip each: a write changes the file, never its folder's names, so the listing is kept. The data kept for a
 // small file goes. Writes answer out of order (four at a time): an answer older than the one kept (a smaller size, no
 // newer time) never replaces it.
-func (f *linkFS) wrote(p string, a mattr) {
+func (f *linkFS) wrote(p string, a mattr, since uint64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	stale := f.staleLocked(p, since, false)
+	f.logDropLocked(p, true)
 	f.dropDataLocked(p)
 	// The folder's kept listing carries this file's size and times: it goes (its names don't change).
 	f.dropDirLocked(parentOf(p))
-	if f.ttlLocked() <= 0 {
+	if f.ttlLocked() <= 0 || stale {
 		delete(f.attrs, p)
 		return
 	}
@@ -187,6 +241,7 @@ func (f *linkFS) wrote(p string, a mattr) {
 
 func (f *linkFS) drop(p string) {
 	f.mu.Lock()
+	f.logDropLocked(p, false)
 	delete(f.attrs, p)
 	f.dropDataLocked(p)
 	// A name that changed changes its folder's listing (a new or gone name) and, for a folder, its own.
@@ -203,6 +258,7 @@ func (f *linkFS) drop(p string) {
 
 func (f *linkFS) dropUnder(p string) {
 	f.mu.Lock()
+	f.logDropLocked(p, false)
 	for k := range f.attrs {
 		if p == "" || k == p || strings.HasPrefix(k, p+"/") {
 			delete(f.attrs, k)
@@ -311,6 +367,7 @@ func (f *linkFS) attr(p string) (mattr, error) {
 	var r struct {
 		Attr *mattr `json:"attr"`
 	}
+	since := f.epochNow()
 	if err := f.l.call("mount.getattr", map[string]any{"path": p}, &r); err != nil {
 		return mattr{}, err
 	}
@@ -318,7 +375,7 @@ func (f *linkFS) attr(p string) (mattr, error) {
 		f.miss(p)
 		return mattr{}, syscall.ENOENT
 	}
-	f.put(p, *r.Attr)
+	f.put(p, *r.Attr, since)
 	return *r.Attr, nil
 }
 
@@ -601,6 +658,7 @@ func (f *linkFS) readdirPage(p, cookie string) (dirPage, string, error) {
 		w = f.startWalk(p)
 		defer f.endWalk(w)
 	}
+	since := f.epochNow()
 	if err := f.l.call("mount.readdir", params, &r); err != nil {
 		return dirPage{}, "", err
 	}
@@ -613,10 +671,10 @@ func (f *linkFS) readdirPage(p, cookie string) (dirPage, string, error) {
 		if p != "" {
 			child = p + "/" + e.Name
 		}
-		f.put(child, e.Attr)
+		f.put(child, e.Attr, since)
 		if e.Data != nil && e.Attr.Type == "file" {
 			if d, err := base64.StdEncoding.DecodeString(*e.Data); err == nil && int64(len(d)) == e.Attr.Size {
-				f.putData(child, e.Attr, d)
+				f.putData(child, e.Attr, d, since)
 			}
 		}
 		out.infos = append(out.infos, &info{name: e.Name, a: e.Attr, uid: f.uid, gid: f.gid})
@@ -628,7 +686,9 @@ func (f *linkFS) readdirPage(p, cookie string) (dirPage, string, error) {
 		if len(f.listed) >= 4096 {
 			f.listed = map[string]listed{}
 		}
-		f.listed[p] = listed{out.names, time.Now()}
+		if !f.staleLocked(p, since, true) {
+			f.listed[p] = listed{out.names, time.Now()}
+		}
 		f.mu.Unlock()
 		if w != nil {
 			whole := append([]os.FileInfo(nil), out.infos...)
@@ -727,9 +787,12 @@ func stampOf(a mattr) string {
 	return a.ID + ":" + strconv.FormatInt(a.Size, 10) + ":" + strconv.FormatFloat(a.MtimeMs, 'f', -1, 64)
 }
 
-func (f *linkFS) putData(p string, a mattr, b []byte) {
+func (f *linkFS) putData(p string, a mattr, b []byte, since uint64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.staleLocked(p, since, true) {
+		return
+	}
 	if old, ok := f.data[p]; ok {
 		f.dataBytes -= len(old.b)
 	}
@@ -1012,6 +1075,7 @@ func (h *file) ReadAt(b []byte, off int64) (int, error) {
 			EOF  bool   `json:"eof"`
 			Attr *mattr `json:"attr"`
 		}
+		since := h.fs.epochNow()
 		if err := h.fs.l.call("mount.read", map[string]any{"path": h.p, "offset": off + int64(done), "length": n}, &r); err != nil {
 			return done, pathErr("read", h.name, err)
 		}
@@ -1020,7 +1084,7 @@ func (h *file) ReadAt(b []byte, off int64) (int, error) {
 			return done, pathErr("read", h.name, syscall.EIO)
 		}
 		if r.Attr != nil {
-			h.fs.put(h.p, *r.Attr)
+			h.fs.put(h.p, *r.Attr, since)
 		}
 		done += copy(b[done:], d)
 		if r.EOF || len(d) == 0 {
@@ -1046,9 +1110,10 @@ func (h *file) WriteAt(b []byte, off int64) (int, error) {
 		var r struct {
 			Attr *mattr `json:"attr"`
 		}
+		since := h.fs.epochNow()
 		err := h.fs.l.call("mount.write", map[string]any{"path": h.p, "offset": off + int64(done), "data": base64.StdEncoding.EncodeToString(b[done:end])}, &r)
 		if err == nil && r.Attr != nil {
-			h.fs.wrote(h.p, *r.Attr)
+			h.fs.wrote(h.p, *r.Attr, since)
 		} else {
 			h.fs.changed(h.p)
 		}
