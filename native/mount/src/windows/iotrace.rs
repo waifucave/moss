@@ -1,11 +1,11 @@
 //! Where a kernel read's or write's time goes (the speed question for the live folder): counts, sizes and milliseconds
 //! only, never a path, a name or a byte of a file.
 //!
-//! Always counted (a few additions under one short lock per request): one `moss-mount: served:` line on stderr at most
-//! every 30 s while the counts change (checked as a file closes) and once as the mount ends, in the macOS helper's form
-//! (`<kind> <count> x <mean> ms`). With `--trace` (the acceptance's measurement, as the Linux helper takes it) also a
-//! line for each of a file handle's first `DETAIL_MAX` kernel writes and reads, and one for each file handle as it
-//! closes.
+//! Always counted (a few additions under one short lock per request), and said once as the mount ends: one
+//! `moss-mount: served:` line on stderr in the macOS helper's form (`<kind> <count> x <mean> ms`). With `--trace` (the
+//! acceptance's measurement, as the Linux helper takes it) also that line at most every 30 s while the counts change
+//! (checked as a file closes), a line for each of a file handle's first `DETAIL_MAX` kernel writes and reads, and one for
+//! each file handle as it closes.
 //!
 //! The kinds: `write` / `read`, a kernel request whole (its bytes as the kernel asked); `writePiece`, one `mount.write`
 //! it became; `getattrFirst`, the size asked before a write to the end or a constrained one; `readCall`, one `mount.read`
@@ -173,9 +173,12 @@ fn line(t: &Tally) -> String {
     parts.join(", ")
 }
 
-/// A file handle closed: its own line under `--trace`, and the mount's `served:` line when it is due and has changed.
+/// A file handle closed: under `--trace`, its own line, and the mount's `served:` line when it is due and has changed.
 pub fn closed(io: &Io) {
-    if trace() {
+    if !trace() {
+        return;
+    }
+    {
         let t = io.0.lock().unwrap_or_else(|e| e.into_inner());
         if !t.is_empty() {
             eprintln!("moss-mount trace: a file handle closed: {}", line(&t));

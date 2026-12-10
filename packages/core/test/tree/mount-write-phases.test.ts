@@ -4,7 +4,9 @@
 // 128 KiB, 256 KiB and 1 MiB, 8 MiB each, one after another as a program's copy sends them. Printed per size: each call's
 // time and each phase's (the holder's `phases` seam), and three floors on the same disk: one open with a datasync after
 // each piece, an open, write, datasync and close for each piece, and one open with a single datasync at the end. Only the
-// bytes are judged: what was written is on disk whole, and what is read back is what was written. It imports the core's
+// bytes are judged: what was written is on disk whole, and what is read back is what was written. Each size runs twice:
+// with the fence as the engine builds it (`daemon-parts.ts`: its own canonical form and link walk) and with the tree tests'
+// usual one (a canonical form given, so no link walk), since the fence's checks are a large share. It imports the core's
 // darwin-only helper so the macOS job runs it too (scripts/platform-tests.ts), beside Linux's shards and the tree jobs.
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
@@ -24,14 +26,18 @@ const PIECES = [64 * KIB, 128 * KIB, 256 * KIB, MIB] as const;
 const roots: string[] = [];
 afterAll(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, force: true }); });
 
-async function setup() {
+type FenceForm = "engine" | "test";
+
+async function setup(form: FenceForm) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-write-phases-")));
   roots.push(base);
   const home = join(base, "me");
   const mossHome = join(home, ".moss");
   mkdirSync(join(home, "work"), { recursive: true });
   mkdirSync(mossHome, { recursive: true });
-  const fence = new MossFence({ os: hostOs(), home, mossHome, temp: join(base, "tmp"), canonical: (p) => { try { return realpathSync.native(p); } catch { return p; } } });
+  const fence = form === "engine"
+    ? new MossFence({ home, mossHome })
+    : new MossFence({ os: hostOs(), home, mossHome, temp: join(base, "tmp"), canonical: (p) => { try { return realpathSync.native(p); } catch { return p; } } });
   const seen: HolderPhases[] = [];
   const h = new LocalHolder({
     clock: { now: () => Date.now() }, name: () => "Studio", home, os: hostOs(), mossHome, botsRoot: join(mossHome, "bots"), fence,
@@ -60,12 +66,12 @@ function byPhase(calls: readonly HolderPhases[]): string {
 }
 const label = (piece: number) => (piece >= MIB ? `${piece / MIB} MiB` : `${piece / KIB} KiB`);
 const system = onDarwin ? "macos" : process.platform;
-const line = (piece: number, what: string) => console.log(`write-phases: ${system} ${label(piece)} pieces: ${what}`);
+const line = (form: FenceForm, piece: number, what: string) => console.log(`write-phases: ${system} ${form} fence ${label(piece)} pieces: ${what}`);
 
 describe("a live folder's writes and reads on the holder, timed (printed, never judged)", () => {
-  for (const piece of PIECES) {
-    test(`${label(piece)} pieces, ${TOTAL / MIB} MiB: every byte written lands, every byte read back is the written one`, async () => {
-      const { h, home, seen, change, read, t } = await setup();
+  for (const form of ["engine", "test"] as const) for (const piece of PIECES) {
+    test(`${form} fence, ${label(piece)} pieces, ${TOTAL / MIB} MiB: every byte written lands, every byte read back is the written one`, async () => {
+      const { h, home, seen, change, read, t } = await setup(form);
       const data = randomBytes(TOTAL);
       const n = TOTAL / piece;
 
@@ -82,8 +88,8 @@ describe("a live folder's writes and reads on the holder, timed (printed, never 
       await new Promise((r) => setTimeout(r, 0));
       const writes = seen.filter((p) => p.op === "writeAt");
       expect(writes.length).toBe(n);
-      line(piece, `writeAt ${n} calls in ${ms(wall.reduce((a, b) => a + b, 0))} ms (${((TOTAL / MIB) / (wall.reduce((a, b) => a + b, 0) / 1000)).toFixed(1)} MiB/s): each ${summary(wall)} ms`);
-      line(piece, `writeAt phases (ms): ${byPhase(writes)}`);
+      line(form, piece, `writeAt ${n} calls in ${ms(wall.reduce((a, b) => a + b, 0))} ms (${((TOTAL / MIB) / (wall.reduce((a, b) => a + b, 0) / 1000)).toFixed(1)} MiB/s): each ${summary(wall)} ms`);
+      line(form, piece, `writeAt phases (ms): ${byPhase(writes)}`);
 
       // Read back through the holder, as a live folder's `mount.read` asks.
       const rwall: number[] = [];
@@ -97,8 +103,8 @@ describe("a live folder's writes and reads on the holder, timed (printed, never 
       expect(Buffer.concat(back).equals(data)).toBe(true);
       const reads = seen.filter((p) => p.op === "read");
       expect(reads.length).toBe(n);
-      line(piece, `read ${n} calls in ${ms(rwall.reduce((a, b) => a + b, 0))} ms: each ${summary(rwall)} ms`);
-      line(piece, `read phases (ms): ${byPhase(reads)}`);
+      line(form, piece, `read ${n} calls in ${ms(rwall.reduce((a, b) => a + b, 0))} ms: each ${summary(rwall)} ms`);
+      line(form, piece, `read phases (ms): ${byPhase(reads)}`);
 
       // The floors, on the same disk, the same pieces.
       const floor = join(home, "work", "floor.bin");
@@ -138,7 +144,7 @@ describe("a live folder's writes and reads on the holder, timed (printed, never 
       }
       const oneSync = performance.now() - t0;
       expect(readFileSync(floor).equals(data)).toBe(true);
-      line(piece, `floors (ms): one open, write + datasync each ${summary(kept)}; open, write, datasync, close each ${summary(each)}; one open, all written, one datasync ${ms(oneSync)} in all`);
+      line(form, piece, `floors (ms): one open, write + datasync each ${summary(kept)}; open, write, datasync, close each ${summary(each)}; one open, all written, one datasync ${ms(oneSync)} in all`);
     }, 600_000);
   }
 });
