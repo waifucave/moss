@@ -14,12 +14,12 @@ import { BUNDLED_ROOT_PLUGIN, topPluginIdOf, type Level, type SessionView } from
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
-import type { DeliveredInput } from "../contracts/session-host";
+import { DELIVERY_ID_MAX, type DeliveredInput } from "../contracts/session-host";
 import { grantsInForce, type PluginRegistry } from "../contracts/plugin-registry";
 import type { PluginHost } from "../contracts/plugin-host";
 import { userSendMethods } from "../pill/rpc";
 import { CacheTimedCompaction, type CompactionPolicy } from "../sessions/compaction";
-import { DurableSessionHost, type DurableSessionHostOptions } from "../sessions/durable-host";
+import { DurableSessionHost, NOT_DELIVERED_LABEL, notDeliveredText, type DurableSessionHostOptions } from "../sessions/durable-host";
 import { SessionGrants } from "../sessions/grants";
 import { BotProviderConsent } from "./provider-consent";
 import { botQuestions, type BotQuestions } from "./questions";
@@ -254,10 +254,12 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
       const sender = i.from === "bot" || i.from === "session" ? i.session : i.from === "agent" ? i.agent : undefined;
       const v = sender === undefined ? undefined : host.get(sender);
       if (sender === undefined || v === undefined || v.status === "stopped" || v.status === "failed") return;
-      // A note: the sender reads it at its next turn; it never starts one.
+      // The host's own words for a message that wasn't delivered (one wording for every cause), as a notice: the sender
+      // hears it at once. Taken once by its id.
       host.deliver(sender, {
-        from: "note", label: "Not delivered", by: { kind: "core" },
-        text: `Your message to ${entry.session} on ${entry.computer}, which was waiting for that computer, wasn't delivered: ${reason}`.slice(0, 4_000),
+        from: "notice", label: NOT_DELIVERED_LABEL,
+        text: notDeliveredText(`${entry.session} on ${entry.computer}`, reason.replace(/[.\s]+$/, "").slice(0, 2_000)),
+        deliveryId: `undelivered-${entry.id}`.slice(0, DELIVERY_ID_MAX),
       }).catch((err: unknown) => warn?.(`the note that a message to ${entry.session} wasn't delivered didn't reach ${sender}: ${err instanceof Error ? err.message : String(err)}`));
     },
   };

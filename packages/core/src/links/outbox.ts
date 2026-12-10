@@ -172,7 +172,7 @@ export class LinkOutbox {
     const id = typeof deliveryId === "string" && DELIVERY_ID.test(deliveryId) ? deliveryId : mintDeliveryId();
     const answer = await this.#enqueue({ kind: "deliver", id, computer, session, input: rest as DeliveredInput });
     if ("refused" in answer) throw answer.refused;
-    if ("waiting" in answer) return { disposition: "queued", seq: -1, waitingFor: answer.waiting };
+    if ("waiting" in answer) return { disposition: "queued", seq: 0, waitingFor: answer.waiting };
     return answer.ok as { disposition: Disposition; seq: number };
   }
 

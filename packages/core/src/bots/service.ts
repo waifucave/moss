@@ -153,7 +153,7 @@ export interface BotRelay {
   /** `peer.session.send`: the message as its device sent it (its signature too, which the runner checks), the device,
    *  and this computer's stamp. */
   sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
-  /** Another session's message. `waitingFor`: it waits in the outbox for that computer to come back (`seq` is then -1:
+  /** Another session's message. `waitingFor`: it waits in the outbox for that computer to come back (`seq` is then 0:
    *  recorded nowhere yet), and arrives once when it does. */
   deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number; waitingFor?: string }>;
   /** Stops a session that runs on `computer` (`TaskStop` on a copy here): `stopped` once it did, else `waitingFor`. */

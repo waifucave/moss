@@ -82,7 +82,7 @@ describe("the outbox for other computers' sessions", () => {
     stops.push(() => outbox.close());
     // Each send is told it waits for Studio, never "not sent": it is kept, on the drive, owner-only.
     for (const text of ["one", "two", "three"]) {
-      expect(await outbox.deliver("Studio", "c_studio1", msg(text))).toEqual({ disposition: "queued", seq: -1, waitingFor: "Studio" });
+      expect(await outbox.deliver("Studio", "c_studio1", msg(text))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
     }
     expect(entries(dir)).toHaveLength(3);
     if (process.platform !== "win32") {
