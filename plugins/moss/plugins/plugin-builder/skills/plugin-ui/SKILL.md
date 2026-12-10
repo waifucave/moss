@@ -70,7 +70,8 @@ your own, with a button of its own:
   menu. Pressing it opens your component in the panel; two panels are open at most, so a third pushes the oldest out.
 - **Space**: your frame fills the panel's column and scrolls inside itself, like a `main` page ("Fitting the space you
   get"). The column is narrower than the main area: lay it out for a narrow width first.
-- **From your own frames** you can open, close or toggle it by its bare key, with the `shell.control` capability:
+- **From your own frames** you can open, close or toggle it by its bare key, with the `shell.control` capability, on
+  the person's own press or key in that frame (one call per press; any other is refused), on any tab:
   `const api = usePluginApi(); await api.shell.openPanel("sheets")` (`closePanel`, `togglePanel`). `shell.state()`
   lists it in `panels.available` and `panels.open` as `<your plugin id>#sheets`.
 - **Two panels in one plugin** each need their own `id`.
