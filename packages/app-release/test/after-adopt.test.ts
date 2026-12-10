@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { afterAdopt, parseEnginePrepare, type DaemonLauncher } from "../src/engine-launch";
+import { afterAdopt, parseEnginePrepare, TakeOnce, type AutostartStatus, type DaemonLauncher, type LoginResult } from "../src/engine-launch";
 
 function launcherOf(name: string, seen: string[]): DaemonLauncher {
   return {
@@ -49,6 +49,31 @@ describe("dialling before the engine is placed (afterAdopt)", () => {
     expect(seen).toEqual([]);
     await l.start();
     expect(seen).toEqual(["home start"]);
+  });
+});
+
+describe("the app's starts after the first (a launcher made afresh for each, as MOSS's startEngine does)", () => {
+  test("what the placement read answers the first start only; the second start, and any after a connection, reach the OS", async () => {
+    const seen: string[] = [];
+    const status = new TakeOnce<AutostartStatus>();
+    const started = new TakeOnce<LoginResult>();
+    status.put({ registered: true });
+    started.put({ ok: false, code: 1, out: "the OS refused to start moss-core" });
+    const startOnce = async () => {
+      const l = afterAdopt(Promise.resolve(), () => launcherOf("home", seen), () => status.take(), () => started.take());
+      await l.status();
+      return l.start();
+    };
+    expect(await startOnce()).toEqual({ ok: false, code: 1, out: "the OS refused to start moss-core" });
+    expect(seen).toEqual([]);
+    expect(await startOnce()).toEqual({ ok: true, code: 0, out: "" });
+    expect(seen).toEqual(["home status", "home start"]);
+    // Connected: whatever is left is dropped, so a start after a later loss asks the OS too.
+    started.put({ ok: true, code: 0, out: "moss-core is already running" });
+    started.clear();
+    status.clear();
+    await startOnce();
+    expect(seen).toEqual(["home status", "home start", "home status", "home start"]);
   });
 });
 

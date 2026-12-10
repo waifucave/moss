@@ -9,7 +9,7 @@ import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
-import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, prepareHomeEngine, startEngineThroughOs, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
+import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
@@ -154,9 +154,9 @@ let installedEngine: string | undefined;
 /** The engine's placement under the home (`adoptHomeEngine`, started at launch beside the first dial): every OS start waits for it. */
 let adopted: Promise<void> = Promise.resolve();
 /** The login item's status the placement read: the first OS start uses it instead of asking the binary again. */
-let adoptedStatus: AutostartStatus | undefined;
+const adoptedStatus = new TakeOnce<AutostartStatus>();
 /** The start `engine prepare` already asked the OS for (nothing answered), and how it went: the first OS start answers with it. */
-let adoptedStart: LoginResult | undefined;
+const adoptedStart = new TakeOnce<LoginResult>();
 let updater: Updater | undefined;
 /** When MOSS's downloaded update installs: at the engine's first idle moment, the engine (and the host) stopped first
  *  (release.ts `mossInstallGateDeps`); never at the person's Quit. */
@@ -188,7 +188,7 @@ const installs = new InstallGate(mossInstallGateDeps({
 async function startEngine(): Promise<boolean> {
   if (bundledEngine === undefined || (typeof __MOSS_TEST_BUILD__ === "string")) return false;
   // The home's copy, once the placement that runs beside the first dial is done (`afterAdopt`); else MOSS's own.
-  return await startEngineThroughOs(profile, startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundledEngine, home, profile }), () => adoptedStatus, () => adoptedStart)), log);
+  return await startEngineThroughOs(profile, startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundledEngine, home, profile }), () => adoptedStatus.take(), () => adoptedStart.take())), log);
 }
 /** The release notice now (behind: updating, offline, can't; ahead: waiting, switching, engine down), or none. */
 let releaseNow: ReleaseNotice | undefined;
@@ -304,6 +304,9 @@ connection.handle("app.show", async (params) => {
 
 async function connected(client: DaemonClient, hello: MossHelloResult): Promise<void> {
   startClock.at("connected");
+  // What the placement read at launch is for the first start only: once connected, a later start asks the OS afresh.
+  adoptedStatus.clear();
+  adoptedStart.clear();
   // On the engine's release: whatever a release switch waited for is done.
   bringWatch.done();
   device = hello.device;
@@ -1237,8 +1240,8 @@ if (!app.requestSingleInstanceLock()) {
             launcherFor: (binary) => startClock.launcher(cliLauncher({ binary, home, profile })),
             log,
           });
-        adoptedStatus = prep !== undefined ? prep.status : placed?.status;
-        adoptedStart = prep?.start;
+        adoptedStatus.put(prep !== undefined ? prep.status : placed?.status);
+        adoptedStart.put(prep?.start);
         if (placed === undefined) log("release: the engine wasn't put under the home; MOSS starts its own copy");
         else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
       });

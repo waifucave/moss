@@ -32,7 +32,7 @@ import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed
 import { coverAdvice, coverName, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
-import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, prepareHomeEngine, startEngineThroughOs, type AutostartStatus, type LoginResult } from "./pair/login";
+import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { Pair, type PairState } from "./pair/pair";
 import { quitQuestion, type QuitChoice } from "./pair/quit";
@@ -1064,8 +1064,8 @@ async function ready(): Promise<void> {
           launcherFor: (binary) => startClock.launcher(cliLauncher({ binary, home, profile: identity.profile })),
           log,
         });
-      adoptedStatus = prep !== undefined ? prep.status : placed?.status;
-      adoptedStart = prep?.start;
+      adoptedStatus.put(prep !== undefined ? prep.status : placed?.status);
+      adoptedStart.put(prep?.start);
       if (placed === undefined) log("release: the engine wasn't put under the home; this app starts its own copy");
       else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
     });
@@ -1583,9 +1583,9 @@ let installedEngine: string | undefined;
 /** The engine's placement under the home (`adoptHomeEngine`), run beside the first dial: every login command waits for it. */
 let adopted: Promise<void> = Promise.resolve();
 /** The login item's status the placement read: the first OS start uses it instead of asking the binary again. */
-let adoptedStatus: AutostartStatus | undefined;
+const adoptedStatus = new TakeOnce<AutostartStatus>();
 /** The start `engine prepare` already asked the OS for (nothing answered), and how it went: the first OS start answers with it. */
-let adoptedStart: LoginResult | undefined;
+const adoptedStart = new TakeOnce<LoginResult>();
 
 function makePair(): Pair {
   const bundled = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
@@ -1600,7 +1600,7 @@ function makePair(): Pair {
     // the test itself): no launcher.
     // lane HS: the host never starts the engine (the engine starts it; an app opening starts the engine, §3.1).
     // The home's copy once the placement beside the first dial is done (`afterAdopt`), else this app's own.
-    ...(bundled !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundled, home, profile: identity.profile }), () => adoptedStatus, () => adoptedStart)) } : {}),
+    ...(bundled !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundled, home, profile: identity.profile }), () => adoptedStatus.take(), () => adoptedStart.take())) } : {}),
     // The token goes only to this user's own daemon, which proves it holds it (lane C's protocol.prove): on Windows a
     // pipe's name is in a namespace every user shares.
     prove: { pid: process.pid },
@@ -1613,6 +1613,9 @@ function makePair(): Pair {
       await bringWatch.start(ownRelease, ownBundle);
     },
     onConnected: (client, hello) => {
+      // What the placement read at launch is for the first start only: once connected, a later start asks the OS afresh.
+      adoptedStatus.clear();
+      adoptedStart.clear();
       // On this release as the engine: whatever waited for it is done.
       bringWatch.done();
       // This desktop's answer key, registered on every connection (lane H's `device.answerKey.set`), and tried again on a

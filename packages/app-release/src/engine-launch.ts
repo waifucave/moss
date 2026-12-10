@@ -234,6 +234,15 @@ export async function startEngineThroughOs(profile: "dist" | "dev", l: DaemonLau
  * placement (`adopted`) and then runs from the binary `binary()` names then (the home's copy once placed, else the app's own). So
  * the OS is never asked to start an engine before the home's copy is in place, exactly as when the dial came after the install.
  */
+/** A value the app keeps until it is used once: `take()` hands it out and forgets it; `put()` keeps a new one, `clear()` drops it. The
+ *  app's own state (not one launcher's), so a launcher made afresh for each start still hands out what the placement read only once. */
+export class TakeOnce<T> {
+  private value: T | undefined;
+  put(v: T | undefined): void { this.value = v; }
+  take(): T | undefined { const v = this.value; this.value = undefined; return v; }
+  clear(): void { this.value = undefined; }
+}
+
 export function afterAdopt(adopted: Promise<unknown>, binary: () => DaemonLauncher, known: () => AutostartStatus | undefined = () => undefined, started: () => LoginResult | undefined = () => undefined): DaemonLauncher {
   const settled = adopted.then(() => undefined, () => undefined);
   // The status the placement just read (`adoptHomeEngine`'s), taken once instead of asking the binary again; later asks are fresh.
