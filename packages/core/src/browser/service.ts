@@ -179,7 +179,7 @@ export class BrowserService {
   /** Of those, the ones the app said closed before `open` answered: never registered, never reopened. */
   private readonly closedWhileOpening = new Set<string>();
   private readonly remote: RemoteBrowsers | undefined;
-  private readonly streams: TabStreams | undefined;
+  private streams: TabStreams | undefined;
 
   constructor(private readonly opts: BrowserServiceOptions) {
     this.now = opts.now ?? Date.now;
@@ -191,7 +191,16 @@ export class BrowserService {
     this.offDevices = opts.devices?.watch((change) => { if (change.type === "revoked") this.deviceRevoked(change.id); });
   }
 
-  private readonly offDevices: (() => void) | undefined;
+  private offDevices: (() => void) | undefined;
+
+  /** Gives a service built without a link (the daemon's browser starts before it knows the links' transport) the link
+   *  its viewers' streams go on. Once: a service that already streams keeps its link. Returns whether it took it. */
+  serveStreams(o: { transport: TabStreamsOptions["transport"]; devices?: Pick<DeviceRegistry, "watch"> }): boolean {
+    if (this.streams !== undefined) return false;
+    this.streams = new TabStreams({ ...this.opts.streams, transport: o.transport, computer: this.opts.computer, app: this.opts.app });
+    if (this.offDevices === undefined) this.offDevices = o.devices?.watch((change) => { if (change.type === "revoked") this.deviceRevoked(change.id); });
+    return true;
+  }
 
   /** A device was revoked: every stream to it ends now (its link is cut too, but not necessarily first). */
   deviceRevoked(device: string): void {
@@ -200,7 +209,7 @@ export class BrowserService {
 
   /** `browser.stream`: this computer's tab as video to another device (`device`, the caller's own, from its link), or
    *  that stream stopped. Streaming only looks at the tab, so a tab the person holds streams too. */
-  async stream(caller: BrowserCaller, id: string, args: { on: boolean; maxKbps?: number; codecs?: StreamCodec[] }, device: string): Promise<{ stream?: string }> {
+  async stream(caller: BrowserCaller, id: string, args: { on: boolean; maxKbps?: number; codecs?: StreamCodec[]; window?: number }, device: string): Promise<{ stream?: string; window?: number }> {
     this.entry(caller, id, { lookOnly: true });
     // Another computer's session streams to its own device only: the one on the authenticated link its call came on.
     if (caller.kind === "agent" && caller.device !== undefined && caller.device !== device) {
@@ -214,7 +223,9 @@ export class BrowserService {
       await this.streams.stop({ tab: id, device });
       return {};
     }
-    return this.streams.start({ tab: id, device, ...(args.maxKbps !== undefined ? { maxKbps: args.maxKbps } : {}), ...(args.codecs !== undefined ? { codecs: args.codecs } : {}) });
+    const started = await this.streams.start({ tab: id, device, ...(args.maxKbps !== undefined ? { maxKbps: args.maxKbps } : {}), ...(args.codecs !== undefined ? { codecs: args.codecs } : {}), ...(args.window !== undefined ? { window: args.window } : {}) });
+    // The window is told only to a receiver that asked for one: an older one's answer is as it was.
+    return args.window === undefined ? { stream: started.stream } : started;
   }
 
   /** A streamed tab's chunk from the app (lane E's carriage of the app's `streamData`), or from the headless shell. */
