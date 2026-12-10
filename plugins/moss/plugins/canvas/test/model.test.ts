@@ -25,6 +25,12 @@ describe("how a session moves", () => {
     expect(statusLine({ status: "idle", waiting: { tasks: 2, children: 1 } })).toBe("Waiting · 2 background jobs, 1 session it started");
     expect(statusLine({ status: "idle" })).toBe("Idle");
     expect(statusLine({ status: "failed" })).toBe("Failed");
+    expect(statusLine({ status: "failed", failure: "error" })).toBe("Failed");
+    expect(statusLine({ status: "failed", failure: "crashed" })).toBe("Crashed");
+    expect(statusLine({ status: "failed", failure: "sign-in" })).toBe("Needs sign-in");
+    expect(statusLine({ status: "failed", failure: "stalled" })).toBe("Stalled");
+    expect(statusLine({ status: "stopped" })).toBe("Stopped");
+    expect(statusLine({ status: "melted" as never })).toBe("Idle");
     expect(statusLine({ status: "idle", needsYou: { cards: 1, questions: 0 } })).toBe("Needs you");
     expect(statusLine({ status: "prompting", subagents: [{ id: "a", name: "x", state: "running", startedAt: 0 }] })).toBe("Running · 1 subagent");
   });

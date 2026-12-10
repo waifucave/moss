@@ -1,4 +1,5 @@
 import type { MessageContext } from "../context";
+import { END_PHRASE, endOfItem } from "../agent-end";
 import { formatDuration } from "../format";
 import { IconAgent, IconTerminal } from "../icons";
 import { MarkdownText } from "../Markdown";
@@ -15,7 +16,7 @@ export function TaskNotification({ item, ctx }: { item: TaskNotificationItem; ct
   if (item.durationMs !== undefined) facts.push(formatDuration(item.durationMs));
   if (task.kind === "command" && typeof task.exitCode === "number") facts.push(S.taskExitCode(task.exitCode));
   const title =
-    task.kind === "agent" ? `${task.name} ${S.taskAgentStatus[item.status]}` : S.taskCommandStatus[item.status];
+    task.kind === "agent" ? `${task.name} ${END_PHRASE[endOfItem(item)]}` : S.taskCommandStatus[item.status];
   const openAgent = task.kind === "agent" ? ctx.actions.onOpenAgent : undefined;
   const openFile = ctx.actions.onOpenFile;
   return (

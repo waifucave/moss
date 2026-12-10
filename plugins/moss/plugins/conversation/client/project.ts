@@ -9,6 +9,7 @@
 // - the cards (`approvals.ts`): card_pending and card_resolved, for this session's cards. A card carries no text; the
 //   view places its sealed frames.
 // Events the view doesn't know are skipped, as the inherited clients do.
+import { coarseStatus, endOfReason, type EndedItem } from "./agent-end";
 import type {
   ApprovalItem, ApprovalState, ConversationItem, NoteItem, Question, QuestionItem, ReasoningKind, ThinkingItem, ToolCall, ToolItem, TurnState,
 } from "./types";
@@ -300,10 +301,12 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
         const rawBackend = str(e.backend);
         const backend = rawBackend === undefined ? undefined : options.backend?.(rawBackend) ?? rawBackend;
         const reason = str(e.stopReason);
-        add({
+        const end = endOfReason(reason);
+        add<EndedItem>({
           id: `f${key}`, kind: "task-notification", at,
           task: { kind: "agent", agentId: agent, name: name("agent", agent), ...(backend ? { backend } : {}) },
-          status: reason === "aborted" ? "stopped" : reason === "error" ? "failed" : reason === "stalled" ? "stalled" : "completed",
+          status: coarseStatus(end),
+          end,
           ...(str(e.text) ? { report: str(e.text)! } : {}),
           ...(str(e.transcript) ? { transcriptPath: str(e.transcript)! } : {}),
         });

@@ -87,11 +87,20 @@ export function metaLine(parts: readonly (string | undefined)[]): string {
   return parts.filter((p): p is string => p !== undefined && p !== "").join(" · ");
 }
 
+/** How a session that ended reads: the same words the conversation's agent report and the sidebar use. Only the engine's
+ *  own failure kinds name a cause; a stop is "Stopped"; anything else ended reads "Ended". */
+const END_WORDS = { stopped: "Stopped", stalled: "Stalled", "sign-in": "Needs sign-in", crashed: "Crashed", failed: "Failed" } as const;
+function endLabel(view: Pick<SessionView, "status" | "failure">): string {
+  if (view.failure === "sign-in" || view.failure === "crashed" || view.failure === "stalled") return END_WORDS[view.failure];
+  if (view.failure === "error" || view.status === "failed") return END_WORDS.failed;
+  return view.status === "stopped" ? END_WORDS.stopped : S.ended;
+}
+
 /** The one status line a block shows: its motion, what it waits on, its running subagents, a card waiting. */
 export function statusLine(view: Pick<SessionView, "status" | "waiting" | "needsYou" | "failure" | "subagents">): string {
   if (view.needsYou !== undefined && view.needsYou.cards + view.needsYou.questions > 0) return S.needsYou;
   const motion = motionOf(view);
-  if (motion === "ended") return view.status === "failed" ? S.failed : S.ended;
+  if (motion === "ended") return endLabel(view);
   if (motion === "running") {
     const subs = (view.subagents ?? []).filter((s) => s.state === "running").length;
     return subs > 0 ? `${S.running} · ${S.subagents(subs)}` : view.status === "starting" ? S.starting : S.running;
