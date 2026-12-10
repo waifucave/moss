@@ -5113,6 +5113,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             backends: agentBackendIds, definition: (ctx, name) => agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: ctx.kind, ...(ctx.botId === undefined ? {} : { bot: ctx.botId }) }, entryScope)), starts: agentStarts,
             running: (bot) => agents()?.manager.running(bot) ?? 0,
           }),
+          // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
+          recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
           bundledTool,
           toolPlugin,
           // The site the session's own browser tab is on (a bot's tab, or a user's coding session's own, which has no bot),
