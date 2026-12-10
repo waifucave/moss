@@ -203,6 +203,39 @@ describe("tools", () => {
     expect(r.text(r.byId(2))).toContain("waiting for you in MOSS: 1 card");
     expect(e.calls.filter(([m]) => m === "session.get").length).toBeGreaterThan(2);
   });
+  test("send_followup during a running turn: task_result waits for the turn that took it, not the earlier turn's text", async () => {
+    const logs = { agent_1: [started(1), said(2, "first turn text"), user(5)] as Ev[] };
+    const e = engine({ logs, views: { agent_1: { status: "idle" } } });
+    const r = rig(e, { sleep: async () => { if (logs.agent_1.length === 3) logs.agent_1.push(ended(6), started(7), said(8, "tests added"), ended(9)); } });
+    call(r, 1, "task_result", { task: "follow:5:agent_1", wait_seconds: 30 });
+    await r.server.idle();
+    expect(r.text(r.byId(1))).toBe("tests added");
+  });
+  test("a task whose message never reaches this computer's copy ends in a clear error", async () => {
+    const e = engine({ logs: { s_luna: [user(1), started(2), said(3, "old"), ended(4)] }, views: { s_luna: {} } });
+    const r = rig(e);
+    call(r, 1, "task_result", { task: "bot:5:s_luna", wait_seconds: 50 });
+    await r.server.idle();
+    expect(r.byId(1).result.isError).toBe(true);
+    expect(r.text(r.byId(1))).toContain("30 seconds");
+  });
+  test("start_coding_task lets a Windows path and ~/x through to the folder tree", async () => {
+    const e = engine();
+    const r = rig(e, { home: "/Users/p" });
+    call(r, 1, "start_coding_task", { agent: "claude", folder: "~/code/app", prompt: "do it", computer: "Mac" });
+    call(r, 2, "start_coding_task", { agent: "claude", folder: "C:\\Users\\me\\app", prompt: "do it", computer: "Mac" });
+    await r.server.idle();
+    expect(r.text(r.byId(1))).toContain("Started task");
+    expect(e.calls.filter(([m]) => m === "agent.start")[0]![1]).toMatchObject({ root: "home/Mac/code/app" });
+    // On a Mac's path rules a drive path is not inside the home: treeRootOf says so, rather than the server refusing it first.
+    expect(r.text(r.byId(2))).toContain("isn't inside your home folder");
+  });
+  test("an empty batch is an Invalid Request", async () => {
+    const r = rig(engine());
+    r.server.feed("[]\n");
+    await r.server.idle();
+    expect(r.out[0]).toMatchObject({ id: null, error: { code: -32600 } });
+  });
   test("a failed or cancelled turn is an error with its reason", async () => {
     const e = engine({ logs: { s_luna: [user(5), started(6), ended(7, "aborted")] }, views: { s_luna: {} } });
     const r = rig(e);
