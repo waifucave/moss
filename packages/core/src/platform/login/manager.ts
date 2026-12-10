@@ -144,6 +144,17 @@ export async function loginRemove(spec: LoginSpec, os: LoginOsDeps): Promise<Log
   return { state: "not-installed", unitPath: loginUnitPath(spec), registered: false, label: loginLabel(spec.profile) };
 }
 
+/** Write the definitions again for what is installed now, login start kept as it is (`autostart refresh`: an uninstaller that leaves
+ *  the other app, so the host's definition moves to that app's copy). With nothing registered, or nothing that would change, nothing is written. */
+export async function loginRefresh(spec: LoginSpec, os: LoginOsDeps): Promise<LoginStatus> {
+  const st = await loginStatus(spec, os);
+  if (st.state === "not-installed") return st;
+  // macOS and Linux: definitions already the ones it would write are left alone (the same planning `enable` and `disable` use); Windows
+  // can't say, and registers them again.
+  if ((st.state === "enabled" ? enableWouldChangeNothing(spec) : disableWouldChangeNothing(spec)) === true) return st;
+  return st.state === "enabled" ? loginEnable(spec, os) : loginDisable(spec, os);
+}
+
 /** Whether login start is on, off, or not installed. */
 export async function loginStatus(spec: LoginSpec, os: LoginOsDeps): Promise<LoginStatus> {
   const unitPath = loginUnitPath(spec);

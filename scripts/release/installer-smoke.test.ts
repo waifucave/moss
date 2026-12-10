@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { hostedRunnerRefusal, ours, parseStatus } from "./installer-smoke-win";
+import { hostedRunnerRefusal, isInside, keptOnPurpose, ours, parseStatus, processSummary, taskCommand } from "./installer-smoke-win";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const read = (f: string): string => readFileSync(join(root, f), "utf8");
@@ -45,6 +45,21 @@ describe("the installer smoke scripts (scripts/release/installer-smoke-*.{ts,sh}
     expect(parseStatus("\u001b[36mmoss-core v1.2.3\u001b[0m \u001b[2mup 1m 4s · /tmp/h/run/core.sock\u001b[0m\nprovider: (none configured)")).toEqual({ version: "1.2.3", endpoint: "/tmp/h/run/core.sock" });
     expect(parseStatus("moss-core v1.2.3 (dev) up 3s · /x")).toEqual({ version: "1.2.3", endpoint: "/x" });
     expect(parseStatus("MOSS isn't responding — start MOSS, or run: moss daemon run")).toBeUndefined();
+  });
+
+  test("the person's path reads processes by name and folder, a task's command, and what is kept on purpose", () => {
+    expect(processSummary(["moss-core.exe|C:\\Users\\r\\.moss\\bin\\daemon\\moss-core.exe\r", "moss-core.exe|C:\\Users\\r\\.moss\\bin\\daemon\\moss-core.exe", "explorer.exe|C:\\Windows\\explorer.exe", "moss-host.exe|"]))
+      .toEqual(["moss-core.exe (C:\\Users\\r\\.moss\\bin\\daemon) x2", "moss-host.exe ((no path)) x1"]);
+    expect(taskCommand("\0<Task><Actions><Exec><Command>C:\\P\\MOSS Code.exe</Command><Arguments>--moss-program=host</Arguments></Exec></Actions></Task>".split("").join("\0"))).toBe("C:\\P\\MOSS Code.exe");
+    expect(taskCommand("<Task/>")).toBeUndefined();
+    expect(isInside("c:/users/R/AppData/Local/Programs/@waifucavemoss-moss/resources/host/moss-host.exe", "C:\\Users\\r\\AppData\\Local\\Programs\\@waifucavemoss-moss")).toBe(true);
+    expect(isInside("C:\\Users\\r\\AppData\\Local\\Programs\\@waifucavemoss-moss-old\\x.exe", "C:\\Users\\r\\AppData\\Local\\Programs\\@waifucavemoss-moss")).toBe(false);
+    const env = { profile: "C:\\Users\\r", appData: "C:\\Users\\r\\AppData\\Roaming", local: "C:\\Users\\r\\AppData\\Local" };
+    expect(keptOnPurpose("C:\\Users\\r\\.moss", env)).toBe(true);
+    expect(keptOnPurpose("C:\\Users\\r\\AppData\\Roaming\\MOSS", env)).toBe(true);
+    expect(keptOnPurpose("C:\\Users\\r\\AppData\\Local\\@waifucavemoss-desktop-updater", env)).toBe(true);
+    expect(keptOnPurpose("C:\\Users\\r\\AppData\\Local\\Programs\\@waifucavemoss-moss", env)).toBe(false);
+    expect(keptOnPurpose("C:\\Users\\r\\Desktop\\MOSS.lnk", env)).toBe(false);
   });
 
   test("leftovers keep the names that are ours", () => {

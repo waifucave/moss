@@ -3,7 +3,7 @@ name: installer smoke
 # The release's installers, installed and STARTED on GitHub's hosted runners (not in every PR's CI): the Windows per-user installers of
 # both apps, the debs on Ubuntu and the rpms on Fedora (a container on an Ubuntu runner). Each installed app is started headless (no
 # window), the installed engine answers on its socket and its version is read over it, the app quits, the engine stops, the packages are
-# removed, and what is left behind is printed. The build is release.yml's own (called with off_main and scope smoke: Windows and Linux
+# removed, and what is left behind is printed (on Windows, the uninstall in both orders and an upgrade over a running install are checked). The build is release.yml's own (called with off_main and scope smoke: Windows and Linux
 # x64 only), so the files tested are the ones a release makes; nothing is published and the run's artifacts are only for these jobs.
 # What the release's own steps already cover (the install, the engine's --version, the fuses, the removal) is not repeated here.
 # Runs by hand and on a release branch.
@@ -11,7 +11,7 @@ name: installer smoke
 on:
   workflow_dispatch:
   push:
-    branches: ["release/**"]
+    branches: ["release/**", "lane/l1-win-uninstall"]
 
 permissions:
   contents: read
@@ -39,7 +39,8 @@ jobs:
     # A failed build job (one OS) still lets the other OS's smoke run; the artifact download says what is missing.
     if: ${{ !cancelled() }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    # The person's path installs, upgrades and uninstalls both apps twice (both orders).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -56,7 +57,7 @@ jobs:
         with:
           name: moss-win-latest
           path: ${{ runner.temp }}/dist
-      - name: Install both, start each headless, read the version over the socket, quit, uninstall, list what is left
+      - name: Install both, start each headless, read the version over the socket, quit, upgrade, uninstall in both orders, list what is left
         shell: bash
         run: bun scripts/release/installer-smoke-win.ts --dir "$RUNNER_TEMP/dist"
 

@@ -98,12 +98,25 @@ describe("the installers' hooks", () => {
       `~/Library/LaunchAgents/${LAUNCHD_LABEL}.plist`, "~/Library/Logs/MOSS Code", "~/Library/Preferences/com.waifucave.moss.code.plist"]);
   });
 
-  test("the Windows uninstaller removes it through the daemon, without a console window, and not on an upgrade", () => {
+  test("the Windows installer and uninstaller stop the engine through the daemon before electron-builder's running-app check, without a console window", () => {
     const code = codeLines(read("packaging/windows/installer.nsh"), ";");
-    expect(code).toContain("!macro customUnInstall");
-    expect(code).toContain("${ifNot} ${isUpdated}");
-    expect(code).toContain(`nsExec::ExecToLog '"$INSTDIR\\resources\\daemon\\moss-core.exe" ${autostartArgs("remove").join(" ")}'`);
+    // The hook runs before the check that ends what runs from the install folder, and keeps that check.
+    expect(code).toContain("!macro customCheckAppRunning");
+    expect(code.slice(-3)).toEqual(["!insertmacro IS_POWERSHELL_AVAILABLE", "!insertmacro _CHECK_APP_RUNNING", "!macroend"]);
+    expect(code).toContain('!include "getProcessInfo.nsh"');
+    expect(code).toContain("Var pid");
+    // The home's engine (the login item's copy), else this install's own.
+    expect(code).toContain('StrCpy $R9 "$PROFILE\\.moss\\bin\\daemon\\moss-core.exe"');
+    expect(code).toContain('StrCpy $R9 "$INSTDIR\\resources\\daemon\\moss-core.exe"');
+    // The last app removes login start; an upgrade (installer or --updated uninstaller) only stops the engine, login start kept.
+    expect(code).toContain(`nsExec::ExecToLog '"$R9" ${autostartArgs("remove").join(" ")}'`);
+    expect(code).toContain("${If} ${isUpdated}");
+    expect(code.filter((l) => l === `nsExec::ExecToLog '"$R9" autostart stop'`)).toHaveLength(3);
+    // With MOSS installed: stop, then the definitions handed to MOSS (nothing in this folder is a candidate).
+    expect(code).toContain('${ElseIf} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-moss\\MOSS.exe"');
+    expect(code).toContain(`nsExec::ExecToLog '"$R8" autostart refresh --leaving "$INSTDIR"'`);
     expect(code).not.toContain("ExecWait");
+    expect(code).not.toContain("customUnInstall");
   });
 
   test("none reaches launchctl, systemctl or Task Scheduler itself, and none turns it on", () => {
@@ -616,16 +629,18 @@ describe("MOSS's Linux packages (apps/moss/electron-builder.yml and packaging/li
 });
 
 describe("MOSS's Windows installer and Homebrew cask: removing one app leaves the other's engine and login start", () => {
-  test("the NSIS installer is per user and carries installer-moss.nsh, whose uninstall hook skips login start while MOSS Code is installed", () => {
+  test("the NSIS installer is per user and carries installer-moss.nsh, whose uninstaller hands login start to MOSS Code while it is installed", () => {
     expect(mossBuilder.nsis.perMachine).toBe(false);
     expect(resolve(ROOT, "apps", "moss", mossBuilder.nsis.include)).toBe(join(ROOT, "packaging", "windows", "installer-moss.nsh"));
     const code = codeLines(read("packaging/windows/installer-moss.nsh"), ";");
-    expect(code).toContain("!macro customUnInstall");
-    expect(code).toContain("${ifNot} ${isUpdated}");
-    expect(code).toContain('${ifNot} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\MOSS Code.exe"');
-    expect(code).toContain(`nsExec::ExecToLog '"$INSTDIR\\resources\\daemon\\moss-core.exe" ${autostartArgs("remove").join(" ")}'`);
-    // The other way: MOSS Code's hook leaves it to MOSS while MOSS is installed.
-    expect(codeLines(read("packaging/windows/installer.nsh"), ";")).toContain('${ifNot} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-moss\\MOSS.exe"');
+    expect(code).toContain("!macro customCheckAppRunning");
+    expect(code).toContain('${ElseIf} ${FileExists} "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\MOSS Code.exe"');
+    expect(code).toContain('StrCpy $R8 "$LOCALAPPDATA\\Programs\\@waifucavemoss-desktop\\resources\\daemon\\moss-core.exe"');
+    expect(code).toContain(`nsExec::ExecToLog '"$R9" ${autostartArgs("remove").join(" ")}'`);
+    // The twins differ only in which app is the other one.
+    const twin = (f: string, other: RegExp) => codeLines(read(f), ";").map((l) => l.replace(other, "<other>"));
+    expect(twin("packaging/windows/installer-moss.nsh", /@waifucavemoss-desktop\\(MOSS Code\.exe|resources)/)).toEqual(
+      twin("packaging/windows/installer.nsh", /@waifucavemoss-moss\\(MOSS\.exe|resources)/));
     // The folder names are the package names, as the NSIS installer made them on the Windows runner (CI's install-check proves it).
     expect(windowsInstallFolder("code")).toBe("@waifucavemoss-desktop");
     expect(windowsInstallFolder("moss")).toBe("@waifucavemoss-moss");

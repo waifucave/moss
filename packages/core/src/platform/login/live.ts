@@ -166,3 +166,10 @@ export async function stopThroughOs(spec: LoginSpec, run: Runner): Promise<boole
   if (spec.os === "linux") return (await run(["systemctl", "--user", "stop", systemdUnitName(spec.profile)])).ok;
   return (await run([schtasksExe(), "/End", "/TN", schtasksTaskName(spec.profile)])).ok;
 }
+
+/** Windows: end the host's task (`schtasks /End`), so a host the engine started through it leaves with the engine (`autostart stop`, before
+ *  an uninstall or an upgrade replaces the files it runs from). Elsewhere nothing: true. */
+export async function endHostTask(spec: LoginSpec, run: Runner): Promise<boolean> {
+  if (spec.os !== "win32") return true;
+  return (await run([schtasksExe(), "/End", "/TN", hostTaskName(spec.profile)])).ok;
+}
