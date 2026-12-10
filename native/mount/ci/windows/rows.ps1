@@ -762,6 +762,97 @@ Section 'R11' {
   End-Engine $K $e2
 }
 
+# ---- cost (lane WB1): what ordinary work on a live folder costs, as the leased pool account, at the stand-in's delays of
+# 0, 20 and 150 ms an answer: a listing of a 2,000-entry folder, a grep over 2,000 small files (20 folders of 100), `git
+# status` on a 2,000-file repository (cold, again at once, and after 5 s), and three editor-style saves (a temp file
+# written, then renamed over the original). Each line: its time, its exit code and what it found (lines of output), and
+# the engine's requests by method within it (the stand-in's log). Printed, never judged. Each measurement has a wall limit
+# of its own (`rc=HUNG`: stopped there). The delays share the short parts (0 and 150 ms on `foreign`, 20 ms on `repair`),
+# run before those parts change WinFsp, so a part keeps well inside its step's limit; a part of its own would need the
+# workflow's matrix.
+$sectionsOf['foreign'] += @('cost.delay0ms', 'cost.delay150ms')
+$sectionsOf['repair'] += @('cost.delay20ms')
+function Cost([int]$delay, [int]$cap) {
+  $k = "cost.delay${delay}ms"
+  $C = New-Place "botCost$delay" @($pool1.sid)
+  $far = $C.far
+  foreach ($d in 1..40) { New-Item -ItemType Directory -Force -Path "$far\repo\p$d" | Out-Null; foreach ($i in 1..50) { [IO.File]::WriteAllText("$far\repo\p$d\f$i.txt", "$d $i`n") } }
+  foreach ($d in 1..20) { New-Item -ItemType Directory -Force -Path "$far\small\d$d" | Out-Null; foreach ($i in 1..100) { [IO.File]::WriteAllText("$far\small\d$d\f$i.txt", "line $i`nneedle $d`n") } }
+  New-Item -ItemType Directory -Force -Path "$far\big2000" | Out-Null
+  foreach ($i in 1..2000) { [IO.File]::WriteAllText(("$far\big2000\f{0:d4}.txt" -f $i), 'x') }
+  [IO.File]::WriteAllText("$far\save.txt", 'v0')
+  $git = 'C:\Program Files\Git\cmd\git.exe'
+  $gitArgs = @('-c', 'safe.directory=*', '-c', 'user.email=a@b.c', '-c', 'user.name=a', '-C', "$far\repo")
+  & $git @gitArgs init -q 2>&1 | Out-Null; & $git @gitArgs add -A 2>&1 | Out-Null; & $git @gitArgs commit -qm x 2>&1 | Out-Null
+  # The repository as the other computer left it: its index refreshed there (nothing racily clean).
+  Start-Sleep -Milliseconds 1100; & $git @gitArgs status --porcelain 2>&1 | Out-Null
+  Fact "$k.far" @{ repoFiles = @(Get-ChildItem -LiteralPath "$far\repo" -Recurse -File -Exclude '.git' | Where-Object { $_.FullName -notmatch '\\\.git\\' }).Count; small = @(Get-ChildItem -LiteralPath "$far\small" -Recurse -File).Count; big2000 = @(Get-ChildItem -LiteralPath "$far\big2000" -File).Count }
+  $e = Start-Engine $C
+  $pt = $C.point
+  $b = @'
+$pt = '@PT@'; $cap = @CAP@; $out = '@OUT@'
+$git = 'C:\Program Files\Git\cmd\git.exe'; $grep = 'C:\Program Files\Git\usr\bin\grep.exe'
+function Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+function Run([string]$name, [string]$exe, [string[]]$argv) {
+  $o = Join-Path $out "$name.out"; $er = Join-Path $out "$name.err"
+  $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew()
+  $p = Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $pt -RedirectStandardOutput $o -RedirectStandardError $er -NoNewWindow -PassThru
+  $null = $p.Handle
+  $done = $p.WaitForExit($cap * 1000)
+  if (-not $done) { try { $p.Kill($true) } catch {} }
+  $ms = $sw.ElapsedMilliseconds; $t1 = Now
+  $n = @(Get-Content -LiteralPath $o -ErrorAction SilentlyContinue).Count
+  $x = ((Get-Content -LiteralPath $er -Raw -ErrorAction SilentlyContinue) -replace '\s+', ' ').Trim(); if ($x.Length -gt 160) { $x = $x.Substring(0, 160) }
+  "phase=$name from=$t0 to=$t1 ms=$ms rc=$(if ($done) { $p.ExitCode } else { 'HUNG' }) lines=$n err=$x"
+}
+$gs = @('-c', 'safe.directory=*', '-C', 'repo', 'status', '--porcelain')
+Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+Run 'grepCold' $grep @('-r', '-l', 'needle', 'small')
+Run 'gitCold' $git $gs
+Run 'gitWarm' $git $gs
+Start-Sleep -Seconds 5
+Run 'gitAfter5s' $git $gs
+foreach ($i in 1..3) {
+  $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew()
+  $x = try { [IO.File]::WriteAllText("$pt\save.txt.tmp", "v$i"); [IO.File]::Move("$pt\save.txt.tmp", "$pt\save.txt", $true); 'saved' } catch { 'FAIL ' + $_.Exception.Message }
+  $ms = $sw.ElapsedMilliseconds; $t1 = Now
+  $back = try { [IO.File]::ReadAllText("$pt\save.txt") } catch { 'unread' }
+  "phase=save$i from=$t0 to=$t1 ms=$ms rc=0 lines=1 err=$x reads=$back"
+}
+'@
+  $b = $b.Replace('@PT@', $pt).Replace('@CAP@', "$cap").Replace('@OUT@', (Join-Path $Shared "cost$delay"))
+  $j = Start-Pool $pool1.cred "cost$delay" "'ready'" $b
+  if (-not $j.logon) { Fact "$k.noLogon" "the runner's pool gave no logon in 90 s"; Stop-Job2 $j; End-Engine $C $e; return }
+  Fact "$k.lease" @{ mounted = $e.mounted; appliedMs = (Callers $C 1 @(Lease $pool1.sid $j.logon)) }
+  $null = Step $j 'go1' 'ready.txt'
+  Ctl $C "slow $delay"
+  Start-Sleep -Milliseconds 300
+  Set-Content -Path (Join-Path $j.dir 'go2') -Value 'go'
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Test-Path (Join-Path $j.dir 'done.txt')) -and $sw.ElapsedMilliseconds -lt (($cap * 5 + 90) * 1000)) { Start-Sleep -Milliseconds 500 }
+  $phases = @(Get-Content (Join-Path $j.dir 'done.txt') -ErrorAction SilentlyContinue)
+  # Every request the stand-in read, by when and method.
+  $reqs = @(Get-Content $C.log -ErrorAction SilentlyContinue | ForEach-Object { if ($_ -match '^\{"t":(\d+),"method":"mount\.(\w+)"') { , @([int64]$matches[1], $matches[2]) } })
+  foreach ($ph in $phases) {
+    if ($ph -notmatch '^phase=(\S+) from=(\d+) to=(\d+) ms=(\d+) rc=(\S+) lines=(\d+) err=(.*)$') { Fact "$k.unparsed" "$ph"; continue }
+    $name = $matches[1]; $from = [int64]$matches[2]; $to = [int64]$matches[3]
+    $row = [ordered]@{ ms = [int]$matches[4]; rc = $matches[5]; lines = [int]$matches[6]; err = $matches[7] }
+    $calls = [ordered]@{}; $total = 0
+    foreach ($r in $reqs) { if ($r[0] -ge $from -and $r[0] -le $to) { $calls[$r[1]] = 1 + [int]$calls[$r[1]]; $total++ } }
+    $row.calls = $calls; $row.total = $total
+    Fact "$k.$name" $row
+  }
+  if ($phases.Count -eq 0) { Fact "$k.unfinished" @{ out = (Job-Out $j); progress = @(Get-Content (Join-Path $j.dir 'progress.txt') -ErrorAction SilentlyContinue) } }
+  Ctl $C 'slow 0'
+  Stop-Job2 $j
+  End-Engine $C $e
+  Start-Sleep -Seconds 1
+  Fact "$k.served" @(Get-Content $C.log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'served:|kept|data mode' } | Select-Object -Last 4)
+}
+Section 'cost.delay0ms' { Cost 0 120 }
+Section 'cost.delay20ms' { Cost 20 300 }
+Section 'cost.delay150ms' { Cost 150 150 }
+
 # ---- WinFsp's control devices: a deny for the sandbox group, read back by the person (the engine's account) -------------
 function Dev([string]$mode, $cred = $null) { if ($cred) { RunCmd "`"$bin\moss-mount.exe`" $mode" $cred 30 } else { $o = & "$bin\moss-mount.exe" $mode.Split(' ') 2>&1; @{ rc = $LASTEXITCODE; out = (Brief $o 1500) } } }
 # The engine's check before a lease: as the person, unelevated; it loads the driver itself when it isn't loaded.
