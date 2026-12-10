@@ -49,6 +49,7 @@ import { RemoteTake } from "./browser/remote-take";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
+import { mountScreen, type ScreenHelperChoice } from "./screen";
 import { createAgents, type AgentPauseGate, type AgentsOptions } from "./agents";
 import { pluginAgentDefinitions } from "./agents/rpc";
 import { MossApprovalBroker } from "./approvals/broker";
@@ -220,6 +221,10 @@ export interface DaemonPartsInput {
   agents?: false | DaemonAgentsInput;
   /** The MOSS Browser on this computer (its tabs live in the app; the headless shell where no display is); false for none. */
   browser?: false | DaemonBrowserInput;
+  /** Watching and driving this computer's screen from another of the person's devices (`screen.*`, `packages/core/src/screen`):
+   *  served over the device links, so it needs them. The helper (`moss-screen`, beside the engine) starts only when a call
+   *  needs it; `helper` swaps it (tests), false for no screen control at all. */
+  screen?: false | { helper?: ScreenHelperChoice; idleMs?: number };
   /** Cloud computers (spec §9.2): the plugin registry's `computer` folders and its `computerProviders` handlers, run on
    *  the lease's holder only. Their cards (create, resize, delete, pair again) go through this daemon's own approval
    *  broker: nothing is created, resized or deleted without the person's answer. Without it no cloud computer runs. */
@@ -873,6 +878,23 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser"), takeHandlers?.["browser.giveBack"]));
       if (takeHandlers !== undefined) input.handlers["browser.take"] = takeHandlers["browser.take"]!;
       Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
+    }
+    // Remote control of this computer's screen (`screen.displays`, `screen.watch`, `screen.stop`, and the `screen.control`
+    // link stream): the person's phones and other computers watch a display and drive it over their link, as they watch a tab.
+    // No helper runs until a call needs one, and a computer with none (Windows, Linux, an engine run from source) says so.
+    if (links && input.screen !== false) {
+      const sc = input.screen;
+      const coreEvent = input.coreEvent;
+      const screen = mountScreen({
+        transport: links.transport,
+        devices: links.registry,
+        ...(sc?.helper !== undefined ? { helper: sc.helper } : {}),
+        ...(sc?.idleMs !== undefined ? { tuning: { idleMs: sc.idleMs } } : {}),
+        ...(coreEvent ? { emit: (device, event) => void coreEvent(event, { to: (c) => c.caller.kind === "user" && c.caller.device === device }) } : {}),
+        log: (line) => log(`[screen] ${line}`),
+      });
+      closers.push(() => screen.close());
+      Object.assign(input.handlers, laneMethodHandlers(screen.handlers));
     }
     // The broker closes first at the stop (closers run in reverse): its open cards are cancelled and no new one is
     // raised, so nothing the bot side or the agents wait on is left hanging while they stop.

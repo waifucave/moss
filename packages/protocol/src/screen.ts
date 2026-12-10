@@ -104,8 +104,9 @@ export const ScreenControlEvent = z.discriminatedUnion("ev", [
 ]);
 export type ScreenControlEvent = z.infer<typeof ScreenControlEvent>;
 
-/** Why a session ended without its viewer asking. */
-export const ScreenEndReason = z.enum(["failed", "unavailable", "gone"]);
+/** Why a session ended without its viewer asking: `failed` (the capture or the helper failed), `stopped` (the computer
+ *  stopped it: the helper ended the stream, or the engine is closing). */
+export const ScreenEndReason = z.enum(["failed", "stopped"]);
 export type ScreenEndReason = z.infer<typeof ScreenEndReason>;
 
 export const SCREEN_METHODS = {

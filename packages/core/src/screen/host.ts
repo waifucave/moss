@@ -1,0 +1,926 @@
+// The screen host: this computer's side of watching and driving a display from another of the person's devices
+// (protocol `screen.ts` says what the calls and the two link streams are). It keeps ONE helper process (`moss-screen`,
+// started when first needed, closed when idle) and at most ONE capture on it, shared by every device watching:
+//
+// * the helper's video frames go to each viewer's `screen.stream` link stream as the helper wrote them (the browser
+//   stream's frame format); the config is kept for a viewer that joins late, which waits for a keyframe;
+// * each viewer has its own ack window and write backlog, as the browser's tab streams do (`browser/stream.ts`): a viewer
+//   that falls behind has deltas dropped and waits for a keyframe, a viewer that catches up asks for one, and a viewer's
+//   ack with flags bit 0 asks for one at once. A slow viewer never holds back a fast one: the helper is told a frame
+//   arrived when the FIRST viewer that was sent it says so (or at once when no viewer was sent it), and its bitrate
+//   ceiling is the lowest any viewer can take;
+// * a viewer's input arrives on its `screen.control` link stream, in display points, and goes to the helper in global
+//   points; the helper's cursor events go back the same way;
+// * the capture stops when its last viewer leaves, its link goes down or its device is revoked, and the helper is shut
+//   down a while after (its cursor poll isn't free).
+//
+// The device a call is for comes only from the authenticated link (the caller's `device`, a stream's `from`).
+import { randomBytes } from "node:crypto";
+import { z } from "zod";
+import {
+  SCREEN_CONTROL_LINE_MAX, SCREEN_STREAM_LABEL, SCREEN_WINDOW_DEFAULT, SCREEN_WINDOW_MAX, ScreenControlEvent, ScreenInput,
+  type ScreenDisplay, type ScreenEndReason,
+} from "@waifucave/moss-protocol";
+import type { DeviceRegistry } from "../contracts/device-registry";
+import type { Link, LinkStream, LinkTransport } from "../contracts/link-transport";
+import { decodeStreamFrame, encodeStreamFrame } from "../browser/stream";
+import { ScreenAckReader } from "./ack";
+import { DEFAULT_HELPER_TIMEOUTS, HelperClient, type HelperTimeouts, type SpawnHelper } from "./helper";
+import { FRAME_KIND, peekFrame, type FrameHead } from "./wire";
+
+export type ScreenErrorCode = "unavailable" | "no_display" | "busy" | "offline" | "failed" | "not_found" | "closed";
+
+/** A screen refusal, its own code kept for the method layer. Its message never holds more than the person may be told. */
+export class ScreenError extends Error {
+  constructor(readonly code: ScreenErrorCode, message: string) {
+    super(message);
+    this.name = "ScreenError";
+  }
+}
+
+export interface ScreenTuning {
+  /** The bitrate a watch starts at when it names no `maxKbps`. */
+  defaultKbps: number;
+  minKbps: number;
+  /** Falling behind multiplies a viewer's bitrate by this… */
+  lowerFactor: number;
+  /** …at most once in this long. */
+  lowerEveryMs: number;
+  /** Keeping up for `raiseAfterMs` multiplies it by this, up to its `maxKbps`. */
+  raiseFactor: number;
+  raiseAfterMs: number;
+  /** A viewer's write backlog past `highWaterSeconds` of video (at least `highWaterMinBytes`) is falling behind; under `lowWaterFraction` of that, caught up. */
+  highWaterSeconds: number;
+  highWaterMinBytes: number;
+  lowWaterFraction: number;
+  /** A keyframe asked for that hasn't come in this long is asked for again. */
+  keyframeRetryMs: number;
+  /** A viewer's request for a keyframe (an ack's flags bit 0) is answered at most this often. */
+  keyRequestMinMs: number;
+  /** A viewer's acks stopping this long clears its window and it goes on from a keyframe. */
+  ackTimeoutMs: number;
+  /** The viewer's oldest unacknowledged frame this old, with its window full, counts as congestion. */
+  ackSlowMs: number;
+  /** The frame rate asked of the helper. */
+  fps: number;
+  /** The helper's own ack window. The per-viewer windows are the engine's, so this is only room for them. */
+  helperWindow: number;
+  /** The helper is shut down this long after the last viewer (or display list) is done with it. */
+  idleMs: number;
+  /** A control stream's unsent cursor bytes past this: cursor moves are skipped for that viewer. */
+  controlBacklogMax: number;
+}
+
+export const DEFAULT_SCREEN_TUNING: ScreenTuning = {
+  defaultKbps: 6000,
+  minKbps: 100,
+  lowerFactor: 0.7,
+  lowerEveryMs: 250,
+  raiseFactor: 1.15,
+  raiseAfterMs: 3000,
+  highWaterSeconds: 0.35,
+  highWaterMinBytes: 64 * 1024,
+  lowWaterFraction: 0.25,
+  keyframeRetryMs: 1000,
+  keyRequestMinMs: 500,
+  ackTimeoutMs: 5000,
+  ackSlowMs: 400,
+  fps: 60,
+  helperWindow: SCREEN_WINDOW_MAX,
+  idleMs: 30_000,
+  controlBacklogMax: 64 * 1024,
+};
+
+export interface ScreenHostOptions {
+  /** The helper to start when first needed, or why this computer has none. */
+  helper: { spawn: SpawnHelper } | { unavailable: string };
+  /** The link to each viewer's device, the links going down, and the streams viewers open to this computer. */
+  transport: Pick<LinkTransport, "connect" | "watch">;
+  /** Device changes: a revoked device's sessions end. */
+  devices?: Pick<DeviceRegistry, "watch">;
+  now?: () => number;
+  newId?: () => string;
+  tuning?: Partial<ScreenTuning>;
+  helperTimeouts?: Partial<HelperTimeouts>;
+  /** A session ended on its own (not by its viewer, not because its device went): told to that device. */
+  emit?(device: string, event: { type: "screen_ended"; stream: string; display: number; reason: ScreenEndReason; message?: string }): void;
+  log?(line: string): void;
+}
+
+/** One session as `ScreenHost.sessions()` shows it (diagnostics, tests). */
+export interface ScreenSessionInfo {
+  stream: string;
+  device: string;
+  display: number;
+  window: number;
+  kbps: number;
+  maxKbps: number;
+  backlogBytes: number;
+  waitingForKey: boolean;
+  unacked: number;
+  sent: number;
+  dropped: number;
+  lowered: number;
+  raised: number;
+  control: boolean;
+}
+
+interface Control {
+  stream: LinkStream;
+  backlog: number;
+  lines: LineReader;
+  offData: () => void;
+  offEnd: () => void;
+  /** Buttons and keys the viewer holds down: released when the stream ends. */
+  buttons: Map<string, { x: number; y: number }>;
+  keys: Map<number, string[] | undefined>;
+  ignored: number;
+}
+
+interface Viewer {
+  id: string;
+  device: string;
+  display: number;
+  link: LinkStream;
+  window: number;
+  maxKbps: number;
+  kbps: number;
+  backlog: number;
+  configSent: boolean;
+  needKey: boolean;
+  calmSince: number;
+  loweredAt?: number;
+  keyRequestedAt?: number;
+  /** Frames sent and not yet acknowledged: their timestamps and when they were sent. */
+  unacked: { ts: number; at: number }[];
+  acks: ScreenAckReader;
+  /** The watch call that made it has answered. */
+  live: boolean;
+  done: boolean;
+  offData: () => void;
+  offEnd: () => void;
+  control?: Control;
+  sent: number;
+  dropped: number;
+  lowered: number;
+  raised: number;
+}
+
+/** Where a forwarded frame stands with the helper: the helper hears of it once, from the first viewer that acknowledges it. */
+interface FrameRec {
+  acked: boolean;
+  receivers: Set<Viewer>;
+}
+
+interface Capture {
+  display: ScreenDisplay;
+  viewers: Set<Viewer>;
+  /** Resolves (never rejects) with whether the helper started it. */
+  started: Promise<boolean>;
+  startError?: string;
+  /** The config frame, as the helper wrote it: sent to a viewer that joins. */
+  config?: Uint8Array;
+  /** The bitrate ceiling last given to the helper. */
+  kbps: number;
+  keyAskedAt?: number;
+  frames: Map<number, FrameRec>;
+}
+
+const utf8 = new TextEncoder();
+const MAX_SHAPES = 64;
+
+export class ScreenHost {
+  private helper: HelperClient | undefined;
+  private helperUp: Promise<HelperClient> | undefined;
+  private capture: Capture | undefined;
+  /** A capture being stopped: the helper has not yet said it stopped, so no new one starts. */
+  private settling: Promise<void> | undefined;
+  private readonly viewers = new Map<string, Viewer>();
+  private queue: Promise<unknown> = Promise.resolve();
+  private idleTimer: ReturnType<typeof setTimeout> | undefined;
+  private closed = false;
+  /** Watches in progress: the helper is not shut down under them. */
+  private busy = 0;
+  private readonly shapes = new Map<string, string>();
+  private lastCursor: { x: number; y: number; shapeId: string } | undefined;
+  private readonly tuning: ScreenTuning;
+  private readonly timeouts: HelperTimeouts;
+  private readonly now: () => number;
+  private readonly newId: () => string;
+  private readonly offWatch: () => void;
+  private readonly offDevices: (() => void) | undefined;
+  private helperErrors = 0;
+
+  constructor(private readonly opts: ScreenHostOptions) {
+    this.tuning = { ...DEFAULT_SCREEN_TUNING, ...opts.tuning };
+    this.timeouts = { ...DEFAULT_HELPER_TIMEOUTS, ...opts.helperTimeouts };
+    this.now = opts.now ?? Date.now;
+    this.newId = opts.newId ?? (() => `sc_${randomBytes(9).toString("base64url")}`);
+    this.offWatch = opts.transport.watch((view) => { if (!view.up) this.deviceGone(view.peer); });
+    this.offDevices = opts.devices?.watch((change) => { if (change.type === "revoked") this.deviceGone(change.id); });
+  }
+
+  /** Why this computer has no helper, when it has none. */
+  get unavailable(): string | undefined {
+    return "unavailable" in this.opts.helper ? this.opts.helper.unavailable : undefined;
+  }
+
+  /** `screen.displays`: the displays the helper lists; an empty list with a reason where there is none. */
+  async displays(): Promise<{ displays: ScreenDisplay[]; reason?: string }> {
+    const none = this.unavailable;
+    if (none !== undefined) return { displays: [], reason: none };
+    try {
+      const helper = await this.ensureHelper();
+      const displays = await helper.displays();
+      this.touch();
+      return { displays };
+    } catch (e) {
+      this.touch();
+      return { displays: [], reason: e instanceof Error ? e.message : "the screen helper didn't answer" };
+    }
+  }
+
+  /** `screen.watch`: a session for `device` on `display`, its video stream opened to that device. Asking again for the same display answers the same session. */
+  watch(args: { device: string; display: number; maxKbps?: number; window?: number }): Promise<{ stream: string; display: number; window: number }> {
+    this.busy++;
+    this.clearIdle();
+    return this.exclusive(() => this.watchLocked(args)).finally(() => {
+      this.busy--;
+      this.touch();
+    });
+  }
+
+  /** `screen.stop`: ends `device`'s own session. Another device's stream id is no such session. */
+  stop(args: { device: string; stream: string }): void {
+    const v = this.viewers.get(args.stream);
+    if (v === undefined || v.device !== args.device) throw new ScreenError("not_found", "no such screen session");
+    this.removeViewer(v, "stopped");
+  }
+
+  /** A viewer opened `screen.control` (`from` is the device the link authenticated): for a session its own device started, once. Anything else is aborted. */
+  attachControl(stream: LinkStream, meta: unknown, from: string): void {
+    const parsed = z.object({ stream: z.string().min(1).max(128) }).safeParse(meta);
+    const v = parsed.success ? this.viewers.get(parsed.data.stream) : undefined;
+    // The same refusal for a stream that doesn't exist and one that isn't this device's: an id says nothing.
+    if (v === undefined || v.done || v.device !== from) {
+      stream.abort("no such screen session");
+      return;
+    }
+    if (v.control !== undefined) {
+      stream.abort("this screen session's control stream is already open");
+      return;
+    }
+    const control: Control = {
+      stream, backlog: 0, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), offData: () => {}, offEnd: () => {},
+      buttons: new Map(), keys: new Map(), ignored: 0,
+    };
+    v.control = control;
+    control.offData = stream.onData((bytes) => this.onControlData(v, control, bytes));
+    control.offEnd = stream.onEnd(() => this.detachControl(v, control, false));
+    // What a late viewer needs to draw the pointer: every shape known, then where it is.
+    for (const line of this.shapes.values()) this.writeLine(control, line);
+    const cap = this.capture;
+    if (cap !== undefined && this.lastCursor !== undefined) this.sendCursor(control, cap.display, this.lastCursor);
+  }
+
+  sessions(): ScreenSessionInfo[] {
+    return [...this.viewers.values()].map((v) => ({
+      stream: v.id, device: v.device, display: v.display, window: v.window, kbps: v.kbps, maxKbps: v.maxKbps, backlogBytes: v.backlog,
+      waitingForKey: v.needKey, unacked: v.unacked.length, sent: v.sent, dropped: v.dropped, lowered: v.lowered, raised: v.raised, control: v.control !== undefined,
+    }));
+  }
+
+  /** A device's link went down or it was revoked: its sessions go, quietly. */
+  deviceGone(device: string): void {
+    for (const v of [...this.viewers.values()]) if (v.device === device) this.removeViewer(v, "gone");
+  }
+
+  /** Every session ends (the engine is closing) and the helper goes. */
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.offWatch();
+    this.offDevices?.();
+    for (const v of [...this.viewers.values()]) this.removeViewer(v, "stopped");
+    this.clearIdle();
+    const helper = this.helper;
+    this.helper = undefined;
+    helper?.shutdown();
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Watching
+  // -----------------------------------------------------------------------------------------------
+
+  private exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.queue.then(fn, fn);
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private find(device: string, display: number): Viewer | undefined {
+    for (const v of this.viewers.values()) if (v.device === device && v.display === display && !v.done) return v;
+    return undefined;
+  }
+
+  private async watchLocked(a: { device: string; display: number; maxKbps?: number; window?: number }): Promise<{ stream: string; display: number; window: number }> {
+    if (this.closed) throw new ScreenError("closed", "this computer's screen control is closing");
+    const none = this.unavailable;
+    if (none !== undefined) throw new ScreenError("unavailable", `screen control is not on this computer yet (${none})`);
+    const same = this.find(a.device, a.display);
+    if (same !== undefined && same.live) return { stream: same.id, display: same.display, window: same.window };
+    const helper = await this.ensureHelper();
+    this.clearIdle();
+    const display = (await helper.displays()).find((d) => d.id === a.display);
+    if (display === undefined) {
+      this.touch();
+      throw new ScreenError("no_display", `this computer has no display ${a.display}`);
+    }
+    if (this.settling !== undefined) await this.settling;
+    if (this.capture !== undefined && this.capture.display.id !== display.id) {
+      throw new ScreenError("busy", `this computer's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
+    }
+    let link: Link;
+    try {
+      link = await this.opts.transport.connect(a.device);
+    } catch (e) {
+      this.touch();
+      throw new ScreenError("offline", e instanceof Error ? e.message : "that device can't be reached");
+    }
+    if (this.closed) throw new ScreenError("closed", "this computer's screen control is closing");
+    if (helper.closed || this.helper !== helper) throw new ScreenError("failed", "the screen helper stopped");
+    if (this.capture !== undefined && this.capture.display.id !== display.id) {
+      throw new ScreenError("busy", `this computer's display ${this.capture.display.id} is being watched: one display at a time, until its viewers have gone`);
+    }
+    const window = windowOf(a.window);
+    const maxKbps = Math.max(this.tuning.minKbps, Math.round(a.maxKbps ?? this.tuning.defaultKbps));
+    const id = this.newId();
+    const stream = link.openStream(SCREEN_STREAM_LABEL, "screenshots", { v: 1, stream: id, display: display.id, acks: true, window });
+    const viewer: Viewer = {
+      id, device: a.device, display: display.id, link: stream, window, maxKbps, kbps: maxKbps, backlog: 0, configSent: false, needKey: true,
+      calmSince: this.now(), unacked: [], acks: new ScreenAckReader(), live: false, done: false, offData: () => {}, offEnd: () => {},
+      sent: 0, dropped: 0, lowered: 0, raised: 0,
+    };
+    viewer.offData = stream.onData((bytes) => this.onAck(viewer, bytes));
+    viewer.offEnd = stream.onEnd(() => this.removeViewer(viewer, "gone"));
+    let cap = this.capture;
+    const fresh = cap === undefined;
+    if (cap === undefined) {
+      const made: Capture = { display, viewers: new Set(), started: Promise.resolve(false), kbps: maxKbps, frames: new Map() };
+      made.started = helper.start({ display: display.id, maxKbps, fps: this.tuning.fps, window: this.tuning.helperWindow }).then(
+        () => true,
+        (e: unknown) => {
+          made.startError = e instanceof Error ? e.message : "the screen helper couldn't start the capture";
+          return false;
+        },
+      );
+      this.capture = made;
+      cap = made;
+    }
+    cap.viewers.add(viewer);
+    this.viewers.set(id, viewer);
+    if (!fresh) {
+      // Joining a running capture: its config first, then a keyframe of its own.
+      if (cap.config !== undefined) this.send(viewer, cap.config, peekFrame(cap.config)!);
+      this.askKey(cap, true);
+      this.syncKbps(cap);
+    }
+    if (!(await cap.started)) {
+      const message = cap.startError ?? "the screen helper couldn't start the capture";
+      if (this.capture === cap) {
+        this.capture = undefined;
+        cap.frames.clear();
+      }
+      // The capture never ran: its viewers go, quietly (nobody was told a session began).
+      for (const v of [...cap.viewers]) this.removeViewer(v, "gone");
+      this.touch();
+      throw new ScreenError("failed", message);
+    }
+    if (viewer.done) throw new ScreenError("failed", "the screen session ended before it began");
+    viewer.live = true;
+    return { stream: id, display: display.id, window };
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // The helper
+  // -----------------------------------------------------------------------------------------------
+
+  private ensureHelper(): Promise<HelperClient> {
+    if (this.closed) return Promise.reject(new ScreenError("closed", "this computer's screen control is closing"));
+    if (this.helper !== undefined && !this.helper.closed) return Promise.resolve(this.helper);
+    if (this.helperUp !== undefined) return this.helperUp;
+    const choice = this.opts.helper;
+    if ("unavailable" in choice) return Promise.reject(new ScreenError("unavailable", choice.unavailable));
+    const up = (async (): Promise<HelperClient> => {
+      let client: HelperClient | undefined;
+      try {
+        client = new HelperClient(
+          choice.spawn,
+          {
+            video: (frame) => { if (this.helper === client) this.onVideo(frame); },
+            event: (ev) => { if (this.helper === client) this.onEvent(ev); },
+            closed: (why) => this.onHelperClosed(client, why),
+          },
+          this.timeouts,
+        );
+        await client.ready();
+      } catch (e) {
+        client?.shutdown();
+        throw new ScreenError("unavailable", e instanceof Error ? e.message : "the screen helper couldn't start");
+      }
+      if (this.closed) {
+        client.shutdown();
+        throw new ScreenError("closed", "this computer's screen control is closing");
+      }
+      this.helper = client;
+      return client;
+    })();
+    this.helperUp = up;
+    const clear = (): void => { if (this.helperUp === up) this.helperUp = undefined; };
+    up.then(clear, clear);
+    return up;
+  }
+
+  private onHelperClosed(client: HelperClient | undefined, why: string): void {
+    if (client === undefined || this.helper !== client) return;
+    this.helper = undefined;
+    this.shapes.clear();
+    this.lastCursor = undefined;
+    const cap = this.capture;
+    if (cap !== undefined) this.failCapture(cap, why, "failed");
+  }
+
+  private onEvent(ev: Record<string, unknown> & { ev: string }): void {
+    switch (ev.ev) {
+      case "stopped": {
+        // One we asked for has no capture any more; one with a capture is the helper's own.
+        const cap = this.capture;
+        if (cap !== undefined) this.failCapture(cap, `the screen capture stopped${typeof ev.reason === "string" ? ` (${ev.reason})` : ""}`, ev.reason === "failed" ? "failed" : "stopped");
+        return;
+      }
+      case "cursor":
+        if (typeof ev.x === "number" && typeof ev.y === "number" && typeof ev.shapeId === "string") this.onCursor({ x: ev.x, y: ev.y, shapeId: ev.shapeId });
+        return;
+      case "cursorShape": {
+        const shape = ScreenControlEvent.safeParse({ ev: "cursorShape", shapeId: ev.shapeId, png: ev.png, hotspot: ev.hotspot });
+        if (shape.success) this.onShape(shape.data);
+        return;
+      }
+      case "error":
+        // An input the helper couldn't post and the like: a few lines in the log, never more.
+        if (this.helperErrors++ < 20) this.opts.log?.(`helper: ${typeof ev.message === "string" ? ev.message.slice(0, 200) : "an error"}`);
+        return;
+      default:
+        return;
+    }
+  }
+
+  /** The helper's capture or process ended on its own: its viewers are told and go. */
+  private failCapture(cap: Capture, why: string, reason: ScreenEndReason): void {
+    if (this.capture === cap) {
+      this.capture = undefined;
+      cap.frames.clear();
+    }
+    for (const v of [...cap.viewers]) this.removeViewer(v, reason, why, true);
+    this.touch();
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Video: the helper's frames to each viewer
+  // -----------------------------------------------------------------------------------------------
+
+  private onVideo(frame: Uint8Array): void {
+    const head = peekFrame(frame);
+    const cap = this.capture;
+    if (head === undefined) {
+      this.opts.log?.("helper: a video message that is not a stream frame was dropped");
+      return;
+    }
+    if (cap === undefined) return;
+    switch (head.kind) {
+      case FRAME_KIND.config:
+        cap.config = frame;
+        for (const v of cap.viewers) {
+          this.send(v, frame, head);
+          v.needKey = true; // a config is followed by a keyframe
+        }
+        return;
+      case FRAME_KIND.ended: {
+        // The helper ended the stream on its own: its viewers are told (the helper's own frame) and go.
+        const ended = endedInfo(frame);
+        this.capture = undefined;
+        cap.frames.clear();
+        for (const v of [...cap.viewers]) this.endViewerWith(v, frame, ended.reason === "failed" ? "failed" : "stopped", ended.message, true);
+        this.touch();
+        return;
+      }
+      case FRAME_KIND.frame:
+        this.frame(cap, frame, head);
+        return;
+    }
+  }
+
+  private high(v: Viewer): number {
+    return Math.max(this.tuning.highWaterMinBytes, Math.round(((v.kbps * 1000) / 8) * this.tuning.highWaterSeconds));
+  }
+
+  private low(v: Viewer): number {
+    return this.high(v) * this.tuning.lowWaterFraction;
+  }
+
+  private frame(cap: Capture, bytes: Uint8Array, head: FrameHead): void {
+    const now = this.now();
+    if (head.key) cap.keyAskedAt = undefined;
+    const rec: FrameRec = { acked: false, receivers: new Set() };
+    for (const v of cap.viewers) {
+      if (!v.configSent) {
+        v.dropped++;
+        continue;
+      }
+      const high = this.high(v);
+      const low = this.low(v);
+      if (v.backlog > low) v.calmSince = now;
+      if (v.backlog > high) this.fellBehind(v, now);
+      if (v.needKey && (!head.key || v.backlog > low)) {
+        // Deltas wait for a keyframe; so does a keyframe while the link is still full (newest only, for video).
+        v.dropped++;
+        continue;
+      }
+      if (v.unacked.length >= v.window) {
+        // The window's frames are out and unanswered: this one is not sent, and the deltas after it wait for a keyframe.
+        if (now - v.unacked[0]!.at > this.tuning.ackTimeoutMs) {
+          this.clearUnacked(cap, v); // acks stopped: let the window go and start again from a keyframe
+          v.needKey = true;
+        } else {
+          v.dropped++;
+          // A window full for a round trip is no sign of a narrow link; one full for `ackSlowMs` is, once per lowering.
+          const oldest = v.unacked[0]!;
+          if (now - oldest.at > this.tuning.ackSlowMs && (v.loweredAt === undefined || oldest.at > v.loweredAt)) this.fellBehind(v, now);
+          else v.needKey = true;
+        }
+        continue;
+      }
+      v.needKey = false;
+      this.send(v, bytes, head);
+      rec.receivers.add(v);
+      if (v.kbps < v.maxKbps && now - v.calmSince >= this.tuning.raiseAfterMs) {
+        v.kbps = Math.min(v.maxKbps, Math.round(v.kbps * this.tuning.raiseFactor));
+        v.calmSince = now;
+        v.raised++;
+      }
+    }
+    // Nobody was sent it: the helper needn't wait for it.
+    if (rec.receivers.size === 0) this.helperAck(head.timestamp);
+    else cap.frames.set(head.timestamp, rec);
+    if ([...cap.viewers].some((v) => v.needKey && v.configSent && v.backlog <= this.low(v))) this.askKey(cap, false);
+    this.syncKbps(cap);
+  }
+
+  private fellBehind(v: Viewer, now: number): void {
+    v.needKey = true;
+    if (v.loweredAt !== undefined && now - v.loweredAt < this.tuning.lowerEveryMs) return;
+    const next = Math.max(Math.min(v.maxKbps, this.tuning.minKbps), Math.round(v.kbps * this.tuning.lowerFactor));
+    if (next < v.kbps) v.lowered++;
+    v.kbps = next;
+    v.loweredAt = now;
+  }
+
+  private send(v: Viewer, bytes: Uint8Array, head: FrameHead): void {
+    if (v.done) return;
+    v.backlog += bytes.byteLength;
+    if (head.kind === FRAME_KIND.config) v.configSent = true;
+    if (head.kind === FRAME_KIND.frame) {
+      v.sent++;
+      v.unacked.push({ ts: head.timestamp, at: this.now() });
+    }
+    const size = bytes.byteLength;
+    v.link.write(bytes).then(
+      () => {
+        v.backlog -= size;
+        // Caught up while waiting for a keyframe: ask for one now rather than at the next frame.
+        const cap = this.capture;
+        if (!v.done && cap !== undefined && v.needKey && v.configSent && v.backlog <= this.low(v)) this.askKey(cap, false);
+      },
+      () => {
+        v.backlog -= size;
+        this.removeViewer(v, "gone");
+      },
+    );
+  }
+
+  /** A viewer's acks: each frees its frame and the ones before it. */
+  private onAck(v: Viewer, bytes: Uint8Array): void {
+    const cap = this.capture;
+    let stamps: number[];
+    try {
+      stamps = v.acks.push(bytes);
+    } catch {
+      this.removeViewer(v, "gone");
+      return;
+    }
+    for (const ts of stamps) {
+      const at = v.unacked.findIndex((u) => u.ts === ts);
+      if (at < 0) continue;
+      for (const gone of v.unacked.splice(0, at + 1)) this.release(cap, v, gone.ts, true);
+    }
+    if (v.done || cap === undefined) return;
+    if (v.acks.takeKeyRequest()) this.keyRequest(cap, v);
+    if (stamps.length > 0 && v.needKey && v.configSent && v.backlog <= this.low(v) && v.unacked.length < v.window) this.askKey(cap, false);
+  }
+
+  /** The viewer is done with a frame it was sent (`acked`, or let go): the helper hears of it from the first viewer that acks it, or from the last that lets it go. */
+  private release(cap: Capture | undefined, v: Viewer, ts: number, acked: boolean): void {
+    const rec = cap?.frames.get(ts);
+    if (cap === undefined || rec === undefined) return;
+    rec.receivers.delete(v);
+    if (!rec.acked && (acked || rec.receivers.size === 0)) {
+      rec.acked = true;
+      this.helperAck(ts);
+    }
+    if (rec.receivers.size === 0) cap.frames.delete(ts);
+  }
+
+  private clearUnacked(cap: Capture | undefined, v: Viewer): void {
+    for (const u of v.unacked.splice(0)) this.release(cap, v, u.ts, false);
+  }
+
+  private helperAck(timestamp: number): void {
+    this.helper?.send({ op: "ack", timestamp, needKeyframe: false });
+  }
+
+  /** The viewer can't decode what it has: deltas wait for a keyframe, which the helper is asked for now (the bitrate stays), at most once per `keyRequestMinMs` for this viewer. */
+  private keyRequest(cap: Capture, v: Viewer): void {
+    const now = this.now();
+    if (v.keyRequestedAt !== undefined && now - v.keyRequestedAt < this.tuning.keyRequestMinMs) return;
+    v.keyRequestedAt = now;
+    v.needKey = true;
+    this.askKey(cap, true);
+  }
+
+  /** Asks the helper for a keyframe, at most once per `keyframeRetryMs` unless `force` (a viewer joined or asked). */
+  private askKey(cap: Capture, force: boolean): void {
+    if (this.capture !== cap) return;
+    const now = this.now();
+    if (!force && cap.keyAskedAt !== undefined && now - cap.keyAskedAt < this.tuning.keyframeRetryMs) return;
+    cap.keyAskedAt = now;
+    this.helper?.send({ op: "keyframe" });
+  }
+
+  /** The helper's bitrate ceiling is the lowest any viewer can take. */
+  private syncKbps(cap: Capture): void {
+    if (this.capture !== cap || cap.viewers.size === 0) return;
+    const kbps = Math.min(...[...cap.viewers].map((v) => v.kbps));
+    if (kbps === cap.kbps) return;
+    cap.kbps = kbps;
+    this.helper?.send({ op: "bitrate", kbps });
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Ending a viewer, and the capture with its last one
+  // -----------------------------------------------------------------------------------------------
+
+  /** A viewer goes. `stopped`: it asked, or the engine closes, or the helper ended the stream (told: an `ended` frame, then the stream ends). `gone`: its device or link went (the stream is aborted). `failed`: the capture or the helper failed (told, and the device hears `screen_ended`). */
+  private removeViewer(v: Viewer, how: "stopped" | "gone" | "failed", message?: string, emit = false): void {
+    if (v.done) return;
+    if (how === "gone") {
+      this.detach(v);
+      v.link.abort("the screen session ended");
+      this.afterRemove(v);
+      return;
+    }
+    const frame = encodeStreamFrame({ kind: "ended", reason: how, ...(message !== undefined ? { message: message.slice(0, 256) } : {}) });
+    this.endViewerWith(v, frame, how, message, emit);
+  }
+
+  /** Ends a viewer with a frame of the stream that says why (the helper's own, or the engine's), and tells its device when the session was running and ended on its own. */
+  private endViewerWith(v: Viewer, frame: Uint8Array, how: "stopped" | "failed", message?: string, emit = false): void {
+    if (v.done) return;
+    const wasLive = v.live;
+    this.detach(v);
+    v.link.write(frame).catch(() => undefined);
+    v.link.end();
+    if (wasLive && emit) {
+      this.opts.emit?.(v.device, { type: "screen_ended", stream: v.id, display: v.display, reason: how, ...(message !== undefined ? { message: message.slice(0, 256) } : {}) });
+    }
+    this.afterRemove(v);
+  }
+
+  /** Takes a viewer out of every table; its control stream ends with it, after what it held is released. */
+  private detach(v: Viewer): void {
+    v.done = true;
+    v.offData();
+    v.offEnd();
+    this.viewers.delete(v.id);
+    const cap = this.capture;
+    if (v.control !== undefined) this.detachControl(v, v.control, true);
+    this.clearUnacked(cap, v);
+    cap?.viewers.delete(v);
+  }
+
+  private afterRemove(v: Viewer): void {
+    const cap = this.capture;
+    if (cap === undefined) {
+      this.touch();
+      return;
+    }
+    if (cap.viewers.size > 0) {
+      this.syncKbps(cap);
+      return;
+    }
+    this.releaseCapture(cap);
+  }
+
+  /** No viewer is left: the capture stops, and the next one waits for the helper's word that it has. */
+  private releaseCapture(cap: Capture): void {
+    if (this.capture !== cap) return;
+    this.capture = undefined;
+    cap.frames.clear();
+    const helper = this.helper;
+    const settle = (async () => {
+      // Started late (every viewer left while the helper was starting it): it is stopped once it has started.
+      const ran = await cap.started;
+      if (ran && helper !== undefined && !helper.closed) await helper.stop();
+    })();
+    this.settling = settle;
+    void settle.finally(() => {
+      if (this.settling === settle) this.settling = undefined;
+      this.touch();
+    });
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // Input and the cursor (`screen.control`)
+  // -----------------------------------------------------------------------------------------------
+
+  private onControlData(v: Viewer, c: Control, bytes: Uint8Array): void {
+    let lines: string[];
+    try {
+      lines = c.lines.push(bytes);
+    } catch {
+      c.stream.abort("a control line is too long");
+      this.detachControl(v, c, false);
+      return;
+    }
+    for (const line of lines) {
+      let value: unknown;
+      try {
+        value = JSON.parse(line);
+      } catch {
+        c.ignored++;
+        continue;
+      }
+      const input = ScreenInput.safeParse(value);
+      if (!input.success) {
+        c.ignored++;
+        continue;
+      }
+      this.forwardInput(v, c, input.data);
+    }
+  }
+
+  /** One input to the helper: display points become global points by adding the display's origin; a point off the display is brought to its edge. */
+  private forwardInput(v: Viewer, c: Control, input: ScreenInput): void {
+    const cap = this.capture;
+    const helper = this.helper;
+    if (cap === undefined || helper === undefined || !cap.viewers.has(v)) return;
+    const d = cap.display;
+    const gx = (x: number): number => d.x + Math.min(Math.max(x, 0), Math.max(0, d.width - 1));
+    const gy = (y: number): number => d.y + Math.min(Math.max(y, 0), Math.max(0, d.height - 1));
+    switch (input.kind) {
+      case "move":
+        helper.send({ op: "input", kind: "move", x: gx(input.x), y: gy(input.y) });
+        return;
+      case "down":
+      case "up": {
+        const x = gx(input.x);
+        const y = gy(input.y);
+        if (input.kind === "down") c.buttons.set(input.button, { x, y });
+        else c.buttons.delete(input.button);
+        helper.send({ op: "input", kind: input.kind, button: input.button, x, y, clicks: input.clicks });
+        return;
+      }
+      case "wheel":
+        helper.send({ op: "input", kind: "wheel", dx: input.dx, dy: input.dy });
+        return;
+      case "keyDown":
+      case "keyUp":
+        if (input.kind === "keyDown") c.keys.set(input.code, input.flags);
+        else c.keys.delete(input.code);
+        helper.send({ op: "input", kind: input.kind, code: input.code, ...(input.flags !== undefined ? { flags: input.flags } : {}) });
+        return;
+      case "text":
+        helper.send({ op: "input", kind: "text", text: input.text });
+        return;
+    }
+  }
+
+  /** The control stream ended (the viewer's, or the session's): what it still held down is released. `end`: the session ended, so the stream is ended from here. */
+  private detachControl(v: Viewer, c: Control, end: boolean): void {
+    if (v.control !== c) return;
+    v.control = undefined;
+    c.offData();
+    c.offEnd();
+    const helper = this.helper;
+    if (helper !== undefined && this.capture !== undefined) {
+      for (const [button, at] of c.buttons) helper.send({ op: "input", kind: "up", button, x: at.x, y: at.y, clicks: 1 });
+      for (const [code, flags] of c.keys) helper.send({ op: "input", kind: "keyUp", code, ...(flags !== undefined ? { flags } : {}) });
+    }
+    c.buttons.clear();
+    c.keys.clear();
+    if (end) c.stream.end();
+  }
+
+  private onShape(shape: Extract<ScreenControlEvent, { ev: "cursorShape" }>): void {
+    const line = JSON.stringify(shape);
+    this.shapes.delete(shape.shapeId);
+    this.shapes.set(shape.shapeId, line);
+    if (this.shapes.size > MAX_SHAPES) this.shapes.delete(this.shapes.keys().next().value as string);
+    const cap = this.capture;
+    if (cap === undefined) return;
+    for (const v of cap.viewers) if (v.control !== undefined) this.writeLine(v.control, line);
+  }
+
+  private onCursor(at: { x: number; y: number; shapeId: string }): void {
+    this.lastCursor = at;
+    const cap = this.capture;
+    if (cap === undefined) return;
+    for (const v of cap.viewers) {
+      if (v.control !== undefined && v.control.backlog <= this.tuning.controlBacklogMax) this.sendCursor(v.control, cap.display, at);
+    }
+  }
+
+  private sendCursor(c: Control, d: ScreenDisplay, at: { x: number; y: number; shapeId: string }): void {
+    this.writeLine(c, JSON.stringify({ ev: "cursor", x: at.x - d.x, y: at.y - d.y, shapeId: at.shapeId } satisfies ScreenControlEvent));
+  }
+
+  private writeLine(c: Control, line: string): void {
+    const bytes = utf8.encode(`${line}\n`);
+    c.backlog += bytes.byteLength;
+    c.stream.write(bytes).then(
+      () => { c.backlog -= bytes.byteLength; },
+      () => { c.backlog -= bytes.byteLength; },
+    );
+  }
+
+  // -----------------------------------------------------------------------------------------------
+  // The helper's idle life
+  // -----------------------------------------------------------------------------------------------
+
+  private clearIdle(): void {
+    if (this.idleTimer !== undefined) clearTimeout(this.idleTimer);
+    this.idleTimer = undefined;
+  }
+
+  /** Something used the helper: it is shut down `idleMs` after the last use, if nothing is watching by then. */
+  private touch(): void {
+    this.clearIdle();
+    if (this.closed || this.helper === undefined || this.busy > 0) return;
+    this.idleTimer = setTimeout(() => {
+      this.idleTimer = undefined;
+      if (this.capture !== undefined || this.settling !== undefined || this.viewers.size > 0 || this.busy > 0) return;
+      const helper = this.helper;
+      this.helper = undefined;
+      helper?.shutdown();
+    }, this.tuning.idleMs);
+    (this.idleTimer as { unref?: () => void }).unref?.();
+  }
+}
+
+/** What a helper's `ended` frame says: its reason and message, or a plain stop when it can't be read. */
+function endedInfo(frame: Uint8Array): { reason: "stopped" | "closed" | "failed"; message?: string } {
+  try {
+    const c = decodeStreamFrame(frame);
+    if (c.kind === "ended") return c.message !== undefined ? { reason: c.reason, message: c.message } : { reason: c.reason };
+  } catch {
+    // Not a frame this reads: a plain stop.
+  }
+  return { reason: "stopped" };
+}
+
+/** The window a viewer gets for the one it asked for: a whole number from 1 to 8, 2 when it asked for none. */
+export function windowOf(asked: number | undefined): number {
+  if (asked === undefined || !Number.isFinite(asked)) return SCREEN_WINDOW_DEFAULT;
+  return Math.min(SCREEN_WINDOW_MAX, Math.max(1, Math.floor(asked)));
+}
+
+/** Splits a stream's bytes into lines (UTF-8, "\n"), however they arrive. A line over `max` bytes throws. */
+export class LineReader {
+  private readonly decoder = new TextDecoder("utf-8");
+  private partial = "";
+
+  constructor(private readonly max: number) {}
+
+  push(chunk: Uint8Array): string[] {
+    const text = this.partial + this.decoder.decode(chunk, { stream: true });
+    const parts = text.split("\n");
+    this.partial = parts.pop() ?? "";
+    if (this.partial.length > this.max) throw new Error("a line is too long");
+    const out: string[] = [];
+    for (const raw of parts) {
+      const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+      if (utf8.encode(line).byteLength + 1 > this.max) throw new Error("a line is too long");
+      if (line.length > 0) out.push(line);
+    }
+    return out;
+  }
+}
