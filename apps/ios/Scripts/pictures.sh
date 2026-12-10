@@ -14,6 +14,13 @@ done
 xcrun simctl boot "$SIM" 2>/dev/null || true
 xcrun simctl bootstatus "$SIM" -b >/dev/null
 xcrun simctl status_bar "$SIM" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+# No first-run keyboard tips over the composer: mark the keyboard's introductions as seen (set before any app is launched).
+# The keys are the keyboard's own "seen" flags; the domain is printed afterwards so the log shows what the device holds.
+for K in KeyboardDidShowContinuousPathIntroduction DidShowContinuousPathIntroduction KeyboardContinuousPathIntroduction; do
+  xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences "$K" -bool true || true
+done
+xcrun simctl spawn "$SIM" defaults write com.apple.keyboard.preferences KeyboardContinuousPathEnabled -bool false || true
+echo "keyboard defaults:"; xcrun simctl spawn "$SIM" defaults read com.apple.keyboard.preferences 2>&1 | head -20
 PROD="$DD/Build/Products/Debug-iphonesimulator"
 xcrun simctl install "$SIM" "$PROD/MOSS.app" || exit 1
 xcrun simctl install "$SIM" "$PROD/MOSS Code.app" || exit 1
@@ -26,8 +33,16 @@ shoot() { # appearance, prefix, bundle, name, args...
   local ap="$1" pre="$2" bid="$3" name="$4"; shift 4
   xcrun simctl terminate "$SIM" "$bid" 2>/dev/null || true
   if ! xcrun simctl launch "$SIM" "$bid" -stillMotion "$@" >/dev/null; then echo "@@FAIL launch $pre-$name"; return; fi
-  sleep 6
-  xcrun simctl io "$SIM" screenshot --type=png "$OUT/$pre-$name-$ap.png" >/dev/null 2>&1 || echo "@@FAIL shot $pre-$name-$ap"
+  # Wait for the screen to settle: at least 10 s, then until two shots 2 s apart are the same picture (up to 15 s more).
+  sleep 10
+  local f="$OUT/$pre-$name-$ap.png" prev="" cur="" i
+  for i in 1 2 3 4 5 6 7; do
+    xcrun simctl io "$SIM" screenshot --type=png "$f" >/dev/null 2>&1 || { echo "@@FAIL shot $pre-$name-$ap"; return; }
+    cur="$(shasum -a 256 "$f" | cut -d' ' -f1)"
+    [ "$cur" = "$prev" ] && break
+    prev="$cur"; sleep 2
+  done
+  [ "$cur" = "$prev" ] || echo "@@UNSETTLED $pre-$name-$ap"
 }
 
 for AP in light dark; do
