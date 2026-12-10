@@ -30,7 +30,7 @@ const until = async (what: () => boolean, ms = 2_000): Promise<void> => {
   }
 };
 
-async function setup(drop: FakePiece[] = [], still?: { frameMs: number; picturePng: Uint8Array }, more: { running?: Record<string, { name: string; argsJson: string; displayTitle?: string }> } = {}): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames }> {
+async function setup(drop: FakePiece[] = [], still?: { frameMs: number; picturePng: Uint8Array }, more: { running?: Record<string, { name: string; argsJson: string; displayTitle?: string }>; models?: readonly unknown[] } = {}): Promise<{ e: FakeEngine; client: DaemonClient; engine: MossEngine; sealed: SealedFrames }> {
   const h = mkdtempSync(join(tmpdir(), "ma-"));
   homes.push(h);
   const e = await startFakeEngine({ home: h, drop, ...(still ?? {}), ...more });
@@ -160,6 +160,26 @@ describe("the pages' data (Plugins, Settings, a bot's Edit view)", () => {
     expect(s.signIns.length).toBeGreaterThan(0);
     for (const r of s.signIns) expect(typeof r.name).toBe("string");
     expect(s.signIns.map((r) => r.name)).toContain("Fish Audio");
+  });
+
+  test("models carry their effort levels and default, read defensively: only non-empty strings, a default only when it is a level", async () => {
+    const m = (id: string, extra: Record<string, unknown>) => ({ id, name: id, provider: "p", providerName: "P", plugin: "moss/model-p", signedIn: true, ...extra });
+    const { engine } = await setup([], undefined, { models: [
+      m("p/good", { efforts: ["low", "high"], defaultEffort: "high" }),
+      m("p/stray-default", { efforts: ["low"], defaultEffort: "max" }),
+      m("p/junk", { efforts: ["", 3, null, "medium"], defaultEffort: "medium" }),
+      m("p/none", { efforts: [], defaultEffort: "high" }),
+      m("p/missing", {}),
+      m("p/not-a-list", { efforts: "high", defaultEffort: "high" }),
+    ] });
+    const rows = await engine.models();
+    if ("waiting" in rows) throw new Error("waiting");
+    const by = (id: string) => rows.find((r) => r.id === id)!;
+    expect(by("p/good")).toMatchObject({ efforts: ["low", "high"], defaultEffort: "high" });
+    expect(by("p/stray-default").efforts).toEqual(["low"]);
+    expect(by("p/stray-default").defaultEffort).toBeUndefined();
+    expect(by("p/junk")).toMatchObject({ efforts: ["medium"], defaultEffort: "medium" });
+    for (const id of ["p/none", "p/missing", "p/not-a-list"]) { expect(by(id).efforts).toBeUndefined(); expect(by(id).defaultEffort).toBeUndefined(); }
   });
 
   test("tools with their declared default, the person's value and permission; models; a bot's record; edits", async () => {

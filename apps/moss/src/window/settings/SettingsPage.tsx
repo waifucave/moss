@@ -354,11 +354,13 @@ function BotPage(props: { bot: BotRow }) {
   const id = props.bot.id;
   const [rec, setRec] = useState<BotRecordRow | "waiting" | undefined>(undefined);
   const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
+  const [dflt, setDflt] = useState<{ model: string } | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   const load = (): void => { void bridge().botRecord(id).then((r) => setRec("waiting" in r ? "waiting" : r)); };
   useEffect(() => {
     load();
     void bridge().models().then((m) => setModels("waiting" in m ? "waiting" : m));
+    void bridge().setup().then((st) => setDflt("waiting" in st ? undefined : st.default));
   }, [id]);
   const edit = async (patch: BotEdit, said: string): Promise<boolean> => {
     const ok = await bridge().editBot(id, patch);
@@ -368,6 +370,9 @@ function BotPage(props: { bot: BotRow }) {
   };
   if (rec === undefined) return <Pending />;
   if (rec === "waiting") return <Card title={props.bot.name}><Waiting what="bots" /></Card>;
+  // The model the bot runs on: its own, or the default model; the effort choice shows only when that model lists levels.
+  const runsOn = models === undefined || models === "waiting" ? undefined : models.find((m) => m.id === (rec.model ?? dflt?.model));
+  const levels = runsOn?.efforts ?? [];
   return (
     <div className="ma2-bot" data-bot-page={id}>
       <header className="ma2-bot__head" data-settings="name">
@@ -380,14 +385,36 @@ function BotPage(props: { bot: BotRow }) {
       {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
       <Card title="Model" id="model">
         {models === undefined ? <Pending /> : models === "waiting" ? <Waiting what="models" /> : (
-          <Pick
-            value={rec.model ?? ""} label={`${rec.name}'s model`} data="model-picker" onSave={(v) => void edit({ model: v === "" ? null : v }, "Model saved.")}
-            options={[
-              { value: "", label: "Your default model" },
-              ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
-              ...models.map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
-            ]}
-          />
+          <>
+            <Pick
+              value={rec.model ?? ""} label={`${rec.name}'s model`} data="model-picker"
+              onSave={(v) => {
+                // The effort stays only when the new model lists it; else the same edit clears it.
+                const next = v === "" ? dflt?.model : v;
+                const levels = models.find((m) => m.id === next)?.efforts ?? [];
+                const clear = rec.effort !== undefined && !levels.includes(rec.effort);
+                void edit({ model: v === "" ? null : v, ...(clear ? { effort: null } : {}) }, "Model saved.");
+              }}
+              options={[
+                { value: "", label: "Your default model" },
+                ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
+                ...models.map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
+              ]}
+            />
+            {levels.length > 0 ? (
+              <div className="ma2-effort" data-settings="effort">
+                <span className="muted small">Effort</span>{" "}
+                <Pick
+                  value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
+                  options={[
+                    { value: "", label: runsOn?.defaultEffort !== undefined ? `Model's default (${runsOn.defaultEffort})` : "Model's default" },
+                    ...(rec.effort !== undefined && !levels.includes(rec.effort) ? [{ value: rec.effort, label: rec.effort }] : []),
+                    ...levels.map((l) => ({ value: l, label: l })),
+                  ]}
+                />
+              </div>
+            ) : null}
+          </>
         )}
       </Card>
       <PluginSettings bot={id} />

@@ -542,6 +542,83 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("a bot's effort: beside its model, only when that model lists levels; each change a bot.edit; a model switch keeps or clears it", async () => {
+    const { e, engine, bridge } = await setup();
+    const bots = engine.view().bots;
+    const models = await engine.models();
+    if ("waiting" in models) throw new Error("waiting");
+    let rec: { id: string; name: string; model?: string; effort?: string; instructionsBytes: number } = { id: "juniper", name: "Juniper", model: "anthropic/claude-sonnet", effort: "high", instructionsBytes: 10 };
+    let dflt = "anthropic/claude-haiku";
+    const over: Partial<MossBridge> = {
+      botRecord: async () => rec,
+      setup: async () => ({ ready: true, missing: [], providers: [], default: { model: dflt, source: "chosen" }, dismissed: true }),
+    };
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const open = async () => {
+      const r = render(h(SettingsPage, { bots, bot: "juniper" }));
+      await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
+      return r;
+    };
+    // The models the engine lists carry their levels and the model's own default.
+    expect(models.find((m) => m.id === "anthropic/claude-sonnet")).toMatchObject({ efforts: ["low", "medium", "high"], defaultEffort: "medium" });
+    expect(models.find((m) => m.id === "anthropic/claude-haiku")?.efforts).toBeUndefined();
+
+    // A model with levels: the select shows the saved one as picked, with "Model's default (medium)" first.
+    let r = await open();
+    await until(() => r.container.querySelector("[data-effort-picker]") !== null);
+    let pick = r.container.querySelector("[data-effort-picker]") as HTMLSelectElement;
+    expect(pick.value).toBe("high");
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Model's default (medium)", "low", "medium", "high"]);
+    await act(async () => { fireEvent.change(pick, { target: { value: "low" } }); });
+    await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=effort] button")].find((b) => b.textContent === "Save")!); });
+    await until(() => callsOf(e, "bot.edit").length === 1);
+    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { effort: "low" } });
+    await act(async () => { fireEvent.change(r.container.querySelector("[data-effort-picker]")!, { target: { value: "" } }); });
+    await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=effort] button")].find((b) => b.textContent === "Save")!); });
+    await until(() => callsOf(e, "bot.edit").length === 2);
+    expect(callsOf(e, "bot.edit")[1]).toEqual({ id: "juniper", patch: { effort: null } });
+
+    // A switch to a model without the saved effort clears it in the same edit (GPT-5.4 mini lists low and high, not medium);
+    // one that lists it keeps it.
+    r.unmount();
+    rec = { ...rec, effort: "medium" };
+    r = await open();
+    await act(async () => { fireEvent.change(r.container.querySelector("[data-model-picker]")!, { target: { value: "openai/gpt-5.4-mini" } }); });
+    await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=model] button")].find((b) => b.textContent === "Save")!); });
+    await until(() => callsOf(e, "bot.edit").length === 3);
+    expect(callsOf(e, "bot.edit")[2]).toEqual({ id: "juniper", patch: { model: "openai/gpt-5.4-mini", effort: null } });
+    r.unmount();
+    rec = { ...rec, model: "anthropic/claude-sonnet", effort: "low" };
+    r = await open();
+    await act(async () => { fireEvent.change(r.container.querySelector("[data-model-picker]")!, { target: { value: "openai/gpt-5.4-mini" } }); });
+    await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=model] button")].find((b) => b.textContent === "Save")!); });
+    await until(() => callsOf(e, "bot.edit").length === 4);
+    expect(callsOf(e, "bot.edit")[3]).toEqual({ id: "juniper", patch: { model: "openai/gpt-5.4-mini" } });
+    r.unmount();
+
+    // A model without levels: no effort select.
+    rec = { ...rec, model: "anthropic/claude-haiku", effort: undefined };
+    r = await open();
+    await settle();
+    expect(r.container.querySelector("[data-effort-picker]")).toBeNull();
+    r.unmount();
+
+    // On "Your default model": the default model's levels (here Sonnet's; with Haiku as the default there are none).
+    const { effort: _drop, model: _m, ...bare } = rec;
+    rec = bare;
+    r = await open();
+    await settle();
+    expect(r.container.querySelector("[data-effort-picker]")).toBeNull();
+    r.unmount();
+    dflt = "anthropic/claude-sonnet";
+    r = await open();
+    await until(() => r.container.querySelector("[data-effort-picker]") !== null);
+    pick = r.container.querySelector("[data-effort-picker]") as HTMLSelectElement;
+    expect(pick.value).toBe("");
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Model's default (medium)", "low", "medium", "high"]);
+    r.unmount();
+  });
+
   test("deleting (the deletion lane): a bot, its conversation, and everything here are each one press that asks the engine, whose card decides", async () => {
     const { e, engine } = await setup();
     const bots = engine.view().bots;
