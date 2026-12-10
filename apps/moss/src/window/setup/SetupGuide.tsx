@@ -59,7 +59,11 @@ const WORDS = {
   noModels: "None of your providers has a model MOSS can use yet. Go back and add another provider.",
   modelLabel: "Default model",
   doneTitle: "You're set up",
-  doneIntro: (model: string, bot: string) => `${model} answers ${bot}'s first message. You can change it, or add providers, in Settings at any time.`,
+  doneIntro: (model: string, effort: string | undefined, provider: string | undefined) =>
+    `MOSS will answer with ${model}${effort === undefined || effort === "" ? "" : ` (${effort} effort)`}${provider === undefined || provider === "" ? "" : ` through ${provider}`}. You can change this, or add providers, in Settings at any time.`,
+  methodSignIn: "Sign in",
+  methodKey: "API key",
+  methodNone: "No key needed",
   talk: (bot: string) => `Talk to ${bot}`,
   failed: "That didn't work. Try again.",
   signedOut: (model: string, provider: string) => `Your default model, ${model}, needs you signed in to ${provider}.`,
@@ -75,7 +79,7 @@ const WORDS = {
   relayCustom: "A server of your own",
   relayCustomDetail: "Your own relay server's address.",
   relayCustomLabel: "Relay server's address",
-  relayPluginDetail: "A relay plugin: not offered yet, the links don't take one in this build.",
+  relayPluginDetail: "Coming in a later version.",
   relayOff: "No relay",
   relayOffDetail: "Devices that can't reach each other directly won't connect at all. A small share of pairs are like that.",
   relaySave: "Save",
@@ -133,7 +137,7 @@ export function SetupGuide(props: { setup: SetupRow | undefined; botName: string
           : step === "providers" ? <Providers setup={props.setup} onNext={() => { setNote(undefined); setStep("model"); }} onSkip={() => void skip()} />
           : step === "model" ? <Model setup={props.setup} onBack={() => setStep("providers")} onSkip={() => void skip()} onNext={(m, effort) => { setModel({ row: m, ...(effort !== undefined ? { effort } : {}) }); setNote(undefined); setStep(sandboxStep ? "sandbox" : "done"); }} />
           : step === "sandbox" ? <SandboxStep onBack={() => setStep("model")} onSkip={() => void skip()} onNext={() => setStep("done")} />
-          : <Done onRelay={() => setStep("relay")} model={named(model?.row.title ?? props.setup?.default?.model ?? "", model !== undefined ? model.effort : props.setup?.default?.effort, model?.row.provider ?? providerOf(props.setup?.default?.model))} bot={props.botName} onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onDone={props.onDone} />}
+          : <Done onRelay={() => setStep("relay")} name={model?.row.title ?? props.setup?.default?.model ?? ""} effort={model !== undefined ? model.effort : props.setup?.default?.effort} provider={model?.row.provider ?? providerOf(props.setup?.default?.model)} bot={props.botName} onBack={() => setStep(sandboxStep ? "sandbox" : "model")} onDone={props.onDone} />}
         {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
       </section>
     </div>
@@ -203,13 +207,22 @@ function Providers(props: { setup: SetupRow | undefined; onNext: () => void; onS
   );
 }
 
+/** How a provider is added, from the methods it has: "Sign in", "API key", both, or "No key needed" for a local server with neither. */
+function waysOf(p: ProviderRow): string {
+  const ways: string[] = [];
+  if (p.auth.some((a) => a.method === "oauth-pkce" || a.method === "custom")) ways.push(WORDS.methodSignIn);
+  if (p.auth.some((a) => a.method === "api-key")) ways.push(WORDS.methodKey);
+  if (ways.length === 0 && p.local !== undefined) return WORDS.methodNone;
+  return ways.join(" or ");
+}
+
 function Provider(props: { row: ProviderRow; setup?: SetupRow; onCheck?: () => void; open: boolean; onToggle: () => void; onChanged: () => void }) {
   const p = props.row;
   const [accepted, setAccepted] = useState(p.terms === undefined || added(p, props.setup));
   return (
     <li className={`setup__provider${props.open ? " is-open" : ""}`} data-setup-provider={p.pluginId}>
       <button type="button" className="setup__provider-head" onClick={props.onToggle} aria-expanded={props.open}>
-        <span>{p.name}</span>
+        <span className="setup__provider-name"><span>{p.name}</span>{waysOf(p) !== "" ? <span className="muted small" data-setup-ways={p.pluginId}>{waysOf(p)}</span> : null}</span>
         {added(p, props.setup) ? <span className="chip chip--on">{WORDS.added}</span> : null}
       </button>
       {localEmpty(p, props.setup) ? <p className="muted small" data-setup-local-empty={p.pluginId}>{WORDS.localEmpty(p.name)}</p> : null}
@@ -330,11 +343,11 @@ function SandboxStep(props: { onBack: () => void; onSkip: () => void; onNext: ()
 }
 
 /** The last step: done: the default bot's conversation, ready to type. */
-function Done(props: { model: string; bot: string; onBack: () => void; onDone: () => void; onRelay: () => void }) {
+function Done(props: { name: string; effort: string | undefined; provider: string | undefined; bot: string; onBack: () => void; onDone: () => void; onRelay: () => void }) {
   return (
     <>
       <h1 id="setup-title">{WORDS.doneTitle}</h1>
-      <p data-setup-done-model={props.model}>{WORDS.doneIntro(props.model, props.bot)}</p>
+      <p data-setup-done-model={named(props.name, props.effort, props.provider)}>{WORDS.doneIntro(props.name, props.effort, props.provider)}</p>
       <p><button type="button" className="setup__link" onClick={props.onRelay} data-setup="relay">{WORDS.devices}</button></p>
       <Actions onBack={props.onBack} next={{ label: WORDS.talk(props.bot), run: props.onDone, data: "start" }} />
     </>

@@ -3,6 +3,9 @@
 
 /* ---- Shared bits ---- */
 .ma2-body { max-width: 820px; }
+/* A page whose scroll container spans the window to its right edge, the content keeping its own max width. */
+.ma2-scroll { flex: 1; min-height: 0; overflow-y: auto; }
+.ma2-scroll > .page__body { overflow: visible; }
 .ma2-lede { margin: 0; padding: 12px 14px; border-radius: var(--radius); background: var(--notice-bg); font-size: 13px; line-height: 1.5; }
 .ma2-note { margin: -2px 0 10px !important; }
 .ma2-field { padding: 6px 10px; border-radius: 9px; border: 1px solid var(--line-strong); background: var(--bg); min-width: 0; outline: none; }
@@ -138,6 +141,7 @@
 .setup__ways { border: 0; margin: 0; padding: 0; min-width: 0; }
 .setup__ways:disabled { opacity: 0.5; }
 .setup__link { align-self: flex-start; border: 0; padding: 0; background: none; color: var(--link); text-decoration: underline; }
+.setup__provider-name { display: flex; flex-direction: column; gap: 1px; align-items: flex-start; }
 .setup__terms { margin: 0; padding: 8px 10px; max-height: 120px; overflow: auto; font-size: 12px; border-left: 3px solid var(--line-strong); white-space: pre-wrap; color: var(--muted); }
 .setup__check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
 .setup__chosen { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 12px; background: var(--bot-bg); color: var(--bot-text); }

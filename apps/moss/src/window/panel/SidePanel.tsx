@@ -67,7 +67,6 @@ export function SidePanel(props: { bot: BotRow; onClose: () => void; onSettings?
             <p className="screen__from" data-publisher={picture.publisher}>
               <span>From&nbsp;</span>
               <span className="ma2-publisher">{picture.publisherName ?? picture.publisher}</span>
-              {picture.publisherName !== undefined && picture.publisherName !== picture.publisher ? <span className="ma2-publisher-id">&nbsp;({picture.publisher})</span> : null}
               {picture.screen ? <span> · your screen, MOSS's own windows blacked out</span> : null}
               <span className="ma2-watch"> · watch only</span>
             </p>
