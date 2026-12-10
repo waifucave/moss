@@ -49,6 +49,7 @@ import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
 import { KeyLog, PasteModes, keyBytes, preparePaste } from "./terminal-input";
@@ -251,6 +252,9 @@ function log(line: string): void {
   process.stdout.write(`[moss-app] ${line}\n`);
   appLog.write(rawFileLines ? line : fileLine(line));
 }
+// Where the start's seconds go: one line per step with its milliseconds since the process started (start-time.ts).
+const startClock = new StartClock(log);
+startClock.at("main process running");
 
 // A packaged app never shows Electron's "A JavaScript error occurred in the main process" box: an uncaught exception or
 // an unhandled rejection is one line in the process's output with its stack (the file gets its kind only, `fileLine`), and the app goes on. A test-marked or acceptance build
@@ -426,6 +430,7 @@ async function microphoneProblem(): Promise<string | undefined> {
 }
 
 async function ready(): Promise<void> {
+  startClock.at("ready");
   // The acceptance run's end-of-run report reads these: the app started muted, and no page made sound unmuted.
   if (visibleXvfb.line !== undefined) log(visibleXvfb.line);
   if (silent) log(app.commandLine.hasSwitch("mute-audio") ? "audio: muted (a headless run or a test build)" : "audio: NOT muted in a headless run or a test build");
@@ -446,6 +451,7 @@ async function ready(): Promise<void> {
   await hardenSession(session.defaultSession, log);
   const ui = session.fromPartition(UI_PARTITION);
   await hardenSession(ui, log);
+  startClock.at("session hardened");
   // The microphone (ui/microphone.ts): a frame whose own layer holds `microphone` may open it, for audio alone, by one rule
   // for every layer. `hardenSession` refused every permission to
   // every frame; these two handlers (the request and the check, Chromium asks both) are the only exception, for this session
@@ -1049,8 +1055,8 @@ async function ready(): Promise<void> {
   const bundledEngine = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
   if (program === "code" && bundledEngine !== undefined && app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string") {
     const placed = await adoptHomeEngine(identity.profile, {
-      install: () => installEngineCopy({ binary: bundledEngine, home, profile: identity.profile, bundlePath: ownBundle }),
-      launcherFor: (binary) => cliLauncher({ binary, home, profile: identity.profile }),
+      install: () => startClock.time("engine install", () => installEngineCopy({ binary: bundledEngine, home, profile: identity.profile, bundlePath: ownBundle })),
+      launcherFor: (binary) => startClock.launcher(cliLauncher({ binary, home, profile: identity.profile })),
       log,
     });
     if (placed === undefined) log("release: the engine wasn't put under the home; this app starts its own copy");
@@ -1088,6 +1094,7 @@ async function ready(): Promise<void> {
   }
   // A start by the user opens the window; a start by the daemon or at login doesn't. A headless run opens it hidden.
   if (start.by === "user" || headless) void openMainWindow();
+  startClock.at("first dial");
   await pair.start();
   if (args.smoke) await smoke();
 }
@@ -1578,7 +1585,7 @@ function makePair(): Pair {
     // A test-marked build never registers a login item or starts the daemon through the OS (its core is started by
     // the test itself): no launcher.
     // lane HS: the host never starts the engine (the engine starts it; an app opening starts the engine, §3.1).
-    ...(binary !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: cliLauncher({ binary, home, profile: identity.profile }) } : {}),
+    ...(binary !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: startClock.launcher(cliLauncher({ binary, home, profile: identity.profile })) } : {}),
     // The token goes only to this user's own daemon, which proves it holds it (lane C's protocol.prove): on Windows a
     // pipe's name is in a namespace every user shares.
     prove: { pid: process.pid },
@@ -1597,7 +1604,10 @@ function makePair(): Pair {
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
       // served yet" once, nothing asked again, and every press on a card was refused). A press waits on it.
       keyRegistration?.stop();
+      // Its first try reads the key from the OS's store before its first await: the time that takes is this step's.
+      const keyBegan = Date.now();
       keyRegistration = new KeyRegistration(answerKey(), client, hello.device, () => pair.client === client, log);
+      startClock.took("answer key read and signed", Date.now() - keyBegan);
       signedDevice = hello.device;
       // The pending cards, and their outcomes as they come: subscribed first, then listed (`subscribeThenListCards`: listed
       // first, a card raised the moment the core's parts came up was told to no connection, the upgrade pair's step 2).
@@ -2051,6 +2061,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   syncSurfaces();
   syncBackgrounds();
   log(`layers: ${plugins.length} plugin(s) with UI`);
+  startClock.at("layers listed");
   const again = (ms: number, what: string): void => {
     registryRetry = setTimeout(() => {
       const c = pair.client;
@@ -2162,6 +2173,7 @@ function stateChanged(s: PairState): void {
     openingRetryMs = 250;
   }
   log(`pair: ${s.kind}${s.kind === "unavailable" ? ` (${s.reason})` : ""}`);
+  startClock.at(`pair ${s.kind}`);
   // lane HV: an engine on the other end (on its release, or older and serving the release door only) is the host's engine.
   engineWatch?.connected(s.kind === "connected" || s.kind === "ahead");
   // The root draws "Starting MOSS…" until the shell comes; once the pair has gone a long time with no daemon (and
@@ -2411,6 +2423,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   win.on("focus", () => runtime.focusReturned(id));
   win.webContents.on("before-input-event", (event, input) => shortcut(event, input, win));
   win.once("ready-to-show", () => showMainWindow(win));
+  win.once("ready-to-show", () => startClock.at("window ready to show"));
   // The preview says what it is: its title stays as set (the page's own title never replaces it), and one small plain line sits at the
   // window's bottom right, on top of the page and deaf to the mouse, so it can never be taken for the installed app.
   if (typeof __MOSS_PREVIEW_BUILD__ === "string" && previewBanner !== undefined) {

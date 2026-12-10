@@ -27,6 +27,9 @@ const URL_ = "https://private.example/inbox?token=SECRETWORDS";
 
 /** Lines as the app logs them that the file keeps as they are (variable parts: numbers, versions, one word of a closed set, one id token). */
 const KEPT: string[] = [
+  "start-time: ready at 812 ms",
+  "start-time: engine install took 2345 ms (done at 7012 ms)",
+  "start-time: connection starting-engine at 7480 ms",
   "answer key: the kept key couldn't be read; a new one is made",
   "answer key: the core didn't say which card; the new key stays staged",
   "answer key: replacing it waits on its card",
@@ -421,7 +424,7 @@ describe("what MOSS Code writes to its log file", () => {
       const n = [...readFileSync(join(dir, f), "utf8").matchAll(/(?<![A-Za-z0-9_])(?:[#\w.]*\.)?log\(\s*[`"]/g)].length;
       if (n > 0) counts[f] = n;
     }
-    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 1, "release.ts": 8, "updater.ts": 14 });
+    expect(counts).toEqual({ "engine-launch.ts": 5, "gpu-guard.ts": 1, "release.ts": 8, "start-time.ts": 2, "updater.ts": 14 });
   });
 
   test("the file's writer in index.ts is fed through fileLine, never the raw line, while the output keeps the raw line", () => {

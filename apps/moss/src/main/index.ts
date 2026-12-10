@@ -15,6 +15,7 @@ import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
@@ -112,6 +113,9 @@ function log(line: string): void {
   console.log(`moss: ${line}`);
   appLog.write(fileLine(line));
 }
+// Where the start's seconds go: one line per step with its milliseconds since the process started (start-time.ts).
+const startClock = new StartClock(log);
+startClock.at("main process running");
 
 const sealed = new SealedFrames("moss");
 const engine = new MossEngine(sealed, log);
@@ -178,7 +182,7 @@ const installs = new InstallGate(mossInstallGateDeps({
 async function startEngine(): Promise<boolean> {
   const binary = installedEngine ?? bundledEngine;
   if (binary === undefined || (typeof __MOSS_TEST_BUILD__ === "string")) return false;
-  return await startEngineThroughOs(profile, cliLauncher({ binary, home, profile }), log);
+  return await startEngineThroughOs(profile, startClock.launcher(cliLauncher({ binary, home, profile })), log);
 }
 /** The release notice now (behind: updating, offline, can't; ahead: waiting, switching, engine down), or none. */
 let releaseNow: ReleaseNotice | undefined;
@@ -292,6 +296,7 @@ connection.handle("app.show", async (params) => {
 });
 
 async function connected(client: DaemonClient, hello: MossHelloResult): Promise<void> {
+  startClock.at("connected");
   // On the engine's release: whatever a release switch waited for is done.
   bringWatch.done();
   device = hello.device;
@@ -301,11 +306,13 @@ async function connected(client: DaemonClient, hello: MossHelloResult): Promise<
   void answerKey.register(client, hello.device, () => connection.client === client);
   void recordInstall(client);
   await engine.attach(client);
+  startClock.at("engine attached");
   pushPresence();
 }
 
 function stateChanged(s: ConnectionState): void {
   log(`connection: ${s.kind}`);
+  startClock.at(`connection ${s.kind}`);
   if (s.kind !== "connected") presence.disconnected();
   // Through a release switch the engine goes away and the new one comes up (BringWatch watches it).
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
@@ -476,6 +483,7 @@ async function openWindow(): Promise<BrowserWindow> {
     pushPresence();
   });
   win.once("ready-to-show", () => {
+    startClock.at("window ready to show");
     if (!headless) win.show();
   });
   // A headless run puts nothing on the screen: should anything ever show this window, it says so (the tests look for it).
@@ -1195,23 +1203,26 @@ if (!app.requestSingleInstanceLock()) {
     connection.stop();
   });
   void app.whenReady().then(async () => {
+    startClock.at("ready");
     if (headless) log("audio: muted (headless: every page muted)");
     startFrontSeam();
     startGlassSeam();
     startAppearanceSeam();
     windowSession = session.fromPartition(WINDOW_PARTITION);
     await hardenSession(windowSession);
+    startClock.at("session hardened");
     wireBridge();
     wireSealed();
     const win = await openWindow();
+    startClock.at("window loaded");
     // Where this copy is, under the home, before the first dial (a packaged run or a test build; a source run records nothing).
     if (app.isPackaged || (typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { bundlePath: ownBundle(), release, carriesEngine: carriesEngine(), carriesHost: ownHost() }, log);
     // Then its engine under the home, under the install lock (`engine install`), so the login item and every start use the NEWEST
     // installed copy, whichever app placed it; an item already registered is registered again from it (MOSS Code's same steps).
     if (bundledEngine !== undefined && app.isPackaged && !(typeof __MOSS_TEST_BUILD__ === "string")) {
       const placed = await adoptHomeEngine(profile, {
-        install: () => installEngineCopy({ binary: bundledEngine, home, profile, bundlePath: ownBundle() }),
-        launcherFor: (binary) => cliLauncher({ binary, home, profile }),
+        install: () => startClock.time("engine install", () => installEngineCopy({ binary: bundledEngine, home, profile, bundlePath: ownBundle() })),
+        launcherFor: (binary) => startClock.launcher(cliLauncher({ binary, home, profile })),
         log,
       });
       if (placed === undefined) log("release: the engine wasn't put under the home; MOSS starts its own copy");
@@ -1229,6 +1240,7 @@ if (!app.requestSingleInstanceLock()) {
         },
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${err instanceof Error ? err.message : String(err)}`));
     }
+    startClock.at("first dial");
     void connection.start();
     if ((typeof __MOSS_TEST_BUILD__ === "string") && args.smoke !== undefined) void runSmoke({ win, engine, file: args.smoke, log, logLines, connection });
     else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.render !== undefined) void runRender({ win, engine, dir: args.render, log, logLines });
