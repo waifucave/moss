@@ -31,6 +31,8 @@ export interface HelperHandlers {
   event(ev: Record<string, unknown> & { ev: string }): void;
   /** The helper ended (it exited, its wire broke, or it was closed). Said once; the client is dead after it. */
   closed(why: string): void;
+  /** A handler above threw on a message: the message is lost, the wire goes on. */
+  fault?(error: unknown): void;
 }
 
 export class HelperError extends Error {
@@ -176,7 +178,11 @@ export class HelperClient {
     for (const m of messages) {
       if (this.dead) return;
       if (m.type === WIRE_VIDEO) {
-        this.handlers.video(m.payload);
+        try {
+          this.handlers.video(m.payload);
+        } catch (e) {
+          this.handlers.fault?.(e);
+        }
       } else if (m.type === WIRE_CONTROL) {
         let ev: unknown;
         try {
@@ -185,7 +191,11 @@ export class HelperClient {
           continue;
         }
         if (typeof ev !== "object" || ev === null || typeof (ev as { ev?: unknown }).ev !== "string") continue;
-        this.onEvent(ev as Record<string, unknown> & { ev: string });
+        try {
+          this.onEvent(ev as Record<string, unknown> & { ev: string });
+        } catch (e) {
+          this.handlers.fault?.(e);
+        }
       }
     }
   }

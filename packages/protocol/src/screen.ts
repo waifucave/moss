@@ -213,7 +213,7 @@ export const ScreenEndedEvent = coreEvent("screen_ended", { stream: utf16(128, 1
 export const SCREEN_EVENTS = {
   screenEnded: defineEvent({
     /** A session ended without its viewer asking (the helper stopped, the capture failed, or the helper isn't there any
-     *  more). Sent to the session's device only; the video stream's own `ended` frame says the same on the stream. */
+     *  more). Sent to the session's device only, and only to a phone (role `remote`): a viewer on another computer, which calls through `peer.call` and has no connection of its own here, learns the same from the video stream's own `ended` frame, which every viewer gets. */
     type: "screen_ended", owner: "L", roles: ["remote"], schema: ScreenEndedEvent,
     fixture: { type: "screen_ended", ts: 1781270000000, stream: "sc_k3x9a7mq2c4d", display: 1, reason: "failed", message: "the screen helper stopped" },
     doc: "A screen session ended on its own.",

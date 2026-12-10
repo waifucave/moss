@@ -397,6 +397,26 @@ describe("input and the cursor on screen.control", () => {
     expect(late.lines().map((l) => l.ev)).toEqual(["cursorShape", "cursor"]);
   });
 
+  test("a button or a key still held when the capture ends on its own is released, by the helper's stop and by its ended frame", async () => {
+    for (const end of ["stopped event", "ended frame"] as const) {
+      const s = setup();
+      await begin(s);
+      const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+      c.send({ kind: "down", button: "left", x: 7, y: 8 }, { kind: "keyDown", code: 55, flags: ["command"] });
+      s.helper.video(configFrame());
+      const before = s.helper.ops("input").length;
+      if (end === "stopped event") s.helper.event({ ev: "stopped", reason: "failed" });
+      else s.helper.video(encodeStreamFrame({ kind: "ended", reason: "failed", message: "the display went away" }));
+      await flush();
+      expect([end, s.host.sessions()]).toEqual([end, []]);
+      expect([end, s.helper.ops("input").slice(before)]).toEqual([end, [
+        { op: "input", kind: "up", button: "left", x: 7, y: 8, clicks: 1 },
+        { op: "input", kind: "keyUp", code: 55, flags: ["command"] },
+      ]]);
+      s.host.close();
+    }
+  });
+
   test("a control stream for a session another device started is refused, as are an unknown session and a second stream for one session", async () => {
     const s = setup();
     await begin(s, A);
@@ -537,6 +557,21 @@ describe("the helper and the links going away", () => {
     s.host.close();
     expect(a.lastEnded()?.reason).toBe("stopped");
     expect(s.events).toEqual([]);
+    await until(() => s.helper.ops("shutdown").length === 1);
+  });
+});
+
+describe("the helper's idle shutdown", () => {
+  test("never comes under a list of the displays that is still waiting for its answer", async () => {
+    const s = setup();
+    await s.host.displays(); // arms the idle timer (25 ms here)
+    s.helper.deaf.add("displays");
+    const waiting = s.host.displays();
+    await new Promise((r) => setTimeout(r, 70));
+    expect(s.helper.ops("shutdown")).toEqual([]);
+    s.helper.event({ ev: "displays", displays: [MAIN] });
+    expect((await waiting).displays.map((d) => d.id)).toEqual([1]);
+    // Once nothing is waiting, the helper goes after its idle time.
     await until(() => s.helper.ops("shutdown").length === 1);
   });
 });

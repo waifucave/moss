@@ -152,6 +152,30 @@ describe("the helper's client", () => {
     expect(client.closed).toBe(true);
   });
 
+  test("a handler that throws on a message loses that message and not the wire", async () => {
+    const helper = new FakeHelper();
+    const faults: string[] = [];
+    const seen: string[] = [];
+    let first = true;
+    const client = new HelperClient(
+      helper.spawn,
+      {
+        video: () => { seen.push("video"); },
+        event: (e) => { if (e.ev === "cursor" && first) { first = false; throw new Error("boom"); } seen.push(e.ev); },
+        closed: () => {},
+        fault: (e) => faults.push((e as Error).message),
+      },
+      { readyMs: 100, displaysMs: 100, startMs: 100, stopMs: 100 },
+    );
+    await client.ready();
+    helper.event({ ev: "cursor", x: 1, y: 2, shapeId: "arrow" });
+    helper.event({ ev: "cursor", x: 3, y: 4, shapeId: "arrow" });
+    helper.video(configFrame());
+    expect(faults).toEqual(["boom"]);
+    expect(seen).toEqual(["ready", "cursor", "video"]);
+    expect(client.closed).toBe(false);
+  });
+
   test("a helper that doesn't answer in time fails the wait with a reason", async () => {
     const helper = new FakeHelper();
     helper.deaf.add("displays");

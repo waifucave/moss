@@ -261,14 +261,17 @@ export class ScreenHost {
   async displays(): Promise<{ displays: ScreenDisplay[]; reason?: string }> {
     const none = this.unavailable;
     if (none !== undefined) return { displays: [], reason: none };
+    // Counted like a watch: the idle timer doesn't shut the helper down under a list in progress.
+    this.busy++;
+    this.clearIdle();
     try {
       const helper = await this.ensureHelper();
-      const displays = await helper.displays();
-      this.touch();
-      return { displays };
+      return { displays: await helper.displays() };
     } catch (e) {
-      this.touch();
       return { displays: [], reason: e instanceof Error ? e.message : "the screen helper didn't answer" };
+    } finally {
+      this.busy--;
+      this.touch();
     }
   }
 
@@ -473,6 +476,7 @@ export class ScreenHost {
             video: (frame) => { if (this.helper === client) this.onVideo(frame); },
             event: (ev) => { if (this.helper === client) this.onEvent(ev); },
             closed: (why) => this.onHelperClosed(client, why),
+            fault: (e) => this.opts.log?.(`helper: a handler threw: ${e instanceof Error ? e.message.slice(0, 200) : "an error"}`),
           },
           this.timeouts,
         );
@@ -873,8 +877,10 @@ export class ScreenHost {
     v.control = undefined;
     c.offData();
     c.offEnd();
+    // Released whenever the helper is there, whether or not the capture still runs: a capture that ended on its own leaves a
+    // button or a key held down on this computer otherwise.
     const helper = this.helper;
-    if (helper !== undefined && this.capture !== undefined) {
+    if (helper !== undefined) {
       for (const [button, at] of c.buttons) helper.send({ op: "input", kind: "up", button, x: at.x, y: at.y, clicks: 1 });
       for (const [code, flags] of c.keys) helper.send({ op: "input", kind: "keyUp", code, ...(flags !== undefined ? { flags } : {}) });
     }
