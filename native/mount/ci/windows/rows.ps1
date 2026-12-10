@@ -1508,7 +1508,7 @@ Section 'slowClose' {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   do {
     Start-Sleep -Milliseconds 200
-    $sent = @(Get-Content $SC.log | Select-Object -Skip $before | Where-Object { $_ -match '"method":"mount\.getattr"' })
+    $sent = @(Get-Content $SC.log | Select-Object -Skip $before | Where-Object { $_ -match '"method":"mount\.(getattr|open)"' })
     $both = (@($sent | Where-Object { $_ -match '"path":"seed\.txt"' }).Count -gt 0) -and (@($sent | Where-Object { $_ -match '"path":"sub"' }).Count -gt 0)
   } while (-not $both -and $sw.ElapsedMilliseconds -lt 20000)
   Expect 'slowClose: both requests were waiting on the far side when the link closed' $both
