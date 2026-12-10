@@ -767,11 +767,10 @@ Section 'R11' {
 # status` on a 2,000-file repository (cold, again at once, and after 5 s), and three editor-style saves (a temp file
 # written, then renamed over the original). Each line: its time, its exit code and what it found (lines of output), and
 # the engine's requests by method within it (the stand-in's log). Printed, never judged. Each measurement has a wall limit
-# of its own (`rc=HUNG`: stopped there). The delays share the short parts (0 and 150 ms on `foreign`, 20 ms on `repair`),
-# run before those parts change WinFsp, so a part keeps well inside its step's limit; a part of its own would need the
-# workflow's matrix.
-$sectionsOf['foreign'] += @('cost.delay0ms', 'cost.delay150ms')
-$sectionsOf['repair'] += @('cost.delay20ms')
+# of its own (`rc=HUNG`: stopped there). The delays run on the short `foreign` part, before it changes WinFsp, well
+# inside its step's limit (a part of its own would need the workflow's matrix; on `repair` the runner was lost three
+# runs out of three).
+$sectionsOf['foreign'] += @('cost.delay0ms', 'cost.delay20ms', 'cost.delay150ms')
 function Cost([int]$delay, [int]$cap) {
   $k = "cost.delay${delay}ms"
   $C = New-Place "botCost$delay" @($pool1.sid)
