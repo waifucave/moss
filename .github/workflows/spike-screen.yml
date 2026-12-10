@@ -10,6 +10,7 @@ on:
     branches: ['lane/l9-a0-*']
     paths:
       - spikes/screen/**
+      - native/screen/**
       - .github/workflows/spike-screen.yml
   workflow_dispatch:
 
@@ -47,6 +48,28 @@ jobs:
       - name: run the probe
         timeout-minutes: 3
         run: "$RUNNER_TEMP/screen-probe"
+
+  host:
+    name: host core · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: build
+        timeout-minutes: 8
+        run: swift build -c release --package-path native/screen/macos
+      - name: unit tests
+        timeout-minutes: 8
+        run: swift test --package-path native/screen/macos
+      - name: glass-to-glass harness
+        timeout-minutes: 8
+        run: native/screen/macos/.build/release/screen-harness
 
   windows:
     name: screen probe · windows-2025

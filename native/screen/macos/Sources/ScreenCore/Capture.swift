@@ -1,0 +1,99 @@
+import Foundation
+import AppKit
+import ScreenCaptureKit
+import CoreMedia
+import CoreVideo
+
+public enum CaptureError: Error { case noDisplay }
+
+public struct CursorInfo {
+    public var x: Double
+    public var y: Double
+    public var shape: String
+}
+
+/// The cursor is not in the captured frame; its position and shape are read on their own.
+public enum CursorProbe {
+    public static func current() -> CursorInfo {
+        let loc = CGEvent(source: nil)?.location ?? .zero
+        var shape = "unknown"
+        if let c = NSCursor.currentSystem {
+            let known: [(String, NSCursor)] = [("arrow", .arrow), ("iBeam", .iBeam), ("pointingHand", .pointingHand),
+                                               ("crosshair", .crosshair), ("openHand", .openHand), ("closedHand", .closedHand),
+                                               ("resizeLeftRight", .resizeLeftRight), ("resizeUpDown", .resizeUpDown)]
+            shape = known.first(where: { $0.1 == c })?.0 ?? "other \(Int(c.image.size.width))x\(Int(c.image.size.height))"
+        }
+        return CursorInfo(x: Double(loc.x), y: Double(loc.y), shape: shape)
+    }
+}
+
+/// An SCStream of the main display: 420v, a 1/60 s minimum interval, no cursor in the frame,
+/// and frames with no dirty rectangles skipped (and counted).
+public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
+    public typealias Handler = (CVPixelBuffer, UInt64) -> Void
+    private var stream: SCStream?
+    private var handler: Handler?
+    private let lock = NSLock()
+    private var _delivered = 0
+    private var _skipped = 0
+    private var _first = true
+
+    public var delivered: Int { lock.lock(); defer { lock.unlock() }; return _delivered }
+    public var skippedEmpty: Int { lock.lock(); defer { lock.unlock() }; return _skipped }
+
+    public override init() { super.init() }
+
+    /// Starts the stream; returns the picture size in pixels.
+    public func start(fps: Int = 60, queueDepth: Int = 4, handler: @escaping Handler) async throws -> (width: Int, height: Int) {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        guard let d = content.displays.first(where: { $0.displayID == CGMainDisplayID() }) ?? content.displays.first else {
+            throw CaptureError.noDisplay
+        }
+        let w = CGDisplayPixelsWide(d.displayID) & ~1
+        let h = CGDisplayPixelsHigh(d.displayID) & ~1
+        let cfg = SCStreamConfiguration()
+        cfg.width = w
+        cfg.height = h
+        cfg.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        cfg.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
+        cfg.queueDepth = max(3, min(5, queueDepth))
+        cfg.showsCursor = false
+        self.handler = handler
+        let s = SCStream(filter: SCContentFilter(display: d, excludingWindows: []), configuration: cfg, delegate: self)
+        try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "screen.capture"))
+        try await s.startCapture()
+        stream = s
+        return (w, h)
+    }
+
+    public func stop() async {
+        if let s = stream { try? await s.stopCapture() }
+        stream = nil
+        handler = nil
+    }
+
+    public func stream(_ stream: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, sb.isValid else { return }
+        let arrived = Clock.nowNs()
+        var dirty: Int? = nil
+        if let arr = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
+           let info = arr.first {
+            if let st = info[.status] as? Int, st != SCFrameStatus.complete.rawValue { return }
+            dirty = (info[.dirtyRects] as? [Any])?.count
+        }
+        guard let pb = CMSampleBufferGetImageBuffer(sb) else { return }
+        lock.lock()
+        let first = _first
+        _first = false
+        if dirty == 0 && !first {
+            _skipped += 1
+            lock.unlock()
+            return
+        }
+        _delivered += 1
+        lock.unlock()
+        handler?(pb, arrived)
+    }
+
+    public func stream(_ stream: SCStream, didStopWithError error: Error) {}
+}
