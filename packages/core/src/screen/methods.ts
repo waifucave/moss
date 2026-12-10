@@ -1,6 +1,6 @@
 // The calls another of the person's devices makes to watch and drive this computer's screen (protocol `screen.ts`):
 // `screen.displays`, `screen.watch` and `screen.stop`, for a phone's link and for `peer.call`. The server applies the
-// allow list and `userOnly` / `noSessions` before a handler runs; here the device is taken from the authenticated
+// allow list and `noSessions` before a handler runs; here the device is taken from the authenticated
 // link the call came on, never from the params, and a call that didn't come on a device's link is refused.
 import { ERR, MOSS_ERR, SCREEN_METHODS, type Caller } from "@waifucave/moss-protocol";
 import { handler, MethodError, type MethodContext, type MethodHandler } from "../rpc/handler";

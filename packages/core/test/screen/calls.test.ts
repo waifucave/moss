@@ -133,18 +133,32 @@ describe("another computer", () => {
     expect(out.result.displays).toHaveLength(2);
   });
 
-  test("a watch needs the person's signed answer, as every userOnly call from a peer does, and starts nothing without one", async () => {
+  test("a watch made as the person gets a stream, to the device the link authenticated and not one the params name", async () => {
     const s = setup();
-    expect(peerCallVerdict("screen.watch", "remote", { kind: "user" })).toBe("needs-answer");
-    const refused = await s.fromPeer("screen.watch", { display: 1 }, { kind: "user", client: "app" }).catch((e: unknown) => e);
-    expect(String((refused as Error).message)).toMatch(/signed answer/);
+    expect(peerCallVerdict("screen.watch", "remote", { kind: "user" })).toBe("allowed");
+    const out = (await s.fromPeer("screen.watch", { display: 1, window: 3 }, { kind: "user", client: "app" })) as { result: { stream: string; display: number; window: number } };
+    expect(out.result).toEqual({ stream: "sc_1", display: 1, window: 3 });
+    expect(s.transport.connected).toEqual([LAPTOP]);
+    expect(s.transport.streams[0]!.meta).toEqual({ v: 1, stream: "sc_1", display: 1, acks: true, window: 3 });
+    // Its control stream is its own device's, and stopping it is the same person's call.
+    expect(s.transport.openFromViewer("screen.control", { stream: "sc_1" }, LAPTOP).aborted).toBeUndefined();
+    expect(s.transport.openFromViewer("screen.control", { stream: "sc_1" }, PHONE).aborted).toBeDefined();
+    expect(await s.fromPeer("screen.stop", { stream: "sc_1" }, { kind: "user", client: "app" })).toEqual({ result: { ok: true } });
+  });
+
+  test("a watch made for another computer's session, plugin or core is refused and starts nothing", async () => {
+    const s = setup();
+    for (const as of [{ kind: "session", sessionId: "s_1", sessionKind: "agent" }, { kind: "plugin", pluginId: "some-plugin" }, { kind: "core" }] as Caller[]) {
+      const refused = await s.fromPeer("screen.watch", { display: 1 }, as).catch((e: unknown) => e);
+      expect(String((refused as Error).message)).toMatch(/can't be called/);
+    }
     expect(s.helper.spawned).toBe(0);
     expect(s.transport.connected).toEqual([]);
   });
 
-  test("the displays and a stop are the person's own calls: another computer's session, plugin or core is refused", async () => {
+  test("the displays, a watch and a stop are the person's own calls: another computer's session, plugin or core is refused", async () => {
     const s = setup();
-    for (const method of ["screen.displays", "screen.stop"]) {
+    for (const method of ["screen.displays", "screen.watch", "screen.stop"]) {
       for (const as of [{ kind: "session", sessionId: "s_1", sessionKind: "agent" }, { kind: "plugin", pluginId: "some-plugin" }, { kind: "core" }] as Caller[]) {
         expect([method, peerCallVerdict(method, "remote", as)]).toEqual([method, "refused"]);
       }
@@ -162,7 +176,7 @@ describe("who may call", () => {
     for (const role of ["app", "cli", "layer", "plugin-host", "bridge", "web"] as const) {
       for (const name of ["screen.displays", "screen.watch", "screen.stop"]) expect([role, name, allowedMethods(role).has(name)]).toEqual([role, name, false]);
     }
-    expect(SCREEN_METHODS.screenWatch.userOnly).toBe(true);
+    for (const spec of Object.values(SCREEN_METHODS)) expect([spec.name, spec.noSessions, spec.userOnly]).toEqual([spec.name, true, false]);
   });
 
   test("a call that didn't come on a device's link is refused: the screen goes to a device", async () => {

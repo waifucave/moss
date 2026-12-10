@@ -15,8 +15,8 @@
 //   device is revoked, or when the helper stops. The capture runs while any viewer watches and stops with the last one.
 //
 // Who the caller is comes from the authenticated link, never from the params: a phone's `remote` link client is "the
-// user on that device"; another computer calls through `peer.call` (`screen.watch` is `userOnly`, so it needs the
-// person's signed answer, given on the computer he is using: the rule every `userOnly` call from a peer has).
+// user on that device"; another computer calls through `peer.call` as the person (`as.kind: "user"`). All three calls are
+// `noSessions`: a call made for a session, a plugin or the core of the calling computer is refused by `peerCallVerdict`.
 //
 // ## `screen.stream` (computer to viewer, video)
 //
@@ -120,7 +120,7 @@ export const SCREEN_METHODS = {
     /** Starts watching a display from the calling device, whose id the core takes from the authenticated link (never from
      *  these params). The computer opens the `screen.stream` link stream to that device; `window` asks for more frames in
      *  flight (default 2, at most 8: a longer round trip needs a larger one) and the answer says what the computer uses. */
-    name: "screen.watch", owner: "L", roles: ["remote", "peer"], userOnly: true,
+    name: "screen.watch", owner: "L", roles: ["remote", "peer"], noSessions: true,
     params: z.object({
       display: ScreenDisplayId,
       maxKbps: z.number().int().min(50).max(50_000).optional(),
