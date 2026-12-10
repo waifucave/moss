@@ -96,9 +96,9 @@ interface PickView {
 /** The setup guide (§3.3, the owner's 2026-11-20 ruling): add a provider, then the default model (already chosen when
  *  one provider was added, a picker when several), then done, which lands on a new code session. Skippable at every
  *  step; the engine keeps what is set up and whether it was skipped, so finishing or skipping here holds for MOSS too. */
-/** A model as the guide names it: "Claude Opus 5.5 · medium" when it has an effort. */
+/** A model as the guide names it: "Claude Opus 5.5 (medium effort)" when it has an effort. */
 function withEffort(name: string, effort: string | undefined): string {
-  return effort === undefined || effort === "" ? name : `${name} · ${effort}`;
+  return effort === undefined || effort === "" ? name : `${name} (${effort} effort)`;
 }
 
 /** Where the Windows sandbox for bots' commands stands (the engine's `sandbox.state`): its sentences and button are drawn as they are. */
@@ -206,10 +206,16 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       search.hidden = providers.length < SEARCH_FROM;
       show();
     };
+    // The ways in, as one small line under a provider's name: "Sign in", "API key", both, or "No key needed" for a server with none.
+    const how = (p: ProviderView): string => {
+      if (p.auth.length === 0) return t("welcome.how-none");
+      const ways = [p.auth.some((a) => a.method !== "api-key") ? t("welcome.how-sign-in") : undefined, p.auth.some((a) => a.method === "api-key") ? t("welcome.how-api-key") : undefined];
+      return ways.filter((w) => w !== undefined).join(" · ");
+    };
     const provider = (p: ProviderView, alone: boolean): HTMLElement => {
       const isReady = isAdded(p);
       const open = alone || opened.has(p.id);
-      const head = el("button", { type: "button", class: "moss-page__item-head", "aria-expanded": String(open), "data-moss-open": p.id }, el("span", {}, p.name), isReady ? el("span", { class: "moss-page__ok" }, t("welcome.signed-in")) : null);
+      const head = el("button", { type: "button", class: "moss-page__item-head", "aria-expanded": String(open), "data-moss-open": p.id }, el("span", {}, p.name, el("span", { class: "moss-page__how", "data-moss-how": p.id }, how(p))), isReady ? el("span", { class: "moss-page__ok" }, t("welcome.signed-in")) : null);
       head.addEventListener("click", () => {
         if (opened.has(p.id)) opened.delete(p.id);
         else opened.add(p.id);
@@ -357,7 +363,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
   const doneStep = async (model: string, m: PickView | undefined, effort: string | undefined): Promise<void> => {
     const page = frame(host, t("welcome.done-title"), undefined, t);
     host.querySelector("section")?.setAttribute("data-moss-welcome-step", "done");
-    // The model named as step 2 names it: name · effort (provider).
+    // The model named as step 2 names it: name (effort) through provider.
     const said = withEffort(m?.name ?? model, effort);
     page.body.append(stepNote(total), el("p", { "data-moss-done-model": `${said} (${m?.providerName ?? model.slice(0, model.indexOf("/"))})` }, t("welcome.done-intro", { model: said, provider: m?.providerName ?? model.slice(0, model.indexOf("/")) })));
     page.body.append(button(t("welcome.devices"), () => relayStep(model, m, effort), { class: "moss-page__link", "data-moss-welcome": "relay" }));
@@ -372,7 +378,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
 
   // The relay page (spec §8.3), reached from the done step: what a relay is for, n0's public relays on by default, the person's
   // own server, or none. A relay plugin that is installed (the engine's `welcome.relay` lists them by what they bring) is shown and
-  // not offered: the links don't take one yet.
+  // not offered yet ("Coming in a later version").
   const relayStep = async (model: string, m: PickView | undefined, effort: string | undefined): Promise<void> => {
     const page = frame(host, t("welcome.relay-title"), undefined, t);
     host.querySelector("section")?.setAttribute("data-moss-welcome-step", "relay");

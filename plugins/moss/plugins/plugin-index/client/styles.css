@@ -283,10 +283,24 @@
   cursor: pointer;
 }
 
+/* A plugin's buttons in one row under its title: the safe ones first, then a gap, then the two that remove it; each group
+   wraps cleanly on its own when the page is narrow. */
 .cl-plugin-index__actions {
   display: flex;
   flex-wrap: wrap;
+  gap: var(--moss-space-s) var(--moss-space-xl);
+  margin: var(--moss-space-s) 0;
+}
+
+.cl-plugin-index__action-group {
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--moss-space-s);
+}
+
+.cl-plugin-index__code {
+  font-family: var(--moss-font-mono);
+  font-size: 0.92em;
 }
 
 .cl-plugin-index__state-line,

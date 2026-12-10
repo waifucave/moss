@@ -7,7 +7,7 @@ export const S = {
   newSession: "New session",
   /** The bar's line: the number of sessions and nothing else (the owner, 2026-11-22: "no busy line, maybe just the number
    *  of sessions"); a plain line when there are none. What runs and what waits is on the blocks themselves. */
-  summary: (sessions: number) => (sessions === 0 ? "No sessions" : plural(sessions, "session", "sessions")),
+  summary: (sessions: number) => (sessions === 0 ? "No coding sessions yet" : plural(sessions, "session", "sessions")),
   ended: "Ended",
   failed: "Failed",
   endedCount: (n: number) => `${n} ended`,
@@ -42,9 +42,8 @@ export const S = {
   close: "Close",
   // The + panel.
   agent: "Agent",
-  agentHint: "last used is chosen",
-  agentHintDefault: "MOSS's own is chosen",
   notInstalled: "not installed",
+  notInstalledLabel: "Not installed",
   noAgents: "No agent can be started on this computer.",
   modelEffort: "Model and effort",
   modelHintLast: "last used for this agent",

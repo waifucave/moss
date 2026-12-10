@@ -265,7 +265,7 @@ describe("the Plugins page: what is installed", () => {
     const settings = screen.getByRole("region", { name: "Settings" });
     expect((within(settings).getByRole("textbox", { name: "Deck" }) as HTMLInputElement).value).toBe("Rider–Waite");
     expect(settings.textContent).toContain("Tarot API keySaved");
-    expect(screen.getByRole("region", { name: "Its log" }).textContent).toContain("drew The Star");
+    expect(screen.getByRole("region", { name: "Log" }).textContent).toContain("drew The Star");
     // The key: the app's own dialog, never a field here.
     expect(settings.querySelector("[data-setting='TAROT_KEY'] input")).toBeNull();
     fireEvent.click(within(settings).getByRole("button", { name: "Replace or remove…" }));

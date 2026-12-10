@@ -536,7 +536,9 @@ test("+ before the engine serves agent.recent: no folder dialog opens; the folde
   const panel = await screen.findByRole("dialog", { name: "New session" });
   await waitFor(() => expect(within(panel).getByRole("radio", { name: /MOSS's coding agent/ }).getAttribute("aria-checked")).toBe("true"));
   expect(h.core.calls.filter((c) => c.method === "ui.pick")).toEqual([]);
-  expect(within(panel).getByText("Choose a folder to start in.")).toBeDefined();
+  // The field already says it ("No folder yet", "Choose a folder…"): no second line.
+  expect(within(panel).queryByText("Choose a folder to start in.")).toBeNull();
+  expect(within(panel).getByRole("button", { name: "Choose a folder…" })).toBeDefined();
   expect((within(panel).getByRole("button", { name: "Create session" }) as HTMLButtonElement).disabled).toBe(true);
 });
 
@@ -608,7 +610,7 @@ describe("none and many", () => {
     await waitFor(() => expect(screen.getByText("No sessions yet")).toBeDefined());
     expect(screen.getByText(/Press \+ on the bar to start one/)).toBeDefined();
     // The bar's line: a plain short line when there are none.
-    await waitFor(() => expect(document.querySelector(".test-bar [role=status]")?.textContent).toBe("No sessions"));
+    await waitFor(() => expect(document.querySelector(".test-bar [role=status]")?.textContent).toBe("No coding sessions yet"));
   });
 
   test("a long title is cut with the whole title on hover", async () => {
