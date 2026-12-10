@@ -12,7 +12,7 @@
 //
 // Refuses to run anywhere but a GitHub-hosted runner: it installs and removes programs.
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installersOf, type AppKey } from "./artifacts";
@@ -163,22 +163,26 @@ function personPath(mossDir: string, core: string, version: string, scratch: str
   try {
     let said: ReturnType<typeof parseStatus>;
     let lastAsk = "";
-    for (let i = 0; i < 120 && said === undefined && !proc.exited(); i++) {
+    let running = false;
+    for (let i = 0; i < 120 && !running && !proc.exited(); i++) {
       sleep(1000);
+      running = /"running":\s*true/.test(run([core, "autostart", "status", "--json"], env, 20_000).out);
+    }
+    if (running) {
       const r = run([core, "status"], env, 20_000);
       said = r.status === 0 ? parseStatus(r.out) : undefined;
       lastAsk = `exit ${r.status}: ${r.out.slice(0, 600)}`;
     }
-    console.log(`installer-smoke: the last \`moss-core status\` said (${lastAsk})`);
-    console.log(`installer-smoke: the person's path: the app is ${proc.exited() ? "NOT running" : "running"}; the engine ${said === undefined ? "did not answer" : `answers (${said.endpoint}, version ${said.version})`}`);
+    console.log(`installer-smoke: the person's path: the app is ${proc.exited() ? "NOT running" : "running"}; the engine ${running ? "answers on its endpoint (autostart status: running)" : "did not answer"}; moss-core status ${said === undefined ? "gave no status line" : `read version ${said.version} at ${said.endpoint}`}`);
     console.log(`installer-smoke: the app's output:\n${tail(out, 30)}`);
     printLogs("the default home", home);
     console.log(`installer-smoke: the login item after the app's start: ${ours(csvNames(run(["schtasks", "/query", "/fo", "csv", "/nh"]).out)).join(", ") || "(none)"}`);
-    if (said === undefined) {
-      console.log("installer-smoke: FINDING: MOSS started headless on the default home did not bring up the engine through the OS on this runner (details above)");
-    } else {
-      must(`the engine the app started answers with version ${version}`, said.version === version, said.version);
-    }
+    // The version the engine says it is, from its own log line, when the status command could not give it.
+    const said2 = /moss-core (\S+) listening on/.exec(tail(join(home, "logs", "daemon.log"), 400))?.[1];
+    console.log(`installer-smoke: the engine's own log says version ${said2 ?? "(no line)"}`);
+    must("MOSS started headless on the default home had the engine up through the OS (a login item, the endpoint answering)", running);
+    if (said === undefined) console.log("installer-smoke: FINDING: `moss-core status` over the endpoint gave no status line (see what it said above)");
+    else must(`the version read over the endpoint is ${version}`, said.version === version, said.version);
   } finally {
     // Quit as a person would (`--quit`), then stop the engine through its own command, and end the app if it is still there.
     run([app, "--moss-headless", "--quit"], appEnv, 30_000);
@@ -199,6 +203,8 @@ export function smokeWin(dist: string, version: string): void {
   if (scratch === "") throw new Error("no RUNNER_TEMP");
   const home = join(scratch, `moss-smoke-home-${process.pid}`);
   mkdirSync(home, { recursive: true });
+  // A default model named, as a person who has chosen one has: the engine's status answer carries it.
+  writeFileSync(join(home, "settings.json"), JSON.stringify({ schemaVersion: 3, provider: { model: "codex-oauth/gpt-5.6-sol" } }));
   const env = { MOSS_HOME: home, MOSS_NO_AUTOLAUNCH: "1" };
   const keep: number[] = [];
   try {

@@ -101,6 +101,8 @@ for _ in $(seq 1 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.2; done
 check "the virtual display is up" '[ -S /tmp/.X11-unix/X99 ]'
 
 # ---- the engine of the install, and its answer over its socket
+# A default model named, as a person who has chosen one has: the engine's status answer carries it.
+as_user mkdir -p "$H/.moss"; as_user sh -c 'echo "{\"schemaVersion\":3,\"provider\":{\"model\":\"codex-oauth/gpt-5.6-sol\"}}" > "$1"' sh "$H/.moss/settings.json"
 spawn engine moss daemon run
 said=""; for _ in $(seq 1 90); do said="$(status_line)"; [ -n "$said" ] && break; alive engine || break; sleep 1; done
 [ -n "$said" ] || { echo "installer-smoke: the last \`moss status\` said: $(head -c 600 "$H/status.last")"; echo "installer-smoke: \`moss autostart status --json\`: $(as_user env "${export_env[@]}" moss autostart status --json 2>&1 | head -c 300)"; echo "installer-smoke: the engine's output:"; tail -30 "$H/engine.out"; }
