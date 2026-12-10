@@ -34,7 +34,7 @@ You need Windows 11 on an x64 PC.
 
 At first the installer isn't code-signed, so Windows may warn that it doesn't know the publisher.
 
-**Install Git for Windows too** ([git-scm.com](https://git-scm.com/download/win)), for bots' commands. A bot's **Bash** on Windows is Git for Windows' bash, and MOSS doesn't install it. Without it, every Bash command a bot runs is refused with *Git for Windows' bash isn't installed*; its **PowerShell** still works, and so does everything else. A plugin's hooks then run in the Windows command prompt instead, and MOSS tells you that hooks written for a shell may not run. If you install it later, quit MOSS and open it again so its engine finds it. [The command sandbox](/docs/sandbox/) has more.
+**Install Git for Windows too**, from its makers' site, git-scm.com, for bots' commands. A bot's **Bash** on Windows is Git for Windows' bash, and MOSS doesn't install it. Without it, every Bash command a bot runs is refused with *Git for Windows' bash isn't installed*; its **PowerShell** still works, and so does everything else. A plugin's hooks then run in the Windows command prompt instead, and MOSS tells you that hooks written for a shell may not run. If you install it later, quit MOSS and open it again so its engine finds it. [The command sandbox](/docs/sandbox/) has more.
 
 ## Linux
 
