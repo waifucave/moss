@@ -238,5 +238,15 @@ for v in plain minimal; do
   down
   say "cost.readOnly.$v.delay20ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1)"
 done
+# Print only: `ls -la` of a 5,000-entry folder (the NFS client reads it in many READDIRPLUS pages), first then again,
+# on a mount with nothing watched (as in production), and the fake holder's calls for that session alone.
+for d in 20 150; do
+  up --delay-ms "$d" --watch none
+  r=$(cd "$M" && t=$(ms); n=$(ls -la big5000 | wc -l | tr -d ' '); a=$(( $(ms) - t ))
+    t=$(ms); ls -la big5000 >/dev/null; b=$(( $(ms) - t ))
+    echo "lsLaCold=${a}ms(${n} lines) lsLaAgain=${b}ms")
+  down
+  say "cost.lsLa5000.watch-none.delay${d}ms" "$UP $r $(grep -o 'calls {.*}' "$W/holder.log" | tail -1)"
+done
 say leftAtEnd "$(ours) mounts"
 exit 0
