@@ -16,7 +16,8 @@ export const TASK_USAGE = `usage:
   moss task wait <id> [--timeout <seconds>]      (default 600)
   add --json to any of them for one JSON object on stdout.
 A task that needs a card answered waits until you answer it in MOSS or on your phone: moss task never answers one.
-Exit codes: 0 done, 1 failed, refused or cancelled, 2 timed out or not finished.`;
+Exit codes: 0 done, 1 failed, refused or cancelled, 2 timed out or not finished (result and wait).
+status exits 0 for any task that is still going, a waiting card included: read its state; wait and result exit 2 for it.`;
 
 export interface TaskCliDeps {
   call: Call;

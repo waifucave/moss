@@ -16,8 +16,9 @@
 //   * a turn already running when ours arrived is ours only if it ended normally AND said something after our seq (our
 //     message was folded into it); a turn our arrival interrupted (ended `aborted`) is skipped, and so is one that ended
 //     without a word after our seq;
-//   * a turn that started after ours and ended `aborted` while the person's own message sat inside it was replaced by
-//     that message: skipped, the next turn answers; with no such message it was stopped, and the task is `cancelled`.
+//   * a turn that started after ours and ended `aborted` is `cancelled` (with what it had said), whether the person
+//     stopped it or a message of theirs that came in while it ran replaced it; the turn after it answers THEIR message
+//     and is never read as ours.
 // Only the assistant's text after our seq inside the chosen turn is read, never another turn's. The result is the last
 // assistant message of that turn. A turn of the person's before ours, or after the answer, never reaches the result.
 //
@@ -244,10 +245,10 @@ export function agentVerdict(events: readonly Ev[]): Verdict {
 
 interface SessionRow { id: string; status?: string; failure?: string; needsYou?: { cards: number; questions: number } }
 
-async function readHistory(call: Call, session: string, enough: (events: Ev[]) => boolean): Promise<Ev[]> {
+async function readHistory(call: Call, session: string, enough: (events: Ev[]) => boolean, maxPages = MAX_PAGES): Promise<Ev[]> {
   let events: Ev[] = [];
   let before: number | undefined;
-  for (let page = 0; page < MAX_PAGES; page++) {
+  for (let page = 0; page < maxPages; page++) {
     const r = (await call("session.history", { id: session, limit: PAGE, ...(before === undefined ? {} : { before }) })) as { events?: Ev[]; hasMore?: boolean };
     const got = r.events ?? [];
     events = [...got, ...events];
@@ -273,7 +274,12 @@ export async function taskInfo(deps: TaskDeps, id: string, o: { withText: boolea
   const waiting = row.needsYou && (row.needsYou.cards > 0 || row.needsYou.questions > 0) ? row.needsYou : undefined;
   let v: Verdict;
   if (p.kind === "agent") {
-    v = agentVerdict(await readHistory(deps.call, p.session, () => false));
+    // A coding session's first turn is at the START of its log, so finding it reads the log back to its first record (no
+    // page cap: a long session would otherwise pick a later turn). That is paid once the session is not busy; while it
+    // runs (or waits to start) the answer is "running" from its status alone. A session that took a second message after
+    // its first turn ended reads "running" while it works on that.
+    const busy = row.status === "starting" || row.status === "ready" || row.status === "prompting" || row.status === "cancelling";
+    v = busy ? { state: "running" } : agentVerdict(await readHistory(deps.call, p.session, () => false, Infinity));
   } else {
     v = botVerdict(await readHistory(deps.call, p.session, reachedBefore(p.seq)), p.seq);
   }

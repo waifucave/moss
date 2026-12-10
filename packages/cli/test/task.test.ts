@@ -220,6 +220,16 @@ describe("agent tasks", () => {
     expect(await taskResult({ call: e.call }, "agent:agent_1")).toMatchObject({ state: "done", text: "All tests pass now." });
   });
 
+  test("a long log still yields the FIRST turn; a busy session is read from its status alone", async () => {
+    const filler = Array.from({ length: 25000 }, (_, i) => ev(100 + i, "tool_call"));
+    const log = [user(1), started(2), said(3, "first answer"), ended(4), ...filler, started(30000), said(30001, "later"), ended(30002)];
+    const e = engine({ logs: { agent_1: log }, views: { agent_1: {} } });
+    expect(await taskResult({ call: e.call }, "agent:agent_1")).toMatchObject({ state: "done", text: "first answer" });
+    const busy = engine({ logs: { agent_1: log }, views: { agent_1: { status: "prompting" } } });
+    expect((await taskStatus({ call: busy.call }, "agent:agent_1")).state).toBe("running");
+    expect(busy.calls.some(([m]) => m === "session.history")).toBe(false);
+  });
+
   test("still going, then failed or stopped", async () => {
     const run = engine({ logs: { agent_1: [user(1), started(2), said(3, "x")] }, views: { agent_1: { status: "prompting" } } });
     expect((await taskStatus({ call: run.call }, "agent:agent_1")).state).toBe("running");
