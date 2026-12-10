@@ -4,6 +4,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileDuration, IMAGE_MAX_BYTES, videoCapBytes, WEB_FETCH_TOTAL_MS } from "../src/media";
+import type { ResourceLinkItem } from "../src/core-contract";
 import { webTools, type CoreFetch, type ToolResult } from "../src/tools";
 
 const noSearch = { search: async () => ({ ok: true as const, results: [], tier: "anonymous" as const, tool: "web_search_exa", rawText: "", truncated: false }), close: async () => {} };
@@ -29,7 +30,7 @@ function fake(table: Record<string, () => Response>, free = 100 * 1024 ** 3, mor
   const tools = webTools({ fetch, search: noSearch, tmpDir: () => dir, freeBytes: async () => free, ...more });
   return { tools, calls };
 }
-const links = (r: ToolResult) => r.content.filter((c) => c.type === "resource_link");
+const links = (r: ToolResult) => r.content.filter((c): c is ResourceLinkItem => c.type === "resource_link");
 const textOf = (r: ToolResult) => r.content.filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
 const files = () => readdirSync(dir);
 const pathOf = (l: { uri?: string }) => new URL(l.uri!).pathname;
