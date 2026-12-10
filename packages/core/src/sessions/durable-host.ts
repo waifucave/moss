@@ -1192,7 +1192,9 @@ export class DurableSessionHost implements SessionHost {
       s.pending = [];
       s.owed.clear();
     } else this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
-    if (s.meta.kind === "agent" && !deleting) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `report:${id}:stop`));
+    // A bot that let go of its conversation (archived or removed: its sessions are stopped after) is told nothing: nothing may
+    // start a turn in a conversation that is leaving.
+    if (s.meta.kind === "agent" && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `report:${id}:stop`));
     this.#setStatus(s, "stopped");
     this.#settleOwed(s);
   }
@@ -2334,11 +2336,26 @@ export class DurableSessionHost implements SessionHost {
       if (sender === undefined || sender === s.meta.id) continue;
       const from = this.#sessions.get(sender);
       const bot = from?.meta.bot ?? (from?.meta.parent === undefined ? undefined : this.#sessions.get(from.meta.parent)?.meta.bot) ?? (item.input.from === "bot" ? item.input.bot : undefined);
+      // A bot that let go of its conversation (archived, removed) is told nothing.
+      if (this.#botLetGo(bot)) continue;
       this.#owe(s, {
         to: sender, ...(bot === undefined ? {} : { bot }),
         input: { from: "notice", label: NOT_DELIVERED_LABEL, text: notDeliveredText(name, why), deliveryId: `undelivered:${s.meta.id}:${orderOf(item)}`.slice(0, DELIVERY_ID_MAX) },
       });
     }
+  }
+
+  /** The bot a session belongs to: its own, or the session that started it's. */
+  #botOf(s: Hosted): string | undefined {
+    return s.meta.bot ?? (s.meta.parent === undefined ? undefined : this.#sessions.get(s.meta.parent)?.meta.bot);
+  }
+
+  /** Whether the bot's main conversation is held here with no driver while the engine runs: the bot side let it go (the bot was
+   *  archived or removed), since a live bot keeps its conversation's driver on every computer. */
+  #botLetGo(bot: string | undefined): boolean {
+    if (bot === undefined) return false;
+    const main = this.#sessions.get(mainSessionIdFor(bot));
+    return main !== undefined && main.driver === undefined && !isEnded(main.view.status);
   }
 
   /** An ack that came after a release or an engine stop recorded its turn's end: what the model took meanwhile is taken back

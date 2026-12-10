@@ -1437,3 +1437,22 @@ describe("DurableSessionHost: an agent's report and a sender's message are never
     expect(again.waiting("b_alpha")).toBe(0);
   });
 });
+
+describe("DurableSessionHost: a bot that let go of its conversation is told nothing", () => {
+  test("an agent stopped after its bot let go of its conversation (archived or removed) owes it no report, and its senders' messages start no turn there", async () => {
+    const host = new DurableSessionHost({ home: tempHome(), clock: new FakeClock() });
+    host.open({ id: "b_nova", kind: "bot", bot: "nova", computer: "Studio" }, new FakeSessionDriver());
+    const agent = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_task", kind: "agent", bot: "nova", parent: "b_nova", computer: "Studio", backend: "fake" }, agent);
+    await host.deliver("a_task", { from: "bot", bot: "nova", session: "b_nova", text: "first" });
+    await flush();
+    await host.deliver("a_task", { from: "bot", bot: "nova", session: "b_nova", text: "second" });
+    // The bot is archived: its conversation is let go, then its agents are stopped.
+    await host.release("b_nova");
+    const before = host.length("b_nova");
+    await host.stop("a_task", "its bot was archived");
+    await flush();
+    expect(host.length("b_nova")).toBe(before);
+    expect(host.waiting("b_nova")).toBe(0);
+  });
+});
