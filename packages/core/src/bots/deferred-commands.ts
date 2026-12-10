@@ -170,7 +170,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     for (const r of log) {
       if (isCopiedRecord(r)) continue; // another computer's copy is never this computer's ask, answer or grant
       if (r.type === "input") {
-        const id = (r.input as { deliveryId?: unknown }).deliveryId;
+        const id = (r.input as { deliveryId?: unknown }).deliveryId; // the user's input carries none
         if (typeof id === "string" && id.startsWith("approval:")) state.delivered.add(id.slice("approval:".length));
         else if (typeof id === "string" && id.startsWith("approval-lapsed:")) state.lapseDelivered.add(id.slice("approval-lapsed:".length));
         continue;
@@ -246,9 +246,9 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     const answer = state.answers.get(callId);
     if (asked === undefined || answer === undefined || state.delivered.has(callId)) return false;
     state.delivered.add(callId);
-    const input = { from: "notice", label: ANSWER_LABEL, text: answerMessage(asked.tool, commandOf(asked), answer.allowed), deliveryId: deliveryIdOf(callId) } as const;
+    const input: DeliveredInput = { from: "notice", label: ANSWER_LABEL, text: answerMessage(asked.tool, commandOf(asked), answer.allowed), deliveryId: deliveryIdOf(callId) };
     try {
-      await o.host.deliver(sessionId, input as unknown as DeliveredInput);
+      await o.host.deliver(sessionId, input);
       return true;
     } catch (err) {
       state.delivered.delete(callId);
@@ -279,9 +279,9 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     }
     if (state.lapseDelivered.has(callId)) return false;
     state.lapseDelivered.add(callId);
-    const input = { from: "notice", label: ANSWER_LABEL, text: lapsedMessage(asked.tool, commandOf(asked)), deliveryId: lapsedDeliveryIdOf(callId) } as const;
+    const input: DeliveredInput = { from: "notice", label: ANSWER_LABEL, text: lapsedMessage(asked.tool, commandOf(asked)), deliveryId: lapsedDeliveryIdOf(callId) };
     try {
-      await o.host.deliver(sessionId, input as unknown as DeliveredInput);
+      await o.host.deliver(sessionId, input);
       return true;
     } catch (err) {
       state.lapseDelivered.delete(callId);
