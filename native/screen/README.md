@@ -1,0 +1,78 @@
+# screen
+
+The built-in remote-control host. The engine (or the app) runs one native helper per OS; this folder holds the macOS one. It captures a display, encodes it, takes the viewer's acknowledgements, injects the viewer's input, and nothing else. It makes no network connection: the engine forwards its video onto a link stream unchanged.
+
+## macos/
+
+A Swift package (`native/screen/macos/`):
+
+- `moss-screen`: the helper process (target `MossScreen`).
+- `ScreenCore`: capture (ScreenCaptureKit), the H.264 encoder (VideoToolbox, low-latency rate control), the decoder, Annex B framing, the pacer, input injection, the wire.
+- `screen-harness`: runs only on a CI runner. It draws a time code on the screen, captures, encodes and decodes it in-process (`inproc`), or drives `moss-screen` as a child process the way the engine would (`child`), and prints `[screen] <runner> <row>=<value>` rows. `.github/workflows/spike-screen.yml` runs it on macos-15 and macos-26.
+
+```sh
+swift build -c release --package-path native/screen/macos
+swift test --package-path native/screen/macos
+```
+
+## The wire
+
+Frames go both ways on stdin and stdout: a big-endian u32 length, then that many bytes. The first byte is the type:
+
+- `0`: a JSON control message.
+  - From the engine: `{"op": …}`.
+  - From the helper: `{"ev": …}`.
+- `1`: video, from the helper only. The payload is exactly one frame of the browser stream (`packages/core/src/browser/stream.ts`): a 16-byte header (version 1, kind, flags, reserved 0, a signed 64-bit timestamp in microseconds, a u32 payload length, all big-endian), then the payload. Kind 1 is a config (`{"codec":"h264","width":W,"height":H,"codecString":"avc1.…"}`), kind 2 a frame (H.264 Annex B, SPS and PPS in band before each keyframe, flag bit 0 = keyframe), kind 3 an ended (`{"reason":"stopped"|"closed"|"failed"}`). The engine writes these bytes onto the link stream as they are. A length of 0 or above 16 MiB + 17 breaks the stream.
+
+A stream starts with a config, then a keyframe. Timestamps count microseconds from the moment the stream started. Coordinates everywhere are global display points, top-left origin.
+
+### Control (engine to helper)
+
+| op | fields | meaning |
+|---|---|---|
+| `displays` | | list the displays |
+| `encoders` | | list the H.264 encoders VideoToolbox offers |
+| `start` | `display`, `maxKbps` (6000), `fps` (60), `window` (2, 1 to 8), `encoderId` (optional) | start a stream of a display; a running one is replaced |
+| `stop` | | stop the stream |
+| `keyframe` | | the next frame is a keyframe; on a still screen the last picture is encoded again |
+| `bitrate` | `kbps` | a new ceiling for the bitrate |
+| `ack` | `timestamp`, `needKeyframe` | the viewer decoded, or dropped, the frame with this timestamp |
+| `input` | see below | inject input |
+| `stats` | | send a `stats` event now |
+| `shutdown` | | stop and exit (closing stdin does the same) |
+
+`input` kinds:
+
+- `{"kind":"move","x","y"}`: a drag when a button is held.
+- `{"kind":"down"|"up","button":"left"|"right"|"middle","x","y","clicks"}`.
+- `{"kind":"wheel","dx","dy"}`: pixels.
+- `{"kind":"keyDown"|"keyUp","code","flags":["shift","control","option","command"]}`: a virtual key code.
+- `{"kind":"text","text"}`: Unicode typing, any characters.
+
+### Events (helper to engine)
+
+| ev | fields |
+|---|---|
+| `ready` | `version`, `pid`; the first thing sent |
+| `displays` | `displays`: `id`, `x`, `y`, `width`, `height` (points), `pixelWidth`, `pixelHeight`, `scale`, `main` |
+| `encoders` | `encoders`: `id`, `name`, `codec`, `hardware`; `hardwareId` (empty when none) |
+| `started` | `display`, `width`, `height` (pixels), `scale`, `fps`, `maxKbps`, `window`, `encoder`, `hardware` |
+| `stopped` | `reason`: `requested`, `restarted`, `shutdown`, `failed` |
+| `cursor` | `x`, `y`, `shapeId`; only when the position or the shape changed |
+| `cursorShape` | `shapeId`, `png` (base64), `hotspot`; once per shape. The cursor is never in the video |
+| `stats` | once a second while a stream runs: `kbps`, `maxKbps`, `sent`, `bytes`, `keyframes`, `dropped`, `lowered`, `raised`, `rttMs`, `outstanding`, `busy`, `captured`, `skippedEmpty` |
+| `error` | `message` |
+
+## Rate control
+
+The helper paces against the viewer's acks, as the browser stream's sender does. Until the first ack arrives nothing is held back. After that:
+
+- At most `window` frames are out unacknowledged. A frame that would be the next one is dropped, and so are the deltas after it until a keyframe; a keyframe is asked for when the window drains.
+- A window that stays full for longer than twice the measured round trip (at least 100 ms) lowers the bitrate to 70%, once per frame sent after the last lowering, never below 300 kbps.
+- After 3 s without trouble the bitrate rises by 15% at most once a second, up to `maxKbps`.
+- Acks that stop for 5 s clear the window and the stream goes on from a keyframe.
+- Frames whose screen did not change are not captured (ScreenCaptureKit sends none, and frames with no dirty rectangles are skipped), so a still screen costs nothing.
+
+## What it may touch
+
+The screen (Screen Recording), input injection (Accessibility), its stdin and stdout. It opens no socket and no file.
