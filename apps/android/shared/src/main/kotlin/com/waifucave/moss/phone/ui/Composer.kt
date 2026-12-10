@@ -268,6 +268,13 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
         if (uri != null) context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }?.let(::stage)
     }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicturePreview()) { bmp -> if (bmp != null) stage(bmp) }
+    // The app declares the camera permission (for the pairing scanner), and with it declared the system camera app is only
+    // asked for a picture once the app holds it: asked for here, when the person first picks Camera, then the picture is taken.
+    val askCamera = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) takePicture.launch(null) }
+    fun takePhoto() {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) takePicture.launch(null)
+        else askCamera.launch(android.Manifest.permission.CAMERA)
+    }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
         val resolver = context.contentResolver
@@ -292,7 +299,7 @@ fun ComposerPicker(model: ConversationModel, onClose: () -> Unit, modifier: Modi
     ) {
         when (page) {
             Page.rows -> {
-                if (offers.pictures && camera) PickerRow("Camera", Icons.Outlined.PhotoCamera) { onClose(); takePicture.launch(null) }
+                if (offers.pictures && camera) PickerRow("Camera", Icons.Outlined.PhotoCamera) { onClose(); takePhoto() }
                 if (offers.pictures) PickerRow("Photos", Icons.Outlined.Image) {
                     onClose(); photos.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }

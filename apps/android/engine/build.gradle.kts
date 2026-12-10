@@ -40,5 +40,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
+    // The pairing screen's QR decoder is :shared's; its test makes a code with ZXing's writer.
+    testImplementation(libs.zxing.core)
     testImplementation(libs.kotlinx.coroutines.test)
 }
