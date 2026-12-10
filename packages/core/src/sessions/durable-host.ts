@@ -1168,7 +1168,8 @@ export class DurableSessionHost implements SessionHost {
     return s !== undefined && this.#elsewhere(s);
   }
 
-  async #stopHere(s: Hosted, reason: string): Promise<void> {
+  /** `deleting`: the person's delete, whose files go right after: nothing is owed from a log about to be removed. */
+  async #stopHere(s: Hosted, reason: string, deleting = false): Promise<void> {
     if (isEnded(s.view.status) || s.stopping) return;
     const id = s.meta.id;
     s.stopping = true;
@@ -1186,8 +1187,12 @@ export class DurableSessionHost implements SessionHost {
     }
     delete s.driver;
     // What waited is dropped, recorded so, and each sender told; the agent's bot hears it stopped. Owed before the end.
-    this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
-    if (s.meta.kind === "agent") this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `report:${id}:stop`));
+    if (deleting) {
+      s.queue = [];
+      s.pending = [];
+      s.owed.clear();
+    } else this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
+    if (s.meta.kind === "agent" && !deleting) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `report:${id}:stop`));
     this.#setStatus(s, "stopped");
     this.#settleOwed(s);
   }
@@ -1327,7 +1332,9 @@ export class DurableSessionHost implements SessionHost {
     for (const s of order) {
       const sid = s.meta.id;
       // The person's delete is of this computer's copy too: stopped here, never sent on.
-      await this.#stopHere(s, "deleted");
+      await this.#stopHere(s, "deleted", true);
+      s.owed.clear();
+      if (s.owedRetry !== undefined) this.#clock.clearTimeout(s.owedRetry.handle);
       await this.release(sid);
       if (s.driver !== undefined) await this.#bounded(s, s.driver, (d) => d.stop(), "stop");
       delete s.driver;
