@@ -65,7 +65,8 @@ object MarkdownParser {
         if (!t.contains(':') || scheme !in ALLOWED || t.any { it.isWhitespace() || it.isISOControl() }) return null
         val rest = t.substring(scheme.length + 1)
         // http and https need `//` and a host; mailto needs an address.
-        val ok = if (scheme == "mailto") rest.isNotEmpty() else rest.length > 2 && rest.startsWith("//") && rest[2] != '/'
+        // A backslash in a web address is read as `/` by browsers, so the host it names can't be told: not a link.
+        val ok = if (scheme == "mailto") rest.isNotEmpty() else rest.length > 2 && rest.startsWith("//") && rest[2] != '/' && !t.contains('\\')
         return t.takeIf { ok }
     }
 
@@ -74,7 +75,7 @@ object MarkdownParser {
         val scheme = link.substringBefore(':').lowercase()
         val rest = link.substring(scheme.length + 1)
         if (scheme == "mailto") return rest.substringBefore('?')
-        val authority = rest.removePrefix("//").takeWhile { it != '/' && it != '?' && it != '#' }
+        val authority = rest.removePrefix("//").takeWhile { it != '/' && it != '\\' && it != '?' && it != '#' }
         return authority.substringAfterLast('@').lowercase()
     }
 

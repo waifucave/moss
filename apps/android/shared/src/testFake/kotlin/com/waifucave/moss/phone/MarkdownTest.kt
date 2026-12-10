@@ -180,6 +180,14 @@ class MarkdownTest {
         assertTrue(inl("[x](javascript:alert(1))").none { it.muted || it.link != null })
     }
 
+    @Test fun aBackslashInAWebAddressIsNotALink() {
+        val r = inl("[good.com](https://evil.com\\@good.com)")
+        assertEquals("good.com", plain(r))
+        assertTrue(r.none { it.link != null || it.muted })
+        assertNull(MarkdownParser.safeLink("http://evil.com\\@good.com"))
+        assertEquals("evil.com", MarkdownParser.hostOf("https://evil.com\\@good.com"))
+    }
+
     @Test fun aScreenReaderGetsTheRenderedText() {
         val plainText = MarkdownParser.plainText(parse("## Title\n\n**bold** and [a link](https://example.com/x)\n\n- one\n- two\n\n1. first"))
         assertEquals("Title\nbold and a link (example.com)\n\u2022 one\n\u2022 two\n1. first", plainText)
