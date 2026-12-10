@@ -106,6 +106,10 @@ export function fakeBrowser(initial: TabView[] = [], opts: { shows?: boolean } =
       record("hide", [id]);
       return put({ ...find(id), place: "headless", viewport: { width: 1280, height: 800 } });
     },
+    async hold(id, held) {
+      record("hold", [id, held]);
+      put({ ...find(id), heldByUser: held });
+    },
     async cdp<R>(id: string, method: string, params?: Record<string, unknown>) {
       record("cdp", [id, method, params], `cdp:${method}`);
       find(id);

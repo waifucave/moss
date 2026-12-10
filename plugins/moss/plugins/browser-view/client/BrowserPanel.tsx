@@ -262,6 +262,18 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
     api.cdp(active.id, method, params).catch((e) => fail(lead, e));
   };
 
+  /** The person gives a held tab back to its bot (the engine tells the bot). */
+  const giveBack = async (id: string) => {
+    if (!api?.hold) return;
+    setError(null);
+    try {
+      await api.hold(id, false);
+      setTabs((cur) => cur.map((t) => (t.id === id ? { ...t, heldByUser: false } : t)));
+    } catch (e) {
+      fail(S.failed.giveBack, e);
+    }
+  };
+
   const rows: BrowserTab[] = tabs.map((t) => ({
     id: t.id,
     title: tabName(t.title, t.url) || S.newTab,
@@ -287,6 +299,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
         onForward={steps.forward !== undefined ? () => devtools(S.failed.history, "Page.navigateToHistoryEntry", { entryId: steps.forward }) : undefined}
         onReload={active ? () => devtools(S.failed.reload, "Page.reload") : undefined}
         onNavigate={navigate}
+        onGiveBack={active !== undefined && api?.hold !== undefined ? () => void giveBack(active.id) : undefined}
       />
     </div>
   );

@@ -15,6 +15,9 @@ export const S = {
   placeholderText: "The page opens here as soon as the browser has it.",
   /** A tab the user holds in the view: the bot's commands on it wait. */
   held: "You are using this tab. The bot can see this page, and is paused from clicking and typing in it until you let go.",
+  /** The explicit release of a held tab: the bot is told in its conversation and goes on. */
+  giveBack: "Give back",
+  giveBackHint: "Give the tab back to the bot; it is told and goes on",
   noTab: "No tab open",
   /** The live view went to another panel the person used since (R8). */
   paused: "Paused: the live page is in another panel. Click the picture to bring it here.",
@@ -28,6 +31,7 @@ export const S = {
     history: "Couldn't change the page.",
     reload: "Couldn't reload the page.",
     show: "Couldn't show the page here.",
+    giveBack: "Couldn't give the tab back.",
   },
   /** The browser view's plugin has no browser to drive (the plugin API has no `browser`). */
   unavailable: "The browser isn't available here.",
