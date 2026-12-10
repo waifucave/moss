@@ -35,8 +35,8 @@ export async function inProcessBridgeServer(h: BridgeHandlers, o: InProcessBridg
         if (name === CROSS_SESSION_TOOLS.send) {
           const text = String(args["message"] ?? args["text"] ?? "");
           if (!text) return result("SendMessage needs a message.", true);
-          await h.sendMessage(o.sessionId, { text, ...(typeof args["to"] === "string" && args["to"] ? { to: args["to"] } : {}) });
-          return result("Sent.", false);
+          const sent = await h.sendMessage(o.sessionId, { text, ...(typeof args["to"] === "string" && args["to"] ? { to: args["to"] } : {}) });
+          return result(sent?.said ?? "Sent.", false);
         }
         if (name === CROSS_SESSION_TOOLS.list) return result(reachableSessionsText((await h.listSessions(o.sessionId)).sessions), false);
         if (name === "Glossary") {

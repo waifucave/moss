@@ -23,7 +23,7 @@ import {
   mayReach, reachRefusal, resolveSessionTo, type SessionView, type WroteFirst,
 } from "@waifucave/moss-protocol";
 import type { SessionMessenger, SessionMessengerWorld } from "../../contracts/session-reach";
-import type { DeliveredInput, TurnInput } from "../../contracts/session-host";
+import type { DeliveredInput, Disposition, TurnInput } from "../../contracts/session-host";
 import { EXCHANGE_DEPTH_LIMIT, ExchangeDepths, brakeRefusal } from "../../sessions/exchange-depth";
 
 export { EXCHANGE_DEPTH_LIMIT };
@@ -64,6 +64,26 @@ export interface EngineMessengerWorld extends Omit<SessionMessengerWorld, "deliv
 }
 
 const MAX_CHAIN = 8;
+
+/** What a sent message's answer tells its sender, the same words for a bot's `SendMessage` and an agent's. `waitingFor`: the
+ *  target's computer is off, and the message lands when it is back. */
+export function deliveryOutcome(disposition: Disposition | undefined, waitingFor?: string): string {
+  if (waitingFor !== undefined) return `waiting for ${waitingFor} to come back`;
+  switch (disposition) {
+    case "folded":
+      return "it joins their running turn after its next tool call";
+    case "turn":
+      return "it starts their next turn now";
+    case "queued":
+      return "it waits for their next turn";
+    case "interrupted":
+      return "it interrupted their turn";
+    case "note":
+      return "it was added as a note";
+    default:
+      return "delivered";
+  }
+}
 
 /** The views as the rule reads them: each carries its bot as `callerOf` gives it (its own, else its parent's). */
 function withBots(sessions: readonly SessionView[]): Map<string, SessionView> {
@@ -143,7 +163,7 @@ export class EngineSessionMessenger implements SessionMessenger {
   /** `approve`: the approval a bot's agent's message waits for after the rule and the brake have judged it (the manager's, over the
    *  bots' approval check): the plain refusal to give the agent, or undefined to go on. Never run for a target the sender may not reach. */
   /** `waitingFor`: the target's computer is off, and the message lands when it is back. */
-  async send(from: string, raw: SendMessageToolInput, approve?: (target: SessionView) => Promise<string | undefined>): Promise<{ delivered: string; waitingFor?: string } | { refused: string }> {
+  async send(from: string, raw: SendMessageToolInput, approve?: (target: SessionView) => Promise<string | undefined>): Promise<{ delivered: string; disposition?: Disposition; waitingFor?: string } | { refused: string }> {
     // Every send counts, the refused ones too: first, before anything is read.
     if (!this.#slots.take(from)) return { refused: `Too many messages: at most ${SESSION_SEND_LIMIT} a minute. If you and another session are answering each other, stop.` };
     const text = (raw as { message?: unknown } | null | undefined)?.message;
@@ -198,7 +218,8 @@ export class EngineSessionMessenger implements SessionMessenger {
       return { refused: `The message wasn't sent: ${err instanceof Error ? err.message : String(err)}` };
     }
     this.#world.link?.(from, to);
-    const waitingFor = (answer as { waitingFor?: unknown } | undefined)?.waitingFor;
-    return typeof waitingFor === "string" ? { delivered: to, waitingFor } : { delivered: to };
+    const said = answer as { disposition?: unknown; waitingFor?: unknown } | undefined;
+    const disposition = typeof said?.disposition === "string" ? (said.disposition as Disposition) : undefined;
+    return { delivered: to, ...(disposition === undefined ? {} : { disposition }), ...(typeof said?.waitingFor === "string" ? { waitingFor: said.waitingFor } : {}) };
   }
 }

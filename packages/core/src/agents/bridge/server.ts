@@ -135,8 +135,8 @@ export function runBridge(env: Record<string, string | undefined>, io: BridgeIo)
             if (name === CROSS_SESSION_TOOLS.send) {
               const text = String(args["message"] ?? args["text"] ?? "");
               if (!text) return textResult("SendMessage needs a message.", true);
-              await fromDaemon("bridge.sendMessage", { text, ...(typeof args["to"] === "string" && args["to"] ? { to: args["to"] } : {}) });
-              return textResult("Sent.", false);
+              const sent = (await fromDaemon("bridge.sendMessage", { text, ...(typeof args["to"] === "string" && args["to"] ? { to: args["to"] } : {}) })) as { said?: unknown } | undefined;
+              return textResult(typeof sent?.said === "string" ? sent.said : "Sent.", false);
             }
             if (name === CROSS_SESSION_TOOLS.list) {
               const r = (await fromDaemon("bridge.listSessions", {})) as { sessions: ReachableSession[] };

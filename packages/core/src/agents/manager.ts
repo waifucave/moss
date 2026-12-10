@@ -57,7 +57,7 @@ import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
 import { NO_PARTS, type PluginParts, type PluginPartsSource } from "./placement";
 import { inProcessBridgeServer } from "./bridge/in-process";
-import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, sendSlots, type SendSlots } from "./bridge/messenger";
+import { EXCHANGE_DEPTH_LIMIT, EngineSessionMessenger, deliveryOutcome, sendSlots, type SendSlots } from "./bridge/messenger";
 import type { ExchangeDepths } from "../sessions/exchange-depth";
 import { formatSessionMessage, PAGE_MESSAGE_FRAME } from "../runtime-sdk/turn-loop/input";
 import { agentPaths, namesUnlistedPaths } from "./paths";
@@ -1867,7 +1867,9 @@ export class AgentManager {
   }
 
   /** An agent's `SendMessage` (§9.3, §9.5): a message to another session it may reach, under the protocol's one rule. */
-  async agentMessage(sessionId: string, text: string, to?: string): Promise<void> {
+  /** What the agent's `SendMessage` answers: where it went and what became of it (`said`); an agent run here for another
+   *  computer's bot hears only that it was sent. */
+  async agentMessage(sessionId: string, text: string, to?: string): Promise<void | { said: string }> {
     const e = this.#entries.get(sessionId);
     if (!e) throw new ContractError("not_found", `no agent ${sessionId}`);
     // An agent run here for another computer's bot: that computer checks where it may go and delivers it.
@@ -1875,12 +1877,13 @@ export class AgentManager {
       if (!this.#peers) throw new ContractError("closed", "this computer has no link to the bot's computer");
       return this.#peers.sendMessage(e.peer.device, sessionId, text, to);
     }
-    await this.#send(sessionId, text, to);
+    return this.#send(sessionId, text, to);
   }
 
-  async #send(sessionId: string, text: string, to?: string): Promise<void> {
+  async #send(sessionId: string, text: string, to?: string): Promise<{ said: string }> {
     const r = await this.#messenger.send(sessionId, { message: text, ...(to === undefined ? {} : { to }) }, this.#messageApproval(sessionId, text));
     if ("refused" in r) throw new ContractError("refused", r.refused);
+    return { said: `Sent to ${r.delivered}: ${deliveryOutcome(r.disposition, r.waitingFor)}.` };
   }
 }
 

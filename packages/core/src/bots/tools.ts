@@ -27,7 +27,7 @@ import { isContractError } from "../contracts/common";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { EXCHANGE_DEPTH_LIMIT, brakeRefusal } from "../sessions/exchange-depth";
-import { deliveredAs } from "../agents/bridge/messenger";
+import { deliveredAs, deliveryOutcome } from "../agents/bridge/messenger";
 import { plainText, type BotService } from "./service";
 
 /** A core tool in the neutral shape the runtime registers (lane K's `CoreToolDef`). */
@@ -154,21 +154,9 @@ export function sendMessageTarget(
   return { session: r.session, own: view.bot === caller.bot, computer: view.computer, label };
 }
 
-/** What a send's answer tells the sender. `waitingFor`: the target's computer is off, and the message lands when it is back. */
+/** What a send's answer tells the sender (the agents' bridge says the same words). */
 function what(disposition: Disposition, waitingFor?: string): string {
-  if (waitingFor !== undefined) return `waiting for ${waitingFor} to come back`;
-  switch (disposition) {
-    case "folded":
-      return "it joins their running turn after its next tool call";
-    case "turn":
-      return "it starts their next turn now";
-    case "queued":
-      return "it waits for their next turn";
-    case "interrupted":
-      return "it interrupted their turn";
-    case "note":
-      return "it was added as a note";
-  }
+  return deliveryOutcome(disposition, waitingFor);
 }
 
 /** One line of `ListAgents`. */

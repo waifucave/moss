@@ -125,7 +125,8 @@ describe("the manager asks for a bot's agent's message, at the target the rule r
     const a = await w.manager.start({ caller: USER, backend: "fake", prompt: "Hi.", root: "home/Studio/project1", title: "One" });
     const b = await w.manager.start({ caller: { ...USER, clientMessageId: "m2" }, backend: "fake", prompt: "Hi.", root: "home/Studio/project1", title: "Two" });
     await waitFor(() => (w.host.get(a.sessionId)?.status === "idle" && w.host.get(b.sessionId)?.status === "idle" ? true : undefined), "both idle");
-    await w.manager.bridgeHandlers().sendMessage(a.sessionId, { text: "hello", to: b.sessionId });
+    // The agent is told what became of it, in the words a bot's SendMessage uses.
+    expect(await w.manager.bridgeHandlers().sendMessage(a.sessionId, { text: "hello", to: b.sessionId })).toEqual({ said: `Sent to ${b.sessionId}: it starts their next turn now.` });
     expect(judged).toEqual([]);
   });
 });

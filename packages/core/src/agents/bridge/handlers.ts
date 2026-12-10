@@ -19,7 +19,8 @@ export interface BridgeHandlers {
   sessionInfo(sessionId: string): { bot?: string } | undefined;
   tools(sessionId: string): Promise<{ tools: BridgeToolDef[]; instructions: string }>;
   call(sessionId: string, call: { callId: string; tool: string; input: unknown }): Promise<{ content: unknown[]; isError: boolean }>;
-  sendMessage(sessionId: string, m: { text: string; to?: string }): Promise<void>;
+  /** `said`: what the agent's `SendMessage` answers (where it went and what became of it); without it, "Sent.". */
+  sendMessage(sessionId: string, m: { text: string; to?: string }): Promise<void | { said: string }>;
   /** `ListSessions`: the sessions this session's `SendMessage` would deliver to (spec §9.5), and no others. */
   listSessions(sessionId: string): Promise<{ sessions: ReachableSession[] }>;
   glossary(sessionId: string, q: { query?: string | string[]; load?: string | string[] }): Promise<GlossaryAnswer>;
@@ -39,7 +40,10 @@ export function bridgeMossParts(tokens: BridgeTokens, h: BridgeHandlers): Bridge
     ...bridgeMethodHandlers({
       tools: (id) => h.tools(id),
       call: (id, c) => h.call(id, c),
-      sendMessage: (id, m) => h.sendMessage(id, m),
+      // The daemon's method answers `{ ok: true }` (ipc/moss.ts): what the send said stays with the in-process bridge for now.
+      sendMessage: async (id, m) => {
+        await h.sendMessage(id, m);
+      },
       glossary: (id, q) => h.glossary(id, q),
     }),
     // Mounted here, inside the live-token check below, as the other four are.
