@@ -98,7 +98,7 @@ describe("a bot's export", () => {
     expect(scenes.uploads.take(id)).toBeUndefined();
   });
 
-  test("a write that fails is the export's error; a panel that wrote the file itself is passed through; a panel's refusal stays one", async () => {
+  test("a write that fails is the export's error; a panel that says done without sending the file is refused; a panel's refusal stays one", async () => {
     const { scenes, f } = setup();
     const go = async (reply: (id: string) => Promise<void>, write: () => Promise<void>) => {
       const done = scenes.export({ session: "s1" }, "glb", "home/Mac/a.glb", 500, { write });
@@ -109,7 +109,8 @@ describe("a bot's export", () => {
     };
     expect(await go(async (id) => { await scenes.exportData(piece(id, 0, true, "x")); scenes.requests.deliver({ id, ok: true }); }, async () => { throw new Error("read-only folder"); }))
       .toEqual({ ok: false, error: "the file could not be written: read-only folder" });
-    expect(await go(async (id) => { scenes.requests.deliver({ id, ok: true, bytes: 9 }); }, async () => { throw new Error("never"); })).toEqual({ ok: true, bytes: 9 });
+    expect(await go(async (id) => { scenes.requests.deliver({ id, ok: true, bytes: 9 }); }, async () => { throw new Error("never"); }))
+      .toEqual({ ok: false, error: "the panel must send the file in pieces, and it did not, so nothing was written" });
     expect(await go(async (id) => { scenes.requests.deliver({ id, ok: false, error: "no room" }); }, async () => {})).toEqual({ ok: false, error: "no room" });
   });
 });

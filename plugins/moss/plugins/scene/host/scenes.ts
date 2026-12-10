@@ -86,6 +86,9 @@ export class Scenes {
       }
       return { ok: true, bytes: held.length };
     }
+    // A bot's export is written by its own call: a panel that says done without having sent the file in pieces has not given
+    // it anything to write, so this is not a success.
+    if (o.write !== undefined) return { ok: false, error: "the panel must send the file in pieces, and it did not, so nothing was written" };
     return { ok: true, ...(typeof a.bytes === "number" ? { bytes: a.bytes } : {}) };
   }
 
