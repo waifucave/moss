@@ -161,6 +161,15 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         if (named !== undefined && def === undefined) return fail(new ContractError("not_found", `no agent definition ${named.slice(0, 120)} (Glossary lists them as <plugin>:<id>)`));
         const brief = str(input, "prompt");
         const prompt = def === undefined || brief === undefined ? brief : agentTaskText(def, brief);
+        // The fields `worker` replaced are refused plainly, never dropped: a call that names its model there would start the
+        // agent on its default without a word.
+        const old = (["backend", "model_id", "model"] as const).filter((k) => (input as Record<string, unknown> | undefined)?.[k] !== undefined);
+        if (old.length > 0) {
+          const agentPart = str(input, "backend") ?? str(input, "worker")?.split("/")[0] ?? "<agent>";
+          const modelPart = str(input, "model_id") ?? str(input, "model");
+          const example = `${agentPart}${modelPart === undefined ? "" : `/${modelPart}`}`.slice(0, 160);
+          return fail(new ContractError("invalid", `Agent takes no ${old.join(" or ")}: name the agent and its model in worker, as one line AgentModels lists (for example worker: "${example}").`));
+        }
         const worker = str(input, "worker");
         const root = str(input, "root");
         if (!prompt || !worker || !root) return fail(new ContractError("invalid", "Agent needs a prompt, a worker (\"<agent>\" or \"<agent>/<model>\") and a root folder"));

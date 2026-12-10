@@ -545,6 +545,25 @@ describe("the bot's Agent tool and the agent's own models", () => {
     expect(r.text).toContain("no agent codex here (fake)");
   });
 
+  test("a call carrying the fields worker replaced (backend, model_id, model) is refused plainly, naming the worker line, and nothing starts", async () => {
+    const w = make({ script: [[{ wait: true }]] });
+    const [agent] = bot(w);
+    const { worker: _w, ...noWorker } = call;
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ ...noWorker, backend: "fake" }, 'worker: "fake"'],
+      [{ ...noWorker, backend: "fake", model_id: "fake-model-b" }, 'worker: "fake/fake-model-b"'],
+      [{ ...call, model_id: "fake-model-b" }, 'worker: "fake/fake-model-b"'],
+      [{ ...call, model: "opus" }, 'worker: "fake/opus"'],
+    ];
+    for (const [input, line] of cases) {
+      const r = await agent!.run(input);
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain("Agent takes no");
+      expect(r.text).toContain(line);
+    }
+    expect(w.manager.sessionHooks().agents.list()).toEqual([]);
+  });
+
   test("the agent alone starts on its default; an agent whose list isn't known takes no model", async () => {
     const w = make({ script: [[{ wait: true }]] });
     const [agent] = bot(w);
