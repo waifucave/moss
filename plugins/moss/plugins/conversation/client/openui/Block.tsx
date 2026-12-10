@@ -21,6 +21,10 @@ import { UI } from "./strings";
 
 let parser: ReturnType<typeof createParser> | undefined;
 
+/** The most source one block may hold (characters). A longer block shows as its code, and the parser isn't run on it
+ *  again at each streamed chunk. */
+export const MAX_BLOCK = 64 * 1024;
+
 /** Whether a whole block is a program this library can draw: it has an entry, and names only components it knows. */
 export function drawable(code: string): boolean {
   try {
@@ -52,9 +56,11 @@ const quiet = () => undefined;
 export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fallback }: FenceBlock) {
   const live = streaming;
   const arriving = streaming && !closed;
-  const ok = useMemo(() => arriving || drawable(code), [code, arriving]);
-  // The message a press may send, set only for the moment OpenUI runs that press's action.
-  const pending = useRef<string | undefined>(undefined);
+  const tooBig = code.length > MAX_BLOCK;
+  const ok = useMemo(() => !tooBig && (arriving || drawable(code)), [code, arriving, tooBig]);
+  // What a press may still do, set only for the moment OpenUI runs that press's action: send its one message, open
+  // its one link (a plan of several @OpenUrl steps opens the first that may open, never a tab per step).
+  const pending = useRef<{ text?: string; open: boolean } | undefined>(undefined);
   const latest = useRef({ onAction, onOpenLink });
   latest.current = { onAction, onOpenLink };
   const canSend = onAction !== undefined;
@@ -66,7 +72,7 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
       canOpen,
       press(event, text, run) {
         if (event.nativeEvent.isTrusted !== true) return;
-        pending.current = text;
+        pending.current = { text, open: true };
         try {
           const ran = run() as Promise<unknown> | undefined;
           if (ran !== undefined && typeof ran.catch === "function") ran.catch(quiet);
@@ -78,14 +84,18 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
     [live, canSend, canOpen],
   );
   const handle = useCallback((event: ActionEvent) => {
-    const text = pending.current;
-    if (text === undefined) return;
+    const press = pending.current;
+    if (press === undefined) return;
     if (event.type === "continue_conversation") {
-      pending.current = undefined;
-      latest.current.onAction?.(text);
-    } else if (event.type === "open_url") {
+      const text = press.text;
+      press.text = undefined;
+      if (text !== undefined) latest.current.onAction?.(text);
+    } else if (event.type === "open_url" && press.open) {
       const url = safeLink(typeof event.params?.url === "string" ? event.params.url : undefined);
-      if (url !== undefined) latest.current.onOpenLink?.(url);
+      if (url !== undefined && latest.current.onOpenLink !== undefined) {
+        press.open = false;
+        latest.current.onOpenLink(url);
+      }
     }
   }, []);
   if (!ok) return <>{fallback}</>;

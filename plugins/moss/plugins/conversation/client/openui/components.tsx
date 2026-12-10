@@ -4,6 +4,7 @@
 import "./no-devtools";
 import { FormNameContext, useFormName, useStateField, useTriggerAction } from "@openuidev/react-lang";
 import { useContext, useEffect, useId, useMemo, useRef, type ChangeEvent, type ReactNode } from "react";
+import { safeLink, targetOf, wordsShowTarget } from "../links";
 import { BlockContext, FieldLabel, FormContext, type FormApi } from "./block-context";
 import { Chart, type ChartSeries } from "./charts";
 import { UI } from "./strings";
@@ -49,6 +50,26 @@ export function sends(action: unknown): boolean {
 
 function opens(action: unknown): boolean {
   return stepTypes(action)?.includes("open_url") === true;
+}
+
+/** Where a press would go, shown as a Markdown link shows it (`Link.tsx`, by the same rule in `links.ts`): the URL of
+ *  the first `@OpenUrl` step that may open (the one a press opens), as the control's title, and its host after the words unless they already say
+ *  it. One press opens at most that one link. */
+function destination(action: unknown, shown: string): { url: string; host?: string } | undefined {
+  const steps = (action as { steps?: unknown } | null | undefined)?.steps;
+  if (!Array.isArray(steps)) return undefined;
+  const url = steps
+    .filter((s) => (s as { type?: unknown } | null)?.type === "open_url")
+    .map((s) => safeLink(typeof (s as { url?: unknown }).url === "string" ? ((s as { url: string }).url) : undefined))
+    .find((u): u is string => u !== undefined);
+  if (url === undefined) return undefined;
+  const host = targetOf(url);
+  return host !== undefined && !wordsShowTarget(shown, url) ? { url, host } : { url };
+}
+
+/** The host after a control's words: isolated, left to right, so the real host reads as itself. */
+function Host({ host }: { host: string | undefined }) {
+  return host === undefined ? null : <bdi className="cl-conv-ui__host" dir="ltr" data-link-host="">{` (${host})`}</bdi>;
 }
 
 /** The message a press sends: the button's label, or a form's "Label: value" lines (led by the label when the form has
@@ -137,10 +158,12 @@ const ListItem: Renderer = ({ props }) => {
   if (props.action === undefined || props.action === null) return <li className="cl-conv-ui__row">{body}</li>;
   const allowed = sends(props.action) ? block.canSend : opens(props.action) ? block.canOpen : true;
   const disabled = block.live || title === "" || !allowed;
+  const to = destination(props.action, title);
   return (
     <li className="cl-conv-ui__row">
-      <button type="button" className="cl-conv-ui__row-button" disabled={disabled} onClick={(e) => block.press(e, title, () => trigger(title, formName, props.action))}>
+      <button type="button" className="cl-conv-ui__row-button" disabled={disabled} {...(to ? { title: to.url } : {})} onClick={(e) => block.press(e, title, () => trigger(title, formName, props.action))}>
         {body}
+        <Host host={to?.host} />
       </button>
     </li>
   );
@@ -203,15 +226,18 @@ const Button: Renderer = ({ props }) => {
   const action = props.action;
   const allowed = sends(action) ? block.canSend : opens(action) ? block.canOpen : true;
   const variant = props.variant === "primary" || props.variant === "secondary" ? props.variant : form ? "primary" : "secondary";
+  const to = destination(action, label);
   return (
     <button
       type="button"
       className="cl-conv-ui__button"
       data-variant={variant}
       disabled={block.live || label === "" || !allowed}
+      {...(to ? { title: to.url } : {})}
       onClick={(e) => block.press(e, messageFor(label, form), () => trigger(label, formName, action))}
     >
       {label}
+      <Host host={to?.host} />
     </button>
   );
 };
