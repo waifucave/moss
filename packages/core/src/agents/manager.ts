@@ -1385,6 +1385,8 @@ export class AgentManager {
     if (this.#oks.has(key)) return;
     if (warm) throw warmNeedsCard(e);
     const signal = e.driver.currentSignal();
+    // The agent's display name (its `agentBackends` entry's, as Settings shows it), else its id.
+    const name = (e.backend as { name?: string }).name ?? e.backend.id;
     const decision = await this.#o.approvals.request({
       kind: "change",
       change: "agent-unsandboxed",
@@ -1394,20 +1396,25 @@ export class AgentManager {
       computers: [e.computer],
       effect: "other",
       fields: {
-        title: { type: "text", text: sandboxed ? "Start an agent MOSS hasn't tested?" : "Start an agent without a sandbox?" },
+        // The agent's name stands in the title only where it may (`titleWithName`: MOSS's own and its bundled plugins'); it is
+        // always a row of its own, marked as a name.
+        title: { type: "text", text: titleWithName({ kind: "bundled", bundled: this.#o.bundledPlugin?.(e.backend.pluginId) === true }, name, (n) => sandboxed ? `Start ${n}, a version MOSS hasn't tested?` : `Start ${n} without a sandbox?`, sandboxed ? "Start an agent MOSS hasn't tested?" : "Start an agent without a sandbox?") },
         what: { type: "text", text: `${sandboxed
           ? "This version of the agent is outside the ones MOSS was tested with, so its sandbox may not hold. While it runs, it could read MOSS's logins and approve its own cards."
           : "This agent has no sandbox MOSS can count on here. While it runs, it could read MOSS's logins and approve its own cards."}${this.#readRulesHeld() ? " It is not held to your read rules either: it can read a file you ruled out. Once started, a bot can keep sending it requests while it runs." : ""}` },
         computer: { type: "text", text: e.computer },
+        // Who asks, in short: the agent by its name, who started it and where. The rest is the card's detail, the rows an app shows
+        // under "Show everything this approves".
         source: { type: "rows", rows: [
-          { label: "Agent", value: sealedText(e.backend.id, 4000) },
-          { label: "Version", value: sealedText(version, 4000) },
-          { label: "Program", value: sealedText(program.path, 4000) },
+          { label: "Agent's name", value: sealedText(name, 200), name: true },
           { label: "Started by", value: e.bot === undefined ? "You" : sealedText(e.bot, 4000) },
           { label: "Folder", value: sealedText(e.root, 4000) },
         ] },
         detail: { type: "rows", rows: [
           { label: "Why", value: sealedText(reason, 4000) },
+          { label: "Agent", value: sealedText(e.backend.id, 4000) },
+          { label: "Version", value: sealedText(version, 4000) },
+          { label: "Program", value: sealedText(program.path, 4000) },
           // Every environment name it gets, from this computer's (by name) and set for it: a pattern can't tell every
           // secret, so the user sees them all (#233's review).
           { label: "Gets from your environment", value: sealedText(e.backend.quirks.launch.envAllow.join(", ") || "nothing", 4000) },

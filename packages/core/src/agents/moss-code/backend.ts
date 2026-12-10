@@ -49,6 +49,7 @@ import { mergedHooks } from "../../runtime-sdk/turn-loop/hook-merge";
 import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import type { PersonReadRules } from "../../fence/person-reads";
 import { coreToolsServer, type CoreToolDef } from "../../runtime-sdk/turn-loop/servers";
+import { ASK_USER_QUESTION_TOOL } from "../../runtime-sdk/question-bridge";
 
 export const MOSS_CODE_ID = "moss-code";
 
@@ -70,6 +71,9 @@ export interface CodeAgentServed {
  *  (`SendMessage`, `ListSessions`: spec revision 20, §9.5) are the bridge's own tools, MCP tools of its in-process server, for
  *  every session of this agent, a bot's or not: they are no built-in tool and are not listed here. `TaskStop` here is the
  *  runtime's own, for the agent's background commands. */
+/** `AskUserQuestion`, the blocking question (the owner's ruling of 2026-11-25: a coding agent's question waits for the
+ *  person's answer), is added to these for a session MOSS runs when the core hands the question bridge (`questions`): never for
+ *  the one-off served query, which has no session to show a card in. */
 export const MOSS_CODE_TOOLS: readonly string[] = [
   "Bash", "Read", "Write", "Edit", "Glob", "Grep", "NotebookEdit", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet", "TaskOutput", "TaskStop",
   "Monitor", "EnterPlanMode", "ExitPlanMode",
@@ -125,6 +129,11 @@ export interface MossCodeDeps {
   pause?: AgentPauseGate;
   /** The session's in-process bridge, given by the manager for an in-process backend. */
   wire?: (sessionId: string) => AgentWire;
+  /** The blocking question bridge (bots/questions.ts's `canUseTool`, whose broker `session.answer` resolves): the session's
+   *  `AskUserQuestion` is asked of the person through it, as a card in the session that waits for their answer, and the answer
+   *  goes back to the model. Without it the tool isn't offered. Read at each question: undefined while the bridge isn't up yet
+   *  (the bots start after the agents), and the question is then refused with a plain reason, never asked as a permission. */
+  questions?: (sessionId: string, inner: CanUseTool) => CanUseTool | undefined;
   selections?: UserSelections;
   /** Test seam. */
   query?: typeof sdkQuery;
@@ -383,7 +392,7 @@ export class MossCodeBackend implements AgentBackend {
     // ACP client as ACP's `usage_update` (`used`) before the turn's end, as any agent that reports it does.
     const usage = contextUpdates();
     const tasks = deps.tasks;
-    const { query, options, abort, bridgeCalls } = await this.#agentParts({ ...spec, shellSession: spec.sessionId }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, tasks === undefined ? undefined : {
+    const { query, options, abort, bridgeCalls, asking } = await this.#agentParts({ ...spec, shellSession: spec.sessionId }, bridge, spec.pause ?? deps.pause ?? CLOSED_GATE, usage.report, tasks === undefined ? undefined : {
       started: (task) => tasks.started(spec.sessionId, task),
       ended: (task) => tasks.ended(spec.sessionId, task),
       gone: () => tasks.gone(spec.sessionId),
@@ -399,7 +408,7 @@ export class MossCodeBackend implements AgentBackend {
     }), usage.heard);
     void proc.exited.then(() => abort.abort());
     const readOnly = spec.readOnly === true;
-    return AcpAgentSession.open({
+    const session = await AcpAgentSession.open({
       quirks: this.quirks,
       clock: deps.clock,
       process: proc,
@@ -426,6 +435,11 @@ export class MossCodeBackend implements AgentBackend {
         return { server: bridge.name, tool: call.tool };
       },
     });
+    // A question waiting on the person is the session waiting on them, as a permission card is (the stall watchdog's
+    // `waitingOnUser`): never a stall. Its question goes to the bridge, not over ACP, so the client's own count misses it.
+    const own = session.waitingOnUser.bind(session);
+    Object.defineProperty(session, "waitingOnUser", { value: () => own() || asking(), configurable: true });
+    return session;
   }
 
   /** The coding agent for an outside ACP client (`moss-core code-agent`, K-M3b): the same agent, options, fence and
@@ -462,8 +476,12 @@ export class MossCodeBackend implements AgentBackend {
 
   /** What `start` and `serve` share: the session's query on the embedded runtime and its options (the coding tools,
    *  the fence's sandbox and deny rules, the pause and the fence's hooks), checked and filled. */
-  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "level">> & { shellSession: string; served?: boolean }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall> }> {
+  async #agentParts(spec: Pick<AcpStartSpec, "root" | "model" | "effort" | "fence"> & Partial<Pick<AcpStartSpec, "bot" | "level">> & { shellSession: string; served?: boolean }, bridge: AcpStartSpec["inProcessBridge"], gate: AgentPauseGate, onContext?: (tokens: number) => void, onTasks?: TaskFrames): Promise<{ query: AcpQueryFn; options: Options; abort: AbortController; bridgeCalls: Map<string, BridgeCall>; asking: () => boolean }> {
     const deps = this.#deps;
+    // The session's own question card (`questions`): a session MOSS runs, never the served query.
+    const questions = spec.served === true ? undefined : deps.questions;
+    // How many of its questions wait on the person now: the stall watchdog doesn't count that wait (as a permission card's).
+    let asked = 0;
     // The root is a folder that exists: the manager resolved it; one that went away isn't made again here.
     if (!isDirectory(spec.root)) throw new ContractError("not_found", `the agent's root folder ${spec.root} isn't there`);
     const model = spec.model ?? deps.defaultModel();
@@ -554,7 +572,7 @@ export class MossCodeBackend implements AgentBackend {
     const shellServer = shellTools === undefined ? undefined : coreToolsServer(() => shellTools);
     const options: Options = {
       ...base,
-      tools: shellTools === undefined ? [...MOSS_CODE_TOOLS] : MOSS_CODE_TOOLS.filter((t) => t !== "Bash" && t !== "PowerShell"),
+      tools: [...(shellTools === undefined ? MOSS_CODE_TOOLS : MOSS_CODE_TOOLS.filter((t) => t !== "Bash" && t !== "PowerShell")), ...(questions === undefined ? [] : [ASK_USER_QUESTION_TOOL])],
       // Every MCP tool the bridge doesn't flag starts deferred (a plugin tool set "on demand"), and the bridge's `Glossary` loads
       // it in the turn (the runtime's load key in its result), as a bot's does; the flagged ones (always on, `anthropic/alwaysLoad`) are up front.
       toolSearchEnabled: true,
@@ -589,6 +607,21 @@ export class MossCodeBackend implements AgentBackend {
       };
       const ask = o.canUseTool;
       const canUseTool: CanUseTool = async (name, given, opts) => {
+        // The question goes to the person through the blocking bridge, never as an ACP permission request (a card asking to
+        // allow the question); every other call asks as before.
+        if (name === ASK_USER_QUESTION_TOOL) {
+          const question = questions?.(spec.shellSession, ask);
+          if (question === undefined) return { behavior: "deny", message: "The person can't be asked a question from here right now; carry on without the answer, or say what you need in your reply." };
+          asked++;
+          let answer: Awaited<ReturnType<CanUseTool>>;
+          try {
+            answer = await question(name, given, opts);
+          } finally {
+            asked--;
+          }
+          if (answer?.behavior === "allow" && !(await holdWhilePaused(gate, AbortSignal.any([opts.signal, abort.signal])))) return { behavior: "deny", message: PAUSED };
+          return answer;
+        }
         // A file write is asked about, and runs, with its real path (agent SDK 0.0.77's write roots: `realFileWriteInput`).
         const input = realFileWriteInput(name, given as Record<string, unknown>, spec.root);
         // A bot's child never writes a run-later place: refused before any card, with the bot's own message.
@@ -631,7 +664,7 @@ export class MossCodeBackend implements AgentBackend {
       const told = onTasks === undefined ? watched : reportingTasks(watched, onTasks, deps.log);
       return onContext === undefined ? told : reportingContext(told, onContext);
     };
-    return { query, options, abort, bridgeCalls };
+    return { query, options, abort, bridgeCalls, asking: () => asked > 0 };
   }
 }
 

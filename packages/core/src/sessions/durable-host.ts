@@ -108,6 +108,8 @@ export const OWED_DONE_EVENT = "delivery_done";
 /** The first wait before an owed delivery is tried again, doubling to `OWED_RETRY_MAX_MS`. */
 export const OWED_RETRY_MS = 5_000;
 export const OWED_RETRY_MAX_MS = 600_000;
+/** Why a note was not delivered to a session whose driver can't fold (an ACP agent): it takes notes only at a turn's start. */
+const UNFOLDED_NOTE_WHY = "this agent takes no notes while it works";
 /** The label of the message a sender gets when its message was not delivered. */
 export const NOT_DELIVERED_LABEL = "Not delivered";
 /** The start of every delivery id the engine makes (reports, "not delivered" messages): no other sender may use it. */
@@ -464,7 +466,13 @@ function enqueue(queue: QueueItem[], item: QueueItem, aheadOfOthers: boolean): v
 /** The `turn_started` record names the input it started by its seq, so a replay takes that one out of line, even when
  *  a record before it was lost. (Lane D's addition to the contract's record; a request to lane B.) */
 type TurnStartedBody = Extract<SessionRecordBody, { type: "turn_started" }> & { inputSeq: number; on?: string; /** Its driver
- *  says what its model took (`acksInputs`): a restart puts back what the turn's `inputs_taken` records don't count. */ acks?: true };
+ *  says what its model took (`acksInputs`): a restart puts back what the turn's `inputs_taken` records don't count. */ acks?: true;
+  /** The messages it takes, by the seq each was first recorded at (a message put back in line keeps its first one): the input it
+   *  starts with, then the notes that waited for it. For clients only (the wire's `turn_started.messages`); a replay never reads it. */ takes?: number[] };
+
+/** An input record of a note that joined the running turn (`joined`): its disposition stays `note`, as a replay reads it; clients
+ *  are shown it as joined (the wire's `folded`). */
+type InputBody = Extract<SessionRecordBody, { type: "input" }> & { joined?: true };
 
 function rememberClientId(map: Hosted["clientIds"], id: string, entry: { seq: number; disposition: Disposition }): void {
   map.delete(id);
@@ -1950,12 +1958,15 @@ export class DurableSessionHost implements SessionHost {
     const running = s.running;
     if (running && s.driver?.canFold) {
       const disposition: Disposition = input.from === "note" ? "note" : "folded";
-      const record = this.#record(s, { type: "input", input, disposition });
+      const body: InputBody = { type: "input", input, disposition, ...(disposition === "note" ? { joined: true as const } : {}) };
+      const record = this.#record(s, body);
       running.folds.emit({ seq: record.seq, input });
       return { disposition, seq: record.seq };
     }
     const record = this.#record(s, { type: "input", input, disposition: "note" });
     if (!running) s.pending.push({ seq: record.seq, input });
+    // A driver that can't fold never gets a note given while it works: recorded as not delivered (clients show it so).
+    else this.#tryRecord(s, { type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: [record.seq], why: UNFOLDED_NOTE_WHY, owed: [] } }, true);
     return { disposition: "note", seq: record.seq };
   }
 
@@ -2002,7 +2013,9 @@ export class DurableSessionHost implements SessionHost {
     const origin = originOf(input);
     // The turn's start is recorded before anything changes: if the disk refuses it, the input stays first in line.
     const acks = driver.acksInputs === true;
-    const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }), ...(acks ? { acks: true as const } : {}) };
+    // The notes waiting for it are handed to it at its start (below) by a driver that folds.
+    const takes = [orderOf(first), ...(driver.canFold ? s.pending.map(orderOf) : [])];
+    const started: TurnStartedBody = { type: "turn_started", origin, inputSeq, ...(this.#computer === undefined ? {} : { on: this.#computer }), ...(acks ? { acks: true as const } : {}), takes };
     let startedSeq = -1;
     try {
       startedSeq = this.#record(s, started).seq;
@@ -2025,7 +2038,10 @@ export class DurableSessionHost implements SessionHost {
     const running: Running = { origin, abort: new AbortController(), folds: new FoldChannel(), openCalls: new Map(), start: { ...first }, acks, taken: 0, startedSeq };
     s.running = running;
     const pending = driver.canFold ? s.pending : [];
+    // A driver that can't fold is never handed the notes that waited: dropped, recorded so (clients show them not delivered).
+    const unhanded = driver.canFold ? [] : s.pending;
     s.pending = [];
+    if (unhanded.length > 0) this.#tryRecord(s, { type: "driver", event: { type: INPUTS_DROPPED_EVENT, orders: unhanded.map(orderOf), why: UNFOLDED_NOTE_WHY, owed: [] } }, true);
     for (const note of pending) running.folds.emit(note);
     this.#setStatus(s, "prompting");
     const ctl: TurnControl = {

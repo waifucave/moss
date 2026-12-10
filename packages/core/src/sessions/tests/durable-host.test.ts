@@ -1587,3 +1587,104 @@ describe("DurableSessionHost: what is owed is delivered by the computer that run
     expect(await host.deliver("b_alpha", { ...fromBot, deliveryId: "engine:report:a_x:1" }, { engine: true })).toMatchObject({ disposition: "turn" });
   });
 });
+
+describe("DurableSessionHost: how a message stands, through the real host (lead L10, M6)", () => {
+  /** The seq a message was first recorded at (never its put-back record's). */
+  const firstSeq = (host: DurableSessionHost, id: string, text: string) =>
+    host.history(id).find((r) => r.type === "input" && r.requeues === undefined && textOf(r.input) === text)!.seq;
+  const wire = (host: DurableSessionHost, id: string, kind: "bot" | "agent") => projectRecords(host.history(id), { kind });
+  const starts = (host: DurableSessionHost, id: string, kind: "bot" | "agent") => wire(host, id, kind).filter((e) => e.type === "turn_started").map((e) => e.messages);
+  const deliveries = (host: DurableSessionHost, id: string, kind: "bot" | "agent") => wire(host, id, kind).filter((e) => e.type === "message_delivery").map((e) => ({ messages: e.messages, state: e.state }));
+
+  test("an interrupt puts back the fold the model didn't take: it waits again, and the turn that takes it names its first seq", async () => {
+    const { clock, host } = durable();
+    const d = new AckingDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    await host.deliver("b_alpha", plugin("a"));
+    await flush();
+    await host.deliver("b_alpha", plugin("b"));
+    d.last.ctl.inputsTaken!(1);
+    expect(await host.sendUser("b_alpha", user("now"))).toMatchObject({ disposition: "interrupted" });
+    await advanceAndSettle(clock, INTERRUPT_GRACE_MS + 1);
+    const [a, b, now] = ["a", "b", "now"].map((t) => firstSeq(host, "b_alpha", t));
+    expect(deliveries(host, "b_alpha", "bot")).toEqual([{ messages: [b], state: "waiting" }]);
+    expect(textOf(d.last.input)).toBe("now");
+    d.last.ctl.inputsTaken!(1);
+    d.last.end({ reason: "end_turn" });
+    await flush();
+    expect(textOf(d.last.input)).toBe("b");
+    expect(starts(host, "b_alpha", "bot")).toEqual([[a], [now], [b]]);
+    // Nothing was taken late: no `taken`.
+    expect(deliveries(host, "b_alpha", "bot").some((x) => x.state === "taken")).toBe(false);
+    d.last.end({ reason: "end_turn" });
+    await flush();
+  });
+
+  test("a restart re-queues the fold a cut-off turn's model didn't take: it waits again, and the next turn names its first seq", async () => {
+    const { home, clock, host } = durable();
+    const d1 = new AckingDriver();
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", computer: "Studio" }, d1);
+    await host.deliver("a_one", plugin("a"));
+    await flush();
+    await host.deliver("a_one", plugin("b"));
+    d1.last.ctl.inputsTaken!(1);
+    // The engine dies here, with the turn running.
+    const again = new DurableSessionHost({ home, clock });
+    const b = firstSeq(again, "a_one", "b");
+    expect(deliveries(again, "a_one", "agent")).toEqual([{ messages: [b], state: "waiting" }]);
+    const d2 = new AckingDriver();
+    again.open({ id: "a_one", kind: "agent", bot: "alpha", computer: "Studio" }, d2);
+    await flush();
+    expect(textOf(d2.last.input)).toBe("b");
+    expect(starts(again, "a_one", "agent").at(-1)).toEqual([b]);
+    d2.last.end({ reason: "end_turn" });
+    await flush();
+    await again.close();
+  });
+
+  test("a late ack after a release: only what the model took reads taken; the rest waits, and the next turn names its first seq", async () => {
+    const { host } = durable();
+    const d1 = new AckingDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d1);
+    await host.deliver("b_alpha", plugin("a"));
+    await flush();
+    await host.deliver("b_alpha", plugin("b"));
+    await host.deliver("b_alpha", plugin("c"));
+    const first = d1.last;
+    first.ctl.inputsTaken!(1);
+    void host.release("b_alpha");
+    await flush();
+    const [b, c] = ["b", "c"].map((t) => firstSeq(host, "b_alpha", t));
+    expect(deliveries(host, "b_alpha", "bot")).toEqual([{ messages: [b], state: "waiting" }, { messages: [c], state: "waiting" }]);
+    // The model took b after all, said after the turn's end was recorded.
+    first.ctl.inputsTaken!(2);
+    expect(deliveries(host, "b_alpha", "bot").filter((x) => x.state === "taken")).toEqual([{ messages: [b], state: "taken" }]);
+    const d2 = new AckingDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d2);
+    await flush();
+    expect(textOf(d2.last.input)).toBe("c");
+    expect(starts(host, "b_alpha", "bot").at(-1)).toEqual([c]);
+    d2.last.end({ reason: "end_turn" });
+    await flush();
+  });
+
+  test("a note held for an agent that takes no notes while it works is not delivered when its next turn starts without it", async () => {
+    const { host } = durable();
+    const d = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "a_one", kind: "agent", bot: "alpha", computer: "Studio" }, d);
+    await host.deliver("a_one", plugin("a"));
+    await flush();
+    await host.deliver("a_one", { from: "note", label: "Forecast", text: "Rain", by: { kind: "plugin", pluginId: "weather" } });
+    await host.deliver("a_one", plugin("next"));
+    d.end();
+    await flush();
+    const events = wire(host, "a_one", "agent");
+    expect(events.find((e) => e.text === "Rain")!.disposition).toBe("note");
+    const rain = firstSeq(host, "a_one", "Rain");
+    const dropped = events.filter((e) => e.type === "message_delivery");
+    expect(dropped).toMatchObject([{ messages: [rain], state: "not_delivered" }]);
+    expect(typeof dropped[0]!.why).toBe("string");
+    d.end();
+    await flush();
+  });
+});
