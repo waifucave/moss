@@ -855,7 +855,7 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
 
   test("a new document holds nothing: a reload lets the hold go, and a frame removed from its parent takes its hold with it", () => {
     const { s, shell, item, child } = withFixtureFrame();
-    const told = () => s.sent.filter((x) => x.m.type === "child-hold").map((x) => (x.m as { child: string; held: boolean }));
+    const told = () => s.sent.filter((x) => x.m.type === "child-hold").map((x) => (x.m as { type: string; child: string; held: boolean }));
     s.rt.holdAwake(child, true);
     s.sent.length = 0;
     expect(s.rt.reload(shell.shellFrame, item.mount)).toBeDefined();
@@ -866,7 +866,7 @@ describe("sleeping frames, surfaces, and the brokers' part of the runtime", () =
     again.s.rt.holdAwake(again.child, true);
     again.s.sent.length = 0;
     again.s.rt.release(again.shell.shellFrame, [again.item.mount]);
-    expect(again.s.sent.filter((x) => x.m.type === "child-hold").map((x) => (x.m as { child: string; held: boolean }))).toContainEqual({ type: "child-hold", child: again.shell.info.mount, held: false });
+    expect(again.s.sent.filter((x) => x.m.type === "child-hold").map((x) => (x.m as { type: string; child: string; held: boolean }))).toContainEqual({ type: "child-hold", child: again.shell.info.mount, held: false });
   });
 
   test("the surfaces to open: app.surface entries with a window; their roots show only their own entry", () => {
