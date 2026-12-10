@@ -26,7 +26,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+            // Each test's name and result in the job's log, so a run shows which rows passed.
+            all { it.testLogging { events("passed", "failed", "skipped") } }
+        }
+    }
 }
 
 kotlin {
