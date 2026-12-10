@@ -4,7 +4,8 @@
 // 128 KiB, 256 KiB and 1 MiB, 8 MiB each, one after another as a program's copy sends them. Printed per size: each call's
 // time and each phase's (the holder's `phases` seam), and three floors on the same disk: one open with a datasync after
 // each piece, an open, write, datasync and close for each piece, and one open with a single datasync at the end. Only the
-// bytes are judged: what was written is on disk whole, and what is read back is what was written.
+// bytes are judged: what was written is on disk whole, and what is read back is what was written. It imports the core's
+// darwin-only helper so the macOS job runs it too (scripts/platform-tests.ts), beside Linux's shards and the tree jobs.
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, promises as fsp, readFileSync, realpathSync, rmSync } from "node:fs";
@@ -13,6 +14,7 @@ import { join } from "node:path";
 import { MossFence } from "../../src/fence/fence";
 import { LocalHolder, type HolderCall, type HolderPhases } from "../../src/tree/holder";
 import { hostOs } from "../../src/tree/names";
+import { onDarwin } from "../helpers/darwin-only";
 
 const KIB = 1024;
 const MIB = 1024 * KIB;
@@ -57,7 +59,8 @@ function byPhase(calls: readonly HolderPhases[]): string {
   return [...at].map(([n, xs]) => `${n} ${summary(xs)}`).join("; ");
 }
 const label = (piece: number) => (piece >= MIB ? `${piece / MIB} MiB` : `${piece / KIB} KiB`);
-const line = (piece: number, what: string) => console.log(`write-phases: ${process.platform} ${label(piece)} pieces: ${what}`);
+const system = onDarwin ? "macos" : process.platform;
+const line = (piece: number, what: string) => console.log(`write-phases: ${system} ${label(piece)} pieces: ${what}`);
 
 describe("a live folder's writes and reads on the holder, timed (printed, never judged)", () => {
   for (const piece of PIECES) {
