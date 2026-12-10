@@ -53,7 +53,11 @@ if mv_err="$(timeout 10 xdotool mousemove 321 234 2>&1)"; then
   row input_screen0 "$(timeout 10 xdotool getmouselocation 2>/dev/null | cut -d' ' -f1,2)"
   timeout 10 xdotool mousemove_relative -- 20 20 2>/dev/null; sleep 0.3
   row input_relative "$(timeout 10 xdotool getmouselocation 2>/dev/null | cut -d' ' -f1,2)"
-  row input_chained "$(timeout 10 xdotool mousemove 500 350 getmouselocation 2>&1 | cut -d' ' -f1,2)"
+  chained="$(timeout 10 xdotool mousemove 500 350 getmouselocation 2>&1 | cut -d' ' -f1,2)"
+  row input_chained "$chained"
+  # Under Xvfb a separate xdotool process does not see the earlier move (the pointer is back at
+  # the centre), so the read-back that counts is the one in the same process.
+  [ "$chained" = "x:500 y:350" ] && row input_same_process true || row input_same_process false
 else
   row input "false (can't run: xdotool failed)"
 fi
