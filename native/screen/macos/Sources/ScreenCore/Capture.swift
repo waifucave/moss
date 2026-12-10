@@ -37,8 +37,11 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
     private var _delivered = 0
     private var _skipped = 0
     private var _first = true
+    private var _lastDirty = ""
 
     public var delivered: Int { lock.lock(); defer { lock.unlock() }; return _delivered }
+    /// What the last frame said it changed: the number of rectangles and their union, in pixels.
+    public var lastDirty: String { lock.lock(); defer { lock.unlock() }; return _lastDirty }
     public var skippedEmpty: Int { lock.lock(); defer { lock.unlock() }; return _skipped }
 
     public override init() { super.init() }
@@ -79,7 +82,16 @@ public final class ScreenCapture: NSObject, SCStreamOutput, SCStreamDelegate, @u
         if let arr = CMSampleBufferGetSampleAttachmentsArray(sb, createIfNecessary: false) as? [[SCStreamFrameInfo: Any]],
            let info = arr.first {
             if let st = info[.status] as? Int, st != SCFrameStatus.complete.rawValue { return }
-            dirty = (info[.dirtyRects] as? [Any])?.count
+            if let rects = info[.dirtyRects] as? [Any] {
+                dirty = rects.count
+                var union = CGRect.null
+                for r in rects {
+                    if let d = r as? NSDictionary, let rect = CGRect(dictionaryRepresentation: d as CFDictionary) { union = union.union(rect) }
+                    else if let v = r as? NSValue { union = union.union(v.rectValue) }
+                }
+                let desc = union.isNull ? "n=\(rects.count)" : "n=\(rects.count) union=\(Int(union.minX)),\(Int(union.minY)) \(Int(union.width))x\(Int(union.height))"
+                lock.lock(); _lastDirty = desc; lock.unlock()
+            }
         }
         guard let pb = CMSampleBufferGetImageBuffer(sb) else { return }
         lock.lock()

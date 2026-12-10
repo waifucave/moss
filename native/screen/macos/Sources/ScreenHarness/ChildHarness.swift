@@ -288,6 +288,10 @@ enum ChildHarness {
             row("static_6s_bytes_sent", "\(i(s, "bytes"))")
             row("static_6s_captured", "\(i(s, "captured"))")
             row("static_6s_skipped_empty", "\(i(s, "skippedEmpty"))")
+            v.lock.lock()
+            let dirties = v.statsHistory.suffix(6).map { ($0.s["dirty"] as? String) ?? "?" }
+            v.lock.unlock()
+            row("static_dirty_samples", dirties.joined(separator: " | "))
             // A keyframe asked for on a still screen is made from the last picture.
             let sentBefore = i(s, "sent")
             v.send(["op": "keyframe"])

@@ -67,10 +67,10 @@ public enum TestCard {
                 var x = blockX + blockW
                 while x < width {
                     s ^= s << 13; s ^= s >> 17; s ^= s << 5
-                    fill(x, y, 4, 4, UInt8(s & 255), UInt8((s >> 8) & 255), UInt8((s >> 16) & 255))
-                    x += 4
+                    fill(x, y, 2, 2, UInt8(s & 255), UInt8((s >> 8) & 255), UInt8((s >> 16) & 255))
+                    x += 2
                 }
-                y += 4
+                y += 2
             }
         }
     }
