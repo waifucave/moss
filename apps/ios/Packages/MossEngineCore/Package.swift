@@ -6,7 +6,7 @@ import PackageDescription
 // real flavour of the apps (project-real.yml) depends on it.
 let package = Package(
     name: "MossEngineCore",
-    platforms: [.iOS("26.0")],
+    platforms: [.iOS("27.0")],
     products: [.library(name: "MossEngineCore", targets: ["MossEngineCore"])],
     dependencies: [
         .package(path: "../MossEngineClient"),

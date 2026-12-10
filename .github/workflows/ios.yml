@@ -10,6 +10,15 @@ on:
   pull_request:
     paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", ".github/workflows/ios.yml"]
   workflow_dispatch:
+    inputs:
+      pictures:
+        description: "Also draw every screen of both apps before (Xcode 26.6, iOS 26) and after (Xcode 27, iOS 27) and print the PNGs in the logs"
+        type: boolean
+        default: false
+      pictures_base:
+        description: "The commit whose apps/ios the before pictures are drawn from (the lane's merge-base)"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -20,7 +29,7 @@ concurrency:
 
 jobs:
   ios:
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 75
     defaults:
       run:
@@ -34,24 +43,28 @@ jobs:
           echo "6ef12a3ef5327c2c713397f46d9160550f8b1cdc5c925cd884d65c77c9f696cd  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
           echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Pick a simulator
+      - name: Select Xcode 27.1 (the image's default) and pick the simulator
         run: |
-          xcrun simctl list devices available | grep -i iphone | head -5
+          echo "DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
+          xcodebuild -version
+          SIM="$(Scripts/pick-sim.sh "iPhone 17")"
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
       - name: Package tests (simulator, no app host)
         working-directory: apps/ios/Packages/MossPhoneKit
         run: |
-          DEST="platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -o 'iPhone [0-9A-Za-z ]*' | head -1 | sed 's/ *$//')"
-          xcodebuild test -scheme MossPhoneKit -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd-pkg" CODE_SIGNING_ALLOWED=NO
+          DEST="id=$SIM"
+          xcodebuild test -scheme MossPhoneKit -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd-pkg" -skipMacroValidation CODE_SIGNING_ALLOWED=NO
       - name: Generate the project
         run: xcodegen generate
       - name: Build MOSS
-        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSS -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSS -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO build
       - name: Build MOSS Code
-        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSSCode -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSSCode -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO build
       - name: Release builds carry no launch-argument door
         run: |
           for S in MOSS MOSSCode; do
-            xcodebuild -project MOSSPhone.xcodeproj -scheme $S -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-rel" CODE_SIGNING_ALLOWED=NO build
+            xcodebuild -project MOSSPhone.xcodeproj -scheme $S -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-rel" -skipMacroValidation CODE_SIGNING_ALLOWED=NO build
           done
           FOUND=0
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do
@@ -72,8 +85,8 @@ jobs:
       - name: The cards' drawn buttons (a cut card's Allow waits; the provider is drawn)
         id: cardgate
         run: |
-          DEST="platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -o 'iPhone [0-9A-Za-z ]*' | head -1 | sed 's/ *$//')"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -only-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" 2>&1 | grep -E "Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          DEST="id=$SIM"
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -only-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" 2>&1 | grep -E "Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; exit ${PIPESTATUS[0]}
       # The bundle holds only the FAKE app's screens (sample data, no person's words or computer): a screenshot and the
       # view hierarchy at each failed card test. Kept for pushes and manual runs, never uploaded from a pull request's run.
       - name: Keep the cards' test results (screenshot and view hierarchy at each failure)
@@ -91,13 +104,13 @@ jobs:
         id: moss_audit
         if: success() || (failure() && steps.cardgate.outcome == 'failure')
         run: |
-          DEST="platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -o 'iPhone [0-9A-Za-z ]*' | head -1 | sed 's/ *$//')"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -skip-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/audits-moss.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-moss.log" | grep -E "AUDIT|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          DEST="id=$SIM"
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -skip-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/audits-moss.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-moss.log" | grep -E "AUDIT|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
       - name: Accessibility audits at the default and the largest text size (MOSS Code)
         if: success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))
         run: |
-          DEST="platform=iOS Simulator,name=$(xcrun simctl list devices available | grep -o 'iPhone [0-9A-Za-z ]*' | head -1 | sed 's/ *$//')"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/audits-code.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-code.log" | grep -E "AUDIT|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          DEST="id=$SIM"
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/audits-code.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-code.log" | grep -E "AUDIT|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
       # The audits' bundles hold the FAKE app's screens only (sample data): a whole-screen picture and the element's crop
       # at each failed contrast, known or not, so its cause can be read. Kept for pushes and manual runs, never uploaded
       # from a pull request's run.
@@ -111,3 +124,60 @@ jobs:
             ${{ runner.temp }}/audits-code.xcresult
           if-no-files-found: ignore
           retention-days: 7
+
+  # By hand only (workflow_dispatch with pictures=true): the same screens of the FAKE apps drawn twice, so the look can be
+  # compared across the move to Xcode 27. before = apps/ios as at pictures_base on Xcode 26.6 / iOS 26; after = this head on
+  # Xcode 27 / iOS 27. Same device model in both (iPhone 17). Each PNG is printed into the job's log (Scripts/pictures.sh).
+  pictures-before:
+    name: pictures · before (Xcode 26.6, iOS 26)
+    if: github.event_name == 'workflow_dispatch' && inputs.pictures
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: A base commit was given
+        run: test -n "${{ inputs.pictures_base }}"
+      - uses: actions/checkout@v4
+        with:
+          path: head
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.pictures_base }}
+          path: base
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.47.0/xcodegen.zip
+          echo "6ef12a3ef5327c2c713397f46d9160550f8b1cdc5c925cd884d65c77c9f696cd  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Select Xcode 26.6 and pick the simulator
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer
+          xcodebuild -version
+          SIM="$(head/apps/ios/Scripts/pick-sim.sh "iPhone 17")"
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+      - name: Draw the screens (apps/ios as at the base commit)
+        run: head/apps/ios/Scripts/pictures.sh before "$GITHUB_WORKSPACE/base/apps/ios" "$SIM" "$RUNNER_TEMP/dd-pics" "$RUNNER_TEMP/pics"
+
+  pictures-after:
+    name: pictures · after (Xcode 27, iOS 27)
+    if: github.event_name == 'workflow_dispatch' && inputs.pictures
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.47.0/xcodegen.zip
+          echo "6ef12a3ef5327c2c713397f46d9160550f8b1cdc5c925cd884d65c77c9f696cd  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
+          echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
+      - name: Select Xcode 27.1 and pick the simulator
+        run: |
+          echo "DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
+          xcodebuild -version
+          SIM="$(apps/ios/Scripts/pick-sim.sh "iPhone 17")"
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
+      - name: Draw the screens (this head)
+        run: apps/ios/Scripts/pictures.sh after "$GITHUB_WORKSPACE/apps/ios" "$SIM" "$RUNNER_TEMP/dd-pics" "$RUNNER_TEMP/pics"

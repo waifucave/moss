@@ -26,21 +26,23 @@ env:
 jobs:
   engine:
     name: iOS apps · real engine · simulator
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Pick a simulator
+      - name: Select Xcode 27.1 (the image's default) and pick the simulator
         run: |
-          sim=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in sorted(d.items(), reverse=True) if "iOS" in k for x in v if x["name"].startswith("iPhone")))')
-          echo "SIM=$sim" >> "$GITHUB_ENV"
-          echo "simulator $sim"
+          echo "DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer" >> "$GITHUB_ENV"
+          export DEVELOPER_DIR=/Applications/Xcode_27.1.app/Contents/Developer
+          xcodebuild -version
+          SIM="$(apps/ios/Scripts/pick-sim.sh "iPhone 17")"
+          echo "SIM=$SIM" >> "$GITHUB_ENV"
       # The Swift-only client first: a Swift error fails here in minutes, before any Rust is built.
       - name: The engine client's own tests (no core)
         working-directory: apps/ios/Packages/MossEngineClient
-        run: xcodebuild test -scheme MossEngineClient -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-client" CODE_SIGNING_ALLOWED=NO -skipPackagePluginValidation 2>&1 | tail -60 ; exit ${PIPESTATUS[0]}
+        run: xcodebuild test -scheme MossEngineClient -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-client" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -skipPackagePluginValidation 2>&1 | tail -60 ; exit ${PIPESTATUS[0]}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
@@ -85,7 +87,7 @@ jobs:
           export PATH="$RUNNER_TEMP/xcodegen/xcodegen/bin:$PATH"
           xcodegen generate --spec project-real.yml
           for s in MOSSEngineTests MOSSCodeEngineTests; do
-            xcodebuild build-for-testing -project MOSSPhone.xcodeproj -scheme $s -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -skipPackagePluginValidation 2>&1 | grep -E "error:|warning: .*Moss(Engine|PhoneCore)|BUILD (SUCCEEDED|FAILED)|TEST BUILD" | head -80
+            xcodebuild build-for-testing -project MOSSPhone.xcodeproj -scheme $s -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -skipPackagePluginValidation 2>&1 | grep -E "error:|warning: .*Moss(Engine|PhoneCore)|BUILD (SUCCEEDED|FAILED)|TEST BUILD" | head -80
             test ${PIPESTATUS[0]} -eq 0
           done
       - name: Start the engine
@@ -101,14 +103,14 @@ jobs:
         env:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
-          xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme MOSSEngineTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/moss.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
+          xcodebuild test-without-building -skipMacroValidation -project MOSSPhone.xcodeproj -scheme MOSSEngineTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/moss.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
       - name: MOSS Code on the real engine (hosted test)
         if: always()
         working-directory: apps/ios
         env:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
-          xcodebuild test-without-building -project MOSSPhone.xcodeproj -scheme MOSSCodeEngineTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/code.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
+          xcodebuild test-without-building -skipMacroValidation -project MOSSPhone.xcodeproj -scheme MOSSCodeEngineTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/code.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
       - name: No test was skipped
         if: always()
         run: |
@@ -124,7 +126,7 @@ jobs:
           FOUND=0
           # The core's simulator slice is arm64 only (aarch64-apple-ios-sim), as the runner is.
           for S in MOSS MOSSCode; do
-            xcodebuild -project MOSSPhone.xcodeproj -scheme $S -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-rel" -skipPackagePluginValidation ARCHS=arm64 build 2>&1 | grep -E "error:|Undefined symbol|ld: |BUILD (SUCCEEDED|FAILED)" | head -40
+            xcodebuild -project MOSSPhone.xcodeproj -scheme $S -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-rel" -skipMacroValidation -skipPackagePluginValidation ARCHS=arm64 build 2>&1 | grep -E "error:|Undefined symbol|ld: |BUILD (SUCCEEDED|FAILED)" | head -40
             test ${PIPESTATUS[0]} -eq 0 || FOUND=1
           done
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do
