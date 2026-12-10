@@ -88,7 +88,7 @@ describe("the server", () => {
     const look = await s.call("scene_look", { width: 64, height: 64 });
     expect(look.error).toBe(false);
     expect(look.content[1]).toMatchObject({ type: "image", mimeType: "image/png", data: "iVBORw0KGgoAAAAA" });
-    answering("scene-export", (id) => host.ui.exportDone({ id, ok: true, bytes: 7 }));
+    answering("scene-export", (id) => void host.ui.exportData({ id, path: "home/Mac/o.glb", seq: 0, last: true, data: Buffer.from("glb-7!!").toString("base64") }).then(() => host.ui.exportDone({ id, ok: true, bytes: 7 })));
     expect((await s.call("scene_export", { path: "home/Mac/o.glb" })).text).toContain("Wrote the scene to home/Mac/o.glb as glb (7 bytes)");
   });
 
