@@ -11,7 +11,7 @@ export const MAX_PER_STEP = 3;
 
 /** When this process started (Electron's `process.getCreationTime()`), else the time origin of its clock. */
 export function processStartMs(): number {
-  const created = (process as { getCreationTime?: () => number | null }).getCreationTime?.();
+  const created = (process as unknown as { getCreationTime?: () => number | null }).getCreationTime?.();
   return typeof created === "number" && Number.isFinite(created) ? created : performance.timeOrigin;
 }
 
