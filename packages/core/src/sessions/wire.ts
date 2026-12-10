@@ -176,7 +176,8 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
     case "turn_started": {
       // The messages it takes: the record's own list, or (a log written before it) the input it started with, by that input's
       // record (for a message put back in line, its put-back record's seq, not the first one's).
-      const takes = messageSeqs((record as { takes?: unknown }).takes) ?? (typeof (record as { inputSeq?: unknown }).inputSeq === "number" ? messageSeqs([(record as { inputSeq: number }).inputSeq]) : undefined);
+      const body = record as { takes?: unknown; inputSeq?: unknown };
+      const takes = messageSeqs(body.takes) ?? messageSeqs([body.inputSeq]);
       return { type: "turn_started", ...envelope, threadId, ...(takes === undefined ? {} : { messages: takes }) };
     }
     case "turn_ended":
