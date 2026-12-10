@@ -632,12 +632,24 @@ fn opens_to_read() -> bool {
     }
 }
 
-/// The lookup of a file opened to be read, when its attributes aren't kept: one `mount.open` (attributes and the first
-/// `OPEN_INLINE` bytes), its bytes left for the open that follows. None: not asked, or not answered in a way that
-/// stands for a getattr (a folder, a read refused, an engine without it): the caller asks `mount.getattr` as before.
+/// The lookup of a file opened to be read: its bytes left for the open that follows, from a listing's data of the same
+/// stamp when one is kept, else from one `mount.open` (attributes and the first `OPEN_INLINE` bytes: a small file's
+/// reads, its end included, then cost nothing more). Not for what is kept as a folder or as a file larger than that.
+/// None: not asked, or not answered in a way that stands for a getattr (a folder, a read refused, an engine without
+/// it): the caller asks `mount.getattr` as before (or has it kept).
 fn look_ahead(path: &str, sid: &str) -> Option<Result<J, NTSTATUS>> {
-    if kept().keep().is_zero() || kept().attr(sid, path).is_some() || !opens_to_read() {
+    if kept().keep().is_zero() || !opens_to_read() {
         return None;
+    }
+    if let Some(a) = kept().attr(sid, path) {
+        let size = a.get("size").and_then(|v| v.num()).unwrap_or(0.0) as u64;
+        if kept::stamp(&a).is_none() || size > kept::OPEN_INLINE {
+            return None;
+        }
+        if let Some(first) = kept().first_for(sid, path, &a) {
+            AHEAD.with(|x| *x.borrow_mut() = Some(Ahead { sid: sid.to_string(), path: path.to_string(), gen: kept().gen(), attr: a.clone(), first: Some(first) }));
+            return Some(Ok(a));
+        }
     }
     let gen = kept().gen();
     let at = std::time::Instant::now();
