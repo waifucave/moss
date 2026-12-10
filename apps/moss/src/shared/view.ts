@@ -324,6 +324,10 @@ export interface ModelRow {
   provider: string;
   /** Its provider is signed in, so it can run a turn now. */
   ready: boolean;
+  /** The effort levels it lists (none: it has no effort choice). */
+  efforts?: string[];
+  /** Its own default level, one of `efforts`. */
+  defaultEffort?: string;
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */

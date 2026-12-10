@@ -49,6 +49,8 @@ export interface FakeEngineOptions {
   updateIdle?: () => boolean;
   /** What `release.bring` answers (default: `waiting`, or `switching` with `now`). */
   bring?: (p: { release: string; bundlePath: string; now?: boolean }) => "waiting" | "switching";
+  /** What `models.list` lists instead of the fixture's models. */
+  models?: readonly unknown[];
   /** A PNG for the live picture's frames; none: no picture. */
   picturePng?: Uint8Array;
   /** How often a followed picture sends a frame. */
@@ -533,7 +535,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "host.status":
         return o.host ?? { state: "running", crashes: 0, since: now };
       case "models.list":
-        return { models: MODELS, default: "anthropic/claude-sonnet" };
+        return { models: o.models ?? MODELS, default: "anthropic/claude-sonnet" };
       case "plugin.install":
         return { id: "added-plugin", state: "found", card: "card_added_plugin" };
       case "account.status":

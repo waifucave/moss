@@ -105,7 +105,7 @@ export function cardsAt(now: number): Card[] {
 
 /** The models the person has set up (`models.list`). */
 export const MODELS = [
-  { id: "anthropic/claude-sonnet", name: "Claude Sonnet", provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", efforts: ["low", "medium", "high"], images: true, signedIn: true },
+  { id: "anthropic/claude-sonnet", name: "Claude Sonnet", provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", efforts: ["low", "medium", "high"], defaultEffort: "medium", images: true, signedIn: true },
   { id: "anthropic/claude-haiku", name: "Claude Haiku", provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", efforts: [], images: true, signedIn: true },
   { id: "openai/gpt-5.4-mini", name: "GPT-5.4 mini", provider: "openai", providerName: "OpenAI", plugin: "moss/model-openai", efforts: ["low", "high"], images: true, signedIn: false },
 ];

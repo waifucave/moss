@@ -1182,9 +1182,17 @@ export class MossEngine {
   }
 
   async models(): Promise<ModelRow[] | { waiting: true }> {
-    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean }[] }>("models", "models.list", {});
+    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown }[] }>("models", "models.list", {});
     if (r === undefined) return { waiting: true };
-    return r.models.map((m) => ({ id: m.id, title: textOf(m.name), provider: textOf(m.providerName), ready: m.signedIn !== false }));
+    return r.models.map((m) => {
+      // Read defensively: only non-empty strings, and a default only when it is one of the levels.
+      const efforts = Array.isArray(m.efforts) ? m.efforts.filter((x): x is string => typeof x === "string" && x.length > 0) : [];
+      return {
+        id: m.id, title: textOf(m.name), provider: textOf(m.providerName), ready: m.signedIn !== false,
+        ...(efforts.length > 0 ? { efforts } : {}),
+        ...(efforts.length > 0 && typeof m.defaultEffort === "string" && efforts.includes(m.defaultEffort) ? { defaultEffort: m.defaultEffort } : {}),
+      };
+    });
   }
 
   // ---------------------------------------------------------------------------------------------
