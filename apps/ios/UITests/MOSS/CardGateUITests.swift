@@ -89,9 +89,12 @@ final class CardGateUITests: XCTestCase {
         XCTAssertFalse(allow.isEnabled)
         show.tap()
         sleep(1)
-        XCTAssertFalse(allow.isEnabled, "opening is not reading")
         let fifteenth = app.staticTexts["~/.ssh/authorized_keys"]
         let last = app.staticTexts["notes/file-38.md"]
+        // Where everything is the moment after opening, printed so a failure below can be read from the log.
+        func frameText(_ e: XCUIElement) -> String { e.exists ? "\(e.frame) hittable \(e.isHittable)" : "absent" }
+        print("IW opened: allow \(frameText(allow)) enabled \(allow.isEnabled); 15th \(frameText(fifteenth)); last \(frameText(last)); window \(app.windows.firstMatch.frame); composer \(frameText(app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch))")
+        XCTAssertFalse(allow.isEnabled, "opening is not reading")
         var fifteenthSeen = fifteenth.exists && fifteenth.isHittable
         var lastSeen = last.exists && last.isHittable
         scroll(app, up: true, tries: 40, guardrail: {
