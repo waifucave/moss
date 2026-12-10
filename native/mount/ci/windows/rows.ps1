@@ -771,6 +771,19 @@ Section 'R11' {
 # inside its step's limit (a part of its own would need the workflow's matrix; on `repair` the runner was lost three
 # runs out of three).
 $sectionsOf['foreign'] += @('cost.delay0ms', 'cost.delay20ms', 'cost.delay150ms')
+$sectionsOf['mount'] += @('kept.unit')
+# The helper's kept attributes and data (src/windows/kept.rs): its unit tests, by module path, as readahead.unit.
+Section 'kept.unit' {
+  $manifest = (Resolve-Path "$PSScriptRoot/../../Cargo.toml").Path
+  $out = & cargo test --release --locked --manifest-path $manifest 'windows::kept::' 2>&1
+  $rc = $LASTEXITCODE
+  $lines = @($out | ForEach-Object { "$_" })
+  foreach ($l in @($lines | Where-Object { $_ -match '^test windows::kept::' })) { Write-Output "[wm] kept.unit| $l" }
+  $result = ($lines | Where-Object { $_ -match '^test result:' } | Select-Object -Last 1)
+  Fact 'kept.unit' @{ rc = $rc; result = "$result" }
+  if ($rc -ne 0) { Write-Output ($lines | Select-Object -Last 80) }
+  Expect 'kept.unit' (($rc -eq 0) -and ("$result" -match ' 0 failed') -and ("$result" -notmatch ' 0 passed'))
+}
 function Cost([int]$delay, [int]$cap) {
   $k = "cost.delay${delay}ms"
   $C = New-Place "botCost$delay" @($pool1.sid)

@@ -204,6 +204,9 @@ impl Link {
                     let paths = p.and_then(|p| p.get("paths")).and_then(|a| a.arr()).unwrap_or(&[]).iter().filter_map(|x| x.str().map(|s| s.to_string())).collect();
                     self.note(Note::Invalidate { paths, all });
                 }
+                // A watch ended: what was kept under it goes. Everything kept goes, as on `mount.invalidate {all}` (the
+                // listings of folders below the path included), whatever path it names.
+                Some("mount.unwatched") => self.note(Note::Invalidate { paths: Vec::new(), all: true }),
                 Some("mount.end") => {
                     let r = p.and_then(|p| p.get("reason")).and_then(|r| r.str()).unwrap_or("the engine ended the mount").to_string();
                     // The mount is being taken down: nothing still waiting may hold a thread the teardown waits on.

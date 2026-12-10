@@ -19,6 +19,7 @@ mod devices;
 mod ffi;
 mod fs;
 mod iotrace;
+mod kept;
 mod link;
 mod readahead;
 
