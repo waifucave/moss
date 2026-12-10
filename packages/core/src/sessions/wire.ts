@@ -6,6 +6,8 @@
 // | Record                                   | Event                                                          |
 // | :--------------------------------------- | :------------------------------------------------------------- |
 // | the user's input                         | the inherited `user_message`, with `device` and `sentAt`       |
+// | (every input above and below)            | with its `disposition`: what the engine did with it on arrival |
+// | an input put back in line (`requeues`)   | `message_delivery`, `waiting`                                  |
 // | another bot's message                    | `bot_message`                                                  |
 // | an agent's message                       | `agent_message`                                                |
 // | another session's message (no bot's)     | `session_message` (§9.5: the sender session and the words)     |
@@ -14,7 +16,9 @@
 // | a routine's input in a side thread       | `note` from the core, labelled with the routine's name (the run's instructions) |
 // | a plugin's message                       | `plugin_message`                                               |
 // | a note                                   | `note`                                                         |
-// | a turn starting / ending                 | the inherited `turn_started` / `turn_completed`                |
+// | a turn starting / ending                 | the inherited `turn_started` (with `messages`, those it takes) / `turn_completed` |
+// | inputs dropped from the line             | `message_delivery`, `not_delivered`, with why                  |
+// | inputs a turn took after its end         | `message_delivery`, `taken`                                    |
 // | a status change                          | none: it reaches clients as `session_changed`                  |
 // | the runtime's own event                  | itself, when it is a `SessionEvent` or a MOSS session event  |
 // |                                          | the host doesn't project itself (`HOST_EVENT_TYPES`)           |
@@ -29,7 +33,7 @@ import { MossSessionEvent, SessionEvent, ToolApp, type Caller, type SessionKind 
 import type { SessionRecord, TurnEnd } from "../contracts/session-host";
 import { toolDisplay, toolDisplayTitle } from "../runtime-sdk/tool-display";
 import { contextTokensOf } from "./compaction";
-import { CORE_ONLY_EVENT_TYPES } from "./durable-host";
+import { CORE_ONLY_EVENT_TYPES, INPUTS_DROPPED_EVENT, INPUTS_WITHDRAWN_EVENT } from "./durable-host";
 
 export type WireEvent = { type: string; seq: number; sessionId: string; ts: number; [key: string]: unknown };
 
@@ -43,8 +47,24 @@ export const WIRE_EVENT_TYPES: ReadonlySet<string> = new Set([
  *  driver's `user_message` would read as the user's) and never reaches clients. */
 export const HOST_EVENT_TYPES: ReadonlySet<string> = new Set([
   "user_message", "turn_started", "turn_completed", "bot_message", "agent_message", "agent_finished", "routine_result",
-  "note", "plugin_message", "session_message",
+  "note", "plugin_message", "session_message", "message_delivery",
 ]);
+
+/** The most messages one `message_delivery` or `turn_started` names (`MESSAGE_DELIVERY_MAX` in the protocol). */
+const MESSAGES_MAX = 1_000;
+
+/** A record's list of message seqs (`orders`, `takes`): whole numbers only, at most `MESSAGES_MAX`; none is undefined. */
+function messageSeqs(raw: unknown): number[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seqs = raw.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0).slice(0, MESSAGES_MAX);
+  return seqs.length === 0 ? undefined : seqs;
+}
+
+/** What the engine did with an input, as clients read it: a note that joined the running turn reads as `folded` (its record says
+ *  `note`, with `joined`), any other as its record says. */
+function dispositionOf(record: Extract<SessionRecord, { type: "input" }>): string {
+  return record.disposition === "note" && (record as { joined?: unknown }).joined === true ? "folded" : record.disposition;
+}
 
 /** A call to an agent session's bridge (`mcp__moss_<16 hex>__<server>__<tool>`, the session's own server name), shown under
  *  the tool's own name (`mcp__<server>__<tool>`), the name a bot's call to it has: a plugin's `tool.result` view and the
@@ -148,51 +168,17 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
   const threadId = record.sessionId;
   switch (record.type) {
     case "input": {
-      // An input put back in line repeats its earlier record, which the client was already shown.
-      if (record.requeues !== undefined) return undefined;
-      const input = record.input;
-      switch (input.from) {
-        case "user":
-          return {
-            type: "user_message", ...envelope, threadId, text: input.text,
-            // The inherited event names the client; MOSS's user input carries the device it came from instead.
-            clientName: input.device, device: input.device, sentAt: input.sentAt,
-            ...(input.images !== undefined && input.images.length > 0 ? { images: input.images } : {}),
-            ...(input.files !== undefined && input.files.length > 0 ? { files: input.files } : {}),
-            ...(typeof input.clientMessageId === "string" && input.clientMessageId.startsWith("question-") && input.clientMessageId.length > 9 && input.clientMessageId.length <= 209 ? { answersQuestion: input.clientMessageId.slice(9) } : {}),
-          };
-        case "bot":
-          return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text };
-        case "agent":
-          return { type: "agent_message", ...envelope, agent: input.agent, text: input.text };
-        case "session":
-          return { type: "session_message", ...envelope, fromSession: input.session, text: input.text };
-        case "task-notification":
-          return {
-            type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
-            text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }),
-          };
-        case "routine":
-          if (opts.kind === "side-thread") {
-            return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.text };
-          }
-          return { type: "routine_result", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text, failed: input.failed ?? false };
-        case "plugin":
-          return {
-            type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId }, text: input.text,
-            ...(input.app === undefined ? {} : { app: input.app }),
-          };
-        case "note":
-          return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text };
-        case "notice":
-          return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.text };
-        case "task":
-          return { type: "note", ...envelope, from: { kind: "core" }, label: input.status === "event" ? "Background task event" : `Background task ${input.status}`, text: input.text };
-      }
-      return undefined;
+      // An input put back in line repeats its earlier record, which the client was already shown: only that it waits again.
+      if (record.requeues !== undefined) return { type: "message_delivery", ...envelope, messages: [record.requeues], state: "waiting" };
+      const event = inputEvent(record, envelope, threadId, opts);
+      return event === undefined ? undefined : { ...event, disposition: dispositionOf(record) };
     }
-    case "turn_started":
-      return { type: "turn_started", ...envelope, threadId };
+    case "turn_started": {
+      // The messages it takes: the record's own list, or (a log written before it) the input it started with, by that input's
+      // record (for a message put back in line, its put-back record's seq, not the first one's).
+      const takes = messageSeqs((record as { takes?: unknown }).takes) ?? (typeof (record as { inputSeq?: unknown }).inputSeq === "number" ? messageSeqs([(record as { inputSeq: number }).inputSeq]) : undefined);
+      return { type: "turn_started", ...envelope, threadId, ...(takes === undefined ? {} : { messages: takes }) };
+    }
     case "turn_ended":
       return {
         type: "turn_completed", ...envelope, threadId, stopReason: turnCompletedStopReason(record.end.reason),
@@ -202,6 +188,15 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
     case "status":
       return undefined;
     case "driver": {
+      // The core's records of the line (core-only, never sent as they are: `inputs_dropped` holds what other sessions are owed):
+      // a fresh event of how the messages they name stand now.
+      if (record.event.type === INPUTS_DROPPED_EVENT || record.event.type === INPUTS_WITHDRAWN_EVENT) {
+        const messages = messageSeqs(record.event["orders"]);
+        if (messages === undefined) return undefined;
+        if (record.event.type === INPUTS_WITHDRAWN_EVENT) return { type: "message_delivery", ...envelope, messages, state: "taken" };
+        const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
+        return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }) };
+      }
       const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event) : undefined;
       const event = acp ?? record.event;
       // Core-only records (a grant, a copied grant) never reach a client, whatever the wire's list says.
@@ -211,6 +206,50 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
       return out;
     }
   }
+}
+
+/** The event an input record (not one put back in line) is first shown as. */
+function inputEvent(record: Extract<SessionRecord, { type: "input" }>, envelope: Pick<WireEvent, "seq" | "sessionId" | "ts">, threadId: string, opts: ProjectOptions): WireEvent | undefined {
+  const input = record.input;
+  switch (input.from) {
+    case "user":
+      return {
+        type: "user_message", ...envelope, threadId, text: input.text,
+        // The inherited event names the client; MOSS's user input carries the device it came from instead.
+        clientName: input.device, device: input.device, sentAt: input.sentAt,
+        ...(input.images !== undefined && input.images.length > 0 ? { images: input.images } : {}),
+        ...(input.files !== undefined && input.files.length > 0 ? { files: input.files } : {}),
+        ...(typeof input.clientMessageId === "string" && input.clientMessageId.startsWith("question-") && input.clientMessageId.length > 9 && input.clientMessageId.length <= 209 ? { answersQuestion: input.clientMessageId.slice(9) } : {}),
+      };
+    case "bot":
+      return { type: "bot_message", ...envelope, from: input.bot, fromSession: input.session, text: input.text };
+    case "agent":
+      return { type: "agent_message", ...envelope, agent: input.agent, text: input.text };
+    case "session":
+      return { type: "session_message", ...envelope, fromSession: input.session, text: input.text };
+    case "task-notification":
+      return {
+        type: "agent_finished", ...envelope, agent: input.agent, backend: input.backend, stopReason: input.stopReason,
+        text: input.text, transcript: input.transcript, ...(input.usage === undefined ? {} : { usage: input.usage }),
+      };
+    case "routine":
+      if (opts.kind === "side-thread") {
+        return { type: "note", ...envelope, from: { kind: "core" }, label: input.name.slice(0, 120), text: input.text };
+      }
+      return { type: "routine_result", ...envelope, routine: input.routine, name: input.name, sideThread: input.sideThread, text: input.text, failed: input.failed ?? false };
+    case "plugin":
+      return {
+        type: "plugin_message", ...envelope, from: { kind: "plugin", pluginId: input.pluginId }, text: input.text,
+        ...(input.app === undefined ? {} : { app: input.app }),
+      };
+    case "note":
+      return { type: "note", ...envelope, from: input.by, label: input.label, text: input.text };
+    case "notice":
+      return { type: "note", ...envelope, from: { kind: "core" }, label: input.label, text: input.text };
+    case "task":
+      return { type: "note", ...envelope, from: { kind: "core" }, label: input.status === "event" ? "Background task event" : `Background task ${input.status}`, text: input.text };
+  }
+  return undefined;
 }
 
 /** The events of some records, in order; records with no event are left out. */
