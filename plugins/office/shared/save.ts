@@ -54,14 +54,16 @@ export function copyFormat(app: OfficeApp, path: string): { format: string } | {
 /** A file an editor handed over (`<app>:save`): its name, and `saveAs` where the editor says it. */
 export interface SaveEvent { name: string; saveAs?: boolean; size: number }
 
-/** What a handed-over file is for: the bytes of the Save we asked for (`use`), or something else (the editor's own
- *  Save or Save As, an export, an autosave), which is held for the person's Save as… and never written over the open
+/** What a handed-over file is for: the bytes of the Save or copy we asked for (`use`), or something else (the editor's
+ *  own Save or Save As, an export, an autosave), which is held for the person's Save as… and never written over the open
  *  file (`hold`). A Save we asked for is used only when the file is in the format we asked for and isn't the editor
  *  making a new file of it (`saveAs`): GridCraft says no `saveAs`, so the format decides there. */
-export function routeSaveEvent(e: SaveEvent, asked: { format: string } | undefined): "use" | "hold" {
+export function routeSaveEvent(e: SaveEvent, asked: { format: string; copy?: boolean } | undefined): "use" | "hold" {
   if (asked === undefined) return "hold";
   if (extOf(e.name) !== asked.format) return "hold";
-  if (e.saveAs === true) return "hold";
+  // A copy we asked for may come as a new file (WordCraft's export to .docx or .odt says `saveAs: true`): it is still
+  // ours, and the open file isn't touched by it. A Save we asked for that the editor makes a new file of isn't.
+  if (e.saveAs === true && asked.copy !== true) return "hold";
   return "use";
 }
 

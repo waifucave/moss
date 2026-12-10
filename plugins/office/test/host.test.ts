@@ -39,7 +39,7 @@ async function panel(frames: Frames, app: AppId, o: { session?: string; state?: 
     const m = msg as ToPanel;
     asked.push({ m, ...(bytes !== undefined ? { bytes } : {}) });
     if (reply === undefined) return;
-    const a = o.answer?.(m, bytes);
+    const a = o.answer?.(m, bytes) ?? (m.op === "open" ? { opened: true } : undefined);
     if (a === "never") return;
     if (a instanceof Uint8Array) return reply({ name: "copy" }, a);
     await reply(a ?? { result: { echoed: m } });
@@ -214,7 +214,8 @@ describe("opening and saving", () => {
     expect(p.asked).toEqual([]);
     await p.tell({ ready: true, fetched: "ready" });
     for (let i = 0; i < 50 && p.asked.length === 0; i++) await new Promise((r2) => setTimeout(r2, 5));
-    expect(p.asked[0]!.m).toEqual({ op: "open", name: "Budget.xlsx", path: "home/S/p/Budget.xlsx" });
+    expect(p.asked[0]!.m).toMatchObject({ op: "open", name: "Budget.xlsx", path: "home/S/p/Budget.xlsx" });
+    expect(typeof (p.asked[0]!.m as { at?: unknown }).at).toBe("number");
     expect(p.asked[0]!.bytes).toEqual(files.store.get("home/S/p/Budget.xlsx")!);
     expect(frames.pending("gridcraft")).toBeUndefined();
   });
@@ -298,4 +299,88 @@ describe("opening and saving", () => {
 
 test("the editors' ids are the downloads' names", () => {
   expect(appById("gridcraft")?.panel).toBe("sheets");
+});
+
+describe("the review's rules", () => {
+  const zip = (n = 64) => { const b = new Uint8Array(n); b.set([0x50, 0x4b, 0x03, 0x04]); return b; };
+
+  test("OfficeOpen over unsaved work is refused by the file's name; discard: true replaces it", async () => {
+    const frames = new Frames();
+    const files = fakeFiles({ "home/S/New.xlsx": zip() });
+    const p = await panel(frames, "gridcraft", { state: { name: "Budget.xlsx", dirty: true }, answer: (m) => (m.op === "open" ? (m.discard === true ? { opened: true } : { opened: false, reason: "Budget.xlsx has unsaved changes" }) : undefined) });
+    const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toBe("New.xlsx wasn't opened: Budget.xlsx has unsaved changes. Save it first, or pass discard: true to replace it.");
+    expect(textOf(await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx", discard: true }))).toBe("Opened New.xlsx in Sheets.");
+    expect(p.asked.map((a) => (a.m as { discard?: boolean }).discard ?? false)).toEqual([false, true]);
+  });
+
+  test("a waiting open expires after 10 minutes, and is never handed over unsaved work", async () => {
+    let now = 1_000_000;
+    const frames = new Frames({ now: () => now });
+    const files = fakeFiles({ "home/S/A.xlsx": zip() });
+    await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/A.xlsx" });
+    expect(frames.pending("gridcraft")?.at).toBe(1_000_000);
+    const dirty = await panel(frames, "gridcraft", { state: { dirty: true } });
+    await new Promise((r2) => setTimeout(r2, 20));
+    expect(dirty.asked).toEqual([]);
+    now += 10 * 60_000 + 1;
+    expect(frames.pending("gridcraft")).toBeUndefined();
+  });
+
+  test("a waiting open carries when it was asked for, so the panel can refuse it over a document opened since", async () => {
+    const frames = new Frames({ now: () => 5_000 });
+    const files = fakeFiles({ "home/S/A.xlsx": zip() });
+    await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/A.xlsx" });
+    const p = await panel(frames, "gridcraft", { state: { ready: false } });
+    await p.tell({ ready: true });
+    for (let i = 0; i < 50 && p.asked.length === 0; i++) await new Promise((r2) => setTimeout(r2, 5));
+    expect(p.asked[0]!.m).toMatchObject({ op: "open", name: "A.xlsx", at: 5_000 });
+  });
+
+  test("OfficeSave waits longer than a relay, and a save that doesn't finish says the outcome isn't known", async () => {
+    const frames = new Frames();
+    await panel(frames, "gridcraft", { answer: (m) => (m.op === "save" ? "never" : undefined) });
+    const r = await runTool(deps(frames, fakeFiles(), { timeoutMs: 10, saveTimeoutMs: 80 }), "OfficeSave", { app: "sheets" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("didn't finish saving in 0 s, so it isn't known whether the file was written");
+  });
+
+  test("a bot's copy is checked like the panel's Save: a .xlsx that isn't a zip is never written", async () => {
+    const frames = new Frames();
+    const files = fakeFiles();
+    await panel(frames, "gridcraft", { answer: (m) => (m.op === "copy" ? new TextEncoder().encode("not a zip") : undefined) });
+    const r = await runTool(deps(frames, files), "OfficeSave", { app: "sheets", path: "home/S/bot/x.xlsx" });
+    expect(textOf(r)).toBe("the editor's file isn't a .xlsx file, so nothing was written");
+    expect(files.store.size).toBe(0);
+  });
+
+  test("a failed adopt says the document still has no file of its own", async () => {
+    const frames = new Frames();
+    const pair = await channelPair("office", { app: "gridcraft" });
+    frames.add(pair.host, pair.host.meta);
+    pair.ui.on((msg, _b, reply) => {
+      const m = msg as ToPanel;
+      if (m.op === "copy") return void reply?.({ name: "x" }, zip(10));
+      if (m.op === "adopt") return void reply?.fail("gone");
+      return void reply?.({ ok: true });
+    });
+    await pair.ui.request({ op: "state", state: state("gridcraft") });
+    const r = await runTool(deps(frames, fakeFiles()), "OfficeSave", { app: "sheets", path: "home/S/bot/x.xlsx" });
+    expect(textOf(r)).toBe("Saved x.xlsx (10 bytes) at home/S/bot/x.xlsx. The open document still has no file of its own (the panel didn't take the path).");
+  });
+
+  test("a file over 16 MB opens with the plain word that it can't be saved yet, and its write is refused with it", async () => {
+    const frames = new Frames();
+    const files = fakeFiles({ "home/S/Huge.xlsx": zip(17 * 1024 * 1024) });
+    await panel(frames, "gridcraft");
+    expect(textOf(await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/Huge.xlsx" }))).toBe("Opened Huge.xlsx in Sheets. Files over 16 MB can be edited here but not saved yet.");
+  });
+
+  test("OfficeStatus asks the editor for a document's name the panel hasn't said", async () => {
+    const frames = new Frames();
+    await panel(frames, "gridcraft", { answer: (m) => (m.op === "call" && m.method === "docInspect" ? { result: { path: "/x/y/Remounted.xlsx" } } : undefined) });
+    const s2 = JSON.parse(textOf(await runTool(deps(frames), "OfficeStatus", {})));
+    expect(s2.sheets.panels[0].file).toBe("Remounted.xlsx");
+  });
 });

@@ -51,6 +51,9 @@ describe("what an editor hands over", () => {
     // A new deck's own Save names its own format and makes a new file: not ours.
     expect(routeSaveEvent({ name: "Presentation1.deckcraft", saveAs: true, size: 9 }, { format: "pptx" })).toBe("hold");
     expect(routeSaveEvent({ name: "Talk.pptx", saveAs: true, size: 9 }, { format: "pptx" })).toBe("hold");
+    // A copy we asked for may come as a new file (WordCraft's export to .docx says saveAs: true): still ours.
+    expect(routeSaveEvent({ name: "Copy.docx", saveAs: true, size: 9 }, { format: "docx", copy: true })).toBe("use");
+    expect(routeSaveEvent({ name: "Copy.pdf", saveAs: true, size: 9 }, { format: "docx", copy: true })).toBe("hold");
   });
 
   test("an export never replaces the open file: anything nobody asked for is held", () => {
@@ -76,6 +79,9 @@ describe("the editors' table", () => {
     expect(appForMediaType(MEDIA.odt)?.panel).toBe("documents");
     expect(appForMediaType(MEDIA.ods)?.panel).toBe("sheets");
     expect(appForMediaType("application/pdf")).toBeUndefined();
+    // .odp goes nowhere: Slides (DeckCraft) doesn't open it, though the Files panel names its media type.
+    expect(appForMediaType("application/vnd.oasis.opendocument.presentation")).toBeUndefined();
+    expect(appForFile("talk.odp")).toBeUndefined();
     expect([extOf("a.b/c"), extOf(".hidden"), extOf("x.Tar.GZ"), withExt("a/b/Old.doc", "docx"), withExt("Plain", "xlsx")]).toEqual(["", "", "gz", "Old.docx", "Plain.xlsx"]);
   });
 });

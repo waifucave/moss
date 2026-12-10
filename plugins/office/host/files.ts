@@ -1,7 +1,7 @@
 // The host half's reads and writes of a document: read whole in pieces (`files.readBytes` with offset and length), and
 // written in one call, which a size cap keeps under what the host link carries.
 import type { FilesApi } from "@waifucave/moss-plugin-sdk";
-import { OPEN_MAX, READ_PIECE, WRITE_MAX } from "../shared/apps";
+import { OPEN_MAX, READ_PIECE, TOO_BIG_TO_SAVE, WRITE_MAX } from "../shared/apps";
 
 export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "write">;
 
@@ -27,6 +27,6 @@ export async function readWhole(files: FileCalls, path: string, piece = READ_PIE
 
 /** Writes `bytes` to `path` (a tree path or a save grant's token), refusing past WRITE_MAX with a plain reason. */
 export async function writeChecked(files: FileCalls, path: string, bytes: Uint8Array): Promise<void> {
-  if (bytes.length > WRITE_MAX) throw new Error(`the file is ${mb(bytes.length)}; the Office panels write files of up to ${mb(WRITE_MAX)}, so it wasn't saved`);
+  if (bytes.length > WRITE_MAX) throw new Error(`${TOO_BIG_TO_SAVE} This one is ${mb(bytes.length)}, so it wasn't saved.`);
   await files.write(path, bytes);
 }

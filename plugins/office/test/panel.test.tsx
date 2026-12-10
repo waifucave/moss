@@ -9,7 +9,7 @@ import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from 
 import { PanelController } from "../client/controller";
 import { glueLoaderOf, NO_LOADER } from "../client/editor";
 import type { EditorLike, EditorStatus, HeldFile } from "../client/editor";
-import { OfficePanel } from "../client/index";
+import { OfficePanel, OfficePreview } from "../client/index";
 import { appById, type OfficeApp } from "../shared/apps";
 import type { ToHost } from "../shared/wire";
 
@@ -69,6 +69,7 @@ function world(o: { status?: DownloadStatus; fetch?: () => Promise<{ base: strin
     });
   });
   let status: DownloadStatus = o.status ?? { state: "absent", size: sheets.size };
+  let save = o.save;
   const picks: { kind: string; opts: unknown }[] = [];
   const api = fakeApi({
     pluginId: "office",
@@ -76,12 +77,12 @@ function world(o: { status?: DownloadStatus; fetch?: () => Promise<{ base: strin
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeFiles({
-      pickSave: async (opts) => { picks.push({ kind: "save", opts }); return o.save ?? { cancelled: true }; },
+      pickSave: async (opts) => { picks.push({ kind: "save", opts }); return save ?? { cancelled: true }; },
       pickOpen: async (opts) => { picks.push({ kind: "open", opts }); return o.openPick ?? { cancelled: true }; },
       url: (token) => `https://files.invalid/${token}`,
     }),
   });
-  return { api, writes, hostChannels, picks, setStatus: (s: DownloadStatus) => void (status = s) };
+  return { api, writes, hostChannels, picks, setStatus: (s: DownloadStatus) => void (status = s), setSave: (p: FilePickResult) => void (save = p) };
 }
 
 const until = async (what: string, ok: () => boolean) => {
@@ -199,9 +200,13 @@ describe("saves from the panel", () => {
   });
 
   test("a new document: a bot's Save is refused with a path to give; the person's goes to Save as… in .xlsx", async () => {
-    const w = world({ save: { grants: [{ token: "grant:new", name: "Plan.xlsx", kind: "file", access: "write" }] } });
+    const w = world();
     const { c, editor } = await ready(w);
     expect(await c.save(false)).toEqual({ saved: false, reason: "a new document has no file yet; save it with a path ending .xlsx" });
+    // The person cancelling the picker is no save.
+    expect(await c.save(true)).toEqual({ saved: false, reason: "cancelled" });
+    w.picks.length = 0;
+    w.setSave({ grants: [{ token: "grant:new", name: "Plan.xlsx", kind: "file", access: "write" }] });
     expect(w.writes).toEqual([]);
     await c.save(true);
     expect(w.picks[0]).toEqual({ kind: "save", opts: { suggestedName: "Workbook.xlsx", filters: [{ name: "Sheets", extensions: ["xlsx"] }] } });
@@ -258,10 +263,73 @@ describe("saves from the panel", () => {
     await host.request({ op: "open", name: "Budget.xlsx", path: "home/S/p/Budget.xlsx" }, zip(4 * 1024 * 1024));
     expect(editor.opened).toEqual([{ name: "Budget.xlsx", size: 4 * 1024 * 1024 }]);
     expect(c.view.target).toEqual({ kind: "path", path: "home/S/p/Budget.xlsx" });
+    // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it.
+    editor.dirty = true;
+    editor.tell();
+    expect((await host.request({ op: "open", name: "Other.xlsx" }, zip(8))).msg).toEqual({ opened: false, reason: "Budget.xlsx has unsaved changes" });
+    expect((await host.request({ op: "open", name: "Other.xlsx", discard: true }, zip(8))).msg).toEqual({ opened: true });
+    expect((await host.request({ op: "open", name: "Old.xlsx", at: 0 }, zip(8))).msg).toEqual({ opened: false, reason: "Other.xlsx was opened since" });
     const r = await host.request({ op: "call", method: "execute", args: ["cell.set", { cell: "A1" }] });
     expect(r.msg).toEqual({ result: { ok: "execute" } });
     const copy = await host.request({ op: "copy", format: "csv", name: "out.csv" });
     expect(copy.bytes?.length).toBe(80);
     c.dispose();
+  });
+
+  test("a file over 16 MB opens with the plain word that it can't be saved yet; Save and Save as… refuse with it up front", async () => {
+    const w = world({ save: { grants: [{ token: "grant:x", name: "Big.xlsx", kind: "file", access: "write" }] } });
+    const { c, editor } = await ready(w);
+    c.openBytes("Big.xlsx", zip(17 * 1024 * 1024), { kind: "path", path: "home/S/Big.xlsx" });
+    expect(c.view.note?.text).toBe("Opened Big.xlsx. Files over 16 MB can be edited here but not saved yet.");
+    expect(await c.save(true)).toEqual({ saved: false, reason: "Files over 16 MB can be edited here but not saved yet." });
+    expect(await c.saveAs()).toEqual({ saved: false, reason: "Files over 16 MB can be edited here but not saved yet." });
+    expect(editor.saves).toEqual([]);
+    expect(w.picks).toEqual([]);
+    expect(w.writes).toEqual([]);
+    c.dispose();
+  });
+});
+
+describe("the Files panel's preview", () => {
+  const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  function mountPreview(o: { openPanel?: () => Promise<void>; answers: unknown[]; confirm?: boolean }) {
+    const calls: unknown[] = [];
+    const confirms: string[] = [];
+    const opened: string[] = [];
+    const api = fakeApi({
+      pluginId: "office",
+      host: { call: (async (_name: string, args: unknown) => { calls.push(args); return o.answers.shift(); }) as never, on: () => () => undefined },
+      shell: { openPanel: async (k: string) => { opened.push(k); return o.openPanel?.(); } } as never,
+      confirm: async (t: string) => { confirms.push(t); return o.confirm ?? false; },
+    });
+    render(<TestLayer runtime={runtimeWith({ api: () => api })} pluginId="office"><OfficePreview props={{ path: "home/S/p/Budget.xlsx", mediaType: XLSX }} /></TestLayer>);
+    return { calls, confirms, opened };
+  }
+
+  test("the press opens the Sheets panel and hands it the file", async () => {
+    const m = mountPreview({ answers: [{ delivered: true }] });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });
+    expect(m.opened).toEqual(["sheets"]);
+    expect(m.calls).toEqual([{ path: "home/S/p/Budget.xlsx", mediaType: XLSX }]);
+    expect(screen.getByRole("status").textContent).toBe("Opened in Sheets.");
+  });
+
+  test("a refused panel is said, never swallowed: the person opens it from the bar, and the file waits there", async () => {
+    mountPreview({ openPanel: async () => { throw new Error("the window answers only while one of this plugin's bots shows its tab"); }, answers: [{ delivered: false }] });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });
+    expect(screen.getByRole("status").textContent).toBe("Open the Sheets panel from the bar (the window answers only while one of this plugin's bots shows its tab). Budget.xlsx waits there.");
+  });
+
+  test("over unsaved work it asks first: no keeps the work, yes replaces it", async () => {
+    const no = mountPreview({ answers: [{ delivered: false, unsaved: "Plan.xlsx has unsaved changes" }], confirm: false });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });
+    expect(no.confirms).toEqual(["Plan.xlsx has unsaved changes. Open Budget.xlsx in Sheets in its place? The unsaved changes are lost."]);
+    expect(no.calls.length).toBe(1);
+    expect(screen.getByRole("status").textContent).toBe("Budget.xlsx wasn't opened: Plan.xlsx has unsaved changes.");
+    cleanup();
+    const yes = mountPreview({ answers: [{ delivered: false, unsaved: "Plan.xlsx has unsaved changes" }, { delivered: true }], confirm: true });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });
+    expect(yes.calls).toEqual([{ path: "home/S/p/Budget.xlsx", mediaType: XLSX }, { path: "home/S/p/Budget.xlsx", mediaType: XLSX, discard: true }]);
+    expect(screen.getByRole("status").textContent).toBe("Opened in Sheets.");
   });
 });

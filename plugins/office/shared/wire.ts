@@ -30,8 +30,12 @@ export interface PanelState {
   activeAt: number;
 }
 
+export type OpenAnswer = { opened: true } | { opened: false; reason: string };
+
 export type ToPanel =
-  | { op: "open"; name: string; path?: string }
+  /** `discard`: the open may replace unsaved work; `at`: when it was asked for (a waiting open never replaces a document
+   *  opened after it). Answered `{ opened: true }` or `{ opened: false, reason }`. */
+  | { op: "open"; name: string; path?: string; discard?: boolean; at?: number }
   | { op: "call"; method: "commands" | "docInspect" | "uiInspect" | "execute" | "request" | "screenshot"; args: unknown[] }
   | { op: "save" }
   | { op: "copy"; format: string; name: string }

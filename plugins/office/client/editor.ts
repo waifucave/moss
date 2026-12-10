@@ -39,7 +39,10 @@ export interface EditorLike {
 }
 
 /** How long a Save waits for the file the editor hands over. */
-export const SAVE_EVENT_MS = 20_000;
+export const SAVE_EVENT_MS = 15_000;
+/** The most an editor's Save or copy takes here, every step bounded: one call and its file, twice at most (a Save that
+ *  falls back to a copy). The panel's own write comes after it (WRITE_MS); a bot's OfficeSave waits longer than both. */
+export const EDITOR_SAVE_MAX_MS = 2 * (22_000 + 15_000);
 /** An editor call's limit here: under the host half's relay limit (25 s), itself under the editors' own 30 s. */
 export const CALL_MS = 22_000;
 
@@ -81,7 +84,9 @@ export class Editor implements EditorLike {
   name?: string;
   readonly canvas: HTMLCanvasElement;
   #starting?: Promise<void>;
-  #asked: { format: string; take(e: SaveEvent & { bytes: Uint8Array }): void } | undefined;
+  #asked: { format: string; copy: boolean; take(e: SaveEvent & { bytes: Uint8Array }): void } | undefined;
+  /** One Save or copy at a time: the next waits for the one before. */
+  #line: Promise<unknown> = Promise.resolve();
   readonly #change = new Set<() => void>();
   readonly #held = new Set<(f: HeldFile) => void>();
 
@@ -130,10 +135,10 @@ export class Editor implements EditorLike {
     const bytes = raw instanceof ArrayBuffer ? new Uint8Array(raw) : raw instanceof Uint8Array ? raw : ArrayBuffer.isView(raw) ? new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength) : new Uint8Array();
     const e: SaveEvent & { bytes: Uint8Array } = { name: String(d.name ?? "untitled"), size: bytes.length, bytes, ...(typeof d.saveAs === "boolean" ? { saveAs: d.saveAs } : {}) };
     const asked = this.#asked;
-    if (asked !== undefined) {
-      // While we wait for our own Save, what the editor hands over is that Save's: used if it is in the format asked,
-      // and otherwise dropped (a new deck's own format), never held as the person's.
-      if (routeSaveEvent(e, asked) === "use") asked.take(e);
+    // While we wait for our own Save or copy, a file in the format asked is ours; anything else (an export the person
+    // or a bot made meanwhile, a new deck's own format) is held for the person's Save as…, as any other is.
+    if (asked !== undefined && routeSaveEvent(e, asked) === "use") {
+      asked.take(e);
       return;
     }
     for (const fn of [...this.#held]) fn({ name: e.name, bytes: e.bytes, ...(e.saveAs !== undefined ? { saveAs: e.saveAs } : {}) });
@@ -194,10 +199,10 @@ export class Editor implements EditorLike {
   }
 
   /** Runs `act` while waiting for the file it makes the editor hand over in `format`. */
-  async #handed(format: string, act: () => Promise<unknown>): Promise<{ name: string; bytes: Uint8Array } | undefined> {
+  async #handed(format: string, copy: boolean, act: () => Promise<unknown>): Promise<{ name: string; bytes: Uint8Array } | undefined> {
     let take!: (e: { name: string; bytes: Uint8Array }) => void;
     const got = new Promise<{ name: string; bytes: Uint8Array }>((r) => (take = r));
-    this.#asked = { format, take: (e) => take({ name: e.name, bytes: e.bytes }) };
+    this.#asked = { format, copy, take: (e) => take({ name: e.name, bytes: e.bytes }) };
     try {
       const answer = await act();
       const direct = bytesOfAnswer(answer);
@@ -210,21 +215,34 @@ export class Editor implements EditorLike {
     }
   }
 
-  async save(format: string): Promise<{ name: string; bytes: Uint8Array }> {
-    this.#api();
-    const own = this.name !== undefined && this.name.toLowerCase().endsWith(`.${format}`);
-    if (own) {
-      const r = await this.#handed(format, () => this.call("execute", ["file.save", {}]));
-      if (r !== undefined) return r;
-    }
-    return this.copy(format, withExt(this.name ?? this.app.untitled, format));
+  /** Runs `job` after the Save or copy before it. */
+  #inLine<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.#line.then(job, job);
+    this.#line = run.catch(() => undefined);
+    return run;
   }
 
-  async copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }> {
+  save(format: string): Promise<{ name: string; bytes: Uint8Array }> {
+    return this.#inLine(async () => {
+      this.#api();
+      const own = this.name !== undefined && this.name.toLowerCase().endsWith(`.${format}`);
+      if (own) {
+        const r = await this.#handed(format, false, () => this.call("execute", ["file.save", {}]));
+        if (r !== undefined) return r;
+      }
+      return this.#copy(format, withExt(this.name ?? this.app.untitled, format));
+    });
+  }
+
+  copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }> {
+    return this.#inLine(() => this.#copy(format, name));
+  }
+
+  async #copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }> {
     this.#api();
     const r = this.app.id === "wordcraft"
-      ? await this.#handed(format, () => this.call("execute", ["file.saveAs", { path: name, copy: true }]))
-      : await this.#handed(format, () => this.call("execute", ["file.saveBytes", { format }]));
+      ? await this.#handed(format, true, () => this.call("execute", ["file.saveAs", { path: name, copy: true }]))
+      : await this.#handed(format, true, () => this.call("execute", ["file.saveBytes", { format }]));
     if (r === undefined) throw new Error(`${this.app.title}'s editor didn't hand over a .${format} file`);
     return { name, bytes: r.bytes };
   }

@@ -2,8 +2,8 @@
 // that frame's channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the
 // panel not showing, the editor not downloaded or not started). A save is reported only once it was written.
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
-import { APPS, appForFile, appNamed, baseName, extOf, type OfficeApp } from "../shared/apps";
-import { copyFormat } from "../shared/save";
+import { APPS, appForFile, appNamed, baseName, extOf, TOO_BIG_TO_SAVE, WRITE_MAX, type OfficeApp } from "../shared/apps";
+import { copyFormat, looksLike } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
 import { readWhole, writeChecked, type FileCalls } from "./files";
 import { RELAY_TIMEOUT_MS, type Frame, type Frames } from "./frames";
@@ -18,17 +18,24 @@ export interface ToolDeps {
   downloads: { status(name: string): Promise<DownloadStatus> };
   /** The relay's limit (tests shorten it). */
   timeoutMs?: number;
+  /** The limit of a relayed save or copy, which takes longer than any other call (tests shorten it). */
+  saveTimeoutMs?: number;
 }
 
 /** The longest text a tool answers with. */
 export const ANSWER_MAX = 100_000;
+/** How long OfficeSave waits for the panel: above its worst case, every step of which is bounded (the editor's save and
+ *  a fallback copy, EDITOR_SAVE_MAX_MS 74 s, then its write, WRITE_MS 40 s), so the panel always answers first. */
+export const SAVE_RELAY_MS = 150_000;
+/** How long OfficeStatus asks an editor for a document's name it hasn't been told. */
+export const STATUS_ASK_MS = 3_000;
 
 const APP_PARAM = { type: "string", description: "The editor: documents, sheets or slides (wordcraft, gridcraft, deckcraft also work)." };
 const obj = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, ...(required.length > 0 ? { required } : {}), additionalProperties: false });
 
 export const TOOLS: readonly ToolDef[] = [
   { name: "OfficeStatus", description: "Which Office editors (Documents, Sheets, Slides) are downloaded, which panels are open and showing, and each one's open file and unsaved state.", inputSchema: obj({}), annotations: { readOnlyHint: true } },
-  { name: "OfficeOpen", description: "Opens a .docx/.odt/.doc, .xlsx/.xls/.ods or .pptx/.ppt file in its editor's panel. If the panel isn't open, the file waits there and the answer says to ask the person to open the panel.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM }, ["path"]) },
+  { name: "OfficeOpen", description: "Opens a .docx/.odt/.doc, .xlsx/.xls/.ods or .pptx/.ppt file in its editor's panel. If the panel isn't open, the file waits there and the answer says to ask the person to open the panel.", inputSchema: obj({ path: { type: "string", description: "The file's path." }, app: APP_PARAM, discard: { type: "boolean", description: "Replace a document with unsaved changes (they are lost)." } }, ["path"]) },
   { name: "OfficeCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with OfficeExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "OfficeInspect", description: "The open document's structure (`what: \"document\"`, the default) or the editor's interface state (`\"ui\"`), as JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["document", "ui"] }, params: { type: "object" } }, ["app"]), annotations: { readOnlyHint: true } },
   { name: "OfficeExecute", description: "Runs one of the editor's commands (from OfficeCommands) on the open document, with its parameters.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["app", "command"]) },
@@ -74,12 +81,15 @@ async function readyFrame(d: ToolDeps, app: OfficeApp): Promise<Frame> {
   return frame;
 }
 
-async function relay(d: ToolDeps, frame: Frame, msg: ToPanel): Promise<{ msg: unknown; bytes?: Uint8Array }> {
+async function relay(d: ToolDeps, frame: Frame, msg: ToPanel, timeoutMs = d.timeoutMs ?? RELAY_TIMEOUT_MS): Promise<{ msg: unknown; bytes?: Uint8Array }> {
   try {
-    return await frame.channel.request(msg, undefined, { timeoutMs: d.timeoutMs ?? RELAY_TIMEOUT_MS });
+    return await frame.channel.request(msg, undefined, { timeoutMs });
   } catch (e) {
     const m = message(e);
-    if ((e as { code?: unknown }).code === "timeout") refuse(`the editor didn't answer in ${Math.round((d.timeoutMs ?? RELAY_TIMEOUT_MS) / 1000)} s (answers come while the panel shows). A command that timed out may still apply later: inspect before trying it again.`);
+    if ((e as { code?: unknown }).code === "timeout") {
+      if (msg.op === "save" || msg.op === "copy") refuse(`the panel didn't finish saving in ${Math.round(timeoutMs / 1000)} s, so it isn't known whether the file was written. Check with OfficeStatus (an unsaved document still shows as unsaved) before saving again.`);
+      refuse(`the editor didn't answer in ${Math.round(timeoutMs / 1000)} s (answers come while the panel shows). A command that timed out may still apply later: inspect before trying it again.`);
+    }
     return refuse(m);
   }
 }
@@ -146,6 +156,20 @@ export function commandList(r: unknown): Record<string, unknown>[] {
   return list.map((c) => (typeof c === "string" ? { id: c } : (c as Record<string, unknown>)));
 }
 
+/** A document's name or title from the editor's own inspection, for a panel that hasn't said one (a frame mounted again). */
+async function askedName(d: ToolDeps, f: Frame): Promise<string | null> {
+  if (f.state?.ready !== true || f.state.hidden) return null;
+  try {
+    const doc = result(await relay(d, f, { op: "call", method: "docInspect", args: [] }, STATUS_ASK_MS)) as Record<string, unknown> | null;
+    for (const k of ["path", "name", "fileName", "file", "title"]) if (typeof doc?.[k] === "string" && doc[k] !== "") return baseName(doc[k] as string);
+    const nested = (doc?.document ?? doc?.workbook ?? doc?.presentation) as Record<string, unknown> | undefined;
+    for (const k of ["path", "name", "title"]) if (typeof nested?.[k] === "string" && nested[k] !== "") return baseName(nested[k] as string);
+  } catch {
+    // An editor that doesn't answer in time: the name stays unknown.
+  }
+  return null;
+}
+
 export async function status(d: ToolDeps): Promise<unknown> {
   const out: Record<string, unknown> = {};
   for (const app of APPS) {
@@ -154,15 +178,15 @@ export async function status(d: ToolDeps): Promise<unknown> {
     out[app.panel] = {
       editor: `${app.editor} ${app.version}`,
       downloaded: fetched,
-      panels: d.frames.list(app.id).map((f) => ({
+      panels: await Promise.all(d.frames.list(app.id).map(async (f) => ({
         ...(f.session !== undefined ? { session: f.session } : {}),
         editor: f.state === undefined ? "not reported yet" : f.state.ready ? "ready" : f.state.fetched === "ready" ? "starting" : f.state.fetched,
         showing: f.state === undefined ? undefined : !f.state.hidden,
-        file: f.state?.name ?? null,
+        file: f.state?.name ?? (await askedName(d, f)),
         savesTo: f.state?.target ?? null,
         unsaved: f.state?.dirty ?? false,
         ...(f.state?.held !== undefined ? { waitingForSaveAs: f.state.held } : {}),
-      })),
+      }))),
       ...(p !== undefined ? { waitingToOpen: p.path ?? p.name } : {}),
     };
   }
@@ -175,8 +199,10 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   if (![...app.writes, ...app.importOnly].includes(extOf(path))) refuse(`${app.title} doesn't open .${extOf(path) || "(no extension)"} files`);
   const bytes = await readWhole(d.files, path);
   const frame = await d.frames.choose(app.id);
-  const r = await d.frames.open(app, { name: baseName(path), path, bytes }, frame);
-  if (r.delivered) return `Opened ${baseName(path)} in ${app.title}.${app.importOnly.includes(extOf(path)) ? ` ${app.title} can't write .${extOf(path)}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}`;
+  const r = await d.frames.open(app, { name: baseName(path), path, bytes }, frame, args.discard === true);
+  const notes = `${app.importOnly.includes(extOf(path)) ? ` ${app.title} can't write .${extOf(path)}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}${bytes.length > WRITE_MAX ? ` ${TOO_BIG_TO_SAVE}` : ""}`;
+  if (r.delivered) return `Opened ${baseName(path)} in ${app.title}.${notes}`;
+  if ("refused" in r) return refuse(`${baseName(path)} wasn't opened: ${r.refused}. Save it first, or pass discard: true to replace it.`);
   if (r.frame === undefined) return `${baseName(path)} will open in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).`;
   if (r.frame.state?.fetched !== "ready") return `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.`;
   return `${baseName(path)} will open in ${app.title} as soon as its editor has started.`;
@@ -189,14 +215,18 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
     const path = args.path;
     const f = copyFormat(app, path);
     if ("refused" in f) return refuse(f.refused);
-    const got = await relay(d, frame, { op: "copy", format: f.format, name: baseName(path) });
+    const got = await relay(d, frame, { op: "copy", format: f.format, name: baseName(path) }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
     if (got.bytes === undefined || got.bytes.length === 0) refuse("the editor gave no file to save");
+    if (!looksLike(f.format, got.bytes!)) refuse(`the editor's file isn't a .${f.format} file, so nothing was written`);
     await writeChecked(d.files, path, got.bytes!);
-    const hadNoFile = frame.state?.target === undefined;
-    if (hadNoFile && app.writes.includes(f.format)) await relay(d, frame, { op: "adopt", path }).catch(() => undefined);
-    return `Saved ${baseName(path)} (${got.bytes!.length} bytes) at ${path}.${hadNoFile && app.writes.includes(f.format) ? " The document's Save now writes there." : " The open document keeps its own file."}`;
+    let after = " The open document keeps its own file.";
+    if (frame.state?.target === undefined && app.writes.includes(f.format)) {
+      const adopted = await relay(d, frame, { op: "adopt", path }).then(() => true, () => false);
+      after = adopted ? " The document's Save now writes there." : " The open document still has no file of its own (the panel didn't take the path).";
+    }
+    return `Saved ${baseName(path)} (${got.bytes!.length} bytes) at ${path}.${after}`;
   }
-  const answer = (await relay(d, frame, { op: "save" })).msg as SaveAnswer;
+  const answer = (await relay(d, frame, { op: "save" }, d.saveTimeoutMs ?? SAVE_RELAY_MS)).msg as SaveAnswer;
   if (answer?.saved === true) return `Saved ${answer.name} to ${answer.to}.`;
   return refuse(`Not saved: ${answer?.reason ?? "the panel didn't say why"}`);
 }

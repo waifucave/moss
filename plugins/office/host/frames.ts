@@ -1,8 +1,8 @@
 // The panel frames the host half holds a channel to (one per open panel, any tab), what each last said about itself,
 // the files waiting for an editor that isn't up yet, and which frame a bot's call goes to.
 import type { Channel } from "@waifucave/moss-plugin-sdk";
-import { appById, type AppId, type OfficeApp } from "../shared/apps";
-import { WHO_EVENT, type PanelState, type ToPanel } from "../shared/wire";
+import { appById, PENDING_OPEN_MS, type AppId, type OfficeApp } from "../shared/apps";
+import { WHO_EVENT, type OpenAnswer, type PanelState, type ToPanel } from "../shared/wire";
 
 export interface Frame {
   readonly channel: Channel;
@@ -13,6 +13,9 @@ export interface Frame {
 
 /** A file to open in an editor once its panel's editor is up: the latest one per editor. */
 export interface PendingOpen { name: string; path?: string; bytes: Uint8Array; at: number }
+
+/** What came of an open: handed to a frame and opened, refused by it (unsaved work), or kept for the panel. */
+export type OpenResult = { delivered: true; frame: Frame } | { delivered: false; refused: string; frame: Frame } | { delivered: false; kept: true; frame?: Frame };
 
 /** How long the host half waits for a frame to claim a bot's call as its own tab's. */
 export const CLAIM_WAIT_MS = 400;
@@ -54,37 +57,48 @@ export class Frames {
     return [...this.#frames.values()].filter((f) => app === undefined || f.app === app);
   }
 
+  #now(): number {
+    return this.o.now?.() ?? Date.now();
+  }
+
+  /** The file waiting for this editor's panel, while it is younger than PENDING_OPEN_MS. */
   pending(app: AppId): PendingOpen | undefined {
+    const p = this.#pending.get(app);
+    if (p !== undefined && this.#now() - p.at > PENDING_OPEN_MS) this.#pending.delete(app);
     return this.#pending.get(app);
   }
 
-  /** Keeps a file for the editor; a ready frame takes it at once. Answers whether it was handed to a frame now. */
-  async open(app: OfficeApp, file: Omit<PendingOpen, "at">, frame?: Frame): Promise<{ delivered: boolean; frame?: Frame }> {
+  /** Hands a file to the editor's ready frame, or keeps it for the panel. A frame with unsaved work refuses it unless
+   *  `discard` says it may be replaced. */
+  async open(app: OfficeApp, file: Omit<PendingOpen, "at">, frame?: Frame, discard = false): Promise<OpenResult> {
     const target = frame ?? this.mostRecent(app.id, true);
     if (target?.state?.ready === true) {
-      await this.#send(target, file);
-      return { delivered: true, frame: target };
+      const a = await this.#send(target, file, { discard });
+      return a.opened ? { delivered: true, frame: target } : { delivered: false, refused: a.reason, frame: target };
     }
-    this.#pending.set(app.id, { ...file, at: this.o.now?.() ?? Date.now() });
-    return { delivered: false, ...(target !== undefined ? { frame: target } : {}) };
+    this.#pending.set(app.id, { ...file, at: this.#now() });
+    return { delivered: false, kept: true, ...(target !== undefined ? { frame: target } : {}) };
   }
 
-  /** A frame whose editor is up takes the file waiting for its editor, if one is. */
+  /** A frame whose editor is up takes the file waiting for its editor, if one is: never one older than PENDING_OPEN_MS,
+   *  never over unsaved work, and never over a document opened after it was asked for (the frame says so). */
   async deliver(frame: Frame): Promise<void> {
-    const p = this.#pending.get(frame.app);
-    if (p === undefined) return;
+    const p = this.pending(frame.app);
+    if (p === undefined || frame.state?.dirty === true) return;
     this.#pending.delete(frame.app);
     try {
-      await this.#send(frame, p);
+      await this.#send(frame, p, { at: p.at });
     } catch {
       // The frame went before it took it: kept for the next one.
       if (!this.#pending.has(frame.app)) this.#pending.set(frame.app, p);
     }
   }
 
-  async #send(frame: Frame, file: Omit<PendingOpen, "at">): Promise<void> {
-    const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}) };
-    await frame.channel.request(msg, file.bytes, { timeoutMs: RELAY_TIMEOUT_MS });
+  async #send(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
+    const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}) };
+    const a = (await frame.channel.request(msg, file.bytes, { timeoutMs: RELAY_TIMEOUT_MS })).msg as Partial<OpenAnswer> & { ok?: boolean } | null;
+    if (a?.opened === false) return { opened: false, reason: typeof a.reason === "string" ? a.reason : "the panel refused it" };
+    return { opened: true };
   }
 
   /** The frame of this editor the person used last; with `readyFirst`, one whose editor is up wins over one that isn't. */

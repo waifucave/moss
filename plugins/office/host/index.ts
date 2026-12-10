@@ -9,7 +9,7 @@
 //   mcp.office            the bot's tools (tools.ts); their instructions are the manifest's (instructions.md)
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
-import { appById, appForFile, appForMediaType, baseName } from "../shared/apps";
+import { appById, appForFile, appForMediaType, baseName, WRITE_MAX } from "../shared/apps";
 import { CHANNEL, type ToHost } from "../shared/wire";
 import { readWhole, writeChecked, type FileCalls } from "./files";
 import { Frames } from "./frames";
@@ -65,15 +65,18 @@ export const ui = {
     await accepting.opened;
     return { ok: true };
   },
-  /** `{ path, mediaType?, app? }` from the preview's press: the file goes to its editor's panel (now, or when it's up). */
-  async open(args: unknown): Promise<{ delivered: boolean; app: string }> {
-    const a = (args ?? {}) as { path?: unknown; mediaType?: unknown; app?: unknown };
+  /** `{ path, mediaType?, app?, discard? }` from the preview's press: the file goes to its editor's panel (now, or when
+   *  it's up). A panel with unsaved work refuses it unless `discard` (the person said yes on the preview's question). */
+  async open(args: unknown): Promise<{ delivered: boolean; app: string; unsaved?: string; tooBig?: boolean }> {
+    const a = (args ?? {}) as { path?: unknown; mediaType?: unknown; app?: unknown; discard?: unknown };
     if (typeof a.path !== "string" || a.path === "") throw new Error("open needs a path");
     const app = (typeof a.app === "string" ? appById(a.app) : undefined) ?? (typeof a.mediaType === "string" ? appForMediaType(a.mediaType) : undefined) ?? appForFile(a.path);
     if (app === undefined) throw new Error(`${baseName(a.path)}: no Office editor opens it`);
     const bytes = await readWhole(filesOf(api), a.path);
-    const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes });
-    return { delivered: r.delivered, app: app.id };
+    const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes }, undefined, a.discard === true);
+    const tooBig = bytes.length > WRITE_MAX ? { tooBig: true } : {};
+    if ("refused" in r) return { delivered: false, app: app.id, unsaved: r.refused, ...tooBig };
+    return { delivered: r.delivered, app: app.id, ...tooBig };
   },
 };
 

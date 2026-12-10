@@ -2,7 +2,7 @@
 // app, and the Files panel's preview of an office file, which opens it in its panel.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
-import { aboutSize, appById, appForMediaType, baseName, creditOf, type AppId, type OfficeApp } from "../shared/apps";
+import { aboutSize, appById, appForMediaType, baseName, creditOf, TOO_BIG_TO_SAVE, type AppId, type OfficeApp } from "../shared/apps";
 import { PanelController, type PanelView } from "./controller";
 import { editorFor, type EditorLike } from "./editor";
 
@@ -113,13 +113,34 @@ export function OfficePreview({ props }: { props: { path: string; mediaType: str
   const [said, setSaid] = useState<{ text: string; error?: boolean } | undefined>(undefined);
   if (app === undefined) return <p className="office__line">No Office editor opens {baseName(props.path)}.</p>;
   const press = () => {
-    // The panel first, inside the press (the window takes it only from the person's own press), then the file.
-    void api.shell?.openPanel?.(app.panel)?.catch(() => undefined);
+    // The panel first, inside the press (the window takes it only from the person's own press), then the file. A refusal
+    // is said, never swallowed: the person then opens the panel from the bar, and the file waits for it there.
+    const opening = api.shell?.openPanel?.(app.panel);
+    const panelRefused = (e: unknown) => `Open the ${app.title} panel from the bar (${e instanceof Error ? e.message : String(e)}).`;
+    let refusedPanel: string | undefined = opening === undefined ? `Open the ${app.title} panel from the bar.` : undefined;
+    const panel = (opening ?? Promise.resolve()).then(() => undefined, (e: unknown) => {
+      refusedPanel = panelRefused(e);
+      setSaid({ text: refusedPanel, error: true });
+    });
+    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; tooBig?: boolean }>("open", { path: props.path, mediaType: props.mediaType, ...(discard ? { discard: true } : {}) }, { timeoutMs: 120_000 });
+    const big = (r: { tooBig?: boolean }) => (r.tooBig === true ? ` ${TOO_BIG_TO_SAVE}` : "");
     setSaid({ text: `Opening in ${app.title}…` });
-    api.host.call<{ delivered: boolean }>("open", { path: props.path, mediaType: props.mediaType }, { timeoutMs: 120_000 }).then(
-      (r) => setSaid({ text: r.delivered ? `Opened in ${app.title}.` : `It opens in ${app.title} once its editor is there.` }),
-      (e: unknown) => setSaid({ text: e instanceof Error ? e.message : String(e), error: true }),
-    );
+    void (async () => {
+      try {
+        let r = await send(false);
+        if (r.unsaved !== undefined) {
+          // Unsaved work is replaced only on the person's own yes.
+          const yes = await api.confirm(`${r.unsaved}. Open ${baseName(props.path)} in ${app.title} in its place? The unsaved changes are lost.`);
+          if (!yes) return setSaid({ text: `${baseName(props.path)} wasn't opened: ${r.unsaved}.` });
+          r = await send(true);
+        }
+        await panel;
+        const where = r.delivered ? `Opened in ${app.title}.` : `It opens in ${app.title} once its editor is there.`;
+        setSaid(refusedPanel !== undefined ? { text: `${refusedPanel} ${baseName(props.path)} waits there.`, error: true } : { text: `${where}${big(r)}` });
+      } catch (e) {
+        setSaid({ text: e instanceof Error ? e.message : String(e), error: true });
+      }
+    })();
   };
   return (
     <section className="office__preview" data-office-preview={app.id}>

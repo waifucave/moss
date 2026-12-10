@@ -4,7 +4,7 @@
 // that relays a bot's calls and carries every write.
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
-import { baseName, extOf, type OfficeApp } from "../shared/apps";
+import { baseName, extOf, TOO_BIG_TO_SAVE, WRITE_MAX, type OfficeApp } from "../shared/apps";
 import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
@@ -41,6 +41,9 @@ export interface ControllerOptions {
   now?: () => number;
 }
 
+/** How long the panel waits for the host half to write a file. */
+export const WRITE_MS = 40_000;
+
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
 
 export class PanelController {
@@ -50,6 +53,10 @@ export class PanelController {
   #channel?: Channel;
   #disposed = false;
   #activeAt: number;
+  /** When the open document was handed to the editor. */
+  #openedAt = 0;
+  /** The open document came in over the most one save writes: it can't be saved yet. */
+  #tooBig = false;
   readonly #undo: (() => void)[] = [];
 
   constructor(o: ControllerOptions) {
@@ -195,10 +202,14 @@ export class PanelController {
     if (reply === undefined) return;
     const e = this.#o.editor;
     switch (m.op) {
-      case "open":
+      case "open": {
         if (bytes === undefined) throw new Error("no file came with the open");
+        // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it was asked for.
+        if (this.view.dirty && m.discard !== true) return reply({ opened: false, reason: `${this.view.name ?? "the open document"} has unsaved changes` });
+        if (m.at !== undefined && this.#openedAt > m.at) return reply({ opened: false, reason: `${this.view.name ?? "another document"} was opened since` });
         this.openBytes(m.name, bytes, m.path !== undefined ? { kind: "path", path: m.path } : undefined);
-        return reply({ ok: true });
+        return reply({ opened: true });
+      }
       case "call":
         return reply({ result: await e.call(m.method, m.args) });
       case "save":
@@ -209,6 +220,7 @@ export class PanelController {
       }
       case "adopt":
         this.#update({ target: { kind: "path", path: m.path }, name: baseName(m.path) });
+        this.#o.editor.saved(baseName(m.path));
         return reply({ ok: true });
     }
   }
@@ -216,7 +228,9 @@ export class PanelController {
   /** A document handed to the editor: from the host half (a path), or from the person's Open… (a read-only pick). */
   openBytes(name: string, bytes: Uint8Array, target?: Target): void {
     this.#o.editor.open(name, bytes);
-    this.#update({ name, dirty: false, note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
+    this.#openedAt = (this.#o.now ?? Date.now)();
+    this.#tooBig = bytes.length > WRITE_MAX;
+    this.#update({ name, dirty: false, note: { text: this.#tooBig ? `Opened ${name}. ${TOO_BIG_TO_SAVE}` : `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
   }
 
   /** Open…: the person picks a file (the pick first, inside their press), read through its media URL. */
@@ -245,19 +259,26 @@ export class PanelController {
     const ch = this.#channel;
     if (ch === undefined) throw new Error("the Office plugin isn't connected; try again in a moment");
     const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
-    await ch.request({ op: "write", to: wire }, bytes, { timeoutMs: 120_000 });
+    if (bytes.length > WRITE_MAX) throw new Error(TOO_BIG_TO_SAVE);
+    try {
+      await ch.request({ op: "write", to: wire }, bytes, { timeoutMs: WRITE_MS });
+    } catch (e) {
+      if ((e as { code?: unknown }).code === "timeout") throw new Error(`the write didn't answer in ${WRITE_MS / 1000} s; it may still complete`);
+      throw e;
+    }
   }
 
   /** Save: to the document's own file, in its own format; anything else goes to Save as… (from the person's press), or
    *  is refused with why (a bot's). Never reports a save that didn't happen. */
   async save(fromPress = true): Promise<SaveAnswer> {
     const a = this.#o.app;
+    if (this.#tooBig) {
+      this.#update({ note: { text: TOO_BIG_TO_SAVE, error: true } });
+      return { saved: false, reason: TOO_BIG_TO_SAVE };
+    }
     const plan = planSave(a, { name: this.view.name ?? "", ...(this.view.target !== undefined ? { target: this.view.target } : {}) });
     if (plan.action === "save-as") {
-      if (fromPress) {
-        await this.saveAs(plan.suggestedName);
-        return this.view.note?.error === true ? { saved: false, reason: this.view.note.text } : { saved: true, name: this.view.name ?? plan.suggestedName, to: this.view.target !== undefined ? targetName(this.view.target) : plan.suggestedName };
-      }
+      if (fromPress) return this.saveAs(plan.suggestedName);
       return { saved: false, reason: `${plan.reason}; save it with a path ending .${a.native}` };
     }
     try {
@@ -279,17 +300,22 @@ export class PanelController {
 
   /** Save as…: the person picks where (the pick first, inside their press), in a format the editor writes. The
    *  document's Save writes there from now on. */
-  async saveAs(suggested?: string): Promise<void> {
+  async saveAs(suggested?: string): Promise<SaveAnswer> {
     const files = this.#o.api.files;
     const a = this.#o.app;
-    if (files?.pickSave === undefined) return this.#update({ note: { text: "Save as… isn't available here.", error: true } });
+    const no = (reason: string, shown = true): SaveAnswer => {
+      if (shown) this.#update({ note: { text: reason, error: true } });
+      return { saved: false, reason };
+    };
+    if (this.#tooBig) return no(TOO_BIG_TO_SAVE);
+    if (files?.pickSave === undefined) return no("Save as… isn't available here.");
     const name = suggested ?? `${baseName(this.view.name ?? a.untitled).replace(/\.[^.]*$/, "")}.${a.native}`;
     const picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...a.writes] }] });
-    if ("cancelled" in picked) return;
+    if ("cancelled" in picked) return no("cancelled", false);
     const g: FileGrant | undefined = picked.grants[0];
-    if (g === undefined) return;
+    if (g === undefined) return no("nothing was picked", false);
     const f = saveAsFormat(a, g.name);
-    if ("refused" in f) return this.#update({ note: { text: f.refused, error: true } });
+    if ("refused" in f) return no(f.refused);
     try {
       this.#update({ busy: "Saving…" });
       const r = await this.#o.editor.copy(f.format, g.name);
@@ -298,8 +324,9 @@ export class PanelController {
       await this.#write(target, r.bytes);
       this.#o.editor.saved(g.name);
       this.#update({ target, name: g.name, note: { text: `Saved as ${g.name}.` } });
+      return { saved: true, name: g.name, to: g.name };
     } catch (e) {
-      this.#update({ note: { text: `Not saved: ${message(e)}`, error: true } });
+      return no(`Not saved: ${message(e)}`);
     } finally {
       this.#update({ busy: undefined });
     }
