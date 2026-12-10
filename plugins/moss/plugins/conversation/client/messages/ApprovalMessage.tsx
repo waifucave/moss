@@ -15,7 +15,7 @@ const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, D
 
 /** A sealed field's name. */
 type SealedField = CardFieldProps["name"];
-import type { ReactElement } from "react";
+import { useId, useState, type ReactElement } from "react";
 import type { MessageContext } from "../context";
 import { IconCheck, IconClock, IconCross, IconDash, IconShield } from "../icons";
 import { S } from "../strings";
@@ -79,7 +79,13 @@ function Buttons({ options }: { options: readonly ApprovalOption[] | undefined }
   );
 }
 
+/** A card the app says in a line and a preview of its own (each app's card-summary.ts): a bot's tool call, and a coding agent's
+ *  (`agent-permission`, which has the same shape). Its fields sit behind one control. */
+const summarised = (kind: ApprovalItem["cardKind"]): boolean => (kind ?? "tool") === "tool" || kind === "agent-permission";
+
 export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageContext }) {
+  const [all, setAll] = useState(false);
+  const moreId = useId();
   if (item.state !== "pending") {
     const { text, icon } = outcome(item);
     return (
@@ -100,7 +106,7 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
       </section>
     );
   }
-  const tool = (item.cardKind ?? "tool") === "tool";
+  const tool = summarised(item.cardKind);
   return (
     <section
       className="cl-conv-approval"
@@ -121,6 +127,18 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
             <>
               <Slot name="summary" />
               <Slot name="preview" />
+              {/* The rest of what the card holds, one press away (never the call's raw input: that stays in the app's own card). */}
+              {all ? (
+                <div className="cl-conv-approval__more" id={moreId}>
+                  <Slot name="source" />
+                  <Slot name="what" />
+                  <Slot name="paths" />
+                  <Slot name="command" />
+                </div>
+              ) : null}
+              <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
+                {all ? S.showLess : S.approvalShowAll}
+              </button>
             </>
           ) : (
             <>

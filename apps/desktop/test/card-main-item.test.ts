@@ -75,15 +75,26 @@ describe("a card with no line of its own: the main item, the rest behind one con
     expect(inside).toContain("Agent");
   });
 
-  test("a command is the main item, whole, with the other rows behind the control", () => {
+  test("a long command is the main item cut to a preview's lines, and says so; the whole of it is behind the control", () => {
     const many = Array.from({ length: 20 }, (_, i) => `echo line ${i}`).join("\n");
     const page = ownCardPage({ ...base, fields: { title: text("Run a command?"), command: { type: "code", code: many }, risk: text("Writes files") } });
     const { first, inside } = parts(page);
     expect(first).toContain("echo line 0");
-    expect(first).toContain("echo line 19");
-    expect(first).not.toContain("Shortened here");
+    expect(first).toContain("echo line 5");
+    expect(first).not.toContain("echo line 6");
+    expect(first.indexOf("Shortened here")).toBeGreaterThanOrEqual(0);
+    expect(first.indexOf("Shortened here")).toBeLessThan(first.indexOf('data-name="command"'));
     expect(first).not.toContain("Writes files");
+    expect(inside).toContain("echo line 19");
     expect(inside).toContain("Writes files");
+  });
+
+  test("a short command is whole and not repeated behind the control", () => {
+    const page = ownCardPage({ ...base, fields: { title: text("Run?"), command: { type: "code", code: "git status" }, risk: text("Reads") } });
+    const { first, inside } = parts(page);
+    expect(first).toContain("git status");
+    expect(first).not.toContain("Shortened here");
+    expect(inside).not.toContain("git status");
   });
 
   test("a long list of files shows its first few, says so, and is whole behind the control", () => {

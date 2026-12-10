@@ -204,6 +204,22 @@ export const APPROVAL_PENDING: ConversationItem[] = [
   }),
 ];
 
+export const AGENT_CARD = "card-agent";
+
+/** A coding agent's edit (`agent-permission`): a tool card's shape, so the app says it in a line and a preview, the rest one press away. */
+export const AGENT_EDIT: ConversationItem[] = [
+  approval(at(0, 16, 3), {
+    cardId: AGENT_CARD,
+    cardKind: "agent-permission",
+    computer: "Studio",
+    options: [
+      { id: "allow_once", kind: "approve" },
+      { id: "allow_always", kind: "approve", remember: "always" },
+      { id: "deny", kind: "deny" },
+    ],
+  }),
+];
+
 export const CONFIRM_CARD = "card-confirm";
 export const ELICITATION_CARD = "card-elicitation";
 
@@ -245,6 +261,16 @@ export const SEALED_CARDS: Record<string, SealedCardData> = {
     risk: "Rewrites a remote branch",
     reason: "The safety reviewer asks because a force push can drop other people's commits.",
     expires: "Waits for your answer",
+  },
+  [AGENT_CARD]: {
+    title: "An agent wants to edit files",
+    summary: "This coding session wants to edit ~/work/docs-site/story.md",
+    preview: "Changes one line",
+    source: "Agent moss-code · Started by You · Folder ~/work/docs-site",
+    what: "Edit",
+    paths: "~/work/docs-site/story.md",
+    always: "Always allow: edits to ~/work/docs-site/story.md, for your own sessions, on Studio only.",
+    computer: "Studio",
   },
   "card-approved": { title: "Delete 14 files in home/Studio/Downloads" },
   "card-denied": { title: "Buy a domain: moss-bots.app ($12)" },

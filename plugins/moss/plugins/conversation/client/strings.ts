@@ -77,6 +77,7 @@ export const S = {
 
   // Approvals.
   approvalPending: "Needs your OK",
+  approvalShowAll: "Show everything this approves",
   approvalApproved: "Approved",
   approvalDenied: "Denied",
   approvalExpired: "Denied: no answer in time",

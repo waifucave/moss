@@ -2,7 +2,7 @@
 // its title, the ONE thing it asks about and its buttons; every other row sits behind "Show everything this approves", whole.
 // The "Always allow" sentence stays beside its button, in plain words (card-summary.ts `mainFieldNames`, `mainView`; sealed-pages.ts `ownCardPage`).
 import { describe, expect, test } from "bun:test";
-import { alwaysSentence, mainFieldNames, ruleSentence } from "../src/main/card-summary";
+import { alwaysSentence, mainFieldNames, ruleSentence, summarize } from "../src/main/card-summary";
 import { ownCardPage } from "../src/main/sealed-pages";
 
 const LONG = "/private/var/folders/q2/p1t6rgxj5fj32g1dc7dmd49r0000gn/T/clv-ui-opFplT/user/.acceptance/story_of_egypt.md";
@@ -75,15 +75,26 @@ describe("a card with no line of its own: the main item, the rest behind one con
     expect(inside).toContain("Agent");
   });
 
-  test("a command is the main item, whole, with the other rows behind the control", () => {
+  test("a long command is the main item cut to a preview's lines, and says so; the whole of it is behind the control", () => {
     const many = Array.from({ length: 20 }, (_, i) => `echo line ${i}`).join("\n");
     const page = ownCardPage({ ...base, fields: { title: text("Run a command?"), command: { type: "code", code: many }, risk: text("Writes files") } });
     const { first, inside } = parts(page);
     expect(first).toContain("echo line 0");
-    expect(first).toContain("echo line 19");
-    expect(first).not.toContain("Shortened here");
+    expect(first).toContain("echo line 5");
+    expect(first).not.toContain("echo line 6");
+    expect(first.indexOf("Shortened here")).toBeGreaterThanOrEqual(0);
+    expect(first.indexOf("Shortened here")).toBeLessThan(first.indexOf('data-name="command"'));
     expect(first).not.toContain("Writes files");
+    expect(inside).toContain("echo line 19");
     expect(inside).toContain("Writes files");
+  });
+
+  test("a short command is whole and not repeated behind the control", () => {
+    const page = ownCardPage({ ...base, fields: { title: text("Run?"), command: { type: "code", code: "git status" }, risk: text("Reads") } });
+    const { first, inside } = parts(page);
+    expect(first).toContain("git status");
+    expect(first).not.toContain("Shortened here");
+    expect(inside).not.toContain("git status");
   });
 
   test("a long list of files shows its first few, says so, and is whole behind the control", () => {
@@ -154,5 +165,15 @@ describe("the \"Always allow\" sentence is plain", () => {
   });
   test("the sentence keeps the shape the acceptance run reads", () => {
     expect(ruleSentence(rule("tool", "Read", "", "Delta"))).toMatch(/Always allow: .* for \S.* on .* only\./);
+  });
+});
+
+describe("a coding agent's card has a line of its own", () => {
+  test("it reads like a tool card: who asks, the file the core resolved, and what Always would keep", () => {
+    const card = { kind: "agent-permission", fields: { ...agentEdit, what: text("Edit"), detail: { type: "code" as const, code: JSON.stringify({ file_path: "/Users/k/a.md", old_string: "a", new_string: "b" }) }, paths: { type: "list" as const, items: ["/Users/k/a.md"] } }, options };
+    const s = summarize(card, undefined, "/Users/k")!;
+    expect(s).toMatchObject({ who: "This coding session", verb: "edit", target: "~/a.md" });
+    expect(s.always).toBe("Always allow: edits to /private/var/…(6 folders)/.acceptance/story_of_egypt.md, for your own sessions, on Delta only.");
+    expect(summarize({ ...card, bot: "alpha" }, "Alpha", "/Users/k")!.who).toBe("Alpha's agent");
   });
 });

@@ -179,10 +179,15 @@ export function mainFieldNames(has: (name: string) => boolean): readonly string[
   return [];
 }
 
-/** A main item as the card shows it first. Only the files are shortened, the way a tool preview shortens a path (the first
- *  folders and the file name stay), and a long list shows its first few; every other main item is shown whole. `cut` says
+/** A main item as the card shows it first, as a tool preview shows its own: the files shortened the way a preview shortens a
+ *  path (the first folders and the file name stay) and a long list cut to its first few; a command, or any other code (a bot's
+ *  whole instructions), cut to `PREVIEW_LINES` lines of `PREVIEW_COLUMNS` characters. Anything else is shown whole. `cut` says
  *  something was shortened or left out, so the card says so and keeps the whole of it under "Show everything this approves". */
 export function mainView(name: string, value: SealedValue): { value: SealedValue; cut: boolean } {
+  if (value.type === "code" && name !== "paths") {
+    const h = head(value.code);
+    return { value: { ...value, code: h.lines.join("\n") }, cut: h.hidden > 0 || h.cut };
+  }
   if (name !== "paths" || (value.type !== "list" && value.type !== "code")) return { value, cut: false };
   // The core seals a tool card's files as a list, a bot's own tool card's as code, one to a line.
   const all = value.type === "list" ? value.items : value.code.split("\n").filter((l) => l !== "");
