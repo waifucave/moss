@@ -22,6 +22,7 @@ import type { ApprovalRequest } from "../contracts/approval-broker";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { BrowserError, checkCdpMethod, checkPoint, checkViewport, partitionFor, sameOwner } from "./policy";
 import { RemoteBrowsers, type BrowserPeers } from "./peers";
+import { PhoneBrowsers, type PhoneBrowsersOptions } from "./phone";
 import { TabStreams, type TabStreamsOptions } from "./stream";
 import type { StreamChunk, StreamCodec } from "./contract";
 
@@ -89,6 +90,8 @@ export type CdpListener = (method: string, params: unknown) => void;
 
 interface Entry {
   view: TabView;
+  /** A tab on the person's phone: the phone's port, and the phone's device (only it may report on the tab). */
+  phone?: { port: AppTabPort; device: string };
   /** When the app said the tab stopped drawing; cleared by its next change. */
   stalledSince?: number;
   listeners: Set<CdpListener>;
@@ -158,6 +161,8 @@ export interface BrowserServiceOptions {
   streams?: Partial<Omit<TabStreamsOptions, "computer" | "app">>;
   /** Lane H's devices: a device revoked loses its streams at once, whether or not its link has gone down yet. */
   devices?: Pick<DeviceRegistry, "watch">;
+  /** The person's phones as places for tabs (`phone.ts`). Also given later with `servePhones`, once the links are up. */
+  phones?: Omit<PhoneBrowsersOptions, "sink" | "computerNamed">;
   /** The network settings to start with: the proxy setting (Settings' `browser.proxy`) and the bots whose LAN
    *  setting is on (lane D's bot settings). `configure` changes them. */
   network?: BrowserNetworkConfig;
@@ -189,6 +194,35 @@ export class BrowserService {
     const transport = opts.streams?.transport ?? opts.peers?.transport;
     this.streams = transport !== undefined ? new TabStreams({ ...opts.streams, transport, computer: opts.computer, app: opts.app, ended: (info) => this.streamEnded(info) }) : undefined;
     this.offDevices = opts.devices?.watch((change) => { if (change.type === "revoked") this.deviceRevoked(change.id); });
+    if (opts.phones !== undefined) this.servePhones(opts.phones);
+  }
+
+  private phones: PhoneBrowsers | undefined;
+
+  /** Makes the person's paired phones places for tabs. Once: a service that already has them keeps them. */
+  servePhones(o: Omit<PhoneBrowsersOptions, "sink" | "computerNamed">): boolean {
+    if (this.phones !== undefined) return false;
+    this.phones = new PhoneBrowsers({
+      ...o,
+      computerNamed: (name) => name === this.opts.computer || this.opts.peers?.computer(name) !== undefined,
+      sink: {
+        changed: (device, tab) => { if (this.entries.get(tab.id)?.phone?.device === device) this.report([{ kind: "changed", tab }]); },
+        closed: (device, id, by) => { if (this.entries.get(id)?.phone?.device === device) this.report([{ kind: "closed", id, by }]); },
+        held: (device, id, held) => { if (this.entries.get(id)?.phone?.device === device) this.hold(id, held); },
+        stalled: (device, id, sinceMs) => { if (this.entries.get(id)?.phone?.device === device) this.report([{ kind: "stalled", id, sinceMs }]); },
+      },
+    });
+    return true;
+  }
+
+  /** Whether `name` picks a paired phone (its place name, or its device name as the person wrote it). */
+  isPhoneNamed(name: string): boolean {
+    return this.phones?.resolve(name) !== undefined;
+  }
+
+  /** The person's phones the Browser tool may name as a place (`computer`), by the name it picks them with. */
+  phonePlaces(): { name: string; device: string }[] {
+    return this.phones?.places() ?? [];
   }
 
   private offDevices: (() => void) | undefined;
@@ -230,7 +264,7 @@ export class BrowserService {
   /** `browser.stream`: this computer's tab as video to another device (`device`, the caller's own, from its link), or
    *  that stream stopped. Streaming only looks at the tab, so a tab the person holds streams too. */
   async stream(caller: BrowserCaller, id: string, args: { on: boolean; maxKbps?: number; codecs?: StreamCodec[]; window?: number }, device: string): Promise<{ stream?: string; window?: number; relayed?: true; mode?: "stills" }> {
-    this.entry(caller, id, { lookOnly: true });
+    if (this.entry(caller, id, { lookOnly: true }).phone !== undefined) throw new BrowserError("not_yours", "a tab on the phone is watched on the phone; it isn't streamed");
     // Another computer's session streams to its own device only: the one on the authenticated link its call came on.
     if (caller.kind === "agent" && caller.device !== undefined && caller.device !== device) {
       throw new BrowserError("not_yours", "a stream goes to the device that asked for it, not to another one");
@@ -271,6 +305,7 @@ export class BrowserService {
     this.offDevices?.();
     this.streams?.close();
     this.remote?.dispose();
+    this.phones?.dispose();
     this.listeners.clear();
   }
 
@@ -301,26 +336,30 @@ export class BrowserService {
   /** `browser.tabs`: this computer's tabs, or another computer's when `computer` names one. */
   async list(caller: BrowserCaller, filter: { owner?: TabOwner; computer?: string } = {}): Promise<TabView[]> {
     if (filter.computer === undefined || filter.computer === this.opts.computer) return this.tabs(caller, filter);
+    const phone = this.phones?.resolve(filter.computer);
+    if (phone !== undefined) return this.tabs(caller, { ...filter, computer: phone.name });
     return this.peer(filter.computer).list(caller, filter.computer, filter.owner);
   }
 
   /** This computer's tabs the caller may use (another computer's: `list`). */
   tabs(caller: BrowserCaller, filter: { owner?: TabOwner; computer?: string } = {}): TabView[] {
-    if (filter.computer !== undefined && filter.computer !== this.opts.computer) return [];
+    if (filter.computer !== undefined && filter.computer !== this.opts.computer && this.phones?.resolve(filter.computer) === undefined) return [];
     return [...this.entries.values()]
       .map((e) => e.view)
-      .filter((v) => this.mayTouch(caller, v.owner) && (filter.owner === undefined || sameOwner(filter.owner, v.owner)))
+      .filter((v) => (filter.computer === undefined || v.computer === (this.phones?.resolve(filter.computer)?.name ?? filter.computer)) && this.mayTouch(caller, v.owner) && (filter.owner === undefined || sameOwner(filter.owner, v.owner)))
       .map((v) => ({ ...v }));
   }
 
   /** `browser.open`. `show` puts it in that view at once (B-M1's shape; `true`, M1's, means headless). */
   async open(caller: BrowserCaller, args: { owner: TabOwner; url?: string; show?: boolean | { view: string; viewport: Viewport }; computer?: string }): Promise<TabView> {
-    if (args.computer !== undefined && args.computer !== this.opts.computer) {
+    const phone = args.computer !== undefined && args.computer !== this.opts.computer ? this.phones?.resolve(args.computer) : undefined;
+    if (args.computer !== undefined && args.computer !== this.opts.computer && phone === undefined) {
       if (args.url !== undefined) this.checkUrl(args.url);
       if (typeof args.show === "object") throw new BrowserError("not_yours", `a tab on ${args.computer} is shown only in that computer's app; watch it as a stream`);
       partitionFor(args.owner);
       return this.peer(args.computer).open(caller, args.computer, { owner: args.owner, ...(args.url !== undefined ? { url: args.url } : {}) });
     }
+    if (phone !== undefined && typeof args.show === "object") throw new BrowserError("not_yours", `a tab on ${phone.name} is shown only on the phone; it can't be drawn in a view here`);
     if (typeof args.show === "object") {
       checkViewport(args.show.viewport);
       checkView(args.show.view);
@@ -335,7 +374,8 @@ export class BrowserService {
     }
     const partition = partitionFor(args.owner);
     if (args.url !== undefined) this.checkUrl(args.url);
-    const app = this.app();
+    const port = phone !== undefined ? this.phones!.port(phone.device) : undefined;
+    const app = port ?? this.app();
     const id = this.newId();
     // Opened at the agent's size, drawing for a bot; a browser view that wants it calls `show` with its own size.
     // While it opens, the app's own reports about it are the open's to settle, never a stranger's tab to adopt.
@@ -345,7 +385,10 @@ export class BrowserService {
       .catch((e) => { this.closedWhileOpening.delete(id); throw appFailed(e); })
       .finally(() => this.opening.delete(id));
     if (this.closedWhileOpening.delete(id)) throw new BrowserError("tab_closed", "the tab closed (its page, or a crash) before it finished opening");
-    const entry: Entry = { view: { ...view, id, owner: args.owner, partition, computer: this.opts.computer, heldByUser: false }, listeners: new Set() };
+    const entry: Entry = {
+      view: { ...view, id, owner: args.owner, partition, computer: phone?.name ?? this.opts.computer, heldByUser: false }, listeners: new Set(),
+      ...(phone !== undefined && port !== undefined ? { phone: { port, device: phone.device } } : {}),
+    };
     this.entries.set(id, entry);
     this.emit({ type: "tab_changed", tab: { ...entry.view } });
     if (typeof args.show === "object") return this.show(caller, id, args.show.view, args.show.viewport);
@@ -369,7 +412,8 @@ export class BrowserService {
 
   async show(caller: BrowserCaller, id: string, view: string, viewport: Viewport): Promise<TabView> {
     if (this.isRemote(id)) throw new BrowserError("not_yours", `a tab on ${this.remote!.computerOf(id)} is shown only in that computer's app; watch it as a stream`);
-    this.entry(caller, id, { lookOnly: false });
+    const here = this.entry(caller, id, { lookOnly: false });
+    if (here.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${here.view.computer} is shown only on the phone`);
     checkViewport(viewport);
     checkView(view);
     await this.command(id, { kind: "place", place: "shown", view, viewport });
@@ -387,6 +431,7 @@ export class BrowserService {
   async hide(caller: BrowserCaller, id: string): Promise<TabView> {
     if (this.isRemote(id)) return this.remote!.hide(caller, id);
     const entry = this.entry(caller, id, { lookOnly: false });
+    if (entry.phone !== undefined) throw new BrowserError("not_yours", `a tab on ${entry.view.computer} is shown only on the phone`);
     await this.command(id, { kind: "place", place: "headless", viewport: AGENT_VIEWPORT });
     // Whoever held it in the view lets go when it leaves the view.
     const { view: _gone, ...rest } = entry.view;
@@ -455,7 +500,7 @@ export class BrowserService {
             if (!this.opening.has(event.tab.id)) this.adopt(event.tab);
             break;
           }
-          entry.view = { ...event.tab, computer: this.opts.computer, owner: entry.view.owner, partition: entry.view.partition, heldByUser: entry.view.heldByUser };
+          entry.view = { ...event.tab, computer: entry.view.computer, owner: entry.view.owner, partition: entry.view.partition, heldByUser: entry.view.heldByUser };
           delete entry.stalledSince;
           this.emit({ type: "tab_changed", tab: { ...entry.view } });
           break;
@@ -506,7 +551,7 @@ export class BrowserService {
     this.report(live.map((tab) => ({ kind: "changed" as const, tab })));
     const reopened: string[] = [];
     for (const entry of [...this.entries.values()]) {
-      if (liveIds.has(entry.view.id)) continue;
+      if (entry.phone !== undefined || liveIds.has(entry.view.id)) continue;
       const url = isBrowserUrlAllowed(entry.view.url) ? entry.view.url : undefined;
       try {
         const view = await app.open({ id: entry.view.id, owner: entry.view.owner, url, place: "headless" });
@@ -547,7 +592,7 @@ export class BrowserService {
 
   private async command(id: string, command: AppTabCommand): Promise<unknown> {
     try {
-      return await this.app().command(id, command);
+      return await (this.entries.get(id)?.phone?.port ?? this.app()).command(id, command);
     } catch (e) {
       throw appFailed(e);
     }
@@ -617,8 +662,9 @@ export class BrowserService {
   }
 
   private forget(id: string): void {
+    const computer = this.entries.get(id)?.view.computer ?? this.opts.computer;
     if (!this.entries.delete(id)) return;
-    this.emit({ type: "tab_closed", id, computer: this.opts.computer });
+    this.emit({ type: "tab_closed", id, computer });
   }
 
   private emit(event: BrowserEvent): void {
