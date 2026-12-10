@@ -248,6 +248,33 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("a key row offers Remove key and never Sign out; a sign-in row offers Sign out and never Remove key; each says its own words after", async () => {
+    const { bridge } = await setup();
+    const rows = [
+      { pluginId: "p/key", name: "Key", index: 0, method: "api-key" as const, state: "signed-in" },
+      { pluginId: "p/oauth", name: "Oauth", index: 0, method: "oauth-pkce" as const, state: "signed-in", account: "sam" },
+      { pluginId: "p/custom", name: "Custom", index: 0, method: "custom" as const, state: "signed-in" },
+    ];
+    const out: string[] = [];
+    (window as unknown as { moss: MossBridge }).moss = { ...bridge, settings: async () => ({ ...(await bridge.settings()), signIns: rows }), signOut: async (p: string) => { out.push(p); return true; } };
+    const r = render(h(SettingsPage, { bots: [] }));
+    await until(() => r.container.querySelector("[data-sign-in=\"p/key#0\"]") !== null);
+    const words = (id: string) => [...r.container.querySelectorAll(`[data-sign-in="${id}#0"] button`)].map((b) => b.textContent);
+    expect(words("p/key")).toContain("Remove key");
+    expect(words("p/key")).not.toContain("Sign out");
+    for (const id of ["p/oauth", "p/custom"]) {
+      expect(words(id)).toContain("Sign out");
+      expect(words(id)).not.toContain("Remove key");
+    }
+    const press = async (id: string, label: string) => { await act(async () => { fireEvent.click([...r.container.querySelectorAll(`[data-sign-in="${id}#0"] button`)].find((b) => b.textContent === label)!); }); await settle(); };
+    await press("p/key", "Remove key");
+    expect(r.container.querySelector("[data-sign-in=\"p/key#0\"] .ma2-key__note")?.textContent).toBe("Look for the card to confirm removing the key.");
+    await press("p/oauth", "Sign out");
+    expect(r.container.querySelector("[data-sign-in=\"p/oauth#0\"] .ma2-key__note")?.textContent).toBe("Look for the card to confirm signing out.");
+    expect(out).toEqual(["p/key", "p/oauth"]);
+    r.unmount();
+  });
+
   test("the account, each computer's approval level as a choice, and the devices", async () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [] }));

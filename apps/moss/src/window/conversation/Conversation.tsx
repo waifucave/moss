@@ -12,8 +12,9 @@
 // A bot's question (`AskUserQuestion`) is drawn in the conversation where it was asked, by MOSS Code's own question card
 // (`QuestionMessage`): the header, the text, each option with its description, single or several choices, a box for the
 // person's own words. It is answered right after the person's own press; once answered, expired or withdrawn it reads so.
-import { memo, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
+import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
@@ -40,6 +41,15 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   const anchor = useRef<{ height: number; top: number } | undefined>(undefined);
   const lastId = useRef<string | undefined>(undefined);
   const id = props.bot.id;
+  /** Why a press in a reply's interface did not go (the send's own refusal), told under the messages. */
+  const [pressWhy, setPressWhy] = useState<string | undefined>(undefined);
+  /** A press in a bot's reply (OpenUI Lang) is the person's next message, through the same door as the composer's Send
+   *  (`bridge().send`: main's press check judges it); the block calls it only for the person's own press. */
+  const pressSend = useCallback((text: string): void => {
+    void bridge().send(id, text, [], [])
+      .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now." }))
+      .then((r) => setPressWhy(r.ok ? undefined : r.why));
+  }, [id]);
   useEffect(() => {
     let live = true;
     const gen = more.current.gen + 1;
@@ -49,6 +59,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
     setState("loading");
     setOlder("idle");
     setMessages([]);
+    setPressWhy(undefined);
     void bridge().conversation(id).then((page) => {
       if (!live) return;
       if ("waiting" in page) { setState("waiting"); return; }
@@ -144,6 +155,9 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
       requestAnimationFrame(() => end.current?.scrollIntoView({ block: "end" }));
     });
   }, [cardIds]);
+  // The settled card of a question is not drawn once the person's answer bubble (Q and A) is there.
+  const shown = withoutAnsweredCards(messages);
+  const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
   return (
     <main className="conversation" data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
       <header className="conversation__head">
@@ -162,7 +176,8 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         {older === "start" && messages.length > 0 ? <p className="messages__note" data-conversation-start>The start of your conversation with {props.bot.name}.</p> : null}
         {state === "waiting" ? <p className="messages__note">Waiting for the engine to serve {props.bot.name}'s conversation.</p> : null}
         {state === "ready" && messages.length === 0 ? <p className="messages__note">Say hello to {props.bot.name}.</p> : null}
-        {messages.map((m, i) => <Bubble key={m.id} m={m} showTime={i === messages.length - 1 || messages[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} {...(m.failed === true && i === messages.length - 1 ? { bot: props.bot.id } : {})} />)}
+        {shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />)}
+        {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}
         {phrase !== undefined && props.cards.length === 0 ? <StatusLine phrase={phrase} /> : null}
         <div ref={end} />
@@ -180,8 +195,25 @@ export function merge(older: readonly Message[], now: readonly Message[]): Messa
   return add.length === 0 ? (now as Message[]) : [...add, ...now];
 }
 
+/** A turn is running, or waits on a card of this conversation (an open question alone waits for no turn). */
+export function turnLiveOf(bot: BotRow, waitsOnCard: boolean): boolean {
+  return bot.mood === "thinking" || bot.mood === "working" || (bot.mood === "asking" && waitsOnCard);
+}
+
+/** A question card that is answered or skipped goes once the person's answer bubble ("Q: ..." over "A: ...") for it is among the
+ *  messages; an open card, and a settled one with no such bubble (timed out, withdrawn, answered elsewhere), stay as they are. */
+export function withoutAnsweredCards(messages: readonly Message[]): Message[] {
+  const said = messages.filter((b) => b.from === "user" && b.quoted !== undefined);
+  if (said.length === 0) return messages as Message[];
+  return messages.filter((m) => {
+    const q = m.question;
+    if (m.from !== "question" || q === undefined || (q.state !== "answered" && q.state !== "skipped") || q.questions.length === 0) return true;
+    return !said.some((b) => q.questions.every((x) => b.text.includes(`Q: ${x.question}`)));
+  });
+}
+
 /** One message; drawn again only when it or its neighbours' grouping changes, so a page put in above costs only its own. */
-const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** The bot whose conversation this is, for a question it asked. */ asker: string; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
+const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** A turn is running: a reply's controls wait. */ live: boolean; /** A press in a reply's interface: the person's next message. */ onAction: (text: string) => void; /** The bot whose conversation this is, for a question it asked. */ asker: string; askerName: string; /** The failed turn's note while it is the last thing: Try again. */ bot?: string }) {
   const m = props.m;
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
@@ -201,12 +233,20 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
         </div>
       ))}
       {m.text !== "" && m.from === "bot"
-        ? <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><MarkdownText text={m.text} onOpenLink={openLink} /></div>
-        : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}{m.quoted !== undefined ? <small className="bubble__quoted" data-quoted>{m.quoted}</small> : null}</div> : null}
+        ? <div className="bubble bubble--bot cl-conv-md" data-bubble="bot"><MarkdownText text={m.text} onOpenLink={openLink} renderFence={openUIFence} onAction={props.onAction} streaming={props.live} /></div>
+        : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <div className="bubble bubble--user" data-bubble="user" data-answer>{answerLines(m.text)}</div>
+        : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
       {props.showTime ? <span className="bubble__time">{shortTime(m.at)}</span> : null}
     </div>
   );
 });
+
+/** The person's answer to a bot's question, as it was made (questions.ts `bubbleOf`): each "Q: ..." line small and muted over its "A: ..." lines. */
+function answerLines(text: string): ReactNode {
+  return text.split("\n").map((line, i) => line.startsWith("Q: ")
+    ? <small key={i} className="bubble__quoted" data-quoted>{line}</small>
+    : <span key={i} className="bubble__answer" style={{ display: "block" }}>{line}</span>);
+}
 
 /** Text past this many characters or lines starts folded to a few lines, with "Show all" under it. */
 const FOLD_CHARS = 600;
@@ -329,7 +369,7 @@ function Composer(props: { bot: BotRow; waitsOnCard: boolean; talk?: MossView["t
   // A turn is running, or waits on a card of this conversation: the person may stop it from here (a new message would only fold in
   // behind the tool call it waits on). An open question waits for no turn, so "asking" alone (a question left open while the bot is idle)
   // is no turn to stop.
-  const turnLive = props.bot.mood === "thinking" || props.bot.mood === "working" || (props.bot.mood === "asking" && props.waitsOnCard);
+  const turnLive = turnLiveOf(props.bot, props.waitsOnCard);
   const stop = async (): Promise<void> => {
     const r = await bridge().stop(props.bot.id);
     setWhy(r.ok ? undefined : r.why);
