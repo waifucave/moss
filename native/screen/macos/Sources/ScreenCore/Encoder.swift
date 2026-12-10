@@ -43,9 +43,10 @@ public final class H264Encoder: @unchecked Sendable {
     private let maxInflight = 6
     private let fps: Int
 
-    public init(width: Int, height: Int, bitrate: Int, fps: Int = 60, encoderID wanted: String? = nil) throws {
+    public init(width: Int, height: Int, bitrate: Int, fps: Int = 60, encoderID wanted: String? = nil, lowLatency: Bool = true) throws {
         self.fps = fps
-        var spec: [CFString: Any] = [kVTVideoEncoderSpecification_EnableLowLatencyRateControl: true]
+        var spec: [CFString: Any] = [:]
+        if lowLatency { spec[kVTVideoEncoderSpecification_EnableLowLatencyRateControl] = true }
         if let id = wanted { spec[kVTVideoEncoderSpecification_EncoderID] = id }
         var s: VTCompressionSession?
         let st = VTCompressionSessionCreate(allocator: nil, width: Int32(width), height: Int32(height),

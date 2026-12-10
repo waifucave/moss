@@ -201,13 +201,25 @@ enum ChildHarness {
             for (k, x) in list.enumerated() { row("encoder_\(k)", "\(x["id"] ?? "") | \(x["name"] ?? "") | hardware=\(x["hardware"] as? Bool ?? false)") }
             row("encoder_hardware_id", (e["hardwareId"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "none listed")
         }
-        // The same hardware id, asked for by name from this process, with what it reads back.
+        // Each listed encoder asked for by name, with and without low-latency rate control, and what it reads back.
         for info in H264Encoder.list().filter({ $0.codec == "avc1" }) {
-            do {
-                let enc = try H264Encoder(width: 1280, height: 720, bitrate: 4_000_000, fps: 60, encoderID: info.id)
-                row("encoder_try_\(info.id)", "created, EncoderID=\(enc.encoderID) hardware=\(enc.hardware) prepare=\(enc.propertyStatus["prepare"] ?? -1)")
-                enc.finish()
-            } catch { row("encoder_try_\(info.id)", "can't create: \(error)") }
+            for ll in [true, false] {
+                let tag = "encoder_try_\(info.id)_lowlatency=\(ll)"
+                do {
+                    let enc = try H264Encoder(width: 1280, height: 720, bitrate: 4_000_000, fps: 60, encoderID: info.id, lowLatency: ll)
+                    row(tag, "created, EncoderID=\(enc.encoderID) hardware=\(enc.hardware) prepare=\(enc.propertyStatus["prepare"] ?? -1)")
+                    enc.finish()
+                } catch { row(tag, "can't create: \(error)") }
+            }
+        }
+        // The default session without a name, as the stream would make it.
+        if let enc = try? H264Encoder(width: 1280, height: 720, bitrate: 4_000_000, fps: 60) {
+            row("encoder_default_lowlatency=true", "EncoderID=\(enc.encoderID) hardware=\(enc.hardware)")
+            enc.finish()
+        }
+        if let enc = try? H264Encoder(width: 1280, height: 720, bitrate: 4_000_000, fps: 60, lowLatency: false) {
+            row("encoder_default_lowlatency=false", "EncoderID=\(enc.encoderID) hardware=\(enc.hardware)")
+            enc.finish()
         }
 
         // 1. Glass to glass across the process boundary, simple picture, then clicks and keys.
@@ -234,7 +246,7 @@ enum ChildHarness {
         // 2. Rate control under a heavy picture: a good viewer, a slow one, a good one again.
         Harness.onMain { card.heavy = true }
         v.resetStream()
-        v.send(["op": "start", "display": Int(CGMainDisplayID()), "maxKbps": 12000, "fps": 60, "window": 2])
+        v.send(["op": "start", "display": Int(CGMainDisplayID()), "maxKbps": 4000, "fps": 60, "window": 2])
         guard v.wait("started", seconds: 20) != nil else { row("abr", "can't run: no started event"); _ = v.finish(); return }
         for (name, delay, seconds) in [("A_prompt_acks", 0.0, 8.0), ("B_acks_250ms", 250.0, 10.0), ("C_prompt_acks_again", 0.0, 16.0)] {
             v.lock.lock(); v.ackDelayMs = delay; v.lock.unlock()
@@ -242,9 +254,11 @@ enum ChildHarness {
             let t0 = Date()
             var minK = i(s0, "kbps"), maxK = minK
             while Date().timeIntervalSince(t0) < seconds {
-                usleep(500_000)
-                v.lock.lock(); let k = i(v.statsHistory.last?.s, "kbps"); v.lock.unlock()
+                usleep(1_000_000)
+                v.lock.lock(); let last = v.statsHistory.last?.s; v.lock.unlock()
+                let k = i(last, "kbps")
                 if k > 0 { minK = min(minK, k); maxK = max(maxK, k) }
+                row("abr_trace_\(name.prefix(1))", "kbps=\(k) sent=\(i(last, "sent")) dropped=\(i(last, "dropped")) out=\(i(last, "outstanding")) busy=\(i(last, "busy")) captured=\(i(last, "captured")) bytes=\(i(last, "bytes"))")
             }
             let s1 = v.freshStats()
             let dur = Date().timeIntervalSince(t0)

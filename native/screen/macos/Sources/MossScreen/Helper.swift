@@ -9,6 +9,8 @@ final class Helper: @unchecked Sendable {
     private let outLock = NSLock()
     private let reader = WireReader()
     private let ctrl = DispatchQueue(label: "moss-screen.ctrl")
+    /// Encoder property changes and re-encodes run here, never inside the encoder's own output callback.
+    private let work = DispatchQueue(label: "moss-screen.work")
     private let injector = InputInjector()
     private let cursors = CursorTracker()
     private var cursorTimer: DispatchSourceTimer?
@@ -105,8 +107,10 @@ final class Helper: @unchecked Sendable {
     private func nowMs() -> Double { Double(Clock.nowNs()) / 1e6 }
 
     private func apply(_ a: PacerAction) {
-        if let k = a.newKbps { lock.lock(); let e = encoder; lock.unlock(); e?.setBitrate(kbps: k) }
-        if a.requestKeyframe { requestKeyframe() }
+        if let k = a.newKbps {
+            work.async { [self] in lock.lock(); let e = encoder; lock.unlock(); e?.setBitrate(kbps: k) }
+        }
+        if a.requestKeyframe { work.async { [self] in requestKeyframe() } }
     }
 
     private func applyMax(_ kbps: Int) {
