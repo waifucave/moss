@@ -49,6 +49,7 @@ import { recordToolDefs } from "./records-tools";
 import { botSource, type BotSource } from "./source";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
+import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { sessionDeletionMethods } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
@@ -240,6 +241,23 @@ function senderOfInput(input: DeliveredInput): string | undefined {
   }
 }
 
+/** The label of an agent's report carried as the engine's notice (`placedAgentReport`). */
+export const AGENT_REPORT_LABEL = "Agent report";
+
+/** An agent's report (the engine's own delivery) for its bot's conversation on another computer, when this computer keeps the
+ *  agent's session but another computer runs the agent (agents/remote.ts): no computer but this one holds a record of that
+ *  agent, so the one running the bot now can't judge it as the agent's, and would never take it. It goes as this engine's
+ *  notice instead (a notice is never the person's, and is taken by the computer running the session), the report's words
+ *  framed as data, with the same delivery id, so it still lands once. Undefined for any other delivery. */
+export function placedAgentReport(host: Pick<DurableSessionHost, "get" | "runsElsewhere">, computer: string, input: DeliveredInput, meta: { deliveryId?: string; engine?: boolean } | undefined): DeliveredInput | undefined {
+  if (meta?.engine !== true || input.from !== "task-notification") return undefined;
+  const agent = host.get(input.agent);
+  if (agent === undefined || agent.kind === "bot" || agent.computer === computer || host.runsElsewhere(agent.id)) return undefined;
+  const tokens = input.usage === undefined ? "" : `, ${input.usage.inputTokens} tokens in, ${input.usage.outputTokens} out`;
+  const text = `${TASK_NOTIFICATION_FRAME}\nThe report of your agent ${agent.title === undefined ? agent.id : `${agent.title} (${agent.id})`}, which ran on ${agent.computer} (${input.backend}): ${input.stopReason}${tokens}. Its transcript is kept on ${computer}, at ${input.transcript}.\n\n${input.text}`;
+  return { from: "notice", label: AGENT_REPORT_LABEL, text, ...(meta.deliveryId === undefined ? {} : { deliveryId: meta.deliveryId }) } as DeliveredInput;
+}
+
 /** The outbox's hooks into this side's host (links/outbox.ts): where a waiting delivery's session runs now (a bot's
  *  conversation follows the lease, here included), this host for one that runs here now, which bot's session sent a
  *  delivery (for "that bot messaged it first"), and a note in the sending session when what it was told waits won't
@@ -303,20 +321,22 @@ export function createBotSide(o: BotSideOptions): BotSide {
       // names (it never moves).
       // The host's delivery id (in the input, or beside it) goes with it: the outbox keeps it on every try and the
       // receiving host takes the delivery once by it.
-      forward: (view: SessionView, input: DeliveredInput, meta?: { deliveryId?: string }) => {
+      forward: (view: SessionView, input: DeliveredInput, meta?: { deliveryId?: string; engine?: boolean }) => {
         const sent: DeliveredInput = meta?.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId };
         if (view.kind === "bot") {
           const runner = main.runner();
           if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no computer runs ${view.bot ?? view.id}'s conversation now`);
-          return relay.deliver(runner, view.id, sent);
+          // The report of an agent this computer keeps but another runs goes as the engine's notice (`placedAgentReport`).
+          return relay.deliver(runner, view.id, placedAgentReport(host, o.computer, input, meta) ?? sent);
         }
         if (view.computer === o.computer) throw new ContractError("closed", `session ${view.id} isn't running on this computer`);
-        // An agent this computer runs for one of its bots on another computer (its view names that computer) has no copy
-        // there, so that computer can't confirm it sent the message: said at once, holding nothing back.
+        // An agent this computer keeps for one of its bots, run on another computer (its view names that computer), has no
+        // copy anywhere else: the computer running it vouches for it from its own record (links/bot-relay.ts `peerAgents`),
+        // but a third computer can't confirm it sent the message: said at once, holding nothing back.
         const sender = senderOfInput(input);
         const from = sender === undefined ? undefined : host.get(sender);
-        if (from !== undefined && from.computer !== o.computer && !host.runsElsewhere(from.id) && from.kind !== "bot") {
-          throw new ContractError("refused", `${view.computer} can't confirm the session that sent it (${from.id} runs its agent there for this computer)`);
+        if (from !== undefined && from.computer !== o.computer && !host.runsElsewhere(from.id) && from.kind !== "bot" && from.computer.toLowerCase() !== view.computer.toLowerCase()) {
+          throw new ContractError("refused", `${view.computer} can't confirm the session that sent it (${from.id} runs its agent on ${from.computer} for this computer)`);
         }
         return relay.deliver(view.computer, view.id, sent);
       },

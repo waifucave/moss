@@ -745,6 +745,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         closers.push(mountSessionDoors({
           transport: links.transport, registry: links.registry, host: s.host, bots: s.bots, computer: () => runner.self,
           ...(s.routines ? { routines: s.routines } : {}), ...(outbox ? { outbox } : {}),
+          // The agents this computer runs for another computer's bot: its own record of each vouches for it to that computer.
+          ...(agents ? { peerAgents: { get: (id: string) => { const e = agents!.manager.peerHosted(id); return e === undefined ? undefined : { device: e.peer.device, ...(e.bot === undefined ? {} : { bot: e.bot }) }; } } } : {}),
           ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
         }));
         Object.assign(input.handlers, laneMethodHandlers(peerSessionMethods({

@@ -22,7 +22,9 @@
 //   here; the sending session's own copy here must say it runs on the sending computer (a bot's main conversation: the
 //   computer running that bot); and the protocol's one reach rule (`reachRefusal`) must let the sender reach it, with
 //   "a bot messaged it first" read from this computer's own records. A sender whose copy hasn't reached this computer
-//   yet is answered `busy`, so its outbox tries again (links/outbox.ts).
+//   yet is answered `busy`, so its outbox tries again (links/outbox.ts). An agent this computer runs for another
+//   computer's bot (agents/remote.ts) has no copy here, since that computer keeps its session: this computer's own record of
+//   it (`peerAgents`, made when that computer opened it) vouches for it, to that computer only.
 // * Every delivery carries the sender's id for it (`deliveryId`), the same on each try: the receiver's host takes it once.
 // * Computers are named by their tree name (`DeviceRecord.computer`), as lane D's main computer names them.
 import { DEVICES_METHODS, reachRefusal, type RoutineView, type SessionView } from "@waifucave/moss-protocol";
@@ -32,7 +34,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { FileDeviceRegistry } from "../devices/registry";
 import { type CallFence, fenceOf } from "./peer-call";
-import type { DeliverySender, LinkOutbox } from "./outbox";
+import { failureOf, type DeliverySender, type LinkOutbox } from "./outbox";
 import { relayUserMessage, type RelayParams } from "./relay";
 import { fromPeer } from "../sessions/exchange-depth";
 
@@ -76,12 +78,28 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
     },
     async stop(computer, session, reason, x) {
       const link = await o.transport.connect(device(computer));
-      return link.request<{ stopped: boolean }>(SESSION_STOP, {
-        id: session, computer: o.self(), deliveryId: x.deliveryId, ...(reason === undefined ? {} : { reason: reason.slice(0, 200) }),
-        ...(x.seenSeq === undefined ? {} : { seenSeq: x.seenSeq }), ...(x.fence ? { fence: x.fence } : {}),
-      }, { timeoutMs });
+      try {
+        return await link.request<{ stopped: boolean }>(SESSION_STOP, {
+          id: session, computer: o.self(), deliveryId: x.deliveryId, ...(reason === undefined ? {} : { reason: reason.slice(0, 200) }),
+          ...(x.seenSeq === undefined ? {} : { seenSeq: x.seenSeq }), ...(x.fence ? { fence: x.fence } : {}),
+        }, { timeoutMs });
+      } catch (err) {
+        if (!servesNo(err, SESSION_STOP)) throw err;
+        // No stop door there: its doors are down (it is starting or stopping: that computer's to come back from, as the
+        // outbox holds it), or it is an older MOSS, which has the delivery door and not the stop. The delivery door answers a
+        // request that is no message as such ("invalid") and does nothing; an older MOSS's stop is final at once, so it
+        // holds back nothing else for that computer.
+        const older = await link.request(SESSION_DELIVER, {}, { timeoutMs }).then(() => true, (probe: unknown) => failureOf(probe) === "final");
+        if (older) throw new ContractError("refused", `${computer}'s MOSS is older and can't take a stop from another computer; update MOSS on ${computer}, then stop ${session} again`);
+        throw err;
+      }
     },
   };
+}
+
+/** The receiving transport's own answer that it serves no `method` (links/transport.ts `serve`). */
+function servesNo(err: unknown, method: string): boolean {
+  return err instanceof ContractError && err.code === "not_found" && err.message.includes(`serves no \`${method}\``);
 }
 
 /** The input as the protocol carries it: the delivery id travels beside it, never in it (each kind is strict). */
@@ -133,6 +151,9 @@ export interface DeliveryViews {
   /** The bots whose sessions here delivered a message to a session on another computer (the outbox's own record,
    *  `ForwardedWrites`): read, with the host's own record, as "that bot messaged it first" (§9.5). */
   wroteFrom?: (session: string) => readonly string[];
+  /** The agents this computer runs for other computers' bots (agents/manager.ts `peerHosted`): the device that opened
+   *  each, and the bot it named then. The sending computer keeps such an agent's session, so there is no copy of it here. */
+  peerAgents?: { get(id: string): { device: string; bot?: string } | undefined };
 }
 
 const sameName = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase();
@@ -172,7 +193,7 @@ export function sessionDeliveryCheck(o: DeliveryViews): DeliveryCheck {
       routineSenderCheck(o.routines, input, view.bot!, peer.computer);
       return;
     }
-    const from = senderOf(o, input, peer.computer);
+    const from = senderOf(o, input, peer);
     if (from === undefined) return;
     const wrote = new Set([...(o.host.botsThatWrote?.(from.id) ?? []), ...(o.wroteFrom?.(from.id) ?? [])]);
     const refusal = reachRefusal(from, view, (bot) => wrote.has(bot));
@@ -180,8 +201,10 @@ export function sessionDeliveryCheck(o: DeliveryViews): DeliveryCheck {
   };
 }
 
-/** The sending session as this computer's own copy of it says, checked to run on `computer`. Throws. */
-function senderOf(o: DeliveryViews, input: DeliveredInput, computer: string): Pick<SessionView, "id" | "kind" | "bot"> | undefined {
+/** The sending session as this computer's own copy of it says, checked to run on the sending computer; or an agent this
+ *  computer runs for the sending computer, as its own record of it says. Throws. */
+function senderOf(o: DeliveryViews, input: DeliveredInput, peer: { device: string; computer: string }): Pick<SessionView, "id" | "kind" | "bot"> | undefined {
+  const computer = peer.computer;
   let id: string;
   switch (input.from) {
     case "bot": {
@@ -203,7 +226,16 @@ function senderOf(o: DeliveryViews, input: DeliveredInput, computer: string): Pi
       return undefined;
   }
   const s = o.host.get(id);
-  if (s === undefined) throw new ContractError("busy", `${id}'s copy hasn't reached ${o.computer()} yet`);
+  if (s === undefined) {
+    // An agent this computer runs for another computer's bot: vouched for by this computer's own record of it, made when
+    // the sending computer opened it here, and only to that computer.
+    const placed = input.from === "session" || input.from === "agent" || input.from === "task-notification" ? o.peerAgents?.get(id) : undefined;
+    if (placed !== undefined) {
+      if (placed.device !== peer.device) throw new ContractError("refused", `${id} doesn't run here for ${computer}`);
+      return { id, kind: "agent", ...(placed.bot === undefined ? {} : { bot: placed.bot }) };
+    }
+    throw new ContractError("busy", `${id}'s copy hasn't reached ${o.computer()} yet`);
+  }
   if (input.from === "bot" && s.bot !== input.bot) throw new ContractError("refused", `${id} isn't ${input.bot}'s`);
   if ((input.from === "agent" || input.from === "task-notification") && s.kind !== "agent" && s.kind !== "coding") throw new ContractError("refused", `${id} isn't an agent`);
   const runs = s.kind === "bot" ? (s.bot !== undefined && o.bots.has(s.bot) ? o.bots.computerFor(s.bot) : undefined) : s.computer;
@@ -342,6 +374,7 @@ export function mountSessionDoors(o: {
   routines?: DeliveryViews["routines"];
   computer: () => string;
   outbox?: Pick<LinkOutbox, "wroteFrom">;
+  peerAgents?: DeliveryViews["peerAgents"];
   isStale?(epoch: number, scope?: string): boolean;
 }): Unsubscribe {
   const stale = o.isStale === undefined ? {} : { isStale: o.isStale };
@@ -351,6 +384,7 @@ export function mountSessionDoors(o: {
     check: sessionDeliveryCheck({
       host: o.host, bots: o.bots, computer: o.computer, ...(o.routines ? { routines: o.routines } : {}),
       ...(o.outbox ? { wroteFrom: (id: string) => o.outbox!.wroteFrom(id) } : {}),
+      ...(o.peerAgents ? { peerAgents: o.peerAgents } : {}),
     }),
   });
   const offStop = mountSessionStop(o.transport, o.registry, (session, reason) => o.host.stop(session, reason ?? "stopped"), {

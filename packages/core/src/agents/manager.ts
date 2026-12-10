@@ -273,6 +273,8 @@ export interface PeerHostedAgent {
   id: string;
   driver: AgentDriver;
   peer: { device: string };
+  /** The bot it works for, as the computer that opened it named it at `agent.open`. */
+  bot?: string;
 }
 
 /** An agent this computer's bot placed on another computer (A's side of remote.ts): its session is in this host. */
@@ -705,7 +707,7 @@ export class AgentManager {
   /** B: an agent run here for another computer. */
   peerHosted(id: string): PeerHostedAgent | undefined {
     const e = this.#entries.get(id);
-    return e?.peer ? { id, driver: e.driver, peer: e.peer } : undefined;
+    return e?.peer ? { id, driver: e.driver, peer: e.peer, ...(e.bot === undefined ? {} : { bot: e.bot }) } : undefined;
   }
 
   /** A: an agent on another computer answered on its own after its last turn: its session here starts a turn for it,

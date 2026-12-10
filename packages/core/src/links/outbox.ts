@@ -16,7 +16,9 @@
 //   and on a backoff (1 s doubling to a minute) while anything waits. No timer runs while the outbox is empty. The
 //   receiver's `busy` is given up on after `OUTBOX_BUSY_TRIES` in a row; an ended or unknown session (`closed`,
 //   `not_found`) and every other answer is final at once (`failureOf`), but for a computer whose doors aren't up (its
-//   transport "serves no" the method, as while it starts or stops), which is that computer's to come back from.
+//   transport "serves no" the method, as while it starts or stops), which is that computer's to come back from. A stop to
+//   an older MOSS, which has the delivery door and not the stop's, is refused at once (bot-relay.ts `linkDeliverySender`),
+//   so it holds nothing back.
 // * **The truth to the sender.** A send waits a moment for its answer: taken, the receiver's own answer; refused, the
 //   refusal; otherwise "waiting for <computer> to come back" (`waitingFor`), never "not sent" for what may have landed.
 //   What is refused or given up on after the sender was told it waits is said to the sending session (`onUndeliverable`).
