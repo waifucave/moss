@@ -171,11 +171,13 @@ func runAll() {
         let (st, maybe) = makeSession(width: w, height: h, requireHardware: false)
         guard st == noErr, let s = maybe else { return [("encode", "can't run: create status \(st)")] }
         defer { VTCompressionSessionInvalidate(s) }
+        out("encode_stage", "created")
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate, value: NSNumber(value: 8_000_000))
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_ExpectedFrameRate, value: NSNumber(value: 60))
         VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AllowFrameReordering, value: kCFBooleanFalse)
         VTCompressionSessionPrepareToEncodeFrames(s)
+        out("encode_stage", "prepared")
 
         var hwv: CFTypeRef?
         let hst = withUnsafeMutablePointer(to: &hwv) {
@@ -192,6 +194,7 @@ func runAll() {
             guard let b = pb else { return [("encode", "can't run: pixel buffer")] }
             ring.append(b)
         }
+        out("encode_stage", "buffers")
         let slots = DispatchSemaphore(value: inflight)
         let lock = NSLock()
         var submit = [Double](repeating: 0, count: frames)
@@ -210,6 +213,7 @@ func runAll() {
                 }
             }
             CVPixelBufferUnlockBaseAddress(pb, [])
+            if i == 0 { out("encode_stage", "first frame filled") }
             submit[i] = CACurrentMediaTime()
             let idx = i
             let e = VTCompressionSessionEncodeFrame(s, imageBuffer: pb,
@@ -223,6 +227,7 @@ func runAll() {
             }
             if e != noErr { return [("encode", "can't run: encode status \(e)")] }
         }
+        out("encode_stage", "submitted")
         VTCompressionSessionCompleteFrames(s, untilPresentationTimeStamp: .invalid)
         for _ in 0..<inflight { slots.wait() }
         lock.lock(); let d = done; let f = failed; lock.unlock()
