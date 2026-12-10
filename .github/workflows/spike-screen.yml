@@ -1,0 +1,74 @@
+name: spike-screen
+
+# Spike A0: what a hosted runner lets a program do for a screen-watch-and-control feature:
+# capture the screen, inject input, encode H.264 in hardware with low-latency rate control.
+# Each probe prints `[screen] <runner> <row>=<value>` lines in the job log; nothing is uploaded.
+# The probes only read what the image already allows; none asks for or changes a permission.
+
+on:
+  push:
+    branches: ['lane/l9-a0-*']
+    paths:
+      - spikes/screen/**
+      - .github/workflows/spike-screen.yml
+  workflow_dispatch:
+
+concurrency:
+  group: spike-screen-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: screen probe · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: image facts
+        timeout-minutes: 2
+        run: |
+          echo "[screen] $SCREEN_RUNNER macos_version=$(sw_vers -productVersion)"
+          echo "[screen] $SCREEN_RUNNER arch=$(uname -m)"
+          echo "[screen] $SCREEN_RUNNER cpu=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown)"
+          echo "[screen] $SCREEN_RUNNER launchd_manager=$(launchctl managername 2>&1 | head -1)"
+          echo "[screen] $SCREEN_RUNNER swift=$(swiftc --version 2>&1 | head -1)"
+      - name: build the probe
+        timeout-minutes: 5
+        run: swiftc -O -swift-version 5 spikes/screen/macos/main.swift -o "$RUNNER_TEMP/screen-probe"
+      - name: run the probe
+        timeout-minutes: 3
+        run: "$RUNNER_TEMP/screen-probe"
+
+  windows:
+    name: screen probe · windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      SCREEN_RUNNER: windows-2025
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: run the probe
+        timeout-minutes: 3
+        shell: powershell
+        run: ./spikes/screen/windows/probe.ps1
+
+  linux:
+    name: screen probe · ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SCREEN_RUNNER: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: run the probe
+        timeout-minutes: 5
+        run: bash spikes/screen/linux/probe.sh
