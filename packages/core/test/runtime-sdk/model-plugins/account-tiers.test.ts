@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { loadCatalog } from "@waifucave/clover-provider-catalog";
 import type { ModelCatalogResult } from "@waifucave/clover-provider-runtime";
-import { AccountTierLists, ACCOUNT_TIERS_TTL_MS, accountListedProviders, tiersOf } from "../../../src/runtime-sdk/model-plugins/account-tiers";
+import { AccountTierLists, ACCOUNT_TIERS_FAILED_RETRY_MS, ACCOUNT_TIERS_TTL_MS, accountListedProviders, tiersOf } from "../../../src/runtime-sdk/model-plugins/account-tiers";
 import { installAccountTiers, listModels } from "../../../src/runtime-sdk/models-list";
 import { setLocalServers } from "../../../src/runtime-sdk/model-plugins/local-servers";
 
@@ -40,6 +40,13 @@ describe("the account tier lists", () => {
     answer = "throw";
     await lists.refresh();
     expect(lists.read("codex-oauth")).toBeUndefined();
+    expect(calls).toBe(2);
+    // A failed read is remembered a while: the next asks don't wait on it again.
+    await lists.refresh();
+    now += ACCOUNT_TIERS_FAILED_RETRY_MS - 1;
+    await lists.refresh();
+    expect(calls).toBe(2);
+    now += 2;
     answer = undefined;
     await lists.refresh();
     expect(lists.read("codex-oauth")).toBeUndefined();

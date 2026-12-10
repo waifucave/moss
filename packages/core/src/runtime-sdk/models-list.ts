@@ -77,6 +77,11 @@ export type AccountTiers = (provider: string) => ReadonlyMap<string, ReadonlySet
 let installedAccountTiers: AccountTiers | undefined;
 let refreshAccountTiers: (() => Promise<void>) | undefined;
 
+/** The account tier lists' last answers, as installed now (`undefined`: none installed): for the pickers that can't wait on a read. */
+export function accountTiersNow(): AccountTiers | undefined {
+  return installedAccountTiers;
+}
+
 /** The engine's reader of the account tier lists (`account-tiers.ts`); left out, no account-listed mode is offered.
  *  `refresh` is asked before `models.list` lists, as the local servers are. */
 export function installAccountTiers(lists: { read: AccountTiers; refresh(): Promise<void> } | undefined): void {

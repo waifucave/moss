@@ -4,6 +4,7 @@ import type { SyncConfigModel } from "@waifucave/moss-protocol";
 import { facingNameOf, type ModelTag } from "../runtime-sdk/model-tag";
 import { effortVocabularyFor, imagesAcceptedBy, toolsRefusedFor } from "../runtime-sdk/provider-selection";
 import { credentialPresentProbe } from "../runtime-sdk/keychain";
+import { accountTiersNow, variantOfRow, type AccountTiers } from "../runtime-sdk/models-list";
 
 // Mirrors `ipc/sync.ts`'s own `effortsForModel` EXACTLY (never imported from there — `sync.ts`
 // imports `pickerModels` from this module for `sync.config`'s own `models` field, and importing
@@ -44,8 +45,12 @@ function effortsForModel(tag: string): string[] {
  * (`providers/model-catalog-wire.ts`) is a DIFFERENT listing on purpose and is left unfiltered — see
  * that module's own note on why.
  */
-export function pickerModels(deps: { credentials: CredentialPresence; home: string }): SyncConfigModel[] {
+export function pickerModels(deps: { credentials: CredentialPresence; home: string; accountTiers?: AccountTiers }): SyncConfigModel[] {
   const catalog = loadCatalog();
+  // A faster mode's row (its `variant` field) only where `models.list` offers it: its base is listed, and a mode the
+  // account's own model list must show (the Codex tiers) only where the last read of that list, kept a while, shows it.
+  // This list can't wait on a read; `models.list` makes them.
+  const accountTiers = deps.accountTiers ?? accountTiersNow();
   const credentialPresent = credentialPresentProbe(deps);
   const out: SyncConfigModel[] = [];
   for (const provider of catalog.providers) {
@@ -57,6 +62,7 @@ export function pickerModels(deps: { credentials: CredentialPresence; home: stri
       // WS-24: a row a real turn would refuse tools on is never offered here either — see this
       // function's own doc, and `toolsRefusedFor`'s.
       if (toolsRefusedFor(row)) continue;
+      if (variantOfRow(catalog, row, accountTiers) === null) continue;
       const tag = row.key as ModelTag;
       out.push({
         id: tag,

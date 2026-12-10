@@ -11,6 +11,8 @@ import type { AccountTiers } from "../models-list";
 
 /** How long an answer is kept before the next ask reads the list again. */
 export const ACCOUNT_TIERS_TTL_MS = 10 * 60_000;
+/** How long a failed read is remembered: until then `models.list` doesn't wait on that provider's list again. */
+export const ACCOUNT_TIERS_FAILED_RETRY_MS = 45_000;
 /** How long one read may take. */
 const READ_TIMEOUT_MS = 10_000;
 
@@ -32,6 +34,8 @@ export function tiersOf(result: ModelCatalogResult): Map<string, Set<string>> {
 export class AccountTierLists {
   readonly #answers = new Map<string, { at: number; tiers: Map<string, Set<string>> }>();
   readonly #pending = new Map<string, Promise<void>>();
+  /** When a provider's last read failed (a sign-in there, its list not readable). */
+  readonly #failedAt = new Map<string, number>();
 
   constructor(private readonly o: {
     /** The providers to ask (those with an account-listed mode in the catalog now). */
@@ -48,9 +52,16 @@ export class AccountTierLists {
     return kept.tiers;
   };
 
-  /** Reads each provider's list whose answer is missing or stale (one read at a time per provider). Never throws. */
+  /** Reads each provider's list whose answer is missing or stale (one read at a time per provider), except one whose last
+   *  read failed less than `ACCOUNT_TIERS_FAILED_RETRY_MS` ago. Never throws. */
   async refresh(): Promise<void> {
-    await Promise.all(this.o.providers().map((p) => (this.read(p) !== undefined ? undefined : this.#readOne(p))));
+    const now = (this.o.now ?? Date.now)();
+    const due = (p: string): boolean => {
+      if (this.read(p) !== undefined) return false;
+      const failed = this.#failedAt.get(p);
+      return failed === undefined || now - failed > ACCOUNT_TIERS_FAILED_RETRY_MS;
+    };
+    await Promise.all(this.o.providers().map((p) => (due(p) ? this.#readOne(p) : undefined)));
   }
 
   #readOne(provider: string): Promise<void> {
@@ -62,8 +73,10 @@ export class AccountTierLists {
         const result = await this.o.list(provider, signal);
         if (result === undefined) this.#answers.delete(provider);
         else this.#answers.set(provider, { at: (this.o.now ?? Date.now)(), tiers: tiersOf(result) });
+        this.#failedAt.delete(provider);
       } catch {
         this.#answers.delete(provider);
+        this.#failedAt.set(provider, (this.o.now ?? Date.now)());
       } finally {
         this.#pending.delete(provider);
       }
