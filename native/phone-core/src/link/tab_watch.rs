@@ -179,9 +179,16 @@ pub fn parse_frame(f: &[u8], have_config: bool) -> Result<Option<TabFrame>, &'st
 
 /// The receiver's ack for the frame stamped `timestamp_us`: the header with kind 4 and no payload.
 pub fn ack_frame(timestamp_us: i64) -> Vec<u8> {
+    ack_with(timestamp_us, false)
+}
+
+/// An ack, with bit 0 of its flags set when the receiver asks for a keyframe (`STREAM_ACK_NEED_KEYFRAME`): it couldn't
+/// decode a frame. The timestamp names the newest frame seen (0 before any).
+pub fn ack_with(timestamp_us: i64, need_keyframe: bool) -> Vec<u8> {
     let mut out = vec![0u8; HEADER];
     out[0] = FRAME_VERSION;
     out[1] = 4;
+    out[2] = u8::from(need_keyframe);
     out[4..12].copy_from_slice(&timestamp_us.to_be_bytes());
     out
 }
@@ -233,6 +240,8 @@ pub(super) struct WatchShared {
 
 struct AckState {
     outstanding: VecDeque<i64>,
+    /// The timestamp of the frame handed out last (0 before any).
+    newest: i64,
     out: Option<tokio::sync::mpsc::UnboundedSender<Vec<u8>>>,
     out_rx: Option<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>>,
 }
@@ -253,7 +262,7 @@ impl WatchShared {
             room: Arc::new(Semaphore::new(QUEUE_BYTES / 1024)),
             tx: StdMutex::new(Some(tx)),
             rx: tokio::sync::Mutex::new(rx),
-            acks: StdMutex::new(AckState { outstanding: VecDeque::new(), out: Some(out), out_rx: Some(out_rx) }),
+            acks: StdMutex::new(AckState { outstanding: VecDeque::new(), newest: 0, out: Some(out), out_rx: Some(out_rx) }),
             arrived: StdMutex::new(Some(arrived)),
         });
         (w, arrived_rx)
@@ -279,6 +288,14 @@ impl WatchShared {
             for t in due {
                 let _ = out.send(ack_frame(t));
             }
+        }
+    }
+
+    /// Asks the computer for a keyframe: an ack with the need-keyframe bit, naming the newest frame handed out.
+    fn request_keyframe(&self) {
+        let a = self.acks.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(out) = a.out.as_ref() {
+            let _ = out.send(ack_with(a.newest, true));
         }
     }
 
@@ -581,6 +598,7 @@ impl TabWatch {
         if let TabFrame::Frame { timestamp_us, .. } = &item.frame {
             let mut a = w.acks.lock().unwrap_or_else(PoisonError::into_inner);
             a.outstanding.push_back(*timestamp_us);
+            a.newest = *timestamp_us;
             while a.outstanding.len() > OUTSTANDING_MAX {
                 a.outstanding.pop_front();
             }
@@ -594,6 +612,12 @@ impl TabWatch {
     pub fn ack(&self, timestamp_us: i64) -> Result<(), CoreError> {
         self.shared.ack(timestamp_us);
         Ok(())
+    }
+
+    /// A frame couldn't be decoded: ask the computer for a keyframe (it drops deltas until one, and answers at most one
+    /// request in half a second). Acknowledge that frame with `ack` as usual.
+    pub fn request_keyframe(&self) {
+        self.shared.request_keyframe();
     }
 
     /// Stops watching: the computer is told (unless the watch ended by itself), the stream is reset, and `next_frame`
@@ -688,6 +712,21 @@ mod tests {
 
     fn meta(v: u64, stream: &str, tab: &str) -> Cbor {
         Cbor::map(vec![("v", Cbor::Uint(v)), ("stream", Cbor::text(stream)), ("tab", Cbor::text(tab)), ("computer", Cbor::text("Studio")), ("acks", Cbor::Bool(true))])
+    }
+
+    #[test]
+    fn a_keyframe_request_is_an_ack_with_the_first_flag_bit() {
+        assert_eq!(ack_with(7, true), vec![1, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0]);
+        assert_eq!(ack_with(7, false), ack_frame(7));
+        let (w, _book, mut out) = watch_for_test();
+        w.request_keyframe();
+        w.acks.lock().unwrap().outstanding.push_back(55);
+        w.acks.lock().unwrap().newest = 55;
+        w.request_keyframe();
+        w.ack(55);
+        let got: Vec<Vec<u8>> = std::iter::from_fn(|| out.try_recv().ok()).collect();
+        // Before any frame it names 0; after one, the newest; and it never takes the place of the frame's own ack.
+        assert_eq!(got, vec![ack_with(0, true), ack_with(55, true), ack_frame(55)]);
     }
 
     #[test]

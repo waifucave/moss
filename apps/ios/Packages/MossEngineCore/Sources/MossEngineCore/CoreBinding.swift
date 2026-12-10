@@ -356,6 +356,7 @@ final class TabWatchImpl: TabWatching, @unchecked Sendable {
         }
     }
     func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
+    func requestKeyframe() { w.requestKeyframe() }
     func stop() { w.stop() }
 }
 

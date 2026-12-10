@@ -95,6 +95,18 @@ final class TabWatchTests: XCTestCase {
         XCTAssertEqual(m.framesShown, 0)
     }
 
+    func testAKeyframeTheDecoderCannotUseIsAnsweredAndAsksForAnother() async {
+        let c = fake()
+        await c.setTabScript([.config(codec: .h264, width: 64, height: 64, codecString: "avc1.42E01E"), .frame(key: true, timestamp: 7, data: Data([0, 0, 0, 1, 0x65, 1, 2]))])
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        m.start()
+        await until("the request") { await c.watches.first?.keyframeRequests == 1 }
+        let w = await c.watches
+        await until("the ack") { w[0].acked == [7] }
+        XCTAssertEqual(m.framesShown, 0)
+        m.stop()
+    }
+
     func testTheEndIsExplainedAndTheTabCanBeWatchedAgain() async {
         let c = fake()
         await c.setTabScript([.config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"), .ended(reason: .closed, message: nil)])
@@ -220,6 +232,7 @@ final class TabWatchTests: XCTestCase {
         let w = await c.watches
         await until("every frame acknowledged") { w[0].acked.count == 4 }
         XCTAssertEqual(w[0].acked, [5] + frames.map { $0.timestamp + 100 })
+        XCTAssertEqual(w[0].keyframeRequests, 0, "a delta frame waiting for the first keyframe is not a loss")
         m.stop()
     }
 }

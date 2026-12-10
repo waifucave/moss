@@ -89,7 +89,7 @@ public final class TabWatchModel {
                 showsVideo = c == .h264
                 if c == .h264 { video.clear() }
             case .frame(let key, let timestamp, let data):
-                await show(codec: codec, key: key, timestamp: timestamp, data: data)
+                await show(codec: codec, key: key, timestamp: timestamp, data: data, watch: w)
                 // Shown or dropped, it is answered: the computer sends no more than a few frames ahead of these.
                 w.ack(timestamp: timestamp)
             case .ended(let reason, _):
@@ -105,12 +105,17 @@ public final class TabWatchModel {
 
     private func finish() { watch = nil; task = nil }
 
-    private func show(codec: TabVideoCodec?, key: Bool, timestamp: Int64, data: Data) async {
+    private func show(codec: TabVideoCodec?, key: Bool, timestamp: Int64, data: Data, watch: TabWatching) async {
         switch codec {
         case .h264:
+            let waiting = decoder.needsKey
             if let image = await decoder.decode(annexB: data, key: key, timestampUs: timestamp) {
                 video.show(image, timestampUs: timestamp)
                 shown()
+            } else if !waiting || key {
+                // A frame the decoder lost, or a keyframe it couldn't use: the computer is asked for another (a delta
+                // frame that merely waits for the first keyframe is not a loss).
+                watch.requestKeyframe()
             }
         case .jpeg:
             let image = await Task.detached(priority: .userInitiated) { UIImage(data: data) }.value

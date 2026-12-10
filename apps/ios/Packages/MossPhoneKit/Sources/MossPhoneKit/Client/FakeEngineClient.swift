@@ -488,6 +488,7 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     private let continuation: AsyncStream<TabPiece>.Continuation
     private var _acked: [Int64] = []
     private var _stopped = false
+    private var _keyframeRequests = 0
 
     public init(pieces: [TabPiece]) {
         let (stream, c) = AsyncStream<TabPiece>.makeStream()
@@ -498,6 +499,9 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     /// What was acknowledged, in order.
     public var acked: [Int64] { lock.withLock { _acked } }
     public var stopped: Bool { lock.withLock { _stopped } }
+    /// How many times a keyframe was asked for.
+    public var keyframeRequests: Int { lock.withLock { _keyframeRequests } }
+    public func requestKeyframe() { lock.withLock { _keyframeRequests += 1 } }
 
     public func nextPiece() async -> TabPiece? { await iterator.next() }
     public func ack(timestamp: Int64) { lock.withLock { _acked.append(timestamp) } }

@@ -377,6 +377,11 @@ async fn acks_are_written_in_the_order_the_frames_were_handed_out() {
     w.ack(99).unwrap();
     w.ack(30).unwrap();
     assert_eq!(read_ack(&mut o.recv).await, 30);
+    // A frame the app couldn't decode: the computer is asked for a keyframe (flag bit 0 of an ack, naming the newest frame).
+    w.request_keyframe();
+    let f = tokio::time::timeout(Duration::from_secs(20), read_frame(&mut o.recv, 1 << 20)).await.expect("a request in time").unwrap().unwrap();
+    assert_eq!((f.len(), f[1], f[2] & 1), (16, 4, 1), "an ack with the need-keyframe bit");
+    assert_eq!(i64::from_be_bytes(f[4..12].try_into().unwrap()), 30);
     w.stop();
 }
 
