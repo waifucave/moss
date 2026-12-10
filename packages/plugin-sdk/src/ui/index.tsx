@@ -687,8 +687,10 @@ function LayerFrame({ item, props, spot, fill: fillAsked, stopped }: { item: Ext
     // Near the screen, or holding unsaved work: no timer. Letting go starts the usual one.
     if (near || held) return;
     const timer = setTimeout(() => {
-      r.bridge.sleep(item.mount);
-      setAsleep(true);
+      // The core answers `false` for a frame that began to hold unsaved work just now: it is left awake.
+      void Promise.resolve(r.bridge.sleep(item.mount)).then((slept) => {
+        if (slept !== false) setAsleep(true);
+      }, () => setAsleep(true));
     }, r.sleepAfterMs);
     return () => clearTimeout(timer);
   }, [near, held, asleep, gone, item.mount, r]);

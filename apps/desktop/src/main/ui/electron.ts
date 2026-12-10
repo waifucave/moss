@@ -578,9 +578,10 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     if (!Array.isArray(a.mounts)) return;
     runtime.release(sender(event).frame, a.mounts.filter((m): m is string => typeof m === "string").slice(0, 1000));
   });
-  on("moss:sleep", (event, a) => {
+  // Answers whether the frame went to sleep: false for one that holds unsaved work (its parent then leaves it awake).
+  handle("moss:sleep", (event, a) => {
     const child = str(a.child, 32);
-    if (child !== undefined) runtime.sleep(sender(event).frame, child);
+    return child === undefined ? false : runtime.sleep(sender(event).frame, child);
   });
   handle("moss:wake", (event, a) => {
     const child = str(a.child, 32);
@@ -1123,8 +1124,8 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
   });
 
   return () => {
-    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh"]) ipcMain.removeHandler(c);
-    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:hold", "moss:release", "moss:sleep", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
+    for (const c of ["moss:describe", "moss:resolve", "moss:reload", "moss:wake", "moss:menu", "moss:drag-offer", "moss:drag-claim", "moss:surface-environment", "moss:open", "moss:open-link", "moss:root-call", "moss:entries", "moss:user-send", "moss:composer", "moss:api", "moss:terminal-input", "moss:shell", "moss:sealed-frame", "moss:app-view", "moss:sealed-answer", "moss:sealed-visible", "moss:sealed-fresh", "moss:sleep"]) ipcMain.removeHandler(c);
+    for (const c of ["moss:props", "moss:callback", "moss:size", "moss:hold", "moss:release", "moss:surface", "moss:rect-reply", "moss:frame-metrics", "moss:root-command", "moss:view-frame", "moss:web-frame", "moss:active-session", "moss:window-drag", "moss:shell-report", "moss:sealed-size", "moss:sealed-press"]) ipcMain.removeAllListeners(c);
   };
 }
 

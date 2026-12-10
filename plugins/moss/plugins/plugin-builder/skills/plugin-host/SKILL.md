@@ -182,8 +182,8 @@ request and reply and timeouts, built on two streams. The page calls `openChanne
 ```ts
 import { acceptChannels } from "@waifucave/moss-plugin-sdk";
 const pages = acceptChannels(api, "doc", (ch, meta) => {   // once for each page that opens "doc"; meta is what it gave
-  ch.on(async (msg, bytes, reply) => {                     // its messages, and its requests (reply is set for those)
-    if (msg.type === "save") { await store(meta.path, bytes!); await reply!({ saved: true }); }
+  ch.on(async (msg, bytes, reply) => {                     // its messages (unknown JSON), and its requests (reply is set)
+    if ((msg as { type?: string }).type === "save") { await store(meta.path, bytes!); await reply!({ saved: true }); }
   });
   ch.onClose((why) => forget(ch));                         // the page was closed, reloaded, or went to sleep
   open.set(meta.path, ch);

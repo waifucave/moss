@@ -334,6 +334,23 @@ describe("the UI API in a layer", () => {
     expect(document.querySelector('iframe[data-moss-entry="vn#composer"]')).not.toBeNull();
   });
 
+  test("a frame the core would not put to sleep (it began to hold just now) is left awake", async () => {
+    const realSleep = fake.bridge.sleep;
+    fake.bridge.sleep = (child) => { fake.calls.push({ op: "sleep", args: [child] }); return Promise.resolve(false); };
+    try {
+      const before = fake.calls.filter((c) => c.op === "sleep").length;
+      await act(async () => setNear(false));
+      await wait(90);
+      expect(fake.calls.filter((c) => c.op === "sleep").length).toBeGreaterThan(before);
+      expect(document.querySelector('iframe[data-moss-entry="vn#composer"]')).not.toBeNull();
+      expect(document.querySelector('[data-moss-entry="vn#composer"][data-moss-asleep]')).toBeNull();
+    } finally {
+      fake.bridge.sleep = realSleep;
+      await act(async () => setNear(true));
+      await tick();
+    }
+  });
+
   test("useHoldAwake tells the frame's bridge once while any part of the document holds, and again when the last lets go", async () => {
     const holds = () => fake.calls.filter((c) => c.op === "holdAwake").map((c) => c.args[0]);
     const Holder = ({ on }: { on: boolean }) => {

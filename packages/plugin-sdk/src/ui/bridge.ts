@@ -343,7 +343,8 @@ export interface LayerBridge {
   /** A fresh single-use URL for a child frame whose layer stopped. */
   reload(child: string): Promise<string | undefined>;
   /** A child frame far from the screen a while goes to sleep; `wake` brings it back with a fresh single-use URL. */
-  sleep(child: string): void;
+  /** Answers whether it did (`false`: a frame holding unsaved work is not put to sleep); a bridge that answers nothing sleeps it. */
+  sleep(child: string): unknown;
   wake(child: string): Promise<string | undefined>;
   /** Answers the core's `rect-query`: the child frame's place in this document's viewport. */
   rectReply(id: string, rect: { x: number; y: number; width: number; height: number } | null): void;

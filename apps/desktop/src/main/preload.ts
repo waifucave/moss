@@ -58,7 +58,7 @@ if (isRoot || isLayer) {
     holdAwake: (held) => ipcRenderer.send("moss:hold", { held }),
     release: (mounts) => ipcRenderer.send("moss:release", { mounts: [...mounts] }),
     reload: (child) => ipcRenderer.invoke("moss:reload", { child }),
-    sleep: (child) => ipcRenderer.send("moss:sleep", { child }),
+    sleep: (child) => ipcRenderer.invoke("moss:sleep", { child }),
     wake: (child) => ipcRenderer.invoke("moss:wake", { child }),
     rectReply: (id, rect) => ipcRenderer.send("moss:rect-reply", { id, rect }),
     menu: (mount, items, x, y) => ipcRenderer.invoke("moss:menu", { mount, items, x, y }),
