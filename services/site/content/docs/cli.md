@@ -52,6 +52,21 @@ Add it to an app with its own settings. Where `moss` isn't a command in your ter
 
 `new` and `validate` work without the engine running. [Write your first plugin](/docs/first-plugin/) goes through them.
 
+## Tasks
+
+`moss task` hands a piece of work to a bot or a coding agent from your terminal or a script, and reads back how it went. MOSS must be running.
+
+| Command | What it does |
+| :- | :- |
+| `moss task start --bot <name or id> "<text>"` | Sends the text to the bot's conversation. `--file <path in the folder tree>`, as often as you like, attaches files. |
+| `moss task start --agent <agent> --folder <path> "<prompt>"` | Starts a coding agent in that folder. `--computer`, `--model` and `--effort` set the rest. |
+| `moss task status <id>` | Says whether the task is running, waiting for you, done, failed or cancelled, without waiting |
+| `moss task result <id>` | The reply of a finished task |
+| `moss task wait <id>` | Waits for it to finish, 600 seconds unless `--timeout <seconds>` says otherwise |
+| `moss task cancel <id>` | Stops what the task is doing now |
+
+Each one takes `--json`, for one JSON object on standard output. Given `-` as its text, `start` reads it from standard input. `moss task` never answers a card: a task waiting on one waits until you answer it in MOSS or on your phone. It exits with 0 when the task is done (for `start`, when it started; for `status`, while it is still going), 1 when it failed, was refused or was cancelled, and 2 when `wait` ran out of time or `result` found it unfinished.
+
 ## Deleting
 
 Each says what goes and what stays, and deletes nothing until you type the word it asks for.
