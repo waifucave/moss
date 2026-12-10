@@ -399,8 +399,8 @@ func TestOneWalkServesEveryPageOfAListing(t *testing.T) {
 	if walks != 1 {
 		t.Fatalf("%d walks of the folder for one listing of %d pages, want 1", walks, pages)
 	}
-	if _, all := r.e.count("mount.readdir", "*"); all != 0 || inline != 0 {
-		t.Fatalf("a plain listing asked for files' data inline (%d calls)", all)
+	if inline != walks {
+		t.Fatalf("a walk's call without small files' data (%d of %d with it)", inline, walks)
 	}
 }
 
@@ -412,8 +412,8 @@ func TestAWholeFolderListedForAStatServesTheNextListing(t *testing.T) {
 	}
 	r.list("d")
 	r.list("d")
-	if walks, inline := r.e.count("mount.readdir", "d"); walks != 1 || inline != 0 {
-		t.Fatalf("a stat, then two listings within the entry lifetime: %d calls (%d with data), want 1 (0)", walks, inline)
+	if walks, inline := r.e.count("mount.readdir", "d"); walks != 1 || inline != 1 {
+		t.Fatalf("a stat, then two listings within the entry lifetime: %d calls (%d with data), want 1 (1)", walks, inline)
 	}
 }
 
@@ -564,19 +564,26 @@ func TestAWalkDuringAChangeIsNotKept(t *testing.T) {
 	}
 }
 
-func TestAStatAsksForNoFilesData(t *testing.T) {
+// git status: every name stat'ed, then the files the index can't vouch for read. The stats' one listing call brings
+// the small files' data too, so the reads cost nothing more.
+func TestAStatAndTheReadsAfterItShareOneCall(t *testing.T) {
 	r := newRig(t, time.Second)
 	r.folder("d", 50, 10)
+	var paths []string
 	for i := 0; i < 50; i++ {
-		if _, err := r.fs.Lstat(fmt.Sprintf("d/f%04d", i)); err != nil {
+		p := fmt.Sprintf("d/f%04d", i)
+		paths = append(paths, p)
+		if _, err := r.fs.Lstat(p); err != nil {
 			t.Fatal(err)
 		}
 	}
+	readAll(t, r.fs, paths)
 	n, inline := r.e.count("mount.readdir", "d")
 	ga, _ := r.e.count("mount.getattr", "*")
-	t.Logf("50 stats: %d listing call(s) of the folder, %d with data; %d getattr", n, inline, ga)
-	if n != 1 || inline != 0 || ga != 0 {
-		t.Fatalf("50 stats: %d listing calls (%d with data), %d getattr; want 1, 0, 0", n, inline, ga)
+	reads, _ := r.e.count("mount.read", "*")
+	t.Logf("50 stats, then 50 reads: %d listing call(s) (%d with data), %d getattr, %d mount.read", n, inline, ga, reads)
+	if n != 1 || inline != 1 || ga != 0 || reads != 0 {
+		t.Fatalf("50 stats then 50 reads: %d listing calls (%d with data), %d getattr, %d reads; want 1 (1), 0, 0", n, inline, ga, reads)
 	}
 }
 
@@ -591,8 +598,8 @@ func TestStatsOfALargeFolderCostOneCallPerPage(t *testing.T) {
 	n, inline := r.e.count("mount.readdir", "big")
 	ga, _ := r.e.count("mount.getattr", "*")
 	t.Logf("2,500 stats in one folder: %d listing calls (%d with data), %d getattr", n, inline, ga)
-	if n != 3 || inline != 0 || ga != 0 {
-		t.Fatalf("2,500 stats: %d listing calls (%d with data), %d getattr; want 3, 0, 0", n, inline, ga)
+	if n != 3 || inline != 3 || ga != 0 {
+		t.Fatalf("2,500 stats: %d listing calls (%d with data), %d getattr; want 3 (3), 0", n, inline, ga)
 	}
 	// A name that isn't there: the pages already asked for this window aren't asked again.
 	if _, err := r.fs.Lstat("big/._f0001"); err == nil {
@@ -614,12 +621,13 @@ func TestALateNameAskedFirstCostsOnePageAndItsOwnCall(t *testing.T) {
 	if n != 1 || ga != 1 {
 		t.Fatalf("a late name's stat: %d listing pages and %d getattr, want 1 and 1", n, ga)
 	}
+	// The next late name: its stat asks the next page (not it: its own getattr), its read the page after (it).
 	readAll(t, r.fs, []string{"big/f2401"})
-	if _, inline := r.e.count("mount.readdir", "big"); inline != 1 {
-		t.Fatalf("a late small file's read: %d pages with data, want 1", inline)
+	if n, _ := r.e.count("mount.readdir", "big"); n != 3 {
+		t.Fatalf("a late small file's stat and read: %d listing pages in all, want 3 (one each ask)", n)
 	}
-	if reads, _ := r.e.count("mount.read", "big/f2401"); reads != 1 {
-		t.Fatalf("a late small file's read: %d reads of its own, want 1", reads)
+	if reads, _ := r.e.count("mount.read", "big/f2401"); reads != 0 {
+		t.Fatalf("a late small file's read: %d reads of its own, want 0 (its page brought it)", reads)
 	}
 }
 
@@ -658,7 +666,7 @@ func TestReadingSmallFilesCostsOneCallPerFolder(t *testing.T) {
 			paths = append(paths, fmt.Sprintf("%s/f%04d", dir, i))
 		}
 	}
-	// grep -r: the listings (no data), then every file read.
+	// grep -r: the listings (their data with them), then every file read.
 	for d := 0; d < 5; d++ {
 		if _, err := r.fs.ReadDir(fmt.Sprintf("s/d%d", d)); err != nil {
 			t.Fatal(err)
@@ -668,11 +676,11 @@ func TestReadingSmallFilesCostsOneCallPerFolder(t *testing.T) {
 	reads, _ := r.e.count("mount.read", "*")
 	for d := 0; d < 5; d++ {
 		n, inline := r.e.count("mount.readdir", fmt.Sprintf("s/d%d", d))
-		if n != 2 || inline != 1 {
-			t.Fatalf("folder %d: %d listing calls (%d with data), want 2 (1)", d, n, inline)
+		if n != 1 || inline != 1 {
+			t.Fatalf("folder %d: %d listing calls (%d with data), want 1 (1)", d, n, inline)
 		}
 	}
-	t.Logf("500 small files in 5 folders: %d mount.read, 2 listing calls a folder (1 with data)", reads)
+	t.Logf("500 small files in 5 folders: %d mount.read, 1 listing call a folder (with data)", reads)
 	if reads != 0 {
 		t.Fatalf("%d small files read one by one", reads)
 	}
@@ -684,10 +692,8 @@ func TestReadingSmallFilesOfALargeFolderCostsOneCallPerPage(t *testing.T) {
 	if _, err := r.fs.ReadDir("big"); err != nil {
 		t.Fatal(err)
 	}
-	// One file of the first page: that page alone.
-	readAll(t, r.fs, []string{"big/f0005"})
-	if _, inline := r.e.count("mount.readdir", "big"); inline != 1 {
-		t.Fatalf("one small file read: %d pages with data, want 1", inline)
+	if n, inline := r.e.count("mount.readdir", "big"); n != 3 || inline != 3 {
+		t.Fatalf("the listing: %d pages (%d with data), want 3 (3)", n, inline)
 	}
 	var paths []string
 	for i := 0; i < 2500; i++ {
@@ -697,14 +703,13 @@ func TestReadingSmallFilesOfALargeFolderCostsOneCallPerPage(t *testing.T) {
 	reads, _ := r.e.count("mount.read", "*")
 	n, inline := r.e.count("mount.readdir", "big")
 	t.Logf("2,500 small files in one folder: %d listing calls (%d with data), %d mount.read", n, inline, reads)
-	if inline != 3 || reads != 0 {
-		t.Fatalf("2,500 small files: %d pages with data (want 3), %d read one by one (want 0)", inline, reads)
+	if n != 3 || reads != 0 {
+		t.Fatalf("2,500 small files: %d pages (want 3, the listing's), %d read one by one (want 0)", n, reads)
 	}
 }
 
-// grep -r: each folder listed, then its files read. The first folder's listing asks for no data (nothing read yet)
-// and its files' data costs one more call; while files are being read, the next folders' listings bring it.
-func TestWhileSmallFilesAreReadListingsBringTheirData(t *testing.T) {
+// grep -r: each folder listed, then its files read: one listing call a folder, its small files' data with it.
+func TestGrepCostsOneListingCallPerFolder(t *testing.T) {
 	r := newRig(t, time.Second)
 	r.e.add("s", true, nil)
 	for d := 0; d < 5; d++ {
@@ -722,29 +727,13 @@ func TestWhileSmallFilesAreReadListingsBringTheirData(t *testing.T) {
 	total, inline := r.e.count("mount.readdir", "*")
 	reads, _ := r.e.count("mount.read", "*")
 	t.Logf("grep over 5 folders of 100 small files: %d listing calls (%d with data), %d mount.read", total, inline, reads)
-	first, firstInline := r.e.count("mount.readdir", "s/d0")
-	if first != 2 || firstInline != 1 {
-		t.Fatalf("the first folder: %d listing calls (%d with data), want 2 (1)", first, firstInline)
-	}
-	for d := 1; d < 5; d++ {
+	for d := 0; d < 5; d++ {
 		if n, in := r.e.count("mount.readdir", fmt.Sprintf("s/d%d", d)); n != 1 || in != 1 {
-			t.Fatalf("folder %d after small files were read: %d listing calls (%d with data), want 1 (1)", d, n, in)
+			t.Fatalf("folder %d: %d listing calls (%d with data), want 1 (1)", d, n, in)
 		}
 	}
 	if reads != 0 {
 		t.Fatalf("%d small files read one by one", reads)
-	}
-}
-
-// git reads a few small files (HEAD, config): that doesn't make every listing bring files' data.
-func TestAFewSmallReadsDontBringDataWithListings(t *testing.T) {
-	r := newRig(t, time.Second)
-	r.folder("g", 3, 10)
-	r.folder("d", 20, 10)
-	readAll(t, r.fs, []string{"g/f0000", "g/f0001", "g/f0002"})
-	r.list("d")
-	if _, inline := r.e.count("mount.readdir", "d"); inline != 0 {
-		t.Fatalf("after three small reads a listing asked for data (%d calls)", inline)
 	}
 }
 

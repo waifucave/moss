@@ -4,11 +4,11 @@
 //! answer never holds up the others.
 //!
 //! Speed (mount contract 1.2): a folder's first lookup fetches its whole subtree's attributes in one `mount.tree`
-//! (the engine may watch it: then everything there is kept until the engine says it changed); a listing asks for no
-//! file's data (each small file inlined is one more open and read on the other computer, and `ls`, `find` and git's
-//! look for new files need none), but the first small file read in a folder brings its neighbours' data with the
-//! folder's listing pages (`mount.readdir` with `inlineMax`: `siblings`), so reading them costs nothing more; an open
-//! brings the attributes and the first 128 KiB (`mount.open`); a file read in order is read ahead up to 4 MiB.
+//! (the engine may watch it: then everything there is kept until the engine says it changed); a listing the helper asks
+//! for brings small files' data inline (`mount.readdir` with `inlineMax`), and a listing it already has (from that
+//! walk) serves a folder's opening as it is, its small files' data asked for with the folder's next page when one of
+//! them is read (`siblings`), so reading them costs nothing more; an open brings the attributes and the first 128 KiB
+//! (`mount.open`); a file read in order is read ahead up to 4 MiB.
 use super::link::{Link, Note};
 use super::nodes::{join, split, under, Attr, Kind, Mirror, Nodes, Stamp};
 use crate::json::{b64_decode, b64_encode, n, obj, s, Get, J};
@@ -85,10 +85,6 @@ pub const MAX_IO: u32 = 1024 * 1024;
 const BUF: usize = MAX_IO as usize + 64 * 1024;
 /// Small files come with their listing up to this size (MOUNT_READDIR_INLINE_MAX).
 const INLINE_MAX: u64 = 64 * 1024;
-/// How long after small files were being read listings keep asking for small files' data; and how many small-file
-/// reads within it mean a program is reading a tree.
-const READS_RECENT: Duration = Duration::from_secs(2);
-const READS_TO_TURN_ON: usize = 16;
 /// How long the listing pages a small file's read asked for (`siblings`) serve their folder before they are asked again.
 const DATA_WINDOW: Duration = Duration::from_secs(5);
 /// The most listing pages one small file's read asks for: one, the next not yet asked for in this window. A program
@@ -172,11 +168,6 @@ pub struct Server {
     tree_lock: Mutex<()>,
     /// Folders whose listing pages were fetched for their small files' data (`siblings`) in this window.
     data_walks: Mutex<HashMap<String, DataWalk>>,
-    /// When small files were last being read through this mount (`READS_TO_TURN_ON` of them within `READS_RECENT`):
-    /// while that is recent, a listing asks for small files' data too (a program reading a tree goes on to the next
-    /// folder's files); otherwise attributes only. A few reads (git's HEAD and config) don't turn it on. (when it was
-    /// last on, and when each of the last `READS_TO_TURN_ON` small files was first read through its handle)
-    reads_at: Mutex<(Option<Instant>, VecDeque<Instant>)>,
     /// The kernel's caches are invalidated on their own thread: an invalidation can wait on a page a request holds,
     /// and the request may be waiting on the link's reader.
     kernel_notes: Mutex<mpsc::Sender<(i32, Vec<u8>)>>,
@@ -261,7 +252,6 @@ impl Server {
             next_fh: AtomicU64::new(1),
             tree_lock: Mutex::new(()),
             data_walks: Mutex::new(HashMap::new()),
-            reads_at: Mutex::new((None, VecDeque::new())),
             kernel_notes: Mutex::new(tx),
             debug,
         });
@@ -585,20 +575,13 @@ impl Server {
         }
     }
 
-    fn reads_recent(&self) -> bool {
-        self.reads_at.lock().unwrap().0.is_some_and(|t| t.elapsed() < READS_RECENT)
-    }
-
-    /// A folder's listing; with `with_data`, small files' data too (asked only while small files are being read through
-    /// this mount: a plain listing needs none, and each small file inlined is one more open and read on the other computer).
-    fn list(&self, path: &str, with_data: bool) -> Result<Arc<Vec<(String, Attr)>>, i32> {
+    /// A folder's listing, with small files' data (a program that lists a folder often reads its files next, grep -r,
+    /// and a call made anyway costs no more with it).
+    fn list(&self, path: &str) -> Result<Arc<Vec<(String, Attr)>>, i32> {
         let mut out = Vec::new();
         let mut cookie: Option<String> = None;
         loop {
-            let mut params = vec![("path", s(path)), ("limit", n(1024.0))];
-            if with_data {
-                params.push(("inlineMax", n(INLINE_MAX as f64)));
-            }
+            let mut params = vec![("path", s(path)), ("limit", n(1024.0)), ("inlineMax", n(INLINE_MAX as f64))];
             if let Some(c) = &cookie {
                 params.push(("cookie", s(c)));
             }
@@ -608,7 +591,7 @@ impl Server {
                 if name.contains('/') || name == "." || name == ".." {
                     return Err(libc::EIO);
                 }
-                if with_data && e.get("data").is_some() && a.kind == Kind::File {
+                if e.get("data").is_some() && a.kind == Kind::File {
                     let d = data_of(e)?;
                     if d.len() as u64 == a.size {
                         self.mirror.put_data(&join(path, name), a.stamp(), d);
@@ -709,11 +692,6 @@ impl Server {
         if let Some(d) = self.data_walks.lock().unwrap().get_mut(&parent) {
             d.busy = false;
         }
-    }
-
-    /// Whether a listing lacks small files' data the mirror could have had with it.
-    fn lacks_data(&self, path: &str, l: &[(String, Attr)]) -> bool {
-        l.iter().any(|(name, a)| a.kind == Kind::File && a.size > 0 && a.size <= INLINE_MAX && self.mirror.data(&join(path, name), a.stamp()).is_none())
     }
 
     // ---- file data
@@ -1015,31 +993,17 @@ impl Server {
         let me = self.arc();
         let path = self.path(nodeid)?;
         let (fh, off, size) = (get64(body, 0).ok_or(libc::EIO)?, get64(body, 8).ok_or(libc::EIO)?, get32(body, 16).ok_or(libc::EIO)? as u64);
-        let (stamp, in_order, first) = {
+        let (stamp, in_order) = {
             let mut f = self.files.lock().unwrap();
             match f.get_mut(&fh) {
                 Some(o) => {
                     let in_order = o.next == off;
-                    let first = o.next == 0;
                     o.next = off + size;
-                    (o.stamp, in_order, first)
+                    (o.stamp, in_order)
                 }
                 None => return Err(libc::EBADF),
             }
         };
-        // A small file's first read through its handle counts once; on when the last 16 such reads all fall within
-        // the last 2 s (a sliding window).
-        if first && stamp.1 > 0 && stamp.1 <= INLINE_MAX {
-            let mut r = self.reads_at.lock().unwrap();
-            let now = Instant::now();
-            r.1.push_back(now);
-            while r.1.len() > READS_TO_TURN_ON {
-                r.1.pop_front();
-            }
-            if r.1.len() == READS_TO_TURN_ON && r.1.front().is_some_and(|t| t.elapsed() < READS_RECENT) {
-                r.0 = Some(now);
-            }
-        }
         if let Some(d) = self.mirror.data(&path, stamp) {
             let start = (off as usize).min(d.len());
             let end = (start + size as usize).min(d.len());
@@ -1126,13 +1090,12 @@ impl Server {
 
     fn opendir(&self, nodeid: u64) -> Res {
         let path = self.path(nodeid)?;
-        // A listing the mirror has (from `list`, `mount.tree` or `siblings`) while it is good. Its small files' data is
-        // asked for when one of them is read (`siblings`); while small files are being read through this mount, a
-        // listing lacking it is asked for again with it (grep -r goes on to this folder's files).
-        let recent = self.reads_recent();
+        // A listing the mirror has (from `list`, `mount.tree` or `siblings`) while it is good, as it is: a listing that
+        // came without data (`mount.tree`) is never asked for again for it; a small file read there brings the folder's
+        // next page with data (`siblings`), one call as the listing again would have been, none if nothing is read.
         let entries = match self.mirror.listing(&path) {
-            Some(l) if !(recent && self.lacks_data(&path, &l)) => l,
-            _ => self.list(&path, recent)?,
+            Some(l) => l,
+            None => self.list(&path)?,
         };
         let fh = self.next_fh.fetch_add(1, Ordering::SeqCst);
         self.dirs.lock().unwrap().insert(fh, Listing { path: path.clone(), entries });
@@ -1395,46 +1358,20 @@ mod tests {
     }
 
     #[test]
-    fn a_listing_asks_for_no_files_data_and_is_kept_while_good() {
+    fn a_listing_brings_small_files_data_and_is_kept_while_good() {
         let (srv, fake) = rig(vec![("d", 50, 10)]);
         let d = srv.nodes.remember("d");
         srv.opendir(d).unwrap();
         srv.opendir(d).unwrap();
-        let (calls, inline) = fake.count("mount.readdir", "d");
-        assert_eq!((calls, inline), (1, 0), "two listings of one folder: one call, no data");
-    }
-
-    #[test]
-    fn reading_small_files_costs_one_call_with_data_per_folder() {
-        let (srv, fake) = rig(vec![("s/d0", 100, 10), ("s/d1", 100, 10), ("s/d2", 100, 10)]);
-        let mut paths = Vec::new();
-        for f in 0..3 {
-            let dir = format!("s/d{f}");
-            srv.opendir(srv.nodes.remember(&dir)).unwrap();
-            paths.extend((0..100).map(|i| format!("{dir}/f{i:04}")));
-        }
+        assert_eq!(fake.count("mount.readdir", "d"), (1, 1), "two listings of one folder: one call, with data");
+        let paths: Vec<String> = (0..50).map(|i| format!("d/f{i:04}")).collect();
         read_all(&srv, &paths);
-        for f in 0..3 {
-            assert_eq!(fake.count("mount.readdir", &format!("s/d{f}")), (2, 1), "folder {f}: a listing, then one page with data");
-        }
-        assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
-        assert_eq!(fake.count("mount.open", "*").0, 0, "every open answered from the listing's attributes");
-    }
-
-    #[test]
-    fn reading_small_files_of_a_large_folder_costs_one_call_per_page() {
-        let (srv, fake) = rig(vec![("big", 2500, 10)]);
-        srv.opendir(srv.nodes.remember("big")).unwrap();
-        read_all(&srv, &["big/f0005".to_string()]);
-        assert_eq!(fake.count("mount.readdir", "big").1, 1, "one small file: the first page alone");
-        let paths: Vec<String> = (0..2500).map(|i| format!("big/f{i:04}")).collect();
-        read_all(&srv, &paths);
-        assert_eq!(fake.count("mount.readdir", "big").1, 3, "2,500 small files: three pages with data");
+        assert_eq!(fake.count("mount.readdir", "d"), (1, 1), "its files read: no further call");
         assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
     }
 
     #[test]
-    fn while_small_files_are_read_listings_bring_their_data() {
+    fn reading_small_files_costs_one_call_per_folder() {
         let (srv, fake) = rig(vec![("s/d0", 100, 10), ("s/d1", 100, 10), ("s/d2", 100, 10)]);
         for f in 0..3 {
             let dir = format!("s/d{f}");
@@ -1442,27 +1379,49 @@ mod tests {
             let paths: Vec<String> = (0..100).map(|i| format!("{dir}/f{i:04}")).collect();
             read_all(&srv, &paths);
         }
-        assert_eq!(fake.count("mount.readdir", "s/d0"), (2, 1), "the first folder: a listing, then one page with data");
-        assert_eq!(fake.count("mount.readdir", "s/d1"), (1, 1), "after small files were read: one listing, with data");
-        assert_eq!(fake.count("mount.readdir", "s/d2"), (1, 1), "after small files were read: one listing, with data");
+        for f in 0..3 {
+            assert_eq!(fake.count("mount.readdir", &format!("s/d{f}")), (1, 1), "folder {f}: one listing, with data");
+        }
+        assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
+        assert_eq!(fake.count("mount.open", "*").0, 0, "every open answered from the listing's attributes");
+    }
+
+    #[test]
+    fn a_listing_kept_without_data_costs_no_call_and_one_page_when_read() {
+        let (srv, fake) = rig(vec![("t", 100, 10), ("u", 100, 10)]);
+        // As a subtree walk leaves them (`mount.tree` carries no data).
+        for dir in ["t", "u"] {
+            let l = (0..100).map(|i| (format!("f{i:04}"), attr_of(&Fake::attr(10 + i as u64, false, 10)).unwrap())).collect();
+            srv.mirror.put_listing(dir, l);
+        }
+        srv.opendir(srv.nodes.remember("t")).unwrap();
+        srv.opendir(srv.nodes.remember("u")).unwrap();
+        assert_eq!(fake.count("mount.readdir", "*").0, 0, "folders opened from kept listings: no call");
+        let paths: Vec<String> = (0..100).map(|i| format!("u/f{i:04}")).collect();
+        read_all(&srv, &paths);
+        assert_eq!(fake.count("mount.readdir", "u"), (1, 1), "its files read: one page with data");
+        assert_eq!(fake.count("mount.readdir", "t").0, 0, "a folder only opened: still none");
         assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
     }
 
     #[test]
-    fn a_few_small_reads_dont_bring_data_with_listings() {
-        let (srv, fake) = rig(vec![("g", 3, 10), ("d", 20, 10)]);
-        srv.opendir(srv.nodes.remember("g")).unwrap();
-        read_all(&srv, &["g/f0000".to_string(), "g/f0001".to_string(), "g/f0002".to_string()]);
-        srv.opendir(srv.nodes.remember("d")).unwrap();
-        assert_eq!(fake.count("mount.readdir", "d"), (1, 0), "after three small reads a listing asks for no data");
+    fn reading_small_files_of_a_large_folder_costs_one_call_per_page() {
+        let (srv, fake) = rig(vec![("big", 2500, 10)]);
+        srv.opendir(srv.nodes.remember("big")).unwrap();
+        assert_eq!(fake.count("mount.readdir", "big"), (3, 3), "the listing: three pages with data");
+        let paths: Vec<String> = (0..2500).map(|i| format!("big/f{i:04}")).collect();
+        read_all(&srv, &paths);
+        assert_eq!(fake.count("mount.readdir", "big"), (3, 3), "its files read: no further call");
+        assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
     }
 
     #[test]
     fn a_late_small_file_read_first_costs_one_page_and_its_own_read() {
         let (srv, fake) = rig(vec![("big", 2500, 10)]);
-        srv.opendir(srv.nodes.remember("big")).unwrap();
+        let l = (0..2500).map(|i| (format!("f{i:04}"), attr_of(&Fake::attr(10 + i as u64, false, 10)).unwrap())).collect();
+        srv.mirror.put_listing("big", l);
         read_all(&srv, &["big/f2400".to_string()]);
-        assert_eq!(fake.count("mount.readdir", "big").1, 1, "one page with data, never the whole folder");
+        assert_eq!(fake.count("mount.readdir", "big"), (1, 1), "one page with data, never the whole folder");
         assert_eq!(fake.count("mount.read", "big/f2400").0, 1, "then the file by itself");
     }
 }
