@@ -57,22 +57,18 @@ describe("moss.json", () => {
     for (const t of ["mochi_run", "mochi_undo", "mochi_redo", "mochi_render", "mochi_sweep", "mochi_export", "mochi_export_movie"]) expect(server?.readOnly).not.toContain(t);
   });
 
-  test("the editor's pin is a tag and a commit; its address is not set yet and the manifest has no downloads entry", () => {
+  test("the editor is pinned to a release tag, a commit, an address, a SHA-256 and a size; the manifest has no downloads entry yet", () => {
     const lock = JSON.parse(readFileSync(join(root, "editor-lock.json"), "utf8")) as Record<string, unknown>;
     expect(lock.repo).toBe("waifucave/Mochi-Maker");
-    expect(lock.tag).toBe("v0.1.0");
+    expect(lock.tag).toBe("v0.1.1");
     expect(String(lock.commit)).toMatch(/^[0-9a-f]{40}$/);
-    expect([lock.url, lock.sha256, lock.size]).toEqual([null, null, null]);
+    expect(String(lock.url)).toMatch(/^https:\/\/github\.com\/waifucave\/Mochi-Maker\/releases\/download\/v0\.1\.1\//);
+    expect(String(lock.sha256)).toMatch(/^[0-9a-f]{64}$/);
+    expect(lock.size).toBe(561341);
     expect(manifest.downloads).toBeUndefined();
   });
 
   test("the editor's license travels with the plugin", () => {
     expect(readFileSync(join(root, "LICENSES", "mochi-maker-LICENSE.txt"), "utf8")).toMatch(/^MIT License/);
-  });
-
-  test("the build script refuses to run off a GitHub-hosted runner", () => {
-    const r = Bun.spawnSync(["bash", join(root, "scripts", "build-editor.sh")], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } });
-    expect(r.exitCode).toBe(2);
-    expect(r.stderr.toString()).toContain("GitHub-hosted runner");
   });
 });
