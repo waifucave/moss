@@ -107,6 +107,7 @@ beforeAll(async () => {
     // Codex's sign-in renews as the daemon's refresher does: a newer access token in its slot.
     refreshers: { "codex-oauth:default": async () => { refreshed += 1; daemonStore.values.set("codex-oauth:default", JSON.stringify({ kind: "oauth", accessToken: codexFake.FAKE_REFRESHED_ACCESS_TOKEN, accountId: codexFake.FAKE_ACCOUNT_ID })); } },
   });
+  await started.settled; // every code adapter has answered (the catalog is up before that)
 }, 300_000);
 
 afterAll(async () => {

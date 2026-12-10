@@ -11,20 +11,27 @@
 // A code plugin whose adapter can't describe itself, or describes another id than its bundled catalog file names,
 // is left out of the served set with the reason: its rows stay, and a turn on them refuses `no-adapter`, typed.
 //
+// A start never waits for a describe. Each rebuild publishes its catalog at once with what is known: a code adapter
+// whose plugin is the same tree as at its last answered describe is served on that answer (remembered in the engine's
+// own run folder, `described.json`, keyed on the plugin's installed tree; the run folder is denied to bots' reads and
+// writes, and a record there is served only on its tree's key and its catalog file's adapter id), and one that isn't yet stays out (a bundled provider on this build's own adapter, `mergeWithCompiled`). Every
+// code adapter is still asked, in the background; when the answers are in, the catalog is published again when they
+// moved it, a remembered answer the adapter no longer gives is forgotten, and a mismatch leaves it out as before.
+//
 // The keys: a declarative provider's key reaches its session as today (the host credential broker, by provider
 // slot); a code plugin's key never reaches a session at all. The plugin reaches its provider through the core's
 // keyed fetch (`plugin-api.ts`), which reads it through `tokens`.
 import { createHash } from "node:crypto";
-import { mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Caller } from "@waifucave/moss-protocol";
 import type { HostServedAdapter, ModelProvidersOption } from "@waifucave/clover-agent-sdk";
-import { createHostModelAdapterServer, createShippedAdapters, hostServedProviderAdapter, ProviderRequestError, type HostModelAdapter, type ModelAdapterDescription, type ProviderAdapter } from "@waifucave/clover-provider-runtime";
+import { createHostModelAdapterServer, createShippedAdapters, hostServedProviderAdapter, MODEL_ADAPTER_INTERFACE_VERSION, ProviderRequestError, type HostModelAdapter, type ModelAdapterDescription, type ProviderAdapter } from "@waifucave/clover-provider-runtime";
 import { loadCatalog, type WinterCatalog } from "@waifucave/clover-provider-catalog";
 import type { Clock, TimerHandle } from "../../contracts/clock";
 import { isContractError, type Unsubscribe } from "../../contracts/common";
 import type { PluginHost } from "../../contracts/plugin-host";
-import type { PluginRegistry } from "../../contracts/plugin-registry";
+import type { PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { describeModelAdapter, pluginHostModelAdapter } from "./host-adapter";
 import { buildModelPluginSet, readModelPlugins, type ModelPluginSet } from "./load";
 import { modelPluginId } from "./bundled";
@@ -83,6 +90,45 @@ export interface ModelPluginsSnapshot {
   catalogSha256: string;
   served: Map<string, ServedModelAdapter>;
   refused: ModelPluginRefusalView[];
+  /** The code adapters still being asked who they are (a published catalog that doesn't wait for them): their plugin
+   *  ids. Empty once this build's answers are all in. */
+  describing: string[];
+}
+
+/** The file in `<home>/run/models/` that remembers each code adapter's last answered describe. */
+export const DESCRIBED_FILE = "described.json";
+/** A remembered-describe file larger than this is not read (it holds a few hundred bytes per code plugin). */
+const DESCRIBED_FILE_MAX = 1024 * 1024;
+
+interface RememberedDescription {
+  key: string;
+  description: ModelAdapterDescription;
+}
+
+/** What a remembered describe is keyed on: the plugin's installed tree (its tree hash, which changes with any file of
+ *  it, and its version), the export the core calls, the adapter id its catalog file names and this core's adapter
+ *  interface. A development folder (its imports can resolve outside its tree) and a record with no tree hash are never
+ *  remembered. */
+export function describedKey(record: Pick<PluginRecord, "treeHash" | "version" | "dev"> | undefined, a: { pluginId: string; handler: string; adapterId: string }): string | undefined {
+  if (record === undefined || record.dev || typeof record.treeHash !== "string" || record.treeHash === "") return undefined;
+  return createHash("sha256").update(JSON.stringify([a.pluginId, a.handler, a.adapterId, record.treeHash, record.version, MODEL_ADAPTER_INTERFACE_VERSION])).digest("hex");
+}
+
+/** A remembered description, checked as a live answer is: this core's interface, the id its catalog file names. */
+function validDescription(d: unknown, adapterId: string): d is ModelAdapterDescription {
+  if (d === null || typeof d !== "object") return false;
+  const x = d as Record<string, unknown>;
+  return x.interfaceVersion === MODEL_ADAPTER_INTERFACE_VERSION && x.id === adapterId && typeof x.version === "string" && x.version.length <= 256
+    && typeof x.family === "string" && typeof x.protocol === "string" && (x.countTokens === undefined || typeof x.countTokens === "boolean");
+}
+
+/** What a build is made of before any code adapter answers. */
+interface Prepared {
+  set: ModelPluginSet;
+  /** The code adapters this build asks, by provider. */
+  asked: [string, { adapterId: string; pluginId: string; handler: string }][];
+  /** Served on a remembered answer, by adapter id. */
+  known: Map<string, ServedModelAdapter>;
 }
 
 /** This build's own adapter ids: a provider whose code adapter isn't served stays on one of these (the agent SDK
@@ -145,23 +191,45 @@ export function mergeWithCompiled(set: ModelPluginSet, served: ReadonlyMap<strin
  *  plugin's worker to start: after an install the whole bundled tree is new and starts cold at once, and that took longer
  *  (the owner's log: "ran past 10000 ms", at the first start after each of four installs). */
 export const DESCRIBE_LIMIT_MS = 60_000;
+/** How long a registry change waits for the ones that follow it before the rebuild they share. */
+export const REFRESH_FOLD_MS = 25;
 /** A left-out adapter is asked again after these waits (each build that still leaves one out arms the next). */
 export const DESCRIBE_RETRY_MS: readonly number[] = [15_000, 60_000, 180_000, 600_000];
 
-/** How many catalog files are kept: the current one and the one before it, which a session starting during a rebuild may still be reading. */
-const KEPT_CATALOG_FILES = 2;
+/** How many catalog files are kept: the current one and the two before it (a rebuild writes one at once and one when
+ *  its code adapters have answered), which a session starting during a rebuild may still be reading. */
+const KEPT_CATALOG_FILES = 3;
 
 export class ModelPlugins {
   readonly #o: ModelPluginsOptions;
   #snapshot: ModelPluginsSnapshot | undefined;
-  #pending: Promise<ModelPluginsSnapshot> | undefined;
-  #dirty = false;
+  /** The latest build, and the latest whose answers are all in: a rebuild is running while they differ. */
+  #gen = 0;
+  #settledGen = 0;
+  /** `refresh` callers waiting for the latest build's answers. */
+  #waiters: { resolve: (s: ModelPluginsSnapshot) => void; reject: (err: unknown) => void }[] = [];
+  #published: { promise: Promise<ModelPluginsSnapshot>; resolve: (s: ModelPluginsSnapshot) => void };
+  /** The remembered describes (`DESCRIBED_FILE`), by plugin id; read once, at the first build. */
+  #remembered: Map<string, RememberedDescription> | undefined;
   #off: Unsubscribe | undefined;
+  /** A registry change's rebuild, folded with the changes that come within `REFRESH_FOLD_MS`. */
+  #foldTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The remembered describes this process asked and got no answer from (a worker that is slow or can't start): not
+   *  served on what was remembered again until one answers, so a retry doesn't put back what the last answers left out. */
+  #unanswered = new Set<string>();
   #retryTimer: TimerHandle | ReturnType<typeof setTimeout> | undefined;
   #retries = 0;
 
   constructor(opts: ModelPluginsOptions) {
     this.#o = opts;
+    let resolve!: (s: ModelPluginsSnapshot) => void;
+    const promise = new Promise<ModelPluginsSnapshot>((r) => { resolve = r; });
+    this.#published = { promise, resolve };
+  }
+
+  /** The first catalog published: at the start, before any code adapter has answered (`refresh` waits for them). */
+  whenPublished(): Promise<ModelPluginsSnapshot> {
+    return this.#published.promise;
   }
 
   /** The current snapshot; undefined before the first `refresh`. */
@@ -176,9 +244,10 @@ export class ModelPlugins {
     return this.#snapshot?.override === true;
   }
 
-  /** Whether a rebuild is running (a plugin just installed, turned on or off): its catalog isn't the sessions' yet. */
+  /** Whether a rebuild is running (a plugin just installed, turned on or off, or a code adapter still being asked who it
+   *  is): what the sessions are given may still move. */
   get rebuilding(): boolean {
-    return this.#pending !== undefined;
+    return this.#foldTimer !== undefined || this.#gen !== this.#settledGen;
   }
 
   /** The catalog the sessions resolve against; undefined (the SDK's own) while no model plugin is active. */
@@ -191,7 +260,15 @@ export class ModelPlugins {
     this.#off ??= this.#o.registry.watch((change) => {
       if (change.type === "entries" && change.point !== "models") return;
       this.#retries = 0;
-      void this.refresh().catch((err: unknown) => this.#o.log?.(`model plugins: rebuild failed (${err instanceof Error ? err.message : String(err)})`));
+      // A burst of changes (every plugin starting at boot) is one rebuild: a rebuild reads the whole registry and
+      // writes the catalog on this thread.
+      if (this.#foldTimer !== undefined) return;
+      this.#foldTimer = setTimeout(() => {
+        this.#foldTimer = undefined;
+        if (this.#off === undefined) return; // stopped
+        void this.refresh().catch((err: unknown) => this.#o.log?.(`model plugins: rebuild failed (${err instanceof Error ? err.message : String(err)})`));
+      }, REFRESH_FOLD_MS);
+      (this.#foldTimer as { unref?: () => void }).unref?.();
     });
     return this.refresh();
   }
@@ -200,6 +277,8 @@ export class ModelPlugins {
     this.#off?.();
     this.#off = undefined;
     this.#cancelRetry();
+    if (this.#foldTimer !== undefined) clearTimeout(this.#foldTimer);
+    this.#foldTimer = undefined;
   }
 
   #cancelRetry(): void {
@@ -236,33 +315,89 @@ export class ModelPlugins {
   }
 
   /** Rebuilds from the registry. Calls made while one runs are folded into one more run after it. */
-  async refresh(): Promise<ModelPluginsSnapshot> {
-    if (this.#pending !== undefined) {
-      this.#dirty = true;
-      return this.#pending;
+  refresh(): Promise<ModelPluginsSnapshot> {
+    // The catalog is published at once with what is known (a remembered or current answer); the code adapters are asked
+    // in the background, and the build's answers publish it again. A later build supersedes an earlier one: the earlier
+    // one's answers are dropped, and every caller gets the latest build's settled snapshot.
+    let prepared: Prepared;
+    try {
+      prepared = this.#prepare();
+    } catch (err) {
+      return Promise.reject(err);
     }
-    const run = async (): Promise<ModelPluginsSnapshot> => {
-      try {
-        let snap: ModelPluginsSnapshot;
-        do {
-          this.#dirty = false;
-          snap = await this.#build();
-        } while (this.#dirty);
-        this.#snapshot = snap;
-        this.#o.changed?.();
-        this.#armRetry(snap);
-        return snap;
-      } finally {
-        this.#pending = undefined;
-      }
-    };
-    this.#pending = run();
-    return this.#pending;
+    const gen = ++this.#gen;
+    const settled = new Promise<ModelPluginsSnapshot>((resolve, reject) => this.#waiters.push({ resolve, reject }));
+    let interim: ModelPluginsSnapshot;
+    try {
+      interim = this.#snapshotOf(prepared.set, new Map(prepared.known), [...this.#baseRefusals(prepared.set)], prepared.asked.filter(([, a]) => !prepared.known.has(a.adapterId)).map(([, a]) => a.pluginId));
+    } catch (err) {
+      this.#settle(gen, { err });
+      return settled;
+    }
+    this.#publish(interim);
+    void this.#answers(prepared).then(
+      (snap) => this.#settle(gen, { snap }),
+      (err: unknown) => this.#settle(gen, { err }),
+    );
+    return settled;
   }
 
-  async #build(): Promise<ModelPluginsSnapshot> {
+  /** A build's answers are in: the latest build's publish, are remembered, and wake the callers; an earlier build's are
+   *  dropped. */
+  #settle(gen: number, r: { snap: ModelPluginsSnapshot } | { err: unknown }): void {
+    if (gen !== this.#gen) return;
+    this.#settledGen = gen;
+    const waiters = this.#waiters.splice(0);
+    if ("err" in r) {
+      for (const w of waiters) w.reject(r.err);
+      return;
+    }
+    this.#publish(r.snap, true);
+    this.#armRetry(r.snap);
+    for (const w of waiters) w.resolve(r.snap);
+  }
+
+  /** Makes `snap` the sessions' (its `changed` when it moved what they are given, and always for a build's answers). */
+  #publish(snap: ModelPluginsSnapshot, answered = false): void {
+    const before = this.#snapshot === undefined ? undefined : this.sessionKey();
+    this.#snapshot = snap;
+    if (answered || before !== this.sessionKey()) this.#o.changed?.();
+    this.#published.resolve(snap);
+  }
+
+  /** The registry's refusals of this set (a refused entry, a reserved provider id), as the snapshot shows them. */
+  #baseRefusals(set: ModelPluginSet): ModelPluginRefusalView[] {
+    return set.refused.map((r) => ({ pluginId: r.pluginId, provider: r.provider, code: r.code, message: r.message }));
+  }
+
+  /** Reads the set, and what is known of its code adapters before any answers: a remembered describe of the same
+   *  installed tree, or, for a plugin that can't be remembered (no tree hash, a development folder), the answer the
+   *  sessions are on now. */
+  #prepare(): Prepared {
     const set = buildModelPluginSet(readModelPlugins(this.#o.registry, this.#o.readFile));
-    const refused: ModelPluginRefusalView[] = set.refused.map((r) => ({ pluginId: r.pluginId, provider: r.provider, code: r.code, message: r.message }));
+    const asked = [...set.adapters].filter(([, a]) => a.handler !== undefined && this.#o.serveCodeAdapters !== false)
+      .map(([provider, a]) => [provider, { adapterId: a.adapterId, pluginId: a.pluginId, handler: a.handler! }] as [string, { adapterId: string; pluginId: string; handler: string }]);
+    const remembered = this.#rememberedNow();
+    const known = new Map<string, ServedModelAdapter>();
+    for (const [provider, a] of asked) {
+      const key = describedKey(this.#o.registry.get(a.pluginId), a);
+      let description: ModelAdapterDescription | undefined;
+      if (key !== undefined) {
+        const r = remembered.get(a.pluginId);
+        if (r !== undefined && r.key === key && !this.#unanswered.has(key) && validDescription(r.description, a.adapterId)) description = r.description;
+      } else {
+        const now = this.#snapshot?.served.get(a.adapterId);
+        if (now !== undefined && now.pluginId === a.pluginId && now.handler === a.handler) description = now.description;
+      }
+      if (description !== undefined) known.set(a.adapterId, { adapterId: a.adapterId, pluginId: a.pluginId, provider, handler: a.handler, description });
+    }
+    return { set, asked, known };
+  }
+
+  /** Asks every code adapter who it is, and builds the snapshot of the answers. */
+  async #answers(prepared: Prepared): Promise<ModelPluginsSnapshot> {
+    const { set, asked } = prepared;
+    const refused = this.#baseRefusals(set);
     const served = new Map<string, ServedModelAdapter>();
     // All at once: each is its own plugin's worker, and the start of one never waits for another's (a cold start of
     // several, one after the other, cost the sum of their waits). A third party's code adapter is served as a bundled
@@ -270,11 +405,10 @@ export class ModelPlugins {
     // processes are fenced to those hosts (B's 2f, 2g).
     const limit = this.#o.describeLimitMs ?? DESCRIBE_LIMIT_MS;
     const now = (): number => (this.#o.clock !== undefined ? this.#o.clock.monotonic() : performance.now());
-    const asked = [...set.adapters].filter(([, a]) => a.handler !== undefined && this.#o.serveCodeAdapters !== false);
     const answers = await Promise.all(asked.map(async ([provider, a]) => {
       const began = now();
       try {
-        const description = await describeModelAdapter(this.#o.host, { pluginId: a.pluginId, handler: a.handler! }, { timeoutMs: limit });
+        const description = await describeModelAdapter(this.#o.host, { pluginId: a.pluginId, handler: a.handler }, { timeoutMs: limit });
         if (description.id !== a.adapterId) throw new IdentityMismatch(`its adapter says it is ${description.id}, and its catalog file names ${a.adapterId}`);
         const took = Math.round(now() - began);
         if (took >= 2000) this.#o.log?.(`model plugins: ${a.pluginId} described its adapter in ${took} ms`);
@@ -283,17 +417,33 @@ export class ModelPlugins {
         return { provider, a, err, took: Math.round(now() - began) } as const;
       }
     }));
+    const remembered = new Map(this.#rememberedNow());
+    const askedIds = new Set(asked.map(([, a]) => a.pluginId));
+    for (const id of [...remembered.keys()]) if (!askedIds.has(id)) remembered.delete(id);
     for (const r of answers) {
+      const key = describedKey(this.#o.registry.get(r.a.pluginId), r.a);
       if (!("err" in r)) {
-        served.set(r.a.adapterId, { adapterId: r.a.adapterId, pluginId: r.a.pluginId, provider: r.provider, handler: r.a.handler!, description: r.description });
+        served.set(r.a.adapterId, { adapterId: r.a.adapterId, pluginId: r.a.pluginId, provider: r.provider, handler: r.a.handler, description: r.description });
+        if (key !== undefined) {
+          remembered.set(r.a.pluginId, { key, description: r.description });
+          this.#unanswered.delete(key);
+        } else remembered.delete(r.a.pluginId);
       } else {
-        // An adapter that answered as another one, or on another interface version, stays out until its plugin changes;
-        // one that didn't answer in time or whose worker failed to start is asked again (`#armRetry`).
+        // An adapter that answered as another one, or on another interface version, stays out until its plugin changes,
+        // and what was remembered of it is forgotten; one that didn't answer in time or whose worker failed to start is
+        // asked again (`#armRetry`), and a remembered answer of the same tree is kept for the next start.
         const permanent = r.err instanceof IdentityMismatch || (isContractError(r.err) && r.err.code === "failed" && /adapter (interface|did not describe)/.test(r.err.message));
+        if (permanent || remembered.get(r.a.pluginId)?.key !== key) remembered.delete(r.a.pluginId);
+        else if (key !== undefined) this.#unanswered.add(key);
         refused.push({ pluginId: r.a.pluginId, provider: r.provider, code: "adapter-unavailable", message: `${r.err instanceof Error ? r.err.message : String(r.err)} (after ${r.took} ms)`, retryable: !permanent });
       }
     }
+    this.#remember(remembered);
     for (const r of refused) this.#o.log?.(`model plugins: ${r.pluginId} (${r.provider}) left out: ${r.code}: ${r.message}`);
+    return this.#snapshotOf(set, served, refused, []);
+  }
+
+  #snapshotOf(set: ModelPluginSet, served: Map<string, ServedModelAdapter>, refused: ModelPluginRefusalView[], describing: string[]): ModelPluginsSnapshot {
     const turnedOff = (provider: string): boolean => {
       const r = this.#o.registry.get(modelPluginId(provider));
       return r !== undefined && r.source === "bundled" && !r.enabled;
@@ -302,7 +452,47 @@ export class ModelPlugins {
     // Nothing is overridden while no model plugin is on and none was turned off (a test daemon's own store).
     const override = set.byProvider.size > 0 || loadCatalog().providers.some((p) => turnedOff(p.id));
     const { path, sha256 } = this.#writeCatalog(merged);
-    return { set: { ...set, catalog: merged }, catalogPath: path, catalogSha256: sha256, served, refused, override };
+    return { set: { ...set, catalog: merged }, catalogPath: path, catalogSha256: sha256, served, refused, override, describing };
+  }
+
+  /** The remembered describes, read from the engine's run folder once (the engine's own state, denied to bots' reads and
+   *  writes). An unreadable or oversized file is no memory. */
+  #rememberedNow(): Map<string, RememberedDescription> {
+    if (this.#remembered !== undefined) return this.#remembered;
+    const out = new Map<string, RememberedDescription>();
+    try {
+      const path = join(this.#o.home, "run", "models", DESCRIBED_FILE);
+      if (statSync(path).size <= DESCRIBED_FILE_MAX) {
+        const parsed = JSON.parse(readFileSync(path, "utf8")) as { v?: unknown; adapters?: unknown };
+        if (parsed.v === 1 && parsed.adapters !== null && typeof parsed.adapters === "object") {
+          for (const [id, r] of Object.entries(parsed.adapters as Record<string, unknown>)) {
+            const x = r as { key?: unknown; description?: unknown } | null;
+            if (x !== null && typeof x === "object" && typeof x.key === "string" && x.description !== null && typeof x.description === "object") out.set(id, { key: x.key, description: x.description as ModelAdapterDescription });
+          }
+        }
+      }
+    } catch {
+      // none yet, or unreadable: every code adapter is asked before it is served
+    }
+    this.#remembered = out;
+    return out;
+  }
+
+  #remember(next: Map<string, RememberedDescription>): void {
+    const before = JSON.stringify([...(this.#remembered ?? new Map()).entries()].sort(([a], [b]) => a.localeCompare(b)));
+    const after = JSON.stringify([...next.entries()].sort(([a], [b]) => a.localeCompare(b)));
+    this.#remembered = next;
+    if (before === after) return;
+    try {
+      const dir = join(this.#o.home, "run", "models");
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      const path = join(dir, DESCRIBED_FILE);
+      const tmp = `${path}.${process.pid}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ v: 1, adapters: Object.fromEntries(next) }), { mode: 0o600 });
+      renameSync(tmp, path);
+    } catch (err) {
+      this.#o.log?.(`model plugins: the code adapters' answers couldn't be remembered (${err instanceof Error ? err.name : typeof err}); the next start asks them first`);
+    }
   }
 
   #writeCatalog(catalog: WinterCatalog): { path: string; sha256: string } {
