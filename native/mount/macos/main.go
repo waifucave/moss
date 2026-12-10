@@ -306,7 +306,6 @@ func run() int {
 		Watch      string `json:"watch"`
 		Cache      struct {
 			AttrTtlMs    int `json:"attrTtlMs"`
-			EntryTtlMs   int `json:"entryTtlMs"`
 			WatchedMaxMs int `json:"watchedMaxMs"`
 		} `json:"cache"`
 	}
@@ -324,8 +323,7 @@ func run() int {
 	l := startLink(conn, reader, deadline, hello.Inflight)
 	var writable atomic.Bool
 	writable.Store(hello.Writable)
-	// A folder's listing is kept for the NFS client's pages for the entry lifetime the hello names, watched or not.
-	fs := newLinkFS(l, ttl, time.Duration(hello.Cache.EntryTtlMs)*time.Millisecond, writable.Load, hello.Watch == "mount")
+	fs := newLinkFS(l, ttl, writable.Load, hello.Watch == "mount")
 	ended := make(chan string, 1)
 	applyNote = func(n note) {
 		switch n.method {
@@ -415,10 +413,6 @@ func run() int {
 		// Never a dead mount reported live: the helper ends (the engine sees it exit) and says why.
 		fmt.Fprintf(os.Stderr, "moss-mount: %s: the live folder ended\n", why)
 		code = 1
-	}
-	if os.Getenv("MOSS_MOUNT_STATS") == "1" {
-		// CI's cost rows only: what the kernel asked for that wasn't there.
-		fmt.Fprintf(os.Stderr, "moss-mount stats: misses=%d appleDouble=%d\n", fs.misses.Load(), fs.missesAD.Load())
 	}
 	if err := unmountByHome(home, mntfrom, fsid); err != nil && err != syscall.ESRCH {
 		fmt.Fprintf(os.Stderr, "moss-mount: the unmount: %v\n", err)
