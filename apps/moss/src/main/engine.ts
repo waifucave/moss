@@ -38,7 +38,7 @@ export function notServed(err: unknown): boolean {
 
 /** One bot conversation event as a message, or undefined for what the window doesn't show as a bubble. The text stays
  *  text: it is drawn as a text node, never as markup. */
-export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string } | undefined): Message | undefined {
+export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string } | undefined, botName?: (id: string) => string | undefined): Message | undefined {
   const seq = typeof e.seq === "number" ? e.seq : undefined;
   const at = typeof e.ts === "number" ? e.ts : 0;
   const id = `${String(e.sessionId ?? "s")}:${seq ?? at}`;
@@ -65,7 +65,53 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
       : `Routine "${name}": ${said}`;
     return { id, from: "note", text: text.slice(0, 2_200), at, ...(e.failed === true ? { routineFailed: true as const } : {}) };
   }
+  // What other hands put in the conversation: a coding agent's report, another bot's, a session's or a plugin's message, a note.
+  // Never a tool call. The sender's name is the engine's own word for it, shortened; a text can be empty (the card still says it).
+  const body = typeof e.text === "string" ? e.text.slice(0, 20_000) : "";
+  if (e.type === "agent_finished") {
+    const who = agentName(e.backend);
+    const end = AGENT_ENDS[typeof e.stopReason === "string" ? e.stopReason : ""] ?? AGENT_ENDS.ended!;
+    return { id, from: "report", text: body, at, report: { title: `${who} ${end.phrase}`, tone: end.tone, markdown: true } };
+  }
+  if (e.type === "agent_message") return { id, from: "report", text: body, at, report: { title: "From a coding agent", tone: "quiet", markdown: true } };
+  if (e.type === "bot_message") {
+    const from = typeof e.from === "string" ? e.from : "";
+    const name = (from !== "" ? botName?.(from) : undefined) ?? "another bot";
+    return { id, from: "report", text: body, at, report: { title: `From ${name.slice(0, 80)}`, tone: "quiet", markdown: true } };
+  }
+  if (e.type === "session_message") return { id, from: "report", text: body, at, report: { title: "From another session", tone: "quiet", markdown: true } };
+  if (e.type === "plugin_message") {
+    const from = e.from as { pluginId?: unknown } | undefined;
+    const plugin = typeof from?.pluginId === "string" && from.pluginId !== "" ? from.pluginId.slice(0, 80) : "a plugin";
+    // A plugin wrote it: plain text, as a plugin's note is.
+    return { id, from: "report", text: body, at, report: { title: `From ${plugin}`, tone: "quiet", markdown: false } };
+  }
+  if (e.type === "note") {
+    const label = typeof e.label === "string" ? e.label.trim().slice(0, 120) : "";
+    const said = body.trim();
+    if (said === "" && label === "") return undefined;
+    return { id, from: "note", text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
+  }
   return undefined;
+}
+
+/** How a coding agent's end reads after its name (the same words MOSS Code's conversation uses), and how the card is tinted. */
+const AGENT_ENDS: Record<string, { phrase: string; tone: "ok" | "bad" | "quiet" }> = {
+  end_turn: { phrase: "finished", tone: "ok" },
+  stopped: { phrase: "was stopped", tone: "quiet" },
+  cancelled: { phrase: "was stopped", tone: "quiet" },
+  aborted: { phrase: "was stopped", tone: "quiet" },
+  refusal: { phrase: "declined (the model refused)", tone: "bad" },
+  stalled: { phrase: "stopped making progress", tone: "bad" },
+  "sign-in": { phrase: "needs sign-in", tone: "bad" },
+  crashed: { phrase: "crashed", tone: "bad" },
+  error: { phrase: "failed", tone: "bad" },
+  ended: { phrase: "ended", tone: "quiet" },
+};
+
+/** A coding agent's name in a report: its backend's id as the engine sent it, or a plain "The coding agent". */
+function agentName(backend: unknown): string {
+  return typeof backend === "string" && backend.trim() !== "" ? backend.trim().slice(0, 60) : "The coding agent";
 }
 
 /** A path's last segment: an attachment card shows the file's name alone. */
@@ -169,6 +215,8 @@ export class MossEngine {
   private questions = new QuestionLog();
   /** The bot session the window follows live now. */
   private attached: string | undefined;
+  /** The highest event seq heard (or read) on the attached session: a reconnect attaches again from there. */
+  private attachedSeq: number | undefined;
   /** The pairing the person started in Settings (the engine's steps fill it in), and how often the devices changed. */
   private pairingNow: { id: string; row: PairingRow } | undefined;
   private devicesRev = 0;
@@ -354,7 +402,10 @@ export class MossEngine {
    *  `card_placed` is transient and a placement made while MOSS was away is in no event it will hear). */
   async attach(client: EngineClient): Promise<void> {
     this.client = client;
+    // The conversation that was open stays open: it is attached again below, from the last event seen, on the new connection.
+    const reopen = this.attached !== undefined ? { session: this.attached, since: this.attachedSeq } : undefined;
     this.attached = undefined;
+    this.attachedSeq = undefined;
     this.placements.clear();
     this.placedByEvent.clear();
     this.removedBots.clear();
@@ -369,6 +420,13 @@ export class MossEngine {
     this.reading.clear();
     this.rereadToken = undefined;
     await client.request("events.subscribe", { areas: MOSS_EVENT_AREAS }, 10_000).catch((err: unknown) => this.log(`engine: events.subscribe failed (${err instanceof Error ? err.message.slice(0, 120) : "error"})`));
+    if (reopen !== undefined) {
+      // The engine replays what came after `since` as events on this connection: what was missed while away is drawn once (the window
+      // keeps a message by its id).
+      this.attached = reopen.session;
+      this.attachedSeq = reopen.since;
+      await client.request("session.attach", { id: reopen.session, ...(reopen.since !== undefined ? { since: reopen.since } : {}) }, 10_000).catch(() => undefined);
+    }
     await Promise.all(LIST_KEYS.map((k) => this.load(k)));
     this.rereadUnlisted(client);
     this.changed();
@@ -669,6 +727,7 @@ export class MossEngine {
   /** A bot's main session's own event: a new bubble in its conversation. */
   private sessionEvent(params: unknown): void {
     const e = params as Record<string, unknown>;
+    if (e?.sessionId === this.attached && typeof e.seq === "number" && e.seq > (this.attachedSeq ?? -1)) this.attachedSeq = e.seq;
     const bot = typeof e?.sessionId === "string" ? this.sessionBot.get(e.sessionId) : undefined;
     if (bot === undefined) return;
     // The running call, for the status line only (a tool call is never drawn as a row).
@@ -680,7 +739,7 @@ export class MossEngine {
     } else if ((e.type === "tool_result" || e.type === "assistant_message" || e.type === "turn_completed" || e.type === "user_message") && this.liveCall.delete(bot)) this.changed();
     // A bot's question, and how it ended (answered here or elsewhere, no answer in time, its turn stopped): the same message again.
     for (const q of this.questions.live(e)) for (const l of this.messageListeners) l(bot, q);
-    const m = messageOf(e, (x) => this.questions.bubbleOf(x));
+    const m = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); });
     if (m === undefined) return;
     for (const l of this.messageListeners) l(bot, m);
   }
@@ -712,13 +771,14 @@ export class MossEngine {
     if (r === undefined) return { waiting: true };
     this.sessionBot.set(r.session, bot);
     this.questions.learn(r.events);
-    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x)); return m === undefined ? [] : [m]; });
+    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }); return m === undefined ? [] : [m]; });
     const first = r.events.find((e) => typeof e.seq === "number");
     const last = [...r.events].reverse().find((e) => typeof e.seq === "number");
     // Follow the conversation live from the last event read (MOSS's own connection; the window draws what comes).
     if (before === undefined) {
       if (this.attached !== undefined && this.attached !== r.session) void this.client?.request("session.detach", { id: this.attached }, 5_000).catch(() => undefined);
       this.attached = r.session;
+      this.attachedSeq = typeof last?.seq === "number" ? last.seq : undefined;
       void this.client?.request("session.attach", { id: r.session, ...(last !== undefined ? { since: last.seq as number } : {}) }, 10_000).catch(() => undefined);
     }
     return { bot, messages, hasMore: r.hasMore, ...(first !== undefined ? { before: first.seq as number } : {}) };

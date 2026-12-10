@@ -463,6 +463,13 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
         return { ok: true };
       case "session.attach": {
         c.attached.add(String(params.id));
+        // `since`: the events after that seq are sent again to this connection, as the engine's attach does.
+        if (typeof params.since === "number") {
+          for (const [bot, evs] of talk) {
+            if (bots.get(bot)?.mainSession !== String(params.id)) continue;
+            for (const ev of evs) if ((ev.seq as number) > params.since) write(c, { jsonrpc: "2.0", method: "event", params: ev });
+          }
+        }
         for (const [bot, call] of Object.entries(o.running ?? {})) {
           const v = bots.get(bot);
           if (v === undefined || v.mainSession !== String(params.id)) continue;
