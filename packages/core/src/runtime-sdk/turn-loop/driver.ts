@@ -497,6 +497,12 @@ interface RunningTurn {
   pending?: Promise<void>;
   /** Whether `start` is in the runtime's conversation yet (`takesTurnInput`). */
   startTaken: boolean;
+  /** `start` came from `unfolded` (a push the runtime runs as a turn of its own): until it is taken, a clear may still
+   *  drop it, and then no turn of it comes. */
+  startQueued: boolean;
+  /** Turns of the runtime's own (a background task's notification) that started while this one waited to: their frames
+   *  take nothing of this turn's and their results end nothing of it (`#promptHold`). */
+  foreign: number;
   finish(end: TurnEnd): void;
   ended: boolean;
 }
@@ -993,10 +999,10 @@ export class BotSessionDriver implements SessionDriver {
     this.#writeState({ ...state, tasks });
   }
 
-  /** A background task ended while its runtime runs: no longer kept. One that ends because its runtime is closing is
-   *  kept, so the next runtime's first turn says it was cut off. */
-  #dropTask(inc: Incarnation, id: string): void {
-    if (inc.life.closing || (this.#inc !== undefined && this.#inc !== inc)) return;
+  /** A background task ended while its runtime runs: no longer kept. One stopped because its runtime is closing is kept,
+   *  so the next runtime's first turn says it was cut off; one that completed meanwhile finished on its own. */
+  #dropTask(inc: Incarnation, id: string, status?: string): void {
+    if ((inc.life.closing && status !== "completed") || (this.#inc !== undefined && this.#inc !== inc)) return;
     const state = this.#readState();
     if (state.tasks?.some((t) => t.id === id) !== true) return;
     const tasks = state.tasks.filter((t) => t.id !== id);
@@ -1171,7 +1177,13 @@ export class BotSessionDriver implements SessionDriver {
         // A turn no host turn covers (the runtime's own) asks what a host turn asked before it started: `mayStart`,
         // no while paused, or while this computer isn't the runner or hands its bots back. One the host started, and
         // an input folding into it, ask `mayAct`: a hand-back lets the running turn finish.
-        const own = this.#turn === undefined || this.#turn.ended;
+        // A prompt that is none of the running host turn's pushes is the runtime's own turn too (a background task's
+        // notification it started just before the host turn's first push): it is handed over, or run as its own, never
+        // taken for the host turn's input.
+        const live = this.#turn !== undefined && !this.#turn.ended ? this.#turn : undefined;
+        const asked = (raw as { prompt?: unknown }).prompt;
+        const ours = live !== undefined && typeof asked === "string" && (asked === live.start.text || live.unfolded.some((p) => p.text === asked));
+        const own = live === undefined || !ours;
         const ctx = this.#ctx as WakeContext;
         // A turn of the runtime's own, where the host takes wakes (lane D): it ends here before any request, and the
         // notification goes to the host, which folds it into a running turn or starts one (through its `mayStart`) that
@@ -1185,6 +1197,9 @@ export class BotSessionDriver implements SessionDriver {
           inc?.wakes.push(w);
           return { decision: "block" as const, reason: "Handed to the host as a background task's input." };
         }
+        // Run as the runtime's own inside the host turn (no host taking wakes): its frames and its result are not the
+        // host turn's input's.
+        if (own && live !== undefined) live.foreign += 1;
         const may = own && ctx.mayStart !== undefined && ctx.whenMayStart !== undefined
           ? { now: () => ctx.mayStart!(), when: (sig: AbortSignal) => ctx.whenMayStart!(sig) }
           : { now: () => ctx.mayAct(), when: (sig: AbortSignal) => ctx.whenMayAct(sig) };
@@ -2073,7 +2088,7 @@ export class BotSessionDriver implements SessionDriver {
       } else if (msg.subtype === "task_notification") {
         inc.tasks.delete(msg.task_id);
         inc.taskWhat.delete(msg.task_id);
-        this.#dropTask(inc, msg.task_id);
+        this.#dropTask(inc, msg.task_id, typeof msg.status === "string" ? msg.status : undefined);
         this.#tasksChanged(inc);
         // Its notification reaches the model inside a running turn (after a tool round), or as a turn of the runtime's
         // own, which `#promptHold` hands to the host. Kept for that.
@@ -2109,7 +2124,7 @@ export class BotSessionDriver implements SessionDriver {
       void Promise.resolve().then(() => this.#d.holds?.releaseSession(this.#ctx.sessionId)).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: releasing holds failed: ${err instanceof Error ? err.message : String(err)}`));
     }
     if (t === undefined || t.ended) return;
-    if (main && !t.startTaken && takesTurnInput(msg)) {
+    if (main && t.foreign === 0 && !t.startTaken && takesTurnInput(msg)) {
       t.startTaken = true;
       this.#taken(t.book, t.start);
     }
@@ -2118,6 +2133,10 @@ export class BotSessionDriver implements SessionDriver {
       const n = Math.min(folded, t.unfolded.length);
       for (const p of t.unfolded.splice(0, n)) this.#taken(t.book, p);
       t.owed -= n;
+      return;
+    }
+    if (main && msg.type === "result" && t.foreign > 0) {
+      t.foreign -= 1;
       return;
     }
     if (main && msg.type === "result") {
@@ -2142,9 +2161,14 @@ export class BotSessionDriver implements SessionDriver {
         void this.#clearPushes(inc, t).finally(() => t.finish(t.heldOff !== undefined ? { reason: "stopped", text: t.heldOff } : { reason: interrupted ? "interrupted" : "stopped" }));
         return;
       }
-      if (!interrupted && t.owed > 0 && t.unfolded.length > 0) {
+      // What is still pushed after any clear is the runtime's to run, each as a turn of its own (an interrupt keeps it):
+      // this host turn waits for it, so it is taken (and told so) or cleared, never run unseen after the turn's end. After
+      // the person's interrupt, it is interrupted too.
+      if (t.owed > 0 && t.unfolded.length > 0) {
         t.start = t.unfolded.shift()!;
         t.startTaken = false;
+        t.startQueued = true;
+        if (interrupted) void inc.query.interrupt().catch(() => {});
         return;
       }
       if (interrupted) {
@@ -2517,7 +2541,7 @@ export class BotSessionDriver implements SessionDriver {
     return new Promise<TurnEnd>((resolve) => {
       const t: RunningTurn = {
         ctl, book, inc, owed: 1, unfolded: [], usage: { inputTokens: 0, outputTokens: 0 }, interrupted: false, ended: false, start,
-        offAbort: () => {}, startTaken: false,
+        offAbort: () => {}, startTaken: false, startQueued: false, foreign: 0,
         finish: (e) => {
           if (t.ended) return;
           t.ended = true;
@@ -2579,17 +2603,23 @@ export class BotSessionDriver implements SessionDriver {
    *  runtime cleared (the newest) are dropped, never carried: the host puts them back in line. Bounded: a runtime that
    *  doesn't answer leaves them, and they are taken or not as it goes on. */
   async #clearPushes(inc: Incarnation, t: RunningTurn): Promise<void> {
-    if (t.unfolded.length === 0 || inc.closed) return;
+    const queuedStart = t.startQueued && !t.startTaken;
+    if ((t.unfolded.length === 0 && !queuedStart) || inc.closed) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cleared = await Promise.race([
       clearQueuedInput(inc.query, (line) => this.#log(`bot driver ${this.#ctx.sessionId}: ${line}`)),
       new Promise<number>((r) => { timer = setTimeout(() => r(0), CLEAR_GRACE_MS); }),
     ]);
     if (timer !== undefined) clearTimeout(timer);
+    // The runtime cleared its newest waiting pushes: the newest of ours first, then a start of a turn it hadn't begun.
     const n = Math.min(cleared, t.unfolded.length);
     if (n > 0) {
       t.unfolded.splice(t.unfolded.length - n, n);
       t.owed -= n;
+    }
+    if (queuedStart && cleared > n && !t.startTaken) {
+      t.owed -= 1;
+      t.finish(t.interrupted ? { reason: "interrupted", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) } : { reason: "stopped" });
     }
   }
 

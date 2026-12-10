@@ -30,6 +30,12 @@ async function until(what: string, ok: () => boolean, ms = 3_000): Promise<void>
   }
 }
 
+/** What the scripted runtime reads of the options the driver opens it with: the hooks and the servers. */
+interface ScriptedOptions {
+  hooks?: Record<string, { hooks: ((input: unknown, id: string | undefined, o: { signal: AbortSignal }) => Promise<unknown>)[] }[]>;
+  mcpServers?: Record<string, unknown>;
+}
+
 /** The agent runtime as the driver meets it, driven step by step by the test. `seen` is what reached the model. */
 class ScriptedRuntime {
   /** Pushes that have neither started a turn nor been folded, oldest first. */
@@ -38,16 +44,25 @@ class ScriptedRuntime {
   readonly seen: string[] = [];
   /** Every runtime this scripted one stood for (a reopen, a new driver after a stop). */
   opened = 0;
+  /** How long a closed runtime takes to end (its last turns, its exit). */
+  closeDelayMs = 0;
+  #options: ScriptedOptions = {};
   #frames: Record<string, unknown>[] = [];
   #wake: (() => void) | undefined;
   #running = false;
+  #starting = false;
+  #interruptAsked = false;
   #queueDone = false;
   #ended = false;
+  #held = false;
   #crashed: Error | undefined;
+  #notification: string | undefined;
 
-  readonly query = ((args: { prompt: AsyncIterable<string>; options: { abortController?: AbortController } }) => {
+  readonly query = ((args: { prompt: AsyncIterable<string>; options: ScriptedOptions & { abortController?: AbortController } }) => {
     this.opened += 1;
+    this.#options = args.options;
     this.#running = false;
+    this.#starting = false;
     this.#queueDone = false;
     this.#ended = false;
     this.#crashed = undefined;
@@ -56,7 +71,7 @@ class ScriptedRuntime {
     void (async () => {
       for await (const text of args.prompt) {
         this.waiting.push(text);
-        this.#startIfIdle();
+        void this.#startIfIdle();
       }
       this.#queueDone = true;
       // A closed queue's waiting pushes still run, each as its own turn (the real runtime drains them).
@@ -64,16 +79,17 @@ class ScriptedRuntime {
         this.seen.push(this.waiting.shift()!);
         this.#emit({ type: "result", subtype: "success", is_error: false, result: "drained", usage: {} });
       }
+      if (this.closeDelayMs > 0) await new Promise((r) => setTimeout(r, this.closeDelayMs));
       this.#end();
     })();
     const self = this;
     const iterator: AsyncIterator<unknown> & AsyncIterable<unknown> = {
       async next() {
         for (;;) {
-          const f = self.#frames.shift();
+          const f = self.#held ? undefined : self.#frames.shift();
           if (f !== undefined) return { done: false, value: f };
           if (self.#crashed !== undefined) throw self.#crashed;
-          if (self.#ended) return { done: true, value: undefined };
+          if (self.#ended && self.#frames.length === 0) return { done: true, value: undefined };
           await new Promise<void>((r) => { self.#wake = r; });
         }
       },
@@ -82,10 +98,11 @@ class ScriptedRuntime {
     };
     return Object.assign(iterator, {
       interrupt: async () => {
+        if (self.#starting) { self.#interruptAsked = true; return; }
         if (!self.#running) return;
         self.#running = false;
         self.#emit({ type: "result", subtype: "success", is_error: false, result: "interrupted", interrupted: true, usage: {} });
-        self.#startIfIdle();
+        void self.#startIfIdle();
       },
       clearQueuedInput: async () => ({ cleared: self.waiting.splice(0).length }),
       stopTask: async () => {},
@@ -94,6 +111,10 @@ class ScriptedRuntime {
 
   #emit(frame: Record<string, unknown>): void {
     this.#frames.push({ uuid: crypto.randomUUID(), session_id: "s", parent_tool_use_id: null, ...frame });
+    this.#poke();
+  }
+
+  #poke(): void {
     const w = this.#wake;
     this.#wake = undefined;
     w?.();
@@ -101,20 +122,70 @@ class ScriptedRuntime {
 
   #end(): void {
     this.#ended = true;
-    const w = this.#wake;
-    this.#wake = undefined;
-    w?.();
+    this.#poke();
   }
 
-  /** A waiting push starts its turn once none runs: the model has it, and says so. */
-  #startIfIdle(): void {
-    if (this.#running || this.#queueDone || this.waiting.length === 0) return;
+  /** The runtime's `UserPromptSubmit` hooks (the driver's pause among them) on a turn's prompt: false when one blocks it. */
+  async #promptAllowed(prompt: string): Promise<boolean> {
+    for (const m of this.#options.hooks?.UserPromptSubmit ?? []) {
+      for (const h of m.hooks) {
+        const r = await h({ hook_event_name: "UserPromptSubmit", prompt, session_id: "s", transcript_path: "", cwd: "/" }, undefined, { signal: new AbortController().signal }) as { decision?: string } | undefined;
+        if (r?.decision === "block") return false;
+      }
+    }
+    return true;
+  }
+
+  /** A waiting push starts its turn once none runs: its hooks first; let through, the model has it, and says so;
+   *  blocked, its turn ends `hook_stopped` and it never enters the conversation. A background task's notification the
+   *  runtime queued runs first, as a turn of its own. */
+  async #startIfIdle(): Promise<void> {
+    if (this.#running || this.#starting || this.#queueDone || this.waiting.length === 0) return;
+    this.#starting = true;
+    const note = this.#notification;
+    this.#notification = undefined;
+    if (note !== undefined) {
+      this.#emit({ type: "system", subtype: "init" });
+      if (await this.#promptAllowed(note)) {
+        this.seen.push(note);
+        this.say("noted");
+        this.#emit({ type: "result", subtype: "success", is_error: false, result: "the notification's turn", usage: {} });
+      } else this.#emit({ type: "result", subtype: "success", is_error: false, result: "", terminal_reason: "hook_stopped", usage: {} });
+    }
+    const text = this.waiting.shift();
+    if (text === undefined) { this.#starting = false; return; }
+    const allowed = await this.#promptAllowed(text);
+    this.#starting = false;
+    if (!allowed) {
+      this.#emit({ type: "result", subtype: "success", is_error: false, result: "", terminal_reason: "hook_stopped", usage: {} });
+      void this.#startIfIdle();
+      return;
+    }
+    this.seen.push(text);
+    if (this.#interruptAsked) {
+      this.#interruptAsked = false;
+      this.#emit({ type: "result", subtype: "success", is_error: false, result: "interrupted", interrupted: true, usage: {} });
+      void this.#startIfIdle();
+      return;
+    }
     this.#running = true;
-    this.seen.push(this.waiting.shift()!);
     this.say("on it");
   }
 
   get running(): boolean { return this.#running; }
+
+  /** Frames wait, unread by the driver, until `release` (what the runtime did meanwhile, the driver hasn't heard yet). */
+  hold(): void { this.#held = true; }
+  release(): void { this.#held = false; this.#poke(); }
+
+  /** A background task's notification the runtime runs as a turn of its own before the next push's. */
+  notifyBeforeNext(text: string): void { this.#notification = text; }
+
+  /** The model calls one of the core tools (`moss_core`). */
+  async callTool(name: string): Promise<unknown> {
+    const server = this.#options.mcpServers?.moss_core as { instance: { callTool(n: string, a: unknown): Promise<unknown> } };
+    return server.instance.callTool(name, {});
+  }
 
   /** The model's text in the running turn. */
   say(text: string): void {
@@ -146,7 +217,7 @@ class ScriptedRuntime {
   finish(text = "done"): void {
     this.#running = false;
     this.#emit({ type: "result", subtype: "success", is_error: false, result: text, usage: { input_tokens: 1, output_tokens: 1 } });
-    this.#startIfIdle();
+    void this.#startIfIdle();
   }
 }
 
@@ -189,19 +260,21 @@ function control(first?: TurnInput): Control {
   };
 }
 
-function bot(home: string, rt: ScriptedRuntime, hooks?: TurnHooks, sessionId = "b_luna"): BotSessionDriver {
+function bot(home: string, rt: ScriptedRuntime, hooks?: TurnHooks, sessionId = "b_luna", over: { ctx?: Partial<BotSessionContext> & Record<string, unknown>; deps?: Partial<BotDriverDeps> } = {}): BotSessionDriver {
   const b: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
   const ctx: BotSessionContext & { bot: EffectiveBot } = {
     bot: b, botId: "luna", sessionId, kind: "bot", computer: "Alpha", paths: botPaths(home, "luna"),
     caller: { kind: "session", sessionId, sessionKind: "bot", bot: "luna" },
     current: () => b, memoryBlock: () => "<memory>\nnothing yet\n</memory>",
     mayAct: () => true, whenMayAct: async () => {}, cacheCold: () => false,
+    ...over.ctx,
   };
   mkdirSync(ctx.paths.scratch, { recursive: true });
   return new BotSessionDriver(ctx, {
     home, query: rt.query, spawn: (() => { throw new Error("no runtime in this test"); }) as never,
     canUseTool: () => async (_n, input) => ({ behavior: "allow", updatedInput: input as Record<string, unknown> }),
     sandbox: () => ({}), stopGraceMs: 500, log: () => {}, ...(hooks === undefined ? {} : { hooks }),
+    ...over.deps,
   });
 }
 
@@ -395,5 +468,117 @@ test("the person's interrupt: a fold not yet taken is cleared from the runtime a
   rt.finish();
   await p;
   expect(times(rt.seen, "note from sol")).toBe(0);
+  await d.stop();
+});
+
+test("a fold pushed and not folded that the runtime starts as its own turn just as the person interrupts is waited for and told taken, never given back to the host as well", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  const d = bot(home, rt);
+  const first = user("hello");
+  const ctl = control(first);
+  const turn = d.turn(first, ctl);
+  await until("the turn starts", () => rt.seen.length === 1);
+  ctl.fold(fromBot("note from sol"));
+  await until("it is pushed", () => rt.waiting.length === 1);
+  // The runtime ends its turn and starts the fold as a turn of its own at once; the driver hasn't heard of either yet.
+  rt.hold();
+  rt.finish();
+  await until("the fold's own turn has it", () => rt.seen.length === 2);
+  // The person interrupts now: nothing is left to clear (the runtime began the fold's turn), and its turn is interrupted.
+  ctl.abort();
+  await until("the runtime is interrupted", () => !rt.running);
+  rt.release();
+  expect((await turn).reason).toBe("interrupted");
+  expect(times(rt.seen, "note from sol")).toBe(1);
+  expect(ctl.taken).toBe(2);
+  expect(ctl.untaken()).toEqual([]);
+  console.log(`[interrupt-race] the fold's own turn: told taken ${ctl.taken} of 2; given back to the host: ${ctl.untaken().length}`);
+  await d.stop();
+});
+
+for (const wakes of [false, true]) {
+  test(`a background task's notification the runtime starts just before the turn's own input is not taken for it (${wakes ? "handed to the host" : "run as the runtime's own"}): the turn's input reaches the model and ends the turn`, async () => {
+    const home = tempHome();
+    const rt = new ScriptedRuntime();
+    const woken: unknown[] = [];
+    const d = bot(home, rt, undefined, "b_luna", wakes ? { ctx: { wake: (w: unknown) => { woken.push(w); } } } : {});
+    rt.notifyBeforeNext("<task-notification>bash_1 completed</task-notification>");
+    const first = user("hello");
+    const ctl = control(first);
+    const turn = d.turn(first, ctl);
+    await until("the turn's own input starts", () => rt.running);
+    // The notification's turn ended before the input's began: nothing of the host turn was taken by it, and it ended nothing.
+    expect(rt.seen.at(-1)).toContain("hello");
+    rt.finish("the real reply");
+    const end = await turn;
+    expect(end.reason).toBe("end_turn");
+    expect(end.text).toBe("the real reply");
+    expect(ctl.taken).toBe(1);
+    expect(times(rt.seen, "hello")).toBe(1);
+    if (wakes) {
+      expect(woken).toHaveLength(1);
+      expect(times(rt.seen, "bash_1 completed")).toBe(0);
+    } else expect(times(rt.seen, "bash_1 completed")).toBe(1);
+    console.log(`[notification-first ${wakes ? "wake" : "own"}] the turn ended with: ${end.text}; wakes handed to the host: ${woken.length}`);
+    await d.stop();
+  });
+}
+
+test("a fold that comes between two runtime turns of one host turn (a core tool's go-on, the runtime reopening) follows the next one's start and is told taken once", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  rt.closeDelayMs = 80;
+  const first = user("hello");
+  const ctl = control(first);
+  let opens = 0;
+  const grant = { name: "Grant", description: "grants", inputSchema: { type: "object" }, run: async () => ({ text: "granted", endTurn: { note: "Access granted; go on." } }) };
+  const d = bot(home, rt, undefined, "b_luna", {
+    // The second open is the go-on's: the fold comes then, and the cold cache reopens the runtime, a gap of its own.
+    ctx: { cacheCold: () => { opens += 1; if (opens === 2) { ctl.fold(fromBot("note between turns")); return true; } return false; } },
+    deps: { coreTools: () => [grant] },
+  });
+  const turn = d.turn(first, ctl);
+  await until("the turn starts", () => rt.seen.length === 1);
+  await rt.callTool("Grant");
+  rt.finish("first part");
+  await until("the go-on's turn starts", () => rt.seen.some((s) => s.includes("Access granted; go on.")));
+  await until("the fold is pushed behind it", () => rt.waiting.length === 1);
+  rt.fold();
+  rt.finish("second part");
+  const end = await turn;
+  expect(end.reason).toBe("end_turn");
+  expect(rt.opened).toBe(2);
+  const goOn = rt.seen.findIndex((s) => s.includes("Access granted; go on."));
+  const note = rt.seen.findIndex((s) => s.includes("note between turns"));
+  expect(note).toBeGreaterThan(goOn);
+  expect(times(rt.seen, "note between turns")).toBe(1);
+  expect(ctl.taken).toBe(2);
+  expect(ctl.untaken()).toEqual([]);
+  console.log(`[between-turns] the model saw: ${rt.seen.map((s) => (s.includes("go on") ? "go-on note" : s.includes("between") ? "fold" : "hello")).join(", ")}; told taken ${ctl.taken}`);
+  await d.stop();
+});
+
+test("a paused turn's start the pause stops (this computer no longer runs the bot) with a fold queued behind it: neither reaches the model, both go back to the host", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  let lost: (() => void) | undefined;
+  let gone = false;
+  const lease = new Promise<void>((_r, reject) => { lost = () => { gone = true; reject(new Error("the lease went elsewhere")); }; });
+  lease.catch(() => {});
+  const d = bot(home, rt, undefined, "b_luna", { ctx: { mayAct: () => false, whenMayAct: () => (gone ? Promise.reject(new Error("gone")) : lease) } });
+  const first = user("hello");
+  const ctl = control(first);
+  const turn = d.turn(first, ctl);
+  await until("the pause holds the start", () => rt.waiting.length === 0 && !rt.running);
+  ctl.fold(fromBot("note from sol"));
+  await until("the fold is pushed", () => rt.waiting.length === 1);
+  lost!();
+  const end = await turn;
+  expect(end.reason).toBe("stopped");
+  expect(rt.seen).toEqual([]);
+  expect(ctl.taken).toBe(0);
+  expect(ctl.untaken().map((i) => (i as { text: string }).text)).toEqual(["hello", "note from sol"]);
+  console.log(`[paused-start-blocked] the model saw ${rt.seen.length} input(s); given back to the host: ${ctl.untaken().length}`);
   await d.stop();
 });
