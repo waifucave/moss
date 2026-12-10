@@ -44,7 +44,10 @@ afterEach(async () => {
 const MiB = 1024 * 1024;
 const CHUNK = MiB;
 const ms = (n: number) => n.toFixed(n < 10 ? 2 : 1);
-const mbps = (bytes: number, seconds: number) => `${(bytes / 1e6 / seconds).toFixed(1)} MB/s`;
+const mbps = (bytes: number, seconds: number) => {
+  const perSecond = bytes / seconds;
+  return perSecond < 1e6 ? `${(perSecond / 1e3).toFixed(1)} KB/s` : `${(perSecond / 1e6).toFixed(1)} MB/s`;
+};
 const rate = (bytes: number, seconds: number | undefined) => (seconds === undefined ? "unfinished" : mbps(bytes, seconds));
 
 async function waitFor(cond: () => boolean, limit = 10_000): Promise<void> {
