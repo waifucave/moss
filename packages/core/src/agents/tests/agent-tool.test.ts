@@ -464,15 +464,24 @@ describe("the stall watchdog", () => {
     // that one process's start is pinned to the call's start, so `ps`'s second-resolution ages, taken whenever a
     // loaded machine gets round to them, never decide it.
     let commandPid = 0;
-    const table: ProcessTableReader = async () => (await readProcessTable()).map((row) => (row.pid === commandPid ? { ...row, startedAt: wall + 1 } : row));
+    // What each reading showed, printed when the check ends up calling the command stalled: the number of rows, whether the command's pid is in them and whose child it is.
+    const seen: string[] = [];
+    const table: ProcessTableReader = async () => {
+      const rows = await readProcessTable();
+      const mine = rows.find((row) => row.pid === commandPid);
+      seen.push(`rows ${rows.length}, command ${commandPid} ${mine === undefined ? "absent" : `present, parent ${mine.ppid}`}`);
+      return rows.map((row) => (row.pid === commandPid ? { ...row, startedAt: wall + 1 } : row));
+    };
     const w = make({ script: [[{ exec: { seconds: 60 } }, { say: "built" }]], wallNow: () => wall, table });
     const r = await w.delegate();
     await waitFor(() => w.report("blocked").length > 0, "the command to start");
     commandPid = Number((w.report("blocked")[0] as { childPid?: number }).childPid);
     expect(commandPid).toBeGreaterThan(0);
+    // The fake clock steps through microtasks only: the agent's tool call must have reached the session before it moves, or the first check finds no command running at all.
+    await waitFor(() => w.host.history(r.sessionId).some((x) => x.type === "driver" && (x as { event: { type: string } }).event.type === "agent_tool_call"), "the command's tool call to reach the session");
     await advanceAndSettle(w.clock, 11 * 60_000, 60_000);
     await new Promise((res) => setTimeout(res, 800));
-    expect(w.host.get(r.sessionId)!.status).toBe("prompting");
+    expect(w.host.get(r.sessionId)!.status, `the command was called stalled; the process table showed: ${seen.join(" | ") || "(never read)"}`).toBe("prompting");
     // Past the command's limit, the same process no longer counts. A check reads the process table, which takes
     // real time, so the clock moves on until one has seen it.
     wall += 11 * 60_000;
