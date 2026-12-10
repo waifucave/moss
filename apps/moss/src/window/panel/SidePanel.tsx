@@ -6,10 +6,14 @@
 // The screen is a tool's live picture (§3.6): inert pixels, an <img> fed with the frames main checked (a data URL of a
 // png, jpeg or webp), with the publisher's name beside it. Nothing in it takes a pointer, a key or the focus: no button,
 // link, field or tabindex, and the image itself ignores the pointer; a click or a scroll on it is only told to main, which
-// says it reached nothing (watch only) and sends nothing on. Taking the screen over comes later (item 106, G11).
+// says it reached nothing (watch only) and sends nothing on. Where the screen is a bot's browser tab and main serves the
+// take-over port, the person can take it over (`TakeOverScreen.tsx`, the owner's ruling of 2026-12-10): their input goes to the
+// tab, which holds it, and "Give back" returns it. Every other picture stays watch only (a tool's screen, item 106).
 import { useEffect, useState } from "react";
 import { bridge, shortTime } from "../bridge";
 import type { BotRow, PictureRow, RoutineEdit, RoutineRow } from "../../shared/view";
+import { TakeOverScreen } from "./TakeOverScreen";
+import { takeOverPort, type TakeOverTab } from "./takeover";
 
 /** Only an image's pixels are drawn: a data URL of one of the three image types a picture may carry, nothing else. */
 export function inertFrame(url: string): string | undefined {
@@ -40,6 +44,17 @@ export function SidePanel(props: { bot: BotRow; onClose: () => void; onSettings?
     void bridge().openPicture(picture.id);
     return () => { off(); bridge().closePicture(picture.id); };
   }, [picture?.id]);
+  // A picture that is a bot's browser tab, when main lets the person take it over (otherwise the screen stays watch only).
+  const port = takeOverPort(bridge());
+  const pictureId = picture?.id;
+  const [tab, setTab] = useState<TakeOverTab | undefined>(undefined);
+  useEffect(() => {
+    setTab(undefined);
+    if (port === undefined || pictureId === undefined) return;
+    let live = true;
+    void port.tab(pictureId).then((t) => { if (live) setTab(t); }, () => undefined);
+    return () => { live = false; };
+  }, [port, pictureId]);
   const name = props.bot.name;
   return (
     <aside className="panel" data-col="panel" aria-label={`${name}'s screen and routines`}>
@@ -54,21 +69,25 @@ export function SidePanel(props: { bot: BotRow; onClose: () => void; onSettings?
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg>
         </button>
       </header>
-      <section className="screen ma2-screen" data-picture={picture?.id ?? "none"} aria-label={`${name}'s screen, watch only`}>
+      <section className="screen ma2-screen" data-picture={picture?.id ?? "none"} aria-label={`${name}'s screen${port !== undefined && tab !== undefined ? "" : ", watch only"}`}>
         {picture !== undefined ? (
           <>
-            <div
-              className="screen__view" role="img" aria-label={`${name}'s screen, from ${picture.publisherName ?? picture.publisher}`} style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
-              data-watch-only onPointerDown={() => bridge().pictureInput("pointer")} onWheel={() => bridge().pictureInput("wheel")}
-            >
-              {frame !== undefined ? <img src={frame} alt="" draggable={false} /> : <span className="screen__wait">Connecting…</span>}
-              <span className="screen__live" aria-hidden="true">Live</span>
-            </div>
+            {port !== undefined && tab !== undefined ? (
+              <TakeOverScreen port={port} picture={picture} tab={tab} frame={frame} name={name} />
+            ) : (
+              <div
+                className="screen__view" role="img" aria-label={`${name}'s screen, from ${picture.publisherName ?? picture.publisher}`} style={{ aspectRatio: `${picture.width} / ${picture.height}` }}
+                data-watch-only onPointerDown={() => bridge().pictureInput("pointer")} onWheel={() => bridge().pictureInput("wheel")}
+              >
+                {frame !== undefined ? <img src={frame} alt="" draggable={false} /> : <span className="screen__wait">Connecting…</span>}
+                <span className="screen__live" aria-hidden="true">Live</span>
+              </div>
+            )}
             <p className="screen__from" data-publisher={picture.publisher}>
               <span>From&nbsp;</span>
               <span className="ma2-publisher">{picture.publisherName ?? picture.publisher}</span>
               {picture.screen ? <span> · your screen, MOSS's own windows blacked out</span> : null}
-              <span className="ma2-watch"> · watch only</span>
+              {port !== undefined && tab !== undefined ? <span className="ma2-watch"> · you can take it over</span> : <span className="ma2-watch"> · watch only</span>}
             </p>
           </>
         ) : (

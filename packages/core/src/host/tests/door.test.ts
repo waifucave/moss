@@ -197,6 +197,30 @@ describe("the browser's views and frames", () => {
     await expect(t.call(t.h.c, "browser.view.input", { stream: mossView.stream, events })).rejects.toThrow("only a MOSS window");
   });
 
+  test("a window may give a tab back only while it has a view of that tab open and may take input on it", async () => {
+    const t = withHost();
+    await t.supervisor.boot();
+    await t.call(t.h.c, "host.ready", ready);
+    const vp = { viewport: { width: 640, height: 400 } };
+    expect(t.door.viewing(t.moss.c, "bot-tab")).toBe(false);
+    const view = (await t.call(t.moss.c, "browser.view.open", { tab: "bot-tab", ...vp })) as { stream: string };
+    expect(t.door.viewing(t.moss.c, "bot-tab")).toBe(true);
+    // Not another tab, not another window's connection, not the host or MOSS Code (which has no view of a bot's tab).
+    expect(t.door.viewing(t.moss.c, "code-tab")).toBe(false);
+    expect(t.door.viewing(conn("moss").c, "bot-tab")).toBe(false);
+    expect(t.door.viewing(t.code.c, "bot-tab")).toBe(false);
+    expect(t.door.viewing(t.h.c, "bot-tab")).toBe(false);
+    await t.call(t.code.c, "browser.view.open", { tab: "own-tab", ...vp });
+    expect(t.door.viewing(t.code.c, "own-tab")).toBe(true);
+    // Once the view is closed, or the window is gone, the right goes with it.
+    await t.call(t.moss.c, "browser.view.close", { stream: view.stream });
+    expect(t.door.viewing(t.moss.c, "bot-tab")).toBe(false);
+    const again = (await t.call(t.moss.c, "browser.view.open", { tab: "bot-tab", ...vp })) as { stream: string };
+    expect(again.stream).not.toBe(view.stream);
+    t.door.closed(t.moss.c);
+    expect(t.door.viewing(t.moss.c, "bot-tab")).toBe(false);
+  });
+
   test("viewTakesInput: MOSS takes input on bots' tabs only; MOSS Code on a code session's and the person's own, on a bot's only while it still shows the bots", () => {
     const owners = { bot: { owner: { kind: "bot", bot: "b_1" } }, session: { owner: { kind: "session", session: "s_1" } }, user: { owner: { kind: "user" } }, plugin: { owner: { kind: "plugin", plugin: "p" } } } as unknown as Record<string, Pick<TabView, "owner">>;
     const takes = (program: "moss" | "code" | "host" | undefined, bots?: "code" | "moss") => Object.fromEntries(Object.entries(owners).map(([k, v]) => [k, viewTakesInput(program, v, bots)]));

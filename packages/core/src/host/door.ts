@@ -93,6 +93,10 @@ export interface HostDoor {
   readonly handlers: Readonly<Record<string, MossHandler>>;
   /** The live host's connection, if any. */
   hostConn(): MossConn | undefined;
+  /** Whether this window connection has a view of the tab open that it may take input on: the right to give the tab back
+   *  (`browser.hold` with `held: false` from a window that does not run the pages). A window with no such view, and any
+   *  other program, has none. */
+  viewing(conn: MossConn, tabId: string): boolean;
   /** Sends the live host `host.stop`; false when none is connected. */
   stopHost(reason: HostExitReason): boolean;
   /** A connection closed (the MOSS server's `onClosed`): the host's is its exit; a window's views and a pages owner's
@@ -268,6 +272,14 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
   return {
     handlers,
     hostConn: () => host,
+    viewing(conn, tabId) {
+      const program = programOf(conn);
+      if (conn.role !== "app" || (program !== "code" && program !== "moss")) return false;
+      const tab = deps.tab(tabId);
+      if (tab === undefined || !viewTakesInput(program, tab, deps.botsShownIn?.())) return false;
+      for (const v of views.values()) if (v.connId === conn.connId && v.tab === tabId) return true;
+      return false;
+    },
     stopHost,
     closed(conn) {
       for (const [id, v] of [...views]) if (v.connId === conn.connId) closeView(id);
