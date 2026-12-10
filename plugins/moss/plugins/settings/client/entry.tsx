@@ -460,7 +460,7 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
         : {})}
       {...(pairing ? { pairing } : {})}
       {...(relay ? { relay } : {})}
-      relayPlugins={(loaded?.plugins ?? []).filter((p) => p.labels?.includes("Relay")).map((p) => ({ id: p.id, name: plain(p.name), ...(p.reason ? { why: p.reason } : {}) }))}
+      relayPlugins={(loaded?.plugins ?? []).filter((p) => p.id !== "moss" && p.labels?.includes("Relay")).map((p) => ({ id: p.id, name: plain(p.name), ...(p.reason ? { why: p.reason } : {}) }))}
       {...(logs ? { logs: { ...logs, onBack: () => setLogs(undefined) } } : {})}
       extraSections={extra}
       {...(toolsRaw !== undefined ? { tools: { plugins: toolsRaw.plugins.map((p) => ({ ...p, tools: p.tools.map((t) => ({ ...t, cardRules: t.cardRules.map((r) => ({ ...r, botName: bots.find((b) => b.id === r.bot)?.name ?? botNameOf(r.bot) })) })) })) } } : {})}

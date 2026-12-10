@@ -397,9 +397,7 @@ function Relay({ props }: { props: SettingsModalProps }) {
         </button>
         {saved && held?.mode === mode && <span className="cl-settings__detail" role="status">{S.relaySaved}</span>}
       </div>
-      {(props.relayPlugins ?? []).map((r) => (
-        <p key={r.id} className="cl-settings__note" data-relay-plugin={r.id}>{S.relayPluginNote(r.name, r.why)}</p>
-      ))}
+      {(props.relayPlugins ?? []).length > 0 && <p className="cl-settings__note" data-relay-plugins="">{S.relayPluginNote}</p>}
     </section>
   );
 }
