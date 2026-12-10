@@ -106,6 +106,18 @@ describe("a page's fetch", () => {
   });
 });
 
+describe("the SDK's fake API", () => {
+  test("has downloads: absent by default, fetch and read name what they lack, and a test can hand its own", async () => {
+    const { fakeApi } = await import("../src/ui/testing");
+    const api = fakeApi();
+    expect(await api.downloads.status("editor")).toEqual({ state: "absent", size: 0 });
+    expect(await api.downloads.fetch("editor").then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.fetch");
+    expect(await api.downloads.read("editor", "index.html", { encoding: "utf8" }).then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.read");
+    const mine = fakeApi({ downloads: { status: async () => ({ state: "ready", size: 3, base: "/_x/test.plugin/editor/" }), fetch: async () => ({ base: "/_x/test.plugin/editor/" }), read: (async () => "<p>") as never } });
+    expect(await mine.downloads.fetch("editor")).toEqual({ base: "/_x/test.plugin/editor/" });
+  });
+});
+
 describe("the API catalog", () => {
   test("status and fetch are in both halves with no capability, and components have them", () => {
     expect(API_CALLS["downloads.status"]).toEqual({ where: "both" });
