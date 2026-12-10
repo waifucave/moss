@@ -52,4 +52,4 @@ private struct PhoneBrowserSheetModifier: ViewModifier {
     }
 }
 
-extension PhoneBrowserModel: Identifiable { public nonisolated var id: String { tab.id } }
+extension PhoneBrowserModel: Identifiable { public var id: String { tab.id } }
