@@ -670,3 +670,13 @@ public struct NewBotOptions: Hashable, Sendable {
     public var defaultModel: String?
     public init(models: [ModelChoice], defaultModel: String? = nil) { self.models = models; self.defaultModel = defaultModel }
 }
+
+/// An agent's report as the conversation draws it. A report with no words still says the agent is done: a short line,
+/// as a note. (The phone core passes no end reason for a report, so the line is always "finished"; a stopped, crashed
+/// or declined agent shows that once the core carries it.)
+public enum AgentReport {
+    public static let finishedLine = "Agent finished"
+    public static func message(id: String, text: String, at: Int64) -> ChatMessage {
+        ChatMessage(id: id, role: .note, text: text.isEmpty ? finishedLine : text, at: at)
+    }
+}

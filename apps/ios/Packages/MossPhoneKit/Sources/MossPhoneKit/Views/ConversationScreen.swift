@@ -169,10 +169,11 @@ struct MessageRow: View {
         case .bot, .agent:
             VStack(alignment: .leading, spacing: 4) {
                 if !message.text.isEmpty {
-                    Text(Linked.attributed(message.text))
+                    MarkdownText(message.text)
                         .tint(Theme.link)
                         .padding(.horizontal, 14).padding(.vertical, 9)
                         .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .accessibilityElement(children: .ignore)
                         .accessibilityLabel("\(botName): \(message.text)")
                 }
                 if let f = message.file { FileCard(file: f) }
@@ -190,11 +191,17 @@ struct MessageRow: View {
 
 /// Links in a message are coloured, not underlined.
 enum Linked {
-    static func attributed(_ text: String) -> AttributedString {
-        var a = AttributedString(text)
+    static func attributed(_ text: String) -> AttributedString { linkified(AttributedString(text)) }
+
+    /// Web addresses and the like in the words are linked, except where a link is already or the words are code.
+    static func linkified(_ text: AttributedString) -> AttributedString {
+        var a = text
+        let plain = String(a.characters)
         guard let d = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return a }
-        for m in d.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            guard let url = m.url, let r = Range(m.range, in: text), let lo = AttributedString.Index(r.lowerBound, within: a), let hi = AttributedString.Index(r.upperBound, within: a) else { continue }
+        for m in d.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
+            guard let url = m.url, let r = Range(m.range, in: plain), let lo = AttributedString.Index(r.lowerBound, within: a), let hi = AttributedString.Index(r.upperBound, within: a) else { continue }
+            let taken = a[lo..<hi].runs.contains { $0.link != nil || ($0.inlinePresentationIntent?.contains(.code) ?? false) }
+            if taken { continue }
             a[lo..<hi].link = url
             a[lo..<hi].underlineStyle = nil
         }
