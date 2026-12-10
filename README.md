@@ -5,211 +5,238 @@
   </picture>
 </p>
 
-<h3 align="center">Hand it a job. Get on with your day.</h3>
-
 <p align="center">
-  An AI assistant that lives on your Mac. It starts the sessions, watches them work<br>
-  and reports back, using the AI you already pay for.
-</p>
-
-> **MOSS is being built.** It grows from Winter, a Mac assistant, into one assistant for macOS, Windows and Linux,
-> made of bots and plugins: see [the spec](docs/moss-spec.md) and [the plan](docs/moss-plan.md). Until its first
-> release, this page describes the Mac code MOSS starts from, and the install steps are for when that release exists.
-
-<p align="center">
-  <a href="https://github.com/waifucave/moss/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/waifucave/moss?label=release&color=2E9484"></a>
-  <img alt="macOS 26+ on Apple silicon" src="https://img.shields.io/badge/macOS-26%2B%20·%20Apple%20silicon-lightgrey.svg">
   <a href="LICENSE"><img alt="License: Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg"></a>
 </p>
 
-<p align="center">
-  <a href="#install"><b>Install</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/waifucave/moss/releases/latest"><b>Download</b></a>
-  &nbsp;·&nbsp;
-  <a href="https://github.com/waifucave/moss/releases"><b>What's new</b></a>
-</p>
+MOSS is two desktop apps on one engine. **MOSS** is where you talk to your own bots, which keep working for you
+in the background. **MOSS Code** is where you run coding agents, side by side, and where plugins can reshape the window.
+
+Both run on macOS, Windows and Linux, on your own model accounts. Pair your computers and a bot can work on any of
+them: another computer's folder shows up in its commands as a real folder. Phone apps for iPhone and Android are
+being built.
+
+> **Not released yet.** The first public release is still being built. There is nothing to download today, and
+> nothing on this page is a promise of a date. When it is out, it will be on the
+> [Releases page](https://github.com/waifucave/moss/releases) and on [moss.waifucave.com](https://moss.waifucave.com),
+> which also has the user docs.
 
 <p align="center">
-  <img src="assets/readme/dispatch.gif" width="100%" alt="Dispatch on a Mac: a prompt goes in, three Code sessions rise above the Dispatch pill, their windows open while they work, and Dispatch reports back when all three are done.">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="services/site/public/pictures/moss-window-dark.png">
+    <img src="services/site/public/pictures/moss-window-light.png" width="100%" alt="The MOSS window with sample bots: the list of bots on the left with their faces and what each is doing, and a conversation with Juniper about a flight, ending with a card asking for an OK to book.">
+  </picture>
 </p>
 
-## Dispatch
+## What you can do with it
 
-**One prompt in. The work fans out. Dispatch reports back.**
+### Bots, in MOSS
 
-Tap the trackpad with four fingers in any app, or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>Space</kbd>,
-and the Dispatch pill rises at the bottom of your screen. Tell it what you need the way you'd tell a
-colleague: *"Get 2.4 out: check the milestone, fix the flaky login test, bump deps and draft the
-release notes."*
+A bot is someone you talk to. Each has a face made from its name, one long conversation, a memory folder of notes it
+keeps for itself, and routines. MOSS starts you with one bot, also called MOSS; you make the rest.
 
-- **It fans the work out.** Dispatch splits the job and starts a Code session for each part, in the
-  right project, all running at once. Each one sits as a small pill above Dispatch, its plume
-  showing what it's doing right now: reading files, running commands, searching the web.
-- **Open any session.** Click a pill and that session opens in its own window. Follow every step and
-  its thinking as it happens, or type into it to steer.
-- **Approve from where you are.** When a session needs your OK, its pill turns orange and the
-  request appears right above the Dispatch pill. If you're not looking, you get a notification.
-- **It reports back.** When sessions finish, Dispatch wakes up and tells you how they went.
+- **Ask in your own words.** A bot reads and changes files, runs commands in a sandbox, searches the web and reads
+  pages, uses a browser of its own in the background, messages your other bots, and hands coding work to a coding agent.
+- **Memory** is plain files: an index, `MEMORY.md`, and the notes it links to, in the bot's folder under
+  `~/.moss/bots/`. You can read every file in the bot's settings.
+- **Routines** run a bot with saved instructions on a schedule, or when a service calls the routine's webhook. Ask for
+  one ("every weekday at 9, sort my Downloads folder") and the bot writes it. Each routine is a Markdown file in
+  `~/.moss/routines/` that you can edit.
+- **Voice**, with a voice plugin and your own key for it: the bot speaks its replies and listens while you hold the
+  talk button.
 
-Dispatch can also search back through all your Code sessions (*"the one where we fixed the login
-test last week"*), send a running session new instructions, stop one that's heading the wrong way,
-and put a job on a schedule.
+Closing a window stops nothing. The engine keeps bots and routines running, and a bot that needs you still reaches you.
 
-## Install
+### Coding agents, in MOSS Code
 
-```sh
-brew tap waifucave/moss
-brew install --cask moss-code
-moss login          # sign in with your ChatGPT account
-```
+Each session is one coding agent you pick, working in one folder. The start page is a canvas of all your sessions.
+MOSS Code ships a plugin for each of these agents; you install the agent itself the way its makers say, and MOSS
+Code finds it:
 
-Open MOSS from Applications and it moves into your menu bar. The `moss` command comes with it.
+MOSS's own coding agent (built in), Claude Code, Codex, Gemini CLI, Antigravity CLI, Cursor, Copilot, Devin, Grok,
+DeepSeek Harness, OpenCode, Qwen and Kimi.
 
-Want a different model? Skip `moss login`, open **Settings › Providers** and paste an API key for
-Anthropic, OpenAI, DeepSeek, Google, OpenRouter or anyone else on the list.
+Claude Code and Codex are started through a small ACP adapter that MOSS downloads from npm once, after you OK a card
+that names the package. Any other agent that speaks ACP can be added with a plugin. Sessions can message each other,
+and a bot in MOSS can start a session and follow it.
 
-MOSS needs **macOS 26 or later on Apple silicon**. Rather not use Homebrew? Grab the `.dmg` from
-[Releases](https://github.com/waifucave/moss/releases/latest) and drag MOSS into Applications.
-(Newer Homebrew may ask you to trust the tap once: `brew trust waifucave/moss`.)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="services/site/public/pictures/moss-code-canvas-dark.png">
+    <img src="services/site/public/pictures/moss-code-canvas-light.png" width="100%" alt="MOSS Code's canvas with sample sessions, each a block with its agent, title and what it is doing, and the bot MOSS joined by a line to the session it started.">
+  </picture>
+</p>
 
-## Also in MOSS
+### Your own model
 
-### Code
+MOSS doesn't come with a model. Sign in to a subscription you already have, paste an API key, or use a model running
+on your own computer (Ollama, LM Studio, llama.cpp, vLLM and others). Over 200 model-provider plugins ship with it,
+OpenAI, Anthropic, Google, OpenRouter, xAI, DeepSeek and Mistral among them. Claude subscriptions can't be used in
+MOSS; an Anthropic Console sign-in, billed to your API account, can.
 
-A full coding agent. Point it at a folder and it reads and writes code, runs your build and tests,
-uses git and fixes what the language server flags. Big jobs go to helper agents that work in
-parallel, each able to take its own git worktree. You choose how much it does on its own, from
-**Plan** (only make a plan) to **Bypass** (never ask), and it remembers the answers you've already
-given. Paste a screenshot into the message box and it looks at it.
+### Plugins
 
-### Chat
+Almost everything outside the engine is a plugin: model providers, tools, voices, coding agents, routine triggers,
+MCP servers, and most of MOSS Code's window. A plugin is a folder with a `moss.json`. You can add one from a folder,
+from npm, from a link, or from a plugin index, in either app or with `moss plugin install`. MCP servers, skill
+folders, agent files and Claude Code plugins are wrapped as plugins for you (`moss plugin wrap`). Nothing a plugin
+brings runs until you OK a card that says what it may do. In MOSS, plugins add tools, models and voices but don't
+change its window; in MOSS Code they can restyle and rearrange it.
 
-For asking things. It searches the web, reads what it finds and knows what MOSS has learned about
-you. Chat has no file or shell tools of its own, and the only time it stops to ask is when one of
-your connectors wants to do something you haven't already allowed.
+### Approvals and the sandbox
 
-### Work in the open
+You set an approval level for each computer, from **Read only** to **Fully automatic**. The default, **Ask before
+risky actions**, lets a bot work on its own inside its sandbox and your ordinary folders, sends unclear actions to a
+safety reviewer (a model), and asks you on a card before deleting files, buying anything, or anything the reviewer
+isn't sure of. Shell commands run in the system's sandbox (Seatbelt on macOS, bubblewrap on Linux, a separate
+restricted account on Windows) with no network; a command runs outside it only when you say yes to a card for that
+command. Coding agents keep their own sandboxes, and their permission requests go through the same level and cards.
+This is not a guarantee: plugins are trusted code, and on Windows and Linux a plugin's code runs as you, which its
+install card says. [Approval cards and levels](https://moss.waifucave.com/docs/approvals/) has the details.
 
-The main window has a panel beside the conversation where MOSS works in plain sight: a real
-Chromium browser you both use, a code editor, diffs to review and, in Code, Word documents,
-spreadsheets and slide decks it edits while you watch (⌘Z undoes its edits like your own). It looks
-at the images and screenshots you hand it and reads Jupyter notebooks, plots included. Turn on
-computer use and Code and Dispatch can see your screen, then click and type like you would.
+### Your computers, linked
 
-Sessions keep running when you close the window. Open one again and you're right where it is, even
-mid-reply. If you live in the terminal, `moss` opens your Code sessions in a full terminal UI, and
-`moss -p "…"` gives one-shot answers for scripts.
+Pair two computers with a code, then check that the same four words show on both screens. The link between them is
+direct and encrypted end to end; when a direct path can't be made, a relay carries the encrypted traffic. No account
+is needed.
 
-### Any model, switched any time
+Once paired, a bot sees `home/<Computer>/` for each of your computers. Its file tools run on the computer that holds
+the files, `cd home/Studio/web-app && git status` runs on Studio, and a `cp -r` between computers sends the files
+directly. A bot's commands also see the other computer's folder as a real mounted folder (a live folder): on macOS,
+on Linux when installed from the `.deb` or `.rpm`, and on Windows through
+[WinFsp](https://github.com/winfsp/winfsp). Each computer judges every change to its files by its own approval level.
+[Working across computers](https://moss.waifucave.com/docs/computers/) has the details.
 
-MOSS runs on your own account: a ChatGPT sign-in, an OpenAI or Anthropic API key, an Anthropic
-Console login, or a key from any of the 100+ providers it knows (DeepSeek, Z.ai, Google, xAI,
-Mistral, Groq, OpenRouter and many more). Every model, Claude included, runs on MOSS's own agent
-runtime, with the same tools and the same approvals.
+### Phones
 
-Change models mid-conversation, even from Claude to GPT to DeepSeek and back, and the conversation
-comes with you; switch back and the old model picks up its own reasoning. If a switch would leave
-something behind, like images going to a model that can't read them, MOSS asks first.
+MOSS and MOSS Code for iPhone and Android are being built (`apps/ios`, `apps/android`). They are not out, and the
+desktop release doesn't wait for them.
 
-```sh
-moss model                          # see what you can use
-moss credentials set deepseek       # add a key (asked for privately, never on the command line)
-```
+## Status
 
-### It remembers, and it forgets
+- The first public release is not out. There is no version number to quote yet.
+- **Windows:** the installers are not code-signed at first, so Windows may warn that it doesn't know the publisher.
+- **macOS:** the release builds are signed with a Developer ID and notarized by Apple.
+- **Linux:** the packages themselves are unsigned; the apt and dnf repositories' metadata is signed. The repositories'
+  address is not final.
+- **Homebrew and winget:** the release scripts make the casks and manifests, but they are not published yet.
+- **Not in the first release:** controlling your screen (clicking and typing in your apps), taking over a bot's
+  screen (you can watch it, not drive it), and bots together in one conversation.
+- MOSS is for people 13 and older.
 
-In Code, memory is plain markdown files the agent keeps for each project, which you can open, edit
-or delete in any editor. Chat and Dispatch share a memory that looks after itself: every so often
-MOSS reads back over your Dispatch conversation, keeps what matters and rewrites or retires what
-stopped being true.
+MOSS is not new code. It grows from Winter, a Mac assistant, and some code from that app is still in this repository
+(the Swift packages under `apple/`), which MOSS's apps don't ship.
 
-### On your iPhone
+## Install (from the first release)
 
-The iPhone app connects straight to your Mac, encrypted end to end, with no account. Pick up any
-session, approve what Code wants to do, or send Dispatch a job from wherever you are. Chat runs on
-the phone itself, so it works even while your Mac sleeps. A TestFlight build is on its way; the
-link will land here. A picture you send from the phone reaches your own computer as it was taken,
-with the details your phone keeps in it (such as where it was taken), just as a picture you add on
-the computer does.
+These steps are for when the first release exists. Each app has its own installer. Install MOSS, MOSS Code, or both:
+each carries the engine and runs on its own, and with both installed they share one engine and one home folder,
+`~/.moss`.
 
-### Make it yours
+| System | Needs | Files |
+| :- | :- | :- |
+| macOS | macOS 27 or later, Apple silicon | `MOSS-<version>.dmg`, `MOSS-Code-<version>.dmg` |
+| Windows | Windows 11, x64 | `MOSS-Setup-<version>.exe`, `MOSS-Code-Setup-<version>.exe` |
+| Linux | Ubuntu 26.04 LTS or current Fedora, x64 or arm64 | `.deb`, `.rpm`, or `.AppImage` for each app |
 
-Connect **MCP servers** (sign in to ones like GitHub or Cloudflare right from MOSS) and choose,
-action by action, what each may do without asking. Their tools load only when they're needed, so a
-big collection costs nothing until it's used. Add **skills** in the familiar `SKILL.md` format, set
-up **routines** that run a job on a schedule (`moss routines`), and for the biggest jobs let
-MOSS write a **workflow**: a script that fans the work out to as many background agents as it
-needs, run in a sandbox once you've said yes.
+**macOS.** Open the `.dmg`, drag the app into Applications, and open it.
 
-## Your Mac, your data
+**Windows.** Run the installer and open the app from the Start menu. Windows may warn that it doesn't know the
+publisher (see Status).
 
-- **Your keys stay in the Keychain.** API keys and your ChatGPT sign-in live in the macOS Keychain,
-  readable only by MOSS itself. Everything else (memory, settings, every conversation) stays in
-  `~/.moss`, in files you can read, back up or delete.
-- **No account, no telemetry.** Your messages go straight to the model provider you picked. Web
-  searches go to [Exa](https://exa.ai) (its free tier, or your own key) and pages are fetched
-  straight from your Mac. The only MOSS server the app talks to is its update feed. When your
-  phone can't reach your Mac directly, the connection goes through a relay that only ever sees
-  encrypted data.
-- **Guardrails on by default.** Shell commands run inside a macOS sandbox, writing outside your
-  project asks first (unless you've chosen Bypass), and sites commonly used to smuggle data out,
-  like paste bins, anonymous file drops and tunnels, are blocked in every mode.
-- **Built to be checked.** Every build is signed and notarized by Apple, and updates install
-  themselves only when nothing is running and nothing is unsaved. The app, the engine, the command
-  line and the protocol are open source here under Apache 2.0. (The iPhone app is closed source.)
+**Linux.** On Ubuntu install the `.deb`, on Fedora the `.rpm`. They are the ones to prefer: they also install the
+security profile the sandbox needs on Ubuntu, and only they give a bot the live folders of your other computers. The
+`.AppImage` runs anywhere else and needs FUSE. The `.deb` and `.rpm` will also come from MOSS's own apt and dnf
+repositories; [packaging/linux/README.md](packaging/linux/README.md) has the setup lines, and their address is not
+final.
 
-## FAQ
+Both apps update themselves from this repository's releases. The engine, `moss-core`, starts at login (a launch agent
+on macOS, a scheduled task on Windows, a `systemd --user` service on Linux). Each release also has the engine alone,
+`moss-core-<version>-<system>`, for a computer with no app, such as a server. On first open, a setup guide asks you
+to add a model provider and pick a default model. The [install page](https://moss.waifucave.com/docs/install/) has
+more.
 
-**Is it free?** MOSS is free and open source. You pay your model provider as usual, or use the
-ChatGPT plan you already have.
+## Build from source
 
-**Is this just another coding agent?** Coding is one part of it. The point is one assistant for
-everything on your Mac, one that can run several jobs at once and tell you how they went.
-
-**Can I use it only from the terminal?** For Code, yes: `moss` gives you full Code sessions in the
-terminal. Dispatch and Chat live in the app.
-
-**Windows or Linux?** Not yet. Today's code runs on the Mac; MOSS's first release ships on macOS, Windows and Linux
-at once.
-
-**Is MOSS affiliated with OpenAI or Anthropic?** No, it's an independent project. Signing in with
-a ChatGPT account uses that account under OpenAI's terms, which don't specifically cover third-party
-apps, so there's some risk there and it's your call. An API key is the by-the-book route. Either way
-your credentials stay in your Mac's Keychain and MOSS keeps no copy.
-
-## For developers
-
-MOSS is a TypeScript/Bun background service (`moss-core`) that its clients talk to over
-JSON-RPC on a local socket. The service is the single source of truth: every session is an
-append-only log of events, and every client, the terminal UI and the phone included, is a live
-view of that log. That one choice is why background sessions, several windows on one session and phone sync
-all come for free.
-
-```
-packages/protocol   the contract: schemas for every RPC method and session event
-packages/core       the service: sessions, tools, models, memory, routines
-packages/cli        the `moss` command and its terminal UI
-apple/              the computer-use helper's Swift packages and the paused Cowork's (the old Mac app is on the maintenance branch)
-```
+You need [Bun](https://bun.sh) at the version in `.bun-version` (`scripts/pinned-bun` fetches and checks it beside any
+other Bun you have), and a GitHub token with `read:packages`: the agent runtime's `@waifucave` packages come from
+GitHub Packages, which needs a token even to read.
 
 ```sh
-bun install
+git clone https://github.com/waifucave/moss.git
+cd moss
+NODE_AUTH_TOKEN=$(gh auth token) scripts/pinned-bun install   # gh's token needs read:packages: `gh auth refresh -s read:packages` once
+```
+
+Run an engine from the checkout on a throwaway home and a throwaway Keychain service, never on your real `~/.moss`:
+
+```sh
 cd packages/cli
-bun src/main.ts daemon run     # run the service
-bun src/main.ts                # open the terminal UI (in another terminal)
+MOSS_HOME="$(mktemp -d)" MOSS_PROFILE=dev MOSS_KEYCHAIN_SERVICE=com.waifucave.moss.core.scratch ../../scripts/pinned-bun src/main.ts daemon run
 ```
 
-Running the tests and keeping a dev copy apart from your everyday one are covered in
-**[CONTRIBUTING.md](CONTRIBUTING.md)**. Read it before your first build.
+The apps build from their folders: `bun run build` in `apps/moss` (MOSS) or `apps/desktop` (MOSS Code), and
+`bun run dist` packages one, unpublished. `bun run dev:daemon` and `bun run dev:app` run a signed dev engine and
+"MOSS Code Dev" on `~/.moss-dev`; on macOS they need MOSS's team certificate.
 
-The [Cowork implementation map](docs/cowork-status.md) distinguishes existing shared infrastructure
-from the unavailable Cowork mode and its remaining work.
+Tests and checks:
 
-Issues and pull requests are welcome. Open an issue first for anything big, send security reports
-through [SECURITY.md](SECURITY.md) rather than a public issue, and bring ideas and questions to
-[Discussions](https://github.com/waifucave/moss/discussions).
+```sh
+pnpm test                      # every workspace, one after another
+cd packages/core && bun test   # one package
+bun test path/to/file.test.ts  # one file
+bun run typecheck              # every package
+```
 
-## License
+[CONTRIBUTING.md](CONTRIBUTING.md) has the rest: the dev and distribution split, which you must read before running
+anything, the phone apps' builds, the Rust helpers, and the rules for tests.
 
-[Apache License 2.0](LICENSE). © 2026 MOSS.
+## How it is put together
+
+- **The engine**, `moss-core` (`packages/core`, with its command line in `packages/cli`), is a Bun process that starts at
+  login, one per home. It holds the bots, sessions, plugins, settings and links, and keeps every session as an
+  append-only event log. The apps, the `moss` command and the phones are clients of it over JSON-RPC on a local socket
+  (a named pipe on Windows). The contract is `packages/protocol`.
+- **The apps** are Electron and TypeScript: `apps/moss` is MOSS, with a fixed window, and `apps/desktop` is MOSS Code,
+  whose window is made of plugin parts. Each carries a windowless background host for the island and other parts
+  drawn outside a window.
+- **Plugins** live in `plugins/`: `plugins/moss` is everything MOSS ships, as child plugins (the model providers, the
+  coding agents, the window's parts). The plugin SDK is `packages/plugin-sdk`. Plugin code runs in plugin-host
+  processes apart from the engine, a worker per plugin.
+- **Native helpers** live in `native/`, each with its own README: the sandboxes, `moss-link` (the link between
+  devices, on iroh), `moss-mount` (live folders), the Windows terminal helper, and the phones' shared core. See
+  [native/README.md](native/README.md).
+- **The agent runtime**, the turn loop the bots and MOSS's own coding agent run on, comes from
+  [`waifucave/clover-sdk`](https://github.com/waifucave/clover-sdk) as `@waifucave/clover-agent-sdk` and its
+  sibling packages.
+- **Services** in `services/`: the pairing and account services, the webhook forwarder, the relay, and the website
+  (`services/site`, the source of moss.waifucave.com and its docs).
+
+More: [the spec](docs/moss-spec.md) (section 3 is the architecture), [the plan](docs/moss-plan.md),
+[the repo layout](docs/moss-layout.md), [the secrets file on Windows and Linux](docs/secrets-file.md), and
+[how a release is made](docs/release-by-hand.md).
+
+## Contributing
+
+Issues and pull requests are welcome. Open an [issue](https://github.com/waifucave/moss/issues) or start a
+[discussion](https://github.com/waifucave/moss/discussions) before anything large. Read
+[CONTRIBUTING.md](CONTRIBUTING.md) before your first build, and the [code of conduct](CODE_OF_CONDUCT.md).
+
+**Security:** please don't open a public issue. Report privately through
+[GitHub's advisory form](https://github.com/waifucave/moss/security/advisories/new); [SECURITY.md](SECURITY.md) says
+what is in scope.
+
+## Licence
+
+MOSS is open source under the [Apache License 2.0](LICENSE): both apps, the engine and the command line.
+
+## Third-party software
+
+- **WinFsp.** On Windows, MOSS carries WinFsp's own installer, unchanged, and installs it for the live folders of your
+  other computers. WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source and licence:
+  [github.com/winfsp/winfsp](https://github.com/winfsp/winfsp).
+- **go-nfs**, Apache-2.0, a patched copy in [native/mount/macos/third_party](native/mount/macos/third_party/README.md)
+  for the macOS live folders, with its licence and the changes listed.
+- **sandbox-runtime's Windows launcher**, Apache-2.0, vendored in [vendor/srt-win](vendor/srt-win/README.md).
+- The mount helper's Rust crates and their licences are listed in [native/mount/CRATES.md](native/mount/CRATES.md);
+  every other dependency is in the lockfiles.
