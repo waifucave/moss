@@ -32,7 +32,7 @@
 //
 // Off macOS a plugin's own processes run as the user and start their own programs, so nothing is started there; the
 // paths still resolve, so a server that names them starts and finds nothing listening.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readSync, realpathSync, rmSync, statSync } from "node:fs";
 import { basename, join, sep } from "node:path";
@@ -46,6 +46,9 @@ export const HELPER_FOLDER = "plugin-helpers";
 export const SOCKET_PATH_MAX = 104;
 /** How long a start waits for the helper's pid and socket. */
 export const HELPER_START_WAIT_MS = 10_000;
+/** How long the FIRST start of a helper waits for its pid: a large app's first launch on a computer goes through
+ *  Gatekeeper's check, which can take about 30 s, so 60 s covers it twice over. Later starts wait `HELPER_START_WAIT_MS`. */
+export const HELPER_FIRST_START_WAIT_MS = 60_000;
 /** How often a running helper is looked at. */
 export const HELPER_POLL_MS = 2_000;
 /** The delays before each restart in a row. */
@@ -198,6 +201,9 @@ export interface HelperWorld {
   /** The process's executable, as the kernel holds it. */
   image(pid: number): string | null;
   signal(pid: number, signal: "SIGTERM" | "SIGKILL"): void;
+  /** Every running process whose executable (the kernel's path for it) is inside `appReal`'s `Contents/MacOS`. Found by
+   *  listing pids and comparing each one's path exactly, never by name. Absent: none are found. */
+  instances?(appReal: string): number[];
 }
 
 export const realHelperWorld: HelperWorld = {
@@ -216,6 +222,21 @@ export const realHelperWorld: HelperWorld = {
     } catch {
       /* gone already */
     }
+  },
+  instances: (appReal) => {
+    let listed: string;
+    try {
+      listed = execFileSync("/bin/ps", ["-axo", "pid="], { encoding: "utf8", timeout: 5_000, maxBuffer: 4_000_000 });
+    } catch {
+      return [];
+    }
+    const found: number[] = [];
+    for (const line of listed.split("\n")) {
+      const pid = Number(line.trim());
+      if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid) continue;
+      if (imageInApp(processImage(pid), appReal)) found.push(pid);
+    }
+    return found;
   },
 };
 
@@ -243,6 +264,8 @@ export interface PluginHelpersOptions {
   platform?: NodeJS.Platform;
   log?: (line: string) => void;
   startWaitMs?: number;
+  /** The wait of a helper's first start (default `HELPER_FIRST_START_WAIT_MS`; when only `startWaitMs` is given, that). */
+  firstStartWaitMs?: number;
   pollMs?: number;
   restartDelaysMs?: readonly number[];
   crashLimit?: number;
@@ -263,6 +286,9 @@ interface Helper {
   /** When its current run began (a run that lasted the crash window starts the delays over). */
   startedAt?: number;
   starting?: Promise<boolean>;
+  /** Launches made for this helper so far: the first gets the long wait, and a later one looks for an instance of the
+   *  app that is still coming up before it launches another. */
+  launches: number;
   poll?: ReturnType<typeof setInterval>;
   restart?: ReturnType<typeof setTimeout>;
   crashes: number[];
@@ -404,7 +430,7 @@ export class PluginHelpers {
     for (const client of helperClientsOf(r)) {
       if (this.#o.registry.get(client) === undefined) this.#sayOnce(`${pluginId}>${client}`, `[plugins] ${pluginId}: its helper lists ${client} among the plugins that use it, and ${client} isn't installed here`);
     }
-    const helper: Helper = h ?? { pluginId, paths, app: resolved.app, name: basename(resolved.app), treeHash: r.treeHash, wanted: true, crashes: [], streak: 0, gaveUp: false };
+    const helper: Helper = h ?? { pluginId, paths, app: resolved.app, name: basename(resolved.app), treeHash: r.treeHash, wanted: true, launches: 0, crashes: [], streak: 0, gaveUp: false };
     this.#helpers.set(pluginId, helper);
     helper.wanted = true;
     return this.#begin(helper);
@@ -428,8 +454,20 @@ export class PluginHelpers {
     h.restart = undefined;
     const pid = h.pid;
     h.pid = undefined;
-    // A start in flight ends what it started itself (`#launch` reads `wanted`).
-    if (pid !== undefined && this.#terminate(h, pid)) this.#log(`[plugins] ${pluginId}: helper ${h.name} stopped (pid ${pid}): ${why}`);
+    // A start in flight ends what it started itself (`#launch` reads `wanted`). Every instance of the app that runs is
+    // signalled, the tracked one and any other (a slow first launch that was started again), each checked by path first.
+    for (const p of new Set([...(pid !== undefined ? [pid] : []), ...this.#instances(h)])) {
+      if (this.#terminate(h, p)) this.#log(`[plugins] ${pluginId}: helper ${h.name} stopped (pid ${p}): ${why}`);
+    }
+  }
+
+  /** The running processes whose executable is inside this helper's app (path-checked; never by name). */
+  #instances(h: Helper): number[] {
+    try {
+      return (this.#world.instances?.(h.app) ?? []).filter((p) => this.#verified(h, p));
+    } catch {
+      return [];
+    }
   }
 
   /** The engine is stopping: every helper is stopped, and none starts again. */
@@ -486,24 +524,38 @@ export class PluginHelpers {
     h.pid = undefined;
     ensureHelperFolders(paths);
     // One a previous engine left running, still the app's: stopped before the new one starts.
-    const left = readHelperPid(paths.pidFile);
+    // (Only before this engine launched it: later the pid file is its own launch's.)
+    const left = h.launches === 0 ? readHelperPid(paths.pidFile) : undefined;
     if (left !== undefined && this.#verified(h, left)) {
       this.#world.signal(left, "SIGTERM");
       const until = Date.now() + (this.#o.stopGraceMs ?? HELPER_STOP_GRACE_MS);
       while (Date.now() < until && this.#verified(h, left)) await Bun.sleep(50);
       if (this.#verified(h, left)) this.#world.signal(left, "SIGKILL");
     }
-    rmSync(paths.pidFile, { force: true });
-    rmSync(paths.socket, { force: true });
+    // An instance of this app that is already running (a slow earlier launch still coming up) is waited for, never
+    // launched over: a second launch is a second instance. Its pid file is kept for that.
+    const adopting = h.launches > 0 && this.#instances(h).length > 0;
+    if (!adopting) {
+      rmSync(paths.pidFile, { force: true });
+      rmSync(paths.socket, { force: true });
+    }
     // Stopped meanwhile (while an earlier engine's helper was being stopped): nothing is started.
     if (!h.wanted || this.#closed) return false;
-    try {
-      await this.#launcher.open(h.app, ["--socket", paths.socket, "--data", paths.data]);
-    } catch (err) {
-      this.#exited(h, `Launch Services didn't start it (${(err as Error).message})`);
-      return false;
+    if (!adopting) {
+      try {
+        h.launches++;
+        await this.#launcher.open(h.app, ["--socket", paths.socket, "--data", paths.data]);
+      } catch (err) {
+        this.#exited(h, `Launch Services didn't start it (${(err as Error).message})`);
+        return false;
+      }
+    } else {
+      this.#log(`[plugins] ${h.pluginId}: helper ${h.name} is still coming up; waiting for it, not starting another`);
     }
-    const wait = this.#o.startWaitMs ?? HELPER_START_WAIT_MS;
+    const first = h.launches === 1 && !adopting;
+    const wait = first
+      ? this.#o.firstStartWaitMs ?? (this.#o.startWaitMs !== undefined ? this.#o.startWaitMs : HELPER_FIRST_START_WAIT_MS)
+      : this.#o.startWaitMs ?? HELPER_START_WAIT_MS;
     const until = Date.now() + wait;
     let pid: number | undefined;
     while (Date.now() < until) {
@@ -512,9 +564,19 @@ export class PluginHelpers {
         pid = named;
         break;
       }
+      // An instance that is up with its socket there but wrote no pid file: taken by its path-checked pid.
+      if (adopting && existsSync(paths.socket)) {
+        const found = this.#instances(h);
+        if (found.length > 0) {
+          pid = found[0];
+          break;
+        }
+      }
       await Bun.sleep(50);
     }
     if (pid === undefined) {
+      // Stopped meanwhile: whatever came up of its launch is ended, not left.
+      if (!h.wanted || this.#closed) for (const p of this.#instances(h)) this.#terminate(h, p);
       this.#exited(h, `it didn't start: no running ${h.name} wrote its pid within ${Math.round(wait / 1000)} s`);
       return false;
     }
