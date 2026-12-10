@@ -112,6 +112,29 @@ describe("the frame's material and its bar", () => {
   });
 });
 
+describe("the title bar's title keeps its place", () => {
+  const rules = parseCss(css);
+  const decl = (selector: string, property: string) =>
+    rules.find((r) => r.context.length === 0 && r.prelude.split(",").map((p) => p.trim()).includes(selector))?.declarations.find((d) => d.property === property)?.value;
+  const inBar = ".cl-window__toggles:has(> .cl-agent-tab__status)";
+
+  test("the title may shrink and is cut with an ellipsis; the state line shrinks far faster, so the agent and computer part goes first", () => {
+    expect(decl(".cl-window__title", "flex")).toBe("0 1 auto");
+    expect(decl(".cl-window__title-text", "text-overflow")).toBe("ellipsis");
+    expect(decl(`${inBar} > .cl-agent-tab__status`, "flex")).toBe("0 100 auto");
+    expect(decl(".cl-agent-tab__where", "text-overflow")).toBe("ellipsis");
+    expect(decl(".cl-agent-tab__where", "white-space")).toBe("nowrap");
+  });
+
+  test("the state and its dot keep their size, and the panel toggles never shrink", () => {
+    expect(decl(".cl-agent-tab__state", "flex")).toBe("none");
+    expect(decl(".cl-agent-tab__state", "white-space")).toBe("nowrap");
+    expect(decl(".cl-agent-tab__dot", "flex")).toBe("none");
+    expect(decl(`${inBar} > .cl-panel-toggles`, "flex")).toBe("none");
+    expect(decl(inBar, "display")).toBe("contents");
+  });
+});
+
 describe("the skin's accent leaves MOSS's own marks alone", () => {
   test("accent-text is never overridden", () => {
     expect(css).not.toMatch(/--moss-color-accent-text:\s*var\(--cl-skin/);

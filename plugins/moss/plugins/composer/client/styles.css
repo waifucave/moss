@@ -164,6 +164,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
   min-height: 28px;
   padding: 0 var(--moss-space-s);
   border: none;
@@ -171,7 +173,37 @@
   background: transparent;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
+  white-space: nowrap;
   cursor: pointer;
+}
+
+/* The footer is one line whatever the names' lengths or the room (a side panel leaves about 380 px): a pill never wraps.
+   What gives way is cut with an ellipsis (the full text is in a tooltip): the computer's name first, then the labels. The
+   level pill (the computer's name) gives way before the model's. */
+.cl-composer__pill > svg {
+  flex: none;
+}
+
+.cl-composer__pill[data-level] {
+  flex-shrink: 4;
+}
+
+.cl-composer__pill-label,
+.cl-composer__pill-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cl-composer__pill-request {
+  flex: none;
+  white-space: nowrap;
+}
+
+.cl-composer__pill[data-level] .cl-composer__pill-detail {
+  flex: 0 100 auto;
+  max-width: 18ch;
 }
 
 /* A level that can't be asked for from here yet: a label, not a control. */

@@ -86,6 +86,7 @@
 
 .cl-window__title {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: 6px;
   min-width: 0;
@@ -584,6 +585,27 @@ button.cl-window__title:hover {
   padding: 0;
 }
 
+/* In the title bar the session's state and its "backend on computer" line are items of the bar itself (the toggles' own
+   box would not shrink), so a narrow bar takes the room from them and not from the title: the line truncates first,
+   then the title; the state keeps a floor, and the panel toggles never shrink. */
+.cl-window__toggles:has(> .cl-agent-tab__status) {
+  display: contents;
+}
+
+.cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cl-window__toggles:has(> .cl-agent-tab__status) > .cl-agent-tab__status:has(.cl-agent-tab__where) {
+  min-width: 11em;
+}
+
+.cl-window__toggles:has(> .cl-agent-tab__status) > .cl-panel-toggles {
+  flex: none;
+}
+
 .cl-agent-tab__status {
   box-sizing: border-box;
   display: flex;
@@ -598,6 +620,7 @@ button.cl-window__title:hover {
 }
 
 .cl-agent-tab__dot {
+  flex: none;
   width: 7px;
   height: 7px;
   border-radius: var(--moss-radius-round);
@@ -614,7 +637,9 @@ button.cl-window__title:hover {
 }
 
 .cl-agent-tab__state {
+  flex: none;
   color: var(--moss-color-text);
+  white-space: nowrap;
 }
 
 .cl-agent-tab__where {

@@ -190,7 +190,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
           {kind.glyph}
         </span>
         <StatusGlyph status={status} />
-        {others.length > 0 && <span className="cl-conv-tools__sentence">{toolSentence(others)}</span>}
+        {others.length > 0 && <span className="cl-conv-tools__sentence" title={toolSentence(others, true)}>{toolSentence(others)}</span>}
         {detail !== undefined && detail !== "" && <span className="cl-conv-tools__detail"><bdi>{detail}</bdi></span>}
         {meta !== undefined && <span className="cl-conv-tools__meta"><bdi>{meta}</bdi></span>}
         {own.length > 0 && (

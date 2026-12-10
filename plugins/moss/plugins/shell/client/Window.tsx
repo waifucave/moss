@@ -303,12 +303,12 @@ export function Window({ sidebar, title, onTitleMenu, toggles, children, side, p
             <div className="cl-window__page-bar">{pageBar}</div>
           ) : placed.has("title") ? null : onTitleMenu ? (
             <button type="button" className="cl-window__title" aria-haspopup="menu" aria-label={S.sessionMenu(title)} onClick={onTitleMenu}>
-              <span className="cl-window__title-text">{title}</span>
+              <span className="cl-window__title-text" title={title}>{title}</span>
               <IconChevronDown />
             </button>
           ) : (
             <h1 className="cl-window__title">
-              <span className="cl-window__title-text">{title}</span>
+              <span className="cl-window__title-text" title={title}>{title}</span>
             </h1>
           )}
           <span className="cl-window__note" role="status">
