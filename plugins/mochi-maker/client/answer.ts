@@ -18,7 +18,9 @@ export function answerRequests(o: {
         await o.channel.request("decline", { id: req.id, peer: o.peer }).catch(() => {});
         return;
       }
-      await o.channel.request("ack", { id: req.id }).catch(() => {});
+      // Only the panel whose claim the host half takes first runs it (two windows on one session both hear it).
+      const claimed = await o.channel.request<boolean>("ack", { id: req.id, peer: o.peer }).catch(() => false);
+      if (claimed !== true) return;
       o.busy?.(true);
       const reply = await o.run(req).finally(() => o.busy?.(false));
       try {

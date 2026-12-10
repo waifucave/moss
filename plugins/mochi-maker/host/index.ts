@@ -83,7 +83,7 @@ const rec = (v: unknown): Record<string, unknown> => (v !== null && typeof v ===
 export const ui = {
   register: (a: unknown) => { ready().relay.register(str(rec(a).peer)); },
   unregister: (a: unknown) => { ready().relay.unregister(str(rec(a).peer)); },
-  ack: (a: unknown) => { ready().relay.ack(str(rec(a).id)); },
+  ack: (a: unknown) => ready().relay.ack(str(rec(a).id), str(rec(a).peer)),
   decline: (a: unknown) => { ready().relay.decline(str(rec(a).id), str(rec(a).peer)); },
   reply: (a: unknown) => { ready().relay.reply(str(rec(a).id), rec(a).reply as PanelReply); },
   /** The editor's web build comes through the engine's download of it: fetched once, then its `index.html` is read as text and the

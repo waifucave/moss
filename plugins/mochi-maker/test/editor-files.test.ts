@@ -81,6 +81,31 @@ describe("saving a project", () => {
     expect(files.pickedFolderWriting).toEqual([false]);
   });
 
+  test("a save into a folder holding package.json leaves it alone; a mesh the project dropped is removed", async () => {
+    files.tree.set("grant:g1/package.json", bytes("{}"));
+    files.tree.set("grant:g1/tsconfig.json", bytes("{}"));
+    files.tree.set("grant:g1/meshes/b.json", bytes("old b"));
+    await desktop.openProject();
+    await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], ["meshes/b.json", bytes("new b")], [assetName("a"), bytes("png-a")]], "k");
+    expect(files.tree.has("grant:g1/package.json")).toBe(true);
+    expect(files.tree.has("grant:g1/tsconfig.json")).toBe(true);
+    expect(files.tree.has("grant:g1/meshes/a.json")).toBe(false);
+    expect(files.removes).toEqual(["grant:g1/meshes/a.json"]);
+    // A top-level file this panel saved earlier is the project's: dropped by a later save, it goes.
+    await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], ["parameters.json", bytes("[]")], ["meshes/b.json", bytes("b")], [assetName("a"), bytes("png-a")]], "k");
+    await desktop.saveProject("Hana", "Hana", [["mochi-project.json", bytes("{}")], ["meshes/b.json", bytes("b")], [assetName("a"), bytes("png-a")]], "k");
+    expect(files.tree.has("grant:g1/parameters.json")).toBe(false);
+    expect(files.tree.has("grant:g1/package.json")).toBe(true);
+  });
+
+  test("a folder only just picked for a save has nothing removed from it", async () => {
+    files.picks.folder.length = 0;
+    files.picks.folder.push({ token: "grant:g7", name: "Fresh" });
+    files.tree.set("grant:g7/meshes/x.json", bytes("x"));
+    await desktop.saveProject(null, "n", [["mochi-project.json", bytes("{}")]], "k");
+    expect(files.removes).toEqual([]);
+  });
+
   test("a save writes only project file names", async () => {
     for (const bad of ["../x.json", "notes.txt", "/abs.json", "meshes/../x.json", "assets/evil.png", "meshes/deep/a.json", "run.sh"]) {
       await expect(desktop.saveProject(null, "x", [["mochi-project.json", bytes("{}")], [bad, bytes("x")]], "k")).rejects.toThrow(/is not a file of a Mochi Maker project/);
@@ -193,6 +218,13 @@ describe("recent projects, autosave and recovery", () => {
 });
 
 describe("the rest of the file layer", () => {
+  test("a physics file past Mochi Maker's cap for a file from others is refused unread", async () => {
+    files.tree.set("grant:p1", bytes("{}"));
+    files.picks.open.push({ token: "grant:p1", name: "hana.physics3.json" });
+    files.stat = async (path) => ({ path, type: "file", size: 70 * 2 ** 20, modifiedAt: 1, executable: false });
+    await expect(desktop.pickPhysics()).rejects.toThrow(/too large/);
+  });
+
   test("the bridge answers an error: MOSS drives the editor through window.mochi, with no port, pairing or token", async () => {
     const b = await desktop.bridge();
     expect("error" in b).toBe(true);

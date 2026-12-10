@@ -17,7 +17,7 @@ const attrs = (tag: string): Map<string, string> => {
 /** A path inside the build: relative, no `..`, no scheme, no backslash; `./` taken off. Undefined when it is not one. */
 export function insidePath(href: string): string | undefined {
   const p = href.trim().replace(/^(\.\/)+/, "");
-  if (p === "" || p.startsWith("/") || p.includes("\\") || /^[a-z][a-z0-9+.-]*:/i.test(p) || p.startsWith("//")) return undefined;
+  if (p === "" || p.startsWith("/") || p.includes("\\") || p.includes("%") || /^[a-z][a-z0-9+.-]*:/i.test(p) || p.startsWith("//")) return undefined;
   const clean = p.split(/[?#]/)[0]!;
   if (clean === "" || clean.split("/").some((s) => s === ".." || s === "." || s === "")) return undefined;
   return clean;

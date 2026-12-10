@@ -70,9 +70,26 @@ describe("a call reaches the panel for its session", () => {
   });
 
   test("a panel that took the call but never replies fails the call, not forever", async () => {
-    const relay = new PanelRelay({ send: (_e, d) => setTimeout(() => relay.ack((d as { id: string }).id), 1), ackMs: 50, replyMs: 40 });
+    const relay = new PanelRelay({ send: (_e, d) => setTimeout(() => relay.ack((d as { id: string }).id, "p"), 1), ackMs: 50, replyMs: 40 });
     relay.register("p");
     await expect(relay.ask("mochi_status", {})).rejects.toThrow(/did not answer in time/);
+  });
+
+  test("a panel that closes after taking a call fails the call at once, not after the reply time", async () => {
+    const relay = new PanelRelay({ send: (_e, d) => setTimeout(() => { relay.ack((d as { id: string }).id, "p"); relay.unregister("p"); }, 1), ackMs: 500, replyMs: 60_000 });
+    relay.register("p");
+    const started = Date.now();
+    await expect(relay.ask("mochi_status", {})).rejects.toThrow("The Mochi Maker panel was closed.");
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  test("two windows on one session: only the panel whose claim comes first runs the request", async () => {
+    await openPanel(hub, "s1", a);
+    await openPanel(hub, "s1", b);
+    const r = await callTool(hub, "mochi_undo", { steps: 2 }, "s1");
+    expect(r.isError).toBeUndefined();
+    const ran = [a, b].filter((m) => m.calls.some((c) => c.method === "undo")).length;
+    expect(ran).toBe(1);
   });
 
   test("control_held from the editor reaches the tool as an error, with when to retry", async () => {

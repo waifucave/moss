@@ -42,7 +42,7 @@ describe("entryFiles", () => {
   });
 
   test("an absolute path, an address, a protocol-relative one, a backslash or a .. is refused", () => {
-    for (const bad of ["/assets/a.js", "https://cdn.example/a.js", "//cdn.example/a.js", "../a.js", "assets/../../a.js", "assets\\a.js", "data:text/javascript,1", "./"]) {
+    for (const bad of ["/assets/a.js", "https://cdn.example/a.js", "//cdn.example/a.js", "../a.js", "assets/../../a.js", "assets\\a.js", "data:text/javascript,1", "./", "assets/%2e%2e/a.js", "assets/a%2fb.js"]) {
       expect(() => entryFiles(`<script type="module" src="${bad}"></script>`)).toThrow(/not a path inside the editor/);
       expect(() => entryFiles(`<link rel="stylesheet" href="${bad}">`)).toThrow(/not a path inside the editor/);
     }

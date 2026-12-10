@@ -17,6 +17,8 @@ interface Pending {
   reject(err: Error): void;
   declined: Set<string>;
   acked: boolean;
+  /** The panel that took the request. */
+  ackedBy?: string;
   replyMs: number;
   timer: ReturnType<typeof setTimeout>;
 }
@@ -47,7 +49,11 @@ export class PanelRelay {
 
   unregister(peer: string): void {
     this.peers.delete(peer);
-    for (const [id, p] of this.pending) this.checkAllDeclined(id, p);
+    for (const [id, p] of this.pending) {
+      // A panel that closes after it took a request will never answer it.
+      if (p.acked && p.ackedBy === peer) p.reject(new Error("The Mochi Maker panel was closed."));
+      else this.checkAllDeclined(id, p);
+    }
   }
 
   get open(): number {
@@ -85,13 +91,17 @@ export class PanelRelay {
     });
   }
 
-  /** A panel took the request: it is the call's session's. The time to answer starts now. */
-  ack(id: string): void {
+  /** A panel claims the request: the first claim is the call's session's panel and gets `true`, and its time to answer starts
+   *  now; a second panel for the same session (another window) gets `false` and must not run it. */
+  ack(id: string, peer: string): boolean {
     const p = this.pending.get(id);
-    if (p === undefined || p.acked) return;
+    if (p === undefined) return false;
+    if (p.acked) return p.ackedBy === peer;
     p.acked = true;
+    p.ackedBy = peer;
     clearTimeout(p.timer);
     p.timer = setTimeout(() => p.reject(new Error("The Mochi Maker panel did not answer in time.")), p.replyMs);
+    return true;
   }
 
   decline(id: string, peer: string): void {

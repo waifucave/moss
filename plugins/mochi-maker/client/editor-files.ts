@@ -66,6 +66,9 @@ export interface MossDesktopOptions {
 export class MossDesktop implements DesktopApi {
   private readonly tokens = new Map<string, string>();
   private readonly labels = new Map<string, string>();
+  /** Per folder: the files its last open read, and the files the last save here wrote. */
+  private readonly seen = new Map<string, Set<string>>();
+  private readonly wrote = new Map<string, Set<string>>();
   private artListener: ((path: string) => void) | undefined;
   private stopWatch: (() => void) | undefined;
   private saveAndClose: (() => void) | undefined;
@@ -134,6 +137,7 @@ export class MossDesktop implements DesktopApi {
     if (total > caps.maxTotalBytes) throw tooLarge("The folder, all files together,", mib(total), mib(caps.maxTotalBytes));
     const out: Files = [];
     for (const f of found) out.push([f.rel, await this.readOne(`${token}/${f.rel}`, f.size)]);
+    this.seen.set(token, new Set(found.map((f) => f.rel)));
     return out;
   }
 
@@ -197,8 +201,11 @@ export class MossDesktop implements DesktopApi {
     return out;
   }
 
-  /** A project is written file by file, and the project files the new save no longer has are removed, so a saved folder is
-   *  exactly the project; other files in the folder are left alone. Only the project's own file names are written. */
+  /** A project is written file by file. A file the new save no longer has is removed only when this panel knows it as the
+   *  project's: a file inside the project's folders (meshes/, deformers/, expressions/, motions/, assets/) that the open read
+   *  listed or a save here wrote, or a top-level file a save here wrote. Anything else in the folder, a `package.json`
+   *  included, is left alone, and so is everything when the folder was only just picked. Only the project's own file names
+   *  are written. */
   async saveProject(dir: string | null, _name: string, files: Files, key: string): Promise<{ dir: string; name: string } | null> {
     for (const [p] of files) if (!isProjectFile(p)) throw new Error(`${p} is not a file of a Mochi Maker project.`);
     let token: string;
@@ -218,7 +225,14 @@ export class MossDesktop implements DesktopApi {
       await this.writeFile(`${token}/${p}`, bytes);
     }
     const keep = new Set(files.map(([p]) => p));
-    for (const p of present.keys()) if (PROJECT_FILE.test(p) && !keep.has(p)) await this.o.files.remove(`${token}/${p}`);
+    const seen = this.seen.get(token) ?? new Set<string>();
+    const wrote = this.wrote.get(token) ?? new Set<string>();
+    for (const p of present.keys()) {
+      const mine = wrote.has(p) || (p.includes("/") && seen.has(p));
+      if (PROJECT_FILE.test(p) && mine && !keep.has(p)) await this.o.files.remove(`${token}/${p}`);
+    }
+    this.wrote.set(token, new Set(keep));
+    this.seen.set(token, new Set(keep));
     this.project = label;
     await this.remember(label, token);
     await this.clearAutosave(key).catch(() => {});
@@ -271,6 +285,9 @@ export class MossDesktop implements DesktopApi {
     if ("cancelled" in r) return null;
     const grant = r.grants[0];
     if (grant === undefined) return null;
+    const st = await this.o.files.stat(grant.token);
+    // A physics file is a file from others: Mochi Maker's cap for one is its model files' (64 MiB).
+    if (st !== null && st.size > CAPS.model.maxEntryBytes) throw tooLarge(grant.name, mib(st.size), mib(CAPS.model.maxEntryBytes));
     return { path: grant.token, name: grant.name, text: await this.o.files.readText(grant.token) };
   }
 
