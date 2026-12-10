@@ -587,6 +587,29 @@ func TestAStatAsksForNoFilesData(t *testing.T) {
 	}
 }
 
+func TestStatsOfALargeFolderCostOneCallPerPage(t *testing.T) {
+	r := newRig(t, time.Second)
+	r.folder("big", 2500, 10)
+	for i := 0; i < 2500; i++ {
+		if _, err := r.fs.Lstat(fmt.Sprintf("big/f%04d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, inline := r.e.count("mount.readdir", "big")
+	ga, _ := r.e.count("mount.getattr", "*")
+	t.Logf("2,500 stats in one folder: %d listing calls (%d with data), %d getattr", n, inline, ga)
+	if n != 3 || inline != 0 || ga != 0 {
+		t.Fatalf("2,500 stats: %d listing calls (%d with data), %d getattr; want 3, 0, 0", n, inline, ga)
+	}
+	// A name that isn't there: the pages already asked for this window aren't asked again.
+	if _, err := r.fs.Lstat("big/._f0001"); err == nil {
+		t.Fatal("a missing name was found")
+	}
+	if n2, _ := r.e.count("mount.readdir", "big"); n2 != n {
+		t.Fatalf("a miss after the whole folder was listed asked %d more pages", n2-n)
+	}
+}
+
 // readAll opens and reads every file named, as grep does.
 func readAll(t *testing.T, f *linkFS, paths []string) {
 	t.Helper()

@@ -80,9 +80,9 @@ type linkFS struct {
 	// Small files' data by path, valid only for the stamp it was read at (siblings with data).
 	data      map[string]cdata
 	dataBytes int
-	// Folders whose first listing page was asked for for its attributes (the stat path), and when.
-	siblingsAt map[string]time.Time
-	// Folders whose listing pages were asked for with small files' data (a small file about to be read), this window.
+	// Folders whose listing pages were asked for, attributes only (a name's stat), and with small files' data (a small
+	// file about to be read), in this window.
+	attrWalks map[string]*dataWalk
 	dataWalks map[string]*dataWalk
 	// Folders listed whole, with when (absent). Kept only where the engine watches (the hello's watch "mount"): a
 	// miss is never kept elsewhere (the contract), a new name there must be seen at once.
@@ -100,7 +100,7 @@ type linkFS struct {
 
 func newLinkFS(l *link, ttl, entryTTL time.Duration, writable func() bool, watched bool) *linkFS {
 	return &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{},
-		data: map[string]cdata{}, siblingsAt: map[string]time.Time{}, dataWalks: map[string]*dataWalk{}, listed: map[string]listed{},
+		data: map[string]cdata{}, attrWalks: map[string]*dataWalk{}, dataWalks: map[string]*dataWalk{}, listed: map[string]listed{},
 		watched: watched, entryTTL: entryTTL, dirs: map[string]keptDir{}, walks: map[*walkMark]struct{}{}}
 }
 
@@ -169,6 +169,8 @@ func (f *linkFS) drop(p string) {
 	f.dropDirLocked(parentOf(p))
 	delete(f.dataWalks, p)
 	delete(f.dataWalks, parentOf(p))
+	delete(f.attrWalks, p)
+	delete(f.attrWalks, parentOf(p))
 	f.mu.Unlock()
 }
 
@@ -200,13 +202,15 @@ func (f *linkFS) dropUnder(p string) {
 			w.stale = true
 		}
 	}
-	for k := range f.dataWalks {
-		if p == "" || k == p || strings.HasPrefix(k, p+"/") {
-			delete(f.dataWalks, k)
+	for _, m := range []map[string]*dataWalk{f.dataWalks, f.attrWalks} {
+		for k := range m {
+			if p == "" || k == p || strings.HasPrefix(k, p+"/") {
+				delete(m, k)
+			}
 		}
+		delete(m, parentOf(p))
 	}
 	f.dropDirLocked(parentOf(p))
-	delete(f.dataWalks, parentOf(p))
 	f.mu.Unlock()
 }
 
@@ -674,32 +678,25 @@ func (f *linkFS) siblingsWindow() time.Duration {
 	return window
 }
 
-// siblings: a name whose attributes aren't kept (the kernel looks up a tree's names one by one): its folder's FIRST
-// listing page, attributes only (one round trip), so its neighbours' are known too. At most once per folder per
-// window, and not while a listing with data (siblingsData) is as recent. Whether the listing was asked for now.
+// siblings: a name whose attributes aren't kept (the kernel looks up a tree's names one by one): its folder's listing
+// pages, attributes only, from the first up to the page with this name, so its neighbours' are known too (`ls -la`
+// of a large folder costs a call per page, not one per name). A name the pages already brought this window, or the
+// pages with data did, is never asked for again here (its attributes expired or it isn't there: mount.getattr).
 func (f *linkFS) siblings(p string) bool {
-	parent := parentOf(p)
-	window := f.siblingsWindow()
 	f.mu.Lock()
-	if t, ok := f.siblingsAt[parent]; ok && time.Since(t) < window {
-		f.mu.Unlock()
-		return false
+	dw, ok := f.dataWalks[parentOf(p)]
+	if ok && time.Since(dw.at) < f.siblingsWindow() {
+		if _, seen := dw.names[path.Base("/"+p)]; seen {
+			f.mu.Unlock()
+			return false
+		}
 	}
-	if dw, ok := f.dataWalks[parent]; ok && time.Since(dw.at) < window {
-		f.mu.Unlock()
-		return false
-	}
-	if len(f.siblingsAt) >= 4096 {
-		f.siblingsAt = map[string]time.Time{}
-	}
-	f.siblingsAt[parent] = time.Now()
 	f.mu.Unlock()
-	_, _, err := f.readdirPage(parent, "", false)
-	return err == nil
+	return f.pagesUpTo(p, false)
 }
 
-// dataWalk: a folder's listing pages asked for with small files' data in one window: the next page's cookie ("" with
-// done: none left), the names those pages brought, and whether a fetch is under way.
+// dataWalk: a folder's listing pages asked for in one window (attributes only, or with small files' data): the next
+// page's cookie ("" with done: none left), the names those pages brought, and whether a fetch is under way.
 type dataWalk struct {
 	at    time.Time
 	next  string
@@ -708,27 +705,36 @@ type dataWalk struct {
 	names map[string]struct{}
 }
 
-// dataPagesMax: the most pages one small file's read asks for (a folder of 1,024 entries a page).
+// dataPagesMax: the most pages one name asks for (a folder of 1,024 entries a page).
 const dataPagesMax = 64
 
 // siblingsData: a small file about to be read whose data isn't kept: its folder's listing pages with small files'
 // data inline, from the first, up to the page with this file, so the files beside it are read without a call each. A
 // program reading every file of a tree (grep -r, a first `git status` re-hashing what the index's stat data, taken on
-// the other computer, can't vouch for) costs a call per folder (per page of a large folder), not per file. A later
-// read in the same window goes on from the page after the last one asked for; a name already brought this window
-// (data refused, too large, or changed since) is never asked for again: it is read by itself. Whether a page was
-// asked for now.
-func (f *linkFS) siblingsData(p string) bool {
+// the other computer, can't vouch for) costs a call per folder (per page of a large folder), not per file.
+func (f *linkFS) siblingsData(p string) bool { return f.pagesUpTo(p, true) }
+
+// pagesUpTo: p's folder's listing pages, with small files' data or not, from the first up to the page with p's name.
+// A later ask in the same window (the attribute lifetime, at most 5 s) goes on from the page after the last one
+// asked for; a name already brought this window (its data refused, too large or changed since; its attributes
+// expired; or not there) is never asked for again: it is asked for by itself. Whether a page was asked for now.
+func (f *linkFS) pagesUpTo(p string, withData bool) bool {
 	parent, name := parentOf(p), path.Base("/"+p)
 	window := f.siblingsWindow()
 	f.mu.Lock()
-	dw, ok := f.dataWalks[parent]
+	walks := f.attrWalks
+	if withData {
+		walks = f.dataWalks
+	}
+	dw, ok := walks[parent]
 	if !ok || time.Since(dw.at) >= window {
-		if len(f.dataWalks) >= 4096 {
-			f.dataWalks = map[string]*dataWalk{}
+		if len(walks) >= 4096 {
+			for k := range walks {
+				delete(walks, k)
+			}
 		}
 		dw = &dataWalk{at: time.Now(), names: map[string]struct{}{}}
-		f.dataWalks[parent] = dw
+		walks[parent] = dw
 	}
 	_, seen := dw.names[name]
 	if seen || dw.done || dw.busy {
@@ -740,7 +746,7 @@ func (f *linkFS) siblingsData(p string) bool {
 	f.mu.Unlock()
 	asked := false
 	for i := 0; i < dataPagesMax; i++ {
-		page, next, err := f.readdirPage(parent, cookie, true)
+		page, next, err := f.readdirPage(parent, cookie, withData)
 		if err != nil {
 			break
 		}
@@ -759,9 +765,6 @@ func (f *linkFS) siblingsData(p string) bool {
 	}
 	f.mu.Lock()
 	dw.busy = false
-	if asked && f.dataWalks[parent] == dw {
-		f.siblingsAt[parent] = time.Now()
-	}
 	f.mu.Unlock()
 	return asked
 }
