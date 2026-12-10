@@ -15,6 +15,8 @@ A bot can send a message to another of your bots, for example *"Ask Maple for th
 
 A bot can start a coding agent in the background, for a job such as *"Fix the failing test in the web-app folder."* It picks the agent, the model, the computer and the folder, and carries on with your conversation at once. The agent works on its own, under that computer's [approval level](/docs/approvals/): when it wants to do something the level doesn't allow, you get a card, the same as from a bot.
 
+Starting MOSS's own coding agent needs no card. Starting any other agent, such as Claude Code or Codex, follows the level: no card at **Fully automatic**, one card below it, which offers **Always allow** for that bot and that agent, and refused at **Read only**. [A bot starting a coding agent](/docs/approvals/#a-bot-starting-a-coding-agent) has the details.
+
 When the agent finishes, its report comes back to the bot, which tells you. While it works:
 
 - the job shows in the bot's conversation as it goes;
