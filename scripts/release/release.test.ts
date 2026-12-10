@@ -740,8 +740,12 @@ describe("the release workflow (.github/workflows/release.yml)", () => {
   // biome-ignore lint: a parsed workflow
   const wf = Bun.YAML.parse(text) as Record<string, any>;
 
-  test("runs by hand only, reads the repo and nothing else", () => {
-    expect(Object.keys(wf.on)).toEqual(["workflow_dispatch"]);
+  test("runs by hand (or called by the installer smoke), reads the repo and nothing else", () => {
+    expect(Object.keys(wf.on).sort()).toEqual(["workflow_call", "workflow_dispatch"]);
+    // The two inputs that lift the main-only guard and narrow the build exist only for a caller: a release dispatched by hand cannot set them.
+    expect(Object.keys(wf.on.workflow_dispatch.inputs)).toEqual(["channel"]);
+    expect(Object.keys(wf.on.workflow_call.inputs).sort()).toEqual(["channel", "off_main", "scope"]);
+    expect(wf.on.workflow_call.inputs.off_main.default).toBe(false);
     expect(wf.permissions).toEqual({ contents: "read", packages: "read" });
     for (const job of Object.values(wf.jobs) as Array<{ permissions?: unknown }>) expect(job.permissions).toBeUndefined();
   });
@@ -766,15 +770,22 @@ describe("the release workflow (.github/workflows/release.yml)", () => {
       expect(job.steps[0]!.name).toBe("Only from main");
       expect(job.steps[0]!.env?.REF).toBe("${{ github.ref }}");
       expect(job.steps[0]!.run).toContain('test "$REF" = refs/heads/main');
+      // Skipped only for a caller's off_main run (installer-smoke.yml); a dispatch has no such input, so it is always taken there.
+      expect((job.steps[0] as { if?: string }).if).toBe("${{ !inputs.off_main }}");
     }
     expect(text.match(/apps\/desktop\/out\/dist\/BUILD-COMMIT-\*\.txt/g)).toHaveLength(2);
     expect(text.match(/= "\$GITHUB_SHA"/g)).toHaveLength(2);
   });
 
   test("builds every OS the release holds", () => {
-    const desktop = wf.jobs.desktop.strategy.matrix.include.map((m: { os: string }) => m.os);
-    const linux = wf.jobs.linux.strategy.matrix.include.map((m: { arch: string }) => `linux-${m.arch}`);
-    expect([...desktop, ...linux].sort()).toEqual([...RELEASE_OSES].sort());
+    // Each matrix is one expression over two JSON lists: the smoke's (Windows, Linux x64) first, then every OS the release holds.
+    const lists = (m: string): Array<Array<Record<string, string>>> => [...m.matchAll(/'(\[[^']*\])'/g)].map((x) => JSON.parse(x[1]!));
+    const [desktopSmoke, desktopAll] = lists(wf.jobs.desktop.strategy.matrix.include);
+    const [linuxSmoke, linuxAll] = lists(wf.jobs.linux.strategy.matrix.include);
+    expect([...desktopAll!.map((m) => m.os), ...linuxAll!.map((m) => `linux-${m.arch}`)].sort()).toEqual([...RELEASE_OSES].sort());
+    expect([...desktopSmoke!.map((m) => m.os), ...linuxSmoke!.map((m) => `linux-${m.arch}`)].sort()).toEqual(["linux-x64", "win"]);
+    // The repository metadata needs both architectures: a smoke run makes none.
+    expect(wf.jobs["linux-repo"].if).toBe("${{ inputs.scope != 'smoke' }}");
   });
 });
 

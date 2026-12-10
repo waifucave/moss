@@ -1,0 +1,101 @@
+name: installer smoke
+
+# The release's installers, installed and STARTED on GitHub's hosted runners (not in every PR's CI): the Windows per-user installers of
+# both apps, the debs on Ubuntu and the rpms on Fedora (a container on an Ubuntu runner). Each installed app is started headless (no
+# window), the installed engine answers on its socket and its version is read over it, the app quits, the engine stops, the packages are
+# removed, and what is left behind is printed. The build is release.yml's own (called with off_main and scope smoke: Windows and Linux
+# x64 only), so the files tested are the ones a release makes; nothing is published and the run's artifacts are only for these jobs.
+# What the release's own steps already cover (the install, the engine's --version, the fuses, the removal) is not repeated here.
+# Runs by hand and on a release branch.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["release/**"]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: installer-smoke-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: smoke · build (the release workflow, Windows and Linux x64)
+    uses: ./.github/workflows/release.yml
+    with:
+      channel: latest
+      off_main: true
+      scope: smoke
+    permissions:
+      contents: read
+      packages: read
+
+  windows:
+    name: smoke · windows (both installers, start, socket, uninstall)
+    needs: build
+    # A failed build job (one OS) still lets the other OS's smoke run; the artifact download says what is missing.
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        shell: bash
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-win-latest
+          path: ${{ runner.temp }}/dist
+      - name: Install both, start each headless, read the version over the socket, quit, uninstall, list what is left
+        shell: bash
+        run: bun scripts/release/installer-smoke-win.ts --dir "$RUNNER_TEMP/dist"
+
+  deb:
+    name: smoke · ubuntu (the debs, start, socket, remove)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-linux-x64-latest
+          path: ${{ runner.temp }}/dist
+      - name: Install both debs, start each headless, read the version over the socket, quit, remove, list what is left
+        run: bash scripts/release/installer-smoke-linux.sh deb "$RUNNER_TEMP/dist" "$(jq -r .version apps/desktop/package.json)"
+
+  rpm:
+    name: smoke · fedora (the rpms, start, socket, remove)
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: moss-linux-x64-latest
+          path: ${{ runner.temp }}/dist
+      # The script refuses off a hosted runner, so the container is handed the runner's two variables. A container has no user namespaces to
+      # offer Chromium, so the apps start with --no-sandbox here (SMOKE_NO_SANDBOX); the deb job starts them as a person has them.
+      - name: Install both rpms in Fedora, start each headless, read the version over the socket, quit, remove, list what is left
+        run: |
+          version=$(jq -r .version apps/desktop/package.json)
+          docker run --rm -e GITHUB_ACTIONS -e RUNNER_ENVIRONMENT -e SMOKE_NO_SANDBOX=1 \
+            -v "$RUNNER_TEMP/dist:/pkg:ro" -v "$PWD/scripts/release:/rel:ro" fedora:42 \
+            bash /rel/installer-smoke-linux.sh rpm /pkg "$version"
