@@ -79,3 +79,38 @@ describe("a file in pieces", () => {
     expect([u.has("a2"), u.has("b1")]).toEqual([false, false]);
   });
 });
+
+describe("a bot's export", () => {
+  test("the pieces are only buffered; the tool call writes the file itself, with the bytes, once the panel is done", async () => {
+    const { scenes, written, f } = setup();
+    const toolWrites: { path: string; text: string }[] = [];
+    const done = scenes.export({ session: "s1" }, "glb", "home/Mac/a.glb", 500, { write: async (path, data) => { toolWrites.push({ path, text: Buffer.from(data).toString() }); } });
+    await Bun.sleep(0);
+    const id = f.sent.at(-1)!.data.id as string;
+    expect(await scenes.exportData(piece(id, 0, false, "he"))).toEqual({ ok: true });
+    expect(await scenes.exportData(piece(id, 1, true, "llo"))).toEqual({ ok: true, bytes: 5 });
+    expect(written).toEqual([]);
+    expect(toolWrites).toEqual([]);
+    scenes.requests.deliver({ id, ok: true, bytes: 5 });
+    expect(await done).toEqual({ ok: true, bytes: 5 });
+    expect(toolWrites).toEqual([{ path: "home/Mac/a.glb", text: "hello" }]);
+    expect(written).toEqual([]);
+    expect(scenes.uploads.take(id)).toBeUndefined();
+  });
+
+  test("a write that fails is the export's error; a panel that wrote the file itself is passed through; a panel's refusal stays one", async () => {
+    const { scenes, f } = setup();
+    const go = async (reply: (id: string) => Promise<void>, write: () => Promise<void>) => {
+      const done = scenes.export({ session: "s1" }, "glb", "home/Mac/a.glb", 500, { write });
+      await Bun.sleep(0);
+      const id = f.sent.at(-1)!.data.id as string;
+      await reply(id);
+      return done;
+    };
+    expect(await go(async (id) => { await scenes.exportData(piece(id, 0, true, "x")); scenes.requests.deliver({ id, ok: true }); }, async () => { throw new Error("read-only folder"); }))
+      .toEqual({ ok: false, error: "the file could not be written: read-only folder" });
+    expect(await go(async (id) => { scenes.requests.deliver({ id, ok: true, bytes: 9 }); }, async () => { throw new Error("never"); })).toEqual({ ok: true, bytes: 9 });
+    expect(await go(async (id) => { scenes.requests.deliver({ id, ok: false, error: "no room" }); }, async () => {})).toEqual({ ok: false, error: "no room" });
+  });
+});
+

@@ -136,8 +136,8 @@ const names = (xs: readonly string[]) => (xs.length === 0 ? "none" : xs.slice(0,
 function infoLine(i: ModelInfo | undefined): string {
   if (i === undefined) return "not loaded in the panel yet (open the 3D panel; its parts show here once it has loaded the file)";
   if (i.error !== undefined) return `the panel could not load it: ${i.error}`;
-  const size = i.bounds.max.map((x, k) => x - i.bounds.min[k]!);
-  return `loaded: bounds ${v3(i.bounds.min)} to ${v3(i.bounds.max)} (size ${v3(size)} m), ${plural(i.triangles, "triangle")}; nodes: ${names(i.nodeNames)}; bones: ${names(i.boneNames)}`;
+  const size = i.bounds === undefined ? undefined : i.bounds.max.map((x, k) => x - i.bounds!.min[k]!);
+  return `loaded: ${i.bounds === undefined || size === undefined ? "size unknown" : `bounds ${v3(i.bounds.min)} to ${v3(i.bounds.max)} (size ${v3(size)} m)`}, ${plural(i.triangles, "triangle")}; nodes: ${names(i.nodeNames)}; bones: ${names(i.boneNames)}`;
 }
 
 /** The scene as a compact tree, for `scene_read`. */

@@ -68,14 +68,25 @@ export class Scenes {
     return takeSnapshot(this.requests, this.#api, { scope, width: o.width, height: o.height, ...(o.focus === undefined ? {} : { focus: o.focus }) }, ms);
   }
 
-  /** The open panel writes the scene to `path`; undefined when no panel answered. */
-  async export(scope: Scope, format: string, path: string, ms = EXPORT_MS): Promise<ExportResult> {
+  /** The open panel writes the scene to `path`; undefined when no panel answered. With `write` (a bot's export: the tool
+   *  call's own `files.write`) a file the panel sends in pieces is only buffered here and written by `write`, so the write
+   *  is made as the caller of the tool call, not as the panel's. */
+  async export(scope: Scope, format: string, path: string, ms = EXPORT_MS, o: { write?: (path: string, data: Uint8Array) => Promise<void> } = {}): Promise<ExportResult> {
     let sent: string | undefined;
-    const a = (await askFirst(this.requests, this.#api, EVENT_EXPORT, { scope, format, path }, ms, (id) => { sent = id; this.uploads.expect(id, scope, path); })) as { ok?: unknown; error?: unknown; bytes?: unknown } | undefined;
+    const a = (await askFirst(this.requests, this.#api, EVENT_EXPORT, { scope, format, path }, ms, (id) => { sent = id; this.uploads.expect(id, scope, path, o.write !== undefined); })) as { ok?: unknown; error?: unknown; bytes?: unknown } | undefined;
+    const held = sent === undefined ? undefined : this.uploads.take(sent);
     if (sent !== undefined) this.uploads.drop(sent);
     if (a === undefined) return undefined;
-    if (a.ok === true) return { ok: true, ...(typeof a.bytes === "number" ? { bytes: a.bytes } : {}) };
-    return { ok: false, error: typeof a.error === "string" ? a.error.slice(0, 300) : "the panel could not write it" };
+    if (a.ok !== true) return { ok: false, error: typeof a.error === "string" ? a.error.slice(0, 300) : "the panel could not write it" };
+    if (held !== undefined && o.write !== undefined) {
+      try {
+        await o.write(path, held);
+      } catch (e) {
+        return { ok: false, error: `the file could not be written: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}` };
+      }
+      return { ok: true, bytes: held.length };
+    }
+    return { ok: true, ...(typeof a.bytes === "number" ? { bytes: a.bytes } : {}) };
   }
 
   /** What the panel reports of a model file it loaded: kept in memory, the latest per (scope, path). */
@@ -91,7 +102,7 @@ export class Scenes {
     const names = (x: unknown): string[] => (Array.isArray(x) ? x.filter((n): n is string => typeof n === "string").slice(0, NAMES_MAX).map((n) => n.slice(0, NAME_LEN)) : []);
     const entry: ModelInfo = {
       scope, path: v.path.slice(0, 512),
-      bounds: { min: min ?? [0, 0, 0], max: max ?? [0, 0, 0] },
+      ...(min !== undefined && max !== undefined ? { bounds: { min, max } } : {}),
       nodeNames: names(v.nodeNames), boneNames: names(v.boneNames),
       triangles: typeof v.triangles === "number" && Number.isFinite(v.triangles) && v.triangles >= 0 ? Math.floor(v.triangles) : 0,
       ...(typeof v.error === "string" && v.error !== "" ? { error: v.error.slice(0, 300) } : {}),

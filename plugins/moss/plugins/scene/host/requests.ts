@@ -2,14 +2,14 @@
 // request with `ui.send` and waits: the first answer wins, none in time means no panel took it (the caller is told so
 // plainly, never left hanging). A snapshot's answer comes in pieces (a call carries at most 64 KiB), put back together
 // here and held to PICTURE_MAX_BYTES.
-import { EVENT_SNAPSHOT } from "../shared/contract";
+import { EVENT_SNAPSHOT, MAX_SNAPSHOT_BYTES } from "../shared/contract";
 import type { SceneApi, SnapshotPiece } from "./types";
 
 /** How long a snapshot may take, from the request to its last piece; an export, which writes a file, may take longer. */
 export const SNAPSHOT_MS = 10_000;
 export const EXPORT_MS = 30_000;
 /** The most a picture may weigh once decoded. */
-export const PICTURE_MAX_BYTES = 2 * 1024 * 1024;
+export const PICTURE_MAX_BYTES = MAX_SNAPSHOT_BYTES;
 
 type Handler = (message: Record<string, unknown> | undefined) => void;
 
@@ -62,7 +62,7 @@ export class Requests {
     try {
       await a.ui.send(event, { id, ...body });
     } catch (e) {
-      this.#pending.delete(id);
+      this.#pending.get(id)?.(undefined); // ends it at once: its timer and extender go with it
       throw e;
     }
     return answered;
@@ -86,6 +86,7 @@ export async function takeSnapshot(r: Requests, a: Pick<SceneApi, "ui">, body: R
   const limit = max >= 1024 * 1024 ? `${Math.round(max / (1024 * 1024))} MB` : `${max} bytes`;
   return r.request<Picture>(a, EVENT_SNAPSHOT, body, ms, (m) => {
     const p = m as unknown as SnapshotPiece;
+    r.extend(p.id); // a picture arriving in pieces is alive: its time starts again with each
     if (typeof p.error === "string") return { error: p.error.slice(0, 300) };
     if (typeof p.png !== "string") return { error: "the panel answered without a picture" };
     if (p.seq === undefined) {

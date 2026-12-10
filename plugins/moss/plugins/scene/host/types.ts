@@ -1,7 +1,5 @@
-// The host half's own types: the parts of the plugin API it uses, and the two panel answers the contract
-// (shared/contract.ts) gets from lane 3D-1 (a chunked snapshot piece, and the loaded model's report). They are checked at
-// run time where the panel's data comes in; when the contract carries the same types they can be imported from there.
-import type { Scope } from "../shared/contract";
+// The host half's own types: the parts of the plugin API it uses, and how it reads a snapshot piece. The panel's other
+// answers are the contract's (shared/contract.ts), checked at run time where the panel's data comes in.
 
 /** What the host half uses of the plugin API (the real `HostPluginApi` has all of it; a test hands a fake). */
 export interface SceneApi {
@@ -12,17 +10,8 @@ export interface SceneApi {
 /** Whose tool call it is, as the core recorded it (`api.tools.currentCaller`). */
 export interface ToolCaller { sessionId: string; sessionKind: string; bot?: string }
 
-/** panel -> host, `host.call("snapshotDone", …)`: one piece of the PNG (base64, at most 48 KiB, `seq` from 0, `last` on the
- *  final piece), or the whole picture in one (no `seq`), or `error`. */
-export interface SnapshotPiece { id: string; seq?: number; last?: boolean; png?: string; error?: string }
+/** panel -> host, `host.call("snapshotDone", …)`, as this half reads it: the contract's `SnapshotDone` (pieces `seq` from 0 with
+ *  `last`, or `error`), and also tolerated, a whole picture in one answer with no `seq`. */
+export type SnapshotPiece = { id: string } & Partial<{ seq: number; last: boolean; png: string; error: string }>;
 
-/** panel -> host, `host.call("modelInfo", …)`: what a model file the panel loaded holds. */
-export interface ModelInfo {
-  scope: Scope;
-  path: string;
-  bounds: { min: [number, number, number]; max: [number, number, number] };
-  nodeNames: string[];
-  boneNames: string[];
-  triangles: number;
-  error?: string;
-}
+export type { ModelInfo } from "../shared/contract";

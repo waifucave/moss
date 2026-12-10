@@ -72,7 +72,12 @@ function depsFor(a: HostPluginApi, s: Scenes): ToolDeps {
       return files.stat(path);
     },
     snapshot: (scope, o) => s.snapshot(scope, o),
-    export: (scope, format, path) => s.export(scope, format, path),
+    // The file is written by this call, as the call's caller (the api handed with the transport carries the tool call).
+    export: (scope, format, path) => s.export(scope, format, path, undefined, { write: async (p, data) => {
+      const files = "files" in a ? (a as unknown as { files?: { write(p: string, d: Uint8Array): Promise<void> } }).files : undefined;
+      if (files === undefined) throw new Error("this plugin has no file access here");
+      await files.write(p, data);
+    } }),
   };
 }
 

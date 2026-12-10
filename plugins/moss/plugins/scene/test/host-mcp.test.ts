@@ -98,4 +98,26 @@ describe("the server", () => {
     host.ui.modelInfo({ scope: { session: "s1" }, path: "home/Mac/m.glb", bounds: { min: [0, 0, 0], max: [1, 1, 1] }, nodeNames: ["Root"], boneNames: ["hips"], triangles: 12 });
     expect((await s.call("scene_read")).text).toContain("nodes: Root; bones: hips");
   });
+
+  test("a bot's export is written by the tool call's own api, not the plugin's start api", async () => {
+    const start = fakeApi({ caller: { sessionId: "s1", sessionKind: "bot", bot: "bots/mia" } });
+    const tool = fakeApi({ caller: { sessionId: "s1", sessionKind: "bot", bot: "bots/mia" } });
+    await host.start(start.api as never);
+    const tr = transport();
+    await host.mcp.scene(tr.t, tool.api as never);
+    const orig = start.api.ui.send;
+    start.api.ui.send = (e: string, d?: unknown) => {
+      orig(e, d);
+      if (e !== "scene-export") return;
+      const id = (d as { id: string }).id;
+      setTimeout(async () => {
+        await host.ui.exportData({ id, path: "home/Mac/o.glb", seq: 0, last: true, data: Buffer.from("glb!").toString("base64") });
+        host.ui.exportDone({ id, ok: true, bytes: 4 });
+      }, 0);
+    };
+    const r = await tr.call("scene_export", { path: "home/Mac/o.glb" });
+    expect(r.text).toContain("Wrote the scene to home/Mac/o.glb as glb (4 bytes)");
+    expect(tool.written).toEqual([{ path: "home/Mac/o.glb", text: "glb!" }]);
+    expect(start.written).toEqual([]);
+  });
 });

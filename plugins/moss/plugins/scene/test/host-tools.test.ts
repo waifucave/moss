@@ -46,7 +46,9 @@ describe("editing", () => {
     t.scenes.noteModel({ scope: t.scope, path: "home/Mac/chair.glb", bounds: { min: [0, 0, 0], max: [1, 2, 1] }, nodeNames: ["Seat", "Leg"], boneNames: [], triangles: 800 });
     read = (await t.run("scene_read")).text;
     expect(read).toContain("size [1, 2, 1] m), 800 triangles; nodes: Seat, Leg; bones: none");
-    t.scenes.noteModel({ scope: t.scope, path: "home/Mac/chair.glb", bounds: { min: [0, 0, 0], max: [0, 0, 0] }, nodeNames: [], boneNames: [], triangles: 0, error: "bad glTF" });
+    t.scenes.noteModel({ scope: t.scope, path: "home/Mac/chair.glb", nodeNames: ["Seat"], boneNames: [], triangles: 3 });
+    expect((await t.run("scene_read")).text).toContain("loaded: size unknown, 3 triangles; nodes: Seat");
+    t.scenes.noteModel({ scope: t.scope, path: "home/Mac/chair.glb", nodeNames: [], boneNames: [], triangles: 0, error: "bad glTF" });
     expect((await t.run("scene_read")).text).toContain("the panel could not load it: bad glTF");
   });
 

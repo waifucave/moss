@@ -11,6 +11,7 @@ export interface FakeOptions { limit?: number; files?: Record<string, string>; c
 export function fakeApi(o: FakeOptions = {}) {
   const store = new Map<string, unknown>();
   const sent: Sent[] = [];
+  const written: { path: string; text: string }[] = [];
   const size = () => new TextEncoder().encode(JSON.stringify(Object.fromEntries(store))).length;
   const state = { caller: o.caller, limit: o.limit ?? Infinity };
   const api = {
@@ -33,10 +34,13 @@ export function fakeApi(o: FakeOptions = {}) {
       },
     },
     ui: { send: (event: string, data?: unknown) => { sent.push({ event, data }); } },
-    files: { stat: async (p: string) => (o.files !== undefined && p in o.files ? { type: o.files[p]! } : null) },
+    files: {
+      stat: async (p: string) => (o.files !== undefined && p in o.files ? { type: o.files[p]! } : null),
+      write: async (path: string, data: Uint8Array) => { written.push({ path, text: Buffer.from(data).toString() }); },
+    },
     tools: { currentCaller: async () => { if (state.caller === undefined) throw new Error("not serving a tool call"); return { ...state.caller }; } },
   };
-  return { api: api as unknown as SceneApi & Record<string, unknown>, store, sent, size, state };
+  return { api: api as unknown as SceneApi & Record<string, unknown>, store, sent, written, size, state };
 }
 
 export function fakeScenes(o: FakeOptions & { now?: () => number } = {}) {

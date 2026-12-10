@@ -68,6 +68,23 @@ describe("a snapshot", () => {
     expect(await bad.scenes.snapshot(scope, { width: 64, height: 64 })).toEqual({ error: "the GPU is busy" });
   });
 
+  test("a picture arriving in pieces keeps its time alive: pieces 40 ms apart finish past a 60 ms wait", async () => {
+    const f = fakeScenes();
+    const png = pngBase64(120);
+    const orig = f.api.ui.send;
+    f.api.ui.send = (e: string, d?: unknown) => {
+      orig(e, d);
+      pieces((d as { id: string }).id, png, 16).forEach((m, i) => setTimeout(() => f.scenes.requests.deliver(m), 40 * (i + 1)));
+    };
+    expect(await f.scenes.snapshot(scope, { width: 64, height: 64 }, 60)).toEqual({ png });
+  });
+
+  test("a send that throws ends the request at once and leaves nothing waiting", async () => {
+    const f = fakeScenes();
+    f.api.ui.send = () => { throw new Error("rate limit"); };
+    await expect(f.scenes.snapshot(scope, { width: 64, height: 64 }, 5000)).rejects.toThrow("rate limit");
+  });
+
   test("no panel answering within the time is undefined, not a hang; nothing waits afterwards", async () => {
     const f = fakeScenes();
     const t0 = Date.now();
@@ -123,7 +140,7 @@ describe("a model the panel loaded", () => {
     expect(scenes.noteModel(info({ nodeNames: ["a", 3, "b".repeat(500)], bounds: { min: [0, "x", 0], max: [1, 1, 1] }, triangles: -4, error: "bad file" }))).toBe(true);
     const got = scenes.modelInfo({ session: "s1" }, "home/Mac/a.glb")!;
     expect(got.nodeNames.map((n) => n.length)).toEqual([1, 160]);
-    expect(got.bounds.min).toEqual([0, 0, 0]);
+    expect(got.bounds).toBeUndefined();
     expect(got.triangles).toBe(0);
     expect(got.error).toBe("bad file");
   });

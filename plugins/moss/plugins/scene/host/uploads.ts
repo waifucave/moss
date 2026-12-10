@@ -2,17 +2,19 @@
 // reaches the host half as base64 pieces in order, which it keeps and writes in one go on the last. Bounded: only a file
 // an export request named is taken (its path must match), one at a time per scope, pieces strictly in order, the whole
 // file at most MAX_EXPORT_BYTES, and a half-sent file is dropped when no piece comes for IDLE_MS.
-import type { Scope } from "../shared/contract";
+import { CHUNK_B64, MAX_EXPORT_BYTES, type Scope } from "../shared/contract";
 
-export const MAX_EXPORT_BYTES = 256 * 1024 * 1024;
+export { MAX_EXPORT_BYTES };
 export const IDLE_MS = 30_000;
-const PIECE_MAX_CHARS = 64 * 1024;
+const PIECE_MAX_CHARS = CHUNK_B64;
 
 export type UploadAnswer = { ok: true; bytes?: number } | { ok: false; error: string };
-interface Open { scope: Scope; path: string; next: number; parts: Buffer[]; bytes: number; timer: ReturnType<typeof setTimeout> }
+interface Open { scope: Scope; path: string; defer: boolean; next: number; parts: Buffer[]; bytes: number; timer: ReturnType<typeof setTimeout> }
 
 export class Uploads {
   readonly #open = new Map<string, Open>();
+  /** Files whole and waiting for their tool call to write them (`defer`). */
+  readonly #ready = new Map<string, Uint8Array>();
   readonly #write: () => ((path: string, data: Uint8Array) => Promise<void>) | undefined;
   readonly #max: number;
   readonly #idle: number;
@@ -26,13 +28,21 @@ export class Uploads {
   }
 
   /** An export request went out: pieces for `id` at `path` are now taken. A file of the same scope still coming is dropped. */
-  expect(id: string, scope: Scope, path: string): void {
+  expect(id: string, scope: Scope, path: string, defer = false): void {
     const key = "session" in scope ? `s:${scope.session}` : `b:${scope.bot}`;
     for (const [other, u] of this.#open) if (("session" in u.scope ? `s:${u.scope.session}` : `b:${u.scope.bot}`) === key) this.drop(other);
-    this.#open.set(id, { scope, path, next: 0, parts: [], bytes: 0, timer: setTimeout(() => this.drop(id), this.#idle) });
+    this.#open.set(id, { scope, path, defer, next: 0, parts: [], bytes: 0, timer: setTimeout(() => this.drop(id), this.#idle) });
+  }
+
+  /** The whole file of a deferred export, once its last piece came; it is handed over once. */
+  take(id: string): Uint8Array | undefined {
+    const b = this.#ready.get(id);
+    this.#ready.delete(id);
+    return b;
   }
 
   drop(id: string): void {
+    this.#ready.delete(id);
     const u = this.#open.get(id);
     if (u === undefined) return;
     clearTimeout(u.timer);
@@ -67,9 +77,14 @@ export class Uploads {
       u.timer = setTimeout(() => this.drop(a.id as string), this.#idle);
       return { ok: true };
     }
-    const write = this.#write();
     const all = Buffer.concat(u.parts);
     this.drop(a.id);
+    if (u.defer) {
+      // A bot's export: the tool call writes it, as the bot, once the panel has said it is done (scenes.ts `export`).
+      this.#ready.set(a.id, new Uint8Array(all.buffer, all.byteOffset, all.length));
+      return { ok: true, bytes: all.length };
+    }
+    const write = this.#write();
     if (write === undefined) return { ok: false, error: "this plugin has no file access here" };
     try {
       await write(u.path, new Uint8Array(all.buffer, all.byteOffset, all.length));
