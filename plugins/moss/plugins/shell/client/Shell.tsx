@@ -24,6 +24,7 @@ import { S } from "./strings";
 import { Window, shapeOf } from "./Window";
 import { NewSession } from "./NewSession";
 import { AgentStatus } from "./Tabs";
+import { useCloseGuard } from "./close-guard";
 
 /** An entry's ref (`<plugin id>#<entry id>`). */
 const entryRef = (e: { pluginId: string; id: string }) => `${e.pluginId}#${e.id}`;
@@ -146,6 +147,11 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   };
   const closeDialog = () => setRoute(under ?? null);
   const setOpen = (next: string[]) => setPanels((p) => ({ ...p, [key]: next }));
+  // A panel whose frame (or one under it) holds unsaved work isn't closed without asking: closing by its toggle, by a
+  // third view pushing it out, or by a plugin's request goes through here (the panel's own close button asks in the host).
+  const guard = useCloseGuard();
+  const elOfView = (id: string): Element | null =>
+    id === "session" ? document.querySelector("[data-side-panel]") : ([...document.querySelectorAll("[data-view]")].find((e) => e.getAttribute("data-view") === id) ?? null);
 
   // Any card this window will draw: one in a session it shows (the tab's, the agent's in the panel), or one raised
   // from a dialog (a level change, removing a device), which has no session.
@@ -235,14 +241,21 @@ export function Shell({ props }: EntryProps<ShellProps>) {
         .filter((v) => belongsIn(v, kind))
     : [];
 
+  /** Sets the open views; one that goes and holds unsaved work is asked about first (the first such, when two go). */
+  const setOpenAsking = (next: string[]) => {
+    const lost = open.find((id) => !next.includes(id) && guard.holds(elOfView(id)));
+    if (lost === undefined) setOpen(next);
+    else guard.request(views.find((v) => v.id === lost)?.title ?? S.views[lost] ?? lost, elOfView(lost), () => setOpen(next));
+  };
+
   const side: ReactNode = kind && open.includes("session")
-    ? <Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate }} />
+    ? <div data-side-panel="" style={{ display: "contents" }}><Spot name="panel" spotKey="session" props={{ app: "session", session: tabSession, sessionKind: kind, navigate }} /></div>
     : undefined;
 
   const toggles = kind ? (
     <>
       {session !== undefined && <AgentStatus session={session} />}
-      <PanelToggles kind={kind} open={open} onToggle={(id) => setOpen(toggleView(open, id))} available={VIEWS_BY_KIND[kind].filter((id) => filled.has(id))} own={own} />
+      <PanelToggles kind={kind} open={open} onToggle={(id) => setOpenAsking(toggleView(open, id))} available={VIEWS_BY_KIND[kind].filter((id) => filled.has(id))} own={own} />
     </>
   ) : undefined;
 
@@ -318,8 +331,8 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   // An act a plugin asked for: once per request. Main checked it (the capability, the user's press); this only does it.
   // A target that names a bot, or the bots' side, has no place in this window and is ignored.
   const handled = useRef(props.act?.n ?? 0);
-  const latest = useRef({ navigate, open, setOpen, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) });
-  latest.current = { navigate, open, setOpen, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) };
+  const latest = useRef({ navigate, open, setOpen: setOpenAsking, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) });
+  latest.current = { navigate, open, setOpen: setOpenAsking, setCollapsed, sidebarCollapsed, sessions, kind, ownIds: own.map((o) => o.id) };
   const act = props.act;
   useEffect(() => {
     if (act === undefined || act.n === handled.current) return;
@@ -345,6 +358,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
   }, [act]);
 
   return (
+    <>
     <Window
       translucent={props.translucent}
       shape={shape}
@@ -365,5 +379,7 @@ export function Shell({ props }: EntryProps<ShellProps>) {
     >
       {main}
     </Window>
+    {guard.dialog}
+    </>
   );
 }

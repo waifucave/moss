@@ -25,6 +25,10 @@ export const S = {
   otherPanels: "Other panels",
   close: (title: string) => `Close ${title}`,
   expand: (title: string) => `Expand ${title}`,
+  /** The question before a panel with unsaved work closes. */
+  unsavedClose: (title: string) => `Close ${title}? It has changes that aren't saved.`,
+  keepOpen: "Keep open",
+  closeAnyway: "Close anyway",
   panel: "Panel",
   empty: (title: string) => `No plugin shows the ${title.toLowerCase()} here yet`,
   emptyDetail: "Each panel comes from a plugin of its own. Install one that fills this panel, and it opens here.",

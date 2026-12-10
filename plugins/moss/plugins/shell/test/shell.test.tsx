@@ -1,7 +1,7 @@
 // The default shell on the runtime: routes, the panels each tab offers (the owner's item 90), the dialog layer and its
 // card rule, the tab it ships and its page that starts a session. MOSS Code's window has no bots (spec §9.4, G8): a
 // kept route that names a bot is dropped. The other parts stand in as stubs that show the props their spots got.
-import { type TestEntry as UiEntry, card, fakeApi, fakeApprovals, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { type TestEntry as UiEntry, card, emitLayerMessage, fakeApi, fakeApprovals, fakeCore, settle, runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
 import type { EntryComponent } from "../client/local";
 import { catalogSpot } from "@waifucave/moss-plugin-sdk/ui/testing";
@@ -53,7 +53,8 @@ const COMPONENTS: Record<string, EntryComponent> = {
   Conversation: stub("conversation"),
   Composer: stub("composer"),
   Column: stub("panel:session"),
-  Terminal: stub("panel:terminal"),
+  // A plugin frame (its mount is how the core tells the shell it holds unsaved work).
+  Terminal: (p) => <>{stub("panel:terminal")(p)}<iframe data-moss-mount="m-term" title="terminal frame" /></>,
   Settings: stub("main:settings"),
   Browser: stub("panel:browser"),
   Dead: () => <iframe data-moss-entry="juniper#browser" />,
@@ -503,6 +504,22 @@ describe("panels plugins add (§5.5): a `panel` entry whose key isn't a stock pa
 });
 
 describe("the shell", () => {
+  test("a panel whose frame holds unsaved work is asked about before its toggle closes it; Keep open keeps it, Close anyway closes it", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] });
+    const pressed = () => screen.getByRole("button", { name: "Terminal" }).getAttribute("aria-pressed");
+    await act(async () => emitLayerMessage({ type: "child-hold", child: "m-term", held: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+    expect(screen.getByRole("alertdialog").textContent).toContain("Close Terminal? It has changes that aren't saved.");
+    expect(pressed()).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Keep open" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(pressed()).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "Terminal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close anyway" }));
+    await act(() => settle(20));
+    expect(pressed()).toBe("false");
+  });
+
   test("a session's tab: its conversation over its composer, the coding panels", async () => {
     await mount({ route: { route: "agent", params: { session: "code-1" } } });
     expect(stubText("conversation")).toContain('"session":"code-1"');
