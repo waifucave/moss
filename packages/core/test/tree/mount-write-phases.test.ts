@@ -1,7 +1,8 @@
 // The speed question for the live folder (measured, never judged): where the holder's own time goes for a mount's write
 // and read, on the system this runs on. `writeAt` and `read` are called as a live folder's request reaches them (a peer
 // under a write grant, its level, base64 data, this computer's real fence) on a throwaway home, in pieces of 64 KiB,
-// 128 KiB, 256 KiB and 1 MiB (8, 8, 4 and 2 calls), one after another as a program's copy sends them. Printed per size: each call's
+// 128 KiB, 256 KiB and 1 MiB (8, 8, 4 and 2 calls), one after another as a program's copy sends them; the reads also
+// again with up to four in flight, as a kernel's read-ahead sends them through the link. Printed per size: each call's
 // time and each phase's (the holder's `phases` seam), and three floors on the same disk: one open with a datasync after
 // each piece, an open, write, datasync and close for each piece, and one open with a single datasync at the end. Only the
 // bytes are judged: what was written is on disk whole, and what is read back is what was written. Each size runs twice:
@@ -10,12 +11,14 @@
 // darwin-only helper so the macOS job runs it too (scripts/platform-tests.ts), beside Linux's shards and the tree jobs.
 import { afterAll, describe, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, promises as fsp, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, promises as fsp, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MossFence } from "../../src/fence/fence";
+import { personReadRules } from "../../src/fence/person-reads";
 import { LocalHolder, type HolderCall, type HolderPhases } from "../../src/tree/holder";
 import { hostOs } from "../../src/tree/names";
+import { BULK_PER_DEVICE } from "../../src/tree/service";
 import { onDarwin } from "../helpers/darwin-only";
 
 const KIB = 1024;
@@ -29,7 +32,7 @@ afterAll(() => { for (const r of roots.splice(0)) rmSync(r, { recursive: true, f
 
 type FenceForm = "engine" | "test";
 
-async function setup(form: FenceForm) {
+async function setup(form: FenceForm, readRules: string[] = []) {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "moss-write-phases-")));
   roots.push(base);
   const home = join(base, "me");
@@ -43,13 +46,14 @@ async function setup(form: FenceForm) {
   const h = new LocalHolder({
     clock: { now: () => Date.now() }, name: () => "Studio", home, os: hostOs(), mossHome, botsRoot: join(mossHome, "bots"), fence,
     level: () => "automatic", fileIdKey: new Uint8Array(32).fill(7), phases: (p) => { seen.push(p); },
+    ...(readRules.length === 0 ? {} : { personReads: () => personReadRules({ user: readRules, userHome: home, sdkHome: join(mossHome, "sdk") }) }),
   });
   // The write grant a live folder's command rides (`tree.grant`), on the folder's real path as the holder resolves it.
   const g = h.mountGrants.add({ device: "dev_a", session: "s_1", real: await fsp.realpath(join(home, "work")), folder: "home/Studio/work", level: "automatic" });
   const as = { kind: "peer", device: "dev_a", sessionId: "s_1" } as const;
   const change: HolderCall = { as, level: "automatic", grant: g.id };
   const read: HolderCall = { as };
-  return { h, home, seen, change, read, t: (...parts: string[]) => ["home/Studio", ...parts].join("/") };
+  return { h, home, mossHome, seen, change, read, t: (...parts: string[]) => ["home/Studio", ...parts].join("/") };
 }
 
 const ms = (x: number) => x.toFixed(2);
@@ -107,6 +111,31 @@ describe("a live folder's writes and reads on the holder, timed (printed, never 
       line(form, piece, `read ${n} calls in ${ms(rwall.reduce((a, b) => a + b, 0))} ms: each ${summary(rwall)} ms`);
       line(form, piece, `read phases (ms): ${byPhase(reads)}`);
 
+      // The same reads with up to four in flight, as a live folder's kernel read-ahead sends them (the link service lets
+      // four bulk calls of one computer run at once, `BULK_PER_DEVICE`). Each phase is a wall-clock lap, so a lap that
+      // awaits the disk also holds whatever another call ran on the engine's one thread meanwhile (its fence check is
+      // synchronous): the sum of the calls' fence laps beside the wall time shows how much of it that was.
+      const before = seen.length;
+      const inFlight: (Buffer | undefined)[] = new Array(n);
+      const t1 = performance.now();
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(BULK_PER_DEVICE, n) }, async () => {
+        for (let i = next++; i < n; i = next++) {
+          const d = await h.read(t("work", "big.bin"), { ...read, encoding: "base64", offset: i * piece, length: piece });
+          inFlight[i] = Buffer.from(d.encoding === "base64" ? d.data : "", "base64");
+        }
+      }));
+      const overlapWall = performance.now() - t1;
+      expect(Buffer.concat(inFlight.map((b) => b ?? Buffer.alloc(0))).equals(data)).toBe(true);
+      const overlapped = seen.slice(before).filter((p) => p.op === "read");
+      expect(overlapped.length).toBe(n);
+      // One after another, no call ran beside another; four in flight, the first ones each ran beside the other three.
+      expect([...writes, ...reads].map((c) => c.beside)).toEqual(new Array(2 * n).fill(0));
+      expect(Math.max(...overlapped.map((c) => c.beside))).toBe(Math.min(BULK_PER_DEVICE, n) - 1);
+      const fenceSum = overlapped.reduce((a, c) => a + c.phases.filter(([nm]) => nm === "fence").reduce((x, [, v]) => x + v, 0), 0);
+      line(form, piece, `read ${Math.min(BULK_PER_DEVICE, n)} in flight: ${n} calls in ${ms(overlapWall)} ms; the calls' fence laps sum to ${ms(fenceSum)} ms; other calls beside each: ${summary(overlapped.map((c) => c.beside))}`);
+      line(form, piece, `read ${Math.min(BULK_PER_DEVICE, n)} in flight phases (ms): ${byPhase(overlapped)}`);
+
       // The floors, on the same disk, the same pieces.
       const floor = join(home, "work", "floor.bin");
       await fsp.writeFile(floor, "");
@@ -148,4 +177,25 @@ describe("a live folder's writes and reads on the holder, timed (printed, never 
       line(form, piece, `floors (ms): one open, write + datasync each ${summary(kept)}; open, write, datasync, close each ${summary(each)}; one open, all written, one datasync ${ms(oneSync)} in all`);
     }, 600_000);
   }
+});
+
+describe("a measured holder judges reads as an unmeasured one does", () => {
+  test("a read under the person's read rule and a read of a fenced item are refused, an open file reads, and a refused call leaves nothing running beside the next", async () => {
+    const { h, home, mossHome, seen, read, t } = await setup("engine", ["Read(~/notes/**)"]);
+    mkdirSync(join(home, "notes"), { recursive: true });
+    mkdirSync(join(mossHome, "credentials"), { recursive: true });
+    writeFileSync(join(home, "notes", "diary.txt"), "ruled out");
+    writeFileSync(join(mossHome, "credentials", "c.json"), "fenced");
+    writeFileSync(join(home, "work", "open.txt"), "open");
+    const refusal = (p: Promise<unknown>) => p.then(() => undefined, (e: unknown) => e as { code?: string; message?: string });
+    const ruled = await refusal(h.read(t("notes", "diary.txt"), read));
+    console.log(`write-phases: ${system} a read under the person's rule: ${ruled?.code}: ${ruled?.message?.slice(0, 120)}`);
+    expect(ruled?.message).toContain("ruled out by a read rule the person set on Studio");
+    const fenced = await refusal(h.read(t(".moss", "credentials", "c.json"), read));
+    console.log(`write-phases: ${system} a read of a fenced item: ${fenced?.code}: ${fenced?.message?.slice(0, 120)}`);
+    expect(fenced?.code).toBe("fenced");
+    expect(seen.filter((p) => p.op === "read").length).toBe(0);
+    expect(await h.read(t("work", "open.txt"), read)).toEqual({ encoding: "utf8", text: "open" });
+    expect(seen.map((p) => [p.op, p.beside])).toEqual([["read", 0]]);
+  });
 });

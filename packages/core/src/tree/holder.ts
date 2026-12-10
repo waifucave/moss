@@ -191,6 +191,9 @@ export interface HolderPhases {
   bytes: number;
   totalMs: number;
   phases: readonly (readonly [name: string, ms: number])[];
+  /** The most other measured calls (`writeAt`s and `read`s) this holder ran at any moment beside this one: each phase is
+   *  a wall-clock lap, so a lap that awaits the disk also holds what those calls ran on the one thread meanwhile. */
+  beside: number;
 }
 
 /** A call's phases as they end, one after another (`lap`), or beside another (`since`). */
@@ -198,6 +201,7 @@ class Laps {
   readonly #t0 = performance.now();
   #last = this.#t0;
   readonly phases: [string, number][] = [];
+  beside = 0;
   lap(name: string): void {
     const t = performance.now();
     this.phases.push([name, t - this.#last]);
@@ -207,7 +211,7 @@ class Laps {
     this.phases.push([name, performance.now() - from]);
   }
   done(op: HolderPhases["op"], bytes: number): HolderPhases {
-    return { op, bytes, totalMs: performance.now() - this.#t0, phases: this.phases };
+    return { op, bytes, totalMs: performance.now() - this.#t0, phases: this.phases, beside: this.beside };
   }
 }
 
@@ -441,6 +445,14 @@ export class LocalHolder implements Holder {
 
   async read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }): Promise<TreeData> {
     const laps = this.#laps();
+    try {
+      return await this.#read(path, call, laps);
+    } finally {
+      if (laps !== undefined) this.#lapsEnd(laps);
+    }
+  }
+
+  async #read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }, laps: Laps | undefined): Promise<TreeData> {
     this.#caller(call);
     let fh: fsp.FileHandle;
     if (call.noFollow) {
@@ -532,6 +544,14 @@ export class LocalHolder implements Holder {
 
   async writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat> {
     const laps = this.#laps();
+    try {
+      return await this.#writeAt(path, offset, data, call, laps);
+    } finally {
+      if (laps !== undefined) this.#lapsEnd(laps);
+    }
+  }
+
+  async #writeAt(path: string, offset: number, data: TreeData, call: HolderCall, laps: Laps | undefined): Promise<FileStat> {
     this.#caller(call);
     const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
     laps?.lap("decode");
@@ -579,12 +599,26 @@ export class LocalHolder implements Holder {
 
   /** A call's phases, measured only when a test asks (`phases`) or the mount trace seam is on. */
   #laps(): Laps | undefined {
-    return this.#o.phases !== undefined || mountTraceOn ? new Laps() : undefined;
+    if (this.#o.phases === undefined && !mountTraceOn) return undefined;
+    const laps = new Laps();
+    this.#measuring.add(laps);
+    const beside = this.#measuring.size - 1;
+    for (const l of this.#measuring) if (l.beside < beside) l.beside = beside;
+    return laps;
   }
+
+  /** A measured call has ended (answered or not). */
+  #lapsEnd(laps: Laps): void {
+    this.#measuring.delete(laps);
+  }
+
+  /** The measured calls running now (only while measuring). */
+  readonly #measuring = new Set<Laps>();
 
   #phasesOf(p: HolderPhases): void {
     if (this.#o.phases !== undefined) return this.#o.phases(p);
-    mountTrace(`holder ${p.op} phases: ${p.bytes} bytes in ${p.totalMs.toFixed(1)} ms: ${p.phases.map(([n, ms]) => `${n} ${ms.toFixed(2)}`).join(", ")} ms`);
+    // `beside` rides as one more name-and-number pair, so a reader of these lines takes its mean like a phase's.
+    mountTrace(`holder ${p.op} phases: ${p.bytes} bytes in ${p.totalMs.toFixed(1)} ms: ${[...p.phases.map(([n, ms]) => `${n} ${ms.toFixed(2)}`), `beside ${p.beside}`].join(", ")} ms`);
   }
 
   async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {
