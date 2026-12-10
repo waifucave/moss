@@ -230,6 +230,13 @@ describe("tools", () => {
     // On a Mac's path rules a drive path is not inside the home: treeRootOf says so, rather than the server refusing it first.
     expect(r.text(r.byId(2))).toContain("isn't inside your home folder");
   });
+  test.skipIf(process.platform !== "win32")("start_coding_task takes a Windows path inside the home", async () => {
+    const e = engine();
+    const r = rig(e, { home: "C:\\Users\\me" });
+    call(r, 1, "start_coding_task", { agent: "claude", folder: "C:\\Users\\me\\app", prompt: "do it", computer: "Pc" });
+    await r.server.idle();
+    expect(e.calls.filter(([m]) => m === "agent.start")[0]![1]).toMatchObject({ root: "home/Pc/app" });
+  });
   test("an empty batch is an Invalid Request", async () => {
     const r = rig(engine());
     r.server.feed("[]\n");
