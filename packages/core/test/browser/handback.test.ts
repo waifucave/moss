@@ -134,7 +134,8 @@ describe("telling the bot", () => {
     const b = await w.service.open(asAlpha, { owner: alpha, url: "https://b.example/" });
     await w.service.show(asAlpha, a.id, "browser", { width: 640, height: 400 });
     w.service.hold(a.id, true);
-    await w.service.hide(asAlpha, a.id);
+    // The view hides it (the person's own layer; the bot may not command a tab they hold).
+    await w.service.hide(person, a.id);
     await w.handback.settled();
     expect(w.told.map((t) => t.input.from)).toEqual(["note", "notice"]);
     await w.service.show(asAlpha, a.id, "browser", { width: 640, height: 400 });

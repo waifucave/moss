@@ -348,12 +348,13 @@ describe("the views follow lane BT's bot switch (the controller's ruling)", () =
       expect(viewMayShow("code", { owner: o as TabView["owner"] }, "code")).toBe(true);
       expect(viewTakesInput("code", { owner: o as TabView["owner"] }, "code")).toBe(true);
     }
-    expect(viewTakesInput("moss", { owner: owners.bot as TabView["owner"] }, "code")).toBe(false);
+    // MOSS's window takes input on a bot's tab whichever window shows the bots (the ruling of 2026-12-10: the person takes it over).
+    expect(viewTakesInput("moss", { owner: owners.bot as TabView["owner"] }, "code")).toBe(true);
   });
-  test("once the bots are records (MOSS_BOT_SOURCE=records), a bot's tab is refused in MOSS Code's panel and watch only in MOSS", async () => {
+  test("once the bots are records (MOSS_BOT_SOURCE=records), a bot's tab is refused in MOSS Code's panel and MOSS's panel shows it and takes the person's input", async () => {
     expect(viewMayShow("code", { owner: owners.bot as TabView["owner"] }, "moss")).toBe(false);
     expect(viewTakesInput("code", { owner: owners.bot as TabView["owner"] }, "moss")).toBe(false);
-    expect([viewMayShow("moss", { owner: owners.bot as TabView["owner"] }, "moss"), viewTakesInput("moss", { owner: owners.bot as TabView["owner"] }, "moss")]).toEqual([true, false]);
+    expect([viewMayShow("moss", { owner: owners.bot as TabView["owner"] }, "moss"), viewTakesInput("moss", { owner: owners.bot as TabView["owner"] }, "moss")]).toEqual([true, true]);
     // Through the door: the switch's word refuses MOSS Code's view of a bot's tab; at the default it opens.
     for (const [bots, opens] of [["moss", false], ["code", true]] as const) {
       const t = setup({ botsShownIn: () => bots });
