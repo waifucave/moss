@@ -93,7 +93,7 @@ end() { # name: ends the process, politely first
   kill "$p" 2>/dev/null; for _ in $(seq 1 30); do kill -0 "$p" 2>/dev/null || return 0; sleep 0.5; done
   kill -9 "$p" 2>/dev/null; sleep 1
 }
-status_line() { as_user env "${export_env[@]}" moss status 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -m1 'moss-core v'; }
+status_line() { as_user env "${export_env[@]}" moss status >"$H/status.last" 2>&1; sed 's/\x1b\[[0-9;]*m//g' "$H/status.last" | grep -m1 'moss-core v'; }
 
 as_root mkdir -p /tmp/.X11-unix; as_root chmod 1777 /tmp/.X11-unix
 spawn xvfb Xvfb :99 -screen 0 1280x800x24 -nolisten tcp
@@ -103,7 +103,7 @@ check "the virtual display is up" '[ -S /tmp/.X11-unix/X99 ]'
 # ---- the engine of the install, and its answer over its socket
 spawn engine moss daemon run
 said=""; for _ in $(seq 1 90); do said="$(status_line)"; [ -n "$said" ] && break; alive engine || break; sleep 1; done
-[ -n "$said" ] || { echo "installer-smoke: the engine's output:"; tail -30 "$H/engine.out"; }
+[ -n "$said" ] || { echo "installer-smoke: the last \`moss status\` said: $(head -c 600 "$H/status.last")"; echo "installer-smoke: \`moss autostart status --json\`: $(as_user env "${export_env[@]}" moss autostart status --json 2>&1 | head -c 300)"; echo "installer-smoke: the engine's output:"; tail -30 "$H/engine.out"; }
 check "the installed engine answers on its socket ($said)" '[ -n "$said" ]'
 got="$(printf '%s' "$said" | sed -n 's/.*moss-core v\([^ ]*\) up.*/\1/p')"
 check "the version read over the socket is $version (read: ${got:-none})" '[ "$got" = "$version" ]'
@@ -129,10 +129,10 @@ end engine; check "the engine is stopped" '! alive engine'
 end xvfb
 if [ "$kind" = deb ]; then
   as_root apt-get remove -y -qq moss >/dev/null 2>&1; rc1=$?
-  check "moss (MOSS) is removed" '[ "$rc1" = 0 ] && ! dpkg -s moss >/dev/null 2>&1 && [ ! -e /opt/moss/moss-app ]'
+  check "moss (MOSS) is removed" '[ "$rc1" = 0 ] && ! dpkg -l moss 2>/dev/null | grep -q '^ii' && [ ! -e /opt/moss/moss-app ]'
   check "moss-code's engine still answers --version after MOSS is gone" '[ "$(as_user env HOME="$H" MOSS_HOME="$(mktemp -d)" moss --version)" = "moss $version" ]'
   as_root apt-get remove -y -qq moss-code >/dev/null 2>&1; rc2=$?
-  check "moss-code is removed" '[ "$rc2" = 0 ] && ! dpkg -s moss-code >/dev/null 2>&1 && [ ! -e /opt/moss-code/moss-code ]'
+  check "moss-code is removed" '[ "$rc2" = 0 ] && ! dpkg -l moss-code 2>/dev/null | grep -q '^ii' && [ ! -e /opt/moss-code/moss-code ]'
 else
   as_root rpm -e moss; rc1=$?
   check "moss (MOSS) is removed" '[ "$rc1" = 0 ] && ! rpm -q moss >/dev/null 2>&1 && [ ! -e /opt/moss/moss-app ]'

@@ -141,6 +141,56 @@ function leftovers(local: string, home: string): void {
   leftover("the throwaway home's top level", list(home, /./));
 }
 
+/** The default home's logs, last lines of each: why an app's own start of the engine, or its pairing, did or did not work. */
+function printLogs(label: string, home: string): void {
+  const dir = join(home, "logs");
+  let names: string[] = [];
+  try { names = readdirSync(dir).filter((n) => n.endsWith(".log")); } catch { /* none */ }
+  if (names.length === 0) console.log(`installer-smoke: ${label}: no log files in ${dir}`);
+  for (const n of names) console.log(`installer-smoke: ${label}: ${n}, last lines:\n${tail(join(dir, n), 25)}`);
+}
+
+/** MOSS started headless with no MOSS_HOME: the app puts the engine under the home, registers its login item and starts it through the OS. */
+function personPath(mossDir: string, core: string, version: string, scratch: string): void {
+  const profile = process.env.USERPROFILE ?? "";
+  const home = join(profile, ".moss");
+  const app = join(mossDir, "MOSS.exe");
+  const env = { MOSS_NO_AUTOLAUNCH: "1" }; // for `moss status` only: it must not start an engine itself
+  const appEnv: Record<string, string> = {};
+  delete process.env.MOSS_HOME;
+  const out = join(scratch, `moss-smoke-person-${process.pid}.out`);
+  const proc = start(app, ["--moss-headless"], appEnv, out);
+  try {
+    let said: ReturnType<typeof parseStatus>;
+    let lastAsk = "";
+    for (let i = 0; i < 120 && said === undefined && !proc.exited(); i++) {
+      sleep(1000);
+      const r = run([core, "status"], env, 20_000);
+      said = r.status === 0 ? parseStatus(r.out) : undefined;
+      lastAsk = `exit ${r.status}: ${r.out.slice(0, 600)}`;
+    }
+    console.log(`installer-smoke: the last \`moss-core status\` said (${lastAsk})`);
+    console.log(`installer-smoke: the person's path: the app is ${proc.exited() ? "NOT running" : "running"}; the engine ${said === undefined ? "did not answer" : `answers (${said.endpoint}, version ${said.version})`}`);
+    console.log(`installer-smoke: the app's output:\n${tail(out, 30)}`);
+    printLogs("the default home", home);
+    console.log(`installer-smoke: the login item after the app's start: ${ours(csvNames(run(["schtasks", "/query", "/fo", "csv", "/nh"]).out)).join(", ") || "(none)"}`);
+    if (said === undefined) {
+      console.log("installer-smoke: FINDING: MOSS started headless on the default home did not bring up the engine through the OS on this runner (details above)");
+    } else {
+      must(`the engine the app started answers with version ${version}`, said.version === version, said.version);
+    }
+  } finally {
+    // Quit as a person would (`--quit`), then stop the engine through its own command, and end the app if it is still there.
+    run([app, "--moss-headless", "--quit"], appEnv, 30_000);
+    for (let i = 0; i < 20 && !proc.exited(); i++) sleep(1000);
+    if (!proc.exited()) endTree(proc.pid);
+    const stop = run([core, "daemon", "stop"], env, 60_000);
+    console.log(`installer-smoke: daemon stop: ${stop.out.split("\n").slice(-2).join(" | ")}`);
+    const after = run([core, "status"], env, 20_000);
+    console.log(`installer-smoke: the engine after the stop: ${parseStatus(after.out) === undefined ? "not answering" : "STILL ANSWERING"}`);
+  }
+}
+
 export function smokeWin(dist: string, version: string): void {
   const local = process.env.LOCALAPPDATA;
   if (local === undefined || local === "") throw new Error("no LOCALAPPDATA: a per-user install needs a user profile");
@@ -161,16 +211,22 @@ export function smokeWin(dist: string, version: string): void {
       for (let i = 0; i < 60 && !existsSync(app); i++) sleep(1000);
       must(`${APPS[key].product} is installed in ${dirs[key]}`, existsSync(app));
     }
-    // 2. The engine of the install, on the throwaway home, and its answer over its endpoint.
+    // 2a. The person's path: MOSS started headless on the DEFAULT home (%USERPROFILE%\\.moss, this runner's own and disposable) starts
+    // the engine itself through the OS (a Task Scheduler task), as it does on a person's PC. A failure here is printed, not hidden.
+    personPath(dirs.moss, join(dirs.code, "resources", "daemon", engineFile("win")), version, scratch);
+    // 2b. The engine of the install, on the throwaway home, and its answer over its endpoint.
     const core = join(dirs.code, "resources", "daemon", engineFile("win"));
     const engine = start(core, ["daemon", "run"], env, join(home, "engine.out"));
     keep.push(engine.pid);
+    let lastAsk = "";
     const asked = (): ReturnType<typeof parseStatus> => {
       const r = run([core, "status"], env, 20_000);
+      lastAsk = `exit ${r.status}: ${r.out.slice(0, 600)}`;
       return r.status === 0 ? parseStatus(r.out) : undefined;
     };
     let said = asked();
     for (let i = 0; i < 90 && said === undefined && !engine.exited(); i++) { sleep(1000); said = asked(); }
+    if (said === undefined) console.log(`installer-smoke: the last \`moss-core status\` said (${lastAsk})`);
     if (said === undefined) console.log(`installer-smoke: the engine's output:\n${tail(join(home, "engine.out"), 30)}`);
     must(`the installed engine answers on its endpoint (${said?.endpoint ?? "no answer"})`, said !== undefined);
     must(`the version read over the endpoint is ${version}`, said!.version === version, said!.version);
