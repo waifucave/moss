@@ -4,6 +4,7 @@ import { afterEach, describe, expect, mock, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createContext, runInContext } from "node:vm";
 import { ConversationView } from "../client/ConversationView";
 import { ConversationEntry } from "../client/entry";
 import { MarkdownText, StreamingMarkdown } from "../client/Markdown";
@@ -377,24 +378,25 @@ describe("in the conversation", () => {
 });
 
 describe("the library and its catalogue", () => {
-  // The app's window has no `process` (no Node integration): a bare read there would stop the conversation's module
-  // loading. The registry builds a client with `process.env.NODE_ENV` defined and nothing else (production; the shell's
-  // gallery test builds development).
+  // The app's window has no `process` (no Node integration): a bare read of it while the module loads would stop the
+  // conversation loading. The registry builds a client with `process.env.NODE_ENV` defined and nothing else (production;
+  // the shell's gallery test builds development). So the interface's code, built that way with everything it imports, is
+  // run where there is no `process`, `window` or `document`: it must load, and keep OpenUI's inspector off.
   for (const mode of ["production", "development"]) {
-    test(`the client built for the window (${mode}) reads no bare \`process\`, and a production build loads nothing from the web`, async () => {
+    test(`built for the window (${mode}), it loads where there is no \`process\`; a production build holds nothing from the web`, async () => {
       const built = await Bun.build({
-        entrypoints: [join(import.meta.dir, "../client/index.tsx")],
+        entrypoints: [join(import.meta.dir, "../client/openui/index.ts")],
         target: "browser",
-        format: "esm",
+        format: "iife",
         minify: false,
         define: { "process.env.NODE_ENV": JSON.stringify(mode) },
-        external: ["react", "react/jsx-runtime", "react/jsx-dev-runtime", "react-dom", "react-dom/client", "@waifucave/moss-plugin-sdk/ui"],
         ...{ macros: false },
       });
       expect(built.success).toBe(true);
       const source = await built.outputs.find((o) => o.kind === "entry-point")!.text();
-      const bare = source.split("\n").filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l) && /(?<![\w.$])process\s*(\.|\[)/.test(l) && !/typeof process/.test(l));
-      expect(bare).toEqual([]);
+      const context = createContext({ console: { log() {}, info() {}, warn() {}, error() {}, debug() {} }, crypto: globalThis.crypto, TextEncoder, TextDecoder, URL, setTimeout, clearTimeout, queueMicrotask });
+      expect(() => runInContext(source, context)).not.toThrow();
+      expect(runInContext(`typeof process === "undefined" && globalThis[Symbol.for("openui.devtools.autoMount")] === true`, context)).toBe(true);
       if (mode === "production") expect(source).not.toContain("cdn.jsdelivr");
     });
   }
