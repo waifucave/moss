@@ -16,8 +16,6 @@ import type { PanelReply } from "../shared/protocol";
 export interface MochiHostApi {
   readonly ui: { send(event: string, data?: unknown): void };
   readonly storage: { readonly dataFolder?: string };
-  /** The engine's fetch of the editor's web build (the manifest's `downloads`), where this build has it. */
-  readonly downloads?: { fetch(name: string): Promise<unknown> };
   /** The `files` capability: a file in a folder the person picked (a grant), which a page can't write whole past 1 MB. */
   readonly files?: { write(path: string, data: Uint8Array, opts?: { createDirs?: boolean }): Promise<void> };
 }
@@ -76,14 +74,9 @@ export const ui = {
   ack: (a: unknown) => { ready().relay.ack(str(rec(a).id)); },
   decline: (a: unknown) => { ready().relay.decline(str(rec(a).id), str(rec(a).peer)); },
   reply: (a: unknown) => { ready().relay.reply(str(rec(a).id), rec(a).reply as PanelReply); },
-  /** Has the engine fetch the editor's web build, once; the panel loads it from its own layer afterwards. */
+  /** The editor's web build comes through the engine's downloads, which this build of MOSS does not have yet: until it does, the panel is told so. */
   prepareEditor: async () => {
-    // Feature-tested with `in`, which never throws: the call exists only where this build of MOSS serves downloads.
-    const a = ready().api;
-    const downloads = "downloads" in a ? (a as { downloads?: { fetch(name: string): Promise<unknown> } }).downloads : undefined;
-    if (downloads === undefined) throw new Error("The editor's download isn't available in this build of MOSS yet.");
-    await downloads.fetch("editor");
-    return true;
+    throw new Error("The editor's download isn't available in this build of MOSS yet.");
   },
   /** A file too large for the page to write in one call, into a folder the person picked (a grant path only). */
   writeFile: async (a: unknown) => {
