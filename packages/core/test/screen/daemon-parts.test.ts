@@ -5,15 +5,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Drivers } from "../../src/bots/tests/fixtures";
 import { SystemClock } from "../../src/clock/system-clock";
-import { FakePluginRegistry } from "../../src/contracts/fakes/plugin-registry";
 import { startDaemonParts, type DaemonPartsInput } from "../../src/daemon-parts";
 import { startDaemonLinks } from "../../src/ipc/device-links";
 import type { MossConn, MossHandler } from "../../src/ipc/moss";
 import { MemoryNetwork } from "../../src/links/memory-wire";
 import { MossSecretStore, KeychainValues, memoryVault } from "../../src/secrets/moss-secret-store";
-import { catalogPointDecl } from "../../../plugin-sdk/src/catalogs/index";
 
 const temp = (prefix: string) => mkdtempSync(join(tmpdir(), prefix));
 const clock = new SystemClock();
@@ -32,11 +29,10 @@ async function start(screen: DaemonPartsInput["screen"]) {
     handshake: null, publicTime: null, mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {},
     dispatch: async () => null,
   });
-  const fakes = new Drivers();
   const handlers: Record<string, MossHandler> = {};
   const parts = await startDaemonParts({
     mossHome: home, userHome: temp("screen-parts-user-"), clock, links: d.links, handlers,
-    bots: { registry: new FakePluginRegistry({ catalog: catalogPointDecl, plugins: [] }), drivers: () => fakes.factory, defaultModel: () => ({ model: "moss-test/calls" }) },
+    node: false, bots: false,
     ...(screen !== undefined ? { screen } : {}),
   });
   stops.push(async () => {

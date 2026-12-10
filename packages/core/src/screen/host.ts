@@ -463,7 +463,7 @@ export class ScreenHost {
         return;
       case "cursorShape": {
         const shape = ScreenControlEvent.safeParse({ ev: "cursorShape", shapeId: ev.shapeId, png: ev.png, hotspot: ev.hotspot });
-        if (shape.success) this.onShape(shape.data);
+        if (shape.success && shape.data.ev === "cursorShape") this.onShape(shape.data);
         return;
       }
       case "error":
