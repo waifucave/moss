@@ -1,5 +1,6 @@
 {
   "manifest": 1,
+  "id": "scene",
   "name": "3D",
   "description": "A 3D view beside your sessions: put shapes and 3D model files in a scene, move them, colour them and look around, and let your bot do the same. Also shows a preview of 3D model files in Files.",
   "engines": {
