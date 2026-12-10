@@ -8,7 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { TOOL_FILE_MAX_BYTES } from "@waifucave/moss-plugin-sdk";
-import { handedFile, saveFiles, saveHandedFiles, withoutFileLinks, type McpContent, type McpResult } from "../../src/computers/mcp";
+import { SAVED_FILE_EXT, handedFile, saveFiles, saveHandedFiles, withoutFileLinks, type McpContent, type McpResult } from "../../src/computers/mcp";
+import { FILE_EXT_BY_TYPE } from "@waifucave/moss-plugin-sdk";
 import { writePeerFile } from "../../src/bots/peer-files";
 import { localMcpRunner } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { JUDGED } from "../tree/here-support";
@@ -174,5 +175,55 @@ describe("a file handed back by path", () => {
     const mixed: McpResult = { content: [{ type: "text", text: "done" }, handedFile(link(w.file("i.mp4")), w.tmp), { type: "image", data: "AAAA", mimeType: "image/png" }] };
     const r = await saveFiles(holderFor(w.scratch), mixed, "home/Studio/s", "call_12", as, JUDGED);
     expect(textOf(r)).toEqual(["done", "Saved a file to home/Studio/s/call_12-0-clip.mp4", "Saved an image to home/Studio/s/call_12-1.png"]);
+  });
+
+  test("a video/mp2t file is saved with .ts, and every type the web plugin names has its extension, from the one table", async () => {
+    const w = world();
+    const checked = handedFile(link(w.file("seg.bin"), { mimeType: "video/mp2t", name: "stream" }), w.tmp);
+    const r = await saveFiles(holderFor(w.scratch), { content: [checked] }, "home/Studio/s", "call_20", as, JUDGED);
+    expect(textOf(r)).toEqual(["Saved a file to home/Studio/s/call_20-0-stream.ts"]);
+    for (const [type, ext] of [["video/x-matroska", ".mkv"], ["video/mpeg", ".mpg"], ["video/ogg", ".ogv"], ["image/avif", ".avif"], ["image/bmp", ".bmp"], ["image/tiff", ".tiff"], ["audio/webm", ".weba"]] as const) expect(SAVED_FILE_EXT[type]).toBe(ext);
+    expect(Object.entries(FILE_EXT_BY_TYPE).every(([t, e]) => SAVED_FILE_EXT[t] === `.${e}`)).toBe(true);
+  });
+
+  test("a handed file refused by the judge is deleted", async () => {
+    const w = world();
+    const src = w.file("j.mp4");
+    const checked = handedFile(link(src), w.tmp);
+    const refusing = { judge: async () => { throw new Error("refused"); } };
+    const judged = (await import("../../src/tree/here-judge")).mintHereJudge("x", refusing.judge);
+    await expect(saveFiles(holderFor(w.scratch), { content: [checked] }, "home/Studio/s", "call_21", as, judged)).rejects.toThrow("refused");
+    expect(existsSync(src)).toBe(false);
+  });
+
+  test("a handed file with no scratch folder is deleted", async () => {
+    const w = world();
+    const src = w.file("k.mp4");
+    const r = await saveHandedFiles({ content: [handedFile(link(src), w.tmp)] }, undefined, "call_22");
+    expect(textOf(r)[0]).toContain("no folder to save it in");
+    expect(existsSync(src)).toBe(false);
+  });
+
+  test("a failed move deletes the source", async () => {
+    const w = world();
+    const src = w.file("m.mp4");
+    const r = await saveHandedFiles({ content: [handedFile(link(src), w.tmp)] }, () => ({ real: join(w.dir, "no-such-folder") }), "call_23");
+    expect(textOf(r)[0]).toContain("couldn't be moved");
+    expect(existsSync(src)).toBe(false);
+  });
+
+  test("on Windows a path in another case or by a short name is still inside the temp folder; one outside it is not", () => {
+    const w = world();
+    const src = w.file("n.mp4");
+    const alias = join(w.dir, "PLUGIN~1", "N~1.MP4");
+    const realpath = (p: string) => (p === alias ? src : p);
+    expect(handedFile(link(alias), w.tmp, undefined, { win32: true, realpath }).type).toBe("resource_link");
+    const elsewhere = join(w.dir, "OTHER~1", "x.mp4");
+    writeFileSync(join(w.dir, "outside.mp4"), "x");
+    const toOutside = (p: string) => (p === elsewhere ? join(w.dir, "outside.mp4") : p);
+    expect((handedFile(link(elsewhere), w.tmp, undefined, { win32: true, realpath: toOutside }) as { text: string }).text).toContain("isn't inside");
+    // The folder's own name in another case matches on Windows only.
+    const upper = join(w.dir, "PLUGIN-TMP", "n.mp4");
+    expect(handedFile(link(upper), w.tmp, undefined, { win32: true, realpath: (p) => (p === upper ? src : p) }).type).toBe("resource_link");
   });
 });

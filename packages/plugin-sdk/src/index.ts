@@ -35,6 +35,7 @@ export * from "./formats/upgrade";
 export * from "./catalogs/index";
 
 export * from "./api/keyed-fetch";
+export * from "./api/file-types";
 export * from "./api/streams";
 export * from "./channel/index";
 export * from "./api/downloads";
