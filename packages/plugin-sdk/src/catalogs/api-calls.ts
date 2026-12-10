@@ -6,7 +6,7 @@ import type {
   ApprovalsApi, BotsApi, DesktopNotifications, BrowserApi, CommandsApi, ComputersApi, ConversationApi, DevicesApi, FilesApi, HostApi, KeysApi,
   LogsApi, MemoryApi, NetApi, NotifyApi, OutsideApi, PluginApi, PluginsApi, PointsApi, RoutinesApi, SecretsApi, SettingsApi, SyncedStore,
   ShellApi, TerminalApi, UiSendApi, UsageApi,
-  TurnsApi, StreamsApi, SessionsApi, ActivityApi, PicturesApi,
+  TurnsApi, StreamsApi, SessionsApi, ActivityApi, PicturesApi, DownloadsApi,
 } from "../api/plugin-api";
 import { isKindFamily, kindCapability, type HostProcess } from "@waifucave/moss-protocol";
 
@@ -25,7 +25,8 @@ export type ApiCallPath =
   | `usage.${FnKeys<UsageApi>}` | `logs.${FnKeys<LogsApi>}` | `notify.${FnKeys<NotifyApi>}`
   | `desktop.${FnKeys<DesktopNotifications>}`
   | `turns.${FnKeys<TurnsApi>}` | `streams.${FnKeys<StreamsApi>}`
-  | `sessions.${FnKeys<SessionsApi>}` | `activity.${FnKeys<ActivityApi>}` | `pictures.${FnKeys<PicturesApi>}`;
+  | `sessions.${FnKeys<SessionsApi>}` | `activity.${FnKeys<ActivityApi>}` | `pictures.${FnKeys<PicturesApi>}`
+  | `downloads.${FnKeys<DownloadsApi>}`;
 
 /** How many notifications a plugin may send in a minute, and in an hour (`notify.send`, its host half and its layer
  *  together). */
@@ -173,6 +174,11 @@ export const API_CALLS = {
   "pictures.list": { capability: "picture.read.*", where: "both" }, "pictures.watch": { capability: "picture.read.*", where: "both" },
   "pictures.open": { capability: "picture.read.*", where: "both" },
   "pictures.publish": { where: "host" },
+  /** The archives its own manifest names (`downloads`), in both halves, with no capability: the OK card names each one,
+   *  and a plugin reaches only its own. */
+  "downloads.status": both(), "downloads.fetch": both(),
+  /** A file of its own ready download, read by its host half (a page's `index.html`, up to 4 MiB). */
+  "downloads.read": { where: "host" },
 } as const satisfies Record<ApiCallPath, ApiCallInfo>;
 
 /** Whether a plugin with these capabilities has a call, where it runs (§5.4: without the capability, the call doesn't

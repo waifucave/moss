@@ -33,6 +33,7 @@ A path in the manifest is relative to the plugin's folder and must stay inside i
 | `settings` | Its settings (below). |
 | `auth` | Sign-ins for its own service. |
 | `addons` | It runs add-ons of its own, in a format it chooses: `description` says what they are. |
+| `downloads` | Big files its pages need (a web build, a WebAssembly engine), by name, at most 8: each an https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), `unpack` (`zip`, `tar.gz` or `none`), an optional `root` folder inside it and a `title`. MOSS fetches one only when the plugin first asks (`downloads.fetch`), checks its size and hash before unpacking anything, and serves its files to the plugin's own pages; the host half can read one of them, such as its `index.html` (`downloads.read`). The OK card names each one, and a change to one asks again. Top level only. |
 | `contributes` | What it adds to MOSS (below). |
 | `generated` | Written by MOSS when it [wraps](/docs/wrapping/) something into a plugin: what it came from, who made it and when. A hint only: the OK card shows MOSS's own record. |
 | `$schema` | An editor's hint, the address of the manifest's JSON Schema. MOSS ignores it. |

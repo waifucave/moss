@@ -99,12 +99,15 @@ export interface UnpackLimits {
   maxFiles?: number;
   maxBytes?: number;
   /** What marks the archive's root: the plugin manifest (default), or `package.json`, for an npm package that isn't a
-   *  plugin (an agent adapter MOSS provides, `agents/adapter/store.ts`). */
-  root?: "plugin" | "package";
+   *  plugin (an agent adapter MOSS provides, `agents/adapter/store.ts`); or `none`, for a plugin's pinned download
+   *  (`plugin-downloads/`): every file, as the archive lays it out, with no marker looked for and no name left out (no
+   *  tree hash checks it: its own SHA-256 was checked before it was unpacked). */
+  root?: "plugin" | "package" | "none";
 }
 
 /** Unpacks a `.tar.gz` into `dest` (a fresh, empty folder) and gives back the folder that holds `moss.json` (or
- *  `package.json`, `limits.root: "package"`). Throws `ContractError` (`invalid`) with why. */
+ *  `package.json`, `limits.root: "package"`; with `limits.root: "none"`, `dest` with every file). Throws
+ *  `ContractError` (`invalid`) with why. */
 export function unpackTarGz(gz: Uint8Array, dest: string, limits: UnpackLimits = {}): string {
   const maxBytes = limits.maxBytes ?? INSTALL_MAX_BYTES;
   const maxFiles = limits.maxFiles ?? INSTALL_MAX_FILES;
@@ -150,7 +153,7 @@ export function unpackTarGz(gz: Uint8Array, dest: string, limits: UnpackLimits =
     longName = undefined;
     const path = safeArchivePath(rawName);
     // What the tree hash leaves out (`.git/`, `.DS_Store`, `Thumbs.db`) would be installed unchecked: refused.
-    if (isTreeHashExcluded(path)) bad(`${path} is something the tree hash leaves out, so it can't be checked`);
+    if (limits.root !== "none" && isTreeHashExcluded(path)) bad(`${path} is something the tree hash leaves out, so it can't be checked`);
     if (type === "5") {
       // A folder entry is checked and dropped: only files' parents are made. An empty folder isn't in the tree hash,
       // so one would land unchecked, and folder headers would cost nothing against the caps. They count as entries.
@@ -174,7 +177,7 @@ export function unpackTarGz(gz: Uint8Array, dest: string, limits: UnpackLimits =
   // Its root: the archive's top, or the one folder everything sits in.
   let root = "";
   const marker = limits.root === "package" ? "package.json" : MANIFEST_FILE;
-  if (!files.has(marker)) {
+  if (limits.root !== "none" && !files.has(marker)) {
     const tops = new Set([...files.keys()].map((p) => p.split("/")[0]!));
     const only = tops.size === 1 ? [...tops][0]! : undefined;
     if (only === undefined || !files.has(`${only}/${marker}`)) bad(`it has no ${marker} at its top or in its one folder`);

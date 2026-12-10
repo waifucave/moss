@@ -354,6 +354,11 @@ export type UiPluginView = {
     file: string;
     sha256: string;
   };
+  downloads?: {
+    name: string;
+    sha256: string;
+    folder: string;
+  }[];
   ui: {
     [key: string]: unknown;
   }[];

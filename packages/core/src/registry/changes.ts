@@ -4,7 +4,7 @@
 //   hosts, helper permissions, hook events, add-ons, `stdio` commands that fetch code, code children; adult content),
 //   or changes what runs: any file that isn't data, a `stdio` server's `command`, `args` or `env`, a hook's or agent
 //   backend's `command` or `args`, the `host`, `client` or `helper` fields, a field whose format is `program` or
-//   `code`, or a setting's `default`;
+//   `code`, a setting's `default`, or a download (`downloads`) added or changed in any field;
 // * waits alone (`card-styling`) when it changes only how the tree styles approval cards (§5.5);
 // * applies at once (`applies`) otherwise: themes, layouts, CSS, Markdown, assets.
 import { posix } from "node:path";
@@ -174,7 +174,10 @@ function runsOf(m: Manifest | undefined, codeFieldsOf: CodeFieldsOf): string {
   // The same for the web tools (`webSearch`, `webFetch`), which the approvals judge as a search or a page fetch.
   const web = Object.entries(c.mcpServers ?? {}).filter(([, s]) => (s.webSearch ?? []).length > 0 || (s.webFetch ?? []).length > 0 || (s.browserTools ?? []).length > 0)
     .map(([name, s]) => ({ name, search: [...new Set(s.webSearch ?? [])].sort(), fetch: [...new Set(s.webFetch ?? [])].sort(), ...((s.browserTools ?? []).length > 0 ? { browser: [...new Set(s.browserTools ?? [])].sort() } : {}) }));
-  return canonicalJson({ host: m.host, client: m.client, helper: m.helper, mcp, hooks, backends, dotted, ...(readOnly.length > 0 ? { readOnly } : {}), ...(contained.length > 0 ? { contained } : {}), ...(web.length > 0 ? { web } : {}) });
+  // The archives it downloads (`downloads`) are code it runs in its pages: adding one, or changing any field of one, asks
+  // again. Only a manifest that names one carries the key, so every other plugin's snapshot reads as before.
+  const downloads = m.downloads !== undefined && Object.keys(m.downloads).length > 0 ? m.downloads : undefined;
+  return canonicalJson({ host: m.host, client: m.client, helper: m.helper, mcp, hooks, backends, dotted, ...(readOnly.length > 0 ? { readOnly } : {}), ...(contained.length > 0 ? { contained } : {}), ...(web.length > 0 ? { web } : {}), ...(downloads !== undefined ? { downloads } : {}) });
 }
 
 function defaultsOf(m: Manifest | undefined): string {
@@ -495,6 +498,16 @@ function outsideListsOf(fp: PluginFingerprint): string {
   }
 }
 
+/** What a fingerprint's `runs` names to download (`downloads`), as canonical JSON: adding one or changing any field of
+ *  one (its pinned hash included) asks again, an update's too. */
+function downloadsOf(fp: PluginFingerprint): string {
+  try {
+    return canonicalJson((JSON.parse(fp.runs) as { downloads?: unknown }).downloads ?? null);
+  } catch {
+    return fp.runs;
+  }
+}
+
 /** The read-only tools in a fingerprint's `runs` (b-api's key), by server, as canonical JSON, with its web tools when it
  *  has any (they run without a card too). */
 function readOnlyOf(fp: PluginFingerprint): string {
@@ -531,6 +544,7 @@ export function updateAddsTrigger(ok: OkSnapshot, now: OkSnapshot): string | und
     if (reachesMore(before, after)) return `${who} sends its keys or calls somewhere else`;
     if (readOnlyOf(after) !== readOnlyOf(before)) return `${who} changes the tools that run without asking`;
     if (outsideListsOf(after) !== outsideListsOf(before)) return `${who} changes the programs it runs or the folders it reads outside its sandbox`;
+    if (downloadsOf(after) !== downloadsOf(before)) return `${who} adds or changes a download`;
     if (after.label !== before.label) return `${who} changes its name or its author`;
     if (hostProgramsOf(after) && !hostProgramsOf(before)) return `${key === "" ? "its" : `its child ${key}'s`} host code now runs programs`;
     if (after.agentBackends !== before.agentBackends) return `${who} adds or changes an agent backend`;

@@ -37,6 +37,7 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
 | `settings` | no | The plugin's settings, by key; see below. |
 | `auth` | no | Sign-ins for the plugin's own service; see below. |
 | `addons` | no | `{ "description": "…" }`: the plugin runs add-ons of its own, in a format it chooses (a video editor's effects). The OK card says so. |
+| `downloads` | no | Archives MOSS fetches for it when it first asks, pinned by URL, SHA-256 and size, served to its own pages; see below. Top level only. |
 | `contributes` | almost always | What it adds; see below. |
 | `availability`, `built`, `generated` | never | MOSS writes these for its own plugins; a plugin of yours carrying one is refused. |
 
@@ -55,6 +56,53 @@ written with `/`, and must stay inside it. `Text` (a name, a description, a titl
   something needs it (a tool call, a component's `host.call`). `chosen` is the computer the plugin is added on, and
   `main` moves with the main computer. The OK card says it runs in the background, and where.
 - `declares`: points the host half serves (a data point other plugins fill, read with `points.*`), as below.
+
+### `downloads`
+
+Big files a plugin's pages need but that don't belong in its folder (a web build, a wasm engine of 100 MB), by name:
+
+```json
+"downloads": {
+  "editor": {
+    "url": "https://github.com/acme/editor/releases/download/v1.4.0/editor-web.zip",
+    "sha256": "<64 lowercase hex digits: the archive's SHA-256>",
+    "size": 14336000,
+    "unpack": "zip",
+    "root": "dist",
+    "title": "the editor"
+  }
+}
+```
+
+- The name: a lowercase letter, then up to 31 lowercase letters, digits and `-`. At most 8 downloads. A child plugin
+  can't carry them (the check refuses `downloads_child`): put them on the top-level plugin.
+- `url`: https only, with no user name, password or `#fragment`. Redirects are followed (a GitHub release redirects to
+  another host).
+- `sha256`: the archive's SHA-256, lowercase hex. `size`: its exact size in bytes, at most 256 MiB. A download whose
+  bytes or hash differ is refused and nothing is unpacked.
+- `unpack`: `zip`, `tar.gz`, or `none` (one file, kept under its URL's last path segment, which must be a plain file
+  name). An archive may hold at most 20,000 entries and unpack to at most 1 GiB; links, devices, absolute paths and `..`
+  are refused.
+- `root` (not with `none`): a folder inside the archive whose contents are served; the rest is left out.
+- `title`: `Text` for the OK card; the name when absent.
+
+Nothing is fetched at install. The plugin calls `api.downloads.fetch("editor")` (plugin-catalog lists the calls) when
+it first needs it, and its pages load the files from the `base` it resolves with, `/_x/<plugin id>/editor/`, on their
+own origin: scripts, styles, JSON, images, fonts, audio, video and wasm, never HTML. `api.downloads.status("editor")`
+says `absent`, `fetching` (with `got` of `size` bytes), `ready` (with `base`) or `failed` (with `error`); poll it for
+a progress bar. A page's `fetch` waits as long as the download takes, past a single call's time limit: it resolves when
+the download is ready and rejects only when it failed.
+
+Your pages can't load the archive's `index.html` (`/_x/` never serves HTML). When a web build names its hashed scripts
+only there, the host half reads it: `api.downloads.read("editor", "index.html", { encoding: "utf8" })` answers the text
+(without `encoding`, the bytes) of one file of a ready download, any kind, at most 4 MiB, inside its folder only; then
+tell the page which scripts to load. It is a host half's call only, and is refused with why until the download is
+ready.
+
+The OK card names each download: "It downloads "the editor" (about 14 MB) from github.com when it first needs it,
+checked against the hash in its manifest." Adding a download or changing any field of one asks for the OK again. A
+plugin MOSS ships has no OK card, so it asks the person itself before fetching: call `downloads.fetch` from the
+person's press, e.g. a "Get the editor (14 MB from github.com)" button.
 
 ### `settings`
 

@@ -1,0 +1,217 @@
+// The engine's store of plugins' pinned downloads (the manifest's `downloads`; the plugin API's `downloads.*`).
+//
+// * A download is fetched when its plugin first asks (`fetch`), never in the background, streamed to a temp file under
+//   `<home>/run/plugin-downloads/.tmp/` and hashed on the way (`fetch.ts`). Bytes past its pinned `size`, or a body that
+//   ends short of it, refuse it; so does a SHA-256 that isn't the pinned one. Nothing is unpacked before both match.
+// * Unpacked (`unpack.ts`) into a staging folder beside its final one, `.moss-download.json` written, then renamed into
+//   place: `<plugin id>/<name>/<sha256>/` is either whole or absent, so "ready" is read from the disk and survives a
+//   restart. Once a new version is in place, the name's other versions are removed.
+// * Two calls for the same download share one fetch; a failed one is remembered (its reason, for `status`) until the
+//   next `fetch` tries again. A plugin's removal stops its fetches and removes its folder.
+import { randomBytes } from "node:crypto";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { isAbsolute, join, normalize, relative } from "node:path";
+import { DOWNLOAD_READ_MAX_BYTES, type Download } from "@waifucave/moss-plugin-sdk";
+import { ContractError } from "../contracts/common";
+import type { FetchLimits } from "../registry/indexes/client";
+import type { PlatformFetch } from "../plugin-host/pinned-fetch";
+import { streamDownload } from "./fetch";
+import { DOWNLOAD_FILES, DOWNLOAD_STAMP, downloadBase, downloadFilesFolder, downloadFolder, downloadNameFolder, downloadsTmp, pluginDownloadsFolder } from "./paths";
+import { unpackDownload, type PlacedFile } from "./unpack";
+
+/** What a leftover temp file or staging folder must be older than to be swept (a younger one may still be filling). */
+const STALE_MS = 60 * 60_000;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
+export type DownloadState = "absent" | "fetching" | "ready" | "failed";
+export interface DownloadStatusView { state: DownloadState; size: number; got?: number; error?: string; base?: string }
+
+/** `.moss-download.json`. */
+export interface DownloadStamp { v: 1; name: string; url: string; sha256: string; size: number; unpack: Download["unpack"]; root?: string; files: PlacedFile[] }
+
+export interface PluginDownloadsOptions {
+  home: string;
+  /** The pinned https fetch by default; tests pass their own seam (a loopback server behind an https name). */
+  platform?: PlatformFetch;
+  limits?: FetchLimits;
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+interface Flight { got: number; promise: Promise<{ base: string }>; abort: AbortController }
+
+const keyOf = (pluginId: string, name: string, sha256: string) => `${pluginId}\u0000${name}\u0000${sha256}`;
+
+export class PluginDownloads {
+  readonly #o: PluginDownloadsOptions;
+  readonly #flights = new Map<string, Flight>();
+  readonly #failed = new Map<string, string>();
+  /** Pins whose stamp was read and matched once: a page's polls then look only that it is still there. */
+  readonly #known = new Set<string>();
+
+  constructor(o: PluginDownloadsOptions) {
+    this.#o = o;
+  }
+
+  /** The folder `/_x/<plugin id>/<name>/` serves for this pin (whether or not it is there yet). */
+  filesFolder(pluginId: string, name: string, d: Pick<Download, "sha256">): string {
+    return downloadFilesFolder(this.#o.home, pluginId, name, d.sha256);
+  }
+
+  /** Whether this pin's folder is in place: its stamp names the same hash, and its files folder is there. */
+  ready(pluginId: string, name: string, d: Pick<Download, "sha256">): boolean {
+    if (!SHA256_RE.test(d.sha256)) return false;
+    const dir = downloadFolder(this.#o.home, pluginId, name, d.sha256);
+    const key = keyOf(pluginId, name, d.sha256);
+    if (this.#known.has(key)) {
+      if (existsSync(join(dir, DOWNLOAD_STAMP))) return true;
+      this.#known.delete(key);
+    }
+    try {
+      const stamp = JSON.parse(readFileSync(join(dir, DOWNLOAD_STAMP), "utf8")) as { sha256?: unknown; name?: unknown };
+      const ok = stamp.sha256 === d.sha256 && stamp.name === name && lstatSync(join(dir, DOWNLOAD_FILES)).isDirectory();
+      if (ok) this.#known.add(key);
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  status(pluginId: string, name: string, d: Download): DownloadStatusView {
+    const key = keyOf(pluginId, name, d.sha256);
+    const flight = this.#flights.get(key);
+    if (flight !== undefined) return { state: "fetching", size: d.size, got: flight.got };
+    if (this.ready(pluginId, name, d)) return { state: "ready", size: d.size, base: downloadBase(pluginId, name) };
+    const error = this.#failed.get(key);
+    if (error !== undefined) return { state: "failed", size: d.size, error };
+    return { state: "absent", size: d.size };
+  }
+
+  /** Fetches the download unless it is ready, sharing a fetch already running; resolves with its `base`. */
+  fetch(pluginId: string, name: string, d: Download): Promise<{ base: string }> {
+    if (this.ready(pluginId, name, d)) return Promise.resolve({ base: downloadBase(pluginId, name) });
+    const key = keyOf(pluginId, name, d.sha256);
+    const running = this.#flights.get(key);
+    if (running !== undefined) return running.promise;
+    // A fetch of another pin of the same name (the manifest changed since) is stopped: only the pin now may land.
+    for (const [k, f] of this.#flights) if (k.startsWith(`${pluginId}\u0000${name}\u0000`)) f.abort.abort(new Error("its pinned hash changed"));
+    this.#failed.delete(key);
+    const abort = new AbortController();
+    const flight: Flight = { got: 0, abort, promise: Promise.resolve({ base: "" }) };
+    flight.promise = this.#place(pluginId, name, d, abort.signal, (got) => { flight.got = got; }).then(
+      () => {
+        this.#flights.delete(key);
+        return { base: downloadBase(pluginId, name) };
+      },
+      (err: unknown) => {
+        this.#flights.delete(key);
+        const why = (err instanceof Error ? err.message : String(err)).slice(0, 300);
+        if (!abort.signal.aborted) this.#failed.set(key, why);
+        this.#o.log?.(`downloads: ${pluginId}'s ${name} failed: ${why}`);
+        throw new ContractError("failed", `${name} couldn't be downloaded: ${why}`);
+      },
+    );
+    this.#flights.set(key, flight);
+    return flight.promise;
+  }
+
+  /** One file of a ready download, for its plugin's host half (`downloads.read`): inside the folder of the hash pinned
+   *  now, with the `/_x/` route's checks (no `..`, no empty part, no absolute path, no link out by real path), at most
+   *  `DOWNLOAD_READ_MAX_BYTES`. Any kind of file. */
+  read(pluginId: string, name: string, d: Download, path: string, encoding?: "utf8"): string | Uint8Array {
+    if (!this.ready(pluginId, name, d)) throw new ContractError("refused", `${name} isn't ready: fetch it first (downloads.fetch)`, { reason: "not_ready" });
+    if (path === "" || path.includes("\0") || path.includes("\\") || isAbsolute(path) || /^[A-Za-z]:/.test(path)) throw new ContractError("invalid", `${JSON.stringify(path.slice(0, 200))} isn't a relative path in ${name}`);
+    const parts = path.split("/");
+    if (parts.some((p) => p === ".." || p === "" || p === ".")) throw new ContractError("invalid", `${JSON.stringify(path.slice(0, 200))} isn't a plain path in ${name}`);
+    const inside = (base: string, p: string) => { const rel = relative(base, p); return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel)); };
+    let real: string;
+    let base: string;
+    try {
+      base = realpathSync(this.filesFolder(pluginId, name, d));
+      const full = normalize(join(base, ...parts));
+      if (!inside(base, full)) throw new Error("outside");
+      real = realpathSync(full);
+    } catch {
+      throw new ContractError("not_found", `${name} has no file ${path}`);
+    }
+    if (!inside(base, real)) throw new ContractError("refused", `${path} in ${name} leads out of its folder`);
+    let fd: number | undefined;
+    try {
+      fd = openSync(real, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
+      const st = fstatSync(fd);
+      if (!st.isFile()) throw new ContractError("not_found", `${path} in ${name} isn't a file`);
+      if (st.size > DOWNLOAD_READ_MAX_BYTES) throw new ContractError("refused", `${path} in ${name} is ${st.size} bytes; downloads.read answers at most ${DOWNLOAD_READ_MAX_BYTES}`);
+      const bytes = new Uint8Array(st.size);
+      let at = 0;
+      while (at < st.size) {
+        const n = readSync(fd, bytes, at, st.size - at, at);
+        if (n <= 0) break;
+        at += n;
+      }
+      const out = bytes.subarray(0, at);
+      return encoding === "utf8" ? new TextDecoder().decode(out) : out;
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+    }
+  }
+
+  /** A removed plugin: its fetches stopped, its remembered failures and its folder gone. */
+  forget(pluginId: string): void {
+    // Only a top-level plugin names downloads; a child's id would name its parent's folder of one download.
+    if (pluginId.includes("/")) return;
+    for (const [key, f] of this.#flights) if (key.startsWith(`${pluginId}\u0000`)) f.abort.abort(new Error("its plugin was removed"));
+    for (const key of [...this.#failed.keys()]) if (key.startsWith(`${pluginId}\u0000`)) this.#failed.delete(key);
+    for (const key of [...this.#known]) if (key.startsWith(`${pluginId}\u0000`)) this.#known.delete(key);
+    try {
+      rmSync(pluginDownloadsFolder(this.#o.home, pluginId), { recursive: true, force: true });
+    } catch (err) {
+      this.#o.log?.(`downloads: ${pluginId}'s downloads weren't removed: ${(err as Error).message}`);
+    }
+  }
+
+  async #place(pluginId: string, name: string, d: Download, signal: AbortSignal, progress: (got: number) => void): Promise<void> {
+    if (!SHA256_RE.test(d.sha256)) throw new Error("its pinned hash isn't a SHA-256");
+    const tmpDir = downloadsTmp(this.#o.home);
+    const parent = downloadNameFolder(this.#o.home, pluginId, name);
+    mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+    mkdirSync(parent, { recursive: true, mode: 0o700 });
+    this.#sweep(tmpDir);
+    this.#sweep(parent);
+    const tag = randomBytes(8).toString("hex");
+    const tmp = join(tmpDir, `${tag}.part`);
+    const stage = join(parent, `.stage-${tag}`);
+    try {
+      const { sha256 } = await streamDownload(d.url, { size: d.size, dest: tmp, signal, progress, ...(this.#o.platform !== undefined ? { platform: this.#o.platform } : {}), ...(this.#o.limits !== undefined ? { limits: this.#o.limits } : {}) });
+      if (sha256 !== d.sha256) throw new Error(`its SHA-256 is ${sha256}, not the ${d.sha256} its manifest pins, so nothing was unpacked`);
+      if (signal.aborted) throw new Error("it was cancelled");
+      mkdirSync(stage, { mode: 0o700 });
+      const files = unpackDownload(tmp, d, join(stage, DOWNLOAD_FILES), stage);
+      const stamp: DownloadStamp = { v: 1, name, url: d.url, sha256: d.sha256, size: d.size, unpack: d.unpack, ...(d.root !== undefined ? { root: d.root } : {}), files };
+      writeFileSync(join(stage, DOWNLOAD_STAMP), `${JSON.stringify(stamp, null, 2)}\n`, { mode: 0o600 });
+      if (signal.aborted) throw new Error("it was cancelled");
+      const final = downloadFolder(this.#o.home, pluginId, name, d.sha256);
+      if (existsSync(final)) rmSync(final, { recursive: true, force: true }); // a half-made or stale copy: never served (no stamp match)
+      renameSync(stage, final);
+      this.#o.log?.(`downloads: placed ${pluginId}'s ${name} (${files.length} files) at ${final}`);
+      // Its other versions go.
+      for (const other of readdirSync(parent)) if (SHA256_RE.test(other) && other !== d.sha256) rmSync(join(parent, other), { recursive: true, force: true });
+    } finally {
+      rmSync(tmp, { force: true });
+      rmSync(stage, { recursive: true, force: true });
+    }
+  }
+
+  /** Temp files and staging folders a stopped fetch left, older than an hour. */
+  #sweep(dir: string): void {
+    const now = (this.#o.now ?? Date.now)();
+    try {
+      for (const name of readdirSync(dir)) {
+        if (!name.endsWith(".part") && !name.startsWith(".stage-")) continue;
+        const p = join(dir, name);
+        try {
+          if (now - statSync(p).mtimeMs > STALE_MS) rmSync(p, { recursive: true, force: true });
+        } catch { /* gone already */ }
+      }
+    } catch { /* nothing there */ }
+  }
+}
