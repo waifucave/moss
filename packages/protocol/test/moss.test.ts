@@ -615,10 +615,15 @@ describe("the stacked asks (C, L, H, F, G, A, I)", () => {
     expect(parse({ deliveryId: "short", input: { from: "session", session: "b_luna", text: "hi" } })).toBe(false);
     expect(parse({ deliveryId: "d_0123456789/abcdef", input: { from: "session", session: "b_luna", text: "hi" } })).toBe(false);
     expect(parse({ input: { from: "session", session: "b_luna", text: "hi", deliveryId: "d_0123456789abcdef" } })).toBe(false);
+    expect(parse({ input: { from: "notice", label: "Not delivered", text: "Your message to c_x was not delivered: it ended." } })).toBe(true);
+    expect(parse({ input: { from: "notice", label: "x".repeat(121), text: "t" } })).toBe(false);
+    expect(parse({ input: { from: "notice", label: "Not delivered", text: "t", by: { kind: "core" } } })).toBe(false);
     const stop = MOSS_METHODS.get("link.session.stop")!;
     expect(stop.roles).toEqual(["peer"]);
     expect(stop.params.safeParse({ id: "agent_abcdef", computer: "Studio", deliveryId: "d_0123456789abcdef", reason: "stopped" }).success).toBe(true);
     expect(stop.params.safeParse({ id: "agent_abcdef" }).success).toBe(false);
+    expect(stop.params.safeParse({ id: "agent_abcdef", computer: "Studio", seenSeq: 12 }).success).toBe(true);
+    expect(stop.params.safeParse({ id: "agent_abcdef", computer: "Studio", seenSeq: -1 }).success).toBe(false);
     expect(stop.result.safeParse({ stopped: true }).success).toBe(true);
     expect(calls("peer").has("link.session.stop")).toBe(true);
     expect(calls("app").has("link.session.stop")).toBe(false);

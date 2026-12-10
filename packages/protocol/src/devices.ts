@@ -395,6 +395,9 @@ export const DEVICES_METHODS = {
         /** Another session's `SendMessage` (§9.5): `session` is the sending session, which the receiver's own copy of it
          *  must say runs on the sending computer; the protocol's reach rule (`reachRefusal`) judges it there. */
         z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
+         *  never the person's; it starts a turn as the engine's notice does. */
+        z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000) }),
         z.strictObject({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional() }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
@@ -419,6 +422,9 @@ export const DEVICES_METHODS = {
       /** The sender's id for this stop, the same on every try. */
       deliveryId: DeliveryId.optional(),
       reason: utf16(200).optional(),
+      /** How many of the session's records the sender's copy held when the stop was asked: the receiver refuses the stop
+       *  when the person wrote to the session after them (a stop that waited must not end what they went on with). */
+      seenSeq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
     }),
     result: z.object({ stopped: z.boolean() }),
     doc: "Stops a session that runs on this computer, asked by the computer that holds its copy.",
