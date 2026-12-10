@@ -177,7 +177,7 @@ describe("a send says only what is true", () => {
 
   test("a send that waits for another computer says which", async () => {
     const { m } = make({ answer: { disposition: "queued", seq: -1, waitingFor: "Laptop" } });
-    expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ delivered: "c_theirs", waitingFor: "Laptop" });
+    expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ delivered: "c_theirs", disposition: "queued", waitingFor: "Laptop" });
   });
 
   test("an ended session's refusal says why it ended", async () => {
