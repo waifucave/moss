@@ -13,7 +13,7 @@ const raw = readFileSync(join(root, "moss.json"), "utf8");
 const manifest = JSON.parse(raw) as {
   id: string; client: { entry: string }; host: { entry: string; process?: string; outside?: unknown; programs?: unknown }; capabilities: string[];
   contributes: { ui: { spot: string; key: string; title: string; component: string; when?: { session?: string }; icon?: string }[]; mcpServers: Record<string, { type: string; readOnly: string[] }> };
-  downloads?: unknown;
+  downloads?: Record<string, { url: string; sha256: string; size: number; unpack: string; root?: string; title?: string }>;
 };
 
 describe("moss.json", () => {
@@ -57,7 +57,7 @@ describe("moss.json", () => {
     for (const t of ["mochi_run", "mochi_undo", "mochi_redo", "mochi_render", "mochi_sweep", "mochi_export", "mochi_export_movie"]) expect(server?.readOnly).not.toContain(t);
   });
 
-  test("the editor is pinned to a release tag, a commit, an address, a SHA-256 and a size; the manifest has no downloads entry yet", () => {
+  test("the editor is pinned to a release tag, a commit, an address, a SHA-256 and a size; the manifest's downloads entry is the lock's", () => {
     const lock = JSON.parse(readFileSync(join(root, "editor-lock.json"), "utf8")) as Record<string, unknown>;
     expect(lock.repo).toBe("waifucave/Mochi-Maker");
     expect(lock.tag).toBe("v0.1.1");
@@ -65,7 +65,7 @@ describe("moss.json", () => {
     expect(String(lock.url)).toMatch(/^https:\/\/github\.com\/waifucave\/Mochi-Maker\/releases\/download\/v0\.1\.1\//);
     expect(String(lock.sha256)).toMatch(/^[0-9a-f]{64}$/);
     expect(lock.size).toBe(561341);
-    expect(manifest.downloads).toBeUndefined();
+    expect(manifest.downloads).toEqual({ editor: { url: lock.url as string, sha256: lock.sha256 as string, size: lock.size as number, unpack: "zip", title: "Mochi Maker editor" } });
   });
 
   test("the editor's license travels with the plugin", () => {

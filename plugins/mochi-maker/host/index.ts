@@ -11,6 +11,7 @@ import { serveMcp, type McpServerTransport } from "./mcp";
 import { PanelRelay } from "./relay";
 import { PluginData } from "./store";
 import { runTool, TOOLS } from "./tools";
+import { entryFiles } from "../shared/entry-files";
 import { filesFromWire, filesToWire, fromBase64, type WireFiles } from "../shared/blobs";
 import { CHANNEL_NAME, type PanelReply } from "../shared/protocol";
 
@@ -20,6 +21,8 @@ export interface MochiHostApi {
   readonly storage: { readonly dataFolder?: string };
   /** The streams the plugin channel stands on; absent in a test that has no channel. */
   readonly streams?: Parameters<typeof acceptChannels>[0]["streams"];
+  /** The plugin's own downloads (its manifest's `downloads`): the editor's web build. */
+  readonly downloads: { fetch(name: string): Promise<{ base: string }>; read(name: string, path: string, opts: { encoding: "utf8" }): Promise<string> };
   /** The `files` capability: a file in a folder the person picked (a grant), which a page can't write whole past 1 MB. */
   readonly files?: { write(path: string, data: Uint8Array, opts?: { createDirs?: boolean }): Promise<void> };
 }
@@ -83,9 +86,12 @@ export const ui = {
   ack: (a: unknown) => { ready().relay.ack(str(rec(a).id)); },
   decline: (a: unknown) => { ready().relay.decline(str(rec(a).id), str(rec(a).peer)); },
   reply: (a: unknown) => { ready().relay.reply(str(rec(a).id), rec(a).reply as PanelReply); },
-  /** The editor's web build comes through the engine's downloads, which this build of MOSS does not have yet: until it does, the panel is told so. Once it does: fetch it, read its `index.html` as text, and answer `{ base, ...entryFiles(text) }` (shared/entry-files.ts). */
+  /** The editor's web build comes through the engine's download of it: fetched once, then its `index.html` is read as text and the
+   *  panel is told where the files are (the download's base) and which to load. */
   editorEntry: async () => {
-    throw new Error("The editor's download isn't available in this build of MOSS yet.");
+    const downloads = ready().api.downloads;
+    const { base } = await downloads.fetch("editor");
+    return { base, ...entryFiles(await downloads.read("editor", "index.html", { encoding: "utf8" })) };
   },
   /** A file too large for the page to write in one call, into a folder the person picked (a grant path only). */
   writeFile: async (a: unknown, bytes?: Uint8Array) => {

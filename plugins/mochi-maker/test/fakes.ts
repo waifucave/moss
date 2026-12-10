@@ -179,7 +179,9 @@ export interface Hub {
 }
 
 /** Starts the real host half on a fake API and returns a hub to open fake panels on. */
-export function startHost(files?: FakeFiles): Hub {
+export function startHost(o?: FakeFiles | { downloads: Parameters<typeof host.start>[0]["downloads"] }, files2?: FakeFiles): Hub {
+  const files = o !== undefined && "tree" in o ? o : files2;
+  const downloads = o !== undefined && "downloads" in o ? o.downloads : { fetch: async () => { throw new Error("no downloads in this test"); }, read: async (): Promise<string> => { throw new Error("no downloads in this test"); } };
   const hub: Hub = { callSession: "s1", panels: [], sent: [], dataFolder: tmp() };
   const listeners = new Set<(data: unknown, call?: CallOf) => void>();
   (hub as Hub & { listeners: typeof listeners }).listeners = listeners;
@@ -187,6 +189,7 @@ export function startHost(files?: FakeFiles): Hub {
   host.start({
     ui: { send(event, data) { hub.sent.push({ event, data }); if (event === REQUEST_EVENT) for (const l of [...listeners]) l(data, { session: hub.callSession }); } },
     storage: { dataFolder: hub.dataFolder },
+    downloads,
     ...(files === undefined ? {} : { files: { write: (path: string, data: Uint8Array) => files.write(path, data) } }),
   });
   return hub;

@@ -8,7 +8,7 @@ import { PanelRelay } from "../host/relay";
 import { resultOf, TEXT_MAX } from "../host/tools";
 import { fromBase64 } from "../shared/blobs";
 import { MAX_IMAGE_SIDE, NO_PANEL } from "../shared/protocol";
-import { callTool, fakeMochi, fakeScaler, jpegUrl, openPanel, pngUrl, startHost, type FakeMochi, type Hub } from "./fakes";
+import { callTool, channelFor, fakeMochi, fakeScaler, jpegUrl, openPanel, pngUrl, startHost, type FakeMochi, type Hub } from "./fakes";
 
 let hub: Hub;
 let a: FakeMochi;
@@ -211,5 +211,15 @@ describe("exports into the project's folder", () => {
     expect(body.dir).toBe("Hana/export");
     expect(body.files).toEqual([{ name: "frame-0001.png", size: 3 }, { name: "frame-0002.png", size: 3 }]);
     expect(a.calls.find((c) => c.method === "exportMovie")?.args[0]).toEqual({ motion: "idle", format: "png" });
+  });
+});
+
+describe("the editor's entry", () => {
+  test("the host half fetches the editor's download, reads its page as text and answers where its files are and which to load", async () => {
+    const hub = startHost({ downloads: { fetch: async (n) => { seen.push(`fetch ${n}`); return { base: "/_x/mochi-maker/editor/" }; }, read: async (n, p, o) => { seen.push(`read ${n} ${p} ${o.encoding}`); return '<script type="module" crossorigin src="./assets/index-1.js"></script><link rel="stylesheet" href="./assets/index-1.css">'; } } });
+    const seen: string[] = [];
+    const { channel } = channelFor(hub);
+    expect(await channel.request("editorEntry")).toEqual({ base: "/_x/mochi-maker/editor/", scripts: ["assets/index-1.js"], styles: ["assets/index-1.css"], preloads: [] });
+    expect(seen).toEqual(["fetch editor", "read editor index.html utf8"]);
   });
 });
