@@ -9,7 +9,8 @@
 // * Two calls for the same download share one fetch; a failed one is remembered (its reason, for `status`) until the
 //   next `fetch` tries again. A plugin's removal stops its fetches and removes its folder.
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative } from "node:path";
 import { DOWNLOAD_READ_MAX_BYTES, type Download } from "@waifucave/moss-plugin-sdk";
 import { ContractError } from "../contracts/common";
@@ -155,15 +156,16 @@ export class PluginDownloads {
     }
   }
 
-  /** A removed plugin: its fetches stopped, its remembered failures and its folder gone. */
-  forget(pluginId: string): void {
+  /** A removed plugin: its fetches stopped, its remembered failures and its folder gone (removed off the engine's thread;
+   *  the promise settles once it is). */
+  async forget(pluginId: string): Promise<void> {
     // Only a top-level plugin names downloads; a child's id would name its parent's folder of one download.
     if (pluginId.includes("/")) return;
     for (const [key, f] of this.#flights) if (key.startsWith(`${pluginId}\u0000`)) f.abort.abort(new Error("its plugin was removed"));
     for (const key of [...this.#failed.keys()]) if (key.startsWith(`${pluginId}\u0000`)) this.#failed.delete(key);
     for (const key of [...this.#known]) if (key.startsWith(`${pluginId}\u0000`)) this.#known.delete(key);
     try {
-      rmSync(pluginDownloadsFolder(this.#o.home, pluginId), { recursive: true, force: true });
+      await rm(pluginDownloadsFolder(this.#o.home, pluginId), { recursive: true, force: true });
     } catch (err) {
       this.#o.log?.(`downloads: ${pluginId}'s downloads weren't removed: ${(err as Error).message}`);
     }
@@ -175,8 +177,8 @@ export class PluginDownloads {
     const parent = downloadNameFolder(this.#o.home, pluginId, name);
     mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
     mkdirSync(parent, { recursive: true, mode: 0o700 });
-    this.#sweep(tmpDir);
-    this.#sweep(parent);
+    await this.#sweep(tmpDir);
+    await this.#sweep(parent);
     const tag = randomBytes(8).toString("hex");
     const tmp = join(tmpDir, `${tag}.part`);
     const stage = join(parent, `.stage-${tag}`);
@@ -185,31 +187,31 @@ export class PluginDownloads {
       if (sha256 !== d.sha256) throw new Error(`its SHA-256 is ${sha256}, not the ${d.sha256} its manifest pins, so nothing was unpacked`);
       if (signal.aborted) throw new Error("it was cancelled");
       mkdirSync(stage, { mode: 0o700 });
-      const files = unpackDownload(tmp, d, join(stage, DOWNLOAD_FILES), stage);
+      const files = await unpackDownload(tmp, d, join(stage, DOWNLOAD_FILES), stage);
       const stamp: DownloadStamp = { v: 1, name, url: d.url, sha256: d.sha256, size: d.size, unpack: d.unpack, ...(d.root !== undefined ? { root: d.root } : {}), files };
       writeFileSync(join(stage, DOWNLOAD_STAMP), `${JSON.stringify(stamp, null, 2)}\n`, { mode: 0o600 });
       if (signal.aborted) throw new Error("it was cancelled");
       const final = downloadFolder(this.#o.home, pluginId, name, d.sha256);
-      if (existsSync(final)) rmSync(final, { recursive: true, force: true }); // a half-made or stale copy: never served (no stamp match)
+      if (existsSync(final)) await rm(final, { recursive: true, force: true }); // a half-made or stale copy: never served (no stamp match)
       renameSync(stage, final);
       this.#o.log?.(`downloads: placed ${pluginId}'s ${name} (${files.length} files) at ${final}`);
       // Its other versions go.
-      for (const other of readdirSync(parent)) if (SHA256_RE.test(other) && other !== d.sha256) rmSync(join(parent, other), { recursive: true, force: true });
+      for (const other of readdirSync(parent)) if (SHA256_RE.test(other) && other !== d.sha256) await rm(join(parent, other), { recursive: true, force: true });
     } finally {
-      rmSync(tmp, { force: true });
-      rmSync(stage, { recursive: true, force: true });
+      await rm(tmp, { force: true });
+      await rm(stage, { recursive: true, force: true });
     }
   }
 
   /** Temp files and staging folders a stopped fetch left, older than an hour. */
-  #sweep(dir: string): void {
+  async #sweep(dir: string): Promise<void> {
     const now = (this.#o.now ?? Date.now)();
     try {
       for (const name of readdirSync(dir)) {
         if (!name.endsWith(".part") && !name.startsWith(".stage-")) continue;
         const p = join(dir, name);
         try {
-          if (now - statSync(p).mtimeMs > STALE_MS) rmSync(p, { recursive: true, force: true });
+          if (now - statSync(p).mtimeMs > STALE_MS) await rm(p, { recursive: true, force: true });
         } catch { /* gone already */ }
       }
     } catch { /* nothing there */ }

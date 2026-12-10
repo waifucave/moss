@@ -109,15 +109,50 @@ export interface UnpackLimits {
  *  `package.json`, `limits.root: "package"`; with `limits.root: "none"`, `dest` with every file). Throws
  *  `ContractError` (`invalid`) with why. */
 export function unpackTarGz(gz: Uint8Array, dest: string, limits: UnpackLimits = {}): string {
-  const maxBytes = limits.maxBytes ?? INSTALL_MAX_BYTES;
-  const maxFiles = limits.maxFiles ?? INSTALL_MAX_FILES;
   let tar: Uint8Array;
   try {
-    // The tar framing is at most a block per file plus padding on top of the files' bytes.
-    tar = gunzipSync(gz, { maxOutputLength: maxBytes + (maxFiles + 2) * BLOCK * 2 });
+    tar = gunzipSync(gz, { maxOutputLength: tarInflateCap(limits) });
   } catch (err) {
     return bad(`it doesn't inflate (${(err as Error).message.slice(0, 120)})`);
   }
+  const read = readTar(tar, limits);
+  mkdirSync(dest, { recursive: true, mode: 0o700 });
+  for (const f of read.files) {
+    const parts = f.rel.split("/");
+    if (parts.length > 1) mkdirSync(join(dest, ...parts.slice(0, -1)), { recursive: true, mode: 0o755 });
+    let fd: number;
+    try {
+      // Created, never opened over: a clash on a case-insensitive disk (or anything already there) refuses it.
+      fd = openSync(join(dest, ...parts), "wx", f.exec ? 0o755 : 0o644);
+    } catch (err) {
+      return bad(`${f.rel} can't be written (${(err as NodeJS.ErrnoException).code ?? "error"})`);
+    }
+    try {
+      let off = 0;
+      while (off < f.data.byteLength) off += writeSync(fd, f.data, off, f.data.byteLength - off);
+    } finally {
+      closeSync(fd);
+    }
+  }
+  return dest;
+}
+
+/** The most a `.tar.gz` may inflate to under these limits: the files' bytes, plus at most a block per entry and padding for
+ *  the tar framing. */
+export function tarInflateCap(limits: UnpackLimits = {}): number {
+  return (limits.maxBytes ?? INSTALL_MAX_BYTES) + ((limits.maxFiles ?? INSTALL_MAX_FILES) + 2) * BLOCK * 2;
+}
+
+/** A file of an inflated tar to write: its path under the folder (its root stripped), its bytes and whether it is
+ *  executable. */
+export interface TarFile { rel: string; data: Uint8Array; exec: boolean }
+
+/** Reads an inflated tar with every check `unpackTarGz` makes (the header checksums, the kinds of entry, the paths, the
+ *  caps, a path twice or under a file, the root's marker) and gives the files to write, in the archive's order, writing
+ *  nothing. Throws `ContractError` (`invalid`) with why. */
+export function readTar(tar: Uint8Array, limits: UnpackLimits = {}): { files: TarFile[] } {
+  const maxBytes = limits.maxBytes ?? INSTALL_MAX_BYTES;
+  const maxFiles = limits.maxFiles ?? INSTALL_MAX_FILES;
   const files = new Map<string, { data: Uint8Array; exec: boolean }>();
   const dirs = new Set<string>();
   let total = 0;
@@ -184,25 +219,10 @@ export function unpackTarGz(gz: Uint8Array, dest: string, limits: UnpackLimits =
     root = only!;
   }
   const strip = (p: string) => (root === "" ? p : p.slice(root.length + 1));
-  mkdirSync(dest, { recursive: true, mode: 0o700 });
+  const out: TarFile[] = [];
   for (const [p, f] of files) {
     if (root !== "" && !p.startsWith(`${root}/`)) continue;
-    const rel = strip(p);
-    const parts = rel.split("/");
-    if (parts.length > 1) mkdirSync(join(dest, ...parts.slice(0, -1)), { recursive: true, mode: 0o755 });
-    let fd: number;
-    try {
-      // Created, never opened over: a clash on a case-insensitive disk (or anything already there) refuses it.
-      fd = openSync(join(dest, ...parts), "wx", f.exec ? 0o755 : 0o644);
-    } catch (err) {
-      return bad(`${rel} can't be written (${(err as NodeJS.ErrnoException).code ?? "error"})`);
-    }
-    try {
-      let off = 0;
-      while (off < f.data.byteLength) off += writeSync(fd, f.data, off, f.data.byteLength - off);
-    } finally {
-      closeSync(fd);
-    }
+    out.push({ rel: strip(p), data: f.data, exec: f.exec });
   }
-  return dest;
+  return { files: out };
 }

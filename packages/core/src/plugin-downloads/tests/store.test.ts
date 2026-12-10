@@ -2,8 +2,8 @@
 // behind an https name (the fetch's test seam), checked against the pinned size and SHA-256 before anything is unpacked,
 // placed whole or not at all under a temp home's `run/plugin-downloads/`, and reached only by the plugin that names it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
@@ -12,12 +12,13 @@ import { tgz } from "../../registry/indexes/tests/tar-fixture";
 import { downloadsApi } from "../api";
 import { DOWNLOAD_STAMP, downloadFolder, downloadsTmp, pluginDownloadsFolder } from "../paths";
 import { PluginDownloads } from "../store";
+import { unpackDownload } from "../unpack";
 import { uiPluginViews } from "../../plugin-host/ui";
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 /** A zip made on Unix; `deflate` entries are compressed. A `mode` of 0o120777 marks a link. */
-function zipOf(entries: { name: string; data?: string; mode?: number; deflate?: boolean }[]): Uint8Array {
+function zipOf(entries: { name: string; data?: string | Uint8Array; mode?: number; deflate?: boolean }[]): Uint8Array {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
@@ -199,9 +200,9 @@ describe("a fetch", () => {
     expect(kept).toEqual([sha(v2)]);
     expect(s.status("office", "editor", decl("/v1.zip", v1)).state).toBe("absent");
     // A child's removal leaves its parent's downloads (a child names none).
-    s.forget("office/editor");
+    await s.forget("office/editor");
     expect(s.status("office", "editor", decl("/v2.zip", v2)).state).toBe("ready");
-    s.forget("office");
+    await s.forget("office");
     expect(existsSync(pluginDownloadsFolder(home, "office"))).toBe(false);
   });
 });
@@ -262,6 +263,56 @@ describe("unpacking", () => {
     await s.fetch("office", "engine", n);
     expect(readdirSync(join(downloadFolder(home, "office", "engine", n.sha256), "files"))).toEqual(["engine.wasm"]);
   });
+});
+
+describe("the engine stays responsive while a large download unpacks", () => {
+  /** Runs `work` while a 10 ms timer ticks, and gives the longest gap between ticks and how long `work` took. */
+  async function ticking(work: () => Promise<unknown>): Promise<{ maxGap: number; took: number; ticks: number }> {
+    let last = performance.now();
+    let maxGap = 0;
+    let ticks = 0;
+    const timer = setInterval(() => {
+      const now = performance.now();
+      maxGap = Math.max(maxGap, now - last);
+      last = now;
+      ticks++;
+    }, 10);
+    const start = performance.now();
+    try {
+      await work();
+    } finally {
+      clearInterval(timer);
+    }
+    const end = performance.now();
+    maxGap = Math.max(maxGap, end - last);
+    return { maxGap, took: end - start, ticks };
+  }
+
+  for (const kind of ["zip", "tar.gz"] as const) {
+    test(`a ${kind} that unpacks to 128 MB unpacks while a timer keeps ticking on schedule`, async () => {
+      const home = homeOf();
+      // Generated here, never committed: one stored file of random bytes (nothing to inflate, all CRC and writing) and one
+      // that inflates from little to much.
+      const noise = new Uint8Array(randomBytes(80 * 1024 * 1024));
+      const plain = "a".repeat(48 * 1024 * 1024);
+      const archive = kind === "zip"
+        ? zipOf([{ name: "web/" }, { name: "web/engine.wasm", data: noise }, { name: "web/plain.txt", data: plain, deflate: true }])
+        : tgz([{ path: "web/engine.wasm", data: noise }, { path: "web/plain.txt", data: plain }]);
+      const file = join(home, `big.${kind}`);
+      writeFileSync(file, archive);
+      const work = join(home, "stage");
+      mkdirSync(work);
+      let placed: { path: string; size: number }[] = [];
+      const r = await ticking(async () => { placed = await unpackDownload(file, { url: `https://dl.test/big.${kind}`, unpack: kind }, join(work, "files"), work); });
+      console.log(`evidence: ${kind} of ${archive.byteLength} bytes unpacked in ${Math.round(r.took)} ms; a 10 ms timer ticked ${r.ticks} times, its longest gap ${Math.round(r.maxGap)} ms`);
+      expect(placed).toEqual([{ path: "web/engine.wasm", size: noise.byteLength }, { path: "web/plain.txt", size: plain.length }]);
+      expect(readFileSync(join(work, "files", "web", "plain.txt"), "utf8").length).toBe(plain.length);
+      // On schedule: no gap a whole unpack long, and the timer kept running through it.
+      expect(r.maxGap).toBeLessThan(250);
+      expect(r.ticks).toBeGreaterThan(Math.floor(r.took / 50));
+      rmSync(home, { recursive: true, force: true });
+    }, 60_000);
+  }
 });
 
 describe("the API", () => {
