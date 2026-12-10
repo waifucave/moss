@@ -87,6 +87,9 @@ export type OutboxEntryView =
   | { kind: "deliver"; id: string; computer: string; session: string; input: DeliveredInput; at: number }
   | { kind: "stop"; id: string; computer: string; session: string; reason?: string; at: number };
 
+/** An entry before it is stamped with its time (each kind of the union). */
+type Unstamped = OutboxEntryView extends infer V ? (V extends OutboxEntryView ? Omit<V, "at"> : never) : never;
+
 type Entry = OutboxEntryView & { v: 1; seq: number; fence?: CallFence; tries: number };
 
 type Answer = { ok: { disposition: Disposition; seq: number } | { stopped: boolean } } | { refused: unknown } | { waiting: string };
@@ -200,7 +203,7 @@ export class LinkOutbox {
 
   // -----------------------------------------------------------------------------------------------
 
-  async #enqueue(e: Omit<OutboxEntryView, "at">): Promise<Answer> {
+  async #enqueue(e: Unstamped): Promise<Answer> {
     if (this.#closed) throw new ContractError("closed", "MOSS is stopping; the message wasn't sent");
     // The same delivery again (its id): it is the one already waiting, never a second copy.
     const held = this.#queue.find((q) => q.id === e.id);
