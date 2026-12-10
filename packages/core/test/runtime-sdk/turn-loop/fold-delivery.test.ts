@@ -12,6 +12,7 @@ import type { BotSessionContext, EffectiveBot } from "../../../src/bots/service"
 import { botPaths } from "../../../src/bots/paths";
 import { BotSessionDriver, type BotDriverDeps } from "../../../src/runtime-sdk/turn-loop/driver";
 import { NO_HOOKS, type TurnHooks } from "../../../src/runtime-sdk/turn-loop/hooks";
+import type { CoreToolDef } from "../../../src/runtime-sdk/turn-loop/servers";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
@@ -266,7 +267,13 @@ function control(first?: TurnInput): Control {
   };
 }
 
-function bot(home: string, rt: ScriptedRuntime, hooks?: TurnHooks, sessionId = "b_luna", over: { ctx?: Partial<BotSessionContext> & Record<string, unknown>; deps?: Partial<BotDriverDeps> } = {}): BotSessionDriver {
+/** What a row changes of the bot's session context and of the driver's deps. */
+interface BotOver {
+  ctx?: Partial<BotSessionContext>;
+  deps?: Partial<BotDriverDeps>;
+}
+
+function bot(home: string, rt: ScriptedRuntime, hooks?: TurnHooks, sessionId = "b_luna", over: BotOver = {}): BotSessionDriver {
   const b: EffectiveBot = { id: "luna", name: "Luna", instructions: "You are Luna.", model: "winter-test/calls", modelFrom: "user", userLayer: [] };
   const ctx: BotSessionContext & { bot: EffectiveBot } = {
     bot: b, botId: "luna", sessionId, kind: "bot", computer: "Alpha", paths: botPaths(home, "luna"),
@@ -508,7 +515,9 @@ for (const wakes of [false, true]) {
     const home = tempHome();
     const rt = new ScriptedRuntime();
     const woken: unknown[] = [];
-    const d = bot(home, rt, undefined, "b_luna", wakes ? { ctx: { wake: (w: unknown) => { woken.push(w); } } } : {});
+    const wake: NonNullable<BotSessionContext["wake"]> = async (w) => { woken.push(w); return { disposition: "folded", seq: 1 }; };
+    const over: BotOver = wakes ? { ctx: { wake } } : {};
+    const d = bot(home, rt, undefined, "b_luna", over);
     rt.notifyBeforeNext("<task-notification>bash_1 completed</task-notification>");
     const first = user("hello");
     const ctl = control(first);
@@ -538,7 +547,7 @@ test("a fold that comes between two runtime turns of one host turn (a core tool'
   const first = user("hello");
   const ctl = control(first);
   let opens = 0;
-  const grant = { name: "Grant", description: "grants", inputSchema: { type: "object" }, run: async () => ({ text: "granted", endTurn: { note: "Access granted; go on." } }) };
+  const grant: CoreToolDef = { name: "Grant", description: "grants", inputSchema: { type: "object" }, run: async () => ({ text: "granted", isError: false, endTurn: { note: "Access granted; go on." } }) };
   const d = bot(home, rt, undefined, "b_luna", {
     // The second open is the go-on's: the fold comes then, and the cold cache reopens the runtime, a gap of its own.
     ctx: { cacheCold: () => { opens += 1; if (opens === 2) { ctl.fold(fromBot("note between turns")); return true; } return false; } },
