@@ -215,7 +215,7 @@ export class WindowsStarter implements MountStarter {
     // engine's log, and under the test seam its `trace:` lines beside the engine's own trace.
     c.onLine?.((line) => {
       if (line.startsWith("moss-mount: served: ")) this.o.log?.(`mount: ${s.computer} ${line.slice("moss-mount: ".length).slice(0, 600)}`);
-      else if (mountTraceOn && line.startsWith("moss-mount trace: ")) mountTrace(`helper ${line.slice("moss-mount trace: ".length).slice(0, 600)}`);
+      else if (mountTraceOn && line.startsWith("moss-mount trace: ")) mountTrace(`helper ${line.slice("moss-mount trace: ".length).slice(0, 2000)}`);
     });
     let mountedAt: (() => void) | undefined;
     const mounted = new Promise<void>((r) => { mountedAt = r; });
