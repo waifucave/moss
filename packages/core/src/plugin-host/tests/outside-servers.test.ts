@@ -147,6 +147,19 @@ describe("a plugin's own servers (outside.serve)", () => {
     servers.close();
   });
 
+  test("two serves of one name at once start one process and get one answer", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const { servers, world: w } = setup([r]);
+    const [a, b] = await Promise.all([
+      servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening" }),
+      servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening", name: "web" }),
+    ]);
+    expect(b).toEqual(a);
+    expect(w.started.length).toBe(1);
+    servers.close();
+    expect(await ended(w.started[0]!)).toBe(true);
+  });
+
   test("an undeclared program is refused, and so is one under another server's name; nothing starts", async () => {
     const r = record("editor", { servers: [{ name: "web", program: bun }], programs: ["/usr/bin/true"] });
     const { servers, world: w } = setup([r]);
@@ -222,7 +235,7 @@ describe("a plugin's own servers (outside.serve)", () => {
   test("one that exits before it is ready fails with its reason and its last lines in the log", async () => {
     const r = record("editor", { servers: [{ name: "web", program: bun }] });
     const { servers, lines } = setup([r]);
-    await expect(servers.serve(ctxOf(r), bun, ["-e", "console.log('bad start ${tokenFile}'.length); process.exit(7)"], { readyLine: "never" })).rejects.toThrow(/exited \(code 7\) before it was ready/);
+    await expect(servers.serve(ctxOf(r), bun, ["-e", "console.log('bad start'); process.exit(7)", "${tokenFile}"], { readyLine: "never" })).rejects.toThrow(/exited \(code 7\) before it was ready/);
     expect(await until(() => lines.some((l) => l.includes("its last lines")))).toBe(true);
     servers.close();
   });

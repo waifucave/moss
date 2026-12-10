@@ -67,6 +67,10 @@ plugin stops, is turned off or removed, and when MOSS stops.
 The layer of a plugin that declares a server may frame `http://127.0.0.1:*` and `http://localhost:*`; no other plugin's
 layer may. A component frames the `url` it got from its host half.
 
+Not yet in this build: the app's side of the frame (telling the layer it declares a server, and letting its frames leave
+the app's own schemes for these addresses) is still being wired, so the frame doesn't load yet. `serve` itself is also
+wired into the engine separately; until then it answers that this engine starts no plugin servers.
+
 ## Restarts
 
 An exit nobody asked for starts the server again on the same port with the same token, after a delay that grows; after

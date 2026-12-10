@@ -180,6 +180,8 @@ export class PluginServers {
   readonly #world: ServerWorld;
   readonly #log: (line: string) => void;
   readonly #servers = new Map<string, Server>();
+  /** A first start being prepared, by name, before its record exists: a second `serve` of that name waits for it. */
+  readonly #pending = new Map<string, Promise<ServeAnswer>>();
   readonly #off: () => void;
   #closed = false;
 
@@ -222,18 +224,29 @@ export class PluginServers {
       throw new ContractError("refused", `${typeof o.name === "string" ? `the server ${o.name} running ${program}` : program} isn't a server ${ctx.pluginId}'s manifest lists (host.outside.servers), so it doesn't start`);
     }
     const key = keyOf(ctx.pluginId, server.name);
+    const pending = this.#pending.get(key);
+    if (pending !== undefined) return pending;
     const running = this.#servers.get(key);
     if (running !== undefined && running.wanted && !running.restarts.gaveUp) {
       if (running.starting !== undefined) return running.starting;
       return { url: url(running.port), token: running.token };
     }
     if (running !== undefined) this.stop(ctx.pluginId, server.name, "it is started afresh");
-    const all = [...(argv as string[]), ...Object.values(env as Record<string, string>)];
+    const p = this.#prepare(ctx.pluginId, r, server.name, program, argv as string[], env as Record<string, string>, o.readyLine as string | undefined);
+    this.#pending.set(key, p);
+    const clear = () => { if (this.#pending.get(key) === p) this.#pending.delete(key); };
+    p.then(clear, clear);
+    return p;
+  }
+
+  async #prepare(pluginId: string, r: PluginRecord, name: string, program: string, argv: string[], env: Record<string, string>, readyLine: string | undefined): Promise<ServeAnswer> {
+    const key = keyOf(pluginId, name);
+    const all = [...argv, ...Object.values(env)];
     if (!all.some((a) => a.includes("${tokenFile}"))) {
-      throw new ContractError("refused", `${server.name}'s args or env don't name \${tokenFile}: a server is given a token file and must require its token on every request, so it doesn't start`);
+      throw new ContractError("refused", `${name}'s args or env don't name \${tokenFile}: a server is given a token file and must require its token on every request, so it doesn't start`);
     }
-    const resolved = resolveOutsideProgram(program, { pluginId: ctx.pluginId, record: r }, {
-      mossHome: this.#o.home, path: this.#o.path?.() ?? process.env.PATH, writable: this.#o.writable?.(ctx.pluginId) ?? [],
+    const resolved = resolveOutsideProgram(program, { pluginId, record: r }, {
+      mossHome: this.#o.home, path: this.#o.path?.() ?? process.env.PATH, writable: this.#o.writable?.(pluginId) ?? [],
       ...(this.#o.downloads !== undefined ? { downloads: this.#o.downloads } : {}),
     });
     // A download's files are placed without the execute bit: its declared program gets it (its size and time stay).
@@ -242,17 +255,20 @@ export class PluginServers {
       if ((mode & 0o100) === 0) chmodSync(resolved.at, (mode & 0o777) | 0o500);
     }
     const port = await this.#world.freePort();
+    if (this.#closed) throw new ContractError("refused", "MOSS is stopping, so no server starts");
+    const now = this.#o.registry.get(pluginId);
+    if (now === undefined || !startable(now)) throw new ContractError("refused", `${pluginId} stopped while ${name} was starting, so it doesn't start`);
     const token = randomBytes(32).toString("hex");
-    const tokenFile = join(pluginPath(join(this.#o.home, "plugin-data"), ctx.pluginId), ".moss-servers", `${server.name}.token`);
+    const tokenFile = join(pluginPath(join(this.#o.home, "plugin-data"), pluginId), ".moss-servers", `${name}.token`);
     mkdirSync(dirname(tokenFile), { recursive: true, mode: 0o700 });
     rmSync(tokenFile, { force: true });
     writeFileSync(tokenFile, token, { mode: 0o600, flag: "wx" });
     const values = { port: String(port), host: SERVER_HOST, tokenFile, ...(resolved.downloadDir !== undefined ? { downloadDir: resolved.downloadDir } : {}) };
     const s: Server = {
-      pluginId: ctx.pluginId, name: server.name, program, treeHash: r.treeHash,
-      argv: [resolved.at, ...(argv as string[]).map((a) => fill(a, values))],
-      env: { ...userEnv(), ...Object.fromEntries(Object.entries(env as Record<string, string>).map(([k, v]) => [k, fill(v, values)])) },
-      ...(typeof o.readyLine === "string" ? { readyLine: o.readyLine } : {}),
+      pluginId, name, program, treeHash: r.treeHash,
+      argv: [resolved.at, ...argv.map((a) => fill(a, values))],
+      env: { ...userEnv(), ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, fill(v, values)])) },
+      ...(typeof readyLine === "string" ? { readyLine } : {}),
       port, token, tokenFile, wanted: true, ready: false, restarts: new RestartTracker(), ring: [],
     };
     this.#servers.set(key, s);
