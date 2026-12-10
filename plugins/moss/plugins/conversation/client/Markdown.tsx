@@ -1,6 +1,10 @@
 // The bot's Markdown. Raw HTML shows as the text it is, never as markup. Every link and image goes
 // through `Link` (`links.ts`): only absolute http, https and mailto targets reach the host's
 // `onOpenLink`, footnotes scroll inside the view, and an image is a link that never loads.
+//
+// A fenced block can be drawn by the host instead (`renderFence`): the conversation draws a block tagged `openui-lang`
+// as live interface (`openui/`), streamed as it comes. This file imports none of that, so a client that doesn't pass
+// `renderFence` (MOSS's window today) shows every block as the code it is.
 import { memo, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -31,13 +35,51 @@ function languageOf(node: HastNode | undefined): string | undefined {
   return undefined;
 }
 
+/** A fenced block, as `renderFence` gets it. */
+export interface FenceBlock {
+  /** The fence's tag (` ```openui-lang ` gives `openui-lang`). */
+  language: string | undefined;
+  /** What the fence holds, without the fence lines. */
+  code: string;
+  /** Its closing fence has arrived. */
+  closed: boolean;
+  /** The text it is in is still arriving. */
+  streaming: boolean;
+  /** The host's send of the person's next message (`MarkdownProps.onAction`). */
+  onAction?: (text: string) => void;
+  onOpenLink?: (url: string) => void;
+  /** The block as plain code, as it shows without a renderer. */
+  fallback: ReactNode;
+}
+
+/** Draws a fenced block, or returns undefined to leave it as code. */
+export type FenceRenderer = (block: FenceBlock) => ReactNode | undefined;
+
 export interface MarkdownProps {
   text: string;
   onOpenLink?: (url: string) => void;
   onCopy?: (text: string) => void;
+  /** The text is still arriving (its last fenced block may be open). */
+  streaming?: boolean;
+  /** Draws a fenced block instead of its code (the conversation's `openUIFence`). Keep it stable: a new function at
+   *  each render parses the message again. */
+  renderFence?: FenceRenderer;
+  /** A press inside a block `renderFence` drew: the person's next message, as plain text. Only a real press calls it. */
+  onAction?: (text: string) => void;
 }
 
-function components(onOpenLink: MarkdownProps["onOpenLink"], onCopy: MarkdownProps["onCopy"]): Components {
+/** A fence line that closes a block: three or more backticks or tildes, alone on its line. */
+const CLOSING_FENCE = /\n[ \t]*(?:`{3,}|~{3,})[ \t]*$/;
+
+/** Whether the block a `pre` node came from ends with its closing fence, read from the source text by the node's place. */
+function closedAt(text: string, node: { position?: { start?: { offset?: number }; end?: { offset?: number } } } | undefined, streaming: boolean): boolean {
+  const start = node?.position?.start?.offset;
+  const end = node?.position?.end?.offset;
+  if (start === undefined || end === undefined) return !streaming;
+  return CLOSING_FENCE.test(text.slice(start, end).trimEnd());
+}
+
+function components(text: string, { onOpenLink, onCopy, streaming, renderFence, onAction }: Omit<MarkdownProps, "text">): Components {
   return {
     a: ({ href, children }) => (
       <Link className="cl-conv-md__link" href={href} onOpenLink={onOpenLink}>
@@ -52,7 +94,7 @@ function components(onOpenLink: MarkdownProps["onOpenLink"], onCopy: MarkdownPro
     pre: ({ node, children }) => {
       const code = (node as HastNode | undefined)?.children?.find((c) => c.type === "element");
       const language = languageOf(code);
-      return (
+      const plain = (
         <div className="cl-conv-code">
           <div className="cl-conv-code__bar">
             <span className="cl-conv-code__lang"><bdi>{language ?? ""}</bdi></span>
@@ -61,6 +103,13 @@ function components(onOpenLink: MarkdownProps["onOpenLink"], onCopy: MarkdownPro
           <pre className="cl-conv-code__pre">{children as ReactNode}</pre>
         </div>
       );
+      if (renderFence === undefined || language === undefined) return plain;
+      const closed = closedAt(text, node as Parameters<typeof closedAt>[1], streaming === true);
+      // An open block's last line may be the closing fence still arriving (one or two backticks): not code.
+      const source = hastText(code).replace(/\n$/, "");
+      const body = closed ? source : source.replace(/\n[ \t]*(?:`{1,2}|~{1,2})[ \t]*$/, "");
+      const drawn = renderFence({ language, code: body, closed, streaming: streaming === true, ...(onAction ? { onAction } : {}), ...(onOpenLink ? { onOpenLink } : {}), fallback: plain });
+      return drawn === undefined ? plain : <>{drawn}</>;
     },
     table: ({ children }) => (
       <div className="cl-conv-md__table">
@@ -70,9 +119,9 @@ function components(onOpenLink: MarkdownProps["onOpenLink"], onCopy: MarkdownPro
   };
 }
 
-function MarkdownTextImpl({ text, onOpenLink, onCopy }: MarkdownProps) {
+function MarkdownTextImpl({ text, ...rest }: MarkdownProps) {
   return (
-    <Markdown remarkPlugins={[remarkGfm]} components={components(onOpenLink, onCopy)}>
+    <Markdown remarkPlugins={[remarkGfm]} components={components(text, rest)}>
       {text}
     </Markdown>
   );
@@ -97,12 +146,12 @@ export function settledLength(text: string): number {
 
 /** A streaming reply: its settled paragraphs parsed once (until another settles), the paragraph still coming parsed
  *  as it grows. A word costs the paragraph it lands in, not the whole reply; the finished reply is parsed whole. */
-export function StreamingMarkdown({ text, onOpenLink, onCopy }: MarkdownProps) {
+export function StreamingMarkdown({ text, ...rest }: Omit<MarkdownProps, "streaming">) {
   const cut = settledLength(text);
   return (
     <>
-      {cut > 0 && <MarkdownText text={text.slice(0, cut)} onOpenLink={onOpenLink} onCopy={onCopy} />}
-      <MarkdownText text={text.slice(cut)} onOpenLink={onOpenLink} onCopy={onCopy} />
+      {cut > 0 && <MarkdownText text={text.slice(0, cut)} {...rest} />}
+      <MarkdownText text={text.slice(cut)} {...rest} streaming />
     </>
   );
 }

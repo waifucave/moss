@@ -1,0 +1,105 @@
+// One `openui-lang` block of a reply, drawn live by OpenUI's Renderer with MOSS's library (`library.tsx`).
+//
+// * While the block is still arriving (the reply streams and its fence isn't closed yet) it draws what has come, as
+//   OpenUI's streaming parser allows; its fields and buttons wait until it is whole.
+// * A whole block that doesn't parse to a program, or names a component the library hasn't, shows as the plain code
+//   block it is (`fallback`): the reply is never broken by it. So does a block whose drawing throws.
+// * A press acts only on the person's own input (`event.isTrusted`): then OpenUI runs the button's action, and a step
+//   that would go to the assistant becomes the person's next message through `onAction`, as plain words (the button's
+//   label, or a form's "Label: value" lines). `@OpenUrl` opens only what `links.ts` allows, through `onOpenLink`.
+import "./no-devtools";
+import { createParser, Renderer, type ActionEvent } from "@openuidev/react-lang";
+import { Component, useCallback, useMemo, useRef, type ReactNode } from "react";
+import { safeLink } from "../links";
+import type { FenceBlock } from "../Markdown";
+import { BlockContext, type BlockApi } from "./block-context";
+import { FENCE_TAG } from "./catalog";
+import { library } from "./library";
+import { UI } from "./strings";
+
+let parser: ReturnType<typeof createParser> | undefined;
+
+/** Whether a whole block is a program this library can draw: it has an entry, and names only components it knows. */
+export function drawable(code: string): boolean {
+  try {
+    parser ??= createParser(library.toJSONSchema(), library.root);
+    const result = parser.parse(code);
+    if (result.root === null && result.rootExpression === undefined) return false;
+    return !result.meta.errors.some((e) => e.code === "unknown-component" || (e.code as string) === "parse-failed");
+  } catch {
+    return false;
+  }
+}
+
+/** Shows the plain block when drawing throws; tries again when the block's text changes. */
+class Boundary extends Component<{ code: string; fallback: ReactNode; children: ReactNode }, { failed: boolean; code: string }> {
+  override state = { failed: false, code: this.props.code };
+  static getDerivedStateFromProps(props: { code: string }, state: { failed: boolean; code: string }) {
+    return props.code === state.code ? null : { failed: false, code: props.code };
+  }
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override render() {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
+
+const quiet = () => undefined;
+
+export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fallback }: FenceBlock) {
+  const live = streaming && !closed;
+  const ok = useMemo(() => live || drawable(code), [code, live]);
+  // The message a press may send, set only for the moment OpenUI runs that press's action.
+  const pending = useRef<string | undefined>(undefined);
+  const latest = useRef({ onAction, onOpenLink });
+  latest.current = { onAction, onOpenLink };
+  const canSend = onAction !== undefined;
+  const canOpen = onOpenLink !== undefined;
+  const api = useMemo<BlockApi>(
+    () => ({
+      live,
+      canSend,
+      canOpen,
+      press(event, text, run) {
+        if (event.nativeEvent.isTrusted !== true) return;
+        pending.current = text;
+        try {
+          const ran = run() as Promise<unknown> | undefined;
+          if (ran !== undefined && typeof ran.catch === "function") ran.catch(quiet);
+        } finally {
+          pending.current = undefined;
+        }
+      },
+    }),
+    [live, canSend, canOpen],
+  );
+  const handle = useCallback((event: ActionEvent) => {
+    const text = pending.current;
+    if (text === undefined) return;
+    if (event.type === "continue_conversation") {
+      pending.current = undefined;
+      latest.current.onAction?.(text);
+    } else if (event.type === "open_url") {
+      const url = safeLink(typeof event.params?.url === "string" ? event.params.url : undefined);
+      if (url !== undefined) latest.current.onOpenLink?.(url);
+    }
+  }, []);
+  if (!ok) return <>{fallback}</>;
+  return (
+    <Boundary code={code} fallback={fallback}>
+      <section className="cl-conv-ui" aria-label={UI.region} data-live={live || undefined}>
+        <BlockContext.Provider value={api}>
+          <Renderer.Root response={code} library={library} isStreaming={live} onAction={handle} onError={quiet} publishObservability={false}>
+            <Renderer.Content className="cl-conv-ui__content" />
+          </Renderer.Root>
+        </BlockContext.Provider>
+      </section>
+    </Boundary>
+  );
+}
+
+/** `MarkdownText`'s `renderFence` for OpenUI Lang: a block tagged `openui-lang` draws live; any other stays code. */
+export function openUIFence(block: FenceBlock): ReactNode | undefined {
+  return block.language === FENCE_TAG ? <OpenUIBlock {...block} /> : undefined;
+}

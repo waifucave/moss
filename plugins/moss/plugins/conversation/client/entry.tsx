@@ -18,7 +18,7 @@
 // forward from the session's start, a page at a time by its `cursor`, so an old session opens at its start and the
 // next page comes as the reader nears the end (the view's `onLoadLater`), until the whole session is shown.
 import { plain } from "./local";
-import { Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens } from "@waifucave/moss-plugin-sdk/ui";
+import { Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, usePluginApi, useSpotEntries, useTokens, useUserSend } from "@waifucave/moss-plugin-sdk/ui";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
@@ -95,6 +95,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   const api = usePluginApi();
   const openLink = useOpenLink();
   const core = useCore();
+  // A press in a reply's interface sends the person's words the way the composer does (`useUserSend` to this session,
+  // inside the press: the app counts it as theirs only there).
+  const send = useUserSend();
   // MOSS Code's window shows code sessions only (spec §9.4): read through `sessions.*` (`sessions.read`); the user's
   // answer to a question card goes through `conversation.answer` (`conversation.post`). An archived session (the
   // previous app's, whose kind isn't kept) is read with both reads (`archive.history`), so the part keeps
@@ -277,6 +280,7 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.
         onTryAgain={archived || !core ? undefined : () => core.call("session.resend", { session: props.session })}
+        {...(archived || send === undefined ? {} : { onVisualPress: (text: string) => void send({ session: props.session }, { text }).catch(() => undefined) })}
       />
     </SpotHints.Provider>
   );

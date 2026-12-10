@@ -498,3 +498,51 @@ function swatch(a: string, b: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="180" height="120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="180" height="120" fill="url(#g)"/><rect x="45" y="12" width="90" height="22" rx="11" fill="#111"/></svg>`;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
+
+// ─── Visual answers: a reply that carries OpenUI Lang (`openui-lang` blocks, client/openui/) ───
+
+/** A program as a fenced block of a reply. */
+export const openuiBlock = (program: string) => "```openui-lang\n" + program + "\n```";
+
+/** A reply with buttons, a table and a chart, then a form: what the gallery draws light and dark. */
+export const VISUAL_PROGRAM_TRIP = `root = Card([header, table, chart, choose])
+header = CardHeader("Three weekends in May", "Forecast and prices for two")
+table = Table(["Weekend", "Sun", "Rain", "Price"], [["May 3", "6 h", "10%", 420], ["May 10", "4 h", "35%", 380], ["May 17", "7 h", "5%", 455]])
+chart = BarChart(["May 3", "May 10", "May 17"], [Series("Sun (h)", [6, 4, 7]), Series("Rain (%)", [10, 35, 5])], "Sun and rain")
+choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Show more dates")])`;
+
+export const VISUAL_PROGRAM_FORM = `root = Card([title, form])
+title = CardHeader("Your booking")
+form = Form("booking", [name, guests, room, extras, nights], Buttons([Button("Book", null, "primary")]))
+name = FormControl("Name", Input("name", "Your name"))
+guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two"), Option("3", "Three")], "How many?"))
+room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+extras = FormControl("Extras", CheckBoxGroup("extras", [Option("bfast", "Breakfast"), Option("park", "Parking")]))
+nights = FormControl("Nights", Slider("nights", 1, 7, 1))`;
+
+export const VISUAL_PROGRAM_TIP = `$bill = 84
+$tip = 15
+root = Card([bill, tip, total, trend])
+bill = FormControl("Bill", Input("bill", "0", "number", $bill))
+tip = FormControl("Tip %", Slider("tip", 0, 30, 1, $tip))
+total = Stat("Each of two pays", @Round($bill * (1 + $tip / 100) / 2, 2))
+trend = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Lunch", [12, 14, 11, 16, 15]), Series("Dinner", [28, 31, 25, 36, 40])], "This week")`;
+
+export const VISUAL: ConversationItem[] = [
+  user(at(0, 10, 2), "Which weekend in May is best for the coast? Then help me book it."),
+  bot(at(0, 10, 3), ["Here are the three May weekends side by side:", "", openuiBlock(VISUAL_PROGRAM_TRIP), "", "May 17 has the most sun and the least rain. When you've picked, fill this in:", "", openuiBlock(VISUAL_PROGRAM_FORM)].join("\n")),
+  user(at(0, 10, 5), "And split the dinner bill?"),
+  bot(at(0, 10, 6), ["Move the tip and it adds up as you go:", "", openuiBlock(VISUAL_PROGRAM_TIP)].join("\n")),
+];
+
+/** The same reply caught mid-stream: the table done, the chart's statement cut off. */
+export const VISUAL_STREAMING: ConversationItem[] = [
+  user(at(0, 10, 2), "Which weekend in May is best for the coast?"),
+  bot(at(0, 10, 3), "Here are the three May weekends side by side:\n\n" + "```openui-lang\n" + VISUAL_PROGRAM_TRIP.slice(0, VISUAL_PROGRAM_TRIP.indexOf("[6, 4")), { streaming: true }),
+];
+
+/** A block that names a component the library hasn't: shown as the code it is, the reply intact. */
+export const VISUAL_FALLBACK: ConversationItem[] = [
+  user(at(0, 10, 2), "Show me a map of the coast."),
+  bot(at(0, 10, 3), ["I can't draw a map here, so here is the program as written:", "", openuiBlock(`root = Card([map])\nmap = CoastMap("Brittany", 12)`), "", "The towns, north to south: Saint-Malo, Dinard, Erquy."].join("\n")),
+];

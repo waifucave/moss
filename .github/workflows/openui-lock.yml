@@ -1,8 +1,9 @@
-# TEMPORARY (lane l3-g1-openui, OpenUI Lang in the conversation plugin): regenerates the lockfiles for the new
-# dependencies with this workflow's own token and prints the change between two marker lines, for the lane to apply and
-# commit itself; then prints what the new packages are (licence, dependencies, files the renderer reads). Install
-# scripts are not run, and OpenUI's opt-out telemetry variables are set. No upload, no commit, no write permission.
-# Removed before the lane's final head.
+# TEMPORARY (lane l3-g1-openui, OpenUI Lang in the conversation plugin): the lane's own quick loop on its branch, since
+# its new packages can't be installed on the lane's machine. Installs with install scripts off and OpenUI's opt-out
+# telemetry variables set; prints what the new packages are; runs the conversation plugin's typecheck and tests, the
+# shell's gallery test (which draws the conversation's stories in a development build) and a registry client build of
+# the conversation entry, and prints what that build holds. No upload, no commit, no write permission. Removed before
+# the lane's final head.
 name: openui-lock
 
 on:
@@ -14,9 +15,9 @@ permissions:
   packages: read
 
 jobs:
-  lock:
+  check:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       OPENUI_TELEMETRY_DISABLED: "1"
       DO_NOT_TRACK: "1"
@@ -29,33 +30,64 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      - name: bun.lock
-        run: bun install --ignore-scripts
+      - name: install
+        run: bun install --frozen-lockfile --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: pnpm-lock.yaml
-        run: npx --yes pnpm@10.33.0 install --lockfile-only --ignore-scripts
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: the lock change
-        run: |
-          git status --short
-          echo "=====LOCK-PATCH-BEGIN====="
-          git diff --binary -- bun.lock pnpm-lock.yaml
-          echo "=====LOCK-PATCH-END====="
 
       - name: what the new packages are
+        if: always()
         run: |
-          for d in node_modules/@openuidev/* node_modules/zod; do
-            node -e 'const p=require(process.argv[1]+"/package.json"); console.log(p.name, p.version, p.license, "deps:", JSON.stringify(p.dependencies||{}), "peers:", JSON.stringify(p.peerDependencies||{}), "scripts:", JSON.stringify(Object.fromEntries(Object.entries(p.scripts||{}).filter(([k])=>/install/.test(k)))))' "$PWD/$d"
-            du -sh "$d"
+          for f in $(find node_modules plugins/moss/plugins/conversation/node_modules -maxdepth 4 -path "*@openuidev/*/package.json" 2>/dev/null | sort -u); do
+            node -e 'const p=require(process.argv[1]); console.log(process.argv[1], p.name, p.version, p.license, "deps:", JSON.stringify(p.dependencies||{}), "install scripts:", JSON.stringify(Object.fromEntries(Object.entries(p.scripts||{}).filter(([k])=>/install/.test(k)))))' "$PWD/$f"
           done
-          ls node_modules/@openuidev/react-lang/dist | head -40
-          echo "== process / NODE_ENV in react-lang's web entry"
-          grep -n "NODE_ENV\|openui.devtools.autoMount\|cdn.jsdelivr" node_modules/@openuidev/react-lang/dist/index.mjs | cut -c1-220 | head -20
-          echo "== devtools' CDN loader"
-          grep -rn "cdn.jsdelivr" node_modules/@openuidev/devtools/dist | cut -c1-220 | head -5
-          echo "== network calls in lang-core's browser entries"
-          grep -n "fetch(\|sendBeacon\|XMLHttpRequest" node_modules/@openuidev/lang-core/dist/index.mjs node_modules/@openuidev/react-lang/dist/index.mjs node_modules/@openuidev/observability/dist/*.mjs | cut -c1-220 | head -20
+          RL=$(dirname "$(find node_modules plugins/moss/plugins/conversation/node_modules -maxdepth 4 -path "*@openuidev/react-lang/package.json" | head -1)")
+          echo "react-lang at $RL"; ls "$RL/dist" | head -30
+          echo "== the devtools auto-mount in react-lang's web entry"
+          grep -n "NODE_ENV\|openui.devtools.autoMount" "$RL/dist/index.mjs" | cut -c1-200 | head -12
+          echo "== network calls in lang-core, react-lang and observability (browser entries)"
+          LC=$(dirname "$(find node_modules plugins/moss/plugins/conversation/node_modules -maxdepth 4 -path "*@openuidev/lang-core/package.json" | head -1)")
+          grep -c "fetch(" "$LC/dist/index.mjs" "$RL/dist/index.mjs" || true
+
+      - name: conversation · typecheck
+        if: always()
+        working-directory: plugins/moss/plugins/conversation
+        run: bun run typecheck
+
+      - name: conversation · openui test
+        if: always()
+        working-directory: plugins/moss/plugins/conversation
+        run: bun test test/openui.test.tsx
+
+      - name: conversation · every test
+        if: always()
+        working-directory: plugins/moss/plugins/conversation
+        run: bun test
+
+      - name: shell · gallery test (development build, the conversation's stories under happy-dom)
+        if: always()
+        working-directory: plugins/moss/plugins/shell
+        run: bun test test/gallery.test.ts
+
+      - name: registry client build of the conversation entry
+        if: always()
+        run: |
+          cat > "$RUNNER_TEMP/build-conv.ts" <<'TS'
+          import { buildPluginModule } from "${{ github.workspace }}/packages/core/src/registry/build.ts";
+          const out = process.env.RUNNER_TEMP + "/conv/index.js";
+          const built = await buildPluginModule({ entry: "${{ github.workspace }}/plugins/moss/plugins/conversation/client/index.tsx", outFile: out, side: "client" });
+          const s = built.source;
+          console.log("built:", s.length, "bytes; imports:", built.imports.join(", "));
+          console.log("cdn.jsdelivr in it:", s.includes("cdn.jsdelivr"));
+          console.log("@openuidev/devtools code in it:", s.includes("mountOpenUIDevtoolsFromCdn") || s.includes("OpenUIDevtools"));
+          console.log("posthog in it:", /posthog|dgoeivjus9jfp/i.test(s));
+          const lines = s.split("\n");
+          const proc = lines.map((l, i) => [i + 1, l] as const).filter(([, l]) => /\bprocess\b/.test(l));
+          console.log("lines naming process:", proc.length);
+          for (const [n, l] of proc.slice(0, 40)) console.log(n, l.trim().slice(0, 180));
+          TS
+          bun "$RUNNER_TEMP/build-conv.ts"
+
+      - name: scripts · bundled plugins build
+        if: always()
+        run: bun test scripts/release/bundled-plugins.test.ts
