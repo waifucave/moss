@@ -219,3 +219,18 @@ export async function startEngineThroughOs(profile: "dist" | "dev", l: DaemonLau
     return false;
   }
 }
+
+/**
+ * A launcher for an app that dials before its engine is placed under the home: the first dial goes out at once (an engine that
+ * already runs answers it, and the app never waited on `engine install` for nothing), while every login command waits for the
+ * placement (`adopted`) and then runs from the binary `binary()` names then (the home's copy once placed, else the app's own). So
+ * the OS is never asked to start an engine before the home's copy is in place, exactly as when the dial came after the install.
+ */
+export function afterAdopt(adopted: Promise<unknown>, binary: () => DaemonLauncher): DaemonLauncher {
+  const settled = adopted.then(() => undefined, () => undefined);
+  return {
+    status: async () => { await settled; return binary().status(); },
+    enable: async () => { await settled; return binary().enable(); },
+    start: async () => { await settled; return binary().start(); },
+  };
+}
