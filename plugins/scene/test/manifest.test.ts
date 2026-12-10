@@ -11,7 +11,7 @@ import * as host from "../host/index";
 const root = join(import.meta.dir, "..");
 const manifest = JSON.parse(readFileSync(join(root, "moss.json"), "utf8"));
 const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-const vrm = JSON.parse(readFileSync(join(root, "../vrm/package.json"), "utf8"));
+const vrm = JSON.parse(readFileSync(join(root, "../moss/plugins/vrm/package.json"), "utf8"));
 
 describe("moss.json", () => {
   test("a top-level plugin with no findings from the core's validator", () => {

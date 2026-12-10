@@ -11,8 +11,15 @@ export interface PointsLike {
 }
 
 export function pointsReader(points: PointsLike): ReadApi {
+  // One stream at a time (a plugin may hold 8 open, and several models can be loading together).
+  let queue: Promise<unknown> = Promise.resolve();
+  const one = <T,>(job: () => Promise<T>): Promise<T> => {
+    const run = queue.then(job, job);
+    queue = run.catch(() => undefined);
+    return run;
+  };
   return {
-    async readBytes(path, o) {
+    readBytes: (path, o) => one(async () => {
       const entry = (await points.entries(MODELS_POINT))[0];
       if (entry === undefined) throw new Error(S.noFilesPlugin);
       const stream = await points.stream(MODELS_POINT, { pluginId: entry.pluginId, entryId: entry.entryId }, "read", { path, offset: o?.offset ?? 0, ...(o?.length === undefined ? {} : { length: o.length }) });
@@ -29,6 +36,6 @@ export function pointsReader(points: PointsLike): ReadApi {
       let at = 0;
       for (const p of pieces) { out.set(p, at); at += p.length; }
       return out;
-    },
+    }),
   };
 }

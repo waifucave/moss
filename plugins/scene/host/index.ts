@@ -112,8 +112,8 @@ const FORMAT_RE = /^[a-z0-9]{2,5}$/;
 /** `scene-files.scenes`' `exportScene`: the scene as the open panel holds it, as the bytes of a file of `format`. The panel
  *  sends it in pieces and they are held here; the caller (the files plugin) writes them where its own caller may. */
 export async function exportScene(args: unknown): Promise<Uint8Array> {
-  const a = (args ?? {}) as { format?: unknown };
-  const scope = scopeOf(args);
+  const a = (args ?? {}) as { format?: unknown; scope?: unknown };
+  const scope = scopeOf(a.scope);
   if (typeof a.format !== "string" || !FORMAT_RE.test(a.format)) throw new Error("name a format, like glb");
   let held: Uint8Array | undefined;
   const r = await running().export(scope, a.format, `scene.${a.format}`, undefined, { write: async (_path, data) => { held = data; } });
@@ -127,7 +127,7 @@ export async function exportScene(args: unknown): Promise<Uint8Array> {
  *  there). The operation is validated as the panel's own are (shared/ops.ts). */
 export async function addModel(args: unknown): Promise<{ ok: true; text: string } | { ok: false; error: string }> {
   const a = (args ?? {}) as Record<string, unknown>;
-  const scope = scopeOf(args);
+  const scope = scopeOf(a.scope);
   const { path, node, scope: _scope, ...rest } = a;
   if (typeof path !== "string" || path === "") return { ok: false, error: "A model needs a path: the model file's path in the file tree." };
   const f = modelFormatOf(path);
