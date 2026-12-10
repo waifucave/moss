@@ -1,0 +1,12 @@
+/* The 3D panel and the model preview: placeholders for now (the skeleton). Every colour and face is a theme token. */
+.moss-scene-box {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+}

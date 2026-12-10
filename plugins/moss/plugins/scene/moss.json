@@ -1,0 +1,53 @@
+{
+  "manifest": 1,
+  "name": "3D",
+  "description": "A 3D view beside your sessions: put shapes and 3D model files in a scene, move them, colour them and look around, and let your bot do the same. Also shows a preview of 3D model files in Files.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "client": {
+    "entry": "client/index.tsx",
+    "css": [
+      "client/styles.css"
+    ]
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "capabilities": [
+    "files"
+  ],
+  "contributes": {
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "scene",
+        "key": "scene",
+        "title": "3D",
+        "component": "ScenePanel",
+        "when": {
+          "session": [
+            "coding",
+            "bot"
+          ]
+        }
+      },
+      {
+        "spot": "file.preview",
+        "id": "model-preview",
+        "key": "model/*",
+        "component": "ModelPreview"
+      }
+    ],
+    "mcpServers": {
+      "scene": {
+        "type": "host",
+        "tools": {
+          "*": "on-demand"
+        },
+        "instructions": "host/instructions.md"
+      }
+    }
+  }
+}

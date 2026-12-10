@@ -723,6 +723,28 @@
         "typescript": "5.9.3",
       },
     },
+    "plugins/moss/plugins/scene": {
+      "name": "@waifucave/moss-plugin-scene",
+      "version": "0.0.0",
+      "dependencies": {
+        "@pixiv/three-vrm": "3.5.5",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+        "react": "19.3.1",
+        "react-dom": "19.3.1",
+        "three": "0.186.1",
+        "zod": "^4.6.7",
+      },
+      "devDependencies": {
+        "@happy-dom/global-registrator": "21.0.4",
+        "@testing-library/dom": "10.4.2",
+        "@testing-library/react": "16.3.3",
+        "@types/bun": "1.4.4",
+        "@types/react": "19.3.0",
+        "@types/react-dom": "19.3.0",
+        "@types/three": "0.186.0",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/settings": {
       "name": "@waifucave/moss-plugin-settings",
       "version": "0.0.0",
@@ -1560,6 +1582,8 @@
     "@waifucave/moss-plugin-relay-cloudflare": ["@waifucave/moss-plugin-relay-cloudflare@workspace:plugins/moss/plugins/relay-cloudflare"],
 
     "@waifucave/moss-plugin-sdk": ["@waifucave/moss-plugin-sdk@workspace:packages/plugin-sdk"],
+
+    "@waifucave/moss-plugin-scene": ["@waifucave/moss-plugin-scene@workspace:plugins/moss/plugins/scene"],
 
     "@waifucave/moss-plugin-settings": ["@waifucave/moss-plugin-settings@workspace:plugins/moss/plugins/settings"],
 
