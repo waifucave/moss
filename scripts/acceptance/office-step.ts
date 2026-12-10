@@ -181,6 +181,15 @@ async function codingTab(ctx: ExampleCtx): Promise<string> {
   return codeId;
 }
 
+/** Whether the page can fetch the editor's glue and wasm from the download's base: each one's status, type and size. */
+async function servedFacts(ctx: ExampleCtx): Promise<string> {
+  const r = await inLayer<string>(ctx, `(async () => {
+    const one = async (f) => { try { const res = await fetch("/_x/office/gridcraft/" + f); const n = res.headers.get("content-length"); const t = res.headers.get("content-type"); await res.body?.cancel(); return f + " " + res.status + " " + t + " " + n; } catch (e) { return f + " error " + String(e && e.message || e).slice(0, 100); } };
+    return [await one(${JSON.stringify("gridcraft-web-1e8d4f6cb124dea7.js")}), await one(${JSON.stringify("gridcraft-web-1e8d4f6cb124dea7_bg.wasm")})].join(" | ");
+  })()`);
+  return r?.value ?? "no frame answered";
+}
+
 /** Row 1: "Get the editor" pressed, the engine's fetch, the editor ready, a screenshot that isn't one colour. */
 export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
@@ -204,6 +213,8 @@ export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
       if (p !== undefined && p !== progress) { progress = p; out(`progress=${p}`); }
       if (s === "download-failed" || s === "failed") {
         const why = (await inLayer<string>(ctx, `[...document.querySelectorAll('${PANEL} [role=alert]')].map((e) => e.textContent).join(' | ')`))?.value;
+        out(`panel_says=${s}: ${why ?? "no reason shown"}`);
+        if (s === "failed") out(`served_from_base=${await servedFacts(ctx)}`);
         fail(`the Sheets panel says ${s}: ${why ?? "no reason shown"}`);
       }
       return s === "ready" ? s : undefined;
