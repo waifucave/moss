@@ -194,6 +194,21 @@ async function servedFacts(ctx: ExampleCtx): Promise<string> {
   return r?.value ?? "no frame answered";
 }
 
+/** What graphics the panel's frame has: a WebGPU adapter (and whose), and WebGL2 (and its renderer). The editors draw
+ *  with either; with neither they can't start (a GPU switched off for the test build, as on Windows). */
+async function graphicsFacts(ctx: ExampleCtx): Promise<string> {
+  const r = await inLayer<string>(ctx, `(async () => {
+    let gpu = "no navigator.gpu";
+    if ("gpu" in navigator) {
+      try { const a = await Promise.race([navigator.gpu.requestAdapter(), new Promise((r) => setTimeout(() => r("timeout"), 8000))]); gpu = a === "timeout" ? "requestAdapter timed out" : a ? "adapter " + [a.info && a.info.vendor, a.info && a.info.architecture].filter(Boolean).join("/") + (a.isFallbackAdapter ? " (fallback)" : "") : "no adapter"; } catch (e) { gpu = "error " + String(e && e.message || e).slice(0, 80); }
+    }
+    let gl = "no webgl2";
+    try { const c = document.createElement("canvas"); const g = c.getContext("webgl2"); if (g) { const d = g.getExtension("WEBGL_debug_renderer_info"); gl = "webgl2 " + (d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)); const l = g.getExtension("WEBGL_lose_context"); if (l) l.loseContext(); } } catch (e) { gl = "webgl2 error " + String(e && e.message || e).slice(0, 80); }
+    return "webgpu: " + gpu + "; " + gl;
+  })()`);
+  return r?.value ?? "no frame answered";
+}
+
 /** Row 1: "Get the editor" pressed, the engine's fetch, the editor ready, a screenshot that isn't one colour. */
 export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
@@ -205,6 +220,7 @@ export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
     out(`coding_session=${code}`);
     const first = await openSheets(ctx);
     out(`panel_state_at_open=${first}`);
+    out(`graphics=${await graphicsFacts(ctx)}`);
     if (first === "download-absent" || first === "download-failed") {
       await pressInLayer(ctx, "Get the editor", `${PANEL} button.office__primary`);
       out("pressed=Get the editor");
