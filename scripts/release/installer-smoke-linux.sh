@@ -78,6 +78,13 @@ check "MOSS Code's app and MOSS's app are installed" '[ -x /opt/moss-code/moss-c
 # ---- the throwaway HOME and MOSS_HOME
 H="$(mktemp -d)"; chmod 755 "$H"; [ "$(id -u)" = 0 ] && chown smoke "$H"
 export_env=(HOME="$H" MOSS_HOME="$H/.moss" MOSS_NO_AUTOLAUNCH=1 DISPLAY=:99 XDG_RUNTIME_DIR="$H/run")
+# A container has no running systemd, so `systemd-creds` (Fedora's is new enough to be tried) cannot seal the secrets file's key there and the CLI
+# finds no token. In the container only, the command is absent from the engine's and the CLI's PATH, as on a computer without it: the key file is used.
+if [ "${SMOKE_NO_SANDBOX:-}" = 1 ]; then
+  mkdir -p "$H/bin"; printf '#!/bin/sh\nexit 1\n' > "$H/bin/systemd-creds"; chmod 755 "$H/bin/systemd-creds"; [ "$(id -u)" = 0 ] && chown -R smoke "$H/bin"
+  export_env+=(PATH="$H/bin:$PATH")
+  echo "installer-smoke: the container has no systemd running: systemd-creds answers 'no' for the engine and the CLI (the key file is used)"
+fi
 as_user mkdir -p "$H/run"; chmod 700 "$H/run"
 echo "installer-smoke: the throwaway home is $H"
 # A process of the smoke's own, its pid written by itself before it execs, so only that pid is ever signalled.

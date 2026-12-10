@@ -190,6 +190,10 @@ function personPath(mossDir: string, core: string, version: string, scratch: str
     if (!proc.exited()) endTree(proc.pid);
     const stop = run([core, "daemon", "stop"], env, 60_000);
     console.log(`installer-smoke: daemon stop: ${stop.out.split("\n").slice(-2).join(" | ")}`);
+    // The host task the engine started on demand (MOSS's own, from its install folder) is stopped through the OS, as the engine's stop does not name it.
+    for (const task of ["\\MOSS\\moss-host", "\\MOSS\\moss-core"]) console.log(`installer-smoke: schtasks /End ${task}: ${run(["schtasks", "/End", "/TN", task]).out.split("\n")[0]}`);
+    sleep(3000);
+    console.log(`installer-smoke: processes of ours after the stop: ${ours(csvNames(run(["tasklist", "/fo", "csv", "/nh"]).out)).join(", ") || "(none)"}`);
     const after = run([core, "status"], env, 20_000);
     console.log(`installer-smoke: the engine after the stop: ${parseStatus(after.out) === undefined ? "not answering" : "STILL ANSWERING"}`);
   }
@@ -267,7 +271,8 @@ export function smokeWin(dist: string, version: string): void {
       must(`${APPS[key].product} has an uninstaller`, existsSync(uninstaller));
       // `_?=<dir>` makes the uninstaller synchronous (it otherwise copies itself aside and returns at once).
       const r = run([uninstaller, "/S", `_?=${dirs[key]}`]);
-      must(`${APPS[key].product} uninstalls silently`, r.status === 0, r.out);
+      if (r.status !== 0) console.log(`installer-smoke: the uninstaller exited ${r.status}; processes of ours then: ${ours(csvNames(run(["tasklist", "/fo", "csv", "/nh"]).out)).join(", ") || "(none)"}`);
+      must(`${APPS[key].product} uninstalls silently (exit ${r.status})`, r.status === 0, r.out);
       must(`${APPS[key].product}'s app and engine are removed`, !existsSync(join(dirs[key], `${APPS[key].product}.exe`)) && !existsSync(join(dirs[key], "resources", "daemon", engineFile("win"))));
     }
     leftovers(local, home);
