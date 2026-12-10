@@ -1580,6 +1580,11 @@ test("a file a host half hands back by path is checked against that plugin's own
     const s = await mcp.call({ server: "acme-shell", tool: "Make", input: {}, as: BOT, session: "s1" });
     expect(JSON.stringify(s)).not.toContain("file:");
     expect((s.content[1] as { text: string }).text).toContain("plugin's own host half");
+    // The result's size cap cuts a big text item, never a link to a file that came after it.
+    fake.content([{ type: "text", text: "x".repeat(RESULT_MAX_CHARS + 100) }, link(join(tmp, "clip.mp4"))]);
+    const big = await mcp.call({ server: "acme-media", tool: "Make", input: {}, as: BOT, session: "s1" });
+    expect(big.content.map((c) => c.type)).toEqual(["text", "resource_link", "text"]);
+    expect((big.content[1] as { uri: string }).uri).toBe(`file://${join(tmp, "clip.mp4")}`);
     // A host half whose temp folder the host can't name has no file taken either.
     fake.tempFolder(undefined);
     const n = await mcp.call({ server: "acme-media", tool: "Make", input: {}, as: BOT, session: "s1" });

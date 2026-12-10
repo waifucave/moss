@@ -1283,13 +1283,23 @@ export class PluginMcp {
   }
 }
 
+/** The longest a link to a file may be and stay in a capped result. */
+const LINK_MAX_CHARS = 8192;
+
 /** A result held to `RESULT_MAX_CHARS` of JSON: items past the cap are dropped, a text item is cut where it crosses it,
- *  and a note says so. */
+ *  and a note says so. A `resource_link` (a file handed back by path) is kept whatever else was cut. */
 function capResult(r: McpResult): McpResult {
   if (JSON.stringify(r.content).length <= RESULT_MAX_CHARS) return r;
   const content: McpResult["content"] = [];
   let left = RESULT_MAX_CHARS - TRUNCATED_NOTE.length - 64;
+  let full = false;
   for (const item of r.content) {
+    // A link to a file is small and is the result's point: it stays whatever the cap cut (a very long one doesn't).
+    if (item.type === "resource_link") {
+      if (JSON.stringify(item).length <= LINK_MAX_CHARS) content.push(item);
+      continue;
+    }
+    if (full) continue;
     const size = JSON.stringify(item).length;
     if (size <= left) {
       content.push(item);
@@ -1306,7 +1316,7 @@ function capResult(r: McpResult): McpResult {
       }
       content.push(cut);
     }
-    break;
+    full = true;
   }
   content.push({ type: "text", text: TRUNCATED_NOTE });
   return { ...r, content };
@@ -1314,8 +1324,8 @@ function capResult(r: McpResult): McpResult {
 
 /** Runs the plugins' host servers on this computer when there is no computer node (no links): lane J's `McpRunner`
  *  without the router, so no `computer` choice and no files saved elsewhere; a remote server's `saveTo` is dropped. A file a host half
- *  hands back by path is moved into `files.scratch`'s folder. */
-export function localMcpRunner(mcp: PluginMcp, self: () => string, files?: { scratch(session: string): string }): McpRunner {
+ *  hands back by path is moved into `files.scratch`'s folder (its real path, and the tree path the result names it by). */
+export function localMcpRunner(mcp: PluginMcp, self: () => string, files?: { scratch(session: string): { real: string; tree?: string } }): McpRunner {
   return {
     async run(server, tool, input, ctx) {
       const args = { ...input };

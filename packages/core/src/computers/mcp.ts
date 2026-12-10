@@ -231,10 +231,17 @@ async function placeFile(from: string, dest: string): Promise<void> {
   await unlink(from);
 }
 
+/** Another computer's answer, a `file:` link in it taken out: this computer checked no file for it (a computer on an older
+ *  build hands such a link back as it came), so it never reaches the model. */
+export function withoutFileLinks(result: McpResult): McpResult {
+  if (!(result.content ?? []).some((c) => isFileLink(c))) return result;
+  return { ...result, content: result.content.map((c) => (isFileLink(c) ? notSaved("the computer that ran the tool didn't save it") : c)) };
+}
+
 /** Where there is no computer node (no links, so no router and no holder: `localMcpRunner`): a result's handed files moved
- *  into `folder`, a real folder on this disk (a session's scratch folder), with no judgement of a destination, as the rest of
- *  that runner saves nothing elsewhere. With no folder, a handed file isn't saved and the result says so. */
-export async function saveHandedFiles(result: McpResult, folder: (() => string) | undefined, callId: string): Promise<McpResult> {
+ *  into `folder` (`real`, a real folder on this disk, a session's scratch folder; `tree` the name the result gives it), with no
+ *  judgement of a destination, as the rest of that runner saves nothing elsewhere. With no folder, a handed file isn't saved and the result says so. */
+export async function saveHandedFiles(result: McpResult, folder: (() => { real: string; tree?: string }) | undefined, callId: string): Promise<McpResult> {
   if (!(result.content ?? []).some((c) => isFileLink(c))) return result;
   const out: McpContent[] = [];
   let i = 0;
@@ -251,8 +258,8 @@ export async function saveHandedFiles(result: McpResult, folder: (() => string) 
     const saved = savedFileName(callId, i++, c);
     try {
       const dir = folder();
-      await placeFile(link.path, joinPath(dir, saved));
-      out.push({ type: "text", text: `Saved a file to ${joinPath(dir, saved)}` });
+      await placeFile(link.path, joinPath(dir.real, saved));
+      out.push({ type: "text", text: `Saved a file to ${dir.tree === undefined ? joinPath(dir.real, saved) : `${dir.tree.replace(/\/+$/, "")}/${saved}`}` });
     } catch (e) {
       out.push(notSaved(`it couldn't be moved (${(e as NodeJS.ErrnoException).code ?? "an error"})`));
     }
@@ -433,7 +440,7 @@ export class McpRouter {
         session: ctx.session, callId: ctx.callId, epoch: ctx.epoch ?? 0, tool: mcpToolName(server, tool), input: carried, level, ...fenceParam(this.#o.fence),
         ...((answer ?? ctx.answer) ? { answer: answer ?? ctx.answer } : {}),
       }, { priority: "control" }));
-      return { result: r.output, computer: c.name };
+      return { result: withoutFileLinks(r.output), computer: c.name };
     } catch (e) {
       throw offlineAs(c.name, e);
     }

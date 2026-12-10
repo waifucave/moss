@@ -194,4 +194,11 @@ describe("network:public", () => {
     expect(await refusal(w.call("https://news.example.com/x", {}, { download: true, auth: "api-key" }))).toContain("no key goes to a host outside");
     expect(w.audit.some((a) => a.outcome === "refused")).toBe(true);
   });
+
+  test("a declared host's fetch with download: true is unchanged: it goes keyed, with its key, and no public audit line", async () => {
+    const w = world(["network:api.webby.example", "network:public"]);
+    await w.call("https://api.webby.example/v1/models", {}, { auth: "api-key", download: true });
+    expect(w.seen.at(-1)!.headers.get("authorization")).toBe(`Bearer ${KEY}`);
+    expect(w.audit).toEqual([]);
+  });
 });

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { TOOL_FILE_MAX_BYTES } from "@waifucave/moss-plugin-sdk";
-import { handedFile, saveFiles, saveHandedFiles, type McpContent, type McpResult } from "../../src/computers/mcp";
+import { handedFile, saveFiles, saveHandedFiles, withoutFileLinks, type McpContent, type McpResult } from "../../src/computers/mcp";
 import { writePeerFile } from "../../src/bots/peer-files";
 import { localMcpRunner } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { JUDGED } from "../tree/here-support";
@@ -75,7 +75,7 @@ describe("a file handed back by path", () => {
     expect((handedFile(link(`${w.tmp}-other/x.mp4`), w.tmp) as { text: string }).text).toContain("isn't inside");
   });
 
-  test("a link on the way is refused: a link to a file, and a folder that is a link", async () => {
+  test.skipIf(process.platform === "win32")("a link on the way is refused: a link to a file, and a folder that is a link", async () => {
     const w = world();
     const target = join(w.dir, "target.mp4");
     writeFileSync(target, "x");
@@ -145,17 +145,28 @@ describe("a file handed back by path", () => {
   test("the no-router path moves it too, and with no folder says so; a raw link never goes through", async () => {
     const w = world();
     const checked = handedFile(link(w.file("f.mp4")), w.tmp);
-    const r = await saveHandedFiles({ content: [checked] }, () => w.scratch, "call_8");
-    expect(textOf(r)).toEqual([`Saved a file to ${join(w.scratch, "call_8-0-clip.mp4")}`]);
+    const r = await saveHandedFiles({ content: [checked] }, () => ({ real: w.scratch, tree: "home/Studio/scratch/" }), "call_8");
+    expect(textOf(r)).toEqual(["Saved a file to home/Studio/scratch/call_8-0-clip.mp4"]);
     expect(readFileSync(join(w.scratch, "call_8-0-clip.mp4"), "utf8")).toBe("media bytes");
     const again = handedFile(link(w.file("g.mp4")), w.tmp);
     expect(textOf(await saveHandedFiles({ content: [again] }, undefined, "call_9"))[0]).toContain("no folder to save it in");
     // Through the runner the daemon builds when it has no node.
     const mcp = { fields: () => ({}), call: async () => ({ content: [handedFile(link(w.file("h.mp4")), w.tmp)] }) } as never;
-    const out = await localMcpRunner(mcp, () => "Studio", { scratch: () => w.scratch }).run("s", "t", {}, { session: "b_alpha", as, callId: "call_10" });
-    expect(textOf(out.result as McpResult)).toEqual([`Saved a file to ${join(w.scratch, "call_10-0-clip.mp4")}`]);
+    const out = await localMcpRunner(mcp, () => "Studio", { scratch: () => ({ real: w.scratch, tree: "home/Studio/scratch" }) }).run("s", "t", {}, { session: "b_alpha", as, callId: "call_10" });
+    expect(textOf(out.result as McpResult)).toEqual(["Saved a file to home/Studio/scratch/call_10-0-clip.mp4"]);
+    expect(readFileSync(join(w.scratch, "call_10-0-clip.mp4"), "utf8")).toBe("media bytes");
     const bare = await localMcpRunner({ fields: () => ({}), call: async () => ({ content: [link("/etc/hosts")] }) } as never, () => "Studio").run("s", "t", {}, { session: "b_alpha", as, callId: "call_11" });
     expect(JSON.stringify(bare.result)).not.toContain("file:");
+  });
+
+  test("another computer's answer has its file: links taken out; other links and items stay", () => {
+    const web: McpContent = { type: "resource_link", uri: "https://example.com/a.mp4", name: "a" };
+    const r = withoutFileLinks({ content: [{ type: "text", text: "ok" }, link("/Users/x/secret.mp4"), web] });
+    expect(JSON.stringify(r)).not.toContain("file:");
+    expect(r.content[2]).toBe(web);
+    expect(textOf(r)[1]).toContain("wasn't saved");
+    const plain: McpResult = { content: [{ type: "text", text: "ok" }] };
+    expect(withoutFileLinks(plain)).toBe(plain);
   });
 
   test("a result's other items and a text item are left as they were", async () => {
