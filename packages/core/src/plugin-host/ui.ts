@@ -32,6 +32,7 @@ import { ContractError } from "../contracts/common";
 import { mossProcessOnly, type ApiRouter } from "../contracts/plugin-host";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../contracts/plugin-registry";
 import { handler, MethodError, toMethodError, type MethodHandler } from "../rpc/handler";
+import type { PluginDownloads } from "../plugin-downloads/store";
 
 /** The registry states whose plugins show UI: on and running, or waiting for a point. */
 const SHOWN = new Set(["running", "waiting"]);
@@ -95,7 +96,10 @@ export interface ClientBuildLookup {
  *  bot's own), which the app draws over the bot's. */
 export type UserLayoutOf = (botId: string) => string | undefined;
 
-export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf): UiPluginView | undefined {
+/** Where the engine keeps a plugin's pinned downloads (`PluginDownloads.filesFolder`), for the view's `downloads`. */
+export type DownloadFolders = Pick<PluginDownloads, "filesFolder">;
+
+export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders): UiPluginView | undefined {
   const m = r.manifest;
   if (m === undefined || !r.enabled || !SHOWN.has(r.state) || r.treeHash === undefined) return undefined;
   const ui = activeValues<Record<string, unknown>>(registry, "ui", r.id);
@@ -105,6 +109,7 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
   const dataFiles = dataFilesOf(registry, r.id);
   const client = m.client;
   if (client === undefined && ui.length === 0 && themes.length === 0 && locales.length === 0 && bot === undefined && dataFiles.length === 0) return undefined;
+  const downloads = downloadFolders === undefined ? [] : Object.entries(m.downloads ?? {}).map(([name, d]) => ({ name, sha256: d.sha256, folder: downloadFolders.filesFolder(r.id, name, d) }));
   const networkHosts = r.granted.filter((c) => c.startsWith("network:")).map((c) => c.slice("network:".length)).filter((h) => h !== "");
   return {
     pluginId: r.id,
@@ -121,6 +126,7 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
     assetBase: r.folder,
     ...(client !== undefined && /\.m?js$/.test(client.entry) ? { clientEntry: client.entry } : {}),
     ...(client?.isolated === true ? { isolated: true as const } : {}),
+    ...(downloads.length > 0 ? { downloads } : {}),
     ...(client !== undefined && builds?.get(r.id, r.treeHash) !== undefined ? { clientBuild: { ...builds.get(r.id, r.treeHash)! } } : {}),
     ui,
     themes,
@@ -129,10 +135,10 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
   };
 }
 
-export function uiPluginViews(registry: Pick<PluginRegistry, "list" | "entries"> & Partial<Pick<PluginRegistry, "points">>, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf): UiPluginView[] {
+export function uiPluginViews(registry: Pick<PluginRegistry, "list" | "entries"> & Partial<Pick<PluginRegistry, "points">>, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders): UiPluginView[] {
   const out: UiPluginView[] = [];
   for (const r of registry.list()) {
-    const v = uiViewOf(registry, r, builds, userLayout);
+    const v = uiViewOf(registry, r, builds, userLayout, downloadFolders);
     if (v !== undefined) out.push(v);
   }
   return out;
@@ -155,6 +161,8 @@ export interface PluginUiOptions {
   builds?: ClientBuildLookup;
   /** The user's own layout for a bot (its user layer's `layout`); `userLayoutChanged` nudges the app when it changes. */
   userLayout?: UserLayoutOf;
+  /** The engine's folders for plugins' pinned downloads: a view names each of its plugin's (`downloads`). */
+  downloads?: DownloadFolders;
   log?: (line: string) => void;
 }
 
@@ -439,7 +447,7 @@ export function pluginUi(o: PluginUiOptions): { methods: Record<string, MethodHa
 
   return {
     methods: {
-      [M.pluginUi.name]: handler(M.pluginUi, () => ({ plugins: uiPluginViews(o.registry, o.builds, o.userLayout) })),
+      [M.pluginUi.name]: handler(M.pluginUi, () => ({ plugins: uiPluginViews(o.registry, o.builds, o.userLayout, o.downloads) })),
       // A plugin's own UI layer, on its own connection, reaching its own plugin: its host half's handler (`host.call`),
       // a read of its synced store, or a read of its own settings (`settings.get`, `ownSettings` above). The plugin is
       // the connection's (its token's), never a parameter; the call goes through the capability gate from the `ui` side

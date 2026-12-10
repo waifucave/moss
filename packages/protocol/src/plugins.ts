@@ -300,6 +300,10 @@ export const UiPluginView = z.object({
    *  has landed: the folder it is in (outside the plugin's), the module's name there, and its SHA-256 (hex), which the
    *  app checks before serving the file on the plugin's own layer origin. Absent while it builds. */
   clientBuild: z.object({ base: utf16(4096), file: utf16(64), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).optional(),
+  /** The archives its manifest names (`downloads`), each with the SHA-256 pinned now and the engine's folder for that
+   *  pin (outside the plugin's): the app serves that folder's files at `/_x/<plugin id>/<name>/` on the plugin's own
+   *  layer origin once the engine has placed it, and never a folder of another hash. */
+  downloads: z.array(z.object({ name: utf16(32, 1), sha256: z.string().regex(/^[0-9a-f]{64}$/), folder: utf16(4096, 1) })).max(8).optional(),
   ui: z.array(z.record(z.string(), z.unknown())).max(500),
   themes: z.array(z.object({ id: utf16(128), file: utf16(4096) })).max(100),
   locales: z.array(z.object({ lang: utf16(35), file: utf16(4096) })).max(200),

@@ -51,6 +51,7 @@ import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings"
 import { fileSyncedStores, storageApi, SyncedStores } from "./api/storage";
 import { assetPath, pluginDataFolder, pluginPath } from "./paths";
 import { CorePluginHost, type HostedRecord } from "./core-host";
+import { downloadsApi, PluginDownloads } from "../plugin-downloads";
 import type { VerifiedFiles } from "./runtime";
 import { hostProcessLaunch, spawnHostProcess, type HostProcessLaunch } from "./launch";
 import type { RpcPeer } from "./link";
@@ -107,6 +108,8 @@ export interface DaemonPluginHost {
     arm(type: string, routine: string, fields: Record<string, unknown>): Promise<void>;
     disarm(type: string, routine: string): Promise<void>;
   };
+  /** The plugins' pinned downloads (`downloads.*`, the manifest's `downloads`): what the app's views name to serve. */
+  readonly downloads: PluginDownloads;
   /** Stops every plugin and ends the processes. */
   close(): Promise<void>;
 }
@@ -579,6 +582,11 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     const r = o.registry.get(c.id);
     if (r === undefined || !r.enabled || !RUNNING_STATES.has(r.state)) pointMessages.endPlugin(c.id);
   });
+  // A plugin's pinned downloads (`downloads.*`): fetched when it asks, removed with it.
+  const downloads = new PluginDownloads({ home: o.home, log });
+  const offDownloadsRegistry = o.registry.watch((c) => {
+    if (c.type === "removed") downloads.forget(c.id);
+  });
   const handlers: ApiHandlers[] = [
     pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
     storageApi(new SyncedStores(fileSyncedStores(o.home), { changed: storeChanged })),
@@ -592,6 +600,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     pointMessages.handlers(),
     turnsApi({ queues: turns, record: (id) => o.registry.get(id) }),
     streamsApi({ hub: streams }),
+    downloadsApi(downloads),
     ...(o.activity !== undefined ? [activityApi(o.activity)] : []),
     ...(o.pictures !== undefined && o.pictureSessions !== undefined ? [picturesApi({ pictures: o.pictures, hub: streams, sessions: o.pictureSessions, now: () => (o.clock ?? new SystemClock()).now() })] : []),
     ...(o.approvals !== undefined ? [confirmApi(o.approvals)] : []),
@@ -819,6 +828,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     },
     settings,
     gate,
+    downloads,
     pluginLog: (pluginId, lines) => pluginLog(pluginId, lines),
     async picksChanged(pluginId) {
       if (closed) return;
@@ -905,6 +915,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       turns.close();
       offStreamsRegistry();
       offMessagesRegistry();
+      offDownloadsRegistry();
       offStreamsHost();
       offCallEnded?.();
       streams.close();

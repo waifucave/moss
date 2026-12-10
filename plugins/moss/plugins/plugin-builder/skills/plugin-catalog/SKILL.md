@@ -20,6 +20,9 @@ How to read it:
   Calls marked NOT SERVED YET exist in the catalog but answer "isn't available yet": don't build on them.
 - Names that end in `<plugin-id>` or `<host>` take your value: `call:alpha`, `network:api.example.com`.
 - Your own points and spots are named `<your-id>.<name>` (plugin-examples shows one).
+- `downloads.status` and `downloads.fetch` need no capability: the manifest's `downloads` names what they reach, and
+  the OK card names each one (plugin-manifest, "`downloads`"). A plugin reaches only its own; `fetch` resolves with the
+  `base` its pages load the files from.
 
 <!-- generated: the catalogs (bun run gen in plugins/moss/plugins/plugin-builder) -->
 
