@@ -30,6 +30,7 @@ import { WEB_STEP } from "./web-step";
 import { DRAG_STEP } from "./drag-step";
 import { REVIEW_STEP } from "./review-step";
 import { SURFACE_COPY_STEP } from "./surface-copy-step";
+import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
 import { CONVERSATION_COPY_STEP } from "./conversation-copy-step";
 import { STAGE_COPY_STEP } from "./stage-copy-step";
 import { API_AREAS_STEP } from "./api-areas-step";
@@ -109,6 +110,7 @@ export const FULL_STEPS = [
   SURFACE_COPY_STEP,
   CONVERSATION_COPY_STEP,
   STAGE_COPY_STEP,
+  MOCHI_MAKER_STEP,
   BROWSER_STEP,
   "each boot lists the bundled web tools within 5 s and offers them; an installed plugin's server lists too",
   "the bot's WebSearch reaches the fake search backend; nothing leaves the machine",
