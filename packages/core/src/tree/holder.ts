@@ -60,6 +60,7 @@ import { judgePeer } from "./judge";
 import { isHereJudge, type HereJudge } from "./here-judge";
 import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
 import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
+import { mountTrace, mountTraceOn } from "../mount/trace";
 
 /** The most entries one `walk` call looks at, shown or not (the page ends there, with a cookie). */
 const TREE_WALK_VISIT_MAX = 50_000;
@@ -177,6 +178,37 @@ export interface LocalHolderOptions {
    *  computer's files from every caller but the user and the core: a local bot, a bot on another computer, a copy's
    *  source, a search's hits. Absent: none (a test). */
   personReads?: () => PersonReadRules | undefined;
+  /** A measurement's sink (the speed question; a test's): where each `writeAt`'s and `read`'s time went, phase by
+   *  phase. Absent, the phases are measured only under the mount trace seam (`MOSS_TEST_MOUNT_TRACE=1` in a test
+   *  build), which logs them as one line each; otherwise not at all. */
+  phases?: (p: HolderPhases) => void;
+}
+
+/** Where one holder call's time went (ms), phase by phase in the order they ran; sizes and times only, never a path. */
+export interface HolderPhases {
+  op: "writeAt" | "read";
+  /** The bytes written, or read and answered. */
+  bytes: number;
+  totalMs: number;
+  phases: readonly (readonly [name: string, ms: number])[];
+}
+
+/** A call's phases as they end, one after another (`lap`), or beside another (`since`). */
+class Laps {
+  readonly #t0 = performance.now();
+  #last = this.#t0;
+  readonly phases: [string, number][] = [];
+  lap(name: string): void {
+    const t = performance.now();
+    this.phases.push([name, t - this.#last]);
+    this.#last = t;
+  }
+  since(name: string, from: number): void {
+    this.phases.push([name, performance.now() - from]);
+  }
+  done(op: HolderPhases["op"], bytes: number): HolderPhases {
+    return { op, bytes, totalMs: performance.now() - this.#t0, phases: this.phases };
+  }
 }
 
 /** The tree's name for a bot's memory, beside the computers in `home/` (the owner's ruling for J-M3); also the folder's
@@ -408,42 +440,63 @@ export class LocalHolder implements Holder {
   }
 
   async read(path: string, call: HolderCall & { encoding?: "utf8" | "base64"; offset?: number; length?: number; noFollow?: boolean }): Promise<TreeData> {
+    const laps = this.#laps();
     this.#caller(call);
     let fh: fsp.FileHandle;
     if (call.noFollow) {
       if (call.as.kind === "session") await this.#sessionRead(call, [(await this.#walkNoFollow(path, call, "stat")).real]);
       fh = await this.#openNoFollow(path, call);
+      laps?.lap("walkAndOpen");
     } else {
       const r = await this.#resolve(path, call, { follow: true });
+      laps?.lap("resolve");
       this.#fenced({ op: "read", path: r.real }, call);
+      laps?.lap("fence");
       await this.#sessionRead(call, [r.real]);
+      laps?.lap("session");
       if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
       fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", path);
+      laps?.lap("open");
     }
+    let got = 0;
+    let answered = false;
     try {
       const st = await fh.stat();
+      laps?.lap("stat");
       if (st.isDirectory()) throw new ContractError("invalid", `${path} is a folder`);
       if (!st.isFile()) throw new ContractError("invalid", `${path} isn't a file`);
       const offset = call.offset ?? 0;
       const want = Math.min(call.length ?? st.size - offset, Math.max(0, st.size - offset));
       if (want > TREE_IO_MAX) throw new ContractError("invalid", `${path} is ${st.size} bytes; read it in parts of at most ${TREE_IO_MAX}`);
       const buf = new Uint8Array(Math.max(0, want));
-      let got = 0;
       while (got < buf.length) {
         const { bytesRead } = await fh.read(buf, got, buf.length - got, offset + got);
         if (bytesRead === 0) break;
         got += bytesRead;
       }
+      laps?.lap("read");
       const bytes = buf.subarray(0, got);
-      if (call.encoding === "base64") return { encoding: "base64", data: Buffer.from(bytes).toString("base64") };
+      if (call.encoding === "base64") {
+        const out: TreeData = { encoding: "base64", data: Buffer.from(bytes).toString("base64") };
+        laps?.lap("encode");
+        answered = true;
+        return out;
+      }
       // Text, checked here before decoding (lane XC's work rows): a NUL byte means it isn't text. Otherwise it is decoded
       // as the runtime's own Read decodes a file (Node's utf8: a byte that isn't UTF-8 becomes U+FFFD, a BOM is kept), and
       // a caller that writes the text back (Edit) or promises text (a plugin's readText) reads bytes and checks them
       // strictly itself (`strictText`).
       if (bytes.includes(0)) throw notText(path, st.size);
-      return { encoding: "utf8", text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) };
+      const out: TreeData = { encoding: "utf8", text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) };
+      laps?.lap("encode");
+      answered = true;
+      return out;
     } finally {
       await fh.close();
+      if (laps !== undefined && answered) {
+        laps.lap("close");
+        this.#phasesOf(laps.done("read", got));
+      }
     }
   }
 
@@ -478,27 +531,60 @@ export class LocalHolder implements Holder {
   }
 
   async writeAt(path: string, offset: number, data: TreeData, call: HolderCall): Promise<FileStat> {
+    const laps = this.#laps();
     this.#caller(call);
     const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
+    laps?.lap("decode");
     if (bytes.length > TREE_IO_MAX) throw new ContractError("invalid", `${path}: a write carries at most ${TREE_IO_MAX} bytes`);
     if (!Number.isSafeInteger(offset) || offset < 0) throw new ContractError("invalid", `${path}: not an offset`);
     const r = await this.#resolve(path, call, { follow: true });
+    laps?.lap("resolve");
     this.#fenced({ op: "write", path: r.real }, call);
+    laps?.lap("fence");
     await this.#sessionChange(call, "write", [r.real]);
+    laps?.lap("session");
     if (!call.approved) await this.#judge(call, treeCallBinding("tree.writeAt", { path, offset, data }), "edit", [r.real]);
+    laps?.lap("judge");
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
     const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path);
+    laps?.lap("open");
+    // Measured, the file's stat (below) still runs beside the close as it always does: each is timed from its own start.
+    let stated: Promise<boolean> | undefined;
     try {
       let off = 0;
       while (off < bytes.length) off += (await fh.write(bytes, off, bytes.length - off, offset + off)).bytesWritten;
+      laps?.lap("write");
       await fh.datasync();
+      laps?.lap("datasync");
       const st = await fh.stat();
+      laps?.lap("stat");
       this.changedAt(r.real);
-      return this.#statOf(this.#treePath(path), r.real, st);
+      laps?.lap("changedAt");
+      const out = this.#statOf(this.#treePath(path), r.real, st);
+      if (laps !== undefined) {
+        const from = performance.now();
+        stated = out.then(() => { laps.since("statOf", from); return true; }, () => false);
+      }
+      return out;
     } finally {
+      const from = performance.now();
       await fh.close();
+      if (laps !== undefined && stated !== undefined) {
+        laps.since("close", from);
+        void stated.then((ok) => { if (ok) this.#phasesOf(laps.done("writeAt", bytes.length)); });
+      }
     }
+  }
+
+  /** A call's phases, measured only when a test asks (`phases`) or the mount trace seam is on. */
+  #laps(): Laps | undefined {
+    return this.#o.phases !== undefined || mountTraceOn ? new Laps() : undefined;
+  }
+
+  #phasesOf(p: HolderPhases): void {
+    if (this.#o.phases !== undefined) return this.#o.phases(p);
+    mountTrace(`holder ${p.op} phases: ${p.bytes} bytes in ${p.totalMs.toFixed(1)} ms: ${p.phases.map(([n, ms]) => `${n} ${ms.toFixed(2)}`).join(", ")} ms`);
   }
 
   async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {

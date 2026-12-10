@@ -9,6 +9,7 @@
 //!     OWNER RIGHTS, and an entry per leased account, read (0x1200a9) or modify (0x1301ff). A change of it is refused.
 //!   * Names the peer sends that Windows would read otherwise are hidden (the name filter below).
 use super::ffi::*;
+use super::iotrace::{self, Io};
 use super::link::Link;
 use super::readahead::{self, Fetch, Fetched, ReadAhead};
 use crate::json::{b64_decode, b64_encode, obj, s, u, Get, J};
@@ -253,6 +254,8 @@ struct Ctx {
     sid: String,
     /// This handle's read-ahead (readahead.rs): the helper's own short-lived buffer for a file read in order.
     ra: Arc<ReadAhead>,
+    /// This handle's counts of its requests' sizes and times (iotrace.rs).
+    io: Arc<Io>,
 }
 
 /// A lease key as the engine must send it: `<account SID>/<logon SID>`, the logon SID being `S-1-5-5-<x>-<y>`
@@ -586,7 +589,9 @@ fn getattr(path: &str, sid: &str) -> Result<J, NTSTATUS> {
     }
     let gen = ATTR_GEN.load(Ordering::SeqCst);
     let at = std::time::Instant::now();
-    let r = call("mount.getattr", obj(vec![("path", s(path))]), sid)?;
+    let r = call("mount.getattr", obj(vec![("path", s(path))]), sid);
+    iotrace::add_mount("getattr", at.elapsed());
+    let r = r?;
     match r.get("attr") {
         Some(a) if !a.is_null() => {
             if !keep.is_zero() {
@@ -672,7 +677,7 @@ fn new_ctx(path: String, dir: bool, sid: String, pfc: *mut PVOID) {
     OPENS_SEEN.fetch_add(1, Ordering::Relaxed);
     *st().opens.lock().unwrap().entry(sid.clone()).or_insert(0) += 1;
     remember(&path);
-    let b = Box::new(Ctx { path: Mutex::new(path), dir, sid, listing: Mutex::new(None), ra: ReadAhead::new(readahead::global_budget()) });
+    let b = Box::new(Ctx { path: Mutex::new(path), dir, sid, listing: Mutex::new(None), ra: ReadAhead::new(readahead::global_budget()), io: Arc::new(Io::new()) });
     let p = Box::into_raw(b);
     st().handles.lock().unwrap().insert(p as usize);
     unsafe { *pfc = p as PVOID };
@@ -729,6 +734,7 @@ unsafe extern "C" fn open(_fs: *mut FileSystem, name: PWSTR, _options: u32, _gra
 
 unsafe extern "C" fn overwrite(_fs: *mut FileSystem, fc: PVOID, _attrs: u32, _replace: u8, _alloc: u64, fi: *mut FileInfo) -> NTSTATUS {
     let c = ctx(fc);
+    let _t = iotrace::timed(&c.io, "overwrite");
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     let r = tri!(call("mount.setattr", obj(vec![("path", s(&path)), ("size", u(0))]), &c.sid));
@@ -757,6 +763,7 @@ unsafe extern "C" fn close(_fs: *mut FileSystem, fc: PVOID) {
     if let Some(n) = st().opens.lock().unwrap().get_mut(&b.sid) {
         *n = n.saturating_sub(1);
     }
+    iotrace::closed(&b.io);
     drop(b);
 }
 
@@ -791,13 +798,22 @@ fn answer(fs: usize, hint: u64, kind: u32, status: NTSTATUS, n: u32, fi: Option<
 
 /// One `mount.read` for the read-ahead's use (a direct read when it has a budget, a call ahead when it has none): the
 /// lease is checked first, the answer's bytes, its end-of-file mark and the file's size as its attributes give it.
-fn fetcher(path: String, sid: String) -> Fetch {
+fn fetcher(path: String, sid: String, io: Arc<Io>) -> Fetch {
     Arc::new(move |offset: u64, want: usize, until: Option<std::time::Instant>| -> Result<Fetched, NTSTATUS> {
         if !live(&sid) {
             return Err(STATUS_ACCESS_DENIED);
         }
-        let r = call_by("mount.read", obj(vec![("path", s(&path)), ("offset", u(offset)), ("length", u(want as u64))]), &sid, until)?;
+        let t0 = std::time::Instant::now();
+        let r = call_by("mount.read", obj(vec![("path", s(&path)), ("offset", u(offset)), ("length", u(want as u64))]), &sid, until);
+        let r = match r {
+            Ok(r) => r,
+            Err(e) => {
+                iotrace::add(&io, "readCall", t0.elapsed(), 0);
+                return Err(e);
+            }
+        };
         let data = b64_decode(r.get("data").and_then(|d| d.str()).unwrap_or("")).unwrap_or_default();
+        iotrace::add(&io, "readCall", t0.elapsed(), data.len() as u64);
         let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(false);
         let size = r.get("attr").and_then(|a| a.get("size")).and_then(|v| v.num()).map(|v| v as u64);
         Ok(Fetched { data, eof, size })
@@ -807,7 +823,7 @@ fn fetcher(path: String, sid: String) -> Fetch {
 /// A read, carried to the engine, through the handle's read-ahead (readahead.rs): a file read in order is asked for
 /// ahead in 1 MiB calls; any other read is one direct request per megabyte, as it always was. The lease is checked
 /// again first (it may have been dropped while this waited), and again before anything is served from the buffer.
-fn do_read(ra: &Arc<ReadAhead>, path: &str, sid: &str, buf: *mut u8, offset: u64, len: u32, until: std::time::Instant) -> (NTSTATUS, u32) {
+fn do_read(ra: &Arc<ReadAhead>, io: &Arc<Io>, path: &str, sid: &str, buf: *mut u8, offset: u64, len: u32, until: std::time::Instant) -> (NTSTATUS, u32) {
     if !live(sid) {
         return (STATUS_ACCESS_DENIED, 0);
     }
@@ -815,7 +831,7 @@ fn do_read(ra: &Arc<ReadAhead>, path: &str, sid: &str, buf: *mut u8, offset: u64
         return (STATUS_SUCCESS, 0);
     }
     let out = unsafe { std::slice::from_raw_parts_mut(buf, len as usize) };
-    let fetch = fetcher(path.to_string(), sid.to_string());
+    let fetch = fetcher(path.to_string(), sid.to_string(), io.clone());
     let max_age = std::time::Duration::from_millis(st().watched_max_ms.load(Ordering::SeqCst).min(readahead::AGE_MAX_MS));
     let alive = || live(sid);
     match ra.read(offset, out, &fetch, &alive, max_age, until) {
@@ -825,8 +841,18 @@ fn do_read(ra: &Arc<ReadAhead>, path: &str, sid: &str, buf: *mut u8, offset: u64
     }
 }
 
-/// A write, carried to the engine; the lease checked again first.
-fn do_write(path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end: bool, constrained: bool, until: std::time::Instant) -> (NTSTATUS, u32, FileInfo) {
+/// A write, carried to the engine; the lease checked again first. Its sizes and times counted (iotrace.rs).
+fn do_write(io: &Io, path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end: bool, constrained: bool, until: std::time::Instant) -> (NTSTATUS, u32, FileInfo) {
+    let t0 = std::time::Instant::now();
+    let (mut pieces, mut first) = (0u32, None);
+    let out = write_pieces(io, &mut pieces, &mut first, path, sid, buf, offset, len, to_end, constrained, until);
+    iotrace::write_done(io, len, pieces, first, t0.elapsed(), out.0);
+    out
+}
+
+/// `do_write`'s work: the `mount.write` calls it sent counted in `pieces`, the time of a getattr sent first in `first`.
+#[allow(clippy::too_many_arguments)]
+fn write_pieces(io: &Io, pieces: &mut u32, first: &mut Option<std::time::Duration>, path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end: bool, constrained: bool, until: std::time::Instant) -> (NTSTATUS, u32, FileInfo) {
     let mut fi = FileInfo::default();
     if !live(sid) {
         return (STATUS_ACCESS_DENIED, 0, fi);
@@ -834,7 +860,10 @@ fn do_write(path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end
     let mut off = offset;
     let mut len = len as u64;
     if to_end || constrained {
-        let a = match getattr(path, sid) { Ok(a) => a, Err(e) => return (e, 0, fi) };
+        let g0 = std::time::Instant::now();
+        let a = getattr(path, sid);
+        *first = Some(g0.elapsed());
+        let a = match a { Ok(a) => a, Err(e) => return (e, 0, fi) };
         let size = a.get("size").and_then(|v| v.num()).unwrap_or(0.0) as u64;
         if to_end {
             off = size;
@@ -852,7 +881,11 @@ fn do_write(path: &str, sid: &str, buf: *const u8, offset: u64, len: u32, to_end
     while done < len {
         let n = (len - done).min(1 << 20) as usize;
         let slice = unsafe { std::slice::from_raw_parts(buf.add(done as usize), n) };
-        match call_by("mount.write", obj(vec![("path", s(path)), ("offset", u(off + done)), ("data", s(&b64_encode(slice)))]), sid, Some(until)) {
+        let p0 = std::time::Instant::now();
+        *pieces += 1;
+        let r = call_by("mount.write", obj(vec![("path", s(path)), ("offset", u(off + done)), ("data", s(&b64_encode(slice)))]), sid, Some(until));
+        iotrace::add(io, "writePiece", p0.elapsed(), n as u64);
+        match r {
             Ok(r) => last = r.get("attr").cloned().unwrap_or(J::Null),
             Err(e) => return (e, done as u32, fi),
         }
@@ -880,10 +913,13 @@ unsafe extern "C" fn read(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u6
     let path = c.path.lock().unwrap().clone();
     let sid = c.sid.clone();
     let ra = c.ra.clone();
+    let io = c.io.clone();
     if let Some((hint, kind)) = pending_of() {
         let (fsu, bufu) = (fs as usize, buf as usize);
         if !inject::no_thread(&path) && std::thread::Builder::new().name("mount-read".into()).spawn(move || {
-            let (status, n) = do_read(&ra, &path, &sid, bufu as *mut u8, offset, len, until);
+            let t0 = std::time::Instant::now();
+            let (status, n) = do_read(&ra, &io, &path, &sid, bufu as *mut u8, offset, len, until);
+            iotrace::read_done(&io, len, n, t0.elapsed());
             answer(fsu, hint, kind, status, n, None);
         }).is_ok() {
             return STATUS_PENDING;
@@ -891,7 +927,9 @@ unsafe extern "C" fn read(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u6
         // No thread to answer it later: refused, never served on the dispatcher's own thread.
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-    let (status, n) = do_read(&ra, &path, &sid, buf as *mut u8, offset, len, until);
+    let t0 = std::time::Instant::now();
+    let (status, n) = do_read(&ra, &c.io, &path, &sid, buf as *mut u8, offset, len, until);
+    iotrace::read_done(&c.io, len, n, t0.elapsed());
     *pbt = n;
     status
 }
@@ -902,18 +940,19 @@ unsafe extern "C" fn write(fs: *mut FileSystem, fc: PVOID, buf: PVOID, offset: u
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     let sid = c.sid.clone();
+    let io = c.io.clone();
     if let Some((hint, kind)) = pending_of() {
         let (fsu, bufu) = (fs as usize, buf as usize);
         let (te, co) = (to_end != 0, constrained != 0);
         if !inject::no_thread(&path) && std::thread::Builder::new().name("mount-write".into()).spawn(move || {
-            let (status, n, info) = do_write(&path, &sid, bufu as *const u8, offset, len, te, co, until);
+            let (status, n, info) = do_write(&io, &path, &sid, bufu as *const u8, offset, len, te, co, until);
             answer(fsu, hint, kind, status, n, Some(&info));
         }).is_ok() {
             return STATUS_PENDING;
         }
         return STATUS_INSUFFICIENT_RESOURCES;
     }
-    let (status, n, info) = do_write(&c.path.lock().unwrap().clone(), &c.sid, buf as *const u8, offset, len, to_end != 0, constrained != 0, until);
+    let (status, n, info) = do_write(&c.io, &c.path.lock().unwrap().clone(), &c.sid, buf as *const u8, offset, len, to_end != 0, constrained != 0, until);
     *pbt = n;
     if !fi.is_null() {
         *fi = info;
@@ -926,6 +965,7 @@ unsafe extern "C" fn flush(_fs: *mut FileSystem, fc: PVOID, fi: *mut FileInfo) -
         return STATUS_SUCCESS;
     }
     let c = ctx(fc);
+    let _t = iotrace::timed(&c.io, "flush");
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     let _ = call("mount.fsync", obj(vec![("path", s(&path))]), &c.sid);
@@ -936,6 +976,7 @@ unsafe extern "C" fn flush(_fs: *mut FileSystem, fc: PVOID, fi: *mut FileInfo) -
 
 unsafe extern "C" fn get_file_info(_fs: *mut FileSystem, fc: PVOID, fi: *mut FileInfo) -> NTSTATUS {
     let c = ctx(fc);
+    let _t = iotrace::timed(&c.io, "fileInfo");
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     let a = tri!(getattr(&path, &c.sid));
@@ -945,6 +986,7 @@ unsafe extern "C" fn get_file_info(_fs: *mut FileSystem, fc: PVOID, fi: *mut Fil
 
 unsafe extern "C" fn set_basic_info(_fs: *mut FileSystem, fc: PVOID, _attrs: u32, _ct: u64, _at: u64, wt: u64, _cht: u64, fi: *mut FileInfo) -> NTSTATUS {
     let c = ctx(fc);
+    let _t = iotrace::timed(&c.io, "setBasic");
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     if wt != 0 && wt != u64::MAX && wt > EPOCH_100NS {
@@ -960,6 +1002,7 @@ unsafe extern "C" fn set_basic_info(_fs: *mut FileSystem, fc: PVOID, _attrs: u32
 
 unsafe extern "C" fn set_file_size(_fs: *mut FileSystem, fc: PVOID, size: u64, set_alloc: u8, fi: *mut FileInfo) -> NTSTATUS {
     let c = ctx(fc);
+    let _t = iotrace::timed(&c.io, if set_alloc != 0 { "setAlloc" } else { "setSize" });
     tri!(check(c));
     let path = c.path.lock().unwrap().clone();
     if set_alloc != 0 {
