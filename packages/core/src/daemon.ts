@@ -3555,7 +3555,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // served a DeepSeek- or Claude-default home no default model at all. The DELIBERATE provider-less
   // boot (`agentProvider: null`, `runtime-state/probe.ts`) still reports `null` here, which is the
   // distinction the field was actually carrying.
-  const providerInfo = internalRouter && settings
+  const providerInfo = internalRouter && settings?.provider?.model
     ? { id: providerIdFromSettingsTag(settings) ?? "none", model: settings.provider?.model ?? "" }
     : null;
 

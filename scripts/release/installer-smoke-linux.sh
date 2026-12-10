@@ -108,8 +108,7 @@ for _ in $(seq 1 50); do [ -S /tmp/.X11-unix/X99 ] && break; sleep 0.2; done
 check "the virtual display is up" '[ -S /tmp/.X11-unix/X99 ]'
 
 # ---- the engine of the install, and its answer over its socket
-# A default model named, as a person who has chosen one has: the engine's status answer carries it.
-as_user mkdir -p "$H/.moss"; as_user sh -c 'echo "{\"schemaVersion\":3,\"provider\":{\"model\":\"codex-oauth/gpt-5.6-sol\"}}" > "$1"' sh "$H/.moss/settings.json"
+# A fresh home: no settings, no default model. `moss status` has to answer on it.
 spawn engine moss daemon run
 said=""; for _ in $(seq 1 90); do said="$(status_line)"; [ -n "$said" ] && break; alive engine || break; sleep 1; done
 [ -n "$said" ] || { echo "installer-smoke: the last \`moss status\` said: $(head -c 600 "$H/status.last")"; echo "installer-smoke: \`moss autostart status --json\`: $(as_user env "${export_env[@]}" moss autostart status --json 2>&1 | head -c 300)"; echo "installer-smoke: the engine's output:"; tail -30 "$H/engine.out"; }
@@ -138,10 +137,10 @@ end engine; check "the engine is stopped" '! alive engine'
 end xvfb
 if [ "$kind" = deb ]; then
   as_root apt-get remove -y -qq moss >/dev/null 2>&1; rc1=$?
-  check "moss (MOSS) is removed" '[ "$rc1" = 0 ] && ! dpkg -l moss 2>/dev/null | grep -q '^ii' && [ ! -e /opt/moss/moss-app ]'
+  check "moss (MOSS) is removed" '[ "$rc1" = 0 ] && ! dpkg -l moss 2>/dev/null | grep -q "^ii" && [ ! -e /opt/moss/moss-app ]'
   check "moss-code's engine still answers --version after MOSS is gone" '[ "$(as_user env HOME="$H" MOSS_HOME="$(mktemp -d)" moss --version)" = "moss $version" ]'
   as_root apt-get remove -y -qq moss-code >/dev/null 2>&1; rc2=$?
-  check "moss-code is removed" '[ "$rc2" = 0 ] && ! dpkg -l moss-code 2>/dev/null | grep -q '^ii' && [ ! -e /opt/moss-code/moss-code ]'
+  check "moss-code is removed" '[ "$rc2" = 0 ] && ! dpkg -l moss-code 2>/dev/null | grep -q "^ii" && [ ! -e /opt/moss-code/moss-code ]'
 else
   as_root rpm -e moss; rc1=$?
   check "moss (MOSS) is removed" '[ "$rc1" = 0 ] && ! rpm -q moss >/dev/null 2>&1 && [ ! -e /opt/moss/moss-app ]'
