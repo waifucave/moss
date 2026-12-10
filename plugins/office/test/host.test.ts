@@ -258,7 +258,7 @@ describe("opening and saving", () => {
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);
     const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/x.xlsx" } }, new Uint8Array(17 * 1024 * 1024)).then(() => "", (e: Error) => e.message);
-    expect(err).toContain("the Office panels write files of up to");
+    expect(err).toContain("Files over 16 MB can be edited here but not saved yet.");
     expect(files.store.size).toBe(0);
   });
 
