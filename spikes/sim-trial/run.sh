@@ -31,12 +31,22 @@ xcrun simctl list runtimes
 # ---- 2. install ----
 IDB_OK=0; BAG_OK=0
 install_idb() {
-  brew tap meta/fb && { brew trust meta/fb || true; } && brew install meta/fb/idb-companion || return 1
+  # the Homebrew tap lags (1.7.8) and PyPI has no 1.8.0: take both from the v1.8.0 release, companion checked against its published sha256
+  local d="$WORK/idb-dl"; rm -rf "$d"; mkdir -p "$d"
+  gh release download "v$IDB_VERSION" --repo meta/idb -p idb-companion.macos-arm64.tar.gz -p idb-companion.macos-arm64.tar.gz.sha256 -p "fb_idb-$IDB_VERSION-py3-none-any.whl" -D "$d" || return 1
+  local want got
+  want="$(awk '{print $1}' "$d/idb-companion.macos-arm64.tar.gz.sha256")"
+  got="$(shasum -a 256 "$d/idb-companion.macos-arm64.tar.gz" | awk '{print $1}')"
+  echo "checksum published=$want computed=$got"
+  [ -n "$want" ] && [ "$want" = "$got" ] || { echo "checksum mismatch"; return 1; }
+  mkdir -p "$WORK/idbc" && tar -xzf "$d/idb-companion.macos-arm64.tar.gz" -C "$WORK/idbc" || return 1
+  local c; c="$(find "$WORK/idbc" -type f -name idb_companion | head -1)"
+  [ -n "$c" ] || { echo "no idb_companion in the archive"; find "$WORK/idbc" -maxdepth 3 | head -30; return 1; }
+  export PATH="$(dirname "$c"):$PATH"
   local py=python3
-  for c in python3.13 python3.12 python3.14; do command -v "$c" >/dev/null && { py="$c"; break; }; done
-  "$py" -m venv "$WORK/idbvenv" && "$WORK/idbvenv/bin/pip" install --quiet "fb-idb==$IDB_VERSION" || return 1
+  for p in python3.13 python3.12 python3.14; do command -v "$p" >/dev/null && { py="$p"; break; }; done
+  "$py" -m venv "$WORK/idbvenv" && "$WORK/idbvenv/bin/pip" install --quiet "$d/fb_idb-$IDB_VERSION-py3-none-any.whl" || return 1
   ln -sf "$WORK/idbvenv/bin/idb" "$WORK/bin/idb"
-  idb_companion --version || true
   "$WORK/idbvenv/bin/pip" show fb-idb | grep -i '^version'
 }
 install_baguette() {
@@ -48,9 +58,10 @@ install_baguette() {
   echo "checksum published=$want computed=$got"
   [ -n "$want" ] && [ "$want" = "$got" ] || { echo "checksum mismatch"; return 1; }
   tar -xzf "$d/baguette_${BAGUETTE_VERSION}_macOS_arm64.tar.gz" -C "$d" || return 1
-  local b; b="$(find "$d" -type f -name baguette | head -1)"
-  [ -n "$b" ] || { echo "no baguette binary in the archive"; ls -R "$d"; return 1; }
-  cp "$b" "$WORK/bin/baguette"; chmod +x "$WORK/bin/baguette"
+  # the archive holds Baguette (capital B) beside its resource bundle and a dylib: keep them together and put the folder on PATH (APFS is case-insensitive)
+  local b; b="$(find "$d" -type f -name Baguette | head -1)"
+  [ -n "$b" ] || { echo "no Baguette binary in the archive"; return 1; }
+  chmod +x "$b"; export PATH="$(dirname "$b"):$PATH"
   baguette --version || true
 }
 log "install idb"; install_idb && IDB_OK=1 || echo "idb install failed"
