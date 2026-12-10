@@ -1,6 +1,6 @@
 ---
 title: Themes and window parts
-description: Restyling MOSS Code's window with a theme, and restyling, hiding, replacing or adding one part of it with a plugin.
+description: Restyling MOSS Code's window with a theme; restyling, hiding, replacing or adding one part of it with a plugin; and how a part talks to its host half and loads big downloads.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -71,6 +71,54 @@ And this hides the composer's model button:
   ]
 }
 ```
+
+## A part and its host half
+
+A `component` is drawn in your plugin's own frame. Its code in the background, the host half, is the same plugin's `host`. They can talk to each other through the plugin SDK.
+
+### A channel
+
+For small notices, `ui.send` is enough. For a conversation, such as a page that sends a document to be saved or a host half that has to ask an open page something, open a channel. The page calls `openChannel` and the host half calls `acceptChannels`, with the same name:
+
+```ts
+// The host half: once for each page that opens "doc"; meta is what the page passed.
+import { acceptChannels } from "@waifucave/moss-plugin-sdk";
+const pages = acceptChannels(api, "doc", (ch, meta) => {
+  ch.on(async (msg, bytes, reply) => {
+    if ((msg as { type?: string }).type === "save" && bytes) { await store(bytes); await reply?.({ saved: true }); }
+  });
+  ch.onClose((why) => forget(ch));
+});
+await pages.opened; // now tell the pages they may open
+```
+
+```tsx
+// The page
+import { openChannel, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+const ch = await openChannel(usePluginApi(), "doc", { path });
+const { msg } = await ch.request({ type: "save" }, docBytes, { timeoutMs: 20_000 });
+```
+
+- Messages arrive whole and in order, and none is lost. Each is a JSON value with optional bytes, up to 128 MiB.
+- `send` and `request` resolve once the channel has taken the message, so a side that doesn't read holds the other back instead of filling memory.
+- A request waits 30 seconds for its answer unless you set `timeoutMs`. It fails with a code: `timeout`, `failed` (the other side's handler threw), `closed`, `aborted`, `unavailable` (nothing accepts that name), `too_large` or `invalid`.
+- Set `ch.on` in the accept callback. What a page sends before it is kept, up to 8 MiB, and then the page waits.
+- Each open page has a channel of its own. A page that closes, reloads or goes to sleep closes its channel, and every request still waiting on it fails with why. A reloaded page opens a new one.
+- A channel uses two of the plugin's 24 open streams, so a plugin can have twelve open at once.
+
+### Unsaved work
+
+A frame that has been away from the screen for a minute goes to sleep: its page is dropped, and built again when it comes back, so whatever the page kept only in memory is lost. While a part holds unsaved work, call `useHoldAwake(true)` and its frame isn't put to sleep. Pass `false`, or unmount the part, and the usual timer applies again. Closing the part still closes it, so save when the person leaves the document too.
+
+### Big downloads
+
+Files your pages need that are too big for the plugin's folder, such as a web build or a WebAssembly engine, go in the manifest's `downloads` field ([The manifest](/docs/manifest/)): each with its https `url`, the archive's `sha256` and exact `size` (at most 256 MiB), and how to unpack it (`zip`, `tar.gz` or `none`). At most 8.
+
+- **Nothing is fetched when the plugin is installed.** It is fetched when your plugin first calls `api.downloads.fetch(name)`, from either half. MOSS checks the size and the hash before it unpacks anything, and a download that doesn't match is refused.
+- **Your pages load the files** from the address the call resolves with, `/_x/<plugin id>/<name>/`, on your plugin's own origin, read only: scripts, styles, JSON, pictures, fonts, sound, video and WebAssembly, never HTML. A page's `fetch` waits as long as the download takes.
+- **`api.downloads.status(name)`** says where it stands: `absent`, `fetching` (with how many bytes so far), `ready` or `failed` (with why). Poll it for a progress bar.
+- **The host half can read one file** of a ready download, such as its `index.html`, with `api.downloads.read(name, path)`: up to 4 MiB, inside the download's folder only. Pages can't read that file, since HTML is never served.
+- **The OK card names each download**: *It downloads "the editor" (about 14 MB) from github.com when it first needs it, checked against the hash in its manifest.* Adding a download, or changing any field of one, asks for the OK again.
 
 ## The spots
 
