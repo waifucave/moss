@@ -157,7 +157,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
     : rule.kind === "tool" ? `every ${rule.target} call, whatever it touches`
     : rule.kind === "plugin-tool" ? `every call to ${rule.target}, whatever it is given`
     : `this exact request (${clip(rule.target.replace(/\s+/g, " "))})`;
-  const who = rule.bot === "" ? "requests that name no bot" : botName ?? nameFromId(rule.bot);
+  const who = rule.bot === "" ? "your own sessions" : botName ?? nameFromId(rule.bot);
   const where = rule.computers.length === 0 ? "no computer" : rule.computers.join(", ");
   return `Always allow: ${what}, for ${who}, on ${where} only.`;
 }
@@ -169,18 +169,53 @@ export function alwaysSentence(card: { fields: Readonly<Record<string, unknown>>
   return rule === undefined ? undefined : ruleSentence(rule, card.bot === rule.bot ? botName : undefined, home);
 }
 
+/** The ONE thing a card without a line of the app's own is asking about, by the fields it holds: the files, else the site
+ *  and the link, else the command (with its rows), else what it asks, else its rows. The title and the place are the card's head and the
+ *  rest sits behind "Show everything this approves". */
+export function mainFieldNames(has: (name: string) => boolean): readonly string[] {
+  if (has("paths")) return ["paths"];
+  if (has("host") && has("command")) return ["host", "command"];
+  // A command with its rows (a bot making a bot: the new bot's instructions and who makes it): both are what is approved.
+  if (has("command") && has("detail")) return ["command", "detail"];
+  for (const name of ["host", "command", "what", "detail", "source", "reason", "risk"]) if (has(name)) return [name];
+  return [];
+}
+
+/** A main item as the card shows it first, as a tool preview shows its own: the files shortened the way a preview shortens a
+ *  path (the first folders and the file name stay) and a long list cut to its first few; a command, or any other code (a bot's
+ *  whole instructions), cut to `PREVIEW_LINES` lines of `PREVIEW_COLUMNS` characters. Anything else is shown whole. `cut` says
+ *  something was shortened or left out, so the card says so and keeps the whole of it under "Show everything this approves". */
+export function mainView(name: string, value: SealedValue): { value: SealedValue; cut: boolean } {
+  if (value.type === "code" && name !== "paths") {
+    const h = head(value.code);
+    return { value: { ...value, code: h.lines.join("\n") }, cut: h.hidden > 0 || h.cut };
+  }
+  if (name !== "paths" || (value.type !== "list" && value.type !== "code")) return { value, cut: false };
+  // The core seals a tool card's files as a list, a bot's own tool card's as code, one to a line.
+  const all = value.type === "list" ? value.items : value.code.split("\n").filter((l) => l !== "");
+  const shown = all.slice(0, PREVIEW_LINES).map(shortenPath);
+  const cut = all.length > PREVIEW_LINES || shown.some((p, i) => p !== all[i]);
+  return { value: value.type === "list" ? { type: "list", items: shown } : { type: "code", code: shown.join("\n") }, cut };
+}
+
 /** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
 export function summarize(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): CardSummary | undefined {
-  if (card.kind !== "tool") return undefined;
+  // A coding agent's card (`agent-permission`) has a bot's tool card's shape (agents/manager.ts `cardFields`) and reads the
+  // same; it is the agent that asks, the session's own or a bot's.
+  const agentCard = card.kind === "agent-permission";
+  if (card.kind !== "tool" && !agentCard) return undefined;
   const f = card.fields as Record<string, SealedValue | undefined>;
   const what = textOf(f.what);
   if (what === undefined || what === "") return undefined;
   const browserCard = what.startsWith(BROWSER_WHAT);
-  const who = botName ?? (card.bot !== undefined ? nameFromId(card.bot) : browserCard ? "This coding session" : "A bot");
+  const who = agentCard
+    ? (card.bot !== undefined ? `${botName ?? nameFromId(card.bot)}'s agent` : "This coding session")
+    : botName ?? (card.bot !== undefined ? nameFromId(card.bot) : browserCard ? "This coding session" : "A bot");
   const title = textOf(f.title);
   const input = asRecord(textOf(f.detail));
   const command = textOf(f.command);
-  const resolved = (textOf(f.paths) ?? "").split("\n").filter((x) => x !== "");
+  // A bot's tool card has its paths as one code field, a line each; an agent's card as a list.
+  const resolved = (f.paths?.type === "list" ? f.paths.items.join("\n") : textOf(f.paths) ?? "").split("\n").filter((x) => x !== "");
   const always = alwaysSentence(card, botName, home);
   const base = { who, ...(title !== undefined ? { title } : {}), ...(always !== undefined ? { always } : {}) };
   // The place the card names is the core's resolved path alone. What the model wrote is shown only beside it, and only

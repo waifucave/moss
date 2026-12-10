@@ -73,7 +73,7 @@ describe("the one line", () => {
     // Several computers are all named; a request naming no bot says exactly that, never "for Alpha".
     expect(alwaysSentence(withRule(rule("tool", "Read", "alpha", "Delta\nStudio")), "Alpha", HOME)).toContain("on Delta, Studio only");
     const none = alwaysSentence({ ...withRule(rule("tool", "Read", "", "Delta")), bot: undefined }, undefined, HOME)!;
-    expect(none).toContain("for requests that name no bot");
+    expect(none).toContain("for your own sessions");
     expect(none).not.toContain("Alpha");
     // A cut command or request says how much is hidden.
     const long = "x".repeat(100);
@@ -284,7 +284,7 @@ describe("a coding agent's card (agent-permission, lane MC): read like any tool 
     const s = summarize(agentCard(), undefined, "/Users/me")!;
     expect(s).toMatchObject({ who: "This coding session", verb: "write", target: "~/project/story.md" });
     expect(s.preview).toMatchObject({ kind: "lines", lines: ["The river rose.", "The harvest came in autumn."] });
-    expect(s.always).toBe("Always allow: edits to ~/project/story.md, for requests that name no bot, on Delta only.");
+    expect(s.always).toBe("Always allow: edits to ~/project/story.md, for your own sessions, on Delta only.");
     // No escapes and no JSON anywhere it shows.
     const page = previewHtml(s) + askHtml(s);
     expect(page).not.toContain("\\n");

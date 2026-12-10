@@ -80,7 +80,7 @@ describe("a sealed button's page", () => {
 import { ownCardPage } from "../src/main/sealed-pages";
 
 describe("the app's own fallback card page", () => {
-  test("the whole card on one page: its fields in order, the buttons, and the answers on its own tokens", () => {
+  test("the whole card on one page: the title, the main item first, the other fields behind the control in the card's order, the buttons, and the answers on its own tokens", () => {
     const p = ownCardPage({
       cardId: "card_own",
       token: TOKEN,
@@ -94,14 +94,17 @@ describe("the app's own fallback card page", () => {
         { id: "deny", kind: "deny", label: "Deny" },
       ],
     });
-    // The fields in the card's own order, and the buttons beneath.
-    const titleAt = p.indexOf('data-name="title"');
+    // The command (the one thing it asks about) first; the title's field and the risk behind the control, in the card's own order; the buttons beneath.
     const commandAt = p.indexOf('data-name="command"');
+    const detailsAt = p.indexOf("<details");
+    const titleAt = p.indexOf('data-name="title"');
     const riskAt = p.indexOf('data-name="risk"');
     const buttonsAt = p.indexOf('data-option="allow_once"');
-    expect(titleAt).toBeGreaterThan(0);
-    expect(titleAt).toBeLessThan(commandAt);
-    expect(commandAt).toBeLessThan(riskAt);
+    expect(commandAt).toBeGreaterThan(0);
+    expect(commandAt).toBeLessThan(detailsAt);
+    expect(detailsAt).toBeLessThan(titleAt);
+    expect(titleAt).toBeLessThan(riskAt);
+    expect(p).toContain("Show everything this approves");
     expect(buttonsAt).toBeGreaterThan(0);
     expect(p).toContain('data-option="always"');
     expect(p).toContain(">Always allow</span>");

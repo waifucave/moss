@@ -15,7 +15,7 @@ const Card = Object.assign(CardRoot, { Field: CardField, Approve: CardApprove, D
 
 /** A sealed field's name. */
 type SealedField = CardFieldProps["name"];
-import type { ReactElement } from "react";
+import { useId, useState, type ReactElement } from "react";
 import type { MessageContext } from "../context";
 import { IconCheck, IconClock, IconCross, IconDash, IconShield } from "../icons";
 import { S } from "../strings";
@@ -50,10 +50,11 @@ function Slot({ name, lines }: { name: SealedField; lines?: number }) {
 /** One sealed button per option: the deny options first, then an "always" approve, then the plain
  *  approve, so the one-time OK sits last, where the eye ends. With no options known, the first of
  *  each kind. */
-function Buttons({ options }: { options: readonly ApprovalOption[] | undefined }) {
+function Buttons({ options, lead }: { options: readonly ApprovalOption[] | undefined; lead?: ReactElement | null }) {
   if (!options || options.length === 0) {
     return (
       <div className="cl-conv-approval__buttons">
+        {lead}
         <span className="cl-conv-approval__button">
           <Card.Deny />
         </span>
@@ -70,6 +71,7 @@ function Buttons({ options }: { options: readonly ApprovalOption[] | undefined }
   ];
   return (
     <div className="cl-conv-approval__buttons">
+      {lead}
       {ordered.map((o) => (
         <span key={o.id} className="cl-conv-approval__button" data-kind={o.kind} data-always={o.remember === "always" || undefined}>
           {o.kind === "approve" ? <Card.Approve option={o.id} /> : <Card.Deny option={o.id} />}
@@ -79,7 +81,13 @@ function Buttons({ options }: { options: readonly ApprovalOption[] | undefined }
   );
 }
 
+/** A card the app says in a line and a preview of its own (each app's card-summary.ts): a bot's tool call, and a coding agent's
+ *  (`agent-permission`, which has the same shape). Its fields sit behind one control. */
+const summarised = (kind: ApprovalItem["cardKind"]): boolean => (kind ?? "tool") === "tool" || kind === "agent-permission";
+
 export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageContext }) {
+  const [all, setAll] = useState(false);
+  const moreId = useId();
   if (item.state !== "pending") {
     const { text, icon } = outcome(item);
     return (
@@ -100,7 +108,7 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
       </section>
     );
   }
-  const tool = (item.cardKind ?? "tool") === "tool";
+  const tool = summarised(item.cardKind);
   return (
     <section
       className="cl-conv-approval"
@@ -121,6 +129,15 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
             <>
               <Slot name="summary" />
               <Slot name="preview" />
+              {/* The rest of what the card holds, one press away (never the call's raw input: that stays in the app's own card). */}
+              {all ? (
+                <div className="cl-conv-approval__more" id={moreId}>
+                  <Slot name="source" />
+                  <Slot name="what" />
+                  <Slot name="paths" />
+                  <Slot name="command" />
+                </div>
+              ) : null}
             </>
           ) : (
             <>
@@ -138,7 +155,15 @@ export function ApprovalMessage({ item }: { item: ApprovalItem; ctx: MessageCont
           <Slot name="reason" />
           <Slot name="always" />
           <Slot name="expires" />
-          <Buttons options={item.options} />
+          <Buttons
+            options={item.options}
+            lead={tool ? (
+              // On the buttons' own row, at its start: the card stays as tall as it was.
+              <button type="button" className="cl-conv-link-button cl-conv-approval__show-all" aria-expanded={all} aria-controls={all ? moreId : undefined} onClick={() => setAll((v) => !v)}>
+                {all ? S.showLess : S.approvalShowAll}
+              </button>
+            ) : null}
+          />
         </div>
       </Card>
     </section>

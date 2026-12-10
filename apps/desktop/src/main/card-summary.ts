@@ -155,7 +155,7 @@ export function ruleSentence(rule: StoredRule, botName?: string, home?: string):
     : rule.kind === "tool" ? `every ${rule.target} call, whatever it touches`
     : rule.kind === "plugin-tool" ? `every call to ${rule.target}, whatever it is given`
     : `this exact request (${clip(rule.target.replace(/\s+/g, " "))})`;
-  const who = rule.bot === "" ? "requests that name no bot" : botName ?? nameFromId(rule.bot);
+  const who = rule.bot === "" ? "your own sessions" : botName ?? nameFromId(rule.bot);
   const where = rule.computers.length === 0 ? "no computer" : rule.computers.join(", ");
   return `Always allow: ${what}, for ${who}, on ${where} only.`;
 }
@@ -165,6 +165,35 @@ export function alwaysSentence(card: { fields: Readonly<Record<string, unknown>>
   if (card.options?.some((o) => o.remember === "always") !== true) return undefined;
   const rule = ruleOf(card);
   return rule === undefined ? undefined : ruleSentence(rule, card.bot === rule.bot ? botName : undefined, home);
+}
+
+/** The ONE thing a card without a line of the app's own is asking about, by the fields it holds: the files, else the site
+ *  and the link, else the command (with its rows), else what it asks, else its rows. The title and the place are the card's head and the
+ *  rest sits behind "Show everything this approves". */
+export function mainFieldNames(has: (name: string) => boolean): readonly string[] {
+  if (has("paths")) return ["paths"];
+  if (has("host") && has("command")) return ["host", "command"];
+  // A command with its rows (a bot making a bot: the new bot's instructions and who makes it): both are what is approved.
+  if (has("command") && has("detail")) return ["command", "detail"];
+  for (const name of ["host", "command", "what", "detail", "source", "reason", "risk"]) if (has(name)) return [name];
+  return [];
+}
+
+/** A main item as the card shows it first, as a tool preview shows its own: the files shortened the way a preview shortens a
+ *  path (the first folders and the file name stay) and a long list cut to its first few; a command, or any other code (a bot's
+ *  whole instructions), cut to `PREVIEW_LINES` lines of `PREVIEW_COLUMNS` characters. Anything else is shown whole. `cut` says
+ *  something was shortened or left out, so the card says so and keeps the whole of it under "Show everything this approves". */
+export function mainView(name: string, value: SealedValue): { value: SealedValue; cut: boolean } {
+  if (value.type === "code" && name !== "paths") {
+    const h = head(value.code);
+    return { value: { ...value, code: h.lines.join("\n") }, cut: h.hidden > 0 || h.cut };
+  }
+  if (name !== "paths" || (value.type !== "list" && value.type !== "code")) return { value, cut: false };
+  // The core seals a tool card's files as a list, a bot's own tool card's as code, one to a line.
+  const all = value.type === "list" ? value.items : value.code.split("\n").filter((l) => l !== "");
+  const shown = all.slice(0, PREVIEW_LINES).map(shortenPath);
+  const cut = all.length > PREVIEW_LINES || shown.some((p, i) => p !== all[i]);
+  return { value: value.type === "list" ? { type: "list", items: shown } : { type: "code", code: shown.join("\n") }, cut };
 }
 
 /** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
