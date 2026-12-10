@@ -229,8 +229,8 @@
 .clp-answer[data-role="accept"]:hover,
 .clp-answer[data-role="accept"][data-hover="true"]:not(:disabled) {
   box-shadow:
-    0 0 8px color-mix(in srgb, var(--moss-pill-accept, #F2F2F2) 45%, transparent),
-    0 0 20px color-mix(in srgb, var(--moss-pill-accept, #F2F2F2) 22%, transparent);
+    0 0 8px color-mix(in srgb, var(--moss-pill-accept, #4180E3) 45%, transparent),
+    0 0 20px color-mix(in srgb, var(--moss-pill-accept, #4180E3) 22%, transparent);
 }
 
 /* The ⋯ menu and the target menu: small dark lists floating above the pill, in the stack over it. */
@@ -464,8 +464,8 @@
 }
 
 .clp-answer[data-role="accept"] {
-  color: var(--moss-pill-accept-text, #111111);
-  background: var(--moss-pill-accept, #F2F2F2);
+  color: var(--moss-pill-accept-text, #FFFFFF);
+  background: var(--moss-pill-accept, #4180E3);
 }
 
 .clp-answer[data-role="quiet"] {
@@ -503,8 +503,8 @@
 }
 
 .clp-slot[data-role="accept"] {
-  color: var(--moss-pill-accept-text, #111111);
-  background: var(--moss-pill-accept, #F2F2F2);
+  color: var(--moss-pill-accept-text, #FFFFFF);
+  background: var(--moss-pill-accept, #4180E3);
 }
 
 /* An answer that carries its own sealed label ("Always allow"): a capsule as tall as the circles. */
@@ -547,8 +547,8 @@
 .clp-slot[data-role="accept"]:hover::before,
 .clp-slot[data-role="accept"][data-hover="true"]::before {
   box-shadow:
-    0 0 8px color-mix(in srgb, var(--moss-pill-accept, #F2F2F2) 45%, transparent),
-    0 0 20px color-mix(in srgb, var(--moss-pill-accept, #F2F2F2) 22%, transparent);
+    0 0 8px color-mix(in srgb, var(--moss-pill-accept, #4180E3) 45%, transparent),
+    0 0 20px color-mix(in srgb, var(--moss-pill-accept, #4180E3) 22%, transparent);
 }
 
 .clp-question {

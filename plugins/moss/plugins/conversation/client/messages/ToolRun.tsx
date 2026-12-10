@@ -8,7 +8,7 @@ import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { isOwnTool, runStatus, sharedComputer, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
+import { isOwnTool, runStatus, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
@@ -236,7 +236,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
               <li key={call.callId} className="cl-conv-call" data-tool={toolKind(call.name)} data-status={call.status}>
                 <div className="cl-conv-call__head">
                   <StatusGlyph status={call.status} />
-                  <span className="cl-conv-call__name">{callName(call, ctx.botId)}</span>
+                  <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{shortenPaths(callName(call, ctx.botId))}</span>
                   {titleFor(call, ctx.botId) ? <span className="cl-conv-call__detail"><bdi>{titleFor(call, ctx.botId)}</bdi></span> : null}
                   <CallDetail call={call} ctx={ctx} />
                   {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}
