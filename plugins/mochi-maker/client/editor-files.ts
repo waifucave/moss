@@ -1,0 +1,372 @@
+// The editor's file layer on MOSS's files API. The Mochi Maker editor reads `window.mochiDesktop` when it boots (its
+// `DesktopApi`: the File menu's dialogs, project folders, recent projects, autosaves, exports); here that object is made of
+// the plugin API's `files` (the person's picks through MOSS's own picker, which hands the page grant tokens, never paths)
+// and the host half's data folder (recent projects, auto-saved copies). The editor itself is unchanged.
+//
+// A "dir" the editor holds is a label (the folder's name); this keeps the grant token behind it.
+import type { FileStat, FilesApi, FilePickResult } from "@waifucave/moss-plugin-sdk";
+import { ChannelTooLarge, type PanelChannel } from "./channel";
+import { filesFromWire, filesToWire, type Files, type WireFiles } from "../shared/blobs";
+import { CAPS, isProjectFile, isRelativeInside, KEEP, PROJECT_FILE, type FolderCaps } from "../shared/project-files";
+
+/** The members of the plugin API's `files` this layer uses. */
+export type FilesLike = Pick<FilesApi, "list" | "stat" | "readBytes" | "readText" | "write" | "remove"> & {
+  pickFolder(opts?: { forWriting?: boolean }): Promise<FilePickResult>;
+  pickOpen(opts?: { multiple?: boolean; filters?: { name: string; extensions: string[] }[] }): Promise<FilePickResult>;
+  watch(path: string, listener: (event: { type: "changed"; paths: string[] } | { type: "resync" }) => void): Promise<() => void>;
+};
+
+/** The editor's `DesktopApi` (packages/editor/src/desktop.ts), as that build declares it. */
+export interface DesktopApi {
+  info(): Promise<{ version: string; platform: string; autosaveFolder: string; keep: number }>;
+  openProject(): Promise<{ dir: string; name: string; files: Files } | null>;
+  openRecent(dir: string): Promise<{ dir: string; name: string; files: Files }>;
+  saveProject(dir: string | null, name: string, files: Files, key: string): Promise<{ dir: string; name: string } | null>;
+  pickArt(): Promise<{ path: string; name: string; bytes: Uint8Array; mtime: number } | null>;
+  readArt(path: string): Promise<{ bytes: Uint8Array; mtime: number; size: number }>;
+  watchArt(path: string): Promise<boolean>;
+  unwatchArt(): Promise<boolean>;
+  onArtChanged(fn: (path: string) => void): void;
+  pickPhysics(): Promise<{ path: string; name: string; text: string } | null>;
+  pickModel(): Promise<{ dir: string; name: string; files: Files } | null>;
+  exportToFolder(files: Files): Promise<{ dir: string } | null>;
+  recent(): Promise<string[]>;
+  autosave(key: string, name: string, dir: string | null, files: Files): Promise<unknown>;
+  recovery(): Promise<{ key: string; name: string; dir: string | null; time: number }[]>;
+  readAutosave(key: string, time: number): Promise<Files>;
+  clearAutosave(key: string): Promise<void>;
+  bridge(): Promise<{ url: string; port: number; pairingCode: string } | { error: string }>;
+  setDirty(dirty: boolean, name: string, key: string): Promise<void>;
+  onSaveAndClose(fn: () => void): void;
+  closeWindow(): Promise<void>;
+}
+
+/** A file read whole in one call at most, and a part's length when it is larger (a call hands the page 3 MiB at most). */
+export const WHOLE_READ = 2_000_000;
+export const READ_PART = 1_500_000;
+/** A file written in one call at most (a call carries 1.5 MB serialized, as base64). Larger goes through the channel. */
+export const WRITE_ONE = 1_000_000;
+
+const ART = [{ name: "Art", extensions: ["psd", "psb", "ora", "png"] }];
+const PHYSICS = [{ name: "Physics", extensions: ["json"] }];
+
+const baseName = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
+const join = (a: string, b: string): string => (a === "" ? b : `${a}/${b}`);
+const MiB = 2 ** 20;
+const mib = (n: number): string => `${Math.round((n / MiB) * 10) / 10} MiB`;
+const tooLarge = (what: string, n: string, limit: string): Error => new Error(`${what} is too large: ${n}, more than the ${limit} Mochi Maker accepts.`);
+
+export interface MossDesktopOptions {
+  files: FilesLike;
+  channel: PanelChannel;
+  /** Hears the editor's unsaved-work flag (the panel may show it). */
+  onDirty?(state: { dirty: boolean; name: string; key: string }): void;
+  /** Says something to the person (one line). */
+  notice?(text: string): void;
+}
+
+export class MossDesktop implements DesktopApi {
+  private readonly tokens = new Map<string, string>();
+  private readonly labels = new Map<string, string>();
+  private artListener: ((path: string) => void) | undefined;
+  private stopWatch: (() => void) | undefined;
+  private saveAndClose: (() => void) | undefined;
+  private noticed = false;
+  /** The folder of the project the editor has open (its label), when it has one: where an agent's exports go. */
+  project: string | undefined;
+
+  constructor(private readonly o: MossDesktopOptions) {}
+
+  // ---- labels and grants -------------------------------------------------------------------------------------------
+
+  private labelFor(name: string, token: string): string {
+    const known = this.labels.get(token);
+    if (known !== undefined) return known;
+    let label = name === "" ? "folder" : name;
+    if (this.tokens.has(label) && this.tokens.get(label) !== token) label = `${label} (${token.replace(/^grant:/, "").slice(0, 4)})`;
+    this.tokens.set(label, token);
+    this.labels.set(token, label);
+    return label;
+  }
+
+  private tokenOf(dir: string): string {
+    const token = this.tokens.get(dir);
+    if (token === undefined) throw new Error(`${dir} is not a folder this panel holds: open it again with File › Open Project.`);
+    return token;
+  }
+
+  private async pickFolder(forWriting: boolean): Promise<{ token: string; label: string; name: string } | null> {
+    const r = await this.o.files.pickFolder(forWriting ? { forWriting: true } : undefined);
+    if ("cancelled" in r) return null;
+    const grant = r.grants[0];
+    if (grant === undefined || grant.kind !== "folder") return null;
+    return { token: grant.token, label: this.labelFor(grant.name, grant.token), name: grant.name };
+  }
+
+  // ---- reading -----------------------------------------------------------------------------------------------------
+
+  private async readOne(path: string, size: number): Promise<Uint8Array> {
+    if (size <= WHOLE_READ) return this.o.files.readBytes(path);
+    const out = new Uint8Array(size);
+    for (let at = 0; at < size; at += READ_PART) {
+      const part = await this.o.files.readBytes(path, { offset: at, length: Math.min(READ_PART, size - at) });
+      out.set(part, at);
+    }
+    return out;
+  }
+
+  /** Every file of a folder by its path inside it, within `caps`: counted and summed from the listing before any is read. */
+  async readFolder(token: string, caps: FolderCaps): Promise<Files> {
+    const found: { rel: string; size: number }[] = [];
+    const dirs: string[] = [""];
+    while (dirs.length > 0) {
+      const dir = dirs.pop()!;
+      const entries: FileStat[] = await this.o.files.list(dir === "" ? token : `${token}/${dir}`);
+      for (const e of entries) {
+        const rel = join(dir, baseName(e.path));
+        if (e.type === "dir") dirs.push(rel);
+        else if (e.type === "file") found.push({ rel, size: e.size });
+        if (found.length > caps.maxEntries) throw tooLarge(token, `${found.length.toLocaleString("en-US")} files`, `${caps.maxEntries.toLocaleString("en-US")} files`);
+      }
+    }
+    let total = 0;
+    for (const f of found) {
+      if (f.size > caps.maxEntryBytes) throw tooLarge(f.rel, mib(f.size), mib(caps.maxEntryBytes));
+      total += f.size;
+    }
+    if (total > caps.maxTotalBytes) throw tooLarge("The folder, all files together,", mib(total), mib(caps.maxTotalBytes));
+    const out: Files = [];
+    for (const f of found) out.push([f.rel, await this.readOne(`${token}/${f.rel}`, f.size)]);
+    return out;
+  }
+
+  private async load(token: string, label: string, name: string, caps: FolderCaps): Promise<{ dir: string; name: string; files: Files }> {
+    const files = await this.readFolder(token, caps);
+    return { dir: label, name, files };
+  }
+
+  async openProject(): Promise<{ dir: string; name: string; files: Files } | null> {
+    const picked = await this.pickFolder(false);
+    if (picked === null) return null;
+    const r = await this.load(picked.token, picked.label, picked.name, CAPS.project);
+    this.project = picked.label;
+    await this.remember(picked.label, picked.token);
+    return r;
+  }
+
+  async openRecent(dir: string): Promise<{ dir: string; name: string; files: Files }> {
+    if (!this.tokens.has(dir)) await this.recent();
+    const token = this.tokenOf(dir);
+    try {
+      const r = await this.load(token, dir, dir, CAPS.project);
+      this.project = dir;
+      return r;
+    } catch (err) {
+      throw new Error(`${dir} is no longer shared with MOSS: pick it again with File › Open Project. (${err instanceof Error ? err.message : String(err)})`);
+    }
+  }
+
+  async pickModel(): Promise<{ dir: string; name: string; files: Files } | null> {
+    const picked = await this.pickFolder(false);
+    return picked === null ? null : this.load(picked.token, picked.label, picked.name, CAPS.model);
+  }
+
+  // ---- saving ------------------------------------------------------------------------------------------------------
+
+  /** Writes one file inside a grant; a large one goes to the host half through the channel. */
+  private async writeFile(path: string, bytes: Uint8Array): Promise<void> {
+    if (bytes.length <= WRITE_ONE) return this.o.files.write(path, bytes, { createDirs: true });
+    await this.o.channel.request("writeFile", { path, data: filesToWire([["f", bytes]])[0]![1] });
+  }
+
+  /** The project files a folder already holds, by path, with their sizes. */
+  private async existing(token: string): Promise<Map<string, number>> {
+    const out = new Map<string, number>();
+    const dirs: string[] = [""];
+    while (dirs.length > 0) {
+      const dir = dirs.pop()!;
+      let entries: FileStat[];
+      try {
+        entries = await this.o.files.list(dir === "" ? token : `${token}/${dir}`);
+      } catch {
+        continue;
+      }
+      for (const e of entries) {
+        const rel = join(dir, baseName(e.path));
+        if (e.type === "dir") dirs.push(rel);
+        else if (e.type === "file") out.set(rel, e.size);
+      }
+    }
+    return out;
+  }
+
+  /** A project is written file by file, and the project files the new save no longer has are removed, so a saved folder is
+   *  exactly the project; other files in the folder are left alone. Only the project's own file names are written. */
+  async saveProject(dir: string | null, _name: string, files: Files, key: string): Promise<{ dir: string; name: string } | null> {
+    for (const [p] of files) if (!isProjectFile(p)) throw new Error(`${p} is not a file of a Mochi Maker project.`);
+    let token: string;
+    let label: string;
+    if (dir === null) {
+      const picked = await this.pickFolder(true);
+      if (picked === null) return null;
+      ({ token, label } = picked);
+    } else {
+      token = this.tokenOf(dir);
+      label = dir;
+    }
+    const present = await this.existing(token);
+    for (const [p, bytes] of files) {
+      // An asset's name is its content's hash: one the folder already has is the same file.
+      if (p.startsWith("assets/") && present.get(p) === bytes.length) continue;
+      await this.writeFile(`${token}/${p}`, bytes);
+    }
+    const keep = new Set(files.map(([p]) => p));
+    for (const p of present.keys()) if (PROJECT_FILE.test(p) && !keep.has(p)) await this.o.files.remove(`${token}/${p}`);
+    this.project = label;
+    await this.remember(label, token);
+    await this.clearAutosave(key).catch(() => {});
+    return { dir: label, name: label };
+  }
+
+  // ---- art, physics, exports ---------------------------------------------------------------------------------------
+
+  async pickArt(): Promise<{ path: string; name: string; bytes: Uint8Array; mtime: number } | null> {
+    const r = await this.o.files.pickOpen({ filters: ART });
+    if ("cancelled" in r) return null;
+    const grant = r.grants[0];
+    if (grant === undefined) return null;
+    const read = await this.readArt(grant.token);
+    return { path: grant.token, name: grant.name, bytes: read.bytes, mtime: read.mtime };
+  }
+
+  async readArt(path: string): Promise<{ bytes: Uint8Array; mtime: number; size: number }> {
+    const st = await this.o.files.stat(path);
+    if (st === null) throw new Error("That art file is no longer there.");
+    if (st.size > CAPS.fileBytes) throw tooLarge(baseName(path), mib(st.size), mib(CAPS.fileBytes));
+    return { bytes: await this.readOne(path, st.size), mtime: st.modifiedAt, size: st.size };
+  }
+
+  async watchArt(path: string): Promise<boolean> {
+    await this.unwatchArt();
+    try {
+      this.stopWatch = await this.o.files.watch(path, (event) => {
+        if (event.type === "changed" || event.type === "resync") this.artListener?.(path);
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async unwatchArt(): Promise<boolean> {
+    const stop = this.stopWatch;
+    this.stopWatch = undefined;
+    stop?.();
+    return stop !== undefined;
+  }
+
+  onArtChanged(fn: (path: string) => void): void {
+    this.artListener = fn;
+  }
+
+  async pickPhysics(): Promise<{ path: string; name: string; text: string } | null> {
+    const r = await this.o.files.pickOpen({ filters: PHYSICS });
+    if ("cancelled" in r) return null;
+    const grant = r.grants[0];
+    if (grant === undefined) return null;
+    return { path: grant.token, name: grant.name, text: await this.o.files.readText(grant.token) };
+  }
+
+  /** Where the next export goes without asking: a folder inside the open project's folder (an agent's export), or nothing. */
+  exportInto: string | undefined;
+  /** What the last export wrote, for the tool that asked for it. */
+  lastExport: { dir: string; files: number } | undefined;
+
+  async exportToFolder(files: Files): Promise<{ dir: string } | null> {
+    for (const [p] of files) if (!isRelativeInside(p)) throw new Error(`${p} is not a relative path inside the folder.`);
+    let token: string;
+    let prefix = "";
+    let dir: string;
+    if (this.exportInto !== undefined) {
+      if (this.project === undefined) throw new Error("Save the project to a folder first (File › Save): an export goes into a folder inside it.");
+      if (!isRelativeInside(this.exportInto)) throw new Error(`${this.exportInto} is not a relative folder inside the project.`);
+      token = this.tokenOf(this.project);
+      prefix = `${this.exportInto}/`;
+      dir = `${this.project}/${this.exportInto}`;
+    } else {
+      const picked = await this.pickFolder(true);
+      if (picked === null) return null;
+      token = picked.token;
+      dir = picked.label;
+    }
+    for (const [p, bytes] of files) await this.writeFile(`${token}/${prefix}${p}`, bytes);
+    this.lastExport = { dir, files: files.length };
+    return { dir };
+  }
+
+  // ---- recent projects and auto-saved copies, in the plugin's data folder -------------------------------------------
+
+  private async remember(label: string, token: string): Promise<void> {
+    await this.o.channel.request("recentAdd", { label, token }).catch(() => {});
+  }
+
+  async recent(): Promise<string[]> {
+    const list = await this.o.channel.request<{ label: string; token: string }[]>("recentList");
+    for (const e of list) {
+      this.tokens.set(e.label, e.token);
+      this.labels.set(e.token, e.label);
+    }
+    return list.map((e) => e.label);
+  }
+
+  async autosave(key: string, name: string, dir: string | null, files: Files): Promise<unknown> {
+    try {
+      return await this.o.channel.request("autosavePut", { key, name, dir, files: filesToWire(files) satisfies WireFiles });
+    } catch (err) {
+      // An auto-save that doesn't fit the link is skipped, said once; the editor goes on.
+      if (!(err instanceof ChannelTooLarge)) throw err;
+      if (!this.noticed) this.o.notice?.("This project is too large to auto-save until MOSS's plugin channel is in use; save it with File › Save.");
+      this.noticed = true;
+      return { skipped: true };
+    }
+  }
+
+  async recovery(): Promise<{ key: string; name: string; dir: string | null; time: number }[]> {
+    return this.o.channel.request("autosaveLatest");
+  }
+
+  async readAutosave(key: string, time: number): Promise<Files> {
+    return filesFromWire(await this.o.channel.request<WireFiles>("autosaveRead", { key, time }));
+  }
+
+  async clearAutosave(key: string): Promise<void> {
+    await this.o.channel.request("autosaveClear", { key });
+  }
+
+  // ---- the rest ----------------------------------------------------------------------------------------------------
+
+  async info(): Promise<{ version: string; platform: string; autosaveFolder: string; keep: number }> {
+    return { version: "moss", platform: "moss", autosaveFolder: "", keep: KEEP };
+  }
+
+  /** MOSS drives the editor through `window.mochi` in its own page: no bridge, port, pairing or token. */
+  async bridge(): Promise<{ error: string }> {
+    return { error: "MOSS works with this editor directly; no outside connection is made." };
+  }
+
+  async setDirty(dirty: boolean, name: string, key: string): Promise<void> {
+    this.o.onDirty?.({ dirty, name, key });
+  }
+
+  onSaveAndClose(fn: () => void): void {
+    this.saveAndClose = fn;
+  }
+
+  /** The panel asks the editor to save when its tab is closed with unsaved work (the editor's own Save, then it closes). */
+  requestSaveAndClose(): boolean {
+    this.saveAndClose?.();
+    return this.saveAndClose !== undefined;
+  }
+
+  async closeWindow(): Promise<void> {}
+}

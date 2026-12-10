@@ -1,0 +1,85 @@
+// The Mochi Maker panel: the editor in a frame of its own, on the person's files (`MossDesktop`), and the answers to the
+// host half's tool requests for this panel's session. `MochiPanel` fills the `panel` spot keyed `mochi-maker`, in coding
+// sessions (`when.session`).
+import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useRef, useState } from "react";
+import { answerRequests } from "./answer";
+import { hostCallChannel, type HostCalls } from "./channel";
+import { bootEditor, domFrameHost, type BootedEditor } from "./editor-frame";
+import { MossDesktop, type FilesLike } from "./editor-files";
+import { canvasScaler } from "./images";
+import { exporters, type EditorHandle } from "./run-glue";
+import { runPanelTool, type MochiLike } from "./run-tool";
+
+export interface MochiPanelProps { session?: string }
+
+/** How long the panel waits for the editor to put `window.mochi` up once its script is loaded. */
+const BOOT_MS = 30_000;
+/** Room in a reply for what is around the picture. */
+const REPLY_OVERHEAD = 8 * 1024;
+
+type Status = { state: "loading" } | { state: "ready" } | { state: "error"; message: string };
+
+const newPeer = (): string => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+export function MochiPanel({ props }: { props: MochiPanelProps }) {
+  const api = usePluginApi();
+  const holder = useRef<HTMLDivElement | null>(null);
+  const [status, setStatus] = useState<Status>({ state: "loading" });
+
+  useEffect(() => {
+    let booted: BootedEditor | undefined;
+    let stopAnswering: (() => void) | undefined;
+    let stopped = false;
+    const peer = newPeer();
+    const channel = hostCallChannel(api.host as unknown as HostCalls);
+    void (async () => {
+      try {
+        const files = api.files;
+        if (files?.pickFolder === undefined || files.pickOpen === undefined) throw new Error("MOSS did not give this panel the files it needs.");
+        const desktop = new MossDesktop({ files: files as unknown as FilesLike, channel, notice: (t) => console.warn(t) });
+        const scaler = canvasScaler();
+        await channel.request("register", { peer, session: props.session });
+        stopAnswering = answerRequests({
+          channel, session: props.session, peer,
+          run: async (req) => {
+            const win = booted?.window as { mochi?: MochiLike; mochiEditor?: EditorHandle } | undefined;
+            if (win?.mochi === undefined) return { ok: false, error: { message: "The editor is still loading; try again in a moment.", code: "loading" } };
+            return runPanelTool(req, { mochi: win.mochi, scaler, imageBytes: Math.max(16 * 1024, channel.limit - REPLY_OVERHEAD), ...exporters(desktop, () => win.mochiEditor) });
+          },
+        });
+        await channel.request("prepareEditor", undefined, { timeoutMs: 10 * 60_000 });
+        if (stopped || holder.current === null) return;
+        booted = await bootEditor(domFrameHost(), holder.current, desktop);
+        for (let waited = 0; booted.mochi() === undefined; waited += 100) {
+          if (stopped) return;
+          if (waited >= BOOT_MS) throw new Error("The editor did not start.");
+          await sleep(100);
+        }
+        setStatus({ state: "ready" });
+      } catch (err) {
+        if (!stopped) setStatus({ state: "error", message: err instanceof Error ? err.message : String(err) });
+      }
+    })();
+    return () => {
+      stopped = true;
+      stopAnswering?.();
+      booted?.stop();
+      void channel.request("unregister", { peer }).catch(() => {});
+    };
+    // The panel is for one session: a different session mounts another panel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.session]);
+
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+      <div ref={holder} style={{ position: "absolute", inset: 0 }} />
+      {status.state !== "ready" && (
+        <div role="status" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", padding: 16, textAlign: "center" }}>
+          {status.state === "loading" ? "Opening Mochi Maker…" : status.message}
+        </div>
+      )}
+    </div>
+  );
+}

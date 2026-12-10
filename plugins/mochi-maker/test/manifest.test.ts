@@ -1,0 +1,78 @@
+// The manifest validates as a top-level bundled plugin, and what it names exists: the panel's component, the host's server and
+// tools, the capability it asks for, and the editor pin.
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CAPABILITIES, validateManifest } from "@waifucave/moss-plugin-sdk";
+import { READ_ONLY_TOOLS, TOOLS } from "../host/tools";
+import * as host from "../host/index";
+import { TOOL_NAMES } from "../shared/protocol";
+
+const root = join(import.meta.dir, "..");
+const raw = readFileSync(join(root, "moss.json"), "utf8");
+const manifest = JSON.parse(raw) as {
+  id: string; client: { entry: string }; host: { entry: string; process?: string; outside?: unknown; programs?: unknown }; capabilities: string[];
+  contributes: { ui: { spot: string; key: string; title: string; component: string; when?: { session?: string }; icon?: string }[]; mcpServers: Record<string, { type: string; readOnly: string[] }> };
+  downloads?: unknown;
+};
+
+describe("moss.json", () => {
+  test("the manifest validates", () => {
+    const report = validateManifest(raw, { folderName: "mochi-maker", bundled: true, file: "moss.json" });
+    expect(report.issues.filter((i) => i.severity === "error").map((i) => `${i.code} ${i.path}: ${i.message}`)).toEqual([]);
+  });
+
+  test("it is a top-level plugin named by its folder, with a panel of its own", () => {
+    expect(manifest.id).toBe("mochi-maker");
+    const panel = manifest.contributes.ui.find((u) => u.spot === "panel");
+    expect(panel?.key).toBe("mochi-maker");
+    expect(panel?.title).toBe("Mochi Maker");
+    expect(panel?.when?.session).toBe("coding");
+    expect(existsSync(join(root, panel?.icon ?? "none"))).toBe(true);
+    expect(existsSync(join(root, "assets", "icon.svg"))).toBe(true);
+  });
+
+  test("the panel's component and the host's entry exist", () => {
+    expect(readFileSync(join(root, manifest.client.entry), "utf8")).toMatch(/export function MochiPanel\b/);
+    expect(existsSync(join(root, manifest.host.entry))).toBe(true);
+    expect(typeof host.start).toBe("function");
+    expect(typeof host.mcp.editor).toBe("function");
+  });
+
+  test("the host half runs no programs and reaches nothing outside; it asks for files only", () => {
+    expect(manifest.host.outside).toBeUndefined();
+    expect(manifest.host.programs).toBeUndefined();
+    expect(manifest.capabilities).toEqual(["files"]);
+    expect(CAPABILITIES.some((c) => c.name === "files")).toBe(true);
+  });
+
+  test("the server is a host server whose tools are the mochi_* set; the read-only ones are real tools", () => {
+    const server = manifest.contributes.mcpServers.editor;
+    expect(server?.type).toBe("host");
+    expect(Object.keys(manifest.contributes.mcpServers)).toEqual(["editor"]);
+    expect(TOOLS.map((t) => t.name)).toEqual([...TOOL_NAMES]);
+    expect(server?.readOnly).toEqual([...READ_ONLY_TOOLS]);
+    for (const t of server?.readOnly ?? []) expect(TOOL_NAMES as readonly string[]).toContain(t);
+    // Nothing that changes the model, the pose or the person's files is on the no-card list.
+    for (const t of ["mochi_run", "mochi_undo", "mochi_redo", "mochi_render", "mochi_sweep", "mochi_export", "mochi_export_movie"]) expect(server?.readOnly).not.toContain(t);
+  });
+
+  test("the editor's pin is a tag and a commit; its address is not set yet and the manifest has no downloads entry", () => {
+    const lock = JSON.parse(readFileSync(join(root, "editor-lock.json"), "utf8")) as Record<string, unknown>;
+    expect(lock.repo).toBe("waifucave/Mochi-Maker");
+    expect(lock.tag).toBe("v0.1.0");
+    expect(String(lock.commit)).toMatch(/^[0-9a-f]{40}$/);
+    expect([lock.url, lock.sha256, lock.size]).toEqual([null, null, null]);
+    expect(manifest.downloads).toBeUndefined();
+  });
+
+  test("the editor's license travels with the plugin", () => {
+    expect(readFileSync(join(root, "LICENSES", "mochi-maker-LICENSE.txt"), "utf8")).toMatch(/^MIT License/);
+  });
+
+  test("the build script refuses to run off a GitHub-hosted runner", () => {
+    const r = Bun.spawnSync(["bash", join(root, "scripts", "build-editor.sh")], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } });
+    expect(r.exitCode).toBe(2);
+    expect(r.stderr.toString()).toContain("GitHub-hosted runner");
+  });
+});

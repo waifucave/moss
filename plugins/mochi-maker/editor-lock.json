@@ -1,0 +1,12 @@
+{
+  "name": "editor",
+  "repo": "waifucave/Mochi-Maker",
+  "tag": "v0.1.0",
+  "commit": "be9286c6167d3f106bb4960eaaeb319f8fb36556",
+  "license": "MIT",
+  "build": "scripts/build-editor.sh",
+  "url": null,
+  "sha256": null,
+  "size": null,
+  "unzip": true
+}
