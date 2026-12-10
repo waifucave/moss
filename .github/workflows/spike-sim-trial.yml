@@ -1,0 +1,32 @@
+name: Sim trial (idb, baguette)
+on:
+  push:
+    branches: [lane/p1-sim-trial]
+    # The README alone does not re-run it.
+    paths: ['spikes/sim-trial/*.sh', 'spikes/sim-trial/*.py', '.github/workflows/spike-sim-trial.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: spike-sim-trial-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  trial:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/lane/p1-sim-trial'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: macos-26
+            runs-on: macos-26
+          - image: xcode-27
+            runs-on: xcode-27
+    name: trial · ${{ matrix.image }}
+    runs-on: ${{ matrix.runs-on }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5 (Node 24)
+      - name: Run the trial (rows are printed in this log)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash spikes/sim-trial/run.sh "${{ matrix.image }}"
