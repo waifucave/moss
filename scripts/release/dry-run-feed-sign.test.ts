@@ -1,6 +1,6 @@
 // dry-run-feed-sign.ts: the update files of a release folder signed with a throwaway key, on a fixture folder.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expectedArtifacts, RELEASE_OSES } from "./artifacts";
@@ -42,5 +42,17 @@ describe("dry-run-feed-sign", () => {
 
   test("main: no --from is refused", () => {
     expect(main([], ROOT)).toBe(1);
+  });
+});
+
+describe("a file the release doesn't hold, in several builds' folders", () => {
+  test("is not a problem (electron-builder's builder-debug.yml is in every build's artifact)", () => {
+    const a = folder();
+    const b = mkdtempSync(join(tmpdir(), "moss-dry-run-feed-"));
+    const c = mkdtempSync(join(tmpdir(), "moss-dry-run-feed-"));
+    try {
+      for (const d of [b, c]) writeFileSync(join(d, "builder-debug.yml"), "x: 1\n");
+      expect(dryRunFeedSign(version, "latest", [a, b, c])[0]).toContain("ok: ");
+    } finally { for (const d of [a, b, c]) rmSync(d, { recursive: true, force: true }); }
   });
 });
