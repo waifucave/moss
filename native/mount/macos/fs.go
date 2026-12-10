@@ -678,8 +678,8 @@ func (f *linkFS) siblingsWindow() time.Duration {
 	return window
 }
 
-// siblings: a name whose attributes aren't kept (the kernel looks up a tree's names one by one): its folder's listing
-// pages, attributes only, from the first up to the page with this name, so its neighbours' are known too (`ls -la`
+// siblings: a name whose attributes aren't kept (the kernel looks up a tree's names one by one): its folder's next
+// listing page, attributes only (pagesUpTo), so its neighbours' are known too (`ls -la`
 // of a large folder costs a call per page, not one per name). A name the pages already brought this window, or the
 // pages with data did, is never asked for again here (its attributes expired or it isn't there: mount.getattr).
 func (f *linkFS) siblings(p string) bool {
@@ -705,17 +705,19 @@ type dataWalk struct {
 	names map[string]struct{}
 }
 
-// dataPagesMax: the most pages one name asks for (a folder of 1,024 entries a page).
-const dataPagesMax = 64
+// dataPagesMax: the most pages one name asks for: one, the next not yet asked for this window. A program going
+// through a folder in order reaches each page in turn; a late name asked for first costs that one page and then its
+// own call, never a walk of the whole folder.
+const dataPagesMax = 1
 
-// siblingsData: a small file about to be read whose data isn't kept: its folder's listing pages with small files'
-// data inline, from the first, up to the page with this file, so the files beside it are read without a call each. A
+// siblingsData: a small file about to be read whose data isn't kept: its folder's next listing page with small
+// files' data inline (pagesUpTo), so the files beside it are read without a call each. A
 // program reading every file of a tree (grep -r, a first `git status` re-hashing what the index's stat data, taken on
 // the other computer, can't vouch for) costs a call per folder (per page of a large folder), not per file.
 func (f *linkFS) siblingsData(p string) bool { return f.pagesUpTo(p, true) }
 
-// pagesUpTo: p's folder's listing pages, with small files' data or not, from the first up to the page with p's name.
-// A later ask in the same window (the attribute lifetime, at most 5 s) goes on from the page after the last one
+// pagesUpTo: p's folder's next listing page not yet asked for this window (dataPagesMax), with small files' data or
+// not, from the first. A later ask in the same window (the attribute lifetime, at most 5 s) goes on from the page after the last one
 // asked for; a name already brought this window (its data refused, too large or changed since; its attributes
 // expired; or not there) is never asked for again: it is asked for by itself. Whether a page was asked for now.
 func (f *linkFS) pagesUpTo(p string, withData bool) bool {

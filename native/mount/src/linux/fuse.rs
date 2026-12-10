@@ -87,8 +87,10 @@ const BUF: usize = MAX_IO as usize + 64 * 1024;
 const INLINE_MAX: u64 = 64 * 1024;
 /// How long the listing pages a small file's read asked for (`siblings`) serve their folder before they are asked again.
 const DATA_WINDOW: Duration = Duration::from_secs(5);
-/// The most listing pages one small file's read asks for (1,024 entries a page).
-const DATA_PAGES_MAX: usize = 64;
+/// The most listing pages one small file's read asks for: one, the next not yet asked for in this window. A program
+/// reading a folder in order reaches each page in turn; a late file read first costs that one page and then its own
+/// read, never a walk of the whole folder.
+const DATA_PAGES_MAX: usize = 1;
 
 /// A folder's listing pages asked for with small files' data in one window: the next page's cookie, whether none is
 /// left, the names those pages brought, and whether a fetch is under way.
@@ -602,8 +604,8 @@ impl Server {
         self.mirror.listing(path).ok_or(libc::EIO).or_else(|_| Ok(Arc::new(Vec::new())))
     }
 
-    /// A small file about to be read whose data the mirror lacks: its folder's listing pages with small files' data
-    /// inline (at most 1,024 entries a page), from the first up to the page with this file, so the files beside it are
+    /// A small file about to be read whose data the mirror lacks: its folder's next listing page with small files' data
+    /// inline (at most 1,024 entries a page, `DATA_PAGES_MAX`), from the first, so the files beside it are
     /// read without a call each. A program reading every file of a tree (grep -r, a first `git status` re-hashing what
     /// the index's stat data, taken on the other computer, can't vouch for) costs a call per folder (per page of a
     /// large folder) instead of per file. A later read in the same 5 s goes on from the page after the last one asked
@@ -1384,5 +1386,14 @@ mod tests {
         read_all(&srv, &paths);
         assert_eq!(fake.count("mount.readdir", "big").1, 3, "2,500 small files: three pages with data");
         assert_eq!(fake.count("mount.read", "*").0, 0, "no small file read by itself");
+    }
+
+    #[test]
+    fn a_late_small_file_read_first_costs_one_page_and_its_own_read() {
+        let (srv, fake) = rig(vec![("big", 2500, 10)]);
+        srv.opendir(srv.nodes.remember("big")).unwrap();
+        read_all(&srv, &["big/f2400".to_string()]);
+        assert_eq!(fake.count("mount.readdir", "big").1, 1, "one page with data, never the whole folder");
+        assert_eq!(fake.count("mount.read", "big/f2400").0, 1, "then the file by itself");
     }
 }

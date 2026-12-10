@@ -610,6 +610,26 @@ func TestStatsOfALargeFolderCostOneCallPerPage(t *testing.T) {
 	}
 }
 
+func TestALateNameAskedFirstCostsOnePageAndItsOwnCall(t *testing.T) {
+	r := newRig(t, time.Second)
+	r.folder("big", 2500, 10)
+	if _, err := r.fs.Lstat("big/f2400"); err != nil {
+		t.Fatal(err)
+	}
+	n, _ := r.e.count("mount.readdir", "big")
+	ga, _ := r.e.count("mount.getattr", "big/f2400")
+	if n != 1 || ga != 1 {
+		t.Fatalf("a late name's stat: %d listing pages and %d getattr, want 1 and 1", n, ga)
+	}
+	readAll(t, r.fs, []string{"big/f2401"})
+	if _, inline := r.e.count("mount.readdir", "big"); inline != 1 {
+		t.Fatalf("a late small file's read: %d pages with data, want 1", inline)
+	}
+	if reads, _ := r.e.count("mount.read", "big/f2401"); reads != 1 {
+		t.Fatalf("a late small file's read: %d reads of its own, want 1", reads)
+	}
+}
+
 // readAll opens and reads every file named, as grep does.
 func readAll(t *testing.T, f *linkFS, paths []string) {
 	t.Helper()
