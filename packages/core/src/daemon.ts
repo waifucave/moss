@@ -1755,6 +1755,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       openNetwork: (id) => wrapperOpen(id),
       reads: (id) => wrapperRead(id),
       picked: (id) => pluginGrants.fencePaths(id),
+      // A plugin's helper (§5.2), once the plugin host is up: its stdio servers start after it and reach its socket.
+      helper: (id) => pluginHostForProxy()?.helperFor?.(id),
     };
   } catch (err) {
     console.error(`plugin run files: ${(err as Error).message}`);

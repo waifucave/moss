@@ -31,6 +31,7 @@ import { systemDirectory } from "../secrets/private-file";
 import { copyFileSync, linkSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, unlinkSync, utimesSync, type Stats } from "node:fs";
 import { RESERVED_ENV } from "@waifucave/moss-plugin-sdk";
 import { fencedCommand, fencedSpawn, pluginFenceAvailable, SPAWN_TRAMPOLINE_FILE, SPAWN_TRAMPOLINE_SOURCE, toolFence, type ProjectAccess } from "./plugin-fence";
+import type { PluginHelperAccess } from "./plugin-helper";
 import { PLUGIN_BUN_FILE, pluginBunRequirement } from "../bundled-identities";
 import { resolveMossHome } from "../moss-dir";
 import { resolveMossProfile } from "../profile";
@@ -400,6 +401,10 @@ export interface PluginRunGuard {
   /** The files and folders the user picked for a plugin (`PluginGrants.fencePaths`): its processes read the open picks
    *  and read and write the save picks and export folders. Absent: none. */
   picked?: (pluginId: string) => { read: readonly string[]; write: readonly string[] };
+  /** The helper a plugin may use (§5.2, `plugin-helper.ts`: its own, or the one whose owner lists it): its stdio servers
+   *  connect to its socket, read its data folder, and hold a lease on it while they run. Absent, or undefined for a
+   *  plugin: it may use none. */
+  helper?: (pluginId: string) => PluginHelperAccess | undefined;
 }
 
 const lockedFolders = new Set<string>();
@@ -581,7 +586,7 @@ export function guardedMcpServer<E extends { command: string; args?: string[]; e
   if (guard.fence !== false && pluginFenceAvailable()) {
     const open = pluginId !== undefined && guard.openNetwork?.(pluginId) === true;
     const proxy = pluginId !== undefined && !open ? guard.proxyFor?.(pluginId) : undefined;
-    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}) });
+    const { fence, env: toolEnv } = toolFence({ files: guard.files, shared: guard.shared ?? mossSharedRoots(), pluginRoot, ...(pluginId !== undefined ? { pluginId } : {}), ...(guard.fence?.userHome ? { userHome: guard.fence.userHome } : {}), name: `mcp-${pluginId ?? basename(pluginRoot)}`, ...(project !== undefined ? { project } : {}), ...(proxy !== undefined ? { proxyPort: proxy.port } : {}), ...(open ? { openNetwork: true } : {}), ...(pluginId !== undefined ? { reads: guard.reads?.(pluginId) ?? [] } : {}), ...(pluginId !== undefined && guard.picked ? { picked: guard.picked(pluginId) } : {}), ...helperReach(guard, pluginId) });
     Object.assign(env, toolEnv, proxy?.env ?? {});
     // Started by the runtime, in the folder it chooses; the trampoline makes it its own TCC-responsible process.
     const spawned = fencedSpawn({ cmd: [command, ...(entry.args ?? [])], env, fence, files: guard.files });
@@ -589,6 +594,12 @@ export function guardedMcpServer<E extends { command: string; args?: string[]; e
     return { ...entry, command: cmd!, args, env: spawned.env };
   }
   return { ...entry, command, env };
+}
+
+/** A plugin's helper's socket and data folder, for its stdio server's fence (§5.2); none for a plugin without one. */
+function helperReach(guard: PluginRunGuard, pluginId: string | undefined): { helper?: { socket: string; data: string } } {
+  const h = pluginId !== undefined ? guard.helper?.(pluginId) : undefined;
+  return h !== undefined ? { helper: { socket: h.socket, data: h.data } } : {};
 }
 
 /** The packages a plugin may load from MOSS's own install (the plugin SDK and what it imports), as folders. */

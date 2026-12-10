@@ -584,11 +584,19 @@ export const ManifestSchema = z.strictObject({
    *  credentials and need no CORP), and sets `allow="cross-origin-isolated"` on the frames of plugins that ask for it, only. Sealed card frames, other plugins' parts in
    *  an isolated layer's spots and its own workers load as in any other layer (every app scheme sends the headers). */
   client: z.strictObject({ entry: Path, css: z.array(Path).max(32).optional(), isolated: z.boolean().optional() }).optional(),
-  /** A native program the plugin host starts and supervises; a signed .app on macOS, started through Launch Services. */
+  /** A native program the engine starts and supervises, which holds the OS permissions its plugin's programs need (§5.2):
+   *  a macOS app in the plugin's folder (`bin["darwin-arm64"]`, a path ending in `.app`), started through Launch Services
+   *  with `--socket <path> --data <folder>` (it writes its pid to `helper.pid` beside its socket) and stopped with
+   *  SIGTERM. A top-level plugin's, or a child's of MOSS's own tree. `ipc` is `socket` (the default); `stdio`, and a
+   *  `bin` for Linux or Windows, are refused at validation, saying what to use. `clients`: the other plugins its owner
+   *  lets use it, by id. A plugin that uses another's helper names only `of`, the owner's id, and is given it while the
+   *  owner lists it. */
   helper: z.strictObject({
-    bin: z.partialRecord(Platform, Path),
+    bin: z.partialRecord(Platform, Path).optional(),
     permissions: z.array(z.enum(HELPER_PERMISSIONS)).max(HELPER_PERMISSIONS.length).optional(),
     ipc: z.enum(["socket", "stdio"]).optional(),
+    clients: z.array(utf16(200, 1)).max(16).optional(),
+    of: utf16(200, 1).optional(),
   }).optional(),
   /** They gate the plugin API; they are not containment (§5.4). */
   capabilities: z.array(utf16(300, 1)).max(256).optional(),
