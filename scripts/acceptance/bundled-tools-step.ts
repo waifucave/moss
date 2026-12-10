@@ -14,6 +14,7 @@ import { basename, join, resolve } from "node:path";
 import { STAGE_TOOLS } from "../../plugins/alpha/server/tools";
 import { FIGURE_TOOLS } from "../../plugins/moss/plugins/character/server/tools";
 import { TOOL_NAME as BROWSER_TOOL } from "../../plugins/moss/plugins/browser/src/schema";
+import { TOOLS as MOCHI_TOOLS } from "../../plugins/mochi-maker/host/tools";
 import { WEB_TOOLS } from "../../plugins/moss/plugins/web/src/tools";
 import { TOOLS as BUILDER_TOOLS, TOOL_NEW } from "../../plugins/moss/plugins/plugin-builder/src/tools";
 import { callTurn, type ExampleCtx } from "./example-steps";
@@ -26,6 +27,7 @@ const PLUGINS = resolve(import.meta.dir, "..", "..", "plugins");
 /** Each bundled plugin's MCP server, by `<plugin>/<server>`, with the names of the tools it lists. */
 const SERVERS: Record<string, readonly string[]> = {
   "alpha/stage": STAGE_TOOLS.map((t) => t.name),
+  "mochi-maker/editor": MOCHI_TOOLS.map((t) => t.name),
   "moss/browser/browser": [BROWSER_TOOL],
   "moss/character/figure": FIGURE_TOOLS.map((t) => t.name),
   "moss/plugin-builder/builder": BUILDER_TOOLS.map((t) => t.name),
@@ -52,6 +54,13 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   WebFetch: { url: `https://${FAKE_PUBLIC_SITE}/article` },
   // It returns a template's files and writes nothing (plugins/moss/plugins/plugin-builder/src/tools.ts).
   [TOOL_NEW]: { template: "theme", id: "acceptance-smoke", name: "Acceptance smoke" },
+  // The Mochi Maker tools reach the editor in a panel of the session; the run opens none, so each reads or asks for nothing
+  // that changes a model (an empty run, a history read, an undo of no step the run made).
+  mochi_status: {}, mochi_describe: {}, mochi_query: {}, mochi_history: {}, mochi_validate: {}, mochi_evaluate: {},
+  mochi_diff: { from: 1 }, mochi_render: {}, mochi_sweep: { parameter: "ParamAngleX", values: [0] },
+  mochi_run: { label: "acceptance smoke", commands: [], dryRun: true },
+  mochi_undo: { steps: 1 }, mochi_redo: { steps: 1 },
+  mochi_export: { into: "acceptance-smoke" }, mochi_export_movie: { motion: "acceptance-smoke", into: "acceptance-smoke" },
 };
 
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
@@ -61,6 +70,8 @@ const HONEST: Record<string, RegExp> = {
   play_motion: /no avatar is shown|this model has no motion|nothing is drawing the figure|doesn't do motions/,
   toggle_outfit: /no avatar is shown|this model has no outfit part|nothing is drawing the figure|doesn't do outfits/,
   figure_status: /no avatar is shown/,
+  // The Mochi Maker tools say so when no Mochi Maker panel is open for the session (the run opens none).
+  ...Object.fromEntries(MOCHI_TOOLS.map((t) => [t.name, /Open the Mochi Maker panel in MOSS Code/])),
 };
 
 /** What a bundled plugin calling into a core that doesn't serve the call looks like. */
