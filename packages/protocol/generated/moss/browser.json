@@ -1198,10 +1198,8 @@
       "owner": "L",
       "direction": "to-daemon",
       "roles": [
-        "app",
-        "layer"
+        "app"
       ],
-      "capability": "browser",
       "userOnly": true,
       "params": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1219,6 +1217,43 @@
         "required": [
           "id",
           "held"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "browser.giveBack": {
+      "doc": "Gives a held tab back to the agents: the hold ends; it never takes a tab.",
+      "owner": "L",
+      "direction": "to-daemon",
+      "roles": [
+        "layer"
+      ],
+      "capability": "browser",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id"
         ]
       },
       "result": {
