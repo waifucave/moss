@@ -407,3 +407,77 @@ describe("the link's doors take only a paired computer's own requests", () => {
     expect(taken).toEqual(["c_studio1", "stop agent_abcdef"]);
   });
 });
+
+describe("the sending session's record of a message held for a computer", () => {
+  const sender = (o: { down: () => boolean; hang?: boolean }): DeliverySender => ({
+    async deliver() {
+      if (o.hang === true) return new Promise<never>(() => {});
+      if (o.down()) throw new ContractError("offline", "Studio is off");
+      return { disposition: "turn", seq: 1 };
+    },
+    async stop() { return { stopped: true }; },
+  });
+  const held = (text: string): DeliveredInput => ({ ...msg(text), deliveryId: "m_held_0001" } as DeliveredInput);
+
+  test("its end is recorded after a restart, also when it is sent again meanwhile, and only once it was said to wait", async () => {
+    const dir = tempDir();
+    let down = true;
+    const first: string[] = [];
+    const a = new LinkOutbox({ dir, now: () => clock.now(), send: sender({ down: () => down }), answerWaitMs: 50, retryFirstMs: 60_000 });
+    a.attach({ onState: (_e, s) => void first.push(s.state) });
+    expect(await a.deliver("Studio", "c_studio1", held("held"))).toMatchObject({ disposition: "queued", waitingFor: "Studio" });
+    expect(first).toEqual(["waiting"]);
+    a.close();
+    // After the restart: the same message sent again (a new wait on it), and Studio back.
+    down = false;
+    const after: string[] = [];
+    const b = new LinkOutbox({ dir, now: () => clock.now(), send: sender({ down: () => down }), answerWaitMs: 2_000, retryFirstMs: 60_000 });
+    stops.push(() => b.close());
+    // Sent again before the outbox starts what waits: the restart's entry, with a new wait on it.
+    const again = b.deliver("Studio", "c_studio1", held("held"));
+    b.attach({ onState: (_e, s) => void after.push(s.state) });
+    expect(await again).toEqual({ disposition: "turn", seq: 1 });
+    expect(after).toEqual(["taken"]);
+    expect(entries(dir)).toEqual([]);
+  });
+
+  test("a message its sender wasn't told waits records nothing when a restart sends it", async () => {
+    const dir = tempDir();
+    // Its try never answered before the engine stopped (no close: as a crash leaves it).
+    const a = new LinkOutbox({ dir, now: () => clock.now(), send: sender({ down: () => false, hang: true }), answerWaitMs: 60_000, retryFirstMs: 60_000 });
+    stops.push(() => a.close());
+    const states: string[] = [];
+    a.attach({ onState: (_e, s) => void states.push(s.state) });
+    void a.deliver("Studio", "c_studio1", held("held")).catch(() => {});
+    await until("written", () => entries(dir).length === 1);
+    const b = new LinkOutbox({ dir, now: () => clock.now(), send: sender({ down: () => false }), retryFirstMs: 60_000 });
+    stops.push(() => b.close());
+    b.attach({ onState: (_e, s) => void states.push(s.state) });
+    await until("delivered", () => b.waiting === 0);
+    expect(states).toEqual([]);
+  });
+});
+
+describe("a message for a computer the person removed", () => {
+  test("is refused at its next try and the sender told; while the computer was only off, it waited", async () => {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!;
+    const laptop = c.devices.get("Laptop")!;
+    const r = onceById();
+    stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take));
+    c.net.partition(studio.key.publicKey);
+    const dir = tempDir();
+    const outbox = new LinkOutbox({ dir, now: () => clock.now(), send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }), answerWaitMs: 300, retryFirstMs: 30, retryMaxMs: 60 });
+    stops.push(() => outbox.close());
+    const told: string[] = [];
+    outbox.attach({ onUndeliverable: (_e, why) => void told.push(why) });
+    expect(await outbox.deliver("Studio", "c_studio1", msg("held"))).toMatchObject({ disposition: "queued", waitingFor: "Studio" });
+    await Bun.sleep(200);
+    expect(outbox.waiting).toBe(1);
+    await laptop.registry.revoke(studio.id);
+    await until("given up", () => outbox.waiting === 0);
+    expect(told).toEqual(["Studio was removed from your computers"]);
+    expect(r.taken).toEqual([]);
+  });
+});

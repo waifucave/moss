@@ -257,7 +257,7 @@ export const AGENT_REPORT_LABEL = "Agent report";
 export function placedAgentReport(host: Pick<DurableSessionHost, "get" | "runsElsewhere">, computer: string, input: DeliveredInput, meta: { deliveryId?: string; engine?: boolean } | undefined): DeliveredInput | undefined {
   if (meta?.engine !== true || input.from !== "task-notification") return undefined;
   const agent = host.get(input.agent);
-  if (agent === undefined || agent.kind === "bot" || agent.computer === computer || host.runsElsewhere(agent.id)) return undefined;
+  if (agent === undefined || agent.kind === "bot" || agent.computer.toLowerCase() === computer.toLowerCase() || host.runsElsewhere(agent.id)) return undefined;
   const tokens = input.usage === undefined ? "" : `, ${input.usage.inputTokens} tokens in, ${input.usage.outputTokens} out`;
   const text = `${TASK_NOTIFICATION_FRAME}\nThe report of your agent ${agent.title === undefined ? agent.id : `${agent.title} (${agent.id})`}, which ran on ${agent.computer} (${input.backend}): ${input.stopReason}${tokens}. Its transcript is kept on ${computer}, at ${input.transcript}.\n\n${input.text}`;
   return { from: "notice", label: AGENT_REPORT_LABEL, text, ...(meta.deliveryId === undefined ? {} : { deliveryId: meta.deliveryId }) } as DeliveredInput;

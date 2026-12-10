@@ -1496,6 +1496,32 @@ describe("DurableSessionHost: what is owed is delivered by the computer that run
   }
   const done = (host: DurableSessionHost) => host.history("a_one").filter((r) => r.type === "driver" && r.event.type === "delivery_done").map((r) => (r.type === "driver" ? r.event : undefined));
 
+  test("a session let go of (forget) while its owed delivery is on its way has nothing written after it", async () => {
+    let land: ((v: { disposition: "turn"; seq: number }) => void) | undefined;
+    const { host, home } = far(() => new Promise((r) => { land = r; }));
+    await host.stop("a_one", "stopped");
+    await flush();
+    expect(land).toBeDefined();
+    const log = sessionLogPath(home, "alpha", "a_one");
+    const before = readFileSync(log, "utf8");
+    host.forget("a_one");
+    land!({ disposition: "turn", seq: 1 });
+    await flush();
+    expect(readFileSync(log, "utf8")).toBe(before);
+  });
+
+  test("a delivery owed to a computer the person removed is final, said so; one owed to a computer that is only off waits", async () => {
+    // The link answers as the outbox does for a removed computer (bot-relay.ts `linkDeliverySender`).
+    const removed = far(async () => { throw new ContractError("refused", "Laptop was removed from your computers"); });
+    await removed.host.stop("a_one", "stopped");
+    await flush();
+    expect(done(removed.host)).toMatchObject([{ id: "engine:report:a_one:stop", undeliverable: "refused: Laptop was removed from your computers" }]);
+    const off = far(async () => { throw new ContractError("computer_offline", "Laptop is off"); });
+    await off.host.stop("a_one", "stopped");
+    await flush();
+    expect(done(off.host)).toEqual([]);
+  });
+
   test("a permanent refusal from the computer running the bot is final: given up, logged, never tried again", async () => {
     let calls = 0;
     const { host, clock } = far(async () => {
@@ -1739,5 +1765,35 @@ describe("DurableSessionHost: how a message stands, through the real host (lead 
     expect(typeof dropped[0]!.why).toBe("string");
     d.end();
     await flush();
+  });
+});
+
+describe("DurableSessionHost: a stop answers every message it drops", () => {
+  test("the turn's starting message the model never took is dropped with the rest, and its sender told it was not delivered", async () => {
+    const { host } = durable();
+    host.open({ id: "c_two", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    const d = new AckingDriver();
+    host.open({ id: "c_one", kind: "coding", computer: "Studio" }, d);
+    await host.deliver("c_one", { from: "session", session: "c_two", text: "please run it" });
+    await flush();
+    expect(d.turns).toHaveLength(1);
+    await host.stop("c_one", "stopped");
+    await flush();
+    const notices = host.history("c_two").filter((r) => r.type === "input" && r.input.from === "notice").map((r) => (r.type === "input" ? textOf(r.input) : ""));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]).toContain("was not delivered");
+  });
+
+  test("a starting message the model took is not said to be undelivered", async () => {
+    const { host } = durable();
+    host.open({ id: "c_two", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    const d = new AckingDriver();
+    host.open({ id: "c_one", kind: "coding", computer: "Studio" }, d);
+    await host.deliver("c_one", { from: "session", session: "c_two", text: "please run it" });
+    await flush();
+    d.last.ctl.inputsTaken!(1);
+    await host.stop("c_one", "stopped");
+    await flush();
+    expect(host.history("c_two").some((r) => r.type === "input" && r.input.from === "notice")).toBe(false);
   });
 });

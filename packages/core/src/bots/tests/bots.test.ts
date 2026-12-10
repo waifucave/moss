@@ -7,6 +7,7 @@ import { BotView, MOSS_ERR, RoutineRunView, SESSIONS_EVENTS, SessionView } from 
 import { isContractError } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import type { FakePluginInput } from "../../contracts/fakes/plugin-registry";
 import { sessionLogPath } from "../../sessions/ids";
 import { projectRecords } from "../../sessions/wire";
@@ -568,6 +569,62 @@ describe("a bot's state and its sessions", () => {
     b.drivers.made.at(-1)!.driver.end({ reason: "failed", failure: "error", text: "the provider is down" });
     expect(await run).toMatchObject({ outcome: "failed", summary: "The run failed (error): the provider is down" });
     expect(projectRecords(b.host.history("b_alpha"), { kind: "bot" }).at(-1)).toMatchObject({ type: "routine_result", text: "The run failed (error): the provider is down" });
+    await b.shutdown();
+  });
+});
+
+describe("what a bot's agents owe it when the bot stops running here (BotService.letGo)", () => {
+  type Booted = Awaited<ReturnType<typeof boot>>;
+  const reports = (b: Booted, session: string) => b.host.history(session).filter((r) => r.type === "input" && r.input.from === "task-notification").length;
+  const agentOf = (b: Booted, bot: string, parent: string) =>
+    b.host.open({ id: `a_${bot.replace(/[^a-z]/g, "")}1`, kind: "agent", bot, parent, computer: "Studio", backend: "fake" }, new FakeSessionDriver({ canFold: false }));
+
+  test("a bot whose plugin is switched off keeps its agent's report, and runs it when it is back", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(packFolder(tempDir()))).inputs });
+    agentOf(b, "pack/luna", "b_pack--luna");
+    await b.registry.setEnabled("pack/luna", false);
+    await b.bots.settled();
+    expect(b.bots.letGo("pack/luna")).toBe(false);
+    await b.host.stop("a_packluna1", "stopped");
+    await flush();
+    expect(reports(b, "b_pack--luna")).toBe(1);
+    await b.registry.setEnabled("pack/luna", true);
+    await b.bots.settled();
+    await flush();
+    expect(b.drivers.for("b_pack--luna").turns.map((t) => t.input.from)).toEqual(["task-notification"]);
+    await b.shutdown();
+  });
+
+  test("a bot whose plugin was removed owes its agent nothing: no report reaches its conversation", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(packFolder(tempDir()))).inputs });
+    const events: BotServiceEvent[] = [];
+    b.bots.onEvent((e) => events.push(e));
+    agentOf(b, "pack/luna", "b_pack--luna");
+    b.registry.remove("pack/luna");
+    await b.bots.settled();
+    expect(events.filter((e) => e.type === "bot_removed")).toMatchObject([{ id: "pack/luna", reason: "removed" }]);
+    expect(b.bots.letGo("pack/luna")).toBe(true);
+    await b.host.stop("a_packluna1", "stopped");
+    await flush();
+    expect(reports(b, "b_pack--luna")).toBe(0);
+    await b.shutdown();
+  });
+
+  test("an archived bot owes its agent nothing: archiving stops the agent and no report is owed", async () => {
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records" });
+    const made = await b.bots.createBot({ name: "Nova" }, { kind: "user" });
+    const agentId = `a_${made.id.replace(/[^a-z]/g, "")}1`;
+    agentOf(b, made.id, made.mainSession);
+    const seen: { sessionId: string; type: string; event?: { type?: string }; input?: { from?: string } }[] = [];
+    b.host.tap(({ record }) => void seen.push(record as never));
+    const events: BotServiceEvent[] = [];
+    b.bots.onEvent((e) => events.push(e));
+    await b.bots.archiveBot(made.id);
+    await flush();
+    expect(events.filter((e) => e.type === "bot_removed")).toMatchObject([{ id: made.id, reason: "archived" }]);
+    expect(b.bots.letGo(made.id)).toBe(true);
+    expect(seen.some((r) => r.sessionId === agentId && r.type === "driver" && r.event?.type === "delivery_owed")).toBe(false);
+    expect(seen.some((r) => r.sessionId === made.mainSession && r.type === "input" && r.input?.from === "task-notification")).toBe(false);
     await b.shutdown();
   });
 });

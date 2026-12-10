@@ -1237,7 +1237,7 @@ export class DurableSessionHost implements SessionHost {
     if (running && s.running === running) {
       // What the turn held and never handed (or, for an acking driver, never took) goes in line first, so the drop
       // below answers its senders too.
-      this.#putBack(s, this.#untaken(s, running, { reason: "stopped" }));
+      this.#putBack(s, this.#untaken(s, running, { reason: "stopped" }, { start: true }));
       running.folds.close();
       this.#closeOpenCalls(s, running.openCalls);
       this.#closeOpenQuestions(s);
@@ -1369,6 +1369,8 @@ export class DurableSessionHost implements SessionHost {
     if (s === undefined) return;
     if (s.driver !== undefined) throw new ContractError("conflict", `session ${id} is still open; release it first`);
     this.#stopOwedRetry(s);
+    // What it owed goes with it: a settle pass still waiting on a delivery writes nothing into its log after this.
+    s.owed.clear();
     this.#sessions.delete(id);
     this.graph.forget(id);
     this.depths.ended(id);
@@ -2202,11 +2204,13 @@ export class DurableSessionHost implements SessionHost {
   /** The inputs of a turn that ends now that go back in line, in order: what no listener was handed, and, for a driver that
    *  says what its model took, every input past its count. The starting input goes back only when the turn was cut off
    *  (`interrupted`): a turn that ended on its own (or failed) answered it, and putting it back would run it again at once. */
-  #untaken(s: Hosted, running: Running, end: TurnEnd): QueueItem[] {
+  /** `o.start`: the turn's starting input too, when the model never took it (a stop: it is dropped with the rest, and its
+   *  sender told it was not delivered). */
+  #untaken(s: Hosted, running: Running, end: TurnEnd, o: { start?: boolean } = {}): QueueItem[] {
     const held = running.folds.unclaimed();
     if (!running.acks) return held;
     // Never an agent's or a coding session's: one cut off is never resumed by itself (its report says so).
-    const start = end.reason === "interrupted" && startGoesBack(s.meta.kind) ? running.start : undefined;
+    const start = o.start === true || (end.reason === "interrupted" && startGoesBack(s.meta.kind)) ? running.start : undefined;
     const all = [start, ...running.folds.handed(), ...held];
     return all.slice(running.taken).filter((i): i is QueueItem => i !== undefined);
   }
@@ -2407,6 +2411,8 @@ export class DurableSessionHost implements SessionHost {
 
   /** `undeliverable`: why it was given up instead of delivered. */
   #owedDone(s: Hosted, id: string, undeliverable?: string): void {
+    // A session the host let go of (`forget`) has nothing written after it.
+    if (this.#sessions.get(s.meta.id) !== s) return;
     if (!s.owed.delete(id)) return;
     this.#tryRecord(s, { type: "driver", event: { type: OWED_DONE_EVENT, id, ...(undeliverable === undefined ? {} : { undeliverable }) } }, true);
     if (s.owed.size === 0 && s.meta.owes === true) {

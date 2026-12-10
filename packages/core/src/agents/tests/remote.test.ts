@@ -19,6 +19,8 @@ import { StallWatchdog } from "../watchdog";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { AgentTranscript, REDACTED_TOKEN } from "../transcript";
 import { waitFor } from "./world";
+import type { SessionView } from "@waifucave/moss-protocol";
+import { peerAgentsOf, sessionDeliveryCheck } from "../../links/bot-relay";
 import { blockedOn, closePair, delegate, HeldWatch, LAPTOP, make, notification, OTHER, proceed, STUDIO } from "./pair";
 
 setDefaultTimeout(60_000);
@@ -158,6 +160,25 @@ describe("an agent on another computer", () => {
     await p.a.manager.stop(r.sessionId, { bot: "alpha" });
     await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent gone from Laptop");
     expect(p.a.host.get(r.sessionId)?.status).toBe("stopped");
+  });
+
+  test("the computer running it vouches for it, from its own record, to the bot's computer only: its message to a session there passes the receiver's check", async () => {
+    const p = make({ b: { script: [[{ say: "Working." }, { wait: true }]] } });
+    const r = await delegate(p);
+    await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
+    expect(p.b.manager.peerHosted(r.sessionId)).toMatchObject({ bot: "alpha", peer: { device: STUDIO } });
+    // Laptop's door for another computer's message (links/bot-relay.ts), over a coding session the person runs on Laptop.
+    const check = sessionDeliveryCheck({
+      host: { get: (id) => (id === "c_laptop1" ? { id, kind: "coding", computer: "Laptop" } as SessionView : undefined) },
+      bots: { has: () => false, computerFor: () => undefined },
+      computer: () => "Laptop",
+      peerAgents: peerAgentsOf(p.b.manager),
+    });
+    const sent = { from: "session" as const, session: r.sessionId, text: "the tests pass" };
+    expect(() => check("c_laptop1", sent, { device: STUDIO, computer: "Studio" })).not.toThrow();
+    let other: unknown;
+    try { check("c_laptop1", sent, { device: OTHER, computer: "Other" }); } catch (e) { other = e; }
+    expect(isContractError(other, "refused")).toBe(true);
   });
 
   test("the other computer restarted: the bot's next message opens the agent there again, resuming its own session", async () => {

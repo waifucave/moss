@@ -96,7 +96,7 @@ import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
 import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-reads";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
-import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay } from "./links/bot-relay";
+import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
 import { peerSessionMethods } from "./bots/rpc";
@@ -746,7 +746,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           transport: links.transport, registry: links.registry, host: s.host, bots: s.bots, computer: () => runner.self,
           ...(s.routines ? { routines: s.routines } : {}), ...(outbox ? { outbox } : {}),
           // The agents this computer runs for another computer's bot: its own record of each vouches for it to that computer.
-          ...(agents ? { peerAgents: { get: (id: string) => { const e = agents!.manager.peerHosted(id); return e === undefined ? undefined : { device: e.peer.device, ...(e.bot === undefined ? {} : { bot: e.bot }) }; } } } : {}),
+          ...(agents ? { peerAgents: peerAgentsOf(agents.manager) } : {}),
           ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
         }));
         Object.assign(input.handlers, laneMethodHandlers(peerSessionMethods({

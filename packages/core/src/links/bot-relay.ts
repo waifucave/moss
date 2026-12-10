@@ -67,7 +67,8 @@ export function deviceOfComputer(registry: Pick<FileDeviceRegistry, "list">, com
 export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect">; registry: Pick<FileDeviceRegistry, "list">; self: () => string; timeoutMs?: number }): DeliverySender {
   const device = (computer: string): string => {
     const id = deviceOfComputer(o.registry, computer);
-    if (!id) throw new ContractError("refused", `${computer} isn't a paired computer`);
+    // Removed from the person's computers (revoked, or gone from the registry): final, never held for it.
+    if (!id) throw new ContractError("refused", `${computer} was removed from your computers`);
     return id;
   };
   const timeoutMs = o.timeoutMs ?? DELIVERY_TIMEOUT_MS;
@@ -198,6 +199,17 @@ export function sessionDeliveryCheck(o: DeliveryViews): DeliveryCheck {
     const wrote = new Set([...(o.host.botsThatWrote?.(from.id) ?? []), ...(o.wroteFrom?.(from.id) ?? [])]);
     const refusal = reachRefusal(from, view, (bot) => wrote.has(bot));
     if (refusal !== undefined) throw new ContractError("refused", refusal);
+  };
+}
+
+/** The agents this computer runs for other computers' bots, as `sessionDeliveryCheck` reads them, from lane K's manager's
+ *  own records (`AgentManager.peerHosted`): the device that opened each, and the bot it named then. */
+export function peerAgentsOf(manager: { peerHosted(id: string): { peer: { device: string }; bot?: string } | undefined }): NonNullable<DeliveryViews["peerAgents"]> {
+  return {
+    get: (id) => {
+      const e = manager.peerHosted(id);
+      return e === undefined ? undefined : { device: e.peer.device, ...(e.bot === undefined ? {} : { bot: e.bot }) };
+    },
   };
 }
 

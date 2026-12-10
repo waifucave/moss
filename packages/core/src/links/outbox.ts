@@ -23,9 +23,10 @@
 //   refusal; otherwise "waiting for <computer> to come back" (`waitingFor`), never "not sent" for what may have landed.
 //   What is refused or given up on after the sender was told it waits is said to the sending session (`onUndeliverable`).
 // * **Bounded.** At most `OUTBOX_MAX_ENTRIES` entries and `OUTBOX_MAX_BYTES` bytes wait; past that a new send is refused
-//   at once, said so (nothing is written). A message still waiting after `OUTBOX_MAX_AGE_MS` is given up on, said so; a
-//   stop after `OUTBOX_STOP_MAX_AGE_MS` (15 minutes), and the receiver refuses a stop if the person wrote to the
-//   session after the copy the stop was asked on (`seenSeq`).
+//   at once, said so (nothing is written). A message for a computer that is off but still paired waits for it however
+//   long that takes; one for a computer the person removed is refused at its next try ("was removed", bot-relay.ts), and
+//   the sender told. A stop is given up on after `OUTBOX_STOP_MAX_AGE_MS` (15 minutes), and the receiver refuses a stop
+//   if the person wrote to the session after the copy the stop was asked on (`seenSeq`).
 // * **The fence** (H-M2's review: an old main's message is refused, not taken late): each entry carries the lease fence
 //   it was written under, on every try; a receiver that has since seen a newer lease refuses it (`not_main`), and that
 //   refusal is final.
@@ -43,8 +44,6 @@ const DELIVERY_ID = /^[A-Za-z0-9_-]{8,128}$/;
 /** The most entries that wait at once, and their size together on the drive. */
 export const OUTBOX_MAX_ENTRIES = 2_000;
 export const OUTBOX_MAX_BYTES = 64 * 1024 * 1024;
-/** How long a message may wait for its computer before it is given up on (and the sender told). */
-export const OUTBOX_MAX_AGE_MS = 7 * 24 * 60 * 60_000;
 /** How long a stop may wait: a stop asked long ago must not end a session the person has gone on using since. Past
  *  it, the stop is dropped and the session goes on there. */
 export const OUTBOX_STOP_MAX_AGE_MS = 15 * 60_000;
@@ -148,8 +147,9 @@ export type OutboxEntryView =
 /** An entry before it is stamped with its time (each kind of the union). */
 type Unstamped = OutboxEntryView extends infer V ? (V extends OutboxEntryView ? Omit<V, "at"> : never) : never;
 
-/** `busy`: the receiver's `busy` answers in a row. */
-type Entry = OutboxEntryView & { v: 1; seq: number; fence?: CallFence; tries: number; busy?: number };
+/** `busy`: the receiver's `busy` answers in a row. `told`: its sender was told it waits (`onState`), kept on the drive so
+ *  a restart records its end, and only then. */
+type Entry = OutboxEntryView & { v: 1; seq: number; fence?: CallFence; tries: number; busy?: number; told?: true };
 
 type Answer = { ok: { disposition: Disposition; seq: number } | { stopped: boolean } } | { refused: unknown } | { waiting: string };
 
@@ -167,7 +167,6 @@ export interface LinkOutboxOptions {
   retryMaxMs?: number;
   maxEntries?: number;
   maxBytes?: number;
-  maxAgeMs?: number;
   stopMaxAgeMs?: number;
   busyTries?: number;
   log?(line: string): void;
@@ -193,8 +192,6 @@ export class LinkOutbox {
   #closed = false;
   readonly #offs: Unsubscribe[] = [];
   readonly #writes: ForwardedWrites;
-  /** The messages whose senders were told they wait (`onState`), and those waiting from before a restart. */
-  readonly #told = new Set<string>();
 
   constructor(o: LinkOutboxOptions) {
     this.#o = o;
@@ -345,8 +342,6 @@ export class LinkOutbox {
       }
     }
     loaded.sort((a, b) => a.seq - b.seq);
-    // Their senders were told they wait before the restart.
-    for (const e of loaded) this.#told.add(e.id);
     this.#queue = loaded;
     this.#nextSeq = loaded.length === 0 ? 0 : loaded[loaded.length - 1]!.seq + 1;
     if (loaded.length > 0) this.#o.log?.(`[outbox] ${loaded.length} deliveries wait from before the restart`);
@@ -397,10 +392,6 @@ export class LinkOutbox {
       const age = this.#o.now() - e.at;
       if (e.kind === "stop" && age > (this.#o.stopMaxAgeMs ?? OUTBOX_STOP_MAX_AGE_MS)) {
         this.#settle(e, { refused: new ContractError("offline", `${e.computer} wasn't back within ${Math.round((this.#o.stopMaxAgeMs ?? OUTBOX_STOP_MAX_AGE_MS) / 60_000)} minutes of the stop, so ${e.session} wasn't stopped and goes on there`) });
-        continue;
-      }
-      if (age > (this.#o.maxAgeMs ?? OUTBOX_MAX_AGE_MS)) {
-        this.#settle(e, { refused: new ContractError("offline", `${e.computer} hasn't been back for ${Math.round(age / 86_400_000)} days`) });
         continue;
       }
       const route = this.#route(e);
@@ -461,9 +452,8 @@ export class LinkOutbox {
       this.#o.log?.(`[outbox] ${e.id} wasn't removed: ${err instanceof Error ? err.message : String(err)}`);
     }
     const w = this.#waiters.get(e.id);
-    // A message its sender was told waits: how it ended, in the sender's own record.
-    if (w === undefined && this.#told.has(e.id)) this.#tell(e, "ok" in answer ? { state: "taken" } : "refused" in answer ? { state: "not_delivered", why: finalReason(answer.refused, e.session) } : { state: "waiting", computer: e.computer });
-    this.#told.delete(e.id);
+    // A message its sender was told waits (before a restart too, or sent again since): how it ended, in the sender's own record.
+    if (e.told === true && !("waiting" in answer)) this.#tell(e, "ok" in answer ? { state: "taken" } : { state: "not_delivered", why: finalReason(answer.refused, e.session) });
     if ("ok" in answer && e.kind === "deliver") {
       let bot: string | undefined;
       try { bot = this.#hooks.writerOf?.(e.input); } catch { /* none */ }
@@ -484,8 +474,15 @@ export class LinkOutbox {
   #tell(e: Entry, state: OutboxState): void {
     if (e.kind !== "deliver" || this.#hooks.onState === undefined) return;
     if (state.state === "waiting") {
-      if (this.#told.has(e.id) || !this.#queue.includes(e)) return;
-      this.#told.add(e.id);
+      if (e.told === true || !this.#queue.includes(e)) return;
+      e.told = true;
+      // Kept with the entry: after a restart its end is recorded, and only for a message whose sender was told it waits.
+      try {
+        writeJsonAtomic(this.#path(e), e, { mode: 0o600 });
+        this.#bytes.set(e.id, Buffer.byteLength(JSON.stringify(e, null, 2)) + 1);
+      } catch (err) {
+        this.#o.log?.(`[outbox] that ${e.id} waits wasn't kept: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
     try { this.#hooks.onState(viewOf(e), state); } catch (err) { this.#o.log?.(`[outbox] the state of ${e.id} wasn't recorded: ${err instanceof Error ? err.message : String(err)}`); }
   }
