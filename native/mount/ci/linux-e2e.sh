@@ -228,5 +228,12 @@ for v in plain minimal; do
   say "cost.readOnly.$v.delay20ms" "$(inmount "GITARGS='$ga'; $GITS" 900)"
   say "cost.readOnly.$v.delay20ms.calls" "$(stop_holder; calls)"
 done
+# Print only: `ls -la` of a 5,000-entry folder, first then again in the same command, at 20 ms per answer in a subtree
+# nobody watches, and the fake holder's calls for that session alone.
+holder --watch subtrees --delay-ms 20
+say "cost.lsLa5000.unwatched.delay20ms" "$(inmount 'cd '"$M"'
+  t=$(date +%s%N); n=$(ls -la big5000 | wc -l); echo lsLaCold=$(( ($(date +%s%N)-t)/1000000 ))ms\($n lines\)
+  t=$(date +%s%N); ls -la big5000 >/dev/null; echo lsLaAgain=$(( ($(date +%s%N)-t)/1000000 ))ms' 900)"
+say "cost.lsLa5000.unwatched.delay20ms.calls" "$(stop_holder; calls)"
 say restrictionAtEnd "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)"
 exit 0
