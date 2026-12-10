@@ -6,9 +6,15 @@
 //
 //   const handlers = browserMethodHandlers({ service: browser.service });
 //   for (const [name, fn] of Object.entries(handlers)) server.serve(name, fn);   // lane INT
+//
+// What the daemon registers from here (`daemon-parts.ts`): `browserViewerHandlers` (`browser.watchable` and
+// `browser.stream`, for a phone's link and `peer.call`, so another of the person's devices can watch a tab) and
+// `browserStreamDataHandlers` (`browser.stream.data`, the app's encoded chunks, from the pages' owner only).
 import { BROWSER_METHODS, MOSS_ERR, ERR, type Caller } from "@waifucave/moss-protocol";
+import { decodeStrictBase64 } from "../agent/stage-image";
+import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
 import { handler, MethodError, type MethodContext, type MethodHandler } from "../rpc/handler";
-import type { AppTabEvent } from "./contract";
+import { MAX_VIEWPORT_PIXELS, type AppTabEvent, type StreamChunk } from "./contract";
 import { BrowserError, type BrowserErrorCode } from "./policy";
 import { browserCallerOf, type BrowserCaller, type BrowserService, type ProtocolCaller } from "./service";
 
@@ -43,6 +49,14 @@ async function run<T>(work: () => Promise<T> | T): Promise<T> {
 export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, MethodHandler> {
   const { service } = o;
   const caller = (ctx: MethodContext): BrowserCaller => browserCallerOf(ctx.caller as ProtocolCaller, o.servingToolCall?.(ctx));
+  // A viewer's two calls (`browser.watchable`, `browser.stream`): the person on their phone is the person (their link
+  // says so), and so is the person at another of their computers (`peer.call`'s `as.kind: "user"`, from the device the
+  // link authenticated): all of this computer's tabs, a bot's, a coding session's and their own. Another computer's
+  // session (`as.kind: "session"`) is held to its own tabs, as for every other call of a peer.
+  const viewer = (ctx: MethodContext): BrowserCaller => {
+    const c = ctx.caller as Caller;
+    return c.kind === "peer" && c.asKind === "user" && o.servingToolCall?.(ctx) === undefined ? { kind: "user" } : caller(ctx);
+  };
   const M = BROWSER_METHODS;
   const handlers: Record<string, MethodHandler> = {};
   const add = (name: string, fn: MethodHandler): void => {
@@ -67,11 +81,12 @@ export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, M
   }));
   add(M.browserScreenshot.name, handler(M.browserScreenshot, async (p, ctx) => run(() => service.screenshot(caller(ctx), p.id, { ...(p.format !== undefined ? { format: p.format } : {}), ...(p.quality !== undefined ? { quality: p.quality } : {}) }))));
   add(M.browserCdp.name, handler(M.browserCdp, async (p, ctx) => ({ result: await run(() => service.cdp(caller(ctx), p.id, p.method, p.params, p.viewport !== undefined ? { viewport: p.viewport } : {})) })));
+  add(M.browserWatchable.name, handler(M.browserWatchable, async (_p, ctx) => ({ tabs: service.tabs(viewer(ctx)) })));
   add(M.browserStream.name, handler(M.browserStream, async (p, ctx) => {
     const c = ctx.caller as Caller;
     const device = o.deviceOf?.(ctx) ?? (c.kind === "peer" ? c.device : c.kind === "user" ? c.device : undefined);
     if (device === undefined) throw new MethodError(MOSS_ERR.ROLE_REFUSED, "a stream goes to a device: this call didn't come on a device's link");
-    return run(() => service.stream(caller(ctx), p.id, { on: p.on, ...(p.maxKbps !== undefined ? { maxKbps: p.maxKbps } : {}), ...(p.codecs !== undefined ? { codecs: p.codecs } : {}) }, device));
+    return run(() => service.stream(viewer(ctx), p.id, { on: p.on, ...(p.maxKbps !== undefined ? { maxKbps: p.maxKbps } : {}), ...(p.codecs !== undefined ? { codecs: p.codecs } : {}), ...(p.window !== undefined ? { window: p.window } : {}) }, device));
   }));
   add(M.browserReport.name, handler(M.browserReport, async (p, ctx) => {
     // Only the app's own connection tells the core what happened to its tabs.
@@ -81,4 +96,47 @@ export function browserMethodHandlers(o: BrowserMethodOptions): Record<string, M
     return { ok: true as const };
   }));
   return handlers;
+}
+
+/** The two calls another device of the person makes to watch a tab, and nothing else of `browser.*` (the app's and the
+ *  layers' calls have their own doors, `rpc-handlers.ts` and `app-port.ts`): `browser.watchable` and `browser.stream`,
+ *  for a phone's link and for `peer.call`. Register them by these names, never the whole record. */
+export function browserViewerHandlers(o: BrowserMethodOptions): Record<string, MethodHandler> {
+  const all = browserMethodHandlers(o);
+  const names = [BROWSER_METHODS.browserWatchable.name, BROWSER_METHODS.browserStream.name];
+  return Object.fromEntries(names.map((n) => [n, all[n]!]));
+}
+
+/** `browser.stream.data`: the encoded chunks of a streamed tab, from the connection that runs the browser's pages (the
+ *  same rule as `host.tab.frame`: role `app`, and `owner`, the daemon's `pagesOwner`), fed to the service's stream
+ *  sender. A chunk for a stream the sender doesn't know (it ended, or it is a window's own picture stream) is dropped
+ *  and answered ok. */
+export function browserStreamDataHandlers(getService: () => BrowserService | undefined, owner: (conn: MossConn) => boolean = () => true): Record<"browser.stream.data", MossHandler> {
+  return {
+    "browser.stream.data": async (conn, raw) => {
+      if (conn.role !== "app" || !owner(conn)) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "a tab's stream comes from the program that runs the browser's pages");
+      const p = BROWSER_METHODS.browserStreamData.params.safeParse(raw);
+      if (!p.success) throw new MossRpcError(ERR.INVALID_PARAMS, "browser.stream.data takes a stream and a chunk");
+      const service = getService();
+      if (service === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet");
+      const chunk = chunkOf(p.data.chunk);
+      if (chunk === undefined) throw new MossRpcError(ERR.INVALID_PARAMS, "the chunk isn't what its kind says");
+      service.streamData(p.data.stream, chunk);
+      return { ok: true };
+    },
+  };
+}
+
+/** A wire chunk as the stream sender takes it: a frame's bytes decoded, a config within the viewport's area. */
+function chunkOf(c: { kind: "config"; codec: "h264" | "vp8" | "jpeg"; width: number; height: number; codecString: string } | { kind: "frame"; key: boolean; timestamp: number; data: string } | { kind: "ended"; reason: "stopped" | "closed" | "failed"; message?: string | undefined }): StreamChunk | undefined {
+  switch (c.kind) {
+    case "config":
+      return c.width * c.height <= MAX_VIEWPORT_PIXELS ? { kind: "config", codec: c.codec, width: c.width, height: c.height, codecString: c.codecString } : undefined;
+    case "frame": {
+      const data = decodeStrictBase64(c.data);
+      return data === undefined ? undefined : { kind: "frame", key: c.key, timestamp: c.timestamp, data };
+    }
+    case "ended":
+      return c.message !== undefined ? { kind: "ended", reason: c.reason, message: c.message } : { kind: "ended", reason: c.reason };
+  }
 }

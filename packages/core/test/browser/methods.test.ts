@@ -31,7 +31,7 @@ async function failure(p: Promise<unknown>): Promise<{ code: number; data?: unkn
 describe("the browser's methods, served", () => {
   test("every method the app, a layer or a peer may call has a handler", () => {
     const names = Object.keys(browserMethodHandlers({ service: new BrowserService({ computer: "Studio", app: () => undefined }) })).sort();
-    expect(names).toEqual([M.browserTabs, M.browserOpen, M.browserClose, M.browserNavigate, M.browserShow, M.browserHide, M.browserHold, M.browserScreenshot, M.browserCdp, M.browserStream, M.browserReport].map((m) => m.name).sort());
+    expect(names).toEqual([M.browserTabs, M.browserWatchable, M.browserOpen, M.browserClose, M.browserNavigate, M.browserShow, M.browserHide, M.browserHold, M.browserScreenshot, M.browserCdp, M.browserStream, M.browserReport].map((m) => m.name).sort());
   });
 
   test("open, tabs, navigate, show, hide, close: the person's own calls", async () => {
