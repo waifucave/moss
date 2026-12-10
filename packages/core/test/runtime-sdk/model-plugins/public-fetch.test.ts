@@ -8,7 +8,8 @@ import { createApiRouter } from "../../../src/plugin-host/api/router";
 import { pluginNetworkAllowed } from "../../../src/plugin-host/daemon-host";
 import { pinnedFetch } from "../../../src/plugin-host/pinned-fetch";
 import { modelPluginApiHandlers } from "../../../src/runtime-sdk/model-plugins/plugin-api";
-import { PUBLIC_BODY_MAX_BYTES, publicFetch } from "../../../src/runtime-sdk/model-plugins/public-fetch";
+import { PUBLIC_DOWNLOAD_MAX_BYTES, PUBLIC_DOWNLOAD_TOTAL_MS } from "@waifucave/moss-plugin-sdk";
+import { PUBLIC_BODY_MAX_BYTES, PUBLIC_TOTAL_MS, publicFetch } from "../../../src/runtime-sdk/model-plugins/public-fetch";
 
 const KEY = "sk-public-test-0123456789abcdef";
 
@@ -24,8 +25,9 @@ function world(capabilities: string[]) {
   const seen: { host: string; url: string; headers: Headers }[] = [];
   const audit: Record<string, unknown>[] = [];
   const log: string[] = [];
+  let sent = 0;
   const pages: Record<string, (path: string) => Response> = {
-    "news.example.com": (path) => (path.startsWith("/moved") ? new Response(null, { status: 302, headers: { location: "https://intranet.example.com/secret" } }) : path.startsWith("/to-http") ? new Response(null, { status: 301, headers: { location: "http://news.example.com/plain" } }) : path.startsWith("/huge") ? new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(1024 * 1024)); } })) : new Response(`the article at ${path}`)),
+    "news.example.com": (path) => (path.startsWith("/moved") ? new Response(null, { status: 302, headers: { location: "https://intranet.example.com/secret" } }) : path.startsWith("/to-http") ? new Response(null, { status: 301, headers: { location: "http://news.example.com/plain" } }) : path.startsWith("/big") ? new Response(new ReadableStream({ pull(c) { if (sent++ < 12) c.enqueue(new Uint8Array(1024 * 1024)); else c.close(); } })) : path.startsWith("/huge") ? new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(1024 * 1024)); } })) : new Response(`the article at ${path}`)),
     "api.webby.example": () => new Response("keyed"),
   };
   const fetch = pinnedFetch({
@@ -48,9 +50,9 @@ function world(capabilities: string[]) {
     log: (l) => void log.push(l),
   });
   const router = createApiRouter({ registry, handlers: [handlers], allowNetwork: pluginNetworkAllowed });
-  const call = (url: string, init: RequestInit = {}, options: Record<string, unknown> = {}) =>
-    router({ pluginId: "moss/webby", process: "moss", path: "net.fetch", args: [url, init, options], caller: { kind: "plugin", pluginId: "moss/webby" } as never }) as Promise<Response>;
-  return { call, seen, audit, log };
+  const call = (url: string, init: RequestInit = {}, options: Record<string, unknown> = {}, process: "moss" | "ui" = "moss") =>
+    router({ pluginId: "moss/webby", process, path: "net.fetch", args: [url, init, options], caller: { kind: "plugin", pluginId: "moss/webby" } as never }) as Promise<Response>;
+  return { call, seen, audit, log, rewind: () => { sent = 0; } };
 }
 
 const refusal = (p: Promise<unknown>) => p.then(() => "sent", (e: unknown) => (e as Error).message);
@@ -131,5 +133,65 @@ describe("network:public", () => {
     const r = await drip("moss/webby", "https://slow.example.com/", {}, undefined);
     expect(await r.arrayBuffer().then(() => "read", (e: unknown) => (e as Error).message)).toContain("took more than 0.4 s");
     expect(Date.now() - t0).toBeLessThan(2_000);
+  });
+
+  test("the constants the web plugin codes against", () => {
+    expect(PUBLIC_DOWNLOAD_MAX_BYTES).toBe(2 * 1024 ** 3);
+    expect(PUBLIC_DOWNLOAD_TOTAL_MS).toBe(9 * 60_000);
+  });
+
+  test("a download runs past 10 MiB; the same fetch without it stops at the cap", async () => {
+    const w = world(["network:public"]);
+    const whole = await w.call("https://news.example.com/big", {}, { download: true });
+    expect((await whole.arrayBuffer()).byteLength).toBe(12 * 1024 * 1024);
+    w.rewind();
+    const plain = await w.call("https://news.example.com/big");
+    expect(await plain.arrayBuffer().then(() => "read", (e: unknown) => (e as Error).message)).toContain(`${PUBLIC_BODY_MAX_BYTES} bytes`);
+  });
+
+  test("a component's fetch ignores download: it stops at 10 MiB", async () => {
+    const w = world(["network:public"]);
+    const r = await w.call("https://news.example.com/big", {}, { download: true }, "ui");
+    expect(await r.arrayBuffer().then(() => "read", (e: unknown) => (e as Error).message)).toContain(`${PUBLIC_BODY_MAX_BYTES} bytes`);
+  });
+
+  test("a download stops at its own byte cap", async () => {
+    const dl = publicFetch({
+      fetch: async () => new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(100)); } })),
+      limits: { downloadMaxBytes: 1000, bodyMaxBytes: 10 },
+    });
+    const r = await dl("moss/webby", "https://files.example.com/x", {}, undefined, true);
+    expect(await r.arrayBuffer().then(() => "read", (e: unknown) => (e as Error).message)).toContain("passed 1000 bytes");
+  });
+
+  test("a download ends at its own total time, a plain fetch at the shorter one", async () => {
+    const drip = publicFetch({
+      fetch: async () => new Response(new ReadableStream({ async pull(c) { await Bun.sleep(20); c.enqueue(new Uint8Array(1)); } })),
+      limits: { idleMs: 5_000, totalMs: 100, downloadTotalMs: 500 },
+    });
+    const read = async (download: boolean) => {
+      const t0 = Date.now();
+      const r = await drip("moss/webby", "https://slow.example.com/", {}, undefined, download);
+      const msg = await r.arrayBuffer().then(() => "read", (e: unknown) => (e as Error).message);
+      return { msg, ms: Date.now() - t0 };
+    };
+    const plain = await read(false);
+    expect(plain.msg).toContain("took more than 0.1 s");
+    const dl = await read(true);
+    expect(dl.msg).toContain("took more than 0.5 s");
+    expect(dl.ms).toBeGreaterThan(plain.ms);
+    expect(PUBLIC_TOTAL_MS).toBe(60_000);
+  });
+
+  test("a download still refuses a private address, a dangerous domain, a bad redirect hop and a key", async () => {
+    const w = world(["network:api.webby.example", "network:public"]);
+    const dl = { download: true };
+    expect(await refusal(w.call("https://pastebin.com/raw/x", {}, dl))).toContain("never fetches");
+    expect(await refusal(w.call("https://blocked-by-user.example/x", {}, dl))).toContain("never fetches");
+    expect(await refusal(w.call("http://news.example.com/x", {}, dl))).toContain("https only");
+    expect(await refusal(w.call("https://news.example.com/moved", {}, dl))).toContain("resolves to a private address");
+    expect(await refusal(w.call("https://news.example.com/to-http", {}, dl))).toContain("https only");
+    expect(await refusal(w.call("https://news.example.com/x", {}, { download: true, auth: "api-key" }))).toContain("no key goes to a host outside");
+    expect(w.audit.some((a) => a.outcome === "refused")).toBe(true);
   });
 });
