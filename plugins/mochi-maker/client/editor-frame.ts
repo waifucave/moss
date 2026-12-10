@@ -1,5 +1,5 @@
-// Puts the editor on the page. The editor is a Vite build (one module script, its stylesheets, listed in its `entry.json`) served
-// from this plugin's own layer (the editor download's `/_x/mochi-maker/editor/`). It reads `window.mochiDesktop` as it
+// Puts the editor on the page. The editor is a Vite build (one module script and its stylesheets, which the host half read
+// from its `index.html`) served from this plugin's own layer (the editor download's `base`, under `/_x/`). It reads `window.mochiDesktop` as it
 // boots, so the object must be on its window first: the editor gets a window of its own, a frame with no address, the
 // object is put on that window, and only then are the editor's stylesheet and script added, with their absolute addresses.
 // The page's own policy covers the frame (it has no address of its own), so the editor runs under the page's rules.
@@ -14,33 +14,7 @@ export interface FrameWindow {
 export interface FrameHost {
   /** A frame with no address in `parent`, with its window and a way to add to its document. */
   create(parent: unknown): { window: FrameWindow; add(tag: "link" | "script" | "div", attrs: Record<string, string>): void; remove(): void };
-  fetchText(url: string): Promise<string>;
 }
-
-export interface EditorAssets { styles: string[]; scripts: string[] }
-
-/** The editor's entry list, `entry.json` beside its `index.html` in the release zip: `{ scripts, styles }`, paths relative to
- *  the zip's top, in the order `index.html` lists them. (The engine serves a download's files by type and never an HTML page,
- *  so the page itself can't be read to find its hashed script and stylesheet names.) */
-export function editorAssets(json: string, base: string): EditorAssets {
-  let raw: unknown;
-  try {
-    raw = JSON.parse(json);
-  } catch {
-    throw new Error("The editor's entry list is not JSON.");
-  }
-  const list = (v: unknown, what: string): string[] => {
-    if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && x !== "")) throw new Error(`The editor's entry list has no ${what}.`);
-    return (v as string[]).map((href) => {
-      if (href.startsWith("/") || href.includes("\\") || href.split("/").includes("..") || /^[a-z][a-z0-9+.-]*:/i.test(href)) throw new Error(`The editor's entry list names ${href.slice(0, 80)}, which is not a path inside the editor.`);
-      return `${base}${href.replace(/^\.\//, "")}`;
-    });
-  };
-  const o = (raw !== null && typeof raw === "object" ? raw : {}) as { scripts?: unknown; styles?: unknown };
-  return { scripts: list(o.scripts, "scripts"), styles: o.styles === undefined ? [] : list(o.styles, "styles") };
-}
-
-export const EDITOR_BASE = "/_x/mochi-maker/editor/";
 
 export interface BootedEditor {
   window: FrameWindow;
@@ -49,18 +23,18 @@ export interface BootedEditor {
   stop(): void;
 }
 
+/** What the host half read of the editor's page: where its files are served (the download's `base`) and the files it loads. */
+export interface EditorEntry { base: string; scripts: string[]; styles: string[] }
+
 /** Sets `desktop` on the editor's window, then loads the editor into it. */
-export async function bootEditor(host: FrameHost, parent: unknown, desktop: unknown, base: string = EDITOR_BASE): Promise<BootedEditor> {
+export async function bootEditor(host: FrameHost, parent: unknown, desktop: unknown, entry: EditorEntry): Promise<BootedEditor> {
+  if (entry.scripts.length === 0) throw new Error("The editor's page has no script to load.");
   const frame = host.create(parent);
   frame.window.mochiDesktop = desktop;
-  const assets = editorAssets(await host.fetchText(`${base}entry.json`), base);
-  if (assets.scripts.length === 0) {
-    frame.remove();
-    throw new Error("The editor's page has no script to load.");
-  }
+  const base = entry.base.endsWith("/") ? entry.base : `${entry.base}/`;
   frame.add("div", { id: "app" });
-  for (const href of assets.styles) frame.add("link", { rel: "stylesheet", href });
-  for (const src of assets.scripts) frame.add("script", { type: "module", src });
+  for (const href of entry.styles) frame.add("link", { rel: "stylesheet", href: `${base}${href}` });
+  for (const src of entry.scripts) frame.add("script", { type: "module", src: `${base}${src}` });
   return { window: frame.window, mochi: () => frame.window.mochi, stop: () => frame.remove() };
 }
 
@@ -85,11 +59,6 @@ export function domFrameHost(doc: Document = document): FrameHost {
         },
         remove: () => iframe.remove(),
       };
-    },
-    async fetchText(url) {
-      const r = await fetch(url);
-      if (!r.ok) throw new Error(`The editor's page (${url}) answered ${r.status}.`);
-      return r.text();
     },
   };
 }

@@ -1,11 +1,11 @@
 // The editor boots with `window.mochiDesktop` already in place: the file layer is on the editor's window before any of its
-// script is added, and the addresses are absolute paths under the editor's folder.
+// script is added, and the addresses are under the download's base.
 import { describe, expect, test } from "bun:test";
-import { bootEditor, editorAssets, EDITOR_BASE, type FrameHost, type FrameWindow } from "../client/editor-frame";
+import { bootEditor, type FrameHost, type FrameWindow } from "../client/editor-frame";
 
-const INDEX = JSON.stringify({ scripts: ["assets/index-AbC123.js"], styles: ["assets/index-XyZ.css"] });
+const BASE = "/_x/mochi-maker/editor/";
 
-function fakeHost(html: string): { host: FrameHost; ops: string[]; win: FrameWindow & Record<string, unknown> } {
+function fakeHost(): { host: FrameHost; ops: string[]; win: FrameWindow & Record<string, unknown> } {
   const ops: string[] = [];
   const win: FrameWindow & Record<string, unknown> = {};
   return {
@@ -19,40 +19,34 @@ function fakeHost(html: string): { host: FrameHost; ops: string[]; win: FrameWin
           remove() { ops.push("remove"); },
         };
       },
-      async fetchText(url) { ops.push(`fetch ${url}`); return html; },
     },
   };
 }
 
 describe("the editor's page", () => {
-  test("its stylesheets and module scripts are read from the entry list, as absolute paths under the editor's folder", () => {
-    expect(editorAssets(INDEX, EDITOR_BASE)).toEqual({ styles: ["/_x/mochi-maker/editor/assets/index-XyZ.css"], scripts: ["/_x/mochi-maker/editor/assets/index-AbC123.js"] });
-  });
-
   test("the file layer is on the editor's window before any script is added", async () => {
-    const { host, ops, win } = fakeHost(INDEX);
+    const { host, ops, win } = fakeHost();
     const desktop = { marker: true };
-    const booted = await bootEditor(host, {}, desktop);
+    const booted = await bootEditor(host, {}, desktop, { base: BASE, scripts: ["assets/index-AbC123.js"], styles: ["assets/index-XyZ.css"] });
     expect(win.mochiDesktop).toBe(desktop);
-    const set = ops.indexOf("set mochiDesktop");
-    expect(set).toBeGreaterThan(-1);
-    for (const op of ops.filter((o) => o.startsWith("add script"))) expect(ops.indexOf(op)).toBeGreaterThan(set);
     expect(ops).toEqual([
-      "create", "set mochiDesktop", `fetch ${EDITOR_BASE}entry.json`,
-      "add div app", "add link /_x/mochi-maker/editor/assets/index-XyZ.css", "add script /_x/mochi-maker/editor/assets/index-AbC123.js",
+      "create", "set mochiDesktop",
+      "add div app", `add link ${BASE}assets/index-XyZ.css`, `add script ${BASE}assets/index-AbC123.js`,
     ]);
     expect(booted.mochi()).toBeUndefined();
     win.mochi = { ok: true };
     expect(booted.mochi()).toEqual({ ok: true });
   });
 
-  test("an entry list with a path outside the editor, or that is not JSON, is refused", () => {
-    for (const bad of ['{"scripts":["../x.js"]}', '{"scripts":["/x.js"]}', '{"scripts":["https://x/y.js"]}', '{"scripts":"a.js"}', "not json", "{}"]) expect(() => editorAssets(bad, EDITOR_BASE)).toThrow();
+  test("a base with no closing slash still joins; scripts load in the order given", async () => {
+    const { host, ops } = fakeHost();
+    await bootEditor(host, {}, {}, { base: "/_x/mochi-maker/editor", scripts: ["a.js", "b.js"], styles: [] });
+    expect(ops.filter((o) => o.startsWith("add script"))).toEqual(["add script /_x/mochi-maker/editor/a.js", "add script /_x/mochi-maker/editor/b.js"]);
   });
 
-  test("a page with no script is an error and leaves no frame", async () => {
-    const { host, ops } = fakeHost(JSON.stringify({ scripts: [] }));
-    await expect(bootEditor(host, {}, {})).rejects.toThrow(/no script/);
-    expect(ops.at(-1)).toBe("remove");
+  test("a page with no script is an error and makes no frame", async () => {
+    const { host, ops } = fakeHost();
+    await expect(bootEditor(host, {}, {}, { base: BASE, scripts: [], styles: [] })).rejects.toThrow(/no script/);
+    expect(ops).toEqual([]);
   });
 });

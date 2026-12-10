@@ -5,7 +5,7 @@ import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useRef, useState } from "react";
 import { answerRequests } from "./answer";
 import { hostCallChannel, type HostCalls } from "./channel";
-import { bootEditor, domFrameHost, type BootedEditor } from "./editor-frame";
+import { bootEditor, domFrameHost, type BootedEditor, type EditorEntry } from "./editor-frame";
 import { MossDesktop, type FilesLike } from "./editor-files";
 import { canvasScaler } from "./images";
 import { exporters, type EditorHandle } from "./run-glue";
@@ -49,9 +49,10 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
             return runPanelTool(req, { mochi: win.mochi, scaler, imageBytes: Math.max(16 * 1024, channel.limit - REPLY_OVERHEAD), ...exporters(desktop, () => win.mochiEditor) });
           },
         });
-        await channel.request("prepareEditor", undefined, { timeoutMs: 10 * 60_000 });
+        // The host half fetches the editor's download, reads its page and says where its files are and which to load.
+        const entry = await channel.request<EditorEntry>("editorEntry", undefined, { timeoutMs: 10 * 60_000 });
         if (stopped || holder.current === null) return;
-        booted = await bootEditor(domFrameHost(), holder.current, desktop);
+        booted = await bootEditor(domFrameHost(), holder.current, desktop, entry);
         for (let waited = 0; booted.mochi() === undefined; waited += 100) {
           if (stopped) return;
           if (waited >= BOOT_MS) throw new Error("The editor did not start.");

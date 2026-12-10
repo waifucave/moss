@@ -4,7 +4,7 @@
 // Exports (the plugin SDK's `HostModule` and handlers):
 //   start(api) / stop()    the data folder and the relay to the panels
 //   mcp.editor             the `mochi_*` tools (tools.ts)
-//   ui                     what the panel calls: register, unregister, ack, decline, reply, prepareEditor, recent*, autosave*
+//   ui                     what the panel calls: register, unregister, ack, decline, reply, editorEntry, recent*, autosave*
 import { serveMcp, type McpServerTransport } from "./mcp";
 import { PanelRelay } from "./relay";
 import { PluginData } from "./store";
@@ -74,8 +74,8 @@ export const ui = {
   ack: (a: unknown) => { ready().relay.ack(str(rec(a).id)); },
   decline: (a: unknown) => { ready().relay.decline(str(rec(a).id), str(rec(a).peer)); },
   reply: (a: unknown) => { ready().relay.reply(str(rec(a).id), rec(a).reply as PanelReply); },
-  /** The editor's web build comes through the engine's downloads, which this build of MOSS does not have yet: until it does, the panel is told so. */
-  prepareEditor: async () => {
+  /** The editor's web build comes through the engine's downloads, which this build of MOSS does not have yet: until it does, the panel is told so. Once it does: fetch it, read its `index.html` as text, and answer `{ base, ...entryFiles(text) }` (shared/entry-files.ts). */
+  editorEntry: async () => {
     throw new Error("The editor's download isn't available in this build of MOSS yet.");
   },
   /** A file too large for the page to write in one call, into a folder the person picked (a grant path only). */
