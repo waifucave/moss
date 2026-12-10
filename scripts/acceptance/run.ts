@@ -4785,6 +4785,41 @@ async function computersRun(): Promise<void> {
       const sha = (b: Buffer) => createHash("sha256").update(b).digest("hex");
       const MIB = 1024 * 1024;
       const seen: string[] = [];
+      /** Where one case's time went, from the engines' trace lines (sizes and times only): the helper's kernel requests per
+       *  size and its calls per MiB (its per-file lines at close), Alpha's engine per live-folder request, and Beta's
+       *  holder per call with its phases' means. */
+      const whereTimeWent = (alphaText: string, betaText: string, mib: number): string[] => {
+        const stat = (xs: number[]) => (xs.length === 0 ? "none" : `${xs.length} x mean ${(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(0)} ms, max ${Math.max(...xs).toFixed(0)} ms`);
+        const sizes = { write: new Map<number, number>(), read: new Map<number, number>() };
+        let pieces = 0, calls = 0;
+        for (const m of alphaText.matchAll(/mount trace: \d+ helper a file handle closed: (.*)/g)) {
+          const line = m[1]!;
+          for (const [kind, map] of [["writeSizes", sizes.write], ["readSizes", sizes.read]] as const) {
+            const part = new RegExp(`${kind} ([\\d: ]+)`).exec(line)?.[1] ?? "";
+            for (const [, size, n] of part.matchAll(/(\d+):(\d+)/g)) map.set(Number(size), (map.get(Number(size)) ?? 0) + Number(n));
+          }
+          pieces += Number(/writePiece (\d+) x/.exec(line)?.[1] ?? 0);
+          calls += Number(/readCall (\d+) x/.exec(line)?.[1] ?? 0);
+        }
+        const bySize = (map: Map<number, number>) => (map.size === 0 ? "none" : [...map].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([size, n]) => `${n} x ${size} bytes`).join(", "));
+        const engine = new Map<string, number[]>();
+        for (const m of alphaText.matchAll(/engine #\d+ (mount\.\w+) answered after (\d+) ms/g)) engine.set(m[1]!, [...(engine.get(m[1]!) ?? []), Number(m[2])]);
+        const holder = new Map<string, number[]>();
+        for (const m of betaText.matchAll(/holder (tree\.\w+): delay \d+ ms, slot after \d+ ms, (?:answered|refused) after (\d+) ms/g)) holder.set(m[1]!, [...(holder.get(m[1]!) ?? []), Number(m[2])]);
+        const phases = (op: string): string => {
+          const at = new Map<string, number[]>();
+          for (const m of betaText.matchAll(new RegExp(`holder ${op} phases: \\d+ bytes in [\\d.]+ ms: (.*) ms`, "g"))) {
+            for (const [, name, v] of m[1]!.matchAll(/(\w+) ([\d.]+)/g)) at.set(name!, [...(at.get(name!) ?? []), Number(v)]);
+          }
+          return at.size === 0 ? "none" : [...at].map(([n, xs]) => `${n} ${(xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1)}`).join(", ");
+        };
+        const pick = (map: Map<string, number[]>, names: string[]) => names.map((n) => `${n} ${stat(map.get(n) ?? [])}`).join("; ");
+        return [
+          `the helper's kernel writes: ${bySize(sizes.write)} (${pieces} mount.write, ${(pieces / mib).toFixed(1)} a MiB); reads: ${bySize(sizes.read)} (${calls} mount.read, ${(calls / mib).toFixed(1)} a MiB)`,
+          `Alpha's engine: ${pick(engine, ["mount.write", "mount.read"])}; also ${[...engine.keys()].filter((k) => k !== "mount.write" && k !== "mount.read").map((k) => `${k} ${engine.get(k)!.length}`).join(", ") || "nothing else"}`,
+          `Beta's holder: ${pick(holder, ["tree.writeAt", "tree.read"])}; writeAt phases (mean ms) ${phases("writeAt")}; read phases (mean ms) ${phases("read")}`,
+        ];
+      };
       // Sizes that fit a command's 10 minutes at the Windows mount's speed (run 47335058795: 10 MiB both ways in 65 s at no
       // delay; each read a small piece costing two requests on Beta, so a 2 s delay costs about 4 s a piece).
       for (const [ms, mib] of [[0, 10], [0, 30], [100, 10], [2000, 1]] as const) {
@@ -4815,6 +4850,8 @@ async function computersRun(): Promise<void> {
         const writeS = timed === null ? undefined : Number(timed[2]!.replace(",", "."));
         const figures = readS === undefined || writeS === undefined ? "read and write times not measured" : `read ${readS.toFixed(1)} s (${(readS / mib).toFixed(2)} s a MiB), write ${writeS.toFixed(1)} s (${(writeS / mib).toFixed(2)} s a MiB)`;
         console.error(`acceptance: the large-file row (Windows): ${mib} MiB at ${ms} ms a call: ${figures}; both ways in ${(took / 1000).toFixed(1)} s`);
+        // Where the case's time went (printed, never judged), from both engines' trace lines since it began.
+        for (const l of whereTimeWent(readLog(alpha.log).slice(alphaFrom), beta === undefined ? "" : readLog(beta.log).slice(betaFrom), mib)) console.error(`acceptance: the large-file row (Windows), ${mib} MiB at ${ms} ms a call: ${l}`);
         const gotDown = existsSync(join(own!, down)) ? readFileSync(join(own!, down)) : undefined;
         const gotUp = existsSync(onBeta(up)) ? readFileSync(onBeta(up)) : undefined;
         const bad = [
