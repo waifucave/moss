@@ -739,7 +739,7 @@ export class MossEngine {
     } else if ((e.type === "tool_result" || e.type === "assistant_message" || e.type === "turn_completed" || e.type === "user_message") && this.liveCall.delete(bot)) this.changed();
     // A bot's question, and how it ended (answered here or elsewhere, no answer in time, its turn stopped): the same message again.
     for (const q of this.questions.live(e)) for (const l of this.messageListeners) l(bot, q);
-    const m = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => this.records.get(id)?.name);
+    const m = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); });
     if (m === undefined) return;
     for (const l of this.messageListeners) l(bot, m);
   }
@@ -771,7 +771,7 @@ export class MossEngine {
     if (r === undefined) return { waiting: true };
     this.sessionBot.set(r.session, bot);
     this.questions.learn(r.events);
-    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => this.records.get(id)?.name); return m === undefined ? [] : [m]; });
+    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }); return m === undefined ? [] : [m]; });
     const first = r.events.find((e) => typeof e.seq === "number");
     const last = [...r.events].reverse().find((e) => typeof e.seq === "number");
     // Follow the conversation live from the last event read (MOSS's own connection; the window draws what comes).
