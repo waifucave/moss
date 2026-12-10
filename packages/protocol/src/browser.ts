@@ -113,6 +113,19 @@ export const Screenshot = z.object({
 });
 export type Screenshot = z.infer<typeof Screenshot>;
 
+/** The largest frame of the link stream's format (`packages/core/src/browser/stream.ts`, `STREAM_MAX_PAYLOAD`: 16 MiB),
+ *  as base64. */
+export const STREAM_CHUNK_B64_MAX_LENGTH = Math.ceil((16 * 1024 * 1024) / 3) * 4;
+
+/** One piece of an encoded tab stream, as the program that runs the pages hands it to the engine
+ *  (`browser.stream.data`): the same three kinds as the link stream's frames, the frame's bytes in base64. */
+export const StreamChunkWire = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("config"), codec: z.enum(["h264", "vp8", "jpeg"]), width: z.number().int().positive().max(16384), height: z.number().int().positive().max(16384), codecString: utf16(64) }),
+  z.object({ kind: z.literal("frame"), key: z.boolean(), /** Microseconds. */ timestamp: z.number().int().min(-(2 ** 53)).max(2 ** 53), data: z.string().max(STREAM_CHUNK_B64_MAX_LENGTH) }),
+  z.object({ kind: z.literal("ended"), reason: z.enum(["stopped", "closed", "failed"]), message: utf16(1024).optional() }),
+]);
+export type StreamChunkWire = z.infer<typeof StreamChunkWire>;
+
 const Tab = z.object({ id: utf16(128, 1) });
 const API = { roles: ["app", "layer"] as const, capability: "browser" };
 
@@ -155,9 +168,9 @@ export const BROWSER_METHODS = {
     doc: "Moves a tab back to headless, at the agent's 1280×800.",
   }),
   browserHold: defineMethod({
-    /** From the app only: its main process sees the user's gesture in the view (§5.5's rule for sends, applied to
-     *  taking a tab). */
-    name: "browser.hold", owner: "L", roles: ["app"], userOnly: true,
+    /** From the app: its main process sees the user's gesture in the view (§5.5's rule for sends, applied to taking a
+     *  tab). Also from a plugin's layer holding `browser` (the browser view panel's Give back); it stays `userOnly`. */
+    name: "browser.hold", owner: "L", roles: ["app", "layer"], capability: "browser", userOnly: true,
     params: z.object({ id: utf16(128, 1), held: z.boolean() }), result: Ok,
     doc: "The user takes or gives back a tab in the view; an agent's commands on it are refused while held.",
   }),
@@ -179,22 +192,48 @@ export const BROWSER_METHODS = {
     result: z.object({ result: z.unknown() }),
     doc: "One DevTools call on a tab's own debugger, if its domain is allowed.",
   }),
+  browserWatchable: defineMethod({
+    /** What a viewer needs to find a tab to watch: this computer's tabs, all of them (a bot's, a coding session's and the
+     *  person's own), read-only. A phone, or the person at another of their computers, calls it, then `browser.stream` with
+     *  a tab's `id`. A call made for another computer's session lists only that session's own tabs (the browser's own rule
+     *  for a session). It changes nothing, and `browser.tabs` (the app's and layers') is not touched by it. */
+    name: "browser.watchable", owner: "L", roles: ["remote", "peer"], capability: "browser",
+    params: z.object({}),
+    result: z.object({ tabs: z.array(TabView) }),
+    doc: "This computer's tabs another of the person's devices may watch, read-only.",
+  }),
   browserStream: defineMethod({
     /** Another device's view of a tab, as video. The core's wiring takes the viewer's device from the authenticated
      *  link the call came on, never from these params, and refuses the app role: the app shows its own tabs through
      *  the browser view. `codecs` says what the viewer decodes (iOS decodes H.264, never VP8; lane I's receivers):
      *  H.264 where the sending computer has a hardware encoder, VP8 otherwise, software H.264 only when the viewer
      *  names H.264 and not VP8, and whole JPEG pictures where no video encoder suits. The answer's `stream` is the
-     *  link stream's `meta.stream` (the frame format: `packages/core/src/browser/stream.ts`). */
+     *  link stream's `meta.stream` (the frame format: `packages/core/src/browser/stream.ts`).
+     *  `window` asks for more frames in flight before the sender waits for an ack (default 2, at most 8: a longer
+     *  round trip needs a larger one, as the frame rate is about window/RTT). A receiver that doesn't send it gets 2, as
+     *  before; the answer's `window` and the link stream's `meta.window` say what the sender uses. It applies to the
+     *  stream this call starts: a stream already running for the tab and the device keeps its window. */
     name: "browser.stream", owner: "L", roles: ["remote", "peer"], capability: "browser",
     params: z.object({
       id: utf16(128, 1),
       on: z.boolean(),
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       codecs: z.array(z.enum(["h264", "vp8", "jpeg"])).min(1).max(3).optional(),
+      window: z.number().int().min(1).max(64).optional(),
     }),
-    result: z.object({ stream: utf16(128).optional() }),
+    result: z.object({ stream: utf16(128).optional(), window: z.number().int().positive().optional() }),
     doc: "Streams a tab to another device as video on a link stream of its own (S7 edit 3).",
+  }),
+  browserStreamData: defineMethod({
+    /** From the program that runs the browser's pages (`pagesOwner`, the connection `host.tab.frame` is taken from), one
+     *  chunk of a stream the engine asked it for (`app.tab.command` `stream`) for another device: the encoder's config,
+     *  a frame (H.264 in Annex B, a VP8 frame or a whole JPEG), or its end. The engine frames them onto the viewer's
+     *  link stream. Chunks go in order, one request each; a chunk for a stream the engine doesn't know is dropped and
+     *  answered ok, and a chunk from any other connection is refused. */
+    name: "browser.stream.data", owner: "L", roles: ["app"],
+    params: z.object({ stream: utf16(64, 1), chunk: StreamChunkWire }),
+    result: Ok,
+    doc: "One piece of a tab's encoded stream, from the program that runs the pages, for the other devices watching it.",
   }),
 
   // The daemon drives the app's tabs (desktops). The app reports back with `browser.report`.

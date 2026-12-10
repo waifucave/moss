@@ -40,6 +40,7 @@
       "browser.report",
       "browser.screenshot",
       "browser.show",
+      "browser.stream.data",
       "browser.tabs",
       "browser.view.close",
       "browser.view.input",
@@ -277,6 +278,7 @@
       "browser.cdp",
       "browser.close",
       "browser.hide",
+      "browser.hold",
       "browser.navigate",
       "browser.open",
       "browser.screenshot",
@@ -625,6 +627,7 @@
       "bot.summaries",
       "bots.pause",
       "browser.stream",
+      "browser.watchable",
       "card.answer",
       "card.get",
       "card.list",
@@ -742,6 +745,7 @@
   "peer": {
     "calls": [
       "browser.stream",
+      "browser.watchable",
       "card.answer",
       "computer.holds",
       "computer.releaseHold",
