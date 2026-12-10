@@ -79,7 +79,7 @@ beforeAll(() => {
       const body = files.get(path.startsWith("/stream/") ? path.slice("/stream".length) : path);
       if (body === undefined) return new Response("no", { status: 404 });
       if (path.startsWith("/stream/")) return new Response(new ReadableStream({ start(c) { c.enqueue(body); c.close(); } }));
-      return new Response(body, { headers: { "content-type": "application/octet-stream" } });
+      return new Response(Buffer.from(body), { headers: { "content-type": "application/octet-stream" } });
     },
   });
 });

@@ -3576,6 +3576,35 @@
                   ],
                   "additionalProperties": false
                 },
+                "downloads": {
+                  "maxItems": 8,
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 32
+                      },
+                      "sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "folder": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 4096
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "sha256",
+                      "folder"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
                 "ui": {
                   "maxItems": 500,
                   "type": "array",

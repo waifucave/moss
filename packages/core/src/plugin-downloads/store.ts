@@ -46,6 +46,8 @@ export class PluginDownloads {
   readonly #o: PluginDownloadsOptions;
   readonly #flights = new Map<string, Flight>();
   readonly #failed = new Map<string, string>();
+  /** Pins whose stamp was read and matched once: a page's polls then look only that it is still there. */
+  readonly #known = new Set<string>();
 
   constructor(o: PluginDownloadsOptions) {
     this.#o = o;
@@ -60,9 +62,16 @@ export class PluginDownloads {
   ready(pluginId: string, name: string, d: Pick<Download, "sha256">): boolean {
     if (!SHA256_RE.test(d.sha256)) return false;
     const dir = downloadFolder(this.#o.home, pluginId, name, d.sha256);
+    const key = keyOf(pluginId, name, d.sha256);
+    if (this.#known.has(key)) {
+      if (existsSync(join(dir, DOWNLOAD_STAMP))) return true;
+      this.#known.delete(key);
+    }
     try {
       const stamp = JSON.parse(readFileSync(join(dir, DOWNLOAD_STAMP), "utf8")) as { sha256?: unknown; name?: unknown };
-      return stamp.sha256 === d.sha256 && stamp.name === name && lstatSync(join(dir, DOWNLOAD_FILES)).isDirectory();
+      const ok = stamp.sha256 === d.sha256 && stamp.name === name && lstatSync(join(dir, DOWNLOAD_FILES)).isDirectory();
+      if (ok) this.#known.add(key);
+      return ok;
     } catch {
       return false;
     }
@@ -108,6 +117,7 @@ export class PluginDownloads {
   forget(pluginId: string): void {
     for (const [key, f] of this.#flights) if (key.startsWith(`${pluginId}\u0000`)) f.abort.abort(new Error("its plugin was removed"));
     for (const key of [...this.#failed.keys()]) if (key.startsWith(`${pluginId}\u0000`)) this.#failed.delete(key);
+    for (const key of [...this.#known]) if (key.startsWith(`${pluginId}\u0000`)) this.#known.delete(key);
     try {
       rmSync(pluginDownloadsFolder(this.#o.home, pluginId), { recursive: true, force: true });
     } catch (err) {

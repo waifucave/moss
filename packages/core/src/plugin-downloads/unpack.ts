@@ -94,7 +94,7 @@ export function unpackZip(zip: Uint8Array, dest: string): void {
     }
     let data: Uint8Array;
     try {
-      data = entryData(zip, e, (d) => Bun.hash.crc32(d), e.size);
+      data = entryData(zip, e, (d) => Bun.hash.crc32(d), Math.max(1, e.size));
     } catch (err) {
       return refuse(`${path} can't be read (${(err as Error).message.slice(0, 120)})`);
     }

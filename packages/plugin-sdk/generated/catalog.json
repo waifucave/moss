@@ -3482,6 +3482,12 @@
     },
     "pictures.publish": {
       "where": "host"
+    },
+    "downloads.status": {
+      "where": "both"
+    },
+    "downloads.fetch": {
+      "where": "both"
     }
   },
   "deviceTurns": [
