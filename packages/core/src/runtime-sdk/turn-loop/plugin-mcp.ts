@@ -38,7 +38,7 @@ import { ContractError, Listeners, type Unsubscribe } from "../../contracts/comm
 import type { McpChannel, PluginHost } from "../../contracts/plugin-host";
 import type { Contribution, PluginRecord, PluginRegistry } from "../../contracts/plugin-registry";
 import { NAMESPACE_RE, parseInterpolation } from "@waifucave/moss-plugin-sdk";
-import { mcpToolName, parseMcpToolName, placementFields, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
+import { handedFile, mcpToolName, parseMcpToolName, placementFields, saveHandedFiles, type McpCaller, type McpFields, type McpResult, type McpServerPlacement, type McpToolDef, type ToolUi } from "../../computers/mcp";
 import { isBundledMoss } from "../model-plugins/load";
 import { toolDisplayTitle } from "../tool-display";
 import { toolVisibilityOf, uiResourceUriOf } from "../../mcp-apps/resource";
@@ -1251,7 +1251,11 @@ export class PluginMcp {
     if (this.#o.availability?.(this.#exposed(server, l.bundled), tool) === "off") throw new ContractError("refused", toolOffMessage(mcpToolName(this.#exposed(server, l.bundled), tool)));
     const r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
     if (!isObject(r)) return { content: [{ type: "text", text: "" }], isError: true };
-    return capResult({ ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] });
+    const capped = capResult({ ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] });
+    // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
+    // folder are known; only a `host` half's own process's folder counts. The router (or `localMcpRunner`) moves what passed.
+    const tmp = l.entry.type === "host" ? (this.#o.host as { tempFolderOf?(pluginId: string): string | undefined }).tempFolderOf?.(l.plugin) : undefined;
+    return { ...capped, content: capped.content.map((c) => handedFile(c, tmp)) };
   };
 
   /** Tells `fn` whenever what the servers list changed: a server's tools published, a server dropped, a plugin stopped. A
@@ -1279,13 +1283,23 @@ export class PluginMcp {
   }
 }
 
+/** The longest a link to a file may be and stay in a capped result. */
+const LINK_MAX_CHARS = 8192;
+
 /** A result held to `RESULT_MAX_CHARS` of JSON: items past the cap are dropped, a text item is cut where it crosses it,
- *  and a note says so. */
+ *  and a note says so. A `resource_link` (a file handed back by path) is kept whatever else was cut. */
 function capResult(r: McpResult): McpResult {
   if (JSON.stringify(r.content).length <= RESULT_MAX_CHARS) return r;
   const content: McpResult["content"] = [];
   let left = RESULT_MAX_CHARS - TRUNCATED_NOTE.length - 64;
+  let full = false;
   for (const item of r.content) {
+    // A link to a file is small and is the result's point: it stays whatever the cap cut (a very long one doesn't).
+    if (item.type === "resource_link") {
+      if (JSON.stringify(item).length <= LINK_MAX_CHARS) content.push(item);
+      continue;
+    }
+    if (full) continue;
     const size = JSON.stringify(item).length;
     if (size <= left) {
       content.push(item);
@@ -1302,22 +1316,25 @@ function capResult(r: McpResult): McpResult {
       }
       content.push(cut);
     }
-    break;
+    full = true;
   }
   content.push({ type: "text", text: TRUNCATED_NOTE });
   return { ...r, content };
 }
 
 /** Runs the plugins' host servers on this computer when there is no computer node (no links): lane J's `McpRunner`
- *  without the router, so no `computer` choice and no files saved elsewhere; a remote server's `saveTo` is dropped. */
-export function localMcpRunner(mcp: PluginMcp, self: () => string): McpRunner {
+ *  without the router, so no `computer` choice and no files saved elsewhere; a remote server's `saveTo` is dropped. A file a host half
+ *  hands back by path is moved into `files.scratch`'s folder (its real path, and the tree path the result names it by). */
+export function localMcpRunner(mcp: PluginMcp, self: () => string, files?: { scratch(session: string): { real: string; tree?: string } }): McpRunner {
   return {
     async run(server, tool, input, ctx) {
       const args = { ...input };
       const saveTo = mcp.fields(server, tool).saveTo;
       if (saveTo !== undefined) delete args[saveTo];
       const result = await mcp.call({ server, tool, input: args, as: ctx.as, session: ctx.session, ...(ctx.signal === undefined ? {} : { signal: ctx.signal }) });
-      return { result, computer: self() };
+      // A file handed back by path goes into the session's scratch folder (`files.scratch`, a real folder on this disk), or
+      // is said not to be saved; a `file:` link never reaches the model.
+      return { result: await saveHandedFiles(result, files === undefined ? undefined : () => files.scratch(ctx.session), ctx.callId), computer: self() };
     },
   };
 }

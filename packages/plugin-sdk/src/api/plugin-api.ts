@@ -468,6 +468,12 @@ export interface KeyedFetchOptions {
   /** How long silence (no data either way) may last before `idle_timeout`: held to 1 s - 30 min (a shorter one is
    *  raised, a longer one lowered); absent, five minutes. Lane A's interface v1 has the same option. */
   idleTimeoutMs?: number;
+  /** A download of a public website (`network:public`) from a host half: the body may run to `PUBLIC_DOWNLOAD_MAX_BYTES`
+   *  (2 GiB, not 10 MiB) and the whole fetch to `PUBLIC_DOWNLOAD_TOTAL_MS` (nine minutes, not one: under a plugin tool
+   *  call's ten). Everything else is as for any public fetch: public addresses only, the dangerous-domain list, every
+   *  redirect hop checked, no key, the head and idle limits. A component's fetch and a fetch to a declared host ignore
+   *  it. */
+  download?: boolean;
 }
 
 /** Lane A's codes, plus `no_account`: `auth: "waifucave"` with no waifucave account signed in on this computer. */

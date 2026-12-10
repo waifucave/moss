@@ -278,7 +278,9 @@ export function modelPluginApiHandlers(opts: ModelPluginApiOptions): ApiHandlers
         // A host on the plugin's declared network: list goes through its keyed fetch; any other only with
         // `network:public` granted (B's gate checked it too), keyless, through MOSS's web safeguards.
         if (!declaredHost(ctx.record, url) && reachesPublicNetwork(ctx.record.granted)) {
-          return maskResponse(await publicOf(ctx.record.id, url, init ?? {}, fetchOpts as Record<string, unknown> | undefined), keys);
+          // A download (a larger body, a longer fetch) only from a host half: a component's fetch (`ui`) never gets it.
+          const download = ctx.process !== "ui" && (fetchOpts as { download?: unknown } | undefined)?.download === true;
+          return maskResponse(await publicOf(ctx.record.id, url, init ?? {}, fetchOpts as Record<string, unknown> | undefined, download), keys);
         }
         return maskResponse(await fetchFor(ctx.record)(url, keyedInit(init), fetchOpts), keys);
       } catch (err) {

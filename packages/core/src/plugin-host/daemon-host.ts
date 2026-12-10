@@ -68,6 +68,17 @@ export function pluginNetworkAllowed(caps: readonly string[], host: string, port
   return hostAllowed(hostRules(caps), host, port) || (reachesPublicNetwork(caps) && (port === 443 || port === 80));
 }
 
+/** The process key a plugin's host half runs under (`moss`, `own:<id>`, `shared:<top id>`), as `connect` names it. */
+export function hostProcessKey(process: HostProcess, pluginId: string): string {
+  return process === "moss" ? "moss" : process === "own" ? `own:${pluginId}` : `${process}:${topPluginIdOf(pluginId)}`;
+}
+
+/** The temp folder of one host process: `<home>/run/plugin-tmp/<key>/`, its `TMPDIR`, `TMP` and `TEMP` whether or not it
+ *  runs fenced (what a plugin's `os.tmpdir()` answers, and where a tool's file handed back by path must be). */
+export function pluginTempFolder(home: string, key: string): string {
+  return join(home, "run", "plugin-tmp", key.replace(/[^a-z0-9-]/g, "_"));
+}
+
 export interface DaemonPluginHost {
   /** The one host: processes `moss`, `shared` and `own:<id>`, with the router and API channel inside. */
   readonly host: PluginHost;
@@ -414,12 +425,15 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   };
   // The fence for one process (2f): its plugin tree's folder (for `moss`, the verified copy of the bundled plugins),
   // its data folder and its own temp folder, with what every host process reads.
-  const fencedLaunch = (l: HostProcessLaunch, key: string, top: string, dataOf: string, programs?: { read: readonly string[]; write: readonly string[] }): HostProcessLaunch => {
+  const fencedLaunch = (l0: HostProcessLaunch, key: string, top: string, dataOf: string, programs?: { read: readonly string[]; write: readonly string[] }): HostProcessLaunch => {
+    // Every host process has its own temp folder as its temp folder, fenced or not: a file it hands back by path is found
+    // there (`handedFile`).
+    const tmp = pluginTempFolder(o.home, key);
+    mkdirSync(tmp, { recursive: true, mode: 0o700 });
+    const l: HostProcessLaunch = { ...l0, env: { ...l0.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp } };
     if (o.fence === false || !pluginFenceAvailable()) return l;
     const tree = top === "moss" ? join(stagedBundledDir(o.home), "moss") : o.registry.get(top)?.folder;
     if (tree === undefined) return l;
-    const tmp = join(o.home, "run", "plugin-tmp", key.replace(/[^a-z0-9-]/g, "_"));
-    mkdirSync(tmp, { recursive: true, mode: 0o700 });
     // Its data folder: the tree's, or for a process of one plugin's own, that plugin's alone.
     const data = pluginPath(join(o.home, "plugin-data"), dataOf);
     mkdirSync(data, { recursive: true, mode: 0o700 });
@@ -469,7 +483,14 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
 
   const pluginLog = pluginLogWriter({ dir: join(o.home, "logs", "plugins"), log, now: () => Date.now() });
 
-  const host = new CorePluginHost({
+  // The host, which also says where a plugin's host half keeps its temp folder (the plugin MCP reads it, duck-typed).
+  class DaemonCorePluginHost extends CorePluginHost {
+    tempFolderOf(pluginId: string): string | undefined {
+      const process = this.processOf(pluginId);
+      return process === undefined ? undefined : pluginTempFolder(o.home, hostProcessKey(process, pluginId));
+    }
+  }
+  const host = new DaemonCorePluginHost({
     clock: o.clock ?? new SystemClock(),
     computer: o.computer,
     record: (id) => hostedRecordOf(o.registry, o.home, id, o.bundledDigests, currentPlatform(), thisDevice()),
@@ -485,7 +506,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       const top = topPluginIdOf(pluginId);
       // A plugin that asks for a process of its own (`host.process: "own"`, a Node plugin, or a bundled one with native
       // code, which the moss process doesn't load) gets one by its id; any other third-party tree, one by its top id.
-      const key = process === "moss" ? "moss" : process === "own" ? `own:${pluginId}` : `${process}:${top}`;
+      const key = hostProcessKey(process, pluginId);
       if (launch instanceof Error) throw new ContractError("failed", `plugin processes can't start here: ${launch.message}`);
       // An own process started with another fence (its plugin gained or lost `programs` meanwhile, or its picks changed
       // while it wasn't serving) ends first: a plugin is never served from a fence its OK doesn't describe.

@@ -64,7 +64,7 @@ export interface FetchHead {
   body?: Uint8Array;
   /** The body is a stream: its pieces follow as `pluginHost.fetchSend`. */
   upload?: boolean;
-  /** The keyed fetch's own options (`auth`, `idleTimeoutMs`): data only. */
+  /** The keyed fetch's own options (`auth`, `idleTimeoutMs`, `download`): data only. */
   options?: Record<string, unknown>;
 }
 
