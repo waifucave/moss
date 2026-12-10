@@ -85,6 +85,7 @@ import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, ses
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { EngineSessionTitles, titleText, type TitleStore, type Titler } from "./session-titles";
+import { wireDeliveryId } from "../links/outbox";
 
 /** After the user's interrupt, how long a driver that said it stopped has to end its turn before the host ends it. */
 export const INTERRUPT_GRACE_MS = 5_000;
@@ -480,11 +481,18 @@ function rememberClientId(map: Hosted["clientIds"], id: string, entry: { seq: nu
   while (map.size > CLIENT_IDS_KEPT) map.delete(map.keys().next().value as string);
 }
 
-/** Keeps a delivery's first answer; a second record of the same id (an input put back in line) changes nothing. */
+/** Keeps a delivery's first answer; a second record of the same id (an input put back in line) changes nothing. Kept
+ *  under the id the link carries for it too (`wireDeliveryId`, the same id unless the protocol can't carry it): the engine's
+ *  own `engine:…` id travels as an `h_…` one, and the outbox may deliver it here under that one (its bot's runner moved
+ *  here) while the host sends it again under its own after a crash, or the other way round. Either way it lands once. */
 function rememberDeliveryId(map: Hosted["deliveryIds"], id: string, entry: { seq: number; disposition: Disposition }): void {
-  if (map.has(id)) return;
-  map.set(id, entry);
-  while (map.size > DELIVERY_IDS_KEPT) map.delete(map.keys().next().value as string);
+  for (const key of new Set([id, wireDeliveryId(id)])) if (!map.has(key)) map.set(key, entry);
+  while (map.size > 2 * DELIVERY_IDS_KEPT) map.delete(map.keys().next().value as string);
+}
+
+/** The first answer a delivery got here, under its own id or the id the link carries for it. */
+function seenDelivery(map: Hosted["deliveryIds"], id: string): { seq: number; disposition: Disposition } | undefined {
+  return map.get(id) ?? map.get(wireDeliveryId(id));
 }
 
 /** The id a delivered input names, when it is a usable one. */
@@ -1083,7 +1091,7 @@ export class DurableSessionHost implements SessionHost {
         throw new ContractError("invalid", `a delivery id is 1 to ${DELIVERY_ID_MAX} characters`);
       }
       if (deliveryId.startsWith(ENGINE_DELIVERY_PREFIX) && opts.engine !== true) throw new ContractError("invalid", `a delivery id starting "${ENGINE_DELIVERY_PREFIX}" is the engine's own`);
-      const seen = known.deliveryIds.get(deliveryId);
+      const seen = seenDelivery(known.deliveryIds, deliveryId);
       if (seen !== undefined) return { ...seen };
     }
     const s = this.#live(id);
@@ -2385,7 +2393,7 @@ export class DurableSessionHost implements SessionHost {
   #owedTarget(owed: Owed): string | undefined {
     const to = this.#sessions.get(owed.to);
     if (to !== undefined && !isEnded(to.view.status) && !to.stopping) return owed.to;
-    if (to !== undefined && to.deliveryIds.has(owed.input.deliveryId)) return owed.to;
+    if (to !== undefined && seenDelivery(to.deliveryIds, owed.input.deliveryId) !== undefined) return owed.to;
     const bot = owed.bot ?? to?.meta.bot ?? (to?.meta.parent === undefined ? undefined : this.#sessions.get(to.meta.parent)?.meta.bot);
     const main = bot === undefined ? undefined : this.#sessions.get(mainSessionIdFor(bot));
     return main === undefined ? undefined : main.meta.id;

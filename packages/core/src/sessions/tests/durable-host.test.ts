@@ -16,6 +16,7 @@ import { DurableSessionHost, INTERRUPT_GRACE_MS, PUMP_RETRY_MS, WROTE_BOTS_MAX }
 import { projectRecords } from "../wire";
 import { MAX_RECORD_BYTES } from "../event-log";
 import { sessionLogPath, sessionMetaPath } from "../ids";
+import { wireDeliveryId } from "../../links/outbox";
 
 const homes: string[] = [];
 function tempHome(): string {
@@ -1585,6 +1586,33 @@ describe("DurableSessionHost: what is owed is delivered by the computer that run
     const err = await host.deliver("b_alpha", { ...fromBot, deliveryId: "engine:report:a_x:1" }).catch((e: unknown) => e);
     expect((err as ContractError).code).toBe("invalid");
     expect(await host.deliver("b_alpha", { ...fromBot, deliveryId: "engine:report:a_x:1" }, { engine: true })).toMatchObject({ disposition: "turn" });
+  });
+
+  test("a report taken under the id the link carries is the same delivery under the engine's own id: either order, and after a restart", async () => {
+    const own = "engine:report:a_x:stop";
+    const wire = wireDeliveryId(own);
+    expect(wire).toStartWith("h_");
+    const report = (deliveryId: string): DeliveredInput => ({ from: "task-notification", agent: "a_x", backend: "fake", stopReason: "stopped", text: "Stopped.", transcript: "t", deliveryId } as DeliveredInput);
+    const reports = (h: DurableSessionHost) => h.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "task-notification").length;
+    // The outbox delivered it here under the link's id (the bot's runner moved here); the host sends it again under its own.
+    const { home, clock, host } = durable();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const first = await host.deliver("b_alpha", report(wire));
+    expect(await host.deliver("b_alpha", report(own), { engine: true })).toEqual(first);
+    expect(reports(host)).toBe(1);
+    await host.close();
+    // After a restart, both ids still name the one delivery.
+    const again = new DurableSessionHost({ home, clock });
+    again.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    expect((await again.deliver("b_alpha", report(own), { engine: true })).seq).toBe(first.seq);
+    expect((await again.deliver("b_alpha", report(wire))).seq).toBe(first.seq);
+    expect(reports(again)).toBe(1);
+    // The other order: taken under the engine's own id first, the outbox's copy under the link's id adds nothing.
+    const other = durable().host;
+    other.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const taken = await other.deliver("b_alpha", report(own), { engine: true });
+    expect(await other.deliver("b_alpha", report(wire))).toEqual(taken);
+    expect(reports(other)).toBe(1);
   });
 });
 
