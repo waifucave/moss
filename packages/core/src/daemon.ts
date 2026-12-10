@@ -5091,7 +5091,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...fileToolCheckOptions({
             userHome: opts.parts?.userHome ?? homedir(), userHomeReal: realOrSelfPath(fence.home), mossHome, localComputer: main.self, fence, os: hostOs(),
             levelOf: (c) => node?.registry.get(c)?.level,
-            denyWriteOf: (ctx) => sandboxOf(ctx).filesystem?.denyWrite ?? [],
+            // One draw per check for the run-later places and the shell's roots (`shellRoots`, from this builder too).
+            sandboxOf,
             folderClass,
           }),
           // The drop: a bot's file-tool write into a folder it makes new in the plugins folder names it as the builder.
@@ -5155,7 +5156,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           // The link race's interim: while a background command runs, a write inside its folders isn't contained.
           liveShell: (ctx) => (liveTasks.get(ctx.sessionId) ?? 0) > 0,
-          shellRoots: (ctx) => { try { return sandboxOf(ctx).filesystem?.allowWrite ?? []; } catch { return []; } },
           // The card's "Let it work in <folder>" for an edit outside the shell's folders at accept edits: the file tools only, for the conversation (the shell's roots are its sandbox's alone).
           editFolders: {
             has: (ctx, real) => editFolderGrants.has(ctx.sessionId, ctx.botId, real, hostOs()),

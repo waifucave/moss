@@ -187,7 +187,41 @@ export class MossFence implements Fence {
     return links.length === 0 ? { path: canonical } : { path: canonical, links };
   }
 
+  /** How deep `oneFencedSet` runs now, and the set it worked out (none outside one). */
+  #oneDepth = 0;
+  #oneSet: readonly FencedPath[] | undefined;
+
+  /** Opens one check's scope (bot-check's `oneCheck`): until the end it returns is called, the fenced set is worked out at
+   *  most once however often it is asked for (a sandbox drawn from `policy`, a `check`), then thrown away, so the next
+   *  check works it out again from the disk. Calling the end twice ends it once. Synchronous only: end it before any
+   *  await (a rule, level, root or grant may change while one waits). */
+  beginOneFencedSet(): () => void {
+    this.#oneDepth++;
+    let open = true;
+    return () => {
+      if (!open) return;
+      open = false;
+      if (--this.#oneDepth === 0) this.#oneSet = undefined;
+    };
+  }
+
+  /** `fn` inside one such scope; `fn` must be synchronous (the scope ends when it returns, never across an await). */
+  oneFencedSet<T>(fn: () => T): T {
+    const end = this.beginOneFencedSet();
+    try {
+      return fn();
+    } finally {
+      end();
+    }
+  }
+
   fencedSet(): readonly FencedPath[] {
+    if (this.#oneDepth === 0) return this.#fencedSetNow();
+    this.#oneSet ??= this.#fencedSetNow();
+    return this.#oneSet;
+  }
+
+  #fencedSetNow(): readonly FencedPath[] {
     const out: FencedPath[] = [];
     const add = (kind: FencedKind, path: string) =>
       out.push({ kind, ...this.#held(path), deny: READ_DENIED_KINDS.includes(kind) ? "read-write" : kind === "bot-memory" ? "caller" : "write" });
