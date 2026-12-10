@@ -136,6 +136,7 @@ describe("exports", () => {
     desktop.exportInto = "export";
     await expect(desktop.exportToFolder([["a", bytes("x")]])).rejects.toThrow(/Save the project to a folder first/);
     desktop.exportInto = undefined;
+    files.picks.folder.length = 0;
     files.picks.folder.push({ token: "grant:g5", name: "Out" });
     expect(await desktop.exportToFolder([["a.moc3", bytes("x")]])).toEqual({ dir: "Out" });
     expect(files.pickedFolderWriting.at(-1)).toBe(true);
