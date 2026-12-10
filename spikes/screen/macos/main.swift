@@ -230,6 +230,7 @@ func runAll() {
         out("encode_stage", "submitted")
         VTCompressionSessionCompleteFrames(s, untilPresentationTimeStamp: .invalid)
         for _ in 0..<inflight { slots.wait() }
+        for _ in 0..<inflight { slots.signal() }   // a semaphore freed below its start value traps
         lock.lock(); let d = done; let f = failed; lock.unlock()
         if f != noErr { return [("encode", "can't run: frame status \(f)")] }
         var ms: [Double] = []

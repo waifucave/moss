@@ -12,7 +12,7 @@ if [ "${RUNNER_ENVIRONMENT:-}" != "github-hosted" ]; then
 fi
 
 sudo apt-get update -qq >/dev/null 2>&1
-if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xdotool x11-xserver-utils imagemagick ffmpeg vainfo >/dev/null 2>&1; then
+if sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq xvfb xdotool x11-utils x11-xserver-utils imagemagick ffmpeg vainfo >/dev/null 2>&1; then
   row apt_install true
 else
   row apt_install "false (can't run: apt install failed)"
@@ -40,9 +40,12 @@ else
 fi
 if timeout 10 import -window root "$work/import.png" 2>/dev/null; then row capture_import true; else row capture_import false; fi
 
-if timeout 10 xdotool mousemove --sync 321 234 2>/dev/null; then
+if mv_err="$(timeout 10 xdotool mousemove 321 234 2>&1)"; then
   sleep 0.3
+  [ -n "$mv_err" ] && row input_stderr "$(echo "$mv_err" | head -1 | cut -c1-120)"
   loc="$(timeout 10 xdotool getmouselocation 2>/dev/null | cut -d' ' -f1,2)"
+  row input_xdotool_version "$(xdotool version 2>&1 | head -1)"
+  row input_xtest "$(xdpyinfo 2>/dev/null | grep -c XTEST)"
   row input_location "$loc"
   [ "$loc" = "x:321 y:234" ] && row input true || row input false
 else
