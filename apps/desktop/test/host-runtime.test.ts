@@ -3,7 +3,7 @@
 import { expect, test } from "bun:test";
 import type { TabInputEvent } from "@waifucave/moss-protocol";
 import { hostBundlePath, installHostHandlers, leaveFor, sayHostReady, stopEverything, type HostRuntimeDeps } from "../src/main/host-runtime";
-import { electronInput } from "../src/main/browser/tab-input";
+import { electronInput, takesTab } from "../src/main/browser/tab-input";
 
 function deps(over: Partial<HostRuntimeDeps> = {}) {
   const calls: { method: string; params: unknown }[] = [];
@@ -100,4 +100,22 @@ test("host.front: the engine's word that a window is in front reaches the host's
   handlers.get("host.front")!({ front: false });
   expect(heard).toEqual([true, false]);
   expect(() => handlers.get("host.front")!({ front: "yes" })).toThrow();
+});
+
+test("the person's press, wheel, key and typed text take the tab; a move, a release or a pointer leaving never does, so a given-back tab stays given back until the next press", () => {
+  const takes = (ev: TabInputEvent) => takesTab(ev);
+  expect(takes({ kind: "mouse", type: "down", x: 1, y: 1, button: "left" })).toBe(true);
+  expect(takes({ kind: "wheel", x: 1, y: 1, dx: 0, dy: 10 })).toBe(true);
+  expect(takes({ kind: "key", type: "down", key: "a" })).toBe(true);
+  expect(takes({ kind: "key", type: "char", key: "a" })).toBe(true);
+  expect(takes({ kind: "ime", text: "日本" })).toBe(true);
+  expect(takes({ kind: "mouse", type: "move", x: 1, y: 1 })).toBe(false);
+  expect(takes({ kind: "mouse", type: "up", x: 1, y: 1, button: "left" })).toBe(false);
+  expect(takes({ kind: "mouse", type: "enter", x: 1, y: 1 })).toBe(false);
+  expect(takes({ kind: "mouse", type: "leave", x: 1, y: 1 })).toBe(false);
+  expect(takes({ kind: "key", type: "up", key: "a" })).toBe(false);
+  // After "Give back": the hover that follows takes nothing, the next press takes again.
+  const afterGiveBack: TabInputEvent[] = [{ kind: "mouse", type: "move", x: 5, y: 5 }, { kind: "mouse", type: "up", x: 5, y: 5, button: "left" }];
+  expect(afterGiveBack.some(takesTab)).toBe(false);
+  expect([...afterGiveBack, { kind: "mouse", type: "down", x: 5, y: 5, button: "left" } as TabInputEvent].some(takesTab)).toBe(true);
 });
