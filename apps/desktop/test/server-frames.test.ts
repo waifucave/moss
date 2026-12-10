@@ -82,6 +82,14 @@ describe("a declaring plugin's frames load its loopback pages; nothing else does
     expect(allowed("http://127.0.0.1:41234/webview/", frame("http://127.0.0.1:41234/", page))).toBe(true);
   });
 
+  test("a non-loopback frame nested inside a declaring plugin's loopback frame is refused", () => {
+    const page = frame("http://127.0.0.1:41234/", w.editor);
+    const foreign = frame("https://example.com/embed", page);
+    expect(allowed("http://127.0.0.1:41234/", foreign)).toBe(false);
+    expect(allowed("http://127.0.0.1:41234/x", frame("http://127.0.0.1:41234/", foreign))).toBe(false);
+    expect(allowed("https://example.com/embed", page)).toBe(false);
+  });
+
   test("another plugin's frame may not", () => {
     expect(allowed("http://127.0.0.1:41234/", w.notes)).toBe(false);
     expect(allowed("http://127.0.0.1:41234/", frame("http://127.0.0.1:41234/", w.notes))).toBe(false);
