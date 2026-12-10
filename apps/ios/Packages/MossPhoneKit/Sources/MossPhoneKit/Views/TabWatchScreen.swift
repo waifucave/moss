@@ -23,6 +23,12 @@ public struct TabWatchScreen: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
 
+            if model.relayed {
+                Text(TabWatchModel.relayWords).font(.footnote).foregroundStyle(Theme.subtle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("tab-relay-note")
+            }
+
             screen
                 .frame(maxWidth: .infinity)
                 .aspectRatio(aspect, contentMode: .fit)

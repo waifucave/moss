@@ -208,6 +208,38 @@ pub fn stream_header(head: &Cbor) -> Option<(String, String)> {
     Some((clean("stream")?, clean("tab")?))
 }
 
+/// What the computer says about the path it sends over, in the answer to `browser.stream` or the link stream's meta (both
+/// optional: a computer that says neither reads as not relayed, no mode): `relayed` (the link goes through a slow relay, so
+/// the computer sends no video) and `mode` (`"stills"`: a picture about once a second).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PathNote {
+    pub relayed: bool,
+    pub mode: Option<String>,
+}
+
+impl PathNote {
+    /// From an answer's or a meta's fields, however they came as JSON; anything that isn't a bool or a short clean word is ignored.
+    pub fn from_json(v: &Value) -> PathNote {
+        PathNote {
+            relayed: v.get("relayed").and_then(Value::as_bool).unwrap_or(false),
+            mode: v.get("mode").and_then(Value::as_str).filter(|m| !m.is_empty() && m.chars().count() <= 32 && !m.chars().any(unshown)).map(str::to_string),
+        }
+    }
+    fn from_meta(head: &Cbor) -> PathNote {
+        let meta = head.as_array().and_then(|a| a.get(3));
+        PathNote {
+            relayed: meta.and_then(|m| m.get("relayed")).and_then(Cbor::as_bool).unwrap_or(false),
+            mode: meta.and_then(|m| m.get("mode")).and_then(Cbor::as_str).filter(|m| !m.is_empty() && m.chars().count() <= 32 && !m.chars().any(unshown)).map(str::to_string),
+        }
+    }
+    fn merge(&mut self, other: PathNote) {
+        self.relayed |= other.relayed;
+        if self.mode.is_none() {
+            self.mode = other.mode;
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The book of watches a session keeps
 // ---------------------------------------------------------------------------------------------------------------
@@ -236,6 +268,8 @@ pub(super) struct WatchShared {
     /// acks enter the queue in the order the frames were handed out.
     acks: StdMutex<AckState>,
     arrived: StdMutex<Option<oneshot::Sender<()>>>,
+    /// What the answer and the stream's meta said about the path (a relay, stills).
+    path: StdMutex<PathNote>,
 }
 
 struct AckState {
@@ -264,6 +298,7 @@ impl WatchShared {
             rx: tokio::sync::Mutex::new(rx),
             acks: StdMutex::new(AckState { outstanding: VecDeque::new(), newest: 0, out: Some(out), out_rx: Some(out_rx) }),
             arrived: StdMutex::new(Some(arrived)),
+            path: StdMutex::new(PathNote::default()),
         });
         (w, arrived_rx)
     }
@@ -452,6 +487,7 @@ impl Inner {
         let answer = s.request("browser.stream", params, (t > 0).then(|| Duration::from_millis(t))).await?;
         let stream = answer.get("stream").and_then(Value::as_str).filter(|x| !x.is_empty() && x.encode_utf16().count() <= 128 && !x.chars().any(unshown)).ok_or_else(|| CoreError::protocol("browser.stream answered no stream"))?.to_string();
         let (shared, arrived) = WatchShared::new(stream.clone(), tab.to_string());
+        shared.path.lock().unwrap_or_else(PoisonError::into_inner).merge(PathNote::from_json(&answer));
         // A second watch of a tab already held here is refused without stopping the first (the computer answers a
         // second call for the same tab and device with the same stream).
         s.watches.register(&shared)?;
@@ -474,6 +510,9 @@ impl Inner {
             Some((stream, tab)) => s.watches.claim(&stream, &tab).await,
             None => None,
         };
+        if let Some(w) = &claimed {
+            w.path.lock().unwrap_or_else(PoisonError::into_inner).merge(PathNote::from_meta(head));
+        }
         let Some(w) = claimed else {
             let _ = send.reset(VarInt::from_u32(RESET_NOT_FOUND));
             let _ = recv.stop(VarInt::from_u32(RESET_NOT_FOUND));
@@ -577,6 +616,17 @@ impl TabWatch {
     /// The tab being watched.
     pub fn tab(&self) -> String {
         self.shared.tab.clone()
+    }
+
+    /// The link to the computer goes through a slow relay: the computer sends no video, only pictures at a low rate. False
+    /// from a computer that doesn't say.
+    pub fn relayed(&self) -> bool {
+        self.shared.path.lock().unwrap_or_else(PoisonError::into_inner).relayed
+    }
+
+    /// The computer's name for how it sends (`"stills"`), when it says.
+    pub fn mode(&self) -> Option<String> {
+        self.shared.path.lock().unwrap_or_else(PoisonError::into_inner).mode.clone()
     }
 
     /// The next thing the watch brings, waiting for it; None once it has ended (after `Ended`) or was stopped. Safe to
@@ -727,6 +777,23 @@ mod tests {
         let got: Vec<Vec<u8>> = std::iter::from_fn(|| out.try_recv().ok()).collect();
         // Before any frame it names 0; after one, the newest; and it never takes the place of the frame's own ack.
         assert_eq!(got, vec![ack_with(0, true), ack_with(55, true), ack_frame(55)]);
+    }
+
+    #[test]
+    fn the_path_note_reads_the_answer_and_the_meta_and_an_older_computer_reads_as_not_relayed() {
+        let answered = PathNote::from_json(&json!({ "stream": "bs_1", "relayed": true, "mode": "stills" }));
+        assert_eq!(answered, PathNote { relayed: true, mode: Some("stills".into()) });
+        assert_eq!(PathNote::from_json(&json!({ "stream": "bs_1", "window": 4 })), PathNote::default());
+        // Not a bool, not a clean word: ignored.
+        assert_eq!(PathNote::from_json(&json!({ "relayed": "yes", "mode": "a\u{200b}b" })), PathNote::default());
+        let relayed_meta = Cbor::map(vec![("v", Cbor::Uint(1)), ("stream", Cbor::text("bs_1")), ("tab", Cbor::text("t")), ("relayed", Cbor::Bool(true)), ("mode", Cbor::text("stills"))]);
+        assert_eq!(PathNote::from_meta(&head("browser.stream", relayed_meta)), PathNote { relayed: true, mode: Some("stills".into()) });
+        assert_eq!(PathNote::from_meta(&head("browser.stream", meta(1, "bs_1", "t"))), PathNote::default());
+        // The two merge: either one saying it is enough.
+        let mut p = PathNote::default();
+        p.merge(PathNote { relayed: true, mode: None });
+        p.merge(PathNote { relayed: false, mode: Some("stills".into()) });
+        assert_eq!(p, PathNote { relayed: true, mode: Some("stills".into()) });
     }
 
     #[test]

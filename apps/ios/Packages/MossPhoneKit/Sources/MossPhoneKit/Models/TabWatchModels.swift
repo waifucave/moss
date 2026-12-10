@@ -55,6 +55,8 @@ public enum TabPiece: Sendable, Equatable {
 public protocol TabWatching: AnyObject, Sendable {
     /// The next thing the watch brings, waiting for it; nil once it has ended or was stopped.
     func nextPiece() async -> TabPiece?
+    /// The link to the computer goes through a slow relay: the computer sends no video, only pictures at a low rate.
+    var relayed: Bool { get }
     func ack(timestamp: Int64)
     /// A frame couldn't be decoded: ask the computer for a keyframe (acknowledge that frame with `ack` as usual).
     func requestKeyframe()

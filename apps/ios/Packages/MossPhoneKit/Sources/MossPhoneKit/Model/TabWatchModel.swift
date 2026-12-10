@@ -26,6 +26,8 @@ public final class TabWatchModel {
     public private(set) var showsVideo = false
     /// The shown picture's size in points of the computer's viewport, once known.
     public private(set) var size: CGSize?
+    /// The link goes through a slow relay: the computer sends pictures at a low rate, no video.
+    public private(set) var relayed = false
     /// Frames shown so far.
     public private(set) var framesShown = 0
 
@@ -73,6 +75,7 @@ public final class TabWatchModel {
         }
         guard g == generation else { w.stop(); return }
         watch = w
+        relayed = w.relayed
         var codec: TabVideoCodec?
         while let piece = await w.nextPiece() {
             guard g == generation else { return }
@@ -132,6 +135,9 @@ public final class TabWatchModel {
         framesShown += 1
         if state != .live { state = .live }
     }
+
+    /// Said above the picture while the link is a slow relay.
+    public static let relayWords = "Connected through a slow relay: video is not available"
 
     static func words(_ reason: TabEndReason) -> String {
         switch reason {

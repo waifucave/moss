@@ -357,6 +357,7 @@ final class TabWatchImpl: TabWatching, @unchecked Sendable {
     }
     func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
     func requestKeyframe() { w.requestKeyframe() }
+    var relayed: Bool { w.relayed() }
     func stop() { w.stop() }
 }
 

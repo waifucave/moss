@@ -84,6 +84,25 @@ final class TabWatchTests: XCTestCase {
         m.stop()
     }
 
+    func testASlowRelayIsSaidAboveTheStillsAndTheStillsStillShow() async {
+        let c = fake()
+        await c.setRelayed(true)
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        XCTAssertFalse(m.relayed)
+        m.start()
+        await until("pictures shown") { m.framesShown == 3 }
+        XCTAssertTrue(m.relayed)
+        XCTAssertEqual(TabWatchModel.relayWords, "Connected through a slow relay: video is not available")
+        XCTAssertNotNil(m.picture)
+        m.stop()
+        // A computer that doesn't say reads as not relayed.
+        let plain = TabWatchModel(tab: SampleData.alphaTab, client: fake())
+        plain.start()
+        await until("pictures shown") { plain.framesShown == 3 }
+        XCTAssertFalse(plain.relayed)
+        plain.stop()
+    }
+
     func testVP8IsSaidPlainlyAndTheStreamIsLetGo() async {
         let c = fake()
         await c.setTabScript([.config(codec: .vp8, width: 1280, height: 800, codecString: "vp8"), .frame(key: true, timestamp: 1, data: Data([0]))])

@@ -300,6 +300,9 @@ public actor FakeEngineClient: EngineClient {
     /// What a watch of the tab brings (set by a test; the default is a JPEG stream of three pictures).
     private var tabScript: [TabPiece]?
     public func setTabScript(_ pieces: [TabPiece]?) { tabScript = pieces }
+    /// The next watches are over a slow relay (stills only).
+    private var relayedWatches = false
+    public func setRelayed(_ on: Bool) { relayedWatches = on }
     /// The watches started, in order: tests read what each was acknowledged with.
     public private(set) var watches: [FakeTabWatch] = []
     /// A computer that offers no watching (an older engine): the next `watchableTabs` throws.
@@ -315,7 +318,7 @@ public actor FakeEngineClient: EngineClient {
     public func watchTab(id: String) async throws -> TabWatching {
         try await maybeFail()
         guard scenario == .browserTab, id == SampleData.alphaTab.id else { throw Failure("no such tab") }
-        let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces)
+        let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
         watches.append(w)
         return w
     }
@@ -489,8 +492,11 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     private var _acked: [Int64] = []
     private var _stopped = false
     private var _keyframeRequests = 0
+    /// Whether this scripted watch is over a slow relay.
+    public let relayed: Bool
 
-    public init(pieces: [TabPiece]) {
+    public init(pieces: [TabPiece], relayed: Bool = false) {
+        self.relayed = relayed
         let (stream, c) = AsyncStream<TabPiece>.makeStream()
         iterator = stream.makeAsyncIterator()
         continuation = c

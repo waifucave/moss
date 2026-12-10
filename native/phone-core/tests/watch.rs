@@ -205,7 +205,11 @@ async fn serve_stream(
                         let (mut tx, rx) = conn.open_bi().await.unwrap();
                         write_frame(&mut tx, &header("browser.stream", meta(&stream, params["id"].as_str().unwrap()))).await.unwrap();
                         let _ = opened.send(Opened { stream: stream.clone(), send: tx, recv: rx });
-                        json!({ "stream": stream, "window": params["window"] })
+                        if params["id"] == json!("tab_relayed") {
+                            json!({ "stream": stream, "window": params["window"], "relayed": true, "mode": "stills" })
+                        } else {
+                            json!({ "stream": stream, "window": params["window"] })
+                        }
                     }
                     _ => json!({}),
                 };
@@ -285,6 +289,28 @@ async fn the_stream_asked_for_is_taken_and_its_frames_parse() {
     assert!(matches!(conn.watch_tab("tab1".into(), None).await, Err(CoreError::Refused { .. })));
     assert_eq!(conn.state(), LinkState::Up);
     w.stop();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_relayed_link_is_told_to_the_app_and_an_older_computer_reads_as_not_relayed() {
+    if !on_github() {
+        return;
+    }
+    let c = Computer::start().await;
+    let (_core, conn) = connect(&c).await;
+    let plain = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let _o = c.next_opened().await;
+    assert_eq!((plain.relayed(), plain.mode()), (false, None), "a computer that says nothing is not relayed");
+    plain.stop();
+    let relayed = conn.watch_tab("tab_relayed".into(), None).await.unwrap();
+    let mut o = c.next_opened().await;
+    assert_eq!((relayed.relayed(), relayed.mode()), (true, Some("stills".to_string())));
+    // Pictures at a low rate still arrive as they always do.
+    write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
+    write_frame(&mut o.send, &frame(2, 1, 1, &[0xff, 0xd8, 0xff, 0xd9])).await.unwrap();
+    assert!(matches!(next(&relayed).await, Some(TabFrame::Config { codec: TabCodec::Jpeg, .. })));
+    assert!(matches!(next(&relayed).await, Some(TabFrame::Frame { key: true, .. })));
+    relayed.stop();
 }
 
 #[tokio::test(flavor = "multi_thread")]
