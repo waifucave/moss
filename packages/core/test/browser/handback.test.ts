@@ -170,7 +170,7 @@ describe("telling the bot", () => {
     await w.service.close(asAlpha, b.id);
     w.service.hold(a.id, true);
     moved(w, a.id, { title: "Form", url: "https://f.example/" });
-    w.service.report([{ kind: "closed", id: a.id }]);
+    w.service.report([{ kind: "closed", id: a.id, by: "page" }]);
     await w.handback.settled();
     expect(w.told.map((t) => t.input.from)).toEqual(["note", "notice"]);
     expect((w.told[1]!.input as { text: string }).text).toBe(tabClosedWhileHeldText({ title: "Form", url: "https://f.example/" }));

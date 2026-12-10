@@ -135,7 +135,7 @@ export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; 
             if (evs.length > 0) { e.preventDefault(); send(evs); }
           }}
           onCompositionStart={() => { composing.current = true; }}
-          onCompositionEnd={(e) => { composing.current = false; if (holding.current) send([imeEvent(e.data)]); e.currentTarget.value = ""; }}
+          onCompositionEnd={(e) => { composing.current = false; if (holding.current) send([imeEvent(e.data ?? "")]); e.currentTarget.value = ""; }}
           onInput={(e) => {
             const ie = e.nativeEvent as InputEvent;
             // Text that came without a key the panel sent on (an emoji picker, dictation).

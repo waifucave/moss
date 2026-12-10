@@ -115,6 +115,12 @@ export class FakeBrowser implements BrowserApi {
     this.tabsList = this.tabsList.filter((t) => t.id !== tab);
   }
 
+  /** The person's give-back of a held tab (a component's call; the Browser tool never makes it). */
+  async giveBack(tab: string): Promise<void> {
+    this.record("giveBack", [tab]);
+    this.find(tab).heldByUser = false;
+  }
+
   async navigate(tab: string, url: string): Promise<TabView> {
     this.record("navigate", [tab, url]);
     const t = this.find(tab);

@@ -56,6 +56,8 @@ async function panel() {
 function sized(el: Element): void {
   (el as HTMLElement).getBoundingClientRect = () => ({ left: 0, top: 0, width: 640, height: 400, right: 640, bottom: 400, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
 }
+/** A wheel turn at a point: happy-dom's WheelEvent drops the pointer's position, so a mouse event carries it and the wheel's deltas are put on it. */
+const wheelAt = (x: number, y: number, deltaY: number): MouseEvent => Object.assign(new MouseEvent("wheel", { bubbles: true, cancelable: true, clientX: x, clientY: y }), { deltaX: 0, deltaY, deltaMode: 0 });
 const pointer = (el: Element, type: string, x: number, y: number, extra: Record<string, unknown> = {}): void => {
   act(() => { el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, detail: 1, ...extra })); });
 };
@@ -76,7 +78,7 @@ describe("taking a bot's browser tab over from the side panel", () => {
 
     // A hover and a wheel turn before the person has the tab send nothing (the wheel is the panel's own scroll).
     pointer(screen, "pointermove", 100, 100);
-    const early = new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 100, clientY: 100, deltaY: 50 });
+    const early = wheelAt(100, 100, 50);
     act(() => { screen.dispatchEvent(early); });
     expect(early.defaultPrevented).toBe(false);
     expect(t.inputs).toEqual([]);
@@ -95,7 +97,7 @@ describe("taking a bot's browser tab over from the side panel", () => {
     const r = await panel();
     const screen = r.container.querySelector("[data-take-over]")!;
     sized(screen);
-    const wheel = new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 160, clientY: 100, deltaX: 0, deltaY: 120 });
+    const wheel = wheelAt(160, 100, 120);
     act(() => { screen.dispatchEvent(wheel); });
     expect(wheel.defaultPrevented).toBe(true);
     expect(t.inputs.at(-1)).toEqual({ tab: "tab_1", events: [{ kind: "wheel", x: 320, y: 200, dx: 0, dy: -120 }] });
@@ -110,7 +112,8 @@ describe("taking a bot's browser tab over from the side panel", () => {
     fireEvent.compositionStart(keys);
     fireEvent.keyDown(keys, { key: "n", isComposing: true });
     const count = t.inputs.length;
-    fireEvent.compositionEnd(keys, { data: "日本" });
+    // (happy-dom's CompositionEvent drops `data`, so it is put on a plain event of that type.)
+    act(() => { keys.dispatchEvent(Object.assign(new Event("compositionend", { bubbles: true }), { data: "日本" })); });
     expect(t.inputs.length).toBe(count + 1);
     expect(t.inputs.at(-1)!.events).toEqual([{ kind: "ime", text: "日本" }]);
     // Paste is the page's own clipboard, which stays with the person's: nothing goes.
