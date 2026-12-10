@@ -1312,7 +1312,33 @@ export async function uiSteps(ctx: Ctx, record: (index: number, status: UiStatus
         fail(`${addLabel}: never shown after 3 picks | ${text.slice(0, 200)} | its Development folders part: ${text.slice(Math.max(0, at), at + 400)}`);
       }
       await clickScrolled(addLabel, "button", addLabel);
-      const devCard = await ctx.pressCard!("its development folder card", (c) => c.kind === "change" && c.change === "dev-folder");
+      // A click that met the window's document loading again raises no card: as a person would, press Add again (at most 3 clicks in all), each said in the log.
+      // A list that could not be read says nothing: it is read again (undefined), never taken as "no card", so Add is not pressed again while a card may be up.
+      const devCardListed = async () => {
+        const r = await rpc.request<{ cards: { id: string; kind: string; change?: string }[] }>("card.list").catch(() => undefined);
+        return r === undefined ? undefined : r.cards.some((c) => c.kind === "change" && c.change === "dev-folder");
+      };
+      let again = 0;
+      for (let round = 0; round < 6 && again < 2; round++) {
+        let unread = false;
+        const raised = await until("its development folder card to be raised", 20_000, async () => {
+          const l = await devCardListed();
+          unread = l === undefined;
+          return l === true ? true : undefined;
+        }).catch(() => false);
+        if (raised === true) break;
+        if (unread) continue;
+        if (!(await treeText(cdp)).includes(addLabel)) break;
+        again++;
+        console.error(`acceptance: clicked Add again (${again} of 3): no card after 20 s, Add still standing`);
+        await clickScrolled(addLabel, "button", addLabel);
+      }
+      const devCard = await ctx.pressCard!("its development folder card", (c) => c.kind === "change" && c.change === "dev-folder").catch(async (err: unknown) => {
+        const text = (await treeText(cdp).catch(() => "")).replace(/\s+/g, " ");
+        const at = text.indexOf("Development folders");
+        const lines = ctx.appLog().split("\n").filter((l) => /dev-folder|development folder|plugin\.dev/i.test(l)).slice(-6).join(" | ");
+        return fail(`${err instanceof Error ? err.message : String(err)} [its Development folders part: ${text.slice(Math.max(0, at), at + 300)}; the app's dev-folder lines: ${lines || "none"}]`);
+      });
       const added = await until("the development folder listed", 30_000, async () => { const f = await mine(); return f?.pluginId === devId ? f : undefined; });
       const devState = await until(`${devId} running`, 30_000, async () => {
         const r = await rpc.request<{ plugin: { state: string; dev: boolean } }>("plugin.get", { id: devId }).catch(() => undefined);
