@@ -1,6 +1,6 @@
 // One editor in this frame's document, in the editors' "page host mode": a canvas of ours (`<app>_canvas`,
 // `data-host="page"`), its listeners on it before the editor's module starts, and the module loaded from the plugin's
-// download (`base`) through the glue loader (`setGlueLoader`, unset until the layer's runtime offers one). A module starts once per
+// download through the layer runtime's `downloads.import` (`glueLoaderOf`), its wasm from `base`. A module starts once per
 // document, so the canvas and the editor are kept here for the document's life and moved into whichever element shows
 // them. What the editor hands over (`<app>:save`) is ours only while we asked for it; anything else is held for the
 // person's Save as… and never written over the open file.
@@ -20,7 +20,7 @@ export interface EditorLike {
   readonly dirty: boolean;
   /** The open document's name, as the panel last handed it or saved it. */
   readonly name?: string;
-  start(base: string): Promise<void>;
+  start(base: string, load?: GlueLoader): Promise<void>;
   /** Puts the canvas in `el` (the panel's stage). */
   attach(el: HTMLElement): void;
   call(method: "commands" | "docInspect" | "uiInspect" | "execute" | "request" | "screenshot", args: unknown[]): Promise<unknown>;
@@ -142,16 +142,15 @@ export class Editor implements EditorLike {
     if (this.canvas.parentElement !== el) el.append(this.canvas);
   }
 
-  start(base: string): Promise<void> {
+  start(base: string, load?: GlueLoader): Promise<void> {
     if (this.#starting !== undefined) return this.#starting;
     this.#set("loading");
     this.#starting = (async () => {
       try {
         const root = new URL(base.endsWith("/") ? base : `${base}/`, location.href);
-        const glue = new URL(this.app.glue, root).href;
         const wasm = new URL(this.app.wasm, root).href;
-        if (loader === undefined) throw new Error(NO_LOADER);
-        const mod = await loader(glue);
+        if (load === undefined) throw new Error(NO_LOADER);
+        const mod = await load(this.app.glue);
         await mod.default({ module_or_path: wasm });
         // Ready arrives while init runs; one that never comes is said after a while.
         const deadline = Date.now() + 120_000;
@@ -230,16 +229,17 @@ export class Editor implements EditorLike {
   }
 }
 
-/** The editor's glue module, loaded from the plugin's own download (`base` + the glue's name). A built plugin client may
- *  not import a module by URL (the registry's builder refuses a dynamic import of anything but a bare name), so the page
- *  can't load the editor itself: this is where a loader the layer's runtime offers for a plugin's own downloads goes
- *  once there is one. Unset, an editor fails to start and says why. */
-export type GlueLoader = (url: string) => Promise<{ default(o: { module_or_path: string }): Promise<unknown> }>;
-let loader: GlueLoader | undefined;
-export function setGlueLoader(l: GlueLoader | undefined): void {
-  loader = l;
+/** Loads the editor's glue module, a file of the plugin's own ready download, by its path inside it: the layer
+ *  runtime's `downloads.import` (a built plugin client may not load a module by URL itself). */
+export type GlueLoader = (glueFile: string) => Promise<{ default(o: { module_or_path: string }): Promise<unknown> }>;
+
+/** The loader for `app` from a component's plugin API, or undefined on a MOSS whose runtime has no `downloads.import`. */
+export function glueLoaderOf(api: { readonly downloads?: unknown }, app: OfficeApp): GlueLoader | undefined {
+  const imp = (api.downloads as { import?: (name: string, path: string) => Promise<unknown> } | undefined)?.import;
+  if (typeof imp !== "function") return undefined;
+  return async (glueFile) => (await imp.call(api.downloads, app.id, glueFile)) as Awaited<ReturnType<GlueLoader>>;
 }
-export const NO_LOADER = "this version of MOSS can't load a downloaded editor into a plugin's panel yet (a built plugin may not load a module by URL)";
+export const NO_LOADER = "this version of MOSS can't load a downloaded editor into a plugin's panel (it has no downloads.import)";
 
 /** The editors of this document, one per app, for the document's life (a module starts once per document). */
 const editors = new Map<string, Editor>();

@@ -7,6 +7,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { acceptChannels, type Channel, type DownloadStatus, type FilePickResult } from "@waifucave/moss-plugin-sdk";
 import { fakeApi, fakeFiles, fakeStreams, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { PanelController } from "../client/controller";
+import { glueLoaderOf, NO_LOADER } from "../client/editor";
 import type { EditorLike, EditorStatus, HeldFile } from "../client/editor";
 import { OfficePanel } from "../client/index";
 import { appById, type OfficeApp } from "../shared/apps";
@@ -26,6 +27,7 @@ class FakeEditor implements EditorLike {
   dirty = false;
   name?: string;
   started: string[] = [];
+  loaders: (((f: string) => Promise<unknown>) | undefined)[] = [];
   opened: { name: string; size: number }[] = [];
   calls: { method: string; args: unknown[] }[] = [];
   saves: string[] = [];
@@ -35,7 +37,7 @@ class FakeEditor implements EditorLike {
   #held = new Set<(f: HeldFile) => void>();
   constructor(readonly app: OfficeApp) {}
   tell() { for (const f of [...this.#change]) f(); }
-  async start(base: string) { this.started.push(base); this.status = "loading"; this.tell(); }
+  async start(base: string, load?: (f: string) => Promise<never>) { this.started.push(base); this.loaders.push(load); this.status = "loading"; this.tell(); }
   becomeReady() { this.status = "ready"; this.tell(); }
   attach() {}
   async call(method: string, args: unknown[]) { this.calls.push({ method, args }); return { ok: method }; }
@@ -132,6 +134,21 @@ describe("the download card", () => {
     await c.init();
     expect(editor.started).toEqual(["/_x/office/gridcraft/"]);
     c.dispose();
+  });
+
+  test("the editor's glue is loaded through the runtime's downloads.import, from its own download; without it there is no loader", async () => {
+    const imported: [string, string][] = [];
+    const w = world({ status: { state: "ready", size: sheets.size, base: "/_x/office/gridcraft/" } });
+    (w.api.downloads as unknown as { import: (n: string, p: string) => Promise<unknown> }).import = async (n, p) => { imported.push([n, p]); return { default: async () => undefined }; };
+    const editor = new FakeEditor(sheets);
+    const c = new PanelController({ api: w.api, app: sheets, editor });
+    await c.init();
+    const mod = (await editor.loaders[0]!("gridcraft-web-1e8d4f6cb124dea7.js")) as { default: unknown };
+    expect(typeof mod.default).toBe("function");
+    expect(imported).toEqual([["gridcraft", "gridcraft-web-1e8d4f6cb124dea7.js"]]);
+    c.dispose();
+    expect(glueLoaderOf({ downloads: { status: async () => undefined } }, sheets)).toBeUndefined();
+    expect(NO_LOADER).toContain("downloads.import");
   });
 
   test("drawn: the card with its size, source and credit, then progress, then the header over the editor", async () => {

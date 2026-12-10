@@ -7,7 +7,7 @@ import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf, type OfficeApp } from "../shared/apps";
 import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
-import type { EditorLike, HeldFile } from "./editor";
+import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
 
 export interface PanelView {
   fetched: PanelState["fetched"];
@@ -155,7 +155,8 @@ export class PanelController {
   }
 
   async #start(base: string): Promise<void> {
-    await this.#o.editor.start(base);
+    const load = glueLoaderOf(this.#o.api, this.#o.app);
+    await (load === undefined ? this.#o.editor.start(base) : this.#o.editor.start(base, load));
   }
 
   #afterReady(): void {
