@@ -53,6 +53,27 @@
 // rate at about 2/RTT. A full window lowers the bitrate only once its oldest frame, sent after the last lowering, has
 // waited `ackSlowMs`: a window full for one round trip is not a narrow link.) Parse acks with
 // `StreamAckReader` (the sender) and write them with `encodeStreamAck` (the receiver).
+//
+// ### A larger window
+//
+// `maxUnacked` is 2 unless the receiver asks for more: `browser.stream`'s optional `window` (a whole number; the sender
+// uses it from 2 up to `STREAM_WINDOW_MAX`, 8, and answers with what it uses, in the answer's `window` and the link
+// stream's `meta.window`). A link with a long round trip needs it: the frame rate is about window / RTT, so at 100 ms
+// two frames carry 20 fps and six carry 60. A receiver that doesn't send `window` (every older one) gets 2 and a meta
+// without `window`, exactly as before; the window is the stream's own, set when the stream starts, and a second
+// `browser.stream` for a tab and device that already has a stream keeps that stream's window. Acks, the ack timeout and
+// the lowering of the bitrate work as above, the window's size being the only difference.
+//
+// ### Asking for a keyframe
+//
+// A receiver that dropped a frame it couldn't decode (a hardware decoder that errored) sets bit 0 of the ack's flags
+// byte (offset 2; `STREAM_ACK_NEED_KEYFRAME`, 0x01): "I need a keyframe". The ack's timestamp still says which frame it
+// answers (use the newest one it has seen, or 0). The sender then waits for a keyframe, as when the link backs up: it
+// drops the deltas until one comes, and asks the encoder for it, without lowering the bitrate. It answers at most one
+// such request per 500 ms (`keyRequestMinMs`) for a stream, so a receiver that keeps asking is asked for no more than two
+// keyframes a second. The other bits of an ack's flags are 0. A receiver that never sets the bit (every older one) is
+// unchanged, and an older sender reads an ack by its version and kind alone and ignores its flags, so a receiver
+// that sets the bit works against it too, and just isn't answered.
 import { randomBytes } from "node:crypto";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
 import { MAX_VIEWPORT_PIXELS, type StreamChunk, type StreamCodec } from "./contract";
@@ -67,6 +88,10 @@ export const STREAM_MAX_ACK_PAYLOAD = 1024;
 /** The link stream's label: a receiver takes these with `transport.onStream("browser.stream", …)`. */
 export const STREAM_LINK_LABEL = "browser.stream";
 export const STREAM_HEADER_BYTES = 16;
+/** An ack's flags bit 0: the receiver couldn't decode a frame and needs a keyframe (the header's "Asking for a keyframe"). */
+export const STREAM_ACK_NEED_KEYFRAME = 1;
+/** The most frames a receiver may have the sender keep unacknowledged (`browser.stream`'s `window`). */
+export const STREAM_WINDOW_MAX = 8;
 
 /** What the link stream's `meta` carries. */
 export interface StreamLinkMeta {
@@ -78,6 +103,9 @@ export interface StreamLinkMeta {
   computer: string;
   /** The receiver acknowledges each frame (the format above). */
   acks: true;
+  /** The frames in flight the sender allows before it waits for an ack, when the receiver asked for a window; absent
+   *  (the default, 2) otherwise. */
+  window?: number;
 }
 
 const KIND = { config: 1, frame: 2, ended: 3, ack: 4 } as const;
@@ -147,11 +175,12 @@ export function decodeStreamFrame(bytes: Uint8Array): StreamChunk {
 }
 
 /** The receiver's ack for the frame stamped `timestamp` (µs): the header with kind 4 and no payload. */
-export function encodeStreamAck(timestamp: number): Uint8Array {
+export function encodeStreamAck(timestamp: number, opts: { needKeyframe?: boolean } = {}): Uint8Array {
   const out = new Uint8Array(STREAM_HEADER_BYTES);
   const view = new DataView(out.buffer);
   view.setUint8(0, STREAM_FRAME_VERSION);
   view.setUint8(1, KIND.ack);
+  view.setUint8(2, opts.needKeyframe === true ? STREAM_ACK_NEED_KEYFRAME : 0);
   view.setBigInt64(4, BigInt(Math.round(timestamp)));
   return out;
 }
@@ -164,6 +193,14 @@ export class StreamAckReader {
   private have = 0;
   /** Payload bytes of the current frame still to skip. */
   private skip = 0;
+  private keyWanted = false;
+
+  /** Whether an ack read since the last call asked for a keyframe (and clears it). */
+  takeKeyRequest(): boolean {
+    const k = this.keyWanted;
+    this.keyWanted = false;
+    return k;
+  }
 
   /** Walks the bytes as they come: no buffer holds more than one header, and nothing is copied per chunk. */
   push(bytes: Uint8Array): number[] {
@@ -184,7 +221,10 @@ export class StreamAckReader {
       const view = new DataView(this.head.buffer);
       const length = view.getUint32(12);
       if (length > STREAM_MAX_ACK_PAYLOAD) throw new Error("a bad ack frame");
-      if (view.getUint8(0) === STREAM_FRAME_VERSION && view.getUint8(1) === KIND.ack) out.push(Number(view.getBigInt64(4)));
+      if (view.getUint8(0) === STREAM_FRAME_VERSION && view.getUint8(1) === KIND.ack) {
+        out.push(Number(view.getBigInt64(4)));
+        if ((view.getUint8(2) & STREAM_ACK_NEED_KEYFRAME) !== 0) this.keyWanted = true;
+      }
       this.skip = length;
       this.have = 0;
     }
@@ -266,6 +306,8 @@ export interface StreamTuning {
   lowWaterFraction: number;
   /** A keyframe asked for that hasn't come in this long is asked for again. */
   keyframeRetryMs: number;
+  /** A receiver's request for a keyframe (an ack's flags bit 0) is answered at most this often per stream. */
+  keyRequestMinMs: number;
   /** Frames sent and not yet acknowledged at most (once the receiver acks at all), and how long without an ack before
    *  the window is let go of. */
   maxUnacked: number;
@@ -285,6 +327,7 @@ export const DEFAULT_STREAM_TUNING: StreamTuning = {
   highWaterMinBytes: 64 * 1024,
   lowWaterFraction: 0.25,
   keyframeRetryMs: 1000,
+  keyRequestMinMs: 500,
   maxUnacked: 2,
   ackTimeoutMs: 5000,
   ackSlowMs: 400,
@@ -343,6 +386,10 @@ interface Viewer {
   offData: () => void;
   /** Frames sent and not yet acknowledged: their timestamps and when they were sent. */
   unacked: { ts: number; at: number }[];
+  /** When this receiver's last request for a keyframe was answered. */
+  keyRequestedAt?: number;
+  /** How many may be out at once (the tuning's `maxUnacked`, or what this receiver asked for). */
+  window: number;
   /** The receiver has acked at least once: the window applies. */
   acking: boolean;
   acks: StreamAckReader;
@@ -384,9 +431,9 @@ export class TabStreams {
   /** Starts streaming `tab` to `device` (after the caller's checks). A second call for the same pair answers the
    *  same stream. A second device on the same tab shares the tab's encoder when its codecs suit it, at the lower of
    *  the two bitrates, and gets its own keyframe; one that needs another codec gets an encoder of its own. */
-  async start(args: { tab: string; device: string; maxKbps?: number; codecs?: StreamCodec[] }): Promise<{ stream: string }> {
+  async start(args: { tab: string; device: string; maxKbps?: number; codecs?: StreamCodec[]; window?: number }): Promise<{ stream: string; window: number }> {
     const existing = this.find(args.tab, args.device);
-    if (existing !== undefined) return { stream: existing.id };
+    if (existing !== undefined) return { stream: existing.id, window: existing.window };
     const app = this.opts.app();
     if (app === undefined) throw new BrowserError("no_app", "the MOSS app isn't running on this computer, so it can't stream a tab");
     const codecs = args.codecs !== undefined && args.codecs.length > 0 ? [...new Set(args.codecs)] : undefined;
@@ -394,9 +441,10 @@ export class TabStreams {
     const link = await this.opts.transport.connect(args.device);
     // Another start for the same pair may have finished while this one dialled.
     const raced = this.find(args.tab, args.device);
-    if (raced !== undefined) return { stream: raced.id };
+    if (raced !== undefined) return { stream: raced.id, window: raced.window };
     const id = this.newId();
-    const meta: StreamLinkMeta = { v: STREAM_FRAME_VERSION, stream: id, tab: args.tab, computer: this.opts.computer, acks: true };
+    const window = args.window === undefined ? this.tuning.maxUnacked : windowOf(args.window, this.tuning.maxUnacked);
+    const meta: StreamLinkMeta = { v: STREAM_FRAME_VERSION, stream: id, tab: args.tab, computer: this.opts.computer, acks: true, ...(args.window !== undefined ? { window } : {}) };
     const stream = link.openStream(STREAM_LINK_LABEL, "screenshots", meta);
     let group = [...this.groups.values()].find((g) => g.tab === args.tab && suits(g, codecs));
     const fresh = group === undefined;
@@ -404,7 +452,7 @@ export class TabStreams {
     const now = this.now();
     const viewer: Viewer = {
       id, tab: args.tab, device: args.device, link: stream, group, maxKbps, kbps: maxKbps, ...(codecs !== undefined ? { codecs } : {}),
-      backlog: 0, configSent: false, needKey: true, calmSince: now, done: false, offEnd: () => {}, offData: () => {}, unacked: [], acking: false, acks: new StreamAckReader(), sent: 0, dropped: 0, lowered: 0, raised: 0,
+      backlog: 0, configSent: false, needKey: true, calmSince: now, done: false, offEnd: () => {}, offData: () => {}, unacked: [], window, acking: false, acks: new StreamAckReader(), sent: 0, dropped: 0, lowered: 0, raised: 0,
     };
     viewer.offData = stream.onData((bytes) => this.onAck(viewer, bytes));
     viewer.offEnd = stream.onEnd((error) => { if (!viewer.done) this.remove(viewer, error === undefined ? "stopped" : "gone", false); });
@@ -435,7 +483,7 @@ export class TabStreams {
       this.askKey(group, true);
       this.syncKbps(group);
     }
-    return { stream: id };
+    return { stream: id, window };
   }
 
   /** Stops `tab`'s stream to `device`: an `ended` frame, the link stream ended, and the app's encoder stopped once no
@@ -548,9 +596,10 @@ export class TabStreams {
         v.dropped++;
         continue;
       }
-      if (v.acking && v.unacked.length >= this.tuning.maxUnacked) {
-        // Two frames are out and unanswered: this one waits for nothing, and the deltas after it wait for a keyframe
-        // (the link's buffers must never hold more than two frames of the picture).
+      if (v.acking && v.unacked.length >= v.window) {
+        // The window's frames (two unless the receiver asked for more) are out and unanswered: this one waits for
+        // nothing, and the deltas after it wait for a keyframe (the link's buffers must never hold more than the
+        // window's frames of the picture).
         if (now - v.unacked[0]!.at > this.tuning.ackTimeoutMs) {
           v.unacked.length = 0; // acks stopped: let the window go and start again from a keyframe
           v.needKey = true;
@@ -622,7 +671,18 @@ export class TabStreams {
       if (at >= 0) v.unacked.splice(0, at + 1);
       v.acking = true;
     }
-    if (stamps.length > 0 && !v.done && v.needKey && v.configSent && v.backlog <= this.low(v) && v.unacked.length < this.tuning.maxUnacked) this.askKey(v.group, false);
+    if (!v.done && v.acks.takeKeyRequest()) this.keyRequest(v);
+    if (stamps.length > 0 && !v.done && v.needKey && v.configSent && v.backlog <= this.low(v) && v.unacked.length < v.window) this.askKey(v.group, false);
+  }
+
+  /** The receiver can't decode what it has: deltas wait for a keyframe, which the app is asked for now (the bitrate stays),
+   *  at most once per `keyRequestMinMs` for this receiver. */
+  private keyRequest(v: Viewer): void {
+    const now = this.now();
+    if (v.keyRequestedAt !== undefined && now - v.keyRequestedAt < this.tuning.keyRequestMinMs) return;
+    v.keyRequestedAt = now;
+    v.needKey = true;
+    this.askKey(v.group, true);
   }
 
   /** Asks the app for a keyframe, at most once per `keyframeRetryMs` unless `now` (a viewer joined). */
@@ -686,6 +746,13 @@ export class TabStreams {
     const app = this.opts.app();
     app?.command(group.tab, { kind: "stream", stream: group.id, on: false }).catch(() => undefined);
   }
+}
+
+/** The window a receiver gets for the one it asked for: at least the tuning's own (2), at most `STREAM_WINDOW_MAX`; a
+ *  fraction or a nonsense number is the default. */
+export function windowOf(asked: number, floor: number): number {
+  if (!Number.isFinite(asked)) return floor;
+  return Math.min(STREAM_WINDOW_MAX, Math.max(floor, Math.floor(asked)));
 }
 
 /** A viewer asking for `codecs` can share a running stream: the codec it runs (or would pick) suits it. */

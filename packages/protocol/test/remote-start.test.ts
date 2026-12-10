@@ -2,7 +2,7 @@
 // new-session sheet offers (`agent.backends`, `agent.options`, `agent.recent`, the three the desktop's own start panel reads), make a
 // bot (`bot.create`: a name and a model, five a day), send a file (`session.stageFile`) or a picture (`session.stagePicture`) to a bot or a coding session and read what a conversation's composer offers
 // (`session.composerOffers`), and may do nothing more than before. The remote role's calls are pinned: the 47 it had before (the frozen
-// list below), the four of the start (PH2) and the four of PH3, exactly. A call that is added or taken away breaks this until its
+// list below), the four of the start (PH2), the four of PH3 and `browser.watchable` (the viewer's read of the tabs it may watch), exactly. A call that is added or taken away breaks this until its
 // author says so here and in the report.
 import { describe, expect, test } from "bun:test";
 import { AGENTS_METHODS } from "../src/agents";
@@ -10,7 +10,8 @@ import { BOT_FILE_MAX_BYTES, BOT_FILES_MAX } from "../src/app";
 import { BOTS_METHODS, PHONE_BOT_CREATES_PER_DAY } from "../src/bots";
 import { IROH_MAX_FRAME_BYTES, STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "../src/methods";
 import { SESSIONS_METHODS, STAGE_FILE_CHUNK_B64_MAX_LENGTH, STAGE_FILE_MAX_BYTES, STAGE_FILE_PENDING_MAX_BYTES, STAGE_FILE_DAY_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX } from "../src/sessions";
-import { MOSS_METHODS, allowedMethods } from "../src/moss";
+import { MOSS_METHODS, allowedMethods, peerCallVerdict } from "../src/moss";
+import { BROWSER_METHODS } from "../src/browser";
 
 const BEFORE = [
   "account.status", "activity.list", "bot.conversation", "bot.get", "bot.instructions.get", "bot.list", "bot.markRead", "bot.records",
@@ -22,10 +23,10 @@ const BEFORE = [
 ];
 
 describe("the remote role's calls", () => {
-  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers and session.openQuestions", () => {
+  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions and browser.watchable (the list of tabs a viewer may watch, beside browser.stream)", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions"].sort());
-    expect(allowedMethods("remote").size).toBe(56);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "browser.watchable"].sort());
+    expect(allowedMethods("remote").size).toBe(57);
   });
 
   test("bot.create, session.stageFile, session.stagePicture and session.composerOffers are the person's own calls (userOnly) with no `change` class; the file and picture doors and the offers are the phone's alone", () => {
@@ -93,5 +94,62 @@ describe("the remote role's calls", () => {
     const reach = [...MOSS_METHODS.keys()].filter((m) => /^(bot\.(edit|remove|restore|archived|setModel|rename|archive|setUserLayer|pluginSettings|move)|pair\.|plugin\.|plugins\.|settings\.|setting\.|account\.(register|sign|link)|devices?\.(pair|add|code)|agent\.definitions|codeAgent\.|tree\.|routine\.(create|set|remove|run$))/.test(m));
     expect(reach.length).toBeGreaterThan(5);
     for (const m of reach) expect([m, remote.has(m)]).toEqual([m, false]);
+  });
+});
+
+describe("watching a computer's browser from another of the person's devices", () => {
+  test("browser.watchable and browser.stream are read-only calls of a phone and of another computer; the app's chunks are the app's alone", () => {
+    for (const spec of [BROWSER_METHODS.browserWatchable, BROWSER_METHODS.browserStream]) {
+      expect([spec.name, [...spec.roles]]).toEqual([spec.name, ["remote", "peer"]]);
+      expect([spec.name, spec.userOnly === true, (spec as { change?: unknown }).change === undefined]).toEqual([spec.name, false, true]);
+      expect([spec.name, allowedMethods("remote").has(spec.name), allowedMethods("peer").has(spec.name)]).toEqual([spec.name, true, true]);
+      // The web companion's list stays the shorter one, and the app and layers keep browser.tabs.
+      expect([spec.name, allowedMethods("web").has(spec.name)]).toEqual([spec.name, false]);
+    }
+    expect([...BROWSER_METHODS.browserStreamData.roles]).toEqual(["app"]);
+    for (const role of ["remote", "web", "peer", "layer", "cli"] as const) expect([role, allowedMethods(role).has("browser.stream.data")]).toEqual([role, false]);
+    expect([...BROWSER_METHODS.browserTabs.roles]).toEqual(["app", "layer"]);
+  });
+
+  test("browser.hold stays the app's and the person's own call; a layer holding browser can only give a tab back, which is no userOnly call and never takes one", () => {
+    const hold = BROWSER_METHODS.browserHold;
+    expect([...hold.roles]).toEqual(["app"]);
+    expect([(hold as { capability?: unknown }).capability, hold.userOnly === true]).toEqual([undefined, true]);
+    const back = BROWSER_METHODS.browserGiveBack;
+    expect([...back.roles]).toEqual(["layer"]);
+    expect([back.capability, back.userOnly === true, (back as { change?: unknown }).change === undefined]).toEqual(["browser", false, true]);
+    expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1" }).success).toBe(true);
+    expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1", held: true }).success).toBe(true); // an extra field is ignored: it can only release
+    expect(allowedMethods("layer").has("browser.giveBack")).toBe(true);
+    expect(allowedMethods("layer").has("browser.hold")).toBe(false);
+    for (const role of ["remote", "web", "peer", "app", "cli"] as const) {
+      expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, false]);
+      expect([role, allowedMethods(role).has("browser.hold")]).toEqual([role, role === "app"]);
+    }
+  });
+
+  test("another computer reaches both through peer.call as the person's own call, with no signed answer", () => {
+    expect(peerCallVerdict("browser.watchable", "remote", { kind: "user" })).toBe("allowed");
+    expect(peerCallVerdict("browser.stream", "remote", { kind: "user" })).toBe("allowed");
+    expect(peerCallVerdict("browser.stream.data", "remote", { kind: "user" })).toBe("refused");
+  });
+
+  test("the window is optional: an older receiver's params are as they were, and the answer's window is optional too", () => {
+    const old = { id: "tab_1", on: true, maxKbps: 2000, codecs: ["h264", "vp8"] };
+    expect(BROWSER_METHODS.browserStream.params.safeParse(old).success).toBe(true);
+    expect(BROWSER_METHODS.browserStream.params.safeParse({ ...old, window: 6 }).success).toBe(true);
+    expect(BROWSER_METHODS.browserStream.params.safeParse({ ...old, window: 0 }).success).toBe(false);
+    expect(BROWSER_METHODS.browserStream.params.safeParse({ ...old, window: 2.5 }).success).toBe(false);
+    expect(BROWSER_METHODS.browserStream.result.safeParse({ stream: "bs_1" }).success).toBe(true);
+    expect(BROWSER_METHODS.browserStream.result.safeParse({ stream: "bs_1", window: 6 }).success).toBe(true);
+  });
+
+  test("a chunk of the app's stream is one of three kinds, and a frame's bytes are capped at the link format's largest", () => {
+    const p = BROWSER_METHODS.browserStreamData.params;
+    expect(p.safeParse({ stream: "bs_1", chunk: { kind: "config", codec: "h264", width: 1280, height: 800, codecString: "avc1.42E028" } }).success).toBe(true);
+    expect(p.safeParse({ stream: "bs_1", chunk: { kind: "frame", key: true, timestamp: 33_000, data: "AAAA" } }).success).toBe(true);
+    expect(p.safeParse({ stream: "bs_1", chunk: { kind: "ended", reason: "stopped" } }).success).toBe(true);
+    expect(p.safeParse({ stream: "bs_1", chunk: { kind: "frame", key: true, timestamp: 1, data: "A".repeat(Math.ceil((16 * 1024 * 1024) / 3) * 4 + 4) } }).success).toBe(false);
+    expect(p.safeParse({ stream: "bs_1", chunk: { kind: "unknown" } }).success).toBe(false);
   });
 });

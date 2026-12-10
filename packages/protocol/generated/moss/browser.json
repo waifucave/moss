@@ -1234,6 +1234,43 @@
         "additionalProperties": false
       }
     },
+    "browser.giveBack": {
+      "doc": "Gives a held tab back to the agents: the hold ends; it never takes a tab.",
+      "owner": "L",
+      "direction": "to-daemon",
+      "roles": [
+        "layer"
+      ],
+      "capability": "browser",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
+        "additionalProperties": false
+      }
+    },
     "browser.screenshot": {
       "doc": "A picture of a tab, taken without showing it.",
       "owner": "L",
@@ -1382,6 +1419,188 @@
         "additionalProperties": false
       }
     },
+    "browser.watchable": {
+      "doc": "This computer's tabs another of the person's devices may watch, read-only.",
+      "owner": "L",
+      "direction": "to-daemon",
+      "roles": [
+        "remote",
+        "peer"
+      ],
+      "capability": "browser",
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {}
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "tabs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "computer": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 63,
+                  "pattern": "^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$"
+                },
+                "owner": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "bot"
+                        },
+                        "bot": {
+                          "type": "string",
+                          "maxLength": 81,
+                          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "bot"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "session"
+                        },
+                        "session": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 128,
+                          "pattern": "^[A-Za-z0-9._:-]+$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "session"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "plugin"
+                        },
+                        "plugin": {
+                          "type": "string",
+                          "maxLength": 81,
+                          "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*(\\/[a-z][a-z0-9]*(-[a-z0-9]+)*)?$"
+                        }
+                      },
+                      "required": [
+                        "kind",
+                        "plugin"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "type": "string",
+                          "const": "user"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "partition": {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                "url": {
+                  "type": "string",
+                  "maxLength": 8192
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "place": {
+                  "type": "string",
+                  "enum": [
+                    "headless",
+                    "shown",
+                    "resting"
+                  ]
+                },
+                "viewport": {
+                  "type": "object",
+                  "properties": {
+                    "width": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 16384
+                    },
+                    "height": {
+                      "type": "integer",
+                      "exclusiveMinimum": 0,
+                      "maximum": 16384
+                    }
+                  },
+                  "required": [
+                    "width",
+                    "height"
+                  ],
+                  "additionalProperties": false
+                },
+                "loading": {
+                  "type": "boolean"
+                },
+                "heldByUser": {
+                  "type": "boolean"
+                },
+                "view": {
+                  "type": "string",
+                  "maxLength": 256
+                }
+              },
+              "required": [
+                "id",
+                "computer",
+                "owner",
+                "partition",
+                "url",
+                "title",
+                "place",
+                "viewport",
+                "loading",
+                "heldByUser"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "tabs"
+        ],
+        "additionalProperties": false
+      }
+    },
     "browser.stream": {
       "doc": "Streams a tab to another device as video on a link stream of its own (S7 edit 3).",
       "owner": "L",
@@ -1420,6 +1639,11 @@
                 "jpeg"
               ]
             }
+          },
+          "window": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
           }
         },
         "required": [
@@ -1434,8 +1658,144 @@
           "stream": {
             "type": "string",
             "maxLength": 128
+          },
+          "window": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
           }
         },
+        "additionalProperties": false
+      }
+    },
+    "browser.stream.data": {
+      "doc": "One piece of a tab's encoded stream, from the program that runs the pages, for the other devices watching it.",
+      "owner": "L",
+      "direction": "to-daemon",
+      "roles": [
+        "app"
+      ],
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "stream": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "chunk": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "config"
+                  },
+                  "codec": {
+                    "type": "string",
+                    "enum": [
+                      "h264",
+                      "vp8",
+                      "jpeg"
+                    ]
+                  },
+                  "width": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 16384
+                  },
+                  "height": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 16384
+                  },
+                  "codecString": {
+                    "type": "string",
+                    "maxLength": 64
+                  }
+                },
+                "required": [
+                  "kind",
+                  "codec",
+                  "width",
+                  "height",
+                  "codecString"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "frame"
+                  },
+                  "key": {
+                    "type": "boolean"
+                  },
+                  "timestamp": {
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
+                  },
+                  "data": {
+                    "type": "string",
+                    "maxLength": 22369624
+                  }
+                },
+                "required": [
+                  "kind",
+                  "key",
+                  "timestamp",
+                  "data"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "ended"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "stopped",
+                      "closed",
+                      "failed"
+                    ]
+                  },
+                  "message": {
+                    "type": "string",
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "kind",
+                  "reason"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "stream",
+          "chunk"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": [
+          "ok"
+        ],
         "additionalProperties": false
       }
     },

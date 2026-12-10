@@ -43,6 +43,7 @@ import { sdkHomeFor, sdkSettingsPath } from "./agent/paths";
 import { sdkDenyRules } from "./settings";
 import { browserAppHandlers } from "./browser/app-port";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
+import { browserStreamDataHandlers, browserViewerHandlers } from "./browser/methods";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
@@ -813,7 +814,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // The MOSS Browser (lane L), started after the bot side and stopped before it. Its tabs live in the app; the app
     // reports back with `browser.report` and `browser.hold` (its own connection only). The bundled tree's Browser tool
     // drives it through the plugin API's `browser.*` (`browserApiHandlers`, served by the plugin host's areas off `parts.browser`): the session whose tool call it serves, its own
-    // tabs only, the tool's own nine DevTools methods only. Peers (other computers' browsers) are not served.
+    // tabs only, the tool's own nine DevTools methods only. Other computers' browsers are not reached from here. The person's
+    // other devices watch a tab of this computer: `browser.watchable` and `browser.stream` for a phone's link and `peer.call`
+    // (`browserViewerHandlers`, the viewer's own calls only), streamed on this device's link, and the app's encoded chunks come
+    // in on `browser.stream.data`, from the connection that runs the pages.
     let browser: DaemonBrowser | undefined;
     if (input.browser !== false && input.browser !== undefined) {
       const o = input.browser;
@@ -831,6 +835,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => br.shutdown());
       browser = br;
       Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser")));
+      if (links) br.service.serveStreams({ transport: links.transport, devices: links.registry });
+      Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
     }
     // The broker closes first at the stop (closers run in reverse): its open cards are cancelled and no new one is
     // raised, so nothing the bot side or the agents wait on is left hanging while they stop.
