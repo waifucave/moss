@@ -221,6 +221,49 @@ describe("the browser's views and frames", () => {
     expect(t.door.viewing(t.moss.c, "bot-tab")).toBe(false);
   });
 
+  test("a window that leaves a held tab (its view closes, or its connection goes) gives it back; an unheld tab, another window's view and the host going do not", async () => {
+    const released: string[] = [];
+    const held = new Set<string>(["bot-tab", "code-tab"]);
+    const tabsNow = new Map<string, TabView>([["bot-tab", tab("bot-tab", { kind: "bot", bot: "b_1" } as TabView["owner"])], ["code-tab", tab("code-tab", { kind: "session", session: "s_1" } as TabView["owner"])], ["own-tab", tab("own-tab", { kind: "user" })]]);
+    const t = setup({ tab: (id) => { const x = tabsNow.get(id); return x === undefined ? undefined : { ...x, heldByUser: held.has(id) }; }, releaseTab: (id) => { released.push(id); held.delete(id); } });
+    await t.supervisor.boot();
+    const host = conn("host", { features: ["browser"] });
+    const moss = conn("moss");
+    const code = conn("code");
+    t.conns.push(host.c, moss.c, code.c);
+    await t.call(host.c, "host.ready", ready);
+    const vp = { viewport: { width: 640, height: 400 } };
+    // The view closes on purpose: a held tab is given back, an unheld one is not.
+    const a = (await t.call(moss.c, "browser.view.open", { tab: "bot-tab", ...vp })) as { stream: string };
+    await t.call(moss.c, "browser.view.close", { stream: a.stream });
+    expect(released).toEqual(["bot-tab"]);
+    const o = (await t.call(code.c, "browser.view.open", { tab: "own-tab", ...vp })) as { stream: string };
+    await t.call(code.c, "browser.view.close", { stream: o.stream });
+    expect(released).toEqual(["bot-tab"]);
+    // The window goes (closed, or the app quit): a held tab it showed is given back.
+    held.add("bot-tab");
+    await t.call(moss.c, "browser.view.open", { tab: "bot-tab", ...vp });
+    t.door.closed(moss.c);
+    expect(released).toEqual(["bot-tab", "bot-tab"]);
+    // Another window's view of the same tab keeps it held (nobody has left it yet).
+    held.add("code-tab");
+    const c1 = (await t.call(code.c, "browser.view.open", { tab: "code-tab", ...vp })) as { stream: string };
+    const code2 = conn("code");
+    t.conns.push(code2.c);
+    await t.call(code2.c, "browser.view.open", { tab: "code-tab", ...vp });
+    await t.call(code.c, "browser.view.close", { stream: c1.stream });
+    expect(released).toEqual(["bot-tab", "bot-tab"]);
+    t.door.closed(code2.c);
+    expect(released).toEqual(["bot-tab", "bot-tab", "code-tab"]);
+    // The host going is not a window leaving: nothing is given back.
+    held.add("bot-tab");
+    const moss2 = conn("moss");
+    t.conns.push(moss2.c);
+    await t.call(moss2.c, "browser.view.open", { tab: "bot-tab", ...vp });
+    t.door.closed(host.c);
+    expect(released).toEqual(["bot-tab", "bot-tab", "code-tab"]);
+  });
+
   test("viewTakesInput: MOSS takes input on bots' tabs only; MOSS Code on a code session's and the person's own, on a bot's only while it still shows the bots", () => {
     const owners = { bot: { owner: { kind: "bot", bot: "b_1" } }, session: { owner: { kind: "session", session: "s_1" } }, user: { owner: { kind: "user" } }, plugin: { owner: { kind: "plugin", plugin: "p" } } } as unknown as Record<string, Pick<TabView, "owner">>;
     const takes = (program: "moss" | "code" | "host" | undefined, bots?: "code" | "moss") => Object.fromEntries(Object.entries(owners).map(([k, v]) => [k, viewTakesInput(program, v, bots)]));

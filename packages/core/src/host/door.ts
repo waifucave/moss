@@ -84,6 +84,9 @@ export interface HostDoorDeps {
   windowFront?(): boolean;
   /** A tab the browser knows, by id (the MOSS Browser's `BrowserService`). */
   tab(id: string): TabView | undefined;
+  /** Gives a tab the person holds back to its bot (`BrowserService.hold(id, false)`): called when the window whose view of it
+   *  closes, or whose connection goes away, leaves it held, so the bot is told and isn't left waiting on a tab nobody can give back. */
+  releaseTab?(tab: string): void;
   /** A tab's pictures (`tab-frames.ts`); `accept` takes `host.tab.frame`. */
   frames: TabFrames & Pick<EngineTabFrames, "accept" | "ownerGone" | "reown">;
   log?(line: string): void;
@@ -132,6 +135,14 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     if (!v) return;
     views.delete(id);
     try { v.stop?.(); } catch { /* the host is gone */ }
+  };
+
+  /** A window left a tab (its view closed, or its connection went): a tab still held, with no other view of it open, is given back. */
+  const leftTab = (tabId: string): void => {
+    if (deps.releaseTab === undefined) return;
+    for (const v of views.values()) if (v.tab === tabId) return;
+    if (deps.tab(tabId)?.heldByUser !== true) return;
+    try { deps.releaseTab(tabId); } catch (e) { log(`[host] giving tab ${tabId} back after its view closed failed: ${(e as Error).message}`); }
   };
 
   const hostClosed = (conn: MossConn): void => {
@@ -251,6 +262,7 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       const v = views.get(p.stream);
       if (v === undefined || v.connId !== conn.connId) throw new MossRpcError(ERR.INVALID_PARAMS, "no such view on this connection");
       closeView(p.stream);
+      leftTab(v.tab);
       return { ok: true };
     },
     [HOST_METHODS.browserViewInput.name]: async (conn, raw) => {
@@ -282,7 +294,9 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     },
     stopHost,
     closed(conn) {
-      for (const [id, v] of [...views]) if (v.connId === conn.connId) closeView(id);
+      const left = new Set<string>();
+      for (const [id, v] of [...views]) if (v.connId === conn.connId) { closeView(id); left.add(v.tab); }
+      for (const tabId of left) leftTab(tabId);
       deps.frames.ownerGone(conn.connId);
       hostClosed(conn);
       deps.frames.reown();
