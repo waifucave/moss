@@ -168,11 +168,19 @@ export const BROWSER_METHODS = {
     doc: "Moves a tab back to headless, at the agent's 1280×800.",
   }),
   browserHold: defineMethod({
-    /** From the app: its main process sees the user's gesture in the view (§5.5's rule for sends, applied to taking a
-     *  tab). Also from a plugin's layer holding `browser` (the browser view panel's Give back); it stays `userOnly`. */
-    name: "browser.hold", owner: "L", roles: ["app", "layer"], capability: "browser", userOnly: true,
+    /** From the app only: its main process sees the user's gesture in the view (§5.5's rule for sends, applied to
+     *  taking a tab). */
+    name: "browser.hold", owner: "L", roles: ["app"], userOnly: true,
     params: z.object({ id: utf16(128, 1), held: z.boolean() }), result: Ok,
     doc: "The user takes or gives back a tab in the view; an agent's commands on it are refused while held.",
+  }),
+  browserGiveBack: defineMethod({
+    /** From a plugin's layer holding `browser` (the browser view panel's Give back button). It only RELEASES a hold the
+     *  person had taken (`held: false`): giving back can never take a tab, and taking stays `browser.hold`'s, the person's
+     *  own gesture seen by the app (a layer's calls are a plugin's, which `userOnly` refuses). */
+    name: "browser.giveBack", owner: "L", roles: ["layer"], capability: "browser",
+    params: Tab, result: Ok,
+    doc: "Gives a held tab back to the agents: the hold ends; it never takes a tab.",
   }),
   browserScreenshot: defineMethod({
     name: "browser.screenshot", owner: "L", ...API,

@@ -111,12 +111,21 @@ describe("watching a computer's browser from another of the person's devices", (
     expect([...BROWSER_METHODS.browserTabs.roles]).toEqual(["app", "layer"]);
   });
 
-  test("browser.hold is the app's and a layer's holding browser, still the person's own call, and no remote device's", () => {
-    const spec = BROWSER_METHODS.browserHold;
-    expect([...spec.roles]).toEqual(["app", "layer"]);
-    expect([spec.capability, spec.userOnly]).toEqual(["browser", true]);
-    for (const role of ["remote", "web", "peer"] as const) expect([role, allowedMethods(role).has("browser.hold")]).toEqual([role, false]);
-    expect(allowedMethods("layer").has("browser.hold")).toBe(true);
+  test("browser.hold stays the app's and the person's own call; a layer holding browser can only give a tab back, which is no userOnly call and never takes one", () => {
+    const hold = BROWSER_METHODS.browserHold;
+    expect([...hold.roles]).toEqual(["app"]);
+    expect([(hold as { capability?: unknown }).capability, hold.userOnly]).toEqual([undefined, true]);
+    const back = BROWSER_METHODS.browserGiveBack;
+    expect([...back.roles]).toEqual(["layer"]);
+    expect([back.capability, (back as { userOnly?: unknown }).userOnly, (back as { change?: unknown }).change]).toEqual(["browser", undefined, undefined]);
+    expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1" }).success).toBe(true);
+    expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1", held: true }).success).toBe(true); // an extra field is ignored: it can only release
+    expect(allowedMethods("layer").has("browser.giveBack")).toBe(true);
+    expect(allowedMethods("layer").has("browser.hold")).toBe(false);
+    for (const role of ["remote", "web", "peer", "app", "cli"] as const) {
+      expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, false]);
+      expect([role, allowedMethods(role).has("browser.hold")]).toEqual([role, role === "app"]);
+    }
   });
 
   test("another computer reaches both through peer.call as the person's own call, with no signed answer", () => {
