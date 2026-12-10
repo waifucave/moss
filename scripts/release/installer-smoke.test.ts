@@ -25,7 +25,8 @@ describe("the installer smoke scripts (scripts/release/installer-smoke-*.{ts,sh}
 
   test("the Linux script is refused off a hosted runner, before it touches anything", () => {
     const script = join(root, "scripts", "release", "installer-smoke-linux.sh");
-    for (const env of [{}, { GITHUB_ACTIONS: "true" }, { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" }, { RUNNER_ENVIRONMENT: "github-hosted" }]) {
+    const envs: Array<Record<string, string>> = [{}, { GITHUB_ACTIONS: "true" }, { GITHUB_ACTIONS: "true", RUNNER_ENVIRONMENT: "self-hosted" }, { RUNNER_ENVIRONMENT: "github-hosted" }];
+    for (const env of envs) {
       const r = runWith(["bash", script, "deb", "/nonexistent", "0.0.0"], env);
       expect(r.status).toBe(2);
       expect(r.out).toContain("refusing to run");
