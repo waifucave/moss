@@ -75,17 +75,25 @@ describe("a card with no line of its own: the main item, the rest behind one con
     expect(inside).toContain("Agent");
   });
 
-  test("a command is the main item; a long one says it is shortened and is whole behind the control", () => {
+  test("a command is the main item, whole, with the other rows behind the control", () => {
     const many = Array.from({ length: 20 }, (_, i) => `echo line ${i}`).join("\n");
     const page = ownCardPage({ ...base, fields: { title: text("Run a command?"), command: { type: "code", code: many }, risk: text("Writes files") } });
     const { first, inside } = parts(page);
     expect(first).toContain("echo line 0");
-    expect(first).not.toContain("echo line 19");
-    expect(first.indexOf("Shortened here")).toBeGreaterThanOrEqual(0);
-    expect(first.indexOf("Shortened here")).toBeLessThan(first.indexOf('data-name="command"'));
+    expect(first).toContain("echo line 19");
+    expect(first).not.toContain("Shortened here");
     expect(first).not.toContain("Writes files");
-    expect(inside).toContain("echo line 19");
     expect(inside).toContain("Writes files");
+  });
+
+  test("a long list of files shows its first few, says so, and is whole behind the control", () => {
+    const items = Array.from({ length: 10 }, (_, i) => `/a/file${i}.md`);
+    const page = ownCardPage({ ...base, fields: { title: text("Edit?"), paths: { type: "list", items } } });
+    const { first, inside } = parts(page);
+    expect(first).toContain("<li>/a/file0.md</li>");
+    expect(first).not.toContain("file9.md");
+    expect(first.indexOf("Shortened here")).toBeLessThan(first.indexOf('data-name="paths"'));
+    expect(inside).toContain("<li>/a/file9.md</li>");
   });
 
   test("a link: its site and the whole link are the main item", () => {
@@ -124,6 +132,7 @@ describe("a card with no line of its own: the main item, the rest behind one con
     const names = (...have: string[]) => mainFieldNames((n) => have.includes(n));
     expect(names("title", "what", "paths", "command")).toEqual(["paths"]);
     expect(names("host", "command", "what")).toEqual(["host", "command"]);
+    expect(names("what", "command", "detail")).toEqual(["command", "detail"]);
     expect(names("what", "detail", "source")).toEqual(["what"]);
     expect(names("detail", "source")).toEqual(["detail"]);
     expect(names("title", "computer")).toEqual([]);
