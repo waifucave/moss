@@ -869,6 +869,28 @@ foreach ($i in 1..3) {
 Section 'cost.delay0ms' { Cost 0 120 }
 Section 'cost.delay20ms' { Cost 20 300 }
 Section 'cost.delay150ms' { Cost 150 150 }
+# ---- a save over the original (a temp file written, then renamed over it, as editors and git do) by the leased account:
+# it works twice, the file reads back right through the folder and on the far side, and the folder stays mounted ------
+$sectionsOf['mount'] += @('renameOver')
+Section 'renameOver' {
+  $RO = New-Place 'botRO' @($pool1.sid)
+  Set-Content "$($RO.far)\doc.txt" 'v0'
+  $e = Start-Engine $RO
+  $pt = $RO.point
+  $j = Start-Pool $pool1.cred 'ro' "'ready'" "Probe 'save' { [IO.File]::WriteAllText('$pt\doc.txt.tmp', 'v1'); [IO.File]::Move('$pt\doc.txt.tmp', '$pt\doc.txt', `$true); [IO.File]::ReadAllText('$pt\doc.txt') }; Probe 'again' { [IO.File]::WriteAllText('$pt\doc.txt.tmp', 'v2'); [IO.File]::Move('$pt\doc.txt.tmp', '$pt\doc.txt', `$true); [IO.File]::ReadAllText('$pt\doc.txt') }; Probe 'listed' { (@([IO.Directory]::GetFileSystemEntries('$pt') | ForEach-Object { [IO.Path]::GetFileName(`$_) }) | Sort-Object) -join ',' }"
+  if (-not $j.logon) { $k = "renameOver: the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; End-Engine $RO $e; return }
+  Callers $RO 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $null = Step $j 'go1' 'ready.txt'
+  $r = Step $j 'go2' 'done.txt'
+  $rt = ($r | ConvertTo-Json -Compress -Depth 4)
+  $far = "$(Get-Content "$($RO.far)\doc.txt" -Raw -ErrorAction SilentlyContinue)".Trim()
+  $exits = @(Get-Content $RO.log | Where-Object { $_ -match '"event":"helper-exit"' })
+  Fact 'renameOver' @{ saves = $r; far = $far; pointThere = (Test-Path -LiteralPath $pt); helperExits = $exits; renames = @(Get-Content $RO.log | Where-Object { $_ -match '"method":"mount\.rename"' }).Count }
+  Expect 'renameOver: a save over the original works twice and reads back right' ($rt -match 'save=ok v1' -and $rt -match 'again=ok v2' -and $rt -match 'listed=ok doc\.txt' -and $far -eq 'v2')
+  Expect 'renameOver: the helper is still serving and the folder still mounted after it' ($exits.Count -eq 0 -and (Test-Path -LiteralPath $pt))
+  Stop-Job2 $j
+  End-Engine $RO $e
+}
 
 # ---- WinFsp's control devices: a deny for the sandbox group, read back by the person (the engine's account) -------------
 function Dev([string]$mode, $cred = $null) { if ($cred) { RunCmd "`"$bin\moss-mount.exe`" $mode" $cred 30 } else { $o = & "$bin\moss-mount.exe" $mode.Split(' ') 2>&1; @{ rc = $LASTEXITCODE; out = (Brief $o 1500) } } }
