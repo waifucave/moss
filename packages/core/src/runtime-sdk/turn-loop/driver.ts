@@ -413,8 +413,42 @@ export interface BotDriverDeps {
   log?(line: string): void;
 }
 
-/** The persisted half of a session's runtime: the transcript's id. */
-interface DriverState { backendSessionId: string }
+/** A background task of the runtime's as the state file keeps it: its id, and what it runs (the model's own words for it,
+ *  bounded). */
+interface KeptTask { id: string; what: string }
+
+/** At most this many tasks are kept in the state file, running or cut off (the newest). */
+const KEPT_TASKS_MAX = 32;
+
+/** Whether a frame of the runtime's (the session's own thread) shows that the push its current turn started from is in
+ *  its conversation. The runtime writes a turn's user entry before the turn's first request (agent runtime 0.0.107,
+ *  `engine.ts`: `recordUser`, then the round loop) and sends nothing between the two, so the first model frame (a stream
+ *  event, an assistant message, a tool result) comes after it; so does the turn's `result`, unless a `UserPromptSubmit`
+ *  hook stopped the prompt (`hook_stopped`), which never enters the history. A built-in command (`/compact`) runs with
+ *  no user entry and still ends in a plain `result`: it was taken, it ran. */
+export function takesTurnInput(msg: Record<string, unknown>): boolean {
+  if (msg.type === "assistant" || msg.type === "stream_event" || msg.type === "user") return true;
+  return msg.type === "result" && msg.terminal_reason !== "hook_stopped";
+}
+
+/** The persisted half of a session's runtime: the transcript's id; the background tasks its runtime runs (written as each
+ *  starts and ends, so an engine that stops or crashes leaves them on disk); and those a runtime that went away took with
+ *  it, which the bot is told of at its next turn (`cutTasksNote`), once. */
+interface DriverState { backendSessionId: string; tasks?: KeptTask[]; cut?: KeptTask[] }
+
+function keptTasks(v: unknown): KeptTask[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out = v.filter((t): t is KeptTask => typeof t === "object" && t !== null && typeof (t as KeptTask).id === "string" && typeof (t as KeptTask).what === "string")
+    .slice(-KEPT_TASKS_MAX).map((t) => ({ id: t.id.slice(0, 200), what: t.what.slice(0, 300) }));
+  return out.length === 0 ? undefined : out;
+}
+
+/** What the bot is told of the background tasks its runtime took with it when it went away (MOSS stopped, or the runtime
+ *  ended or restarted): they no longer run, and nothing restarts them. */
+export function cutTasksNote(cut: readonly KeptTask[]): string {
+  const lines = cut.map((t) => `- ${t.id}: ${t.what.replace(/[\r\n]+/g, " ")}`);
+  return `${cut.length === 1 ? "This background task of yours was" : "These background tasks of yours were"} cut off when your runtime stopped (MOSS stopped or restarted, or the runtime ended), and no longer ${cut.length === 1 ? "runs" : "run"}. Nothing restarts ${cut.length === 1 ? "it" : "them"}: start ${cut.length === 1 ? "it" : "them"} again if you still need ${cut.length === 1 ? "it" : "them"}.\n${lines.join("\n")}`;
+}
 
 /** One running host turn. */
 interface RunningTurn {
@@ -434,6 +468,10 @@ interface RunningTurn {
   offAbort: () => void;
   /** The last record a `message.out` hook holds back; the turn ends after it. */
   pending?: Promise<void>;
+  /** Whether the push the runtime's current turn started from is in its conversation yet (`takesTurnInput`). */
+  startTaken: boolean;
+  /** Called once when the runtime's first turn has taken the push that started it. */
+  onStartTaken?: () => void;
   finish(end: TurnEnd): void;
   ended: boolean;
 }
@@ -465,6 +503,8 @@ interface Incarnation {
   wakes: TaskWake[];
   /** Task ids a stop is under way for. */
   stopping: Set<string>;
+  /** What each task the runtime started runs (its `task_started` description), by task id. */
+  taskWhat: Map<string, string>;
   /** Looks at the pause while `tasks` isn't empty. */
   taskWatch?: ReturnType<typeof setInterval>;
 }
@@ -863,6 +903,9 @@ export class BotSessionDriver implements SessionDriver {
   readonly #promptHolds = new Set<{ release: AbortController; why?: "interrupt" | "closing" }>();
   /** The records a `message.out` hook holds back, in order. */
   #recordChain: Promise<void> = Promise.resolve();
+  /** The session's inputs on their way through the `message.in` hooks, one at a time in the order they arrived (a
+   *  turn's first input, then each fold): a slow or failing hook never lets a later input reach the model first. */
+  #inChain: Promise<void> = Promise.resolve();
 
   constructor(ctx: BotSessionContext, deps: BotDriverDeps) {
     this.#ctx = ctx;
@@ -885,7 +928,11 @@ export class BotSessionDriver implements SessionDriver {
     if (this.#state !== undefined) return this.#state;
     try {
       const raw = JSON.parse(readFileSync(this.#statePath, "utf8")) as Partial<DriverState>;
-      if (typeof raw.backendSessionId === "string" && /^[0-9a-f-]{36}$/.test(raw.backendSessionId)) return (this.#state = { backendSessionId: raw.backendSessionId });
+      if (typeof raw.backendSessionId === "string" && /^[0-9a-f-]{36}$/.test(raw.backendSessionId)) {
+        const tasks = keptTasks(raw.tasks);
+        const cut = keptTasks(raw.cut);
+        return (this.#state = { backendSessionId: raw.backendSessionId, ...(tasks === undefined ? {} : { tasks }), ...(cut === undefined ? {} : { cut }) });
+      }
     } catch {
       // none yet
     }
@@ -893,6 +940,55 @@ export class BotSessionDriver implements SessionDriver {
     mkdirSync(join(this.#d.home, "sessions-runtime"), { recursive: true, mode: 0o700 });
     writeJsonAtomic(this.#statePath, state);
     return (this.#state = state);
+  }
+
+  /** The state as it is now, written (a write that fails is logged: the transcript's id is already on disk). */
+  #writeState(state: DriverState): void {
+    this.#state = state;
+    try {
+      writeJsonAtomic(this.#statePath, state);
+    } catch (err) {
+      this.#log(`bot driver ${this.#ctx.sessionId}: writing its runtime state failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  /** A background task of the open runtime started (or moved to the background): kept on disk while it runs. */
+  #keepTask(inc: Incarnation, id: string): void {
+    if (this.#inc !== inc) return;
+    const state = this.#readState();
+    const what = inc.taskWhat.get(id) ?? "a background task";
+    const tasks = [...(state.tasks ?? []).filter((t) => t.id !== id), { id: id.slice(0, 200), what: what.slice(0, 300) }].slice(-KEPT_TASKS_MAX);
+    this.#writeState({ ...state, tasks });
+  }
+
+  /** A background task ended while its runtime runs: no longer kept. One that ends because its runtime is closing is
+   *  kept, so the next runtime's first turn says it was cut off. */
+  #dropTask(inc: Incarnation, id: string): void {
+    if (inc.life.closing || (this.#inc !== undefined && this.#inc !== inc)) return;
+    const state = this.#readState();
+    if (state.tasks?.some((t) => t.id === id) !== true) return;
+    const tasks = state.tasks.filter((t) => t.id !== id);
+    const { tasks: _gone, ...rest } = state;
+    this.#writeState(tasks.length === 0 ? rest : { ...rest, tasks });
+  }
+
+  /** A new runtime opens: every task the state still says runs belonged to one that has gone, and went with it. */
+  #tasksCutOff(): void {
+    const state = this.#readState();
+    if (state.tasks === undefined || state.tasks.length === 0) return;
+    const { tasks, ...rest } = state;
+    this.#log(`bot driver ${this.#ctx.sessionId}: ${tasks.length} background task(s) of its last runtime no longer run; the bot is told at its next turn`);
+    this.#writeState({ ...rest, cut: [...(state.cut ?? []), ...tasks].slice(-KEPT_TASKS_MAX) });
+  }
+
+  /** The bot was told of these cut-off tasks (the turn input that said so was taken): not told again. */
+  #cutToldOf(told: readonly KeptTask[]): void {
+    const state = this.#readState();
+    if (state.cut === undefined) return;
+    const ids = new Set(told.map((t) => t.id));
+    const cut = state.cut.filter((t) => !ids.has(t.id));
+    const { cut: _gone, ...rest } = state;
+    this.#writeState(cut.length === 0 ? rest : { ...rest, cut });
   }
 
   async #hasTranscript(id: string): Promise<boolean> {
@@ -1657,6 +1753,8 @@ export class BotSessionDriver implements SessionDriver {
   async #open(hostSandbox?: { settings: SandboxSettingsConfig | undefined; person?: PersonReadRules | undefined }, lease?: NetworkLease): Promise<Incarnation> {
     const ctx = this.#ctx;
     const bot = ctx.current();
+    // The tasks the state says run were the last runtime's: they went with it (an engine that stopped or crashed, a reopen).
+    this.#tasksCutOff();
     const state = this.#readState();
     const resume = await this.#hasTranscript(state.backendSessionId);
     const all = this.#mcpServers();
@@ -1828,7 +1926,7 @@ export class BotSessionDriver implements SessionDriver {
       takeToolDisplay: (callId) => displays.take(callId),
       takeToolApp: (callId) => apps.take(callId),
     });
-    const inc: Incarnation = { query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), ended: [], wakes: [] };
+    const inc: Incarnation = { query: q, life, queue, abort, projector, displays, apps, pump: Promise.resolve(), closed: false, tasks: new Set(), stopping: new Set(), taskWhat: new Map(), ended: [], wakes: [] };
     inc.pump = this.#pump(inc);
     this.#rebuild = false;
     return inc;
@@ -1931,12 +2029,16 @@ export class BotSessionDriver implements SessionDriver {
       // the pause never cuts off; one moved to the background later counts from then. A task whose start doesn't say
       // (a WebSocket monitor) counts.
       const patch = msg.subtype === "task_updated" ? (msg.patch as { is_backgrounded?: unknown } | undefined) : undefined;
+      if (msg.subtype === "task_started" && typeof msg.description === "string") inc.taskWhat.set(msg.task_id, msg.description);
       if ((msg.subtype === "task_started" && msg.is_backgrounded !== false) || patch?.is_backgrounded === true) {
         inc.tasks.add(msg.task_id);
+        this.#keepTask(inc, msg.task_id);
         this.#tasksChanged(inc);
         this.#watchTasks(inc);
       } else if (msg.subtype === "task_notification") {
         inc.tasks.delete(msg.task_id);
+        inc.taskWhat.delete(msg.task_id);
+        this.#dropTask(inc, msg.task_id);
         this.#tasksChanged(inc);
         // Its notification reaches the model inside a running turn (after a tool round), or as a turn of the runtime's
         // own, which `#promptHold` hands to the host. Kept for that.
@@ -1972,6 +2074,12 @@ export class BotSessionDriver implements SessionDriver {
       void Promise.resolve().then(() => this.#d.holds?.releaseSession(this.#ctx.sessionId)).catch((err: unknown) => this.#log(`bot driver ${this.#ctx.sessionId}: releasing holds failed: ${err instanceof Error ? err.message : String(err)}`));
     }
     if (t === undefined || t.ended) return;
+    if (main && !t.startTaken && takesTurnInput(msg)) {
+      t.startTaken = true;
+      const taken = t.onStartTaken;
+      t.onStartTaken = undefined;
+      try { taken?.(); } catch (err) { this.#log(`bot driver ${this.#ctx.sessionId}: a taken turn input's follow-up failed: ${err instanceof Error ? err.message : String(err)}`); }
+    }
     const folded = hostInputFoldedCount(msg);
     if (folded !== undefined) {
       const n = Math.min(folded, t.unfolded.length);
@@ -1995,6 +2103,7 @@ export class BotSessionDriver implements SessionDriver {
       // A push the runtime didn't fold runs as its next turn, which this host turn covers.
       if (!interrupted && t.owed > 0 && t.unfolded.length > 0) {
         t.unfolded.shift();
+        t.startTaken = false;
         return;
       }
       if (interrupted) {
@@ -2235,11 +2344,13 @@ export class BotSessionDriver implements SessionDriver {
         if (typeof inc.query.stopTask !== "function") throw new Error("this runtime can't stop a task (agent SDK 0.0.69's stopTask)");
         await inc.query.stopTask(id, { by: "host" });
         inc.tasks.delete(id);
+        this.#dropTask(inc, id);
         this.#tasksChanged(inc);
       } catch (err) {
         // A task the runtime no longer has (it ended meanwhile) is done with; any other failure is tried again.
         if (isUnknownTask(err)) {
           inc.tasks.delete(id);
+          this.#dropTask(inc, id);
           this.#tasksChanged(inc);
         }
         else this.#log(`bot driver ${this.#ctx.sessionId}: stopping background task ${id} failed (tried again while paused): ${err instanceof Error ? err.message : String(err)}`);
@@ -2274,12 +2385,16 @@ export class BotSessionDriver implements SessionDriver {
       this.#d.observe?.input?.(this.#ctx, input);
     } catch { /* an observer never fails the turn */ }
     const notes = await this.#hooks.turnStart(hs, ctl.signal).catch(() => []);
-    const first = await this.#hooks.messageIn(hs, formatTurnInput(input, this.#ctx.kind), ctl.signal).catch(() => formatTurnInput(input, this.#ctx.kind));
+    const first = await this.#messageIn(formatTurnInput(input, this.#ctx.kind), ctl.signal);
     const nowServers = this.#promptServers(keptServers(this.#mcpServers(), this.#reservedNames()));
     const mcpNote = mcpChangesSince(this.#builtMcp, nowServers);
     if (mcpNote !== undefined) this.#builtMcp = mcpFingerprint(nowServers);
     const carried = this.#carry.splice(0);
+    // Background tasks a runtime that went away took with it (`#tasksCutOff`): said once, cleared when this turn's input
+    // is in the conversation (an input the runtime never took leaves them to be said at the next turn).
+    const cut = this.#readState().cut ?? [];
     const lead = [
+      ...(cut.length === 0 ? [] : [formatTurnInput({ from: "notice", label: "Background tasks cut off", text: cutTasksNote(cut) }, this.#ctx.kind)]),
       ...(mcpNote === undefined ? [] : [mcpNote]),
       ...notes.map((n) => formatTurnInput({ from: "note", label: n.label, text: n.text, by: { kind: "hook", pluginId: n.pluginId, hook: n.hook } }, this.#ctx.kind)),
       ...carried,
@@ -2287,7 +2402,7 @@ export class BotSessionDriver implements SessionDriver {
     const text = lead.length === 0 ? first : `${lead.join("\n\n")}\n\n${first}`;
     if (ctl.signal.aborted) return { reason: "interrupted" };
     this.#continueWith = undefined;
-    let end = await this.#runtimeTurn(inc, text, ctl);
+    let end = await this.#runtimeTurn(inc, text, ctl, cut.length === 0 ? undefined : () => this.#cutToldOf(cut));
     // A core tool ended the runtime's turn to go on (`CoreToolResult.endTurn`): the runtime opens again if the host's
     // sandbox changed (`#ensureOpen`), and a new runtime turn led by the tool's note runs inside this host turn. No new
     // turn for the observers (a fetch budget never starts again here) nor for the plugins' turn hooks.
@@ -2328,12 +2443,11 @@ export class BotSessionDriver implements SessionDriver {
   }
 
   /** One runtime turn of a host turn: `text` pushed, inputs folded into it, until its result. */
-  #runtimeTurn(inc: Incarnation, text: string, ctl: TurnControl): Promise<TurnEnd> {
-    const hs = this.#hookSession;
+  #runtimeTurn(inc: Incarnation, text: string, ctl: TurnControl, onStartTaken?: () => void): Promise<TurnEnd> {
     return new Promise<TurnEnd>((resolve) => {
       const t: RunningTurn = {
         ctl, owed: 1, unfolded: [], usage: { inputTokens: 0, outputTokens: 0 }, interrupted: false, ended: false, first: text,
-        offFold: () => {}, offAbort: () => {},
+        offFold: () => {}, offAbort: () => {}, startTaken: false, ...(onStartTaken === undefined ? {} : { onStartTaken }),
         finish: (e) => {
           if (t.ended) return;
           t.ended = true;
@@ -2356,7 +2470,7 @@ export class BotSessionDriver implements SessionDriver {
       t.offFold = ctl.onFold((folded) => {
         try { this.#d.observe?.input?.(this.#ctx, folded); } catch { /* an observer never fails the turn */ }
         const raw = formatTurnInput(folded, this.#ctx.kind);
-        void this.#hooks.messageIn(hs, raw, ctl.signal).catch(() => raw).then((tx) => {
+        void this.#messageIn(raw, ctl.signal, (tx) => {
           // Taken after the turn ended (a slow hook): it leads the next turn instead.
           if (t.ended || t.interrupted || this.#inc !== inc || inc.queue.closed) {
             this.#carry.push(tx);
@@ -2368,6 +2482,19 @@ export class BotSessionDriver implements SessionDriver {
         });
       });
     });
+  }
+
+  /** An input through the `message.in` hooks, behind every input that arrived before it (`#inChain`): what the hooks
+   *  made of it, or the input as it was when a hook fails. */
+  #messageIn(raw: string, signal: AbortSignal, use?: (text: string) => void): Promise<string> {
+    const hs = this.#hookSession;
+    const out = this.#inChain.then(() => this.#hooks.messageIn(hs, raw, signal)).catch(() => raw).then((text) => {
+      // Used inside the chain's link, so the next input's hooks start only after this one is where it goes.
+      try { use?.(text); } catch (err) { this.#log(`bot driver ${this.#ctx.sessionId}: an input after its hooks failed: ${err instanceof Error ? err.message : String(err)}`); }
+      return text;
+    });
+    this.#inChain = out.then(() => {}, () => {});
+    return out;
   }
 
   async #settleTurn(end: TurnEnd): Promise<void> {
