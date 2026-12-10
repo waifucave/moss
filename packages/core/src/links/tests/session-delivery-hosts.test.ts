@@ -202,7 +202,8 @@ describe("a session's message to a session another computer runs", () => {
     const reports = () => desk.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "notice" && (x.input as { label: string }).label === AGENT_REPORT_LABEL);
     await until(() => reports().length > 0);
     expect(reports()).toHaveLength(1);
-    const text = (reports()[0]!.type === "input" ? (reports()[0]!.input as { text: string }).text : "");
+    const first = reports()[0]!;
+    const text = first.type === "input" ? (first.input as { text: string }).text : "";
     expect(text).toContain("a_remote1");
     expect(text).toContain("which ran on Studio");
     // Owed no longer on Laptop: given as delivered, never as given up.
