@@ -2,6 +2,7 @@
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
 import type { ActivityState, BotFace, ToolAvailability } from "@waifucave/moss-protocol";
+import type { TabTakeOver } from "./take-over";
 
 /** A face's pinned traits (§6.9, lane BT's record): shape, colour, eyes and temper, each optional, the rest from the name. */
 export type { BotFace };
@@ -451,6 +452,8 @@ export interface MossBridge {
   openLink(url: string): Promise<boolean>;
   /** The person tried to act on a bot's screen (a click, a key, a scroll): it is watch only, and main says so. */
   pictureInput(kind: "pointer" | "key" | "wheel"): void;
+  /** Taking a bot's browser tab over from the side panel (the owner's ruling of 2026-12-10). Absent: every picture is watch only. */
+  takeOver?: TabTakeOver;
   models(): Promise<ModelRow[] | { waiting: true }>;
   /** The setup guide: the home's setup as the engine has it now, the model providers to add, a provider's terms opened in
    *  the person's browser by main, the default model picked, and the guide skipped (the engine's, for both apps). */

@@ -51,14 +51,14 @@ describe("keys and text", () => {
 });
 
 describe("what takes the tab", () => {
-  test("a press, the wheel, a key down, a typed character or text take it; a move, a release, a leave and a key up do not", () => {
+  test("a press, a key down, a typed character or text take it; a move, a release, a leave, a key up and the wheel do not", () => {
     const at = { x: 1, y: 1 };
     expect([
-      takes({ kind: "mouse", type: "down", ...at }), takes({ kind: "wheel", ...at, dx: 0, dy: 1 }), takes({ kind: "key", type: "down", key: "a" }), takes({ kind: "key", type: "char", key: "a" }), takes({ kind: "ime", text: "a" }),
-    ]).toEqual([true, true, true, true, true]);
+      takes({ kind: "mouse", type: "down", ...at }), takes({ kind: "key", type: "down", key: "a" }), takes({ kind: "key", type: "char", key: "a" }), takes({ kind: "ime", text: "a" }),
+    ]).toEqual([true, true, true, true]);
     expect([
-      takes({ kind: "mouse", type: "move", ...at }), takes({ kind: "mouse", type: "up", ...at }), takes({ kind: "mouse", type: "leave", ...at }), takes({ kind: "key", type: "up", key: "a" }),
-    ]).toEqual([false, false, false, false]);
+      takes({ kind: "mouse", type: "move", ...at }), takes({ kind: "mouse", type: "up", ...at }), takes({ kind: "mouse", type: "leave", ...at }), takes({ kind: "key", type: "up", key: "a" }), takes({ kind: "wheel", ...at, dx: 0, dy: 1 }),
+    ]).toEqual([false, false, false, false, false]);
   });
 });
 

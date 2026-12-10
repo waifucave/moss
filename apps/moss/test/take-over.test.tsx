@@ -74,8 +74,11 @@ describe("taking a bot's browser tab over from the side panel", () => {
     expect(r.container.querySelector(".screen__from")?.textContent).toContain("you can take it over");
     sized(screen);
 
-    // A hover before the person has the tab sends nothing.
+    // A hover and a wheel turn before the person has the tab send nothing (the wheel is the panel's own scroll).
     pointer(screen, "pointermove", 100, 100);
+    const early = new WheelEvent("wheel", { bubbles: true, cancelable: true, clientX: 100, clientY: 100, deltaY: 50 });
+    act(() => { screen.dispatchEvent(early); });
+    expect(early.defaultPrevented).toBe(false);
     expect(t.inputs).toEqual([]);
     pointer(screen, "pointerdown", 320, 200);
     expect(t.inputs).toEqual([{ tab: "tab_1", events: [{ kind: "mouse", type: "down", x: 640, y: 400, button: "left", clicks: 1 }] }]);

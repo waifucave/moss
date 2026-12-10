@@ -56,9 +56,11 @@ export function TakeOverScreen(props: { port: TabTakeOver; picture: PictureRow; 
     port.input(id, real);
   };
 
-  // The wheel needs `preventDefault` (the page behind must not scroll), which React's own wheel listener, passive, cannot do.
+  // While the person has the tab, the wheel needs `preventDefault` (the page behind must not scroll), which React's own wheel listener, passive, cannot do.
   const onWheel = useRef<(e: WheelEvent) => void>(() => {});
   onWheel.current = (e) => {
+    // Over a tab nobody has, the wheel is the panel's own scroll: it takes nothing and the page behind scrolls as usual.
+    if (!holding.current) return;
     e.preventDefault();
     const f = frameOf();
     if (f !== undefined) send([wheelEvent(f, e)]);

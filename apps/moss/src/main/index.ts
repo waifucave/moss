@@ -22,6 +22,7 @@ import { bundlePathOf, carriesHost, writeOwnRecord } from "./install-record";
 import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from "./connection";
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
 import { MossEngine, routineEditOf } from "./engine";
+import { BotTabTakeOver } from "./take-over";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
 import { tellQuit, windowsClosedQuits } from "./quit";
@@ -130,6 +131,16 @@ const answerKey = new ProgramAnswerKey((() => {
 })(), log);
 let device: string | undefined;
 let mainWindow: BrowserWindow | undefined;
+/** Taking a bot's browser tab over from the side panel (take-over.ts): a take needs the person's own press in the window. */
+const takeOver = new BotTabTakeOver({
+  request: (method, params, ms) => engine.request(method, params, ms),
+  picture: (id) => engine.pictureInfo(id),
+  pressed: () => mainWindow !== undefined && !mainWindow.isDestroyed() && personPressed(mainWindow, "taking a tab"),
+  viewOpened: (stream) => engine.viewStream(stream, true),
+  viewClosed: (stream) => engine.viewStream(stream, false),
+});
+engine.onTab((e) => takeOver.tabEvent(e));
+takeOver.onHeld((tab, held) => { const w = mainWindow; if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:take-held", tab, held); });
 /** What the window shows now, as its page said (checked against the bots the engine has). */
 let showing: { bot: string } | { page: string } = { page: "none" };
 
@@ -727,7 +738,20 @@ function wireBridge(): void {
   });
   handle("moss:pictures", (_w, a) => engine.pictures(str(a.bot, 64) ?? ""));
   handle("moss:picture-open", (_w, a) => engine.openPicture(str(a.id, 64) ?? ""));
-  on("moss:picture-close", (_w, a) => { const id = str(a.id, 64); if (id !== undefined) engine.closePicture(id); });
+  on("moss:picture-close", (_w, a) => { const id = str(a.id, 64); if (id !== undefined) { engine.closePicture(id); void takeOver.release(id); } });
+  // Taking a bot's browser tab over (the owner's ruling of 2026-12-10): the person's input goes on only as their own press allows
+  // (take-over.ts), and Give back is their own click.
+  handle("moss:take-tab", (_w, a) => takeOver.tab(str(a.pictureId, 64) ?? ""));
+  on("moss:take-input", (_w, a) => {
+    const tab = str(a.tab, 128);
+    // The press that takes the tab is read when the take is decided (take-over.ts `pressed`), in this window's own frame.
+    if (tab !== undefined && Array.isArray(a.events)) takeOver.input(tab, a.events);
+  });
+  handle("moss:take-give-back", (w, a) => {
+    const tab = str(a.tab, 128);
+    if (tab === undefined || !personPressed(w, "giving a tab back")) return false;
+    return takeOver.giveBack(tab);
+  });
   handle("moss:card-frame", (w, a) => {
     const cardId = str(a.cardId, 64);
     if (cardId === undefined) return undefined;

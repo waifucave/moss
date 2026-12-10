@@ -19,6 +19,7 @@ import { oneLine, safeDetail } from "../shared/status-line";
 import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { QuestionLog } from "./questions";
+import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
   BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, SettingsView, SetupRow, ConversationPage, Message, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
@@ -29,7 +30,7 @@ export interface EngineClient {
 }
 
 /** The areas whose events MOSS follows. */
-export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "app"] as const;
+export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "app", "browser"] as const;
 
 /** Whether an error is the engine's "not served yet" (a method with no handler). */
 export function notServed(err: unknown): boolean {
@@ -207,6 +208,12 @@ export class MossEngine {
   private sessionBot = new Map<string, string>();
   /** The live pictures this window follows: stream → picture id. */
   private streams = new Map<string, string>();
+  /** The bot and publisher of each picture this window listed (`pictures`), for taking a bot's browser tab over. */
+  private pictureOf = new Map<string, { bot: string; publisher: string }>();
+  /** The tab events (`tab_changed`, `tab_closed`) the engine sends the app, for the take-over. */
+  private tabListeners = new Set<(e: TabEvent) => void>();
+  /** The engine's own views of tabs this window opened for the take-over: their pictures are not the window's. */
+  private viewStreams = new Set<string>();
   /** A stream's latest frame that came before `picture.open`'s answer named it (the engine sends the picture's latest frame
    *  at once, and a still picture sends no other): kept until the answer comes, a few streams at most. */
   private early = new Map<string, PictureFrameView & { stream: string }>();
@@ -327,6 +334,28 @@ export class MossEngine {
   onMessage(fn: (bot: string, m: Message) => void): () => void {
     this.messageListeners.add(fn);
     return () => this.messageListeners.delete(fn);
+  }
+
+  /** One request to the engine, for the take-over (rejects with the engine's refusal; an engine not connected rejects too). */
+  async request<T = unknown>(method: string, params: unknown, timeoutMs = 10_000): Promise<T> {
+    const client = this.client;
+    if (client === undefined) throw new Error("MOSS isn't connected to its engine.");
+    return client.request<T>(method, params, timeoutMs);
+  }
+
+  /** The bot and publisher behind a picture `pictures` listed. */
+  pictureInfo(id: string): { bot: string; publisher: string } | undefined {
+    return this.pictureOf.get(id);
+  }
+
+  onTab(fn: (e: TabEvent) => void): () => void {
+    this.tabListeners.add(fn);
+    return () => this.tabListeners.delete(fn);
+  }
+
+  /** A view stream the take-over opened (`browser.view.open`): its frames are left alone. */
+  viewStream(stream: string, open: boolean): void {
+    if (open) this.viewStreams.add(stream); else this.viewStreams.delete(stream);
   }
 
   onPictureFrame(fn: (f: PictureFrameView) => void): () => void {
@@ -691,6 +720,12 @@ export class MossEngine {
         for (const n of list) { this.noticeHeard(n, e.gone === true); const id = (n as { id?: unknown } | null)?.id; if (typeof id === "string") this.noticeEvents.add(id); }
         break;
       }
+      case "tab_changed":
+        if (typeof (e.tab as { id?: unknown } | undefined)?.id === "string") for (const l of this.tabListeners) l({ type: "tab_changed", tab: e.tab as TabLite });
+        return;
+      case "tab_closed":
+        if (typeof e.id === "string") for (const l of this.tabListeners) l({ type: "tab_closed", id: e.id });
+        return;
       case "host_changed":
         this.hostEvent = true;
         this.listed.host = true;
@@ -747,6 +782,7 @@ export class MossEngine {
   private frame(params: unknown): void {
     const f = params as { stream?: unknown; seq?: unknown; format?: unknown; data?: unknown };
     if (typeof f?.stream !== "string" || typeof f.data !== "string" || typeof f.seq !== "number") return;
+    if (this.viewStreams.has(f.stream)) return;
     if (f.format !== "jpeg" && f.format !== "png" && f.format !== "webp") return;
     // Inert pixels: a data URL of the declared image type, base64 only.
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(f.data)) return;
@@ -876,6 +912,10 @@ export class MossEngine {
     // The publisher's name from the plugin list, best effort (the id is always there).
     const listed = await this.client?.request<{ plugins: { id: string; name: string | { en: string } }[] }>("plugin.list", {}, 5_000).catch(() => undefined);
     const names = new Map((listed?.plugins ?? []).map((p) => [p.id, textOf(p.name)]));
+    for (const p of r.pictures) {
+      this.pictureOf.set(p.id, { bot, publisher: p.publisher });
+      while (this.pictureOf.size > 200) this.pictureOf.delete(this.pictureOf.keys().next().value!);
+    }
     return r.pictures.map((p) => ({ id: p.id, publisher: p.publisher, ...(names.has(p.publisher) ? { publisherName: names.get(p.publisher)! } : {}), ...(p.tool !== undefined ? { tool: p.tool } : {}), width: p.width, height: p.height, screen: p.screen }));
   }
 

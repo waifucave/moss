@@ -8,26 +8,8 @@
 // (`browser.hold` with `held: false`). Pure: no DOM and no React, so a test drives it directly.
 import type { TabInputEvent } from "@waifucave/moss-protocol";
 
-/** The bot's browser tab as a picture shows it. */
-export interface TakeOverTab {
-  /** The tab's id. */
-  tab: string;
-  title: string;
-  /** Whether the person holds it now: the bot's commands on it wait. */
-  held: boolean;
-}
-
-/** What MOSS's main process gives the panel for a picture that is a bot's browser tab. */
-export interface TabTakeOver {
-  /** The tab behind a picture, or undefined when the picture is not a browser tab (a screen, another tool): those stay watch only. */
-  tab(pictureId: string): Promise<TakeOverTab | undefined>;
-  /** The tab's hold changed (the person's input took it, a give-back, the view letting it go). Returns the way to stop listening. */
-  onHeld(fn: (tab: string, held: boolean) => void): () => void;
-  /** The person's input, in the tab's own pixels. Fire and forget: main refuses what isn't the person's own. */
-  input(tab: string, events: readonly TabInputEvent[]): void;
-  /** The person's "Give back": true when the engine let the tab go. */
-  giveBack(tab: string): Promise<boolean>;
-}
+export type { TabTakeOver, TakeOverTab } from "../../shared/take-over";
+import type { TabTakeOver } from "../../shared/take-over";
 
 /** The bridge's take-over port, if main serves one. */
 export function takeOverPort(bridge: object): TabTakeOver | undefined {
@@ -113,7 +95,4 @@ export function imeEvent(text: string): TabInputEvent | undefined {
   return text.length === 0 ? undefined : { kind: "ime", text: text.slice(0, 1024) };
 }
 
-/** Whether an event means the person is using the tab (and so takes it): a press, the wheel, a key or text. A move or a release does not. */
-export function takes(ev: TabInputEvent): boolean {
-  return ev.kind === "wheel" || ev.kind === "ime" || (ev.kind === "mouse" && ev.type === "down") || (ev.kind === "key" && ev.type !== "up");
-}
+export { takes } from "../../shared/take-over";
