@@ -488,7 +488,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
   async function googleWorld(o: { home: string; startMs: number; describeAs?: string; treeHash?: string; dev?: boolean; gate?: boolean; withCodex?: boolean; describeLimitMs?: number }) {
     const clock = new FakeClock();
     const keep = new Set(["moss", GOOGLE_PLUGIN, modelPluginId("groq"), ...(o.withCodex === true ? [modelPluginId("codex-oauth")] : [])]);
-    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled.filter((i) => keep.has(i.id)).map((i) => (i.id === "moss" && (o.treeHash !== undefined || o.dev === true) ? { ...i, ...(o.treeHash !== undefined ? { treeHash: o.treeHash } : {}), ...(o.dev === true ? { dev: true } : {}) } : i)) });
+    const registry = new FakePluginRegistry({ catalog: catalogPointDecl, plugins: bundled.filter((i) => keep.has(i.id)).map((i) => (i.id === "moss" && o.treeHash !== undefined ? { ...i, treeHash: o.treeHash } : i.id === GOOGLE_PLUGIN && o.dev === true ? { ...i, dev: true } : i)) });
     const host = new FakePluginHost({ clock });
     const record = registry.get(GOOGLE_PLUGIN)!;
     const real = (await import(join(record.folder, record.manifest!.host!.entry))) as HostModule & { adapter: { describe: () => Record<string, unknown> } };
@@ -507,7 +507,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
         asked += 1;
         if (o.gate === true) {
           return new Promise((resolve, reject) => {
-            gates.push({ release: () => { invoke(req as never).then(resolve, reject); }, fail: () => reject(new Error("describe failed")) });
+            gates.push({ release: () => { invoke(req as never).then((v) => resolve(v as never), reject); }, fail: () => reject(new Error("describe failed")) });
           });
         }
       }
@@ -716,12 +716,17 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
   /** The remembered key a build of the current tree has (what `describedKey` makes of the registry now). */
   const keyNow = (w: Awaited<ReturnType<typeof googleWorld>>): string | undefined => {
     const a = w.plugins.snapshot!.set.adapters.get("google")!;
-    return describedKey(w.registry.get(GOOGLE_PLUGIN), a);
+    return describedKey(w.registry.get(GOOGLE_PLUGIN), { ...a, handler: a.handler! });
   };
   const remembering = (home: string): { key?: string } | undefined => (existsSync(describedPath(home)) ? JSON.parse(readFileSync(describedPath(home), "utf8")).adapters[GOOGLE_PLUGIN] : undefined);
   const catalogFiles = (home: string): string[] => readdirSync(join(home, "run", "models")).filter((n) => n.startsWith("catalog-") && n.endsWith(".json")).sort();
   const moss = () => bundled.find((i) => i.id === "moss")!;
   const hashOf = (c: string) => `sha256:${c.repeat(64)}`;
+  /** The plugin's tree changes (what an update does) and a plugin's state moves with it (its restart), which the service follows. */
+  const update = (w: Awaited<ReturnType<typeof googleWorld>>, c: string): void => {
+    w.registry.put({ ...moss(), treeHash: hashOf(c), approved: true });
+    w.registry.setStopped(modelPluginId("groq"), `restart-${c}`);
+  };
   const flush = () => new Promise<void>((r) => setTimeout(r, 60));
   const letThrough = async (w: Awaited<ReturnType<typeof googleWorld>>, i: number): Promise<void> => { w.gates[i]!.release(); await advanceAndSettle(w.clock, 1_000, 500); };
 
@@ -733,7 +738,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       await w.plugins.whenPublished();
       await until(() => w.gates.length === 1);
       const keyBefore = keyNow(w);
-      w.registry.put({ ...moss(), treeHash: hashOf("d"), approved: true });
+      update(w, "d");
       await until(() => w.gates.length === 2);
       expect(keyNow(w)).not.toBe(keyBefore);
       const changed = w.changed();
@@ -763,7 +768,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       await w.plugins.whenPublished();
       for (const [i, c] of ["a", "b", "c"].entries()) {
         await until(() => w.gates.length === i + 1);
-        w.registry.put({ ...moss(), treeHash: hashOf(c), approved: true });
+        update(w, c);
       }
       await until(() => w.gates.length === 4);
       // Build 4 answers and publishes; builds 1 to 3 answer after it (one of them failing).
@@ -794,7 +799,7 @@ describe("the catalog is up without waiting for a code adapter's describe", () =
       const settled = w.plugins.start();
       await w.plugins.whenPublished();
       await until(() => w.gates.length === 1);
-      for (const c of ["a", "b", "c", "d"]) w.registry.put({ ...moss(), treeHash: hashOf(c), approved: true });
+      for (const c of ["a", "b", "c", "d"]) update(w, c);
       await until(() => w.gates.length === 2);
       await flush();
       expect(w.gates.length).toBe(2);
