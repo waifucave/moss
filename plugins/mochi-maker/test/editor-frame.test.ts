@@ -3,12 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { bootEditor, editorAssets, EDITOR_BASE, type FrameHost, type FrameWindow } from "../client/editor-frame";
 
-const INDEX = `<!doctype html><html><head><meta charset="utf-8" /><title>Mochi Maker</title>
-<link rel="icon" type="image/svg+xml" href="./mochi-maker.svg" />
-<script type="module" crossorigin src="./assets/index-AbC123.js"></script>
-<link rel="modulepreload" crossorigin href="./assets/vendor-9.js">
-<link rel="stylesheet" crossorigin href="./assets/index-XyZ.css">
-</head><body><div id="app"></div></body></html>`;
+const INDEX = JSON.stringify({ scripts: ["assets/index-AbC123.js"], styles: ["assets/index-XyZ.css"] });
 
 function fakeHost(html: string): { host: FrameHost; ops: string[]; win: FrameWindow & Record<string, unknown> } {
   const ops: string[] = [];
@@ -30,7 +25,7 @@ function fakeHost(html: string): { host: FrameHost; ops: string[]; win: FrameWin
 }
 
 describe("the editor's page", () => {
-  test("its stylesheets and module scripts are found, as absolute paths under the editor's folder", () => {
+  test("its stylesheets and module scripts are read from the entry list, as absolute paths under the editor's folder", () => {
     expect(editorAssets(INDEX, EDITOR_BASE)).toEqual({ styles: ["/_x/mochi-maker/editor/assets/index-XyZ.css"], scripts: ["/_x/mochi-maker/editor/assets/index-AbC123.js"] });
   });
 
@@ -43,7 +38,7 @@ describe("the editor's page", () => {
     expect(set).toBeGreaterThan(-1);
     for (const op of ops.filter((o) => o.startsWith("add script"))) expect(ops.indexOf(op)).toBeGreaterThan(set);
     expect(ops).toEqual([
-      "create", "set mochiDesktop", `fetch ${EDITOR_BASE}index.html`,
+      "create", "set mochiDesktop", `fetch ${EDITOR_BASE}entry.json`,
       "add div app", "add link /_x/mochi-maker/editor/assets/index-XyZ.css", "add script /_x/mochi-maker/editor/assets/index-AbC123.js",
     ]);
     expect(booted.mochi()).toBeUndefined();
@@ -51,8 +46,12 @@ describe("the editor's page", () => {
     expect(booted.mochi()).toEqual({ ok: true });
   });
 
+  test("an entry list with a path outside the editor, or that is not JSON, is refused", () => {
+    for (const bad of ['{"scripts":["../x.js"]}', '{"scripts":["/x.js"]}', '{"scripts":["https://x/y.js"]}', '{"scripts":"a.js"}', "not json", "{}"]) expect(() => editorAssets(bad, EDITOR_BASE)).toThrow();
+  });
+
   test("a page with no script is an error and leaves no frame", async () => {
-    const { host, ops } = fakeHost("<html><body></body></html>");
+    const { host, ops } = fakeHost(JSON.stringify({ scripts: [] }));
     await expect(bootEditor(host, {}, {})).rejects.toThrow(/no script/);
     expect(ops.at(-1)).toBe("remove");
   });

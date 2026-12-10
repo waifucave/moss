@@ -1,4 +1,4 @@
-// Puts the editor on the page. The editor is a Vite build (one `index.html`, one module script, its stylesheets) served
+// Puts the editor on the page. The editor is a Vite build (one module script, its stylesheets, listed in its `entry.json`) served
 // from this plugin's own layer (the editor download's `/_x/mochi-maker/editor/`). It reads `window.mochiDesktop` as it
 // boots, so the object must be on its window first: the editor gets a window of its own, a frame with no address, the
 // object is put on that window, and only then are the editor's stylesheet and script added, with their absolute addresses.
@@ -19,29 +19,25 @@ export interface FrameHost {
 
 export interface EditorAssets { styles: string[]; scripts: string[] }
 
-/** The stylesheets and module scripts a Vite `index.html` names, as absolute paths under `base`. */
-export function editorAssets(html: string, base: string): EditorAssets {
-  const at = (href: string): string => {
-    const u = new URL(href, `https://layer.invalid${base}`);
-    return `${u.pathname}${u.search}`;
+/** The editor's entry list, `entry.json` beside its `index.html` in the release zip: `{ scripts, styles }`, paths relative to
+ *  the zip's top, in the order `index.html` lists them. (The engine serves a download's files by type and never an HTML page,
+ *  so the page itself can't be read to find its hashed script and stylesheet names.) */
+export function editorAssets(json: string, base: string): EditorAssets {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(json);
+  } catch {
+    throw new Error("The editor's entry list is not JSON.");
+  }
+  const list = (v: unknown, what: string): string[] => {
+    if (!Array.isArray(v) || !v.every((x) => typeof x === "string" && x !== "")) throw new Error(`The editor's entry list has no ${what}.`);
+    return (v as string[]).map((href) => {
+      if (href.startsWith("/") || href.includes("\\") || href.split("/").includes("..") || /^[a-z][a-z0-9+.-]*:/i.test(href)) throw new Error(`The editor's entry list names ${href.slice(0, 80)}, which is not a path inside the editor.`);
+      return `${base}${href.replace(/^\.\//, "")}`;
+    });
   };
-  const styles: string[] = [];
-  const scripts: string[] = [];
-  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
-    const tag = m[0];
-    if (/rel\s*=\s*["']stylesheet["']/i.test(tag)) {
-      const href = /href\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
-      if (href !== undefined) styles.push(at(href));
-    }
-  }
-  for (const m of html.matchAll(/<script\b[^>]*>/gi)) {
-    const tag = m[0];
-    if (/type\s*=\s*["']module["']/i.test(tag)) {
-      const src = /src\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
-      if (src !== undefined) scripts.push(at(src));
-    }
-  }
-  return { styles, scripts };
+  const o = (raw !== null && typeof raw === "object" ? raw : {}) as { scripts?: unknown; styles?: unknown };
+  return { scripts: list(o.scripts, "scripts"), styles: o.styles === undefined ? [] : list(o.styles, "styles") };
 }
 
 export const EDITOR_BASE = "/_x/mochi-maker/editor/";
@@ -57,7 +53,7 @@ export interface BootedEditor {
 export async function bootEditor(host: FrameHost, parent: unknown, desktop: unknown, base: string = EDITOR_BASE): Promise<BootedEditor> {
   const frame = host.create(parent);
   frame.window.mochiDesktop = desktop;
-  const assets = editorAssets(await host.fetchText(`${base}index.html`), base);
+  const assets = editorAssets(await host.fetchText(`${base}entry.json`), base);
   if (assets.scripts.length === 0) {
     frame.remove();
     throw new Error("The editor's page has no script to load.");
