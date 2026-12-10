@@ -13,6 +13,12 @@
 //   session's scratch folder.
 // * A call's files are its embedded resources and images: the computer that made the call writes them into the folder
 //   and puts their tree paths in the result instead.
+// * A host half's tool may also hand back a large file by path: an MCP `resource_link` whose `file:` address names a
+//   file the half wrote in its own temp folder (`<home>/run/plugin-tmp/<process>/`, its `TMPDIR`). The computer that ran
+//   the call checks it (`handedFile`: a regular file, no link on the way, inside that folder, at most
+//   `TOOL_FILE_MAX_BYTES`) and then moves it to where an embedded file would be saved, named and judged the same
+//   (`saveFiles`), and the result says "Saved a file to <path>". A link that fails the checks becomes "A file the tool
+//   returned wasn't saved: <why>"; a `file:` link never reaches the model as it is. Any other scheme passes unchanged.
 // * A name clash: a server whose tools already have a `computer` or `saveTo` field gets `mossComputer` or
 //   `mossSaveTo` instead, for that server.
 // * Another computer's call is `tool.run` with the tool `mcp__<server>__<tool>`, judged there as a command at the
@@ -20,7 +26,11 @@
 // * Mirror installs a local server on the other computers, each copy running on its own computer: `mcp.mirror` to
 //   each, which installs only with the user's answer for that computer's own card.
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
-import { join as joinPath } from "node:path";
+import { copyFile, rename, unlink } from "node:fs/promises";
+import { lstatSync, realpathSync } from "node:fs";
+import { isAbsolute, join as joinPath, resolve as resolvePath, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { TOOL_FILE_MAX_BYTES } from "@waifucave/moss-plugin-sdk";
 import type { HereJudge } from "../tree/here-judge";
 import { z } from "zod";
 import { FencingToken, Level, SessionId, SignedCardAnswer, type Caller, type TurnOrigin } from "@waifucave/moss-protocol";
@@ -69,6 +79,7 @@ export type McpContent =
   | { type: "text"; text: string }
   | { type: "image"; data: string; mimeType: string }
   | { type: "resource"; resource: { uri: string; mimeType?: string; text?: string; blob?: string } }
+  | { type: "resource_link"; uri: string; name?: string; mimeType?: string; [k: string]: unknown }
   | { type: string; [k: string]: unknown };
 
 export interface McpResult {
@@ -120,6 +131,7 @@ export const SAVED_FILE_EXT: Readonly<Record<string, string>> = {
   "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif", "image/svg+xml": ".svg",
   "application/pdf": ".pdf", "text/plain": ".txt", "text/markdown": ".md", "text/csv": ".csv", "application/json": ".json",
   "audio/mpeg": ".mp3", "audio/wav": ".wav", "audio/x-wav": ".wav", "audio/ogg": ".ogg", "video/mp4": ".mp4",
+  "video/webm": ".webm", "video/quicktime": ".mov", "audio/mp4": ".m4a", "audio/flac": ".flac", "audio/aac": ".aac",
 };
 
 /** A plain file name for a call's file: `<call id>-<n>[-<the resource's name>]<extension>`, each part from a safe set
@@ -128,30 +140,134 @@ export const SAVED_FILE_EXT: Readonly<Record<string, string>> = {
 export function savedFileName(callId: string, i: number, c: McpContent): string {
   const safe = (s: string, n: number) => s.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, n);
   const prefix = `${safe(callId, 80)}-${i}`;
-  const mime = c.type === "image" ? (c as { mimeType?: unknown }).mimeType : (c as { resource: { mimeType?: unknown } }).resource.mimeType;
+  const link = c.type === "resource_link";
+  const mime = c.type === "image" || link ? (c as { mimeType?: unknown }).mimeType : (c as { resource: { mimeType?: unknown } }).resource.mimeType;
   const ext = typeof mime === "string" ? SAVED_FILE_EXT[mime.toLowerCase().split(";")[0]!.trim()] ?? ".bin" : ".bin";
   if (c.type === "image") return `${prefix}${ext}`;
-  const uri = String((c as { resource: { uri?: unknown } }).resource.uri ?? "");
+  const uri = String(link ? (c as { uri?: unknown }).uri ?? "" : (c as { resource: { uri?: unknown } }).resource.uri ?? "");
   let base = "";
   try {
     base = decodeURIComponent(new URL(uri).pathname.split("/").pop() ?? "");
   } catch {
     base = uri.split(/[\\/]/).pop() ?? "";
   }
+  // A handed file's own name for it, when it gives one (the link's `name`), else the file's.
+  if (link && typeof (c as { name?: unknown }).name === "string" && (c as { name: string }).name !== "") base = (c as { name: string }).name;
   // The name without whatever extension it says: the MIME type gives the one it gets.
   const dot = base.lastIndexOf(".");
   base = safe(dot > 0 ? base.slice(0, dot) : base, 60);
   return `${prefix}${base ? `-${base}` : ""}${ext}`;
 }
 
+/** The text that stands for a file link that was not taken. */
+const notSaved = (why: string): McpContent => ({ type: "text", text: `A file the tool returned wasn't saved: ${why}` });
+
+/** The links `handedFile` accepted, by the item itself: only the engine can put an item here (a tool's JSON is never in the
+ *  set), so a `file:` link anywhere else is one nothing checked. */
+const handed = new WeakMap<object, { path: string; size: number }>();
+
+const isFileLink = (c: McpContent): boolean => c.type === "resource_link" && typeof (c as { uri?: unknown }).uri === "string" && /^file:/i.test((c as { uri: string }).uri);
+
+/** A `file:` resource_link as a host half's tool handed it back: the same item when it names a regular file inside `tmp`
+ *  (the folder of the plugin's own host process, which is its `TMPDIR`) with no link on the way and at most `max` bytes,
+ *  else the text that says it wasn't saved and why. Nothing is read, only looked at (`lstat`). Any other item is returned
+ *  as it is. */
+export function handedFile(c: McpContent, tmp: string | undefined, max: number = TOOL_FILE_MAX_BYTES): McpContent {
+  if (!isFileLink(c)) return c;
+  if (tmp === undefined) return notSaved("only a plugin's own host half may hand back a file by path");
+  let path: string;
+  try {
+    const url = new URL((c as { uri: string }).uri);
+    if (url.host !== "" && url.host.toLowerCase() !== "localhost") return notSaved("a file address names this computer's own files only");
+    path = fileURLToPath(url);
+  } catch {
+    return notSaved("its address isn't a file path");
+  }
+  if (!isAbsolute(path)) return notSaved("its path isn't absolute");
+  path = resolvePath(path);
+  // The folder as the plugin may have been told it (`TMPDIR`) or as the disk spells it (a link above it, `/var` on a Mac).
+  let base: string | undefined;
+  const roots = [resolvePath(tmp)];
+  try {
+    roots.push(realpathSync(tmp));
+  } catch {
+    return notSaved("the plugin's temp folder isn't there");
+  }
+  for (const r of roots) if (path === r || path.startsWith(r.endsWith(sep) ? r : r + sep)) base = r;
+  if (base === undefined) return notSaved("it isn't inside the plugin's own temp folder");
+  const parts = path.slice(base.length).split(sep).filter((x) => x !== "");
+  if (parts.length === 0) return notSaved("it names the temp folder itself, not a file");
+  try {
+    let at = base;
+    for (const [i, part] of parts.entries()) {
+      at = joinPath(at, part);
+      const st = lstatSync(at);
+      if (st.isSymbolicLink()) return notSaved("a link is on the way to it");
+      if (i < parts.length - 1) {
+        if (!st.isDirectory()) return notSaved("a part of its path isn't a folder");
+        continue;
+      }
+      if (!st.isFile()) return notSaved("it isn't a regular file");
+      if (st.nlink > 1) return notSaved("it has more than one name on the disk");
+      if (st.size > max) return notSaved(`it is ${st.size} bytes; at most ${max} are taken`);
+      handed.set(c, { path, size: st.size });
+    }
+  } catch {
+    return notSaved("it isn't there");
+  }
+  return c;
+}
+
+/** Moves a handed file to `dest` (an existing file there is replaced): a rename, or, across volumes, a copy and then the
+ *  source removed. */
+async function placeFile(from: string, dest: string): Promise<void> {
+  try {
+    await rename(from, dest);
+    return;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+  }
+  await copyFile(from, dest);
+  await unlink(from);
+}
+
+/** Where there is no computer node (no links, so no router and no holder: `localMcpRunner`): a result's handed files moved
+ *  into `folder`, a real folder on this disk (a session's scratch folder), with no judgement of a destination, as the rest of
+ *  that runner saves nothing elsewhere. With no folder, a handed file isn't saved and the result says so. */
+export async function saveHandedFiles(result: McpResult, folder: (() => string) | undefined, callId: string): Promise<McpResult> {
+  if (!(result.content ?? []).some((c) => isFileLink(c))) return result;
+  const out: McpContent[] = [];
+  let i = 0;
+  for (const c of result.content ?? []) {
+    const link = handed.get(c);
+    if (link === undefined) {
+      out.push(isFileLink(c) ? notSaved("this computer didn't take it from a plugin's own host half") : c);
+      continue;
+    }
+    if (folder === undefined) {
+      out.push(notSaved("this computer has no folder to save it in"));
+      continue;
+    }
+    const saved = savedFileName(callId, i++, c);
+    try {
+      const dir = folder();
+      await placeFile(link.path, joinPath(dir, saved));
+      out.push({ type: "text", text: `Saved a file to ${joinPath(dir, saved)}` });
+    } catch (e) {
+      out.push(notSaved(`it couldn't be moved (${(e as NodeJS.ErrnoException).code ?? "an error"})`));
+    }
+  }
+  return { ...result, content: out };
+}
+
 /** Writes a result's files into `folder` (a tree folder on this computer) and puts their tree paths in the result
  *  instead. A session's (lane XC's C, the review's should-fix 1): the folder and every file are judged first as that
  *  bot's own Write of each (`here`, one judgement for the call, its one card), then written under that judgement; with
  *  no judgement nothing is written. Anyone else's are part of the call that was approved; the fence still applies. */
-export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false, sink?: (name: string, file: { base64: boolean; data: string }) => void | Promise<void>): Promise<McpResult> {
+export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf: string | (() => string), callId: string, as: Caller, here?: HereJudge, ownScratch = false, sink?: (name: string, file: { base64: boolean; data: string; from?: string }) => void | Promise<void>): Promise<McpResult> {
   const out: McpContent[] = [];
   let i = 0;
-  const files = (result.content ?? []).filter((c) => c.type === "image" || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
+  const files = (result.content ?? []).filter((c) => c.type === "image" || handed.has(c) || (c.type === "resource" && (c as { resource?: { blob?: unknown; text?: unknown } }).resource !== undefined
     && ((c as { resource: { blob?: unknown; text?: unknown } }).resource.blob !== undefined || (c as { resource: { blob?: unknown; text?: unknown } }).resource.text !== undefined)));
   // The folder is named only when there is a file to save (a session's scratch folder may have no folder-tree name,
   // a MOSS home outside the user's home): a result of text alone never needs it.
@@ -168,6 +284,34 @@ export async function saveFiles(holder: LocalHolder, result: McpResult, folderOf
   }
   const call = as.kind === "session" && !scratchOnly ? { as, ...(here === undefined ? {} : { here }) } : { as, approved: true };
   for (const c of result.content ?? []) {
+    // A file handed back by path: the checks passed in `handedFile`; here it is moved to the name an embedded file would
+    // get, under the same judgement (the destination is made by the holder's own write, then the file replaces it).
+    const link = handed.get(c);
+    if (link !== undefined) {
+      folder ??= typeof folderOf === "string" ? folderOf : folderOf();
+      const saved = savedFileName(callId, i++, c);
+      const path = `${folder.replace(/\/+$/, "")}/${saved}`;
+      if (sink !== undefined) {
+        await sink(saved, { base64: false, data: "", from: link.path });
+      } else {
+        await holder.write(path, { encoding: "utf8", text: "" }, call);
+        const real = holder.realPathOf(path, as);
+        try {
+          await placeFile(link.path, real);
+        } catch (e) {
+          await unlink(real).catch(() => {});
+          out.push(notSaved(`it couldn't be moved (${(e as NodeJS.ErrnoException).code ?? "an error"})`));
+          continue;
+        }
+      }
+      out.push({ type: "text", text: `Saved a file to ${path}` });
+      continue;
+    }
+    // A `file:` link nothing checked never goes on to the model.
+    if (isFileLink(c)) {
+      out.push(notSaved("this computer didn't take it from a plugin's own host half"));
+      continue;
+    }
     const file = c.type === "image" ? { data: (c as { data: string }).data, base64: true }
       : c.type === "resource" && (c as { resource: { blob?: string; text?: string } }).resource
         ? ((r) => (r.blob !== undefined ? { data: r.blob, base64: true } : r.text !== undefined ? { data: r.text, base64: false } : null))((c as { resource: { blob?: string; text?: string } }).resource)
@@ -207,7 +351,7 @@ export interface McpRouterOptions {
   /** Where another computer's results are saved here when its call names no folder: one folder per paired device, made by
    *  the engine from the device alone and written only by it (`bots/peer-files.ts`); a peer frame's session id never picks
    *  a folder (`serveHere`). */
-  peerFiles?: (device: string) => { folder: string; write: (name: string, file: { base64: boolean; data: string }) => void | Promise<void> };
+  peerFiles?: (device: string) => { folder: string; write(name: string, file: { base64: boolean; data: string; from?: string }): void | Promise<void> };
   /** Shows the user another computer's card where its level needs their answer (R1). */
   /** This computer's fencing token, on every call it asks of another (`fencing.ts`). */
   fence?: ActFence;

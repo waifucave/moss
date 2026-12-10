@@ -1,0 +1,167 @@
+// A host half's tool hands back a large file by path (an MCP `resource_link` with a `file:` address into its own temp
+// folder): `handedFile` checks it where the plugin is known, `saveFiles` moves it where an embedded file would go, and a
+// `file:` link never reaches the model as it is. Real files in a temp folder; the holder's write is a fake that makes the
+// destination file the way the real one does.
+import { afterAll, describe, expect, test } from "bun:test";
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { TOOL_FILE_MAX_BYTES } from "@waifucave/moss-plugin-sdk";
+import { handedFile, saveFiles, saveHandedFiles, type McpContent, type McpResult } from "../../src/computers/mcp";
+import { writePeerFile } from "../../src/bots/peer-files";
+import { localMcpRunner } from "../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { JUDGED } from "../tree/here-support";
+
+const root = mkdtempSync(join(tmpdir(), "handed-files-"));
+afterAll(() => rmSync(root, { recursive: true, force: true }));
+let n = 0;
+/** A plugin's temp folder with a file in it, and the folder the session's scratch is. */
+function world() {
+  const dir = join(root, `w${n++}`);
+  const tmp = join(dir, "plugin-tmp");
+  const scratch = join(dir, "scratch");
+  mkdirSync(tmp, { recursive: true });
+  mkdirSync(scratch, { recursive: true });
+  const file = (name: string, text = "media bytes") => {
+    const p = join(tmp, name);
+    writeFileSync(p, text);
+    return p;
+  };
+  return { dir, tmp, scratch, file };
+}
+const link = (path: string, extra: Record<string, unknown> = {}): McpContent => ({ type: "resource_link", uri: pathToFileURL(path).toString(), name: "clip", mimeType: "video/mp4", ...extra });
+const textOf = (r: McpResult) => r.content.map((c) => (c as { text?: string }).text);
+const as = { kind: "session", sessionId: "b_alpha", sessionKind: "bot", bot: "alpha" } as const;
+/** A holder whose write makes the file where the tree path says, as the real one does (the fence is its own tests'). */
+const holderFor = (scratch: string, writes: string[] = []) => ({
+  write: async (path: string, _d: unknown, _c: unknown) => { writes.push(path); writeFileSync(join(scratch, path.split("/").pop()!), ""); },
+  realPathOf: (p: string) => join(scratch, p.split("/").pop()!),
+}) as never;
+
+describe("a file handed back by path", () => {
+  test("a file in the plugin's own temp folder is moved into the session's scratch and the result names its path", async () => {
+    const w = world();
+    const src = w.file("a.mp4");
+    const checked = handedFile(link(src), w.tmp);
+    expect(checked.type).toBe("resource_link");
+    const writes: string[] = [];
+    const r = await saveFiles(holderFor(w.scratch, writes), { content: [checked] }, () => "home/Studio/scratch", "call_1", as, JUDGED);
+    expect(textOf(r)).toEqual(["Saved a file to home/Studio/scratch/call_1-0-clip.mp4"]);
+    expect(writes).toEqual(["home/Studio/scratch/call_1-0-clip.mp4"]);
+    expect(readFileSync(join(w.scratch, "call_1-0-clip.mp4"), "utf8")).toBe("media bytes");
+    expect(existsSync(src)).toBe(false);
+  });
+
+  test("the same with a saveTo folder, and the name is the one an embedded file gets", async () => {
+    const w = world();
+    const checked = handedFile(link(w.file("b.bin"), { mimeType: "video/webm" }), w.tmp);
+    const embedded = { type: "resource", resource: { uri: "file:///x/clip.webm", mimeType: "video/webm", blob: "AAAA" } };
+    const r = await saveFiles(holderFor(w.scratch), { content: [checked, embedded] }, "home/Studio/designs", "call_2", as, JUDGED);
+    expect(textOf(r)).toEqual(["Saved a file to home/Studio/designs/call_2-0-clip.webm", "Saved a file to home/Studio/designs/call_2-1-clip.webm"]);
+  });
+
+  test("a file outside its temp folder is not saved and the result says why", async () => {
+    const w = world();
+    const outside = join(w.dir, "outside.mp4");
+    writeFileSync(outside, "secret");
+    const item = handedFile(link(outside), w.tmp);
+    expect(item).toEqual({ type: "text", text: "A file the tool returned wasn't saved: it isn't inside the plugin's own temp folder" });
+    const r = await saveFiles(holderFor(w.scratch), { content: [item] }, "home/Studio/s", "call_3", as, JUDGED);
+    expect(textOf(r)).toEqual(["A file the tool returned wasn't saved: it isn't inside the plugin's own temp folder"]);
+    expect(readFileSync(outside, "utf8")).toBe("secret");
+    // `..` out of the folder is the same as outside it; so is a name that only starts like it.
+    expect((handedFile(link(`${w.tmp}/../outside.mp4`), w.tmp) as { text: string }).text).toContain("isn't inside");
+    expect((handedFile(link(`${w.tmp}-other/x.mp4`), w.tmp) as { text: string }).text).toContain("isn't inside");
+  });
+
+  test("a link on the way is refused: a link to a file, and a folder that is a link", async () => {
+    const w = world();
+    const target = join(w.dir, "target.mp4");
+    writeFileSync(target, "x");
+    symlinkSync(target, join(w.tmp, "l.mp4"));
+    expect((handedFile(link(join(w.tmp, "l.mp4")), w.tmp) as { text: string }).text).toContain("a link is on the way");
+    mkdirSync(join(w.dir, "real-folder"));
+    writeFileSync(join(w.dir, "real-folder", "f.mp4"), "x");
+    symlinkSync(join(w.dir, "real-folder"), join(w.tmp, "folder-link"));
+    expect((handedFile(link(join(w.tmp, "folder-link", "f.mp4")), w.tmp) as { text: string }).text).toContain("a link is on the way");
+    // A second name for a file (a hard link) is not taken either.
+    linkSync(target, join(w.tmp, "h.mp4"));
+    expect((handedFile(link(join(w.tmp, "h.mp4")), w.tmp) as { text: string }).text).toContain("more than one name");
+    expect(existsSync(target)).toBe(true);
+  });
+
+  test("a folder is refused, and so is a file that isn't there", () => {
+    const w = world();
+    mkdirSync(join(w.tmp, "sub"));
+    expect((handedFile(link(join(w.tmp, "sub")), w.tmp) as { text: string }).text).toContain("isn't a regular file");
+    expect((handedFile(link(w.tmp), w.tmp) as { text: string }).text).toContain("temp folder itself");
+    expect((handedFile(link(join(w.tmp, "nope.mp4")), w.tmp) as { text: string }).text).toContain("isn't there");
+  });
+
+  test("a file over TOOL_FILE_MAX_BYTES is refused, and one at it is taken", () => {
+    const w = world();
+    const p = w.file("big.mp4", "12345");
+    expect((handedFile(link(p), w.tmp, 4) as { text: string }).text).toBe("A file the tool returned wasn't saved: it is 5 bytes; at most 4 are taken");
+    expect(handedFile(link(p), w.tmp, 5).type).toBe("resource_link");
+    expect(TOOL_FILE_MAX_BYTES).toBe(2 * 1024 ** 3);
+  });
+
+  test("a link from a process that isn't a plugin's own host half is refused", () => {
+    expect((handedFile(link("/tmp/x.mp4"), undefined) as { text: string }).text).toContain("plugin's own host half");
+    expect((handedFile({ type: "resource_link", uri: "file://other-host/x.mp4" }, "/tmp") as { text: string }).text).toContain("this computer's own files");
+  });
+
+  test("an https resource_link passes through unchanged", async () => {
+    const w = world();
+    const web: McpContent = { type: "resource_link", uri: "https://example.com/a.mp4", name: "a" };
+    expect(handedFile(web, w.tmp)).toBe(web);
+    expect((await saveFiles(holderFor(w.scratch), { content: [web] }, "home/Studio/s", "call_4", as, JUDGED)).content).toEqual([web]);
+  });
+
+  test("a raw file: link never reaches the model: one nothing checked is said not to be saved", async () => {
+    const w = world();
+    const raw = link(w.file("c.mp4"));
+    const r = await saveFiles(holderFor(w.scratch), { content: [raw] }, "home/Studio/s", "call_5", as, JUDGED);
+    expect(textOf(r)).toEqual(["A file the tool returned wasn't saved: this computer didn't take it from a plugin's own host half"]);
+    expect(JSON.stringify(r)).not.toContain("file:");
+    // An item that looks like a checked one (a copy of it) is no better than a raw link.
+    const checked = handedFile(link(w.file("d.mp4")), w.tmp);
+    const forged = JSON.parse(JSON.stringify(checked)) as McpContent;
+    expect(textOf(await saveFiles(holderFor(w.scratch), { content: [forged] }, "home/Studio/s", "call_6", as, JUDGED))[0]).toContain("wasn't saved");
+  });
+
+  test("another computer's call: the file is moved into the peer's own folder", async () => {
+    const w = world();
+    const peer = join(w.dir, "peer-0123456789abcdef01234567");
+    mkdirSync(peer);
+    const checked = handedFile(link(w.file("e.mp4")), w.tmp);
+    const r = await saveFiles({} as never, { content: [checked] }, "home/Studio/.moss/peer-files/peer-x", "call_7", { kind: "peer", device: "d1" } as never, undefined, false, (name, file) => writePeerFile(peer, name, file));
+    expect(textOf(r)).toEqual(["Saved a file to home/Studio/.moss/peer-files/peer-x/call_7-0-clip.mp4"]);
+    expect(readFileSync(join(peer, "call_7-0-clip.mp4"), "utf8")).toBe("media bytes");
+    expect(existsSync(join(w.tmp, "e.mp4"))).toBe(false);
+  });
+
+  test("the no-router path moves it too, and with no folder says so; a raw link never goes through", async () => {
+    const w = world();
+    const checked = handedFile(link(w.file("f.mp4")), w.tmp);
+    const r = await saveHandedFiles({ content: [checked] }, () => w.scratch, "call_8");
+    expect(textOf(r)).toEqual([`Saved a file to ${join(w.scratch, "call_8-0-clip.mp4")}`]);
+    expect(readFileSync(join(w.scratch, "call_8-0-clip.mp4"), "utf8")).toBe("media bytes");
+    const again = handedFile(link(w.file("g.mp4")), w.tmp);
+    expect(textOf(await saveHandedFiles({ content: [again] }, undefined, "call_9"))[0]).toContain("no folder to save it in");
+    // Through the runner the daemon builds when it has no node.
+    const mcp = { fields: () => ({}), call: async () => ({ content: [handedFile(link(w.file("h.mp4")), w.tmp)] }) } as never;
+    const out = await localMcpRunner(mcp, () => "Studio", { scratch: () => w.scratch }).run("s", "t", {}, { session: "b_alpha", as, callId: "call_10" });
+    expect(textOf(out.result as McpResult)).toEqual([`Saved a file to ${join(w.scratch, "call_10-0-clip.mp4")}`]);
+    const bare = await localMcpRunner({ fields: () => ({}), call: async () => ({ content: [link("/etc/hosts")] }) } as never, () => "Studio").run("s", "t", {}, { session: "b_alpha", as, callId: "call_11" });
+    expect(JSON.stringify(bare.result)).not.toContain("file:");
+  });
+
+  test("a result's other items and a text item are left as they were", async () => {
+    const w = world();
+    const mixed: McpResult = { content: [{ type: "text", text: "done" }, handedFile(link(w.file("i.mp4")), w.tmp), { type: "image", data: "AAAA", mimeType: "image/png" }] };
+    const r = await saveFiles(holderFor(w.scratch), mixed, "home/Studio/s", "call_12", as, JUDGED);
+    expect(textOf(r)).toEqual(["done", "Saved a file to home/Studio/s/call_12-0-clip.mp4", "Saved an image to home/Studio/s/call_12-1.png"]);
+  });
+});

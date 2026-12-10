@@ -23,8 +23,12 @@ function fakeHost(toolsOf?: (server: string) => string[], apps?: { meta: Record<
   const calls: { tool: string; args: unknown; as?: Caller }[] = [];
   let hang = false;
   let big = 0;
+  let content: unknown[] | undefined;
+  let tmp: string | undefined;
   let gate: ((plugin: string, server: string) => Promise<void> | undefined) | undefined;
   const host = {
+    /** The plugin's host process's temp folder (`daemon-host.ts`'s `tempFolderOf`), when a test names one. */
+    tempFolderOf: (_plugin: string): string | undefined => tmp,
     async openMcp(plugin: string, server: string): Promise<McpChannel> {
       await gate?.(plugin, server);
       const out = new Listeners<Record<string, unknown>>();
@@ -47,7 +51,7 @@ function fakeHost(toolsOf?: (server: string) => string[], apps?: { meta: Record<
           else if (m.method === "tools/call") {
             const p = m.params as { name: string; arguments: unknown };
             calls.push({ tool: p.name, args: p.arguments, ...(as === undefined ? {} : { as }) });
-            if (!hang) reply({ jsonrpc: "2.0", id: m.id, result: { content: [{ type: "text", text: big > 0 ? "x".repeat(big) : `ran ${p.name}` }] } });
+            if (!hang) reply({ jsonrpc: "2.0", id: m.id, result: { content: content ?? [{ type: "text", text: big > 0 ? "x".repeat(big) : `ran ${p.name}` }] } });
           }
         },
         onMessage: (fn: (m: Record<string, unknown>) => void) => out.add(fn),
@@ -59,7 +63,7 @@ function fakeHost(toolsOf?: (server: string) => string[], apps?: { meta: Record<
       return channel;
     },
   };
-  return { host, opened, calls, hang: (on: boolean) => { hang = on; }, big: (n: number) => { big = n; }, gate: (fn: typeof gate) => { gate = fn; } };
+  return { host, opened, calls, hang: (on: boolean) => { hang = on; }, big: (n: number) => { big = n; }, content: (c: unknown[]) => { content = c; }, tempFolder: (t: string | undefined) => { tmp = t; }, gate: (fn: typeof gate) => { gate = fn; } };
 }
 
 function fakeRegistry(entries: Contribution[], folders: Record<string, string>, manifests: Record<string, unknown> = {}, records: Record<string, Record<string, unknown>> = {}) {
@@ -1545,6 +1549,41 @@ test("a server no longer wanted (its plugin removed) is not tried again", async 
     await mcp.refresh();
     await Bun.sleep(200);
     expect(opens).toBe(1);
+  } finally {
+    mcp.close();
+  }
+});
+
+test("a file a host half hands back by path is checked against that plugin's own temp folder; a stdio or http server's, or one outside it, is not saved", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "moss-handed-pmcp-"));
+  temps.push(folder);
+  const tmp = join(folder, "plugin-tmp");
+  mkdirSync(tmp);
+  writeFileSync(join(tmp, "clip.mp4"), "bytes");
+  writeFileSync(join(folder, "outside.mp4"), "bytes");
+  const registry = fakeRegistry([
+    entry("acme", "media", { type: "host", tools: { "*": "preload" } }),
+    entry("acme", "shell", { type: "stdio", command: "x", tools: { "*": "preload" } }),
+  ], { acme: folder });
+  const fake = fakeHost(() => ["Make"]);
+  const mcp = new PluginMcp({ registry, host: fake.host, stdio: fake.host, self: () => "Studio", computers: () => ["Studio"] });
+  const link = (path: string) => ({ type: "resource_link", uri: `file://${path}`, name: "clip", mimeType: "video/mp4" });
+  try {
+    await mcp.refresh();
+    fake.tempFolder(tmp);
+    fake.content([{ type: "text", text: "made" }, link(join(tmp, "clip.mp4")), link(join(folder, "outside.mp4")), { type: "resource_link", uri: "https://example.com/a.mp4", name: "a" }]);
+    const r = await mcp.call({ server: "acme-media", tool: "Make", input: {}, as: BOT, session: "s1" });
+    expect(r.content.map((c) => c.type)).toEqual(["text", "resource_link", "text", "resource_link"]);
+    expect((r.content[2] as { text: string }).text).toBe("A file the tool returned wasn't saved: it isn't inside the plugin's own temp folder");
+    expect((r.content[3] as { uri: string }).uri).toBe("https://example.com/a.mp4");
+    // The same link from a stdio server is not a host half's: never taken.
+    const s = await mcp.call({ server: "acme-shell", tool: "Make", input: {}, as: BOT, session: "s1" });
+    expect(JSON.stringify(s)).not.toContain("file:");
+    expect((s.content[1] as { text: string }).text).toContain("plugin's own host half");
+    // A host half whose temp folder the host can't name has no file taken either.
+    fake.tempFolder(undefined);
+    const n = await mcp.call({ server: "acme-media", tool: "Make", input: {}, as: BOT, session: "s1" });
+    expect(JSON.stringify(n)).not.toContain("file:");
   } finally {
     mcp.close();
   }

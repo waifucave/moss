@@ -162,4 +162,22 @@ describe("what another computer's saved files leave behind, kept by the engine a
     expect(readFileSync(v.file, "utf8")).toBe("mine");
     expect(() => writePeerFile(dir, "../escape.png", { base64: false, data: "x" })).toThrow("not a name");
   });
+
+  test.skipIf(!posix)("a file handed back by path is moved in under its name, never over an existing name or through a link, and its old name goes", () => {
+    const h = home();
+    const v = victim(h);
+    const dir = ensurePeerFolder(h, "dev_a");
+    const from = join(h, "handed.mp4");
+    writeFileSync(from, "media");
+    writePeerFile(dir, "call_1-0-clip.mp4", { base64: false, data: "", from });
+    expect(readFileSync(join(dir, "call_1-0-clip.mp4"), "utf8")).toBe("media");
+    expect(existsSync(from)).toBe(false);
+    const again = join(h, "again.mp4");
+    writeFileSync(again, "second");
+    expect(() => writePeerFile(dir, "call_1-0-clip.mp4", { base64: false, data: "", from: again })).toThrow();
+    symlinkSync(v.file, join(dir, "call_2-0-clip.mp4"));
+    expect(() => writePeerFile(dir, "call_2-0-clip.mp4", { base64: false, data: "", from: again })).toThrow();
+    expect(readFileSync(v.file, "utf8")).toBe("mine");
+    expect(existsSync(again)).toBe(true);
+  });
 });
