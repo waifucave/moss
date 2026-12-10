@@ -96,6 +96,6 @@ And this hides the composer's model button:
 | `conversation.message.extra` | Something of your own under every message, each in a frame of its own. For a button, use the next spot. |
 | `conversation.message.action` | A small button in a message's row of actions, beside copy and speak: a `title`, an `icon`, and a `call` to a handler of your plugin. |
 | `tool.result` | A tool's result, keyed by the tool's name. |
-| `file.preview` | A file's preview, keyed by its type, such as `image/*`. |
+| `file.preview` | A file's preview, keyed by its media type: an exact type such as `application/pdf`, or a prefix such as `image/*`. The Files panel sends pictures, PDFs and Office documents here. |
 | `island.tab` | A tab of the island. |
 | `pill.target` | Something the Dispatch pill can send a message to. |
