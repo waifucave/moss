@@ -388,7 +388,7 @@ describe("the bot keeps control", () => {
     const tools = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"] });
     expect(tools.map((t) => t.name)).toEqual(["Agent", "AgentModels", "TaskStop"]);
     const [agent, , taskStop] = tools;
-    expect(agent!.inputSchema).toMatchObject({ required: ["prompt", "backend", "root"] });
+    expect(agent!.inputSchema).toMatchObject({ required: ["prompt", "worker", "root"] });
     const started = await agent!.run({ prompt: "Fix it.", worker: "fake", root: "home/Studio/project1", description: "Fix it" });
     expect(started.isError).toBe(false);
     const id = /agent_[A-Za-z0-9_-]+/.exec(started.text)![0];
@@ -586,7 +586,7 @@ describe("the bot's Agent tool and the agent's own models", () => {
     const [agent, models] = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake", "moss-code"], modelsOf: async (b) => { asked.push(b); return catalog(b); } });
     const text = (await models!.run({ agent: "moss-code" })).text;
     expect(text).toContain("moss-code/anthropic/claude-opus-5-5-fast (Claude Opus 5.5 (fast)) [fast mode of moss-code/anthropic/claude-opus-5-5]");
-    expect(text).toContain("moss-code/xai/grok-code-fast-1 (Grok Code Fast 1)\n");
+    expect(text.split("\n")).toContain("moss-code/xai/grok-code-fast-1 (Grok Code Fast 1)");
     expect(text).not.toContain("grok-code-fast-1 (Grok Code Fast 1) [fast mode");
     // MOSS's own agents read the model catalog (as moss-code lists it), and an unlisted mode line is refused.
     const refused = await agent!.run({ ...call, worker: "moss-code/xai/grok-code-ultrafast" });
