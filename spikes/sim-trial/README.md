@@ -28,4 +28,18 @@ Limits: taps are in points (screen pixels / 3 for the iPhone 17 class); one devi
 
 ## Result table
 
-(filled in after the runs)
+Run 48565325260 (head 13fd4c697), one job per image and runtime. "-" = did not run. Read with care: shared 3-core runners, no GPU, and the moving
+page may not have animated in every run (frame counts are very uneven between identical setups), so fps is NOT a reliable figure here.
+
+| runtime | tool | boots | stream | tap (AX target) | text |
+|---|---|---|---|---|---|
+| iOS 26.5 (Xcode 26.6) | idb 1.8.0 | yes | mjpeg 1 frame/10 s, first 4.7 s, 1206x2622; h264 1 frame, first 3.8 s | changed | changed |
+| iOS 26.5 | baguette 0.5.9 | yes | mjpeg default: 0 bytes in 10 s; mjpeg --fps 30 --scale 2: 1 frame (2.2 s); avcc default: 228 KB but 0 frames counted; avcc --fps 30 --scale 2: 5 frames | changed | not changed |
+| iOS 26.2 (Xcode 26.6) | idb 1.8.0 | yes | mjpeg 1 frame (4.0 s); h264 1 frame (4.1 s) | AX tap not changed, sweep tap changed | not changed |
+| iOS 26.2 | baguette 0.5.9 | yes | mjpeg default 0 bytes; mjpeg 30/scale 2: 1 frame (1.3 s); avcc default 180 frames = 17.8 fps (first 2.9 s, 1206x2622) | changed | changed |
+| iOS 27.2 (Xcode 27.1) | idb | boots; the picked device was an "iPhone Duo" and `simctl io screenshot` failed on it | - | - | - |
+| iOS 27.2 | baguette | boots | - (same device) | - | - |
+| iOS 27.0 (Xcode 27.1) | idb | boot failed | - | - | - |
+| iOS 27.0 | baguette 0.5.9 | yes | mjpeg default 0 bytes; mjpeg 30/scale 2: 1 frame (4.7 s); avcc default 0 frames counted (223 KB); avcc 30/scale 2: 58 frames = 11.4 fps | changed | changed |
+
+Device Hub key (`com.apple.coredevice.dtuhidd.active`) was 0 on every device on the Xcode 27 image, so baguette's Device Hub heal was not exercised.
