@@ -53,6 +53,16 @@
 // rate at about 2/RTT. A full window lowers the bitrate only once its oldest frame, sent after the last lowering, has
 // waited `ackSlowMs`: a window full for one round trip is not a narrow link.) Parse acks with
 // `StreamAckReader` (the sender) and write them with `encodeStreamAck` (the receiver).
+//
+// ### A larger window
+//
+// `maxUnacked` is 2 unless the receiver asks for more: `browser.stream`'s optional `window` (a whole number; the sender
+// uses it from 2 up to `STREAM_WINDOW_MAX`, 8, and answers with what it uses, in the answer's `window` and the link
+// stream's `meta.window`). A link with a long round trip needs it: the frame rate is about window / RTT, so at 100 ms
+// two frames carry 20 fps and six carry 60. A receiver that doesn't send `window` (every older one) gets 2 and a meta
+// without `window`, exactly as before; the window is the stream's own, set when the stream starts, and a second
+// `browser.stream` for a tab and device that already has a stream keeps that stream's window. Acks, the ack timeout and
+// the lowering of the bitrate work as above, the window's size being the only difference.
 import { randomBytes } from "node:crypto";
 import type { LinkStream, LinkTransport } from "../contracts/link-transport";
 import { MAX_VIEWPORT_PIXELS, type StreamChunk, type StreamCodec } from "./contract";
@@ -67,6 +77,8 @@ export const STREAM_MAX_ACK_PAYLOAD = 1024;
 /** The link stream's label: a receiver takes these with `transport.onStream("browser.stream", …)`. */
 export const STREAM_LINK_LABEL = "browser.stream";
 export const STREAM_HEADER_BYTES = 16;
+/** The most frames a receiver may have the sender keep unacknowledged (`browser.stream`'s `window`). */
+export const STREAM_WINDOW_MAX = 8;
 
 /** What the link stream's `meta` carries. */
 export interface StreamLinkMeta {
@@ -78,6 +90,9 @@ export interface StreamLinkMeta {
   computer: string;
   /** The receiver acknowledges each frame (the format above). */
   acks: true;
+  /** The frames in flight the sender allows before it waits for an ack, when the receiver asked for a window; absent
+   *  (the default, 2) otherwise. */
+  window?: number;
 }
 
 const KIND = { config: 1, frame: 2, ended: 3, ack: 4 } as const;
@@ -343,6 +358,8 @@ interface Viewer {
   offData: () => void;
   /** Frames sent and not yet acknowledged: their timestamps and when they were sent. */
   unacked: { ts: number; at: number }[];
+  /** How many may be out at once (the tuning's `maxUnacked`, or what this receiver asked for). */
+  window: number;
   /** The receiver has acked at least once: the window applies. */
   acking: boolean;
   acks: StreamAckReader;
@@ -384,9 +401,9 @@ export class TabStreams {
   /** Starts streaming `tab` to `device` (after the caller's checks). A second call for the same pair answers the
    *  same stream. A second device on the same tab shares the tab's encoder when its codecs suit it, at the lower of
    *  the two bitrates, and gets its own keyframe; one that needs another codec gets an encoder of its own. */
-  async start(args: { tab: string; device: string; maxKbps?: number; codecs?: StreamCodec[] }): Promise<{ stream: string }> {
+  async start(args: { tab: string; device: string; maxKbps?: number; codecs?: StreamCodec[]; window?: number }): Promise<{ stream: string; window: number }> {
     const existing = this.find(args.tab, args.device);
-    if (existing !== undefined) return { stream: existing.id };
+    if (existing !== undefined) return { stream: existing.id, window: existing.window };
     const app = this.opts.app();
     if (app === undefined) throw new BrowserError("no_app", "the MOSS app isn't running on this computer, so it can't stream a tab");
     const codecs = args.codecs !== undefined && args.codecs.length > 0 ? [...new Set(args.codecs)] : undefined;
@@ -394,9 +411,10 @@ export class TabStreams {
     const link = await this.opts.transport.connect(args.device);
     // Another start for the same pair may have finished while this one dialled.
     const raced = this.find(args.tab, args.device);
-    if (raced !== undefined) return { stream: raced.id };
+    if (raced !== undefined) return { stream: raced.id, window: raced.window };
     const id = this.newId();
-    const meta: StreamLinkMeta = { v: STREAM_FRAME_VERSION, stream: id, tab: args.tab, computer: this.opts.computer, acks: true };
+    const window = args.window === undefined ? this.tuning.maxUnacked : windowOf(args.window, this.tuning.maxUnacked);
+    const meta: StreamLinkMeta = { v: STREAM_FRAME_VERSION, stream: id, tab: args.tab, computer: this.opts.computer, acks: true, ...(args.window !== undefined ? { window } : {}) };
     const stream = link.openStream(STREAM_LINK_LABEL, "screenshots", meta);
     let group = [...this.groups.values()].find((g) => g.tab === args.tab && suits(g, codecs));
     const fresh = group === undefined;
@@ -404,7 +422,7 @@ export class TabStreams {
     const now = this.now();
     const viewer: Viewer = {
       id, tab: args.tab, device: args.device, link: stream, group, maxKbps, kbps: maxKbps, ...(codecs !== undefined ? { codecs } : {}),
-      backlog: 0, configSent: false, needKey: true, calmSince: now, done: false, offEnd: () => {}, offData: () => {}, unacked: [], acking: false, acks: new StreamAckReader(), sent: 0, dropped: 0, lowered: 0, raised: 0,
+      backlog: 0, configSent: false, needKey: true, calmSince: now, done: false, offEnd: () => {}, offData: () => {}, unacked: [], window, acking: false, acks: new StreamAckReader(), sent: 0, dropped: 0, lowered: 0, raised: 0,
     };
     viewer.offData = stream.onData((bytes) => this.onAck(viewer, bytes));
     viewer.offEnd = stream.onEnd((error) => { if (!viewer.done) this.remove(viewer, error === undefined ? "stopped" : "gone", false); });
@@ -435,7 +453,7 @@ export class TabStreams {
       this.askKey(group, true);
       this.syncKbps(group);
     }
-    return { stream: id };
+    return { stream: id, window };
   }
 
   /** Stops `tab`'s stream to `device`: an `ended` frame, the link stream ended, and the app's encoder stopped once no
@@ -548,9 +566,10 @@ export class TabStreams {
         v.dropped++;
         continue;
       }
-      if (v.acking && v.unacked.length >= this.tuning.maxUnacked) {
-        // Two frames are out and unanswered: this one waits for nothing, and the deltas after it wait for a keyframe
-        // (the link's buffers must never hold more than two frames of the picture).
+      if (v.acking && v.unacked.length >= v.window) {
+        // The window's frames (two unless the receiver asked for more) are out and unanswered: this one waits for
+        // nothing, and the deltas after it wait for a keyframe (the link's buffers must never hold more than the
+        // window's frames of the picture).
         if (now - v.unacked[0]!.at > this.tuning.ackTimeoutMs) {
           v.unacked.length = 0; // acks stopped: let the window go and start again from a keyframe
           v.needKey = true;
@@ -622,7 +641,7 @@ export class TabStreams {
       if (at >= 0) v.unacked.splice(0, at + 1);
       v.acking = true;
     }
-    if (stamps.length > 0 && !v.done && v.needKey && v.configSent && v.backlog <= this.low(v) && v.unacked.length < this.tuning.maxUnacked) this.askKey(v.group, false);
+    if (stamps.length > 0 && !v.done && v.needKey && v.configSent && v.backlog <= this.low(v) && v.unacked.length < v.window) this.askKey(v.group, false);
   }
 
   /** Asks the app for a keyframe, at most once per `keyframeRetryMs` unless `now` (a viewer joined). */
@@ -686,6 +705,13 @@ export class TabStreams {
     const app = this.opts.app();
     app?.command(group.tab, { kind: "stream", stream: group.id, on: false }).catch(() => undefined);
   }
+}
+
+/** The window a receiver gets for the one it asked for: at least the tuning's own (2), at most `STREAM_WINDOW_MAX`; a
+ *  fraction or a nonsense number is the default. */
+export function windowOf(asked: number, floor: number): number {
+  if (!Number.isFinite(asked)) return floor;
+  return Math.min(STREAM_WINDOW_MAX, Math.max(floor, Math.floor(asked)));
 }
 
 /** A viewer asking for `codecs` can share a running stream: the codec it runs (or would pick) suits it. */

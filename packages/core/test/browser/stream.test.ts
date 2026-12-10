@@ -466,6 +466,47 @@ describe("frame acknowledgements", () => {
     expect(link.kinds().at(-1)).toBe("key");
   });
 
+  /** A viewer that has acked once, then is offered `n` more deltas without another ack: how many got through. */
+  async function deltasThrough(window: number | undefined, n: number): Promise<{ sent: number; got: { stream: string; window: number }; meta: StreamLinkMeta }> {
+    const { transport, streams, appStream } = setup();
+    const got = await streams.start({ tab: "tab_1", device: "phone", codecs: ["h264"], ...(window !== undefined ? { window } : {}) });
+    const link = transport.streams[0]!;
+    streams.data(appStream(), config);
+    streams.data(appStream(), frame(true, 0));
+    await flush();
+    link.ack(0); // the window applies from the first ack, and nothing is out
+    for (let i = 1; i <= n; i++) streams.data(appStream(), frame(false, i));
+    await flush();
+    return { sent: link.kinds().filter((k) => k === "delta").length, got, meta: link.meta as StreamLinkMeta };
+  }
+
+  test("the window is the receiver's to ask for: none asked is two, as before; a larger one lets that many frames be out", async () => {
+    const old = await deltasThrough(undefined, 10);
+    expect(old.sent).toBe(2);
+    expect(old.got.window).toBe(2);
+    expect(old.meta).toEqual({ v: 1, stream: old.got.stream, tab: "tab_1", computer: "Studio", acks: true }); // an older receiver's meta is untouched
+    const six = await deltasThrough(6, 10);
+    expect(six.sent).toBe(6);
+    expect(six.got.window).toBe(6);
+    expect(six.meta).toMatchObject({ acks: true, window: 6 });
+  });
+
+  test("a window is at least the default and at most 8", async () => {
+    expect((await deltasThrough(1, 20)).sent).toBe(2);
+    expect((await deltasThrough(0, 20)).got.window).toBe(2);
+    expect((await deltasThrough(8, 20)).sent).toBe(8);
+    expect((await deltasThrough(100, 20)).sent).toBe(8);
+    expect((await deltasThrough(100, 20)).got.window).toBe(8);
+  });
+
+  test("a stream already running for the tab and the device keeps its window", async () => {
+    const { streams } = setup();
+    const first = await streams.start({ tab: "tab_1", device: "phone", window: 5 });
+    const again = await streams.start({ tab: "tab_1", device: "phone", window: 8 });
+    expect(again).toEqual(first);
+    expect(first.window).toBe(5);
+  });
+
   test("a receiver that never acks is not held to the window", async () => {
     const { transport, streams, appStream } = setup();
     await streams.start({ tab: "tab_1", device: "phone", codecs: ["h264"] });
