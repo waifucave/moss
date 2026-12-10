@@ -14,12 +14,12 @@ import { BUNDLED_ROOT_PLUGIN, topPluginIdOf, type Level, type SessionView } from
 import type { ApprovalBroker } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
 import { ContractError } from "../contracts/common";
-import type { DeliveredInput } from "../contracts/session-host";
+import { DELIVERY_ID_MAX, type DeliveredInput } from "../contracts/session-host";
 import { grantsInForce, type PluginRegistry } from "../contracts/plugin-registry";
 import type { PluginHost } from "../contracts/plugin-host";
 import { userSendMethods } from "../pill/rpc";
 import { CacheTimedCompaction, type CompactionPolicy } from "../sessions/compaction";
-import { DurableSessionHost, type DurableSessionHostOptions } from "../sessions/durable-host";
+import { DurableSessionHost, NOT_DELIVERED_LABEL, notDeliveredText, type DurableSessionHostOptions } from "../sessions/durable-host";
 import { SessionGrants } from "../sessions/grants";
 import { BotProviderConsent } from "./provider-consent";
 import { botQuestions, type BotQuestions } from "./questions";
@@ -27,6 +27,7 @@ import { BotGate } from "./gate";
 import { soleComputer, type MainComputer } from "./main-computer";
 import { sessionsMethods, type MethodHandler, type SessionsMethodsDeps } from "./rpc";
 import { BotService, type BotRelay, type BotServiceOptions, type DriverFactory } from "./service";
+import { OUTBOX_STOP_MAX_AGE_MS, type OutboxHooks } from "../links/outbox";
 import { botToolDefs, SendLimiter, type AgentRows, type CoreToolDef } from "./tools";
 import { turnMayStart, type UpdateGateLike } from "./update-gate";
 import { RoutineEngine, type RoutineEngineOptions } from "../routines/engine";
@@ -225,6 +226,59 @@ export function triggerOwnersFrom(registry: Pick<PluginRegistry, "entries">): (t
     .map((c) => c.pluginId);
 }
 
+/** The session that sent a delivered input, when one did. */
+function senderOfInput(input: DeliveredInput): string | undefined {
+  switch (input.from) {
+    case "bot":
+    case "session":
+      return input.session;
+    case "agent":
+    case "task-notification":
+      return input.agent;
+    default:
+      return undefined;
+  }
+}
+
+/** The outbox's hooks into this side's host (links/outbox.ts): where a waiting delivery's session runs now (a bot's
+ *  conversation follows the lease, here included), this host for one that runs here now, which bot's session sent a
+ *  delivery (for "that bot messaged it first"), and a note in the sending session when what it was told waits won't
+ *  arrive. */
+export function outboxHooks(host: DurableSessionHost, main: MainComputer, computer: string, warn?: (line: string) => void): OutboxHooks {
+  return {
+    route: (session) => {
+      const v = host.get(session);
+      if (v === undefined) return undefined;
+      if (v.kind === "bot") {
+        if (main.runsHere()) return { here: true };
+        const runner = main.runner();
+        return runner === undefined ? undefined : { computer: runner };
+      }
+      return v.computer === computer ? { here: true } : { computer: v.computer };
+    },
+    local: { deliver: (session, input) => host.deliver(session, input), stop: (session, reason) => host.stop(session, reason) },
+    writerOf: (input) => {
+      if (input.from !== "bot" && input.from !== "session") return undefined;
+      const v = host.get(input.session);
+      return v?.bot !== undefined && (v.kind === "bot" || v.kind === "side-thread") ? v.bot : undefined;
+    },
+    onUndeliverable: (entry, reason) => {
+      if (entry.kind !== "deliver") return;
+      const i = entry.input;
+      const sender = i.from === "bot" || i.from === "session" ? i.session : i.from === "agent" ? i.agent : undefined;
+      const v = sender === undefined ? undefined : host.get(sender);
+      if (sender === undefined || v === undefined || v.status === "stopped" || v.status === "failed") return;
+      // The host's own words for a message that wasn't delivered (one wording for every cause), as a notice: the sender
+      // hears it at once. Taken once by its id.
+      host.deliver(sender, {
+        from: "notice", label: NOT_DELIVERED_LABEL,
+        text: notDeliveredText(`${entry.session} on ${entry.computer}`, reason.replace(/[.\s]+$/, "").slice(0, 2_000)),
+        deliveryId: `undelivered-${entry.id}`.slice(0, DELIVERY_ID_MAX),
+      }).catch((err: unknown) => warn?.(`the note that a message to ${entry.session} wasn't delivered didn't reach ${sender}: ${err instanceof Error ? err.message : String(err)}`));
+    },
+  };
+}
+
 export function createBotSide(o: BotSideOptions): BotSide {
   const main = o.main ?? soleComputer(o.computer);
   /** What the sessions' methods ask to be stopped when the bot side closes (the file door's sweep timer). */
@@ -240,14 +294,43 @@ export function createBotSide(o: BotSideOptions): BotSide {
     // A bot's conversation lives on the runner: what arrives here for it goes there (review S1).
     runsHere: () => main.runsHere(),
     ...(relay === undefined ? {} : {
-      forward: (view: SessionView, input: DeliveredInput) => {
-        const runner = main.runner();
-        if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no computer runs ${view.bot ?? view.id}'s conversation now`);
-        return relay.deliver(runner, view.id, input);
+      // What arrives here for a session another computer runs goes there, through the outbox (links/outbox.ts): a bot's
+      // main conversation to the computer running the bots (the lease), any other session to the computer its view
+      // names (it never moves).
+      // The host's delivery id (in the input, or beside it) goes with it: the outbox keeps it on every try and the
+      // receiving host takes the delivery once by it.
+      forward: (view: SessionView, input: DeliveredInput, meta?: { deliveryId?: string }) => {
+        const sent: DeliveredInput = meta?.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId };
+        if (view.kind === "bot") {
+          const runner = main.runner();
+          if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no computer runs ${view.bot ?? view.id}'s conversation now`);
+          return relay.deliver(runner, view.id, sent);
+        }
+        if (view.computer === o.computer) throw new ContractError("closed", `session ${view.id} isn't running on this computer`);
+        // An agent this computer runs for one of its bots on another computer (its view names that computer) has no copy
+        // there, so that computer can't confirm it sent the message: said at once, holding nothing back.
+        const sender = senderOfInput(input);
+        const from = sender === undefined ? undefined : host.get(sender);
+        if (from !== undefined && from.computer !== o.computer && !host.runsElsewhere(from.id) && from.kind !== "bot") {
+          throw new ContractError("refused", `${view.computer} can't confirm the session that sent it (${from.id} runs its agent there for this computer)`);
+        }
+        return relay.deliver(view.computer, view.id, sent);
       },
+      // `TaskStop` (or a session's end) on a copy here: the computer running it stops it. Until that computer answers,
+      // nothing is stopped, and the caller hears that the stop waits for it (it goes when that computer is back).
+      ...(relay.stop === undefined ? {} : {
+        // The copy's length goes with it: the other computer refuses the stop if the person wrote to the session since.
+        forwardStop: async (view: SessionView, reason: string) => {
+          const r = await relay.stop!(view.computer, view.id, reason, { seenSeq: host.length(view.id) });
+          if (!r.stopped) {
+            throw new ContractError("computer_offline", `${r.waitingFor ?? view.computer} is off; ${view.id} is still running there. The stop goes if that computer is back within ${Math.round(OUTBOX_STOP_MAX_AGE_MS / 60_000)} minutes; after that it is dropped and the session goes on`);
+          }
+        },
+      }),
     }),
     ...(o.approvals === undefined ? {} : { approvals: o.approvals }), ...(o.warn === undefined ? {} : { warn: o.warn }),
   });
+  relay?.attach?.(outboxHooks(host, main, o.computer, o.warn));
   const levelOf = o.levelOf ?? (() => undefined);
   const limiter = new SendLimiter(() => o.clock.now());
   const agents = o.agents?.({ host, levelOf });

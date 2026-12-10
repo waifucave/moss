@@ -751,6 +751,7 @@
       "events.subscribe",
       "events.unsubscribe",
       "link.session.deliver",
+      "link.session.stop",
       "mcp.mirror",
       "peer.call",
       "peer.hello",

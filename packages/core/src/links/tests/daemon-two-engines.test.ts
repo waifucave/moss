@@ -11,6 +11,7 @@ import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../../auth/secret-store";
 import { Drivers } from "../../bots/tests/fixtures";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { startDaemon, type RunningDaemon } from "../../daemon";
 
 setDefaultTimeout(120_000);
@@ -104,26 +105,32 @@ const wordsHeard = (c: Conn): string[] | undefined => c.heard
   .map((m) => (m["params"] ?? m) as Record<string, unknown>).map((p) => (p["event"] ?? p) as Record<string, unknown>)
   .find((ev) => ev["type"] === "pairing_changed" && ev["step"] === "words")?.["words"] as string[] | undefined;
 
+type Engine = Awaited<ReturnType<typeof engine>>;
+
+/** As a person pairs today (in the apps): Alpha's app begins, Beta's joins with the QR, the engine raises its own add card
+ *  on each side with the four words, and each is pressed. The terminals only listen: the same four words on both. */
+async function pairEngines(a: Engine, b: Engine): Promise<void> {
+  const begun = await ok<{ pairingId: string; qr: string }>(a.app, "device.pair.begin", {});
+  await ok(b.app, "device.pair.join", { code: begun.qr });
+  const wa = await until("Alpha's terminal hearing the words", () => wordsHeard(a.terminal));
+  const wb = await until("Beta's terminal hearing the words", () => wordsHeard(b.terminal));
+  expect(wa).toEqual(wb);
+  for (const e of [a, b]) {
+    const broker = e.daemon.mossParts.broker()!;
+    const card = await until("the add card", () => broker.cards().find((k) => JSON.stringify(k).includes(wa.join(" "))));
+    expect(await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
+  }
+  const names = async (c: Conn) => (await ok<{ devices: { name: string }[] }>(c, "device.list", {})).devices.map((d) => d.name).sort();
+  await until("both listing Alpha and Beta", async () => ((await names(a.app)).join() === "Alpha,Beta" && (await names(b.app)).join() === "Alpha,Beta" ? true : undefined));
+}
+
 describe.skipIf(!built || process.platform === "win32")("two engines over the real link sidecar (lane XC)", () => {
   test("they pair through the product's own path on loopback, and one reads a file on the other's disk through the tree", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-xc-link-")));
     const a = await engine(root, "Alpha");
     const b = await engine(root, "Beta");
     try {
-      // As a person pairs today (in the apps): Alpha's app begins, Beta's joins with the QR, the engine raises its own add
-      // card on each side with the four words, and each is pressed. The terminals only listen: the same four words on both.
-      const begun = await ok<{ pairingId: string; qr: string }>(a.app, "device.pair.begin", {});
-      await ok(b.app, "device.pair.join", { code: begun.qr });
-      const wa = await until("Alpha's terminal hearing the words", () => wordsHeard(a.terminal));
-      const wb = await until("Beta's terminal hearing the words", () => wordsHeard(b.terminal));
-      expect(wa).toEqual(wb);
-      for (const e of [a, b]) {
-        const broker = e.daemon.mossParts.broker()!;
-        const card = await until("the add card", () => broker.cards().find((k) => JSON.stringify(k).includes(wa.join(" "))));
-        expect(await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(card.id)!, input: "click", at: Date.now() } }, { role: "app" })).toBe("accepted");
-      }
-      const names = async (c: Conn) => (await ok<{ devices: { name: string }[] }>(c, "device.list", {})).devices.map((d) => d.name).sort();
-      await until("both listing Alpha and Beta", async () => ((await names(a.app)).join() === "Alpha,Beta" && (await names(b.app)).join() === "Alpha,Beta" ? true : undefined));
+      await pairEngines(a, b);
       // A file only Beta's disk holds, read from Alpha through the tree.
       writeFileSync(join(b.user, "kept-on-beta.md"), "PROBE-ON-BETA");
       let last = "";
@@ -136,6 +143,40 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       });
       expect(JSON.stringify(data)).toContain("PROBE-ON-BETA");
       void last;
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
+  });
+
+  test("a session's message to a coding session the other engine runs starts its turn there, once, and its stop stops it there (lead L10)", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-l10-link-")));
+    const a = await engine(root, "Alpha");
+    const b = await engine(root, "Beta");
+    try {
+      await pairEngines(a, b);
+      const sideA = a.daemon.mossParts.bots()!;
+      const sideB = b.daemon.mossParts.bots()!;
+      // A coding session the person started on each engine; each engine's sessions' sync copies it to the other.
+      const onBeta = new FakeSessionDriver();
+      const onAlpha = new FakeSessionDriver();
+      sideB.host.open({ id: "c_onbeta001", kind: "coding", computer: "Beta", title: "On Beta" }, onBeta);
+      sideA.host.open({ id: "c_onalpha01", kind: "coding", computer: "Alpha", title: "On Alpha" }, onAlpha);
+      sideB.host.recordCore("c_onbeta001", { type: "assistant_message", threadId: "c_onbeta001", text: "ready" });
+      sideA.host.recordCore("c_onalpha01", { type: "assistant_message", threadId: "c_onalpha01", text: "ready" });
+      await until("each engine holding the other's copy", () => (sideA.host.runsElsewhere("c_onbeta001") && sideB.host.runsElsewhere("c_onalpha01") ? true : undefined));
+      // Alpha's copy of Beta's session takes nothing itself: the message goes to Beta, which runs it, and starts its turn.
+      const r = await until("the delivery", async () => {
+        try { return await sideA.host.deliver("c_onbeta001", { from: "session", session: "c_onalpha01", text: "hello from Alpha" }); } catch (e) { lastSeenText = String(e); return undefined; }
+      });
+      expect(r.disposition).toBe("turn");
+      await until("Beta's turn", () => (onBeta.turns.length === 1 ? true : undefined));
+      await Bun.sleep(500);
+      expect(onBeta.turns.map((t) => (t.input as { text?: string }).text)).toEqual(["hello from Alpha"]);
+      expect(onBeta.turns[0]!.origin).toBe("agent");
+      // TaskStop on Alpha's copy stops the session on Beta.
+      await sideA.host.stop("c_onbeta001", "stopped");
+      await until("Beta's session stopped", () => (sideB.host.get("c_onbeta001")?.status === "stopped" ? true : undefined));
+      expect(onBeta.stopped).toBe(true);
     } finally {
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
     }

@@ -7,10 +7,12 @@
 //   local agent. A writes the transcript under its own `bots/<bot>/agents/` (§6.5: it resolves to the computer running
 //   the bot), from the lines B streams back, through the transcript's no-follow writer; B writes none.
 // * **B runs the agent with its own manager:** its backends, its root (the root must be in B's home), its fence and
-//   sandbox, its bridge (the token bound to the agent's process on B), its OKs, its level and its cards (the computer
-//   where the act happens judges it, as the tree's R1). The bridge's `SendMessage` comes back to A, where it may reach
-//   only the bot's own sessions. A level A sends for a routine counts only when it isn't above B's own (a raised level
-//   never crosses on a peer's word), and a turn the user started on A is a `peer` turn on B.
+//   sandbox, its bridge (the token bound to the agent's process on B), its level and its cards for what the agent does
+//   (the computer where the act happens judges it, as the tree's R1). The start itself is judged where the bot lives
+//   (the controller's ruling): A's level and A's card for the bot's `Agent` call; B raises no card of its own to open an
+//   agent A placed there (`openForPeer`). The bridge's `SendMessage` comes back to A, where it may reach only the bot's
+//   own sessions. A level A sends for a routine counts only when it isn't above B's own (a raised level never crosses
+//   on a peer's word), and a turn the user started on A is a `peer` turn on B.
 // * **The pause (the controller's ruling):** A forwards its pause switch (`agent.pause`, and the state on every
 //   `agent.open` and `agent.turn`); B holds an agent's tool calls while either switch says paused. A dropped link reads
 //   as paused (fail closed), until A says otherwise again: the turn isn't cancelled, its tool calls wait, and what B

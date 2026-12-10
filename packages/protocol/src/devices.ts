@@ -221,6 +221,8 @@ const ConnSeq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
 /** An Ed25519 public key or signature, base64. */
 const Base64Key = utf16(256, 1).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+/** A sending computer's id for one delivery over the link (`link.session.deliver`, `link.session.stop`). */
+export const DeliveryId = utf16(128, 8).regex(/^[A-Za-z0-9_-]+$/);
 
 export const DEVICES_METHODS = {
   deviceList: defineMethod({
@@ -382,11 +384,20 @@ export const DEVICES_METHODS = {
       id: SessionId,
       /** The sending computer's tree name; the receiver refuses one that isn't the link's peer. */
       computer: ComputerName,
+      /** The sender's id for this delivery, the same on every try (its outbox resends until the receiver answers): the
+       *  receiver takes a delivery once, and answers a repeat with the first answer. Absent from an older sender. */
+      deliveryId: DeliveryId.optional(),
       input: z.discriminatedUnion("from", [
         // `depth`: how far the exchange has gone without the person (the loop brake, sessions/exchange-depth.ts); the receiver
         // reads one beyond its limit as the limit.
         z.strictObject({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
         z.strictObject({ from: z.literal("agent"), agent: utf16(128, 1), text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        /** Another session's `SendMessage` (§9.5): `session` is the sending session, which the receiver's own copy of it
+         *  must say runs on the sending computer; the protocol's reach rule (`reachRefusal`) judges it there. */
+        z.strictObject({ from: z.literal("session"), session: SessionId, text: utf16(1_000_000), depth: z.number().int().nonnegative().max(1_000).optional() }),
+        /** The engine's own word to a session that runs on the receiving computer (a message it sent wasn't delivered):
+         *  never the person's; it starts a turn as the engine's notice does. */
+        z.strictObject({ from: z.literal("notice"), label: utf16(120, 1), text: utf16(1_000_000) }),
         z.strictObject({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200), sideThread: SessionId, text: utf16(1_000_000), failed: z.boolean().optional() }),
         /** An agent's final report reaching its bot. */
         z.strictObject({
@@ -398,7 +409,25 @@ export const DEVICES_METHODS = {
       ]),
     }),
     result: z.object({ disposition: z.enum(["turn", "interrupted", "folded", "queued", "note"]), seq: z.number().int().nonnegative() }),
-    doc: "A bot's, an agent's or a routine's message, or an agent's final report, to a session that runs on this computer, from the computer that sent it.",
+    doc: "A bot's, an agent's, another session's or a routine's message, or an agent's final report, to a session that runs on this computer, from the computer that sent it.",
+  }),
+  linkSessionStop: defineMethod({
+    /** `TaskStop` (or a session's end) asked on a computer that holds only a copy of the session: the computer running
+     *  it stops it. Taken only from a paired computer running moss-core whose tree name is `computer`, and never for a
+     *  bot's main conversation. */
+    name: "link.session.stop", owner: "H", roles: ["peer"],
+    params: z.object({
+      id: SessionId,
+      computer: ComputerName,
+      /** The sender's id for this stop, the same on every try. */
+      deliveryId: DeliveryId.optional(),
+      reason: utf16(200).optional(),
+      /** How many of the session's records the sender's copy held when the stop was asked: the receiver refuses the stop
+       *  when the person wrote to the session after them (a stop that waited must not end what they went on with). */
+      seenSeq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
+    }),
+    result: z.object({ stopped: z.boolean() }),
+    doc: "Stops a session that runs on this computer, asked by the computer that holds its copy.",
   }),
   peerSessionDeliver: defineMethod({
     name: "peer.session.send", owner: "D", roles: ["peer"],
