@@ -23,7 +23,7 @@
 // package's SHA-256 (dnf's repo_gpgcheck), so the packages need no signature of their own.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as openpgp from "openpgp";
 import type { Channel } from "./lib";
@@ -199,6 +199,8 @@ export function archOf(name: string): { kind: "deb" | "rpm"; arch: string } | un
 
 /** The unsigned layout and metadata (Linux: apt-ftparchive, createrepo_c); `now` dates the Release. */
 export function metadata(from: string[], channel: Channel, out: string, now: Date = new Date()): void {
+  // The tools below run with another working folder: a relative --out (the release workflow's `linux-repo`) must not follow them there.
+  out = resolve(out);
   const suite = suiteFor(channel);
   for (const dir of from) {
     for (const name of readdirSync(dir)) {

@@ -112,8 +112,12 @@ export function planRelease(
 ): ReleasePlan {
   const problems: string[] = [];
   const where = new Map<string, string>();
+  // A file the release doesn't hold may sit in several builds' folders (electron-builder's builder-debug.yml is in every
+  // build's artifact): only a file of the artifact table, or its block map, found twice is a problem.
+  const held = new Set(RELEASE_OSES.flatMap((os) => expectedArtifacts(version, os, channel)).flatMap((n) => [n, `${n}.blockmap`]));
   for (const dir of dirs) {
     for (const name of list(dir)) {
+      if (where.has(name) && where.get(name) !== dir && !held.has(name)) continue;
       if (where.has(name) && where.get(name) !== dir) problems.push(`${name} is in both ${where.get(name)} and ${dir}`);
       else where.set(name, dir);
     }
