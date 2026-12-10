@@ -9,7 +9,7 @@ import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
-import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, startEngineThroughOs, type AutostartStatus } from "@waifucave/moss-app-release/engine-launch";
+import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, prepareHomeEngine, startEngineThroughOs, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
@@ -155,6 +155,8 @@ let installedEngine: string | undefined;
 let adopted: Promise<void> = Promise.resolve();
 /** The login item's status the placement read: the first OS start uses it instead of asking the binary again. */
 let adoptedStatus: AutostartStatus | undefined;
+/** The start `engine prepare` already asked the OS for (nothing answered), and how it went: the first OS start answers with it. */
+let adoptedStart: LoginResult | undefined;
 let updater: Updater | undefined;
 /** When MOSS's downloaded update installs: at the engine's first idle moment, the engine (and the host) stopped first
  *  (release.ts `mossInstallGateDeps`); never at the person's Quit. */
@@ -186,7 +188,7 @@ const installs = new InstallGate(mossInstallGateDeps({
 async function startEngine(): Promise<boolean> {
   if (bundledEngine === undefined || (typeof __MOSS_TEST_BUILD__ === "string")) return false;
   // The home's copy, once the placement that runs beside the first dial is done (`afterAdopt`); else MOSS's own.
-  return await startEngineThroughOs(profile, startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundledEngine, home, profile }), () => adoptedStatus)), log);
+  return await startEngineThroughOs(profile, startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundledEngine, home, profile }), () => adoptedStatus, () => adoptedStart)), log);
 }
 /** The release notice now (behind: updating, offline, can't; ahead: waiting, switching, engine down), or none. */
 let releaseNow: ReleaseNotice | undefined;
@@ -1226,13 +1228,19 @@ if (!app.requestSingleInstanceLock()) {
     // installed copy, whichever app placed it; an item already registered is registered again from it (MOSS Code's same steps).
     // It runs beside the first dial: an engine that already answers is connected at once, and an OS start waits for it (`startEngine`).
     if (bundledEngine !== undefined && app.isPackaged && !(typeof __MOSS_TEST_BUILD__ === "string")) {
-      adopted = adoptHomeEngine(profile, {
-        install: () => startClock.time("engine install", () => installEngineCopy({ binary: bundledEngine, home, profile, bundlePath: ownBundle() })),
-        launcherFor: (binary) => startClock.launcher(cliLauncher({ binary, home, profile })),
-        log,
-      }).then((placed) => {
+      // One run of the engine for all of it (`engine prepare`: placement, login item, start); the older steps only if it gave no answer.
+      adopted = startClock.time("engine prepare", () => prepareHomeEngine({ binary: bundledEngine, home, profile, bundlePath: ownBundle() })).then(async (prep) => {
+        const placed = prep !== undefined
+          ? (prep.placed === undefined ? undefined : { ...prep.placed, reregistered: prep.reregistered, status: prep.status })
+          : await adoptHomeEngine(profile, {
+            install: () => startClock.time("engine install", () => installEngineCopy({ binary: bundledEngine, home, profile, bundlePath: ownBundle() })),
+            launcherFor: (binary) => startClock.launcher(cliLauncher({ binary, home, profile })),
+            log,
+          });
+        adoptedStatus = prep !== undefined ? prep.status : placed?.status;
+        adoptedStart = prep?.start;
         if (placed === undefined) log("release: the engine wasn't put under the home; MOSS starts its own copy");
-        else { installedEngine = placed.binary; adoptedStatus = placed.status; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
+        else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
       });
     }
     // MOSS's own updates: its own update files of the same release (`moss-<channel>-mac.yml`), packaged builds only, never a

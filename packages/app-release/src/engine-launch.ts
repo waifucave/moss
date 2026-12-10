@@ -234,10 +234,12 @@ export async function startEngineThroughOs(profile: "dist" | "dev", l: DaemonLau
  * placement (`adopted`) and then runs from the binary `binary()` names then (the home's copy once placed, else the app's own). So
  * the OS is never asked to start an engine before the home's copy is in place, exactly as when the dial came after the install.
  */
-export function afterAdopt(adopted: Promise<unknown>, binary: () => DaemonLauncher, known: () => AutostartStatus | undefined = () => undefined): DaemonLauncher {
+export function afterAdopt(adopted: Promise<unknown>, binary: () => DaemonLauncher, known: () => AutostartStatus | undefined = () => undefined, started: () => LoginResult | undefined = () => undefined): DaemonLauncher {
   const settled = adopted.then(() => undefined, () => undefined);
   // The status the placement just read (`adoptHomeEngine`'s), taken once instead of asking the binary again; later asks are fresh.
   let used = false;
+  // The start `engine prepare` already asked for, and its outcome: the first start answers with it; a later one asks the OS again.
+  let startUsed = false;
   return {
     status: async () => {
       await settled;
@@ -246,6 +248,54 @@ export function afterAdopt(adopted: Promise<unknown>, binary: () => DaemonLaunch
       return k ?? binary().status();
     },
     enable: async () => { await settled; return binary().enable(); },
-    start: async () => { await settled; return binary().start(); },
+    start: async () => {
+      await settled;
+      const k = startUsed ? undefined : started();
+      startUsed = true;
+      return k ?? binary().start();
+    },
   };
+}
+
+/** What `moss-core engine prepare` did, in the app's terms: the home's copy to start from (none: the app's own), the login item's
+ *  status as it read it, whether it registered it again, and its start's outcome as `autostart start` would have said it. */
+export interface PreparedEngine {
+  placed?: { binary: string; release: string };
+  status?: AutostartStatus;
+  reregistered: boolean;
+  start?: LoginResult;
+}
+
+/** `engine prepare`'s line, or undefined when it isn't one (then the app takes the older steps, `adoptHomeEngine`). */
+export function parseEnginePrepare(out: string, exists: (path: string) => boolean = existsSync): PreparedEngine | undefined {
+  const line = out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("{")).pop();
+  if (line === undefined) return undefined;
+  let p: Record<string, unknown>;
+  try { p = JSON.parse(line) as Record<string, unknown>; } catch { return undefined; }
+  if (typeof p.installed !== "boolean" || typeof p.binary !== "string" || typeof p.release !== "string") return undefined;
+  const usable = p.binary !== "" && p.unsafe !== true && exists(p.binary);
+  const words: Record<string, LoginResult> = {
+    running: { ok: true, code: 0, out: "moss-core is already running" },
+    answered: { ok: true, code: 0, out: "moss-core started" },
+    refused: { ok: false, code: 1, out: "the OS refused to start moss-core" },
+    timeout: { ok: false, code: 1, out: "moss-core did not answer in time" },
+    "no-login-unit": { ok: false, code: 1, out: "moss-core has no login unit for this profile" },
+  };
+  const start = typeof p.start === "string" ? words[p.start] : undefined;
+  return {
+    ...(usable ? { placed: { binary: p.binary, release: p.release } } : {}),
+    ...(typeof p.registered === "boolean" ? { status: { registered: p.registered, ...(typeof p.unchanged === "boolean" ? { unchanged: p.unchanged } : {}) } } : {}),
+    reregistered: p.reregistered === true,
+    ...(start !== undefined ? { start } : {}),
+  };
+}
+
+/** How long the app waits for `engine prepare`: a placement after an install, then `autostart start`'s own wait. */
+export const PREPARE_COMMAND_TIMEOUT_MS = START_COMMAND_TIMEOUT_MS + 30_000;
+
+/** `moss-core engine prepare --app <bundle> [--build <id>] --start`, run with the app's own engine: one run instead of three or four.
+ *  Undefined when it gave no answer the app can read (the app then takes the older steps). */
+export async function prepareHomeEngine(cfg: LauncherConfig & { bundlePath: string; build?: string }): Promise<PreparedEngine | undefined> {
+  const r = await run(cfg, ["engine", "prepare", "--app", cfg.bundlePath, ...(cfg.build !== undefined ? ["--build", cfg.build] : []), "--start"], PREPARE_COMMAND_TIMEOUT_MS);
+  return r.ok ? parseEnginePrepare(r.out) : undefined;
 }

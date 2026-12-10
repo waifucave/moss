@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { afterAdopt, type DaemonLauncher } from "../src/engine-launch";
+import { afterAdopt, parseEnginePrepare, type DaemonLauncher } from "../src/engine-launch";
 
 function launcherOf(name: string, seen: string[]): DaemonLauncher {
   return {
@@ -40,5 +40,24 @@ describe("dialling before the engine is placed (afterAdopt)", () => {
     expect(seen).toEqual([]);
     expect(await l.status()).toEqual({ registered: true });
     expect(seen).toEqual(["home status"]);
+  });
+
+  test("the start engine prepare already asked for answers the first start; a later one asks the OS again", async () => {
+    const seen: string[] = [];
+    const l = afterAdopt(Promise.resolve(), () => launcherOf("home", seen), () => undefined, () => ({ ok: true, code: 0, out: "moss-core started" }));
+    expect(await l.start()).toEqual({ ok: true, code: 0, out: "moss-core started" });
+    expect(seen).toEqual([]);
+    await l.start();
+    expect(seen).toEqual(["home start"]);
+  });
+});
+
+describe("engine prepare's line", () => {
+  test("names the home's copy, the item's status, a re-registration and the start's outcome in autostart start's words", () => {
+    const p = parseEnginePrepare('{"installed":false,"binary":"/h/bin/daemon/moss-core","release":"1.2.0","registered":true,"unchanged":true,"start":"refused"}', () => true);
+    expect(p).toEqual({ placed: { binary: "/h/bin/daemon/moss-core", release: "1.2.0" }, status: { registered: true, unchanged: true }, reregistered: false, start: { ok: false, code: 1, out: "the OS refused to start moss-core" } });
+    expect(parseEnginePrepare('{"installed":true,"binary":"/h/x","release":"1.2.0","unsafe":true,"registered":false,"start":"answered"}', () => true)).toEqual({ status: { registered: false }, reregistered: false, start: { ok: true, code: 0, out: "moss-core started" } });
+    expect(parseEnginePrepare('{"installed":true,"binary":"/h/x","release":"1.2.0"}', () => false)).toEqual({ reregistered: false });
+    expect(parseEnginePrepare("usage: moss-core engine install")).toBeUndefined();
   });
 });
