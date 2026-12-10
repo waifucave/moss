@@ -8,7 +8,7 @@ import { createContext, runInContext } from "node:vm";
 import { ConversationView } from "../client/ConversationView";
 import { ConversationEntry } from "../client/entry";
 import { MarkdownText, StreamingMarkdown } from "../client/Markdown";
-import { openUIFence } from "../client/openui/Block";
+import { MAX_BLOCK, openUIFence } from "../client/openui/Block";
 import { catalog, COMPONENTS, FENCE_TAG, visualAnswersPrompt } from "../client/openui/catalog";
 import { library } from "../client/openui/library";
 import { DEVTOOLS_OFF } from "../client/openui/no-devtools";
@@ -236,6 +236,28 @@ describe("a block that can't be drawn shows as code", () => {
     });
   }
 
+  test(`a block over ${MAX_BLOCK} characters shows as code, streamed or whole; one just under draws`, () => {
+    const sized = (n: number) => {
+      const head = `root = Card([TextContent("`;
+      const tail = `")])`;
+      return head + "x".repeat(n - head.length - tail.length) + tail;
+    };
+    draw(sized(MAX_BLOCK));
+    expect(ui()).toBeTruthy();
+    cleanup();
+    draw(sized(MAX_BLOCK + 1));
+    expect(ui()).toBeNull();
+    expect(codeBlocks().length).toBe(1);
+    cleanup();
+    render(
+      <div className="cl-conv-md">
+        <StreamingMarkdown text={"```openui-lang\n" + sized(MAX_BLOCK + 10).slice(0, -4)} renderFence={openUIFence} />
+      </div>,
+    );
+    expect(ui()).toBeNull();
+    expect(codeBlocks().length).toBe(1);
+  });
+
   test("another fence tag stays code, and so does openui-lang without a renderer (a client that can't draw it)", () => {
     render(<MarkdownText text={"```ts\nconst a = 1;\n```"} renderFence={openUIFence} />);
     expect(codeBlocks().length).toBe(1);
@@ -315,11 +337,37 @@ describe("presses", () => {
     const onOpenLink = mock((_: string) => undefined);
     const onAction = mock((_: string) => undefined);
     draw(`root = Card([Buttons([Button("Docs", @OpenUrl("https://example.com/docs")), Button("Bad", @OpenUrl("javascript:alert(1)")), Button("File", @OpenUrl("file:///etc/hosts"))])])`, { onOpenLink, onAction });
-    press(screen.getByRole("button", { name: "Docs" }));
+    press(screen.getByRole("button", { name: /^Docs/ }));
     press(screen.getByRole("button", { name: "Bad" }));
     press(screen.getByRole("button", { name: "File" }));
     expect(onOpenLink.mock.calls).toEqual([["https://example.com/docs"]]);
     expect(onAction).not.toHaveBeenCalled();
+  });
+
+  test("an @OpenUrl control shows where it goes, as a link does: the host after its words (unless they say it) and the URL as its title", () => {
+    draw(`root = Card([Buttons([Button("Docs", @OpenUrl("https://docs.example.com/start")), Button("example.org", @OpenUrl("https://example.org/")), Button("Bad", @OpenUrl("javascript:alert(1)"))]), List([ListItem("Guide", null, @OpenUrl("https://guide.example.net/a"))])])`, { onOpenLink: () => undefined });
+    const docs = screen.getByRole("button", { name: /^Docs/ });
+    expect(docs.querySelector(".cl-conv-ui__host")?.textContent).toBe(" (docs.example.com)");
+    expect(docs.getAttribute("title")).toBe("https://docs.example.com/start");
+    expect(screen.getByRole("button", { name: "example.org" }).querySelector(".cl-conv-ui__host")).toBeNull();
+    const bad = screen.getByRole("button", { name: "Bad" });
+    expect(bad.querySelector(".cl-conv-ui__host")).toBeNull();
+    expect(bad.hasAttribute("title")).toBe(false);
+    expect(screen.getByRole("button", { name: /^Guide/ }).querySelector(".cl-conv-ui__host")?.textContent).toBe(" (guide.example.net)");
+  });
+
+  test("one press opens at most one link, and still sends its one message", () => {
+    const onOpenLink = mock((_: string) => undefined);
+    const onAction = mock((_: string) => undefined);
+    draw(`root = Card([Buttons([Button("Many", Action([@OpenUrl("https://a.example.com/"), @OpenUrl("https://b.example.com/"), @OpenUrl("https://c.example.com/")])), Button("Skip bad", Action([@OpenUrl("javascript:1"), @OpenUrl("https://d.example.com/"), @OpenUrl("https://e.example.com/")])), Button("Both", Action([@OpenUrl("https://f.example.com/"), @ToAssistant("x"), @OpenUrl("https://g.example.com/")]))])])`, { onOpenLink, onAction });
+    press(screen.getByRole("button", { name: /^Many/ }));
+    expect(onOpenLink.mock.calls).toEqual([["https://a.example.com/"]]);
+    press(screen.getByRole("button", { name: /^Skip bad/ }));
+    expect(onOpenLink.mock.calls.slice(1)).toEqual([["https://d.example.com/"]]);
+    expect(screen.getByRole("button", { name: /^Skip bad/ }).getAttribute("title")).toBe("https://d.example.com/");
+    press(screen.getByRole("button", { name: /^Both/ }));
+    expect(onOpenLink.mock.calls.slice(2)).toEqual([["https://f.example.com/"]]);
+    expect(onAction.mock.calls).toEqual([["Both"]]);
   });
 
   test("without a send, the buttons that would send are disabled; local ones still work", () => {

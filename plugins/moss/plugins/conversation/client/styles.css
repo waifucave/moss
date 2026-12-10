@@ -668,6 +668,17 @@
   cursor: default;
 }
 
+.cl-conv-ui__host {
+  unicode-bidi: isolate;
+  direction: ltr;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-caption);
+}
+
+.cl-conv-ui__button[data-variant="primary"] .cl-conv-ui__host {
+  color: inherit;
+}
+
 .cl-conv-ui__form,
 .cl-conv-ui__fields {
   display: flex;
