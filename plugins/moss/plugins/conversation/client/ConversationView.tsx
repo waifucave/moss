@@ -26,6 +26,7 @@ import { TaskNotification } from "./messages/TaskNotification";
 import { ThinkingRow } from "./messages/ThinkingRow";
 import { ToolRun, type ToolRunProps } from "./messages/ToolRun";
 import { UserMessage } from "./messages/UserMessage";
+import { VisualPressContext } from "./openui/press";
 import { S } from "./strings";
 import { buildTimeline, keepUnchanged, sameData, streamingText, type MessageItem, type Unit } from "./timeline";
 import type {
@@ -113,6 +114,10 @@ export interface ConversationViewProps extends ConversationActions {
   initialFollow?: boolean;
   /** Tool items whose runs start open, by item id. */
   initialExpanded?: readonly string[];
+  /** A press inside a reply's interface (an `openui-lang` block): the person's next message, as plain text (a button's
+   *  label, a form's "Label: value" lines). Called only inside the person's own press. Without it, the interface's
+   *  buttons that would send are disabled. */
+  onVisualPress?: (text: string) => void;
 }
 
 /** The turn's status line, or nothing when the turn is idle or its last unit already shows that it
@@ -297,6 +302,9 @@ export function ConversationView(props: ConversationViewProps) {
     for (const name of present.split(",").filter((n) => n !== "")) out[name] = (...args: unknown[]) => (latest.current[name as keyof typeof handlers] as ((...a: unknown[]) => unknown) | undefined)?.(...args);
     return out as ConversationActions;
   }, [present]);
+  // Stable for the view's life (it reads the latest prop), so a finished reply isn't drawn again for a new callback.
+  const hasVisualPress = props.onVisualPress !== undefined;
+  const visualPress = useMemo(() => (hasVisualPress ? (text: string) => latest.current.onVisualPress?.(text) : undefined), [hasVisualPress]);
   const toolResult = useMemo(() => (renderToolResult === undefined ? undefined : (call: ToolCall, standard: ReactNode) => latest.current.renderToolResult?.(call, standard)), [renderToolResult === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
   const messageExtra = useMemo(() => (renderMessageExtra === undefined ? undefined : (item: MessageItem) => latest.current.renderMessageExtra?.(item)), [renderMessageExtra === undefined]); // eslint-disable-line react-hooks/exhaustive-deps
   const keptAgents = useRef<ReturnType<typeof liveAgents>>([]);
@@ -451,6 +459,7 @@ export function ConversationView(props: ConversationViewProps) {
 
   const status = workingText(turn, bot.name, units[units.length - 1]);
   return (
+    <VisualPressContext.Provider value={visualPress}>
     <div
       className="cl-conv"
       data-turn={turn?.running ? turn.phase ?? "running" : undefined}
@@ -519,5 +528,6 @@ export function ConversationView(props: ConversationViewProps) {
         )}
       </div>
     </div>
+    </VisualPressContext.Provider>
   );
 }
