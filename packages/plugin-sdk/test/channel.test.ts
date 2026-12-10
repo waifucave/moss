@@ -258,7 +258,7 @@ describe("a channel: one for each frame", () => {
     await until(() => handle.channels().length === 1, "the first frame's channel to go");
     expect(handle.channels()[0]).toBe(chB);
     await chB.send({ still: "here" });
-    await until(() => atB.length === 2, "the second frame's message");
+    await until(() => atB.some((m) => (m.msg as { still?: string }).still === "here"), "the second frame's message");
     expect(uiB.open).toBe(true);
   });
 });
