@@ -154,8 +154,8 @@ describe("exports", () => {
     await expect(desktop.exportToFolder([["../out.moc3", bytes("x")]])).rejects.toThrow(/not a relative path/);
     // An export of several MB: a large file goes to the host half through the channel, the small ones directly.
     const moc = new Uint8Array(3 * 1024 * 1024).map((_, i) => i % 241);
-    const out = await desktop.exportToFolder([["Hana.moc3", moc], ["Hana.model3.json", bytes("{}")], ["Hana.4096/texture_00.png", new Uint8Array(1_200_000)]]);
-    expect(out).toEqual({ dir: "Hana/export" });
+    const big = await desktop.exportToFolder([["Hana.moc3", moc], ["Hana.model3.json", bytes("{}")], ["Hana.4096/texture_00.png", new Uint8Array(1_200_000)]]);
+    expect(big).toEqual({ dir: "Hana/export" });
     expect(requests.filter((r) => r.method === "writeFile").length).toBe(2);
     expect(files.tree.get("grant:g1/export/Hana.moc3")?.length).toBe(moc.length);
     expect(text(files.tree.get("grant:g1/export/Hana.model3.json"))).toBe("{}");
