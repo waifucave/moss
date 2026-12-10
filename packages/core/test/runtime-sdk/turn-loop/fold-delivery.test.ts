@@ -46,6 +46,8 @@ class ScriptedRuntime {
   opened = 0;
   /** How long a closed runtime takes to end (its last turns, its exit). */
   closeDelayMs = 0;
+  /** How long `clearQueuedInput`'s answer takes (the pushes are dropped at once). */
+  clearDelayMs = 0;
   #options: ScriptedOptions = {};
   #frames: Record<string, unknown>[] = [];
   #wake: (() => void) | undefined;
@@ -104,7 +106,11 @@ class ScriptedRuntime {
         self.#emit({ type: "result", subtype: "success", is_error: false, result: "interrupted", interrupted: true, usage: {} });
         void self.#startIfIdle();
       },
-      clearQueuedInput: async () => ({ cleared: self.waiting.splice(0).length }),
+      clearQueuedInput: async () => {
+        const cleared = self.waiting.splice(0).length;
+        if (self.clearDelayMs > 0) await new Promise((r) => setTimeout(r, self.clearDelayMs));
+        return { cleared };
+      },
       stopTask: async () => {},
     });
   }) as unknown as NonNullable<BotDriverDeps["query"]>;
@@ -582,3 +588,26 @@ test("a paused turn's start the pause stops (this computer no longer runs the bo
   console.log(`[paused-start-blocked] the model saw ${rt.seen.length} input(s); given back to the host: ${ctl.untaken().length}`);
   await d.stop();
 });
+
+test("the person's interrupt whose clear answers late (past the driver's grace) and did drop the fold: the turn still ends, the fold not taken and given back to the host", async () => {
+  const home = tempHome();
+  const rt = new ScriptedRuntime();
+  rt.clearDelayMs = 2_600;
+  const d = bot(home, rt);
+  const first = user("hello");
+  const ctl = control(first);
+  const turn = d.turn(first, ctl);
+  await until("the turn starts", () => rt.seen.length === 1);
+  ctl.fold(fromBot("note from sol"));
+  await until("it is pushed", () => rt.waiting.length === 1);
+  const t0 = Date.now();
+  ctl.abort();
+  const end = await Promise.race([turn, new Promise<"never ended">((r) => setTimeout(() => r("never ended"), 10_000))]);
+  expect(end).not.toBe("never ended");
+  expect((end as { reason: string }).reason).toBe("interrupted");
+  expect(times(rt.seen, "note from sol")).toBe(0);
+  expect(ctl.taken).toBe(1);
+  expect(ctl.untaken().map((i) => (i as { text: string }).text)).toEqual(["note from sol"]);
+  console.log(`[slow-clear] the turn ended ${(end as { reason: string }).reason} after ${Date.now() - t0} ms; given back to the host: ${ctl.untaken().length}`);
+  await d.stop();
+}, 20_000);

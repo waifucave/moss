@@ -2603,24 +2603,29 @@ export class BotSessionDriver implements SessionDriver {
    *  runtime cleared (the newest) are dropped, never carried: the host puts them back in line. Bounded: a runtime that
    *  doesn't answer leaves them, and they are taken or not as it goes on. */
   async #clearPushes(inc: Incarnation, t: RunningTurn): Promise<void> {
-    const queuedStart = t.startQueued && !t.startTaken;
-    if ((t.unfolded.length === 0 && !queuedStart) || inc.closed) return;
+    if ((t.unfolded.length === 0 && !(t.startQueued && !t.startTaken)) || inc.closed) return;
+    // The runtime's answer, applied once, when it comes: within the grace (the caller then goes on knowing it), or later
+    // (the caller went on without it), so a push the runtime did drop is never waited for.
+    let applied = false;
+    const apply = (cleared: number): void => {
+      if (applied || t.ended) return;
+      applied = true;
+      // The runtime cleared its newest waiting pushes: the newest of ours first, then a start of a turn it hadn't begun.
+      const n = Math.min(cleared, t.unfolded.length);
+      if (n > 0) {
+        t.unfolded.splice(t.unfolded.length - n, n);
+        t.owed -= n;
+      }
+      if (t.startQueued && !t.startTaken && cleared > n) {
+        t.owed -= 1;
+        t.finish(t.interrupted ? { reason: "interrupted", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) } : { reason: "stopped" });
+      }
+    };
+    const answer = clearQueuedInput(inc.query, (line) => this.#log(`bot driver ${this.#ctx.sessionId}: ${line}`));
+    void answer.then(apply);
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const cleared = await Promise.race([
-      clearQueuedInput(inc.query, (line) => this.#log(`bot driver ${this.#ctx.sessionId}: ${line}`)),
-      new Promise<number>((r) => { timer = setTimeout(() => r(0), CLEAR_GRACE_MS); }),
-    ]);
+    await Promise.race([answer, new Promise<void>((r) => { timer = setTimeout(r, CLEAR_GRACE_MS); })]);
     if (timer !== undefined) clearTimeout(timer);
-    // The runtime cleared its newest waiting pushes: the newest of ours first, then a start of a turn it hadn't begun.
-    const n = Math.min(cleared, t.unfolded.length);
-    if (n > 0) {
-      t.unfolded.splice(t.unfolded.length - n, n);
-      t.owed -= n;
-    }
-    if (queuedStart && cleared > n && !t.startTaken) {
-      t.owed -= 1;
-      t.finish(t.interrupted ? { reason: "interrupted", usage: { ...t.usage }, ...(t.text === undefined ? {} : { text: t.text }) } : { reason: "stopped" });
-    }
   }
 
   /** An input through the `message.in` hooks, behind every input that arrived before it (`#inChain`): what the hooks
