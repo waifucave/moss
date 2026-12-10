@@ -32,6 +32,7 @@ export function ModelPreview({ props }: { props: ModelPreviewProps }) {
   useEffect(() => {
     setState("loading");
     let view: SceneView | undefined;
+    let fitted = false;
     const graph = new SceneGraph({
       loadModel: (p) => loadModel(api.files as never, p),
       modelLoaded: (_p, source, error) => {
@@ -41,9 +42,15 @@ export function ModelPreview({ props }: { props: ModelPreviewProps }) {
           return;
         }
         setState("ready");
-        view?.fit();
       },
-      changed: () => view?.render(),
+      // The model is in its holder a moment after its load is reported: frame it once it is there.
+      changed: () => {
+        view?.render();
+        if (!fitted && (graph.objectOf("n1")?.children.length ?? 0) > 0) {
+          fitted = true;
+          view?.fit();
+        }
+      },
     });
     const canvas = canvasRef.current;
     if (canvas !== null && gpu) {
@@ -72,11 +79,13 @@ export function ModelPreview({ props }: { props: ModelPreviewProps }) {
 
   async function openIn3d(): Promise<void> {
     if (scope === undefined) return setNote(S.noScope);
+    // Opening the panel is asked first: it counts only inside the click that asked.
+    const opening = api.shell?.openPanel?.("scene");
+    opening?.catch(() => {});
     try {
       const r = await api.host.call<ApplyResult>("apply", { ...scope, op: { op: "add", name: nameOf(path), kind: { type: "model", path } } });
       if (!r.ok) return setNote(S.refused(r.error));
-      // Showing the panel is the person's own click's act; without the shell's control the model is added and the panel is theirs to open.
-      await api.shell?.openPanel?.("scene").catch(() => {});
+      await opening?.catch(() => {});
       setNote(S.addedTo3d);
     } catch (e) {
       setNote(e instanceof Error && e.message !== "" ? e.message : S.callFailed);

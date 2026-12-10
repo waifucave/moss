@@ -163,6 +163,49 @@ describe("SceneGraph", () => {
   });
 });
 
+describe("models' lifetime", () => {
+  test("a model is reported once per path when its load ends, even when the node that asked first was removed meanwhile", async () => {
+    const { graph, loads, loaded } = make();
+    const model = (id: string) => node(id, { kind: { type: "model", path: "home/Mac/robot.glb" } });
+    graph.apply(doc([model("m1"), model("m2")]));
+    graph.apply(doc([model("m2")], 2));
+    await settle();
+    expect(loads).toEqual(["home/Mac/robot.glb"]);
+    expect(loaded).toEqual([{ path: "home/Mac/robot.glb" }]);
+    expect(graph.objectOf("m2")!.children).toHaveLength(1);
+  });
+
+  test("a model is freed when its last node goes, and not while another node still shows it", async () => {
+    const made: Group[] = [];
+    const graph = new SceneGraph({ loadModel: async () => { const g = fakeModel(); made.push(g); return g; }, changed: () => {} });
+    let freed = 0;
+    const model = (id: string) => node(id, { kind: { type: "model", path: "home/Mac/robot.glb" } });
+    graph.apply(doc([model("m1"), model("m2")]));
+    await settle();
+    const geometry = (made[0]!.children[0] as Mesh).geometry;
+    const dispose = geometry.dispose.bind(geometry);
+    geometry.dispose = () => { freed++; dispose(); };
+    graph.apply(doc([model("m2")], 2));
+    expect(freed).toBe(0);
+    graph.apply(doc([], 3));
+    expect(freed).toBe(1);
+    graph.apply(doc([model("m3")], 4));
+    await settle();
+    expect(made).toHaveLength(2);
+  });
+
+  test("a node rebuilt on the same model does not free it in between", async () => {
+    const made: Group[] = [];
+    const graph = new SceneGraph({ loadModel: async () => { const g = fakeModel(); made.push(g); return g; }, changed: () => {} });
+    graph.apply(doc([node("a", { kind: { type: "model", path: "p.glb" } })]));
+    await settle();
+    graph.apply(doc([node("a", { kind: { type: "model", path: "p.glb", node: "Arm" } })], 2));
+    await settle();
+    expect(made).toHaveLength(1);
+    expect(graph.objectOf("a")!.children[0]!.name).toBe("Arm");
+  });
+});
+
 describe("helpers", () => {
   test("findNodePath follows names, and applyMaterial(undefined) is harmless on a plain group", () => {
     const m = fakeModel();

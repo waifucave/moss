@@ -36,7 +36,8 @@ const baseName = (name: string): string => name.replace(/\.[^.]+$/, "") || name;
 export function ScenePanel({ props }: { props?: ScenePanelProps }) {
   const scope = useMemo(() => scopeOf(props), [props?.session, props?.bot]);
   if (scope === undefined) return <div className="moss-scene" aria-label={S.panel}><p className="moss-scene__hint">{S.noScope}</p></div>;
-  return <ScenePanelFor scope={scope} />;
+  // A new scope is a new panel: its documents count their own revisions.
+  return <ScenePanelFor key={"session" in scope ? `s:${scope.session}` : `b:${scope.bot}`} scope={scope} />;
 }
 
 function ScenePanelFor({ scope }: { scope: Scope }) {

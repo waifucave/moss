@@ -44,6 +44,8 @@ export class SceneView {
   private selected: Object3D | undefined;
   private frame = 0;
   private disposed = false;
+  /** A frame was due while the page was hidden. */
+  private stale = false;
   private dragging = false;
   private down: { x: number; y: number } | undefined;
   private width = 0;
@@ -63,6 +65,14 @@ export class SceneView {
     back.position.set(-5, 3, -6);
     this.scene.add(key, back, this.grid, this.graph.root);
     this.camera.position.set(3.2, 2.4, 4.2);
+    const shown = () => {
+      if (!document.hidden && this.stale) {
+        this.stale = false;
+        this.render();
+      }
+    };
+    document.addEventListener("visibilitychange", shown);
+    this.off.push(() => document.removeEventListener("visibilitychange", shown));
     this.orbit = new OrbitControls(this.camera, canvas);
     this.orbit.enableDamping = false;
     this.orbit.addEventListener("change", () => this.render());
@@ -175,7 +185,11 @@ export class SceneView {
   }
 
   private draw(): void {
-    if (this.disposed || this.width === 0 || (typeof document !== "undefined" && document.hidden)) return;
+    if (this.disposed || this.width === 0) return;
+    if (typeof document !== "undefined" && document.hidden) {
+      this.stale = true;
+      return;
+    }
     this.selection?.update();
     this.renderer.render(this.scene, this.camera);
   }

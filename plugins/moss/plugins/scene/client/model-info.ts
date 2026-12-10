@@ -2,8 +2,9 @@
 import { Box3, type BufferGeometry, type Mesh, type Object3D } from "three";
 import type { ModelInfo } from "../shared/contract";
 
-/** The names lists are cut so the whole report stays well inside a call's 64 KiB. */
-export const NAMES_BYTES = 24 * 1024;
+/** Each names list is cut to this many UTF-8 bytes (as JSON), so the whole report stays well inside a call's 64 KiB. */
+export const NAMES_BYTES = 20 * 1024;
+const utf8 = new TextEncoder();
 
 const trianglesOf = (g: BufferGeometry): number => {
   const count = g.getIndex()?.count ?? g.getAttribute("position")?.count ?? 0;
@@ -14,7 +15,7 @@ function names(list: readonly string[]): string[] {
   const out: string[] = [];
   let bytes = 2;
   for (const n of list) {
-    bytes += n.length + 3;
+    bytes += utf8.encode(JSON.stringify(n)).length + 1;
     if (bytes > NAMES_BYTES) break;
     out.push(n);
   }

@@ -112,7 +112,8 @@ export class SceneGraph {
   readonly root = new Group();
   private readonly entries = new Map<string, Entry>();
   private readonly sources = new Map<string, Promise<Object3D>>();
-  private readonly loaded: Object3D[] = [];
+  /** The parsed models that finished loading, by path. */
+  private readonly loaded = new Map<string, Object3D>();
   private disposed = false;
   private doc: SceneDoc | undefined;
 
@@ -175,6 +176,7 @@ export class SceneGraph {
       applyMaterial(e.object, n.material);
       e.applied = dragging ? "" : applied;
     }
+    this.sweep();
     this.hooks.changed();
   }
 
@@ -193,30 +195,52 @@ export class SceneGraph {
     return entry;
   }
 
-  private source(path: string): Promise<{ source: Object3D; fresh: boolean }> {
+  /** The parsed model at `path`, loaded once however many nodes ask. Its load is reported once, here, whoever asked
+   *  and whether or not they are still in the scene when it ends. */
+  private source(path: string): Promise<Object3D> {
     const cached = this.sources.get(path);
-    if (cached !== undefined) return cached.then((source) => ({ source, fresh: false }));
-    const made = this.hooks.loadModel(path);
-    this.sources.set(path, made);
-    return made.then(
+    if (cached !== undefined) return cached;
+    const made = this.hooks.loadModel(path).then(
       (source) => {
-        this.loaded.push(source);
-        return { source, fresh: true };
+        if (this.disposed) {
+          disposeObject(source, true);
+          return source;
+        }
+        this.loaded.set(path, source);
+        this.hooks.modelLoaded?.(path, source);
+        return source;
       },
       (e: unknown) => {
         this.sources.delete(path);
+        if (!this.disposed) this.hooks.modelLoaded?.(path, undefined, e instanceof Error ? e.message : String(e));
         throw e;
       },
     );
+    this.sources.set(path, made);
+    return made;
+  }
+
+  /** Frees each loaded model no node uses any more. */
+  private sweep(): void {
+    for (const [path, object] of [...this.loaded]) {
+      if ([...this.entries.values()].some((e) => e.signature.startsWith(`model:${path}:`))) continue;
+      disposeObject(object, true);
+      this.loaded.delete(path);
+      this.sources.delete(path);
+    }
   }
 
   private async fill(entry: Entry, id: string, path: string, node: string | undefined): Promise<void> {
     try {
-      const { source, fresh } = await this.source(path);
-      if (this.disposed || this.entries.get(id) !== entry) return;
+      const source = await this.source(path);
+      if (this.disposed) return;
+      if (this.entries.get(id) !== entry) {
+        this.sweep();
+        return;
+      }
       const target = node === undefined ? source : findNodePath(source, node);
       if (target === undefined) {
-        if (fresh) this.hooks.modelLoaded?.(path, source, `the file has no node ${JSON.stringify(node)}`);
+        this.hooks.modelLoaded?.(path, source, `the file has no node ${JSON.stringify(node)}`);
         entry.loading = false;
         this.hooks.changed();
         return;
@@ -229,11 +253,10 @@ export class SceneGraph {
       entry.applied = "";
       const n = this.doc?.nodes.find((x) => x.id === id);
       if (n !== undefined) applyMaterial(entry.object, n.material);
-      if (fresh) this.hooks.modelLoaded?.(path, source);
       this.hooks.changed();
-    } catch (e) {
+    } catch {
+      // Reported once by `source`.
       entry.loading = false;
-      if (!this.disposed && this.entries.get(id) === entry) this.hooks.modelLoaded?.(path, undefined, e instanceof Error ? e.message : String(e));
       this.hooks.changed();
     }
   }
@@ -254,7 +277,7 @@ export class SceneGraph {
     this.disposed = true;
     for (const [id, e] of [...this.entries]) this.drop(id, e);
     this.loaded.forEach((o) => disposeObject(o, true));
-    this.loaded.length = 0;
+    this.loaded.clear();
     this.sources.clear();
   }
 }

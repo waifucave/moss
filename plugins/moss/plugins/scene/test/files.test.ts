@@ -82,6 +82,15 @@ describe("model info", () => {
     expect(info.boneNames).toEqual([]);
   });
 
+  test("names are counted in bytes: a model of Japanese names still fits a call", () => {
+    const g = new Group();
+    for (let i = 0; i < 4000; i++) { const c = new Group(); c.name = `ボーン_${i}_腕${"あ".repeat(10)}`; g.add(c); }
+    const info = describeModel(g);
+    expect(new TextEncoder().encode(JSON.stringify({ path: "p", scope: { session: "s" }, ...info })).length).toBeLessThan(48 * 1024);
+    expect(info.nodeNames.length).toBeGreaterThan(100);
+    expect(info.nodeNames.length).toBeLessThan(4000);
+  });
+
   test("a huge list of names is cut to fit a call", () => {
     const g = new Group();
     for (let i = 0; i < 5000; i++) { const c = new Group(); c.name = `bone_number_${i}_with_a_long_name`; g.add(c); }
