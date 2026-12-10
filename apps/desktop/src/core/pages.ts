@@ -96,9 +96,9 @@ interface PickView {
 /** The setup guide (§3.3, the owner's 2026-11-20 ruling): add a provider, then the default model (already chosen when
  *  one provider was added, a picker when several), then done, which lands on a new code session. Skippable at every
  *  step; the engine keeps what is set up and whether it was skipped, so finishing or skipping here holds for MOSS too. */
-/** A model as the guide names it: "Claude Opus 5.5 (medium effort)" when it has an effort. */
+/** A model as the guide names it: "Claude Opus 5.5 · medium" when it has an effort. */
 function withEffort(name: string, effort: string | undefined): string {
-  return effort === undefined || effort === "" ? name : `${name} (${effort} effort)`;
+  return effort === undefined || effort === "" ? name : `${name} · ${effort}`;
 }
 
 /** Where the Windows sandbox for bots' commands stands (the engine's `sandbox.state`): its sentences and button are drawn as they are. */
@@ -363,7 +363,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
   const doneStep = async (model: string, m: PickView | undefined, effort: string | undefined): Promise<void> => {
     const page = frame(host, t("welcome.done-title"), undefined, t);
     host.querySelector("section")?.setAttribute("data-moss-welcome-step", "done");
-    // The model named as step 2 names it: name (effort) through provider.
+    // The model named as step 2 names it: name · effort (provider).
     const said = withEffort(m?.name ?? model, effort);
     page.body.append(stepNote(total), el("p", { "data-moss-done-model": `${said} (${m?.providerName ?? model.slice(0, model.indexOf("/"))})` }, t("welcome.done-intro", { model: said, provider: m?.providerName ?? model.slice(0, model.indexOf("/")) })));
     page.body.append(button(t("welcome.devices"), () => relayStep(model, m, effort), { class: "moss-page__link", "data-moss-welcome": "relay" }));
