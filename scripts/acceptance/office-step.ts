@@ -14,15 +14,16 @@ import { callTurn, fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } fr
 import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
 
 export const OFFICE_FETCH_STEP = "office: the Sheets panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub, the editor starts in the panel and its screenshot is not one colour";
-export const OFFICE_SAVE_STEP = "office: a .xlsx opened from the Files panel's preview (\"Open in Sheets\"), edited and saved with the panel's Save: the file on disk changed and is still a .xlsx (a zip with xl/workbook.xml)";
+export const OFFICE_SAVE_STEP = "office: a .xlsx opened from the Files panel's preview (\"Open in Sheets\"), a bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
 export const OFFICE_EXPORT_STEP = "office: an export (PDF) from the editor is held for Save as… and the open .xlsx on disk is unchanged";
-export const OFFICE_TOOL_STEP = "office: a bot's tool calls reach the open editor (OfficeStatus names the open file, OfficeInspect answers the document)";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_TOOL_STEP] as const;
+export const OFFICE_PANEL_SAVE_STEP = "office: a bot's second edit (OfficeExecute) saved with the panel's own Save: on disk the cell holds it";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
 export const WORKBOOK = "Budget.xlsx";
 const MARK = "OFFICE-ROW-42";
+const MARK2 = "OFFICE-ROW-43";
 
 export function onRunner(env: Record<string, string | undefined> = process.env): boolean {
   return env.GITHUB_ACTIONS === "true";
@@ -83,7 +84,10 @@ export function minimalXlsx(): Uint8Array {
   });
 }
 
-/** What an .xlsx on disk holds: whether it is a zip with xl/workbook.xml, and whether any of its XML parts has `text`. */
+/** The parts of an .xlsx a cell's value is written in: the sheet (a number or an inline string) and the shared strings. */
+export const CELL_PARTS = ["xl/worksheets/sheet1.xml", "xl/sharedStrings.xml"];
+
+/** What an .xlsx on disk holds: whether it is a zip with xl/workbook.xml, and whether a cell part has `text`. */
 export function xlsxFacts(bytes: Uint8Array, text: string): { zip: boolean; workbook: boolean; has: boolean; parts: number } {
   const zip = bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
   if (!zip) return { zip, workbook: false, has: false, parts: 0 };
@@ -91,7 +95,7 @@ export function xlsxFacts(bytes: Uint8Array, text: string): { zip: boolean; work
     const entries = listEntries(bytes);
     let has = false;
     for (const e of entries) {
-      if (e.isDir || !e.name.endsWith(".xml") || e.size > 32 * 1024 * 1024) continue;
+      if (e.isDir || !CELL_PARTS.includes(e.name) || e.size > 32 * 1024 * 1024) continue;
       if (new TextDecoder().decode(entryData(bytes, e, (d) => Bun.hash.crc32(d), e.size)).includes(text)) has = true;
     }
     return { zip, workbook: entries.some((e) => e.name === "xl/workbook.xml"), has, parts: entries.length };
@@ -242,13 +246,8 @@ export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
   }
 }
 
-/** Row 2: the preview's "Open in Sheets", an edit, the panel's Save; the file on disk changed and is still an .xlsx. */
-export async function officeSaveStep(ctx: ExampleCtx): Promise<string> {
-  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
-  if (run.failed !== undefined || run.workbook === undefined) fail(`needs the row before (${run.failed ?? "not run"})`);
-  const before = new Uint8Array(readFileSync(run.workbook!));
-  out(`workbook_before sha=${sha(before)} bytes=${before.length}`);
-  // The Files panel, the workbook in its tree, and the preview's button (a real press: it opens the panel).
+/** The Files panel, the workbook in its tree, and the preview's "Open in Sheets" (a real press: it opens the panel). */
+async function openFromPreview(ctx: ExampleCtx): Promise<void> {
   await until("the Files toggle", 30_000, async () => {
     if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files][aria-pressed=true]")) return true;
     await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files][aria-pressed=false]", undefined, 5_000).catch(() => undefined);
@@ -267,27 +266,45 @@ export async function officeSaveStep(ctx: ExampleCtx): Promise<string> {
   }
   if (!opened) fail(`${WORKBOOK} never opened in the Sheets panel from the preview`);
   out(`opened_from_preview=${WORKBOOK}`);
-  // An edit, as the person would make it: through the editor's own API in its frame.
-  const edit = await inLayer<string>(ctx, `(async () => { await window.gridcraft.execute("cell.set", { cell: "A2", input: ${JSON.stringify(MARK)} }); return JSON.stringify(await window.gridcraft.request("cell.get", { cell: "A2" })); })()`);
-  out(`edit cell.get A2=${edit?.value ?? "no answer"}`);
-  await until("the unsaved dot", 15_000, async () => ((await inLayer<boolean>(ctx, "!!document.querySelector('[data-office-dirty]')"))?.value === true ? true : undefined)).then(() => out("dirty_before_save=true"), () => out("dirty_before_save=false (no dirty event)"));
-  await pressInLayer(ctx, "the panel's Save", `${PANEL} [data-office-save]`);
-  const note = await until("the Save's note", 60_000, async () => {
-    const n = (await inLayer<string>(ctx, "(document.querySelector('[data-office-note]') || {}).textContent || ''"))?.value;
-    return n !== undefined && /^(Saved|Not saved)/.test(n) ? n : undefined;
-  });
-  out(`save_note=${note}`);
-  if (!note.startsWith("Saved")) fail(`the panel's Save: ${note}`);
+}
+
+/** A bot's tool call, its evidence line, and its failure when it errs. */
+async function tool(ctx: ExampleCtx, session: string, name: string, input: Record<string, unknown>): Promise<string> {
+  const r = await callTurn(ctx, session, name, input);
+  out(`${name} called=${r.called} isError=${r.result.isError} cards=${r.cards.length} text=${r.result.text.slice(0, 300)}`);
+  if (r.result.isError) fail(`${name}: ${r.result.text.slice(0, 240)}`);
+  return r.result.text;
+}
+
+/** The workbook on disk: changed from `before`, still an .xlsx, its cell holding `mark`. */
+function onDisk(before: Uint8Array, mark: string): { after: Uint8Array; line: string } {
   const after = new Uint8Array(readFileSync(run.workbook!));
-  const f = xlsxFacts(after, MARK);
-  out(`workbook_after sha=${sha(after)} bytes=${after.length} zip=${f.zip} xl_workbook_xml=${f.workbook} parts=${f.parts} has_edit=${f.has}`);
-  const dirty = (await inLayer<boolean>(ctx, "!!document.querySelector('[data-office-dirty]')"))?.value === true;
-  out(`dirty_after_save=${dirty}`);
+  const f = xlsxFacts(after, mark);
+  const line = `sha=${sha(after)} bytes=${after.length} zip=${f.zip} xl_workbook_xml=${f.workbook} parts=${f.parts} cell_has_${mark}=${f.has}`;
+  out(`workbook_after ${line}`);
   if (sha(after) === sha(before)) fail("the file on disk didn't change");
   if (!f.zip || !f.workbook) fail(`the saved file isn't an .xlsx (zip=${f.zip}, xl/workbook.xml=${f.workbook})`);
-  if (!f.has) fail(`the saved file doesn't hold the edit ${MARK}`);
+  if (!f.has) fail(`neither ${CELL_PARTS.join(" nor ")} holds ${mark}`);
+  return { after, line };
+}
+
+/** Row 2: the preview's "Open in Sheets"; a bot's OfficeExecute edits a cell and its OfficeSave writes the file. */
+export async function officeSaveStep(ctx: ExampleCtx, session: string): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.workbook === undefined) fail(`needs the row before (${run.failed ?? "not run"})`);
+  const before = new Uint8Array(readFileSync(run.workbook!));
+  out(`workbook_before sha=${sha(before)} bytes=${before.length}`);
+  await openFromPreview(ctx);
+  const status = await tool(ctx, session, "OfficeStatus", {});
+  if (!status.includes(WORKBOOK)) fail(`OfficeStatus doesn't name ${WORKBOOK} as open`);
+  await tool(ctx, session, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A2", input: MARK } });
+  const read = await tool(ctx, session, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A2" } });
+  if (!read.includes(MARK)) out(`cell.get A2 doesn't show ${MARK} yet: ${read.slice(0, 120)}`);
+  const saved = await tool(ctx, session, "OfficeSave", { app: "sheets" });
+  if (!saved.startsWith("Saved")) fail(`OfficeSave: ${saved.slice(0, 200)}`);
+  const { after, line } = onDisk(before, MARK);
   run.savedSha = sha(after);
-  return `office ${osName()}: ${WORKBOOK} opened from the Files preview's "Open in Sheets", A2 set to ${MARK}, the panel's Save said "${note}"; on disk it changed (${sha(before)} → ${sha(after)}, ${after.length} bytes), a zip with xl/workbook.xml holding the edit`;
+  return `office ${osName()}: ${WORKBOOK} opened from the Files preview's "Open in Sheets"; a bot's OfficeExecute set A2 to ${MARK} and its OfficeSave said "${saved.slice(0, 80)}"; on disk ${line}`;
 }
 
 /** Row 3: an export from the editor is held for Save as…; the open file on disk is unchanged. */
@@ -314,15 +331,20 @@ export async function officeExportStep(ctx: ExampleCtx): Promise<string> {
   return `office ${osName()}: the editor's PDF export (${held}) is held for Save as… and ${WORKBOOK} on disk is unchanged (${now}); the panel still has ${WORKBOOK} open`;
 }
 
-/** Row 4: a bot's tool calls reach the open editor. */
-export async function officeToolStep(ctx: ExampleCtx, session: string): Promise<string> {
+/** Row 4: a bot's second edit, saved with the panel's own Save (the person's press). */
+export async function officePanelSaveStep(ctx: ExampleCtx, session: string): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
-  if (run.savedSha === undefined) fail("needs the save row before");
-  const status = await callTurn(ctx, session, "OfficeStatus", {});
-  out(`OfficeStatus called=${status.called} isError=${status.result.isError} text=${status.result.text.slice(0, 300)}`);
-  if (status.result.isError || !status.result.text.includes(WORKBOOK)) fail(`OfficeStatus didn't name ${WORKBOOK}: ${status.result.text.slice(0, 200)}`);
-  const inspect = await callTurn(ctx, session, "OfficeInspect", { app: "sheets" });
-  out(`OfficeInspect called=${inspect.called} isError=${inspect.result.isError} text=${inspect.result.text.slice(0, 300)}`);
-  if (inspect.result.isError) fail(`OfficeInspect: ${inspect.result.text.slice(0, 200)}`);
-  return `office ${osName()}: ${status.called} named ${WORKBOOK} as open in Sheets; ${inspect.called} answered the open workbook (${inspect.result.text.replace(/\s+/g, " ").slice(0, 80)}…)`;
+  if (run.savedSha === undefined || run.workbook === undefined) fail("needs the save row before");
+  const before = new Uint8Array(readFileSync(run.workbook!));
+  await tool(ctx, session, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A3", input: MARK2 } });
+  await pressInLayer(ctx, "the panel's Save", `${PANEL} [data-office-save]`);
+  const note = await until("the Save's note", 60_000, async () => {
+    const n = (await inLayer<string>(ctx, "(document.querySelector('[data-office-note]') || {}).textContent || ''"))?.value;
+    return n !== undefined && /^(Saved|Not saved)/.test(n) ? n : undefined;
+  });
+  out(`panel_save_note=${note}`);
+  out(`dirty_after_save=${(await inLayer<boolean>(ctx, "!!document.querySelector('[data-office-dirty]')"))?.value === true}`);
+  if (!note.startsWith("Saved")) fail(`the panel's Save: ${note}`);
+  const { line } = onDisk(before, MARK2);
+  return `office ${osName()}: a bot's OfficeExecute set A3 to ${MARK2}, the panel's own Save said "${note}"; on disk ${line}`;
 }

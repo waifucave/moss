@@ -14,7 +14,9 @@ describe("the office rows' helpers", () => {
 
   test("a file that isn't a zip, or a zip with no workbook, says so", () => {
     expect(xlsxFacts(new TextEncoder().encode("%PDF-1.7"), "x")).toEqual({ zip: false, workbook: false, has: false, parts: 0 });
-    expect(xlsxFacts(storedZip({ "a.xml": "<a>OFFICE-ROW-42</a>" }), "OFFICE-ROW-42")).toEqual({ zip: true, workbook: false, has: true, parts: 1 });
+    expect(xlsxFacts(storedZip({ "a.xml": "<a>OFFICE-ROW-42</a>" }), "OFFICE-ROW-42")).toEqual({ zip: true, workbook: false, has: false, parts: 1 });
+    // A cell's value counts only in the sheet or the shared strings.
+    expect(xlsxFacts(storedZip({ "xl/workbook.xml": "<w/>", "xl/sharedStrings.xml": "<si><t>OFFICE-ROW-42</t></si>" }), "OFFICE-ROW-42")).toEqual({ zip: true, workbook: true, has: true, parts: 2 });
   });
 
   test("the rows run on GitHub's runners only, and name the OS", () => {
