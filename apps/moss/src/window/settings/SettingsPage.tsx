@@ -385,10 +385,8 @@ function BotPage(props: { bot: BotRow }) {
       {note !== undefined ? <p className="add__note" role="status">{note}</p> : null}
       <Card title="Model" id="model">
         {models === undefined ? <Pending /> : models === "waiting" ? <Waiting what="models" /> : (
-          <ul className="kv ma2-plugin-settings">
-            <li className="ma2-setting">
-              <span className="ma2-setting__text"><span>Model</span></span>
-              <span className="ma2-setting__control"><Pick
+          <>
+            <Pick
               value={rec.model ?? ""} label={`${rec.name}'s model`} data="model-picker"
               onSave={(v) => {
                 // The effort stays only when the new model lists it; else the same edit clears it.
@@ -402,22 +400,21 @@ function BotPage(props: { bot: BotRow }) {
                 ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
                 ...models.map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
               ]}
-              /></span>
-            </li>
+            />
             {levels.length > 0 ? (
-              <li className="ma2-setting" data-settings="effort">
-                <span className="ma2-setting__text"><span>Effort</span></span>
-                <span className="ma2-setting__control"><Pick
+              <div className="ma2-effort" data-settings="effort">
+                <span className="muted small">Effort</span>{" "}
+                <Pick
                   value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
                   options={[
                     { value: "", label: runsOn?.defaultEffort !== undefined ? `Model's default (${runsOn.defaultEffort})` : "Model's default" },
                     ...(rec.effort !== undefined && !levels.includes(rec.effort) ? [{ value: rec.effort, label: rec.effort }] : []),
                     ...levels.map((l) => ({ value: l, label: l })),
                   ]}
-                /></span>
-              </li>
+                />
+              </div>
             ) : null}
-          </ul>
+          </>
         )}
       </Card>
       <PluginSettings bot={id} />
