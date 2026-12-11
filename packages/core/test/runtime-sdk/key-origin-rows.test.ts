@@ -8,7 +8,7 @@ import { MemorySecretStore } from "../../src/contracts/fakes/secret-store";
 import type { PluginRecord } from "../../src/contracts/plugin-registry";
 import { credentialRows } from "../../src/runtime-sdk/credentials";
 import { modelPluginSlotFor } from "../../src/runtime-sdk/model-plugins/keychain-tokens";
-import { createPluginAuth } from "../../src/runtime-sdk/plugin-auth";
+import { announceAuthOnOrigins, createPluginAuth } from "../../src/runtime-sdk/plugin-auth";
 import { NO_KEY_ORIGINS, type KeyItemId, type KeyOrigins } from "../../src/sync/key-origin";
 
 class Store implements SecretStore {
@@ -70,5 +70,29 @@ describe("plugin.auth.list entries", () => {
     for (const e of [...(await bare.list(THIRD.id)), ...(await bare.list(CODEX.id))]) {
       expect("from" in e || "renewsOn" in e).toBe(false);
     }
+  });
+});
+
+describe("announcing a moved origin to the rows", () => {
+  test("a burst of origin changes is one plugin_auth_changed per sign-in, after a quiet moment; stopped, none", async () => {
+    const records = [THIRD, CODEX];
+    const auth = createPluginAuth({
+      registry: { get: (id) => records.find((r) => r.id === id) }, host: { invoke: async () => undefined as never },
+      secrets: new Store(), pluginSecrets: new MemorySecretStore(), changed: () => {}, credentialChanged: () => {},
+      modelProviders: () => [{ provider: "acme", pluginId: THIRD.id }, { provider: "codex-oauth", pluginId: CODEX.id }],
+    });
+    const fns = new Set<() => void>();
+    const origins = { watch: (fn: () => void) => { fns.add(fn); return () => void fns.delete(fn); } };
+    const heard: string[] = [];
+    const stop = announceAuthOnOrigins({ origins, registry: { list: () => records }, auth, emit: (id, v) => heard.push(`${id}#${v.index}`), quietMs: 20 });
+    for (let i = 0; i < 300; i++) for (const f of [...fns]) f();
+    expect(heard).toEqual([]);
+    await Bun.sleep(80);
+    expect(heard.sort()).toEqual(["acme/models#0", "moss/model-codex-oauth#0"]);
+    stop();
+    expect(fns.size).toBe(0);
+    for (const f of [...fns]) f();
+    await Bun.sleep(60);
+    expect(heard.length).toBe(2);
   });
 });

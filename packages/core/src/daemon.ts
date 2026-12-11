@@ -328,7 +328,7 @@ import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
-import { authEntriesOf, createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
+import { announceAuthOnOrigins, createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
 import { evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
 import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogChange } from "./runtime-sdk/model-plugins";
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
@@ -4937,23 +4937,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // `plugin_auth_changed` (the event the apps' sign-in rows already read again on), once after a quiet moment, so a
     // catch-up burst of hundreds of records sends one event per sign-in, not hundreds.
     stopOriginAnnounce?.();
-    {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const off = keyOrigins.watch(() => {
-        if (timer !== undefined) clearTimeout(timer);
-        timer = setTimeout(() => {
-          timer = undefined;
-          for (const r of opened.registry.list()) {
-            if (authEntriesOf(r).length === 0) continue;
-            void pluginAuth?.list(r.id).then(
-              (views) => { for (const auth of views) mossServer?.coreEvent({ type: "plugin_auth_changed", id: r.id, auth }); },
-              () => undefined,
-            );
-          }
-        }, 400);
-      });
-      stopOriginAnnounce = () => { off(); if (timer !== undefined) clearTimeout(timer); timer = undefined; };
-    }
+    stopOriginAnnounce = announceAuthOnOrigins({
+      origins: keyOrigins, registry: opened.registry, auth: { list: (id) => pluginAuth!.list(id) },
+      emit: (id, auth) => void mossServer?.coreEvent({ type: "plugin_auth_changed", id, auth }),
+    });
     // The setup's providers read again now the plugins' sign-ins can be asked, and the default settled (a home with
     // one provider and an older build's written default gets that provider's recommended model).
     void setup.refresh();

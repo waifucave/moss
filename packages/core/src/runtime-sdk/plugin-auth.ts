@@ -482,3 +482,27 @@ export function pluginAuthMethods(auth: PluginAuth, o: { openCard?: CardOpener; 
     }),
   };
 }
+
+/** Key sync: where a key came from, or which computer renews a sign-in, moved (`origins.watch`). Each sign-in of every plugin
+ *  that has any is told to `emit` (the `plugin_auth_changed` event the apps' rows read again on), once after `quietMs` without
+ *  another change, so a catch-up burst of hundreds of records is one event per sign-in. Returns what stops it. */
+export function announceAuthOnOrigins(o: {
+  origins: Pick<KeyOrigins, "watch">;
+  registry: { list(): PluginRecord[] };
+  auth: Pick<PluginAuth, "list">;
+  emit(id: string, auth: PluginAuthView): void;
+  quietMs?: number;
+}): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const off = o.origins.watch(() => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      for (const r of o.registry.list()) {
+        if (authEntriesOf(r).length === 0) continue;
+        void o.auth.list(r.id).then((views) => { for (const v of views) o.emit(r.id, v); }, () => undefined);
+      }
+    }, o.quietMs ?? 400);
+  });
+  return () => { off(); if (timer !== undefined) clearTimeout(timer); timer = undefined; };
+}
