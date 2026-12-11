@@ -2,7 +2,7 @@
 // (spec §9.1; `spawn.ts`'s door). One sandbox per OS, built from the fence's `SandboxPolicy` at each run, so a
 // development folder added or a plugin's data folder made since is in it:
 //   macOS    Seatbelt (`sandbox-exec -p`, `macos-profile.ts`)
-//   Linux    bubblewrap (`linux-bwrap.ts`), from its standard place only; where unprivileged user namespaces are shut
+//   Linux    bubblewrap (`linux-bwrap.ts`), from its standard places only (`BWRAP_PATHS`); where unprivileged user namespaces are shut
 //            (AppArmor's restriction on Ubuntu without bwrap's profile) the door says so and refuses
 //   Windows  a pool principal through the pinned srt-win launcher (`win-fenced.ts`); without `moss-core sandbox setup`
 //            the door says so and refuses
@@ -25,6 +25,7 @@ import { bwrapPlan, heldFolderNote } from "./linux-bwrap";
 import { inCompiledBinary, RELAY_ARG, SHIM_ARG } from "./linux-fence-args";
 import { unixSocketNoteText } from "./unix-socket-note";
 import { usernsRefusal } from "./linux-userns-hint";
+import { BWRAP_PATHS, BwrapCheck, sessionBusAddress } from "./linux-host-checks";
 import { unixSocketFilter } from "./seccomp";
 import { BROKER_LIMITS, type CredentialPolicy, type SecretBackend, serveSandboxBus, sessionBusSecrets, unixBusPath } from "./linux-secret-broker";
 import { SessionSockets, closeQuiet, sendAll, sessionSockets, socketPair } from "./socket-table";
@@ -49,8 +50,12 @@ export interface FencedProcessOptions {
   readonly processHolder?: string | null;
   /** macOS's per-user temp folder; default from `getconf DARWIN_USER_TEMP_DIR`. */
   readonly perUserTemp?: () => string | null;
-  /** Linux: bubblewrap's path (default `/usr/bin/bwrap`, never a PATH search). */
+  /** Linux: bubblewrap's path (default: the first of `bwrapPaths` that exists, never a PATH search). */
   readonly bwrap?: string;
+  /** Linux: the places bubblewrap is looked for, in order (default `BWRAP_PATHS`). A test passes its own. */
+  readonly bwrapPaths?: readonly string[];
+  /** Linux: the clock (ms) the check of bubblewrap is kept by (a failed check stands for 30 s); a test passes its own. */
+  readonly now?: () => number;
   /** Linux: the sockets a session's commands have made (`socket-table.ts`); default the engine's own registry. A test passes its own. */
   readonly sockets?: SessionSockets;
   /** Linux: `names` makes nothing in the person's home (the supervisor holds every held name, present or not); `placeholders` is the older mode (holder folders, empty
@@ -241,13 +246,15 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
     };
   }
   if (os === "linux") {
-    const bwrap = o.bwrap ?? BWRAP;
-    let probed: string | null | undefined; // null: it works; a string: why it doesn't
+    // Asked at each use: a bubblewrap installed, or an AppArmor advice followed, since the last look is found without restarting MOSS
+    // (a success is kept, a failed check stands for 30 s: `BwrapCheck`).
+    const check = new BwrapCheck({ ...(o.bwrap === undefined ? {} : { path: o.bwrap }), ...(o.bwrapPaths === undefined ? {} : { paths: o.bwrapPaths }), ...(o.now === undefined ? {} : { now: o.now }) });
+    let bwrap = o.bwrap ?? BWRAP_PATHS[0]!; // the one the last successful check found
     const probe = (): string | null => {
-      if (probed !== undefined) return probed;
-      if (!existsSync(bwrap)) return (probed = "bubblewrap isn't installed (/usr/bin/bwrap)");
-      const r = spawnSync(bwrap, ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--unshare-net", "--unshare-pid", "/bin/true"], { encoding: "utf8", timeout: 10_000 });
-      return (probed = r.status === 0 ? null : usernsRefusal({ said: (r.stderr || r.error?.message || `exit ${r.status}`).trim().slice(0, 200), mossHome: o.fence.mossHome }));
+      const s = check.state();
+      if (s.ok) { bwrap = s.path; return null; }
+      if (s.missing) return `bubblewrap isn't installed (looked in ${(o.bwrap === undefined ? (o.bwrapPaths ?? BWRAP_PATHS) : [o.bwrap]).join(", ")}): install the bubblewrap package, and the next command runs without restarting MOSS`;
+      return usernsRefusal({ said: s.said, mossHome: o.fence.mossHome });
     };
     return {
       get available() { return probe() === null; },
@@ -375,7 +382,10 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
           const broker = wantsBroker ? openBroker(r.credentials!) : null;
           // Nor is it run without them when there is nothing to read them from (no session bus) or the broker's pipes can't be made.
           if (wantsBroker && broker === null) {
-            return { kind: "refused", reason: "a fenced process can't be started here: credentials were granted, but this computer has no session bus to read them from (or the broker's pipes couldn't be made); the run is refused rather than run without them" };
+            const noBus = unixBusPath(sessionBusAddress()) === null;
+            return { kind: "refused", reason: noBus
+              ? "a fenced process can't be started here: credentials were granted, but this computer has no session bus to read them from (DBUS_SESSION_BUS_ADDRESS isn't set and there is no bus socket at $XDG_RUNTIME_DIR/bus); the run is refused rather than run without them"
+              : "a fenced process can't be started here: credentials were granted, but the pipes that carry them into the sandbox couldn't be made; the run is refused rather than run without them" };
           }
           const inner = ["/bin/sh", "-c", r.command];
           if (broker !== null) shimEnv.MOSS_SANDBOX_EXTRA_FDS = "4,5";
@@ -451,8 +461,6 @@ export function fencedSpawner(o: FencedProcessOptions): FencedSpawner {
   return winFencedSpawner({ fence: o.fence, deps: o.windows ?? windowsDeps(o.fence.mossHome, { ownerSid: currentUserSid(), programData: process.env.ProgramData ?? null }) });
 }
 
-const BWRAP = "/usr/bin/bwrap";
-
 /** Whether the bus relay can start inside the sandbox: the engine's executable and the relay's file are real files
  *  outside the MOSS home (whose view hides everything else), never inside a compiled binary's own file system. When
  *  not, the run gets no broker and behaves as before. */
@@ -509,7 +517,10 @@ function readReady(readFd: number): string | null {
  *  keyring from (the caller then refuses a run that has grants, never running it without them). `childIn`/`childOut` are the relay's ends, passed to the
  *  child; `end()` closes them, waits for the broker to drain and closes the engine's ends. */
 function openBroker(policy: CredentialPolicy): { childIn: number; childOut: number; end(): Promise<void> } | null {
-  if (unixBusPath(process.env.DBUS_SESSION_BUS_ADDRESS) === null) return null;
+  // The address once, for the gate and the keyring read alike: DBUS_SESSION_BUS_ADDRESS, else the user's bus socket at $XDG_RUNTIME_DIR/bus
+  // (a daemon started as a systemd user service has no address in its environment).
+  const address = sessionBusAddress();
+  if (unixBusPath(address) === null) return null;
   const toRelay = linuxPipe();
   if (toRelay === null) return null;
   const fromRelay = linuxPipe();
@@ -526,7 +537,7 @@ function openBroker(policy: CredentialPolicy): { childIn: number; childOut: numb
     input: reader,
     write: (b) => writer.write(b),
     policy,
-    backend: () => sessionBusSecrets() ?? noKeyring,
+    backend: () => sessionBusSecrets(address) ?? noKeyring,
   });
   const srv = server;
   let ended = false;

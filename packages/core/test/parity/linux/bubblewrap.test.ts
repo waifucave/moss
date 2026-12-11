@@ -7,7 +7,8 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MossFence } from "../../../src/fence/fence";
-import { fencedSpawner, type FencedProcessOptions } from "../../../src/fence/fenced-process";
+import { fencedSpawner } from "../../../src/fence/fenced-process";
+import { BWRAP_PATHS } from "../../../src/fence/linux-host-checks";
 
 const linux = process.platform === "linux";
 const temps: string[] = [];
@@ -23,8 +24,6 @@ function world() {
     spawner.run({ command: "echo parity", cwd: join(home, "project"), env: { PATH: "/usr/bin:/bin", HOME: home }, timeoutMs: 20_000, who: { caller: { kind: "session", sessionId: "c1", sessionKind: "bot", bot: "luna" } }, ...(credentials === undefined ? {} : { credentials }) });
   return { root, fence, run };
 }
-/** Options the fix adds, passed without the types that don't know them yet. */
-const opts = (o: Record<string, unknown>): FencedProcessOptions => o as unknown as FencedProcessOptions;
 const script = (path: string, body: string): void => { writeFileSync(path, `#!/bin/sh\n${body}\n`); chmodSync(path, 0o755); };
 
 describe.skipIf(!linux)("linux parity: bubblewrap", () => {
@@ -49,7 +48,7 @@ describe.skipIf(!linux)("linux parity: bubblewrap", () => {
     const probes = join(w.root, "probes");
     script(bwrap, `echo x >> '${probes}'\necho 'bwrap: loopback: RTM_NEWADDR: Operation not permitted' >&2\nexit 1`);
     let now = 1_000_000;
-    const spawner = fencedSpawner(opts({ fence: w.fence, bwrap, now: () => now }));
+    const spawner = fencedSpawner({ fence: w.fence, bwrap, now: () => now });
     expect(spawner.available).toBe(false);
     expect(spawner.available).toBe(false);
     const inside = readFileSync(probes, "utf8").split("\n").filter(Boolean).length;
@@ -61,18 +60,16 @@ describe.skipIf(!linux)("linux parity: bubblewrap", () => {
     expect(later).toBe(true);
   }, 60_000);
 
-  test("bubblewrap at /usr/local/bin is found", async () => {
+  test("bubblewrap at /usr/local/bin is found", () => {
     const w = world();
-    const modulePath = "../../../src/fence/linux-host-checks";
-    const mod = (await import(modulePath).catch(() => null)) as { BWRAP_PATHS?: readonly string[] } | null;
     const wanted = ["/usr/bin/bwrap", "/bin/bwrap", "/usr/local/bin/bwrap"];
-    const listed = mod?.BWRAP_PATHS ?? null;
+    const listed = BWRAP_PATHS;
     // Only the third place holds a bubblewrap: it is the one that runs.
     const dirs = ["usr-bin", "bin", "usr-local-bin"].map((d) => join(w.root, d));
     for (const d of dirs) mkdirSync(d);
     const marker = join(w.root, "ran-third");
     script(join(dirs[2]!, "bwrap"), `echo ran > '${marker}'\nexit 0`);
-    const spawner = fencedSpawner(opts({ fence: w.fence, bwrapPaths: dirs.map((d) => join(d, "bwrap")) }));
+    const spawner = fencedSpawner({ fence: w.fence, bwrapPaths: dirs.map((d) => join(d, "bwrap")) });
     const available = spawner.available;
     console.log(`PARITY bubblewrap-usr-local-bin: list=${JSON.stringify(listed)} availableWithOnlyTheThirdPlace=${available} thirdRan=${existsSync(marker)}`);
     expect(listed).toEqual(wanted);
