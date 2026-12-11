@@ -1294,6 +1294,9 @@ export class DurableSessionHost implements SessionHost {
       this.#warn(`session ${id}: its meta wasn't marked running again: ${errorText(err)}`);
     }
     this.#setStatus(s, "idle");
+    // The graph let it go when it ended: it joins again, so its starter waits for it as for any child.
+    this.graph.forget(id);
+    this.#graphAdd(s);
   }
 
   /** Whether a message to this stopped session would start it again (ListAgents says "resumable"). */
