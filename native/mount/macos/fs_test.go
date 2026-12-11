@@ -800,20 +800,18 @@ func TestGrepCostsOneListingCallPerFolder(t *testing.T) {
 // asked for again (their own lifetime is shorter than the listing's), must be in the listing and must not be
 // answered "not there".
 func TestAKeptListingIsNeverOlderThanItsFolderAttributes(t *testing.T) {
-	r := newRigWith(t, time.Second, 300*time.Second, 4*time.Second, false)
+	// Attributes 2 s, listings 8 s: a runner that stalls up to about 5 s between the steps still sees the listing kept
+	// and the folder's attributes asked for again.
+	r := newRigWith(t, 2*time.Second, 300*time.Second, 8*time.Second, false)
 	r.folder("d", 5, 10)
-	if _, err := r.fs.Lstat("d"); err != nil { // the folder's attributes, at t=0
-		t.Fatal(err)
-	}
-	time.Sleep(500 * time.Millisecond)
-	r.list("d") // the listing, at t=0.5, kept 4 s
+	r.list("d") // the listing, kept 8 s, with the folder's attributes as of its walk
 	// The other computer makes two names in d (its time changes); nothing is said.
 	r.e.add("d/out.o", false, []byte("o"))
 	r.e.add("d/late", false, []byte("l"))
 	r.e.mu.Lock()
 	r.e.nodes["d"].mt += 1000
 	r.e.mu.Unlock()
-	time.Sleep(700 * time.Millisecond) // t=1.2: the folder's attributes are asked for again; the listing is still kept
+	time.Sleep(2200 * time.Millisecond) // the folder's attributes are asked for again; the listing is still kept
 	if _, err := r.fs.Lstat("d/late"); err != nil {
 		t.Fatalf("a name made after the listing, the folder's attributes newer than it: %v (answered from the old listing)", err)
 	}
@@ -954,6 +952,26 @@ func TestUnwatchedFallsBackToTheShortLifetimes(t *testing.T) {
 	}
 	if after := r.e.total(); after != before {
 		t.Fatalf("after mount.watching, a stat within the long lifetime asked the engine (%d calls)", after-before)
+	}
+}
+
+// mount.watching brings the long lifetimes back for what is asked for from then on, never for what was kept while
+// nothing watched (a change no note reported may already have made it stale).
+func TestWhatWasKeptUnwatchedIsNotServedUnderTheLongLifetime(t *testing.T) {
+	r := newRigWith(t, 150*time.Millisecond, time.Hour, time.Second, false)
+	r.folder("d", 3, 10)
+	if a, err := r.fs.Lstat("d/f0001"); err != nil || a.Size() != 10 {
+		t.Fatalf("unwatched: %v %v", a, err)
+	}
+	// Changed on the other computer with no note, then the engine arms a whole-mount watch.
+	r.e.mu.Lock()
+	r.e.nodes["d/f0001"].data = []byte("yyyyyyyyyyyyyyyyyyyy")
+	r.e.nodes["d/f0001"].mt += 1000
+	r.e.mu.Unlock()
+	r.fs.note(note{"mount.watching", json.RawMessage(`{}`)})
+	time.Sleep(300 * time.Millisecond)
+	if a, err := r.fs.Lstat("d/f0001"); err != nil || a.Size() != 20 {
+		t.Fatalf("after mount.watching, what was kept unwatched: size %v (%v), want 20", a.Size(), err)
 	}
 }
 

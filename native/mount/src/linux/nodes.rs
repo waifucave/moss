@@ -318,7 +318,10 @@ impl Mirror {
         dropped
     }
 
+    /// The whole mount is watched again: the long lifetimes apply to what is asked for from now. What was kept while
+    /// unwatched may already be stale (a change no note reported), and a lifetime is checked when read, so it goes.
     pub fn watching(&self) {
+        self.clear();
         self.watch_all.store(true, Ordering::SeqCst);
     }
 
@@ -510,6 +513,21 @@ mod tests {
         let since = m.epoch();
         m.clear();
         assert!(!m.put_attr_since("x/y", a(4), since));
+    }
+
+    #[test]
+    fn what_was_kept_unwatched_is_not_served_under_the_long_lifetime() {
+        let m = Mirror::new(Duration::from_secs(5), Duration::from_secs(300), false);
+        m.put_attr("d/f", a(2));
+        m.put_listing("d", vec![("f".into(), a(2))]);
+        m.put_data("d/f", a(2).stamp(), vec![1]);
+        m.watching();
+        assert!(m.attr("d/f").is_none(), "an attribute kept while unwatched, after mount.watching");
+        assert!(m.listing("d").is_none());
+        assert!(!m.known_missing("d", "g"), "no miss from a listing kept while unwatched");
+        assert!(m.data("d/f", a(2).stamp()).is_none());
+        m.put_attr("d/f", a(2));
+        assert!(m.attr("d/f").is_some(), "kept again from now");
     }
 
     #[test]
