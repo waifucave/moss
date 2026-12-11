@@ -42,17 +42,32 @@ final class InjectorTests: XCTestCase {
         XCTAssertEqual(ups[0].y, 44, accuracy: 0.5)
     }
 
-    func testAStopSignalRunsTheHandlerWithoutKillingTheProcess() {
-        let got = expectation(description: "the handler ran")
-        let q = DispatchQueue(label: "test.signals")
-        // SIGUSR1 stands in for SIGTERM: the same source, and a test that ends is still a test.
-        let sources = ShutdownSignals.install([SIGUSR1], queue: q) { sig in
+    func testAStopSignalRunsTheHandlerOffTheMainQueueAndSchedulesTheBackstop() {
+        let handled = expectation(description: "the handler ran")
+        let backstopped = expectation(description: "the backstop ran")
+        var onMain = true
+        // SIGUSR1 stands in for SIGTERM, and the backstop is a flag: the real one exits the process, which a test must never do.
+        let sources = ShutdownSignals.install([SIGUSR1], backstopMs: 50, backstop: { backstopped.fulfill() }) { sig in
             XCTAssertEqual(sig, SIGUSR1)
-            got.fulfill()
+            onMain = Thread.isMainThread
+            handled.fulfill()
         }
         raise(SIGUSR1)
-        wait(for: [got], timeout: 5)
+        wait(for: [handled, backstopped], timeout: 5)
+        XCTAssertFalse(onMain, "the stop is not queued behind the main queue")
         XCTAssertEqual(sources.count, 1)
+        sources.forEach { $0.cancel() }
+    }
+
+    func testTheBackstopRunsEvenWhenTheHandlerNeverReturns() {
+        let backstopped = expectation(description: "the backstop ran")
+        let release = DispatchSemaphore(value: 0)
+        let sources = ShutdownSignals.install([SIGUSR2], backstopMs: 50, backstop: { backstopped.fulfill() }) { _ in
+            release.wait() // a handler stuck behind something it cannot finish
+        }
+        raise(SIGUSR2)
+        wait(for: [backstopped], timeout: 5)
+        release.signal()
         sources.forEach { $0.cancel() }
     }
 }

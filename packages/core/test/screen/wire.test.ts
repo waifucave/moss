@@ -8,7 +8,8 @@ import { bundledScreenBinary, screenBinaryName, screenHelperFor } from "../../sr
 import { HelperClient, HelperError } from "../../src/screen/helper";
 import { LineReader, windowOf } from "../../src/screen/host";
 import { WIRE_CONTROL, WIRE_MAX_PAYLOAD, WIRE_VIDEO, WireBroken, WireReader, encodeControl, encodeWire, peekFrame } from "../../src/screen/wire";
-import { FakeHelper, MAIN, configFrame, flush, frameBytes } from "./fakes";
+import { spawnProcess } from "../../src/screen/process";
+import { FakeHelper, MAIN, configFrame, flush, frameBytes, until } from "./fakes";
 
 describe("the helper's wire", () => {
   test("messages come out whole however the bytes are cut, video included", () => {
@@ -229,5 +230,25 @@ describe("the screen area's schemas", () => {
     expect(ScreenControlEvent.safeParse({ ev: "cursor", x: 1, y: 2, shapeId: "arrow" }).success).toBe(true);
     expect(ScreenControlEvent.safeParse({ ev: "cursorShape", shapeId: "arrow", png: "AA==", hotspot: { x: 0, y: 0 } }).success).toBe(true);
     expect(ScreenControlEvent.safeParse({ ev: "other" }).success).toBe(false);
+  });
+});
+
+describe("a helper process that is told to stop", () => {
+  test("one that exits at SIGTERM is not killed again; one that ignores it is killed after the wait", async () => {
+    // A stand-in child (a shell, no screen, no helper): the first exits at SIGTERM, the second ignores it and waits on its input.
+    const exits: { code: number | null; signal?: string }[] = [];
+    const polite = spawnProcess(["/bin/sh", "-c", "read x"], { data: () => {}, exit: (e) => exits.push(e) }, 150);
+    polite.kill();
+    await until(() => exits.length === 1, 3000);
+    expect(exits[0]!.signal).toBe("SIGTERM");
+
+    const stubborn: { code: number | null; signal?: string }[] = [];
+    const proc = spawnProcess(["/bin/sh", "-c", "trap '' TERM; read x"], { data: () => {}, exit: (e) => stubborn.push(e) }, 200);
+    await new Promise((r) => setTimeout(r, 150)); // the trap is set
+    proc.kill();
+    await new Promise((r) => setTimeout(r, 100));
+    expect(stubborn).toEqual([]); // SIGTERM alone didn't end it
+    await until(() => stubborn.length === 1, 3000);
+    expect(stubborn[0]!.signal).toBe("SIGKILL"); // a helper that does not exit after the stop is killed
   });
 });

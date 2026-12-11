@@ -8,5 +8,6 @@ NSApp.setActivationPolicy(.prohibited)
 let helper = Helper()
 helper.startReading()
 // The engine ends the helper with SIGTERM after a broken wire: what a viewer held down is let go before it exits.
-let shutdownSignals = ShutdownSignals.install { _ in helper.terminate() }
+// The handler runs off the main queue and hops to it to let go and exit; if the main queue is stuck, the backstop exits the process.
+let shutdownSignals = ShutdownSignals.install { _ in DispatchQueue.main.async { helper.terminate() } }
 withExtendedLifetime(shutdownSignals) { dispatchMain() }

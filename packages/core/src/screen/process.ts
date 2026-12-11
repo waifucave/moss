@@ -2,9 +2,19 @@
 // program that comes with this engine is ever started (`binary.ts`), with an empty environment and no arguments.
 import type { HelperExit, HelperIo, HelperProcess } from "./helper";
 
+/** How long a helper told to stop (SIGTERM) has to exit before it is killed (SIGKILL): it may be letting go of what a viewer held
+ *  down, but a helper stuck with its capture running must never stay up. */
+export const HELPER_KILL_AFTER_MS = 2000;
+
 /** Starts the helper at `binary`, its output going to `io.data` and its end to `io.exit`. Throws when it can't start. */
 export function spawnHelperProcess(binary: string, io: HelperIo): HelperProcess {
-  const proc = Bun.spawn([binary], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: {} });
+  return spawnProcess([binary], io);
+}
+
+/** The process behind `spawnHelperProcess`, by its command line (tests start a stand-in): `kill()` sends SIGTERM and, if the
+ *  process hasn't exited `killAfterMs` later, SIGKILL. */
+export function spawnProcess(argv: string[], io: HelperIo, killAfterMs: number = HELPER_KILL_AFTER_MS): HelperProcess {
+  const proc = Bun.spawn(argv, { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: {} });
   let ended = false;
   const finish = (exit: HelperExit): void => {
     if (ended) return;
@@ -31,11 +41,22 @@ export function spawnHelperProcess(binary: string, io: HelperIo): HelperProcess 
       }
     },
     kill() {
+      if (ended) return;
       try {
         proc.kill();
       } catch {
         // Already gone.
       }
+      const hard = setTimeout(() => {
+        if (ended) return;
+        try {
+          proc.kill("SIGKILL");
+        } catch {
+          // Already gone.
+        }
+      }, killAfterMs);
+      (hard as { unref?: () => void }).unref?.();
+      void proc.exited.then(() => clearTimeout(hard), () => clearTimeout(hard));
     },
   };
 }
