@@ -259,8 +259,8 @@ import { Dreamer } from "./agent/dreamer";
 import { SessionCleaner } from "./sessions/cleaner";
 import { pickerModels } from "./ipc/picker-models";
 import { ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME, credentialPresenceFrom } from "./runtime-sdk/keychain";
-import { createMemoryMcpOAuthStore, mcpOAuthTokenAccount, refreshMcpOAuthToken, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
-import { oauthMaterialGrant, startSignInSync, type SignInSync } from "./sync/refresher";
+import { createMemoryMcpOAuthStore, mcpOAuthTokenAccount, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { oauthMaterialGrant, SignInGate, startSignInSync, type SignInSync } from "./sync/refresher";
 import { notifyingMcpStore } from "./sync/sign-ins";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
@@ -1622,11 +1622,18 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The person's sign-ins on his paired computers (lead L12's key sync, sync/refresher.ts): started beside the key sync
   // once the links are up. Until then (and on a computer with no links) each renewal seam renews here, as before.
   let signInSync: SignInSync | undefined;
-  /** A sign-in slot's renewal (the Codex slot): through the computer that renews it once the sign-in sync is up. Hoisted:
-   *  the internal jobs' router is built before the refreshers below. */
+  // Every renewal seam goes through this gate: within 30 s of the start it waits for the sign-in sync; with the sync up,
+  // its router; without it, the role this computer last recorded per sign-in (renewed here only when this computer
+  // renews it or none is recorded; another computer's is never posted from here). Settled once the links' start ends.
+  const signInGate = new SignInGate({
+    home: mossHome, granted: [CREDENTIAL_MATERIAL_NAMES.codexOauth],
+    // This device's id once its key is read (declared below); before that no recorded role is taken for this computer's.
+    self: () => { try { return liveDeviceId; } catch { return undefined; } },
+    log: (line) => console.error(line),
+  });
+  /** A sign-in slot's renewal (the Codex slot). Hoisted: the internal jobs' router is built before the refreshers. */
   async function renewSignInSlot(account: string): Promise<void> {
-    if (signInSync !== undefined) return signInSync.router.renewAccount(account);
-    await codexGrant(account);
+    return signInGate.renewAccount(account, (a) => codexGrant(a));
   }
   let internalView: InternalProviderView | undefined;
   let internalRouter: InternalRouter | null = null;
@@ -2673,7 +2680,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // holds no refresh token, so no in-process refresh here ever posts one; a token near its expiry is renewed on its
   // refresher first. The sign-in doors and the sync itself use the store as it is. One object, so the agent runtime's
   // single-flight (keyed on the store) is shared.
-  const readerMcpStore = (): McpOAuthStore => signInSync?.router.mcpStore(oauthStoreForThisDaemon) ?? oauthStoreForThisDaemon;
+  const readerMcpStore = (): McpOAuthStore => signInGate.mcpStore(oauthStoreForThisDaemon);
   const sessionMcpOAuthStore: McpOAuthStore = {
     read: (account) => readerMcpStore().read(account),
     write: (account, value) => readerMcpStore().write(account, value),
@@ -2724,7 +2731,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     mcpOAuthStore: sessionMcpOAuthStore,
     refreshers: credentialRefreshers,
     // A session's `mcp_oauth_refresh`: through the computer that renews the sign-in once the sync is up.
-    refreshMcp: (o) => (signInSync !== undefined ? signInSync.router.refreshMcp(o) : refreshMcpOAuthToken(o)),
+    refreshMcp: (o) => signInGate.refreshMcp(o),
     log: (line) => console.error(`moss-leg: ${line}`),
   });
   // MCP Apps (spec §5.5, `mcp-apps/`): the pages of tool results and the bridge their frames talk through. A page's
@@ -4805,8 +4812,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       store: contractSecrets, registry: opened.registry,
       // Only the computer that renews a sign-in posts its grant; another one asks it (lead L12). Before the sign-in
       // sync is up, here.
-      route: (pluginId, secret, here) => (signInSync !== undefined ? signInSync.router.routePlugin(pluginId, secret, here) : here()),
-      adoptNewer: async (pluginId, secret) => signInSync !== undefined && (await signInSync.router.adoptNewerPlugin(pluginId, secret)),
+      route: (pluginId, secret, here) => signInGate.routePlugin(pluginId, secret, here),
+      adoptNewer: (pluginId, secret) => signInGate.adoptNewerPlugin(pluginId, secret),
       onSignedOut: async (id) => { await pluginAuth?.announceAll(id).catch(() => undefined); },
       log: (line) => console.error(line),
     });
@@ -5613,6 +5620,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     registry?.close();
     signInSync?.close();
     signInSync = undefined;
+    signInGate.settle(undefined);
     keySync?.close();
     keySync = undefined;
     keyOrigins.changed();
@@ -5677,6 +5685,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (registry === undefined) pluginsGaveUp = true;
     if (partsStopping) await closeStarted();
   });
+  // However the links' start ends (none, local-only, stopped, failed), the renewal seams stop waiting for the sync.
+  const settleSignInGate = (): void => signInGate.settleIfOpen();
   const partsReady = (async () => {
     if (opts.lateDoorsDelayMsForTests !== undefined) await new Promise((r) => setTimeout(r, opts.lateDoorsDelayMsForTests));
     if (opts.links === false) return void (await pluginsStarted);
@@ -5765,6 +5775,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         log: (line) => console.error(line),
       });
       if (pluginRenewHere !== undefined) signInSync.router.setPluginGrant(pluginRenewHere);
+      signInGate.settle(signInSync);
       // Hand over and quit (the lease's hand-over, the app's quit and a laptop's sleep): the sign-ins this computer
       // renews go first, to a computer that is on.
       if (main !== undefined) {
@@ -5780,6 +5791,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       });
     } catch (err) {
       console.error(`[signins sync] not started (${err instanceof Error ? err.name : "error"})`);
+      signInGate.settle(undefined);
     }
     // The keys: only to this computer's paired computers, over the live links; never fatal to the rest.
     try {
@@ -5787,7 +5799,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       keySync = await startKeySync(links, {
         // Its first full look runs in the background: the plugins and the bot side don't wait on it.
         home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices, firstScanInBackground: true,
-        ...(signIns !== undefined ? { signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) }, moreSignIns: () => signInMcpIds().map((id) => id.slice("named:".length)) } : {}),
+        ...(signIns !== undefined
+          ? { signIns: signIns.stream, renewsOn: { renewsOn: (item) => signIns.renewsOn(item), watch: (fn) => signIns.watch(fn) }, moreSignIns: () => signInMcpIds().map((id) => id.slice("named:".length)) }
+          // Without the sign-in sync, the recorded roles: another computer's sign-ins wait for it.
+          : { renewsOn: { renewsOn: (item) => signInGate.renewsOn(item, (d) => links.registry.get(d)?.computer ?? links.registry.get(d)?.name ?? d), watch: () => () => {} } }),
         isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
         pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
         log: (line) => console.error(line),
@@ -5963,7 +5978,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       console.error(`[parts] the computer node and bot side not started: ${(err as Error).message}`);
     }
   })().catch((err: unknown) => { console.error(`[links] not started: ${(err as Error).message}`); })
-    .finally(() => { partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); });
+    .finally(() => { settleSignInGate(); partsBrokerSettled(daemonParts?.broker); partsDoorsIn(); });
   // The old install's home, offered once on a fresh home (or the notice after its copy), on the parts' broker: the core's
   // own card, no plugin's. Only where `oldHomeFor` names one: the real profile, or a test's or the acceptance run's override.
   {

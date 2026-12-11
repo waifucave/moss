@@ -194,6 +194,14 @@ function partsText(p: Omit<SignInValue, "refresher">): string {
   return JSON.stringify([p.a, p.b ?? null, p.c ?? null]);
 }
 
+/** Who renews a sign-in, as this computer last recorded it (`sync/sign-in-roles.json`), read without the stream or any
+ *  key: what the renewal seams go by before the sign-in sync is up. Undefined when none is recorded. */
+export function recordedRefresherOf(home: string, id: string): string | undefined {
+  const saved = readJson(join(home, "sync", ROLES_FILE)) as { roles?: Record<string, { refresher?: unknown }> } | undefined;
+  const r = saved?.roles && typeof saved.roles === "object" ? saved.roles[id]?.refresher : undefined;
+  return typeof r === "string" && DEVICE_RE.test(r) ? r : undefined;
+}
+
 /** Who renews each sign-in here, and the keyed digest of the material it was last seen with. Metadata only. */
 export class SignInRoles {
   readonly #file: string;

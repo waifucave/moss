@@ -42,7 +42,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import { oauthKeptRef } from "../runtime-sdk/model-plugins/oauth-renewal";
 import type { KeyItemId, KeyRenewsOn } from "./key-origin";
 import { isSyncComputer, RecordStream, type RecordLimits, type RecordStreamOptions } from "./record-stream";
-import { NAMED_SIGN_INS, SIGN_IN_FILE, SIGN_IN_PREFIX, SignInRoles, SignInSource, signInIdOf, signInRecordId, signInRefOf, type SignInRef, type SignInStores, type SignInValue } from "./sign-ins";
+import { NAMED_SIGN_INS, recordedRefresherOf, SIGN_IN_FILE, SIGN_IN_PREFIX, SignInRoles, SignInSource, signInIdOf, signInRecordId, signInRefOf, type SignInRef, type SignInStores, type SignInValue } from "./sign-ins";
 
 /** The link's own messages for the sign-ins (they never leave the link; not protocol methods). */
 export const SIGNIN_LINK = {
@@ -320,6 +320,9 @@ export class SignInRouter {
     if (id === undefined) return undefined;
     const r = this.#o.source.refresherOf(id);
     if (r === undefined) return undefined;
+    // A slot no computer has a grant for (xAI today) is renewed nowhere: no "Renews on" for it.
+    const ref = signInRefOf(id);
+    if (ref?.kind === "named" && this.#o.grants?.[ref.account] === undefined) return undefined;
     if (r === this.#o.self) return { computer: this.#nameOf(r), self: true };
     const off = !this.#linkUp(r) && (!this.#o.holdsLease() || this.#off.has(id));
     return { computer: this.#nameOf(r), self: false, ...(off ? { waiting: "off" as const } : {}) };
@@ -818,4 +821,158 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
       roleWatchers.clear();
     },
   };
+}
+
+/** How long a renewal seam waits for the sign-in sync, from the daemon's start, before it goes by the recorded roles. */
+export const SIGNIN_GATE_WAIT_MS = 30_000;
+
+/**
+ * The renewal seams before the sign-in sync is up, or without it (its start failed, no links): the daemon's seams call
+ * this, never the router or a grant directly. Within `waitMs` of the daemon's start a seam waits for the sync (it
+ * comes up once the links do). Once the sync is up, everything goes through its router. Without it, each sign-in goes
+ * by the role this computer last recorded (`recordedRefresherOf`): renewed here when this computer renews it or when
+ * none is recorded (it never synced here: its token family is this computer's own); refused, with nothing posted, when
+ * another computer renews it. Until the sync is up, the in-process readers' view of the MCP sign-ins hides the refresh
+ * token of one another computer renews.
+ */
+export interface SignInGateOptions {
+  /** The MOSS home: its recorded roles. */
+  home: string;
+  /** This computer's device id, once known. */
+  self: () => string | undefined;
+  /** The named slots a grant is registered for anywhere (Codex): another slot (xAI) shows no "Renews on". */
+  granted?: readonly string[];
+  waitMs?: number;
+  now?: () => number;
+  log?: (line: string) => void;
+}
+
+export class SignInGate {
+  readonly #o: SignInGateOptions;
+  readonly #until: number;
+  #sync: SignInSync | undefined;
+  #settled = false;
+  #settle!: () => void;
+  readonly #ready: Promise<void>;
+  readonly #views = new WeakMap<McpOAuthStore, McpOAuthStore>();
+
+  constructor(o: SignInGateOptions) {
+    this.#o = o;
+    this.#until = this.#now() + (o.waitMs ?? SIGNIN_GATE_WAIT_MS);
+    this.#ready = new Promise<void>((resolve) => (this.#settle = resolve));
+  }
+
+  /** The sign-in sync is up (or it won't be: undefined). Called again with undefined at the daemon's stop. */
+  settle(sync: SignInSync | undefined): void {
+    this.#sync = sync;
+    this.#settled = true;
+    this.#settle();
+  }
+
+  /** Settles with nothing, unless it settled already (every way the links' start can end). */
+  settleIfOpen(): void {
+    if (!this.#settled) this.settle(undefined);
+  }
+
+  /** The running sign-in sync, if it is up. */
+  get sync(): SignInSync | undefined {
+    return this.#sync;
+  }
+
+  /** `credentialRefreshers`' entry for a sign-in slot, and the internal jobs' renewal. `local`: the grant here. */
+  async renewAccount(account: string, local: (account: string) => Promise<void>): Promise<void> {
+    const sync = await this.#current();
+    if (sync !== undefined) return sync.router.renewAccount(account);
+    if (!NAMED_SIGN_INS.includes(account) || this.#renewsHere(`named:${account}`)) return local(account);
+    this.#refused(`named:${account}`);
+    throw new ContractError("offline", `${account} renews on another computer, which can't be reached now`);
+  }
+
+  /** The sessions' MCP refresh (`HostCredentialDeps.refreshMcp`). */
+  async refreshMcp(o: RefreshMcpOAuthTokenOptions, local: (o: RefreshMcpOAuthTokenOptions) => Promise<RefreshMcpOAuthTokenResult> = refreshMcpOAuthToken): Promise<RefreshMcpOAuthTokenResult> {
+    const sync = await this.#current();
+    if (sync !== undefined) return sync.router.refreshMcp(o);
+    if (this.#renewsHere(`named:${o.account}`)) return local(o);
+    this.#refused(`named:${o.account}`);
+    return { ok: false, reason: "transient" };
+  }
+
+  /** A plugin renewal's `route`. */
+  async routePlugin(pluginId: string, secret: string, here: () => Promise<PluginResult>): Promise<PluginResult> {
+    const sync = await this.#current();
+    if (sync !== undefined) return sync.router.routePlugin(pluginId, secret, here);
+    const id = signInIdOf({ kind: "plugin", pluginId, secret });
+    if (this.#renewsHere(id)) return here();
+    this.#refused(id);
+    return "failed";
+  }
+
+  /** A plugin renewal's `adoptNewer`: only with the sync up. */
+  async adoptNewerPlugin(pluginId: string, secret: string): Promise<boolean> {
+    return this.#sync !== undefined && (await this.#sync.router.adoptNewerPlugin(pluginId, secret));
+  }
+
+  /** The in-process readers' view of the MCP sign-ins (the sessions' broker, the `mcp.list` probe): the router's own
+   *  view once the sync is up; until then, a refresh token another computer renews reads as the host-held marker. */
+  mcpStore(base: McpOAuthStore): McpOAuthStore {
+    if (this.#sync !== undefined) return this.#sync.router.mcpStore(base);
+    const hit = this.#views.get(base);
+    if (hit) return hit;
+    const view: McpOAuthStore = {
+      read: async (account) => {
+        if (this.#sync !== undefined) return this.#sync.router.mcpStore(base).read(account);
+        const raw = await base.read(account);
+        if (raw === null || !signInRefOf(`named:${account}`) || this.#renewsHere(`named:${account}`)) return raw;
+        try {
+          return toSessionMcpTokenRecord(raw);
+        } catch {
+          return raw;
+        }
+      },
+      write: (account, value) => (this.#sync !== undefined ? this.#sync.router.mcpStore(base) : base).write(account, value),
+      remove: (account) => (this.#sync !== undefined ? this.#sync.router.mcpStore(base) : base).remove(account),
+    };
+    this.#views.set(base, view);
+    return view;
+  }
+
+  /** `renewsOn` while the sync isn't up: another computer's sign-ins, as recorded, wait for it. */
+  renewsOn(item: KeyItemId, nameOf: (device: string) => string): KeyRenewsOn | undefined {
+    if (this.#sync !== undefined) return this.#sync.renewsOn(item);
+    const id = signInRecordId(item);
+    if (id === undefined) return undefined;
+    const ref = signInRefOf(id);
+    if (ref?.kind === "named" && this.#o.granted !== undefined && !this.#o.granted.includes(ref.account)) return undefined;
+    const r = recordedRefresherOf(this.#o.home, id);
+    if (r === undefined) return undefined;
+    const self = this.#o.self();
+    return r === self ? { computer: nameOf(r), self: true } : { computer: nameOf(r), self: false, waiting: "off" };
+  }
+
+  async #current(): Promise<SignInSync | undefined> {
+    if (!this.#settled) {
+      const left = this.#until - this.#now();
+      if (left > 0) {
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([this.#ready, new Promise<void>((r) => { timer = setTimeout(r, left); })]);
+        if (timer) clearTimeout(timer);
+      }
+    }
+    return this.#sync;
+  }
+
+  #renewsHere(id: string): boolean {
+    const r = recordedRefresherOf(this.#o.home, id);
+    if (r === undefined) return true;
+    const self = this.#o.self();
+    return self !== undefined && r === self;
+  }
+
+  #refused(id: string): void {
+    this.#o.log?.(`[signins] ${id}: another computer renews it and the sign-in sync isn't up; not renewed here`);
+  }
+
+  #now(): number {
+    return this.#o.now?.() ?? Date.now();
+  }
 }

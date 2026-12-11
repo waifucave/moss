@@ -37,7 +37,7 @@ import { Settings } from "../../settings";
 import { TokenExchangeError } from "../../providers/pkce";
 import { createHostCredentialBroker } from "../../runtime-sdk/host-credentials";
 import { createOAuthRenewal, oauthKeptRef, type OAuthRenewal } from "../../runtime-sdk/model-plugins/oauth-renewal";
-import { SIGNIN_LINK, startSignInSync, type SignInSync } from "../refresher";
+import { SignInGate, SIGNIN_LINK, startSignInSync, type SignInSync } from "../refresher";
 import { notifyingSecretStore } from "../keys";
 import { notifyingMcpStore } from "../sign-ins";
 
@@ -622,6 +622,9 @@ describe("every renewal seam goes through the refresher", () => {
     await w.at("Studio").sync.router.renewAccount(XAI);
     expect(w.ep.posts.length).toBe(0);
     expect(await w.at("Laptop").named.get(XAI)).toBe(material);
+    // Nobody has a grant for it: no "Renews on" row.
+    expect(w.at("Laptop").sync.renewsOn({ store: "named", name: XAI })).toBeUndefined();
+    ev("B shows a Renews-on row for xAI", w.at("Laptop").sync.renewsOn({ store: "named", name: XAI }) !== undefined);
     ev("B names A as the refresher", w.at("Laptop").sync.source.refresherOf(`named:${XAI}`) === w.at("Studio").d.id);
     ev("token endpoint posts", w.ep.posts.length);
   });
@@ -751,6 +754,88 @@ describe("the stores tell the stream", () => {
     await waitFor(async () => (await w.codexOf("Laptop")) === null);
     ev("B got all three sign-ins with A renewing them", laptopRefresher);
     ev("B's Codex sign-in removed with A's", (await w.codexOf("Laptop")) === null);
+  });
+});
+
+describe("before the sign-in sync is up, or without it", () => {
+  /** B holding A's three sign-ins (its recorded role for each: A). */
+  const synced = async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    await w.codexSignIn("Studio");
+    await w.pluginSignIn("Studio");
+    await w.mcpSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop")) !== null && (await w.pluginOf("Laptop")).kept !== null && (await w.mcpOf("Laptop")) !== null);
+    return w;
+  };
+  /** Each seam of the gate on `n`, every local grant counted: what was posted, and what each seam answered. */
+  const tryAll = async (w: Awaited<ReturnType<typeof world>>, n: string, gate: SignInGate) => {
+    let local = 0;
+    const box = w.at(n);
+    const codex = await gate.renewAccount(CODEX, async () => { local++; }).then(() => "renewed", (e: { code?: string }) => e.code ?? "error");
+    const mcp = await gate.refreshMcp({ account: MCP, store: box.mcp, generation: 1 }, async () => { local++; return { ok: true, generation: 2 }; });
+    const plugin = await gate.routePlugin(PLUGIN, PLUGIN_SECRET, async () => { local++; return "renewed"; });
+    return { local, codex, mcp, plugin };
+  };
+
+  test("a computer another one renews for (recorded role = A), with the sync not up or after a failed start: zero posts", async () => {
+    const w = await synced();
+    const laptop = w.at("Laptop");
+    // Not up yet (the wait is short here), then a start that failed.
+    const waiting = new SignInGate({ home: laptop.home, self: () => laptop.d.id, waitMs: 50, granted: [CODEX] });
+    const failed = new SignInGate({ home: laptop.home, self: () => laptop.d.id, granted: [CODEX] });
+    failed.settle(undefined);
+    let localTried = 0;
+    let readersSawRefreshToken = false;
+    for (const gate of [waiting, failed]) {
+      const r = await tryAll(w, "Laptop", gate);
+      localTried += r.local;
+      expect(r).toEqual({ local: 0, codex: "offline", mcp: { ok: false, reason: "transient" }, plugin: "failed" });
+      // The readers' view holds no refresh token for it, and the row says it waits for its refresher.
+      const seen = decodeMcpOAuthTokenRecord((await gate.mcpStore(laptop.mcp).read(MCP))!).refreshToken;
+      if (seen !== MCP_OAUTH_HOST_HELD_REFRESH_TOKEN) readersSawRefreshToken = true;
+      expect(seen).toBe(MCP_OAUTH_HOST_HELD_REFRESH_TOKEN);
+      expect(gate.renewsOn({ store: "named", name: CODEX }, () => "Studio")).toEqual({ computer: "Studio", self: false, waiting: "off" });
+    }
+    expect(w.ep.posts.length).toBe(0);
+    ev("local grants tried on B without the sync", localTried);
+    ev("token endpoint posts", w.ep.posts.length);
+    ev("B's readers see a refresh token", readersSawRefreshToken);
+  });
+
+  test("a single computer with no recorded roles still renews locally", async () => {
+    const w = await world(["Studio"]);
+    const home = mkdtempSync(join(tmpdir(), "moss-ks2-gate-"));
+    stops.push(() => rmSync(home, { recursive: true, force: true }));
+    const gate = new SignInGate({ home, self: () => w.at("Studio").d.id, granted: [CODEX] });
+    gate.settle(undefined);
+    const r = await tryAll(w, "Studio", gate);
+    expect(r).toEqual({ local: 3, codex: "renewed", mcp: { ok: true, generation: 2 }, plugin: "renewed" });
+    ev("local renewals (Codex, MCP, plugin)", r.local);
+  });
+
+  test("a computer whose recorded role is itself renews locally before the sync is up", async () => {
+    const w = await synced();
+    const studio = w.at("Studio");
+    const gate = new SignInGate({ home: studio.home, self: () => studio.d.id, waitMs: 50, granted: [CODEX] });
+    const r = await tryAll(w, "Studio", gate);
+    expect(r).toEqual({ local: 3, codex: "renewed", mcp: { ok: true, generation: 2 }, plugin: "renewed" });
+    expect(decodeMcpOAuthTokenRecord((await gate.mcpStore(studio.mcp).read(MCP))!).refreshToken).not.toBe(MCP_OAUTH_HOST_HELD_REFRESH_TOKEN);
+    ev("local renewals (Codex, MCP, plugin)", r.local);
+  });
+
+  test("a seam that asks before the sync is up waits for it, then goes through its router", async () => {
+    const w = await synced();
+    const laptop = w.at("Laptop");
+    const gate = new SignInGate({ home: laptop.home, self: () => laptop.d.id, waitMs: 5_000, granted: [CODEX] });
+    setTimeout(() => gate.settle(laptop.sync), 100);
+    let local = 0;
+    await gate.renewAccount(CODEX, async () => { local++; });
+    expect(local).toBe(0);
+    expect(w.ep.grantsBy("Studio")).toBe(1);
+    expect(w.ep.postsBy("Laptop")).toBe(0);
+    ev("local grants on B", local);
+    ev("grants by A", w.ep.grantsBy("Studio"));
   });
 });
 
