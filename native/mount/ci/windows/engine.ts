@@ -10,7 +10,7 @@
 //   invalidate all | invalidate <path> ...                                                     → mount.invalidate
 //   end <reason>                                                                               → mount.end
 //   close                                                                                      → close the link (the helper's stdin)
-// `--watched-max <ms>`: the hello's `cache.watchedMaxMs` (a row's short backstop).
+// `--watched-max <ms>`: the hello's `cache.watchedMaxMs` (a row's short backstop). `--cache-ttl-ms <ms>`: its short lifetimes.
 // `--deadline-ms <ms>`: the hello's `deadlineMs` (1500 when not given: the rows written for that deadline keep it, whatever
 // the contract's own value; the slow-link rows give theirs).
 // Every request is logged as a JSON line {t, method, path, as} (and the helper's stderr as {helper}); the log is what
@@ -90,6 +90,9 @@ const deniedWrites = new Set<string>();
 const hidden = new Set<string>();
 const watchedMax = process.argv.indexOf("--watched-max") >= 0 ? Number(process.argv[process.argv.indexOf("--watched-max") + 1]) : null;
 const deadlineMs = process.argv.indexOf("--deadline-ms") >= 0 ? Number(process.argv[process.argv.indexOf("--deadline-ms") + 1]) : 1500;
+// `--cache-ttl-ms <ms>`: the hello's `cache.attrTtlMs` and `entryTtlMs` (a row whose kept copy must outlive any stall of
+// the runner, so only an invalidation can change what is served).
+const cacheTtl = process.argv.indexOf("--cache-ttl-ms") >= 0 ? Number(process.argv[process.argv.indexOf("--cache-ttl-ms") + 1]) : null;
 let slowMs = 0;
 // The heartbeat (the review's change 2): a ping every `every` ms; one unanswered after `timeout` ms ends the helper, the
 // only thing that frees callers blocked on it.
@@ -168,6 +171,7 @@ const heartbeat = (every: number, timeout: number) => {
             }
           }
           if (msg.method === "mount.hello" && watchedMax !== null) (result as { cache: { watchedMaxMs: number } }).cache.watchedMaxMs = watchedMax;
+          if (msg.method === "mount.hello" && cacheTtl !== null) { const c = (result as { cache: { attrTtlMs: number; entryTtlMs: number } }).cache; c.attrTtlMs = cacheTtl; c.entryTtlMs = cacheTtl; note({ event: "cacheTtl", ms: cacheTtl }); }
           if (msg.method === "mount.hello") { (result as { deadlineMs: number }).deadlineMs = deadlineMs; note({ event: "deadline", ms: deadlineMs }); }
           reply = { jsonrpc: "2.0", id: msg.id, result };
         } catch (e) {

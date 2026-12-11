@@ -923,10 +923,11 @@ Section 'renameOver' {
 }
 
 # ---- what the helper keeps of small files is never served past a change (src/windows/kept.rs), as the leased account.
+# Both mounts are told a 30 s lifetime by the stand-in's hello (`--cache-ttl-ms`), so what is kept outlives any stall of the
+# runner and only the invalidation can change the answer: a helper that ignored it would serve the kept copy (the time
+# since the first read is printed, not judged).
 # keptInvalidate: a small file read twice (its bytes kept), then rewritten on the far side with the SAME size and mtime (the
-# same stamp) and `mount.invalidate` sent for it: the next read gives the new bytes. The read comes within the kept bytes'
-# lifetime (1 s; its time since the first read is printed), where a helper that kept them through the invalidation would
-# serve the old ones.
+# same stamp) and `mount.invalidate` sent for it: the next read gives the new bytes.
 # keptReadRule: data mode on (twenty small files read), then a folder listed (its small files' bytes come with it); a read
 # rule added for one of them and `mount.invalidate {all}` sent, as the engine does on a rule change: the next read of it is
 # refused.
@@ -939,7 +940,7 @@ function KeptRewrite([string]$file, [string]$text) {
 Section 'keptInvalidate' {
   $KI = New-Place 'botKI' @($pool1.sid)
   Set-Content -NoNewline "$($KI.far)\a.txt" 'old-AAAA'
-  $e = Start-Engine $KI
+  $e = Start-Engine $KI '' @('--cache-ttl-ms', '30000')
   $pt = $KI.point
   $sa = "`$global:t0 = [Diagnostics.Stopwatch]::StartNew(); Probe 'firstReads' { [IO.File]::ReadAllText('$pt\a.txt') + '|' + [IO.File]::ReadAllText('$pt\a.txt') }"
   $sb = "Probe 'afterInvalidate' { [IO.File]::ReadAllText('$pt\a.txt') + ' after ' + `$global:t0.ElapsedMilliseconds + ' ms' }"
@@ -952,7 +953,8 @@ Section 'keptInvalidate' {
   Start-Sleep -Milliseconds 150
   $r = Step $j 'go2' 'done.txt'
   $rt = ($r | ConvertTo-Json -Compress -Depth 4)
-  Fact 'keptInvalidate' @{ first = $first; then = $r; helper = @(Get-Content $KI.log | Where-Object { $_ -match 'invalidated' } | Select-Object -Last 2) }
+  Fact 'keptInvalidate' @{ first = $first; then = $r; helper = @(Get-Content $KI.log | Where-Object { $_ -match 'invalidated|kept for' } | Select-Object -Last 3) }
+  Expect 'keptInvalidate: the mount keeps for 30 s (so only the invalidation can change the answer)' ((@(Get-Content $KI.log | Where-Object { $_ -match 'kept for 30000 ms' }).Count -gt 0))
   Expect 'keptInvalidate: the reads before were the old bytes' ((($first | ConvertTo-Json -Compress) -match 'firstReads=ok old-AAAA\|old-AAAA'))
   Expect 'keptInvalidate: after mount.invalidate the next read gives the new bytes (same size, same mtime)' ($rt -match 'afterInvalidate=ok new-AAAA')
   Stop-Job2 $j
@@ -963,10 +965,10 @@ Section 'keptReadRule' {
   New-Item -ItemType Directory -Force -Path "$($KR.far)\warm", "$($KR.far)\inner" | Out-Null
   1..24 | ForEach-Object { Set-Content -NoNewline "$($KR.far)\warm\w$_.txt" "warm $_" }
   1..8 | ForEach-Object { Set-Content -NoNewline "$($KR.far)\inner\s$_.txt" "secret $_" }
-  $e = Start-Engine $KR
+  $e = Start-Engine $KR '' @('--cache-ttl-ms', '30000')
   $pt = $KR.point
-  $sa = "`$n = 0; foreach (`$f in [IO.Directory]::GetFiles('$pt\warm')) { [void][IO.File]::ReadAllText(`$f); `$n++ }; Probe 'warmed' { `$n }; Probe 'listed' { @([IO.Directory]::GetFiles('$pt\inner')).Count }"
-  $sb = "Probe 'readAfterRule' { [IO.File]::ReadAllText('$pt\inner\s3.txt') }; Probe 'otherFile' { [IO.File]::ReadAllText('$pt\inner\s4.txt') }"
+  $sa = "`$global:t0 = [Diagnostics.Stopwatch]::StartNew(); `$n = 0; foreach (`$f in [IO.Directory]::GetFiles('$pt\warm')) { [void][IO.File]::ReadAllText(`$f); `$n++ }; Probe 'warmed' { `$n }; Probe 'listed' { @([IO.Directory]::GetFiles('$pt\inner')).Count }"
+  $sb = "Probe 'readAfterRule' { [IO.File]::ReadAllText('$pt\inner\s3.txt') }; Probe 'otherFile' { [IO.File]::ReadAllText('$pt\inner\s4.txt') }; Probe 'elapsed' { `$global:t0.ElapsedMilliseconds }"
   $j = Start-Pool $pool1.cred 'kr' $sa $sb
   if (-not $j.logon) { $k = "keptReadRule: the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; End-Engine $KR $e; return }
   Callers $KR 1 @(Lease $pool1.sid $j.logon) | Out-Null
@@ -979,6 +981,7 @@ Section 'keptReadRule' {
   $mode = @(Get-Content $KR.log | Where-Object { $_ -match 'data mode' } | Select-Object -Last 2)
   Fact 'keptReadRule' @{ first = $first; then = $r; dataMode = $mode; inlineAsked = @(Get-Content $KR.log | Where-Object { $_ -match '"method":"mount\.readdir","path":"inner"' }).Count }
   Expect 'keptReadRule: data mode was on for the listing' ((($mode -join ' ') -match 'data mode on'))
+  Expect 'keptReadRule: the mount keeps for 30 s (so only the invalidation can change the answer)' ((@(Get-Content $KR.log | Where-Object { $_ -match 'kept for 30000 ms' }).Count -gt 0))
   Expect 'keptReadRule: after the rule and mount.invalidate the read is refused' ($rt -match 'readAfterRule=FAIL')
   Expect 'keptReadRule: another file of the folder still reads' ($rt -match 'otherFile=ok secret 4')
   Stop-Job2 $j
