@@ -9,8 +9,12 @@
 //   - a pinned fetch (`fetch`): a public URL, its SHA-256, the folder it goes into (`into`), and for an archive which of
 //     its paths to keep (`include`, `exclude`). The download is checked against the hash before anything is unpacked; an
 //     archive has exactly one top folder (a GitHub source archive's), which is dropped, and a symlink anywhere in what
-//     is kept refuses the fetch. A single file (`format: "file"`, a pinned program) is saved as `name`. `executables`
-//     names the programs in it, each with the entitlements its macOS signature carries;
+//     is kept refuses the fetch. A zip (`format: "zip"`) is unpacked the same way; `strip: 0` keeps an archive's own
+//     layout instead of requiring and dropping one top folder. A single file (`format: "file"`, a pinned program) is
+//     saved as `name`. `executables` names the programs in it (a file, or for a publisher's signature a folder): on
+//     macOS each is signed again under MOSS's identity with the entitlements it declares (`sign: "resign"`, the
+//     default), or keeps its publisher's signature (`sign: "publisher"`, with the publisher's `team`), which the
+//     release's checks hold it to;
 //   - a helper build (`helper`): a command run in the plugin's folder (no shell) and the app it makes (`app`, the
 //     manifest's `helper.bin` for that target), which the release signs as a bundle under `helper.identifier`.
 //
@@ -38,7 +42,10 @@ export interface FetchDecl {
   sha256: string;
   /** The folder it goes into, relative to the plugin's folder. */
   into: string;
-  format: "tar.gz" | "file";
+  format: "tar.gz" | "zip" | "file";
+  /** How many top folders an archive's paths drop: 1 (the default: exactly one top folder, dropped) or 0 (its own
+   *  layout). */
+  strip?: 0 | 1;
   /** An archive's paths to keep, relative to its top folder; default all. */
   include?: string[];
   /** Paths to leave out of what `include` keeps; each must be there. */
@@ -46,8 +53,12 @@ export interface FetchDecl {
   /** A single file's name in `into`. */
   name?: string;
   /** Programs in it (relative to `into`), each with the entitlement keys its macOS signature carries. */
-  executables?: Record<string, { entitlements?: string[] }>;
+  executables?: Record<string, ExecutableDecl>;
 }
+
+/** A program a fetch brings, as macOS signs it: again under MOSS's identity with these entitlements, or as its
+ *  publisher signed it (a file, or a folder of them), by the publisher's team. */
+export type ExecutableDecl = { sign?: "resign"; entitlements?: string[] } | { sign: "publisher"; team: string };
 
 export interface HelperBuildDecl {
   /** Run in the plugin's folder, without a shell; `bun` is the Bun running the release. */
@@ -96,12 +107,13 @@ export function parseBuildFile(text: string, where: string): BuildFile {
       list.forEach((d, i) => {
         const at = `fetch.${key}[${i}]`;
         if (!isObject(d)) return bad(`${at}: not an object`);
-        for (const k of Object.keys(d)) if (!["url", "sha256", "into", "format", "include", "exclude", "name", "executables"].includes(k)) bad(`${at}: unknown field ${k}`);
+        for (const k of Object.keys(d)) if (!["url", "sha256", "into", "format", "strip", "include", "exclude", "name", "executables"].includes(k)) bad(`${at}: unknown field ${k}`);
         if (typeof d.url !== "string" || !d.url.startsWith("https://")) bad(`${at}.url: an https URL`);
         if (typeof d.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(d.sha256)) bad(`${at}.sha256: 64 lower-case hex digits, the download's SHA-256`);
         if (!plainRel(d.into)) bad(`${at}.into: a folder of the plugin's, a plain relative path`);
         const format = d.format ?? "tar.gz";
-        if (format !== "tar.gz" && format !== "file") bad(`${at}.format: tar.gz or file`);
+        if (format !== "tar.gz" && format !== "zip" && format !== "file") bad(`${at}.format: tar.gz, zip or file`);
+        if (d.strip !== undefined && (format === "file" || (d.strip !== 0 && d.strip !== 1))) bad(`${at}.strip: 0 or 1, for an archive`);
         for (const k of ["include", "exclude"] as const) {
           if (d[k] === undefined) continue;
           if (format === "file") bad(`${at}.${k}: a single file keeps no paths`);
@@ -109,18 +121,17 @@ export function parseBuildFile(text: string, where: string): BuildFile {
         }
         if (format === "file" && (!plainRel(d.name) || (d.name as string).includes("/"))) bad(`${at}.name: the file's name, one segment`);
         if (format !== "file" && d.name !== undefined) bad(`${at}.name: only a single file has one`);
-        const executables: Record<string, { entitlements?: string[] }> = {};
+        const executables: Record<string, ExecutableDecl> = {};
         if (d.executables !== undefined) {
           if (!isObject(d.executables)) bad(`${at}.executables: an object keyed by the program's path in \`into\``);
           else for (const [p, e] of Object.entries(d.executables)) {
-            const ents = isObject(e) ? e.entitlements : undefined;
-            if (!plainRel(p) || !isObject(e) || Object.keys(e).some((k) => k !== "entitlements") || (ents !== undefined && (!Array.isArray(ents) || !ents.every((x) => typeof x === "string" && /^[A-Za-z0-9._-]+$/.test(x))))) {
-              bad(`${at}.executables.${p}: { "entitlements": [<entitlement keys>] } for a program in \`into\``);
-            } else executables[p] = ents === undefined ? {} : { entitlements: [...(ents as string[])].sort() };
+            const parsed = isObject(e) && plainRel(p) ? executableDecl(e) : undefined;
+            if (parsed === undefined) bad(`${at}.executables.${p}: { "entitlements": [<entitlement keys>] } to sign it again, or { "sign": "publisher", "team": "<team id>" } to keep its publisher's signature`);
+            else executables[p] = parsed;
           }
         }
         decls.push({
-          url: d.url as string, sha256: d.sha256 as string, into: d.into as string, format: format as FetchDecl["format"],
+          url: d.url as string, sha256: d.sha256 as string, into: d.into as string, format: format as FetchDecl["format"], ...(d.strip !== undefined ? { strip: d.strip as 0 | 1 } : {}),
           ...(d.include !== undefined ? { include: d.include as string[] } : {}), ...(d.exclude !== undefined ? { exclude: d.exclude as string[] } : {}),
           ...(d.name !== undefined ? { name: d.name as string } : {}), ...(Object.keys(executables).length > 0 ? { executables } : {}),
         });
@@ -146,6 +157,18 @@ export function parseBuildFile(text: string, where: string): BuildFile {
   }
   if (problems.length > 0) throw new Error(problems.join("; "));
   return out;
+}
+
+/** An `executables` entry, checked, or undefined. */
+function executableDecl(e: Json): ExecutableDecl | undefined {
+  if (e.sign === "publisher") {
+    if (Object.keys(e).some((k) => k !== "sign" && k !== "team") || typeof e.team !== "string" || !/^[A-Z0-9]{10}$/.test(e.team)) return undefined;
+    return { sign: "publisher", team: e.team };
+  }
+  if (Object.keys(e).some((k) => k !== "sign" && k !== "entitlements") || (e.sign !== undefined && e.sign !== "resign")) return undefined;
+  const ents = e.entitlements;
+  if (ents !== undefined && (!Array.isArray(ents) || !ents.every((x) => typeof x === "string" && /^[A-Za-z0-9._-]+$/.test(x)))) return undefined;
+  return ents === undefined ? {} : { entitlements: [...(ents as string[])].sort() };
 }
 
 /** The plugins of a top-level plugin folder that may have a build file: itself (`""`) and each child (`plugins/<name>/`). */
@@ -207,6 +230,7 @@ function tar(args: string[], input: Uint8Array): void {
  * nothing written. `work` is where it unpacks first (beside `dest`, so the last step is a rename).
  */
 export function unpackFetched(bytes: Uint8Array, decl: FetchDecl, dest: string, o: { stamp: Record<string, string>; tar?: boolean; work?: string }): void {
+  mkdirSync(o.work ?? dirname(dest), { recursive: true });
   const work = mkdtempSync(join(o.work ?? dirname(dest), ".moss-fetch-"));
   try {
     const next = join(work, "out");
@@ -216,10 +240,20 @@ export function unpackFetched(bytes: Uint8Array, decl: FetchDecl, dest: string, 
     } else {
       const raw = join(work, "raw");
       mkdirSync(raw);
-      tar([o.tar === true ? "-xf" : "-xzf", "-", "-C", raw], bytes);
-      const tops = readdirSync(raw);
-      if (tops.length !== 1) throw new Error(`the archive has ${tops.length} top folders, not one`);
-      const top = join(raw, tops[0]!);
+      if (decl.format === "zip") {
+        // bsdtar reads a zip (macOS, Windows); GNU tar doesn't, so Linux uses unzip.
+        const file = join(work, "archive.zip");
+        writeFileSync(file, bytes);
+        const r = process.platform === "linux" ? spawnSync("unzip", ["-q", file, "-d", raw]) : spawnSync("tar", ["-xf", file, "-C", raw]);
+        if (r.error) throw r.error;
+        if (r.status !== 0) throw new Error(`the zip didn't unpack (${r.status}): ${String(r.stderr).trim()}`);
+      } else tar([o.tar === true ? "-xf" : "-xzf", "-", "-C", raw], bytes);
+      let top = raw;
+      if ((decl.strip ?? 1) === 1) {
+        const tops = readdirSync(raw);
+        if (tops.length !== 1 || !statSync(join(raw, tops[0]!)).isDirectory()) throw new Error(`the archive has ${tops.length} top entries, not one folder`);
+        top = join(raw, tops[0]!);
+      }
       for (const rel of decl.include ?? readdirSync(top)) {
         const from = join(top, ...rel.split("/"));
         if (!existsSync(from) && lstatSync(from, { throwIfNoEntry: false }) === undefined) throw new Error(`the archive has no ${rel}`);
@@ -234,9 +268,12 @@ export function unpackFetched(bytes: Uint8Array, decl: FetchDecl, dest: string, 
     }
     const link = firstSymlink(next);
     if (link !== undefined) throw new Error(`what it unpacks holds a symlink, ${link}: it is refused, and nothing was unpacked`);
-    for (const p of Object.keys(decl.executables ?? {})) {
+    for (const [p, e] of Object.entries(decl.executables ?? {})) {
       const at = join(next, ...p.split("/"));
-      if (!existsSync(at) || !statSync(at).isFile()) throw new Error(`executables names ${p}, which isn't a file in what is kept`);
+      const st = lstatSync(at, { throwIfNoEntry: false });
+      // A publisher's signed folder (an app, a onedir program) keeps its files' modes; a program file is made runnable.
+      if (st?.isDirectory() === true && e.sign === "publisher") continue;
+      if (st?.isFile() !== true) throw new Error(`executables names ${p}, which isn't a file in what is kept`);
       chmodSync(at, 0o755);
     }
     writeFileSync(join(next, FETCH_STAMP), `${JSON.stringify(o.stamp, null, 2)}\n`);
@@ -256,8 +293,13 @@ export async function fetchDeclared(unitDir: string, decl: FetchDecl, get?: type
   return dest;
 }
 
-/** A program a fetch declares, with its entitlements, by its path in the plugin folder (`<base><into>/<path>`). */
-export interface DeclaredExecutable { file: string; entitlements: string[] }
+/** A program a fetch declares, by its path in the plugin folder (`<base><into>/<path>`): its entitlements when the
+ *  release signs it again, or its publisher's team when it keeps the publisher's signature (a file or a folder). */
+export interface DeclaredExecutable { file: string; entitlements: string[]; publisher?: string }
+
+/** A declared program as the release signs and checks it. */
+export const declaredExecutable = (file: string, e: ExecutableDecl): DeclaredExecutable =>
+  e.sign === "publisher" ? { file, entitlements: [], publisher: e.team } : { file, entitlements: e.entitlements ?? [] };
 
 export interface StagedPlugin {
   /** The folders staged, relative to the top-level plugin's folder (`ShipOptions.staged`). */
@@ -307,7 +349,7 @@ export async function stagePluginArtifacts(dir: string, target: ShipTarget, o: S
       o.log?.(`fetch ${decl.url} into ${unit.base}${decl.into} (SHA-256 ${decl.sha256.slice(0, 12)}…)`);
       await fetchDeclared(unitDir, decl, o.get);
       staged.push({ folder: `${unit.base}${decl.into}`, kind: "fetch" });
-      for (const [p, e] of Object.entries(decl.executables ?? {})) executables.push({ file: `${unit.base}${decl.into}/${p}`, entitlements: e.entitlements ?? [] });
+      for (const [p, e] of Object.entries(decl.executables ?? {})) executables.push(declaredExecutable(`${unit.base}${decl.into}/${p}`, e));
     }
     if (unit.helper !== undefined) {
       const m = readManifest(join(unitDir, "moss.json"));

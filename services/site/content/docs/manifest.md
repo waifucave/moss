@@ -29,6 +29,7 @@ A path in the manifest is relative to the plugin's folder and must stay inside i
 | `host` | The plugin's code that runs in the background (below). |
 | `client` | The plugin's parts of the window: `entry`, one JavaScript module of React components, or TypeScript that MOSS builds; `css`, its stylesheets; `isolated`, for a part that needs threaded WebAssembly. |
 | `helper` | macOS only: a native app MOSS starts and watches over, which holds the system permissions the plugin's programs need (below). |
+| `botCode` | Folders of a runtime that runs code the bot writes, such as a JavaScript REPL (below). |
 | `capabilities` | What it may do through the plugin API, such as `conversation.read`, `notify` or `network:<host>`. Its OK card names them. |
 | `settings` | Its settings (below). |
 | `auth` | Sign-ins for its own service. |
@@ -62,6 +63,7 @@ A helper is a macOS app in the plugin's folder. MOSS starts it through Launch Se
 | `permissions` | What it asks macOS for: `accessibility`, `screen-recording`, `input-monitoring`, `microphone`, `camera`. |
 | `ipc` | `socket`, the default. `stdio` is refused, since an app Launch Services starts has no pipe to MOSS. |
 | `clients` | Other plugins, by id, that may use this helper too, so a permission is granted once. |
+| `identifier` | The app's bundle identifier, under `darwin-arm64`, such as `com.example.tool.helper`. When MOSS ships the plugin inside its app, it signs the helper as one app under this identifier and checks that the app's `Info.plist` names it too. |
 | `of` | In place of the rest, in a plugin that uses another plugin's helper: that plugin's id. It gets the helper only while that plugin lists it in `clients`. |
 
 A helper belongs to a top-level plugin, or to a plugin inside MOSS's own. MOSS starts it with `--socket <path> --data <folder>`. It listens on the socket, keeps what it writes in the folder, writes its process id to `helper.pid` beside the socket as soon as it is listening, and exits when sent SIGTERM. MOSS waits for that file 60 seconds at the helper's first start and 10 seconds at later ones; a helper that hasn't written it by then counts as not started, and the plugin's log says so. It shouldn't use the App Sandbox, which would keep it out of those folders.
@@ -69,6 +71,12 @@ A helper belongs to a top-level plugin, or to a plugin inside MOSS's own. MOSS s
 It runs while a process that may use it runs: a `stdio` server of the plugin, or of a plugin it lists, or a host half that runs in a process of its own (`host.process: "own"`). A `stdio` server names the socket and folder as `${helperSocket}` and `${helperData}` in its `args` and `env`; a host half gets them as `MOSS_HELPER_SOCKET` and `MOSS_HELPER_DATA`. A host half that shares a process with other plugins never gets it. When the last of those processes ends, MOSS stops the helper. One that exits on its own is started again, and after 4 exits in a minute MOSS gives up on it until every process using it has stopped and one starts again, the plugin is turned off and on, or MOSS restarts.
 
 The OK card names the app, each permission it asks for and the plugins it lets use it. A change to `helper`, or to any file in the app, asks for the OK again. macOS ties a permission to the app's signature, so a helper signed ad hoc, or with a development certificate, loses its permissions each time it is rebuilt.
+
+## botCode
+
+A plugin that runs code the bot writes, such as a REPL that runs the bot's JavaScript, names the folders of that runtime in `botCode`, such as `["runtime"]`. Each is a folder inside the plugin's own, never the plugin's folder itself or a plugin inside it. When MOSS ships one of its own plugins, it checks every script it copies for what it loads; in these folders alone it lets through what such a runtime must do: load a module whose name is computed, call `createRequire()` and start a Worker from a file. Every other check still holds there. A folder must be committed files, or the output of a download pinned by its SHA-256.
+
+The OK card says "Runs code the bot writes", and an update that adds `botCode` asks for the OK again.
 
 ## settings
 

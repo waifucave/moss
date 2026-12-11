@@ -98,7 +98,7 @@ import { runNameScan } from "./name-scan";
 import { builtArtifactProblems } from "./artifacts";
 import { resolveDevSigningIdentity } from "../dev-daemon-lib";
 import { buildBundledPlugins, bundledPluginsProblems, STAGED_PLUGINS, walkTree, writeStagedManifest } from "./bundled-plugins";
-import { declaredExecutables, declaredHelpers, executableEntitlementProblems, helperAppProblems, insideHelper, signPluginTree } from "./plugin-signing";
+import { declaredExecutables, declaredHelpers, executableEntitlementProblems, helperAppProblems, insideHelper, publisherSignatureProblems, publisherSigned, signPluginTree } from "./plugin-signing";
 import {
   authenticodeCommand, authenticodeProblems, buildCommitFile, channelArgs, checkCoreFeed, checkoutCommit, checkUpdateInfo, codesignArgs, codesignDmgArgs, CORE_TARGET, entitlementsIn,
   expectedArtifacts, feedFile, formatUpdateInfo, identityTeam, parseEntitlementKeys, writeBuildCommit,
@@ -416,7 +416,10 @@ function verifyMacApp(label: string, app: string, teamId: string, root: string, 
     problems.push(...helperAppProblems(label, plugins, teamId, (cmd) => run(cmd, cwd), { dev, helpers }));
     problems.push(...executableEntitlementProblems(label, declaredExecutables(join(root, "plugins"), "darwin-arm64"), (rel) =>
       existsSync(join(plugins, rel)) ? parseEntitlementKeys(run(["codesign", "-d", "--entitlements", "-", "--xml", join(plugins, rel)], cwd).out) : undefined));
-    for (const rel of machOFiles(plugins).filter((r) => !insideHelper(r, helpers))) {
+    // A program that keeps its publisher's signature is held to the publisher's team, not MOSS's.
+    const executables = declaredExecutables(join(root, "plugins"), "darwin-arm64");
+    problems.push(...publisherSignatureProblems(label, plugins, executables, machOFiles(plugins), (cmd) => run(cmd, cwd)));
+    for (const rel of machOFiles(plugins).filter((r) => !insideHelper(r, helpers) && !publisherSigned(r, executables))) {
       const path = join(plugins, rel);
       problems.push(...signatureProblems(`${label}'s plugins/${rel}`, display(path), teamId, nativeIdentifier(rel), { dev }));
       if (dev) {

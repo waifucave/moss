@@ -9,7 +9,7 @@
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
 import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
-import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
+import { BOT_CODE_LINE, type PluginDetail, type PluginSummary, type UiPluginView, type UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useRef, useState } from "react";
 import { useAccount } from "./account";
@@ -65,7 +65,7 @@ const OK_WORDS: Record<string, string> = {
   "devices.relay": "Chooses the relay your devices connect through when you press its controls (a relay sees which devices are online, which talk and how much)",
 };
 
-export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHosts">): string[] {
+export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHosts"> & Partial<Pick<PluginDetail, "manifest">>): string[] {
   const out: string[] = [];
   for (const c of detail.capabilities) {
     if (c.startsWith("network:")) continue;
@@ -73,6 +73,9 @@ export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHost
     else out.push(OK_WORDS[c] ?? c);
   }
   for (const h of detail.networkHosts) out.push(`Reaches ${h}`);
+  // A runtime that runs code the bot writes (the manifest's `botCode`), as its OK card says.
+  const botCode = detail.manifest?.botCode;
+  if (Array.isArray(botCode) && botCode.length > 0) out.push(BOT_CODE_LINE);
   return out;
 }
 

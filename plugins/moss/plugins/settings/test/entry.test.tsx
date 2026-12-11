@@ -135,6 +135,9 @@ describe("settings on the runtime", () => {
     expect(okWords({ capabilities: ["conversation.read", "call:tarot", "network:x.example", "something.new"], networkHosts: ["x.example"] })).toEqual([
       "Reads your bots' conversations", "Runs tarot's commands", "something.new", "Reaches x.example",
     ]);
+    // A plugin whose manifest names botCode folders runs code the bot writes.
+    expect(okWords({ capabilities: [], networkHosts: [], manifest: { botCode: ["runtime"] } })).toEqual(["Runs code the bot writes"]);
+    expect(okWords({ capabilities: [], networkHosts: [], manifest: {} })).toEqual([]);
   });
 
   test("the plugins page: each plugin's state and reason from one plugin.list; the switch, details, the logs and the plugin index", async () => {

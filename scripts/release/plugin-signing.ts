@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCodesignDisplay, signatureProblems, teamRequirement } from "./lib";
-import { declaredFor, HELPER_TARGET, readManifest, unitsOf, type DeclaredExecutable } from "./plugin-staging";
+import { declaredExecutable, declaredFor, HELPER_TARGET, readManifest, unitsOf, type DeclaredExecutable } from "./plugin-staging";
 import type { ShipTarget } from "../../packages/core/src/registry/ship";
 
 type Json = Record<string, unknown>;
@@ -43,7 +43,7 @@ export function declaredExecutables(pluginsRoot: string, target: ShipTarget): De
   for (const id of readdirSync(pluginsRoot).sort()) {
     if (!existsSync(join(pluginsRoot, id, "moss.json"))) continue;
     for (const unit of declaredFor(join(pluginsRoot, id), target)) {
-      for (const d of unit.fetches) for (const [p, e] of Object.entries(d.executables ?? {})) out.push({ file: `${id}/${unit.base}${d.into}/${p}`, entitlements: e.entitlements ?? [] });
+      for (const d of unit.fetches) for (const [p, e] of Object.entries(d.executables ?? {})) out.push(declaredExecutable(`${id}/${unit.base}${d.into}/${p}`, e));
     }
   }
   return out;
@@ -51,6 +51,12 @@ export function declaredExecutables(pluginsRoot: string, target: ShipTarget): De
 
 /** One codesign step for the plugins tree: a file or a helper app (`bundle`), its identifier and entitlement keys. */
 export interface SignStep { path: string; identifier: string; entitlements: string[]; bundle: boolean }
+
+/** Whether a path of the plugins tree keeps its publisher's signature: a declared program, or a file in a declared
+ *  folder, with `sign: "publisher"`. */
+export function publisherSigned(rel: string, executables: readonly DeclaredExecutable[]): boolean {
+  return executables.some((e) => e.publisher !== undefined && (rel === e.file || rel.startsWith(`${e.file}/`)));
+}
 
 /** Whether a path of the plugins tree is inside one of the helper apps (whose seal its own signing makes). */
 export function insideHelper(rel: string, helpers: readonly DeclaredHelper[]): boolean {
@@ -65,7 +71,7 @@ export function insideHelper(rel: string, helpers: readonly DeclaredHelper[]): b
 export function pluginSigningPlan(machO: readonly string[], helpers: readonly DeclaredHelper[], executables: readonly DeclaredExecutable[], identifierOf: (rel: string) => string): SignStep[] {
   const steps: SignStep[] = [];
   for (const rel of machO) {
-    if (insideHelper(rel, helpers)) continue;
+    if (insideHelper(rel, helpers) || publisherSigned(rel, executables)) continue;
     steps.push({ path: rel, identifier: identifierOf(rel), entitlements: executables.find((e) => e.file === rel)?.entitlements ?? [], bundle: false });
   }
   for (const h of helpers) {
@@ -140,10 +146,28 @@ export function signPluginTree(pluginsDir: string, machO: readonly string[], exe
  *  declares (`have` reads one file's entitlement keys). */
 export function executableEntitlementProblems(label: string, executables: readonly DeclaredExecutable[], have: (rel: string) => string[] | undefined): string[] {
   const problems: string[] = [];
-  for (const e of executables) {
+  for (const e of executables.filter((x) => x.publisher === undefined)) {
     const keys = have(e.file);
     if (keys === undefined) problems.push(`${label}'s plugins/${e.file} is missing`);
     else if ([...keys].sort().join(",") !== [...e.entitlements].sort().join(",")) problems.push(`${label}'s plugins/${e.file} has the entitlements [${keys.join(", ")}], not [${e.entitlements.join(", ")}]`);
+  }
+  return problems;
+}
+
+/** The programs that keep their publisher's signature (each Mach-O file of `machO` a declared one is, or holds), each
+ *  checked as notarization holds it: signed by the declared team, with the hardened runtime and a secure timestamp,
+ *  and `codesign --verify --strict` passing. */
+export function publisherSignatureProblems(label: string, pluginsDir: string, executables: readonly DeclaredExecutable[], machO: readonly string[], run: Runner): string[] {
+  const problems: string[] = [];
+  for (const e of executables.filter((x) => x.publisher !== undefined)) {
+    const files = machO.filter((rel) => rel === e.file || rel.startsWith(`${e.file}/`));
+    if (files.length === 0) { problems.push(`${label}'s plugins/${e.file} holds no program`); continue; }
+    for (const rel of files) {
+      const path = join(pluginsDir, ...rel.split("/"));
+      problems.push(...signatureProblems(`${label}'s plugins/${rel}`, parseCodesignDisplay(run(["codesign", "-dvvv", path]).out), e.publisher!));
+      const strict = run(["codesign", "--verify", "--strict", "--verbose=2", path]);
+      if (strict.status !== 0) problems.push(`codesign --verify --strict refuses ${label}'s plugins/${rel}: ${strict.out.trim().slice(0, 300)}`);
+    }
   }
   return problems;
 }
