@@ -143,6 +143,27 @@ export function shellArgv(shell: WinShell, exe: string, command: string): string
   return shell === "powershell" ? [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command] : [exe, "-c", command];
 }
 
+/** A command longer than this many characters is handed to the shell as a script file (`shellScriptArgv`): the command, the
+ *  environment, the write roots and the deny lists share one Windows command line (`WIN_ARGV_LIMIT`), so a long heredoc
+ *  would be refused. Shorter ones are passed as before. */
+export const WIN_COMMAND_INLINE_MAX = 6_000;
+
+/** The argv that runs the command in `scriptPath` (a file the command's own folder holds): Git Bash reads it as a script,
+ *  PowerShell runs it as a `-File`, with the same options as `shellArgv`. */
+export function shellScriptArgv(shell: WinShell, exe: string, scriptPath: string): string[] {
+  return shell === "powershell"
+    ? [exe, "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath]
+    : [exe, scriptPath.replace(/\\/g, "/")];
+}
+
+/** The script for a command too long for the command line, written in `dir` (the command's own home folder, which goes with
+ *  the command and is readable by its account): UTF-8, with the byte-order mark Windows PowerShell needs to read non-ASCII text. */
+export function writeCommandScript(shell: WinShell, command: string, dir: string): string {
+  const path = win32.join(dir, shell === "powershell" ? "command.ps1" : "command.sh");
+  writeFileSync(path, shell === "powershell" ? `\uFEFF${command}` : command, { mode: 0o600 });
+  return path;
+}
+
 /** One command's sandbox in srt-win's terms. */
 export interface WinPlan {
   /** Persistent write roots: the only places the command writes (rule 3). */
@@ -489,11 +510,50 @@ export function winExecArgv(o: {
 }
 
 /** The variables `winChildEnv` sets itself: a tool home never overrides one. */
-const WIN_CHILD_FIXED_KEYS = new Set(["PATH", "PATHEXT", "SYSTEMROOT", "WINDIR", "COMSPEC", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "GIT_TEMPLATE_DIR", "LANG", "TERM", "CHERE_INVOKING", "CARGO_HOME"]);
+const WIN_CHILD_FIXED_KEYS = new Set(["PATH", "PATHEXT", "SYSTEMROOT", "USERNAME", "PROGRAMFILES", "PROGRAMDATA", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "TMPDIR", "GIT_TEMPLATE_DIR", "LANG", "TERM", "CHERE_INVOKING", "CARGO_HOME"]);
+
+/** The system's variables a command gets as the machine has them: none is a secret, and build tools, installers and Python's
+ *  `getpass` fail without them (`vswhere` and MSBuild read `ProgramFiles(x86)`, .NET `ProgramFiles` and `ProgramW6432`). */
+const WIN_CHILD_SYSTEM_VARS: readonly string[] = [
+  "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "CommonProgramFiles", "CommonProgramFiles(x86)", "CommonProgramW6432",
+  "ProgramData", "ALLUSERSPROFILE", "SystemDrive", "COMPUTERNAME", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS", "OS",
+];
+
+/** The most folders named to git as safe for one command (each with its sub-folders: two entries): the environment shares one command line. */
+const GIT_SAFE_FOLDERS_MAX = 24;
+
+/** `safe.directory` for exactly `folders` and what is inside each (`dir` and `dir/*`, git's own spelling: forward slashes), through
+ *  git's command-scope environment config, so the person's repository opens for a command run by another account (git refuses
+ *  a repository its caller doesn't own: "detected dubious ownership"). Never `*`. */
+export function gitSafeDirectoryEnv(folders: readonly string[]): Record<string, string> {
+  const seen = new Set<string>();
+  const values: string[] = [];
+  for (const f of folders) {
+    if (!win32.isAbsolute(f)) continue;
+    const dir = win32.normalize(f).replace(/[\\/]+$/, "").replace(/\\/g, "/");
+    if (/^[A-Za-z]:$/.test(dir) || dir === "" || seen.has(dir.toLowerCase())) continue;
+    seen.add(dir.toLowerCase());
+    if (seen.size > GIT_SAFE_FOLDERS_MAX) break;
+    values.push(dir, `${dir}/*`);
+  }
+  if (values.length === 0) return {};
+  const out: Record<string, string> = { GIT_CONFIG_COUNT: String(values.length) };
+  values.forEach((v, i) => { out[`GIT_CONFIG_KEY_${i}`] = "safe.directory"; out[`GIT_CONFIG_VALUE_${i}`] = v; });
+  return out;
+}
 
 /** The child's environment (rule 6): the principal's profile as its home, the run's temp folder, a fixed PATH (then
  *  the person's PATH and tool homes, `tools`). */
-export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: string; gitRoot: string | null; gitTemplate: string; tools?: ChildToolEnv; stores?: Readonly<Record<string, string>> }): Record<string, string> {
+export function winChildEnv(o: {
+  profileRoot: string; temp: string; systemRoot: string; gitRoot: string | null; gitTemplate: string; tools?: ChildToolEnv; stores?: Readonly<Record<string, string>>;
+  /** The account the command runs as, for `USERNAME` (a domain or computer prefix is dropped). */
+  username?: string;
+  /** The folders the command may work in (its own folder and its write roots): git trusts a repository there although its owner
+   *  is the person and the command runs as a pool account (`safe.directory`, by `GIT_CONFIG_COUNT`; never `*`). */
+  safeDirectories?: readonly string[];
+  /** Where the system's own variables are read from (`WIN_CHILD_SYSTEM_VARS`): this process's, which are the machine's. */
+  system?: Readonly<Record<string, string | undefined>>;
+}): Record<string, string> {
   const sys = o.systemRoot;
   const fixed = [
     ...(o.gitRoot ? [win32.join(o.gitRoot, "cmd"), win32.join(o.gitRoot, "mingw64", "bin"), win32.join(o.gitRoot, "usr", "bin")] : []),
@@ -506,9 +566,23 @@ export function winChildEnv(o: { profileRoot: string; temp: string; systemRoot: 
   const toolVars = Object.fromEntries(Object.entries(o.tools?.vars ?? {}).filter(([k]) => !WIN_CHILD_FIXED_KEYS.has(k.toUpperCase())));
   // The person's dependency stores, read-only, and the command's own redirects (`childStoreEnv`, lane PW).
   const stores = Object.fromEntries(Object.entries(o.stores ?? {}).filter(([k]) => STORE_VARS.includes(k)));
+  // The machine's own non-secret variables (build tools find Visual Studio, .NET and the SDKs by them): forwarded as they are.
+  const sysEnv = o.system ?? process.env;
+  const system: Record<string, string> = {};
+  for (const name of WIN_CHILD_SYSTEM_VARS) {
+    const key = Object.keys(sysEnv).find((k) => k.toLowerCase() === name.toLowerCase());
+    const v = key === undefined ? undefined : sysEnv[key];
+    if (typeof v === "string" && v !== "") system[name] = v;
+  }
+  if (system.SystemDrive === undefined) { const root = win32.parse(sys).root.replace(/[\\/]+$/, ""); if (/^[A-Za-z]:$/.test(root)) system.SystemDrive = root; }
+  const git = gitSafeDirectoryEnv(o.safeDirectories ?? []);
+  const user = o.username === undefined ? "" : (o.username.split("\\").pop() ?? "").trim();
   return {
     ...toolVars,
     ...stores,
+    ...system,
+    ...git,
+    ...(user === "" ? {} : { USERNAME: user }),
     PATH: path,
     PATHEXT: o.tools?.pathext ?? ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.WS;.MSC;.PS1",
     SystemRoot: sys, windir: sys, ComSpec: win32.join(sys, "System32", "cmd.exe"),
@@ -2409,7 +2483,7 @@ export function winFencedSpawner(o: {
             if (!there && missingFenced.size < 2_000) missingFenced.set(d, false);
           }
           const gitRoot = deps.shells.bash === null ? null : win32.dirname(win32.dirname(deps.shells.bash));
-          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template, tools: childToolEnv(personEnv, { home: fence.home, writeRoots: roots, exists: person.exists }),
+          const env = winChildEnv({ profileRoot: runHome, temp, systemRoot: deps.systemRoot, gitRoot, gitTemplate: template, username: lease.principal, safeDirectories: [r.cwd, ...roots], tools: childToolEnv(personEnv, { home: fence.home, writeRoots: roots, exists: person.exists }),
             stores: childStoreEnv(personEnv, { home: fence.home, runHome, exists: person.exists }) });
           // An account an earlier command of was cut off (a stop, a time limit, the daemon ending, the launcher crashing: its journal is
           // still there) is READ, and healed only if an explicit deny for it is found (`healPoolAccount`), while this command holds its
@@ -2441,7 +2515,14 @@ export function winFencedSpawner(o: {
             if (why !== null) return leaveOut(why);
             clearJournal(lease.principal);
           }
-          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellArgv(shell, exe, r.command), heldBy: process.pid, allowLoopback: r.network !== true && got.marker.ports === true });
+          // A long command goes in as a script file in the command's own home folder (made above, removed after); the checks on
+          // what runs were made on `r.command` by its caller and are the same for the file's text.
+          let shellLine: string[];
+          if (r.command.length > WIN_COMMAND_INLINE_MAX) {
+            try { shellLine = shellScriptArgv(shell, exe, writeCommandScript(shell, r.command, runHome)); }
+            catch (e) { return refuse(`the command is too long for Windows' command line and its script couldn't be written in ${runHome} (${e instanceof Error ? e.message : String(e)}); nothing ran`); }
+          } else shellLine = shellArgv(shell, exe, r.command);
+          const built = winExecArgv({ launcher: deps.launcher, user: lease.principal, plan: grantPlan, denyRead: deps.alsoPerExec === true ? denyRead : [], denyWrite: deps.alsoPerExec === true ? denyWrite : [], env, shell: shellLine, heldBy: process.pid, allowLoopback: r.network !== true && got.marker.ports === true });
           if ("refused" in built) return refuse(built.refused);
           // The stamps are this process's, not the launcher's (`acl stamp --holder-pid`): the launcher takes the denies it stamped per exec
           // off when it ends, and a process the command left outside its job (a COM server, anything that outlived it) holds the command's

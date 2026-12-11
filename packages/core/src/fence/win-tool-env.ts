@@ -49,9 +49,51 @@ export function parseRegQuery(stdout: string): RegValue[] {
   return out;
 }
 
+// `reg.exe` writes its text in the console's code page when its output is piped, not UTF-8: a value with a letter outside
+// ASCII (`C:\Users\José\bin` on the PATH) comes back garbled, the folder "doesn't exist" and is dropped from a command's PATH.
+// When `reg.exe`'s text holds anything outside ASCII, the two keys are read again by Windows PowerShell, which prints
+// every name and value as base64 of its UTF-8 (ASCII text, so no code page can touch it). Only then: the common case stays
+// the fast `reg.exe` read.
+const NON_ASCII = /[^\x00-\x7f]/;
+
+const REG_EXACT_SCRIPT = [
+  "$ErrorActionPreference = 'Stop'",
+  "$u = [Text.Encoding]::UTF8",
+  "function B([string]$s) { [Convert]::ToBase64String($u.GetBytes($s)) }",
+  "foreach ($e in @(@('M', [Microsoft.Win32.Registry]::LocalMachine, 'SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment'), @('U', [Microsoft.Win32.Registry]::CurrentUser, 'Environment'))) {",
+  "  $k = $e[1].OpenSubKey($e[2])",
+  "  if ($null -eq $k) { continue }",
+  "  foreach ($n in $k.GetValueNames()) {",
+  "    $kind = $k.GetValueKind($n).ToString()",
+  "    if ($kind -ne 'String' -and $kind -ne 'ExpandString') { continue }",
+  "    $v = [string]$k.GetValue($n, '', [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)",
+  "    Write-Output ($e[0] + ' ' + (B $n) + ' ' + $kind + ' ' + (B $v))",
+  "  }",
+  "}",
+].join("\n");
+
+/** The argv that reads both environment keys exactly (see above). */
+export function regExactArgs(systemRoot: string): string[] {
+  return [win32.join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+    "-EncodedCommand", Buffer.from(REG_EXACT_SCRIPT, "utf16le").toString("base64")];
+}
+
+/** The values `regExactArgs`'s output holds (`M|U <base64 name> String|ExpandString <base64 value>`, a line each); null when it holds no machine value (the read failed). */
+export function parseRegExact(stdout: string): { machine: RegValue[]; user: RegValue[] } | null {
+  const machine: RegValue[] = [];
+  const user: RegValue[] = [];
+  const text = (b64: string) => Buffer.from(b64, "base64").toString("utf8");
+  for (const line of stdout.split(/\r?\n/)) {
+    const m = /^([MU]) ([A-Za-z0-9+/=]*) (String|ExpandString) ([A-Za-z0-9+/=]*)\s*$/.exec(line);
+    if (m === null) continue;
+    (m[1] === "M" ? machine : user).push({ name: text(m[2]!), type: m[3] === "String" ? "REG_SZ" : "REG_EXPAND_SZ", data: text(m[4]!) });
+  }
+  return machine.length === 0 ? null : { machine, user };
+}
+
 /** The person's machine and user environment from the registry (the engine runs as the person), by `reg.exe` at its
  *  full System32 path, arguments as argv. Null when either key can't be read, or off Windows. */
-export function readPersonEnv(systemRoot: string, o: { query?: (key: string) => string | null } = {}): PersonEnv | null {
+export function readPersonEnv(systemRoot: string, o: { query?: (key: string) => string | null; exact?: () => { machine: RegValue[]; user: RegValue[] } | null } = {}): PersonEnv | null {
   const query = o.query ?? ((key: string) => {
     if (process.platform !== "win32") return null;
     const r = spawnSync(win32.join(systemRoot, "System32", "reg.exe"), ["query", key], { encoding: "utf8", windowsHide: true, timeout: 15_000 });
@@ -61,7 +103,16 @@ export function readPersonEnv(systemRoot: string, o: { query?: (key: string) => 
   if (m === null) return null;
   // A user with no variable of their own has the key all the same; unreadable, the machine's alone.
   const u = query(USER_KEY) ?? "";
-  const byName = (vals: RegValue[]) => new Map(vals.map((v) => [v.name.toUpperCase(), v] as const));
+  const byName = (vals: readonly RegValue[]) => new Map(vals.map((v) => [v.name.toUpperCase(), v] as const));
+  if (NON_ASCII.test(m) || NON_ASCII.test(u)) {
+    const exact = (o.exact ?? (() => {
+      if (process.platform !== "win32") return null;
+      const [exe, ...args] = regExactArgs(systemRoot);
+      const r = spawnSync(exe!, args, { encoding: "utf8", windowsHide: true, timeout: 30_000 });
+      return r.status === 0 ? parseRegExact(r.stdout) : null;
+    }))();
+    if (exact !== null) return { machine: byName(exact.machine), user: byName(exact.user) };
+  }
   return { machine: byName(parseRegQuery(m)), user: byName(parseRegQuery(u)) };
 }
 
@@ -106,8 +157,12 @@ export async function readPersonEnvNow(o: { systemRoot: string; home?: string; e
   const q = async (key: string) => { try { const r = await exec([reg, "query", key], { timeoutMs: 15_000 }); return r.code === 0 ? r.stdout : null; } catch { return null; } };
   const [m, u] = await Promise.all([q(MACHINE_KEY), q(USER_KEY)]);
   if (m === null) return { env: null, exists: () => false, ms: Date.now() - t0, cached: false };
-  const byName = (vals: RegValue[]) => new Map(vals.map((v) => [v.name.toUpperCase(), v] as const));
-  const env: PersonEnv = { machine: byName(parseRegQuery(m)), user: byName(parseRegQuery(u ?? "")) };
+  const byName = (vals: readonly RegValue[]) => new Map(vals.map((v) => [v.name.toUpperCase(), v] as const));
+  // A letter outside ASCII in what `reg.exe` printed: both keys again, exactly (see `NON_ASCII`).
+  const exact = NON_ASCII.test(m) || NON_ASCII.test(u ?? "")
+    ? await (async () => { try { const r = await exec(regExactArgs(o.systemRoot), { timeoutMs: 30_000 }); return r.code === 0 ? parseRegExact(r.stdout) : null; } catch { return null; } })()
+    : null;
+  const env: PersonEnv = exact !== null ? { machine: byName(exact.machine), user: byName(exact.user) } : { machine: byName(parseRegQuery(m)), user: byName(parseRegQuery(u ?? "")) };
   // Every folder it names, checked once, together.
   const names = new Set<string>();
   const add = (x: string) => { const v = x.trim().replace(/^"(.*)"$/, "$1"); if (v !== "" && win32.isAbsolute(v)) names.add(v); };

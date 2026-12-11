@@ -488,8 +488,10 @@ export function parseWhoamiSid(stdout: string): string | null {
  *  could carry a token — nothing is inherited just because a variable was forgotten. `USERPROFILE` and
  *  `ProgramData` stay because identity-adjacent lookups may read them; the fence never trusts them. */
 export function minimalChildEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  // The Windows folder of THIS computer (`SystemRoot`, else `windir`): not every one is `C:\Windows`.
+  const sys = [env.SystemRoot, env.windir].find((v): v is string => typeof v === "string" && v !== "") ?? "C:\\Windows";
   const out: Record<string, string> = {
-    PATH: "C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\Wbem;C:\\Windows\\System32\\WindowsPowerShell\\v1.0",
+    PATH: [win32.join(sys, "System32"), sys, win32.join(sys, "System32", "Wbem"), win32.join(sys, "System32", "WindowsPowerShell", "v1.0")].join(";"),
   };
   for (const k of ["SystemRoot", "windir", "SystemDrive", "TEMP", "TMP", "PATHEXT", "USERPROFILE", "ProgramData", "LOCALAPPDATA"]) {
     const v = env[k];
