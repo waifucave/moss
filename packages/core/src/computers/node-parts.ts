@@ -102,7 +102,7 @@ export function reviewInputFor(call: Parameters<PeerReviewer>[0]): ReviewInput {
     if (tool === "Bash" && typeof input.command === "string") return { class: "bash", command: input.command, justification: why };
     return { class: "external", precis: cut(`${tool} ${JSON.stringify(input)} (${why})`) };
   }
-  const paths = ["path", "from", "to", "target", "source", "destination"]
+  const paths = ["path", "file", "from", "to", "target", "source", "destination"]
     .flatMap((k) => (str(p[k]) !== undefined ? [`${k}: ${str(p[k])}`] : typeof p[k] === "object" && p[k] && str((p[k] as { path?: unknown }).path) ? [`${k}: ${(p[k] as { path: string }).path}`] : []));
   const data = p.data as { text?: unknown; base64?: unknown } | undefined;
   const size = typeof data?.text === "string" ? `, ${data.text.length} characters` : typeof data?.base64 === "string" ? `, ${Math.floor((data.base64.length * 3) / 4)} bytes` : "";
