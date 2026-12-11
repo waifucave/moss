@@ -284,6 +284,13 @@ describe("the OS accent colour (lane B's rule)", () => {
       }
       // The focus ring reaches 3:1 on the planes it is drawn on (WCAG 1.4.11).
       for (const plane of ["color.surface", "color.canvas", "color.raised"]) expect(contrast(hex(tokens, "color.focus"), hex(tokens, plane)), `${appearance} focus on ${plane}`).toBeGreaterThanOrEqual(3);
+      // The two-tone ring (theme.css: the outline in `color.focus`, a halo in `color.surface`): on the black island, where
+      // the dark outline alone would vanish, the halo or the outline shows at 3:1 or more.
+      for (const ground of ["#000000", hex(tokens, "island.surface"), hex(tokens, "pill.surface")]) {
+        const ring = Math.max(contrast(hex(tokens, "color.focus"), ground), contrast(hex(tokens, "color.surface"), ground));
+        expect(ring, `${appearance} ring on ${ground}`).toBeGreaterThanOrEqual(3);
+      }
+
     }
     // The tokens an OS accent could follow are plain values here, so a mac's accent colour changes nothing.
     for (const name of SYSTEM_ACCENT_TOKENS) expect(BASE_THEME.tokens[name], name).not.toBe("system");
