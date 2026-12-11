@@ -190,6 +190,8 @@ async function world(names: string[]) {
     const renewal = createOAuthRenewal({
       store: contract,
       registry: { get: () => PLUGIN_RECORD as never },
+      // The grant below never fetches; this stands in for the plugin's pinned fetch.
+      tokenFetch: () => async () => new Response(null, { status: 599 }),
       refresh: async (_url, _client, refreshToken) => {
         let t;
         try {
@@ -211,8 +213,18 @@ async function world(names: string[]) {
     boxes.set(name, { name, d, home, named, contract, mcp, sync, renewal, logs, signedOut, hooks });
   }
   const at = (n: string) => boxes.get(n)!;
+  /** Links two computers; after a computer comes back, the first dials may still fail fast, so it tries again. */
   const link = async (a: string, b: string) => {
-    await at(a).d.transport.connect(at(b).d.id);
+    const end = Date.now() + 5_000;
+    for (;;) {
+      try {
+        await at(a).d.transport.connect(at(b).d.id);
+        return;
+      } catch (e) {
+        if (Date.now() > end) throw e;
+        await Bun.sleep(50);
+      }
+    }
   };
   /** A Codex sign-in on this computer's own door. */
   const codexSignIn = async (n: string, expiresInMs?: number) => {
@@ -235,7 +247,9 @@ async function world(names: string[]) {
   const pluginOf = async (n: string) => {
     const token = await at(n).contract.get({ owner: { kind: "plugin", pluginId: PLUGIN }, name: PLUGIN_SECRET });
     const kept = await at(n).contract.get(oauthKeptRef(PLUGIN, PLUGIN_SECRET));
-    return { token: token?.value.reveal() ?? null, kept: kept === null ? null : (JSON.parse(kept.value.reveal()) as { refreshToken: string; expiresAt: number }), keptSynced: kept?.synced };
+    const keptName = oauthKeptRef(PLUGIN, PLUGIN_SECRET).name;
+    const keptSynced = (await at(n).contract.list({ kind: "device" })).find((m) => m.ref.name === keptName)?.synced;
+    return { token: token?.value.reveal() ?? null, kept: kept === null ? null : (JSON.parse(kept.value.reveal()) as { refreshToken: string; expiresAt: number }), keptSynced };
   };
   const mcpSignIn = async (n: string, expiresInMs?: number) => {
     const t = ep.mint(expiresInMs);
@@ -456,7 +470,7 @@ describe("plugin and MCP sign-ins", () => {
       refreshMcp: (o) => laptop.sync.router.refreshMcp(o),
     });
     const ask = broker.mcpRefresherFor({ accounts: new Set(), mcpAccounts: new Map([[MCP, new Set(["fish"])]]) });
-    expect(await ask({ server: "fish", account: MCP, generation: 1 } as never)).toEqual({ ok: true });
+    expect(await (ask as (r: unknown, o: unknown) => Promise<unknown>)({ server: "fish", account: MCP, generation: 1 }, { signal: new AbortController().signal })).toEqual({ ok: true });
     const b = (await w.mcpOf("Laptop"))!;
     expect(b.generation).toBe(2);
     expect(b.accessToken).toBe((await w.mcpOf("Studio"))!.accessToken);

@@ -160,7 +160,7 @@ async function writeSignInParts(stores: SignInStores, ref: SignInRef, parts: Omi
     return;
   }
   const mcp = stores.mcp;
-  if (mcp === undefined) throw new ContractError("unavailable", "this computer keeps no MCP sign-ins");
+  if (mcp === undefined) throw new ContractError("unsupported", "this computer keeps no MCP sign-ins");
   if (parts === undefined) {
     await mcp.remove(ref.account);
     return;
