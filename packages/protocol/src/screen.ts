@@ -227,6 +227,52 @@ export const SCREEN_REMOTE_METHODS = {
   }),
 } as const;
 
+// ## The app window's door to the engine's named streams (`stream.*`)
+//
+// A core feature may offer a named stream (`StreamHub.offer`): the screen offers `screen.remote/<session>`, `from` (the engine
+// writes the frames, the viewer reads) and `into` (the viewer writes its acks and inputs, the engine reads). A plugin's component
+// or host half opens one through the plugin API (`streams.fromEngine`, `streams.intoEngine`, capability `screen.remote`). The app's own window, the person's own connection, opens one here, by the same name and direction,
+// through the same hub and its flow control, and no second carrier:
+//   * `stream.open {name, dir}` answers `{stream}`. `dir: "from"`: the engine writes and the window reads; its pieces come as
+//     `stream.event` notifications (`{stream, type: "chunk", data: base64}`, then `end` or `aborted` with a reason) and the window
+//     acknowledges what it consumed with `stream.ack {stream, bytes}`: the engine sends no more than a window ahead.
+//     `dir: "into"`: the window writes with `stream.write {stream, data: base64}` (at most 32 KiB a piece; the answer comes when the
+//     hub has room: the back-pressure) and ends with `stream.end`.
+//   * `stream.cancel {stream, reason?}` ends either direction. A window's closing ends every stream it opened.
+export const STREAM_EVENT_NOTIFICATION = "stream.event";
+/** A piece a window writes, base64, at most (32 KiB of bytes). */
+export const STREAM_WRITE_B64_MAX = Math.ceil((32 * 1024) / 3) * 4;
+const StreamId = utf16(128, 1);
+
+export const STREAM_DOOR_METHODS = {
+  streamOpen: defineMethod({
+    name: "stream.open", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ name: utf16(128, 1), dir: z.enum(["from", "into"]) }),
+    result: z.object({ stream: StreamId }),
+    doc: "Opens a stream a core feature offers by name, for the app's own window: read what the engine writes (`from`) or write what it reads (`into`).",
+  }),
+  streamWrite: defineMethod({
+    name: "stream.write", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ stream: StreamId, data: z.string().max(STREAM_WRITE_B64_MAX) }), result: Ok,
+    doc: "One piece of a stream the window writes (base64, at most 32 KiB); answered when the engine has room.",
+  }),
+  streamAck: defineMethod({
+    name: "stream.ack", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ stream: StreamId, bytes: z.number().int().min(1).max(2 ** 31) }), result: Ok,
+    doc: "The window consumed this many bytes of a stream it reads: the engine may send more.",
+  }),
+  streamEnd: defineMethod({
+    name: "stream.end", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ stream: StreamId }), result: Ok,
+    doc: "The window has written all of a stream it writes.",
+  }),
+  streamCancel: defineMethod({
+    name: "stream.cancel", owner: "L", roles: ["app"], userOnly: true, windowOnly: true,
+    params: z.object({ stream: StreamId, reason: utf16(256).optional() }), result: Ok,
+    doc: "Ends a stream from the window's side; the engine's end is told why.",
+  }),
+} as const;
+
 export const ScreenEndedEvent = coreEvent("screen_ended", { stream: utf16(128, 1), display: ScreenDisplayId, reason: ScreenEndReason, message: utf16(256).optional() });
 
 export const SCREEN_EVENTS = {
@@ -240,4 +286,4 @@ export const SCREEN_EVENTS = {
 } as const;
 
 /** The area's methods: the three another device calls on this computer, and the three the app calls on its own engine. */
-export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_REMOTE_METHODS } as const;
+export const SCREEN_METHODS = { ...SCREEN_LINK_METHODS, ...SCREEN_REMOTE_METHODS, ...STREAM_DOOR_METHODS } as const;

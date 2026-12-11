@@ -8,4 +8,4 @@ export { encodeScreenAck, ScreenAckReader } from "./ack";
 export { encodeControl, encodeWire, peekFrame, WireReader, WIRE_CONTROL, WIRE_VIDEO } from "./wire";
 export { ScreenRemote, ScreenRemoteError, FrameSplitter, encodeJsonFrame, type ScreenRemoteOptions } from "./remote";
 export { screenRemoteHandlers } from "./remote-methods";
-export { RemoteHubPorts } from "./hub-port";
+export { RemoteHubPorts, screenStreamOffer } from "./hub-port";

@@ -112,6 +112,8 @@ export interface DaemonPluginHost {
   readonly host: PluginHost;
   /** The registry it serves. */
   readonly registry: PluginRegistry;
+  /** The one stream hub: a core feature offers named streams on it (`StreamHub.offer`) to components, host halves and the app's window. */
+  readonly streams: StreamHub;
   /** One plugin's own items, read-only: the owner is fixed as `{ kind: "plugin", pluginId }`. */
   readonly pluginSecrets: PluginSecrets;
   /** A plugin tree's network proxy, for a hook or MCP server of one of its plugins (2g); undefined once closed. */
@@ -887,6 +889,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   return {
     host,
     registry: o.registry,
+    streams,
     pluginSecrets: pluginSecretsOf(o.secrets),
     proxyFor,
     helperFor: (pluginId) => (closed ? undefined : helpers.access(pluginId)),

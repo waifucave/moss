@@ -49,6 +49,10 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
   { name: "overlay", lets: "Open surfaces (`app.surface` entries) that float above every other window on every desktop, over the menu bar and full-screen apps, as large as the screen (`alwaysOnTop`); without it a surface is an ordinary window level, at most 800 by 600", ok: "shows windows on top of everything else on your screen", warns: true },
   /** A line in the menu-bar (tray) menu. */
   { name: "tray", lets: "Add items to MOSS's menu-bar (tray) menu (`app.tray` entries): one that hides and shows a surface of its own, or runs a command of its own", ok: "adds items to the menu in your menu bar", warns: false },
+  /** The person's own app watching and driving another of their computers' screens: the engine offers the session's streams
+   *  (`screen.remote/<session>`) and a part holding this opens them (`streams.fromEngine`, `streams.intoEngine`). The OK says it
+   *  plainly: a view that shows another computer's screen sends what it is given and types for the person. */
+  { name: "screen.remote", lets: "Read and write the streams of a screen session the person started on another of their computers (`streams.fromEngine`, `streams.intoEngine` on `screen.remote/<session>`): the picture of that computer's display, and the clicks and keys sent to it", ok: "shows another of your computers' screens and sends your clicks and keys to it", warns: true },
   { name: "files", lets: "Read and write files through the folder tree, inside the fence", ok: "reads and writes files on your computers", warns: false },
   /** The controller's ruling after #345: the plugin-process fence leaves a session's project folders read-only to a
    *  plugin's hooks and stdio MCP servers; this lets them write there (never `.git/hooks`, `.git/config` or a

@@ -10,7 +10,7 @@ import { STREAM_CHUNK_MAX } from "@waifucave/moss-plugin-sdk/streams";
 import type { HostProcess } from "@waifucave/moss-protocol";
 import type { LinkStream } from "../contracts/link-transport";
 import type { Unsubscribe } from "../contracts/common";
-import { ENGINE, type StreamEvent, type StreamHub } from "../streams/hub";
+import { ENGINE, type EngineStreamOffer, type StreamEvent, type StreamHub } from "../streams/hub";
 import type { ScreenRemote } from "./remote";
 
 type Who = { pluginId: string; side: HostProcess | "ui" };
@@ -148,4 +148,15 @@ export class RemoteHubPorts {
     if (tell) for (const fn of [...p.endFns]) fn(error);
     p.endFns.clear();
   }
+}
+
+/** What the engine offers on the hub for a viewer: the names `screen.remote/<session>`, `from` (B's frames, the viewer reads) and
+ *  `into` (the viewer's acks and inputs, the engine reads). A plugin holds the capability `screen.remote` to open one. */
+export function screenStreamOffer(ports: RemoteHubPorts): EngineStreamOffer {
+  return {
+    prefix: "screen.remote/",
+    capability: "screen.remote",
+    from: (who, session, listener) => ports.downlink(who, session, listener),
+    into: (who, session, listener) => ports.uplink(who, session, listener),
+  };
 }

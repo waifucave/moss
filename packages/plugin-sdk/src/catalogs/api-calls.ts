@@ -177,7 +177,7 @@ export const API_CALLS = {
   /** Byte streams between a plugin's own two halves (§5.4 "Streams"), in both halves, with no capability: a stream
    *  connects only one plugin's own halves, or (`points.stream`) a caller to a handler it may already `points.call`. */
   "points.stream": both(),
-  "streams.open": both(), "streams.accept": both(), "streams.write": both(), "streams.end": both(), "streams.cancel": both(), "streams.ack": both(),
+  "streams.open": both(), "streams.accept": both(), "streams.fromEngine": both(), "streams.intoEngine": both(), "streams.write": both(), "streams.end": both(), "streams.cancel": both(), "streams.ack": both(),
   /** Spec revision 19 (§3.6, G4 to G6), shapes pinned by lane SP; lane AF serves them. Code sessions by `sessions.read`;
    *  the activity feed and live pictures by kind; `pictures.publish` by the server's manifest (`picture: true`) and the
    *  tool call it serves, with no capability. */
