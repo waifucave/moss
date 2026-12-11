@@ -6,9 +6,9 @@ name: iOS apps
 on:
   push:
     branches: ["lane-int/**", "lane/ia-**", "lane/iw-**"]
-    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "plugins/moss/plugins/conversation/openui-spec.json", ".github/workflows/ios.yml"]
   pull_request:
-    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", ".github/workflows/ios.yml"]
+    paths: ["apps/ios/**", "packages/protocol/generated/**", "packages/plugin-sdk/src/ui/faces/**", "plugins/moss/plugins/conversation/openui-spec.json", ".github/workflows/ios.yml"]
   workflow_dispatch:
     inputs:
       pictures:
@@ -30,7 +30,7 @@ concurrency:
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 75
+    timeout-minutes: 120
     defaults:
       run:
         working-directory: apps/ios
@@ -51,6 +51,13 @@ jobs:
           xcodebuild -version
           SIM="$(Scripts/pick-sim.sh "iPhone 17")"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
+      # The shared package depends on OpenUI (thesysdev/openui, pinned exact), whose macros build from swift-syntax:
+      # resolved first, on its own, and every Package.resolved found is printed, so what SwiftPM picked is on record.
+      - name: Resolve the package's dependencies (OpenUI and swift-syntax)
+        working-directory: apps/ios/Packages/MossPhoneKit
+        run: |
+          xcodebuild -resolvePackageDependencies -scheme MossPhoneKit -derivedDataPath "$RUNNER_TEMP/dd-pkg" 2>&1 | tail -30 ; test ${PIPESTATUS[0]} -eq 0
+          find . "$RUNNER_TEMP/dd-pkg" -name Package.resolved -not -path "*/checkouts/*" 2>/dev/null | while read -r f; do echo "== $f"; cat "$f"; done
       - name: Package tests (simulator, no app host)
         working-directory: apps/ios/Packages/MossPhoneKit
         run: |
@@ -58,10 +65,23 @@ jobs:
           xcodebuild test -scheme MossPhoneKit -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd-pkg" -skipMacroValidation CODE_SIGNING_ALLOWED=NO
       - name: Generate the project
         run: xcodegen generate
+      # The apps resolve the package's dependencies as the package itself pins them (Package.resolved), so swift-syntax
+      # never floats between the package's tests and the apps.
+      - name: Pin the project's packages to the package's Package.resolved
+        run: |
+          if [ -f Packages/MossPhoneKit/Package.resolved ]; then
+            mkdir -p MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+            cp Packages/MossPhoneKit/Package.resolved MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+            echo "pinned from Packages/MossPhoneKit/Package.resolved"
+          else
+            echo "no Package.resolved committed yet: the project resolves on its own"
+          fi
       - name: Build MOSS
         run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSS -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO build
       - name: Build MOSS Code
         run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSSCode -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO build
+      - name: The project's resolved packages
+        run: find MOSSPhone.xcodeproj -name Package.resolved | while read -r f; do echo "== $f"; cat "$f"; done
       - name: Release builds carry no launch-argument door
         run: |
           for S in MOSS MOSSCode; do
