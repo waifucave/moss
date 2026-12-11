@@ -25,7 +25,9 @@ import { MossApprovalBroker } from "../../src/approvals/broker";
 import { botApprovalCheck, runsLaterPlace, windowsFileToolInput } from "../../src/approvals/bot-check";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import type { BotSessionContext } from "../../src/bots/service";
-import type { CanUseTool } from "@waifucave/clover-agent-sdk";
+import type { CanUseTool, Options, SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
+import { inProcessAgentBackend, type InProcessBackendDeps } from "../../src/runtime-sdk/turn-loop/subagent-backend";
+import { botChildFor } from "../../src/agents/bot-child";
 import { agentShellTools, answerWindowsTask, stopWindowsBackground, windowsBackgroundOf, windowsShellTools } from "../../src/fence/win-shell-tools";
 import { forgetWindowsRootsAtStart, windowsRootsRecordPath, settleStandingStamps, healPoolAccount, healRemoveArgs, leasePoolAccount, linkFreeUnder, planFromSettings, poolJournalDir, profileExcludeCandidates, QUARANTINE_COPY_LIMITS, quarantineWin, watchedReadDenies, windowsDeps, windowsShells } from "../../src/fence/win-fenced";
 import { createWindowsLockStore, installMarkerPath, parseInstallMarker, poolStateDir, poolStateFiles, retryWhileBusy, runResetTaskArgs } from "../../src/fence/win-sandbox";
@@ -1012,6 +1014,75 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     expect(a).toMatch(/^A$/m);
     expect(b).toMatch(/^B$/m);
     rmSync(project, { recursive: true, force: true });
+  }, 900_000);
+
+  test("on Windows a bot's moss subagent is available and its Bash is refused outside the fence exactly as the bot's own Bash is (lane W8)", async () => {
+    const project = join(home, "w8-subagent-project");
+    rmSync(project, { recursive: true, force: true });
+    mkdirSync(project, { recursive: true });
+    const spawner = fencedSpawner({ fence });
+    let seen: Options | undefined;
+    // The runtime's query, recorded: this row is about what the backend gives the session, and the fence it runs under.
+    const query = ((args: { prompt: AsyncIterable<string>; options: Options }) => {
+      seen = args.options;
+      async function* turns() { for await (const _ of args.prompt) yield { type: "result", subtype: "success", is_error: false, usage: { input_tokens: 1, output_tokens: 1 } }; }
+      return Object.assign(turns(), { interrupt: async () => {}, setModel: async () => {}, setPermissionMode: async () => {}, setEffort: async () => {}, supportedModels: async () => [] });
+    }) as unknown as InProcessBackendDeps["query"];
+    const child = { kind: "session", sessionId: "e2e-subagent", sessionKind: "agent", bot: BOT } as Extract<Caller, { kind: "session" }>;
+    // The core's shell for a session, as the daemon hands it: the agent's own caller carrying its bot, the sandbox its runtime has.
+    const backend = inProcessAgentBackend({
+      home: moss, spawn: (() => { throw new Error("not spawned"); }) as never, defaultModel: () => "winter-test/calls", pauseGateFor: () => ({ mayAct: () => true }),
+      privateFoldersFor: () => [moss], botChild: botChildFor({ mossHome: moss, userHome: home }), query, sandboxReady: () => spawner.available,
+      windowsShell: (s: { sessionId: string; root: string; sandbox: () => unknown; bot?: string }) => agentShellTools({
+        spawner, caller: { ...child, sessionId: s.sessionId, ...(s.bot === undefined ? {} : { bot: s.bot }) } as Extract<Caller, { kind: "session" }>,
+        cwd: () => s.root, sandbox: s.sandbox as () => SandboxSettingsConfig, userHome: home, temp: fence.temp, mossHome: moss,
+      }),
+    } as unknown as InProcessBackendDeps);
+    const found = await backend.detect();
+    console.log(`[e2e] subagent: available ${found.installed}; sandboxed ${found.sandboxed}`);
+    expect(found).toMatchObject({ installed: true, sandboxed: true });
+    const session = await backend.start({
+      sessionId: "e2e-subagent", bot: BOT, root: project, model: "winter-test/calls",
+      bridge: { name: "moss_bridge", command: "cmd", args: ["/c", "exit 0"], env: {}, tools: [] },
+      fence: { ...fence.forCaller(child).policy(), allowWrite: [project] },
+    });
+    try {
+      const server = (seen!.mcpServers as Record<string, { instance: { callTool(n: string, a: unknown): Promise<{ content: { text: string }[]; isError?: boolean }> } }>)["moss_core"];
+      expect(server).toBeDefined();
+      expect(seen!.tools).not.toContain("Bash");
+      expect(seen!.tools).not.toContain("PowerShell");
+      const serve = (name: string): CoreToolDef => ({
+        name, description: name, inputSchema: { type: "object" },
+        run: async (i: unknown) => { const r = await server!.instance.callTool(name, i); return { text: r.content.map((c) => c.text).join(""), isError: r.isError === true }; },
+      });
+      const sub = { Bash: serve("Bash"), PowerShell: serve("PowerShell") };
+      // Inside the folders it may write: it works, for the subagent in its root and for the bot in its scratch folder.
+      const okSub = await call(sub.Bash, { command: "echo inside > inside.txt && cat inside.txt" });
+      expect(okSub.isError).toBe(false);
+      expect(readFileSync(join(project, "inside.txt"), "utf8").trim()).toBe("inside");
+      const okBot = await call(tools.Bash!, { command: "echo inside > inside-w8.txt && cat inside-w8.txt" });
+      expect(okBot.isError).toBe(false);
+      // Outside them: refused for both (the user can write there, so the refusal is the fence's).
+      const outside = fresh("w8-outside.txt");
+      writeFileSync(outside, "control\n"); rmSync(outside);
+      const outBash = `echo nope > '${outside.replace(/\\/g, "/")}'`;
+      const outPs = `Set-Content -LiteralPath '${outside}' -Value nope`;
+      const refused: Record<string, { isError: boolean; written: boolean }> = {};
+      for (const [who, t, command] of [["subagent Bash", sub.Bash, outBash], ["bot Bash", tools.Bash!, outBash], ["subagent PowerShell", sub.PowerShell, outPs], ["bot PowerShell", tools.PowerShell!, outPs]] as const) {
+        const r = await call(t, { command });
+        refused[who] = { isError: r.isError, written: existsSync(outside) };
+        rmSync(outside, { force: true });
+      }
+      console.log(`[e2e] subagent outside write: ${JSON.stringify(refused)}`);
+      for (const who of Object.keys(refused)) expect([who, refused[who]]).toEqual([who, { isError: true, written: false }]);
+      // Leaving the sandbox is not offered to it.
+      const esc = await call(sub.Bash, { command: "whoami", dangerouslyDisableSandbox: true }, { refusal: true });
+      expect(esc.isError).toBe(true);
+    } finally {
+      await session.stop();
+      rmSync(project, { recursive: true, force: true });
+      rmSync(join(scratch, "inside-w8.txt"), { force: true });
+    }
   }, 900_000);
 
   test("a working folder the sandbox can't use is told as what it is (patch 0005): a folder that isn't there, one the account may not enter, and a really remote one still says mapped drive", async () => {
