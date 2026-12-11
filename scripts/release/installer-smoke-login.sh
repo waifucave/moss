@@ -30,9 +30,10 @@ check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 need() { if eval "$2"; then ok "$1"; else bad "$1"; diag_full; echo "installer-smoke: login: stopped at a failed set-up row; $fails check(s) failed"; exit 1; fi; }
 
 # ---- the user: its own manager, kept by lingering, its default home
-# The user's session bus (a person's desktop has one; the runner's image may not carry the package).
-sudo apt-get update -qq >/dev/null 2>&1
-sudo apt-get install -y -qq --no-install-recommends dbus-user-session >/dev/null 2>&1
+# The user's session bus and keyring (a person's desktop has both; the runner's image may not carry the packages).
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+bash "$repo/scripts/ci/apt-retry.sh" update -qq >/dev/null 2>&1
+bash "$repo/scripts/ci/apt-retry.sh" install -y -qq --no-install-recommends dbus-user-session gnome-keyring >/dev/null 2>&1 || echo "installer-smoke: login: could not install dbus-user-session and gnome-keyring"
 # GitHub's /etc/environment names the RUNNER's own XDG_CONFIG_HOME and XDG_RUNTIME_DIR, and pam_env hands them to every session it
 # opens (sudo's, and user@<uid>.service's): the smoke user's app and manager would then look for their units in the runner's folders,
 # which no person's computer does. Those two lines are dropped on this disposable runner before the user's session first starts.
@@ -62,10 +63,22 @@ except Exception:
 wait_answers() { for _ in $(seq 1 "$1"); do [ "$(answers)" = true ] && return 0; sleep 1; done; return 1; }
 active() { asu systemctl --user is-active moss-core.service 2>/dev/null; }
 retire_lines() { sudo journalctl --no-pager -o cat _UID="$UIDN" 2>/dev/null | grep -c 'no MOSS app is installed any more'; }
+# The user's login keyring, as a desktop login leaves it: unlocked with the login's password. The password is a throwaway made here (never
+# printed, a file only the user can read, gone with the runner); the keyring is started on the user's own session bus, made with it the
+# first time and unlocked with it after each simulated login (a login restarts the manager, and its bus, without a PAM step to unlock it).
+# Without it nothing in the session answers the keyring's own prompt, and the engine's first look at the Secret Service waits on it.
+kpw="$(mktemp)"; chmod 600 "$kpw"; od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$kpw"; sudo chown "$U" "$kpw"
+keyring_locked() { asu busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>/dev/null | head -1; }
+keyring_unlock() {
+  asu sh -c 'gnome-keyring-daemon --replace --daemonize --unlock --components=secrets < "$1" >/dev/null 2>&1' sh "$kpw"
+  for _ in $(seq 1 40); do [ "$(keyring_locked)" = "b false" ] && break; sleep 0.5; done
+  need "the Secret Service answers on the user's bus, its login keyring unlocked" 'asu busctl --user list 2>/dev/null | grep -q "org\.freedesktop\.secrets" && [ "$(keyring_locked)" = "b false" ]'
+}
 login() { # a simulated login: the user's manager started again, which starts what is enabled at login (default.target's wants)
   sudo timeout 120 systemctl restart "user@$UIDN.service"; local rc=$?
   need "the simulated login restarted the user's manager (exit $rc)" '[ "$rc" = 0 ]'
   for _ in $(seq 1 120); do sudo test -S "/run/user/$UIDN/bus" && asu systemctl --user show-environment >/dev/null 2>&1 && break; sleep 0.5; done
+  keyring_unlock
 }
 # Everything that says why the app's start registered no login item, as the user sees it (names and paths; no secret's value).
 diag_full() {
@@ -75,6 +88,7 @@ diag_full() {
   echo "installer-smoke: login: the user's manager's environment (names, and the three the start needs):"
   asu systemctl --user show-environment 2>&1 | awk -F= '$1=="XDG_RUNTIME_DIR" || $1=="DISPLAY" || $1=="WAYLAND_DISPLAY" { print; next } { print $1 }' | sort -u | tr '\n' ' ' | sed 's/^/    /'; echo
   echo "installer-smoke: login: systemctl --user as the user: $(asu systemctl --user is-system-running 2>&1 | head -1)"
+  echo "installer-smoke: login: the Secret Service on the user's bus: $(asu busctl --user list 2>/dev/null | grep -c 'org\.freedesktop\.secrets'); its login keyring's Locked: $(keyring_locked)"
   echo "installer-smoke: login: the user's units folder: $(sudo ls "$unitdir" 2>&1 | tr '\n' ' ')"
   echo "installer-smoke: login: the home's logs: $(sudo ls "$UH/.moss/logs" 2>&1 | tr '\n' ' ')"
   for f in app.log moss-app.log; do
@@ -110,6 +124,7 @@ asu systemctl --user set-environment DISPLAY=:99
 # The image's GnuPG and GCR agent sockets fail to start and time out the manager's stop at a simulated login: masked for this user only.
 asu systemctl --user mask gpg-agent-ssh.socket gcr-ssh-agent.socket gpg-agent.socket gpg-agent-extra.socket gpg-agent-browser.socket dirmngr.socket keyboxd.socket >/dev/null 2>&1
 need "systemctl --user answers as the user" 'asu systemctl --user show-environment >/dev/null 2>&1'
+keyring_unlock
 
 # Starts an app headless as the user, waits for the engine to answer, then quits it (its own --quit; the pid ended only if that fails).
 run_app() { # exe
