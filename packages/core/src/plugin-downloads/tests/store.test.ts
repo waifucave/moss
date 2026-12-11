@@ -3,7 +3,7 @@
 // placed whole or not at all under a temp home's `run/plugin-downloads/`, and reached only by the plugin that names it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateRawSync } from "node:zlib";
@@ -19,7 +19,7 @@ import { uiPluginViews } from "../../plugin-host/ui";
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
 /** A zip made on Unix; `deflate` entries are compressed. A `mode` of 0o120777 marks a link. */
-function zipOf(entries: { name: string; data?: string | Uint8Array; mode?: number; deflate?: boolean }[]): Uint8Array {
+function zipOf(entries: { name: string; data?: string | Uint8Array; mode?: number; deflate?: boolean; dos?: boolean }[]): Uint8Array {
   const locals: Buffer[] = [];
   const centrals: Buffer[] = [];
   let offset = 0;
@@ -39,7 +39,7 @@ function zipOf(entries: { name: string; data?: string | Uint8Array; mode?: numbe
     locals.push(local, name, stored);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
-    central.writeUInt16LE((3 << 8) | 20, 4);
+    central.writeUInt16LE(e.dos === true ? 20 : (3 << 8) | 20, 4); // made on Unix (its modes recorded), or on DOS (none)
     central.writeUInt16LE(20, 6);
     central.writeUInt16LE(e.deflate === true ? 8 : 0, 10);
     central.writeUInt32LE(crc, 16);
@@ -47,7 +47,7 @@ function zipOf(entries: { name: string; data?: string | Uint8Array; mode?: numbe
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(name.length, 28);
     const mode = e.mode ?? (e.name.endsWith("/") ? 0o40755 : 0o100644);
-    central.writeUInt32LE((mode << 16) >>> 0, 38);
+    central.writeUInt32LE(e.dos === true ? 0 : (mode << 16) >>> 0, 38);
     central.writeUInt32LE(offset, 42);
     centrals.push(central, name);
     offset += 30 + name.length + stored.length;
@@ -548,6 +548,46 @@ describe("the store's races", () => {
     expect(before).toBe("absent");
     expect(files_).toEqual(["app.wasm", "index.js"]);
     expect(s.status("office", "editor", d).state).toBe("absent");
+  });
+});
+
+describe("file modes", () => {
+  const modeOf = (p: string) => statSync(p).mode & 0o7777;
+  test("a zip keeps the modes it recorded on Unix, a tar.gz its modes; setuid, setgid and sticky are stripped; none recorded is 0644", async () => {
+    if (process.platform === "win32") return; // no Unix modes to keep there
+    const home = homeOf();
+    const zip = zipOf([{ name: "bin/deno", data: "x", mode: 0o104755 }, { name: "lib/a.js", data: "a", mode: 0o100600 }, { name: "README", data: "r", dos: true }]);
+    const tar = tgz([{ path: "ffmpeg", data: "x", mode: 0o6755 }, { path: "ffprobe", data: "y", mode: 0o1755 }, { path: "notes.txt", data: "n", mode: 0o600 }]);
+    const placed: Record<string, number> = {};
+    for (const [kind, bytes] of [["zip", zip], ["tar.gz", tar]] as const) {
+      const file = join(home, `modes.${kind}`);
+      writeFileSync(file, bytes);
+      const work = join(home, `stage-${kind}`);
+      mkdirSync(work);
+      await unpackDownload(file, { url: `https://dl.test/modes.${kind}`, unpack: kind }, join(work, "files"), work);
+      for (const f of (kind === "zip" ? ["bin/deno", "lib/a.js", "README"] : ["ffmpeg", "ffprobe", "notes.txt"])) placed[`${kind}:${f}`] = modeOf(join(work, "files", f));
+    }
+    console.log(`evidence: modes placed: ${Object.entries(placed).map(([k, m]) => `${k}=${m.toString(8)}`).join(" ")}`);
+    expect(placed).toEqual({ "zip:bin/deno": 0o755, "zip:lib/a.js": 0o600, "zip:README": 0o644, "tar.gz:ffmpeg": 0o755, "tar.gz:ffprobe": 0o755, "tar.gz:notes.txt": 0o600 });
+  });
+});
+
+describe("downloads for a platform", () => {
+  const record = (id: string, downloads: Record<string, Download>) => ({ id, enabled: true, state: "running", granted: [], manifest: { manifest: 1, id, name: id, downloads } });
+  const ctxOf = (id: string, downloads: Record<string, Download>) => ({ pluginId: id, process: "own", caller: { kind: "plugin", pluginId: id }, record: record(id, downloads), path: "downloads.status" }) as never;
+  test("list names only this computer's downloads; another platform's is refused as not for this computer", async () => {
+    const home = homeOf();
+    const api = downloadsApi(store(home), { platform: "linux-x64" });
+    const d = decl("/editor.zip", EDITOR);
+    const all = { everywhere: d, mine: { ...d, platform: ["linux-x64", "linux-arm64"] }, mac: { ...d, platform: "darwin-arm64" } } as Record<string, Download>;
+    const names = await api["downloads.list"]!(ctxOf("video", all), []);
+    const why = await failure(Promise.resolve().then(() => api["downloads.status"]!(ctxOf("video", all), ["mac"])));
+    const fetchWhy = await failure(Promise.resolve().then(() => api["downloads.fetch"]!(ctxOf("video", all), ["mac"])));
+    console.log(`evidence: on linux-x64, list gives ${JSON.stringify(names)}; the mac download: ${why}`);
+    expect(names).toEqual(["everywhere", "mine"]);
+    expect(why).toContain("is not for this computer");
+    expect(fetchWhy).toContain("is not for this computer");
+    expect(await api["downloads.status"]!(ctxOf("video", all), ["mine"])).toEqual({ state: "absent", size: d.size });
   });
 });
 
