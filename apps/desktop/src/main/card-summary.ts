@@ -104,18 +104,23 @@ const protectedPart = (part: string): boolean => part.startsWith(".") || part.en
  *  saying how many it holds. */
 export function shortenPath(path: string): string {
   if (path.length <= PATH_COLUMNS) return path;
-  const parts = path.split("/");
-  if (parts.length <= 5) return path;
-  const head = parts.slice(0, 3);
+  // The separator is the path's own shape (a drive letter, a UNC name, or backslashes and no slash), never this computer's: a card can name another one.
+  const unc = path.startsWith("\\\\");
+  const sep = unc || /^[A-Za-z]:\\/.test(path) || (!path.includes("/") && path.includes("\\")) ? "\\" : "/";
+  const parts = path.split(sep);
+  // A UNC path keeps `\\server\share` whole as its head (two empty parts, then the two names).
+  const keep = unc ? 4 : 3;
+  if (parts.length <= keep + 2) return path;
+  const head = parts.slice(0, keep);
   const tail = parts.slice(-2);
   const out = [...head];
   let run = 0;
   const flush = () => { if (run > 0) out.push(`…(${run} ${run === 1 ? "folder" : "folders"})`); run = 0; };
-  for (const part of parts.slice(3, -2)) {
+  for (const part of parts.slice(keep, -2)) {
     if (protectedPart(part)) { flush(); out.push(part); } else run++;
   }
   flush();
-  return [...out, ...tail].join("/");
+  return [...out, ...tail].join(sep);
 }
 
 /** The start of a Browser acting card's `what`, from the core (`browserKnown`). */
