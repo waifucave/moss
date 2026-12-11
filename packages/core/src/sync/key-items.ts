@@ -146,8 +146,23 @@ export async function rotationItems(o: {
   named?: Pick<NamedSecretStore, "get">;
   contract?: Pick<SecretStore, "list">;
   moreNamed?: () => string[] | Promise<string[]>;
+  /** The items the sync streams hold, by name (no store read): so a store that can't be read now still leaves them
+   *  on the list. */
+  held?: () => KeyItemId[];
 }): Promise<{ owner: string; name: string }[]> {
   const out: { owner: string; name: string }[] = [];
+  const seen = new Set<string>();
+  const add = (owner: string, name: string) => {
+    const k = `${owner}\u0000${name}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ owner, name });
+  };
+  for (const item of (() => { try { return o.held?.() ?? []; } catch { return []; } })()) {
+    if (keyItemKind(item) === undefined) continue;
+    if (item.store === "named") add("core", item.name);
+    else add(`plugin:${item.pluginId}`, item.name);
+  }
   if (o.named) {
     const more = await Promise.resolve().then(() => o.moreNamed?.() ?? []).catch((): string[] => []);
     const names = new Set([...namedKeyNames(), CODEX_SIGN_IN_NAME, ...more]);
@@ -155,7 +170,7 @@ export async function rotationItems(o: {
       if (keyItemKind({ store: "named", name }) === undefined) continue;
       const v = await o.named.get(name).catch(() => null);
       // A provider slot holding something other than an API key isn't a synced key there.
-      if (v && (!isProviderKeySlot(name) || isApiKeyMaterial(v))) out.push({ owner: "core", name });
+      if (v && (!isProviderKeySlot(name) || isApiKeyMaterial(v))) add("core", name);
     }
   }
   if (o.contract) {
@@ -163,7 +178,7 @@ export async function rotationItems(o: {
     for (const m of metas) {
       if (m.ref.owner.kind !== "plugin" || !m.synced) continue;
       if (keyItemKind({ store: "plugin", pluginId: m.ref.owner.pluginId, name: m.ref.name }) === undefined) continue;
-      out.push({ owner: `plugin:${m.ref.owner.pluginId}`, name: m.ref.name });
+      add(`plugin:${m.ref.owner.pluginId}`, m.ref.name);
     }
   }
   return out;

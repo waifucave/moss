@@ -5677,7 +5677,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The keys: only to this computer's paired computers, over the live links; never fatal to the rest.
     try {
       keySync = await startKeySync(links, {
-        home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices,
+        // Its first full look runs in the background: the plugins and the bot side don't wait on it.
+        home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices, firstScanInBackground: true,
         isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
         pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
         log: (line) => console.error(line),

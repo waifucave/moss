@@ -236,6 +236,8 @@ export interface KeySyncOptions {
   signIns?: OriginSource;
   renewsOn?: RenewsOnSource;
   scanEveryMs?: number;
+  /** `start` returns before its first scan is done (the daemon's: the plugins and the bot side don't wait on it). */
+  firstScanInBackground?: boolean;
   limits?: Partial<RecordLimits>;
   log?(line: string): void;
 }
@@ -265,7 +267,7 @@ export class KeySync {
     let self: KeySync | undefined;
     const stream = await RecordStream.start<string>({
       home: o.home, prefix: KEYS_PREFIX, fileName: "keys", self: o.self, key: o.key, store: o.contract, transport: o.transport,
-      registry: o.registry, now: o.now, source,
+      registry: o.registry, now: o.now, source, ...(o.firstScanInBackground ? { firstScanInBackground: true } : {}),
       onConflict: (id, kept, dropped) => {
         if (self) self.#conflict(id, kept, dropped);
       },
@@ -274,6 +276,17 @@ export class KeySync {
     self = new KeySync(o, stream, source);
     self.#watch();
     return self;
+  }
+
+  /** The items this computer holds through the stream (current, not removed), by name: for the rotation list, with no
+   *  store read. */
+  heldItems(): KeyItemId[] {
+    const out: KeyItemId[] = [];
+    for (const id of this.stream.ids()) {
+      const item = keyItemOf(id);
+      if (item && this.stream.meta(id)?.deleted === false) out.push(item);
+    }
+    return out;
   }
 
   /** Looks at every synced item now. */
@@ -470,21 +483,26 @@ class KeySource implements RecordSource<string> {
     const item = keyItemOf(id);
     if (!item) return;
     // A provider slot that holds a sign-in's material here is neither overwritten nor removed by another computer's key.
-    if (item.store === "named" && isProviderKeySlot(item.name)) {
-      const here = await this.#o.named.get(item.name);
-      if (here && !isApiKeyMaterial(here)) {
-        this.#o.log?.(`[keys sync] ${item.name} holds something other than an API key here: left as it is`);
-        return;
-      }
-    }
+    if (await this.#holdsOther(item)) return;
     if (value === undefined) return this.remove(item);
     if (item.store === "named") await this.#o.named.set(item.name, value);
     else await this.#o.contract.set({ owner: { kind: "plugin", pluginId: item.pluginId }, name: item.name }, value);
   }
 
+  /** Removes a synced item here; never a provider slot that holds something other than an API key now. */
   async remove(item: KeyItemId): Promise<void> {
+    if (await this.#holdsOther(item)) return;
     if (item.store === "named") await this.#o.named.delete(item.name);
     else await this.#o.contract.delete({ owner: { kind: "plugin", pluginId: item.pluginId }, name: item.name });
+  }
+
+  /** A provider slot holding something other than an API key here (a sign-in's material): left as it is, said once. */
+  async #holdsOther(item: KeyItemId): Promise<boolean> {
+    if (item.store !== "named" || !isProviderKeySlot(item.name)) return false;
+    const here = await this.#o.named.get(item.name);
+    if (!here || isApiKeyMaterial(here)) return false;
+    this.#o.log?.(`[keys sync] ${item.name} holds something other than an API key here: left as it is`);
+    return true;
   }
 
   encode(v: string): string {

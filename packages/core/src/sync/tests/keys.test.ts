@@ -394,4 +394,34 @@ describe("the person's keys across his computers", () => {
     expect(laptop.inner.items.get("anthropic:default")).toBe(other);
     expect(laptop.logs.join("\n").includes("dummy")).toBe(false);
   });
+
+  test("a revoked computer leaves a provider slot that holds a sign-in's material now, even when another computer wrote the key it had", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await studio.named.set("anthropic:default", apiKey(DUMMIES[0]!));
+    await studio.named.set("openai:default", apiKey(DUMMIES[1]!));
+    await waitFor(() => laptop.inner.items.has("anthropic:default") && laptop.inner.items.has("openai:default"));
+    const other = JSON.stringify({ kind: "bearer", token: DUMMIES[6] });
+    laptop.inner.items.set("anthropic:default", other);
+    await studio.d.registry.revoke(laptop.d.id);
+    await waitFor(() => !laptop.inner.items.has("openai:default"));
+    expect(laptop.inner.items.get("anthropic:default")).toBe(other);
+  });
+
+  test("a revocation made while the stores can't be read still lists the synced keys", async () => {
+    const w = await world(["Studio", "Laptop", "Old"]);
+    await w.link("Studio", "Laptop");
+    const s = w.get("Studio");
+    await s.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await s.contract.set(pluginRef("imap-password"), DUMMIES[5]!);
+    await w.get("Laptop").named.set("exa-api-key", DUMMIES[1]!);
+    await waitFor(() => s.inner.items.has("exa-api-key") && s.sync.stream.meta(`plugin:${PLUGIN}:imap-password`) !== undefined && s.sync.stream.meta("named:openai:default") !== undefined);
+    s.inner.locked = true;
+    s.contract.lock();
+    await s.d.registry.revoke(w.get("Old").d.id);
+    const items = s.d.registry.rotations()[0]!.items.map((i) => `${i.owner}/${i.name}`).sort();
+    expect(items).toEqual(["core/exa-api-key", "core/openai:default", `plugin:${PLUGIN}/imap-password`]);
+  });
 });

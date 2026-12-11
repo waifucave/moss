@@ -310,6 +310,20 @@ describe("the signed record stream", () => {
     }
   });
 
+  test("a stream started with its first scan in the background returns at once and finds what the source holds", async () => {
+    const home = mkdtempSync(join(tmpdir(), "moss-ks1-bg-"));
+    stops.push(() => rmSync(home, { recursive: true, force: true }));
+    const key = await makeDeviceKey();
+    const registry = await FileDeviceRegistry.open({ home, key, clock, self: { name: "Studio" } });
+    const source = new MapSource();
+    source.items.set("k:a", DUMMY[0]!);
+    const transport = { handle: () => () => {}, links: () => [] as never, watch: () => () => {}, connect: async () => { throw new Error("no link"); } };
+    const stream = await RecordStream.start<string>({ home, prefix: "test:", fileName: "test-records", self: key.id, key, store: new MemorySecretStore(), transport, registry, now: () => DAY, source, firstScanInBackground: true });
+    stops.push(() => stream.close());
+    await waitFor(() => stream.meta("k:a") !== undefined);
+    expect(stream.meta("k:a")).toMatchObject({ by: key.id, deleted: false });
+  });
+
   test("a change made while the stream's key store is locked gets its version once the store unlocks", async () => {
     const home = mkdtempSync(join(tmpdir(), "moss-ks1-locked-"));
     stops.push(() => rmSync(home, { recursive: true, force: true }));

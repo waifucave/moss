@@ -29,6 +29,7 @@ import { GroupKeeper } from "./group";
 import { KnownAddresses, withKnownAddresses } from "./known-addresses";
 import { MemorySync, type MemorySyncOptions } from "../sync/memory";
 import { rotationItems } from "../sync/key-items";
+import type { KeyItemId } from "../sync/key-origin";
 import { KeySync, type KeySyncOptions } from "../sync/keys";
 import type { CardOpener } from "../devices/rpc";
 import type { HandshakeClient } from "./handshake";
@@ -473,13 +474,15 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
 }
 
 /** What the key sync takes beyond the links: the stores and what the daemon knows of plugins and notices. */
-export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "log"> & {
+export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "firstScanInBackground" | "log"> & {
   /** The MOSS home (the links' own). */
   home: string;
   /** The contract secret store (the links' own `store`). */
   contract: KeySyncOptions["contract"];
   /** Named sign-ins the named store can't list, for the rotation list (the sign-in stream's MCP sign-ins). */
   moreSignIns?: () => string[] | Promise<string[]>;
+  /** The items another sync stream holds (the sign-in stream's), by name, for the rotation list. */
+  moreHeld?: () => KeyItemId[];
 };
 
 /** The person's API keys on his paired computers (lead L12's key sync, sync/keys.ts), on these links: started by the
@@ -492,7 +495,11 @@ export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" 
     ...o, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
     revokedByPeer: (peer) => links.transport.link(peer).revokedByPeer,
   });
-  links.registry.setRotationItems(() => rotationItems({ named: o.named, contract: o.contract, ...(o.moreSignIns ? { moreNamed: o.moreSignIns } : {}) }));
+  // Every item the stream holds is named even while a store can't be read (a revocation made while it is locked).
+  links.registry.setRotationItems(() => rotationItems({
+    named: o.named, contract: o.contract, ...(o.moreSignIns ? { moreNamed: o.moreSignIns } : {}),
+    held: () => [...ks.heldItems(), ...(o.moreHeld?.() ?? [])],
+  }));
   return ks;
 }
 

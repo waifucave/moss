@@ -154,6 +154,8 @@ export interface RecordStreamOptions<V> {
   entitled?(device: DeviceRecord): boolean;
   /** Scans the source this often (none by default). */
   scanEveryMs?: number;
+  /** `start` returns without waiting for its first scan, which runs in the background. */
+  firstScanInBackground?: boolean;
   /** Two concurrent versions with different values met: `kept`'s writer won and `dropped`'s was dropped. */
   onConflict?(id: string, kept: string, dropped: string): void;
   limits?: Partial<RecordLimits>;
@@ -218,8 +220,8 @@ export class RecordStream<V> {
     const s = new RecordStream(o);
     s.#mount();
     s.#startScan = true;
-    await s.scan();
-    s.#startScan = false;
+    const first = s.scan().finally(() => { s.#startScan = false; });
+    if (o.firstScanInBackground !== true) await first;
     if (o.scanEveryMs !== undefined && o.scanEveryMs > 0) {
       s.#timer = setInterval(() => void s.scan(), o.scanEveryMs);
       (s.#timer as { unref?: () => void }).unref?.();
