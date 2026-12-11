@@ -102,6 +102,23 @@ describe("a bot plugin with a child", () => {
     expect(r.issues.map((i) => `${i.refuses}:${i.code}:${i.path}`)).toEqual(["contribution:file_missing:/contributes/bot/instructions"]);
   });
 
+  test("a helper app not built yet: a not-yet plugin of MOSS's tree stays off with a warning; any other plugin is refused", async () => {
+    const child = (availability: boolean) => ({
+      "moss.json": { manifest: 1, id: "moss", name: "MOSS" },
+      "plugins/cu/moss.json": {
+        manifest: 1, name: "CU", engines: { moss: "^1.0.0" },
+        ...(availability ? { availability: { status: "not-yet", reason: "helper-not-built" } } : {}),
+        helper: { bin: { "darwin-arm64": "helper/CU Helper.app" } },
+        contributes: { mcpServers: { cu: { type: "stdio", command: "${plugin}/bin/cu" } } },
+      },
+      "plugins/cu/bin/cu": "#!/bin/sh\n",
+    });
+    const notYet = await validateTree(folder(child(true)), { folderName: "moss", bundled: true });
+    expect([notYet.children[0]?.ok, notYet.issues.map((i) => `${i.severity}:${i.code}:${i.path}`)]).toEqual([true, ["warning:file_missing:/helper/bin/darwin-arm64"]]);
+    const other = await validateTree(folder(child(false)), { folderName: "moss", bundled: true });
+    expect([other.children[0]?.ok, other.issues.map((i) => `${i.severity}:${i.refuses}:${i.code}:${i.path}`)]).toEqual([false, ["error:plugin:file_missing:/helper/bin/darwin-arm64"]]);
+  });
+
   test("a symlink out of the folder is refused where the reader says so", async () => {
     const r = await validateTree(folder(LUNA, { outside: ["tab/theme.json"] }), { folderName: "luna" });
     expect(r.issues.map((i) => i.code)).toEqual(["path_escape"]);

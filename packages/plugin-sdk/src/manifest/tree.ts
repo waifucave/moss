@@ -172,7 +172,14 @@ async function checkFiles(reader: PluginFolderReader, base: string, m: Manifest,
   await must(m.host?.entry, ["host", "entry"], "plugin");
   await must(m.client?.entry, ["client", "entry"], "plugin");
   for (const [i, css] of (m.client?.css ?? []).entries()) await must(css, ["client", "css", i], "plugin");
-  for (const [p, bin] of Object.entries(m.helper?.bin ?? {})) await must(bin, ["helper", "bin", p], "plugin");
+  // A plugin MOSS lists but can't run yet (`availability: not-yet`) never starts its helper, so a helper app not built
+  // yet is a warning there, not a refusal: the plugin stays off (not yet) rather than invalid. Every other plugin's
+  // helper must exist.
+  const notYet = m.availability?.status === "not-yet";
+  for (const [p, bin] of Object.entries(m.helper?.bin ?? {})) {
+    if (notYet && !(await reader.exists(at(bin)))) f.warn(file, "file_missing", ["helper", "bin", p], `"${bin}" doesn't exist yet; the plugin isn't available yet, so it never starts it`);
+    else await must(bin, ["helper", "bin", p], "plugin");
+  }
   const c = m.contributes ?? {};
   if (c.bot) {
     for (const k of ["instructions", "greeting", "memory"] as const) await must(c.bot[k], ["contributes", "bot", k], "contribution");
