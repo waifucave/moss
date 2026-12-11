@@ -1,7 +1,7 @@
 // An app's updates (spec §3.1, plan §4 M-M2; shared by MOSS and MOSS Code since lane PK, each reading its OWN update files from
 // the same release: MOSS Code's as electron-builder names them, MOSS's with `MOSS_APP_FEED_PREFIX` in front, `startUpdater`'s
 // `feedPrefix`): electron-updater over the GitHub releases electron-builder publishes to
-// (apps/desktop/electron-builder.yml's `publish`, its channel baked into app-update.yml), with one change: every update
+// (apps/desktop/electron-builder.yml's `publish`; the channel is the person's `updates.channel` setting, not the baked one), with one change: every update
 // file it reads (`latest-mac.yml`, `beta.yml`, …) must carry a good Ed25519 signature in the `.sig` beside it,
 // checked against the key the app carries (packages/update-feed), before electron-updater parses a byte of it. The
 // update's own SHA-512 is in that file, so the download is trusted only once the file is: the Linux AppImage has no OS
@@ -129,6 +129,37 @@ export function parseUpdateConfig(text: string): { owner: string; repo: string; 
   const owner = fields.get("owner"), repo = fields.get("repo");
   if (fields.get("provider") !== "github" || !owner || !repo) return undefined;
   return { owner, repo, channel: fields.get("channel") || "latest" };
+}
+
+/** The person's update channel: `updates.channel` in `<home>/settings.json`. `beta` is beta; anything else, or a file that is
+ *  missing or unreadable, is latest. The channel the build was baked with (app-update.yml) is not consulted: a full release and
+ *  a promoted beta carry each other's feed names, so a baked channel would move people between channels at an update. */
+export function readUpdateChannel(home: string): "latest" | "beta" {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
+    const updates = (parsed as { updates?: { channel?: unknown } } | null)?.updates;
+    return updates?.channel === "beta" ? "beta" : "latest";
+  } catch {
+    return "latest";
+  }
+}
+
+/** The part of `autoUpdater` the channel is set on. */
+export interface ChannelTarget {
+  channel: string | null;
+  allowPrerelease: boolean;
+  allowDowngrade: boolean;
+}
+
+/** Points `au` at the person's channel (read now). Beta takes the newest release of either kind (a beta is a GitHub
+ *  prerelease; a full release carries both feed names); latest only full releases. Setting the channel turns downgrades
+ *  on in electron-updater, so they are switched off after it: a signed older file must never take the app back. */
+export function applyUpdateChannel(au: ChannelTarget, home: string): "latest" | "beta" {
+  const channel = readUpdateChannel(home);
+  au.channel = channel;
+  au.allowPrerelease = channel === "beta";
+  au.allowDowngrade = false;
+  return channel;
 }
 
 /** Whether this app updates itself: packaged, and on Linux only as an AppImage. */
@@ -275,6 +306,8 @@ export class InstallGate {
 
 export interface UpdaterDeps {
   packaged: boolean;
+  /** The engine's home: `<home>/settings.json`'s `updates.channel` is the person's update channel (read at every check). */
+  home: string;
   /** Whose update files: MOSS Code's (`""`, the default) or MOSS's (`MOSS_APP_FEED_PREFIX`). */
   feedPrefix?: FeedPrefix;
   resourcesPath: string;
@@ -336,24 +369,25 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
   autoUpdater.logger = { info: (m: unknown) => deps.log(`updater: ${String(m)}`), warn: (m: unknown) => deps.log(`updater: ${String(m)}`), error: (m: unknown) => deps.log(`updater: ${String(m)}`), debug: () => {} };
   const updateProvider = deps.feedPrefix === MOSS_APP_FEED_PREFIX ? VerifiedMossGitHubProvider : VerifiedGitHubProvider;
   autoUpdater.setFeedURL({ provider: "custom", updateProvider, owner: config.owner, repo: config.repo } as never);
-  autoUpdater.channel = config.channel;
-  // Beta takes the newest release of either kind (a beta is a GitHub prerelease); latest only full releases.
-  autoUpdater.allowPrerelease = config.channel === "beta";
-  // Setting the channel turns downgrades on; a signed older file must never take the app back.
-  autoUpdater.allowDowngrade = false;
+  const applyChannel = (): void => { applyUpdateChannel(autoUpdater, deps.home); };
+  applyChannel();
   autoUpdater.autoDownload = true;
   // Never at an arbitrary quit (a crash's restart, a restart into safe mode): only through InstallGate.
   autoUpdater.autoInstallOnAppQuit = false;
   autoUpdater.on("update-downloaded", (info: { version: string }) => deps.onReady(info.version));
   autoUpdater.on("error", (err: Error) => deps.log(`updater: ${err.message}`));
   const check = (): void => {
+    applyChannel();
     autoUpdater.checkForUpdates().catch((err: unknown) => deps.log(`updater: ${err instanceof Error ? err.message : String(err)}`));
   };
   check();
   const timer = setInterval(check, UPDATE_CHECK_MS);
   timer.unref?.();
   return {
-    checkNow: () => checkAndDownload(autoUpdater as unknown as AutoUpdaterLike),
+    checkNow: () => {
+      applyChannel();
+      return checkAndDownload(autoUpdater as unknown as AutoUpdaterLike);
+    },
     stop: () => clearInterval(timer),
     install: (relaunch) => {
       // macOS (Squirrel) reads this instead of quitAndInstall's arguments: relaunch, or install as the app quits.

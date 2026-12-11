@@ -1095,7 +1095,7 @@ async function ready(): Promise<void> {
   if (program === "code" && !headless && !preview && typeof __MOSS_TEST_BUILD__ !== "string") {
     // The app's own updates (updater.ts): packaged builds only, never a headless or test run (no network from those).
     void startUpdater({
-      packaged: app.isPackaged,
+      packaged: app.isPackaged, home,
       resourcesPath: process.resourcesPath,
       log,
       onReady: (version) => {
