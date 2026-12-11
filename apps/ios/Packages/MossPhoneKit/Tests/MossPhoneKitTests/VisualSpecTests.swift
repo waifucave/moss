@@ -29,6 +29,15 @@ final class VisualSpecTests: XCTestCase {
         return try String(contentsOf: url, encoding: .utf8)
     }
 
+    /// The keys of a spec's `components`, in the order the file lists them.
+    static func componentOrder(_ json: String) throws -> [String] {
+        let spec = try OpenUIValue(json: json)
+        guard let components = spec[key: "components"], case .object(let o) = components.kind else {
+            XCTFail("VISUAL a spec without components"); return []
+        }
+        return o.entries.map(\.key)
+    }
+
     private func dictionary(_ json: String) throws -> [String: Any] {
         try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
     }
@@ -62,10 +71,13 @@ final class VisualSpecTests: XCTestCase {
         let phoneComponents = try XCTUnwrap(phoneJSON["components"] as? [String: [String: Any]])
 
         XCTAssertEqual(phone.rootName, desktop.rootName)
-        // The same components, in the same order.
+        // The same components, in the same order: the order each spec lists them under `components` (catalog.ts's
+        // COMPONENTS; the parser's own order follows the schema's references, which differ between the two by design).
         XCTAssertEqual(Set(phone.componentNames).symmetricDifference(desktop.componentNames).sorted(), [])
-        XCTAssertEqual(phone.componentNames, desktop.componentNames)
-        print("VISUAL phone order: \(phone.componentNames)")
+        let phoneOrder = try Self.componentOrder(phoneLibrary.specJSON), desktopOrder = try Self.componentOrder(text)
+        XCTAssertEqual(phoneOrder, desktopOrder)
+        print("VISUAL order: phone \(phoneOrder)")
+        print("VISUAL order: desktop \(desktopOrder)")
 
         var differences: [String] = []
         for name in phone.componentNames {
