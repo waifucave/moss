@@ -56,18 +56,28 @@ describe("moss.json", () => {
     expect(RUNTIME_PATHS).toContain("src");
   });
 
-  test("the release build takes it as it is: the launcher is copied, nothing of the runtime is built", async () => {
+  test("the release build takes it as it is, and the launcher stays executable through the build and the engine's staging", async () => {
     const { buildPluginForShipping } = await import("../../../../../packages/core/src/registry/ship");
+    const { stageBundledPlugins } = await import("../../../../../packages/core/src/registry/bundled-stage");
+    const { measureBundledTree } = await import("../../../../../packages/core/src/bundled-plugins-dir");
     const t = mkdtempSync(join(tmpdir(), "osky-ship-"));
     try {
-      const src = join(t, "moss");
+      const src = join(t, "src", "moss");
       mkdirSync(join(src, "plugins", "opensky", "bin"), { recursive: true });
       writeFileSync(join(src, "moss.json"), JSON.stringify({ manifest: 1, id: "moss", name: "MOSS", description: "MOSS" }));
       cpSync(join(root, "moss.json"), join(src, "plugins", "opensky", "moss.json"));
       cpSync(join(root, "bin", "opensky"), join(src, "plugins", "opensky", "bin", "opensky"));
-      const built = await buildPluginForShipping(src, { target: "darwin-arm64", out: join(t, "out"), include: () => true, bundled: true, dev: true });
+      // The shipped build: every bundled plugin under one folder, as the release lays them out.
+      const shipped = join(t, "plugins");
+      const built = await buildPluginForShipping(src, { target: "darwin-arm64", out: join(shipped, "moss"), include: () => true, bundled: true, dev: true });
       expect(built.files).toContain("plugins/opensky/bin/opensky");
-      console.log(`[opensky evidence] release build: ${JSON.stringify(built.files)}`);
+      const builtMode = statSync(join(shipped, "moss", "plugins", "opensky", "bin", "opensky")).mode;
+      // The engine's private copy of the verified bundled tree (core registry/bundled-stage.ts).
+      const staged = stageBundledPlugins({ root: shipped, manifest: measureBundledTree(shipped), out: join(t, "staged") });
+      expect([staged.staged, staged.refused]).toEqual([["moss"], []]);
+      const stagedMode = statSync(join(t, "staged", "moss", "plugins", "opensky", "bin", "opensky")).mode;
+      expect([builtMode & 0o100, stagedMode & 0o100]).toEqual([0o100, 0o100]);
+      console.log(`[opensky evidence] release build: ${JSON.stringify(built.files)}; bin/opensky mode built ${(builtMode & 0o777).toString(8)}, staged ${(stagedMode & 0o777).toString(8)}`);
     } finally {
       rmSync(t, { recursive: true, force: true });
     }

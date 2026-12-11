@@ -10,7 +10,7 @@
 // `git archive <commit>`, so the checkout's working tree and branch are left as they are.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 export const PLUGIN_ROOT = resolve(import.meta.dir, "..");
@@ -80,9 +80,24 @@ async function archiveFromGitHub(pin: Pin): Promise<Buffer> {
   return bytes;
 }
 
+/** The first symlink under `dir` (its path relative to `dir`), or undefined: the runtime holds regular files and
+ *  folders only, as the bundled tree does. */
+export function firstSymlink(dir: string, rel = ""): string | undefined {
+  for (const name of readdirSync(rel === "" ? dir : join(dir, rel)).sort()) {
+    const r = rel === "" ? name : `${rel}/${name}`;
+    const st = lstatSync(join(dir, r));
+    if (st.isSymbolicLink()) return r;
+    if (st.isDirectory()) {
+      const found = firstSymlink(dir, r);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
 /** Unpacks only `RUNTIME_PATHS` of the archive's one top folder into `dest`, replacing what was there. */
-function unpack(archive: Buffer, gzip: boolean, dest: string, stamp: Record<string, string>): void {
-  const work = mkdtempSync(join(PLUGIN_ROOT, ".runtime-unpack-"));
+function unpack(archive: Buffer, gzip: boolean, dest: string, stamp: Record<string, string>, workRoot: string = PLUGIN_ROOT): void {
+  const work = mkdtempSync(join(workRoot, ".runtime-unpack-"));
   try {
     const raw = join(work, "raw");
     mkdirSync(raw);
@@ -97,6 +112,8 @@ function unpack(archive: Buffer, gzip: boolean, dest: string, stamp: Record<stri
       if (!existsSync(from)) throw new Error(`the archive has no ${rel}`);
       cpSync(from, join(next, rel), { recursive: true, verbatimSymlinks: true });
     }
+    const link = firstSymlink(next);
+    if (link !== undefined) throw new Error(`the runtime holds a symlink, ${link}: it is refused, and nothing was unpacked`);
     writeFileSync(join(next, RUNTIME_STAMP), `${JSON.stringify(stamp, null, 2)}\n`);
     rmSync(dest, { recursive: true, force: true });
     renameSync(next, dest);
@@ -105,13 +122,13 @@ function unpack(archive: Buffer, gzip: boolean, dest: string, stamp: Record<stri
   }
 }
 
-export async function fetchRuntime(o: { from?: string; pin?: Pin; dest?: string } = {}): Promise<string> {
+export async function fetchRuntime(o: { from?: string; pin?: Pin; dest?: string; work?: string } = {}): Promise<string> {
   const pin = o.pin ?? readPin();
   const dest = o.dest ?? RUNTIME_DIR;
   if (o.from !== undefined) {
-    unpack(archiveFromCheckout(resolve(o.from), pin), false, dest, { repo: pin.repo, commit: pin.commit, source: "checkout" });
+    unpack(archiveFromCheckout(resolve(o.from), pin), false, dest, { repo: pin.repo, commit: pin.commit, source: "checkout" }, o.work);
   } else {
-    unpack(await archiveFromGitHub(pin), true, dest, { repo: pin.repo, commit: pin.commit, source: archiveUrl(pin) });
+    unpack(await archiveFromGitHub(pin), true, dest, { repo: pin.repo, commit: pin.commit, source: archiveUrl(pin) }, o.work);
   }
   return dest;
 }
