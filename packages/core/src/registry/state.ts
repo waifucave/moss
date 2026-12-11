@@ -4,7 +4,9 @@
 // * `oks/<id>.json`: what each OK'd tree held (`OkSnapshot`), so a later change can be told apart (§5.6);
 // * `adult.json`: the user's confirmation that they are 18 or older (§5.7);
 // * `indexes.json`: the indexes the user added (by URL), the plugins pinned here, updates coming up, and what a plugin
-//   whose folder went left (`leftovers.ts`).
+//   whose folder went left (`leftovers.ts`);
+// * `synced.json`: the synced plugin list as this computer last wrote or received it (`synced-list.ts`): one record
+//   per top-level plugin, the stream's values. It never holds an OK: what runs here is decided by `installed.json`.
 // A child's id names a file with `--` for its `/` (§5.1). Writes go through a temporary file and a rename.
 //
 // The rule a future sync of `installed.json` must keep (lane J's question; nothing syncs it yet): an OK is given on a
@@ -13,6 +15,8 @@
 // decides what runs (the registry's approval, the MCP ticks migration, `#okd`, `#runsHere`) may treat a synced-in
 // record as approved. Only `approved: true` approves an input (`core.ts`): the bundled and development-folder paths,
 // and the user's answer on the OK card; anything else, a record with no OK of its own here included, waits.
+// The synced list (`synced-list.ts`) keeps this rule: its records carry no OK, refusal or held card at all, and a record
+// that arrives installs here as `found`, behind this computer's own OK card.
 //
 // The fence keeps sessions out of `plugins-state/`; past it (#197's review), each file is schema-checked and, with a key
 // from the secret store, carries an HMAC-SHA256 over its name, its write counter and its body. The counters live in the
@@ -24,7 +28,9 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node
 import { dirname, join, relative, sep } from "node:path";
 import { z } from "zod";
 import { PluginProvenance as PluginProvenanceSchema, PluginSource as PluginSourceSchema, type PluginProvenance, type PluginSource } from "@waifucave/moss-protocol";
+import { Scope as ScopeSchema, type Scope } from "@waifucave/moss-protocol";
 import type { OkSnapshot } from "./changes";
+import { SyncedListSchema, type SyncedListFile } from "./synced-schema";
 
 export interface PluginState {
   /** The user's switch; absent until they set one. */
@@ -41,6 +47,8 @@ export interface PluginState {
   cardHeld?: boolean;
   /** Its parts beside its bot are switched off (§5.5, the owner's rule of November 14); absent, on. */
   appParts?: false;
+  /** The user's override of its scope (`plugin.setScope`, §5.1); absent, the manifest's. */
+  scope?: Scope;
 }
 
 export interface DevFolderState {
@@ -107,6 +115,9 @@ export interface RegistryStore {
   /** The index records (`indexes.json`); a store without them keeps none (tests). */
   loadIndexes?(): IndexesStateFile;
   saveIndexes?(state: IndexesStateFile): void;
+  /** The synced plugin list's values (`synced.json`, `synced-list.ts`); a store without them keeps none. */
+  loadSynced?(): SyncedListFile;
+  saveSynced?(state: SyncedListFile): void;
 }
 
 export const emptyIndexesState = (): IndexesStateFile => ({ v: 1, added: [] });
@@ -138,6 +149,7 @@ const StoredPlugin = z.object({
   refusedHash: z.string().optional(),
   cardHeld: z.boolean().optional(),
   appParts: z.literal(false).optional(),
+  scope: ScopeSchema.optional(),
 });
 const StateSchema = z.object({
   v: z.literal(1),
@@ -203,6 +215,7 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
   const ok = (id: string) => join(stateDir, "oks", `${fileId(id)}.json`);
   const adult = join(stateDir, "adult.json");
   const indexes = join(stateDir, "indexes.json");
+  const synced = join(stateDir, "synced.json");
   const counters: Record<string, number> = { ...(opts.counters ?? {}) };
   const nameOf = (file: string) => relative(stateDir, file).split(sep).join("/");
   const mac = (name: string, gen: number, body: string) =>
@@ -275,6 +288,12 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
     saveIndexes(state) {
       write(indexes, state);
     },
+    loadSynced() {
+      return (read(synced, SyncedListSchema) as SyncedListFile | undefined) ?? { v: 1, plugins: {} };
+    },
+    saveSynced(state) {
+      write(synced, state);
+    },
   };
 }
 
@@ -282,10 +301,13 @@ export function fileRegistryStore(stateDir: string, opts: RegistryStoreOptions =
 export function memoryRegistryStore(init: { adult?: boolean } = {}): RegistryStore & { state: RegistryStateFile; oks: Map<string, OkSnapshot> } {
   let adult = init.adult ?? false;
   let indexes = emptyIndexesState();
+  let synced: SyncedListFile = { v: 1, plugins: {} };
   const store = {
     state: emptyState(),
     loadIndexes: () => structuredClone(indexes),
     saveIndexes: (s: IndexesStateFile) => void (indexes = structuredClone(s)),
+    loadSynced: () => structuredClone(synced),
+    saveSynced: (s: SyncedListFile) => void (synced = structuredClone(s)),
     oks: new Map<string, OkSnapshot>(),
     load: () => structuredClone(store.state),
     save: (s: RegistryStateFile) => void (store.state = structuredClone(s)),

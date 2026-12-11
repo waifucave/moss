@@ -1,0 +1,483 @@
+// The synced plugin list (spec §8.5 "Installed plugins", §9.1; the owner's decision of 2026-12-10): the plugins a person
+// has, the same on each of their computers. One record per TOP-LEVEL plugin (the unit), the value a signed record stream
+// carries (`sync/record-stream.ts`, last writer wins per record by the shared clock; `sync/plugins.ts` mounts it):
+//
+// * where it comes from: its source (index, npm, a local folder, a wrapped item, bundled), its version and tree hash, and
+//   the index or npm package it was installed from;
+// * the user's switches: its own, its children's and its parts' beside its bot (`<id>#app`);
+// * the user's scope overrides (`plugin.setScope`), the computers each local server or `chosen` host half runs on
+//   (`plugin.setComputers`; Mirror ticks every computer), and the devices that opted out;
+// * its place in the list (`rank`, ties by id): the plugin first keeps a clashing entry id or namespace (§5.1).
+//
+// A removal syncs as a delete; what the plugin keeps of the user's (its data folder) stays under its id on each computer.
+//
+// Never in a record: an OK, a refusal or a held card (the rule in `state.ts`'s header: an OK is given on a computer for a
+// tree, so a record from another computer is never an OK here); development folders (`moss plugin dev`), which are this
+// computer's; pins (`plugin.pin`, this computer's record); data folders; OK snapshots; the adult confirmation; a
+// plugin's secrets (the keys' own sync); the paths a wrapped server reads on the computer that wrapped it.
+//
+// Applying a record that arrives (`apply`):
+// * from an index or npm: installed here from its source PINNED to the record's tree hash, through the same staging,
+//   validation and folder read as `plugin.install`; a hash that doesn't match is refused, nothing is installed, and the
+//   reason is kept and shown (`problems`, `show`). It lands `found`: it waits for THIS computer's own OK card.
+// * a local plugin (wrapped, hand-made, bot-written) has no source to fetch: its tree is copied from a computer that
+//   holds it (`copyFrom`), checked against the record's tree hash the same way; without `copyFrom`, it waits, shown.
+// * bundled: already on every computer; only its switches apply.
+// * a plugin already here at another tree: held, shown (an update is the user's click on this computer, §5.1).
+// * a device in its `optedOut`: nothing is installed here.
+// * a delete: the plugin is removed here as `plugin.remove` removes it, its data folder kept (`remove`).
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { APP_PARTS_SUFFIX, SemverVersion, TopPluginId, topPluginIdOf, type PluginProvenance, type Scope } from "@waifucave/moss-protocol";
+import { ContractError } from "../contracts/common";
+import type { PluginRecord } from "../contracts/plugin-registry";
+import { parentOf } from "../contracts/plugin-registry-rules";
+import { pluginMcpServerKey } from "../runtime-sdk/turn-loop/plugin-mcp";
+import { installStaged, installStagingDir, newStage, type InstallTarget } from "./install-folder";
+import { INDEX_MAX_BYTES, IndexClient } from "./indexes/client";
+import { stageIndexVersion } from "./indexes/install";
+import { npmMetadata, npmVersionOf, stageNpmVersion } from "./indexes/npm";
+import type { RegistryCore } from "./core";
+import type { PluginFolders } from "./folders";
+import { SyncedPluginSchema, type SyncedListFile, type SyncedPlugin } from "./synced-schema";
+
+export { SyncedListSchema, SyncedPluginSchema, type SyncedListFile, type SyncedPlugin } from "./synced-schema";
+
+/** A value as the stream compares and signs it: JSON with its keys sorted. */
+export function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v);
+}
+
+/** What a record stream asks of its owner (lane KS1's `RecordSource`, as sketched): the ids, a value, applying one that
+ *  arrived (undefined: deleted), and its canonical text. */
+export interface RecordSource<V> {
+  list(): string[];
+  read(id: string): V | undefined;
+  apply(id: string, value: V | undefined, from: string): void | Promise<void>;
+  encode(value: V): string;
+}
+
+/** What this list tells the stream: a record changed here (written, or deleted when `read` gives undefined). */
+export interface RecordChanges {
+  changed(id: string): void;
+}
+
+export interface SyncedPluginListOptions {
+  registry: RegistryCore;
+  folders: Pick<PluginFolders, "installed">;
+  store: { loadSynced?(): SyncedListFile; saveSynced?(s: SyncedListFile): void };
+  /** The MOSS home (the plugins folder and the install staging folder are in it). */
+  home: string;
+  os?: "macos" | "windows" | "linux";
+  /** The index client's fetch (npm's metadata, an index file, a download); absent, nothing is fetched from a source. */
+  indexes?: IndexClient;
+  /** This computer: its device id (an opt-out names it) and its name in the folder tree (a computers list names it). */
+  self: () => { device: string; name: string };
+  /** Removes a plugin for a delete that arrived, as `plugin.remove` does with its data kept (`removeForSync`). */
+  remove?: (id: string) => Promise<void>;
+  /** Stages a local plugin's tree from the computer `from` (a device id) into `into`, giving back the folder
+   *  (`treeCopier`); absent, a local plugin waits for it. */
+  copyFrom?: (o: { id: string; treeHash: string; from: string; into: string }) => Promise<string>;
+  /** This computer's ticks of local MCP servers (`computers/mcp-ticks.ts` through the node's `mcpTicks`). */
+  ticks?: { set(server: string, on: boolean): void };
+  /** Shows the person why a record didn't apply here (a hash that doesn't match, a copy that failed). */
+  show?: (pluginId: string, why: string) => void;
+  log?: (line: string) => void;
+}
+
+/** Whether the plugin's current tree is OK'd on THIS computer (its own OK here, never a record's). */
+export const okdHere = (r: Pick<PluginRecord, "okHash" | "treeHash">): boolean => r.okHash !== undefined && r.okHash === r.treeHash;
+
+/** The synced plugin list on one computer: the `RecordSource` the stream reads and applies into. */
+export class SyncedPluginList implements RecordSource<SyncedPlugin> {
+  readonly #o: SyncedPluginListOptions;
+  #file: SyncedListFile;
+  #stream: RecordChanges | undefined;
+  /** Records being applied here: their registry changes are the apply's own, never a local change to send back. */
+  readonly #applying = new Set<string>();
+  /** Records that arrived and aren't in place here yet (an install running or refused): left as they arrived. */
+  readonly #pending = new Set<string>();
+  readonly #problems = new Map<string, string>();
+  /** Each record's work here runs one at a time. */
+  readonly #chains = new Map<string, Promise<void>>();
+  /** The ticks set here last, by server key, so a change is set once. */
+  readonly #ticked = new Map<string, boolean>();
+  #offs: (() => void)[] = [];
+
+  constructor(o: SyncedPluginListOptions) {
+    this.#o = o;
+    this.#file = o.store.loadSynced?.() ?? { v: 1, plugins: {} };
+  }
+
+  /** Starts reading local changes into the list (`stream.changed` for each). At start, a plugin that was in place here
+   *  and whose folder is gone was removed while MOSS was stopped: its delete is sent. */
+  start(stream: RecordChanges): void {
+    this.#stream = stream;
+    for (const [id, e] of Object.entries(this.#file.plugins)) {
+      if (e.here !== true || e.value.source === "bundled" || this.#o.registry.get(id) !== undefined) continue;
+      if (existsSync(join(this.#o.home, "plugins", id))) continue;
+      this.#forget(id);
+    }
+    this.#offs.push(this.#o.registry.watchRecords(() => this.refreshLocal()));
+    this.refreshLocal();
+    // What arrived before and isn't in place yet (an install cut short by a stop) is tried again.
+    for (const id of Object.keys(this.#file.plugins)) if (this.#file.plugins[id]!.here !== true) void this.#queue(id, () => this.#reconcile(id));
+  }
+
+  stop(): void {
+    for (const off of this.#offs.splice(0)) off();
+    this.#stream = undefined;
+  }
+
+  list(): string[] {
+    return Object.keys(this.#file.plugins);
+  }
+
+  read(id: string): SyncedPlugin | undefined {
+    const e = this.#file.plugins[id];
+    return e === undefined ? undefined : structuredClone(e.value);
+  }
+
+  encode(value: SyncedPlugin): string {
+    return canonicalJson(value);
+  }
+
+  /** Why records didn't apply here, by plugin id. */
+  problems(): { id: string; why: string }[] {
+    return [...this.#problems].map(([id, why]) => ({ id, why }));
+  }
+
+  /** Waits for the work queued on a record (tests). */
+  async settled(id?: string): Promise<void> {
+    const ids = id === undefined ? [...this.#chains.keys()] : [id];
+    for (const k of ids) await this.#chains.get(k);
+  }
+
+  /** A record arrived from another computer (`from`, its device id): kept as it came, then applied here. */
+  async apply(id: string, value: SyncedPlugin | undefined, from: string): Promise<void> {
+    if (!TopPluginId.safeParse(id).success) throw new ContractError("invalid", `${JSON.stringify(id.slice(0, 80))} isn't a top-level plugin id`);
+    if (value !== undefined) value = SyncedPluginSchema.parse(value);
+    if (value === undefined) {
+      if (this.#file.plugins[id] === undefined && this.#o.registry.get(id) === undefined) return;
+      const plugins = { ...this.#file.plugins };
+      delete plugins[id];
+      this.#save({ ...this.#file, plugins });
+      this.#problems.delete(id);
+      await this.#queue(id, () => this.#removeHere(id));
+      return;
+    }
+    this.#file = { ...this.#file, plugins: { ...this.#file.plugins, [id]: { value, ...(this.#file.plugins[id]?.here === true ? { here: true as const } : {}) } } };
+    this.#o.store.saveSynced?.(this.#file);
+    this.#pending.add(id);
+    await this.#queue(id, () => this.#reconcile(id, from));
+  }
+
+  /** The user's computers for a local server, or `*` for the host half's `chosen` computers (`plugin.setComputers`). */
+  setComputers(pluginId: string, target: string, computers: readonly string[]): void {
+    const top = topPluginIdOf(pluginId);
+    this.refreshLocal();
+    const e = this.#file.plugins[top];
+    if (e === undefined) throw new ContractError("not_found", `${top} isn't in the synced plugin list`);
+    const all = { ...(e.value.computers ?? {}) };
+    all[pluginId] = { ...(all[pluginId] ?? {}), [target]: [...new Set(computers)].sort() };
+    this.#write(top, { ...e.value, computers: all });
+    this.#applyTicks(top);
+  }
+
+  /** The computers ticked for a plugin's local servers and host half, by target (`plugin.get`'s `computers`). */
+  computersOf(pluginId: string): Record<string, string[]> | undefined {
+    const c = this.#file.plugins[topPluginIdOf(pluginId)]?.value.computers?.[pluginId];
+    return c === undefined ? undefined : structuredClone(c);
+  }
+
+  /** A plugin was removed here by the person (`plugin.remove`): its record goes, which every computer applies. */
+  removed(id: string): void {
+    if (this.#applying.has(id)) return;
+    this.#forget(id);
+  }
+
+  /** Reads this computer's plugins into the list: a record whose value changed here is written and sent. */
+  refreshLocal(): void {
+    const recs = this.#o.registry.list();
+    const tops = recs.filter((r) => r.parent === undefined);
+    let next = Math.max(-1, ...Object.values(this.#file.plugins).map((e) => e.value.rank)) + 1;
+    for (const r of tops) {
+      if (r.dev || r.source === "dev") continue;
+      if (this.#applying.has(r.id) || this.#pending.has(r.id)) continue;
+      const prev = this.#file.plugins[r.id]?.value;
+      const v = this.#derive(r, recs, prev, prev?.rank ?? next);
+      if (prev === undefined) next += 1;
+      const here = this.#file.plugins[r.id]?.here === true;
+      if (prev !== undefined && canonicalJson(prev) === canonicalJson(v)) {
+        if (!here) this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [r.id]: { value: prev, here: true } } });
+        this.#applyTicks(r.id);
+        continue;
+      }
+      this.#write(r.id, v);
+      this.#applyTicks(r.id);
+    }
+  }
+
+  /** The record of a plugin held here, as its folder and the user's switches show it now. */
+  #derive(r: PluginRecord, recs: readonly PluginRecord[], prev: SyncedPlugin | undefined, rank: number): SyncedPlugin {
+    const kids = recs.filter((c) => c.parent === r.id);
+    const switches: Record<string, boolean> = {};
+    for (const c of kids) switches[c.id] = c.enabled;
+    for (const x of [r, ...kids]) if (x.parts !== undefined) switches[`${x.id}${APP_PARTS_SUFFIX}`] = x.parts.app.enabled;
+    const scopes: Record<string, Scope> = {};
+    for (const x of [r, ...kids]) {
+      const s = this.#o.registry.scopeOverride(x.id);
+      if (s !== undefined) scopes[x.id] = s;
+    }
+    const p: PluginProvenance = r.provenance;
+    const source = r.source === "bundled" || r.source === "index" || r.source === "npm" || r.source === "wrapped" ? r.source : "local";
+    const by = p.by === "user-app" || p.by === "user-terminal" || p.by === "bot" || p.by === "plugin" ? p.by : undefined;
+    return {
+      v: 1, source, enabled: r.enabled, rank,
+      ...(source !== "bundled" && SemverVersion.safeParse(r.version).success ? { version: r.version } : {}),
+      ...(source !== "bundled" && r.treeHash !== undefined ? { treeHash: r.treeHash } : {}),
+      ...(p.index !== undefined ? { index: { url: p.index.url, version: p.index.version } } : {}),
+      ...(p.npm !== undefined ? { npm: { name: p.npm.name, version: p.npm.version } } : {}),
+      ...(by !== undefined ? { by } : {}),
+      ...(p.bot !== undefined ? { bot: p.bot } : {}),
+      ...(p.plugin !== undefined ? { plugin: p.plugin } : {}),
+      ...(p.wrapped !== undefined ? { wrappedFrom: p.wrapped.from } : {}),
+      ...(Object.keys(switches).length > 0 ? { switches } : {}),
+      ...(Object.keys(scopes).length > 0 ? { scopes } : {}),
+      ...(prev?.computers !== undefined ? { computers: prev.computers } : {}),
+      ...(prev?.optedOut !== undefined ? { optedOut: prev.optedOut } : {}),
+    };
+  }
+
+  #save(file: SyncedListFile): void {
+    this.#file = file;
+    this.#o.store.saveSynced?.(file);
+  }
+
+  /** A local change: kept and sent. */
+  #write(id: string, value: SyncedPlugin): void {
+    const v = SyncedPluginSchema.parse(value);
+    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value: v, here: true } } });
+    this.#stream?.changed(id);
+  }
+
+  /** A local removal: the record goes, and its delete is sent. */
+  #forget(id: string): void {
+    if (this.#file.plugins[id] === undefined) return;
+    const plugins = { ...this.#file.plugins };
+    delete plugins[id];
+    this.#save({ ...this.#file, plugins });
+    this.#problems.delete(id);
+    this.#pending.delete(id);
+    this.#stream?.changed(id);
+  }
+
+  #queue(id: string, fn: () => Promise<void>): Promise<void> {
+    const run = (this.#chains.get(id) ?? Promise.resolve()).then(fn, fn).catch((err: unknown) => {
+      this.#o.log?.(`plugins sync: ${id}: ${err instanceof Error ? err.message : String(err)}`);
+    });
+    this.#chains.set(id, run);
+    void run.then(() => { if (this.#chains.get(id) === run) this.#chains.delete(id); });
+    return run;
+  }
+
+  #problem(id: string, why: string): void {
+    this.#problems.set(id, why);
+    this.#o.log?.(`plugins sync: ${id} wasn't applied here: ${why}`);
+    this.#o.show?.(id, why);
+  }
+
+  /** Brings this computer in line with the record (an install pinned to its tree, its switches, its place). */
+  async #reconcile(id: string, from?: string): Promise<void> {
+    const e = this.#file.plugins[id];
+    if (e === undefined) return;
+    const v = e.value;
+    this.#applying.add(id);
+    try {
+      if (v.optedOut?.includes(this.#o.self().device) === true) {
+        this.#problems.delete(id);
+        this.#pending.delete(id);
+        return;
+      }
+      let r = this.#o.registry.get(id);
+      if (r?.dev === true) {
+        // A development folder stands over the id here: it never syncs, and the record waits until it goes.
+        this.#problem(id, "a development folder of this computer stands in for it here; it applies once that folder is removed");
+        return;
+      }
+      if (v.source === "bundled") {
+        if (r === undefined || r.source !== "bundled") {
+          this.#problem(id, "it comes with a newer MOSS than this computer's; it applies once MOSS here is updated");
+          return;
+        }
+      } else if (r === undefined) {
+        r = await this.#install(id, v, from);
+        if (r === undefined) return;
+      } else if (r.treeHash !== v.treeHash) {
+        this.#problem(id, `another computer has version ${v.version ?? "?"} of it; this computer has ${r.version}. Update it here from Plugins`);
+        return;
+      }
+      this.#applySwitches(id, v);
+      this.#problems.delete(id);
+      this.#pending.delete(id);
+      this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value: v, here: true } } });
+    } finally {
+      this.#applying.delete(id);
+      this.#applyOrder();
+    }
+    this.#applyTicks(id);
+    // What can't take the record's values here (a switch MOSS's own plugin keeps) is read back and sent as it is.
+    this.refreshLocal();
+  }
+
+  #applySwitches(id: string, v: SyncedPlugin): void {
+    const reg = this.#o.registry;
+    reg.setSwitches(id, { enabled: v.enabled });
+    for (const [k, on] of Object.entries(v.switches ?? {})) {
+      if (k.endsWith(APP_PARTS_SUFFIX)) {
+        const owner = k.slice(0, -APP_PARTS_SUFFIX.length);
+        if (owner === id || parentOf(owner) === id) reg.setSwitches(owner, { appParts: on });
+      } else if (parentOf(k) === id) reg.setSwitches(k, { enabled: on });
+    }
+    for (const x of [id, ...reg.list().filter((c) => c.parent === id).map((c) => c.id)]) {
+      const want = v.scopes?.[x] ?? null;
+      if ((reg.scopeOverride(x) ?? null) !== want) reg.setScopeOverride(x, want);
+    }
+  }
+
+  /** The list's order, by rank then id, as the registry's. */
+  #applyOrder(): void {
+    const ids = Object.entries(this.#file.plugins).sort(([a, x], [b, y]) => x.value.rank - y.value.rank || (a < b ? -1 : a > b ? 1 : 0)).map(([id]) => id);
+    this.#o.registry.reorder(ids);
+  }
+
+  /** The record's computers for this computer's local servers: a server named for this computer is ticked here only once
+   *  the plugin's tree is OK'd HERE; one not named is unticked here. */
+  #applyTicks(id: string): void {
+    const ticks = this.#o.ticks;
+    const v = this.#file.plugins[id]?.value;
+    if (ticks === undefined || v?.computers === undefined) return;
+    const self = this.#o.self().name;
+    for (const [pid, targets] of Object.entries(v.computers)) {
+      const r = this.#o.registry.get(pid);
+      if (r === undefined) continue;
+      const okd = okdHere(r);
+      for (const [target, names] of Object.entries(targets)) {
+        if (target === "*") continue;
+        const key = pluginMcpServerKey(pid, target, r.source === "bundled");
+        if (key === undefined) continue;
+        const on = names.includes(self);
+        if (on && !okd) continue;
+        if (this.#ticked.get(key) === on) continue;
+        try {
+          ticks.set(key, on);
+          this.#ticked.set(key, on);
+        } catch (err) {
+          this.#o.log?.(`plugins sync: ${key} couldn't be ${on ? "ticked" : "unticked"} here: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+  }
+
+  async #removeHere(id: string): Promise<void> {
+    const r = this.#o.registry.get(id);
+    if (r === undefined || r.source === "bundled" || r.dev) return;
+    if (this.#o.remove === undefined) {
+      this.#problem(id, "it was removed on another computer, and removing it here isn't wired on this computer");
+      return;
+    }
+    this.#applying.add(id);
+    try {
+      await this.#o.remove(id);
+    } catch (err) {
+      this.#problem(id, `it was removed on another computer but couldn't be removed here: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this.#applying.delete(id);
+    }
+  }
+
+  /** Installs a record's plugin here from its source, pinned to its tree hash; it lands found, waiting for this
+   *  computer's OK card. Undefined (and the reason shown) when it can't be. */
+  async #install(id: string, v: SyncedPlugin, from?: string): Promise<PluginRecord | undefined> {
+    if (v.treeHash === undefined) {
+      this.#problem(id, "its record names no tree hash, so what to install can't be checked");
+      return undefined;
+    }
+    const want = v.treeHash;
+    const reg = this.#o.registry;
+    const target: InstallTarget = {
+      pluginsDir: join(this.#o.home, "plugins"), stagingDir: installStagingDir(this.#o.home),
+      ...(this.#o.os ? { os: this.#o.os } : {}),
+      taken: (pid) => reg.get(pid) !== undefined,
+    };
+    const pinned = {
+      id,
+      check: (_got: string, treeHash: string) => {
+        if (treeHash !== want) throw new ContractError("invalid", `its tree hash here (${treeHash}) isn't the one the synced list names (${want}), so it wasn't installed`);
+      },
+    };
+    const by = v.by ?? "user-app";
+    const asker = { ...(v.bot !== undefined ? { bot: v.bot } : {}), ...(v.plugin !== undefined ? { plugin: v.plugin } : {}) };
+    // A bot's or a plugin's install names who asked; without the name, it is the person's.
+    const who: "user-app" | "user-terminal" | "bot" | "plugin" = (by === "bot" && v.bot === undefined) || (by === "plugin" && v.plugin === undefined) ? "user-app" : by;
+    const stage = newStage(target.stagingDir);
+    try {
+      let root: string;
+      let prov: { index?: NonNullable<PluginProvenance["index"]>; npm?: NonNullable<PluginProvenance["npm"]> } = {};
+      if (v.source === "index" || v.source === "npm") {
+        const client = this.#o.indexes;
+        if (client === undefined) {
+          this.#problem(id, "this computer has no index client, so it can't be fetched");
+          return undefined;
+        }
+        if (v.source === "index") {
+          if (v.index === undefined) return this.#refuse(id, "its record names no index");
+          // The index the record names, read once for this install: it isn't added to this computer's indexes.
+          let entry: { version: string; hash: string; url: string } | undefined;
+          try {
+            const file = IndexClient.parse(await client.fetchBytes(v.index.url, INDEX_MAX_BYTES));
+            entry = file.plugins.find((p) => p.id === id)?.versions.find((x) => x.version === v.index!.version);
+          } catch (err) {
+            return this.#refuse(id, `its index (${v.index.url}) couldn't be read: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`);
+          }
+          if (entry === undefined) return this.#refuse(id, `its index no longer lists version ${v.index.version}`);
+          if (entry.hash !== want) return this.#refuse(id, `its index lists another tree for version ${v.index.version} (${entry.hash}) than the synced list names (${want}), so it wasn't installed`);
+          root = await stageIndexVersion(client, id, entry, stage.dir);
+          prov = { index: { url: v.index.url, version: v.index.version } };
+        } else {
+          if (v.npm === undefined) return this.#refuse(id, "its record names no npm package");
+          const meta = npmVersionOf(await npmMetadata(client, v.npm.name), v.npm.name, v.npm.version);
+          root = await stageNpmVersion(client, v.npm.name, meta, stage.dir);
+          prov = { npm: { name: v.npm.name, version: v.npm.version } };
+        }
+      } else {
+        if (this.#o.copyFrom === undefined || from === undefined) {
+          this.#problem(id, "it is a local plugin, and copying it from your other computer isn't available on this one yet");
+          return undefined;
+        }
+        root = await this.#o.copyFrom({ id, treeHash: want, from, into: stage.dir });
+      }
+      await installStaged(root, target, { ...pinned, ...(v.version === undefined ? {} : { version: v.version }), from: { ...prov } });
+      await this.#o.folders.installed(id, who, { ...asker, ...prov });
+    } catch (err) {
+      return this.#refuse(id, err instanceof Error ? err.message : String(err));
+    } finally {
+      stage.done();
+    }
+    const r = reg.get(id);
+    if (r === undefined) return this.#refuse(id, "it was copied in but isn't found");
+    // This computer's own OK card: the record's OK on another computer is never one here.
+    if (r.state === "found") await reg.installed(id, "app");
+    return reg.get(id);
+  }
+
+  #refuse(id: string, why: string): undefined {
+    this.#problem(id, why);
+    return undefined;
+  }
+}
