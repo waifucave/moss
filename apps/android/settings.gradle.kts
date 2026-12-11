@@ -1,6 +1,15 @@
 pluginManagement {
     repositories {
-        google()
+        // Google's Maven for its own groups only, as new Android Studio projects have it. Unfiltered, every other plugin
+        // artifact (Roborazzi's and its dependencies) was asked of Google first, and Gradle stops at a non-404 error
+        // there instead of trying the next repository: the plugin was then "not found" on a cold cache.
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
         // Kotlin's plugins come from Maven Central only (its Google mirror first, against Central's 429s on CI, then Central
         // itself), never the Gradle Plugin Portal: the Portal serves its own plugin marker poms, whose bytes differ from
         // Central's (org.jetbrains.kotlin.android and .plugin.compose 2.1.20), so a run that fell through to it failed
