@@ -120,7 +120,7 @@ describe("the app's view watches another computer's display through its own engi
 
   test("frames and cursor that came before the view attached are held and given to it first, in order", async () => {
     const s = setup();
-    const answer = await s.a.watch(1, { computer: "Studio", display: 1 });
+    const answer = await s.a.watch(1, { computer: "Studio", display: 1, window: 8 });
     s.helper.video(configFrame());
     s.helper.video(frameBytes(true, 1));
     s.helper.video(frameBytes(false, 2));

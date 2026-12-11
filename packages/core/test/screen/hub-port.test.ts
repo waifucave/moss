@@ -72,8 +72,7 @@ test("frames reach a view on the core streams byte for byte, its acks and inputs
   remote.stop(1, answer.session);
   await until(() => ended);
   await until(() => helper.ops("stop").length === 1);
-  expect(hub.has(down!)).toBe(false);
-  expect(hub.has(up!)).toBe(false);
+  await until(() => !hub.has(down!) && !hub.has(up!));
   await flush();
 });
 

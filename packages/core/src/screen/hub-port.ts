@@ -140,8 +140,9 @@ export class RemoteHubPorts {
     if (p.down !== undefined && error !== undefined) {
       try { this.o.hub.cancel(p.down.id, ENGINE, error.message); } catch { /* over */ }
     }
-    if (p.up !== undefined && error !== undefined) {
-      try { this.o.hub.cancel(p.up.id, ENGINE, error.message); } catch { /* over */ }
+    // The engine reads the uplink: when the session is over it stops reading, whatever the end.
+    if (p.up !== undefined) {
+      try { this.o.hub.cancel(p.up.id, ENGINE, error?.message ?? "the screen session ended"); } catch { /* over */ }
     }
     p.ended = true;
     if (tell) for (const fn of [...p.endFns]) fn(error);
