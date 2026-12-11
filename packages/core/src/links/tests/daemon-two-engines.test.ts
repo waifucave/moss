@@ -15,6 +15,7 @@ import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { isContractError } from "../../contracts/common";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { startDaemon, type RunningDaemon } from "../../daemon";
+import { KeychainValues, memoryVault, MossSecretStore } from "../../secrets/moss-secret-store";
 
 setDefaultTimeout(120_000);
 
@@ -83,12 +84,19 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-async function engine(root: string, name: string, port = 0): Promise<{ daemon: RunningDaemon; home: string; user: string; app: Conn; terminal: Conn }> {
+/** An engine's contract secrets (its device key among them) kept in memory, as a test daemon's are, but across a restart:
+ *  the same store is handed to the engine started again on that home, so it comes back as the same paired device. */
+function keptSecrets(home: string): MossSecretStore {
+  return new MossSecretStore({ home, values: new KeychainValues(memoryVault()), status: { backend: "memory", plaintext: false, state: "unlocked" } });
+}
+
+async function engine(root: string, name: string, port = 0, contractSecrets?: MossSecretStore): Promise<{ daemon: RunningDaemon; home: string; user: string; app: Conn; terminal: Conn }> {
   const home = join(root, name);
   const user = join(root, `${name}-user`);
   mkdirSync(user, { recursive: true });
   const daemon = await startDaemon({
     home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
+    ...(contractSecrets === undefined ? {} : { contractSecrets }),
     // Loopback only, no relay, nothing published: nothing leaves the machine.
     links: {
       binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: `127.0.0.1:${port}` }, handshake: null, publicTime: null,
@@ -196,8 +204,10 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
   test("a message to a session on an engine that is off waits through the sender's restart: once that engine starts, one turn lands there and its reply comes back; one to an ended session is refused to its sender (lead L10)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-l10-restart-")));
     const [portA, portB] = [await freePort(), await freePort()];
-    let a = await engine(root, "Alpha", portA);
-    let b = await engine(root, "Beta", portB);
+    const keysA = keptSecrets(join(root, "Alpha"));
+    const keysB = keptSecrets(join(root, "Beta"));
+    let a = await engine(root, "Alpha", portA, keysA);
+    let b = await engine(root, "Beta", portB, keysB);
     const stopEngine = async (e: Engine) => {
       e.app.close();
       e.terminal.close();
@@ -225,10 +235,11 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       expect(held).toMatchObject({ disposition: "queued", waitingFor: "Beta" });
       // Alpha restarts with the message still waiting, then Beta starts again.
       await stopEngine(a);
-      a = await engine(root, "Alpha", portA);
-      b = await engine(root, "Beta", portB);
-      sideA = a.daemon.mossParts.bots()!;
-      sideB = b.daemon.mossParts.bots()!;
+      a = await engine(root, "Alpha", portA, keysA);
+      b = await engine(root, "Beta", portB, keysB);
+      // Each comes back as the same paired device, its links and bot side up again.
+      sideA = await until("Alpha's bot side", () => a.daemon.mossParts.bots());
+      sideB = await until("Beta's bot side", () => b.daemon.mossParts.bots());
       const onBeta = new FakeSessionDriver();
       const onAlpha = new FakeSessionDriver();
       sideB.host.open(onBetaSpec, onBeta);
