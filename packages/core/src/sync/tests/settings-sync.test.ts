@@ -47,7 +47,7 @@ async function waitFor(cond: () => boolean, ms = 8_000): Promise<void> {
   }
 }
 
-async function world(names: string[], phones: string[] = []) {
+async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: number } = {}) {
   const cluster = await makeLinkCluster([...names, ...phones], { clock, pairAll: phones.length === 0 });
   if (phones.length > 0) {
     // Computers paired with each other; each phone is a phone (no core) in every computer's registry, and knows them as desktops.
@@ -80,7 +80,7 @@ async function world(names: string[], phones: string[] = []) {
     const sync: SettingsSync = await startSettingsSync({
       settingsPath: path, pendingPath: join(home, "settings", "plugin-settings-pending.json"), registry, pluginSettings: backend, pluginSettingsHost: () => host, stores, log: (m) => log.push(m),
       onSettingsChanged: (fn) => { listeners.add(fn); return () => void listeners.delete(fn); },
-      stream: { home, self: d.id, key: d.key, store: new MemorySecretStore(), transport: d.transport, registry: d.registry, now: () => now },
+      stream: { home, self: d.id, key: d.key, store: new MemorySecretStore(), transport: d.transport, registry: d.registry, now: () => now, ...(o.scanEveryMs ? { scanEveryMs: o.scanEveryMs } : {}) },
     });
     stops.push(() => sync.stop());
     return {
@@ -323,5 +323,26 @@ describe("plugin settings that arrive before their plugin", () => {
     await waitFor(() => b.host.get("late", "greeting") === "hello");
     await b.sync.stream.scan();
     expect(b.sync.stream.meta(`p:${id("greeting")}`)).toMatchObject({ by: a.d.id, deleted: false });
+  });
+});
+
+describe("as the daemon wires it", () => {
+  test("the settings watcher's apply feeds the sync, and a store the host's own handle wrote is found by the scan", async () => {
+    const w = await world(["Studio", "Laptop"], [], { scanEveryMs: 100 });
+    await w.link("Studio", "Laptop");
+    const a = w.at("Studio");
+    const b = w.at("Laptop");
+    // The daemon's SettingsWatcher: a settled change of settings.json tells the sync (the sync never sees the file itself).
+    let fire = () => {};
+    const watcher = new SettingsWatcher({ path: a.path, load: (p) => loadSettings(p), apply: () => { a.fire(); }, debounceMs: 1, watch: (_p, cb) => { fire = cb; return { close() {} }; }, pollMs: 0 });
+    watcher.start(loadSettings(a.path));
+    stops.push(() => watcher.stop());
+    saveSettings(a.path, { ...loadSettings(a.path), webSearch: { provider: "brave" } } as Settings); // a plain write, as the app's settings page makes
+    fire();
+    await waitFor(() => loadSettings(b.path).webSearch !== undefined);
+    expect(loadSettings(b.path).webSearch).toEqual({ provider: "brave" });
+    // A plugin writes its synced store through the host's own handle; the sync's handle never hears it, the scan does.
+    new SyncedStores(a.storeBackend).set("luna", "score", 7);
+    await waitFor(() => b.stores.get("luna", "score") === 7);
   });
 });

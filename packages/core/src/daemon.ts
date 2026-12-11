@@ -186,6 +186,8 @@ import { installStagingDir, sweepInstallStages } from "./registry/install-folder
 import { PluginSecretFiles } from "./registry/secret-files";
 import { pluginStdioPrepare, reapStdioMcpLeftovers, StdioMcpLauncher, stdioMcpRecordsDir, stdioStderrLog } from "./computers/stdio-mcp";
 import { filePluginSettings } from "./plugin-host/api/settings";
+import { fileSyncedStores, SyncedStores } from "./plugin-host/api/storage";
+import { startSettingsSync, type SettingsSync } from "./sync/settings";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
 import { crashNotices } from "./plugin-host/crash-notice";
@@ -1726,6 +1728,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // engine/registry exist to hot-apply against); declared here (function scope, outside the gate)
   // so the shutdown path past the gate's close can still stop() it regardless of agentProvider.
   let settingsWatcher: SettingsWatcher | null = null;
+  /** Told after each settled change of settings.json (the settings sync's look at its keys, lead L12). */
+  const settingsChangeListeners = new Set<() => void>();
   // WS-21: the two claude-format files in `sdk/`. Feature code reads them live (`sdk-files.ts`); these
   // watchers add the same debounce + keep-last-good notification the settings watcher gives
   // `settings.json`, for the one reaction a moved key still drives here (the memory importer).
@@ -3504,7 +3508,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       path: dirs.settingsPath,
       onChangeObserved: () => advanceAuthorityRevision(mossHome),
       load: loadSettings,
-      apply,
+      // After each settled change the settings sync looks at its keys (lead L12): a value it wrote itself comes back as no
+      // new version.
+      apply: async (prev, next) => {
+        await apply(prev, next);
+        for (const fn of [...settingsChangeListeners]) fn();
+      },
       ...(opts.settingsWatch ? { watch: opts.settingsWatch } : {}),
       log: (msg) => console.error(`settings-watcher: ${msg}`),
     });
@@ -4019,6 +4028,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
    *  this computer renews the sign-in. */
   let pluginRenewHere: ((pluginId: string, secret: string) => Promise<"renewed" | "none" | "refused" | "failed">) | undefined;
   const keyOrigins = lateKeyOrigins(() => keySync?.origins);
+  // The person's settings, plugin settings and plugin stores on his paired computers (lead L12's settings sync): started
+  // once the links and the plugin host are both up, closed before the plugin host.
+  let settingsSync: SettingsSync | undefined;
+  let settingsSyncStarting = false;
   /** Whether a paired computer is the one that runs a bot (its tree name, as the links' registry has it, against the bot
    *  side's placement): a call from it for that bot may run the bot's own commands (`registry/commands.ts`). */
   function peerRunsBot(device: string, bot: string): boolean {
@@ -4197,6 +4210,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     pluginRunning: (pluginId) => { const r = partsRegistry?.registry.get(pluginId); return r !== undefined && r.enabled && RUNNING_STATES.has(r.state); },
   });
   const server: IpcServer = startIpcServer({
+    // Where each synced key came from, for `credential.list`'s rows (lead L12).
+    keyOrigins,
     // The bots' view of the stored keys, refreshed at once on `credential.set` and the sign-in doors.
     credentialChanged: async () => { await botKeys?.refresh(); if (settings) await setup.refresh(); },
     // `credential.remove`, the person's own act: a default model on that provider is replaced or taken away.
@@ -4527,6 +4542,34 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let clientBuilds: ClientBuilds | undefined;
   let stopRegistryEvents: (() => void) | undefined;
   let partsStopping = false;
+  const maybeStartSettingsSync = (): void => {
+    const links = daemonLinks?.links ?? undefined;
+    const host = pluginHost;
+    if (settingsSync !== undefined || settingsSyncStarting || partsStopping || links === undefined || host === undefined) return;
+    settingsSyncStarting = true;
+    void startSettingsSync({
+      settingsPath: dirs.settingsPath,
+      pendingPath: join(mossHome, "settings", "plugin-settings-pending.json"),
+      registry: host.registry,
+      pluginSettings: filePluginSettings(mossHome),
+      pluginSettingsHost: () => pluginHost?.settings,
+      // Its own handle on the plugins' store files: a plugin's own writes (through the host's handle) are found by the
+      // stream's scan, and a store from another computer is written here.
+      stores: new SyncedStores(fileSyncedStores(mossHome)),
+      onSettingsChanged: (fn) => { settingsChangeListeners.add(fn); return () => void settingsChangeListeners.delete(fn); },
+      stream: {
+        home: dirs.home, self: links.key.id, key: links.key, store: contractSecrets, transport: links.transport, registry: links.registry,
+        now: () => links.clock.now(), scanEveryMs: 30_000, log: (line) => console.error(line),
+      },
+      log: (line) => console.error(line),
+    }).then(
+      (s) => {
+        if (partsStopping || pluginHost !== host || (daemonLinks?.links ?? undefined) !== links) s.stop();
+        else settingsSync = s;
+      },
+      (err: unknown) => { console.error(`[settings sync] not started (${err instanceof Error ? err.name : "error"})`); },
+    ).finally(() => { settingsSyncStarting = false; });
+  };
   // A-M3's provider fill, one for the bots and the agents (moss-code, the in-process subagents): which provider a
   // model runs on and how its credentials reach the runtime, from the user's settings, through the daemon's one broker.
   const partsProviderFill = botProviderFill({ home: mossHome, broker: hostCredentials, secrets, settings: () => settings });
@@ -4709,6 +4752,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A fired plan alarm goes out through the general notify door, as the Usage plugin's own notice.
       notify: (n) => { notifyService?.send(`${BUNDLED_ROOT_PLUGIN}/usage`, n); },
     });
+    // The settings sync waits for both the links and this host: whichever comes up second starts it.
+    maybeStartSettingsSync();
     const hostSettings = pluginHost.settings;
     pluginUiParts = pluginUi({
       registry: opened.registry, router: pluginHost.gate, settings: { layerView: (id, key, bot) => hostSettings.layerView(id, key, bot), layerSet: (id, key, value, bot) => hostSettings.layerSet(id, key, value, bot) }, emit: (event) => void mossServer?.coreEvent(event), builds: clientBuilds, downloads: pluginHost.downloads,
@@ -4861,7 +4906,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // provider's slot, another plugin's as its own secret. A change replaces the live sessions on that provider and
     // re-reads the internal jobs' view, as `credential.set` does.
     Object.assign(mossLaneHandlers, laneMethodHandlers(pluginAuthMethods(pluginAuth = createPluginAuth({
-      registry: opened.registry, host: host.host, secrets, pluginSecrets: contractSecrets, oauthRenewal,
+      registry: opened.registry, host: host.host, secrets, pluginSecrets: contractSecrets, oauthRenewal, origins: keyOrigins,
       changed: async (id, auth) => {
         // The bots' view first, as `credentialChanged` does: a turn started on the event, or once the sign-in's call
         // returns, already sees it.
@@ -5621,6 +5666,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     clientBuilds = undefined;
     stopRegistryEvents?.();
     stopRegistryEvents = undefined;
+    settingsSync?.stop();
+    settingsSync = undefined;
     const host = pluginHost;
     pluginHost = undefined;
     if (host !== undefined) await tracked("the plugin host's close", host.close()).catch((err: unknown) => { console.error(`[plugin-host] closing failed: ${(err as Error).message}`); });
@@ -5820,6 +5867,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     } catch (err) {
       console.error(`[keys sync] not started (${err instanceof Error ? err.name : "error"})`);
     }
+    maybeStartSettingsSync();
     if (partsStopping) return void (await closeStarted());
     const pluginRegistry = await pluginsStarted;
     console.error(`[parts] the plugin registry is ${pluginRegistry === undefined ? "absent" : "up"}; making the bot side`);

@@ -20,6 +20,7 @@ import { currentUserSid, lockPipeDacl } from "../platform/win-pipe";
 import { ComputerUseControlError, type ComputerUseControl } from "../computer-use/wiring";
 import { BrowserLinkRpcError, type BrowserLink } from "../computer-use/browser/cef-link/rpc";
 import { join } from "node:path";
+import type { KeyOrigins } from "../sync/key-origin";
 import { homedir } from "node:os";
 import { z } from "zod";
 import {
@@ -249,6 +250,8 @@ export interface InternalSessionCreateInput {
 export type InternalSessionCreator = (input: InternalSessionCreateInput) => Promise<{ sessionId: string; trusted: boolean }>;
 
 export interface IpcServerOptions {
+  /** Where each synced key's current value came from (lead L12's key sync), for `credential.list`'s rows; absent: nothing came from elsewhere. */
+  keyOrigins?: KeyOrigins;
   /** C-M1: MOSS's connections (a hello at protocol version 1 or later; `ipc/moss.ts`). The inherited
    *  protocol's roles keep their own path below. */
   mossConnections?: MossServer;
@@ -5064,7 +5067,7 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
           // and cannot report anything the caller was not already being told. Nothing about the result
           // changes; a remote caller (this method is already on the allowlist) triggers the same probe it
           // triggers for its own rows and learns nothing new.
-          const rows = await credentialRows(opts.secrets, opts.mossHome);
+          const rows = await credentialRows(opts.secrets, opts.mossHome, undefined, opts.keyOrigins);
           await refreshInternalProvidersAfterCredentialChange();
           return { providers: rows };
         } catch (err) {
