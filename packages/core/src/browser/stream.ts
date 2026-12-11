@@ -424,6 +424,8 @@ interface Viewer {
   /** A picture came inside the gap and was passed over: the app is asked for its newest at the gap's end. */
   stillPending: boolean;
   stillSentAt: number;
+  /** When the app was last asked for the picture the refresh is due for: asked once, then it waits for the picture or the next refresh. */
+  stillAskedAt?: number;
   stillHash?: string;
   /** How many may be out at once (the tuning's `maxUnacked`, or what this receiver asked for). */
   window: number;
@@ -569,6 +571,7 @@ export class TabStreams {
     v.stillPending = false;
     v.stillSentAt = this.now();
     delete v.stillHash;
+    delete v.stillAskedAt;
     const app = this.opts.app();
     let group = [...this.groups.values()].find((g) => g.tab === v.tab && g.stills && suits(g, ["jpeg"]));
     const fresh = group === undefined;
@@ -675,7 +678,13 @@ export class TabStreams {
     const due = new Set<AppStream>();
     for (const v of this.viewers.values()) {
       if (!v.stills || v.done || !v.configSent) continue;
-      if (now - v.stillSentAt >= this.tuning.stillsRefreshMs) due.add(v.group);
+      if (now - v.stillSentAt >= this.tuning.stillsRefreshMs) {
+        // Once, then the picture (or the next refresh) is waited for: not on every tick.
+        if (v.stillAskedAt === undefined || v.stillAskedAt < v.stillSentAt || now - v.stillAskedAt >= this.tuning.stillsRefreshMs) {
+          v.stillAskedAt = now;
+          due.add(v.group);
+        }
+      }
       // A picture that came inside the gap was passed over: at the gap's end the app is asked for its newest, so a change
       // is shown a second late at most, not up to the 5 s refresh.
       else if (v.stillPending && now - v.stillCheckedAt >= this.tuning.stillsMinGapMs) {
@@ -749,12 +758,14 @@ export class TabStreams {
       if (v.needKey && (!chunk.key || v.backlog > low)) {
         // Deltas wait for a keyframe; so does a keyframe while the link is still full (newest only, for video).
         v.dropped++;
+        if (v.stills) v.stillPending = true; // a still passed over here is fetched again at the next gap
         continue;
       }
       if (v.acking && v.unacked.length >= v.window) {
         // The window's frames (two unless the receiver asked for more) are out and unanswered: this one waits for
         // nothing, and the deltas after it wait for a keyframe (the link's buffers must never hold more than the
         // window's frames of the picture).
+        if (v.stills) v.stillPending = true;
         if (now - v.unacked[0]!.at > this.tuning.ackTimeoutMs) {
           v.unacked.length = 0; // acks stopped: let the window go and start again from a keyframe
           v.needKey = true;

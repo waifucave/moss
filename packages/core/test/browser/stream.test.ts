@@ -680,6 +680,38 @@ describe("a relayed link: stills, no video", () => {
     tick(2000);
     streams.refreshStills();
     expect(asks()).toBe(before + 1);
+    // Due, it is asked for once, not on every tick; the next refresh asks again if nothing came.
+    for (let i = 0; i < 8; i++) { tick(250); streams.refreshStills(); }
+    expect(asks()).toBe(before + 1);
+    tick(3000);
+    streams.refreshStills();
+    expect(asks()).toBe(before + 2);
+    streams.close();
+  });
+
+  test("a still passed over later in the loop (the link's window is full) is fetched again at the next gap, not at the 5 s refresh", async () => {
+    const { transport, app, streams, appStream, tick } = setup();
+    transport.path = "relay";
+    await streams.start({ tab: "tab_1", device: "phone" });
+    const link = transport.streams[0]!;
+    const asks = () => app.of("stream-control").filter((c) => (c as { keyframe?: boolean }).keyframe === true).length;
+    streams.data(appStream(), jpegConfig);
+    streams.data(appStream(), still(0, 2000));
+    streams.data(appStream(), still(1, 2100)); // inside the gap
+    await flush();
+    link.ack(0); // the window applies now: the receiver has acked once
+    tick(1000);
+    streams.data(appStream(), still(2, 2200)); // looked at, changed, and sent: one frame is out unacked
+    tick(1000);
+    streams.data(appStream(), still(3, 2300)); // sent too: two are out, the window (2) is full
+    tick(1000);
+    streams.data(appStream(), still(4, 2400)); // changed, but the window is full: passed over
+    await flush();
+    expect(link.kinds()).toEqual(["config", "key", "key", "key"]);
+    const before = asks();
+    tick(1000);
+    streams.refreshStills();
+    expect(asks()).toBe(before + 1); // fetched at the gap's end, long before the 5 s
     streams.close();
   });
 

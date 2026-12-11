@@ -420,7 +420,8 @@ export class BrowserService {
     } catch (e) {
       // A tab on a phone that sleeps, was unpaired or no longer has it is closed as far as the engine goes: it is
       // forgotten, so the bot can open another.
-      if (entry.phone !== undefined && e instanceof BrowserError && PHONE_TAB_GONE.has(e.code)) {
+      // (A phone that suspends with its link up answers nothing: `app_failed`, after the wait. Closing is then closed too.)
+      if (entry.phone !== undefined && e instanceof BrowserError && (PHONE_TAB_GONE.has(e.code) || e.code === "app_failed")) {
         this.forget(entry.view.id);
         return;
       }

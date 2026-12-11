@@ -152,9 +152,15 @@ class Wire implements Pick<LinkTransport, "connect" | "watch"> {
     };
   }
   watch(fn: (v: LinkView) => void): () => void { this.watchers.add(fn); return () => this.watchers.delete(fn); }
+  /** The link to the phone goes down: its streams end, the transport tells its watchers, and nothing connects after. */
+  down(peer: string): void {
+    this.phone.offline = true;
+    for (const s of this.streams) for (const fn of [...s.endFns]) fn(new Error("closed"));
+    for (const fn of this.watchers) fn({ peer, up: false } as LinkView);
+  }
 }
 
-function setup(opts: { readyMs?: number } = {}) {
+function setup(opts: { readyMs?: number; askMs?: number } = {}) {
   const app = new FakeApp();
   const wire = new Wire();
   /** The phones the registry has paired, and its revocations. */
@@ -166,7 +172,7 @@ function setup(opts: { readyMs?: number } = {}) {
   const events: { type: string; id?: string; tab?: TabView; computer?: string }[] = [];
   const service = new BrowserService({
     computer: "Studio", app: () => app, newId: () => `tab_${++n}`, emit: (e) => events.push(e as never),
-    phones: { transport: wire, list: () => paired, devices: devices as never, readyMs: opts.readyMs ?? 200, askMs: 2000 },
+    phones: { transport: wire, list: () => paired, devices: devices as never, readyMs: opts.readyMs ?? 200, askMs: opts.askMs ?? 2000 },
   });
   const h = browserApiHandlers(() => service);
   const call = (path: keyof typeof h, caller: Caller, ...args: unknown[]) => {
@@ -254,22 +260,28 @@ describe("the person's phone as a place for the Browser tool", () => {
     expect(wire.streams.length).toBe(3);
   });
 
-  test("a tab on a phone that sleeps can be closed, and a tab here opened: the bot is never held to a tab it can't reach", async () => {
-    const { call, phone, service } = setup();
+  test("a phone whose link goes down leaves no tab behind: the bot opens a tab here at once, and the phone place says asleep", async () => {
+    const { call, wire, service } = setup();
     const tab = await call("browser.open", alpha, { computer: PLACE });
-    phone.offline = true; // the link is down: no stream ended, the entry is still there
-    expect(service.tabs({ kind: "user" })).toHaveLength(1);
     await expect(call("browser.open", alpha, {})).rejects.toThrow(/tab open already/);
-    await call("browser.close", alpha, tab.id); // answers asleep inside, and is done
+    wire.down(PHONE);
     expect(service.tabs({ kind: "user" })).toEqual([]);
-    const here = await call("browser.open", alpha, {});
-    expect(here.computer).toBe("Studio");
-    // A navigate that finds the phone asleep says so, and the tab is gone after it.
-    phone.offline = false;
-    const other = await call("browser.open", { kind: "session", sessionId: "s-luna", sessionKind: "bot", bot: "luna" } as Caller, { computer: PLACE });
-    phone.offline = true;
-    await expect(call("browser.navigate", { kind: "session", sessionId: "s-luna", sessionKind: "bot", bot: "luna" } as Caller, other.id, "https://example.org/")).rejects.toThrow(PHONE_BROWSER_ASLEEP);
-    expect(service.tabs({ kind: "user" }).map((t) => t.id)).toEqual([here.id]);
+    await expect(call("browser.close", alpha, tab.id)).rejects.toThrow(/that this caller can use/);
+    expect((await call("browser.open", alpha, {})).computer).toBe("Studio");
+    await call("browser.close", alpha, "tab_2");
+    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(PHONE_BROWSER_ASLEEP);
+  });
+
+  test("a tab on a phone that suspends with its link up can be closed, and a tab here opened: nothing answers, and the close is a close", async () => {
+    const { call, phone, service } = setup({ askMs: 40 });
+    const tab = await call("browser.open", alpha, { computer: PLACE });
+    phone.silent = true;
+    await expect(call("browser.navigate", alpha, tab.id, "https://example.org/")).rejects.toThrow(/didn't answer in time/);
+    expect(service.tabs({ kind: "user" })).toHaveLength(1); // a slow phone isn't a gone one: the tab stays until a close
+    await expect(call("browser.open", alpha, {})).rejects.toThrow(/tab open already/);
+    await call("browser.close", alpha, tab.id); // times out inside, and is done
+    expect(service.tabs({ kind: "user" })).toEqual([]);
+    expect((await call("browser.open", alpha, {})).computer).toBe("Studio");
   });
 
   test("a phone that lost the tab answers no_tab, and the entry is gone", async () => {
@@ -395,6 +407,7 @@ describe("what the phone may send, and what the engine does with each wrong thin
     await expect(waiting).rejects.toMatchObject({ code: "app_failed" });
     expect(s.ended).toBe(true);
     expect(r.log.at(-1)).toBe("gone");
+    r.phone.silent = false;
     await r.port().list();
     expect(r.wire.streams).toHaveLength(2);
   });
