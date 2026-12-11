@@ -791,6 +791,26 @@ describe("models and sessions", () => {
     expect(programMissingRefusal(r.sessionId, "fake")).toBe(`Not delivered: ${r.sessionId} can't run here: its program fake isn't installed on this computer`);
   });
 
+  test("the program check on a send gives up after 3 s and the send goes on", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = w.host.get(r.sessionId)!;
+    const { m2, backend2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    expect(m2.reattach({ ...view, status: "idle" })).toBe(true);
+    // A detection that never answers.
+    backend2.detect = () => new Promise(() => {});
+    let settled: string | undefined | "pending" = "pending";
+    void m2.missingProgram(r.sessionId).then((v) => { settled = v; });
+    await advanceAndSettle(w.clock, 2_000);
+    expect(settled).toBe("pending");
+    await advanceAndSettle(w.clock, 1_500);
+    expect(settled).toBeUndefined();
+    // One that throws at once counts as present too.
+    backend2.detect = () => { throw new Error("no"); };
+    expect(await m2.missingProgram(r.sessionId)).toBeUndefined();
+  });
+
   test("a dormant agent whose backend isn't there says it waits for it, until the backend arrives and it reattaches", async () => {
     const w = make({ script: [[{ say: "first done" }]] });
     const r = await w.delegate();
@@ -1198,6 +1218,23 @@ describe("K-M2 review", () => {
     const detect = w.backend.detect.bind(w.backend);
     w.backend.detect = async () => ({ ...(await detect()), installed: false });
     expect(await w.manager.missingProgram(r.sessionId)).toBe("fake");
+  });
+
+  test("a message to an idle agent whose real process was killed restarts it on its saved session and is answered", async () => {
+    const w = make({ script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    // The scripted agent is a real child process this test started; it reports its own pid.
+    const pid = Number(w.report("started")[0]!["pid"]);
+    expect(pid).toBeGreaterThan(0);
+    process.kill(pid, "SIGKILL");
+    await waitFor(() => (alive(pid) ? undefined : true), "the process to be gone");
+    await waitFor(() => (["failed", "stopped"].includes(w.manager.sessionOptions(r.sessionId)?.session?.state() ?? "failed") ? true : undefined), "the session to notice");
+    await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Two." });
+    await waitFor(() => w.parentInputs("task-notification").length === 2, "the second notification");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    expect(w.report("started")).toHaveLength(2);
+    expect((w.parentInputs("task-notification")[1]!.input as Notification).stopReason).toBe("end_turn");
   });
 
   test("a session outliving its bridge token is restarted under a new one at a turn boundary (minor 12)", async () => {
