@@ -85,7 +85,16 @@ function plannedFiles(spec: LoginSpec, loginOn: boolean): { writes: [string, str
 /** Whether `enable` from this spec would change nothing on disk (every file it writes already holds that text, every file it takes
  *  away is gone): an app then need not run it again at every start. Undefined on Windows (its tasks are the OS's, not files). */
 export function enableWouldChangeNothing(spec: LoginSpec): boolean | undefined {
-  const plan = plannedFiles(spec, true);
+  return definitionsWouldChangeNothing(spec, true);
+}
+
+/** The same for `disable` (login start left off): whether its definitions are already the ones it would write. */
+export function disableWouldChangeNothing(spec: LoginSpec): boolean | undefined {
+  return definitionsWouldChangeNothing(spec, false);
+}
+
+function definitionsWouldChangeNothing(spec: LoginSpec, loginOn: boolean): boolean | undefined {
+  const plan = plannedFiles(spec, loginOn);
   if (plan === undefined) return undefined;
   const same = (path: string, text: string): boolean => { try { return readFileSync(path, "utf8") === text; } catch { return false; } };
   return plan.writes.every(([path, text]) => same(path, text)) && plan.removes.every((path) => path === null || !existsSync(path));

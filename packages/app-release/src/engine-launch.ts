@@ -65,14 +65,36 @@ export interface LauncherConfig {
   env?: Record<string, string>;
 }
 
-function run(cfg: LauncherConfig, args: string[], timeoutMs?: number, signal?: AbortSignal): Promise<LoginResult> {
+function run(cfg: LauncherConfig, args: string[], timeoutMs?: number): Promise<LoginResult> {
   return new Promise((resolve) => {
     const env: NodeJS.ProcessEnv = { ...process.env, ...cfg.env, MOSS_HOME: cfg.home, MOSS_PROFILE: cfg.profile };
     delete env.ELECTRON_RUN_AS_NODE;
-    execFile(cfg.binary, args, { env, timeout: cfg.timeoutMs ?? timeoutMs ?? 15_000, windowsHide: true, encoding: "utf8", ...(signal !== undefined ? { signal, killSignal: "SIGTERM" as const } : {}) }, (err, stdout, stderr) => {
+    execFile(cfg.binary, args, { env, timeout: cfg.timeoutMs ?? timeoutMs ?? 15_000, windowsHide: true, encoding: "utf8" }, (err, stdout, stderr) => {
       const code = err === null ? 0 : typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === "number" ? ((err as unknown as { code: number }).code) : null;
       resolve({ ok: err === null, code, out: `${stdout ?? ""}${stderr ?? ""}`.trim().slice(0, 2000) });
     });
+  });
+}
+
+/**
+ * `run` for a command that is told two different things: the app's quit (`signal`) sends SIGTERM, which `engine prepare` takes as "finish
+ * the placement, start nothing"; the app's own timeout sends SIGKILL, which no command can take or ignore, so a prepare stuck in an OS
+ * command is always cut there (and the app then takes the older steps). Never throws.
+ */
+export function runStoppable(cfg: Pick<LauncherConfig, "binary" | "home" | "profile" | "env">, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<LoginResult> {
+  return new Promise((resolve) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, ...cfg.env, MOSS_HOME: cfg.home, MOSS_PROFILE: cfg.profile };
+    delete env.ELECTRON_RUN_AS_NODE;
+    let timedOut = false;
+    const child = execFile(cfg.binary, args, { env, windowsHide: true, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", quit);
+      const code = err === null ? 0 : typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === "number" ? ((err as unknown as { code: number }).code) : null;
+      resolve({ ok: err === null && !timedOut, code, out: `${stdout ?? ""}${stderr ?? ""}`.trim().slice(0, 2000) });
+    });
+    const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
+    const quit = (): void => { child.kill("SIGTERM"); };
+    signal?.addEventListener("abort", quit, { once: true });
   });
 }
 
@@ -321,6 +343,6 @@ export const PREPARE_COMMAND_TIMEOUT_MS = START_COMMAND_TIMEOUT_MS + 30_000;
 export async function prepareHomeEngine(cfg: LauncherConfig & { bundlePath: string; build?: string; signal?: AbortSignal }): Promise<PreparedEngine | undefined> {
   // A quit while it runs (`signal`) sends it SIGTERM: it finishes its placement and starts nothing (`gone`, like the pair's kick).
   if (cfg.signal?.aborted === true) return undefined;
-  const r = await run(cfg, ["engine", "prepare", "--app", cfg.bundlePath, ...(cfg.build !== undefined ? ["--build", cfg.build] : []), "--start"], PREPARE_COMMAND_TIMEOUT_MS, cfg.signal);
+  const r = await runStoppable(cfg, ["engine", "prepare", "--app", cfg.bundlePath, ...(cfg.build !== undefined ? ["--build", cfg.build] : []), "--start"], cfg.timeoutMs ?? PREPARE_COMMAND_TIMEOUT_MS, cfg.signal);
   return r.ok ? parseEnginePrepare(r.out) : undefined;
 }

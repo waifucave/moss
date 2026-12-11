@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { LoginOsDeps, LoginSpec } from "@waifucave/moss-core";
-import { enginePrepare } from "../src/main";
+import { boundedRunner, enginePrepare } from "../src/main";
 
 const root = mkdtempSync(join(tmpdir(), "moss-prepare-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -38,6 +38,7 @@ function world(o: { answering?: boolean; startAnswers?: boolean; unsafe?: boolea
     err: () => {},
     own: { release: "1.0.0" },
     enableFrom: async (b) => { calls.push(`enable from ${b === bin ? "the home's copy" : b}`); state = "on"; return true; },
+    disableFrom: async (b) => { calls.push(`disable from ${b === bin ? "the home's copy" : b}`); return true; },
     gone: () => o.leaving === true,
   });
   return { run, calls, lines, specOf, bin, last: () => JSON.parse(lines.at(-1)!) as Record<string, unknown> };
@@ -109,5 +110,33 @@ describe("engine prepare", () => {
     expect(await w.run()).toBe(0);
     expect(w.calls).toEqual(["install"]);
     expect(w.last().start).toBe("left");
+  });
+
+  test("an item the person turned off is kept current, login left off: an older engine's parked item (another binary, Background) is written again; a current one is left", async () => {
+    const { loginDisable } = await import("@waifucave/moss-core");
+    const { readFileSync, writeFileSync } = await import("node:fs");
+    const { parkedPlistPath } = await import("../../core/src/platform/login/render");
+    const w = world();
+    const fake = { register: async () => true, unregister: async () => {}, query: async () => "off" as const };
+    await loginDisable(w.specOf("/Applications/MOSS.app/Contents/Resources/daemon/moss-core"), fake);
+    const parked = parkedPlistPath(w.specOf(w.bin));
+    writeFileSync(parked, readFileSync(parked, "utf8").replace("Interactive", "Background"));
+    await w.run();
+    expect(w.last()).toMatchObject({ refreshedOff: true });
+    const now = readFileSync(parked, "utf8");
+    expect(now).toContain(`<string>${w.bin}</string>`);
+    expect(now).toContain("<string>Interactive</string>");
+    expect(w.calls.filter((c) => c.startsWith("register on") || c.startsWith("enable"))).toEqual([]);
+    const again = (w.lines.length = 0, await w.run(), w.last());
+    expect(again.refreshedOff).toBeUndefined();
+  });
+
+  test("an OS command that hangs inside prepare is cut at its bound, and prepare ends", async () => {
+    if (process.platform === "win32") return;
+    const began = Date.now();
+    const r = await boundedRunner(300)(["/bin/sh", "-c", "trap '' TERM; sleep 30"]);
+    expect(r.ok).toBe(false);
+    expect(Date.now() - began).toBeLessThan(10_000);
+    expect((await boundedRunner(5_000)(["/bin/sh", "-c", "echo fine"])).ok).toBe(true);
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { afterAdopt, engineAnswered, parseEnginePrepare, prepareHomeEngine, preparedNoLoginUnit, TakeOnce, type AutostartStatus, type DaemonLauncher, type LoginResult } from "../src/engine-launch";
+import { afterAdopt, engineAnswered, parseEnginePrepare, prepareHomeEngine, preparedNoLoginUnit, runStoppable, TakeOnce, type AutostartStatus, type DaemonLauncher, type LoginResult } from "../src/engine-launch";
 
 function launcherOf(name: string, seen: string[]): DaemonLauncher {
   return {
@@ -105,6 +105,31 @@ describe("the dev profile and a quit", () => {
     await make().enable();
     expect(seen).toEqual(["own enable"]);
     expect(preparedNoLoginUnit({ reregistered: false, start: { ok: false, code: 1, out: "the OS refused to start moss-core" } })).toBe(false);
+  });
+
+  test("a prepare stuck in an OS command (it ignores SIGTERM) is cut at the app's timeout, and the app takes the older steps", async () => {
+    if (process.platform === "win32") return;
+    const { chmodSync, mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const dir = mkdtempSync(join(tmpdir(), "moss-prep-"));
+    try {
+      const bin = join(dir, "moss-core");
+      writeFileSync(bin, "#!/bin/sh\ntrap '' TERM\nsleep 30\n");
+      chmodSync(bin, 0o755);
+      const began = Date.now();
+      // undefined: the app's `.then` then runs `adoptHomeEngine`, the older steps, which start the engine.
+      expect(await prepareHomeEngine({ binary: bin, home: dir, profile: "dist", bundlePath: "/App.app", timeoutMs: 400 })).toBeUndefined();
+      expect(Date.now() - began).toBeLessThan(10_000);
+      // The quit is a different word: SIGTERM, which the stuck stand-in ignores, so only the timeout ends it.
+      const quit = new AbortController();
+      const r = runStoppable({ binary: bin, home: dir, profile: "dist" }, [], 600, quit.signal);
+      quit.abort();
+      expect((await r).ok).toBe(false);
+      expect(Date.now() - began).toBeLessThan(10_000);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("an app already quitting runs no engine prepare at all", async () => {

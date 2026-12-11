@@ -5,7 +5,7 @@ import { migrateEarlierLayout, parseServerArgs, profileNote, serverBinary, serve
 import { basename, dirname, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, readFileSync, mkdirSync, realpathSync } from "node:fs";
-import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, splitTag, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type LoginOsDeps, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ENGINE_BUILD, runErase, dropMossOsItems, openMossSecretStore, keychainService, tombstoneProblem } from "@waifucave/moss-core";
+import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, splitTag, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type LoginOsDeps, type Runner, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ENGINE_BUILD, runErase, dropMossOsItems, openMossSecretStore, keychainService, tombstoneProblem } from "@waifucave/moss-core";
 import type { CredentialRow, SecretStore, Settings } from "@waifucave/moss-core";
 import { METHODS, type ApprovalPolicy, type Task } from "@waifucave/moss-protocol";
 import { POLICY_ORDER } from "./tui/policy-order";
@@ -1671,7 +1671,27 @@ const ENGINE_PREPARE_USAGE = "usage: moss-core engine prepare --app <the app's b
  * `answered`, `refused`, `timeout` or `no-login-unit`) where they apply. A test-marked build, a home other than the profile's own or a
  * run under plain Bun touches no login item and starts nothing (as `autostart` refuses there): it prints the placement alone.
  */
+/** How long one OS command (`launchctl`, `systemctl --user`, `schtasks`) or a run of the home's copy may take inside `engine prepare`:
+ *  one that hangs is killed there, so prepare always ends and the app's start never waits on it for good. */
+export const PREPARE_OS_COMMAND_MS = 10_000;
+const PREPARE_ENABLE_FROM_MS = 30_000;
+
+/** `bunRunner` with a bound: the command is killed (SIGKILL) after `ms` and reported as failed. */
+export function boundedRunner(ms: number): Runner {
+  return async (argv) => {
+    try {
+      const proc = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, timeout: ms, killSignal: "SIGKILL" });
+      const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+      const code = await proc.exited;
+      return { ok: code === 0 && proc.signalCode === null, out: out + err };
+    } catch (e) {
+      return { ok: false, out: (e as Error).message };
+    }
+  };
+}
+
 async function runEnginePrepare(argv: readonly string[]): Promise<number> {
+  const run = boundedRunner(PREPARE_OS_COMMAND_MS);
   // The app that asked sends SIGTERM when it quits: the placement (under its lock) finishes, and nothing is started.
   let leaving = false;
   process.on("SIGTERM", () => { leaving = true; });
@@ -1679,8 +1699,13 @@ async function runEnginePrepare(argv: readonly string[]): Promise<number> {
     own: { release: CORE_VERSION, ...(ENGINE_BUILD !== undefined ? { build: ENGINE_BUILD } : {}) },
     enableFrom: async (binary) => {
       const env: Record<string, string | undefined> = { ...process.env };
-      const p = Bun.spawn([binary, "autostart", "enable"], { env, stdin: "ignore", stdout: "ignore", stderr: "ignore" });
-      return (await p.exited) === 0;
+      const p = Bun.spawn([binary, "autostart", "enable"], { env, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: PREPARE_ENABLE_FROM_MS, killSignal: "SIGKILL" });
+      return (await p.exited) === 0 && p.signalCode === null;
+    },
+    disableFrom: async (binary) => {
+      const env: Record<string, string | undefined> = { ...process.env };
+      const p = Bun.spawn([binary, "autostart", "disable"], { env, stdin: "ignore", stdout: "ignore", stderr: "ignore", timeout: PREPARE_ENABLE_FROM_MS, killSignal: "SIGKILL" });
+      return (await p.exited) === 0 && p.signalCode === null;
     },
     gone: () => leaving,
     install: (args, out) => runEngineInstall(args, { home: resolveMossHome(), out, err: (l) => console.error(l) }),
@@ -1688,15 +1713,15 @@ async function runEnginePrepare(argv: readonly string[]): Promise<number> {
       if (typeof __MOSS_TEST_BUILD__ === "string" || /[\\/]bun(\.exe)?$/.test(process.execPath)) return undefined;
       const base: LoginSpec = { ...currentLoginSpec(), bin: homeCopy ?? process.execPath };
       if (!isDefaultMossHome(base.home, base.profile)) return undefined;
-      const winUser = base.os === "win32" ? await windowsUserSid(bunRunner) : undefined;
+      const winUser = base.os === "win32" ? await windowsUserSid(run) : undefined;
       const withUser: LoginSpec = winUser ? { ...base, winUser } : base;
       const hostBin = hostExecutable(withUser.home, withUser.os);
       const spec: LoginSpec = hostBin ? { ...withUser, host: { bin: hostBin.bin } } : withUser;
       mkdirSync(spec.logsDir, { recursive: true });
       return spec;
     },
-    os: liveLoginOsDeps(),
-    startThroughOs: (spec) => startDaemonThroughOs(spec, bunRunner),
+    os: liveLoginOsDeps(run),
+    startThroughOs: (spec) => startDaemonThroughOs(spec, run),
     answers: () => endpointAnswers(socketPath()),
     sleep: (ms) => Bun.sleep(ms),
     now: Date.now,
@@ -1721,6 +1746,8 @@ export async function enginePrepare(argv: readonly string[], d: {
   own: { release: string; build?: string };
   /** `<binary> autostart enable`, run FROM the home's copy (a newer one than this binary writes its own, newer, definition). */
   enableFrom(binary: string): Promise<boolean>;
+  /** `<binary> autostart disable`, run from the home's copy likewise: its definitions written again, login start left off. */
+  disableFrom(binary: string): Promise<boolean>;
   /** The app that asked is leaving (it sent SIGTERM): nothing is started for it. */
   gone(): boolean;
 }): Promise<number> {
@@ -1751,6 +1778,13 @@ export async function enginePrepare(argv: readonly string[], d: {
     const unchanged = sameCopy ? enableWouldChangeNothing(spec) : undefined;
     if (unchanged !== undefined) out.unchanged = unchanged;
     if (unchanged !== true) out.reregistered = await enable();
+  }
+  // Turned off by the person: its definitions are still kept current (an older engine's item named another binary and an older
+  // ProcessType), written again with login start left off (`autostart disable`'s own step), only when that changes them.
+  // (macOS and Linux, whose definitions are files; Windows' tasks are left as they are.)
+  if (homeCopy !== undefined && spec.profile !== "dev" && state === "disabled" && spec.os !== "win32") {
+    if (!sameCopy) out.refreshedOff = await d.disableFrom(homeCopy);
+    else if (disableWouldChangeNothing(spec) === false) { await loginDisable(spec, d.os); out.refreshedOff = true; }
   }
   if (start && d.gone()) out.start = "left";
   else if (start) {
