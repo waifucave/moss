@@ -108,6 +108,26 @@ const SHOW_OPEN_QUESTION = `(async () => {
   if (box.top < 0 || box.bottom > window.innerHeight || box.height === 0) throw new Error('the open question card is not inside the viewport: ' + JSON.stringify({ top: box.top, bottom: box.bottom, height: window.innerHeight }));
 })()`;
 
+/** The README's conversation: the shimmer held mid-sweep, and the open question card and the status line both in view. */
+const README_CONVERSATION = `(async () => {
+  const st = document.createElement("style");
+  st.textContent = ".status-line__text { animation-play-state: paused !important; animation-delay: -0.9s !important; }";
+  document.head.append(st);
+  await new Promise((r) => setTimeout(r, 1200));
+  const inView = (e) => { const b = e.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= window.innerHeight; };
+  const card = document.querySelector(".messages [data-kind=question][data-state=pending]");
+  const line = document.querySelector("[data-status-line]");
+  if (!card) throw new Error("no open question card in Maple's conversation");
+  if (!line) throw new Error("no status line in Maple's conversation");
+  if (!inView(card) || !inView(line)) throw new Error("the card or the status line is not in view");
+})()`;
+/** The README's approval: Juniper's card drawn in her conversation, its sealed frame there. */
+const README_APPROVAL = `(async () => {
+  for (let i = 0; i < 40 && !document.querySelector("iframe[data-card-frame]"); i++) await new Promise((r) => setTimeout(r, 250));
+  if (!document.querySelector("iframe[data-card-frame]")) throw new Error("no card frame in Juniper's conversation");
+  await new Promise((r) => setTimeout(r, 1200));
+})()`;
+
 export const SCENES: readonly Scene[] = [
   // The conversation with its file and its own card whole (the strip has a scene of its own).
   { name: "conversation", go: { bot: "juniper", panel: false, strip: false } },
@@ -138,10 +158,34 @@ export const SCENES: readonly Scene[] = [
   { name: "memory", go: { page: "settings", bot: "juniper", strip: false }, run: `(() => { document.querySelector("[data-memory-file] button").click(); setTimeout(() => document.querySelector("[data-settings=memory]").scrollIntoView({ block: "start" }), 300); })()` },
   { name: "new-bot", go: { bot: "juniper", panel: false, strip: false }, run: `(() => { document.querySelector('button[aria-label="New bot"]').click(); setTimeout(() => { const i = document.querySelector(".new-bot input"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(i, "Sparrow"); i.dispatchEvent(new Event("input", { bubbles: true })); }, 300); })()` },
   { name: "card-refused", go: { bot: "juniper", panel: false, strip: false }, said: { card: "card_juniper_book", words: "Another window is covering the button: bring MOSS to the front, then press again." } },
+  // The README's pictures (MOSS_RENDER_SCENES=readme-, the fake engine's README world): light, the usual size, `<scene>.png`
+  // with the words of every frame beside it in `<scene>.txt`. A run with no prefix leaves them out.
+  { name: "readme-conversation", go: { bot: "maple", panel: false, strip: false }, run: README_CONVERSATION },
+  { name: "readme-bot-settings", go: { page: "settings", bot: "juniper", strip: false }, run: `(async () => { await new Promise((r) => setTimeout(r, 600)); if (!document.querySelector("[data-settings=effort]")) throw new Error("no Effort on Juniper's page"); })()` },
+  { name: "readme-plugins", go: { page: "plugins", strip: false } },
+  { name: "readme-approval", go: { bot: "juniper", panel: false, strip: false }, run: README_APPROVAL },
 ];
+
+/** The scenes a run draws: those whose name starts with `only`; with no prefix, all but the README's. */
+export function scenesFor(only: string | undefined): readonly Scene[] {
+  return only === undefined || only === "" ? SCENES.filter((x) => !x.name.startsWith("readme-")) : SCENES.filter((x) => x.name.startsWith(only));
+}
+
+/** Words that must never be in a README picture: the test world's phrases, temp and home paths, a runner's or a machine's name,
+ *  a placeholder address, a key's prefix. Case-sensitive. */
+export const README_LEAK = /ACCEPT(ANCE)?-|\/private\/|\/var\/folders|\/Users\/|clv-ui-|Untitled session|to see it wrap|Long message|example\.(com|test|invalid)|\brunner\b|Mac-\d|\.local\b|sk-ant-|someone/;
+
+/** Page script: the words a frame shows (its text, and every title, label, placeholder, alt and field value). */
+const WORDS = `(() => {
+  const out = [document.body ? document.body.innerText : ""];
+  for (const e of document.querySelectorAll("[title], [aria-label], [placeholder], [alt]")) for (const a of ["title", "aria-label", "placeholder", "alt"]) { const v = e.getAttribute(a); if (v) out.push(a + ": " + v); }
+  for (const e of document.querySelectorAll("input, textarea, select")) if (e.value) out.push("value: " + e.value);
+  return out.join("\\n");
+})()`;
 
 /** The file a scene's picture goes to. */
 export function sceneFile(scene: string, theme: string, size: string): string {
+  if (scene.startsWith("readme-")) return `${scene}.png`;
   return `${scene.startsWith("ma2-") ? "" : "moss-"}${scene}-${theme}-${size}.png`;
 }
 
@@ -194,14 +238,15 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
   let scriptFailed = false;
   if (ready) {
     win.webContents.setFrameRate(30);
+    // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`); the README's (`readme-`) are light and the usual size only.
+    const only = process.env.MOSS_RENDER_SCENES;
+    const readme = only !== undefined && only.startsWith("readme-");
     // Layout does not depend on the colours: the measure looks at the light theme only.
-    for (const theme of process.env.MOSS_RENDER_MEASURE === "1" ? ["light" as const] : ["light", "dark"] as const) {
+    for (const theme of process.env.MOSS_RENDER_MEASURE === "1" || readme ? ["light" as const] : ["light", "dark"] as const) {
       nativeTheme.themeSource = theme;
-      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : SIZES) {
+      for (const size of process.env.MOSS_RENDER_MEASURE === "1" ? MEASURE_SIZES : readme ? SIZES.slice(0, 1) : SIZES) {
         win.setContentSize(size.width, size.height);
-        // MOSS_RENDER_SCENES: a prefix to draw only some scenes (`ma2-`).
-        const only = process.env.MOSS_RENDER_SCENES;
-        for (const scene of SCENES.filter((x) => only === undefined || only === "" || x.name.startsWith(only))) {
+        for (const scene of scenesFor(only)) {
           if (scene.account !== undefined) {
             // The engine answers signed out from the next read: the window reads it afresh.
             writeFileSync(join(o.dir, ACCOUNT_SIGNED_OUT_FILE), "signed-out");
@@ -227,6 +272,27 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
           writeFileSync(file, image.toPNG());
           written.push(file);
           o.log(`render: ${file} (${image.getSize().width}x${image.getSize().height})`);
+          if (scene.name.startsWith("readme-")) {
+            // The words of every frame (the sealed card's too) beside the picture, and none of them may be a leak.
+            const parts: string[] = [];
+            for (const [i, f] of win.webContents.mainFrame.framesInSubtree.entries()) {
+              const words = await f.executeJavaScript(WORDS).catch((err: unknown) => `(unreadable: ${String(err)})`) as string;
+              parts.push(`--- frame ${i} (${f.url.split(":")[0]})\n${words}`);
+            }
+            const text = parts.join("\n");
+            writeFileSync(file.replace(/\.png$/, ".txt"), text);
+            // What the picture can show (the words, placeholders, field values, alt text) must hold no leak; a hover's title or a
+            // screen reader's label cannot be seen in a picture: a match there is listed (README-HOVER.txt), not failed.
+            const hoverLine = (l: string) => l.startsWith("title: ") || l.startsWith("aria-label: ");
+            for (const [kind, lines, file] of [["LEAK", text.split("\n").filter((l) => !hoverLine(l)), "README-LEAKS.txt"], ["HOVER", text.split("\n").filter(hoverLine), "README-HOVER.txt"]] as const) {
+              const found = lines.flatMap((l) => [...l.matchAll(new RegExp(README_LEAK.source, "g"))].map((m) => `"${m[0]}" in "${l.slice(0, 160)}"`));
+              if (found.length === 0) continue;
+              const line = `README ${kind} in ${scene.name}: ${found.slice(0, 20).join("; ")}`;
+              if (kind === "LEAK") scriptFailed = true;
+              console.error(line);
+              writeFileSync(join(o.dir, file), `${line}\n`, { flag: "a" });
+            }
+          }
           await reset(scene);
         }
       }
