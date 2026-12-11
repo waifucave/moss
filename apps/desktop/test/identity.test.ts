@@ -31,7 +31,6 @@ describe("the app's identity (spec §2)", () => {
 });
 
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 test("a first launch that carries --quit exits at the start, after the single-instance lock and before anything opens", () => {
   const src = readFileSync(join(import.meta.dir, "../src/main/index.ts"), "utf8");
   const lock = src.indexOf("if (!app.requestSingleInstanceLock())");
