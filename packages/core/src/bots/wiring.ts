@@ -381,7 +381,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
           const r = await relay.stop!(view.computer, view.id, reason, { seenSeq: host.length(view.id) });
           if (!r.stopped) {
             // Its answer didn't come in time (the receiver asked for it again): not stopped yet, and said so.
-            throw new ContractError("timeout", `Not confirmed: ${r.waitingFor ?? view.computer} hasn't taken the stop yet, so ${view.id} may still be running there`, { computer: r.waitingFor ?? view.computer });
+            throw new ContractError("timeout", `Not confirmed: ${r.waitingFor ?? view.computer} hasn't taken the stop yet, so ${view.id} may still be running there`, { computer: r.waitingFor ?? view.computer, notDelivered: true });
           }
         },
       }),

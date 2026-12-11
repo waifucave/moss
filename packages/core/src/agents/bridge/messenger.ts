@@ -66,6 +66,8 @@ export interface EngineMessengerWorld extends Omit<SessionMessengerWorld, "deliv
   waitingForBackend?(session: string): string | undefined;
   /** The program of an idle agent whose backend is registered but not installed here (`AgentManager.missingProgram`). */
   missingProgram?(session: string): Promise<string | undefined>;
+  /** The computer an agent placed on another computer runs on, when that computer is off (`AgentManager.placedOff`). */
+  placedOff?(session: string): Promise<string | undefined>;
 }
 
 /** The refusal for a message to an agent whose program isn't installed: said at send time, never run and failed. */
@@ -219,6 +221,9 @@ export class EngineSessionMessenger implements SessionMessenger {
       return { refused: brakeRefusal(depth) };
     }
     const at = depth + 1;
+    // An agent placed on a computer that is off would take it and then fail its turn: refused now, as the outbox does.
+    const off = await this.#world.placedOff?.(to);
+    if (off !== undefined) return { refused: `Not delivered: ${off} is off.` };
     const noProgram = await this.#world.missingProgram?.(to);
     if (noProgram !== undefined) return { refused: programMissingRefusal(to, noProgram) };
     const refusal = await approve?.(target);

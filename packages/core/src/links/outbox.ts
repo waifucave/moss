@@ -18,7 +18,9 @@
 //   counted from when that computer was first found out of reach): tried on the backoff and when its link comes up, and
 //   past the window refused, "Not delivered: <computer> is off" (`notDeliveredOff`), with nothing left behind. A stop's
 //   refusal says the session may still be running there. Such a message found on the drive at a start (a crash in its
-//   window, or one an earlier build kept) is refused then, and its sender told.
+//   window, or one an earlier build kept) goes on as any other: tried, refused only if its computer is off past the
+//   window (its sender told then, once the bot side is in), and one held on a busy or lease lane for a computer that is
+//   on stays queued.
 // * **Retried.** An entry that couldn't go (the computer is off or still starting, the link dropped, the answer never
 //   came, the receiver doesn't have the sending session's copy yet) is tried again when that computer's link comes back,
 //   and on a backoff (1 s doubling to a minute) while anything waits. No timer runs while the outbox is empty. The
@@ -270,7 +272,8 @@ export class LinkOutbox {
   /** When each computer (its route key) was first found out of reach, since it last answered or its link came up: the
    *  start of the window its messages and stops are tried in. */
   readonly #offSince = new Map<string, number>();
-  /** Messages and stops found on the drive at the start: their window ended with the engine that wrote them. */
+  /** Messages and stops found on the drive at the start: one refused (its computer off past the window) waits until
+   *  its sender can be told (`#attached`). */
   readonly #fromBefore = new Set<Entry>();
   /** The bot side's hooks are in: a refusal from before the start can be said to its sender. */
   #attached = false;
@@ -346,8 +349,9 @@ export class LinkOutbox {
     this.#timer = undefined;
     for (const [id, w] of this.#waiters) {
       const e = this.#queue.find((q) => q.id === id);
-      // A message or a stop whose sender waits is refused, never left for the next start; a held report waits on the drive.
-      if (e !== undefined && e.hold !== true) {
+      // A message or a stop whose sender waits on a computer out of reach is refused, never left for the next start; a held
+      // report, and one the computer is on for (a try out, a busy lane), waits on the drive.
+      if (e !== undefined && e.hold !== true && this.#offSince.has(this.#routeKey(e))) {
         this.#drop(e);
         w({ refused: new ContractError("closed", `Not delivered: MOSS stopped before ${e.computer} answered`) });
       } else w({ waiting: e?.computer ?? "the other computer" });
@@ -455,7 +459,7 @@ export class LinkOutbox {
           throw new Error("not an outbox entry");
         }
         if (this.#queue.some((q) => q.id === e.id)) continue;
-        // A report an earlier build wrote is held as one now; anything else from before the start is refused (`#refuseFromBefore`).
+        // A report an earlier build wrote is held as one now; anything else goes on as a message (`#fromBefore`).
         const hold = e.hold === true || (e.kind === "deliver" && heldDelivery(e.input));
         const entry: Entry = { ...e, tries: typeof e.tries === "number" ? e.tries : 0, ...(hold ? { hold: true } : {}) };
         if (!hold) delete entry.hold;
@@ -490,21 +494,9 @@ export class LinkOutbox {
 
   #kickAll(): void {
     this.#readUnread();
-    this.#refuseFromBefore();
     for (const key of new Set(this.#queue.map((e) => this.#routeKey(e)))) this.#kick(key);
     // What a start couldn't read is read again on the backoff.
     if (this.#unread.length > 0) this.#schedule();
-  }
-
-  /** The messages and stops found on the drive at the start are refused, each sender told: their window ended with the
-   *  engine that wrote them, and nothing but a report waits for a computer through a restart. */
-  #refuseFromBefore(): void {
-    if (!this.#attached) return;
-    for (const e of [...this.#fromBefore]) {
-      this.#fromBefore.delete(e);
-      if (!this.#queue.includes(e)) continue;
-      this.#settle(e, { refused: new ContractError("computer_offline", `Not delivered: MOSS restarted before ${e.computer} answered`, { computer: e.computer, why: `MOSS restarted before ${e.computer} answered`, notDelivered: true }) });
-    }
   }
 
   #window(): number {
@@ -554,9 +546,7 @@ export class LinkOutbox {
     const tried = new Set<Entry>();
     for (;;) {
       if (this.#closed) return;
-      this.#refuseFromBefore();
-      // One from before the start is never sent: it is refused once its sender can be told.
-      const e = this.#queue.find((q) => !tried.has(q) && !held.has(laneOf(q)) && !this.#fromBefore.has(q) && this.#routeKey(q) === key);
+      const e = this.#queue.find((q) => !tried.has(q) && !held.has(laneOf(q)) && this.#routeKey(q) === key);
       if (e === undefined) break;
       tried.add(e);
       const route = this.#route(e);
@@ -625,7 +615,8 @@ export class LinkOutbox {
     const deadline = this.#deadline(key);
     if (deadline === undefined || now < deadline) return;
     for (const e of [...this.#queue]) {
-      if (e.hold === true || this.#fromBefore.has(e) || this.#routeKey(e) !== key) continue;
+      // One from before the start is refused only once its sender can be told.
+      if (e.hold === true || (this.#fromBefore.has(e) && !this.#attached) || this.#routeKey(e) !== key) continue;
       const route = this.#route(e);
       const computer = "here" in route ? e.computer : route.computer;
       this.#settle(e, { refused: notDeliveredOff(computer, err, e.kind === "stop" ? { session: e.session } : undefined) });

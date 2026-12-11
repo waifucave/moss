@@ -144,6 +144,18 @@ describe("a session's message to a session another computer runs", () => {
     expect(w.laptop.outbox.waiting).toBe(0);
   });
 
+  test("a bot's SendMessage to its agent placed on a computer that is off answers Not delivered and delivers nothing", async () => {
+    const w = await twoComputers();
+    const driver = new FakeSessionDriver();
+    w.laptop.host.open({ id: "a_placed1", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", title: "placed", backend: "fake" }, driver);
+    const agents = { list: () => w.laptop.host.list().filter((v) => v.kind === "agent"), placedOff: async (id: string) => (id === "a_placed1" ? "Studio" : undefined) };
+    const [send] = botToolDefs({ host: w.laptop.host, bots: w.laptop.bots, agents }, "b_alpha");
+    expect(await send!.run({ to: "a_placed1", message: "go on" })).toEqual({ text: "Not delivered: Studio is off.", isError: true });
+    await flush();
+    expect(driver.turns).toEqual([]);
+    expect(w.laptop.host.history("a_placed1").filter((x) => x.type === "input")).toEqual([]);
+  });
+
   test("a message to a computer that comes back within the window lands once", async () => {
     const w = await computers(["Studio", "Laptop"], { windowMs: 5_000 });
     w.c.net.partition(w.studio.dev.key.publicKey);

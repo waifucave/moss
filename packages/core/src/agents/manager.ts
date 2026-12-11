@@ -177,7 +177,7 @@ const PAUSE_POLL_MS = 1_000;
 /** Lane K's side of lane D's hooks, in #176's shapes: `BotToolsDeps.agents`, `SessionsMethodsDeps.setAgentModel` and
  *  `BotServiceOptions.reattach`. */
 export interface AgentSessionHooks {
-  agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined; missingProgram?(id: string): Promise<string | undefined> };
+  agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined; missingProgram?(id: string): Promise<string | undefined>; placedOff?(id: string): Promise<string | undefined> };
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   reattach(views: SessionView[]): void;
@@ -357,6 +357,7 @@ export class AgentManager {
       drivenFrom: (session) => (opts.host as { drivenFrom?(id: string): string | undefined }).drivenFrom?.(session),
       waitingForBackend: (session) => this.waitingForBackend(session),
       missingProgram: (session) => this.missingProgram(session),
+      placedOff: (session) => this.placedOff(session),
       // The session graph hears a delivery through the host (lane CG's `session_link`); nothing to tell it here.
       now: () => opts.clock.now(),
     }, opts.sendSlots ?? sendSlots(() => opts.clock.now()), opts.depths);
@@ -1632,6 +1633,17 @@ export class AgentManager {
   // The bot's tools
   // ---------------------------------------------------------------------------------------------
 
+  /** The computer an agent this computer placed elsewhere runs on, when that computer is off: its link down through the
+   *  offline window (waiting out what is left of it, as the outbox does). Undefined for any other session, or one whose
+   *  computer can be reached. A message to it is then refused at once, "Not delivered: <computer> is off". */
+  async placedOff(sessionId: string): Promise<string | undefined> {
+    const placed = this.#remote.get(sessionId);
+    if (placed === undefined || this.#peers === undefined) return undefined;
+    const device = placed.device || this.#peers.knownDevice(placed.computer);
+    if (device === undefined) return undefined;
+    return (await this.#peers.reachable(device)) ? undefined : placed.computer;
+  }
+
   /** `TaskStop`: a bot stops one of its own agents (the user may stop any). */
   async stop(sessionId: string, by: { bot?: string } = {}): Promise<void> {
     const view = this.#o.host.get(sessionId);
@@ -1720,7 +1732,7 @@ export class AgentManager {
    *  `sessionsMethods`' `session.setModel`, and `reattach` for `BotService`'s dormant agent sessions. */
   sessionHooks(): AgentSessionHooks {
     return {
-      agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id), missingProgram: (id) => this.missingProgram(id) },
+      agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id), missingProgram: (id) => this.missingProgram(id), placedOff: (id) => this.placedOff(id) },
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       reattach: (views) => this.reattachAll(views),

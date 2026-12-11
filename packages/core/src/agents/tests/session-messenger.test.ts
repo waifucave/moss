@@ -189,6 +189,18 @@ describe("a send says only what is true", () => {
       now: () => 0,
     });
     expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ refused: "Not delivered: Laptop is off." });
+    // An agent placed on a computer that is off: refused before anything is delivered or asked.
+    const sent: string[] = [];
+    let asked = 0;
+    const placed = new EngineSessionMessenger({
+      sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
+      deliver: (to) => void sent.push(to),
+      placedOff: async (s) => (s === "c_theirs" ? "Laptop" : undefined),
+      now: () => 0,
+    });
+    expect(await placed.send("a_mine", { message: "hi", to: "c_theirs" }, async () => { asked++; return undefined; })).toEqual({ refused: "Not delivered: Laptop is off." });
+    expect(sent).toEqual([]);
+    expect(asked).toBe(0);
     expect(deliveryOutcome("queued", "Laptop")).toBe("Laptop hasn't taken it yet; it is sent again, and you are told if it can't be delivered");
   });
 

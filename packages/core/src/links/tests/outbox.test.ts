@@ -473,25 +473,52 @@ describe("a computer that is off: a message fails, a report is held", () => {
     expect(p.r.taken.map((t) => t.text)).toEqual(["The build passed.", "The report of your agent."]);
   });
 
-  test("a message found on the drive at a start is refused then and its sender told; a report found there is held", async () => {
+  test("a message found on the drive at a start is refused only if its computer is off past the window; one for a computer that is on goes, and a report is held", async () => {
     const dir = tempDir();
-    // Its engine stopped while its try was out (a crash leaves it on the drive).
+    // Its engine stopped while its tries were out (a crash leaves them on the drive).
     const hang: DeliverySender = { deliver: () => new Promise<never>(() => {}), stop: () => new Promise<never>(() => {}) };
     const a = new LinkOutbox({ dir, now: () => clock.now(), send: hang, answerWaitMs: 60_000, retryFirstMs: 60_000 });
     stops.push(() => a.close());
-    void a.deliver("Studio", "c_studio1", msg("in flight")).catch(() => {});
-    void a.deliver("Studio", "b_alpha", report("a result")).catch(() => {});
-    await until("written", () => entries(dir).length === 2);
+    void a.deliver("Studio", "c_studio1", msg("to studio")).catch(() => {});
+    void a.deliver("Desk", "c_desk1", msg("to desk")).catch(() => {});
+    void a.deliver("Desk", "b_alpha", report("a result")).catch(() => {});
+    await until("written", () => entries(dir).length === 3);
+    // After the start Studio is on; Desk is off.
     const got: string[] = [];
-    const back: DeliverySender = { deliver: async (_c, s, i) => (got.push(`${s}:${(i as { text: string }).text}`), { disposition: "turn", seq: 1 }), stop: async () => ({ stopped: true }) };
-    const b = new LinkOutbox({ dir, now: () => clock.now(), send: back, retryFirstMs: 20 });
+    const after: DeliverySender = {
+      deliver: async (c, s, i) => {
+        if (c === "Desk") throw new ContractError("offline", "away");
+        got.push(`${s}:${(i as { text: string }).text}`);
+        return { disposition: "turn", seq: 1 };
+      },
+      stop: async () => ({ stopped: true }),
+    };
+    const b = new LinkOutbox({ dir, now: () => clock.now(), send: after, retryFirstMs: 20, retryMaxMs: 40, offlineWindowMs: 150 });
     stops.push(() => b.close());
     const told: { session: string; why: string }[] = [];
     b.attach({ onUndeliverable: (e, why) => void told.push({ session: e.session, why }) });
-    await until("settled", () => b.waiting === 0);
-    expect(got).toEqual(["b_alpha:a result"]);
-    expect(told).toEqual([{ session: "c_studio1", why: "MOSS restarted before Studio answered" }]);
-    expect(entries(dir)).toEqual([]);
+    await until("the message for Desk refused", () => told.length === 1);
+    expect(got).toEqual(["c_studio1:to studio"]);
+    expect(told).toEqual([{ session: "c_desk1", why: "Desk is off" }]);
+    // The result for Desk is held.
+    await Bun.sleep(200);
+    expect(b.list().map((e) => e.session)).toEqual(["b_alpha"]);
+  });
+
+  test("a message found on the drive at a start that waits on a busy lane for a computer that is on stays queued", async () => {
+    const dir = tempDir();
+    const busy: DeliverySender = { deliver: async () => { throw new ContractError("busy", "the copy hasn't arrived yet"); }, stop: async () => ({ stopped: true }) };
+    const a = new LinkOutbox({ dir, now: () => clock.now(), send: busy, answerWaitMs: 50, retryFirstMs: 60_000 });
+    expect(await a.deliver("Studio", "c_studio1", msg("waits"))).toMatchObject({ waitingFor: "Studio" });
+    a.close();
+    expect(entries(dir)).toHaveLength(1);
+    const b = new LinkOutbox({ dir, now: () => clock.now(), send: busy, retryFirstMs: 20, retryMaxMs: 40, offlineWindowMs: 50 });
+    stops.push(() => b.close());
+    const told: string[] = [];
+    b.attach({ onUndeliverable: (_e, why) => void told.push(why) });
+    await Bun.sleep(300);
+    expect(b.waiting).toBe(1);
+    expect(told).toEqual([]);
   });
 
   test("a message whose sender waits when MOSS stops is refused, never left for the next start", async () => {

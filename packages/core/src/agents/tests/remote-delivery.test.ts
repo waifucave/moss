@@ -146,6 +146,24 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     expect(p.a.host.get(r.sessionId)?.status).toBe("stopped");
   });
 
+  test("a message to an agent placed on a computer that is off is refused at once, Not delivered; the computer back, it goes", async () => {
+    const p = make({ windowMs: 1_000, b: { script } });
+    const r = await delegate(p);
+    await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
+    expect(await p.a.manager.placedOff(r.sessionId)).toBeUndefined();
+    p.net.partition(STUDIO, LAPTOP);
+    await waitFor(() => p.peersA.isDown(LAPTOP), "Studio seeing the link down");
+    await Bun.sleep(1_100);
+    const at = Date.now();
+    expect(await p.a.manager.placedOff(r.sessionId)).toBe("Laptop");
+    expect(Date.now() - at).toBeLessThan(500);
+    // Any other session is no placed agent.
+    expect(await p.a.manager.placedOff("s_alpha")).toBeUndefined();
+    p.net.heal(STUDIO, LAPTOP);
+    await waitFor(() => !p.peersA.isDown(LAPTOP), "the link back");
+    expect(await p.a.manager.placedOff(r.sessionId)).toBeUndefined();
+  });
+
   test("a TaskStop while the link just dropped waits through the window: the computer back within it stops the agent once", async () => {
     const p = make({ windowMs: 5_000, b: { script } });
     const r = await delegate(p);
