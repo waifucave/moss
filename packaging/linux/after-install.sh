@@ -224,6 +224,7 @@ browser_profile_reconcile() {
 # --- browser_profile end
 
 # dpkg's trigger on /etc/apparmor.d (the deb's `interest-noawait`): only the profile for bwrap, nothing else of this script.
+# (The headless browser's profile is not reconciled here: like bwrap's it appears at the next install or upgrade if the sysctl is turned on later.)
 if [ "${1:-}" = triggered ]; then
     bwrap_profile_reconcile
     exit 0

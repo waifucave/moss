@@ -99,7 +99,15 @@ jobs:
           ! sudo aa-status 2>/dev/null | grep -q moss-browser
           bun "$RUNNER_TEMP/probe/start.ts" "$GITHUB_WORKSPACE" refused 2>&1 | tee "$RUNNER_TEMP/probe/today.log"
           grep -q '^BROWSER REFUSED' "$RUNNER_TEMP/probe/today.log"
-          echo "TODAY: refused -> $(grep '^BROWSER REFUSED' "$RUNNER_TEMP/probe/today.log" | cut -c1-300)"
+          # Only a namespace/sandbox failure counts as today's refusal: a missing library or a bad download must not pass as one.
+          if ! grep '^BROWSER REFUSED' "$RUNNER_TEMP/probe/today.log" | grep -qiE 'sandbox|namespace|userns|clone\(\)|Operation not permitted'; then
+            echo "::error::the shell failed to start, but not with a namespace/sandbox message (so this row proves nothing about the restriction)"; exit 1
+          fi
+          echo "TODAY: refused -> $(grep '^BROWSER REFUSED' "$RUNNER_TEMP/probe/today.log" | cut -c1-400)"
+          echo "---- the shell's own sandbox/namespace line(s) ----"
+          grep '^BROWSER REFUSED' "$RUNNER_TEMP/probe/today.log" | grep -oiE '[^;.]*(sandbox|namespace|userns|clone\(\)|Operation not permitted)[^;.]*' | head -3
+          echo "---- AppArmor, kernel log ----"
+          sudo dmesg 2>&1 | grep -i apparmor | tail -3 || true
 
       - name: Row 2 · both packages' after-install.sh, one after the other (MOSS Code, then MOSS)
         run: |
