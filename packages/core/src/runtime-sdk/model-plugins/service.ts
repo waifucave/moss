@@ -385,7 +385,11 @@ export class ModelPlugins {
       if (key !== undefined) {
         const r = remembered.get(a.pluginId);
         if (r !== undefined && r.key === key && !this.#unanswered.has(key) && validDescription(r.description, a.adapterId)) description = r.description;
-      } else {
+      }
+      // Nothing valid is remembered for this tree (no tree hash, or the files changed since the last answered describe):
+      // the answer the sessions are on now keeps the provider listed until the new describe lands, so an update never
+      // takes its models out for the length of a cold start. Not for a tree whose describe has failed: that one is out.
+      if (description === undefined && (key === undefined || !this.#unanswered.has(key))) {
         const now = this.#snapshot?.served.get(a.adapterId);
         if (now !== undefined && now.pluginId === a.pluginId && now.handler === a.handler) description = now.description;
       }
