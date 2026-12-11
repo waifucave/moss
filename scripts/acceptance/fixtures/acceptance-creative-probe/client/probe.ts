@@ -32,6 +32,8 @@ export interface RunOptions {
   serve?: string[];
   /** The document the step generated, as base64, and its name and the format's magic. */
   open: { name: string; b64: string };
+  /** VectorCraft: a second document of another format, opened last through `openFile`. */
+  extra?: { name: string; b64: string };
 }
 
 const clip = (s: unknown, n = 480): string => String(s).replace(/\s+/g, " ").slice(0, n);
@@ -192,6 +194,19 @@ export class Probe {
   error?: string;
   #stage: () => HTMLElement | null;
   #mark = 0;
+  #nudge: ReturnType<typeof setInterval> | undefined;
+
+  /** Keeps an egui editor drawing: it takes a frame when it gets input, and its UI queries wait for a frame. */
+  #startNudge(first: HTMLCanvasElement): void {
+    let i = 0;
+    this.#nudge = setInterval(() => {
+      i++;
+      const c = document.getElementById(this.cfg.canvasId) ?? first;
+      const o = { bubbles: true, clientX: 120 + (i % 9), clientY: 120 + (i % 7) };
+      c.dispatchEvent(new PointerEvent("pointermove", { ...o, pointerType: "mouse" }));
+      c.dispatchEvent(new MouseEvent("mousemove", o));
+    }, 250);
+  }
 
   constructor(readonly cfg: AppCfg, readonly api: Api, stage: () => HTMLElement | null) {
     this.#stage = stage;
@@ -263,6 +278,7 @@ export class Probe {
     } catch (e) {
       this.fact("run", `ERROR: ${errText(e)}`);
     } finally {
+      if (this.#nudge !== undefined) clearInterval(this.#nudge);
       this.done = true;
       this.state = "done";
     }
@@ -423,9 +439,16 @@ export class Probe {
     } catch (e) {
       this.fact("start.init", `ERROR: ${errText(e)}`);
     }
-    const ready = started && (await waitFor("ready", 60_000, () => seen.ready > 0 || seen.failed.length > 0)) && seen.ready > 0;
+    const isFn = (a: any) => typeof (cfg.kind === "pdf" ? a?.request : a?.commands) === "function";
+    const apiHere = (): any => (isFn(w[id]) ? w[id] : undefined);
+    const vec = cfg.kind === "vector";
+    const readyEvent = started && (await waitFor("ready", vec ? 15_000 : 60_000, () => seen.ready > 0 || seen.failed.length > 0)) && seen.ready > 0;
+    // VectorCraft 0.25.3 has no page-host mode and sends no ready event: its own API appearing is its start.
+    const ready = readyEvent || (vec && started && (await waitFor("api", 45_000, () => apiHere() !== undefined)));
+    r.readyEvent = readyEvent;
     r.ready = ready;
-    this.fact("start.ready", `${ready} ms=${Math.round(performance.now() - t0)} failed_events=[${seen.failed.join(" | ")}] ready_on_canvas_listener=${seen.readyOnCanvas}`);
+    this.fact("start.ready_event", `${readyEvent} (the editor's own ${id}:ready on the window in the capture phase)`);
+    this.fact("start.ready", `${ready}${!readyEvent && ready ? " (by its API alone: no ready event)" : ""} ms=${Math.round(performance.now() - t0)} failed_events=[${seen.failed.join(" | ")}] ready_on_canvas_listener=${seen.readyOnCanvas}`);
     this.fact("start.canvas_in_document", `${doc.getElementById(cfg.canvasId) === firstCanvas ? "same canvas" : "REPLACED"} size=${firstCanvas.width}x${firstCanvas.height} client=${firstCanvas.clientWidth}x${firstCanvas.clientHeight}`);
     const ticks = await new Promise<number>((res) => { let n = 0; const stop = performance.now() + 1000; const f = () => { n++; if (performance.now() < stop) requestAnimationFrame(f); else res(n); }; requestAnimationFrame(f); setTimeout(() => res(n), 1500); });
     this.fact("start.raf_ticks_in_1s", ticks);
@@ -440,8 +463,6 @@ export class Probe {
     }
 
     // The API.
-    const isFn = (a: any) => typeof (cfg.kind === "pdf" ? a?.request : a?.commands) === "function";
-    const apiHere = (): any => (isFn(w[id]) ? w[id] : undefined);
     await waitFor("api", cfg.kind === "pdf" ? 20_000 : 5_000, () => apiHere() !== undefined);
     const ed: any = apiHere();
     r.apiPresent = ed !== undefined;
@@ -453,12 +474,35 @@ export class Probe {
     this.fact("api.keys", keysOf(ed).join(","));
     this.fact("api.version", `appVersion=${json(ed.appVersion, 80)} version=${json(ed.version, 80)}`);
     const call = (method: string, params?: unknown): Promise<any> => within(ed.request(method, params), 15_000, method);
-    const vec = cfg.kind === "vector";
     const listing = await this.guard("api.commands", async () => (vec ? ed.commands() : call("ui.commands")));
     const ids = commandIds(listing);
     this.fact("api.commands_count", ids.length);
     for (let i = 0; i < ids.length; i += 40) this.fact(`api.commands[${i}]`, ids.slice(i, i + 40).join(" "));
     if (ids.length === 0) this.fact("api.commands_raw", json(listing, 700));
+    if (!vec) {
+      // The editor answers a UI query on a frame, and an idle one draws none. Three conditions, each told: after 3 s of quiet
+      // with no help; with only a `resize` event sent to the window (a repaint's nearest honest ask); with synthetic pointer input.
+      const ask = async (label: string, ms: number) => {
+        for (const [what, f] of [["ui.state", () => ed.request("ui.state")], ["ui.screenshot", () => ed.request("ui.screenshot")]] as [string, () => Promise<any>][]) {
+          const t = performance.now();
+          try {
+            const x = await within(f(), ms, `${what} ${label}`);
+            const b = what === "ui.screenshot" ? toBytes(x) : undefined;
+            this.fact(`api.frame.${label}.${what}`, `ANSWERED in ${Math.round(performance.now() - t)} ms${b ? ` bytes=${b.length}` : ""}`);
+          } catch (e) {
+            this.fact(`api.frame.${label}.${what}`, `NO ANSWER in ${Math.round(performance.now() - t)} ms (${errText(e)})`);
+          }
+        }
+      };
+      await sleep(3000);
+      await ask("no_help", 6000);
+      const rz = setInterval(() => window.dispatchEvent(new Event("resize")), 250);
+      await ask("resize_events_only", 6000);
+      clearInterval(rz);
+      this.#startNudge(firstCanvas);
+      this.fact("api.frame_nudge", "on: a pointermove and a mousemove are sent to the canvas every 250 ms from here to the end of the pass");
+      await ask("pointer_nudge", 10_000);
+    }
     const inspectOnce = async (): Promise<any> => (vec ? within(ed.docInspect(), 25_000, "docInspect") : call("ui.state"));
     const stateJson = async (): Promise<string> => json(await inspectOnce(), 20000);
     await this.guard("api.inspect", async () => {
@@ -502,7 +546,11 @@ export class Probe {
     const live = doc.getElementById(cfg.canvasId);
     this.fact("open.canvas", live === null ? "NO CANVAS BY ID" : live === firstCanvas ? "the first canvas (not replaced)" : "a REPLACEMENT canvas (the editor cloned it)");
     if (live !== null) canvas = live as HTMLCanvasElement;
-    canvas.dispatchEvent(new CustomEvent(`${id}:open`, { detail: { name: o.open.name, bytes } }));
+    if (vec) {
+      // Its own door: `openFile(name, bytes)`; the page-host `vectorcraft:open` event is not understood by this build.
+      await this.guard("open.openFile", async () => this.fact("open.openFile", `answered ${json(await within(Promise.resolve(ed.openFile(o.open.name, bytes)), 30_000, "openFile"), 200)}`));
+      await this.guard("open.files", async () => this.fact("open.files", json(await within(Promise.resolve(ed.files()), 10_000, "files()"), 300)));
+    } else canvas.dispatchEvent(new CustomEvent(`${id}:open`, { detail: { name: o.open.name, bytes } }));
     // The editor takes the document on its next frames: its state is read again until it names it or changes, up to 20 s.
     let afterState: string | undefined;
     const openEnd = performance.now() + 20_000;
@@ -517,15 +565,24 @@ export class Probe {
 
     // Edit: one command picked at run time from the editor's own list.
     const prefer = vec
-      ? [/(rect|ellipse|circle|shape|path|line).*(add|create|insert|draw|new)/i, /(add|create|insert|draw|new).*(rect|ellipse|circle|shape|path|line)/i, /^(rect|ellipse|shape|object|draw)\.[a-z]+$/i, /(add|new|create|insert).*(layer|artboard|text)/i]
+      ? [/^shape\.rectangle$/, /^shape\.ellipse$/, /^shape\.(polygon|star|line)$/, /^(artboard|layer)\.new$/]
       : [/rotate.*(right|cw|clockwise)/i, /rotate/i, /(add|insert).*(blank|page)/i];
     const edit = pick(ids, prefer);
     this.fact("edit.chosen", edit ?? "none (no command of the list matched)");
     if (edit !== undefined) {
       const dirtyBefore = seen.dirty.length;
-      const variants: unknown[] = vec ? [{}, { x: 20, y: 20, width: 60, height: 40 }, { x: 20, y: 20, w: 60, h: 40 }, { rect: { x: 20, y: 20, width: 60, height: 40 } }] : [{}];
+      const variants: unknown[] = vec ? [{}, { x: 20, y: 20, width: 60, height: 40 }, { bounds: { x: 20, y: 20, width: 60, height: 40 } }, { x: 20, y: 20, w: 60, h: 40 }, { left: 20, top: 20, right: 80, bottom: 60 }] : [{}];
       let changed = false;
-      for (const v of variants) {
+      const mapped = (err: string): Record<string, unknown> | undefined => {
+        const m = /the command takes: ([^;.]*)/.exec(err);
+        if (m === null) return undefined;
+        const val: Record<string, unknown> = { x: 20, y: 20, left: 20, top: 20, width: 60, height: 40, w: 60, h: 40, right: 80, bottom: 60, cx: 50, cy: 40, rx: 30, ry: 20, r: 20, radius: 20, sides: 5 };
+        const out: Record<string, unknown> = {};
+        for (const n of m[1]!.split(",").map((x) => x.trim())) if (n in val) out[n] = val[n];
+        return Object.keys(out).length > 0 ? out : undefined;
+      };
+      for (let vi = 0; vi < variants.length; vi++) {
+        const v = variants[vi];
         const pre = await this.guard("edit.before", stateJson);
         try {
           const res = await within(vec ? ed.execute(edit, v) : call("ui.command", { id: edit, ...(v as object) }), 25_000, edit);
@@ -535,6 +592,8 @@ export class Probe {
           this.fact("edit.try", `${edit} ${json(v, 100)} -> ${json(res, 200)} state_changed=${post !== pre} dirty_events_now=[${seen.dirty.join(",")}]`);
         } catch (e) {
           this.fact("edit.try", `${edit} ${json(v, 100)} -> ERROR ${errText(e)}`);
+          const next = vec ? mapped(errText(e)) : undefined;
+          if (next !== undefined && !variants.some((x) => json(x) === json(next))) variants.push(next);
         }
         if (changed) break;
       }
@@ -542,7 +601,10 @@ export class Probe {
     }
 
     // Save.
-    if (vec) await this.#saveVector(ed, seen, r);
+    if (vec) {
+      await this.#saveVector(ed, seen, r);
+      if (o.extra !== undefined) await this.#openOther(ed, o.extra);
+    }
     else {
       await this.#savePdf(ed, ids, call, seen, r);
       // Last: an `ui.inspect` that never answers holds the queries after it (the first run's did).
@@ -551,13 +613,37 @@ export class Probe {
     this.#tail(r, net, seen);
   }
 
+  /** Another format through `openFile`: whether it is taken, what `document.inspect` says after, and whether Save writes it back. */
+  async #openOther(ed: any, extra: { name: string; b64: string }): Promise<void> {
+    const bytes = b64ToBytes(extra.b64);
+    await this.guard("other.open", async () => {
+      this.fact("other.openFile", `${extra.name} answered ${json(await within(Promise.resolve(ed.openFile(extra.name, bytes)), 30_000, "openFile"), 200)}`);
+      await sleep(3000);
+      const x = await within(ed.docInspect(), 25_000, "docInspect");
+      this.fact("other.docInspect", `${extra.name}: ${json(x, 600)}`);
+      this.fact("other.files", json(await within(Promise.resolve(ed.files()), 10_000, "files()"), 300));
+    });
+    await this.guard("other.save", async () => {
+      ed.captureDownloads(true);
+      for (const [cmd, params] of [["file.save", {}], ["file.saveAs", { path: "probe-other.svg", svg: {} }]] as [string, Record<string, unknown>][]) {
+        try {
+          const res = await within(ed.execute(cmd, params), 30_000, cmd);
+          this.fact("other.save.try", `${cmd} ${json(params, 80)} -> ${json(res, 200)}`);
+        } catch (e) {
+          this.fact("other.save.try", `${cmd} ${json(params, 80)} -> ERROR ${errText(e)}`);
+        }
+      }
+      this.fact("other.save.files", json(await within(Promise.resolve(ed.files()), 10_000, "files()"), 300));
+    });
+  }
+
   async #saveVector(ed: any, seen: { saves: { name: string; bytes: Uint8Array; saveAs: unknown }[]; dirty: string[] }, r: Record<string, unknown>): Promise<void> {
     const svgOk = (b: Uint8Array) => /<svg/i.test(new TextDecoder().decode(b.subarray(0, 4000)));
     const files = async (): Promise<any> => (typeof ed.files === "function" ? within(Promise.resolve(ed.files()), 15_000, "files()") : undefined);
     // Route 1: while captureDownloads is on, a save stays in the page and `readFile` reads it.
     await this.guard("save.capture_on", async () => {
       ed.captureDownloads(true);
-      const attempts: [string, Record<string, unknown>][] = [["file.saveAs", { path: "probe.svg", svg: {} }], ["file.save", {}], ["file.saveCopy", { path: "probe-copy.svg", svg: {} }], ["file.saveAs", { path: "probe.svg" }]];
+      const attempts: [string, Record<string, unknown>][] = [["file.saveAs", { path: "probe.svg", svg: {} }], ["file.save", {}], ["file.saveCopy", { path: "probe-copy.svg", svg: {} }], ["file.saveAs", { path: "probe.svg" }], ["document.export", { path: "probe-export.svg", format: "svg" }]];
       for (const [cmd, params] of attempts) {
         let res: unknown;
         try {

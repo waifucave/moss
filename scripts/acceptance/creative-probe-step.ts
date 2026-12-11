@@ -143,6 +143,7 @@ export function needleScan(buf: Uint8Array, needles: readonly string[], perNeedl
 export interface ProbeResult {
   kind?: Kind;
   ready?: boolean;
+  readyEvent?: boolean;
   apiPresent?: boolean;
   docShown?: boolean;
   saveOk?: boolean;
@@ -174,7 +175,7 @@ export function judge(os: string, r: ProbeResult | undefined): Verdict {
   if (r.apiPresent !== true) return { verdict: "fail", why: "the editor's API never answered" };
   if (r.docShown !== true) return { verdict: "fail", why: "the opened document shows neither in the editor's inspect nor in its state" };
   if (r.saveOk !== true) return { verdict: "fail", why: "no save produced bytes with the format's magic" };
-  return { verdict: "pass", why: `ready, API answered, the opened document shows, saved ${r.saveBytes ?? "?"} bytes by ${r.saveRoute ?? "?"}` };
+  return { verdict: "pass", why: `ready (event ${r.readyEvent === true}), API answered, the opened document shows, saved ${r.saveBytes ?? "?"} bytes by ${r.saveRoute ?? "?"}` };
 }
 
 /** One printed line, cut into pieces of at most `max` characters (the value's, each piece named `key~i/n`). */
@@ -408,6 +409,7 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
     ...(disk.names !== undefined ? { names: { ...(disk.names.glue ? { glue: disk.names.glue } : {}), ...(disk.names.wasm ? { wasm: disk.names.wasm } : {}) } } : {}),
     read: disk.read, serve: disk.serve,
     open: kind === "vector" ? { name: "probe.svg", b64: b64(probeSvg()) } : { name: "probe.pdf", b64: b64(probePdf()) },
+    ...(kind === "vector" ? { extra: { name: "probe-other.pdf", b64: b64(probePdf()) } } : {}),
   };
   emit(kind, `${label}.pass=control=${pass.control} shim=${pass.shim}`);
   const started = await inLayer<string>(ctx, probeExpr(kind, `(void a.run(${JSON.stringify(options)}), "started")`));
