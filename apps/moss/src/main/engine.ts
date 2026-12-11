@@ -39,11 +39,11 @@ export function notServed(err: unknown): boolean {
 
 /** One bot conversation event as a message, or undefined for what the window doesn't show as a bubble. The text stays
  *  text: it is drawn as a text node, never as markup. */
-export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string; call?: string } | undefined, botName?: (id: string) => string | undefined): Message | undefined {
+export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string; call?: string } | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   const seq = typeof e.seq === "number" ? e.seq : undefined;
   const at = typeof e.ts === "number" ? e.ts : 0;
   const id = `${String(e.sessionId ?? "s")}:${seq ?? at}`;
-  const m = messageBody(e, id, at, bubbleOf, botName);
+  const m = messageBody(e, id, at, bubbleOf, botName, owner);
   if (m === undefined) return undefined;
   // The message as the log first showed it: its seq (a later delivery change names it) and whether it waits for the next turn
   // (the engine's `disposition`, the protocol's `MessageDisposition`).
@@ -51,7 +51,7 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
   return { ...m, ...(seq !== undefined ? { seq } : {}), ...(e.disposition === queued ? { delivery: { state: "queued" as const } } : {}) };
 }
 
-function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string } | undefined, botName?: (id: string) => string | undefined): Message | undefined {
+function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string; call?: string } | undefined, botName?: (id: string) => string | undefined, owner?: string): Message | undefined {
   if (e.type === "user_message" && typeof e.text === "string") {
     const files = Array.isArray(e.files) ? (e.files as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "file" as const }] : []) : [];
     const images = Array.isArray(e.images) ? (e.images as { path?: unknown }[]).flatMap((f) => typeof f.path === "string" ? [{ name: baseName(f.path), kind: "image" as const }] : []) : [];
@@ -104,12 +104,30 @@ function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleO
     return { id, from: "note", text: `${backend.charAt(0).toUpperCase()}${backend.slice(1)} wasn't started: ${reason}`, at };
   }
   if (e.type === "note") {
+    // The person's answer to a held command, which the engine words for the bot: the person reads it in their own words.
+    const answered = e.label === "Command approval" ? approvalNote(body, owner) : undefined;
+    if (answered !== undefined) return { id, from: "note", text: answered.text, at, ...(answered.command !== undefined ? { command: answered.command } : {}) };
     const label = typeof e.label === "string" ? e.label.trim().slice(0, 120) : "";
     const said = body.trim();
     if (said === "" && label === "") return undefined;
     return { id, from: "note", text: (label !== "" && said !== "" ? `${label}: ${said}` : label !== "" ? label : said).slice(0, 2_200), at };
   }
   return undefined;
+}
+
+/** The "Command approval" note's words for the person (the engine writes it for the bot: its leading words say which answer it is), and
+ *  the command's first line from the fenced block, shortened; undefined for any other wording, which is shown as it is. A structured
+ *  outcome field from the engine would be cleaner than reading its sentence. */
+export function approvalNote(text: string, owner?: string): { text: string; command?: string } | undefined {
+  const t = text.trim();
+  const said = /^Approved:/.test(t) ? `You allowed this command; ${owner ?? "the bot"} will run it.`
+    : /^The person declined/.test(t) ? "You declined this command."
+    : /^The approval\b.*\blapsed\b/.test(t) ? "The approval lapsed; the command didn't run."
+    : undefined;
+  if (said === undefined) return undefined;
+  const fence = /(`{3,})(?:sh|powershell)?\n([\s\S]*?)\n\1\s*$/.exec(t);
+  const first = fence?.[2]?.split("\n")[0]?.replace(/[\u0000-\u001f\u007f]+/g, " ").trim() ?? "";
+  return { text: said, ...(first !== "" ? { command: first.length > 120 ? `${first.slice(0, 119)}…` : first } : {}) };
 }
 
 /** The seqs a `turn_started.messages` or a `message_delivery.messages` names: numbers, or a record holding one as `seq`. */
@@ -833,6 +851,12 @@ export class MossEngine {
     this.changed();
   }
 
+  /** A bot's name for a sentence about it, shortened. */
+  private ownerName(bot: string): string | undefined {
+    const n = this.records.get(bot)?.name;
+    return n === undefined ? undefined : textOf(n).slice(0, 80);
+  }
+
   private deliveryOf(session: string): DeliveryLog {
     let log = this.deliveries.get(session);
     if (log === undefined) { log = new DeliveryLog(); this.deliveries.set(session, log); }
@@ -857,7 +881,7 @@ export class MossEngine {
     const log = this.deliveryOf(e.sessionId as string);
     // A change to how messages already shown stand (a turn took them, they were dropped): each comes again with its id.
     for (const changed of log.change(e)) for (const l of this.messageListeners) l(bot, changed);
-    const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); });
+    const first = messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot));
     if (first === undefined) return;
     const m = log.apply(first);
     for (const l of this.messageListeners) l(bot, m);
@@ -894,7 +918,7 @@ export class MossEngine {
     const log = this.deliveryOf(r.session);
     // What later events said about messages (a turn took them, they were dropped) is read first, whichever page it is on.
     for (const e of r.events) log.change(e);
-    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }); return m === undefined ? [] : [e.type === "question_asked" ? m : log.apply(m)]; });
+    const messages = r.events.flatMap((e) => { const m = e.type === "question_asked" ? this.questions.messageOf(e) : messageOf(e, (x) => this.questions.bubbleOf(x), (id) => { const n = this.records.get(id)?.name; return n === undefined ? undefined : textOf(n); }, this.ownerName(bot)); return m === undefined ? [] : [e.type === "question_asked" ? m : log.apply(m)]; });
     const first = r.events.find((e) => typeof e.seq === "number");
     const last = [...r.events].reverse().find((e) => typeof e.seq === "number");
     // Follow the conversation live from the last event read (MOSS's own connection; the window draws what comes).

@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { daemonEndpoint, dial, type DaemonClient } from "../src/main/client";
-import { DeliveryLog, messageOf, MossEngine } from "../src/main/engine";
+import { approvalNote, DeliveryLog, messageOf, MossEngine } from "../src/main/engine";
 import { mossHello } from "../src/main/connection";
 import { SealedFrames } from "../src/main/sealed";
 import type { Message } from "../src/shared/view";
@@ -141,5 +141,24 @@ describe("through the engine", () => {
     if ("waiting" in page) throw new Error("waiting");
     const mine = page.messages.filter((m) => m.text === "later please" || m.text === "and this");
     expect(mine.map((m) => m.delivery)).toEqual([undefined, { state: "not_delivered", why: "its turn failed" }]);
+  });
+});
+
+describe("the answer to a held command", () => {
+  const fence = (c: string) => `\`\`\`sh\n${c}\n\`\`\``;
+  const note = (text: string) => ev("note", 6, { from: { kind: "core" }, label: "Command approval", text });
+  test("allowed, declined and lapsed read in the person's words, with the command's first line", () => {
+    const run = `Approved: run it now; this approval is for exactly this command in this folder, once. It has not run yet: call Bash again with exactly this command (within 24 hours) and it runs without asking:\n${fence("git push\n  --force")}`;
+    expect(messageOf(note(run), undefined, undefined, "Juniper")).toMatchObject({ from: "note", text: "You allowed this command; Juniper will run it.", command: "git push" });
+    expect(messageOf(note(`The person declined your Bash command; it did not run:\n${fence("rm -rf x")}`))).toMatchObject({ text: "You declined this command.", command: "rm -rf x" });
+    expect(messageOf(note(`The approval for your Bash command lapsed unused; it did not run. Ask again if you still need it:\n${fence("make")}`))).toMatchObject({ text: "The approval lapsed; the command didn't run.", command: "make" });
+  });
+  test("a long command is shortened; one with no block says the words alone; any other wording or label is shown as it was", () => {
+    const long = approvalNote(`The person declined your Bash command; it did not run:\n${fence("x".repeat(300))}`)!;
+    expect(long.command!.length).toBe(120);
+    expect(approvalNote("Approved: run it.")).toEqual({ text: "You allowed this command; the bot will run it." });
+    expect(approvalNote("Something else entirely")).toBeUndefined();
+    expect(messageOf(note("Something else entirely"))).toMatchObject({ text: "Command approval: Something else entirely" });
+    expect(messageOf(ev("note", 7, { label: "Servers", text: "Approved: yes" }))?.text).toBe("Servers: Approved: yes");
   });
 });
