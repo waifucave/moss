@@ -17,11 +17,11 @@ On both computers, open MOSS's Settings (press **You** at the bottom of the list
 
 That's it: the two computers are paired. A code that ran out says *The code stopped working*; show a new one to try again. **Cancel** stops a pairing you started.
 
-The same steps pair a phone, once the [phone apps](/docs/phones/) are out: the phone scans the picture, then you compare the four words.
+The same steps will pair a phone once the [phone apps](/docs/phones/) are out (not in this release yet): the phone scans the picture, then you compare the four words.
 
 ## Your devices
 
-**Devices** lists each paired device with its kind (*Computer*, *Phone*, *Tablet*, *Cloud computer*, *Browser*) and *online now* or when it was last seen. The computer you are on says *(this computer)*.
+**Devices** lists each paired device with its kind (*Computer*, *Phone*, *Tablet*, *Cloud computer*, *Browser*; phones and cloud computers are not in this release yet) and *online now* or when it was last seen. The computer you are on says *(this computer)*.
 
 Your devices talk to each other over one encrypted link per pair, directly where they can and through a relay where they can't. [Relays](/docs/relays/) says how to choose one, and [What leaves your computer](/docs/privacy/#paired-devices) what each service involved can see.
 
