@@ -269,7 +269,11 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       // While the record's other tree is held back and this computer's tree hasn't moved since, its switches and scopes
       // go out under the record's tree: its own older tree is never sent over the newer one.
       const held = entry?.heldAt !== undefined && entry.heldAt === r.treeHash && prev !== undefined;
-      const v = held ? withTreeOf(this.#derive(r, recs, prev, prev.rank), prev) : this.#derive(r, recs, prev, prev?.rank ?? next);
+      // The record's own tree here: where it came from is the record's (each computer records its own install a little
+      // differently: who, a found folder, a wrapped item), so only what the person changes here is read back. A tree
+      // that moved on here is this computer's to send whole.
+      const same = prev !== undefined && prev.source !== "bundled" && prev.treeHash === r.treeHash;
+      const v = held || same ? withTreeOf(this.#derive(r, recs, prev, prev!.rank), prev!) : this.#derive(r, recs, prev, prev?.rank ?? next);
       if (prev === undefined) next += 1;
       const here = entry?.here === true;
       if (prev !== undefined && canonicalJson(prev) === canonicalJson(v)) {
@@ -497,7 +501,11 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       },
     };
     const by = v.by ?? "user-app";
-    const asker = { ...(v.bot !== undefined ? { bot: v.bot } : {}), ...(v.plugin !== undefined ? { plugin: v.plugin } : {}) };
+    const asker = {
+      ...(v.bot !== undefined ? { bot: v.bot } : {}), ...(v.plugin !== undefined ? { plugin: v.plugin } : {}),
+      // A wrapped plugin's OK card here says what it was made from, as on the computer that wrapped it.
+      ...(v.wrappedFrom !== undefined ? { wrapped: { from: v.wrappedFrom } } : {}),
+    };
     // A bot's or a plugin's install names who asked; without the name, it is the person's.
     const who: "user-app" | "user-terminal" | "bot" | "plugin" = (by === "bot" && v.bot === undefined) || (by === "plugin" && v.plugin === undefined) ? "user-app" : by;
     const stage = newStage(target.stagingDir);
