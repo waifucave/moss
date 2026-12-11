@@ -1,0 +1,82 @@
+name: l4-measure-host
+
+# Temporary: times one bot tool round (packages/core/test/bench/bot-tool-round.bench.test.ts). Never merged.
+on:
+  push:
+    branches: ["lane/l4-measure-host"]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  bench:
+    name: bench · ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos-15, runner: macos-15 }
+          - { name: ubuntu-latest, runner: ubuntu-latest }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: The private Secret Service's tools, and bubblewrap (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Bench (macOS)
+        if: runner.os == 'macOS'
+        working-directory: packages/core
+        env:
+          HOME: ${{ runner.temp }}/l4home
+          MOSS_HOME: ${{ runner.temp }}/l4moss
+          TMPDIR: ${{ runner.temp }}/l4tmp
+          L4_OUT: ${{ runner.temp }}/l4out
+        run: |
+          mkdir -p "$HOME/Library/Keychains" "$MOSS_HOME" "$TMPDIR" "$L4_OUT"
+          bun test --timeout 1200000 test/bench/bot-tool-round.bench.test.ts
+
+      - name: Bench (Linux)
+        if: runner.os == 'Linux'
+        working-directory: packages/core
+        env:
+          HOME: ${{ runner.temp }}/l4home
+          MOSS_HOME: ${{ runner.temp }}/l4moss
+          TMPDIR: ${{ runner.temp }}/l4tmp
+          L4_OUT: ${{ runner.temp }}/l4out
+        run: |
+          mkdir -p "$HOME" "$MOSS_HOME" "$TMPDIR" "$L4_OUT"
+          ../../scripts/with-private-secret-service.sh bun test --timeout 1200000 test/bench/bot-tool-round.bench.test.ts
+
+      - name: Numbers, the rounds
+        if: always()
+        env:
+          L4_OUT: ${{ runner.temp }}/l4out
+        run: cat "$L4_OUT/notices-1.txt" 2>/dev/null || echo "::warning::no round numbers were written"
+
+      - name: Numbers, sizes and spawn costs
+        if: always()
+        env:
+          L4_OUT: ${{ runner.temp }}/l4out
+        run: cat "$L4_OUT/notices-2.txt" 2>/dev/null || echo "::warning::no size numbers were written"
+
+      - name: Numbers, one raw timeline per case
+        if: always()
+        env:
+          L4_OUT: ${{ runner.temp }}/l4out
+        run: cat "$L4_OUT/notices-3.txt" 2>/dev/null || echo "::warning::no timelines were written"
