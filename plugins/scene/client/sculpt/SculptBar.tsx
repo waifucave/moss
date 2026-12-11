@@ -1,6 +1,6 @@
 // The mesh-editing bar of the 3D panel: sculpt, paint, simplify and save for the selected node. It holds no mesh state of
 // its own: the meshes' editors live in `Editors` (editors.ts), and this draws their controls and starts and stops them.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ApplyResult } from "../../shared/contract";
 import type { SceneNode } from "../../shared/doc";
 import type { Op } from "../../shared/ops";
@@ -50,7 +50,13 @@ export function SculptBar({ ctx }: { ctx: SculptCtx }) {
   const editor = part === undefined || editors === undefined ? undefined : editors.of(part.mesh, part.name);
 
   useEffect(() => setPartIndex(0), [id]);
-  useEffect(() => { if (ctx.paintAsked > 0) setMode((m) => (m === "sculpt" ? "paint" : m)); }, [ctx.paintAsked]);
+  // Only a paint-all that comes while the bar is open moves it (the count it saw when it opened is not one).
+  const seenPaintAsked = useRef(ctx.paintAsked);
+  useEffect(() => {
+    if (ctx.paintAsked === seenPaintAsked.current) return;
+    seenPaintAsked.current = ctx.paintAsked;
+    setMode((m) => (m === "sculpt" ? "paint" : m));
+  }, [ctx.paintAsked]);
 
   // Start and stop the brush as the choice changes; leaving the bar (or the node) puts the view back to ordinary.
   useEffect(() => {

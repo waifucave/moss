@@ -8,6 +8,7 @@
 // The source geometry it was given is left alone, which is what makes undo cheap: the geometry before a step is kept.
 import { Raycaster, Vector2, Vector3, type BufferGeometry, type Camera, type Material, type Mesh } from "three";
 import { Sculptor } from "three/examples/jsm/misc/Sculptor.js";
+import { ORIGINAL } from "../graph";
 import { colorAttribute, enableVertexColors, linearOf, meshOps, paintDab, paintFill, triangleCount, whyNotEditable, type MeshOps } from "../../shared/mesh-ops";
 
 export const TOOLS = ["clay", "brush", "inflate", "smooth", "flatten", "pinch", "crease", "drag", "scale"] as const;
@@ -338,6 +339,18 @@ export class MeshEditor {
     }
     (own as Material & { vertexColors?: boolean }).vertexColors = want;
     own.needsUpdate = true;
+    // The graph puts `userData.originalMaterial` back on a reset and exports it: it must agree too, or a colour override
+    // reset (or a save) brings back a material that asks for colours the mesh no longer has.
+    const orig = mesh.userData[ORIGINAL] as (Material & { vertexColors?: boolean }) | Material[] | undefined;
+    if (orig !== undefined && !Array.isArray(orig) && (orig.vertexColors === true) !== want) {
+      if (orig === m) mesh.userData[ORIGINAL] = own;
+      else {
+        const copy = orig.clone() as Material & { vertexColors?: boolean };
+        copy.vertexColors = want;
+        this.ownMaterials.add(copy);
+        mesh.userData[ORIGINAL] = copy;
+      }
+    }
   }
 
   /** A step leaves the history for good: a geometry of ours it held is freed (a shared model's is not ours to free). */

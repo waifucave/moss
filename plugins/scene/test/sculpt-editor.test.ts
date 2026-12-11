@@ -1,12 +1,12 @@
 // The mesh editor on real three.js objects with no renderer: sculpt strokes, undo and redo across sculpt, simplify and paint,
 // the refusals, the node-level steps the bot's tools share, and the saved file.
 import { describe, expect, test } from "bun:test";
-import { BoxGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, SkinnedMesh, Vector3 } from "three";
+import { BoxGeometry, Float32BufferAttribute, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, PerspectiveCamera, SkinnedMesh, Vector3 } from "three";
 import { MeshEditor, TOOLS, type EditorHooks } from "../client/sculpt/editor";
 import { Editors } from "../client/sculpt/editors";
 import { partsOf } from "../client/sculpt/parts";
 import { exportNodeAlone } from "../client/sculpt/save";
-import { SceneGraph } from "../client/graph";
+import { SceneGraph, applyMaterial } from "../client/graph";
 import { DOC_VERSION } from "../shared/doc";
 import { applyOp } from "../shared/ops";
 
@@ -27,6 +27,7 @@ const zOfFront = (m: Mesh): number => {
   for (let i = 0; i < p.count; i++) top = Math.max(top, p.getZ(i));
   return top;
 };
+const paintFillForTest = (g: IcosahedronGeometry) => { const n = g.getAttribute("position").count; g.setAttribute("color", new Float32BufferAttribute(new Float32Array(n * 3).fill(0.5), 3)); };
 const el = () => document.createElement("canvas");
 
 describe("sculpting", () => {
@@ -131,6 +132,30 @@ describe("sculpting", () => {
     expect(agrees()).toBe(true);
     expect(shared.vertexColors).toBe(false); // the shared material was never touched
     e.dispose();
+  });
+
+  test("a glb's COLOR_0 material: sculpt, then a colour override and its reset, keep the flag in step with the attribute", () => {
+    for (const overrideFirst of [false, true]) {
+      const glbMaterial = new MeshStandardMaterial({ vertexColors: true });
+      const g = new IcosahedronGeometry(1, 8);
+      g.deleteAttribute("uv");
+      paintFillForTest(g);
+      const mesh = new Mesh(g, glbMaterial);
+      const flag = () => (mesh.material as MeshStandardMaterial).vertexColors;
+      const agrees = () => flag() === (mesh.geometry.getAttribute("color") !== undefined);
+      if (overrideFirst) applyMaterial(mesh, { color: "#ff0000" });
+      const e = new MeshEditor(mesh, camera(), hooks());
+      e.sculpt(el());
+      expect(mesh.geometry.getAttribute("color")).toBeUndefined();
+      expect(agrees()).toBe(true);
+      applyMaterial(mesh, { color: "#00ff00" }); // an override made now starts from the original
+      expect(agrees()).toBe(true);
+      applyMaterial(mesh, undefined); // and its reset puts the original back
+      expect(agrees()).toBe(true);
+      expect((mesh.userData.originalMaterial as MeshStandardMaterial | undefined)?.vertexColors ?? false).toBe(false);
+      expect(glbMaterial.vertexColors).toBe(true); // the glb's own material, shared with its other clones, is untouched
+      e.dispose();
+    }
   });
 
   test("a paint-all while sculpting stops the sculptor, keeps the colours and tells the panel to move to Paint", () => {
