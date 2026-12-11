@@ -139,7 +139,9 @@ describe("the plugin API's gating", () => {
     const c = CAPABILITIES.find((x) => x.name === "screen.remote")!;
     expect(c.ok).toBe("watches the screens of your other computers and clicks and types on them for you");
     expect(c.warns).toBe(true);
-    expect(describeOk(["screen.remote"])).toContain("It watches the screens of your other computers and clicks and types on them for you.");
+    const asks = validateManifest({ manifest: 1, id: "my-viewer", name: "My Viewer", engines: { moss: "^1.0.0" }, client: { entry: "ui/index.js" }, capabilities: ["screen.remote"] }, { folderName: "my-viewer" });
+    expect(asks.issues.filter((i) => i.severity === "error")).toEqual([]);
+    expect(describeOk(asks)).toContain("It watches the screens of your other computers and clicks and types on them for you.");
   });
 
   test("every capability but call: and network: gates at least one call", () => {
