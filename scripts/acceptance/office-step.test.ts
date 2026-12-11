@@ -3,7 +3,10 @@
 // runner the rows skip.
 import { describe, expect, test } from "bun:test";
 import { listEntries } from "../../packages/core/src/browser/headless/unzip";
-import { CELL_PARTS, DOC_PARTS, minimalDocx, minimalXlsx, OFFICE_STEPS, onRunner, osName, storedZip, xlsxFacts, zipFacts } from "./office-step";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CELL_PARTS, DOC_PARTS, minimalDocx, minimalXlsx, OFFICE_STEPS, onRunner, osName, pictureOf, storedZip, xlsxFacts, zipFacts } from "./office-step";
 
 describe("the office rows' helpers", () => {
   test("the workbook the run writes is a zip the repo's reader lists, with xl/workbook.xml", () => {
@@ -32,5 +35,24 @@ describe("the office rows' helpers", () => {
     expect(onRunner({})).toBe(false);
     expect([osName("darwin"), osName("linux"), osName("win32")]).toEqual(["macos", "linux", "windows"]);
     expect(OFFICE_STEPS.length).toBe(5);
+  });
+
+  test("a tool's picture is found inline, or as the PNG file a coding session's bridge saved and named", () => {
+    const root = mkdtempSync(join(tmpdir(), "office-step-test-"));
+    try {
+      const home = join(root, ".moss");
+      mkdirSync(join(root, ".moss", "outputs", "s1"), { recursive: true });
+      const png = new Uint8Array(32);
+      png.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      new DataView(png.buffer).setUint32(16, 618);
+      new DataView(png.buffer).setUint32(20, 736);
+      writeFileSync(join(root, ".moss", "outputs", "s1", "a.png"), png);
+      expect(pictureOf({ home }, { text: "x", images: 1 })).toBe("inline images=1");
+      expect(pictureOf({ home }, { text: "Saved an image to home/runner/.moss/outputs/s1/a.png", images: 0 })).toBe("file .moss/outputs/s1/a.png png 618x736 bytes=32");
+      expect(pictureOf({ home }, { text: "Saved an image to home/runner/.moss/outputs/s1/b.png", images: 0 })).toBe("none: .moss/outputs/s1/b.png isn't in the home");
+      expect(pictureOf({ home }, { text: "the panel isn't open", images: 0 })).toStartWith("none");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

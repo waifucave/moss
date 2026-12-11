@@ -306,6 +306,21 @@ function onDisk(file: string, before: Uint8Array | undefined, mark: string, main
   return { after, line };
 }
 
+/** The picture a tool answered: inline (`images`), or a PNG file the coding session's bridge saved and named. */
+export function pictureOf(ctx: Pick<ExampleCtx, "home">, r: { text: string; images: number }): string {
+  if (r.images > 0) return `inline images=${r.images}`;
+  const m = /Saved an image to home\/[^/\s]+\/(\S+\.png)/.exec(r.text);
+  if (m === null) return "none: no image and no saved file named";
+  // `home/<computer>/` is the folder the run's home sits in (as the coding session's own folder is: ensureCodingSession).
+  const file = join(dirname(ctx.home), ...m[1]!.split("/"));
+  if (!existsSync(file)) return `none: ${m[1]} isn't in the home`;
+  const b = readFileSync(file);
+  const png = b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+  const w = png ? b.readUInt32BE(16) : 0;
+  const h = png ? b.readUInt32BE(20) : 0;
+  return png && w > 0 && h > 0 ? `file ${m[1]} png ${w}x${h} bytes=${b.length}` : `none: ${m[1]} isn't a PNG`;
+}
+
 /** Row 1: "Get the editor" pressed, the engine's fetch, the editor ready; the bot's OfficeScreenshot answers a picture. */
 export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
@@ -319,8 +334,12 @@ export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
     const status = await tool(ctx, "OfficeStatus", {});
     if (!status.text.includes(code)) fail(`OfficeStatus doesn't list a Sheets panel on the coding session ${code}`);
     const shot = await tool(ctx, "OfficeScreenshot", { app: "sheets" });
-    if (shot.images < 1) fail("OfficeScreenshot answered no picture");
-    return `office ${osName()}: the Sheets panel's "Get the editor" fetched the pinned editor through the engine and it started (ready in ${ms} ms); the coding session ${code}'s OfficeStatus listed its panel and OfficeScreenshot answered ${shot.images} picture(s)`;
+    // A coding session's bridge keeps a tool's picture as a file and answers its path ("Saved an image to home/<computer>/…");
+    // a bot's session gets it inline. Either way it is a real PNG of the editor.
+    const picture = pictureOf(ctx, shot);
+    out(`screenshot ${picture}`);
+    if (picture.startsWith("none")) fail(`OfficeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
+    return `office ${osName()}: the Sheets panel's "Get the editor" fetched the pinned editor through the engine and it started (ready in ${ms} ms); the coding session ${code}'s OfficeStatus listed its panel and OfficeScreenshot answered a picture (${picture})`;
   } catch (e) {
     run.failed = "fetch";
     throw e;
