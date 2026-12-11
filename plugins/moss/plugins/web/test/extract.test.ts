@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ResourceLinkItem } from "../src/core-contract";
-import { programs, setProgramsForTest, type Programs } from "../src/extract/programs";
+import { helperPaths, programs, setProgramsForTest, stagedPrograms, type Programs } from "../src/extract/programs";
 import { KNOWN_VIDEO_HOSTS, isKnownVideoHost, isWeChatHost, pageShowsVideo } from "../src/extract/resolve/index";
 import { NOT_AVAILABLE_YET, type SignInSeam } from "../src/extract/seam";
 import { webTools, type CoreFetch, type ToolResult } from "../src/tools";
@@ -59,13 +59,36 @@ const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 const YT = "https://www.youtube.com/watch?v=abc123";
 
 describe("the helper seam", () => {
-  test("programs() answers undefined in this build, and only a test seam gives it paths", () => {
+  test("programs() answers undefined in this build (nothing is staged), and only a test seam gives it paths", () => {
     expect(programs()).toBeUndefined();
     const p: Programs = { ytDlp: "/x/yt-dlp", jsRuntime: { kind: "deno", path: "/x/deno" }, ffmpegDir: "/x" };
     setProgramsForTest(p);
     expect(programs()).toEqual(p);
     setProgramsForTest(undefined);
     expect(programs()).toBeUndefined();
+  });
+
+  test("the staged layout, per platform: where each helper is looked for", () => {
+    const at = (platform: NodeJS.Platform) => { const { files, ...p } = helperPaths("/p", platform); return { p, files }; };
+    const mac = at("darwin");
+    expect(mac.p).toEqual({ ytDlp: "/p/bin/yt-dlp/yt-dlp_macos", jsRuntime: { kind: "deno", path: "/p/bin/deno" }, ffmpegDir: "/p/bin/ffmpeg" });
+    expect(mac.files).toEqual(["/p/bin/yt-dlp/yt-dlp_macos", "/p/bin/deno", "/p/bin/ffmpeg/ffmpeg", "/p/bin/ffmpeg/ffprobe"]);
+    const linux = at("linux");
+    expect(linux.p).toEqual({ ytDlp: "/p/bin/yt-dlp", jsRuntime: { kind: "deno", path: "/p/bin/deno" }, ffmpegDir: "/p/bin/ffmpeg" });
+    expect(linux.files).toEqual(["/p/bin/yt-dlp", "/p/bin/deno", "/p/bin/ffmpeg/ffmpeg", "/p/bin/ffmpeg/ffprobe"]);
+    const win = helperPaths("C:\\p", "win32");
+    expect(win.ytDlp.endsWith("yt-dlp.exe") && win.ytDlp.includes("bin")).toBe(true);
+    expect(win.jsRuntime.path.endsWith("deno.exe")).toBe(true);
+    expect(win.files.map((f) => f.slice(f.lastIndexOf("\\") + 1).slice(f.lastIndexOf("/") + 1)).filter((n) => n.endsWith(".exe")).length).toBe(4);
+  });
+
+  test("the staged helpers are answered only when every one exists", () => {
+    for (const platform of ["darwin", "linux", "win32"] as const) {
+      const { files } = helperPaths("/p", platform);
+      expect(stagedPrograms("/p", platform, (f) => files.includes(f))).toBeDefined();
+      for (const missing of files) expect(stagedPrograms("/p", platform, (f) => f !== missing && files.includes(f))).toBeUndefined();
+      expect(stagedPrograms("/p", platform, () => false)).toBeUndefined();
+    }
   });
 
   test("with no helpers a video address falls back to the page and says the tools aren't installed", async () => {

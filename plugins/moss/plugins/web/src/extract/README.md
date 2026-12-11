@@ -28,11 +28,14 @@ when extending this code, and do not open it. Say so in your PR if you touch `re
 
 ## The helpers
 
-`programs()` answers `{ ytDlp, jsRuntime: { kind: "deno", path }, ffmpegDir }` or `undefined`. In this slice it answers
-`undefined` unless a test hands it paths (`setProgramsForTest`); the installer stages the helpers later (a general
-staging lane). `undefined` makes WebFetch say plainly that the video tools aren't installed in this build yet, and fall
-back to the page path. Each helper is a separate program started by command line; none is linked into MOSS.
-`THIRD-PARTY.md` says what each is licensed under.
+`programs()` answers `{ ytDlp, jsRuntime: { kind: "deno", path }, ffmpegDir }`, or `undefined` unless every helper exists
+under the plugin's own `bin/` folder (the host builds the paths; there is no run-time path field; `.exe` on Windows):
+yt-dlp at `bin/yt-dlp/yt-dlp_macos` on macOS (the onedir build) and `bin/yt-dlp` elsewhere, deno at `bin/deno`, and
+`bin/ffmpeg/` holding `ffmpeg` and `ffprobe` (moss-ffmpeg's flat archive). The installer stages them (lead L6's general
+staging; the build file comes in a later slice), so until a build carries them `programs()` answers `undefined`, and
+WebFetch says plainly that the video tools aren't installed in this build yet and falls back to the page path. A test
+can hand it paths (`setProgramsForTest`). Each helper is a separate program started by command line; none is linked
+into MOSS. `THIRD-PARTY.md` says what each is licensed under.
 
 yt-dlp runs only where the pure-TypeScript paths (a direct video, image, audio or HLS address; a page's own media tags)
 can't help: a known video host, or a page that shows a video the page path did not find. Never on a plain article.
