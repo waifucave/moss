@@ -1765,10 +1765,17 @@ function renderSettingsIssues(issues: readonly { path: PropertyKey[]; code?: str
     .join(", ");
 }
 
+/** A settings file's text. A leading UTF-8 byte-order mark is dropped: Windows PowerShell 5's `Set-Content -Encoding UTF8`
+ *  and Notepad's "UTF-8 with BOM" write one, and `JSON.parse` refuses it. */
+export function readSettingsText(path: string): string {
+  const text = readFileSync(path, "utf8");
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
 export function loadSettings(path: string, opts?: { presentProviders?: ReadonlySet<string>; persistMigration?: boolean }): Settings {
   let raw: any;
   try {
-    raw = JSON.parse(readFileSync(path, "utf8"));
+    raw = JSON.parse(readSettingsText(path));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") {
       throw new Error(`settings file not found at ${path} — run \`moss daemon run\` once to initialize`);
@@ -2001,7 +2008,7 @@ export function saveSettings(path: string, s: Settings): void {
 /** Parse a settings file to a raw object for OVERLAY merging (no zod, no migration) — absent/torn → null. */
 export function readRawSettings(path: string): Record<string, unknown> | null {
   try {
-    const o = JSON.parse(readFileSync(path, "utf8"));
+    const o = JSON.parse(readSettingsText(path));
     return o && typeof o === "object" ? o : null;
   } catch {
     return null;
@@ -3238,7 +3245,7 @@ function expandTilde(p: string): string {
 function readDirs(path: string): string[] {
   if (!existsSync(path)) return [];
   try {
-    const raw = JSON.parse(readFileSync(path, "utf8"));
+    const raw = JSON.parse(readSettingsText(path));
     const dirs = raw?.permissions?.additionalDirectories;
     return Array.isArray(dirs) ? dirs.map(String) : [];
   } catch {
@@ -3281,7 +3288,7 @@ export function addLocalDir(projectDir: string, dir: string): void {
   let obj: any = {};
   if (existsSync(path)) {
     try {
-      obj = JSON.parse(readFileSync(path, "utf8"));
+      obj = JSON.parse(readSettingsText(path));
     } catch {
       obj = {};
     }
