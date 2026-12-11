@@ -1,6 +1,5 @@
 {
   "repo": "waifucave/opensky",
   "commit": "de7ad88f3a12cfd26ed22cc51657199f286c0d5b",
-  "archiveSha256": "TODO-at-publication",
-  "todo": "At OpenSky's publication: set commit to the published main's commit (its history is rewritten, so this commit may change again), and archiveSha256 to the SHA-256 of https://github.com/waifucave/opensky/archive/<commit>.tar.gz. Until then scripts/fetch-runtime.ts refuses to download and only --from works."
+  "archiveSha256": "9dbfa5ca4ebf31cde36915c85e4fe86a31bc77e253a263fc7b03f19ea2987fc7"
 }

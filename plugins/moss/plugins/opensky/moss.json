@@ -12,7 +12,7 @@
     "status": "not-yet",
     "reason": "opensky-not-ready",
     "note": {
-      "en": "Waits for OpenSky's source to be published and for its live check on a Mac to pass."
+      "en": "Waits for its live check on a Mac to pass, and for a release that ships its helper app and OpenSky's runtime."
     }
   },
   "helper": {

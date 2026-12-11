@@ -5,7 +5,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describeOk, validateManifest } from "../../../../../packages/plugin-sdk/src/index";
+import { describeOk, validateManifest } from "@waifucave/moss-plugin-sdk";
 import { PIN_FILE, readPin, RUNTIME_PATHS } from "../scripts/fetch-runtime";
 import { buildArgs, HELPER_DIR, parse } from "../scripts/build-helper";
 
@@ -95,11 +95,11 @@ describe("moss.json", () => {
 });
 
 describe("the runtime pin and the scripts", () => {
-  test("the pin names the repository, a full commit, and the archive hash or its placeholder", () => {
+  test("the pin names the public repository, a full commit and the archive's SHA-256", () => {
     const pin = readPin(PIN_FILE);
     expect(pin.repo).toBe("waifucave/opensky");
     expect(pin.commit).toMatch(/^[0-9a-f]{40}$/);
-    expect(/^[0-9a-f]{64}$/.test(pin.archiveSha256) || pin.archiveSha256 === "TODO-at-publication").toBe(true);
+    expect(pin.archiveSha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
   test("runtime/ and helper/ are never committed", () => {

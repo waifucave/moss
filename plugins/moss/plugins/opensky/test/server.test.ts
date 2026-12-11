@@ -9,7 +9,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from
 import { createServer, type Server } from "node:net";
 import { dirname, join } from "node:path";
 
-import { interpolate } from "../../../../../packages/plugin-sdk/src/index";
+import { interpolate } from "@waifucave/moss-plugin-sdk";
 import { RUNTIME_DIR } from "../scripts/fetch-runtime";
 
 const root = join(import.meta.dir, "..");

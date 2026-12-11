@@ -6,8 +6,8 @@
 //   bun scripts/fetch-runtime.ts --from <checkout>  the pinned commit from a local OpenSky checkout (development)
 //
 // The download fetches only from a PUBLIC repository: it sends no token and no credentials of any kind, and it refuses
-// to run while the pin has no archive hash (OpenSky isn't public yet). `--from` reads the checkout with
-// `git archive <commit>`, so the checkout's working tree and branch are left as they are.
+// to run while the pin has no archive hash. `--from` reads the checkout with `git archive <commit>`, so the checkout's
+// working tree and branch are left as they are.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -67,12 +67,12 @@ function archiveFromCheckout(checkout: string, pin: Pin): Buffer {
 
 /** The pinned commit's GitHub source archive (gzip), checked against the pin's SHA-256. Public repositories only: no
  *  token, no credentials. */
-async function archiveFromGitHub(pin: Pin): Promise<Buffer> {
+async function archiveFromGitHub(pin: Pin, get: typeof fetch = fetch): Promise<Buffer> {
   if (!pinHasArchiveHash(pin)) {
-    throw new Error("the pin has no archive hash yet: OpenSky isn't published, so there is nothing public to fetch. Use --from <a local OpenSky checkout>.");
+    throw new Error("the pin has no archive hash, so there is nothing checked to fetch. Use --from <a local OpenSky checkout>.");
   }
   const url = archiveUrl(pin);
-  const res = await fetch(url, { redirect: "follow", headers: { "user-agent": "moss-opensky-fetch" } });
+  const res = await get(url, { redirect: "follow", headers: { "user-agent": "moss-opensky-fetch" } });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   const bytes = Buffer.from(await res.arrayBuffer());
   const got = createHash("sha256").update(bytes).digest("hex");
@@ -122,13 +122,13 @@ function unpack(archive: Buffer, gzip: boolean, dest: string, stamp: Record<stri
   }
 }
 
-export async function fetchRuntime(o: { from?: string; pin?: Pin; dest?: string; work?: string } = {}): Promise<string> {
+export async function fetchRuntime(o: { from?: string; pin?: Pin; dest?: string; work?: string; fetch?: typeof fetch } = {}): Promise<string> {
   const pin = o.pin ?? readPin();
   const dest = o.dest ?? RUNTIME_DIR;
   if (o.from !== undefined) {
     unpack(archiveFromCheckout(resolve(o.from), pin), false, dest, { repo: pin.repo, commit: pin.commit, source: "checkout" }, o.work);
   } else {
-    unpack(await archiveFromGitHub(pin), true, dest, { repo: pin.repo, commit: pin.commit, source: archiveUrl(pin) }, o.work);
+    unpack(await archiveFromGitHub(pin, o.fetch), true, dest, { repo: pin.repo, commit: pin.commit, source: archiveUrl(pin) }, o.work);
   }
   return dest;
 }

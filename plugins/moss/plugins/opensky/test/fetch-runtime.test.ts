@@ -70,11 +70,31 @@ describe("fetch-runtime --from a checkout", () => {
     console.log(`[opensky evidence] planted symlink: ${message}; runtime folder exists: ${existsSync(dest)}`);
   });
 
-  test("without an archive hash it never downloads: OpenSky isn't public yet", async () => {
+  test("a download whose SHA-256 isn't the pin's is refused, and nothing is unpacked (no network: a stand-in fetch)", async () => {
+    const { dest, work } = place();
+    const urls: string[] = [];
+    const get = (async (url: string | URL | Request, init?: RequestInit) => {
+      urls.push(String(url));
+      expect(new Headers(init?.headers).has("authorization")).toBe(false);
+      return new Response(new Uint8Array([1, 2, 3]));
+    }) as typeof fetch;
+    let message = "";
+    try {
+      await fetchRuntime({ pin: { repo: "waifucave/opensky", commit: "a".repeat(40), archiveSha256: "0".repeat(64) }, dest, work, fetch: get });
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+    expect(urls).toEqual([`https://github.com/waifucave/opensky/archive/${"a".repeat(40)}.tar.gz`]);
+    expect(message).toContain("SHA-256 039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81, but the pin says");
+    expect(existsSync(dest)).toBe(false);
+    console.log(`[opensky evidence] wrong hash: ${message}`);
+  });
+
+  test("without an archive hash it never downloads", async () => {
     const { dest, work } = place();
     let message = "";
     try {
-      await fetchRuntime({ pin: { repo: "waifucave/opensky", commit: "0".repeat(40), archiveSha256: "TODO-at-publication" }, dest, work });
+      await fetchRuntime({ pin: { repo: "waifucave/opensky", commit: "0".repeat(40), archiveSha256: "TODO-at-publication" }, dest, work, fetch: (async () => { throw new Error("fetched"); }) as unknown as typeof fetch });
     } catch (err) {
       message = err instanceof Error ? err.message : String(err);
     }
