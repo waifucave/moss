@@ -97,7 +97,8 @@ Your pages can't load the archive's `index.html` (`/_x/` never serves HTML). Whe
 only there, the host half reads it: `api.downloads.read("editor", "index.html", { encoding: "utf8" })` answers the text
 (without `encoding`, the bytes) of one file of a ready download, any kind, at most 4 MiB, inside its folder only; then
 tell the page which scripts to load. It is a host half's call only, and is refused with why until the download is
-ready.
+ready. A page loads a module of the download with `api.downloads.import` (in its own realm, or with `{ frame }` in a child
+frame of its own; plugin-ui, "Code and assets from a download").
 
 The OK card names each download: "It downloads "the editor" (about 14 MB) from github.com when it first needs it,
 checked against the hash in its manifest." Adding a download or changing any field of one asks for the OK again. A

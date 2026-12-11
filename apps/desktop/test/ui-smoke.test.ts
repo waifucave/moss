@@ -177,6 +177,16 @@ beforeAll(() => {
   writeFileSync(join(gated, "moss.json"), JSON.stringify(gm));
   registries.gated = join(work, "gated.json");
   writeFileSync(registries.gated, JSON.stringify({ plugins: [...base, folderView(gated, 1008)], pluginSettings: { "fixture-gated": { shown: true } }, pluginSettingsLater: { afterMs: 4_000, pluginId: "fixture-gated", key: "shown", value: false } }));
+  // A plugin's pinned download, laid out as the engine places it (`<…>/<name>/<sha256>/files`), generated here: a glue
+  // module whose own relative import resolves under the download's base, and a boot script for a child frame.
+  const SHA = "0".repeat(64);
+  const dlFiles = join(work, "run", "plugin-downloads", "fixture-download", "tool", SHA, "files");
+  mkdirSync(join(dlFiles, "snippets", "fixture-x"), { recursive: true });
+  writeFileSync(join(dlFiles, "snippets", "fixture-x", "inline0.js"), "export const twice = (n) => n * 2;\n");
+  writeFileSync(join(dlFiles, "glue.js"), "import { twice } from \"./snippets/fixture-x/inline0.js\";\nexport const answer = (n) => twice(n) + 2;\n");
+  writeFileSync(join(dlFiles, "boot.js"), "window.fixtureBooted = 'yes';\n");
+  registries.download = join(work, "download.json");
+  writeFileSync(registries.download, JSON.stringify({ plugins: [...base, { ...folderView(join(FIXTURES, "fixture-download"), 1009), downloads: [{ name: "tool", sha256: SHA, folder: dlFiles }] }] }));
   registries.spin = join(work, "spin.json");
   writeFileSync(registries.spin, JSON.stringify({ plugins: [...base, folderView(join(FIXTURES, "fixture-spin"), 1004)] }));
   registries.dns = join(work, "dns.json");
@@ -391,6 +401,21 @@ describe.if(enabled)("the app in Electron (UI test: CI, or locally with a backgr
     expect(web[0]!.text).toContain("bridge: none; node: none");
     // The view is drawn over its part, in the window (shown, though the window itself never is in a headless run).
     expect(web[0]!.visible).toBe(true);
+    expectBothStopped(r);
+    expectQuiet(r);
+  }, 120_000);
+
+  test("a page imports a module of its own pinned download in its own realm, and runs another in a child frame of its own; `..` is refused", () => {
+    const r = smoke(electron(), [root], "download", { MOSS_SMOKE_LAYERS: "0", MOSS_SMOKE_WAIT_TEXT: "realm: |frame: |dots: ", MOSS_SMOKE_SETTLE_MS: "1500" });
+    const surfaces = r.facts!.surfaces as { id: string; frames: Frame[] }[];
+    const frame = surfaces.find((x) => x.id === "download")?.frames.find((x) => x.origin === "moss-plugin://fixture-download");
+    expect(frame, r.output).toBeDefined();
+    console.log(`evidence: the download fixture's page says: ${frame!.text.slice(0, 400)}`);
+    // The glue module came from /_x/ and its own import of ./snippets/… resolved there: answer = 20 * 2 + 2.
+    expect(frame!.text, stoppedWhy(r)).toContain("realm: answer=42");
+    // The boot script ran in the child frame's realm and set a value on the frame's window.
+    expect(frame!.text).toContain("frame: booted=yes");
+    expect(frame!.text).toContain("dots: refused:");
     expectBothStopped(r);
     expectQuiet(r);
   }, 120_000);

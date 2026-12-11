@@ -288,7 +288,9 @@ export async function webhookKeyHash(key: string): Promise<string> {
  *  `expect({ api }).toEqual({ api })` and a bundle's `import * as ns` are safe. A call's `bind`, `call` and `apply`
  *  work, and `JSON.stringify(api)` gives undefined; `api` is calls, not data, so `structuredClone(api)` fails as
  *  cloning any function does. `api.plugin` is plain data. */
-export type HostPluginApi = Omit<PluginApi, "t" | "conversation"> & {
+export type HostPluginApi = Omit<PluginApi, "t" | "conversation" | "downloads"> & {
+  /** `import` is a component's alone: a host half reads a download's files with `read`. */
+  readonly downloads: Omit<DownloadsApi, "import">;
   /** `answer` is a component's alone (the user's own answer): a host half never answers a question as the user. */
   readonly conversation?: Partial<Omit<ConversationApi, "answer">>;
 };
@@ -927,6 +929,19 @@ export interface DownloadsApi {
   read(name: string, path: string, opts: { encoding: "utf8" }): Promise<string>;
   read(name: string, path: string, opts?: { encoding?: undefined }): Promise<Uint8Array>;
   read(name: string, path: string, opts?: { encoding?: "utf8" }): Promise<string | Uint8Array>;
+  /** A component's import of an ES module (`.js` or `.mjs`) of its own download, once it is ready (waiting as `fetch`
+   *  does): a web build's glue code, which a built client can't `import()` by a computed name. `path` is relative to the
+   *  download's `base`: no `..`, `.` or empty part, no `\`, `?`, `#` or scheme. The module's own relative imports resolve
+   *  under the same `base`. Components only: a host half reads files with `read`.
+   *
+   *  With `{ frame }`, the module runs in that frame instead (a web build that boots in a document of its own): the frame
+   *  must be a child of the component's own document, with no `src` or `srcdoc`, on the component's own origin; the SDK
+   *  adds `<script type="module" src="…">` for the module to the frame's document and resolves once it has loaded (it
+   *  rejects when it fails to load, or when the frame isn't such a child). Its stylesheets are the plugin's own `<link>`
+   *  tags, their `href` prefixed with the `base` `fetch` resolves with. */
+  import(name: string, path: string): Promise<Record<string, unknown>>;
+  import(name: string, path: string, opts: { frame: HTMLIFrameElement }): Promise<void>;
+  import(name: string, path: string, opts?: { frame?: HTMLIFrameElement }): Promise<Record<string, unknown> | void>;
 }
 
 /** `notify`: a notification to the user through the notifiers (§10), always under the plugin's own name. The core

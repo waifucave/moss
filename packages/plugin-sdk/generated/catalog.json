@@ -3491,6 +3491,9 @@
     },
     "downloads.read": {
       "where": "host"
+    },
+    "downloads.import": {
+      "where": "ui"
     }
   },
   "deviceTurns": [
