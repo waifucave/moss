@@ -1,6 +1,7 @@
 import type { CoworkWorkspaceEvents } from "../cowork/workspace-events";
 import { widenSendBuffer } from "../platform/send-buffer";
 import { COWORK_RPC, COWORK_REMOTE_METHODS, type CoworkMethod } from "@waifucave/moss-protocol";
+import { nonHostDirectoryFields } from "./host-paths";
 import { CoworkWorkspaceService } from "../cowork/service";
 import { CoworkError } from "../cowork/types";
 import type { CoworkSessionDoor, CoworkSessionDrivers } from "../cowork/session-ports";
@@ -1857,6 +1858,10 @@ export function startIpcServer(opts: IpcServerOptions): IpcServer {
         `invalid params: ${result.error.issues.map((i: z.ZodIssue) => i.path.join(".") || "(root)").join(", ")}`,
       );
     }
+    // A directory the wire shape allows (a Windows drive or UNC path) but this computer does not read as absolute is refused
+    // the same way, not taken as a folder below the working directory.
+    const notHere = nonHostDirectoryFields(schema, result.data);
+    if (notHere.length > 0) throw new RpcFailure(ERR.INVALID_PARAMS, `invalid params: ${notHere.join(", ")}`);
     return result.data;
   }
 
