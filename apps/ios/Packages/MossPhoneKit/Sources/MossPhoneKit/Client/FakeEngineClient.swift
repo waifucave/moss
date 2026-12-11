@@ -547,6 +547,8 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     }
 
     public func nextPiece() async -> TabPiece? { await iterator.next() }
+    /// The computer says the page isn't taking the input.
+    public func failInput(_ message: String, code: String = "input_failed") { continuation.yield(.inputFailed(message: message, code: code)) }
     /// The computer ends the watch (the tab closed, ...): the next piece is the end.
     public func end(_ reason: TabEndReason) { continuation.yield(.ended(reason: reason, message: nil)) }
     public func ack(timestamp: Int64) { lock.withLock { _acked.append(timestamp) } }

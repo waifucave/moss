@@ -213,6 +213,28 @@ final class TabWatchTests: XCTestCase {
         m.stop()
     }
 
+    func testTheComputersInputErrorSentenceIsShownBrieflyAndTheHoldStays() async throws {
+        let c = fake()
+        let (m, w) = await liveModel(c)
+        // Not held: nothing is shown.
+        w.failInput("The page isn't taking your input right now.")
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertNil(m.inputNote)
+        await m.takeOver()
+        w.failInput("The page isn't taking your input right now.")
+        await until("the sentence") { m.inputNote == "The page isn't taking your input right now." }
+        XCTAssertTrue(m.held, "the tab stays held: the person can try again or give it back")
+        // The person's next input takes it away.
+        m.type("a")
+        XCTAssertNil(m.inputNote)
+        // An unknown code still shows the computer's sentence.
+        w.failInput("Try again in a moment.", code: "something_new")
+        await until("the second sentence") { m.inputNote == "Try again in a moment." }
+        XCTAssertEqual(TabWatchModel.inputNoteSeconds, 5)
+        await m.giveBack()
+        m.stop()
+    }
+
     func testLeavingTheScreenGivesTheTabBack() async {
         let c = fake()
         let (m, w) = await liveModel(c)

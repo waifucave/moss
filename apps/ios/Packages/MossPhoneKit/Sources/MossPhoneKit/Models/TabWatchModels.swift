@@ -49,6 +49,9 @@ public enum TabPiece: Sendable, Equatable {
     /// Acknowledge it with `ack(timestamp:)` once it is decoded or dropped.
     case frame(key: Bool, timestamp: Int64, data: Data)
     case ended(reason: TabEndReason, message: String?)
+    /// The computer says the page isn't taking the person's input right now (once for a run of failures): its sentence is
+    /// shown briefly; the tab stays held.
+    case inputFailed(message: String, code: String)
 }
 
 /// A tab being watched (`TabWatch` in the core). Every frame is acknowledged, shown or dropped, in order: the computer

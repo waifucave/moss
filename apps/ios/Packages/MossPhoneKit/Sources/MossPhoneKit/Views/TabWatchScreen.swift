@@ -102,6 +102,10 @@ public struct TabWatchScreen: View {
                     .buttonStyle(.bordered).tint(Theme.accent).foregroundStyle(.primary).frame(minHeight: 44)
                     .accessibilityIdentifier("tab-take-over")
             }
+            if let said = model.inputNote {
+                Text(said).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
+                    .accessibilityIdentifier("tab-input-note")
+            }
             if let note = model.controlNote {
                 Text(note).font(.footnote).foregroundStyle(Theme.subtle).multilineTextAlignment(.center)
             }

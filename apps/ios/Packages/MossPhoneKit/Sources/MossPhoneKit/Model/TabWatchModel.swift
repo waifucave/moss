@@ -32,6 +32,12 @@ public final class TabWatchModel {
     public private(set) var held = false
     /// A plain line about taking over that didn't work (shown under the picture).
     public private(set) var controlNote: String?
+    /// The computer's sentence when the page isn't taking the person's input: shown briefly, gone at the next input or after
+    /// a few seconds. The tab stays held; the person can try again or give it back.
+    public private(set) var inputNote: String?
+    @ObservationIgnored private var inputNoteTask: Task<Void, Never>?
+    /// How long the sentence stays.
+    public static let inputNoteSeconds = 5
     /// Frames shown so far.
     public private(set) var framesShown = 0
 
@@ -96,6 +102,22 @@ public final class TabWatchModel {
         do { try await w.giveBack() } catch { controlNote = "Your computer didn't hear that the tab was given back." }
     }
 
+    private func showInputNote(_ text: String) {
+        inputNote = text
+        inputNoteTask?.cancel()
+        inputNoteTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.inputNoteSeconds))
+            if !Task.isCancelled { self?.inputNote = nil }
+        }
+    }
+
+    /// The person's next input is taken: the sentence goes.
+    private func clearInputNote() {
+        guard inputNote != nil else { return }
+        inputNote = nil
+        inputNoteTask?.cancel(); inputNoteTask = nil
+    }
+
     /// The point on the picture (in the touch surface's points) as the tab's own point: scaled to the stream config's width
     /// and height (the tab's CSS pixels), and kept inside the tab.
     func tabPoint(_ p: CGPoint, in surface: CGSize) -> (x: Double, y: Double)? {
@@ -109,6 +131,7 @@ public final class TabWatchModel {
     /// them, a two-finger pan the wheel. Nothing is sent unless the tab is held.
     public func handle(_ g: TabGesture, in surface: CGSize) {
         guard held, let w = watch else { return }
+        clearInputNote()
         func send(_ e: TabInput) { do { try w.sendInput(e) } catch { controlNote = "That didn't reach the tab." } }
         switch g {
         case .tap(let p):
@@ -137,6 +160,7 @@ public final class TabWatchModel {
     /// Text from the system keyboard while the tab is held.
     public func type(_ text: String) {
         guard held, let w = watch, !text.isEmpty else { return }
+        clearInputNote()
         // Return is a key, not text.
         if text == "\n" { pressReturn(); return }
         do { try w.sendInput(.ime(text)) } catch { controlNote = "That didn't reach the tab." }
@@ -145,6 +169,7 @@ public final class TabWatchModel {
     public func pressBackspace() { press("Backspace") }
     private func press(_ key: String) {
         guard held, let w = watch else { return }
+        clearInputNote()
         do {
             try w.sendInput(.key(.down, key: key))
             try w.sendInput(.key(.up, key: key))
@@ -193,6 +218,9 @@ public final class TabWatchModel {
                 await show(codec: codec, key: key, timestamp: timestamp, data: data, watch: w)
                 // Shown or dropped, it is answered: the computer sends no more than a few frames ahead of these.
                 w.ack(timestamp: timestamp)
+            case .inputFailed(let message, _):
+                // The computer's own sentence, whatever its code: shown while the tab is held.
+                if held { showInputNote(message) }
             case .ended(let reason, _):
                 state = .ended(Self.words(reason))
                 finish()
@@ -204,7 +232,7 @@ public final class TabWatchModel {
         finish()
     }
 
-    private func finish() { watch = nil; task = nil; held = false }
+    private func finish() { watch = nil; task = nil; held = false; inputNote = nil; inputNoteTask?.cancel() }
 
     private func show(codec: TabVideoCodec?, key: Bool, timestamp: Int64, data: Data, watch: TabWatching) async {
         switch codec {

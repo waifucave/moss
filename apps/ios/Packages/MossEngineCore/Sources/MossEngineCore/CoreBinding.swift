@@ -365,6 +365,8 @@ final class TabWatchImpl: TabWatching, @unchecked Sendable {
             return .config(codec: c, width: Int(width), height: Int(height), codecString: codecString)
         case .frame(let key, let timestampUs, let data):
             return .frame(key: key, timestamp: timestampUs, data: data)
+        case .inputFailed(let message, let code):
+            return .inputFailed(message: message, code: code)
         case .ended(let reason, let message):
             let r: TabEndReason
             switch reason { case .stopped: r = .stopped; case .closed: r = .closed; case .failed: r = .failed; case .linkLost: r = .linkLost; case .broken: r = .broken }
