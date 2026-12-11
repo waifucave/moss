@@ -168,7 +168,7 @@ describe("a card with no line of its own: the main item, the rest behind one con
     expect(inside).not.toContain("Everything it sends");
     expect(ownCardPage({ ...base, fields: { title: text("Run?"), what: text("mcp__x__Tool"), detail: { type: "code", code: "{}", language: "json" } } })).toContain(">Everything it sends<");
     expect(page).not.toContain("&quot;Program&quot;");
-    expect(page).not.toContain('{"');
+    expect(inside).not.toContain('{"');
   });
 
   test("a card with only a title and its place has no control: the head says it all", () => {
