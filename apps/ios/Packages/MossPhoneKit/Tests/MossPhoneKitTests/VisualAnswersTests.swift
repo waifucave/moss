@@ -99,4 +99,126 @@ final class VisualAnswersTests: XCTestCase {
         XCTAssertEqual(String(code.text.characters), VisualFixtures.trip)
         print("VISUAL fence: tag \(code.style), \(String(code.text.characters).split(separator: "\n").count) lines intact")
     }
+
+    // MARK: Links, the gate and form lines (no drawing; the drawn presses are VisualAnswersUITests)
+
+    private func plan(_ steps: [ActionStep]) -> OpenUIActionPlan { OpenUIActionPlan(ActionPlan(steps: steps)) {} }
+    private func open(_ url: String) -> ActionStep { .openURL(LangText(url)) }
+    private func say(_ text: String) -> ActionStep { .continueConversation(message: LangText(text), context: nil) }
+
+    func testOnlyWebLinksWithAHostMayOpen() {
+        XCTAssertEqual(VisualLinks.safe("https://example.com/docs")?.absoluteString, "https://example.com/docs")
+        XCTAssertEqual(VisualLinks.safe(" http://example.com ")?.absoluteString, "http://example.com")
+        for bad in ["javascript:alert(1)", "file:///etc/hosts", "mailto:a@example.com", "/relative", "//host/x", "https://", "data:text/html,x", ""] {
+            XCTAssertNil(VisualLinks.safe(bad), bad)
+        }
+    }
+
+    /// The desktop's host rows: Docs shows its host, example.org already says it, a bad link shows none, a row shows its own.
+    func testAControlShowsTheHostItGoesTo() {
+        XCTAssertEqual(VisualLinks.destination(plan([open("https://docs.example.com/start")]), shown: "Docs")?.host, "docs.example.com")
+        XCTAssertEqual(VisualLinks.destination(plan([open("https://docs.example.com/start")]), shown: "Docs")?.url.absoluteString, "https://docs.example.com/start")
+        let said = VisualLinks.destination(plan([open("https://example.org/")]), shown: "example.org")
+        XCTAssertNotNil(said)
+        XCTAssertNil(said?.host)
+        XCTAssertNil(VisualLinks.destination(plan([open("javascript:alert(1)")]), shown: "Bad"))
+        XCTAssertEqual(VisualLinks.destination(plan([open("https://guide.example.net/a")]), shown: "Guide")?.host, "guide.example.net")
+        // The first link that may open is the one shown: a bad first is skipped for the next good one.
+        XCTAssertEqual(VisualLinks.destination(plan([open("javascript:1"), open("https://d.example.com/"), open("https://e.example.com/")]), shown: "Skip bad")?.url.absoluteString, "https://d.example.com/")
+        let unicode = VisualLinks.destination(plan([open("https://bücher.example/")]), shown: "Books")
+        print("VISUAL unicode host: \(unicode?.host ?? "nil") (desktop: xn--bcher-kva.example)")
+    }
+
+    func testWhichPressesSend() {
+        XCTAssertTrue(VisualLinks.sends(nil))
+        XCTAssertTrue(VisualLinks.sends(plan([say("x")])))
+        XCTAssertFalse(VisualLinks.sends(plan([open("https://a.example.com/")])))
+        XCTAssertTrue(VisualLinks.opens(plan([open("https://a.example.com/"), say("x")])))
+    }
+
+    /// One press sends its armed words once, opens at most its first allowed link, and nothing acts outside a press.
+    @MainActor func testTheGate() async {
+        let gate = VisualPressGate()
+        var sent: [String] = [], opened: [String] = []
+        gate.send = { text in sent.append(text); return true }
+        gate.open = { opened.append($0.absoluteString) }
+
+        gate.handle(.send)                                   // no press: nothing
+        gate.press("Both") {
+            gate.handle(.open(URL(string: "https://f.example.com/")!))
+            gate.handle(.send)
+            gate.handle(.send)                               // the same press's second step: nothing more
+            gate.handle(.open(URL(string: "https://g.example.com/")!))
+        }
+        await Task.yield(); await Task.yield()
+        XCTAssertEqual(sent, ["Both"])
+        XCTAssertEqual(opened, ["https://f.example.com/"])
+        XCTAssertTrue(gate.sent)
+
+        gate.press("Again") { gate.handle(.send) }           // waits: a send went
+        await Task.yield()
+        XCTAssertEqual(sent, ["Both"])
+        gate.turnChanged()
+        gate.press("Tuesday") { gate.handle(.send) }
+        await Task.yield(); await Task.yield()
+        XCTAssertEqual(sent, ["Both", "Tuesday"])
+
+        let other = VisualPressGate()
+        var got: [String] = []
+        other.open = { got.append($0.absoluteString) }
+        other.press("Bad") {
+            other.handle(.open(URL(string: "javascript:alert(1)")!))
+            other.handle(.open(URL(string: "file:///etc/hosts")!))
+        }
+        XCTAssertEqual(got, [])
+        print("VISUAL gate: sent \(sent), opened \(opened)")
+    }
+
+    @MainActor func testARefusedSendLetsThePersonPressAgain() async {
+        let gate = VisualPressGate()
+        var tries = 0
+        gate.send = { _ in tries += 1; return false }
+        gate.press("Monday") { gate.handle(.send) }
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertFalse(gate.sent)
+        gate.press("Monday") { gate.handle(.send) }
+        for _ in 0..<5 { await Task.yield() }
+        XCTAssertEqual(tries, 2)
+    }
+
+    /// The desktop's form messages: the filled form, and two buttons led by the pressed label with empty fields left out.
+    @MainActor func testFormLines() {
+        let form = VisualFormLines()
+        form.buttons = 1
+        form.set(2, label: "Room", words: "Sea view")
+        form.set(0, label: "Name", words: "Ann Lee")
+        form.set(1, label: "Guests", words: "Two")
+        form.set(3, label: "Extras", words: "Breakfast, Parking")
+        form.set(4, label: "Nights", words: "3")
+        XCTAssertEqual(visualMessage(label: "Book", form: form), "Name: Ann Lee\nGuests: Two\nRoom: Sea view\nExtras: Breakfast, Parking\nNights: 3")
+
+        let two = VisualFormLines()
+        two.buttons = 2
+        two.set(0, label: "City", words: "Brest")
+        two.set(1, label: "Note", words: "")
+        XCTAssertEqual(visualMessage(label: "Cancel", form: two), "Cancel\nCity: Brest")
+        XCTAssertEqual(visualMessage(label: "Yes", form: nil), "Yes")
+    }
+
+    /// Text only: nothing in the OpenUI folder draws HTML or carries a colour literal.
+    func testTheOpenUISourcesHoldNoHTMLAndNoColourLiteral() throws {
+        var dir = URL(fileURLWithPath: #filePath)
+        dir.deleteLastPathComponent(); dir.deleteLastPathComponent(); dir.deleteLastPathComponent()
+        dir.appendPathComponent("Sources/MossPhoneKit/Views/OpenUI")
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".swift") }
+        XCTAssertGreaterThanOrEqual(files.count, 7)
+        for file in files {
+            let source = try String(contentsOf: dir.appendingPathComponent(file), encoding: .utf8)
+            for banned in ["Color(red:", "Color(white:", "UIColor(red:", "UIColor(white:", "#colorLiteral", "Color(hex", "color(hex:",
+                           "NSAttributedString", "WKWebView", "loadHTMLString", ".html"] {
+                XCTAssertFalse(source.contains(banned), "\(file) holds \(banned)")
+            }
+        }
+        print("VISUAL source scan: \(files.count) files, no HTML path, no colour literal")
+    }
 }

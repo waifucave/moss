@@ -14,10 +14,23 @@ enum VisualLibrary {
     /// and the parser never runs on it.
     static let maxBlock = 65_536
 
-    static let components: [any OpenUIComponentType.Type] = [VACard.self, VATextContent.self]
+    /// catalog.ts's COMPONENTS, in its order.
+    static let components: [any OpenUIComponentType.Type] = [
+        VACard.self, VACardHeader.self, VATextContent.self, VACallout.self, VAStat.self, VASeparator.self, VAStack.self,
+        VAList.self, VAListItem.self, VATable.self, VABarChart.self, VALineChart.self, VASeries.self,
+        VAButton.self, VAButtons.self, VAForm.self, VAFormControl.self, VAInput.self, VATextArea.self, VASelect.self,
+        VARadioGroup.self, VACheckBoxGroup.self, VAOption.self, VASlider.self,
+    ]
 
+    /// catalog.ts's GROUPS.
     static let groups: [OpenUIGroup] = [
-        OpenUIGroup("Layout and text", [VACard.self, VATextContent.self]),
+        OpenUIGroup("Layout and text", [VACard.self, VACardHeader.self, VATextContent.self, VACallout.self, VAStat.self,
+                                         VASeparator.self, VAStack.self]),
+        OpenUIGroup("Lists, tables and charts", [VAList.self, VAListItem.self, VATable.self, VABarChart.self,
+                                                  VALineChart.self, VASeries.self]),
+        OpenUIGroup("Buttons and forms", [VAButton.self, VAButtons.self, VAForm.self, VAFormControl.self, VAInput.self,
+                                           VATextArea.self, VASelect.self, VARadioGroup.self, VACheckBoxGroup.self,
+                                           VAOption.self, VASlider.self]),
     ]
 
     /// The library, built once. A wrong definition would stop the app here: `validated()` is the same build that
@@ -33,10 +46,17 @@ enum VisualLibrary {
 
     /// Whether a whole block is a program this library can draw (the desktop's `drawable()`): not over `maxBlock`,
     /// it has an entry, and it names only components the library has. Anything else shows as the code it is.
-    static func drawable(_ code: String) -> Bool {
+    @MainActor static func drawable(_ code: String) -> Bool {
         guard code.utf16.count <= maxBlock, let parser else { return false }
-        return verdict(parser.parse(LangText(code)))
+        if let known = verdicts[code] { return known }
+        let verdict = verdict(parser.parse(LangText(code)))
+        if verdicts.count >= 64 { verdicts.removeAll() }
+        verdicts[code] = verdict
+        return verdict
     }
+
+    /// Verdicts already given, by block text (a conversation redraws its replies often; each block is parsed once).
+    @MainActor private static var verdicts: [String: Bool] = [:]
 
     /// The verdict on one parse: an entry, and no unknown component or failed parse.
     static func verdict(_ result: OpenUILang.ParseResult) -> Bool {

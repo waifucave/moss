@@ -50,8 +50,8 @@ final class VisualSpecTests: XCTestCase {
         XCTAssertEqual(desktop.params(ofComponent: "Slider").map(\.name), ["name", "min", "max", "step", "value"])
     }
 
-    /// Every component the phone has is the desktop's, in the desktop's order, with its props, required set,
-    /// description and signature (apart from `allowedWider`); its groups are the desktop's, and so is its root.
+    /// The phone has the desktop's components, in its order, each with its props, required set, description and
+    /// signature (apart from `allowedWider`); its groups are the desktop's, and so is its root.
     @MainActor func testThePhoneDrawsTheDesktopCatalogue() throws {
         let text = try Self.desktopSpecText()
         let phoneLibrary = try VisualLibrary.validated()
@@ -62,10 +62,10 @@ final class VisualSpecTests: XCTestCase {
         let phoneComponents = try XCTUnwrap(phoneJSON["components"] as? [String: [String: Any]])
 
         XCTAssertEqual(phone.rootName, desktop.rootName)
-        // In the desktop's order (the phone's list is that list, so far a part of it).
-        let positions = phone.componentNames.map { desktop.componentNames.firstIndex(of: $0) }
-        XCTAssertFalse(positions.contains(nil), "VISUAL a phone component the desktop hasn't: \(phone.componentNames)")
-        XCTAssertEqual(positions.compactMap { $0 }, positions.compactMap { $0 }.sorted())
+        // The same components, in the same order.
+        XCTAssertEqual(Set(phone.componentNames).symmetricDifference(desktop.componentNames).sorted(), [])
+        XCTAssertEqual(phone.componentNames, desktop.componentNames)
+        print("VISUAL phone order: \(phone.componentNames)")
 
         var differences: [String] = []
         for name in phone.componentNames {
@@ -85,7 +85,7 @@ final class VisualSpecTests: XCTestCase {
                 }
             }
         }
-        // Groups: the desktop's, each limited to the components the phone has.
+        // Groups: the desktop's.
         let desktopGroups = try XCTUnwrap(desktopJSON["componentGroups"] as? [[String: Any]])
         let phoneGroups = try XCTUnwrap(phoneJSON["componentGroups"] as? [[String: Any]])
         let have = Set(phone.componentNames)
