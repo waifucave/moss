@@ -313,6 +313,8 @@ export function toolsSignature(v: { tools: readonly BridgeToolDef[]; instruction
 const PARTS_SETTLE_MS = 250;
 /** How often a session whose backend or root wasn't there at the reattach is tried again. */
 export const REATTACH_RETRY_MS = 60_000;
+/** How long a send waits to learn whether an idle agent's program is installed. */
+export const MISSING_PROGRAM_CHECK_MS = 3_000;
 /** How long a turn waits at its start for a plugin server just installed or enabled to list its tools (the bots' wait, `MCP_FIRST_LISTING_WAIT_MS`). */
 const MCP_SETTLE_WAIT_MS = 5_000;
 
@@ -752,8 +754,13 @@ export class AgentManager {
    *  not an agent of this computer's that sits idle). */
   async missingProgram(id: string): Promise<string | undefined> {
     const e = this.#entries.get(id);
-    if (e === undefined || e.peer !== undefined || e.driver.session !== undefined) return undefined;
-    const d = await e.backend.detect().catch(() => undefined);
+    const live = e?.driver.session?.state();
+    if (e === undefined || e.peer !== undefined || (live !== undefined && live !== "failed" && live !== "stopped")) return undefined;
+    // A detection that hangs never holds a send: past a few seconds the program counts as there and the send goes on.
+    let timer: ReturnType<Clock["setTimeout"]> | undefined;
+    const late = new Promise<undefined>((resolve) => { timer = this.#o.clock.setTimeout(() => resolve(undefined), MISSING_PROGRAM_CHECK_MS); });
+    const d = await Promise.race([e.backend.detect().catch(() => undefined), late]);
+    if (timer !== undefined) this.#o.clock.clearTimeout(timer);
     return d !== undefined && !d.installed ? e.backend.id : undefined;
   }
 
