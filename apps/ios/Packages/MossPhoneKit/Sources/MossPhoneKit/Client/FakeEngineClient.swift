@@ -42,6 +42,8 @@ public actor FakeEngineClient: EngineClient {
         case questionSwitch
         /// Paired; two plugin OKs wait: three checkboxes (one unticked), and twelve (cut at eight).
         case pluginOK
+        /// Paired; Alpha has a tab open on the computer that the phone may watch (the Browser button).
+        case browserTab
     }
 
     public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
@@ -127,6 +129,9 @@ public actor FakeEngineClient: EngineClient {
         case .pluginOK:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.pluginOKCard, SampleData.manyChildrenCard]
+        case .browserTab:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
     }
@@ -289,6 +294,34 @@ public actor FakeEngineClient: EngineClient {
         return bot
     }
     public func runCommand(session: String, command: String) async throws { try await maybeFail(); commandsRun.append(command) }
+
+    // MARK: Watching a tab
+
+    /// What a watch of the tab brings (set by a test; the default is a JPEG stream of three pictures).
+    private var tabScript: [TabPiece]?
+    public func setTabScript(_ pieces: [TabPiece]?) { tabScript = pieces }
+    /// The next watches are over a slow relay (stills only).
+    private var relayedWatches = false
+    public func setRelayed(_ on: Bool) { relayedWatches = on }
+    /// The watches started, in order: tests read what each was acknowledged with.
+    public private(set) var watches: [FakeTabWatch] = []
+    /// A computer that offers no watching (an older engine): the next `watchableTabs` throws.
+    public private(set) var offersWatching = true
+    public func setOffersWatching(_ on: Bool) { offersWatching = on }
+
+    public func watchableTabs() async throws -> [ViewableTab] {
+        // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
+        guard offersWatching else { throw Failure("no such door") }
+        if case .unreachable = connection { throw Failure("unreachable") }
+        return scenario == .browserTab ? [SampleData.alphaTab] : []
+    }
+    public func watchTab(id: String) async throws -> TabWatching {
+        try await maybeFail()
+        guard scenario == .browserTab, id == SampleData.alphaTab.id else { throw Failure("no such tab") }
+        let w = FakeTabWatch(pieces: tabScript ?? SampleData.tabPieces, relayed: relayedWatches)
+        watches.append(w)
+        return w
+    }
     /// The switch scenario's second question has taken the first one's place.
     private var switched = false
     private var switchArmed = false
@@ -449,5 +482,38 @@ public actor FakeEngineClient: EngineClient {
         for id in answeredElsewhereIDs { c.yield(.cardResolved(id: id)) }
     }
     private func drop(_ id: UUID) { continuations[id] = nil }
+}
+
+/// A scripted watch: it brings its pieces in order, then waits (the tab goes on being shown) until stopped.
+public final class FakeTabWatch: TabWatching, @unchecked Sendable {
+    private let lock = NSLock()
+    private var iterator: AsyncStream<TabPiece>.Iterator
+    private let continuation: AsyncStream<TabPiece>.Continuation
+    private var _acked: [Int64] = []
+    private var _stopped = false
+    private var _keyframeRequests = 0
+    /// Whether this scripted watch is over a slow relay.
+    public let relayed: Bool
+
+    public init(pieces: [TabPiece], relayed: Bool = false) {
+        self.relayed = relayed
+        let (stream, c) = AsyncStream<TabPiece>.makeStream()
+        iterator = stream.makeAsyncIterator()
+        continuation = c
+        for p in pieces { c.yield(p) }
+    }
+    /// What was acknowledged, in order.
+    public var acked: [Int64] { lock.withLock { _acked } }
+    public var stopped: Bool { lock.withLock { _stopped } }
+    /// How many times a keyframe was asked for.
+    public var keyframeRequests: Int { lock.withLock { _keyframeRequests } }
+    public func requestKeyframe() { lock.withLock { _keyframeRequests += 1 } }
+
+    public func nextPiece() async -> TabPiece? { await iterator.next() }
+    public func ack(timestamp: Int64) { lock.withLock { _acked.append(timestamp) } }
+    public func stop() {
+        lock.withLock { _stopped = true }
+        continuation.finish()
+    }
 }
 #endif

@@ -1,4 +1,5 @@
 import Foundation
+import UIKit
 
 // Debug only: a Release build carries no fake and no sample data (see Roots.swift `Fake`).
 #if DEBUG
@@ -281,5 +282,27 @@ public enum SampleData {
         last: .init(backend: "claude-code", model: "claude-sonnet", effort: "medium"),
         byBackend: [.init(backend: "claude-code", model: "claude-sonnet", effort: "medium"), .init(backend: "codex", model: "gpt-5-codex", effort: "high")],
         roots: ["home/Studio/moss", "home/Studio/website", "home/Studio/tools"])
+
+    // MARK: A tab Alpha has open (the Browser button, the live view)
+
+    public static let alphaTab = ViewableTab(id: "tab_alpha_1", computer: computerName, owner: .bot("alpha"), title: "Quarterly report", url: "https://example.com/reports/q3", width: 640, height: 400)
+
+    /// A plain picture of the given shade, as a JPEG: what a headless tab's stream is made of.
+    public static func tabJPEG(shade: CGFloat, label: String = "") -> Data {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 200))
+        return renderer.jpegData(withCompressionQuality: 0.8) { ctx in
+            UIColor(white: shade, alpha: 1).setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 320, height: 200))
+            (label as NSString).draw(at: CGPoint(x: 16, y: 16), withAttributes: [.font: UIFont.systemFont(ofSize: 24), .foregroundColor: UIColor.black])
+        }
+    }
+
+    /// A JPEG stream: its config, then three pictures, each a keyframe.
+    public static var tabPieces: [TabPiece] {
+        [.config(codec: .jpeg, width: 640, height: 400, codecString: "jpeg"),
+         .frame(key: true, timestamp: 1_000, data: tabJPEG(shade: 0.95, label: "Quarterly report")),
+         .frame(key: true, timestamp: 2_000, data: tabJPEG(shade: 0.85, label: "Quarterly report")),
+         .frame(key: true, timestamp: 3_000, data: tabJPEG(shade: 0.75, label: "Quarterly report"))]
+    }
 }
 #endif

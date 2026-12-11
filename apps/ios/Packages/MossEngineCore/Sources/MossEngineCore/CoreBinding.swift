@@ -303,6 +303,10 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func runCommand(name: String) async throws { try await mapped { try await c.runCommand(name: name) } }
+    func watchable() async throws -> [MossPhoneKit.ViewableTab] { try await mapped { try await c.watchable().map(Records.tab) } }
+    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
+        try await mapped { TabWatchImpl(try await c.watchTab(tab: id, maxKbps: maxKbps.map { UInt32(max(0, $0)) })) }
+    }
 
     func state() -> MossEngineClient.LinkState {
         switch c.state() {
@@ -316,6 +320,45 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
     }
     func networkChanged() { c.networkChanged() }
     func disconnect() { c.disconnect() }
+}
+
+// MARK: Watching a tab
+
+extension Records {
+    static func tab(_ t: MossPhoneCore.WatchableTab) -> MossPhoneKit.ViewableTab {
+        let owner: MossPhoneKit.ViewableTab.Owner
+        switch t.owner {
+        case .bot(let id): owner = .bot(id)
+        case .session(let id): owner = .session(id)
+        case .plugin, .user, .other: owner = .other
+        }
+        return MossPhoneKit.ViewableTab(id: t.id, computer: t.computer, owner: owner, title: t.title, url: t.url, width: Int(t.width), height: Int(t.height), heldByUser: t.heldByUser)
+    }
+}
+
+/// The core's `TabWatch`, in the screens' terms: its frames, acknowledged by the screen, one to one.
+final class TabWatchImpl: TabWatching, @unchecked Sendable {
+    let w: TabWatch
+    init(_ w: TabWatch) { self.w = w }
+    func nextPiece() async -> TabPiece? {
+        guard let f = await w.nextFrame() else { return nil }
+        switch f {
+        case .config(let codec, let width, let height, let codecString):
+            let c: TabVideoCodec
+            switch codec { case .h264: c = .h264; case .vp8: c = .vp8; case .jpeg: c = .jpeg }
+            return .config(codec: c, width: Int(width), height: Int(height), codecString: codecString)
+        case .frame(let key, let timestampUs, let data):
+            return .frame(key: key, timestamp: timestampUs, data: data)
+        case .ended(let reason, let message):
+            let r: TabEndReason
+            switch reason { case .stopped: r = .stopped; case .closed: r = .closed; case .failed: r = .failed; case .linkLost: r = .linkLost; case .broken: r = .broken }
+            return .ended(reason: r, message: message)
+        }
+    }
+    func ack(timestamp: Int64) { try? w.ack(timestampUs: timestamp) }
+    func requestKeyframe() { w.requestKeyframe() }
+    var relayed: Bool { w.relayed() }
+    func stop() { w.stop() }
 }
 
 /// The real client of one phone app, over the core and the Keychain.

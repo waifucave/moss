@@ -233,6 +233,18 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func startSession(_ request: StartRequest) async throws -> String { "c1" }
     func models(session: String?) async throws -> NewBotOptions { NewBotOptions(models: []) }
     func runCommand(name: String) async throws {}
+    var tabs: [ViewableTab] = []
+    var watchOffered = false
+    var watched: [String] = []
+    func watchable() async throws -> [ViewableTab] {
+        if watchOffered { return tabs }
+        throw notOffered()
+    }
+    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
+        guard watchOffered else { throw notOffered() }
+        watched.append(id)
+        return FakeTabWatch(pieces: [.config(codec: .jpeg, width: 10, height: 10, codecString: "jpeg")])
+    }
     func state() -> LinkState { .up }
     func networkChanged() {}
     func disconnect() {}
@@ -400,6 +412,22 @@ final class ClientTests: XCTestCase {
         await c.unpair()
         XCTAssertTrue(core.computers.isEmpty)
         XCTAssertTrue(flag.wiped, "the device's own keys go too")
+    }
+
+    func testWatchingATabGoesThroughTheLinkAndAnOlderEngineSaysSo() async throws {
+        let conn = FakeConnection()
+        let (c, _) = client(conn)
+        do { _ = try await c.watchableTabs(); XCTFail("no such door here") } catch let e as NotAvailableYet { XCTAssertEqual(e.method, "browser.watchable") }
+        do { _ = try await c.watchTab(id: "t1"); XCTFail("no such door here") } catch let e as NotAvailableYet { XCTAssertEqual(e.method, "browser.stream") }
+        conn.watchOffered = true
+        conn.tabs = [ViewableTab(id: "t1", computer: "Studio", owner: .bot("alpha"), title: "A page", url: "https://example.com")]
+        let tabs = try await c.watchableTabs()
+        XCTAssertEqual(tabs.map(\.id), ["t1"])
+        let w = try await c.watchTab(id: "t1")
+        XCTAssertEqual(conn.watched, ["t1"])
+        let first = await w.nextPiece()
+        XCTAssertEqual(first, .config(codec: .jpeg, width: 10, height: 10, codecString: "jpeg"))
+        w.stop()
     }
 
     func testAnEngineWithoutThePhoneDoorsSaysSo() async throws {

@@ -11,6 +11,8 @@ public struct ConversationScreen: View {
     @Environment(\.conversationScrollTo) private var scrollTarget
     /// The composer's camera, photo or file picker is over the conversation: its cards are not being looked at.
     @State private var composerCovering = false
+    /// The Browser screen over the conversation: the tab the bot or session has open on the computer, watched live.
+    @State private var watching: TabWatchModel?
 
     public init(model: ConversationModel, cards: CardsModel) { self.model = model; self.cards = cards }
 
@@ -127,6 +129,16 @@ public struct ConversationScreen: View {
             .accessibilityIdentifier("chrome-composer")
         }
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // Only while the bot or session has a tab open that the computer lets this phone watch.
+            if model.browserTab != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { watching = model.watchModel() } label: { Label("Browser", systemImage: "safari") }
+                        .accessibilityIdentifier("browser-button")
+                }
+            }
+        }
+        .sheet(item: $watching) { w in NavigationStack { TabWatchScreen(model: w) } }
         .task { model.start() }
         .onPreferenceChange(ComposerCoveringKey.self) { composerCovering = $0 }
         .onDisappear { model.stopListening() }
