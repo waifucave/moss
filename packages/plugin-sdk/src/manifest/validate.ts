@@ -32,6 +32,7 @@ import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, usesHelper, u
 import { fetchesCodeAtRunTime, toolWireName } from "./names";
 import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, DOWNLOAD_MAX_BYTES, DOWNLOAD_NAME_RE, DOWNLOAD_SHA256_RE, DOWNLOAD_UNPACK, DOWNLOADS_MAX, DOWNLOADS_TOTAL_MAX, downloadIsFor, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
 import type { Manifest, PointDecl } from "./types";
+import { DOWNLOAD_PROGRAM_PREFIX, outsideProgramLabel, outsideServerProblems, outsideServersOf, outsideServersOkLines, type OutsideServer } from "./servers";
 
 /** The OK card's line for a plugin whose tools publish a live picture (spec revision 19, item 115's words). */
 export const PICTURE_OK_LINE = "It shows a live picture of what it is doing.";
@@ -102,8 +103,9 @@ export interface ManifestReport {
    *  the files the user picks: the OK says so. */
   hostPrograms: boolean;
   /** Programs of the user's its host half runs outside the sandbox, and folders of the user's it reads
-   *  (`host.outside`, P5), as its manifest names them: the OK names each with a warning. */
-  outside: { programs: string[]; read: string[] };
+   *  (`host.outside`, P5), as its manifest names them, and the servers it keeps running (`host.outside.servers`): the OK
+   *  names each with a warning. */
+  outside: { programs: string[]; read: string[]; servers: OutsideServer[] };
   addons: boolean;
   adult: boolean;
   bot: boolean;
@@ -495,7 +497,7 @@ function checkDownloads(f: Findings, raw: unknown, isChild: boolean): void {
 export function refusedReport(issues: ValidationIssue[], id?: string, namespace?: string): ManifestReport {
   return {
     ok: false, id, namespace, manifest: undefined, class: "data", contributions: [], declares: [], networkHosts: [], dynamicHosts: false,
-    helperPermissions: [], capabilities: [], toolNames: [], settings: [], fetchesCode: [], readOnlyTools: [], containedTools: [], webTools: [], envSecrets: [], ownPrograms: false, hostPrograms: false, outside: { programs: [], read: [] }, addons: false, adult: false, bot: false, restylesCards: false, issues,
+    helperPermissions: [], capabilities: [], toolNames: [], settings: [], fetchesCode: [], readOnlyTools: [], containedTools: [], webTools: [], envSecrets: [], ownPrograms: false, hostPrograms: false, outside: { programs: [], read: [], servers: [] }, addons: false, adult: false, bot: false, restylesCards: false, issues,
   };
 }
 
@@ -627,11 +629,17 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   }
   if (outsideField !== undefined) {
     (Array.isArray(outsideField.programs) ? outsideField.programs as unknown[] : []).forEach((p, i) => {
+      if (typeof p === "string" && p.startsWith(DOWNLOAD_PROGRAM_PREFIX)) return; // a download's file: outsideServerProblems below
       if (typeof p !== "string" || !outsideProgramOk(p)) f.error("plugin", "outside_program_invalid", ["host", "outside", "programs", i], `"${String(p)}" isn't a program: a name found on the PATH (letters, digits, ".", "_", "+", "-") or an absolute path, with no ".."`);
     });
     (Array.isArray(outsideField.read) ? outsideField.read as unknown[] : []).forEach((p, i) => {
       if (typeof p !== "string" || !outsideFolderOk(p)) f.error("plugin", "outside_folder_invalid", ["host", "outside", "read", i], `"${String(p)}" isn't a folder it may read: "~/" and a folder, or an absolute path below the disk's top folders (not "/Users" or "/Volumes" themselves, nothing under "/System"), with no ".."; never the whole home or the whole disk`);
     });
+    // Its download programs (`download:<name>/<path>`, in `programs` and `servers`) and its servers (`servers`).
+    const downloadNames = isObject(top.downloads) ? Object.keys(top.downloads) : [];
+    for (const problem of outsideServerProblems(outsideField as { programs?: unknown[]; servers?: unknown[] }, downloadNames, (p) => outsideProgramOk(p))) {
+      f.error("plugin", problem.code, ["host", "outside", ...problem.path], problem.message);
+    }
   }
 
   // A built plugin (`built: true`) names JavaScript modules only: TypeScript would mean the build didn't run.
@@ -880,6 +888,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   const outside = {
     programs: [...new Set(outsideField !== undefined && Array.isArray(outsideField.programs) ? (outsideField.programs as unknown[]).filter((p): p is string => typeof p === "string") : [])],
     read: [...new Set(outsideField !== undefined && Array.isArray(outsideField.read) ? (outsideField.read as unknown[]).filter((p): p is string => typeof p === "string") : [])],
+    servers: outsideServersOf(outsideField),
   };
   const ok = !f.refusesPlugin();
   return {
@@ -1820,6 +1829,7 @@ export function describeOk(
   if (report.hostPrograms === true) lines.push(opts.sandboxed === false ? HOST_PROGRAMS_OK_LINE_UNFENCED : HOST_PROGRAMS_OK_LINE);
   if (opts.sandboxed === false && report.class === "code") lines.push("Its programs run without MOSS's sandbox on this computer.");
   lines.push(...outsideOkLines(report.outside ?? { programs: [], read: [] }));
+  lines.push(...outsideServersOkLines(report.outside?.servers ?? []));
   lines.push(...downloadOkLines(report.manifest, opts.platform));
   if (report.helperApp !== undefined) lines.push(...helperOkLines(report.helperApp, report.helperPermissions, report.helperClients ?? []));
   if (report.helperOf !== undefined) lines.push(helperUseOkLine(report.helperOf));
@@ -1878,7 +1888,7 @@ export function outsideFolderOk(p: string): boolean {
 export function outsideOkLines(o: { programs: readonly string[]; read: readonly string[] }): string[] {
   const lines: string[] = [];
   // One line a program: what it is (any arguments the plugin chooses, the user's own access) is the whole of the risk.
-  for (const program of o.programs) lines.push(`${OUTSIDE_PROGRAM_LINE}: ${program}.`);
+  for (const program of o.programs) lines.push(`${OUTSIDE_PROGRAM_LINE}: ${outsideProgramLabel(program)}.`);
   if (o.read.length > 0) lines.push(`It reads ${o.read.length === 1 ? "this folder" : "these folders"} of yours outside its sandbox: ${o.read.join(", ")}.`);
   return lines;
 }

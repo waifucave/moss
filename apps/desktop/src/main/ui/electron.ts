@@ -372,12 +372,12 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
   });
 }
 
-/** The guards every app window's page gets: no popups, no navigation away, no `<webview>`, WebRTC's UDP only through
- *  a proxy (the E-M0 review's B3: with Connection-Allowlist it read zero on every vector with a positive control). */
 /** The UI session's check for a declaring plugin's server page (set by `installUiSession`): the frame-navigation guard
  *  lets a subframe go to one only when it passes. */
 let serverFrameCheck: ((holder: FrameLink | null | undefined, url: string) => boolean) | undefined;
 
+/** The guards every app window's page gets: no popups, no navigation away, no `<webview>`, WebRTC's UDP only through
+ *  a proxy (the E-M0 review's B3: with Connection-Allowlist it read zero on every vector with a positive control). */
 export function guardContents(wc: WebContents, log: (line: string) => void): void {
   wc.setWindowOpenHandler(() => ({ action: "deny" }));
   wc.on("will-navigate", (e) => e.preventDefault());

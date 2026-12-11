@@ -1,5 +1,6 @@
 // A plugin's own servers and the programs of its own downloads (`host.outside.servers`, `download:<name>/<path>`): the
-// rules a manifest meets and the OK card's lines, kept here so the validator and the change card call one place.
+// rules a manifest meets and the OK card's lines, kept here so the validator and the OK card (`validateManifest`,
+// `describeOk`) call one place.
 //
 // * `download:<name>/<path>` names a file of the plugin's own download `<name>` (the manifest's `downloads`): a plain
 //   relative path, no `..`, no empty or `.` part, no backslash. The engine starts it only while that download's hash
