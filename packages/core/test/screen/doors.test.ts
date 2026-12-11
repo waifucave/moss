@@ -5,6 +5,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { STREAM_EVENT_NOTIFICATION, SCREEN_FRAME_INPUT } from "@waifucave/moss-protocol";
 import { encodeStreamFrame } from "../../src/browser/stream";
+import { FrameSplitter } from "../../src/screen/remote";
+import { peekFrame } from "../../src/screen/wire";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 import type { MossConn } from "../../src/ipc/moss";
 import { peerCall } from "../../src/links/peer-call";
@@ -210,7 +212,7 @@ describe("a screen session's frames through the window door", () => {
 });
 
 /** Two engines on the in-memory network, the hub with the screen's offer, and the window door: what both doors stand on. */
-function viewerEngines(o: { deviceOf?: (n: string) => string | undefined } = {}) {
+function viewerEngines(o: { deviceOf?: (n: string) => string | undefined; backlogMax?: number } = {}) {
   const net = new FakeLinkNetwork();
   const helper = new FakeHelper();
   const b = mountScreen({ transport: net.endpoint("B"), helper: { spawn: helper.spawn }, tuning: { idleMs: 25 }, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
@@ -218,7 +220,7 @@ function viewerEngines(o: { deviceOf?: (n: string) => string | undefined } = {})
     computer: () => "Studio", devices: {} as never, ledger: {} as never, render: {} as never, clock: { now: () => 1_000 },
     dispatch: async (method, p, caller) => b.handlers[method]!(p, { caller }),
   }, params, from));
-  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: o.deviceOf ?? ((n) => (n === "Studio" ? "B" : undefined)), streamWaitMs: 300 });
+  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: o.deviceOf ?? ((n) => (n === "Studio" ? "B" : undefined)), streamWaitMs: 300, ...(o.backlogMax !== undefined ? { backlogMax: o.backlogMax } : {}) });
   const hub = new StreamHub();
   hub.offer(screenStreamOffer(new RemoteHubPorts({ hub, remote })));
   const door = streamWindowHandlers({ hub });
@@ -292,5 +294,118 @@ describe("the checks the hub already makes hold on both doors", () => {
     await flush();
     await flush();
     expect(e.remote.list()[0]!.backlog).toBeLessThan(8 * 1024 * 1024);
+  });
+});
+
+describe("a window that stops reading never stalls B", () => {
+  /** What the window has read so far: the frames (kind, key, timestamp) of the chunks it was sent. */
+  const readFrames = (sent: { params: Record<string, unknown> }[]) => {
+    const sp = new FrameSplitter();
+    const out: { kind: number; key: boolean; ts: number }[] = [];
+    for (const m of sent) {
+      if (m.params.type !== "chunk") continue;
+      for (const f of sp.push(new Uint8Array(Buffer.from(String(m.params.data), "base64")))) {
+        const h = peekFrame(f);
+        if (h !== undefined) out.push({ kind: h.kind, key: h.key, ts: h.timestamp });
+      }
+    }
+    return out;
+  };
+  const readBytes = (sent: { params: Record<string, unknown> }[]) => sent.filter((m) => m.params.type === "chunk").reduce((n, m) => n + Buffer.from(String(m.params.data), "base64").length, 0);
+
+  async function opened(e: ReturnType<typeof viewerEngines>, answer: { session: string }) {
+    const w = e.window(7);
+    const down = (await e.door["stream.open"]!(w.c, { name: `screen.remote/${answer.session}`, dir: "from" })) as { stream: string };
+    const up = (await e.door["stream.open"]!(w.c, { name: `screen.remote/${answer.session}`, dir: "into" })) as { stream: string };
+    /** The window's decoder acknowledges frame `ts` to B (up the uplink), as a viewer that decoded or dropped it does. */
+    const ackUp = (ts: number) => e.door["stream.write"]!(w.c, { stream: up.stream, data: Buffer.from(encodeScreenAck(ts)).toString("base64") });
+    /** The window reads what it was sent: every chunk acknowledged on the door. */
+    let acked = 0;
+    const readAll = async () => {
+      for (;;) {
+        const n = w.sent.filter((m) => m.params.type === "chunk").length;
+        if (n === acked) return;
+        const fresh = w.sent.filter((m) => m.params.type === "chunk").slice(acked, n);
+        acked = n;
+        for (const m of fresh) await e.door["stream.ack"]!(w.c, { stream: down.stream, bytes: Buffer.from(String(m.params.data), "base64").length });
+        await flush();
+      }
+    };
+    return { w, ackUp, readAll };
+  }
+
+  test("video: its backlog stays bounded, B is acknowledged and asked for a keyframe, and when it reads again it gets a keyframe and then current frames, not the backlog", async () => {
+    const e = viewerEngines({ backlogMax: 100_000 });
+    const answer = await e.remote.watch(7, { computer: "Studio", display: 1, window: 8 });
+    const { w, ackUp, readAll } = await opened(e, answer);
+    const big = (key: boolean, ts: number) => frameBytes(key, ts, Array(40_000).fill(ts % 250));
+    e.helper.video(configFrame());
+    e.helper.video(big(true, 1));
+    await until(() => readFrames(w.sent).length >= 2);
+    await readAll();
+    await ackUp(1);
+    // The window stops reading its downlink (it acknowledges nothing on the door) while B keeps sending 40 KB frames, each one
+    // acknowledged up to B by a decoder that kept up: B is never held back.
+    const N = 40;
+    for (let ts = 2; ts < 2 + N; ts++) {
+      e.helper.video(big(false, ts));
+      await flush();
+      await ackUp(ts);
+    }
+    await flush();
+    await flush();
+    const backlog = e.remote.list()[0]!.backlog;
+    expect(backlog).toBeLessThan(100_000 + 80_000); // the cap and at most a frame or two past it, never the 1.6 MB B sent
+    expect(readBytes(w.sent)).toBeLessThanOrEqual(192 * 1024 + 64 * 1024); // the hub sent no more than a window (and a piece) ahead of the window's acks
+    expect(e.helper.ops("keyframe").length).toBeGreaterThan(0); // A asked B for a keyframe
+    expect(e.helper.ops("ack").length).toBeGreaterThanOrEqual(N - 2); // B's helper was acknowledged for what it sent: never blocked
+    // The window reads again: what the hub holds drains (bounded), then B's keyframe and a delta arrive, and the window ends on them.
+    await readAll();
+    await until(() => e.remote.list()[0]!.backlog < 25_000);
+    e.helper.video(big(true, 1000));
+    e.helper.video(frameBytes(false, 1001));
+    for (let i = 0; i < 20; i++) {
+      await readAll();
+      await flush();
+    }
+    const frames = readFrames(w.sent).filter((f) => f.kind === 2);
+    expect(frames.at(-2)).toEqual({ kind: 2, key: true, ts: 1000 });
+    expect(frames.at(-1)).toEqual({ kind: 2, key: false, ts: 1001 });
+    expect(frames.length).toBeLessThan(N); // not the backlog: the frames dropped while it didn't read are gone
+    const stale = frames.filter((f) => f.ts > 1 && f.ts < 1000);
+    expect(stale.length).toBeLessThan(N - 20);
+  });
+
+  test("stills on a relayed link: a stalled window just misses pictures, and the next one it reads is current", async () => {
+    const e = viewerEngines({ backlogMax: 100_000 });
+    e.net.setPath("A", "B", "relay");
+    const answer = await e.remote.watch(7, { computer: "Studio", display: 1 });
+    expect(answer).toMatchObject({ relayed: true, mode: "stills", window: 1 });
+    const { w, ackUp, readAll } = await opened(e, answer);
+    const picture = (ts: number) => frameBytes(true, ts, [0xff, 0xd8, ...Array(40_000).fill(ts % 250), 0xff, 0xd9]);
+    e.helper.video(encodeStreamFrame({ kind: "config", codec: "jpeg", width: 1440, height: 900, codecString: "jpeg" }));
+    e.helper.video(picture(1));
+    await until(() => readFrames(w.sent).length >= 2);
+    await readAll();
+    await ackUp(1);
+    // 30 pictures while the window reads nothing: each is acknowledged to B (up), and the window's backlog never passes its cap.
+    for (let ts = 2; ts < 32; ts++) {
+      e.helper.video(picture(ts));
+      await flush();
+      await ackUp(ts);
+    }
+    await flush();
+    expect(e.remote.list()[0]!.backlog).toBeLessThan(100_000 + 80_000);
+    expect(e.helper.ops("ack").length).toBeGreaterThanOrEqual(25); // B's helper was never held waiting for the window
+    await readAll();
+    await until(() => e.remote.list()[0]!.backlog < 25_000);
+    e.helper.video(picture(500));
+    for (let i = 0; i < 20; i++) {
+      await readAll();
+      await flush();
+    }
+    const frames = readFrames(w.sent).filter((f) => f.kind === 2);
+    expect(frames.at(-1)).toEqual({ kind: 2, key: true, ts: 500 }); // the next picture it reads is the current one
+    expect(frames.length).toBeLessThan(30); // it missed pictures; it didn't get a backlog
   });
 });
