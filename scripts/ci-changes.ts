@@ -113,7 +113,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   installers: ["apps/desktop/electron-builder.yml", "apps/desktop/package.json", "apps/moss/electron-builder.yml", "apps/moss/package.json", "apps/moss/scripts/host-helper.mjs", "apps/moss/build/", "packaging/", "scripts/release/", "scripts/build-daemon.ts", "scripts/seal-bun-doors.ts",
     "scripts/build-packages.ts", "packages/update-feed/",
     // the Windows installer carries the terminal's helper (moss-conpty.exe, native/conpty), built by the release build
-    "native/conpty/",
+    "native/conpty/", "native/win-launch/",
     // and the sandbox's launcher (srt-win.exe, built from the pinned source and patches, its digest checked against the pin)
     "scripts/build-srt-win.ps1", "vendor/srt-win/", "packages/core/src/fence/windows-launcher.ts",
     // the macOS installer carries the mount helper (moss-mount, native/mount/macos, Go), built by the release build
@@ -166,7 +166,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
     // the secrets file on Windows (its key in Credential Manager, its ACL), and the store's door
     "packages/core/src/secrets/", "packages/core/test/secrets/", "packages/core/src/auth/secret-store.ts", "packages/core/test/fence/secrets-file-fence.test.ts",
     // the terminal's pseudo-console helper on Windows (moss-conpty): its Rust tests, its build and the terminals over it, on the Windows leg
-    "native/conpty/"],
+    "native/conpty/", "native/win-launch/"],
   // the link sidecar (moss-link) built on every OS, and the core's link tests over it: the sidecar, the links, and
   // what they import (the devices and identity the handshake and pairing use, the contracts, the clock, the protocol)
   link: ["native/link/", "packages/core/src/links/", "packages/core/src/devices/", "packages/core/src/identity/",

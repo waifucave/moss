@@ -443,6 +443,7 @@ describe("the path-to-area map", () => {
     { name: "the link sidecar", files: ["native/link/src/main.rs"], areas: ["packages", "link"], units: [] },
     { name: "the cross-computer mount launcher", files: ["native/mount/src/linux/mod.rs", "native/mount/Cargo.toml"], areas: ["packages", "scripts", "mount"], units: [] },
     { name: "the macOS mount helper", files: ["native/mount/macos/main.go", "native/mount/macos/go.mod"], areas: ["installers", "packages", "scripts", "mount"], units: [] },
+    { name: "the logon task's launcher on Windows", files: ["native/win-launch/src/win.rs", "native/win-launch/Cargo.toml"], areas: ["installers", "tree"], units: [] },
     { name: "the terminal's helper on Windows", files: ["native/conpty/src/win.rs", "native/conpty/Cargo.toml"], areas: ["installers", "tree"], units: [] },
     // The harness and its steps: a test file starts none, a step file its own unit, anything shared every unit.
     { name: "the acceptance's evidence list (the driver and apps/desktop's file-log test load it)", files: ["scripts/acceptance/evidence-lines.ts"], areas: ["workspaces", "typecheck", "corelinux", "scripts", "acceptance"], units: "all" },

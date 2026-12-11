@@ -948,6 +948,7 @@ jobs:
           workspaces: |
             native/link -> target
             native/conpty -> target
+            native/win-launch -> target
 
       - name: Install dependencies
         shell: bash
@@ -1100,13 +1101,17 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: runner.os == 'Windows'
         with:
-          workspaces: native/conpty -> target
+          workspaces: |
+            native/conpty -> target
+            native/win-launch -> target
 
-      - name: moss-conpty's tests and build (Windows)
+      - name: moss-conpty's and moss-win-launch's tests and build (Windows)
         if: runner.os == 'Windows'
         run: |
           cargo test --locked --manifest-path native/conpty/Cargo.toml
           cargo build --release --locked --manifest-path native/conpty/Cargo.toml
+          cargo test --locked --manifest-path native/win-launch/Cargo.toml
+          cargo build --release --locked --manifest-path native/win-launch/Cargo.toml
 
       - name: The terminal on a pseudo-console, through the engine's terminals (Windows)
         if: runner.os == 'Windows'
