@@ -2,7 +2,7 @@
 // hello and its allow list, another computer through `peer.call`, and the daemon's own mount (`mountScreen`) taking the
 // link transport the way `daemon-parts.ts` gives it. The wire is in memory: no network, no helper process, no screen.
 import { afterEach, describe, expect, test } from "bun:test";
-import { ERR, MOSS_ERR, MOSS_PROTOCOL_VERSION, SCREEN_METHODS, SCREEN_RELAY_NOTICE, allowedMethods, peerCallVerdict, type Caller } from "@waifucave/moss-protocol";
+import { ERR, MOSS_ERR, MOSS_PROTOCOL_VERSION, SCREEN_LINK_METHODS, SCREEN_METHODS, SCREEN_RELAY_NOTICE, allowedMethods, peerCallVerdict, type Caller } from "@waifucave/moss-protocol";
 import { SessionProcesses } from "../../src/auth/moss-caller";
 import { MossTokens } from "../../src/auth/moss-tokens";
 import { createMossServer, laneMethodHandlers, type MossConn } from "../../src/ipc/moss";
