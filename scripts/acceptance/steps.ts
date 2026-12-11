@@ -31,6 +31,7 @@ import { DRAG_STEP } from "./drag-step";
 import { REVIEW_STEP } from "./review-step";
 import { SURFACE_COPY_STEP } from "./surface-copy-step";
 import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
+import { OUTSIDE_SERVERS_STEP } from "./outside-servers-step";
 import { CONVERSATION_COPY_STEP } from "./conversation-copy-step";
 import { STAGE_COPY_STEP } from "./stage-copy-step";
 import { API_AREAS_STEP } from "./api-areas-step";
@@ -166,6 +167,8 @@ export const FULL_STEPS = [
   ...COMPUTERS_LAST_STEPS,
   // The Office plugin (office-step.ts; the `office` unit): its Sheets panel, a save from the Files preview, an export, a bot's tool call.
   ...OFFICE_STEPS,
+  // A plugin's own server shown in its panel (outside-servers-step.ts; the `plugin-app` unit): after every row it could renumber but the cold start and the idle row.
+  OUTSIDE_SERVERS_STEP,
   COLD_START_STEP,
   IDLE_STEP,
 ] as const;

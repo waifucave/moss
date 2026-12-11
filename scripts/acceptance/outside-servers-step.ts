@@ -8,6 +8,9 @@
 // unit-tested.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { clickTree, fail, installFromPage, leave, SIDEBAR_ITEMS, until, type ExampleCtx } from "./example-steps";
+
+export const OUTSIDE_SERVERS_STEP = "a plugin's own server in its panel: its OK card says it runs a program as you outside MOSS's sandbox, kept running as a server on this computer, and that its panel shows pages its own servers serve; pressed, its host half's outside.serve answers a 127.0.0.1 address and a 64-character token (the engine picked the port, wrote the token file, waited for the ready line and found the port closed on every other address), and the page its sidebar app frames from that address is the server's own, which needs the token on every request";
 
 export const SERVERS_ID = "acc-servers";
 /** The server's name in the manifest. */
@@ -133,4 +136,39 @@ export function serversWrong(o: { card: string; report: ServeReport | undefined;
     if (!o.frame.body.includes(SERVERS_BODY)) wrong.push(`the frame's page says ${JSON.stringify(o.frame.body.slice(0, 120))}, not the server's page`);
   }
   return wrong;
+}
+
+/** The row: installs the fixture from its folder (the run's own Bun is the server's program), reads what `outside.serve`
+ *  answered through the plugin's own command, opens the plugin's sidebar page and reads the frame it draws from the
+ *  server's address (a document of DevTools: its body is the server's). The token is never printed: the frame's address is
+ *  read without its query. */
+export async function outsideServersStep(ctx: ExampleCtx): Promise<string> {
+  const { cdp, rpc } = ctx;
+  const done: string[] = [];
+  const fixture = writeServers(join(ctx.root, "servers-src"), join(ctx.root, "servers-bin"), process.execPath);
+  try {
+    const { card, text } = await installFromPage(ctx, fixture.dir, SERVERS_ID);
+    done.push(`installed from its folder behind one OK card ${card}`);
+    const ran = await rpc.request<{ result?: ServeReport }>("command.run", { name: `${SERVERS_ID}.report`, args: { program: fixture.program, script: fixture.script } }, 90_000);
+    const report = ran.result;
+    let lastPress = 0;
+    let dump = "";
+    const frame = await until("a frame on the server's address with its page", 90_000, async () => {
+      for (const d of await cdp.documents()) {
+        if (report?.url !== undefined && d.url.startsWith(report.url) && d.text.includes(SERVERS_BODY)) return { url: d.url.split("?")[0]!, body: d.text } satisfies FrameRead;
+      }
+      // The window reloads to frame a layer installed after it was served: the app button is pressed again until the page is drawn.
+      if (Date.now() - lastPress > 6_000) {
+        lastPress = Date.now();
+        await clickTree(cdp, "its app button in the sidebar", SIDEBAR_ITEMS, "Servers page", 10_000).catch(() => undefined);
+      }
+      return undefined;
+    }, async () => `serve said ${JSON.stringify(report === undefined ? null : { url: report.url, error: report.error })}; documents: ${(await cdp.documents()).map((d) => d.url.split("?")[0]!.slice(0, 60)).join(" | ")}`).catch((err: unknown) => { dump = ` (${(err as Error).message.slice(0, 600)})`; return undefined; });
+    const wrong = serversWrong({ card: text, report, frame });
+    if (wrong.length > 0) fail(`${wrong.join("; ")}${dump}`);
+    done.push(`outside.serve answered ${report!.url} and a ${report!.token}-character token; a frame on it drew the server's page`);
+    return done.join("; ");
+  } finally {
+    await leave(ctx, SERVERS_ID);
+  }
 }
