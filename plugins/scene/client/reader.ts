@@ -1,6 +1,6 @@
 // Model files for the panel, through the point `scene.models` (shared/points.ts): the 3D files plugin's entry streams a file's
 // bytes, a piece at a time, and this reads them into the shape model-load.ts takes (`ReadApi`). This plugin holds no file access.
-import { MODELS_POINT } from "../shared/points";
+import { FILES_PLUGIN, MODELS_POINT } from "../shared/points";
 import type { ReadApi } from "./model-load";
 import { S } from "./strings";
 
@@ -20,7 +20,7 @@ export function pointsReader(points: PointsLike): ReadApi {
   };
   return {
     readBytes: (path, o) => one(async () => {
-      const entry = (await points.entries(MODELS_POINT))[0];
+      const entry = (await points.entries(MODELS_POINT)).find((e) => e.pluginId === FILES_PLUGIN);
       if (entry === undefined) throw new Error(S.noFilesPlugin);
       const stream = await points.stream(MODELS_POINT, { pluginId: entry.pluginId, entryId: entry.entryId }, "read", { path, offset: o?.offset ?? 0, ...(o?.length === undefined ? {} : { length: o.length }) });
       const reader = stream.getReader();

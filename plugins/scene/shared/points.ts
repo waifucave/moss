@@ -9,6 +9,8 @@
 //                         handlers (host/index.ts) give the files plugin the scene as file bytes and put a model into a scene.
 export const MODELS_POINT = "scene.models";
 export const TOOLBAR_SPOT = "scene.toolbar";
+/** The only plugin whose entry in `scene.models` the panel trusts with files (the one that holds the file capability). */
+export const FILES_PLUGIN = "scene-files";
 export const SCENES_POINT = "scene-files.scenes";
 
 /** One file the person picked in the toolbar: a `grant:` token only the files plugin can read, and its name. */

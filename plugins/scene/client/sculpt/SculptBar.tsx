@@ -9,7 +9,7 @@ import type { SceneGraph } from "../graph";
 import type { SceneView } from "../view";
 import { chunkBytes, sendPaced } from "../chunks";
 import { S as ES } from "../strings";
-import { MODELS_POINT, type SaveMeshAnswer } from "../../shared/points";
+import { FILES_PLUGIN, MODELS_POINT, type SaveMeshAnswer } from "../../shared/points";
 import { TOOLS, type SculptTool } from "./editor";
 import type { Editors } from "./editors";
 import { partsOf } from "./parts";
@@ -112,7 +112,7 @@ export function SculptBar({ ctx }: { ctx: SculptCtx }) {
       editors.deactivateAll();
       const bytes = await exportNodeAlone(object, node.id);
       // The files plugin writes it next to the original (this plugin holds no file access) and says where.
-      const entry = (await ctx.points.entries(MODELS_POINT))[0];
+      const entry = (await ctx.points.entries(MODELS_POINT)).find((e) => e.pluginId === FILES_PLUGIN);
       if (entry === undefined) return void ctx.say(ES.noFilesPlugin);
       const id = `mesh-${Date.now().toString(36)}`;
       const from = node.kind.type === "model" ? node.kind.path : null;
