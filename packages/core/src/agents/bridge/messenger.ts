@@ -61,13 +61,20 @@ export interface EngineMessengerWorld extends Omit<SessionMessengerWorld, "deliv
   endedWhy?(session: string): string | undefined;
   /** The outside client a session is driven from (`DurableSessionHost.drivenFrom`): such a session takes no messages from MOSS. */
   drivenFrom?(session: string): string | undefined;
+  /** The backend a dormant agent waits for (`AgentManager.waitingForBackend`): its program isn't on this computer now. */
+  waitingForBackend?(session: string): string | undefined;
 }
 
 const MAX_CHAIN = 8;
 
+/** What every sender is told of a message to a dormant agent whose backend plugin isn't here: it waits, with no time limit,
+ *  until the program is (the same words ListAgents shows). */
+export const AGENT_PROGRAM_MISSING = "waits: its agent program isn't available on this computer now";
+
 /** What a sent message's answer tells its sender, the same words for a bot's `SendMessage` and an agent's. `waitingFor`: the
  *  target's computer is off, and the message lands when it is back. */
-export function deliveryOutcome(disposition: Disposition | undefined, waitingFor?: string): string {
+export function deliveryOutcome(disposition: Disposition | undefined, waitingFor?: string, waitingForBackend?: string): string {
+  if (waitingForBackend !== undefined) return AGENT_PROGRAM_MISSING;
   if (waitingFor !== undefined) return `waiting for ${waitingFor} to come back`;
   switch (disposition) {
     case "folded":
@@ -163,7 +170,7 @@ export class EngineSessionMessenger implements SessionMessenger {
   /** `approve`: the approval a bot's agent's message waits for after the rule and the brake have judged it (the manager's, over the
    *  bots' approval check): the plain refusal to give the agent, or undefined to go on. Never run for a target the sender may not reach. */
   /** `waitingFor`: the target's computer is off, and the message lands when it is back. */
-  async send(from: string, raw: SendMessageToolInput, approve?: (target: SessionView) => Promise<string | undefined>): Promise<{ delivered: string; disposition?: Disposition; waitingFor?: string } | { refused: string }> {
+  async send(from: string, raw: SendMessageToolInput, approve?: (target: SessionView) => Promise<string | undefined>): Promise<{ delivered: string; disposition?: Disposition; waitingFor?: string; waitingForBackend?: string } | { refused: string }> {
     // Every send counts, the refused ones too: first, before anything is read.
     if (!this.#slots.take(from)) return { refused: `Too many messages: at most ${SESSION_SEND_LIMIT} a minute. If you and another session are answering each other, stop.` };
     const text = (raw as { message?: unknown } | null | undefined)?.message;
@@ -220,6 +227,7 @@ export class EngineSessionMessenger implements SessionMessenger {
     this.#world.link?.(from, to);
     const said = answer as { disposition?: unknown; waitingFor?: unknown } | undefined;
     const disposition = typeof said?.disposition === "string" ? (said.disposition as Disposition) : undefined;
-    return { delivered: to, ...(disposition === undefined ? {} : { disposition }), ...(typeof said?.waitingFor === "string" ? { waitingFor: said.waitingFor } : {}) };
+    const missing = this.#world.waitingForBackend?.(to);
+    return { delivered: to, ...(disposition === undefined ? {} : { disposition }), ...(missing === undefined ? {} : { waitingForBackend: missing }), ...(typeof said?.waitingFor === "string" ? { waitingFor: said.waitingFor } : {}) };
   }
 }

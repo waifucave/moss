@@ -27,7 +27,7 @@ import { isContractError } from "../contracts/common";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { EXCHANGE_DEPTH_LIMIT, brakeRefusal } from "../sessions/exchange-depth";
-import { deliveredAs, deliveryOutcome } from "../agents/bridge/messenger";
+import { AGENT_PROGRAM_MISSING, deliveredAs, deliveryOutcome } from "../agents/bridge/messenger";
 import { plainText, type BotService } from "./service";
 
 /** A core tool in the neutral shape the runtime registers (lane K's `CoreToolDef`). */
@@ -74,6 +74,8 @@ export class SendLimiter {
  *  the agent rows from lane K): on any computer, with their status. */
 export interface AgentRows {
   list(): SessionView[];
+  /** The backend a dormant agent waits for, when its program isn't on this computer now (`AgentManager.waitingForBackend`). */
+  waitingForBackend?(id: string): string | undefined;
 }
 
 export interface BotToolsDeps {
@@ -157,15 +159,16 @@ export function sendMessageTarget(
 }
 
 /** What a send's answer tells the sender (the agents' bridge says the same words). */
-function what(disposition: Disposition, waitingFor?: string): string {
-  return deliveryOutcome(disposition, waitingFor);
+function what(disposition: Disposition, waitingFor?: string, waitingForBackend?: string): string {
+  return deliveryOutcome(disposition, waitingFor, waitingForBackend);
 }
 
 /** One line of `ListAgents`. */
-export function describeSession(v: SessionView, botName: (id: string) => string | undefined, self: string): string {
+export function describeSession(v: SessionView, botName: (id: string) => string | undefined, self: string, waitingForBackend?: (id: string) => string | undefined): string {
   const parts = [v.id, v.kind];
   if (v.bot !== undefined) parts.push(`bot ${botName(v.bot) ?? v.bot}${botName(v.bot) !== undefined && botName(v.bot) !== v.bot ? ` (${v.bot})` : ""}`);
   parts.push(v.status + (v.failure ? ` (${v.failure})` : ""));
+  if (waitingForBackend?.(v.id) !== undefined) parts.push(`messages ${AGENT_PROGRAM_MISSING}`);
   parts.push(`on ${v.computer}`);
   if (v.backend) parts.push(`backend ${v.backend}`);
   if (v.model) parts.push(`model ${v.model}`);
@@ -247,7 +250,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           if (client !== undefined) return fail(`This session is driven from ${client}: message it there.`);
           if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
           const sent = await host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt));
-          return { text: `Sent to ${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`}): ${what(sent.disposition, sent.waitingFor)}.`, isError: false };
+          return { text: `Sent to ${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`}): ${what(sent.disposition, sent.waitingFor, deps.agents?.waitingForBackend?.(target))}.`, isError: false };
         } catch (err) {
           return fail(`The message wasn't sent: ${errorText(err)}`);
         }
@@ -289,7 +292,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           .filter((v) => v.kind !== "bot" || (v.bot !== undefined && bots.has(v.bot)))
           .sort((a, b) => rank(a) - rank(b) || a.startedAt - b.startedAt);
         if (all.length === 0) return { text: "No running sessions match.", isError: false };
-        const shown = all.slice(0, LIST_AGENTS_MAX).map((v) => describeSession(v, (id) => names.get(id), sessionId));
+        const shown = all.slice(0, LIST_AGENTS_MAX).map((v) => describeSession(v, (id) => names.get(id), sessionId, deps.agents?.waitingForBackend?.bind(deps.agents)));
         if (all.length > LIST_AGENTS_MAX) shown.push(`… and ${all.length - LIST_AGENTS_MAX} more; narrow it with kind or bot.`);
         return { text: shown.join("\n"), isError: false };
       },

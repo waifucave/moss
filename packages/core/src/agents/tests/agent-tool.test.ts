@@ -6,7 +6,7 @@ import { readProcessTable, type ProcessTableReader } from "../process/table";
 import { afterEach, describe, expect, test, setDefaultTimeout } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentQuirks } from "../../contracts/agent-backend";
+import type { AgentBackend, AgentQuirks } from "../../contracts/agent-backend";
 import { S5_ANTIGRAVITY_QUIRKS, S5_CURSOR_QUIRKS, WELL_BEHAVED_QUIRKS } from "../../contracts/fakes/agent-backend";
 import { advanceAndSettle, flush } from "../../contracts/fakes/clock";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
@@ -776,6 +776,39 @@ describe("models and sessions", () => {
     expect(host2.get(r.sessionId)?.status).not.toBe("stopped");
   });
 
+  test("a dormant agent whose backend isn't there says it waits for it, until the backend arrives and it reattaches", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = { ...w.host.get(r.sessionId)!, backend: "later", status: "idle" as const };
+    const file = join(w.mossHome, "run", "agents", `${r.sessionId}.json`);
+    writeFileSync(file, JSON.stringify({ ...(JSON.parse(readFileSync(file, "utf8")) as object), backend: "later" }));
+    const extra: AgentBackend[] = [];
+    const { m2, host2 } = await restart(w, WELL_BEHAVED_QUIRKS, "moss/agent-fake", false, extra);
+    host2.open({ id: r.sessionId, kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Studio", backend: "later", root: view.root! }, new FakeSessionDriver());
+    expect(m2.waitingForBackend(r.sessionId)).toBeUndefined();
+    expect(m2.reattach(view)).toBe(false);
+    expect(m2.waitingForBackend(r.sessionId)).toBe("later");
+    expect(m2.sessionHooks().agents.waitingForBackend?.(r.sessionId)).toBe("later");
+    // Another sender, a bridge send from a sibling agent of the bot, hears it too.
+    expect(m2.waitingForBackend("s_alpha")).toBeUndefined();
+    // Still waiting after a change that brings no such backend, with no time limit.
+    m2.backendsChanged();
+    expect(m2.waitingForBackend(r.sessionId)).toBe("later");
+    await advanceAndSettle(w.clock, 10 * 60_000);
+    expect(m2.waitingForBackend(r.sessionId)).toBe("later");
+    // The backend arrives (the same program under the missing id): the agent reattaches and no longer waits.
+    extra.push(Object.assign(Object.create(Object.getPrototypeOf(w.backend)), w.backend, { id: "later" }) as AgentBackend);
+    // (The fake host refuses to open a session its test already opened; the real host's restored one takes the reattach.)
+    try {
+      m2.backendsChanged();
+    } catch (err) {
+      expect(isContractError(err, "conflict")).toBe(true);
+    }
+    expect(m2.waitingForBackend(r.sessionId)).toBeUndefined();
+    expect(host2.get(r.sessionId)?.status).not.toBe("stopped");
+  });
+
   test("a reattach whose root folder isn't there yet (a drive not mounted) waits for it and is tried again, never stopped", async () => {
     const w = make({ script: [[{ say: "first done" }]] });
     const r = await w.delegate();
@@ -811,7 +844,7 @@ describe("models and sessions", () => {
 
 /** The daemon closes (every agent's process ends, its records stay) and a new one starts: a new host restored the
  *  bot's session (a fresh fake here), new tokens, a new manager. */
-async function restart(w: World, quirks: AgentQuirks, pluginId = "moss/agent-fake", bundled = false) {
+async function restart(w: World, quirks: AgentQuirks, pluginId = "moss/agent-fake", bundled = false, extra: AgentBackend[] = []) {
   await w.manager.close();
   expect(w.tokens.has(w.host.list({ kind: "agent" })[0]?.id ?? "")).toBe(false);
   const host2 = new FakeSessionHost({ clock: w.clock, approvals: w.approvals });
@@ -824,7 +857,7 @@ async function restart(w: World, quirks: AgentQuirks, pluginId = "moss/agent-fak
     admissions: fakeAdmissions("protected"),
   });
   m2 = new AgentManager({
-    home: w.mossHome, computer: "Studio", host: host2, approvals: w.approvals, tree: w.tree, fence: w.fence, backends: () => [backend2],
+    home: w.mossHome, computer: "Studio", host: host2, approvals: w.approvals, tree: w.tree, fence: w.fence, backends: () => [backend2, ...extra],
     tokens: tokens2, bridge: { ...bridgeCommand(), socketPath: w.endpoint.socketPath }, watchdog: new StallWatchdog({ clock: w.clock }), clock: w.clock,
     levelOf: () => w.level,
   });
