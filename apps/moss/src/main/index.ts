@@ -19,7 +19,7 @@ import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
-import { bundlePathOf, carriesHost, writeOwnRecord } from "./install-record";
+import { bundlePathOf, carriesHost, runningFolderOf, writeOwnRecord } from "./install-record";
 import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from "./connection";
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
 import { MossEngine, routineEditOf } from "./engine";
@@ -356,12 +356,12 @@ function stateChanged(s: ConnectionState): void {
  *  the engine reads it when this app, ahead of it, asks `release.bring`), and again through the engine once connected
  *  (`release.record`, lane RL's: the engine checks the program is this connection's own). */
 function ownBundle(): string {
-  return bundlePathOf({ packaged: app.isPackaged, platform: process.platform, resourcesPath: process.resourcesPath, execPath: process.execPath, appPath: app.getAppPath() });
+  return bundlePathOf({ packaged: app.isPackaged, platform: process.platform, resourcesPath: process.resourcesPath, execPath: process.execPath, appPath: app.getAppPath(), env: process.env });
 }
 const carriesEngine = (): boolean => locateEngine({ env: {}, packaged: app.isPackaged, resourcesPath: process.resourcesPath }) !== undefined;
 /** Whether this copy carries the background host (its helper in the bundle): the engine starts the host from the newest record
  *  that carries one, so with only MOSS installed the host still runs. */
-const ownHost = (): boolean => app.isPackaged && carriesHost(ownBundle(), profile, process.platform);
+const ownHost = (): boolean => app.isPackaged && carriesHost(runningFolderOf({ packaged: app.isPackaged, platform: process.platform, resourcesPath: process.resourcesPath, execPath: process.execPath, appPath: app.getAppPath() }), profile, process.platform);
 async function recordInstall(client: DaemonClient): Promise<void> {
   await client.request("release.record", { program: "moss", bundlePath: ownBundle(), release, carries: { engine: carriesEngine(), host: ownHost() } }, 10_000)
     .then(() => log("release: this copy of MOSS is recorded"))

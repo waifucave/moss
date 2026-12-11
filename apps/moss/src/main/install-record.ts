@@ -5,10 +5,19 @@
 // once connected. Whole through a rename, for the user alone; never throws. Since lane PK MOSS carries the host too.
 import { existsSync } from "node:fs";
 import { dirname, join, normalize, posix, win32 } from "node:path";
-import { hostHelperIn, writeOwnRecord as writeRecord } from "@waifucave/moss-app-release/release";
+import { bundlePathOf as sharedBundlePathOf, hostHelperIn, writeOwnRecord as writeRecord } from "@waifucave/moss-app-release/release";
 
-/** The folder that is this copy of MOSS: the .app on macOS, the install folder elsewhere, the source folder unpackaged. */
-export function bundlePathOf(o: { packaged: boolean; platform: NodeJS.Platform; resourcesPath: string; execPath: string; appPath: string }): string {
+/** What this copy of MOSS is called in its record: the .app on macOS, the .AppImage FILE for an AppImage (`$APPIMAGE`; the engine
+ *  runs it as the host program), the install folder elsewhere (the apps' shared rule), the source folder unpackaged. */
+export function bundlePathOf(o: { packaged: boolean; platform: NodeJS.Platform; resourcesPath: string; execPath: string; appPath: string; env?: NodeJS.ProcessEnv }): string {
+  if (!o.packaged) return normalize(o.appPath);
+  if (o.platform === "darwin") return normalize(join(o.resourcesPath, "..", ".."));
+  return sharedBundlePathOf(o.execPath, o.platform, o.env ?? {});
+}
+
+/** The folder this copy runs from (an AppImage's mount, where `resources/` is): what the engine and host probes look in, whatever
+ *  the record names. */
+export function runningFolderOf(o: { packaged: boolean; platform: NodeJS.Platform; resourcesPath: string; execPath: string; appPath: string }): string {
   if (!o.packaged) return normalize(o.appPath);
   return normalize(o.platform === "darwin" ? join(o.resourcesPath, "..", "..") : dirname(o.execPath));
 }

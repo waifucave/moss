@@ -6,7 +6,7 @@ import { join, normalize } from "node:path";
 import { AppInstallRecord } from "@waifucave/moss-protocol";
 import { hostHelperPath } from "../../../packages/core/src/host/world";
 import { hostHelperIn } from "@waifucave/moss-app-release/release";
-import { bundlePathOf, carriesHost, recordPath, writeOwnRecord } from "../src/main/install-record";
+import { bundlePathOf, carriesHost, recordPath, runningFolderOf, writeOwnRecord } from "../src/main/install-record";
 
 const root = mkdtempSync(join(tmpdir(), "moss-rec-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -37,6 +37,21 @@ test("the bundle is the .app on macOS, the install folder elsewhere, the source 
   expect(bundlePathOf({ ...base, packaged: true, platform: "darwin", resourcesPath: "/Applications/MOSS.app/Contents/Resources", execPath: "/Applications/MOSS.app/Contents/MacOS/MOSS" })).toBe(normalize("/Applications/MOSS.app"));
   expect(bundlePathOf({ ...base, packaged: true, platform: "linux", resourcesPath: "/opt/moss/resources" })).toBe(normalize("/opt/moss"));
   expect(bundlePathOf({ ...base, packaged: false, platform: "darwin", resourcesPath: "/x" })).toBe(normalize("/src/apps/moss"));
+});
+
+test("an AppImage's record names the .AppImage file; without APPIMAGE the install folder; the probes stay on the running folder", () => {
+  const o = { packaged: true, platform: "linux" as const, resourcesPath: "/tmp/.mount_MOSS/resources", execPath: "/tmp/.mount_MOSS/moss", appPath: "/x" };
+  expect(bundlePathOf({ ...o, env: { APPIMAGE: "/home/me/MOSS.AppImage" } })).toBe("/home/me/MOSS.AppImage");
+  expect(bundlePathOf({ ...o, env: {} })).toBe(normalize("/tmp/.mount_MOSS"));
+  expect(bundlePathOf({ ...o, env: { APPIMAGE: "" } })).toBe(normalize("/tmp/.mount_MOSS"));
+  // macOS and Windows ignore it.
+  expect(bundlePathOf({ ...o, platform: "darwin", resourcesPath: "/Applications/MOSS.app/Contents/Resources", env: { APPIMAGE: "/a.AppImage" } })).toBe(normalize("/Applications/MOSS.app"));
+  expect(bundlePathOf({ ...o, platform: "win32", execPath: "C:\\Apps\\MOSS\\MOSS.exe", env: { APPIMAGE: "/a.AppImage" } })).not.toContain("AppImage");
+  // The host probe looks in the mount, not at the file.
+  const folder = runningFolderOf(o);
+  expect(folder).toBe(normalize("/tmp/.mount_MOSS"));
+  expect(carriesHost(folder, "dist", "linux", (p) => p === "/tmp/.mount_MOSS/resources/host/moss-host")).toBe(true);
+  expect(carriesHost("/home/me/MOSS.AppImage", "dist", "linux", (p) => p === "/tmp/.mount_MOSS/resources/host/moss-host")).toBe(false);
 });
 
 test("a copy that carries the host helper says so (lane PK): the engine starts the host from it when only MOSS is installed", () => {
