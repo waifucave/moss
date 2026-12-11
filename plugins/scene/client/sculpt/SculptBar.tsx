@@ -104,6 +104,7 @@ export function SculptBar({ ctx }: { ctx: SculptCtx }) {
 
   async function save(): Promise<void> {
     if (graph === undefined || editors === undefined || object === undefined || node === undefined) return;
+    if (ctx.files === undefined) return void ctx.say(E.noFiles);
     setBusy(true);
     try {
       editors.deactivateAll();

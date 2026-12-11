@@ -37,5 +37,6 @@ export const E = {
   savedAs: (name: string) => `Saved the edited mesh as ${name}; this node now shows it.`,
   saveFailed: "Couldn't save the edited mesh.",
   cancelled: "Not saved.",
+  noFiles: "This plugin holds no file access since the 3D files plugin took over opening and saving, so the edited mesh can't be written from here yet. The edit stays in the view; Save as in the bar writes the whole scene, edits included.",
   working: "Working…",
 } as const;
