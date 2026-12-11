@@ -91,9 +91,10 @@ jobs:
           retention-days: 7
       - name: Build both apps in both variants, the instrumented tests, and the engine client's JVM tests
         working-directory: apps/android
-        # When a build stops at a plugin lookup ("could not resolve plugin artifact") before any task ran, the same command
-        # runs once more with --info, only to print why: the lines about the plugin, repositories and HTTP answers. The step
-        # still fails with the first attempt's code, whatever the second gives; a failed step never turns green here.
+        # When a build stops at a plugin lookup ("could not resolve plugin artifact") before any task ran, Gradle resolves the
+        # plugins once more (`help`, with --info and --refresh-dependencies, so nothing is built or tested twice), only to
+        # print why: the lines about the plugin, repositories and HTTP answers, and whether the refreshed lookup found it.
+        # The step still fails with the first attempt's code, whatever the second gives; a failed step never turns green.
         run: |
           set -uo pipefail
           tasks=(:engine:testDebugUnitTest
@@ -101,13 +102,23 @@ jobs:
                  :moss:assembleRealDebug :code:assembleRealDebug
                  :moss:assembleRealDebugAndroidTest :code:assembleRealDebugAndroidTest)
           log="$RUNNER_TEMP/gradle-build.log"
+          # The runner's shell is `bash -e`: the build's own failure must not end the script before the check below.
+          set +e
           gradle --no-daemon --stacktrace --continue $VERIFY_ARGS "${tasks[@]}" 2>&1 | tee "$log"
           status=${PIPESTATUS[0]}
+          set -e
+          echo "build: exit $status"
           if [ "$status" -ne 0 ] && grep -Fq 'could not resolve plugin artifact' "$log" && ! grep -q '^> Task ' "$log"; then
-            echo "::group::Plugin lookup failed before any task: the same command once more with --info (diagnosis only)"
-            gradle --no-daemon --info --continue $VERIFY_ARGS "${tasks[@]}" > "$RUNNER_TEMP/gradle-info.log" 2>&1 || true
-            grep -n -i -E -C 3 'roborazzi|plugin|HTTP|status code|Could not|verification' "$RUNNER_TEMP/gradle-info.log" | head -n 400 || true
+            echo "::group::Plugin lookup failed before any task: the plugins resolved once more, refreshed, with --info (diagnosis only)"
+            info="$RUNNER_TEMP/gradle-info.log"
+            set +e
+            gradle --no-daemon --info --refresh-dependencies $VERIFY_ARGS help > "$info" 2>&1
+            second=$?
+            set -e
+            grep -n -i -E -C 3 'roborazzi|plugin|HTTP|status code|Could not|verification' "$info" | head -n 400 || true
             echo "::endgroup::"
+            if grep -Fq 'could not resolve plugin artifact' "$info"; then found=no; else found=yes; fi
+            echo "plugin lookup: first attempt (restored Gradle home) failed; second attempt (--refresh-dependencies, exit $second) found the plugins: $found"
           fi
           exit "$status"
       # The real-flavour debug APKs of both apps, for installing on a phone. They are debug-signed with this runner's own
