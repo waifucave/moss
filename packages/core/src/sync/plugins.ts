@@ -5,8 +5,8 @@
 // plugin's files are copied over the link (`plugin-copy.ts`).
 //
 // `startPluginListSync(deps)` opens both and gives the wiring what it calls: `removed(id)` for `plugin.remove`'s
-// `onRemoved`, `list` for `pluginRegistryMethods`' `pluginList`, `stream` (its `catchUp()` when a store unlocks),
-// `stop()`.
+// `onRemoved`, `list` for `pluginRegistryMethods`' `pluginList`, `stream`, `stop()`. Its first look and each catch-up
+// run in the background: a store that unlocks (its status event) brings a look and a catch-up with every linked computer.
 import type { Unsubscribe } from "../contracts/common";
 import type { DeviceChange, DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
@@ -26,8 +26,8 @@ export interface PluginListSyncDeps extends Omit<SyncedPluginListOptions, "regis
   self: string;
   key: { sign(data: Uint8Array): Uint8Array };
   name: () => string;
-  /** The contract secret store (the stream's digest key). */
-  secrets: Pick<SecretStore, "get" | "set">;
+  /** The contract secret store (the stream's digest key); its status events (`watch`) bring a catch-up on unlock. */
+  secrets: Pick<SecretStore, "get" | "set"> & Partial<Pick<SecretStore, "watch">>;
   transport: Pick<LinkTransport, "connect" | "handle" | "links" | "watch">;
   devices: {
     get(id: string): DeviceRecord | undefined;
@@ -37,6 +37,8 @@ export interface PluginListSyncDeps extends Omit<SyncedPluginListOptions, "regis
   /** The shared clock. */
   now: () => number;
   scanEveryMs?: number;
+  /** The first full look runs without being waited for (the daemon's start path never waits on it). */
+  firstScanInBackground?: boolean;
   onConflict?: (id: string, kept: string, dropped: string) => void;
 }
 
@@ -50,7 +52,7 @@ export interface PluginListSync {
 
 /** Starts the synced plugin list on this computer: the stream, the copy method, and reading this computer's changes. */
 export async function startPluginListSync(deps: PluginListSyncDeps): Promise<PluginListSync> {
-  const { opened, self, key, name, secrets, transport, devices, now, scanEveryMs, onConflict, ...rest } = deps;
+  const { opened, self, key, name, secrets, transport, devices, now, scanEveryMs, firstScanInBackground, onConflict, ...rest } = deps;
   const list = new SyncedPluginList({
     ...rest,
     registry: opened.registry, folders: opened.folders, store: opened.store,
@@ -66,14 +68,19 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
     home: deps.home, prefix: PLUGIN_LIST_PREFIX, fileName: PLUGIN_LIST_FILE, self, key, store: secrets, transport, registry: devices, now,
     source: list,
     ...(scanEveryMs !== undefined ? { scanEveryMs } : {}),
+    ...(firstScanInBackground === true ? { firstScanInBackground: true } : {}),
     ...(onConflict ? { onConflict } : {}),
     ...(deps.log ? { log: (l: string) => deps.log!(`plugins sync: ${l}`) } : {}),
   });
   list.start(stream);
+  const offStore = secrets.watch?.((c) => {
+    if ("status" in c && c.status.state !== "locked") void stream.catchUp().catch(() => undefined);
+  });
   return {
     list, stream,
     removed: (id) => list.removed(id),
     stop: () => {
+      offStore?.();
       list.stop();
       stream.close();
       offCopy();

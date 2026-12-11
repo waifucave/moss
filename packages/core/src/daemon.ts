@@ -156,7 +156,7 @@ import { registryEvents } from "./plugin-host/registry-events";
 import { uiSettingsMethods } from "./plugin-host/ui-settings";
 import { CoreNotices } from "./notify/core-updates";
 import { notifyLayerMethods, notifyMuteMethods, NotifyService, type DesktopPort } from "./notify/service";
-import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, type ComponentInstallDoor } from "./plugin-host/registry-methods";
+import { beforePluginsOpen, completePendingRemovals, PLUGIN_METHOD_NAMES, pluginRegistryMethods, removeForSync, type ComponentInstallDoor } from "./plugin-host/registry-methods";
 import { pluginsInstallApi } from "./plugin-host/api/install";
 import type { MethodContext, MethodHandler } from "./rpc/handler";
 import { pluginSettingsMethods } from "./plugin-host/api/settings";
@@ -180,6 +180,7 @@ import { startKeySync, type DeviceLinks } from "./links/node";
 import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
 import type { KeyOrigins } from "./sync/key-origin";
 import { pluginSignInsOf } from "./sync/key-items";
+import { startPluginListSync, type PluginListSync } from "./sync/plugins";
 import type { ComputerNode } from "./computers/node";
 import type { BotSide } from "./bots/wiring";
 import { installStagingDir, sweepInstallStages } from "./registry/install-folder";
@@ -4033,6 +4034,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let settingsSyncStarting = false;
   /** Stops the announcing of origin changes to the sign-in rows (below, where the plugin sign-ins are made). */
   let stopOriginAnnounce: (() => void) | undefined;
+  // The person's plugin list on his paired computers (lead L12, lane KS3, `sync/plugins.ts`): started once the links and
+  // the plugin registry are both up, in the background, closed before the links. A record that arrives is never an OK
+  // here: what it installs lands found, behind this computer's own OK card.
+  let pluginListSync: PluginListSync | undefined;
+  /** A synced delete removes the plugin here as `plugin.remove` does, its data kept: set once the plugins are up. */
+  let pluginSyncRemove: ((id: string) => Promise<void>) | undefined;
+  /** The names of the person's computers (an engine, not revoked), this one included, as the folder tree has them. */
+  const ownComputerNames = (): string[] =>
+    (ownDevices?.list() ?? []).filter((d) => d.runsCore === true && d.revokedAt === undefined).map((d) => d.computer ?? d.name);
   /** Whether a paired computer is the one that runs a bot (its tree name, as the links' registry has it, against the bot
    *  side's placement): a call from it for that bot may run the bot's own commands (`registry/commands.ts`). */
   function peerRunsBot(device: string, bot: string): boolean {
@@ -4830,7 +4840,19 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       ...glossaryMethods(glossary),
       // Its sealed cards (a development folder from the app, a removal or an update from the Plugins page) ask on the
       // daemon's one broker once the parts are up (`pluginsBroker`); before, they wait for it, bounded.
-      ...pluginRegistryMethods({ stopProcesses: stopPluginProcesses, beforeRemove: (id) => askCloudComputers(id, "remove"), beforeDisable: (id) => askCloudComputers(id, "switch-off"), componentInstalls: (door) => { componentInstall = door; }, onRestart: (id) => notices.userRestarted(id), opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, os: hostOs(), openCard: brokerCardOpener(pluginsBroker), emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line), ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}), ...(pluginReviews ? { reviews: pluginReviews } : {}) }),
+      ...pluginRegistryMethods({ stopProcesses: stopPluginProcesses, beforeRemove: (id) => askCloudComputers(id, "remove"), beforeDisable: (id) => askCloudComputers(id, "switch-off"), componentInstalls: (door) => { componentInstall = door; }, onRestart: (id) => notices.userRestarted(id), opened, host: pluginHost.host, home: mossHome, secrets: contractSecrets, os: hostOs(), openCard: brokerCardOpener(pluginsBroker), emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line), ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}), ...(pluginReviews ? { reviews: pluginReviews } : {}),
+        // The synced plugin list once it is up (`plugin.setComputers` refuses until then); a removal here goes to the
+        // other computers as a delete.
+        pluginList: {
+          setComputers: (pluginId, target, computers) => {
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            pluginListSync.list.setComputers(pluginId, target, computers);
+          },
+          computersOf: (pluginId) => pluginListSync?.list.computersOf(pluginId),
+        },
+        computerNames: ownComputerNames,
+        onRemoved: (id) => pluginListSync?.removed(id),
+      }),
       ...pluginUiParts.methods,
       // The deletion lane: Settings › Erase everything (`home.erase`): on the person's yes the apps quit, the engine stops,
       // and `afterStop` erases.
@@ -4844,6 +4866,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         },
       }),
     };
+    pluginSyncRemove = (id) => removeForSync({
+      stopProcesses: stopPluginProcesses, opened, host: pluginHost!.host, home: mossHome, secrets: contractSecrets, log: (line) => console.error(line),
+      ...(pluginIndexes ? { indexes: pluginIndexes } : {}), ...(opened.updater ? { updater: opened.updater } : {}),
+    }, id);
     // A removal that stopped part-way is finished at start, under `plugin.remove`'s own checks and keeping the data folder (a
     // plugin put in again since is never touched: its tree is not the one the mark was written for). Not awaited: a plugin
     // that still can't be finished stays switched off and marked, and the Plugins page says "partly removed".
@@ -5679,6 +5705,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     settingsSync = undefined;
     stopOriginAnnounce?.();
     stopOriginAnnounce = undefined;
+    // The synced plugin list stops before the plugins and the registry it reads close.
+    pluginListSync?.stop();
+    pluginListSync = undefined;
     const host = pluginHost;
     pluginHost = undefined;
     if (host !== undefined) await tracked("the plugin host's close", host.close()).catch((err: unknown) => { console.error(`[plugin-host] closing failed: ${(err as Error).message}`); });
@@ -5882,6 +5911,24 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (partsStopping) return void (await closeStarted());
     const pluginRegistry = await pluginsStarted;
     console.error(`[parts] the plugin registry is ${pluginRegistry === undefined ? "absent" : "up"}; making the bot side`);
+    // The plugin list on the person's computers: once the plugins' tools are offered, in the background (nothing here
+    // waits on its first look or a catch-up); never fatal to the rest.
+    const listRegistry = partsRegistry;
+    if (pluginRegistry !== undefined && listRegistry !== undefined && !partsStopping) {
+      void startPluginListSync({
+        opened: listRegistry, home: mossHome, os: hostOs(), self: links.key.id, key: links.key,
+        name: () => { const s = links.registry.self(); return s.computer ?? s.name; },
+        secrets: contractSecrets, transport: links.transport, devices: links.registry, now: () => links.clock.now(),
+        firstScanInBackground: true,
+        remove: (id) => pluginSyncRemove?.(id) ?? Promise.reject(new ContractError("busy", "the plugins aren't up here")),
+        ticks: { set: (server, on) => daemonParts?.node?.mcpTicks.set(server, on) },
+        notices: engineNotices,
+        log: (line) => console.error(`[plugins sync] ${line}`),
+      }).then((started) => {
+        if (partsStopping || daemonLinks?.links !== links) return void started.stop();
+        pluginListSync = started;
+      }, (err: unknown) => console.error(`[plugins sync] not started (${err instanceof Error ? err.name : "error"})`));
+    }
     if (partsStopping) return void (await closeStarted());
     // A node or bot side that can't start leaves the links up (their methods answer), and says why.
     try {

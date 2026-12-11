@@ -73,6 +73,7 @@ interface Computer {
   sync: PluginListSync;
   ticks: Map<string, boolean>;
   notices: string[];
+  secrets: MemorySecretStore;
   stop(): void;
 }
 
@@ -103,7 +104,8 @@ async function world(names: string[], others: { name: string; kind: DeviceKind }
   const computers = new Map<string, Computer>();
   // Each computer's secret store, kept across its restarts (the registry's signing key and the stream's digest key).
   const secretsOf = new Map<string, MemorySecretStore>();
-  const open = async (name: string, home = temp(`moss-sync-${name}-`)): Promise<Computer> => {
+  /** `background`: started as the daemon starts it (its first look not waited for). */
+  const open = async (name: string, home = temp(`moss-sync-${name}-`), o: { background?: boolean } = {}): Promise<Computer> => {
     const d = c.devices.get(name)!;
     const broker = new FakeApprovalBroker({ clock: new FakeClock() });
     const secrets = secretsOf.get(name) ?? new MemorySecretStore();
@@ -120,6 +122,7 @@ async function world(names: string[], others: { name: string; kind: DeviceKind }
     const removal = { opened, home, host: {}, indexes: opened.indexes!, updater: opened.updater!, onRemoved: (id: string) => sync?.removed(id) };
     sync = await startPluginListSync({
       opened, home, os: "macos", self: d.id, key: d.key, name: () => name, secrets, transport: d.transport, devices: d.registry, now,
+      ...(o.background ? { firstScanInBackground: true } : {}),
       remove: (id) => removeForSync(removal, id),
       ticks: { set: (server, on) => void ticks.set(server, on) },
       notices: { add: (n) => void notices.push(`${n.kind}: ${n.text}`) },
@@ -128,7 +131,7 @@ async function world(names: string[], others: { name: string; kind: DeviceKind }
       opened, host: { restart: async () => {} }, home, indexes: opened.indexes!, updater: opened.updater!,
       pluginList: sync.list, computerNames: () => names, onRemoved: (id) => sync!.removed(id),
     });
-    const me: Computer = { name, d, home, opened, m, sync, ticks, notices, stop: () => { sync!.stop(); opened.close(); } };
+    const me: Computer = { name, d, home, opened, m, sync, ticks, notices, secrets, stop: () => { sync!.stop(); opened.close(); } };
     computers.set(name, me);
     stops.push(() => me.stop());
     return me;
@@ -556,5 +559,35 @@ describe("a local plugin opted back in on B itself", () => {
     await waitFor("hand back on B", () => b.opened.registry.get("hand") !== undefined || b.sync.list.problems().length > 0);
     console.log(`row: B opted itself back in to a local plugin: B's hand tree = A's ${b.opened.registry.get("hand")?.treeHash === r.treeHash}, state ${b.opened.registry.get("hand")?.state}; problems ${JSON.stringify(b.sync.list.problems())}`);
     expect([b.opened.registry.get("hand")?.treeHash, b.opened.registry.get("hand")?.state]).toEqual([r.treeHash, "found"]);
+  });
+});
+
+describe("started as the daemon starts it", () => {
+  test("a plugin added on A arrives on B as found behind B's OK card; B's store unlocking catches up once, and not after the stop", async () => {
+    const w = await world(["Alpha", "Beta"]);
+    const luna = await onIndex(w, "luna", tree("luna"));
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [{ id: "luna", versions: [luna] }] });
+    const a = await w.open("Alpha", undefined, { background: true });
+    const b = await w.open("Beta", undefined, { background: true });
+    await w.link(a, b);
+    const hash = await installOn(a, "luna");
+    await waitFor("luna on B behind its card", () => b.opened.registry.get("luna") !== undefined && b.opened.registry.okCards().some((c) => c.id === "luna"));
+    const onB = b.opened.registry.get("luna")!;
+    let catchUps = 0;
+    const stream = b.sync.stream;
+    const catchUp = stream.catchUp.bind(stream);
+    stream.catchUp = () => { catchUps++; return catchUp(); };
+    b.secrets.lock();
+    b.secrets.unlock();
+    await waitFor("a catch-up on unlock", () => catchUps > 0);
+    const afterUnlock = catchUps;
+    b.sync.stop();
+    b.secrets.lock();
+    b.secrets.unlock();
+    await Bun.sleep(50);
+    console.log(`row: daemon-started B holds luna, tree = A's ${onB.treeHash === hash}, state ${onB.state}, OK card waiting ${b.opened.registry.okCards().some((c) => c.id === "luna")}, ticked on B ${[...b.ticks.values()].some(Boolean)}; catch-ups on unlock ${afterUnlock}, after the stop ${catchUps - afterUnlock}`);
+    expect([onB.treeHash, onB.state, onB.okHash]).toEqual([hash, "found", undefined]);
+    expect(afterUnlock).toBe(1);
+    expect(catchUps - afterUnlock).toBe(0);
   });
 });
