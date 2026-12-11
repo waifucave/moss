@@ -87,8 +87,15 @@ public final class TabWatchModel {
     public func takeOver() async {
         guard let w = watch, !held, state == .live else { return }
         controlNote = nil
+        let g = generation
         do {
             try await w.take()
+            // The watch ended or the screen was left while the computer was answering: the tab is not ours to hold any more,
+            // so it is given back at once (nothing else would).
+            guard g == generation, watch === w else {
+                try? await w.giveBack()
+                return
+            }
             held = true
         } catch {
             controlNote = "This tab can't be taken over right now."

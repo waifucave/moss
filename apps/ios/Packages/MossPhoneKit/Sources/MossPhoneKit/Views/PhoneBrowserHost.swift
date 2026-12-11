@@ -10,27 +10,42 @@ public final class PhoneBrowserHost {
     /// The sheet now showing, if any.
     public var presented: PhoneBrowserModel?
     @ObservationIgnored private var seen: Set<String> = []
+    /// Tabs opened while a sheet was up: shown one after another as each sheet is dismissed.
+    @ObservationIgnored private(set) var pending: [PhoneTab] = []
     @ObservationIgnored private var listener: Task<Void, Never>?
 
     public init() {}
 
-    /// Follows the backend's events: the first sight of a tab opens its sheet (once), a closed tab forgets.
+    /// Follows the backend's events: the first sight of a tab opens its sheet (or queues it behind the one showing), a closed
+    /// tab is forgotten.
     public func start() {
         guard listener == nil else { return }
         listener = Task { [weak self] in
             guard let backend = self?.backend else { return }
             for await e in await backend.events() {
                 guard let self else { return }
-                switch e {
-                case .changed(let tab) where !self.seen.contains(tab.id):
-                    self.seen.insert(tab.id)
-                    if self.presented == nil { self.presented = PhoneBrowserModel(tab: tab, backend: backend) }
-                case .closed(let id):
-                    self.seen.remove(id)
-                default: break
-                }
+                self.noticed(e)
             }
         }
+    }
+
+    func noticed(_ e: PhoneTabEvent) {
+        switch e {
+        case .changed(let tab) where !seen.contains(tab.id):
+            seen.insert(tab.id)
+            if presented == nil { presented = PhoneBrowserModel(tab: tab, backend: backend) } else { pending.append(tab) }
+        case .closed(let id):
+            seen.remove(id)
+            pending.removeAll { $0.id == id }
+        default: break
+        }
+    }
+
+    /// The sheet was dismissed: the next tab that opened meanwhile is shown.
+    func sheetDismissed() {
+        guard presented == nil, !pending.isEmpty else { return }
+        let next = pending.removeFirst()
+        presented = PhoneBrowserModel(tab: next, backend: backend)
     }
 }
 
@@ -46,6 +61,7 @@ private struct PhoneBrowserSheetModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task { host.start() }
+            .onChange(of: host.presented == nil) { _, none in if none { host.sheetDismissed() } }
             .sheet(item: $host.presented) { m in
                 if let web = host.backend.webView(for: m.tab.id) { NavigationStack { PhoneBrowserSheet(model: m, webView: web) } }
             }

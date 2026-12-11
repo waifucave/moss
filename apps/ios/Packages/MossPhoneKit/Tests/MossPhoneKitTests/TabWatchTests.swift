@@ -153,6 +153,21 @@ final class TabWatchTests: XCTestCase {
         m.stop()
     }
 
+    func testALeftScreenWhileTheComputerAnswersTheTakeGivesTheTabBack() async throws {
+        let c = fake()
+        let (m, w) = await liveModel(c)
+        w.gateTake()
+        let taking = Task { await m.takeOver() }
+        try await Task.sleep(for: .milliseconds(150))
+        // The person leaves the screen while the computer is still answering.
+        m.stop()
+        w.releaseTake()
+        await taking.value
+        XCTAssertFalse(m.held, "a hold that arrived after the screen was left is not kept")
+        await until("given back") { w.giveBacks >= 1 && !w.held }
+        XCTAssertEqual(w.takes, 1)
+    }
+
     func testARefusedTakeOverSaysSoAndHoldsNothing() async {
         let c = fake()
         await c.setTakeRefused(true)

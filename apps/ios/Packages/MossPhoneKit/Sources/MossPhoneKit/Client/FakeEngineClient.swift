@@ -530,6 +530,15 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     public var keyframeRequests: Int { lock.withLock { _keyframeRequests } }
     public func requestKeyframe() { lock.withLock { _keyframeRequests += 1 } }
 
+    private var takeGate: AsyncStream<Void>.Continuation?
+    private var takeWaiting: AsyncStream<Void>?
+    /// The next `take` waits until `releaseTake()` (the computer is slow to answer).
+    public func gateTake() {
+        let (s, c) = AsyncStream<Void>.makeStream()
+        lock.withLock { takeWaiting = s; takeGate = c }
+    }
+    public func releaseTake() { let c = lock.withLock { takeGate }; c?.yield(); c?.finish() }
+
     public struct TakeRefused: Error, Equatable { public init() {} }
     public struct NotHeld: Error, Equatable { public init() {} }
     public var held: Bool { lock.withLock { _held } }
@@ -538,6 +547,7 @@ public final class FakeTabWatch: TabWatching, @unchecked Sendable {
     /// The input sent while held, in order.
     public var inputs: [TabInput] { lock.withLock { _inputs } }
     public func take() async throws {
+        if let waiting = lock.withLock({ takeWaiting }) { lock.withLock { takeWaiting = nil }; for await _ in waiting { break } }
         if refusesTake { throw TakeRefused() }
         lock.withLock { _held = true; _takes += 1 }
     }

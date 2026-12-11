@@ -85,6 +85,27 @@ final class PhoneBrowserTests: XCTestCase {
         await gone.leave()
     }
 
+    func testATabOpenedWhileASheetIsUpIsShownWhenThatOneIsDismissed() {
+        let host = PhoneBrowserHost()
+        host.noticed(.changed(PhoneTab(id: "a", url: "https://example.com/a")))
+        XCTAssertEqual(host.presented?.tab.id, "a")
+        host.noticed(.changed(PhoneTab(id: "b", url: "https://example.com/b")))
+        host.noticed(.changed(PhoneTab(id: "c", url: "https://example.com/c")))
+        // The same tab changing again is not a second tab.
+        host.noticed(.changed(PhoneTab(id: "b", url: "https://example.com/b2")))
+        XCTAssertEqual(host.presented?.tab.id, "a", "the sheet showing stays")
+        XCTAssertEqual(host.pending.map(\.id), ["b", "c"])
+        // A tab closed while it waits is not shown.
+        host.noticed(.closed(id: "b"))
+        host.presented = nil
+        host.sheetDismissed()
+        XCTAssertEqual(host.presented?.tab.id, "c")
+        host.presented = nil
+        host.sheetDismissed()
+        XCTAssertNil(host.presented)
+        XCTAssertTrue(host.pending.isEmpty)
+    }
+
     // MARK: The real backend on a page
 
     private let page = """
