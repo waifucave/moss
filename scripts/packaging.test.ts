@@ -413,16 +413,37 @@ describe("winget", () => {
     for (const m of Object.values(parsed)) {
       expect(m.PackageIdentifier).toBe("waifucave.MOSSCode");
       expect(m.PackageVersion).toBe("1.111.1");
-      expect(m.ManifestVersion).toBe("1.10.0");
+      expect(m.ManifestVersion).toBe("1.28.0");
     }
     expect(parsed["waifucave.MOSSCode.yaml"]!.ManifestType).toBe("version");
     expect(parsed["waifucave.MOSSCode.locale.en-US.yaml"]!.ManifestType).toBe("defaultLocale");
     const installer = parsed["waifucave.MOSSCode.installer.yaml"]!;
     expect(installer.ManifestType).toBe("installer");
-    expect(installer.InstallerType).toBe("nsis");
+    expect(installer.InstallerType).toBe("nullsoft");
     expect(installer.Scope).toBe("user");
     expect(installer.ReleaseDate).toBe("2026-12-01");
     expect(installer.Installers).toEqual([{ Architecture: "x64", InstallerUrl: "https://github.com/waifucave/moss/releases/download/v1.111.1/MOSS-Code-Setup-1.111.1.exe", InstallerSha256: "AB".repeat(32) }]);
+  });
+
+  test("every manifest of both apps opens with its schema header, at the manifest version winget-pkgs asks for, and carries no internal comment", () => {
+    const kinds: Record<string, string> = { "yaml": "version", "installer.yaml": "installer", "locale.en-US.yaml": "defaultLocale" };
+    for (const app of ["code", "moss"] as const) {
+      for (const [name, text] of Object.entries(renderWinget(ROOT, { ...values, url: wingetInstallerUrl("1.111.1", app) }, app))) {
+        const kind = kinds[name.replace(/^waifucave\.MOSS(Code)?\./, "")]!;
+        expect(text.startsWith(`# yaml-language-server: $schema=https://aka.ms/winget-manifest.${kind}.1.28.0.schema.json\n`), name).toBe(true);
+        expect(text.split("\n").filter((l) => l.startsWith("#") && !l.startsWith("# yaml-language-server:")), name).toEqual([]);
+      }
+    }
+  });
+
+  test("MOSS's package: id, name, moniker and the same installer type; MOSS Code's has `moss-code`", () => {
+    const moss = renderWinget(ROOT, { ...values, url: wingetInstallerUrl("1.111.1", "moss") }, "moss");
+    expect(Object.keys(moss)).toEqual(["waifucave.MOSS.installer.yaml", "waifucave.MOSS.locale.en-US.yaml", "waifucave.MOSS.yaml"]);
+    const locale = Bun.YAML.parse(moss["waifucave.MOSS.locale.en-US.yaml"]!) as Record<string, any>;
+    expect(locale).toMatchObject({ PackageIdentifier: "waifucave.MOSS", PackageName: "MOSS", Publisher: "waifucave", Moniker: "moss" });
+    expect((Bun.YAML.parse(moss["waifucave.MOSS.installer.yaml"]!) as Record<string, any>).InstallerType).toBe("nullsoft");
+    const code = Bun.YAML.parse(renderWinget(ROOT, values)["waifucave.MOSSCode.locale.en-US.yaml"]!) as Record<string, any>;
+    expect(code).toMatchObject({ PackageName: "MOSS Code", Moniker: "moss-code" });
   });
 
   test("bad values are refused, never written", () => {
@@ -433,7 +454,18 @@ describe("winget", () => {
   });
 });
 
-describe("the Homebrew cask", () => {
+describe("the Homebrew casks", () => {
+  test("both need macOS 26 or later on Apple silicon, and carry no internal comment (lane names, spec sections, file names of the repo)", () => {
+    for (const rel of ["packaging/moss-code.rb.tmpl", "packaging/moss.rb.tmpl"]) {
+      const text = read(rel);
+      expect(text, rel).toContain('depends_on arch: :arm64');
+      expect(text, rel).toContain('depends_on macos: ">= :tahoe"');
+      expect(text.startsWith("cask "), rel).toBe(true);
+      const comments = text.split("\n").filter((l) => l.trim().startsWith("#")).join("\n");
+      expect(comments, rel).not.toMatch(/\blane\b|spec §|§|\.tmpl|scripts\/|release-lib|caskFrom|electron-updater|owner's/i);
+    }
+  });
+
   test("renders with every slot filled, and keeps the user's ~/.moss out of zap", () => {
     const cask = caskFrom(read("packaging/moss-code.rb.tmpl"), { version: "1.111.1", sha256: "ab".repeat(32), url: "unused" });
     expect(cask).not.toMatch(/\{\{\w+\}\}/);

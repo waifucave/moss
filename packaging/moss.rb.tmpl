@@ -1,10 +1,3 @@
-# Homebrew cask template for MOSS, the app for bots (MOSS Code's is packaging/moss-code.rb.tmpl). Rendered per release by
-# scripts/release/package-managers.ts, which reads the release's file names from the artifact table (scripts/release/artifacts.ts)
-# and the dmg's sha256 from the release's own build; this .tmpl is the only copy committed to the repo.
-#
-# Interpolated at release time: the release version and the sha256 checksum of the release DMG.
-# The download URL is derived from the version at cask-eval time via Ruby's #{version} interpolation, as MOSS Code's.
-# (Slot names written in prose, not the literal syntax, so caskFrom's replaceAll can't mangle this comment itself.)
 cask "moss" do
   version "{{version}}"
   sha256 "{{sha256}}"
@@ -20,20 +13,17 @@ cask "moss" do
   end
 
   depends_on arch: :arm64
+  depends_on macos: ">= :tahoe"
 
-  # electron-updater updates the app and the daemon together, from MOSS's own update files in the same release.
+  # The app updates itself (the app and its background engine together).
   auto_updates true
 
   app "MOSS.app"
-  # No `binary` for the `moss` command: it is MOSS Code's cask that links it (two casks linking one name refuse to install together),
-  # and the engine's command line is the same in both apps. MOSS carries the engine and starts it by itself.
+  # The `moss` command is linked by the moss-code cask (two casks cannot link the same name); MOSS starts its engine by itself.
 
-  # Login start and the engine are shared with MOSS Code. Uninstalling runs the daemon's own `autostart remove` (it stops the daemon
-  # and deletes its login item), as the user, before the app's files go, and only when MOSS Code is not installed in the app folder,
-  # /Applications or ~/Applications; with MOSS Code still there, nothing is removed and its bots keep running. There is no
-  # `launchctl` stanza: it would remove the shared login item whatever stays installed. The script runs through /bin/sh and exits 0
-  # when the app's binary is gone, since Homebrew refuses a missing executable before must_succeed counts; must_succeed: false keeps
-  # a failing command from stopping the uninstall.
+  # Login start and the engine are shared with MOSS Code. Uninstalling stops the engine and removes its login item, but only when
+  # MOSS Code is not installed (in the app folder, /Applications or ~/Applications); otherwise its bots keep running. The script
+  # exits quietly when the app's engine is already gone, and a failure never stops the uninstall.
   uninstall quit:   "com.waifucave.moss",
             script: {
               executable:   "/bin/sh",
@@ -42,8 +32,8 @@ cask "moss" do
               must_succeed: false,
             }
 
-  # The owner's rule: zap removes the caches, the preferences and the logs, and nothing else. ~/.moss (the user's bots, their history
-  # and their keys), the login item (MOSS Code's, the engine's) and the app's own data stay.
+  # Zap removes the caches, the preferences and the logs, and nothing else. ~/.moss (your bots, their history and their keys) and
+  # the login item stay.
   zap trash: [
     "~/Library/Caches/@waifucavemoss-moss-updater",
     "~/Library/Caches/com.waifucave.moss",
