@@ -5824,7 +5824,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const hub = pluginHost?.streams;
         const remote = daemonParts.screen?.remote;
         // A closed window's remote screen sessions end at once, not after the attach wait.
-        const offClosed = remote === undefined ? undefined : mossServer?.onClosed((conn) => remote.closeOwner(conn.connId));
+        // The MOSS server is made before the parts start (createMossServer, above); said loudly if it isn't there, never silently skipped.
+        const server = mossServer;
+        if (remote !== undefined && server === undefined) console.error("[screen] the MOSS server isn't up: a closed window's remote screen sessions will end at their attach wait, not at once");
+        const offClosed = remote === undefined || server === undefined ? undefined : server.onClosed((conn) => remote.closeOwner(conn.connId));
         if (offClosed !== undefined) offScreenDoors = offClosed;
         if (hub !== undefined && remote !== undefined) {
           const offerOff = hub.offer(screenStreamOffer(new RemoteHubPorts({ hub, remote })));

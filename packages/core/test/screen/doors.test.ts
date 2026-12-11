@@ -321,23 +321,28 @@ describe("a window that stops reading never stalls B", () => {
     const ackUp = (ts: number) => e.door["stream.write"]!(w.c, { stream: up.stream, data: Buffer.from(encodeScreenAck(ts)).toString("base64") });
     /** The window reads what it was sent: every chunk acknowledged on the door. */
     let acked = 0;
+    let ackedBytes = 0;
     const readAll = async () => {
       for (;;) {
         const n = w.sent.filter((m) => m.params.type === "chunk").length;
         if (n === acked) return;
         const fresh = w.sent.filter((m) => m.params.type === "chunk").slice(acked, n);
         acked = n;
-        for (const m of fresh) await e.door["stream.ack"]!(w.c, { stream: down.stream, bytes: Buffer.from(String(m.params.data), "base64").length });
+        for (const m of fresh) {
+          const n = Buffer.from(String(m.params.data), "base64").length;
+          ackedBytes += n;
+          await e.door["stream.ack"]!(w.c, { stream: down.stream, bytes: n });
+        }
         await flush();
       }
     };
-    return { w, ackUp, readAll };
+    return { w, ackUp, readAll, inFlight: () => readBytes(w.sent) - ackedBytes };
   }
 
   test("video: its backlog stays bounded, B is acknowledged and asked for a keyframe, and when it reads again it gets a keyframe and then current frames, not the backlog", async () => {
     const e = viewerEngines({ backlogMax: 100_000 });
     const answer = await e.remote.watch(7, { computer: "Studio", display: 1, window: 8 });
-    const { w, ackUp, readAll } = await opened(e, answer);
+    const { w, ackUp, readAll, inFlight } = await opened(e, answer);
     const big = (key: boolean, ts: number) => frameBytes(key, ts, Array(40_000).fill(ts % 250));
     e.helper.video(configFrame());
     e.helper.video(big(true, 1));
@@ -356,7 +361,7 @@ describe("a window that stops reading never stalls B", () => {
     await flush();
     const backlog = e.remote.list()[0]!.backlog;
     expect(backlog).toBeLessThan(100_000 + 80_000); // the cap and at most a frame or two past it, never the 1.6 MB B sent
-    expect(readBytes(w.sent)).toBeLessThanOrEqual(192 * 1024 + 64 * 1024); // the hub sent no more than a window (and a piece) ahead of the window's acks
+    expect(inFlight()).toBeLessThanOrEqual(192 * 1024 + 32 * 1024); // bytes sent and not acknowledged: the hub's window (192 KiB) and at most one piece (32 KiB) more
     expect(e.helper.ops("keyframe").length).toBeGreaterThan(0); // A asked B for a keyframe
     expect(e.helper.ops("ack").length).toBeGreaterThanOrEqual(N - 2); // B's helper was acknowledged for what it sent: never blocked
     // The window reads again: what the hub holds drains (bounded), then B's keyframe and a delta arrive, and the window ends on them.
