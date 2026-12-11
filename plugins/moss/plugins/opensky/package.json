@@ -1,0 +1,18 @@
+{
+  "name": "@waifucave/moss-plugin-opensky",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "moss/opensky: OpenSky computer use for MOSS, its helper app and its MCP server, from a pinned OpenSky runtime.",
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "mossCi": { "os": ["macos", "linux"] },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "@waifucave/moss-plugin-sdk": "workspace:*",
+    "typescript": "5.9.3"
+  }
+}

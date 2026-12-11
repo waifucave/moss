@@ -560,6 +560,15 @@
         "react": "^19.3.0",
       },
     },
+    "plugins/moss/plugins/opensky": {
+      "name": "@waifucave/moss-plugin-opensky",
+      "version": "0.0.0",
+      "devDependencies": {
+        "@types/bun": "1.4.4",
+        "@waifucave/moss-plugin-sdk": "workspace:*",
+        "typescript": "5.9.3",
+      },
+    },
     "plugins/moss/plugins/panel": {
       "name": "@waifucave/moss-plugin-panel",
       "version": "0.0.0",
@@ -1536,6 +1545,8 @@
     "@waifucave/moss-plugin-notifications": ["@waifucave/moss-plugin-notifications@workspace:plugins/moss/plugins/notifications"],
 
     "@waifucave/moss-plugin-office": ["@waifucave/moss-plugin-office@workspace:plugins/office"],
+
+    "@waifucave/moss-plugin-opensky": ["@waifucave/moss-plugin-opensky@workspace:plugins/moss/plugins/opensky"],
 
     "@waifucave/moss-plugin-panel": ["@waifucave/moss-plugin-panel@workspace:plugins/moss/plugins/panel"],
 

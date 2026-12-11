@@ -1,0 +1,6 @@
+# OpenSky's runtime, unpacked from the pinned archive by scripts/fetch-runtime.ts: never committed.
+/runtime/
+# OpenSky Helper.app, built by scripts/build-helper.ts: never committed.
+/helper/
+# fetch-runtime.ts's work folder while it unpacks.
+/.runtime-unpack-*/

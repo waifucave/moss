@@ -130,7 +130,7 @@ describe("the dev stage from the repository's plugins/", () => {
       const notYet = (p: { manifest?: unknown }) => (p.manifest as { availability?: { status?: string } } | undefined)?.availability?.status === "not-yet";
       expect(all.filter(notYet).map((p) => `${p.id}: ${p.state} (${p.reason ?? ""})`)).toEqual(
         [
-          "moss/companion-ios", "moss/companion-web", "moss/provider-gcp",
+          "moss/companion-ios", "moss/companion-web", "moss/opensky", "moss/provider-gcp",
           "moss/provider-hetzner", "moss/push", "moss/relay-cloudflare",
         ].map((id) => `${id}: off (${notYetReason(all.find((p) => p.id === id)?.manifest)})`),
       );
