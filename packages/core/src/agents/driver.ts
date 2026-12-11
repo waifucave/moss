@@ -17,6 +17,25 @@ import { isContractError } from "../contracts/common";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import type { ToolApp, ToolDisplay, TurnOrigin } from "@waifucave/moss-protocol";
 
+/** The task name of the input that starts a turn for an agent's answer given after its last turn (`lateResult`). */
+export const LATE_RESULT_TASK = "late-result";
+
+/** What that turn's prompt says: the answer itself reaches the bot with this turn's end (the session's carry-over), so it
+ *  is not repeated here. */
+export const LATE_RESULT_TEXT = "Your background work finished after your last turn ended, and what you said then goes to whoever started you with this turn's report. Add only what is still needed, briefly.";
+
+/** A session that keeps an answer its runtime gave on its own after a turn (the in-process agent): it says when one
+ *  waits, so a turn starts and that answer reaches the bot. */
+interface LateResults {
+  onLate(fn: () => void): () => void;
+  hasLate(): boolean;
+}
+
+function lateResultsOf(s: AgentSession): LateResults | undefined {
+  const l = s as Partial<LateResults>;
+  return typeof l.onLate === "function" && typeof l.hasLate === "function" ? (l as LateResults) : undefined;
+}
+
 /** How long an agent started early (`AgentDriver.warm`) waits for the first message of its session. A session the person
  *  opened and never wrote in must not keep an agent process running for good: after this, the process is stopped, and the
  *  first message (whenever it comes) starts it as it always did. */
@@ -53,6 +72,10 @@ export interface AgentDriverOptions {
   /** A turn starts, from this input and origin (before the agent is started or asked anything): what the conversation
    *  saw, as a bot's turn reports it (the addresses the user gave, the fetch budget's reset). */
   turnStarted?(input: TurnInput, origin: TurnOrigin | undefined): void;
+  /** The agent answered on its own after its last turn, with no turn running (its background work finished): start a
+   *  turn for it (an input of task `LATE_RESULT_TASK`), whose end carries that answer to the bot. Absent: the answer
+   *  waits for the next turn. */
+  lateResult?(): void;
   /** What the conversation shows of a plugin tool's call beside its name, as a bot's turn shows it: the tool's declared
    *  title by the call's title (`tool_call.displayTitle`), and what its successful result showed, taken once
    *  (`tool_result.display`). Display only. */
@@ -110,6 +133,9 @@ export class AgentDriver implements SessionDriver {
   #idleOff: (() => void) | undefined;
   /** The calls seen, by id, for their end's display. */
   readonly #calls = new Map<string, { title: string; rawInput: unknown }>();
+  /** A turn for a late answer was asked for and hasn't begun; and the watch on the running session's late answers. */
+  #lateAsked = false;
+  #offLate: (() => void) | undefined;
 
   constructor(opts: AgentDriverOptions) {
     this.#opts = opts;
@@ -162,6 +188,7 @@ export class AgentDriver implements SessionDriver {
     if (this.#starting) return this.#starting;
     const starting: Promise<AgentSession> = this.#opts.start(warm ? { warm: true } : undefined).then(async (s) => {
       this.#session = s;
+      this.#watchLate(s);
       try { this.#opts.started?.(s); } catch { /* a memory that can't be written never stops a session */ }
       if (this.#pendingModel) {
         const m = this.#pendingModel;
@@ -179,7 +206,27 @@ export class AgentDriver implements SessionDriver {
     return this.#starting;
   }
 
+  /** A late answer with no turn running asks the host for one (once until it begins); during a turn, its end carries
+   *  the answer. */
+  #watchLate(s: AgentSession): void {
+    this.#offLate?.();
+    this.#offLate = undefined;
+    const late = lateResultsOf(s);
+    if (late === undefined || this.#opts.lateResult === undefined) return;
+    this.#offLate = late.onLate(() => {
+      if (this.#session !== s || this.#origin !== undefined || this.#lateAsked || this.#stopping || this.#ended) return;
+      this.#lateAsked = true;
+      try { this.#opts.lateResult?.(); } catch { this.#lateAsked = false; }
+    });
+  }
+
   async turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
+    // Any turn's end carries a late answer, so one asked for may be asked for again after it.
+    this.#lateAsked = false;
+    // The turn asked for a late answer, when another turn already carried it: nothing to ask the agent.
+    if (input.from === "task" && input.task === LATE_RESULT_TASK && this.#session !== undefined && lateResultsOf(this.#session)?.hasLate() === false) {
+      return { reason: "end_turn", text: "(Its background work's answer went with its previous report.)" };
+    }
     const end = await this.#turn(input, ctl);
     // A failed turn says why in the conversation (the wire's turn end carries no text): the provider's own words, or MOSS's, as a
     // notice the person reads before they send again. The session is open, so what to do next is theirs to see.
@@ -349,6 +396,8 @@ export class AgentDriver implements SessionDriver {
     this.#cancelIdle();
     this.#stopping = true;
     this.#ended = true;
+    this.#offLate?.();
+    this.#offLate = undefined;
     const s = this.#session ?? (await this.#starting?.catch(() => undefined));
     await s?.stop().catch(() => {});
   }
@@ -358,6 +407,8 @@ export class AgentDriver implements SessionDriver {
   async #release(): Promise<void> {
     if (this.#stopping || this.#ended) return;
     const s = this.#session ?? (await this.#starting?.catch(() => undefined));
+    this.#offLate?.();
+    this.#offLate = undefined;
     this.#session = undefined;
     this.#starting = undefined;
     this.#announced = false;
@@ -367,6 +418,8 @@ export class AgentDriver implements SessionDriver {
   }
 
   async #shutdown(): Promise<void> {
+    this.#offLate?.();
+    this.#offLate = undefined;
     const s = this.#session ?? (await this.#starting?.catch(() => undefined));
     await s?.stop().catch(() => {});
     if (!this.#ended) {
