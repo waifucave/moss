@@ -29,6 +29,11 @@ describe("how a session moves", () => {
     expect(statusLine({ status: "failed", failure: "crashed" })).toBe("Crashed");
     expect(statusLine({ status: "failed", failure: "sign-in" })).toBe("Needs sign-in");
     expect(statusLine({ status: "failed", failure: "stalled" })).toBe("Stalled");
+    expect(statusLine({ status: "idle", failure: "sign-in" })).toBe("Needs sign-in");
+    expect(statusLine({ status: "idle", failure: "crashed" })).toBe("Crashed");
+    expect(statusLine({ status: "idle", failure: "stalled" })).toBe("Stalled");
+    expect(statusLine({ status: "idle", failure: "error" })).toBe("Idle · the last turn failed");
+    expect(statusLine({ status: "idle", failure: "sign-in", needsYou: { cards: 1, questions: 0 } })).toBe("Needs you");
     expect(statusLine({ status: "stopped" })).toBe("Stopped");
     expect(statusLine({ status: "melted" as never })).toBe("Idle");
     expect(statusLine({ status: "idle", needsYou: { cards: 1, questions: 0 } })).toBe("Needs you");
