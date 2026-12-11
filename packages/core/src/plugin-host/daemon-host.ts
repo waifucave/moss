@@ -129,6 +129,9 @@ export interface DaemonPluginHost {
   stopOwn(pluginId: string): number[];
   /** The user's side of plugin settings (`plugin.settings.get`/`set`). */
   readonly settings: PluginSettings;
+  /** The plugins' synced stores, the one handle the plugin API serves (`storage.synced.*`): the settings sync (lead L12) writes
+   *  another computer's store through it, so a plugin's own `storage.synced.watch` hears the change. */
+  readonly stores: SyncedStores;
   /** The capability gate without the process check, for a component's call (`plugin.layer.api`, process `ui`). */
   readonly gate: ApiRouter;
   /** Serves more of the API after start (a core area that starts later, like the model plugins' keyed `net.fetch` and
@@ -668,9 +671,10 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
   const offDownloadsRegistry = o.registry.watch((c) => {
     if (c.type === "removed") void downloads.forget(c.id);
   });
+  const syncedStores = new SyncedStores(fileSyncedStores(o.home), { changed: storeChanged });
   const handlers: ApiHandlers[] = [
     pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
-    storageApi(new SyncedStores(fileSyncedStores(o.home), { changed: storeChanged })),
+    storageApi(syncedStores),
     settingsApi(settings),
     commandsApi(o.registry, host),
     logs.handlers,
@@ -911,6 +915,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       return live === undefined || live.peer.closed ? undefined : live.pid;
     },
     settings,
+    stores: syncedStores,
     gate,
     downloads,
     pluginLog: (pluginId, lines) => pluginLog(pluginId, lines),

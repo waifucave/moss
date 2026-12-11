@@ -227,6 +227,22 @@ describe("plugin synced stores", () => {
     expect(b.storeBackend.read("luna")["moss.addon"]).toBe("hash-on-b");
   });
 
+  test("a plugin's synced-store listener hears a change made on another computer, per key, and the plugin's UI layer is told as for a local write", async () => {
+    const { a, b } = await pair2();
+    const heard: string[] = [];
+    const told: string[] = [];
+    b.stores.watch("luna", (k) => heard.push(k));
+    const off = b.stores.watchAll((id, k) => told.push(`${id}:${k}`));
+    a.stores.set("luna", "score", 3);
+    a.stores.set("luna", "name", "x");
+    await waitFor(() => heard.length >= 2);
+    expect(heard.sort()).toEqual(["name", "score"]);
+    expect(told.sort()).toEqual(["luna:name", "luna:score"]);
+    a.stores.delete("luna", "name");
+    await waitFor(() => heard.includes("name") && heard.length === 3);
+    off();
+  });
+
   test("a store of most of 1 MB crosses; one over 1 MB is refused where it is written and again on arrival", async () => {
     const { a, b } = await pair2();
     const big = "x".repeat(SYNCED_STORE_LIMIT_BYTES - 1_000);

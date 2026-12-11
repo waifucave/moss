@@ -186,7 +186,6 @@ import { installStagingDir, sweepInstallStages } from "./registry/install-folder
 import { PluginSecretFiles } from "./registry/secret-files";
 import { pluginStdioPrepare, reapStdioMcpLeftovers, StdioMcpLauncher, stdioMcpRecordsDir, stdioStderrLog } from "./computers/stdio-mcp";
 import { filePluginSettings } from "./plugin-host/api/settings";
-import { fileSyncedStores, SyncedStores } from "./plugin-host/api/storage";
 import { startSettingsSync, type SettingsSync } from "./sync/settings";
 import { PluginReviews } from "./registry/plugin-review";
 import { pluginDataFolder } from "./plugin-host/paths";
@@ -4555,13 +4554,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       registry: host.registry,
       pluginSettings: filePluginSettings(mossHome),
       pluginSettingsHost: () => pluginHost?.settings,
-      // Its own handle on the plugins' store files: a plugin's own writes (through the host's handle) are found by the
-      // stream's scan, and a store from another computer is written here.
-      stores: new SyncedStores(fileSyncedStores(mossHome)),
+      // The plugin host's own handle on the stores: a store from another computer is written through it, so the plugin's
+      // `storage.synced.watch` and its layer's `plugin_store_changed` hear it; its own writes are told to the sync at once.
+      stores: host.stores,
       onSettingsChanged: (fn) => { settingsChangeListeners.add(fn); return () => void settingsChangeListeners.delete(fn); },
       stream: {
         home: dirs.home, self: links.key.id, key: links.key, store: contractSecrets, transport: links.transport, registry: links.registry,
-        now: () => links.clock.now(), scanEveryMs: 30_000, log: (line) => console.error(line),
+        now: () => links.clock.now(), scanEveryMs: 60_000, log: (line) => console.error(line),
       },
       log: (line) => console.error(line),
     }).then(
