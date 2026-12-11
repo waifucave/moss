@@ -662,7 +662,17 @@ export async function run(ctx: Ctx): Promise<void> {
       const CHECKED = "[role=menu] [role=menuitemradio][aria-checked=true]";
       const toEnd = async () => {
         const conv = await docWith(cdp, ".cl-conv");
-        if (conv !== undefined) await cdp.evaluate(conv.session, "(() => { const c = document.querySelector('.cl-conv'); c.scrollTop = c.scrollHeight; return true; })()").catch(() => undefined);
+        if (conv === undefined) return;
+        // The last unit to the bottom of whatever scrolls it (every scrolling ancestor, the document too).
+        const seen = await cdp.evaluate(conv.session, `(() => {
+          const c = document.querySelector('.cl-conv');
+          c.scrollTop = c.scrollHeight;
+          const last = [...document.querySelectorAll('.cl-conv__unit')].pop();
+          if (last) last.scrollIntoView({ block: 'end' });
+          const r = (e) => { const b = e.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.bottom)]; };
+          return JSON.stringify({ conv: r(c), scroll: [c.scrollTop, c.scrollHeight, c.clientHeight], last: last ? r(last) : null, units: document.querySelectorAll('.cl-conv__unit').length, inner: innerHeight });
+        })()`).catch((e: unknown) => why(e));
+        say(`readme-model-menu: the conversation ${String(seen)}`);
       };
       const openMenu = async () => {
         await toEnd();
@@ -679,6 +689,8 @@ export async function run(ctx: Ctx): Promise<void> {
         await sleep(300);
         await toEnd();
         await sleep(600);
+        const menu = await cdp.evaluate(m.session, `JSON.stringify([...document.querySelectorAll('[role=menu]')].map((e) => { const b = e.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)]; }))`).catch((e: unknown) => why(e));
+        say(`readme-model-menu: the menu's boxes ${String(menu)} in ${m.url.slice(0, 40)}`);
       };
       await shootReadme(cdp, "readme-model-menu", openMenu);
       await escape(cdp);
