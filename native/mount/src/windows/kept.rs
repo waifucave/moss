@@ -325,9 +325,15 @@ impl Kept {
 
 /// Paths seen as folders (by lease): a HINT for which request an open sends (a folder's open asks `mount.getattr`, never
 /// `mount.open`, which a folder refuses), never an answer: nothing is served from it, so it outlives the lifetimes and
-/// drops. At most `FOLDERS_MAX`, all forgotten past it.
+/// drops. Matched without ASCII case (Windows hands a lookup over in its own case: `REPO/p6` for `repo/p6`), so a hint
+/// may only ever pick the getattr the open would have sent anyway. At most `FOLDERS_MAX`, all forgotten past it.
 static FOLDERS: Mutex<Option<std::collections::HashSet<Key>>> = Mutex::new(None);
 pub const FOLDERS_MAX: usize = 65_536;
+
+/// A path's key for the hint: ASCII case folded; a path with anything else is taken as it is.
+fn folded(path: &str) -> String {
+    if path.is_ascii() { path.to_ascii_lowercase() } else { path.to_string() }
+}
 
 pub fn note_folder(sid: &str, path: &str) {
     let mut f = FOLDERS.lock().unwrap();
@@ -335,11 +341,11 @@ pub fn note_folder(sid: &str, path: &str) {
     if f.len() >= FOLDERS_MAX {
         f.clear();
     }
-    f.insert((sid.to_string(), path.to_string()));
+    f.insert((sid.to_string(), folded(path)));
 }
 
 pub fn folder_hint(sid: &str, path: &str) -> bool {
-    FOLDERS.lock().unwrap().as_ref().is_some_and(|f| f.contains(&(sid.to_string(), path.to_string())))
+    FOLDERS.lock().unwrap().as_ref().is_some_and(|f| f.contains(&(sid.to_string(), folded(path))))
 }
 
 /// Whether a page of a folder's listing is answered from what the handle already read: a later page (the kernel names
@@ -520,12 +526,16 @@ mod tests {
         assert!(!folder_hint("S-A", "hint/sub"));
         k.seed(k.gen(), Instant::now(), "S-A", "hint", &[("sub".to_string(), dir(41), None), ("f".to_string(), file(42, 1, 1), None)]);
         assert!(folder_hint("S-A", "hint/sub"), "a listing's folder");
+        assert!(folder_hint("S-A", "HINT/SUB"), "in Windows' own case too");
         assert!(!folder_hint("S-A", "hint/f"), "not a file");
         assert!(!folder_hint("S-B", "hint/sub"), "not for another lease");
         k.forget();
         assert!(folder_hint("S-A", "hint/sub"), "a hint, not an answer: it outlives a drop");
         note_folder("S-B", "hint/other");
         assert!(folder_hint("S-B", "hint/other"));
+        note_folder("S-A", "hint/Ärger");
+        assert!(folder_hint("S-A", "hint/Ärger"));
+        assert!(!folder_hint("S-A", "hint/ärger"), "beyond ASCII: exactly as given");
     }
 
     #[test]
