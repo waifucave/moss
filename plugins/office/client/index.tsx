@@ -14,7 +14,8 @@ const mb = (n: number) => (n / 1_000_000).toFixed(1);
 export function OfficePanel({ app, session, editor }: { app: OfficeApp; session?: string; editor?: EditorLike }) {
   const api = usePluginApi();
   const ed = useMemo(() => editor ?? editorFor(app), [editor, app]);
-  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, session, ed]);
+  const ctl = useMemo(() => new PanelController({ api, app, ...(session !== undefined ? { session } : {}), editor: ed }), [api, app, ed]);
+  useEffect(() => ctl.setSession(session), [ctl, session]);
   const [view, setView] = useState<PanelView>(ctl.view);
   const stage = useRef<HTMLDivElement | null>(null);
 

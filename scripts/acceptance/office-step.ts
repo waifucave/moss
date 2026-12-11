@@ -153,13 +153,15 @@ export function bigDocx(pictureBytes: number): Uint8Array {
   const width = 4096;
   const png = noisePng(width, Math.ceil(pictureBytes / (width + 1)));
   const A = `${NS}/drawingml/2006`;
-  const drawing = `<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="${NS}/drawingml/2006/wordprocessingDrawing"><wp:extent cx="914400" cy="914400"/><wp:docPr id="1" name="Picture 1"/><a:graphic xmlns:a="${A}/main"><a:graphicData uri="${A}/picture"><pic:pic xmlns:pic="${A}/picture"><pic:nvPicPr><pic:cNvPr id="0" name="noise.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  const drawingOf = (rid: string, n: number) => `<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="${NS}/drawingml/2006/wordprocessingDrawing"><wp:extent cx="914400" cy="914400"/><wp:docPr id="1" name="Picture ${n}"/><a:graphic xmlns:a="${A}/main"><a:graphicData uri="${A}/picture"><pic:pic xmlns:pic="${A}/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${rid}.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  const drawing = drawingOf("rId1", 1) + drawingOf("rId2", 2);
   return storedZip({
     "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
     "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
-    "word/_rels/document.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/image" Target="media/noise.png"/></Relationships>`,
+    "word/_rels/document.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/image" Target="media/noise.png"/><Relationship Id="rId2" Type="${NS}/officeDocument/2006/relationships/image" Target="media/small.png"/></Relationships>`,
     "word/document.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${NS}/wordprocessingml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><w:body><w:p><w:r><w:t>Big report.</w:t></w:r></w:p>${drawing}</w:body></w:document>`,
     "word/media/noise.png": png,
+    "word/media/small.png": noisePng(64, 64),
   });
 }
 
@@ -547,6 +549,7 @@ export async function officeBigSaveStep(ctx: ExampleCtx): Promise<string> {
   const bigFile = join(run.folder!, BIG_DOCUMENT);
   writeFileSync(bigFile, bigDocx(BIG_PICTURE_BYTES));
   const bigBefore = new Uint8Array(readFileSync(bigFile));
+  out(`big_document_fixture parts=${listEntries(bigBefore).map((e) => `${e.name}=${e.size}`).join(",")}`);
   const bigOpened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, BIG_DOCUMENT), app: "documents", discard: true });
   if (!bigOpened.text.startsWith("Opened") || /not saved|can't be saved/i.test(bigOpened.text)) fail(`OfficeOpen of the big document: ${bigOpened.text.slice(0, 200)}`);
   await until(`${BIG_DOCUMENT} in the Documents panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${DOCS.root} .office__name') || {}).textContent === ${JSON.stringify(BIG_DOCUMENT)}`))?.value === true ? true : undefined));
@@ -554,6 +557,7 @@ export async function officeBigSaveStep(ctx: ExampleCtx): Promise<string> {
   const bigSaved = await tool(ctx, "OfficeSave", { app: "documents" });
   if (!bigSaved.text.startsWith("Saved")) fail(`OfficeSave of the big document: ${bigSaved.text.slice(0, 200)}`);
   const { after: bigAfter, line: bigLine } = onDisk(bigFile, bigBefore, DOC_MARK, "word/document.xml", DOC_PARTS);
+  out(`big_document_saved parts=${listEntries(bigAfter).map((e) => `${e.name}=${e.size}`).join(",")}`);
   const media = listEntries(bigAfter).filter((e) => !e.isDir && e.name.startsWith("word/media/")).map((e) => `${e.name}=${e.size}`);
   out(`big_document bytes=${bigAfter.length} before=${bigBefore.length} media=${media.join(",") || "none"}`);
   if (bigAfter.length <= 16 * 1024 * 1024) fail(`the saved document is ${bigAfter.length} bytes, not over 16 MB (media kept: ${media.join(", ") || "none"})`);

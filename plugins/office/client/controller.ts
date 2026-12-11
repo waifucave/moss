@@ -51,6 +51,8 @@ export class PanelController {
   readonly #o: ControllerOptions;
   readonly #listeners = new Set<() => void>();
   #channel?: Channel;
+  /** The session whose tab holds this panel: it may come after the panel (the shell knows its sessions a moment later). */
+  #session?: string;
   #disposed = false;
   #activeAt: number;
   /** When the open document was handed to the editor. */
@@ -60,6 +62,7 @@ export class PanelController {
 
   constructor(o: ControllerOptions) {
     this.#o = o;
+    this.#session = o.session;
     this.#activeAt = (o.now ?? Date.now)();
     this.view = { fetched: "absent", size: o.app.size, editor: o.editor.status, dirty: o.editor.dirty };
     this.#undo.push(o.editor.onChange(() => this.#fromEditor()));
@@ -72,7 +75,7 @@ export class PanelController {
     }
     this.#undo.push(o.api.host.on(WHO_EVENT, (data, call) => {
       const d = data as { nonce?: unknown; app?: unknown } | null;
-      if (o.session === undefined || call?.session !== o.session || d?.app !== o.app.id || typeof d.nonce !== "string") return;
+      if (this.#session === undefined || call?.session !== this.#session || d?.app !== o.app.id || typeof d.nonce !== "string") return;
       void this.#channel?.send({ op: "mine", nonce: d.nonce }).catch(() => undefined);
     }));
   }
@@ -100,7 +103,7 @@ export class PanelController {
     const v = this.view;
     const hidden = (this.#o.doc ?? (typeof document === "undefined" ? undefined : document))?.hidden ?? false;
     return {
-      app: this.#o.app.id, ...(this.#o.session !== undefined ? { session: this.#o.session } : {}),
+      app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}),
       fetched: v.fetched, ready: v.editor === "ready", hidden, dirty: v.dirty,
       ...(v.name !== undefined ? { name: v.name } : {}),
       ...(v.target !== undefined ? { target: v.target.kind === "path" ? v.target.path : `${v.target.name} (picked${v.target.writable ? "" : ", read-only"})` } : {}),
@@ -178,7 +181,7 @@ export class PanelController {
     while (!this.#disposed && this.#channel === undefined) {
       try {
         await this.#o.api.host.call("hello", {});
-        const ch = await openChannel(this.#o.api, CHANNEL, { app: this.#o.app.id, ...(this.#o.session !== undefined ? { session: this.#o.session } : {}) });
+        const ch = await openChannel(this.#o.api, CHANNEL, { app: this.#o.app.id, ...(this.#session !== undefined ? { session: this.#session } : {}) });
         if (this.#disposed) {
           void ch.close("the panel closed");
           return;
@@ -347,6 +350,17 @@ export class PanelController {
 
   dismissHeld(): void {
     this.#update({ held: undefined, note: undefined });
+  }
+
+  /** The panel's session became known (or changed): the host half learns it from the channel's meta, so the channel is
+   *  opened again with it. The document, its state and the editor stay as they are. */
+  setSession(session: string | undefined): void {
+    if (session === this.#session || this.#disposed) return;
+    this.#session = session;
+    const old = this.#channel;
+    this.#channel = undefined;
+    void old?.close("the panel's session changed").catch(() => undefined);
+    void this.#connect();
   }
 
   dispose(): void {

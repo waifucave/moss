@@ -188,6 +188,20 @@ describe("saves from the panel", () => {
     return { c, editor };
   }
 
+  test("a panel whose session becomes known after it opened opens its channel again with it, keeping its document", async () => {
+    const w = world();
+    const { c, editor } = await ready(w);
+    c.openBytes("Budget.xlsx", zip(10), { kind: "path", path: "home/S/p/Budget.xlsx" });
+    expect((w.hostChannels[0]!.meta as { session?: string }).session).toBeUndefined();
+    c.setSession("code-1");
+    await until("the second channel", () => w.hostChannels.length === 2);
+    expect((w.hostChannels[1]!.meta as { session?: string }).session).toBe("code-1");
+    expect(c.state().session).toBe("code-1");
+    expect(c.view.name).toBe("Budget.xlsx");
+    expect(editor.opened.length).toBe(1);
+    c.dispose();
+  });
+
   test("Save writes the file it came from, in its own format, through the host half", async () => {
     const w = world();
     const { c, editor } = await ready(w);

@@ -32,9 +32,9 @@ describe("the office rows' helpers", () => {
     expect(data.length).toBe(32 * 65);
     const d = bigDocx(300_000);
     const entries = listEntries(d);
-    expect(entries.map((e) => e.name)).toEqual(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/document.xml", "word/media/noise.png"]);
+    expect(entries.map((e) => e.name)).toEqual(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/document.xml", "word/media/noise.png", "word/media/small.png"]);
     expect(entries.find((e) => e.name === "word/media/noise.png")!.size).toBeGreaterThan(300_000);
-    expect(zipFacts(d, "Big report.", "word/document.xml", DOC_PARTS)).toMatchObject({ zip: true, main: true, has: true, parts: 5 });
+    expect(zipFacts(d, "Big report.", "word/document.xml", DOC_PARTS)).toMatchObject({ zip: true, main: true, has: true, parts: 6 });
   });
 
   test("a file that isn't a zip, or a value outside the cell parts, says so", () => {
