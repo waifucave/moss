@@ -281,12 +281,16 @@ export async function runRender(o: { win: BrowserWindow; engine: MossEngine; dir
             }
             const text = parts.join("\n");
             writeFileSync(file.replace(/\.png$/, ".txt"), text);
-            const leaks = [...text.matchAll(new RegExp(README_LEAK.source, "g"))];
-            if (leaks.length > 0) {
-              scriptFailed = true;
-              const line = `README LEAK in ${scene.name}: ${leaks.slice(0, 20).map((m) => `"${m[0]}" near "${text.slice(Math.max(0, (m.index ?? 0) - 40), (m.index ?? 0) + 40).replace(/\s+/g, " ")}"`).join("; ")}`;
+            // What the picture can show (the words, placeholders, field values, alt text) must hold no leak; a hover's title or a
+            // screen reader's label cannot be seen in a picture: a match there is listed (README-HOVER.txt), not failed.
+            const hoverLine = (l: string) => l.startsWith("title: ") || l.startsWith("aria-label: ");
+            for (const [kind, lines, file] of [["LEAK", text.split("\n").filter((l) => !hoverLine(l)), "README-LEAKS.txt"], ["HOVER", text.split("\n").filter(hoverLine), "README-HOVER.txt"]] as const) {
+              const found = lines.flatMap((l) => [...l.matchAll(new RegExp(README_LEAK.source, "g"))].map((m) => `"${m[0]}" in "${l.slice(0, 160)}"`));
+              if (found.length === 0) continue;
+              const line = `README ${kind} in ${scene.name}: ${found.slice(0, 20).join("; ")}`;
+              if (kind === "LEAK") scriptFailed = true;
               console.error(line);
-              writeFileSync(join(o.dir, "README-LEAKS.txt"), `${line}\n`, { flag: "a" });
+              writeFileSync(join(o.dir, file), `${line}\n`, { flag: "a" });
             }
           }
           await reset(scene);

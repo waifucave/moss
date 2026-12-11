@@ -344,11 +344,15 @@ async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>
   writeFileSync(join(OUT, `${scene}.png`), Buffer.from(shot.data, "base64"));
   writeFileSync(join(OUT, `${scene}.txt`), text);
   shots.push(`${scene}.png`);
-  const leaks = [...text.matchAll(new RegExp(README_LEAK.source, "g"))];
-  if (leaks.length > 0) {
-    const line = `README LEAK in ${scene}: ${leaks.slice(0, 20).map((m) => `"${m[0]}" near "${text.slice(Math.max(0, (m.index ?? 0) - 40), (m.index ?? 0) + 40).replace(/\s+/g, " ")}"`).join("; ")}`;
+  // What the picture can show (the words, placeholders, field values, alt text) must hold no leak; a hover's title or a
+  // screen reader's label cannot be seen in a picture: a match there is listed (README-HOVER.txt), not failed.
+  const hoverLine = (l: string) => l.startsWith("title: ") || l.startsWith("aria-label: ");
+  for (const [kind, lines, file] of [["LEAK", text.split("\n").filter((l) => !hoverLine(l)), "README-LEAKS.txt"], ["HOVER", text.split("\n").filter(hoverLine), "README-HOVER.txt"]] as const) {
+    const found = lines.flatMap((l) => [...l.matchAll(new RegExp(README_LEAK.source, "g"))].map((m) => `"${m[0]}" in "${l.slice(0, 160)}"`));
+    if (found.length === 0) continue;
+    const line = `README ${kind} in ${scene}: ${found.slice(0, 20).join("; ")}`;
     say(line);
-    writeFileSync(join(OUT, "README-LEAKS.txt"), `${line}\n`, { flag: "a" });
+    writeFileSync(join(OUT, file), `${line}\n`, { flag: "a" });
   }
   say(`pictured ${scene} (light, 1280x820)`);
 }
@@ -656,12 +660,24 @@ export async function run(ctx: Ctx): Promise<void> {
       // The tool rows stay closed; the conversation at its end, the model menu open with its checked row in the middle.
       const PILL = ".cl-composer button[aria-label^=\"Model:\"]";
       const CHECKED = "[role=menu] [role=menuitemradio][aria-checked=true]";
-      const openMenu = async () => {
+      const toEnd = async () => {
         const conv = await docWith(cdp, ".cl-conv");
         if (conv !== undefined) await cdp.evaluate(conv.session, "(() => { const c = document.querySelector('.cl-conv'); c.scrollTop = c.scrollHeight; return true; })()").catch(() => undefined);
+      };
+      const openMenu = async () => {
+        await toEnd();
         if ((await docWith(cdp, CHECKED)) === undefined) await press(cdp, "the model button", PILL);
         const m = await until("the model menu's checked row", 15_000, () => docWith(cdp, CHECKED));
-        await cdp.evaluate(m.session, `document.querySelector(${J(CHECKED)}).scrollIntoView({ block: "center" })`);
+        // The menu's own list scrolled (never scrollIntoView, which scrolls the conversation behind it too).
+        await cdp.evaluate(m.session, `(() => {
+          const row = document.querySelector(${J(CHECKED)});
+          let box = row.parentElement;
+          while (box && !(box.scrollHeight > box.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+          if (box) box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - row.offsetHeight) / 2;
+          return true;
+        })()`);
+        await sleep(300);
+        await toEnd();
         await sleep(600);
       };
       await shootReadme(cdp, "readme-model-menu", openMenu);

@@ -149,6 +149,7 @@ jobs:
           PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$dir" moss-code-readme '^readme-[a-z-]+\.png$'
           for f in "$dir"/readme-*.txt; do [ -f "$f" ] || continue; n="$(basename "$f" .txt)"; echo "@@TEXT $n"; cat "$f"; echo; echo "@@ENDTEXT $n"; done
           [ -f "$dir/README-LEAKS.txt" ] && cat "$dir/README-LEAKS.txt" || echo "no README leak"
+          [ -f "$dir/README-HOVER.txt" ] && cat "$dir/README-HOVER.txt" || echo "no README match in a hover title or label"
           # A scene that failed kept a picture of what the window showed.
           bash -c "$PRINT_PICTURES" _ "$dir" moss-code-failed '^zz-failed-'
 
