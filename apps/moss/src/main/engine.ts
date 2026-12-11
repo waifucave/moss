@@ -11,7 +11,7 @@
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION,
-  type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type PictureView, type RoutineView,
+  type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDeliveryEvent, type MessageDisposition, type PictureView, type RoutineView,
 } from "@waifucave/moss-protocol";
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
@@ -22,7 +22,7 @@ import { QuestionLog } from "./questions";
 import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
-  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, SettingsView, SetupRow, ConversationPage, Message, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
+  BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, SettingsView, SetupRow, ConversationPage, Message, MessageDelivery, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
 } from "../shared/view";
 
 export interface EngineClient {
@@ -46,8 +46,9 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
   const m = messageBody(e, id, at, bubbleOf, botName);
   if (m === undefined) return undefined;
   // The message as the log first showed it: its seq (a later delivery change names it) and whether it waits for the next turn
-  // (the engine's `disposition`, read as unknown until the protocol's own types are here).
-  return { ...m, ...(seq !== undefined ? { seq } : {}), ...(e.disposition === "queued" ? { delivery: { state: "queued" as const } } : {}) };
+  // (the engine's `disposition`, the protocol's `MessageDisposition`).
+  const queued: MessageDisposition = "queued";
+  return { ...m, ...(seq !== undefined ? { seq } : {}), ...(e.disposition === queued ? { delivery: { state: "queued" as const } } : {}) };
 }
 
 function messageBody(e: Record<string, unknown>, id: string, at: number, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string } | undefined, botName?: (id: string) => string | undefined): Message | undefined {
@@ -130,11 +131,12 @@ export class DeliveryLog {
   /** An event that may change how messages stand; the messages already shown whose mark changed, as they now read. */
   change(e: Record<string, unknown>): Message[] {
     const at = typeof e.seq === "number" ? e.seq : 0;
+    const state = e.state as MessageDeliveryEvent["state"] | undefined;
     let delivery: MessageDelivery | null;
     if (e.type === "turn_started") delivery = null;
-    else if (e.type === "message_delivery" && e.state === "taken") delivery = null;
-    else if (e.type === "message_delivery" && e.state === "waiting") delivery = { state: "queued" };
-    else if (e.type === "message_delivery" && e.state === "not_delivered") {
+    else if (e.type === "message_delivery" && state === "taken") delivery = null;
+    else if (e.type === "message_delivery" && state === "waiting") delivery = { state: "queued" };
+    else if (e.type === "message_delivery" && state === "not_delivered") {
       const why = typeof e.why === "string" ? e.why.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, 500) : "";
       delivery = { state: "not_delivered", ...(why !== "" ? { why } : {}) };
     } else return [];
