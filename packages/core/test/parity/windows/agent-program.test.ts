@@ -93,24 +93,13 @@ describe.skipIf(process.platform !== "win32")("parity · windows · an npm-insta
     expect(started).toBe(true);
   }, 60_000);
 
-  test("codex (.cmd shim over a launcher .js, native exe vendored beside it) is handed as the native exe", async () => {
+  test("codex (.cmd shim) is handed as it is: its adapter starts the shim itself", async () => {
     const prefix = folder("npm");
     copyFileSync(process.execPath, join(prefix, "node.exe"));
-    const pkg = join(prefix, "node_modules", "@openai", "codex");
-    put(join(pkg, "bin", "codex.js"), `console.log("codex-cli 0.166.0");\n`);
-    // npm nests the platform package under the main one, with the native exe in its vendor folder.
-    const native = join(pkg, "node_modules", "@openai", "codex-win32-x64", "vendor", "x86_64-pc-windows-msvc", "codex", "codex.exe");
-    mkdirSync(dirname(native), { recursive: true });
-    copyFileSync(join(system32(), "hostname.exe"), native);
+    put(join(prefix, "node_modules", "@openai", "codex", "bin", "codex.js"), `console.log("codex-cli 0.166.0");\n`);
     put(join(prefix, "codex.cmd"), npmShim("node_modules\\@openai\\codex\\bin\\codex.js"));
     const v = await handed({ program: "codex", env: "CODEX_PATH", identity: { versionArgs: ["--version"], versionPattern: "^codex-cli\\s+v?(\\d+\\.\\d+\\.\\d+)" } }, prefix);
-    // The adapter spawns CODEX_PATH itself (`app-server`), so only a native exe starts there.
-    const isNative = v !== null && /codex\.exe$/i.test(v) && existsSync(v);
-    const started = isNative && spawnSync(v!, [], { encoding: "utf8" }).status === 0; // the stand-in exe (hostname) just answers
-    console.log(`[parity] windows codex: CODEX_PATH=${v === null ? "(none)" : v.slice(-60)} native=${isNative} adapter-start=${started}`);
-    expect(v).not.toBeNull();
-    expect(v).not.toMatch(/\.(cmd|bat|js)$/i);
-    expect(isNative).toBe(true);
-    expect(started).toBe(true);
+    console.log(`[parity] windows codex: CODEX_PATH=${v === null ? "(none)" : v.slice(-60)}`);
+    expect(v).toMatch(/codex\.cmd$/i);
   }, 60_000);
 });

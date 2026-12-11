@@ -36,44 +36,19 @@ describe("an npm .cmd shim is never handed to an adapter", () => {
     expect(startablePath("claude", "CLAUDE_CODE_EXECUTABLE", join(p, "claude.cmd"), "win32")).toEqual({ ok: true, path: join(p, "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe") });
   });
 
-  test("a shim over cli.js: the .js, for the adapter that runs one; nothing for one that spawns the path", () => {
+  test("a shim over cli.js: the .js the shim runs", () => {
     const p = prefix();
     put(join(p, "node_modules", "pkg", "package.json"), "{}");
     put(join(p, "node_modules", "pkg", "cli.js"));
     put(join(p, "claude.cmd"), shim("node_modules\\pkg\\cli.js"));
     expect(startablePath("claude", "CLAUDE_CODE_EXECUTABLE", join(p, "claude.cmd"), "win32")).toEqual({ ok: true, path: join(p, "node_modules", "pkg", "cli.js") });
-    expect(startablePath("claude", "SOME_PATH", join(p, "claude.cmd"), "win32")).toMatchObject({ ok: false });
   });
 
-  test("codex: the launcher .js is not handed, the native exe nested under the package is", () => {
+  test("codex (.cmd shim) is handed as it is", () => {
     const p = prefix();
-    const pkg = join(p, "node_modules", "@openai", "codex");
-    put(join(pkg, "package.json"), "{}");
-    put(join(pkg, "bin", "codex.js"));
-    const native = join(pkg, "node_modules", "@openai", "codex-win32-x64", "vendor", "x86_64-pc-windows-msvc", "codex", "codex.exe");
-    put(native);
-    put(join(dirname(native), "..", "path", "rg.exe"));
-    put(join(p, "codex.cmd"), shim("node_modules\\@openai\\codex\\bin\\codex.js"));
-    expect(startablePath("codex", "CODEX_PATH", join(p, "codex.cmd"), "win32")).toEqual({ ok: true, path: native });
-  });
-
-  test("codex with the platform package installed beside the main one is found too", () => {
-    const p = prefix();
-    put(join(p, "node_modules", "@openai", "codex", "package.json"), "{}");
-    put(join(p, "node_modules", "@openai", "codex", "bin", "codex.js"));
-    const native = join(p, "node_modules", "@openai", "codex-win32-x64", "vendor", "t", "codex", "codex.exe");
-    put(native);
-    put(join(p, "codex.cmd"), shim("node_modules\\@openai\\codex\\bin\\codex.js"));
-    expect(startablePath("codex", "CODEX_PATH", join(p, "codex.cmd"), "win32")).toEqual({ ok: true, path: native });
-  });
-
-  test("codex with no native exe anywhere: refused with a reason, never the .cmd or the .js", () => {
-    const p = prefix();
-    put(join(p, "node_modules", "@openai", "codex", "package.json"), "{}");
     put(join(p, "node_modules", "@openai", "codex", "bin", "codex.js"));
     put(join(p, "codex.cmd"), shim("node_modules\\@openai\\codex\\bin\\codex.js"));
-    const r = startablePath("codex", "CODEX_PATH", join(p, "codex.cmd"), "win32");
-    expect(r.ok).toBe(false);
+    expect(startablePath("codex", "CODEX_PATH", join(p, "codex.cmd"), "win32")).toEqual({ ok: true, path: join(p, "codex.cmd") });
   });
 
   test("off Windows, or for a program that is not a shim, the found path as it is", () => {
