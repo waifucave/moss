@@ -1,7 +1,10 @@
 // The README's pictures (scripts/render.ts with MOSS_RENDER_SCENES=readme-): their scenes, their file names, the fake engine's
 // README world, and the leak pattern every picture's words are read against. The test world stays as it was.
-import { describe, expect, test } from "bun:test";
-import { README_LEAK, SCENES, sceneFile, scenesFor } from "../src/main/test-runs";
+import { describe, expect, mock, test } from "bun:test";
+
+// test-runs.ts is main-process code: Electron's own module stands in empty here (nothing of it runs in these rows).
+mock.module("electron", () => ({ app: {}, nativeTheme: {} }));
+const { README_LEAK, SCENES, sceneFile, scenesFor } = await import("../src/main/test-runs");
 import { BOTS, cardsAt, MODELS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, README_QUESTION, readmeCardsAt } from "./fake-engine/fixtures";
 
 const README_SCENES = ["readme-conversation", "readme-bot-settings", "readme-plugins", "readme-approval"];
@@ -28,7 +31,7 @@ describe("the README world", () => {
     README_QUESTION.header, README_QUESTION.question, ...README_QUESTION.options,
     ...card.flatMap((c) => [...Object.values(c.fields).map((f) => ("text" in f ? f.text : "")), ...c.options.map((o) => o.label)]),
     ...README_MODELS.flatMap((m) => [m.id, m.name, m.providerName]),
-  ];
+  ].map((w) => (typeof w === "string" ? w : JSON.stringify(w)));
 
   test("none of its words is a leak", () => {
     for (const w of words) expect([w, README_LEAK.test(w)]).toEqual([w, false]);
