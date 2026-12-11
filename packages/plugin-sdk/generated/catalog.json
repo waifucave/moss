@@ -95,7 +95,7 @@
     {
       "name": "screen.remote",
       "lets": "Read and write the streams of a screen session the person started on another of their computers (`streams.fromEngine`, `streams.intoEngine` on `screen.remote/<session>`): the picture of that computer's display, and the clicks and keys sent to it",
-      "ok": "shows another of your computers' screens and sends your clicks and keys to it",
+      "ok": "watches the screens of your other computers and clicks and types on them for you",
       "warns": true
     },
     {
