@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       pictures:
-        description: "Also draw every screen of both apps before (Xcode 26.6, iOS 26) and after (Xcode 27, iOS 27) and print the PNGs in the logs"
+        description: "Also draw every screen of both apps before (apps/ios at pictures_base) and after (this head), both on Xcode 27 / iOS 27, and print the PNGs in the logs"
         type: boolean
         default: false
       pictures_base:
@@ -150,13 +150,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # By hand only (workflow_dispatch with pictures=true): the same screens of the FAKE apps drawn twice, so the look can be
-  # compared across the move to Xcode 27. before = apps/ios as at pictures_base on Xcode 26.6 / iOS 26; after = this head on
-  # Xcode 27 / iOS 27. Same device model in both (iPhone 17). Each PNG is printed into the job's log (Scripts/pictures.sh).
+  # By hand only (workflow_dispatch with pictures=true): the same screens of the FAKE apps drawn twice, so a lane's change
+  # can be seen. before = apps/ios as at pictures_base; after = this head. Both on the same runner (Xcode 27 / iOS 27) and
+  # device model (iPhone 17): only the source differs. Each PNG is printed into the job's log (Scripts/pictures.sh).
   pictures-before:
-    name: pictures · before (Xcode 26.6, iOS 26)
+    name: pictures · before (Xcode 27, iOS 27)
     if: github.event_name == 'workflow_dispatch' && inputs.pictures
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - name: A base commit was given
@@ -176,7 +176,7 @@ jobs:
           echo "6ef12a3ef5327c2c713397f46d9160550f8b1cdc5c925cd884d65c77c9f696cd  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen"
           echo "$RUNNER_TEMP/xcodegen/xcodegen/bin" >> "$GITHUB_PATH"
-      - name: Use the image's default Xcode (26.6) and pick the simulator
+      - name: Use the image's default Xcode (27.x) and pick the simulator
         run: |
           echo "DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer" >> "$GITHUB_ENV"
           export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
