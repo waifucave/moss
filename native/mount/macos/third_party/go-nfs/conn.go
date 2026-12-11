@@ -144,6 +144,10 @@ var (
 	CallNanos [NFSProcedureCommit + 1]atomic.Int64
 )
 
+// Served, when set (MOSS: before the server starts, for CI's print-only measures), is told of every NFS procedure
+// served: which, when it began and how long it took.
+var Served func(proc uint32, start time.Time, d time.Duration)
+
 // serveOne handles one request and sends its reply. It closes the connection and answers false
 // when the connection can't go on.
 func (c *conn) serveOne(ctx context.Context, w *response) bool {
@@ -151,8 +155,12 @@ func (c *conn) serveOne(ctx context.Context, w *response) bool {
 	start := time.Now()
 	err := c.handle(ctx, w)
 	if h := w.req.Header; h.Prog == nfsServiceID && h.Proc <= uint32(NFSProcedureCommit) {
+		d := time.Since(start)
 		Calls[h.Proc].Add(1)
-		CallNanos[h.Proc].Add(int64(time.Since(start)))
+		CallNanos[h.Proc].Add(int64(d))
+		if Served != nil {
+			Served(h.Proc, start, d)
+		}
 	}
 	respErr := w.finish(ctx)
 	if err != nil {
