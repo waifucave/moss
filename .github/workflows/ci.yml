@@ -108,6 +108,7 @@ jobs:
       extension: ${{ steps.areas.outputs.extension }}
       core: ${{ steps.areas.outputs.core }}
       cli: ${{ steps.areas.outputs.cli }}
+      mount: ${{ steps.areas.outputs.mount }}
       scripts: ${{ steps.areas.outputs.scripts }}
       scriptsmac: ${{ steps.areas.outputs.scriptsmac }}
       codegen: ${{ steps.areas.outputs.codegen }}
@@ -1738,6 +1739,146 @@ jobs:
         working-directory: packages/core
         run: bun test --timeout 60000 test/e2e/home-write-e2e.test.ts test/runtime-sdk/turn-loop/driver.e2e.test.ts test/runtime-sdk/code-session-home-deny.test.ts -t "person's home|shell can't use|bind mode"
 
+  # The CLI's whole suite (`packages/cli/test/*.ts`) on Linux and on Windows, beside the macOS job's run of it (`macOS (core, cli, ...)`):
+  # the CLI is the daemon's launcher, its servers' installer and its terminal client, and each of those has an OS's own code. Two jobs,
+  # so a leg that is red names its machine and the Linux one can join the lane gate alone. Not on a pull request. Neither is in a gate
+  # until its rows are read green (`gate` and `lane-gate` do not need them yet). The runtime's `winter` binary comes from the install
+  # as the macOS job takes it; a platform that has no package for it runs the tests that need none (the run says which).
+  cli-linux:
+    name: cli · linux-x64
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.cli == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: The private Secret Service's tools, and bubblewrap
+        run: |
+          bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 bubblewrap socat
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: The runtime's winter binary from the install
+        id: winter
+        working-directory: packages/core
+        run: |
+          BIN=$(bun -e '
+          import { resolvePlatformPackageWinter } from "./src/runtime-sdk/executable";
+          console.log(resolvePlatformPackageWinter() ?? "");
+          ')
+          if [ -n "$BIN" ]; then
+            echo "winter binary: $BIN"
+            echo "MOSS_RUNTIME_EXECUTABLE=$BIN" >> "$GITHUB_ENV"
+            echo "MOSS_RUNTIME_REQUIRE_BINARY=1" >> "$GITHUB_ENV"
+          else
+            echo "::notice::no winter platform package for this machine: the tests that create a session skip"
+          fi
+
+      # 20 s per test, as the core's shards and the macOS job.
+      - name: CLI · test
+        working-directory: packages/cli
+        run: ../../scripts/with-private-secret-service.sh bun test --timeout 20000 test/*.ts
+
+  cli-windows:
+    name: cli · windows-x64
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.cli == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: The runtime's winter binary from the install
+        working-directory: packages/core
+        run: |
+          BIN=$(bun -e '
+          import { resolvePlatformPackageWinter } from "./src/runtime-sdk/executable";
+          console.log(resolvePlatformPackageWinter() ?? "");
+          ')
+          if [ -n "$BIN" ]; then
+            echo "winter binary: $BIN"
+            echo "MOSS_RUNTIME_EXECUTABLE=$BIN" >> "$GITHUB_ENV"
+            echo "MOSS_RUNTIME_REQUIRE_BINARY=1" >> "$GITHUB_ENV"
+          else
+            echo "::notice::no winter platform package for this machine: the tests that create a session skip"
+          fi
+
+      - name: CLI · test
+        working-directory: packages/cli
+        run: bun test --timeout 20000 test/*.ts
+
+  # The cross-computer mount helper's own unit tests, where each runs: `cargo test` for the Linux launcher (native/mount, Rust; its
+  # Windows files are `cfg(windows)` and compile on a Windows runner only) and `go test` for the macOS helper (native/mount/macos, Go,
+  # `//go:build darwin`, so a Mac runner). The end-to-end jobs stay in fs-mount-helper.yml, on the lane's own branches. On any change under
+  # native/mount/ (the `mount` area), a push to an integration branch and a manual run; not on a pull request. In no gate until a green run is read.
+  mount-tests:
+    name: mount · ${{ matrix.what }}
+    needs: changes
+    if: github.event_name != 'pull_request' && needs.changes.outputs.mount == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: "cargo test (linux launcher)", runner: ubuntu-24.04, os: linux }
+          - { what: "go test (macOS helper)", runner: macos-latest, os: macos }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch; the version is RUST_TOOLCHAIN
+        if: matrix.os == 'linux'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - name: cargo test (native/mount)
+        if: matrix.os == 'linux'
+        working-directory: native/mount
+        run: cargo test --release --locked
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        if: matrix.os == 'macos'
+        with:
+          go-version-file: native/mount/macos/go.mod
+          cache: false
+
+      # The shipped build's tags (none), then the rows' own (`testhooks`, CI only): the same packages, each compiled as that build compiles.
+      - name: go test (native/mount/macos)
+        if: matrix.os == 'macos'
+        working-directory: native/mount/macos
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+          CGO_ENABLED: "1"
+        run: |
+          set -e
+          go version
+          go test -count=1 -v ./...
+          go test -count=1 -tags testhooks ./...
+
   # The repo scripts' tests (`scripts/**/*.test.ts`) on Linux: the layout's conventions, the build, dev and release
   # tools' pure halves, the held scripts, the limiter, the rename's codemod. The few that need macOS are named
   # `*.darwin.test.ts` and run in the macos job (scripts/platform-tests.ts picks each side's files).
@@ -2032,14 +2173,14 @@ jobs:
   # The acceptance run on Linux (lane LX): the same harness and the same units as `acceptance` above, from source, on ubuntu-24.04
   # under xvfb, with the private Secret Service the Linux tests use (scripts/with-private-secret-service.sh). NOT a part of the
   # lane gate or the gate (neither needs it: a unit that is red here does not turn another lane's run red), and never on a pull
-  # request, a merge group or a push: a manual run only. Each unit's rows are PASS, or say "not on Linux: <reason>"
+  # request or a merge group: a push to an integration branch (the tip) and a manual run. Each unit's rows are PASS, or say "not on Linux: <reason>"
   # (scripts/acceptance/not-on-linux.ts), or the unit is red, which is the list of what a person on Linux would meet.
   acceptance-linux:
     # The `computers` unit's name says what its live folder rows (scripts/acceptance/mount-step.ts) run: both engines from source, the mount
     # launcher where MOSS Code's deb installs it.
     name: acceptance-linux · ${{ matrix.unit }}${{ matrix.unit == 'computers' && ' (engines from source, the launcher installed as the deb installs it)' || '' }}
     needs: changes
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -2139,7 +2280,7 @@ jobs:
   acceptance-linux-packaged:
     name: "acceptance-linux · computers (packaged: the test-marked engine as the deb lays it out, the launcher as the deb installs it)"
     needs: changes
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.event.inputs.only != 'acceptance-windows' && github.event.inputs.only != 'computers-windows' && github.event.inputs.only != 'win-peer-probe' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -2229,8 +2370,9 @@ jobs:
           if-no-files-found: warn
 
   # The acceptance run on Windows (lane WA): the same harness and the same units as `acceptance` above, from source, on windows-latest.
-  # NOT a part of the lane gate or the gate, never on a pull request, a merge group or a push: a manual run only (as
-  # `acceptance-linux`). The engine's secrets are a throwaway Credential Manager service (test-isolation.ts), its endpoint a named
+  # NOT a part of the lane gate or the gate, never on a pull request, a merge group or a push: a manual run only, and the nightly
+  # one (.github/workflows/nightly-lane-int.yml dispatches `only=acceptance-windows` on lane-int/moss: 25 jobs of about half an hour
+  # each are too many Windows runner hours for every push). The engine's secrets are a throwaway Credential Manager service (test-isolation.ts), its endpoint a named
   # pipe. The units that need no window come first; a window unit needs the runner's interactive desktop session (the runner's job
   # runs in one) or an offscreen app. A row says "not on Windows: <reason>" (scripts/acceptance/not-on-windows.ts) or the unit is red.
   acceptance-windows:
@@ -2307,13 +2449,13 @@ jobs:
 
   # Windows as one of the two computers (lane XC, owed item 7): the `computers` unit (two engines, Alpha and Beta, each its
   # own home, paired over their link sidecars on loopback, no relay) with both engines on one windows-latest runner, the
-  # holder's peer commands under the Windows fence. On a manual run of all jobs (`only=all`) whose change runs the
-  # `computers` unit, as the Linux packaged job does (about 50 minutes, inside the fence guard's time those runs wait for
-  # anyway), and alone with `--only computers-windows`.
+  # holder's peer commands under the Windows fence. On a push to an integration branch and on a manual run of all jobs (`only=all`)
+  # whose change runs the `computers` unit, as the Linux packaged job does (about 36 minutes here and 26-33 in the packaged form,
+  # two Windows jobs beside the run's longer ones; in neither gate), and alone with `--only computers-windows`.
   computers-windows:
     name: computers unit · windows
     needs: changes
-    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'computers-windows' || (github.event.inputs.only == 'all' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.event.inputs.only == 'computers-windows' || ((github.event_name == 'push' || github.event.inputs.only == 'all') && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:
@@ -2415,7 +2557,7 @@ jobs:
   computers-windows-packaged:
     name: computers unit · windows (packaged)
     needs: changes
-    if: github.event_name == 'workflow_dispatch' && (github.event.inputs.only == 'computers-windows' || (github.event.inputs.only == 'all' && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.event.inputs.only == 'computers-windows' || ((github.event_name == 'push' || github.event.inputs.only == 'all') && needs.changes.outputs.acceptance == 'true' && contains(fromJSON(needs.changes.outputs.acceptance_units), 'computers')))
     runs-on: windows-latest
     timeout-minutes: 120
     defaults:
