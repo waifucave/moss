@@ -85,6 +85,8 @@ describe("a download's platform", () => {
     console.log(`evidence: the OK card on darwin-arm64 says: ${mac.join(" / ")}`);
     expect(mac.map((l) => /^It downloads "([^"]+)"/.exec(l)?.[1])).toEqual(["the Mac build", "the shared part"]);
     expect(downloadOkLines(m)).toHaveLength(3);
+    // For an OS's every platform (a card written for another computer): its downloads, and the shared ones.
+    expect(downloadOkLines(m, ["windows-x64"]).map((l) => /^It downloads "([^"]+)"/.exec(l)?.[1])).toEqual(["the Windows build", "the shared part"]);
   });
 
   test("list is in both halves with no capability", () => {

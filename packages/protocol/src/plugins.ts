@@ -303,6 +303,7 @@ export const UiPluginView = z.object({
   /** The archives its manifest names (`downloads`), each with the SHA-256 pinned now and the engine's folder for that
    *  pin (outside the plugin's): the app serves that folder's files at `/_x/<plugin id>/<name>/` on the plugin's own
    *  layer origin once the engine has placed it, and never a folder of another hash. */
+  // This computer's only: a plugin offers at most 8 on any one platform (the SDK's DOWNLOADS_MAX).
   downloads: z.array(z.object({ name: utf16(32, 1), sha256: z.string().regex(/^[0-9a-f]{64}$/), folder: utf16(4096, 1) })).max(8).optional(),
   ui: z.array(z.record(z.string(), z.unknown())).max(500),
   themes: z.array(z.object({ id: utf16(128), file: utf16(4096) })).max(100),

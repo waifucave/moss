@@ -15,6 +15,7 @@ import { PluginDownloads } from "../store";
 import { unpackDownload, UnpackRefused } from "../unpack";
 import { streamDownload } from "../fetch";
 import { uiPluginViews } from "../../plugin-host/ui";
+import { UiPluginView } from "@waifucave/moss-protocol";
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
 
@@ -648,6 +649,19 @@ describe("the API", () => {
     mkdirSync(home, { recursive: true });
     expect(pluginDownloadsFolder(home, "office")).toBe(join(home, "run", "plugin-downloads", "office"));
     expect(store(home).filesFolder("office", "editor", { sha256: "c".repeat(64) })).toBe(join(home, "run", "plugin-downloads", "office", "editor", "c".repeat(64), "files"));
+  });
+
+  test("a plugin with 10 downloads, 5 for each of two platforms, gets a valid view listing only this computer's", () => {
+    const home = homeOf();
+    const d = decl("/editor.zip", EDITOR);
+    const downloads = Object.fromEntries([...Array.from({ length: 5 }, (_, i) => [`mac${i}`, { ...d, platform: "darwin-arm64" }]), ...Array.from({ length: 5 }, (_, i) => [`win${i}`, { ...d, platform: "windows-x64" }])]);
+    const record = { id: "office", name: "Office", enabled: true, state: "running", treeHash: `sha256:${"7".repeat(64)}`, source: "local", granted: [], folder: "/p/office", manifest: { manifest: 1, id: "office", name: "Office", client: { entry: "client/index.js" }, downloads } };
+    const registry = { list: () => [record], entries: () => [] } as never;
+    const [view] = uiPluginViews(registry, undefined, undefined, store(home), "windows-x64");
+    const parsed = UiPluginView.safeParse(view);
+    console.log(`evidence: 5 + 5 downloads on windows-x64: the view lists ${JSON.stringify(view?.downloads?.map((x) => x.name))}, and the wire schema takes it: ${parsed.success}`);
+    expect(view?.downloads?.map((x) => x.name)).toEqual(["win0", "win1", "win2", "win3", "win4"]);
+    expect(parsed.success).toBe(true);
   });
 
   test("the plugin's UI view names each download with its pinned hash and the engine's folder for it", () => {

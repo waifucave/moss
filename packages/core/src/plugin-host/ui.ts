@@ -33,6 +33,8 @@ import { mossProcessOnly, type ApiRouter } from "../contracts/plugin-host";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../contracts/plugin-registry";
 import { handler, MethodError, toMethodError, type MethodHandler } from "../rpc/handler";
 import type { PluginDownloads } from "../plugin-downloads/store";
+import { DOWNLOADS_MAX, downloadIsFor } from "@waifucave/moss-plugin-sdk";
+import { thisPlatform } from "../registry/core";
 
 /** The registry states whose plugins show UI: on and running, or waiting for a point. */
 const SHOWN = new Set(["running", "waiting"]);
@@ -99,7 +101,7 @@ export type UserLayoutOf = (botId: string) => string | undefined;
 /** Where the engine keeps a plugin's pinned downloads (`PluginDownloads.filesFolder`), for the view's `downloads`. */
 export type DownloadFolders = Pick<PluginDownloads, "filesFolder">;
 
-export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders): UiPluginView | undefined {
+export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders, platform: string = thisPlatform()): UiPluginView | undefined {
   const m = r.manifest;
   if (m === undefined || !r.enabled || !SHOWN.has(r.state) || r.treeHash === undefined) return undefined;
   const ui = activeValues<Record<string, unknown>>(registry, "ui", r.id);
@@ -109,7 +111,13 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
   const dataFiles = dataFilesOf(registry, r.id);
   const client = m.client;
   if (client === undefined && ui.length === 0 && themes.length === 0 && locales.length === 0 && bot === undefined && dataFiles.length === 0) return undefined;
-  const downloads = downloadFolders === undefined ? [] : Object.entries(m.downloads ?? {}).map(([name, d]) => ({ name, sha256: d.sha256, folder: downloadFolders.filesFolder(r.id, name, d) }));
+  // This computer's downloads only (a download for another platform is never served here). The validator holds a plugin to
+  // DOWNLOADS_MAX on any one platform, an entry with no `platform` counting for each, so this is at most that many: the
+  // wire's own cap (`UiPluginView.downloads`).
+  const downloads = downloadFolders === undefined ? [] : Object.entries(m.downloads ?? {})
+    .filter(([, d]) => downloadIsFor(d, platform))
+    .slice(0, DOWNLOADS_MAX)
+    .map(([name, d]) => ({ name, sha256: d.sha256, folder: downloadFolders.filesFolder(r.id, name, d) }));
   const networkHosts = r.granted.filter((c) => c.startsWith("network:")).map((c) => c.slice("network:".length)).filter((h) => h !== "");
   return {
     pluginId: r.id,
@@ -135,10 +143,10 @@ export function uiViewOf(registry: Entries, r: PluginRecord, builds?: Pick<Clien
   };
 }
 
-export function uiPluginViews(registry: Pick<PluginRegistry, "list" | "entries"> & Partial<Pick<PluginRegistry, "points">>, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders): UiPluginView[] {
+export function uiPluginViews(registry: Pick<PluginRegistry, "list" | "entries"> & Partial<Pick<PluginRegistry, "points">>, builds?: Pick<ClientBuildLookup, "get">, userLayout?: UserLayoutOf, downloadFolders?: DownloadFolders, platform?: string): UiPluginView[] {
   const out: UiPluginView[] = [];
   for (const r of registry.list()) {
-    const v = uiViewOf(registry, r, builds, userLayout, downloadFolders);
+    const v = uiViewOf(registry, r, builds, userLayout, downloadFolders, platform);
     if (v !== undefined) out.push(v);
   }
   return out;

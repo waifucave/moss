@@ -82,6 +82,13 @@ describe("a plugin's download on /_x/", () => {
     console.log(`evidence: own layer served index.js 200 as ${(await get("office", "office/editor/index.js")).headers.get("content-type")}`);
   });
 
+  test("another platform's download (left out of this computer's view by the engine) is refused", async () => {
+    // The engine's view names only this computer's downloads; a page asking for another's by name gets nothing.
+    const r = await get("office", "office/mac-only/index.js");
+    console.log(`evidence: another platform's download name on /_x/: ${r.status}`);
+    expect(r.status).toBe(403);
+  });
+
   test("another layer, or a name the plugin doesn't have, is refused", async () => {
     const other = await get("notes", "office/editor/index.js");
     console.log(`evidence: another layer asking for office's download: ${other.status}`);

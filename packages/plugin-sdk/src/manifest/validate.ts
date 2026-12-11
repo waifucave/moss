@@ -1703,11 +1703,12 @@ export function downloadSizeWords(bytes: number): string {
 
 /** The OK card's line for each download a plugin names (`downloads`): what, how big, from which host, and that it is
  *  fetched only when the plugin first needs it, checked against its pinned hash. In the manifest's order. */
-export function downloadOkLines(manifest: Manifest | undefined, platform?: string): string[] {
+export function downloadOkLines(manifest: Manifest | undefined, platform?: string | readonly string[]): string[] {
   const lines: string[] = [];
+  const targets = platform === undefined ? undefined : typeof platform === "string" ? [platform] : platform;
   for (const [name, d] of Object.entries(manifest?.downloads ?? {})) {
-    // Only what this computer would fetch: another platform's download isn't for it.
-    if (platform !== undefined && !downloadIsFor(d, platform)) continue;
+    // Only what the target computer would fetch: another platform's download isn't for it.
+    if (targets !== undefined && !targets.some((p) => downloadIsFor(d, p))) continue;
     const raw = d.title === undefined ? undefined : typeof d.title === "string" ? d.title : d.title.en;
     const title = raw === undefined ? "" : plainLine(raw, FILLS_NAME_MAX);
     let host: string;
@@ -1747,8 +1748,9 @@ export function describeOk(
     treeCapabilities?: readonly string[];
     /** Its install record carries a wrapper's network grant (`wrapped.network`), whatever the tree declares. */
     wrappedNetwork?: boolean;
-    /** This computer's platform (`darwin-arm64`…): its downloads for another aren't named. Absent: every one is. */
-    platform?: string;
+    /** The computer's platform (`darwin-arm64`…), or the platforms of the OS the card is for: downloads for any other
+     *  aren't named. Absent: every one is. */
+    platform?: string | readonly string[];
   } = {},
 ): string[] {
   const lines: string[] = [];
