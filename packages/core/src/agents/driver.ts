@@ -183,7 +183,20 @@ export class AgentDriver implements SessionDriver {
   }
 
   async #ensure(warm = false): Promise<AgentSession> {
-    if (this.#session) return this.#session;
+    if (this.#session) {
+      // An agent whose process died while it sat idle is not asked: it is let go and started again on its saved
+      // session, so the message that finds it dead runs instead of failing the turn and being used up.
+      const state = this.#session.state();
+      if (state !== "failed" && state !== "stopped") return this.#session;
+      const dead = this.#session;
+      this.#offLate?.();
+      this.#offLate = undefined;
+      this.#session = undefined;
+      this.#starting = undefined;
+      this.#announced = false;
+      await dead.stop().catch(() => {});
+      this.#opts.released?.();
+    }
     // A start already running (a turn, or `warm`) is joined, never made twice.
     if (this.#starting) return this.#starting;
     const starting: Promise<AgentSession> = this.#opts.start(warm ? { warm: true } : undefined).then(async (s) => {

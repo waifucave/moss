@@ -129,4 +129,19 @@ describe("the manager asks for a bot's agent's message, at the target the rule r
     expect(await w.manager.bridgeHandlers().sendMessage(a.sessionId, { text: "hello", to: b.sessionId })).toEqual({ said: `Sent to ${b.sessionId}: it starts their next turn now.` });
     expect(judged).toEqual([]);
   });
+
+  test("a message to an idle agent whose program isn't installed is refused at send time by the bridge, and nothing is delivered", async () => {
+    const w = (world = new World({ script: [[{ say: "ok" }]], pluginTools: source({ allowed: true }) }));
+    const a = await w.manager.start({ caller: USER, backend: "fake", prompt: "Hi.", root: "home/Studio/project1", title: "One" });
+    const b = await w.manager.start({ caller: { ...USER, clientMessageId: "m2" }, backend: "fake", prompt: "Hi.", root: "home/Studio/project1", title: "Two" });
+    await waitFor(() => (w.host.get(a.sessionId)?.status === "idle" && w.host.get(b.sessionId)?.status === "idle" ? true : undefined), "both idle");
+    // Its process is gone and the program has since been removed from this computer.
+    await w.manager.sessionOptions(b.sessionId)!.session!.stop();
+    const detect = w.backend.detect.bind(w.backend);
+    w.backend.detect = async () => ({ ...(await detect()), installed: false });
+    const before = w.host.history(b.sessionId).filter((r) => r.type === "input").length;
+    const err = await w.manager.bridgeHandlers().sendMessage(a.sessionId, { text: "hello", to: b.sessionId }).catch((e: unknown) => e as Error);
+    expect((err as Error).message).toBe(`Not delivered: ${b.sessionId} can't run here: its program fake isn't installed on this computer`);
+    expect(w.host.history(b.sessionId).filter((r) => r.type === "input").length).toBe(before);
+  });
 });

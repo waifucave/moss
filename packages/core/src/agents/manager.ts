@@ -178,7 +178,7 @@ const PAUSE_POLL_MS = 1_000;
 /** Lane K's side of lane D's hooks, in #176's shapes: `BotToolsDeps.agents`, `SessionsMethodsDeps.setAgentModel` and
  *  `BotServiceOptions.reattach`. */
 export interface AgentSessionHooks {
-  agents: { list(): SessionView[] };
+  agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined; missingProgram?(id: string): Promise<string | undefined> };
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   reattach(views: SessionView[]): void;
@@ -318,6 +318,8 @@ export function toolsSignature(v: { tools: readonly BridgeToolDef[]; instruction
 const PARTS_SETTLE_MS = 250;
 /** How often a session whose backend or root wasn't there at the reattach is tried again. */
 export const REATTACH_RETRY_MS = 60_000;
+/** How long a send waits to learn whether an idle agent's program is installed. */
+export const MISSING_PROGRAM_CHECK_MS = 3_000;
 /** How long a turn waits at its start for a plugin server just installed or enabled to list its tools (the bots' wait, `MCP_FIRST_LISTING_WAIT_MS`). */
 const MCP_SETTLE_WAIT_MS = 5_000;
 
@@ -358,6 +360,8 @@ export class AgentManager {
       botsThatWrote: (session) => opts.host.botsThatWrote(session),
       endedWhy: (session) => (opts.host as { endedWhy?(id: string): string | undefined }).endedWhy?.(session),
       drivenFrom: (session) => (opts.host as { drivenFrom?(id: string): string | undefined }).drivenFrom?.(session),
+      waitingForBackend: (session) => this.waitingForBackend(session),
+      missingProgram: (session) => this.missingProgram(session),
       // The session graph hears a delivery through the host (lane CG's `session_link`); nothing to tell it here.
       now: () => opts.clock.now(),
     }, opts.sendSlots ?? sendSlots(() => opts.clock.now()), opts.depths);
@@ -749,6 +753,32 @@ export class AgentManager {
       this.#reattachTimer = undefined;
       this.backendsChanged();
     }, REATTACH_RETRY_MS);
+  }
+
+  /** The program of an agent that isn't running when its backend is registered but the program is not installed on this
+   *  computer: a message would only run and fail its turn, so a send is refused saying which (undefined: nothing missing, or
+   *  not an agent of this computer's that sits idle). */
+  async missingProgram(id: string): Promise<string | undefined> {
+    const e = this.#entries.get(id);
+    const live = e?.driver.session?.state();
+    if (e === undefined || e.peer !== undefined || (live !== undefined && live !== "failed" && live !== "stopped")) return undefined;
+    // A detection that hangs never holds a send: past a few seconds the program counts as there and the send goes on.
+    let timer: ReturnType<Clock["setTimeout"]> | undefined;
+    const late = new Promise<undefined>((resolve) => { timer = this.#o.clock.setTimeout(() => resolve(undefined), MISSING_PROGRAM_CHECK_MS); });
+    const d = await Promise.race([e.backend.detect().catch(() => undefined), late]);
+    if (timer !== undefined) this.#o.clock.clearTimeout(timer);
+    return d !== undefined && !d.installed ? e.backend.id : undefined;
+  }
+
+  /** The backend id a dormant agent waits for: its reattach found no plugin backend of that id on this computer and is
+   *  tried again as backends change, with no time limit. Undefined for any other session, one that is running, one that
+   *  waits for something else (a root not mounted yet), and one whose backend is back and only awaits the next try. */
+  waitingForBackend(id: string): string | undefined {
+    const view = this.#awaitingBackend.get(id);
+    if (view === undefined || this.#entries.has(id)) return undefined;
+    const now = this.#o.host.get(id);
+    if (now === undefined || now.status === "stopped" || now.status === "failed" || !view.backend) return undefined;
+    return this.#o.backends().some((b) => b.id === view.backend) ? undefined : view.backend;
   }
 
   /** The backends may have changed (a plugin registered or removed one): each session that waits for its backend or its
@@ -1690,7 +1720,7 @@ export class AgentManager {
    *  `sessionsMethods`' `session.setModel`, and `reattach` for `BotService`'s dormant agent sessions. */
   sessionHooks(): AgentSessionHooks {
     return {
-      agents: { list: () => this.list() },
+      agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id), missingProgram: (id) => this.missingProgram(id) },
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       reattach: (views) => this.reattachAll(views),
@@ -1962,7 +1992,7 @@ export class AgentManager {
   async #send(sessionId: string, text: string, to?: string): Promise<{ said: string }> {
     const r = await this.#messenger.send(sessionId, { message: text, ...(to === undefined ? {} : { to }) }, this.#messageApproval(sessionId, text));
     if ("refused" in r) throw new ContractError("refused", r.refused);
-    return { said: `Sent to ${r.delivered}: ${deliveryOutcome(r.disposition, r.waitingFor)}.` };
+    return { said: `Sent to ${r.delivered}: ${deliveryOutcome(r.disposition, r.waitingFor, r.waitingForBackend)}.` };
   }
 }
 
