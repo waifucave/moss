@@ -39,9 +39,12 @@ export interface PluginDownloadsOptions {
   log?: (line: string) => void;
 }
 
-interface Flight { got: number; promise: Promise<{ base: string }>; abort: AbortController }
+interface Flight { got: number; promise: Promise<{ base: string }>; abort: AbortController; /** Started while its plugin's removal ran: it waits for it, and that removal doesn't stop it. */ waitsForForget?: boolean }
 
-const keyOf = (pluginId: string, name: string, sha256: string) => `${pluginId}\u0000${name}\u0000${sha256}`;
+/** A download's identity as placed: its hash, and how it is laid out (`unpack`, `root`). A change to any is another copy. */
+type Identity = Pick<Download, "sha256" | "unpack" | "root">;
+const layoutOf = (d: Identity) => `${d.unpack}\u0000${d.root ?? ""}`;
+const keyOf = (pluginId: string, name: string, d: Identity) => `${pluginId}\u0000${name}\u0000${d.sha256}\u0000${layoutOf(d)}`;
 
 export class PluginDownloads {
   readonly #o: PluginDownloadsOptions;
@@ -49,6 +52,8 @@ export class PluginDownloads {
   readonly #failed = new Map<string, string>();
   /** Pins whose stamp was read and matched once: a page's polls then look only that it is still there. */
   readonly #known = new Set<string>();
+  /** A plugin's removal in progress (`forget`), which its new fetches wait for, so its folder goes before they write. */
+  readonly #forgetting = new Map<string, Promise<void>>();
 
   constructor(o: PluginDownloadsOptions) {
     this.#o = o;
@@ -59,18 +64,27 @@ export class PluginDownloads {
     return downloadFilesFolder(this.#o.home, pluginId, name, d.sha256);
   }
 
-  /** Whether this pin's folder is in place: its stamp names the same hash, and its files folder is there. */
-  ready(pluginId: string, name: string, d: Pick<Download, "sha256">): boolean {
+  /** Whether this pin's folder is in place: its stamp names the same hash, unpack and root, and its files folder is there.
+   *  A copy of the same hash laid out by another `unpack` or `root` isn't ready, and is removed (the app would serve its
+   *  old layout under the same path); the next `fetch` places it again. */
+  ready(pluginId: string, name: string, d: Identity): boolean {
     if (!SHA256_RE.test(d.sha256)) return false;
     const dir = downloadFolder(this.#o.home, pluginId, name, d.sha256);
-    const key = keyOf(pluginId, name, d.sha256);
+    const key = keyOf(pluginId, name, d);
     if (this.#known.has(key)) {
       if (existsSync(join(dir, DOWNLOAD_STAMP))) return true;
       this.#known.delete(key);
     }
     try {
-      const stamp = JSON.parse(readFileSync(join(dir, DOWNLOAD_STAMP), "utf8")) as { sha256?: unknown; name?: unknown };
-      const ok = stamp.sha256 === d.sha256 && stamp.name === name && lstatSync(join(dir, DOWNLOAD_FILES)).isDirectory();
+      const stamp = JSON.parse(readFileSync(join(dir, DOWNLOAD_STAMP), "utf8")) as { sha256?: unknown; name?: unknown; unpack?: unknown; root?: unknown };
+      const same = stamp.sha256 === d.sha256 && stamp.name === name;
+      const laidOut = stamp.unpack === d.unpack && (stamp.root ?? undefined) === (d.root ?? undefined);
+      if (same && !laidOut && !this.#flights.has(key)) {
+        this.#o.log?.(`downloads: ${pluginId}'s ${name} was laid out by another unpack or root; it is placed again when fetched`);
+        void rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        return false;
+      }
+      const ok = same && laidOut && lstatSync(join(dir, DOWNLOAD_FILES)).isDirectory();
       if (ok) this.#known.add(key);
       return ok;
     } catch {
@@ -79,7 +93,7 @@ export class PluginDownloads {
   }
 
   status(pluginId: string, name: string, d: Download): DownloadStatusView {
-    const key = keyOf(pluginId, name, d.sha256);
+    const key = keyOf(pluginId, name, d);
     const flight = this.#flights.get(key);
     if (flight !== undefined) return { state: "fetching", size: d.size, got: flight.got };
     if (this.ready(pluginId, name, d)) return { state: "ready", size: d.size, base: downloadBase(pluginId, name) };
@@ -91,14 +105,17 @@ export class PluginDownloads {
   /** Fetches the download unless it is ready, sharing a fetch already running; resolves with its `base`. */
   fetch(pluginId: string, name: string, d: Download): Promise<{ base: string }> {
     if (this.ready(pluginId, name, d)) return Promise.resolve({ base: downloadBase(pluginId, name) });
-    const key = keyOf(pluginId, name, d.sha256);
+    const key = keyOf(pluginId, name, d);
     const running = this.#flights.get(key);
+    // A fetch of this very pin that is being stopped (the manifest flipped away and back) isn't joined: this one waits
+    // for it to end, then fetches afresh.
+    if (running !== undefined && running.abort.signal.aborted) return running.promise.catch(() => undefined).then(() => this.fetch(pluginId, name, d));
     if (running !== undefined) return running.promise;
     // A fetch of another pin of the same name (the manifest changed since) is stopped: only the pin now may land.
     for (const [k, f] of this.#flights) if (k.startsWith(`${pluginId}\u0000${name}\u0000`)) f.abort.abort(new Error("its pinned hash changed"));
     this.#failed.delete(key);
     const abort = new AbortController();
-    const flight: Flight = { got: 0, abort, promise: Promise.resolve({ base: "" }) };
+    const flight: Flight = { got: 0, abort, promise: Promise.resolve({ base: "" }), ...(this.#forgetting.has(pluginId) ? { waitsForForget: true } : {}) };
     flight.promise = this.#place(pluginId, name, d, abort.signal, (got) => { flight.got = got; }).then(
       () => {
         this.#flights.delete(key);
@@ -158,17 +175,26 @@ export class PluginDownloads {
 
   /** A removed plugin: its fetches stopped, its remembered failures and its folder gone (removed off the engine's thread;
    *  the promise settles once it is). */
-  async forget(pluginId: string): Promise<void> {
+  forget(pluginId: string): Promise<void> {
     // Only a top-level plugin names downloads; a child's id would name its parent's folder of one download.
-    if (pluginId.includes("/")) return;
-    // Its fetches are stopped, and their placements (an unpack between two entries, its staging being removed) are waited
+    if (pluginId.includes("/")) return Promise.resolve();
+    // Its fetches there now are stopped at once (a fetch asked for right after sees them stopping, and starts afresh once
+    // this removal is done), and their placements (an unpack between two entries, its staging being removed) are waited
     // for, so nothing of theirs is written after the folder goes.
     const placing: Promise<unknown>[] = [];
-    for (const [key, f] of this.#flights) {
-      if (!key.startsWith(`${pluginId}\u0000`)) continue;
+    for (const [key, f] of [...this.#flights]) {
+      if (!key.startsWith(`${pluginId}\u0000`) || f.waitsForForget) continue;
       f.abort.abort(new Error("its plugin was removed"));
       placing.push(f.promise.catch(() => undefined));
     }
+    const before = this.#forgetting.get(pluginId) ?? Promise.resolve();
+    const done = before.then(() => this.#forget(pluginId, placing));
+    this.#forgetting.set(pluginId, done);
+    void done.finally(() => { if (this.#forgetting.get(pluginId) === done) this.#forgetting.delete(pluginId); });
+    return done;
+  }
+
+  async #forget(pluginId: string, placing: readonly Promise<unknown>[]): Promise<void> {
     await Promise.all(placing);
     for (const key of [...this.#failed.keys()]) if (key.startsWith(`${pluginId}\u0000`)) this.#failed.delete(key);
     for (const key of [...this.#known]) if (key.startsWith(`${pluginId}\u0000`)) this.#known.delete(key);
@@ -181,6 +207,9 @@ export class PluginDownloads {
 
   async #place(pluginId: string, name: string, d: Download, signal: AbortSignal, progress: (got: number) => void): Promise<void> {
     if (!SHA256_RE.test(d.sha256)) throw new Error("its pinned hash isn't a SHA-256");
+    // A removal of its plugin in progress ends first: its folder goes, then this one is made.
+    await this.#forgetting.get(pluginId);
+    if (signal.aborted) throw new Error("it was cancelled");
     const tmpDir = downloadsTmp(this.#o.home);
     const parent = downloadNameFolder(this.#o.home, pluginId, name);
     mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
