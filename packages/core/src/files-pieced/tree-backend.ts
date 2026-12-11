@@ -41,13 +41,18 @@ export async function treePiecedBackend(tree: CoreTree, target: string, as: Call
       if (!isContractError(e, "unsupported")) throw e;
     }
   }
-  const release = async () => { if (grant !== undefined) await (holder as RemoteHolder).ungrant(grant).catch(() => {}); };
+  const release = async () => {
+    const id = grant;
+    grant = undefined;
+    if (id !== undefined) await (holder as RemoteHolder).ungrant(id).catch(() => {});
+  };
+  const grantGone = (e: unknown) => grant !== undefined && isContractError(e, "refused") && (e.detail as { reason?: unknown } | undefined)?.reason === "grant_gone";
   // A call whose grant is gone (the link dropped and came back: that computer drops a link's grants) asks for another once.
   const granted = async <T>(op: () => Promise<T>): Promise<T> => {
     try {
       return await op();
     } catch (e) {
-      if (grant === undefined || !isContractError(e, "refused") || (e.detail as { reason?: unknown } | undefined)?.reason !== "grant_gone") throw e;
+      if (!grantGone(e)) throw e;
       grant = (await (holder as RemoteHolder).grantFile(target, reach.call)).grant;
       call = { ...call, grant };
       return op();
@@ -74,7 +79,15 @@ export async function treePiecedBackend(tree: CoreTree, target: string, as: Call
       await release();
     },
     async abort() {
-      try { await granted(() => holder.remove(temp, { ...call, kind: "file" })); } finally { await release(); }
+      // Never a new card to remove a temp: with the grant gone, the removal goes once more as it would with no grant
+      // but raising no card (at a level that lets it through, it goes); refused, the temp stays there.
+      try {
+        await holder.remove(temp, { ...call, kind: "file" }).catch(async (e: unknown) => {
+          if (!grantGone(e)) throw e;
+          const { grant: _gone, ...plain } = call;
+          await holder.remove(temp, { ...plain, kind: "file", noCard: true }).catch(() => {});
+        });
+      } finally { await release(); }
     },
   };
 }

@@ -22,7 +22,7 @@ describe("a file's write grant", () => {
     const rows = {
       file: at("/Users/p/Decks/big.pptx"),
       temp: at("/Users/p/Decks/.big.pptx.moss-write-0123456789abcdef"),
-      cutTemp: at("/Users/p/Decks/.big.p.moss-write-0123456789abcdef"),
+
       move: code(() => grants.check(g.id, peer, ["/Users/p/Decks/.big.pptx.moss-write-0123456789abcdef", "/Users/p/Decks/big.pptx"], "move", "ask", "ask")),
       removeTemp: at("/Users/p/Decks/.big.pptx.moss-write-0123456789abcdef", "delete"),
       sibling: at("/Users/p/Decks/other.pptx"),
@@ -31,7 +31,23 @@ describe("a file's write grant", () => {
       folder: at("/Users/p/Decks"),
     };
     console.log(`a file's write grant: ${JSON.stringify(rows)}`);
-    expect(rows).toEqual({ file: "ok", temp: "ok", cutTemp: "ok", move: "ok", removeTemp: "ok", sibling: "refused", otherTemp: "refused", inside: "refused", folder: "refused" });
+    expect(rows).toEqual({ file: "ok", temp: "ok", move: "ok", removeTemp: "ok", sibling: "refused", otherTemp: "refused", inside: "refused", folder: "refused" });
+  });
+
+  test("a temp-like name of a sibling (the file's name cut short, or longer) is refused; a long name's temp, cut at 160 bytes, is covered", () => {
+    const { grants, g, peer } = fileGrant();
+    const at = (real: string) => code(() => grants.check(g.id, peer, [real], "edit", "ask", "ask"));
+    const long = `${"n".repeat(200)}.pptx`;
+    const lg = grants.add({ device: DEVICE, session: undefined, real: "/Users/p/Decks", folder: `home/Studio/Decks/${long}`, level: "ask", file: [`/Users/p/Decks/${long}`] });
+    const atLong = (real: string) => code(() => grants.check(lg.id, peer, [real], "edit", "ask", "ask"));
+    const rows = {
+      shortened: at("/Users/p/Decks/.big.p.moss-write-0123456789abcdef"),
+      longer: at("/Users/p/Decks/.big.pptx.bak.moss-write-0123456789abcdef"),
+      longCut: atLong(`/Users/p/Decks/.${"n".repeat(160)}.moss-write-0123456789abcdef`),
+      longCutShorter: atLong(`/Users/p/Decks/.${"n".repeat(150)}.moss-write-0123456789abcdef`),
+    };
+    console.log(`temp-like names: ${JSON.stringify(rows)}`);
+    expect(rows).toEqual({ shortened: "refused", longer: "refused", longCut: "ok", longCutShorter: "refused" });
   });
 
   test("is the calling device's: another device's request, or a session's, doesn't ride it", () => {

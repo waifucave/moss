@@ -119,7 +119,7 @@ export class MountGrants {
     if (g.file !== undefined) g.expiresAt = this.o.now() + MOUNT_GRANT_MAX_MS;
   }
 
-  /** `real` is `file` itself, or a pieced write's temp of it in the same folder (`piecedTempName`: the name, maybe cut). */
+  /** `real` is `file` itself, or a pieced write's temp of exactly it in the same folder (`piecedTempName`). */
   #fileOrTemp(real: string, file: string): boolean {
     const path = this.o.os === "windows" ? win32 : posix;
     const strip = (p: string) => p.replace(/[\\/]+$/, "");
@@ -127,11 +127,19 @@ export class MountGrants {
     if (r === f) return true;
     if (path.dirname(r) !== path.dirname(f)) return false;
     const m = /^\.(.+)\.moss-write-[0-9a-f]{16}$/s.exec(path.basename(r));
-    return m !== null && path.basename(f).startsWith(m[1]!);
+    return m !== null && m[1] === tempStem(path.basename(f));
   }
 
   #sweep(): void {
     const now = this.o.now();
     for (const [id, g] of this.#grants) if (now >= g.expiresAt) this.#grants.delete(id);
   }
+}
+
+/** The part of a file's name its pieced write's temp carries (`piecedTempName`): the whole name, or one longer than 160
+ *  bytes cut there at a character's end. */
+function tempStem(name: string): string {
+  const chars = [...name];
+  while (Buffer.byteLength(chars.join("")) > 160) chars.pop();
+  return chars.join("");
 }

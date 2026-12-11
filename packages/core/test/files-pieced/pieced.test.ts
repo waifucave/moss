@@ -450,6 +450,41 @@ describe("a pieced write to another computer: one grant for the whole write", ()
     expect(temps(join(laptop.home, "Decks"))).toEqual([]);
   }, 60_000);
 
+  test("another computer's fenced target is refused at begin, as a write there is, and no card is shown", async () => {
+    const { laptop, files, grants, cards } = await pair();
+    // Files this computer keeps from other computers' writes, in folders they may list: a shell's start file in the
+    // home, and one in a folder that isn't there yet (made only with the write).
+    writeFileSync(join(laptop.home, ".bashrc"), "# mine");
+    const [parent, missing] = process.platform === "win32" ? ["Documents", "Documents/PowerShell"] : [".config", ".config/environment.d"];
+    mkdirSync(join(laptop.home, parent), { recursive: true });
+    const fenced = await rejection(files["files.writeBegin"]!(["home/Laptop1/.bashrc"], ctx()));
+    const made = await rejection(files["files.writeBegin"]!([`home/Laptop1/${missing}/x.conf`, { createDirs: true }], ctx()));
+    console.log(`a fenced target on another computer: ${(fenced as { code?: string }).code} and ${(made as { code?: string }).code}, cards ${cards().length}, temps ${temps(laptop.home).length}, folder made ${existsSync(join(laptop.home, missing))}, grants ${grants()}`);
+    expect([isContractError(fenced, "fenced"), isContractError(made, "fenced")]).toEqual([true, true]);
+    expect(cards()).toEqual([]);
+    expect(temps(laptop.home)).toEqual([]);
+    expect(readFileSync(join(laptop.home, ".bashrc"), "utf8")).toBe("# mine");
+    expect(existsSync(join(laptop.home, missing))).toBe(false);
+    expect(grants()).toBe(0);
+  }, 60_000);
+
+  test("the link drops, then the write is ended without commit: no second card; the temp is left for want of a grant", async () => {
+    const { laptop, files, grants, cards } = await pair();
+    const studio = cluster!.get("Studio");
+    const { handle } = (await files["files.writeBegin"]!(["home/Laptop1/Decks/left.bin"], ctx())) as { handle: string };
+    await files["files.writePiece"]!([handle, new Uint8Array(64), 0], ctx());
+    cluster!.net.partition(studio.device, laptop.device);
+    await until(() => grants() === 0);
+    cluster!.net.heal(studio.device, laptop.device);
+    const ended = await rejection(files["files.writeEnd"]!([handle, { commit: false }], ctx()));
+    console.log(`after a dropped link, an end without commit: error ${ended === undefined ? "none" : (ended as Error).message}, cards ${JSON.stringify(cards())}, temps left ${temps(join(laptop.home, "Decks")).length}, file ${existsSync(join(laptop.home, "Decks/left.bin"))}, grants ${grants()}`);
+    expect(ended).toBeUndefined();
+    expect(cards()).toEqual(["tree.grant"]);
+    expect(temps(join(laptop.home, "Decks")).length).toBe(1);
+    expect(existsSync(join(laptop.home, "Decks/left.bin"))).toBe(false);
+    expect(grants()).toBe(0);
+  }, 60_000);
+
   test("another computer's hard-linked target is refused at begin, before any card", async () => {
     const asks = await pair();
     writeFileSync(join(asks.laptop.home, "Decks/one.bin"), "ONE");

@@ -468,19 +468,23 @@ export class TreeService {
     };
     let real = await folderReal();
     if (real !== undefined) await refuseLinked(real);
+    // The nearest folder that is there, when the file's own isn't yet (`createDirs`).
+    let base = dir;
+    let baseReal: string | undefined = real;
+    while (baseReal === undefined) {
+      const up = base.lastIndexOf("/");
+      if (up <= 0) throw new ContractError("not_found", `${dir} doesn't exist`);
+      base = base.slice(0, up);
+      baseReal = await h.realFolder(base, call).catch((e: unknown) => { if (e instanceof ContractError && e.code === "not_found") return undefined; throw e; });
+    }
+    // The write fence on the file itself, as `tree.write` meets it: a file this computer keeps from other computers'
+    // writes is refused here, before any card.
+    h.mayLand(join(baseReal, ...dir.slice(base.length).split("/").filter((n) => n !== ""), name), call);
     const params = createDirs ? { file, createDirs: true } : { file };
     await h.judge(call, { method: "tree.grant", params } as unknown as TreeChange, "edit", [file]);
     if (real === undefined) {
       // The folders on the way, under the answer just given: a grant for this one mkdir, from the nearest folder that is
       // there, dropped at once.
-      let base = dir;
-      let baseReal: string | undefined;
-      while (baseReal === undefined) {
-        const up = base.lastIndexOf("/");
-        if (up <= 0) throw new ContractError("not_found", `${dir} doesn't exist`);
-        base = base.slice(0, up);
-        baseReal = await h.realFolder(base, call).catch((e: unknown) => { if (e instanceof ContractError && e.code === "not_found") return undefined; throw e; });
-      }
       const once = h.mountGrants.add({ device: from, session: call.as.sessionId, real: baseReal, folder: base, level: p.level });
       try { await h.mkdir(dir, { ...call, grant: once.id }); } finally { h.mountGrants.drop(once.id, from); }
       real = await h.realFolder(dir, call);
