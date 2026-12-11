@@ -1,9 +1,11 @@
 // How many times one holder call builds the fence's fenced set (`MossFence.fencedSet`) and resolves a path on the disk
-// (its `canonical`), today: a mount's writeAt and read, a remove, a move and a listing of 300 entries, each as a peer
-// under a write grant on a throwaway home. Printed, never judged: the speed lane reads it before and after its change.
-// The fence is the engine's (`daemon-parts.ts`) with a counting canonical form; since a fence given its own canonical
-// walks no links unless told, it is given the engine's link walk (`linksOnTheWay`) too. Only what each call does to the
-// files is checked. It imports the core's darwin-only helper so the macOS job runs it too (scripts/platform-tests.ts).
+// (its `canonical`): a mount's writeAt and read, a remove, a move and a listing of 300 entries, each as a peer under a
+// write grant on a throwaway home. The builds are pinned: one per fence check of the call (a check's scope works the set
+// out once, `Fence.oneFencedSet`), and a listing's entries judged 128 to a build. Before that change the same calls built
+// it 8, 4, 4, 5 and 602 times. The fence is the engine's (`daemon-parts.ts`) with a counting canonical form that still
+// takes one build's shared disk calls (`memoIo`); since a fence given its own canonical walks no links unless told, it is
+// given the engine's link walk (`linksOnTheWay`) too. It imports the core's darwin-only helper so the macOS job runs it
+// too (scripts/platform-tests.ts).
 import { afterAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,16 +21,22 @@ import { onDarwin } from "../helpers/darwin-only";
 const temps: string[] = [];
 afterAll(() => { for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-/** The engine's fence, counting its fenced-set builds (every one: the holder's and the fence's own) and its path walks. */
+/** The engine's fence, counting how often its fenced set is asked for (by the holder and by the fence itself) and how often
+ *  it is worked out: a build gives a new set, and inside one check's scope every ask after the first gives the same one. */
 class CountingFence extends MossFence {
+  asks = 0;
   builds = 0;
+  #last: readonly FencedPath[] | undefined;
   override fencedSet(): readonly FencedPath[] {
-    this.builds++;
-    return super.fencedSet();
+    this.asks++;
+    const set = super.fencedSet();
+    if (set !== this.#last) this.builds++;
+    this.#last = set;
+    return set;
   }
 }
 
-test("fence builds per holder call, today (printed, never judged)", async () => {
+test("fence builds per holder call: one per check, and a listing's entries 128 to a build", async () => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), "fc1-builds-")));
   temps.push(base);
   const home = join(base, "u");
@@ -41,8 +49,8 @@ test("fence builds per holder call, today (printed, never judged)", async () => 
   let canonicals = 0;
   const fence = new CountingFence({
     home, mossHome, bots: ["luna"], temp: join(base, "t"), instructionsOf: (bot) => [bot],
-    canonical: (p) => { canonicals++; return canonicalPath(p); },
-    linksOf: (p) => linksOnTheWay(p),
+    canonical: (p, io) => { canonicals++; return canonicalPath(p, undefined, io); },
+    linksOf: (p, io) => linksOnTheWay(p, undefined, io),
   });
   const h = new LocalHolder({
     clock: { now: () => 1_800_000_000_000 }, name: () => "Studio", home, os: hostOs(), mossHome, botsRoot: join(mossHome, "bots"), fence,
@@ -54,11 +62,13 @@ test("fence builds per holder call, today (printed, never judged)", async () => 
   const read: HolderCall = { as };
   const system = onDarwin ? "macos" : process.platform;
 
+  const builds: Record<string, number> = {};
   const count = async (what: string, fn: () => Promise<unknown>) => {
-    const b0 = fence.builds, c0 = canonicals;
+    const b0 = fence.builds, a0 = fence.asks, c0 = canonicals;
     const t0 = performance.now();
     await fn();
-    console.log(`FC1-BUILDS ${system} ${what}: builds=${fence.builds - b0} canonicals=${canonicals - c0} ms=${(performance.now() - t0).toFixed(1)}`);
+    builds[what] = fence.builds - b0;
+    console.log(`FC1-BUILDS ${system} ${what}: builds=${fence.builds - b0} asks=${fence.asks - a0} canonicals=${canonicals - c0} ms=${(performance.now() - t0).toFixed(1)}`);
   };
   await count("writeAt work/a.txt", () => h.writeAt("home/Studio/work/a.txt", 0, { encoding: "utf8", text: "AL" }, change));
   await count("read work/a.txt", () => h.read("home/Studio/work/a.txt", { ...read, encoding: "base64" }));
@@ -71,4 +81,7 @@ test("fence builds per holder call, today (printed, never judged)", async () => 
   expect(existsSync(join(home, "work", "a.txt"))).toBe(false);
   expect(existsSync(join(home, "work", "gone.txt"))).toBe(false);
   expect(listed).toBe(300);
+  expect(builds).toEqual({
+    "writeAt work/a.txt": 2, "read work/a.txt": 2, "remove work/gone.txt": 1, "move work/a.txt to work/b.txt": 1, "list work/many (300 entries)": 4,
+  });
 }, 600_000);
