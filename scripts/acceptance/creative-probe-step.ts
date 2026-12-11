@@ -123,6 +123,21 @@ export function summarizeTree(root: string): TreeFacts {
   };
 }
 
+/** The text around each needle's first few places in a file (non-printable bytes as dots), for the names a host contract uses. */
+export function needleScan(buf: Uint8Array, needles: readonly string[], perNeedle = 4, around = 70): string[] {
+  const b = Buffer.from(buf.buffer, buf.byteOffset, buf.byteLength);
+  const out: string[] = [];
+  for (const n of needles) {
+    const seen = new Set<string>();
+    for (let at = b.indexOf(n); at >= 0 && seen.size < perNeedle; at = b.indexOf(n, at + n.length)) {
+      const text = b.subarray(Math.max(0, at - around), Math.min(b.length, at + n.length + around)).toString("latin1").replace(/[^\x20-\x7e]/g, ".").replace(/\.{3,}/g, "..");
+      seen.add(text);
+    }
+    if (seen.size > 0) out.push(`[${n}] ${[...seen].join(" | ")}`);
+  }
+  return out;
+}
+
 // ---- the verdict ----
 
 export interface ProbeResult {
@@ -329,12 +344,24 @@ function readDisk(ctx: ExampleCtx, kind: Kind): { names?: IndexNames; read: stri
   } catch (e) {
     lines.push(`tree.index_html=ERROR ${String((e as Error).message).slice(0, 160)}`);
   }
-  // What the editor's own embedding notes say about saving and about the page host contract (a few lines).
-  for (const doc of t.all.filter((f) => /(^|\/)docs\/.*embed.*\.md$/i.test(f.path) || /(^|\/)README(\.md)?$/i.test(f.path)).slice(0, 2)) {
+  // The page the editor ships, whole (a few KB): how its own page starts it.
+  try { lines.push(`tree.index_html=${readFileSync(join(root, "index.html"), "utf8").replace(/\s+/g, " ").slice(0, 4000)}`); } catch { /* said above */ }
+  // What the editor's own notes say about embedding, saving and its page host contract (a few lines each).
+  for (const doc of t.all.filter((f) => /(^|\/)docs\/.*embed.*\.md$/i.test(f.path) || /(^|\/)(README|HOSTING)(\.md)?$/i.test(f.path)).slice(0, 3)) {
     try {
-      const keep = readFileSync(join(root, doc.path), "utf8").split(/\r?\n/).filter((l) => /captureDownloads|saveAs|saveCopy|file\.save|pending|svgOptions|\?control|control|embedded|baseURI|document\.baseURI|capture/i.test(l)).slice(0, 14);
-      lines.push(`doc.${doc.path}=${keep.map((l) => l.trim().slice(0, 200)).join(" // ") || "(no line about saving or embedding)"}`);
+      const keep = readFileSync(join(root, doc.path), "utf8").split(/\r?\n/).filter((l) => /captureDownloads|saveAs|saveCopy|file\.save|pending|svgOptions|\?control|embedded|baseURI|data-host|page host|host mode|iframe|CustomEvent|:ready|:open|:save|vectorcraft:|pdfcraft:|postMessage|window\.(vector|pdf)craft/i.test(l)).slice(0, 20);
+      lines.push(`doc.${doc.path}=${keep.map((l) => l.trim().slice(0, 220)).join(" // ") || "(no line about embedding or saving)"}`);
     } catch { /* not readable */ }
+  }
+  // What the glue and the wasm hold as text around the names a host contract uses (their event names, their page flags).
+  const needles = ["vectorcraft:", "pdfcraft:", "data-host", "?control", "embedded", "host=", "postMessage"];
+  for (const f of t.all.filter((x) => /-[0-9a-f]{8,}(_bg\.wasm|\.js)$/.test(x.path) && !/worker/i.test(x.path)).slice(0, 2)) {
+    try {
+      const hits = needleScan(readFileSync(join(root, f.path)), needles);
+      lines.push(`scan.${f.path}=${hits.join(" // ") || "none of the names"}`);
+    } catch (e) {
+      lines.push(`scan.${f.path}=ERROR ${String((e as Error).message).slice(0, 120)}`);
+    }
   }
   const pick = (re: RegExp, n: number) => t.all.filter((f) => re.test(f.path)).slice(0, n);
   const read = [...pick(/worker.*\.js$/i, 3), ...pick(/(^|\/)fonts\/.+/i, 1), ...pick(/\.md$/i, 1), ...pick(/\.onnx$/i, 1)].filter((f) => f.size <= 4 * 1024 * 1024).map((f) => f.path);

@@ -335,8 +335,21 @@ export class Probe {
     const net: { workers: any[]; fetches: any[]; shimmed: number } = { workers: [], fetches: [], shimmed: 0 };
     const isRel = (s: string) => !/^[a-z][a-z0-9+.-]*:/i.test(s) && !s.startsWith("/");
     const w = window as any;
+    const dispatched: string[] = [];
+    (net as any).dispatched = dispatched;
     if (!w.__creativeProbeWrapped) {
       w.__creativeProbeWrapped = true;
+      // A logger of the events the page sends (their names and targets), forwarding every one unchanged.
+      const origDispatch = EventTarget.prototype.dispatchEvent;
+      EventTarget.prototype.dispatchEvent = function (this: EventTarget, ev: Event) {
+        try {
+          if (dispatched.length < 40 && /:|ready|save|dirty|open|fail/i.test(ev.type) && !/^(pointer|mouse|key|focus|blur|wheel|touch|click|input|change|resize|scroll|visibility)/i.test(ev.type)) {
+            const t: any = this;
+            dispatched.push(`${ev.type}@${t?.tagName ?? t?.constructor?.name ?? "?"}${t?.id ? `#${t.id}` : ""}`);
+          }
+        } catch { /* a logger's own */ }
+        return origDispatch.call(this, ev);
+      };
       const origFetch = w.fetch;
       w.fetch = function (this: unknown, input: any, init?: any) {
         let arg = input;
@@ -410,7 +423,7 @@ export class Probe {
     } catch (e) {
       this.fact("start.init", `ERROR: ${errText(e)}`);
     }
-    const ready = started && (await waitFor("ready", 120_000, () => seen.ready > 0 || seen.failed.length > 0)) && seen.ready > 0;
+    const ready = started && (await waitFor("ready", 60_000, () => seen.ready > 0 || seen.failed.length > 0)) && seen.ready > 0;
     r.ready = ready;
     this.fact("start.ready", `${ready} ms=${Math.round(performance.now() - t0)} failed_events=[${seen.failed.join(" | ")}] ready_on_canvas_listener=${seen.readyOnCanvas}`);
     this.fact("start.canvas_in_document", `${doc.getElementById(cfg.canvasId) === firstCanvas ? "same canvas" : "REPLACED"} size=${firstCanvas.width}x${firstCanvas.height} client=${firstCanvas.clientWidth}x${firstCanvas.clientHeight}`);
@@ -418,9 +431,12 @@ export class Probe {
     this.fact("start.raf_ticks_in_1s", ticks);
     this.fact("document.hidden_after_start", doc.hidden);
     if (!ready) {
-      r.apiPresent = false;
-      this.#tail(r, net, seen);
-      return;
+      // No ready event: what the page does hold, then the API is looked for all the same.
+      this.fact("diag.window_keys", Object.keys(w).filter((k) => /vector|pdf|craft|wasm|egui|eframe/i.test(k)).join(",") || "none");
+      this.fact("diag.canvases", [...doc.querySelectorAll("canvas")].map((c) => `${c.id || "(no id)"}:${(c as HTMLCanvasElement).width}x${(c as HTMLCanvasElement).height}`).join(" "));
+      for (const kind of ["webgpu", "webgl2"]) {
+        try { this.fact(`diag.canvas_context_${kind}`, (firstCanvas.getContext(kind) as unknown) === null ? "null (not this kind)" : "exists"); } catch (e) { this.fact(`diag.canvas_context_${kind}`, `ERROR ${errText(e)}`); }
+      }
     }
 
     // The API.
@@ -436,7 +452,7 @@ export class Probe {
     }
     this.fact("api.keys", keysOf(ed).join(","));
     this.fact("api.version", `appVersion=${json(ed.appVersion, 80)} version=${json(ed.version, 80)}`);
-    const call = (method: string, params?: unknown): Promise<any> => within(ed.request(method, params), 25_000, method);
+    const call = (method: string, params?: unknown): Promise<any> => within(ed.request(method, params), 15_000, method);
     const vec = cfg.kind === "vector";
     const listing = await this.guard("api.commands", async () => (vec ? ed.commands() : call("ui.commands")));
     const ids = commandIds(listing);
@@ -453,8 +469,6 @@ export class Probe {
     if (vec) {
       await this.guard("api.inspect_alias", async () => { if (typeof ed.inspect === "function") this.fact("api.inspect_keys", keysOf(await within(ed.inspect(), 25_000, "inspect")).join(",")); else this.fact("api.inspect_keys", "no inspect()"); });
       await this.guard("api.document_formats", async () => this.fact("api.document_formats", json(await call("document.formats"), 700)));
-    } else {
-      await this.guard("api.ui_inspect", async () => { const x = await call("ui.inspect"); this.fact("api.ui_inspect_keys", keysOf(x).join(",")); this.fact("api.ui_inspect", json(x, 500)); });
     }
 
     // A picture.
@@ -529,7 +543,11 @@ export class Probe {
 
     // Save.
     if (vec) await this.#saveVector(ed, seen, r);
-    else await this.#savePdf(ed, ids, call, seen, r);
+    else {
+      await this.#savePdf(ed, ids, call, seen, r);
+      // Last: an `ui.inspect` that never answers holds the queries after it (the first run's did).
+      await this.guard("api.ui_inspect", async () => { const x = await call("ui.inspect"); this.fact("api.ui_inspect_keys", keysOf(x).join(",")); this.fact("api.ui_inspect", json(x, 500)); });
+    }
     this.#tail(r, net, seen);
   }
 
@@ -617,6 +635,7 @@ export class Probe {
     r.urlTrouble = failed.length > 0 || net.workers.some((w) => w.error !== undefined) || badEntries.length > 0;
     r.workersConstructed = net.workers.length;
     r.csp = csp.count;
+    this.fact("events.dispatched", ((net as any).dispatched as string[] | undefined)?.join(" ") || "none");
     this.fact("csp.violations", `count=${csp.count}${csp.first.map((v, i) => ` #${i + 1} ${v.directive} blocked=${v.uri}`).join("")}`);
     this.fact("end.dirty_events", `[${seen.dirty.join(",")}]`);
   }

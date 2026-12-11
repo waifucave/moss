@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { validateManifest } from "../../packages/plugin-sdk/src/index";
-import { CREATIVE_PROBE_STEPS, DOWNLOADS, judge, onRunner, osName, passesFor, pieces, probePdf, probeSvg, summarizeTree } from "./creative-probe-step";
+import { CREATIVE_PROBE_STEPS, DOWNLOADS, judge, needleScan, onRunner, osName, passesFor, pieces, probePdf, probeSvg, summarizeTree } from "./creative-probe-step";
 import { parseIndex } from "./fixtures/acceptance-creative-probe/shared/names";
 import { commandIds, pick, toBytes } from "./fixtures/acceptance-creative-probe/client/probe";
 
@@ -103,6 +103,17 @@ describe("what index.html names", () => {
 
   test("a page with no scripts names nothing", () => {
     expect(parseIndex("<html></html>")).toEqual({ tags: [], files: [] });
+  });
+});
+
+describe("the needle scan", () => {
+  test("it prints the text around a name, with non-printable bytes as dots, and nothing for a name that is not there", () => {
+    const b = new TextEncoder().encode("abc\u0000\u0001vectorcraft:ready\u0000xyz data-host=page");
+    const out = needleScan(b, ["vectorcraft:", "data-host", "pdfcraft:"]);
+    expect(out.length).toBe(2);
+    expect(out[0]).toContain("vectorcraft:ready");
+    expect(out[0]).toContain("abc..vectorcraft");
+    expect(out[1]).toContain("data-host=page");
   });
 });
 
