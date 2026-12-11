@@ -182,6 +182,18 @@ describe("the \"Always allow\" sentence is plain", () => {
   });
 });
 
+describe("a command the bot does not wait for", () => {
+  const held = "Runs a shell command. The bot didn't wait for this: if you allow it, it gets a message and may run exactly this command once.";
+  const bash = (tool: string, reason?: string) => ({ kind: "tool", bot: "alpha", fields: { title: text("Run a command?"), what: text(tool), detail: { type: "code" as const, code: JSON.stringify({ command: "git status" }) }, ...(reason === undefined ? {} : { reason: text(reason) }) } });
+  test("its line carries the plain note at first look; an ordinary command has none", () => {
+    const s = summarize(bash("Bash", held), "Alpha", "/Users/k")!;
+    expect(s.note).toBe("The bot isn't waiting: allowing sends it a message to run this once.");
+    expect(summarize(bash("PowerShell", held), "Alpha", "/Users/k")!.note).toBeDefined();
+    expect(summarize(bash("Bash", "Runs a shell command."), "Alpha", "/Users/k")!.note).toBeUndefined();
+    expect(summarize(bash("Bash"), "Alpha", "/Users/k")!.note).toBeUndefined();
+  });
+});
+
 describe("a coding agent's card has a line of its own", () => {
   test("it reads like a tool card: who asks, the file the core resolved, and what Always would keep", () => {
     const card = { kind: "agent-permission", fields: { ...agentEdit, what: text("Edit"), detail: { type: "code" as const, code: JSON.stringify({ file_path: "/Users/k/a.md", old_string: "a", new_string: "b" }) }, paths: { type: "list" as const, items: ["/Users/k/a.md"] } }, options };

@@ -201,6 +201,9 @@ export function mainView(name: string, value: SealedValue): { value: SealedValue
   return { value: value.type === "list" ? { type: "list", items: shown } : { type: "code", code: shown.join("\n") }, cut };
 }
 
+/** The start of the sentence a held command's card ends its reason with (the core's `CARD_SENTENCE`, bots/deferred-commands.ts). */
+const HELD_COMMAND_REASON = "The bot didn't wait for this";
+
 /** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
 export function summarize(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): CardSummary | undefined {
   // A coding agent's card (`agent-permission`) has a bot's tool card's shape (agents/manager.ts `cardFields`) and reads the
@@ -294,6 +297,9 @@ export function summarize(card: { kind: string; fields: Readonly<Record<string, 
     case "Monitor": {
       const text = command ?? str(input?.command);
       const out: CardSummary = { ...base, verb: "run a command", shortened: false };
+      // A bot's command the core held without making the bot wait: its card's reason says so at the end. The line that rides
+      // with the ask says it at first look, since every field sits behind "Show everything" on a summarised card.
+      if (textOf(f.reason)?.includes(HELD_COMMAND_REASON) === true) out.note = "The bot isn't waiting: allowing sends it a message to run this once.";
       if (text !== undefined) {
         const h = head(text);
         out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: true };
