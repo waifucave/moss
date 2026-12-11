@@ -33,6 +33,10 @@ need() { if eval "$2"; then ok "$1"; else bad "$1"; diag_full; echo "installer-s
 # The user's session bus (a person's desktop has one; the runner's image may not carry the package).
 sudo apt-get update -qq >/dev/null 2>&1
 sudo apt-get install -y -qq --no-install-recommends dbus-user-session >/dev/null 2>&1
+# GitHub's /etc/environment names the RUNNER's own XDG_CONFIG_HOME and XDG_RUNTIME_DIR, and pam_env hands them to every session it
+# opens (sudo's, and user@<uid>.service's): the smoke user's app and manager would then look for their units in the runner's folders,
+# which no person's computer does. Those two lines are dropped on this disposable runner before the user's session first starts.
+sudo sed -i -E '/^[[:space:]]*(export[[:space:]]+)?XDG_(CONFIG_HOME|RUNTIME_DIR)=/d' /etc/environment
 U=mosslogin
 sudo useradd -m -s /bin/bash "$U"
 UIDN="$(id -u "$U")"; UH="$(getent passwd "$U" | cut -d: -f6)"
@@ -41,7 +45,10 @@ sudo systemctl start "user@$UIDN.service" >/dev/null 2>&1
 for _ in $(seq 1 120); do sudo test -S "/run/user/$UIDN/systemd/private" && sudo test -S "/run/user/$UIDN/bus" && break; sleep 0.5; done
 echo "installer-smoke: login: the user's runtime folder holds: $(sudo ls "/run/user/$UIDN" 2>/dev/null | tr '\n' ' ')"
 need "the user's systemd manager runs (lingering), with its session bus" 'sudo test -S "/run/user/$UIDN/systemd/private" && sudo test -S "/run/user/$UIDN/bus"'
-asu() { sudo -u "$U" env HOME="$UH" XDG_RUNTIME_DIR="/run/user/$UIDN" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UIDN/bus" "$@"; }
+asu() { sudo -u "$U" env -u XDG_CONFIG_HOME HOME="$UH" XDG_RUNTIME_DIR="/run/user/$UIDN" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UIDN/bus" "$@"; }
+echo "installer-smoke: login: /etc/environment's XDG_ lines (names): $(sed -n -E 's/^[[:space:]]*(export[[:space:]]+)?(XDG_[A-Z_]+)=.*/\2/p' /etc/environment | tr '\n' ' ')"
+mgr_env="$(asu systemctl --user show-environment 2>/dev/null)"
+need "the user's manager has no XDG_CONFIG_HOME of another user's, and its own runtime folder" '! printf "%s\n" "$mgr_env" | grep -q "^XDG_CONFIG_HOME=" && ! printf "%s\n" "$mgr_env" | grep "^XDG_RUNTIME_DIR=" | grep -qv "=/run/user/$UIDN\$"'
 unitdir="$UH/.config/systemd/user"
 sock="$UH/.moss/run/core.sock"
 # Whether anything accepts a connection on the engine's socket (true/false), as the user.
@@ -76,7 +83,8 @@ diag_full() {
   sudo test -f "$UH/.moss/logs/daemon.log" && { echo "installer-smoke: login: daemon.log, last lines:"; sudo tail -15 "$UH/.moss/logs/daemon.log" | cut -c1-300 | sed 's/^/    /'; }
   if sudo test -x "$UH/.moss/bin/daemon/moss-core"; then
     echo "installer-smoke: login: diagnosis: \`autostart status --json\` from the home's copy, as the user: $(asu "$UH/.moss/bin/daemon/moss-core" autostart status --json 2>&1 | tail -2 | cut -c1-300)"
-    echo "installer-smoke: login: diagnosis: \`autostart enable\` run by hand from the home's copy, as the user: $(asu "$UH/.moss/bin/daemon/moss-core" autostart enable 2>&1 | tail -3 | cut -c1-300)"
+    echo "installer-smoke: login: diagnosis: \`autostart enable\` run by hand from the home's copy, as the user, said:"
+    asu "$UH/.moss/bin/daemon/moss-core" autostart enable 2>&1 | head -12 | cut -c1-300 | sed 's/^/    /'
     echo "installer-smoke: login: diagnosis: after it, moss-core.service is $(asu systemctl --user is-enabled moss-core.service 2>&1)"
   else
     echo "installer-smoke: login: diagnosis: no engine copy under the home ($UH/.moss/bin/daemon/moss-core)"
