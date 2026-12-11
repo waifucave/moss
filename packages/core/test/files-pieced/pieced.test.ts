@@ -199,10 +199,11 @@ describe("a pieced write to a tree path", () => {
     expect(temps(join(studio.home, "Decks"))).toEqual([]);
   }, 60_000);
 
-  test("another computer's file over the link: 40 MB in pieces, the bytes match and no temp is left", async () => {
+  test("another computer's file over the link at automatic: 40 MB in pieces, the bytes match and no temp is left", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
     const laptop = await cluster.add("Laptop1");
+    await cluster.get("Laptop1").node.registry.setLevel("Laptop1", "automatic", { via: "terminal" });
     await cluster.join();
     mkdirSync(join(laptop.home, "Decks"), { recursive: true });
     writeFileSync(join(laptop.home, "Decks/big.pptx"), "OLD");
@@ -214,6 +215,23 @@ describe("a pieced write to a tree path", () => {
     expect([back.length, sha(back)]).toEqual([big.length, sha(big)]);
     expect(temps(join(laptop.home, "Decks"))).toEqual([]);
   }, 180_000);
+});
+
+describe("a pieced write to another computer at a level that asks", () => {
+  // Tree 1.2's create, writeAt and setattr (a mount's) raise no card over the link: where that computer's level asks
+  // the user for an edit, the pieced write is refused at begin, with the holder's reason, and nothing is made there.
+  test("is refused at begin, saying the user's answer is needed; nothing is left there", async () => {
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio");
+    const laptop = await cluster.add("Laptop1");
+    await cluster.join();
+    mkdirSync(join(laptop.home, "Decks"), { recursive: true });
+    const files = filesApiRoutes(studio.node.tree, undefined, new PiecedWrites({ timer: false }));
+    const asked = await rejection(files["files.writeBegin"]!(["home/Laptop1/Decks/big.pptx"], ctx()));
+    console.log(`a remote pieced write at the default level: refused ${isContractError(asked, "refused")}, needsAnswer ${(asked as { detail?: { needsAnswer?: boolean } }).detail?.needsAnswer}, temps ${temps(join(laptop.home, "Decks")).length}`);
+    expect(isContractError(asked, "refused")).toBe(true);
+    expect(temps(join(laptop.home, "Decks"))).toEqual([]);
+  }, 60_000);
 });
 
 describe("a pieced write to a picked save file (grant:)", () => {
