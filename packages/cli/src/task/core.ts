@@ -13,9 +13,9 @@
 // us is the first turn that is not shown to be someone else's:
 //   * a turn that started after our message answers it (a message the person wrote in between joins the same turn, as it
 //     does for the person; a later message of theirs gets a later turn, which is never read);
-//   * a turn already running when ours arrived is ours only if it ended normally AND said something after our seq (our
-//     message was folded into it); a turn our arrival interrupted (ended `aborted`) is skipped, and so is one that ended
-//     without a word after our seq;
+//   * a turn that started BEFORE our message never answers it: a message sent while a turn runs is queued and taken by the
+//     next turn (the host queues every user message that arrives mid-turn), so the running turn's text is somebody
+//     else's, whether it ended normally, was interrupted by our arrival, or is still going;
 //   * a turn that started after ours and ended `aborted` is `cancelled` (with what it had said), whether the person
 //     stopped it or a message of theirs that came in while it ran replaced it; the turn after it answers THEIR message
 //     and is never read as ours.
@@ -63,6 +63,8 @@ export class TaskError extends Error {
 }
 
 const DEFAULT_POLL_MS = 2000;
+/** How long a sent message may take to reach this computer's copy of the bot's conversation before the task is an error. */
+export const ARRIVAL_WAIT_MS = 30_000;
 const PAGE = 500;
 const MAX_PAGES = 40;
 
@@ -210,24 +212,27 @@ type Verdict = { state: TaskState; text?: string; reason?: string };
 
 const joinRun = (run: readonly { text: string }[]) => run.map((r) => r.text).join("");
 
+/** Whether `t` is the turn that took our message. The seq rule: the first turn that started after our message was logged.
+ *  The engine's `turn_started.messages` (the seqs of the messages a turn starts with) names it outright; when the field is
+ *  on the wire, this is the one place that changes: `t.messages?.includes(ourSeq)`. */
+function takesOurs(t: Turn, ourSeq: number): boolean { return t.start > ourSeq; }
+
 /** The reply to our message at `ourSeq`, per the rules at the top of this file. */
 export function botVerdict(events: readonly Ev[], ourSeq: number, o: { joined?: boolean } = {}): Verdict {
   const ours = events.find((e) => e.seq === ourSeq);
   // The seq `session.send` gave is our message's place in this log; if the log says otherwise (another computer's copy
   // numbers its records its own way) nothing is matched, rather than someone else's reply taken.
-  if (ours?.type !== "user_message") throw new TaskError(`the record at ${ourSeq} in this conversation isn't the message this task sent, so its reply can't be told from another's`, "not_ours");
+  // No record at that seq yet: on a computer that doesn't run the bot, `session.send` relays and answers with the runner's
+  // seq before the local copy has it. `taskInfo` reads that as "running" for a while.
+  if (ours === undefined) throw new TaskError(`the message this task sent (record ${ourSeq}) isn't in this computer's copy of the conversation yet`, "not_here");
+  if (ours.type !== "user_message") throw new TaskError(`the record at ${ourSeq} in this conversation isn't the message this task sent, so its reply can't be told from another's`, "not_ours");
   for (const t of turnsOf(events, ourSeq)) {
+    if (!takesOurs(t, ourSeq)) continue;
     const after = t.texts.filter((x) => x.seq > ourSeq);
     // A coding agent's reply arrives in chunks: its last run of text after our seq, joined.
     const last = o.joined ? (after.length > 0 ? joinRun(t.run.filter((x) => x.seq > ourSeq)) || undefined : undefined) : after.at(-1)?.text;
-    if (t.end !== undefined && t.end < ourSeq) continue;
-    if (t.start < ourSeq) {
-      // Running when ours arrived.
-      if (t.end === undefined) return { state: "running" };
-      if (t.stop === "aborted" || after.length === 0) continue;
-    } else if (t.end === undefined) {
-      return { state: "running" };
-    } else if (t.stop === "aborted" && t.users.length > 0) {
+    if (t.end === undefined) return { state: "running" };
+    if (t.stop === "aborted" && t.users.length > 0) {
       // The person wrote while it ran and that message stopped it: the next turn answers THEIR message, never read as ours.
       return { state: "cancelled", reason: "a message the person wrote stopped it; the next reply is theirs", ...(last === undefined ? {} : { text: last }) };
     }
@@ -267,7 +272,10 @@ async function readHistory(call: Call, session: string, enough: (events: Ev[]) =
 const reachedBefore = (seq: number) => (events: Ev[]) =>
   events.some((e) => e.seq < seq && (e.type === "turn_started" || e.type === "turn_completed"));
 
-export async function taskInfo(deps: TaskDeps, id: string, o: { withText: boolean }): Promise<TaskInfo> {
+/** One waiter's clock for a message not yet in the local copy: the first time it was found missing. */
+export interface ArrivalClock { since?: number }
+
+export async function taskInfo(deps: TaskDeps, id: string, o: { withText: boolean; arrival?: ArrivalClock }): Promise<TaskInfo> {
   const p = parseTaskId(id);
   let row: SessionRow;
   try {
@@ -286,7 +294,18 @@ export async function taskInfo(deps: TaskDeps, id: string, o: { withText: boolea
     const busy = row.status === "starting" || row.status === "ready" || row.status === "prompting" || row.status === "cancelling";
     v = busy ? { state: "running" } : agentVerdict(await readHistory(deps.call, p.session, () => false, Infinity));
   } else {
-    v = botVerdict(await readHistory(deps.call, p.session, reachedBefore(p.seq)), p.seq, { joined: p.kind === "follow" });
+    try {
+      v = botVerdict(await readHistory(deps.call, p.session, reachedBefore(p.seq)), p.seq, { joined: p.kind === "follow" });
+      if (o.arrival) delete o.arrival.since;
+    } catch (err) {
+      if (!(err instanceof TaskError) || err.code !== "not_here") throw err;
+      const at = (deps.now ?? Date.now)();
+      if (o.arrival) {
+        o.arrival.since ??= at;
+        if (at - o.arrival.since >= ARRIVAL_WAIT_MS) throw new TaskError(`${err.message}, ${Math.round(ARRIVAL_WAIT_MS / 1000)} seconds after it was sent: the computer running the bot may be unreachable`, "not_arrived");
+      }
+      v = { state: "running" };
+    }
   }
   if (v.state === "running") {
     if (row.status === "failed") v = { state: "failed", reason: row.failure ? `the session failed (${row.failure})` : "the session failed" };
@@ -318,8 +337,9 @@ export async function waitTask(deps: TaskDeps, id: string, o: WaitOptions = {}):
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const deadline = now() + (o.timeoutSec ?? 600) * 1000;
   let seen: TaskState | undefined;
+  const arrival: ArrivalClock = {};
   for (;;) {
-    const info = await taskInfo(deps, id, { withText: true });
+    const info = await taskInfo(deps, id, { withText: true, arrival });
     if (info.state !== seen) { seen = info.state; o.onState?.(info); }
     if (TERMINAL_STATES.includes(info.state)) return info;
     if (now() >= deadline) return { ...info, timedOut: true };

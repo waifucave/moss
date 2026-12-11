@@ -109,9 +109,12 @@ describe("matching the bot's reply to our message", () => {
     expect(botVerdict(log, OUR)).toEqual({ state: "done", text: "for ours" });
   });
 
-  test("ours folded into a running turn: only what it said after our seq is read", () => {
-    const log = [user(1, "person"), started(2), said(3, "before ours"), user(OUR, "ours"), said(11, "with ours in mind"), ended(12)];
-    expect(botVerdict(log, OUR)).toEqual({ state: "done", text: "with ours in mind" });
+  test("ours sent while a turn runs is queued: that turn's text is not the reply, the turn that takes ours is", () => {
+    const mid = [user(1, "person"), started(2), said(3, "first turn text"), user(OUR, "also add tests")];
+    expect(botVerdict(mid, OUR).state).toBe("running");
+    const firstEnded = [...mid, said(11, "more of the first"), ended(12)];
+    expect(botVerdict(firstEnded, OUR).state).toBe("running");
+    expect(botVerdict([...firstEnded, started(13), said(14, "tests added"), ended(15)], OUR)).toEqual({ state: "done", text: "tests added" });
   });
 
   test("a running turn that ends without a word after ours did not answer it", () => {
@@ -130,8 +133,9 @@ describe("matching the bot's reply to our message", () => {
   });
 
   test("a seq that isn't our message in this log is refused, not matched", () => {
-    expect(() => botVerdict([started(11), said(12, "x"), ended(13)], OUR)).toThrow("isn't the message this task sent");
+    expect(() => botVerdict([ev(OUR, "assistant_message", { text: "x" })], OUR)).toThrow("isn't the message this task sent");
     expect(() => botVerdict([said(OUR, "x")], OUR)).toThrow("isn't the message this task sent");
+    expect(() => botVerdict([started(11), said(12, "x"), ended(13)], OUR)).toThrow("yet");
   });
 
   test("our turn stopped with nobody else's message in it: cancelled, with what it said", () => {
@@ -181,6 +185,22 @@ describe("status, result, wait, cancel (bot)", () => {
     expect(r).toMatchObject({ state: "done", text: "done it" });
     expect(slept).toEqual([50, 50]);
     expect(states).toEqual(["running", "done"]);
+  });
+
+  test("a message the local copy has not received yet reads as running, then a clear error after 30 s", async () => {
+    // session.send relayed to the computer running the bot and answered with ITS seq; our copy lacks the record at first.
+    let arrived = false;
+    const e = engine({ views: { s_luna: {} } });
+    const call: Call = async (m, p: any) => (m === "session.history"
+      ? { events: arrived ? [user(5), started(6), said(7, "hi"), ended(8)] : [user(1), started(2), said(3, "old"), ended(4)], hasMore: false }
+      : e.call(m, p));
+    expect((await taskStatus({ call }, "bot:5:s_luna")).state).toBe("running");
+    let t = 0;
+    const sleep = async (ms: number) => { t += ms; if (t >= 4000) arrived = true; };
+    expect(await waitTask({ call, now: () => t, sleep, pollMs: 1000 }, "bot:5:s_luna")).toMatchObject({ state: "done", text: "hi" });
+    arrived = false;
+    t = 0;
+    await expect(waitTask({ call, now: () => t, sleep: async (ms) => { t += ms; }, pollMs: 1000 }, "bot:5:s_luna", { timeoutSec: 120 })).rejects.toThrow("30 seconds");
   });
 
   test("wait times out with the last state", async () => {

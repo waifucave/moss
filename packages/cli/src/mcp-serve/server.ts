@@ -7,7 +7,8 @@
 // a request that names its version in `_meta` is served with no `initialize`). The MCP tasks extension is NOT served:
 // its wire shapes (CreateTaskResult, tasks/update) are still moving and no client we can check uses them; the same use is
 // covered by `ask_bot` / `task_result` waiting up to `wait_seconds` and answering with a task id to come back to.
-import { TERMINAL_STATES, TaskError, botTaskId, cancelTask, followTaskId, parseTaskId, startAgentTask, startBotTask, taskInfo, type Call, type TaskInfo, type TaskDeps } from "../task/core";
+import { homedir } from "node:os";
+import { TERMINAL_STATES, TaskError, botTaskId, cancelTask, followTaskId, parseTaskId, startAgentTask, startBotTask, taskInfo, type ArrivalClock, type Call, type TaskInfo, type TaskDeps } from "../task/core";
 
 export const LEGACY_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 export const MODERN_VERSION = "2026-07-28";
@@ -145,19 +146,24 @@ export function createMcpServer(deps: McpServeDeps, write: (line: string) => voi
   const now = deps.now ?? Date.now;
   const td: TaskDeps = { call: deps.call, ...(deps.now ? { now: deps.now } : {}) };
   const inflight = new Map<string, AbortController>();
+  /** `1` and `"1"` are different request ids: the slot keeps the type. */
+  const slot = (id: string | number): string => `${typeof id}:${id}`;
   const pending = new Set<Promise<void>>();
   /** A task's terminal verdict, kept for this process: a repeated task_result must not read the whole log again. */
   const verdicts = new Map<string, TaskInfo>();
+  /** When each task's sent message was first missing from the local copy of its conversation (see ARRIVAL_WAIT_MS). */
+  const arrivals = new Map<string, ArrivalClock>();
   let buffer = "";
-  const closed = false;
   const decoder = new TextDecoder();
 
-  const send = (m: Json): void => { if (!closed) { try { write(JSON.stringify({ jsonrpc: "2.0", ...m })); } catch { /* stdout is gone */ } } };
+  const send = (m: Json): void => { try { write(JSON.stringify({ jsonrpc: "2.0", ...m })); } catch { /* stdout is gone */ } };
 
   async function readTask(task: string): Promise<TaskInfo> {
     const hit = verdicts.get(task);
     if (hit) return hit;
-    const i = await taskInfo(td, task, { withText: true });
+    let arrival = arrivals.get(task);
+    if (!arrival) { arrival = {}; arrivals.set(task, arrival); if (arrivals.size > CACHE_MAX) arrivals.delete(arrivals.keys().next().value as string); }
+    const i = await taskInfo(td, task, { withText: true, arrival });
     if (TERMINAL_STATES.includes(i.state)) {
       verdicts.set(task, i);
       if (verdicts.size > CACHE_MAX) verdicts.delete(verdicts.keys().next().value as string);
@@ -256,10 +262,15 @@ export function createMcpServer(deps: McpServeDeps, write: (line: string) => voi
         const prompt = need(args, "prompt");
         if (!agent || !folder || !prompt) return reply("start_coding_task needs an agent, a folder and a prompt.", true);
         const computer = typeof args["computer"] === "string" && args["computer"] ? (args["computer"] as string) : deps.computer;
-        if (!/^(home|bots)\//.test(folder) && !folder.startsWith("/")) return reply("folder must be an absolute path on the computer, or a MOSS folder path like home/<Computer>/projects/app.", true);
-        if (!/^(home|bots)\//.test(folder) && !computer) return reply("Name the computer with the computer argument (list_agents shows them), or give the folder as home/<Computer>/...", true);
+        // An absolute path of either OS or `~/x` is let through to `treeRootOf`, which says whether it is inside the home; a
+        // relative one has no cwd to mean anything against.
+        const tree = /^(home|bots)\//.test(folder);
+        const tilde = /^~(?=[\\/]|$)/.test(folder);
+        if (!tree && !tilde && !folder.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(folder)) return reply("folder must be an absolute path on the computer, or a MOSS folder path like home/<Computer>/projects/app.", true);
+        if (!tree && !computer) return reply("Name the computer with the computer argument (list_agents shows them), or give the folder as home/<Computer>/...", true);
+        const home = deps.home ?? homedir();
         const r = await startAgentTask(td, {
-          backend: agent, folder, prompt, cwd: "/", ...(deps.home ? { home: deps.home } : {}),
+          backend: agent, folder: tilde ? `${home}${folder.slice(1)}` : folder, prompt, cwd: "/", ...(deps.home ? { home: deps.home } : {}),
           ...(computer ? { computer } : {}),
           ...(need(args, "model") ? { model: need(args, "model")! } : {}), ...(need(args, "effort") ? { effort: need(args, "effort")! } : {}),
         });
@@ -330,7 +341,7 @@ export function createMcpServer(deps: McpServeDeps, write: (line: string) => voi
         if (!isObj(args)) throw new RpcFail(-32602, "arguments must be an object");
         const token = meta?.["progressToken"];
         const ac = new AbortController();
-        inflight.set(String(id), ac);
+        inflight.set(slot(id), ac);
         let counter = 0;
         const ctx: Ctx = {
           signal: ac.signal,
@@ -346,7 +357,7 @@ export function createMcpServer(deps: McpServeDeps, write: (line: string) => voi
           if (err instanceof TaskError) return done(reply(errorSentence(err), true) as unknown as Json);
           return done(reply(errorSentence(err), true) as unknown as Json);
         } finally {
-          inflight.delete(String(id));
+          inflight.delete(slot(id));
         }
       }
       default:
@@ -365,7 +376,7 @@ export function createMcpServer(deps: McpServeDeps, write: (line: string) => voi
     if (id === undefined || id === null) {
       if (method === "notifications/cancelled") {
         const rid = params["requestId"];
-        if (typeof rid === "string" || typeof rid === "number") inflight.get(String(rid))?.abort();
+        if (typeof rid === "string" || typeof rid === "number") inflight.get(slot(rid))?.abort();
       }
       return undefined;
     }
@@ -386,8 +397,9 @@ export function createMcpServer(deps: McpServeDeps, write: (line: string) => voi
     try { msg = JSON.parse(text); } catch { send({ id: null, error: { code: -32700, message: "parse error" } }); return; }
     const p = (async () => {
       if (Array.isArray(msg)) {
+        if (msg.length === 0) { send({ id: null, error: { code: -32600, message: "an empty batch" } }); return; }
         const out = (await Promise.all(msg.map(onMessage))).filter((r): r is Json => r !== undefined).map((r) => ({ jsonrpc: "2.0", ...r }));
-        if (out.length > 0 && !closed) write(JSON.stringify(out));
+        if (out.length > 0) write(JSON.stringify(out));
         return;
       }
       const r = await onMessage(msg);
