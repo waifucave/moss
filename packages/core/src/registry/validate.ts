@@ -11,12 +11,12 @@ import { outsideHomeIssues } from "./outside-homes";
 import { agentEnvLines } from "./folders";
 import { pluginFenceAvailable } from "./plugin-fence";
 import { thisPlatform } from "./core";
+import { TreeProblem, folderReader, folderTreeHash, treeEntries } from "./tree";
 
 /** The platforms of an OS the OK text is written for (a check for another computer): its downloads are named, no others'. */
 export function platformsOfOs(os: "macos" | "windows" | "linux"): string[] {
   return os === "macos" ? ["darwin-arm64"] : os === "windows" ? ["windows-x64"] : ["linux-x64", "linux-arm64"];
 }
-import { TreeProblem, folderReader, folderTreeHash, treeEntries } from "./tree";
 
 export interface PluginSummaryReport {
   id: string;
