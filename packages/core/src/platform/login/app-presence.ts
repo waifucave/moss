@@ -6,16 +6,16 @@
 //
 // "present": an app record under the home (`<home>/apps/{code,moss}.json`, read strictly as host/world.ts reads it) whose
 // app executable is on disk, or an app at one of its fixed install places. "unknown": no app found, but a record names an
-// app whose folder's parent is missing too (an external disk not mounted, a translocated copy's mount gone): the item is
-// kept. "none": neither.
+// app whose folder's parent is missing too (an external disk not mounted, a translocated copy's mount gone), or (Linux) a
+// folder inside an AppImage's own mount, which says where it ran, not where it is: the item is kept. "none": neither.
 //
 // A server install (`moss-core server install`, packages/cli/src/server-install.ts) is never an app's: its home carries
 // `<home>/server-install.json`, which only `server install` writes and only `server uninstall` removes, or, from before
 // that record, `<home>/install.json` saying `server`.
-import { lstatSync, realpathSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readdirSync, readSync, realpathSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
-import type { AppInstallRecord } from "@waifucave/moss-protocol";
-import { appRecordsSource } from "../../host/world";
+import { APP_RECORDS_DIR, AppInstallRecord } from "@waifucave/moss-protocol";
+import { APP_RECORD_MAX_BYTES } from "../../host/world";
 import { engineBinaryPath } from "../../update/engine-copy";
 import { readInstallMarker } from "../../update/install-marker";
 import type { MossProfile } from "../../profile";
@@ -28,6 +28,40 @@ export type AppPresence = "present" | "unknown" | "none";
 export const SERVER_RECORD = "server-install.json";
 
 const pathOf = (os: DaemonPlatform) => (os === "win32" ? win32 : posix);
+
+const APP_RECORDS_MAX = 64;
+
+/** Every app record under the home (`<home>/apps/*.json`), each read as host/world.ts reads one: a regular file, never through a link,
+ *  at most APP_RECORD_MAX_BYTES, the protocol's shape. All of them, not only each program's newest: an older record may name a copy that
+ *  is still installed. */
+export function appRecords(home: string): AppInstallRecord[] {
+  let names: string[];
+  try { names = readdirSync(join(home, APP_RECORDS_DIR)).filter((n) => n.endsWith(".json")).slice(0, APP_RECORDS_MAX); } catch { return []; }
+  const out: AppInstallRecord[] = [];
+  for (const name of names) {
+    let fd: number;
+    try { fd = openSync(join(home, APP_RECORDS_DIR, name), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)); } catch { continue; }
+    try {
+      const st = fstatSync(fd);
+      if (!st.isFile() || st.size > APP_RECORD_MAX_BYTES) continue;
+      const buf = Buffer.alloc(st.size);
+      const n = readSync(fd, buf, 0, st.size, 0);
+      const parsed = AppInstallRecord.safeParse(JSON.parse(buf.subarray(0, n).toString("utf8")));
+      if (parsed.success && (parsed.data.program === "code" || parsed.data.program === "moss")) out.push(parsed.data);
+    } catch {
+      // not a record
+    } finally {
+      closeSync(fd);
+    }
+  }
+  return out;
+}
+
+/** Linux: a path inside an AppImage's own mount (its runtime mounts the image at a `.mount_<name>` folder while it runs): such a record
+ *  names where a running AppImage was, not where it is installed, so its absence says nothing. */
+export function inAppImageMount(path: string): boolean {
+  return path.split("/").some((part) => part.startsWith(".mount_"));
+}
 
 /** The executable that says a recorded app is still there: macOS the bundle's Info.plist; Linux the app's binary in its folder, or the
  *  AppImage file itself; Windows the app's .exe in its install folder. */
@@ -58,12 +92,7 @@ export interface PresenceDeps {
 /** Whether a MOSS app is installed: see the file's head. `why` names what decided it, for the one log line. */
 export function appPresence(home: string, os: DaemonPlatform, d: PresenceDeps): { presence: AppPresence; why: string } {
   const p = pathOf(os);
-  const records: AppInstallRecord[] = [];
-  for (const program of ["code", "moss"] as const) {
-    // Every record of the program, whether or not its bundle is there (that is asked below).
-    const rec = appRecordsSource(home, () => true, program);
-    if (rec !== undefined) records.push(rec);
-  }
+  const records = appRecords(home);
   for (const rec of records) {
     const exe = recordedAppExecutable(rec, os);
     if (d.exists(exe)) return { presence: "present", why: `${rec.program}'s record: ${exe}` };
@@ -72,6 +101,7 @@ export function appPresence(home: string, os: DaemonPlatform, d: PresenceDeps): 
     if (d.exists(exe)) return { presence: "present", why: exe };
   }
   for (const rec of records) {
+    if (os === "linux" && inAppImageMount(rec.bundlePath)) return { presence: "unknown", why: `${rec.bundlePath} is an AppImage's mount, not where it is installed` };
     const parent = p.dirname(rec.bundlePath);
     if (!d.exists(rec.bundlePath) && !d.exists(parent)) return { presence: "unknown", why: `${rec.bundlePath}'s folder ${parent} is not there` };
   }

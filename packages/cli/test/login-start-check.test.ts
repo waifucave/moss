@@ -54,7 +54,7 @@ describe("the login start's app check", () => {
     expect(f.calls).toEqual(["presence unknown"]);
   });
 
-  test("a server install's home, a run the check doesn't apply to, or a check that fails: runs, nothing retired", async () => {
+  test("a server install's home, a run the check doesn't apply to, or a check that throws: runs, nothing retired", async () => {
     for (const o of [{ server: true, seen: ["none" as const] }, { applies: false, seen: ["none" as const] }, { throws: true, seen: ["none" as const] }]) {
       const f = fake(o);
       expect(await loginStartCheck(f.d)).toBe("run");

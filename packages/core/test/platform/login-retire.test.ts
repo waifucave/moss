@@ -84,6 +84,20 @@ describe("appPresence", () => {
     expect(appPresence(h, "darwin", deps(on("/Applications/MOSS.app/Contents/Info.plist"))).presence).toBe("present");
   });
 
+  test("a record naming an AppImage's mount (MOSS run as an AppImage, quit since) is unknown, and keeps the item", () => {
+    const h = home({ moss: "/tmp/.mount_MOSSab12" });
+    expect(appPresence(h, "linux", deps(on("/tmp"))).presence).toBe("unknown");
+    const nested = home({ code: "/tmp/.mount_MOSS-Cx9/usr" });
+    expect(appPresence(nested, "linux", deps(on("/tmp", "/tmp/.mount_MOSS-Cx9"))).presence).toBe("unknown");
+  });
+
+  test("every record counts, not only a program's newest: an older one naming a copy still installed is present", () => {
+    const h = home({ code: "/opt/moss-code" });
+    writeFileSync(join(h, "apps", "code-older.json"), JSON.stringify({ record: 1, program: "code", bundlePath: "/home/me/Apps/MOSS-Code.AppImage", release: "1.1.0", carries: { engine: true, host: true }, seenAt: 1 }));
+    expect(appPresence(h, "linux", deps(on("/opt", "/home/me/Apps", "/home/me/Apps/MOSS-Code.AppImage"))).presence).toBe("present");
+    expect(appPresence(h, "linux", deps(on("/opt", "/home/me/Apps"))).presence).toBe("none");
+  });
+
   test("a record that isn't one (not the protocol's shape, a link) is not read", () => {
     const h = home();
     writeFileSync(join(h, "apps", "code.json"), JSON.stringify({ program: "code", bundlePath: "/Volumes/X/MOSS Code.app" }));
