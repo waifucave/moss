@@ -1,0 +1,116 @@
+// The panel: the frame on the page the host half answers, the line for a session on another computer, a Reload bar when
+// the engine started the server again, the beat while it is open and the release when it closes. A fake plugin API; no
+// server, no editor, no network.
+import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { afterEach, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { EditorPanel } from "../client";
+import { BEAT_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
+
+afterEach(cleanup);
+const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 5))));
+
+function fakes(answer: OpenAnswer | (() => OpenAnswer), session: { computer: string; root: string } = { computer: "Mac", root: "home/Mac/proj" }) {
+  const calls: { name: string; args: any }[] = [];
+  const listeners = new Map<string, (d: unknown) => void>();
+  const api = {
+    sessions: { get: async (id: string) => ({ id, ...session }) },
+    host: {
+      call: async (name: string, args: any) => {
+        calls.push({ name, args });
+        if (name === "open") return typeof answer === "function" ? answer() : answer;
+        return true;
+      },
+      on: (event: string, l: (d: unknown) => void) => { listeners.set(event, l); return () => void listeners.delete(event); },
+    },
+  };
+  return { api, calls, emit: (event: string, data: unknown) => act(async () => void listeners.get(event)?.(data)), listening: () => [...listeners.keys()] };
+}
+
+function mount(f: ReturnType<typeof fakes>) {
+  const runtime = runtimeWith({ api: () => f.api as never });
+  return render(<TestLayer runtime={runtime}><EditorPanel props={{ session: "s1" }} /></TestLayer>);
+}
+
+const READY: OpenAnswer = { kind: "ready", server: "http://127.0.0.1:43111", src: "http://127.0.0.1:43111/?tkn=abc&folder=%2FUsers%2Fme%2Fproj" };
+
+describe("the MOSS Editor panel", () => {
+  test("it asks the host half to open with the session's computer and folder, and frames the page it is given", async () => {
+    const f = fakes(READY);
+    mount(f);
+    expect(screen.getByRole("status").textContent).toContain("Opening MOSS Editor");
+    await flush();
+    const open = f.calls.find((c) => c.name === "open")!;
+    expect(open.args).toMatchObject({ computer: "Mac", root: "home/Mac/proj" });
+    expect(typeof open.args.lease).toBe("string");
+    const frame = document.querySelector('iframe[data-vscode="frame"]') as HTMLIFrameElement;
+    expect(frame.getAttribute("src")).toBe(READY.src);
+    expect(screen.queryByText("Reload")).toBeNull();
+  });
+
+  test("a session on another computer shows the line and no frame", async () => {
+    const f = fakes({ kind: "elsewhere", computer: "Studio PC" }, { computer: "Studio PC", root: "home/Studio PC/proj" });
+    mount(f);
+    await flush();
+    expect(screen.getByRole("status").textContent).toBe("MOSS Editor runs on the computer the session is on; open it on Studio PC");
+    expect(screen.getByRole("status").textContent).toBe(elsewhereLine("Studio PC"));
+    expect(document.querySelector("iframe")).toBeNull();
+    // Nothing beats for a panel that has no server.
+    expect(f.calls.map((c) => c.name)).toEqual(["open"]);
+  });
+
+  test("the engine starting the server again shows a Reload bar; Reload asks again and makes a new frame", async () => {
+    let n = 0;
+    const f = fakes(() => ({ ...READY, src: `${READY.src}&n=${++n}` }));
+    mount(f);
+    await flush();
+    expect(f.listening()).toEqual([RESTARTED_EVENT]);
+    const first = document.querySelector("iframe") as HTMLIFrameElement;
+    await f.emit(RESTARTED_EVENT, { name: "editor-darwin-arm64", url: "http://127.0.0.1:43111" });
+    expect(screen.getByText("The editor's server was restarted.")).toBeTruthy();
+    await act(async () => void fireEvent.click(screen.getByText("Reload")));
+    await flush();
+    expect(f.calls.filter((c) => c.name === "open")).toHaveLength(2);
+    expect(screen.queryByText("Reload")).toBeNull();
+    const second = document.querySelector("iframe") as HTMLIFrameElement;
+    expect(second.getAttribute("src")).toContain("n=2");
+    expect(second).not.toBe(first);
+  });
+
+  test("a system with no build and a failed start each say so; Try again asks once more", async () => {
+    const f1 = fakes({ kind: "unsupported", system: "darwin-x64" });
+    mount(f1);
+    await flush();
+    expect(screen.getByRole("status").textContent).toContain("no build for this computer's system (darwin-x64)");
+    cleanup();
+    let tries = 0;
+    const f2 = fakes(() => (++tries === 1 ? { kind: "failed", message: "it did not start" } : READY));
+    mount(f2);
+    await flush();
+    expect(screen.getByText("it did not start")).toBeTruthy();
+    await act(async () => void fireEvent.click(screen.getByText("Try again")));
+    await flush();
+    expect(document.querySelector("iframe")).not.toBeNull();
+  });
+
+  test("while it shows the editor it beats with its lease, and when it closes it releases that lease", async () => {
+    const f = fakes(READY);
+    const realSet = globalThis.setInterval;
+    const timers: { fn: () => void; ms: number }[] = [];
+    (globalThis as { setInterval: unknown }).setInterval = ((fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; }) as unknown as typeof setInterval;
+    try {
+      const view = mount(f);
+      await flush();
+      const lease = f.calls.find((c) => c.name === "open")!.args.lease;
+      const beat = timers.find((t) => t.ms === BEAT_MS);
+      expect(beat).toBeDefined();
+      beat!.fn();
+      expect(f.calls.filter((c) => c.name === "beat")).toEqual([{ name: "beat", args: { lease } }]);
+      view.unmount();
+      await flush();
+      expect(f.calls.filter((c) => c.name === "release")).toEqual([{ name: "release", args: { lease } }]);
+    } finally {
+      (globalThis as { setInterval: unknown }).setInterval = realSet;
+    }
+  });
+});

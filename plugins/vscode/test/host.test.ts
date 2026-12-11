@@ -1,0 +1,186 @@
+// The host half: what a panel's open asks of the engine (which server, which arguments and environment), the page it gets
+// back, the session on another computer, a system with no build, the lease and the 15-minute stop, with a fake `outside`
+// and a fake clock. No server starts and nothing is downloaded.
+import { describe, expect, test } from "bun:test";
+import { EditorHost, type EditorHostApi, type EditorWorld } from "../host/index";
+import type { IdleClock } from "../host/idle";
+import type { OpenAnswer } from "../shared/protocol";
+
+function fakeClock(): IdleClock & { advance(ms: number): void } {
+  let now = 5_000_000;
+  let next = 1;
+  const timers = new Map<number, { at: number; fn: () => void }>();
+  return {
+    now: () => now,
+    setTimeout: (fn, ms) => { const id = next++; timers.set(id, { at: now + ms, fn }); return id; },
+    clearTimeout: (h) => void timers.delete(h as number),
+    advance(ms) {
+      const end = now + ms;
+      for (;;) {
+        const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+        if (due === undefined) break;
+        timers.delete(due[0]);
+        now = Math.max(now, due[1].at);
+        due[1].fn();
+      }
+      now = end;
+    },
+  };
+}
+
+interface Served { program: string; args: readonly string[]; opts: { env?: Readonly<Record<string, string>>; name?: string } }
+
+function setup(o: { platform?: string; arch?: string; computer?: string; data?: string | undefined; failServe?: string } = {}) {
+  const clock = fakeClock();
+  const served: Served[] = [];
+  const stopped: string[] = [];
+  const fetched: string[] = [];
+  const api: EditorHostApi = {
+    plugin: { computer: o.computer ?? "Mac" },
+    outside: {
+      serve: async (program, args = [], opts = {}) => {
+        if (o.failServe !== undefined) throw new Error(o.failServe);
+        served.push({ program, args, opts });
+        return { url: "http://127.0.0.1:43111", token: "tok/en+1" };
+      },
+      stop: async (name) => void stopped.push(name),
+    },
+    storage: { dataFolder: "data" in o ? o.data : "/Users/me/.moss/plugin-data/vscode" },
+    downloads: { fetch: async (name) => void fetched.push(name) },
+  };
+  const world: EditorWorld = { platform: o.platform ?? "darwin", arch: o.arch ?? "arm64", userHome: "/Users/me", clock };
+  return { host: new EditorHost(api, world), clock, served, stopped, fetched };
+}
+
+describe("a panel opens", () => {
+  test("it fetches this system's archive, serves its server with the arguments and environment, and answers the page on the session's folder", async () => {
+    const { host, served, fetched } = setup();
+    const answer = await host.open({ lease: "p1", computer: "Mac", root: "home/Mac/proj/my app" });
+    expect(fetched).toEqual(["editor-darwin-arm64"]);
+    expect(served).toHaveLength(1);
+    expect(served[0]!.program).toBe("download:editor-darwin-arm64/node");
+    expect(served[0]!.args).toEqual([
+      "${downloadDir}/out/server-main.js", "--host", "${host}", "--port", "${port}", "--connection-token-file", "${tokenFile}",
+      "--accept-server-license-terms", "--telemetry-level", "off", "--server-data-dir", "/Users/me/.moss/plugin-data/vscode/server",
+    ]);
+    expect(served[0]!.opts).toMatchObject({ env: { MOSS_EDITOR_FRAMED: "1" }, name: "editor-darwin-arm64" });
+    expect(answer).toEqual({ kind: "ready", server: "http://127.0.0.1:43111", src: "http://127.0.0.1:43111/?tkn=tok%2Fen%2B1&folder=%2FUsers%2Fme%2Fproj%2Fmy%20app" });
+  });
+
+  test("each system serves its own entry: Linux on x64 and arm64, Windows with node.exe", async () => {
+    const linux = setup({ platform: "linux", arch: "x64" });
+    await linux.host.open({ lease: "p", computer: "Mac", root: "home/Mac" });
+    expect(linux.served[0]!.program).toBe("download:editor-linux-x64/node");
+    const arm = setup({ platform: "linux", arch: "arm64" });
+    await arm.host.open({ lease: "p", computer: "Mac", root: "home/Mac" });
+    expect(arm.served[0]!.program).toBe("download:editor-linux-arm64/node");
+    const win = setup({ platform: "win32", arch: "x64" });
+    await win.host.open({ lease: "p", computer: "Mac", root: "home/Mac/proj" });
+    expect(win.served[0]!.program).toBe("download:editor-windows-x64/node.exe");
+    expect(win.fetched).toEqual(["editor-windows-x64"]);
+  });
+
+  test("a second panel gets the same server again (the engine answers the running one)", async () => {
+    const { host, served } = setup();
+    const a = await host.open({ lease: "p1", computer: "Mac", root: "home/Mac/a" });
+    const b = await host.open({ lease: "p2", computer: "Mac", root: "home/Mac/b" });
+    expect(a.kind).toBe("ready");
+    expect(b.kind).toBe("ready");
+    expect(served.map((s) => s.opts.name)).toEqual(["editor-darwin-arm64", "editor-darwin-arm64"]);
+    expect(host.panels()).toBe(2);
+  });
+
+  test("a session on another computer gets the line's computer, and no server is started or fetched", async () => {
+    const { host, served, fetched } = setup();
+    const answer = await host.open({ lease: "p1", computer: "Studio PC", root: "home/Studio PC/proj" });
+    expect(answer).toEqual({ kind: "elsewhere", computer: "Studio PC" });
+    expect(served).toEqual([]);
+    expect(fetched).toEqual([]);
+    expect(host.panels()).toBe(0);
+  });
+
+  test("the computer's name is matched without regard to case", async () => {
+    const { host } = setup({ computer: "MacBook" });
+    expect((await host.open({ lease: "p1", computer: "macbook", root: "home/macbook/x" })).kind).toBe("ready");
+  });
+
+  test("a system the editor is not built for is told so, and nothing starts", async () => {
+    const { host, served } = setup({ platform: "darwin", arch: "x64" });
+    expect(await host.open({ lease: "p1", computer: "Mac", root: "home/Mac" })).toEqual({ kind: "unsupported", system: "darwin-x64" });
+    expect(served).toEqual([]);
+  });
+
+  test("a start that fails is answered in the engine's words", async () => {
+    const { host } = setup({ failServe: "the editor did not answer on its port" });
+    expect(await host.open({ lease: "p1", computer: "Mac", root: "home/Mac" })).toEqual({ kind: "failed", message: "the editor did not answer on its port" });
+  });
+
+  test("a session with no known folder opens the editor with none, and a call with no name for the panel is refused", async () => {
+    const { host } = setup();
+    expect(await host.open({ lease: "p1" })).toEqual({ kind: "ready", server: "http://127.0.0.1:43111", src: "http://127.0.0.1:43111/?tkn=tok%2Fen%2B1" });
+    expect((await host.open({})).kind).toBe("failed");
+    expect((await host.open(undefined)).kind).toBe("failed");
+  });
+
+  test("with no data folder of its own it says so", async () => {
+    const { host } = setup({ data: undefined });
+    const answer = (await host.open({ lease: "p1", computer: "Mac", root: "home/Mac" })) as Extract<OpenAnswer, { kind: "failed" }>;
+    expect(answer.kind).toBe("failed");
+    expect(answer.message).toContain("folder");
+  });
+});
+
+describe("the lease and the stop", () => {
+  const MIN = 60_000;
+
+  test("the server is stopped by name 15 minutes after the last panel closed", async () => {
+    const { host, clock, stopped } = setup();
+    await host.open({ lease: "p1", computer: "Mac", root: "home/Mac" });
+    for (let i = 0; i < 40; i++) {
+      clock.advance(30_000);
+      host.beat({ lease: "p1" });
+    }
+    host.release({ lease: "p1" });
+    clock.advance(15 * MIN - 1);
+    expect(stopped).toEqual([]);
+    clock.advance(1);
+    expect(stopped).toEqual(["editor-darwin-arm64"]);
+  });
+
+  test("a panel that beats keeps it, and one that went away without closing does not", async () => {
+    const { host, clock, stopped } = setup();
+    await host.open({ lease: "p1", computer: "Mac", root: "home/Mac" });
+    for (let i = 0; i < 100; i++) {
+      clock.advance(30_000);
+      expect(host.beat({ lease: "p1" })).toBe(true);
+    }
+    expect(stopped).toEqual([]);
+    clock.advance(90_000 + 15 * MIN);
+    expect(stopped).toEqual(["editor-darwin-arm64"]);
+  });
+
+  test("the count starts when the host half does: no panel ever opens and the server a restart found running is stopped", () => {
+    const { clock, stopped } = setup();
+    clock.advance(15 * MIN);
+    expect(stopped).toEqual(["editor-darwin-arm64"]);
+  });
+
+  test("a system with no build never asks the engine to stop anything", () => {
+    const { clock, stopped } = setup({ platform: "freebsd", arch: "x64" });
+    clock.advance(60 * MIN);
+    expect(stopped).toEqual([]);
+  });
+
+  test("closing the host half cancels the stop", () => {
+    const { host, clock, stopped } = setup();
+    host.close();
+    clock.advance(60 * MIN);
+    expect(stopped).toEqual([]);
+  });
+
+  test("a beat with no name is not a beat", () => {
+    const { host } = setup();
+    expect(host.beat({})).toBe(false);
+    expect(host.beat(null)).toBe(false);
+  });
+});

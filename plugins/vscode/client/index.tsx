@@ -1,0 +1,102 @@
+// The MOSS Editor panel: the editor's own page, served by the editor's server on this computer, in a frame beside a code
+// session, on the session's folder. `EditorPanel` fills the `panel` spot keyed `vscode`, in coding sessions
+// (`when.session`). The host half starts the server (the first time it fetches the editor), shares it between panels and
+// stops it 15 minutes after the last one closed; this half asks it for the page, says it is still open, and shows a Reload
+// bar when the engine started the server again.
+import { useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useRef, useState } from "react";
+import { BEAT_MS, elsewhereLine, RESTARTED_EVENT, type OpenAnswer } from "../shared/protocol";
+
+export interface EditorPanelProps { session?: string }
+
+/** What the panel shows: waiting for the server, or an answer of the host half. */
+type View = { kind: "loading" } | OpenAnswer;
+
+/** The first start fetches the editor (about 90 MB) and unpacks it: a generous wait. */
+const OPEN_TIMEOUT_MS = 10 * 60_000;
+
+const newLease = (): string => `l${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
+const centered = { position: "absolute", inset: 0, display: "grid", placeItems: "center", padding: 16, textAlign: "center" } as const;
+
+export function EditorPanel({ props }: { props: EditorPanelProps }) {
+  const api = usePluginApi();
+  const lease = useRef(newLease());
+  const [view, setView] = useState<View>({ kind: "loading" });
+  /** Bumped by Reload: the page is asked for again and the frame made anew. */
+  const [round, setRound] = useState(0);
+  const [restarted, setRestarted] = useState(false);
+  // The editor is a running program (its terminals, its extensions, work not yet saved): while it is shown it isn't put to sleep.
+  useHoldAwake(view.kind === "ready");
+
+  useEffect(() => {
+    let live = true;
+    setView({ kind: "loading" });
+    void (async () => {
+      try {
+        const session = props.session !== undefined && api.sessions?.get !== undefined ? await api.sessions.get(props.session) : undefined;
+        const answer = await api.host.call<OpenAnswer>("open", {
+          lease: lease.current,
+          ...(session?.computer !== undefined ? { computer: session.computer } : {}),
+          ...(session?.root !== undefined ? { root: session.root } : {}),
+        }, { timeoutMs: OPEN_TIMEOUT_MS });
+        if (live) setView(answer);
+      } catch (err) {
+        if (live) setView({ kind: "failed", message: err instanceof Error ? err.message : String(err) });
+      }
+    })();
+    return () => { live = false; };
+    // The panel is for one session: a different session mounts another panel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.session, round]);
+
+  // Still open: the host half stops the server 15 minutes after the last panel is gone.
+  useEffect(() => {
+    if (view.kind !== "ready") return;
+    const t = setInterval(() => void api.host.call("beat", { lease: lease.current }).catch(() => undefined), BEAT_MS);
+    return () => clearInterval(t);
+  }, [view.kind, api]);
+
+  // Closed.
+  useEffect(() => {
+    const id = lease.current;
+    return () => { void api.host.call("release", { lease: id }).catch(() => undefined); };
+  }, [api]);
+
+  // The engine started the server again (an exit nobody asked for): the page in the frame lost its connection.
+  useEffect(() => api.host.on(RESTARTED_EVENT, () => setRestarted(true)), [api]);
+
+  const reload = () => {
+    setRestarted(false);
+    setRound((n) => n + 1);
+  };
+
+  if (view.kind === "ready") {
+    return (
+      <div style={{ position: "relative", width: "100%", height: "100%", display: "flex", flexDirection: "column" }}>
+        {restarted && (
+          <div role="status" data-vscode="reload-bar" style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 10px" }}>
+            <span style={{ flex: 1 }}>The editor's server was restarted.</span>
+            <button type="button" onClick={reload}>Reload</button>
+          </div>
+        )}
+        <iframe key={round} data-vscode="frame" title="MOSS Editor" src={view.src} style={{ flex: 1, width: "100%", border: 0 }} />
+      </div>
+    );
+  }
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+      <div role="status" data-vscode={view.kind} style={centered}>
+        {view.kind === "loading" && "Opening MOSS Editor… the first time it fetches the editor (about 90 MB)."}
+        {view.kind === "elsewhere" && elsewhereLine(view.computer)}
+        {view.kind === "unsupported" && `MOSS Editor has no build for this computer's system (${view.system}).`}
+        {view.kind === "failed" && (
+          <div>
+            <p>{view.message}</p>
+            <button type="button" onClick={reload}>Try again</button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
