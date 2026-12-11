@@ -150,6 +150,7 @@ import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP,
 import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, settingsWithFake, socketPathProblem, statePaths, treeDigest, writeState, type KeptState } from "./state";
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
+import { KeyHandover, sessionLockPid } from "./key-handover";
 import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
@@ -4414,9 +4415,19 @@ async function computersRun(): Promise<void> {
     // (Linux) or the helper (macOS) where a person's install has it, and says so with MOSS_ACCEPTANCE_LIVE_FOLDERS=1. ──
     const liveExpected = liveFoldersExpected();
     /** A live-folder row: run where the job set live folders up; elsewhere recorded with the mark (listed apart, never a pass). */
+    const handover = new KeyHandover();
+    /** The rows that need Beta to hold Alpha's new key (the key hand-over row's work): after a failed hand-over they fail at once, naming it. */
+    const needsNewKey = new Set<string>([MOUNT_RESTART_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_FORGET_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, COMPUTERS_OFFLINE_STEP]);
+    const skipped = (name: string): boolean => {
+      const line = needsNewKey.has(name) ? handover.skipLine(row(COMPUTERS_REINSTALL_STEP), rows.find((r) => r.n === row(COMPUTERS_REINSTALL_STEP))?.detail) : undefined;
+      if (line === undefined) return false;
+      put(name, "FAIL", line);
+      return true;
+    };
     const mstep = async (name: string, body: () => Promise<string>) => {
       if (!runs(name)) return;
       if (!liveExpected) { put(name, "PASS", `${LIVE_FOLDERS_NOT_SET_UP}: this job put no mount launcher or helper where a person's install has it`); return; }
+      if (skipped(name)) return;
       try { put(name, "PASS", await body()); } catch (err) { put(name, statusOf(err), why(err)); }
     };
     /** One tool call of the bot on Alpha, as the unit's `callOn` below (the fake model asks for exactly it). */
@@ -4531,6 +4542,7 @@ async function computersRun(): Promise<void> {
     const noMisfile = () => (existsSync(botScratch) && findUnder(botScratch, "home", 3) !== undefined ? "a home/ folder appeared under the bot's scratch on Alpha" : undefined);
     const step = async (name: string, body: () => Promise<string>) => {
       if (!runs(name)) return;
+      if (skipped(name)) return;
       try {
         const detail = await body();
         const mis = noMisfile();
@@ -5159,9 +5171,13 @@ async function computersRun(): Promise<void> {
         p.kill("SIGTERM");
         await until(`${who}'s engine to stop`, 30_000, () => (alive(p) ? undefined : true));
       };
+      handover.begin();
+      const stoppedPid = alpha.proc.pid;
       await stop(alpha.proc, "Alpha");
       rmSync(join(home, "devices", "program-keys.json"), { force: true });
       alpha = await startAlpha();
+      // For reading a failed first turn: the pid of the engine stopped above, the pid the session's lock file records, and the restarted engine's own.
+      console.error(`acceptance: reinstall row: stopped Alpha engine pid ${stoppedPid ?? "unknown"}; the session lock file's pid: ${sessionLockPid(home, bot)}; the restarted Alpha engine pid ${alpha.proc.pid ?? "unknown"}`);
       c = (await appDriver(appRelease)).client;
       ta = await terminal(home);
       // With no handshake service a pair's lease lives in no record: a restarted Alpha with Beta paired (and off) never
@@ -5209,6 +5225,7 @@ async function computersRun(): Promise<void> {
       // The person says yes on Beta, in Beta's app.
       await approve(betaApp, card);
       await until("Beta holding MOSS's new key after the yes", 60_000, async () => ((await betaHolds(freshPub)) ? true : undefined));
+      handover.accepted();
       const after = await cardedWrite("reinstall-after.md");
       if (!after.landed) fail(`the write answered with the accepted key didn't land (${after.r?.text.slice(0, 160) ?? "no result"})`);
       return "Alpha's MOSS key replaced with no hand-over (its table gone): Beta refused it and showed its card in Beta's app with the key's four words; after the yes there, a write answered with the new key landed";
