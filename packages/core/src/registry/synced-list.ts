@@ -20,12 +20,15 @@
 // * from an index or npm: installed here from its source PINNED to the record's tree hash, through the same staging,
 //   validation and folder read as `plugin.install`; a hash that doesn't match is refused, nothing is installed, and the
 //   reason is kept and shown (`problems`, `show`). It lands `found`: it waits for THIS computer's own OK card.
-// * a local plugin (wrapped, hand-made, bot-written) has no source to fetch: its tree is copied from a computer that
-//   holds it (`copyFrom`), checked against the record's tree hash the same way; without `copyFrom`, it waits, shown.
+// * a local plugin (wrapped, hand-made, bot-written) has no source to fetch: its tree is copied over the link from the
+//   computer that wrote the record, else the one that passed it on (`copyFrom`, `sync/plugin-copy.ts`), checked against
+//   the record's tree hash the same way; without `copyFrom`, it waits, shown.
 // * bundled: already on every computer; only its switches apply.
 // * a plugin already here at another tree: held, shown (an update is the user's click on this computer, §5.1).
 // * a device in its `optedOut`: nothing is installed here.
 // * a delete: the plugin is removed here as `plugin.remove` removes it, its data folder kept (`remove`).
+// What can't be applied is kept (`problems`) and posted as an engine notice (`notices`, kind `plugin-sync`). `apply`
+// returns at once: the install or removal runs after it, one at a time per plugin.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { APP_PARTS_SUFFIX, SemverVersion, TopPluginId, topPluginIdOf, type PluginProvenance, type Scope } from "@waifucave/moss-protocol";
@@ -39,6 +42,8 @@ import { stageIndexVersion } from "./indexes/install";
 import { npmMetadata, npmVersionOf, stageNpmVersion } from "./indexes/npm";
 import type { RegistryCore } from "./core";
 import type { PluginFolders } from "./folders";
+import type { RecordFrom, RecordSource } from "../sync/record-stream";
+import type { NoticeInput } from "../engine-notices/store";
 import { SyncedPluginSchema, type SyncedListFile, type SyncedPlugin } from "./synced-schema";
 
 export { SyncedListSchema, SyncedPluginSchema, type SyncedListFile, type SyncedPlugin } from "./synced-schema";
@@ -53,18 +58,10 @@ export function canonicalJson(v: unknown): string {
   return JSON.stringify(v);
 }
 
-/** What a record stream asks of its owner (lane KS1's `RecordSource`, as sketched): the ids, a value, applying one that
- *  arrived (undefined: deleted), and its canonical text. */
-export interface RecordSource<V> {
-  list(): string[];
-  read(id: string): V | undefined;
-  apply(id: string, value: V | undefined, from: string): void | Promise<void>;
-  encode(value: V): string;
-}
-
-/** What this list tells the stream: a record changed here (written, or deleted when `read` gives undefined). */
+/** What this list tells the stream: a record changed here (written, or deleted when `read` gives undefined). Never
+ *  awaited from inside `apply`. */
 export interface RecordChanges {
-  changed(id: string): void;
+  changed(id: string): void | Promise<void>;
 }
 
 export interface SyncedPluginListOptions {
@@ -87,6 +84,8 @@ export interface SyncedPluginListOptions {
   ticks?: { set(server: string, on: boolean): void };
   /** Shows the person why a record didn't apply here (a hash that doesn't match, a copy that failed). */
   show?: (pluginId: string, why: string) => void;
+  /** The engine's notices (`engine-notices/store.ts`): each refusal is one there, per plugin. */
+  notices?: { add(input: NoticeInput): unknown };
   log?: (line: string) => void;
 }
 
@@ -159,8 +158,8 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   }
 
   /** A record arrived from another computer (`from`, its device id): kept as it came, then applied here. */
-  async apply(id: string, value: SyncedPlugin | undefined, from: string): Promise<void> {
-    if (!TopPluginId.safeParse(id).success) throw new ContractError("invalid", `${JSON.stringify(id.slice(0, 80))} isn't a top-level plugin id`);
+  apply(id: string, value: SyncedPlugin | undefined, from: RecordFrom): void {
+    if (!this.accepts(id)) throw new ContractError("invalid", `${JSON.stringify(id.slice(0, 80))} isn't a top-level plugin id`);
     if (value !== undefined) value = SyncedPluginSchema.parse(value);
     if (value === undefined) {
       if (this.#file.plugins[id] === undefined && this.#o.registry.get(id) === undefined) return;
@@ -168,13 +167,30 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       delete plugins[id];
       this.#save({ ...this.#file, plugins });
       this.#problems.delete(id);
-      await this.#queue(id, () => this.#removeHere(id));
+      // The removal here runs after: the stream's `apply` never waits on it.
+      void this.#queue(id, () => this.#removeHere(id));
       return;
     }
     this.#file = { ...this.#file, plugins: { ...this.#file.plugins, [id]: { value, ...(this.#file.plugins[id]?.here === true ? { here: true as const } : {}) } } };
     this.#o.store.saveSynced?.(this.#file);
     this.#pending.add(id);
-    await this.#queue(id, () => this.#reconcile(id, from));
+    // The install here (a download, a copy) runs after: the stream's `apply` never waits on it.
+    void this.#queue(id, () => this.#reconcile(id, from));
+  }
+
+  decode(text: string): SyncedPlugin | undefined {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      return undefined;
+    }
+    const r = SyncedPluginSchema.safeParse(parsed);
+    return r.success && canonicalJson(r.data) === text ? r.data : undefined;
+  }
+
+  accepts(id: string): boolean {
+    return TopPluginId.safeParse(id).success;
   }
 
   /** The user's computers for a local server, or `*` for the host half's `chosen` computers (`plugin.setComputers`). */
@@ -263,7 +279,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   #write(id: string, value: SyncedPlugin): void {
     const v = SyncedPluginSchema.parse(value);
     this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value: v, here: true } } });
-    this.#stream?.changed(id);
+    void this.#stream?.changed(id);
   }
 
   /** A local removal: the record goes, and its delete is sent. */
@@ -274,7 +290,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     this.#save({ ...this.#file, plugins });
     this.#problems.delete(id);
     this.#pending.delete(id);
-    this.#stream?.changed(id);
+    void this.#stream?.changed(id);
   }
 
   #queue(id: string, fn: () => Promise<void>): Promise<void> {
@@ -290,10 +306,15 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     this.#problems.set(id, why);
     this.#o.log?.(`plugins sync: ${id} wasn't applied here: ${why}`);
     this.#o.show?.(id, why);
+    try {
+      this.#o.notices?.add({ kind: "plugin-sync", text: `The plugin ${id} from your other computer wasn't added here: ${why}`, where: { folder: `plugins/${id}` } });
+    } catch {
+      // A notice that can't be kept never stops the list.
+    }
   }
 
   /** Brings this computer in line with the record (an install pinned to its tree, its switches, its place). */
-  async #reconcile(id: string, from?: string): Promise<void> {
+  async #reconcile(id: string, from?: RecordFrom): Promise<void> {
     const e = this.#file.plugins[id];
     if (e === undefined) return;
     const v = e.value;
@@ -403,7 +424,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
 
   /** Installs a record's plugin here from its source, pinned to its tree hash; it lands found, waiting for this
    *  computer's OK card. Undefined (and the reason shown) when it can't be. */
-  async #install(id: string, v: SyncedPlugin, from?: string): Promise<PluginRecord | undefined> {
+  async #install(id: string, v: SyncedPlugin, from?: RecordFrom): Promise<PluginRecord | undefined> {
     if (v.treeHash === undefined) {
       this.#problem(id, "its record names no tree hash, so what to install can't be checked");
       return undefined;
@@ -460,7 +481,19 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
           this.#problem(id, "it is a local plugin, and copying it from your other computer isn't available on this one yet");
           return undefined;
         }
-        root = await this.#o.copyFrom({ id, treeHash: want, from, into: stage.dir });
+        // From the computer that wrote the record, else the one that passed it on.
+        let copied: string | undefined;
+        let last: unknown;
+        for (const peer of [...new Set([from.writer, from.via])]) {
+          try {
+            copied = await this.#o.copyFrom({ id, treeHash: want, from: peer, into: join(stage.dir, peer) });
+            break;
+          } catch (err) {
+            last = err;
+          }
+        }
+        if (copied === undefined) throw last instanceof Error ? last : new Error(`it couldn't be copied from your other computer`);
+        root = copied;
       }
       await installStaged(root, target, { ...pinned, ...(v.version === undefined ? {} : { version: v.version }), from: { ...prov } });
       await this.#o.folders.installed(id, who, { ...asker, ...prov });
