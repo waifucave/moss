@@ -39,10 +39,15 @@ export const SyncedPluginSchema = z.strictObject({
 export type SyncedPlugin = z.infer<typeof SyncedPluginSchema>;
 
 /** `synced.json` (signed with the registry's records, `state.ts`): each record as this computer last wrote or received
- *  it, and whether it is in place here (`here`: installed here at its tree, or bundled here). */
+ *  it, and whether it is in place here (`here`: installed here at its tree, or bundled here), and the tree held back (`heldAt`). */
 export const SyncedListSchema = z.object({
   v: z.literal(1),
-  plugins: z.record(TopPluginId, z.object({ value: SyncedPluginSchema, here: z.literal(true).optional() }))
+  plugins: z.record(TopPluginId, z.object({
+    value: SyncedPluginSchema, here: z.literal(true).optional(),
+    /** This computer's tree when it held the record's other tree back (`synced-list.ts`): while its tree is still this
+     *  one, it publishes its switches and scopes under the record's tree, never its own older one. */
+    heldAt: TreeHash.optional(),
+  }))
     .refine((r) => Object.keys(r).length <= 10_000, "too many plugins"),
 });
 export type SyncedListFile = z.infer<typeof SyncedListSchema>;

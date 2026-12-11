@@ -6,7 +6,7 @@ import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "
 import { PLUGIN_API_VERSION } from "@waifucave/moss-plugin-sdk";
 import type { DeviceKind } from "@waifucave/moss-protocol";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SystemClock } from "../../clock/system-clock";
@@ -17,6 +17,7 @@ import { makeLinkCluster, recordFor, type ClusterDevice } from "../../links/test
 import { pluginRegistryMethods, removeForSync } from "../../plugin-host/registry-methods";
 import { startPluginListSync, type PluginListSync } from "../../sync/plugins";
 import { PLUGIN_COPY_LINK } from "../../sync/plugin-copy";
+import { OLD_PLUGIN_MANIFEST } from "../../old-names";
 import { openPluginRegistry, type OpenedRegistry } from "../open";
 import { validatePluginFolder } from "../validate";
 import type { IndexFetch } from "../indexes/client";
@@ -100,10 +101,13 @@ async function world(names: string[], others: { name: string; kind: DeviceKind }
   let t = Date.UTC(2026, 11, 10, 12);
   const now = () => (t += 1_000);
   const computers = new Map<string, Computer>();
+  // Each computer's secret store, kept across its restarts (the registry's signing key and the stream's digest key).
+  const secretsOf = new Map<string, MemorySecretStore>();
   const open = async (name: string, home = temp(`moss-sync-${name}-`)): Promise<Computer> => {
     const d = c.devices.get(name)!;
     const broker = new FakeApprovalBroker({ clock: new FakeClock() });
-    const secrets = new MemorySecretStore();
+    const secrets = secretsOf.get(name) ?? new MemorySecretStore();
+    secretsOf.set(name, secrets);
     const opened = await openPluginRegistry({
       mossHome: home, os: "macos", broker, secrets, unsigned: false, settleMs: 50,
       indexes: { cacheDir: join(home, "plugins-state", "index-cache"), fetch },
@@ -370,5 +374,122 @@ describe("the synced plugin list on the record stream", () => {
     await b.sync.list.settled();
     console.log(`row: order on A ${tops(a).join(",")}; on B ${tops(b).join(",")}`);
     expect([tops(a), tops(b)]).toEqual([["two", "one"], ["two", "one"]]);
+  });
+});
+
+/** Edits a file of an installed plugin on one computer and reads its folder again: its tree moves on. */
+async function editTree(c: Computer, id: string, text: string): Promise<string> {
+  writeFileSync(join(c.home, "plugins", id, "skills", "tarot", "SKILL.md"), `---\nname: tarot\ndescription: Reads cards\n---\n${text}\n`);
+  await c.opened.folders.refresh(join(c.home, "plugins", id));
+  return c.opened.registry.get(id)!.treeHash!;
+}
+
+describe("a newer tree from another computer is held back, never overwritten", () => {
+  test("held on B; B's switch while held reaches A under A's tree; a restart of B doesn't flip it back; B updating settles it", async () => {
+    const { w, a, b } = await twoWithLuna();
+    const t1 = await installOn(a, "luna");
+    await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
+    const t2 = await editTree(a, "luna", "Shuffle twice.");
+    expect(t2).not.toBe(t1);
+    await waitFor("B holds T2 back", () => b.sync.list.problems().some((p) => p.id === "luna"));
+    console.log(`row: held on B: B's tree ${b.opened.registry.get("luna")!.treeHash === t1 ? "T1" : "?"}, B's record ${b.sync.list.read("luna")!.treeHash === t2 ? "T2" : "?"}; ${b.sync.list.problems()[0]!.why}`);
+    expect([b.opened.registry.get("luna")!.treeHash, b.sync.list.read("luna")!.treeHash]).toEqual([t1, t2]);
+    expect(b.sync.list.problems()[0]!.why).toContain("Update it here from Plugins");
+    // B's switch while held: it reaches A, under T2.
+    b.opened.registry.setSwitches("luna", { enabled: false });
+    await waitFor("A switched off", () => a.opened.registry.get("luna")!.enabled === false);
+    console.log(`row: B's switch while held reached A: A's luna enabled=${a.opened.registry.get("luna")!.enabled}, A's record tree ${a.sync.list.read("luna")!.treeHash === t2 ? "T2" : "T1"}, A's own tree ${a.opened.registry.get("luna")!.treeHash === t2 ? "T2" : "T1"}`);
+    expect([a.sync.list.read("luna")!.treeHash, a.opened.registry.get("luna")!.treeHash]).toEqual([t2, t2]);
+    // B starts again while held: nothing of T1 goes out.
+    const before = a.sync.stream.meta("luna")!;
+    b.stop();
+    const b2 = await w.open("Beta", b.home);
+    await w.link(a, b2);
+    await Bun.sleep(200);
+    const after = a.sync.stream.meta("luna")!;
+    console.log(`row: after B's restart while held: A's record tree ${a.sync.list.read("luna")!.treeHash === t2 ? "T2" : "T1"}, new version on A=${after.ts !== before.ts}, B still held=${b2.sync.list.read("luna")!.treeHash === t2 && b2.opened.registry.get("luna")!.treeHash === t1}`);
+    expect([a.sync.list.read("luna")!.treeHash, after.ts, b2.sync.list.read("luna")!.treeHash]).toEqual([t2, before.ts, t2]);
+    // B updates to T2 (the same edit): the record applies again, and nothing is held.
+    const bt = await editTree(b2, "luna", "Shuffle twice.");
+    expect(bt).toBe(t2);
+    await waitFor("B settled", () => b2.sync.list.problems().length === 0);
+    await b2.sync.list.settled();
+    console.log(`row: B updated to T2: held=${b2.sync.list.problems().length > 0}, A's record tree ${a.sync.list.read("luna")!.treeHash === t2 ? "T2" : "T1"}, B's luna enabled=${b2.opened.registry.get("luna")!.enabled}`);
+    expect([a.sync.list.read("luna")!.treeHash, b2.sync.list.read("luna")!.treeHash, b2.opened.registry.get("luna")!.enabled]).toEqual([t2, t2, false]);
+  });
+});
+
+describe("opting a computer out", () => {
+  test("B opted out: B removes the plugin (its data kept) and doesn't install it; A keeps it; opted back in, B installs it again", async () => {
+    const { a, b } = await twoWithLuna();
+    await installOn(a, "luna");
+    await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
+    mkdirSync(join(b.home, "plugin-data", "luna"), { recursive: true });
+    writeFileSync(join(b.home, "plugin-data", "luna", "notes.txt"), "kept");
+    const bad = (() => { try { a.sync.list.setOptedOut("luna", "not a device", true); return "set"; } catch (e) { return (e as Error).message; } })();
+    expect(bad).toContain("isn't a device id");
+    a.sync.list.setOptedOut("luna", b.d.id, true);
+    await waitFor("luna gone from B", () => b.opened.registry.get("luna") === undefined);
+    await b.sync.list.settled();
+    console.log(`row: opted B out: B holds luna=${b.opened.registry.get("luna") !== undefined}, B's data kept=${readdirSync(join(b.home, "plugin-data", ".removed", "luna")).length === 1}, A holds luna=${a.opened.registry.get("luna") !== undefined}, record kept on both=${a.sync.list.read("luna") !== undefined && b.sync.list.read("luna") !== undefined}, optedOut=${JSON.stringify(a.sync.list.read("luna")!.optedOut) === JSON.stringify([b.d.id])}`);
+    expect([a.opened.registry.get("luna") !== undefined, a.sync.stream.meta("luna")!.deleted, b.sync.list.read("luna")!.optedOut]).toEqual([true, false, [b.d.id]]);
+    a.sync.list.setOptedOut("luna", b.d.id, false);
+    await waitFor("luna back on B", () => b.opened.registry.get("luna") !== undefined);
+    console.log(`row: opted B back in: B's luna ${b.opened.registry.get("luna")!.state}`);
+    expect(b.opened.registry.get("luna")!.state).toBe("found");
+  });
+});
+
+describe("the plugin copy method refuses what it doesn't serve", () => {
+  test("an id not in the list, a development folder, a child, a hash that changed since, and a link out of the folder", async () => {
+    const { a, b } = await twoWithLuna(tree("luna", {}, [{ path: "plugins/deck/moss.json", data: JSON.stringify({ manifest: 1, name: "Deck", version: "1.0.0" }) }]));
+    const t1 = await installOn(a, "luna");
+    await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
+    a.opened.registry.put({ id: "sketch", manifest: { manifest: 1, id: "sketch", name: "Sketch", version: "0.1.0" } as never, source: "dev", dev: true, approved: true, folder: join(a.home, "dev", "sketch") });
+    const link = await b.d.transport.connect(a.d.id);
+    const ask = (m: string, p: unknown) => link.request<{ data?: string; files?: { path: string }[] }>(m, p).then((r) => r, (e: Error) => e.message);
+    const nobody = await ask(PLUGIN_COPY_LINK.files, { id: "nobody", treeHash: t1 });
+    const dev = await ask(PLUGIN_COPY_LINK.files, { id: "sketch", treeHash: t1 });
+    const child = await ask(PLUGIN_COPY_LINK.files, { id: "luna/deck", treeHash: t1 });
+    const listed = await ask(PLUGIN_COPY_LINK.files, { id: "luna", treeHash: t1 });
+    expect(typeof listed === "object" && listed.files!.map((f) => f.path)).toContain("skills/tarot/SKILL.md");
+    // A listed file swapped for a link out of the folder (before the folder is read again): never served.
+    const outside = join(temp("moss-outside-"), "secret.txt");
+    writeFileSync(outside, "PROBE_SECRET=dummy123");
+    const skill = join(a.home, "plugins", "luna", "skills", "tarot", "SKILL.md");
+    unlinkSync(skill);
+    symlinkSync(outside, skill);
+    const linked = await ask(PLUGIN_COPY_LINK.read, { id: "luna", treeHash: t1, path: "skills/tarot/SKILL.md", offset: 0 });
+    const served = typeof linked === "object" && Buffer.from(linked.data ?? "", "base64").toString().includes("dummy123");
+    // The folder read again: its tree changed, so the old hash is refused.
+    await a.opened.folders.refresh(join(a.home, "plugins", "luna"));
+    const stale = await ask(PLUGIN_COPY_LINK.files, { id: "luna", treeHash: t1 });
+    console.log(`row: copy refused: not in the list "${nobody}"; development folder "${dev}"; child "${child}"; link out "${typeof linked === "string" ? linked : "answered"}" (dummy visible=${served}); changed since "${stale}"`);
+    expect(nobody).toContain("isn't in the synced plugin list");
+    expect(dev).toContain("isn't in the synced plugin list");
+    expect(child).toContain("bad params");
+    expect(linked).toContain("leaves the plugin's folder");
+    expect(served).toBe(false);
+    expect(typeof stale === "string").toBe(true);
+  });
+
+  test("a hand-made plugin whose manifest still has its old name is copied, under the same tree hash", async () => {
+    const w = await world(["Alpha", "Beta"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const a = await w.open("Alpha");
+    const b = await w.open("Beta");
+    await w.link(a, b);
+    // A plugin from before the rename, in A's plugins folder with its old-named manifest.
+    const src = join(a.home, "plugins", "olden");
+    mkdirSync(join(src, "skills", "tarot"), { recursive: true });
+    writeFileSync(join(src, OLD_PLUGIN_MANIFEST), MANIFEST("olden"));
+    writeFileSync(join(src, "skills", "tarot", "SKILL.md"), "---\nname: tarot\ndescription: Reads cards\n---\nShuffle.\n");
+    await a.opened.folders.refresh(src);
+    const r = { treeHash: a.opened.registry.get("olden")!.treeHash! };
+    await a.opened.registry.approve("olden", r.treeHash);
+    const onDisk = readdirSync(join(a.home, "plugins", "olden"));
+    await waitFor("olden on B", () => b.opened.registry.get("olden") !== undefined || b.sync.list.problems().length > 0);
+    console.log(`row: old-named manifest on A (${onDisk.filter((f) => f.endsWith(".json")).join(",")}): B's olden tree ${b.opened.registry.get("olden")?.treeHash === r.treeHash ? "= A's" : "differs"}, state ${b.opened.registry.get("olden")?.state}; problems ${JSON.stringify(b.sync.list.problems())}`);
+    expect([b.opened.registry.get("olden")?.treeHash, b.opened.registry.get("olden")?.state]).toEqual([r.treeHash, "found"]);
   });
 });

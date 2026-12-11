@@ -31,7 +31,7 @@
 // returns at once: the install or removal runs after it, one at a time per plugin.
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { APP_PARTS_SUFFIX, SemverVersion, TopPluginId, topPluginIdOf, type PluginProvenance, type Scope } from "@waifucave/moss-protocol";
+import { APP_PARTS_SUFFIX, DeviceId, SemverVersion, TopPluginId, topPluginIdOf, type PluginProvenance, type Scope } from "@waifucave/moss-protocol";
 import { ContractError } from "../contracts/common";
 import type { PluginRecord } from "../contracts/plugin-registry";
 import { parentOf } from "../contracts/plugin-registry-rules";
@@ -47,6 +47,16 @@ import type { NoticeInput } from "../engine-notices/store";
 import { SyncedPluginSchema, type SyncedListFile, type SyncedPlugin } from "./synced-schema";
 
 export { SyncedListSchema, SyncedPluginSchema, type SyncedListFile, type SyncedPlugin } from "./synced-schema";
+
+/** `local`'s switches, scopes and the rest, under `record`'s tree: where it comes from, its version and tree hash. */
+function withTreeOf(local: SyncedPlugin, record: SyncedPlugin): SyncedPlugin {
+  const out: SyncedPlugin = { ...local };
+  for (const k of ["source", "version", "treeHash", "index", "npm", "by", "bot", "plugin", "wrappedFrom"] as const) {
+    if (record[k] === undefined) delete out[k];
+    else (out as Record<string, unknown>)[k] = record[k];
+  }
+  return out;
+}
 
 /** A value as the stream compares and signs it: JSON with its keys sorted. */
 export function canonicalJson(v: unknown): string {
@@ -167,12 +177,14 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       delete plugins[id];
       this.#save({ ...this.#file, plugins });
       this.#problems.delete(id);
+      this.#pending.delete(id);
       // The removal here runs after: the stream's `apply` never waits on it.
       void this.#queue(id, () => this.#removeHere(id));
       return;
     }
-    this.#file = { ...this.#file, plugins: { ...this.#file.plugins, [id]: { value, ...(this.#file.plugins[id]?.here === true ? { here: true as const } : {}) } } };
-    this.#o.store.saveSynced?.(this.#file);
+    const was = this.#file.plugins[id];
+    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value, ...(was?.here === true ? { here: true as const } : {}), ...(was?.heldAt !== undefined ? { heldAt: was.heldAt } : {}) } } });
+    // Until its reconcile runs, this computer's own reading of the plugin is never sent over the record that arrived.
     this.#pending.add(id);
     // The install here (a download, a copy) runs after: the stream's `apply` never waits on it.
     void this.#queue(id, () => this.#reconcile(id, from));
@@ -205,6 +217,27 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     this.#applyTicks(top);
   }
 
+  /** The person opts a device out of a plugin, or back in (spec §8.5: "A device can opt a plugin out"): synced, and an
+   *  opted-out computer doesn't install it (one that has it removes it, its data kept). A bundled plugin isn't opted out.
+   *  The protocol's door for it comes later; this is the core's. */
+  setOptedOut(id: string, device: string, out: boolean): void {
+    if (!DeviceId.safeParse(device).success) throw new ContractError("invalid", "that isn't a device id");
+    this.refreshLocal();
+    const e = this.#file.plugins[id];
+    if (e === undefined) throw new ContractError("not_found", `${id} isn't in the synced plugin list`);
+    if (e.value.source === "bundled") throw new ContractError("refused", `${id} comes with MOSS; switch it off instead`);
+    const now = new Set(e.value.optedOut ?? []);
+    if (now.has(device) === out) return;
+    if (out) now.add(device);
+    else now.delete(device);
+    const { optedOut: _drop, ...rest } = e.value;
+    const value: SyncedPlugin = now.size > 0 ? { ...rest, optedOut: [...now].sort() } : rest;
+    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { ...e, value } } });
+    void this.#stream?.changed(id);
+    // Applied here too: this computer opted out removes it here; opted back in installs it.
+    if (device === this.#o.self().device) void this.#queue(id, () => this.#reconcile(id));
+  }
+
   /** The computers ticked for a plugin's local servers and host half, by target (`plugin.get`'s `computers`). */
   computersOf(pluginId: string): Record<string, string[]> | undefined {
     const c = this.#file.plugins[topPluginIdOf(pluginId)]?.value.computers?.[pluginId];
@@ -225,16 +258,26 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     for (const r of tops) {
       if (r.dev || r.source === "dev") continue;
       if (this.#applying.has(r.id) || this.#pending.has(r.id)) continue;
-      const prev = this.#file.plugins[r.id]?.value;
-      const v = this.#derive(r, recs, prev, prev?.rank ?? next);
+      const entry = this.#file.plugins[r.id];
+      const prev = entry?.value;
+      if (entry?.heldAt !== undefined && r.treeHash === prev?.treeHash) {
+        // The tree held back is here now (updated to the record's): the record applies again, its switches included.
+        this.#pending.add(r.id);
+        void this.#queue(r.id, () => this.#reconcile(r.id));
+        continue;
+      }
+      // While the record's other tree is held back and this computer's tree hasn't moved since, its switches and scopes
+      // go out under the record's tree: its own older tree is never sent over the newer one.
+      const held = entry?.heldAt !== undefined && entry.heldAt === r.treeHash && prev !== undefined;
+      const v = held ? withTreeOf(this.#derive(r, recs, prev, prev.rank), prev) : this.#derive(r, recs, prev, prev?.rank ?? next);
       if (prev === undefined) next += 1;
-      const here = this.#file.plugins[r.id]?.here === true;
+      const here = entry?.here === true;
       if (prev !== undefined && canonicalJson(prev) === canonicalJson(v)) {
-        if (!here) this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [r.id]: { value: prev, here: true } } });
+        if (!here && !held) this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [r.id]: { value: prev, here: true } } });
         this.#applyTicks(r.id);
         continue;
       }
-      this.#write(r.id, v);
+      this.#write(r.id, v, held ? entry!.heldAt : undefined);
       this.#applyTicks(r.id);
     }
   }
@@ -275,10 +318,10 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     this.#o.store.saveSynced?.(file);
   }
 
-  /** A local change: kept and sent. */
-  #write(id: string, value: SyncedPlugin): void {
+  /** A local change: kept and sent. `heldAt`: the record's tree is still held back here. */
+  #write(id: string, value: SyncedPlugin, heldAt?: string): void {
     const v = SyncedPluginSchema.parse(value);
-    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value: v, here: true } } });
+    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: heldAt === undefined ? { value: v, here: true } : { value: v, heldAt } } });
     void this.#stream?.changed(id);
   }
 
@@ -316,13 +359,20 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   /** Brings this computer in line with the record (an install pinned to its tree, its switches, its place). */
   async #reconcile(id: string, from?: RecordFrom): Promise<void> {
     const e = this.#file.plugins[id];
-    if (e === undefined) return;
+    if (e === undefined) {
+      this.#pending.delete(id);
+      return;
+    }
     const v = e.value;
+    const r0 = this.#o.registry.get(id);
     this.#applying.add(id);
     try {
       if (v.optedOut?.includes(this.#o.self().device) === true) {
+        // Opted out here: nothing of it is installed on this computer, and one that is goes (its data kept). The record
+        // stays in the list, not in place here, so this removal is never sent as the plugin's.
         this.#problems.delete(id);
-        this.#pending.delete(id);
+        this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value: v } } });
+        if (r0 !== undefined && r0.source !== "bundled" && !r0.dev) await this.#removeHere(id);
         return;
       }
       let r = this.#o.registry.get(id);
@@ -340,14 +390,18 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
         r = await this.#install(id, v, from);
         if (r === undefined) return;
       } else if (r.treeHash !== v.treeHash) {
+        // Another tree than this computer's (an update made on another computer): held back until the person updates it
+        // here. Its switches and scopes still apply; this computer's tree stays as it is.
+        this.#applySwitches(id, v);
+        this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value: v, heldAt: r.treeHash } } });
         this.#problem(id, `another computer has version ${v.version ?? "?"} of it; this computer has ${r.version}. Update it here from Plugins`);
         return;
       }
       this.#applySwitches(id, v);
       this.#problems.delete(id);
-      this.#pending.delete(id);
       this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value: v, here: true } } });
     } finally {
+      this.#pending.delete(id);
       this.#applying.delete(id);
       this.#applyOrder();
     }

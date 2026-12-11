@@ -12,7 +12,7 @@
 // tree hash lists, read under the folder's real path, within the install's caps. The receiving side (`linkCopier`)
 // writes them into a staging folder, checks each file's size and SHA-256, and the install then checks the whole tree
 // hash against the synced record before anything lands; the plugin lands `found`, behind that computer's own OK card.
-import { chmodSync, closeSync, fstatSync, mkdirSync, openSync, readSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readSync, realpathSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join, resolve, sep } from "node:path";
 import { TopPluginId, TreeHash } from "@waifucave/moss-protocol";
@@ -23,6 +23,7 @@ import type { PluginRecord } from "../contracts/plugin-registry";
 import { INSTALL_MAX_BYTES, INSTALL_MAX_FILES } from "../registry/install-folder";
 import { safeArchivePath } from "../registry/indexes/unpack";
 import { treeEntries } from "../registry/tree";
+import { oldManifestFor } from "../old-names";
 import { isSyncComputer } from "./record-stream";
 
 export const PLUGIN_COPY_LINK = { files: "link.plugins.files", read: "link.plugins.read" } as const;
@@ -43,7 +44,8 @@ export interface PluginCopyServeOptions {
 
 /** Mounts the two methods on the link (the wiring calls it with the other link handlers). */
 export function servePluginCopy(o: PluginCopyServeOptions): Unsubscribe {
-  type Listing = { folder: string; files: Map<string, { executable: boolean; sha256: string }>; order: string[] };
+  /** `disk`: where the file is in the folder (an old-named manifest is listed under the new name, as the tree hash lists it). */
+  type Listing = { folder: string; files: Map<string, { executable: boolean; sha256: string; disk: string }>; order: string[] };
   /** The last listing of each tree, so a page doesn't hash the whole folder again; the registry's tree hash (which
    *  follows every change of the folder) is checked on every call. */
   const listings = new Map<string, Listing>();
@@ -69,10 +71,25 @@ export function servePluginCopy(o: PluginCopyServeOptions): Unsubscribe {
     const had = listings.get(key);
     if (had !== undefined) return had;
     const entries = treeEntries(folder, { maxFiles: INSTALL_MAX_FILES, maxBytes: INSTALL_MAX_BYTES });
-    const listing = { folder, files: new Map(entries.map((e) => [e.path, { executable: e.executable, sha256: e.sha256 }])), order: entries.map((e) => e.path) };
+    const disk = (path: string): string => (existsSync(join(folder, ...path.split("/"))) ? path : (oldManifestFor(path) ?? path));
+    const listing = { folder, files: new Map(entries.map((e) => [e.path, { executable: e.executable, sha256: e.sha256, disk: disk(e.path) }])), order: entries.map((e) => e.path) };
     for (const k of listings.keys()) if (k.startsWith(`${p.id}\0`)) listings.delete(k);
     listings.set(key, listing);
     return listing;
+  };
+  /** A listed file, opened at its real path, which must still be inside the folder (a link swapped in since the listing
+   *  that leaves it is never followed out). */
+  const openListed = (t: Listing, path: string): number => {
+    const f = t.files.get(path);
+    if (f === undefined) throw new ContractError("not_found", "that file isn't in the plugin's tree");
+    let real: string;
+    try {
+      real = realpathSync(join(t.folder, ...f.disk.split("/")));
+    } catch {
+      throw new ContractError("not_found", `${path} isn't there any more`);
+    }
+    if (!real.startsWith(t.folder + sep)) throw new ContractError("refused", `${path} leaves the plugin's folder`);
+    return openSync(real, "r");
   };
   const offs = [
     o.transport.handle(PLUGIN_COPY_LINK.files, (raw, from) => {
@@ -81,7 +98,7 @@ export function servePluginCopy(o: PluginCopyServeOptions): Unsubscribe {
         files: t.order.map((path) => {
           const f = t.files.get(path)!;
           let size = 0;
-          const fd = openSync(join(t.folder, ...path.split("/")), "r");
+          const fd = openListed(t, path);
           try {
             size = fstatSync(fd).size;
           } finally {
@@ -97,7 +114,7 @@ export function servePluginCopy(o: PluginCopyServeOptions): Unsubscribe {
       if (typeof p.path !== "string" || !t.files.has(p.path)) throw new ContractError("not_found", "that file isn't in the plugin's tree");
       const offset = typeof p.offset === "number" && Number.isSafeInteger(p.offset) && p.offset >= 0 ? p.offset : 0;
       const buf = Buffer.alloc(PAGE_BYTES);
-      const fd = openSync(join(t.folder, ...p.path.split("/")), "r");
+      const fd = openListed(t, p.path);
       try {
         const n = readSync(fd, buf, 0, PAGE_BYTES, offset);
         return { data: buf.subarray(0, n).toString("base64"), eof: n < PAGE_BYTES };
@@ -119,6 +136,7 @@ export function linkCopier(o: {
 }): (a: { id: string; treeHash: string; from: string; into: string }) => Promise<string> {
   return async ({ id, treeHash, from, into }) => {
     if (!isSyncComputer(o.devices.get(from))) throw new ContractError("refused", "it can only be copied from one of your computers");
+    // The transport keeps one link per peer (`connect` dials only when there is none), so nothing is closed here.
     const link = await o.transport.connect(from);
     const listed = await link.request<{ files?: unknown }>(PLUGIN_COPY_LINK.files, { id, treeHash });
     if (!Array.isArray(listed.files) || listed.files.length > INSTALL_MAX_FILES) throw new ContractError("invalid", "the other computer's file list isn't one MOSS takes");
