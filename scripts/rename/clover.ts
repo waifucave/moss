@@ -370,6 +370,13 @@ export const CLOVER_ALLOWLIST: readonly AllowlistEntry[] = [
     why: "the manifest's `generated.from: \"winter\"` (spec §5.9)",
     awaits: "lane B's B-M0 (#157), which adds both files",
   },
+  // ── Third-party names that spell the letters ──────────────────────────────────────────────────────
+  {
+    id: "compose-viewinterop",
+    regex: /\bandroidx\.compose\.ui\.viewinterop\b/g,
+    files: ["apps/android/**"],
+    why: "Jetpack Compose's own package name (androidx.compose.ui.viewinterop, home of AndroidView, which hosts CameraX's preview); the old-name guard trips on the letters inside \"vieWINTERop\". Not a Winter name.",
+  },
   // ── Live infrastructure and history ────────────────────────────────────────────────────────────
   {
     id: "live-infra",
