@@ -46,7 +46,7 @@ import { credentialInventory } from "../runtime-sdk/keychain";
 import { internalEffortNoEscalationFor, rowForTag } from "../runtime-sdk/provider-selection";
 import { providerBaseUrlFor, REASONING_EFFORTS, type Settings } from "../settings";
 import { catalogApiEndpointFor, catalogApiEndpointRawFor, internalAdapterFor } from "./internal-adapters";
-import { credentialStoreOverSecretStore } from "./credential-store";
+import { credentialStoreOverSecretStore, type RoutedRenewal } from "./credential-store";
 import { runtimeBackedProvider } from "./runtime-provider";
 import type { Provider } from "./types";
 
@@ -133,6 +133,9 @@ export function buildInternalProvider(cfg: {
   settings: Settings | null | undefined;
   onSubscriptionQuota?: (info: Record<string, unknown>) => void;
   testBackendUrl?: string;
+  /** The sign-in sync's router (lead L12): a sign-in slot's renewal (a 401 on Codex) is asked of the computer that
+   *  renews it, through the store's `refresh`, and this process posts no grant itself. */
+  renewal?: RoutedRenewal;
 }): { provider: Provider } | { refusal: InternalProviderBuildRefusal } {
   const { providerId } = cfg;
   const account = internalCredentialAccountFor(providerId);
@@ -170,7 +173,7 @@ export function buildInternalProvider(cfg: {
     adapter,
     context: {
       connection: { providerId, ...(baseUrl === undefined ? {} : { baseUrl }), ...(local ? { local: true } : {}) },
-      credentials: credentialStoreOverSecretStore(cfg.secrets),
+      credentials: credentialStoreOverSecretStore(cfg.secrets, cfg.renewal !== undefined && cfg.renewal.handles(account) ? cfg.renewal : undefined),
       authRef: { kind: "keychain", account },
       stallTimeoutMs: 60_000,
       log: () => {},

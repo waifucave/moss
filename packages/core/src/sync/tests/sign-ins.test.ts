@@ -1,0 +1,599 @@
+// The sign-ins on the person's computers (lead L12's key sync, lane KS2): a sign-in made on one computer reaches the
+// others with that computer as its refresher; only the refresher calls the token endpoint, and the others ask it over
+// the link; a refresher that is off is taken over only by the computer holding the main lease; a sign-in made again
+// elsewhere moves the role; a dead refresh token is never signed out while another computer holds a newer sign-in;
+// hand-over and revocation move the role; a phone gets nothing; `anthropic:console` never leaves; no file or log line
+// holds a token. A fake token endpoint counts the grants per computer and rotates the refresh token on every grant.
+// Throwaway stores and dummy values only; nothing here starts the engine.
+import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DeviceKind } from "@waifucave/moss-protocol";
+import { refreshOauthMaterial } from "@waifucave/clover-provider-runtime";
+import {
+  createMemoryMcpOAuthStore,
+  decodeMcpOAuthTokenRecord,
+  encodeMcpOAuthClientRecord,
+  encodeMcpOAuthTokenRecord,
+  MCP_OAUTH_HOST_HELD_REFRESH_TOKEN,
+  type RefreshMcpOAuthTokenOptions,
+  type RefreshMcpOAuthTokenResult,
+} from "@waifucave/clover-agent-runtime/mcp-auth";
+import { SystemClock } from "../../clock/system-clock";
+import type { SecretStore as NamedSecretStore } from "../../auth/secret-store";
+import { MemorySecretStore } from "../../contracts/fakes/secret-store";
+import { FileDeviceRegistry } from "../../devices/registry";
+import { type ClusterDevice, makeDeviceKey, makeLinkCluster, recordFor } from "../../links/testing";
+import { credentialStoreOverSecretStore } from "../../providers/credential-store";
+import { TokenExchangeError } from "../../providers/pkce";
+import { createHostCredentialBroker } from "../../runtime-sdk/host-credentials";
+import { createOAuthRenewal, oauthKeptRef, type OAuthRenewal } from "../../runtime-sdk/model-plugins/oauth-renewal";
+import { SIGNIN_LINK, startSignInSync, type SignInSync } from "../refresher";
+
+const clock = new SystemClock();
+setDefaultTimeout(30_000);
+let stops: (() => unknown)[] = [];
+afterEach(async () => {
+  for (const s of stops.reverse()) await s();
+  stops = [];
+});
+
+const CODEX = "codex-oauth:default";
+const CODEX_ID = `named:${CODEX}`;
+const PLUGIN = "acme/fish";
+const PLUGIN_SECRET = "FISH_TOKEN";
+const PLUGIN_ID = `plugin:${PLUGIN}:${PLUGIN_SECRET}`;
+const MCP = "mcp-oauth:0123456789abcdef";
+const MCP_ID = `named:${MCP}`;
+const PLUGIN_RECORD = {
+  id: PLUGIN,
+  manifest: { name: "Fish", auth: [{ method: "oauth-pkce", authorizeUrl: "https://fish.example/authorize", tokenUrl: "https://fish.example/token", clientId: "fish-client", secret: PLUGIN_SECRET }] },
+};
+
+/** A token endpoint that rotates the refresh token on every grant and refuses a dead one (`invalid_grant`). */
+class FakeTokenEndpoint {
+  readonly posts: { by: string; refreshToken: string; ok: boolean }[] = [];
+  /** Every token it ever gave out (dummies), to look for in files and logs. */
+  readonly issued: string[] = [];
+  readonly #live = new Set<string>();
+  #n = 0;
+
+  mint(expiresInMs = 3_600_000): { accessToken: string; refreshToken: string; expiresAt: number } {
+    this.#n++;
+    const t = { accessToken: `at-dummy-${this.#n}-x7q`, refreshToken: `rt-dummy-${this.#n}-k3v`, expiresAt: Date.now() + expiresInMs };
+    this.#live.add(t.refreshToken);
+    this.issued.push(t.accessToken, t.refreshToken);
+    return t;
+  }
+
+  grant(by: string, refreshToken: string, expiresInMs?: number) {
+    const ok = this.#live.has(refreshToken);
+    this.posts.push({ by, refreshToken, ok });
+    if (!ok) throw new TokenExchangeError(400, "invalid_grant", "");
+    this.#live.delete(refreshToken);
+    return this.mint(expiresInMs);
+  }
+
+  /** The provider ends a token family (a sign-in elsewhere, a revocation on its side). */
+  kill(refreshToken: string): void {
+    this.#live.delete(refreshToken);
+  }
+
+  alive(refreshToken: string): boolean {
+    return this.#live.has(refreshToken);
+  }
+
+  grantsBy(name: string): number {
+    return this.posts.filter((p) => p.by === name && p.ok).length;
+  }
+
+  postsBy(name: string): number {
+    return this.posts.filter((p) => p.by === name).length;
+  }
+
+  /** Refresh tokens posted more than once. */
+  reused(): string[] {
+    const seen = new Map<string, number>();
+    for (const p of this.posts) seen.set(p.refreshToken, (seen.get(p.refreshToken) ?? 0) + 1);
+    return [...seen].filter(([, n]) => n > 1).map(([t]) => t);
+  }
+}
+
+const endpoints: FakeTokenEndpoint[] = [];
+
+class NamedStore implements NamedSecretStore {
+  readonly m = new Map<string, string>();
+  async get(n: string) {
+    return this.m.get(n) ?? null;
+  }
+  async set(n: string, v: string) {
+    this.m.set(n, v);
+  }
+  async delete(n: string) {
+    return this.m.delete(n);
+  }
+}
+
+async function waitFor(cond: () => boolean | Promise<boolean>, ms = 5_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await cond())) {
+    if (Date.now() > end) throw new Error("timed out");
+    await Bun.sleep(10);
+  }
+}
+
+interface Box {
+  name: string;
+  d: ClusterDevice;
+  home: string;
+  named: NamedStore;
+  contract: MemorySecretStore;
+  mcp: ReturnType<typeof createMemoryMcpOAuthStore>;
+  sync: SignInSync;
+  renewal: OAuthRenewal;
+  logs: string[];
+  signedOut: string[];
+  /** Called when this computer's plugin grant is refused, before the refusal is thrown. */
+  hooks: { onRefused?: () => void };
+}
+
+async function world(names: string[]) {
+  const ep = new FakeTokenEndpoint();
+  endpoints.push(ep);
+  const c = await makeLinkCluster(names, { clock });
+  stops.push(() => c.close());
+  const lease = { holder: null as string | null };
+  const boxes = new Map<string, Box>();
+  for (const name of names) {
+    const d = c.devices.get(name)!;
+    const home = mkdtempSync(join(tmpdir(), "moss-ks2-signins-"));
+    stops.push(() => rmSync(home, { recursive: true, force: true }));
+    const named = new NamedStore();
+    const contract = new MemorySecretStore();
+    const mcp = createMemoryMcpOAuthStore();
+    const logs: string[] = [];
+    const signedOut: string[] = [];
+    const hooks: Box["hooks"] = {};
+    const refreshMcp = async (o: RefreshMcpOAuthTokenOptions): Promise<RefreshMcpOAuthTokenResult> => {
+      const raw = await o.store.read(o.account);
+      if (raw === null) return { ok: false, reason: "needs_auth" };
+      const rec = decodeMcpOAuthTokenRecord(raw);
+      if (o.generation !== undefined && rec.generation !== o.generation) return { ok: true, generation: rec.generation };
+      if (rec.refreshToken === undefined || rec.refreshToken === MCP_OAUTH_HOST_HELD_REFRESH_TOKEN) return { ok: false, reason: "needs_auth" };
+      try {
+        const t = ep.grant(name, rec.refreshToken);
+        await o.store.write(o.account, encodeMcpOAuthTokenRecord({ ...rec, accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, generation: rec.generation + 1 }));
+        return { ok: true, generation: rec.generation + 1 };
+      } catch {
+        await o.store.remove(o.account);
+        return { ok: false, reason: "needs_auth" };
+      }
+    };
+    const sync = await startSignInSync({
+      home, self: d.id, key: d.key, stores: { named, contract, mcp }, transport: d.transport, registry: d.registry, now: () => Date.now(),
+      holdsLease: () => lease.holder === d.id,
+      grants: {
+        [CODEX]: async (account) => {
+          const m = JSON.parse((await named.get(account))!) as { refreshToken: string };
+          const t = ep.grant(name, m.refreshToken);
+          await named.set(account, JSON.stringify({ ...m, accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt }));
+        },
+      },
+      refreshMcp,
+      more: () => [PLUGIN_ID, MCP_ID],
+      timeouts: { reachMs: 300, askMs: 5_000, waitMs: 3_000, catchUpMs: 3_000 },
+      log: (l) => logs.push(l),
+    });
+    stops.push(() => sync.close());
+    const renewal = createOAuthRenewal({
+      store: contract,
+      registry: { get: () => PLUGIN_RECORD as never },
+      refresh: async (_url, _client, refreshToken) => {
+        let t;
+        try {
+          t = ep.grant(name, refreshToken);
+        } catch (e) {
+          hooks.onRefused?.();
+          throw e;
+        }
+        return { accessToken: t.accessToken, refreshToken: t.refreshToken, idToken: null, accountId: null, expiresAt: t.expiresAt };
+      },
+      route: (p, s, here) => sync.router.routePlugin(p, s, here),
+      adoptNewer: (p, s) => sync.router.adoptNewerPlugin(p, s),
+      onSignedOut: (p, s) => {
+        signedOut.push(`${p}:${s}`);
+      },
+      log: (l) => logs.push(l),
+    });
+    sync.router.setPluginGrant((p, s) => renewal.renewHere(p, s));
+    boxes.set(name, { name, d, home, named, contract, mcp, sync, renewal, logs, signedOut, hooks });
+  }
+  const at = (n: string) => boxes.get(n)!;
+  const link = async (a: string, b: string) => {
+    await at(a).d.transport.connect(at(b).d.id);
+  };
+  /** A Codex sign-in on this computer's own door. */
+  const codexSignIn = async (n: string, expiresInMs?: number) => {
+    const t = ep.mint(expiresInMs);
+    await at(n).named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, accountId: "acct-dummy" }));
+    await at(n).sync.stream.changed(CODEX_ID);
+    return t;
+  };
+  const codexOf = async (n: string) => {
+    const raw = await at(n).named.get(CODEX);
+    return raw === null ? null : (JSON.parse(raw) as { accessToken: string; refreshToken: string; expiresAt: number });
+  };
+  const pluginSignIn = async (n: string, expiresInMs?: number) => {
+    const t = ep.mint(expiresInMs);
+    await at(n).contract.set({ owner: { kind: "plugin", pluginId: PLUGIN }, name: PLUGIN_SECRET }, t.accessToken);
+    await at(n).renewal.remember(PLUGIN, PLUGIN_SECRET, { accessToken: t.accessToken, refreshToken: t.refreshToken, idToken: null, accountId: null, expiresAt: t.expiresAt });
+    await at(n).sync.stream.changed(PLUGIN_ID);
+    return t;
+  };
+  const pluginOf = async (n: string) => {
+    const token = await at(n).contract.get({ owner: { kind: "plugin", pluginId: PLUGIN }, name: PLUGIN_SECRET });
+    const kept = await at(n).contract.get(oauthKeptRef(PLUGIN, PLUGIN_SECRET));
+    return { token: token?.value.reveal() ?? null, kept: kept === null ? null : (JSON.parse(kept.value.reveal()) as { refreshToken: string; expiresAt: number }), keptSynced: kept?.synced };
+  };
+  const mcpSignIn = async (n: string, expiresInMs?: number) => {
+    const t = ep.mint(expiresInMs);
+    const serverUrl = "https://mcp.example/mcp";
+    const issuer = "https://auth.example";
+    await at(n).mcp.write(`mcp-oauth-client:${MCP.slice("mcp-oauth:".length)}`, encodeMcpOAuthClientRecord({ v: 1, kind: "mcp-oauth-client", serverUrl, issuer, clientId: "client-dummy", registeredVia: "dcr", redirectUri: "http://127.0.0.1:4567/callback" }));
+    await at(n).mcp.write(MCP, encodeMcpOAuthTokenRecord({ v: 1, kind: "mcp-oauth", serverUrl, issuer, accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt, generation: 1 }));
+    await at(n).sync.stream.changed(MCP_ID);
+    return t;
+  };
+  const mcpOf = async (n: string) => {
+    const raw = await at(n).mcp.read(MCP);
+    return raw === null ? null : decodeMcpOAuthTokenRecord(raw);
+  };
+  /** Turns a computer off: no link reaches it. */
+  const off = (n: string) => c.net.partition(at(n).d.key.publicKey);
+  const on = (n: string) => c.net.heal(at(n).d.key.publicKey);
+  return { c, ep, lease, at, link, codexSignIn, codexOf, pluginSignIn, pluginOf, mcpSignIn, mcpOf, off, on };
+}
+
+describe("a sign-in reaches the person's other computers, and one computer renews it", () => {
+  test("A signs in, and B gets the sign-in with refresher = A", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const t = await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === t.accessToken);
+    const studio = w.at("Studio").d.id;
+    expect(w.at("Laptop").sync.source.refresherOf(CODEX_ID)).toBe(studio);
+    expect(w.at("Studio").sync.source.refresherOf(CODEX_ID)).toBe(studio);
+    expect(w.at("Laptop").sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Studio", self: false });
+    expect(w.at("Studio").sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Studio", self: true });
+    expect((await w.codexOf("Laptop"))?.refreshToken).toBe(t.refreshToken);
+    expect(w.ep.posts).toEqual([]);
+  });
+
+  test("a renewal on A reaches B at once", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop")) !== null);
+    await w.at("Studio").sync.router.renewAccount(CODEX);
+    const renewed = await w.codexOf("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === renewed?.accessToken, 2_000);
+    expect(w.ep.grantsBy("Studio")).toBe(1);
+    expect(w.ep.postsBy("Laptop")).toBe(0);
+  });
+
+  test("B never calls the token endpoint: near expiry its credential broker asks A and gets the new token", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.codexSignIn("Studio", 20_000);
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === first.accessToken);
+    const laptop = w.at("Laptop");
+    const broker = createHostCredentialBroker({
+      secrets: laptop.named, keychainService: "moss-test-service",
+      refreshers: { [CODEX]: (account) => laptop.sync.router.renewAccount(account) },
+    });
+    const resolve = broker.resolverFor({ accounts: new Set([CODEX]), mcpAccounts: new Map() });
+    const answer = await resolve({ ref: { kind: "keychain", account: CODEX } } as never, { signal: new AbortController().signal });
+    expect(answer.ok).toBe(true);
+    const material = JSON.parse((answer as { material: string }).material) as { accessToken: string; refreshToken?: string };
+    expect(material.accessToken).not.toBe(first.accessToken);
+    expect(material.accessToken).toBe((await w.codexOf("Studio"))!.accessToken);
+    // Never a refresh token to a session, as before.
+    expect(material.refreshToken).toBeUndefined();
+    expect(w.ep.grantsBy("Studio")).toBe(1);
+    expect(w.ep.postsBy("Laptop")).toBe(0);
+  });
+
+  test("an internal job's 401 on B goes through store.refresh to A", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === first.accessToken);
+    const laptop = w.at("Laptop");
+    // The internal jobs' store, as `buildInternalProvider` makes it with the router: the runtime's own 401 refresh asks
+    // `store.refresh` and posts nothing (the token URL here is never dialled).
+    const store = credentialStoreOverSecretStore(laptop.named, laptop.sync.router);
+    expect(store.refresh).toBeDefined();
+    const fresh = await refreshOauthMaterial({ store, ref: { kind: "keychain", account: CODEX }, tokenUrl: "http://127.0.0.1:9/never", clientId: "never" });
+    expect(fresh.accessToken).not.toBe(first.accessToken);
+    expect(fresh.accessToken).toBe((await w.codexOf("Studio"))!.accessToken);
+    expect(w.ep.grantsBy("Studio")).toBe(1);
+    expect(w.ep.postsBy("Laptop")).toBe(0);
+    // A slot that isn't a sign-in answers what is stored, as `get` does.
+    await laptop.named.set("openai:default", JSON.stringify({ kind: "api-key", key: "sk-dummy-1" }));
+    expect(await store.refresh!({ kind: "keychain", account: "openai:default" })).toEqual({ kind: "api-key", key: "sk-dummy-1" });
+  });
+});
+
+describe("the refresher is off", () => {
+  test("A off, B holding the lease: B takes over and exactly one grant is made", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === first.accessToken);
+    w.off("Studio");
+    await waitFor(() => !w.at("Laptop").d.transport.links().some((l) => l.peer === w.at("Studio").d.id && l.up));
+    w.lease.holder = w.at("Laptop").d.id;
+    await w.at("Laptop").sync.router.renewAccount(CODEX);
+    expect(w.ep.posts.length).toBe(1);
+    expect(w.ep.grantsBy("Laptop")).toBe(1);
+    expect(w.at("Laptop").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Laptop").d.id);
+    expect(w.at("Laptop").sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Laptop", self: true });
+    // A comes back and takes B's version and role, with no grant of its own.
+    w.on("Studio");
+    await w.link("Laptop", "Studio");
+    const now = (await w.codexOf("Laptop"))!;
+    await waitFor(async () => (await w.codexOf("Studio"))?.accessToken === now.accessToken);
+    expect(w.at("Studio").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Laptop").d.id);
+    await w.at("Studio").sync.router.renewAccount(CODEX);
+    expect(w.ep.postsBy("Studio")).toBe(0);
+  });
+
+  test("A off, no lease: zero grants from B and renewsOn.waiting is off", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === first.accessToken);
+    w.off("Studio");
+    await waitFor(() => !w.at("Laptop").d.transport.links().some((l) => l.peer === w.at("Studio").d.id && l.up));
+    w.lease.holder = w.at("Studio").d.id;
+    await expect(w.at("Laptop").sync.router.renewAccount(CODEX)).rejects.toThrow("which is off");
+    expect(w.ep.posts).toEqual([]);
+    expect(w.at("Laptop").sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Studio", self: false, waiting: "off" });
+    expect((await w.codexOf("Laptop"))?.accessToken).toBe(first.accessToken);
+  });
+
+  test("B signs in again: B becomes the refresher, and A adopts it on reconnect with no grant", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop")) !== null);
+    w.off("Studio");
+    await waitFor(() => !w.at("Laptop").d.transport.links().some((l) => l.peer === w.at("Studio").d.id && l.up));
+    const again = await w.codexSignIn("Laptop");
+    expect(w.at("Laptop").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Laptop").d.id);
+    w.on("Studio");
+    await w.link("Laptop", "Studio");
+    await waitFor(async () => (await w.codexOf("Studio"))?.accessToken === again.accessToken);
+    expect(w.at("Studio").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Laptop").d.id);
+    expect(w.at("Studio").sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Laptop", self: false });
+    expect(w.ep.posts).toEqual([]);
+  });
+});
+
+describe("a dead refresh token", () => {
+  test("A's invalid_grant while B holds a newer version: A adopts it with no sign-out", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.pluginSignIn("Studio");
+    await waitFor(async () => (await w.pluginOf("Laptop")).token === first.accessToken);
+    // B signs in again; its push is held on the way to A, and the provider ends A's token family.
+    const pair = [w.at("Laptop").d.key.publicKey, w.at("Studio").d.key.publicKey] as const;
+    w.c.net.mute(...pair);
+    const again = await w.pluginSignIn("Laptop");
+    w.ep.kill(first.refreshToken);
+    // A still renews it in its own view (its grant, past the router's catch-up): the grant is refused, the held push is
+    // let through at that moment, and A takes what Laptop holds and signs nothing out.
+    w.at("Studio").hooks.onRefused = () => w.c.net.unmute(...pair);
+    expect(await w.at("Studio").renewal.renewHere(PLUGIN, PLUGIN_SECRET)).toBe("renewed");
+    expect(w.ep.posts.filter((p) => !p.ok).map((p) => p.by)).toEqual(["Studio"]);
+    expect(w.at("Studio").signedOut).toEqual([]);
+    const a = await w.pluginOf("Studio");
+    expect(a.token).toBe(again.accessToken);
+    expect(a.kept?.refreshToken).toBe(again.refreshToken);
+    expect(w.at("Studio").sync.source.refresherOf(PLUGIN_ID)).toBe(w.at("Laptop").d.id);
+    expect((await w.pluginOf("Laptop")).token).toBe(again.accessToken);
+  });
+
+  test("the refresher's invalid_grant with no newer version anywhere: a sign-out that reaches B", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.pluginSignIn("Studio");
+    await waitFor(async () => (await w.pluginOf("Laptop")).token === first.accessToken);
+    w.ep.kill(first.refreshToken);
+    expect(await w.at("Studio").renewal.renew(PLUGIN, PLUGIN_SECRET)).toBe("refused");
+    expect(w.at("Studio").signedOut).toEqual([`${PLUGIN}:${PLUGIN_SECRET}`]);
+    expect(await w.pluginOf("Studio")).toEqual({ token: null, kept: null, keptSynced: undefined });
+    await waitFor(async () => (await w.pluginOf("Laptop")).token === null);
+    expect((await w.pluginOf("Laptop")).kept).toBeNull();
+    expect(w.at("Laptop").sync.stream.meta(PLUGIN_ID)?.deleted).toBe(true);
+    expect(w.ep.postsBy("Laptop")).toBe(0);
+  });
+});
+
+describe("plugin and MCP sign-ins", () => {
+  test("a plugin oauth-pkce sign-in syncs with its renewal material, and B near expiry renews through A", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.pluginSignIn("Studio", 30_000);
+    await waitFor(async () => (await w.pluginOf("Laptop")).token === first.accessToken);
+    const b = await w.pluginOf("Laptop");
+    expect(b.kept?.refreshToken).toBe(first.refreshToken);
+    // On B the renewal material is a device item, never synced on.
+    expect(b.keptSynced).toBe(false);
+    // B's keyed token source finds it near expiry: A renews, B gets the new token.
+    const t = await w.at("Laptop").renewal.tokens(PLUGIN, PLUGIN_SECRET).current();
+    const studio = await w.pluginOf("Studio");
+    expect(studio.token).not.toBe(first.accessToken);
+    expect(t?.value).toBe(studio.token!);
+    expect(w.ep.grantsBy("Studio")).toBe(1);
+    expect(w.ep.postsBy("Laptop")).toBe(0);
+  });
+
+  test("an MCP sign-in syncs with its registration; on B the in-process view holds no refresh token and the broker's refresh goes to A", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.mcpSignIn("Studio");
+    await waitFor(async () => (await w.mcpOf("Laptop"))?.accessToken === first.accessToken);
+    const laptop = w.at("Laptop");
+    expect(await laptop.mcp.read("mcp-oauth-client:0123456789abcdef")).toBe(await w.at("Studio").mcp.read("mcp-oauth-client:0123456789abcdef"));
+    const view = laptop.sync.router.mcpStore(laptop.mcp);
+    expect(decodeMcpOAuthTokenRecord((await view.read(MCP))!).refreshToken).toBe(MCP_OAUTH_HOST_HELD_REFRESH_TOKEN);
+    expect(decodeMcpOAuthTokenRecord((await w.at("Studio").sync.router.mcpStore(w.at("Studio").mcp).read(MCP))!).refreshToken).toBe(first.refreshToken);
+    const broker = createHostCredentialBroker({
+      secrets: laptop.named, keychainService: "moss-test-service", mcpOAuthStore: view,
+      refreshMcp: (o) => laptop.sync.router.refreshMcp(o),
+    });
+    const ask = broker.mcpRefresherFor({ accounts: new Set(), mcpAccounts: new Map([[MCP, new Set(["fish"])]]) });
+    expect(await ask({ server: "fish", account: MCP, generation: 1 } as never)).toEqual({ ok: true });
+    const b = (await w.mcpOf("Laptop"))!;
+    expect(b.generation).toBe(2);
+    expect(b.accessToken).toBe((await w.mcpOf("Studio"))!.accessToken);
+    expect(w.ep.grantsBy("Studio")).toBe(1);
+    expect(w.ep.postsBy("Laptop")).toBe(0);
+  });
+});
+
+describe("the role moves", () => {
+  test("hand-over passes the role", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    await w.codexSignIn("Studio");
+    await w.pluginSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop")) !== null && (await w.pluginOf("Laptop")).token !== null);
+    const laptop = w.at("Laptop").d.id;
+    const moved = await w.at("Studio").sync.router.handOver();
+    expect(moved.map((m) => m.to)).toEqual([laptop, laptop]);
+    for (const n of ["Studio", "Laptop"]) {
+      expect(w.at(n).sync.source.refresherOf(CODEX_ID)).toBe(laptop);
+      expect(w.at(n).sync.source.refresherOf(PLUGIN_ID)).toBe(laptop);
+    }
+    // The old one stops renewing at once: its renewal goes to Laptop.
+    await w.at("Studio").sync.router.renewAccount(CODEX);
+    expect(w.ep.postsBy("Studio")).toBe(0);
+    expect(w.ep.grantsBy("Laptop")).toBe(1);
+  });
+
+  test("revoking the refresher makes the revoker claim the role and renew once", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === first.accessToken);
+    const studio = w.at("Studio").d.id;
+    await w.at("Laptop").d.registry.revoke(studio);
+    expect(await w.at("Laptop").sync.router.claimFrom(studio)).toEqual([CODEX_ID]);
+    expect(w.ep.grantsBy("Laptop")).toBe(1);
+    expect(w.ep.posts.length).toBe(1);
+    expect(w.at("Laptop").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Laptop").d.id);
+    // The revoked computer's copy is dead at the provider.
+    expect(w.ep.alive(first.refreshToken)).toBe(false);
+  });
+});
+
+describe("only the person's computers, and only sign-ins", () => {
+  test("a phone gets nothing: no push goes to it, its renew ask and pulls are refused, its heads list nothing", async () => {
+    const l = await lone([{ name: "Phone", kind: "phone" }, { name: "Laptop", kind: "desktop" }]);
+    await l.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: "at-dummy-phone-1", refreshToken: "rt-dummy-phone-1" }));
+    await l.sync.stream.changed(CODEX_ID);
+    await Bun.sleep(30);
+    expect(l.sent.filter((s) => s.method === "sync.push").map((s) => s.peer)).toEqual([l.id("Laptop")]);
+    await expect(l.call(SIGNIN_LINK.renew, { id: CODEX_ID, force: true }, "Phone")).rejects.toThrow("only a paired computer asks");
+    await expect(l.call(SIGNIN_LINK.pull, {}, "Phone")).rejects.toThrow("only a paired computer asks");
+    await expect(l.call("sync.pull", { stream: "signins:all" }, "Phone")).rejects.toThrow("only a paired computer syncs");
+    expect(await l.call("sync.heads", { prefixes: ["signins:"] }, "Phone")).toEqual({ heads: {} });
+  });
+
+  test("anthropic:console never leaves the computer", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    await w.at("Studio").named.set("anthropic:console", JSON.stringify({ kind: "bearer", token: "bearer-dummy-1" }));
+    await w.at("Studio").sync.stream.changed("named:anthropic:console");
+    await w.codexSignIn("Studio");
+    await w.at("Studio").sync.stream.scan();
+    await waitFor(async () => (await w.codexOf("Laptop")) !== null);
+    expect(await w.at("Laptop").named.get("anthropic:console")).toBeNull();
+    expect(w.at("Studio").sync.stream.ids()).toEqual([CODEX_ID]);
+    expect(w.at("Studio").sync.source.accepts("named:anthropic:console")).toBe(false);
+  });
+
+  test("no log line or state file holds a dummy token, nor a plain hash of one", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    await w.codexSignIn("Studio");
+    await w.pluginSignIn("Studio");
+    await w.mcpSignIn("Studio");
+    await waitFor(async () => (await w.mcpOf("Laptop")) !== null && (await w.pluginOf("Laptop")).token !== null && (await w.codexOf("Laptop")) !== null);
+    await w.at("Laptop").sync.router.renewAccount(CODEX);
+    await w.at("Laptop").renewal.renew(PLUGIN, PLUGIN_SECRET);
+    await w.at("Laptop").sync.router.refreshMcp({ account: MCP, store: w.at("Laptop").mcp, generation: 1 });
+    await w.at("Studio").sync.router.handOver();
+    w.ep.kill((await w.pluginOf("Laptop")).kept!.refreshToken);
+    await w.at("Laptop").renewal.renew(PLUGIN, PLUGIN_SECRET);
+    expect(w.ep.issued.length).toBeGreaterThan(6);
+    for (const n of ["Studio", "Laptop"]) {
+      const dir = join(w.at(n).home, "sync");
+      const files = readdirSync(dir).sort();
+      expect(files).toEqual(["sign-in-roles.json", "sign-ins.json"]);
+      const text = files.map((f) => readFileSync(join(dir, f), "utf8")).join("\n") + w.at(n).logs.join("\n");
+      for (const v of w.ep.issued) {
+        expect(text.includes(v)).toBe(false);
+        expect(text.includes(createHash("sha256").update(v).digest("hex"))).toBe(false);
+      }
+    }
+  });
+});
+
+// Runs last in the file: every endpoint the rows above made.
+test("across every row, never two grants with the same refresh token", () => {
+  expect(endpoints.length).toBeGreaterThan(10);
+  expect(endpoints.flatMap((e) => e.reused())).toEqual([]);
+});
+
+/** One computer with a fake transport whose every peer is "up": what it sends, and its handlers called directly. */
+async function lone(peers: { name: string; kind: DeviceKind }[]) {
+  const home = mkdtempSync(join(tmpdir(), "moss-ks2-lone-"));
+  stops.push(() => rmSync(home, { recursive: true, force: true }));
+  const key = await makeDeviceKey();
+  const registry = await FileDeviceRegistry.open({ home, key, clock, self: { name: "Studio" } });
+  const keys = new Map<string, Awaited<ReturnType<typeof makeDeviceKey>>>();
+  for (const p of peers) {
+    const k = await makeDeviceKey();
+    const runsCore = p.kind === "desktop" || p.kind === "server" || p.kind === "cloud";
+    await registry.add({ ...recordFor(k, p.name), kind: p.kind, runsCore, ...(runsCore ? {} : { computer: undefined }) }, { via: "terminal" });
+    keys.set(p.name, k);
+  }
+  const handlers = new Map<string, (params: unknown, from: string) => unknown>();
+  const sent: { peer: string; method: string }[] = [];
+  const transport = {
+    handle(m: string, fn: (params: unknown, from: string) => unknown) {
+      handlers.set(m, fn);
+      return () => handlers.delete(m);
+    },
+    links: () => [...keys.values()].map((k) => ({ peer: k.id, up: true })) as never,
+    watch: () => () => {},
+    connect: async (peer: string) => ({
+      request: async (method: string) => {
+        sent.push({ peer, method });
+        return method === "sync.heads" ? { heads: {} } : { ok: true, took: 0, conflicts: 0 };
+      },
+    }) as never,
+  };
+  const named = new NamedStore();
+  const sync = await startSignInSync({
+    home, self: key.id, key, stores: { named, contract: new MemorySecretStore() }, transport, registry, now: () => Date.now(), holdsLease: () => false,
+  });
+  stops.push(() => sync.close());
+  const id = (n: string) => keys.get(n)!.id;
+  return { named, sync, sent, id, call: async (method: string, params: unknown, from: string) => handlers.get(method)!(params, id(from)) };
+}
