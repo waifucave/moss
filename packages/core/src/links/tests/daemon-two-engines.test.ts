@@ -6,11 +6,13 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createSocket } from "node:dgram";
 import { MOSS_PROTOCOL_VERSION, ConnWriter, encodeLine, LineDecoder, METHODS, type WritableSocket } from "@waifucave/moss-protocol";
 import { catalogPointDecl } from "../../../../plugin-sdk/src/catalogs/index";
 import { FileSecretStore } from "../../auth/secret-store";
 import { Drivers } from "../../bots/tests/fixtures";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
+import { isContractError } from "../../contracts/common";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { startDaemon, type RunningDaemon } from "../../daemon";
 
@@ -72,7 +74,16 @@ const until = async <T>(what: string, f: () => Promise<T | undefined> | T | unde
   }
 };
 
-async function engine(root: string, name: string): Promise<{ daemon: RunningDaemon; home: string; user: string; app: Conn; terminal: Conn }> {
+/** A UDP port free now on loopback, so an engine started again on the same home comes back where its peer last reached it. */
+async function freePort(): Promise<number> {
+  const sock = createSocket("udp4");
+  await new Promise<void>((r) => sock.bind(0, "127.0.0.1", () => r()));
+  const port = sock.address().port;
+  await new Promise<void>((r) => sock.close(() => r()));
+  return port;
+}
+
+async function engine(root: string, name: string, port = 0): Promise<{ daemon: RunningDaemon; home: string; user: string; app: Conn; terminal: Conn }> {
   const home = join(root, name);
   const user = join(root, `${name}-user`);
   mkdirSync(user, { recursive: true });
@@ -80,7 +91,7 @@ async function engine(root: string, name: string): Promise<{ daemon: RunningDaem
     home, secrets: new FileSecretStore(join(home, "secrets.json")), agentProvider: null, appPeer: "none",
     // Loopback only, no relay, nothing published: nothing leaves the machine.
     links: {
-      binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: "127.0.0.1:0" }, handshake: null, publicTime: null,
+      binary: BIN, sidecar: { relay: "disabled", n0Lookup: false, bind: `127.0.0.1:${port}` }, handshake: null, publicTime: null,
       mainComputer: { watchSleep: false, monotonic: () => performance.now() }, watch: () => () => {}, self: { name, os: process.platform === "linux" ? "linux" : "macos" },
     },
     parts: {
@@ -177,6 +188,60 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       await sideA.host.stop("c_onbeta001", "stopped");
       await until("Beta's session stopped", () => (sideB.host.get("c_onbeta001")?.status === "stopped" ? true : undefined));
       expect(onBeta.stopped).toBe(true);
+    } finally {
+      for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
+    }
+  });
+
+  test("a message to a session on an engine that is off waits through the sender's restart: once that engine starts, one turn lands there and its reply comes back; one to an ended session is refused to its sender (lead L10)", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-l10-restart-")));
+    const [portA, portB] = [await freePort(), await freePort()];
+    let a = await engine(root, "Alpha", portA);
+    let b = await engine(root, "Beta", portB);
+    const stopEngine = async (e: Engine) => {
+      e.app.close();
+      e.terminal.close();
+      await e.daemon.stop();
+      running.splice(running.indexOf(e.daemon), 1);
+    };
+    try {
+      await pairEngines(a, b);
+      let sideA = a.daemon.mossParts.bots()!;
+      let sideB = b.daemon.mossParts.bots()!;
+      const onBetaSpec = { id: "c_onbeta001", kind: "coding" as const, computer: "Beta", title: "On Beta" };
+      const onAlphaSpec = { id: "c_onalpha01", kind: "coding" as const, computer: "Alpha", title: "On Alpha" };
+      sideB.host.open(onBetaSpec, new FakeSessionDriver());
+      sideB.host.open({ id: "c_ended0001", kind: "coding", computer: "Beta", title: "Ended" }, new FakeSessionDriver());
+      sideA.host.open(onAlphaSpec, new FakeSessionDriver());
+      for (const [side, id] of [[sideB, "c_onbeta001"], [sideB, "c_ended0001"], [sideA, "c_onalpha01"]] as const) side.host.recordCore(id, { type: "assistant_message", threadId: id, text: "ready" });
+      await sideB.host.stop("c_ended0001", "done");
+      await until("each engine holding the other's copies", () => (sideA.host.runsElsewhere("c_onbeta001") && sideA.host.get("c_ended0001")?.status === "stopped" && sideB.host.runsElsewhere("c_onalpha01") ? true : undefined));
+      // A message to the ended session: refused to its sender, never taken.
+      const ended = await sideA.host.deliver("c_ended0001", { from: "session", session: "c_onalpha01", text: "too late" }).catch((e: unknown) => e);
+      expect(isContractError(ended, "closed")).toBe(true);
+      // Beta stops; Alpha's message waits for it.
+      await stopEngine(b);
+      const held = await sideA.host.deliver("c_onbeta001", { from: "session", session: "c_onalpha01", text: "while you were off" });
+      expect(held).toMatchObject({ disposition: "queued", waitingFor: "Beta" });
+      // Alpha restarts with the message still waiting, then Beta starts again.
+      await stopEngine(a);
+      a = await engine(root, "Alpha", portA);
+      b = await engine(root, "Beta", portB);
+      sideA = a.daemon.mossParts.bots()!;
+      sideB = b.daemon.mossParts.bots()!;
+      const onBeta = new FakeSessionDriver();
+      const onAlpha = new FakeSessionDriver();
+      sideB.host.open(onBetaSpec, onBeta);
+      sideA.host.open(onAlphaSpec, onAlpha);
+      await until("the held message's turn on Beta", () => (onBeta.turns.length > 0 ? true : undefined), 90_000);
+      await Bun.sleep(1_000);
+      expect(onBeta.turns.map((t) => (t.input as { text?: string }).text)).toEqual(["while you were off"]);
+      // Its reply reaches Alpha.
+      await until("the reply", async () => {
+        try { return await sideB.host.deliver("c_onalpha01", { from: "session", session: "c_onbeta001", text: "back now" }); } catch (e) { lastSeenText = String(e); return undefined; }
+      });
+      await until("Alpha's turn", () => (onAlpha.turns.length > 0 ? true : undefined));
+      expect(onAlpha.turns.map((t) => (t.input as { text?: string }).text)).toEqual(["back now"]);
     } finally {
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
     }
