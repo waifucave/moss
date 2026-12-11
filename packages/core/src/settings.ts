@@ -600,6 +600,10 @@ export const Settings = z.object({
     idleShutdownMs: z.number().int().positive().optional(),
     autoDiagnostics: z.boolean().optional(),
   }).optional(),
+  /** Windows only: where Git for Windows' bash is. Tried first, then MOSS's own places (the two standard installs, the
+   *  registry's `GitForWindows` `InstallPath`, Scoop's `apps\git\current`). `bash.exe` itself, or the Git folder (the one
+   *  that holds `bin\bash.exe`); a place that holds none is passed over. Read live at each use (`gitBashPathFrom`); no meaning elsewhere. */
+  gitBashPath: z.string().min(1).max(1024).optional(),
   /** Auto-update channel. "beta" additionally receives beta-tagged appcast items;
    *  absent/stable = stable only. Read live by the app at each update check (hot — no restart). */
   updates: z
@@ -990,6 +994,12 @@ export function usageTrackingFrom(settings: Settings | null | undefined): { code
     codex: settings?.usage?.codex?.enabled ?? true, claudeCode: settings?.usage?.claudeCode?.enabled ?? true,
     antigravity: settings?.usage?.antigravity?.enabled ?? true, opencode: settings?.usage?.opencode?.enabled ?? true,
   };
+}
+
+/** The ONE reader of `gitBashPath` (Windows): absent or blank means MOSS looks for Git's bash itself (`fence/git-bash.ts`). */
+export function gitBashPathFrom(settings: Settings | null | undefined): string | undefined {
+  const v = settings?.gitBashPath;
+  return typeof v === "string" && v.trim() !== "" ? v.trim() : undefined;
 }
 
 /** Phase 9c (P9c-4): the ONE reader of `legacy.readLegacyProjectFiles` — absent block or absent key
