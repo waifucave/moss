@@ -50,9 +50,9 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
   /** A line in the menu-bar (tray) menu. */
   { name: "tray", lets: "Add items to MOSS's menu-bar (tray) menu (`app.tray` entries): one that hides and shows a surface of its own, or runs a command of its own", ok: "adds items to the menu in your menu bar", warns: false },
   /** The person's own app watching and driving another of their computers' screens: the engine offers the session's streams
-   *  (`screen.remote/<session>`) and a part holding this opens them (`streams.fromEngine`, `streams.intoEngine`). The OK says it
+   *  (`screen.remote/<session>/<viewer>`) and a part holding this opens them (`streams.fromEngine`, `streams.intoEngine`). The OK says it
    *  plainly: a view that shows another computer's screen sends what it is given and types for the person. */
-  { name: "screen.remote", lets: "Read and write the streams of a screen session the person started on another of their computers (`streams.fromEngine`, `streams.intoEngine` on `screen.remote/<session>`): the picture of that computer's display, and the clicks and keys sent to it", ok: "watches the screens of your other computers and clicks and types on them for you", warns: true },
+  { name: "screen.remote", lets: "Read and write the streams of a screen session the person started on another of their computers (`streams.fromEngine`, `streams.intoEngine` on `screen.remote/<session>/<viewer>`, the viewer token its own window was given): the picture of that computer's display, and the clicks and keys sent to it", ok: "watches the screens of your other computers and clicks and types on them for you", warns: true },
   { name: "files", lets: "Read and write files through the folder tree, inside the fence", ok: "reads and writes files on your computers", warns: false },
   /** The controller's ruling after #345: the plugin-process fence leaves a session's project folders read-only to a
    *  plugin's hooks and stdio MCP servers; this lets them write there (never `.git/hooks`, `.git/config` or a
