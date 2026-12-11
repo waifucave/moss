@@ -244,6 +244,7 @@ export function workshopToolDefs(workshop: PluginWorkshop, caller: WorkshopCalle
   return [
     {
       name: "PluginValidate",
+      readOnly: true,
       description: [
         "Check a plugin folder you are building, as `moss plugin validate` does, without running or installing anything:",
         "what it is (data, web or code), what it adds and reaches, every error and warning, and the text the user's OK card",
@@ -290,6 +291,7 @@ export function workshopToolDefs(workshop: PluginWorkshop, caller: WorkshopCalle
     },
     {
       name: "PluginStatus",
+      readOnly: true,
       description: [
         "The state of a plugin you built and installed: running, waiting for the user's OK, invalid or stopped, and why",
         "(a client build's error is the reason), what it waits for, its validation findings and the last lines of its",

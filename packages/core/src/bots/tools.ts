@@ -35,6 +35,8 @@ export interface CoreToolDef {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** Changes nothing: listed with `readOnlyHint` (the runtime-facing `CoreToolDef`'s field of the same name). */
+  readOnly?: boolean;
   run(input: unknown): Promise<{ text: string; isError: boolean }>;
 }
 
@@ -253,6 +255,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
     },
     {
       name: "ListAgents",
+      readOnly: true,
       description: [
         "List every running session, with its status: each bot's main conversation, side threads (routine runs),",
         "background agents and the user's own coding sessions. Your own background agents and side threads come",
