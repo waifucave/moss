@@ -1127,9 +1127,16 @@ export class DurableSessionHost implements SessionHost {
       if (seen !== undefined) return { ...seen };
     }
     // A message after a stop starts the agent's next turn in its saved conversation (the stop means "stop now", not "ended for good").
-    if (this.#resumable(known)) await this.#resume(known);
+    if (this.#resumable(known)) {
+      await this.#resume(known);
+      // The resume may have taken a while: a delivery with this id that landed meanwhile is answered by its record, never recorded again.
+      if (typeof deliveryId === "string") {
+        const seen = seenDelivery(known.deliveryIds, deliveryId);
+        if (seen !== undefined) return { ...seen };
+      }
+    }
     // A stopped synced copy of a session another computer keeps is that computer's to answer (resume it, or refuse with its reason).
-    const s = isEnded(known.view.status) && this.#elsewhere(known) ? known : this.#live(id);
+    const s = known.view.status === "stopped" && this.#elsewhere(known) ? known : this.#live(id);
     // Sent on as it was sent (no id inside the input, which the link's own form doesn't carry); the id rides beside it.
     const sendOn = () => {
       const { deliveryId: _id, ...bare } = structuredClone(input) as DeliveredInput & { deliveryId?: string };
