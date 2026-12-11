@@ -47,6 +47,9 @@ export const SyncedListSchema = z.object({
     /** This computer's tree when it held the record's other tree back (`synced-list.ts`): while its tree is still this
      *  one, it publishes its switches and scopes under the record's tree, never its own older one. */
     heldAt: TreeHash.optional(),
+    /** The computer that sent the record here last: where a local plugin is copied from when this computer applies it
+     *  on its own (opted back in here). */
+    from: DeviceId.optional(),
   }))
     .refine((r) => Object.keys(r).length <= 10_000, "too many plugins"),
 });

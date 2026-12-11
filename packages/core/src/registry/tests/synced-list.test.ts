@@ -493,3 +493,68 @@ describe("the plugin copy method refuses what it doesn't serve", () => {
     expect([b.opened.registry.get("olden")?.treeHash, b.opened.registry.get("olden")?.state]).toEqual([r.treeHash, "found"]);
   });
 });
+
+describe("each computer's own reading of an install settles", () => {
+  test("a folder found on two computers settles, with no further writes", async () => {
+    const w = await world(["Alpha", "Beta"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const a = await w.open("Alpha");
+    const b = await w.open("Beta");
+    for (const c of [a, b]) {
+      const dir = join(c.home, "plugins", "found");
+      mkdirSync(join(dir, "skills", "tarot"), { recursive: true });
+      writeFileSync(join(dir, "moss.json"), MANIFEST("found"));
+      writeFileSync(join(dir, "skills", "tarot", "SKILL.md"), "---\nname: tarot\ndescription: Reads cards\n---\nShuffle.\n");
+      await c.opened.folders.refresh(dir);
+    }
+    await w.link(a, b);
+    await waitFor("one record on both", () => a.sync.stream.meta("found") !== undefined && b.sync.stream.meta("found") !== undefined);
+    await Bun.sleep(300);
+    const at = [a.sync.stream.meta("found")!, b.sync.stream.meta("found")!];
+    await Bun.sleep(500);
+    const later = [a.sync.stream.meta("found")!, b.sync.stream.meta("found")!];
+    console.log(`row: a folder found on both: same version on both=${at[0]!.ts === at[1]!.ts && at[0]!.by === at[1]!.by}, no further writes=${later[0]!.ts === at[0]!.ts && later[1]!.ts === at[1]!.ts}, provenance A ${a.opened.registry.get("found")!.provenance.by}, B ${b.opened.registry.get("found")!.provenance.by}`);
+    expect([later[0]!.ts, later[1]!.ts, at[0]!.ts]).toEqual([at[0]!.ts, at[1]!.ts, at[1]!.ts]);
+  });
+
+  test("a wrapped plugin copied to B keeps what it was made from, and settles", async () => {
+    const w = await world(["Alpha", "Beta"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const a = await w.open("Alpha");
+    const b = await w.open("Beta");
+    await w.link(a, b);
+    const src = join(temp("moss-wrap-src-"), "pdf");
+    mkdirSync(src, { recursive: true });
+    writeFileSync(join(src, "SKILL.md"), "---\nname: PDF Tools\ndescription: Fill and merge PDFs\n---\n# PDF tools\n");
+    const r = (await a.m["plugin.install"]!({ source: { from: "wrap", kind: "skill-folder", value: src } }, APP)) as { id: string; treeHash: string };
+    await waitFor("the wrapped plugin on B", () => b.opened.registry.get(r.id) !== undefined || b.sync.list.problems().length > 0);
+    await Bun.sleep(300);
+    const at = a.sync.stream.meta(r.id)!.ts;
+    await Bun.sleep(500);
+    const onB = b.opened.registry.get(r.id)!;
+    console.log(`row: wrapped ${r.id} on B: tree = A's ${onB.treeHash === r.treeHash}, made from ${onB.provenance.wrapped?.from}, state ${onB.state}, no further writes=${a.sync.stream.meta(r.id)!.ts === at}`);
+    expect([onB.treeHash, onB.provenance.wrapped?.from, onB.state, a.sync.stream.meta(r.id)!.ts]).toEqual([r.treeHash, "skill-folder", "found", at]);
+  });
+});
+
+describe("a local plugin opted back in on B itself", () => {
+  test("is copied again from the computer that sent its record", async () => {
+    const w = await world(["Alpha", "Beta"]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const a = await w.open("Alpha");
+    const b = await w.open("Beta");
+    await w.link(a, b);
+    const src = join(temp("moss-src-"), "hand");
+    mkdirSync(join(src, "skills", "tarot"), { recursive: true });
+    writeFileSync(join(src, "moss.json"), MANIFEST("hand"));
+    writeFileSync(join(src, "skills", "tarot", "SKILL.md"), "---\nname: tarot\ndescription: Reads cards\n---\nShuffle.\n");
+    const r = (await a.m["plugin.install"]!({ source: { from: "folder", path: src } }, APP)) as { treeHash: string };
+    await waitFor("hand on B", () => b.opened.registry.get("hand") !== undefined);
+    b.sync.list.setOptedOut("hand", b.d.id, true);
+    await waitFor("hand off B", () => b.opened.registry.get("hand") === undefined);
+    b.sync.list.setOptedOut("hand", b.d.id, false);
+    await waitFor("hand back on B", () => b.opened.registry.get("hand") !== undefined || b.sync.list.problems().length > 0);
+    console.log(`row: B opted itself back in to a local plugin: B's hand tree = A's ${b.opened.registry.get("hand")?.treeHash === r.treeHash}, state ${b.opened.registry.get("hand")?.state}; problems ${JSON.stringify(b.sync.list.problems())}`);
+    expect([b.opened.registry.get("hand")?.treeHash, b.opened.registry.get("hand")?.state]).toEqual([r.treeHash, "found"]);
+  });
+});

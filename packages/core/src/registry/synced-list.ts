@@ -183,7 +183,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       return;
     }
     const was = this.#file.plugins[id];
-    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value, ...(was?.here === true ? { here: true as const } : {}), ...(was?.heldAt !== undefined ? { heldAt: was.heldAt } : {}) } } });
+    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value, ...(was?.here === true ? { here: true as const } : {}), ...(was?.heldAt !== undefined ? { heldAt: was.heldAt } : {}), from: from.via } } });
     // Until its reconcile runs, this computer's own reading of the plugin is never sent over the record that arrived.
     this.#pending.add(id);
     // The install here (a download, a copy) runs after: the stream's `apply` never waits on it.
@@ -235,7 +235,9 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { ...e, value } } });
     void this.#stream?.changed(id);
     // Applied here too: this computer opted out removes it here; opted back in installs it.
-    if (device === this.#o.self().device) void this.#queue(id, () => this.#reconcile(id));
+    // A local plugin opted back in here is copied from the computer that sent its record here last.
+    const sender = this.#file.plugins[id]?.from;
+    if (device === this.#o.self().device) void this.#queue(id, () => this.#reconcile(id, sender !== undefined ? { writer: sender, via: sender } : undefined));
   }
 
   /** The computers ticked for a plugin's local servers and host half, by target (`plugin.get`'s `computers`). */
@@ -277,7 +279,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       if (prev === undefined) next += 1;
       const here = entry?.here === true;
       if (prev !== undefined && canonicalJson(prev) === canonicalJson(v)) {
-        if (!here && !held) this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [r.id]: { value: prev, here: true } } });
+        if (!here && !held) this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [r.id]: this.#keep(r.id, { value: prev, here: true }) } });
         this.#applyTicks(r.id);
         continue;
       }
@@ -298,11 +300,13 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       if (s !== undefined) scopes[x.id] = s;
     }
     const p: PluginProvenance = r.provenance;
+    const ownVersion = (r.manifest as { version?: unknown } | undefined)?.version;
     const source = r.source === "bundled" || r.source === "index" || r.source === "npm" || r.source === "wrapped" ? r.source : "local";
     const by = p.by === "user-app" || p.by === "user-terminal" || p.by === "bot" || p.by === "plugin" ? p.by : undefined;
     return {
       v: 1, source, enabled: r.enabled, rank,
-      ...(source !== "bundled" && SemverVersion.safeParse(r.version).success ? { version: r.version } : {}),
+      // The manifest's own version, never the registry's stand-in for one it leaves out (an install checks it).
+      ...(source !== "bundled" && typeof ownVersion === "string" && SemverVersion.safeParse(ownVersion).success ? { version: ownVersion } : {}),
       ...(source !== "bundled" && r.treeHash !== undefined ? { treeHash: r.treeHash } : {}),
       ...(p.index !== undefined ? { index: { url: p.index.url, version: p.index.version } } : {}),
       ...(p.npm !== undefined ? { npm: { name: p.npm.name, version: p.npm.version } } : {}),
@@ -317,6 +321,12 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     };
   }
 
+  /** An entry as written, keeping the computer that sent the record here last. */
+  #keep(id: string, e: SyncedListFile["plugins"][string]): SyncedListFile["plugins"][string] {
+    const from = this.#file.plugins[id]?.from;
+    return from === undefined ? e : { ...e, from };
+  }
+
   #save(file: SyncedListFile): void {
     this.#file = file;
     this.#o.store.saveSynced?.(file);
@@ -325,7 +335,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
   /** A local change: kept and sent. `heldAt`: the record's tree is still held back here. */
   #write(id: string, value: SyncedPlugin, heldAt?: string): void {
     const v = SyncedPluginSchema.parse(value);
-    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: heldAt === undefined ? { value: v, here: true } : { value: v, heldAt } } });
+    this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: this.#keep(id, heldAt === undefined ? { value: v, here: true } : { value: v, heldAt }) } });
     void this.#stream?.changed(id);
   }
 
@@ -375,7 +385,7 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
         // Opted out here: nothing of it is installed on this computer, and one that is goes (its data kept). The record
         // stays in the list, not in place here, so this removal is never sent as the plugin's.
         this.#problems.delete(id);
-        this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value: v } } });
+        this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: this.#keep(id, { value: v }) } });
         if (r0 !== undefined && r0.source !== "bundled" && !r0.dev) await this.#removeHere(id);
         return;
       }
@@ -397,13 +407,13 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
         // Another tree than this computer's (an update made on another computer): held back until the person updates it
         // here. Its switches and scopes still apply; this computer's tree stays as it is.
         this.#applySwitches(id, v);
-        this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value: v, heldAt: r.treeHash } } });
+        this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: this.#keep(id, { value: v, heldAt: r.treeHash }) } });
         this.#problem(id, `another computer has version ${v.version ?? "?"} of it; this computer has ${r.version}. Update it here from Plugins`);
         return;
       }
       this.#applySwitches(id, v);
       this.#problems.delete(id);
-      this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: { value: v, here: true } } });
+      this.#save({ ...this.#file, plugins: { ...this.#file.plugins, [id]: this.#keep(id, { value: v, here: true }) } });
     } finally {
       this.#pending.delete(id);
       this.#applying.delete(id);
