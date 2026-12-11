@@ -27,7 +27,7 @@ describe("a long command goes to the shell as a script file", () => {
     const sh = writeCommandScript("bash", text, dir);
     expect(readFileSync(sh, "utf8")).toBe(text);
     const ps = writeCommandScript("powershell", "'é'", dir);
-    expect(readFileSync(ps, "utf8")).toBe("\uFEFF'é'");
+    expect(readFileSync(ps, "utf8").startsWith("\uFEFF'é'\r\n")).toBe(true);
     expect([sh.endsWith("command.sh"), ps.endsWith("command.ps1")]).toEqual([true, true]);
   });
 });
