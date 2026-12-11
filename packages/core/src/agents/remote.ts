@@ -725,10 +725,22 @@ export class AgentPeers {
   driver(entry: RemoteAgentEntry): RemoteAgentDriver {
     let d = this.#drivers.get(entry.id);
     if (!d) {
-      d = new RemoteAgentDriver(this, entry);
+      // A driver for an id whose agent was stopped (a message starts it again): a stop still being tried for the old one never
+      // lands on the new, and its turns count on from the old one's.
+      this.#stops.delete(entry.id);
+      this.#stopping.delete(entry.id);
+      this.#stopFail.delete(entry.id);
+      this.#stopGivenUp.delete(entry.id);
+      d = new RemoteAgentDriver(this, entry, this.#lastTurn.get(entry.id) ?? 0);
       this.#drivers.set(entry.id, d);
     }
     return d;
+  }
+
+  /** A: the number of each agent's latest turn, kept across its drivers (this daemon's run). */
+  readonly #lastTurn = new Map<string, number>();
+  noteTurn(id: string, turn: number): void {
+    this.#lastTurn.set(id, turn);
   }
 
   forget(id: string): void {
@@ -1110,9 +1122,10 @@ export class RemoteAgentDriver implements SessionDriver {
   #stopped = false;
   device: string;
 
-  constructor(peers: AgentPeers, entry: RemoteAgentEntry) {
+  constructor(peers: AgentPeers, entry: RemoteAgentEntry, turnsSoFar = 0) {
     this.#peers = peers;
     this.#e = entry;
+    this.#turn = turnsSoFar;
     this.device = entry.device;
   }
 
@@ -1146,6 +1159,7 @@ export class RemoteAgentDriver implements SessionDriver {
       return { reason: "failed", failure: "error", text: err instanceof Error ? err.message : String(err) };
     }
     const turn = ++this.#turn;
+    this.#peers.noteTurn(this.#e.id, turn);
     let act!: ActiveTurn;
     const done = new Promise<TurnEnd>((resolve) => {
       act = { turn, ctl, resolve, streamed: 0, truncated: false, sent: false };

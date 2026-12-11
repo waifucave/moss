@@ -999,6 +999,14 @@ export class DurableSessionHost implements SessionHost {
   /** The user's message. Also returns the record's `seq` (`session.send`'s result); a resend with a `clientMessageId`
    *  already seen returns the first one's disposition and seq, and records nothing. */
   async sendUser(id: string, input: Omit<UserInput, "from">): Promise<{ disposition: Disposition; seq: number }> {
+    // A message after a stop starts the agent's next turn in its saved conversation, the person's as another session's.
+    const stopped = this.#sessions.get(id);
+    if (stopped !== undefined && this.#resumable(stopped)) {
+      // A resend the log already holds is answered by it, never by a second start.
+      const seen = stopped.clientIds.get(input.clientMessageId);
+      if (seen) return { ...seen };
+      await this.#resume(stopped);
+    }
     const s = this.#live(id);
     if (s.asleep) throw new ContractError("bot_asleep", "can't reach the computer running this bot; the draft is kept");
     if (s.meta.kind === "side-thread") throw new ContractError("refused", "a side thread takes no messages from the user");
@@ -1120,7 +1128,8 @@ export class DurableSessionHost implements SessionHost {
     }
     // A message after a stop starts the agent's next turn in its saved conversation (the stop means "stop now", not "ended for good").
     if (this.#resumable(known)) await this.#resume(known);
-    const s = this.#live(id);
+    // A stopped synced copy of a session another computer keeps is that computer's to answer (resume it, or refuse with its reason).
+    const s = isEnded(known.view.status) && this.#elsewhere(known) ? known : this.#live(id);
     // Sent on as it was sent (no id inside the input, which the link's own form doesn't carry); the id rides beside it.
     const sendOn = () => {
       const { deliveryId: _id, ...bare } = structuredClone(input) as DeliveredInput & { deliveryId?: string };
@@ -1311,7 +1320,14 @@ export class DurableSessionHost implements SessionHost {
     this.#resumer = fn;
   }
   #resumer: ((view: SessionView) => Promise<boolean>) | undefined;
-  #resuming = new Map<string, Promise<boolean>>();
+  #resuming = new Map<string, Promise<{ ok: boolean; err?: unknown }>>();
+  #stoppedBefore: ((view: SessionView) => boolean) | undefined;
+
+  /** The hook that says a stopped agent was stopped before a stop kept what a resume needs (the agent manager's: no record of
+   *  its saved conversation): its refusal says so (`endedWhy`). */
+  setStoppedBefore(fn: (view: SessionView) => boolean): void {
+    this.#stoppedBefore = fn;
+  }
 
   /** The session's stop reason, while it is stopping or once stopped. */
   stopReasonOf(id: string): string | undefined {
@@ -1330,13 +1346,14 @@ export class DurableSessionHost implements SessionHost {
   async #resume(s: Hosted): Promise<void> {
     let p = this.#resuming.get(s.meta.id);
     if (p === undefined) {
-      p = this.#resumer!(this.#viewOf(s)).catch((err: unknown) => {
-        this.#warn(`session ${s.meta.id}: it wasn't started again: ${errorText(err)}`);
-        return false;
-      }).finally(() => this.#resuming.delete(s.meta.id));
+      p = this.#resumer!(this.#viewOf(s)).then((ok) => ({ ok }), (err: unknown) => ({ ok: false, err })).finally(() => this.#resuming.delete(s.meta.id));
       this.#resuming.set(s.meta.id, p);
     }
-    await p;
+    const r = await p;
+    if (r.ok) return;
+    if (r.err !== undefined) this.#warn(`session ${s.meta.id}: it wasn't started again: ${errorText(r.err)}`);
+    // A refusal that says why (its computer is off, its program is gone) is the sender's answer; the session stays stopped.
+    if (r.err instanceof ContractError) throw r.err;
   }
 
   /** Why an ended session takes nothing: its stop's reason, when it was stopped. */
@@ -1344,6 +1361,9 @@ export class DurableSessionHost implements SessionHost {
     const s = this.#sessions.get(id);
     if (s === undefined || !isEnded(s.view.status)) return undefined;
     const reason = s.stopReason ?? s.meta.ended?.reason;
+    if (s.view.status === "stopped" && (s.meta.kind === "agent" || s.meta.kind === "coding") && RESUMABLE_STOP_REASONS.has(reason ?? "") && !this.#elsewhere(s) && this.#stoppedBefore?.(this.#viewOf(s)) === true) {
+      return "it was stopped before this version: start a new agent";
+    }
     return s.view.status === "stopped" ? `it was stopped${reason === undefined ? "" : ` (${reason})`}` : "it failed";
   }
 

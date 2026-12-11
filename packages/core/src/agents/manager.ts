@@ -365,6 +365,7 @@ export class AgentManager {
       missingProgram: (session) => this.missingProgram(session),
       placedOff: (session) => this.placedOff(session),
       resumable: (session) => this.canResume(session),
+      runsElsewhere: (session) => (opts.host as { runsElsewhere?(id: string): boolean }).runsElsewhere?.(session) === true,
       // The session graph hears a delivery through the host (lane CG's `session_link`); nothing to tell it here.
       now: () => opts.clock.now(),
     }, opts.sendSlots ?? sendSlots(() => opts.clock.now()), opts.depths);
@@ -383,7 +384,9 @@ export class AgentManager {
     });
     this.#unwatchLevels = opts.watchLevels?.(() => this.levelsChanged());
     // A message to an agent stopped by the person or a bot starts its next turn on its saved session (the host asks here to reopen it).
-    (opts.host as unknown as { setResumer?(fn: (view: SessionView) => Promise<boolean>): void }).setResumer?.(async (view) => this.reattach(view, true));
+    // An agent placed on another computer opens there again first (its refusal, or that computer being off, is the sender's answer).
+    (opts.host as unknown as { setResumer?(fn: (view: SessionView) => Promise<boolean>): void }).setResumer?.(async (view) => (view.computer !== opts.computer ? this.#resumeRemote(view) : this.reattach(view, true)));
+    (opts.host as unknown as { setStoppedBefore?(fn: (view: SessionView) => boolean): void }).setStoppedBefore?.((view) => this.stoppedBeforeThisVersion(view));
     // A plugin turned on, off, removed or updated: the running sessions' placed skills and agent definitions follow,
     // once the changes settle (a tree's OK switches several plugins at once).
     // The tools each running session may see follow the same changes (`refreshBridgeTools`), in the same settle: one
@@ -671,7 +674,9 @@ export class AgentManager {
       gone: () => {
         if (this.#remote.get(id) !== r) return;
         this.#remote.delete(id);
-        removeAgentRecord(this.#o.home, id);
+        // A stop by the person or a bot leaves the daemon's record: it holds the agent's saved session, which a later message opens again there.
+        const why = (this.#o.host as { stopReasonOf?(id: string): string | undefined }).stopReasonOf?.(id);
+        if (!(why !== undefined && RESUMABLE_STOP_REASONS.has(why))) removeAgentRecord(this.#o.home, id);
       },
     };
     r.driver = peers.driver(r);
@@ -760,13 +765,26 @@ export class AgentManager {
     }, REATTACH_RETRY_MS);
   }
 
-  /** Whether a message would start this stopped agent again: stopped by a person or a bot, run on this computer, with the daemon's
-   *  record of its saved session still here. A placed agent (kept here, run elsewhere) and one stopped before records were kept
-   *  keep the old wording and refusal. */
+  /** Whether a message would start this stopped agent again: stopped by a person or a bot, with the daemon's record of its saved
+   *  session still here. It runs on this computer, or is placed on another one this computer knows (its session is kept here and
+   *  it opens there again with that saved session). One stopped before records were kept, or whose computer is unknown, keeps the
+   *  refusal. */
   canResume(id: string): boolean {
     if ((this.#o.host as { canResume?(id: string): boolean }).canResume?.(id) !== true) return false;
     const view = this.#o.host.get(id);
-    return view !== undefined && view.computer === this.#o.computer && !this.#remote.has(id) && readAgentRecordFully(this.#o.home, id, this.#o.readRecord).kind === "ok";
+    if (view === undefined || this.#remote.has(id) || readAgentRecordFully(this.#o.home, id, this.#o.readRecord).kind !== "ok") return false;
+    if (view.computer === this.#o.computer) return true;
+    return this.#peers !== undefined && this.#peers.knownDevice(view.computer) !== undefined;
+  }
+
+  /** A stopped agent of this computer's that a message can't start again because nothing names its saved session: it was stopped
+   *  before a stop kept it. (Not one stopped for another reason, or whose record only couldn't be read just now.) */
+  stoppedBeforeThisVersion(view: SessionView): boolean {
+    if (view.status !== "stopped" || (view.kind !== "agent" && view.kind !== "coding")) return false;
+    const why = (this.#o.host as { stopReasonOf?(id: string): string | undefined }).stopReasonOf?.(view.id);
+    if (why === undefined || !RESUMABLE_STOP_REASONS.has(why)) return false;
+    const kind = readAgentRecordFully(this.#o.home, view.id, this.#o.readRecord).kind;
+    return kind === "missing" || kind === "malformed";
   }
 
   /** The program of an agent that isn't running when its backend is registered but the program is not installed on this
@@ -776,7 +794,8 @@ export class AgentManager {
     const e = this.#entries.get(id);
     const live = e?.driver.session?.state();
     // A stopped agent a message would start again is checked the same way.
-    const backend = e !== undefined ? e.backend : this.canResume(id) ? this.#o.backends().find((b) => b.id === this.#o.host.get(id)?.backend) : undefined;
+    const here = this.#o.host.get(id)?.computer === this.#o.computer;
+    const backend = e !== undefined ? e.backend : here && this.canResume(id) ? this.#o.backends().find((b) => b.id === this.#o.host.get(id)?.backend) : undefined;
     if (backend === undefined || e?.peer !== undefined || (live !== undefined && live !== "failed" && live !== "stopped")) return undefined;
     // A detection that hangs never holds a send: past a few seconds the program counts as there and the send goes on.
     let timer: ReturnType<Clock["setTimeout"]> | undefined;
@@ -935,6 +954,46 @@ export class AgentManager {
       ...(view.title === undefined ? {} : { title: view.title }),
       ...(view.model === undefined ? {} : { model: view.model }), ...(view.effort === undefined ? {} : { effort: view.effort }),
     }, r.driver);
+    return true;
+  }
+
+  /** A: a message came to a stopped agent placed on another computer (the host's resumer): that computer opens it again with the
+   *  saved session the daemon's record names, and only then is the session open here again. That computer being off or refusing
+   *  (its program or plugin changed) is the sender's answer, and the agent stays stopped. */
+  async #resumeRemote(view: SessionView): Promise<boolean> {
+    const peers = this.#peers;
+    if (peers === undefined || !this.canResume(view.id)) return false;
+    const off = await this.placedOff(view.id);
+    if (off !== undefined) throw new ContractError("computer_offline", `Not delivered: ${off}`, { computer: view.computer, notDelivered: true, why: off });
+    const read = readAgentRecordFully(this.#o.home, view.id, this.#o.readRecord);
+    if (read.kind !== "ok" || this.#remote.has(view.id)) return false;
+    const daemon = read.record;
+    if (daemon.backend !== view.backend || daemon.root !== view.root || daemon.computer !== view.computer || daemon.bot !== view.bot || daemon.parent !== view.parent) return false;
+    const record: AgentRecordFile = {
+      v: 1, sessionId: view.id, backend: daemon.backend, computer: daemon.computer, root: daemon.root, startedAt: daemon.startedAt,
+      ...(daemon.agentSessionId === undefined ? {} : { agentSessionId: daemon.agentSessionId }),
+      ...(view.bot === undefined ? {} : { bot: view.bot }), ...(view.parent === undefined ? {} : { parent: view.parent }),
+      ...(view.model === undefined ? {} : { model: view.model }), ...(view.effort === undefined ? {} : { effort: view.effort }),
+    };
+    const r = this.#remoteEntry(peers, daemon, record);
+    try {
+      await r.driver.open();
+    } catch (err) {
+      peers.forget(view.id);
+      // A computer that went off in between is told as it is for a send; a refusal there keeps its own words.
+      if (isContractError(err, "offline") || isContractError(err, "computer_offline") || isContractError(err, "closed") || isContractError(err, "timeout")) {
+        throw new ContractError("computer_offline", `Not delivered: ${view.computer} is off`, { computer: view.computer, notDelivered: true, why: `${view.computer} is off` });
+      }
+      throw err;
+    }
+    this.#remote.set(view.id, r);
+    try {
+      (this.#o.host as unknown as { reopenStopped(id: string, driver: SessionDriver): void }).reopenStopped(view.id, r.driver);
+    } catch (err) {
+      this.#remote.delete(view.id);
+      peers.forget(view.id);
+      throw err;
+    }
     return true;
   }
 
@@ -1671,11 +1730,14 @@ export class AgentManager {
    *  delivered: <why>". */
   async placedOff(sessionId: string): Promise<string | undefined> {
     const placed = this.#remote.get(sessionId);
-    if (placed === undefined || this.#peers === undefined) return undefined;
-    const device = placed.device || this.#peers.knownDevice(placed.computer);
+    // A stopped agent a message would open there again is the same: its computer is asked first, and it stays stopped if that is off.
+    const stopped = placed === undefined && this.#peers !== undefined && this.canResume(sessionId) ? this.#o.host.get(sessionId) : undefined;
+    const computer = placed?.computer ?? (stopped !== undefined && stopped.computer !== this.#o.computer ? stopped.computer : undefined);
+    if (computer === undefined || this.#peers === undefined) return undefined;
+    const device = placed?.device || this.#peers.knownDevice(computer);
     if (device === undefined) return undefined;
     try {
-      return (await this.#peers.reachable(device, placed.computer)) ? undefined : `${placed.computer} is off`;
+      return (await this.#peers.reachable(device, computer)) ? undefined : `${computer} is off`;
     } catch (err) {
       if (isNotDeliveredOff(err)) return String(err.detail?.["why"]);
       throw err;
