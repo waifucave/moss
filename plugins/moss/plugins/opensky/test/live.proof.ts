@@ -116,6 +116,15 @@ function promptScan(dir: string): string[] {
   return found;
 }
 
+/** Whether this login session's screen is locked (a read of the session's own state; it prints nothing else). */
+function screenLocked(): boolean {
+  try {
+    return /"CGSSessionScreenIsLocked"\s*=\s*Yes/.test(execFileSync("/usr/sbin/ioreg", ["-n", "Root", "-d1"], { encoding: "utf8", timeout: 10_000 }));
+  } catch {
+    return false;
+  }
+}
+
 /** Calculator's pid by its bundle id, or undefined when it is not running. */
 function calculatorPid(): number | undefined {
   try {
@@ -140,7 +149,11 @@ const buttonFor = (text, names) => {
   return null;
 };
 const displayOf = (text) => text.split("\\n").map((line) => line.match(/^\\s*\\d+ text\\b(.*)$/)).filter(Boolean).map((m) => m[1].replace(/[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]/g, "").trim());
+const out = { steps: [] };
+let st = "";
+try {
 const listed = (await cua.listApps()).find((a) => a.id === "com.apple.calculator");
+out.runningBefore = listed ? listed.isRunning : "unlisted";
 const calc = await cua.getApp("Calculator");
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const hasWindow = (text) => /^\\s*\\d+ standard window\\b/m.test(text);
@@ -153,9 +166,14 @@ while (attempts < 10 && !(first && hasWindow(first.state))) {
   try { first = await calc.getAXStateAndScreenshot({ disableDiffing: true, emit: false }); }
   catch (error) { lastError = String(error && error.message ? error.message : error); }
 }
+out.readAttempts = attempts;
+out.firstReadError = lastError;
 if (first === null || !hasWindow(first.state)) throw new Error("Calculator's window was not in the element list after " + attempts + " reads (one per second): " + lastError);
-let st = first.state;
-const out = { readAttempts: attempts, firstReadError: lastError, runningBefore: listed ? listed.isRunning : "unlisted", shotBytes: first.screenshot ? first.screenshot.length : 0, treeChars: st.length, buttons: (st.match(/^\\s*\\d+ button\\b/gm) || []).length, displayBefore: displayOf(st), steps: [] };
+st = first.state;
+out.shotBytes = first.screenshot ? first.screenshot.length : 0;
+out.treeChars = st.length;
+out.buttons = (st.match(/^\\s*\\d+ button\\b/gm) || []).length;
+out.displayBefore = displayOf(st);
 const press = async (label, names) => {
   const index = buttonFor(st, names);
   if (index === null) { out.steps.push(label + ": no such button in the list"); return false; }
@@ -179,6 +197,9 @@ await press("5", ["5", "five"]);
 await press("=", ["=", "equals"]);
 out.displayAfter = displayOf(st);
 out.twelve = out.displayAfter.some((d) => tokensOf(d).includes("12"));
+} catch (error) {
+  out.error = String(error && error.message ? error.message : error);
+}
 if (!out.twelve) out.tree = st.slice(0, 2500);
 nodeRepl.write("ROW6 " + JSON.stringify(out));
 `;
@@ -361,6 +382,8 @@ describe("OpenSky on a real Mac", () => {
         } else {
           const before = calculatorPid();
           await row("6", async () => {
+            // A locked session gives no app a key window: nothing here is opened then.
+            if (screenLocked()) throw new Error("the screen is locked: no app gets a key window, so the screen row can't run");
             let r: Called;
             try {
               r = await js(ch, CALCULATOR_JS, 120_000);
@@ -369,9 +392,10 @@ describe("OpenSky on a real Mac", () => {
             }
             const m = /ROW6 (\{.*\})/.exec(r.text);
             if (r.isError || m === null) throw new Error(`the js call was refused or failed: ${clip(r.text, 900)}${r.error === undefined ? "" : ` ${r.error}`}; server stderr: ${JSON.stringify(stderr.slice(-8))}`);
-            const out = JSON.parse(m[1]!) as { runningBefore: unknown; shotBytes: number; treeChars: number; buttons: number; displayBefore: string[]; displayAfter: string[]; steps: string[]; twelve: boolean; tree?: string };
-            const said = `Calculator was already running (harness, by pid): ${before !== undefined}, (OpenSky's own list): ${JSON.stringify(out.runningBefore)}; its window read: ${out.treeChars} chars of accessibility tree with ${out.buttons} buttons and a picture of ${out.shotBytes} bytes; steps ${JSON.stringify(out.steps)}; display before ${JSON.stringify(out.displayBefore)}, after ${JSON.stringify(out.displayAfter)}`;
-            if (!out.twelve || out.shotBytes < 1_000) throw new Error(`7 + 5 = did not read back as 12: ${said}; tree: ${JSON.stringify(out.tree ?? "")}`);
+            const out = JSON.parse(m[1]!) as { runningBefore: unknown; shotBytes?: number; treeChars?: number; buttons?: number; displayBefore?: string[]; displayAfter?: string[]; steps: string[]; twelve?: boolean; tree?: string; error?: string; readAttempts?: number };
+            const said = `Calculator was already running (harness, by pid): ${before !== undefined}, (OpenSky's own list): ${JSON.stringify(out.runningBefore)}; its window read after ${out.readAttempts} read(s): ${out.treeChars} chars of accessibility tree with ${out.buttons} buttons and a picture of ${out.shotBytes} bytes; steps ${JSON.stringify(out.steps)}; display before ${JSON.stringify(out.displayBefore)}, after ${JSON.stringify(out.displayAfter)}`;
+            if (out.error !== undefined) throw new Error(`a step failed with "${out.error}": ${said}; tree: ${JSON.stringify(out.tree ?? "")}`);
+            if (out.twelve !== true || (out.shotBytes ?? 0) < 1_000) throw new Error(`7 + 5 = did not read back as 12: ${said}; tree: ${JSON.stringify(out.tree ?? "")}`);
             return `7 + 5 = pressed through OpenSky's cua API, the display reads 12: ${said}`;
           });
         }
