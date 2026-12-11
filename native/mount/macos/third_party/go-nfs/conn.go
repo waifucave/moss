@@ -147,7 +147,7 @@ var (
 	CallNanos [NFSProcedureCommit + 1]atomic.Int64
 )
 
-// Served, when set (MOSS: before the server starts, for CI's print-only measures), is told of every NFS procedure
+// Served, when set (MOSS: once the mount is made, for CI's print-only measures), is told of every NFS procedure
 // served: which, when its handling began, how long that took, and its whole time from the request read to the reply
 // handed to the connection's writer (waiting for a slot included).
 var Served func(proc uint32, start time.Time, d, whole time.Duration)
@@ -166,7 +166,11 @@ func (c *conn) serveOne(ctx context.Context, w *response) bool {
 	}
 	respErr := w.finish(ctx)
 	if Served != nil && h.Prog == nfsServiceID && h.Proc <= uint32(NFSProcedureCommit) {
-		Served(h.Proc, start, d, time.Since(w.got))
+		whole := d
+		if !w.got.IsZero() { // read before Served was set: its handling time only
+			whole = time.Since(w.got)
+		}
+		Served(h.Proc, start, d, whole)
 	}
 	if err != nil {
 		Log.Errorf("error handling req: %v", err)

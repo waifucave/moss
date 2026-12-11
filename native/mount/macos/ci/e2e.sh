@@ -287,8 +287,8 @@ for v in plain minimal; do
   say "case.readOnly.$v.git1.delay20ms" "$UP $r $(calls_of)"
   stats_of "case.readOnly.$v.git1.delay20ms" trace
 done
-# Print only: the cases a helper change once made slower in time, 5 more sessions each (taken in turn, so a slow
-# stretch of the runner falls on all of them alike), so a run's spread is seen beside one number.
+# Print only: the grep and read-only cases whose single-session times move most from run to run, 5 more sessions
+# each (taken in turn, so a slow stretch of the runner falls on all of them alike): a run's spread beside one number.
 for i in 1 2 3 4 5; do
   for c in none.20 none.150 mount.150 plain; do
     if [ "$c" = plain ]; then
