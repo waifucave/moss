@@ -379,7 +379,9 @@ export function botCodeSourceProblems(dir: string, id: string, committed: Readon
   const problems: string[] = [];
   const committedUnder = (rel: string) => [...committed].some((c) => c.startsWith(`${id}/${rel}/`));
   for (const base of unitsOf(dir)) {
-    const m = readManifest(join(dir, ...base.split("/").filter(Boolean), "moss.json"));
+    // A folder without a manifest has no botCode; the build refuses it on its own terms.
+    const file = join(dir, ...base.split("/").filter(Boolean), "moss.json");
+    const m = existsSync(file) ? readManifest(file) : {};
     const bf = readBuildFileAt(dir, base);
     const intos = Object.values(bf?.fetch ?? {}).flatMap((l) => (l ?? []).map((d) => d.into));
     const apps = Object.values(bf?.helper ?? {}).map((h) => h!.app);
