@@ -74,7 +74,7 @@ describe("a routine's schedule after the computer sleeps", () => {
     t.engine.stop();
   });
 
-  test("a cron routine that slept through several days of slots runs once", async () => {
+  test("a cron routine that slept through several slots runs once", async () => {
     const t = setup(`id: ${ID}\ntriggers:\n  - schedule: "*/10 * * * *"`);
     await t.engine.start();
     t.clock.stall(2 * HOUR);
@@ -124,6 +124,18 @@ describe("a routine's schedule after the computer sleeps", () => {
     await t.engine.start();
     t.clock.advance(HOUR - 1);
     t.clock.stall(SCHEDULE_LATE_MS - 1);
+    t.clock.advance(0);
+    await flush();
+    expect(t.runs).toHaveLength(1);
+    expect(t.outcomes(ID)).toEqual(["done"]);
+    t.engine.stop();
+  });
+
+  test("a timer late by exactly the grace runs as on time, even for a skip routine", async () => {
+    const t = setup(hourly("skip"));
+    await t.engine.start();
+    t.clock.advance(HOUR - 1);
+    t.clock.stall(SCHEDULE_LATE_MS);
     t.clock.advance(0);
     await flush();
     expect(t.runs).toHaveLength(1);
