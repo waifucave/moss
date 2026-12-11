@@ -15,7 +15,7 @@ import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { makeLinkCluster, recordFor, type ClusterDevice } from "../../links/testing";
 import { startKeySync } from "../../links/node";
 import type { NoticeInput } from "../../engine-notices/store";
-import { keyItemDisplayName, keyItemKind } from "../key-items";
+import { keyItemDisplayName, keyItemKind, pluginSignInsOf } from "../key-items";
 import { notifyingSecretStore, type KeySync, type NotifyingSecretStore } from "../keys";
 
 const clock = new SystemClock();
@@ -75,7 +75,7 @@ interface Computer {
   logs: string[];
 }
 
-async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: number } = {}) {
+async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: number; isPluginSignIn?: (pluginId: string, name: string) => boolean } = {}) {
   const c = await makeLinkCluster(names, { clock, ...(o.pairAll === false ? { pairAll: false } : {}) });
   stops.push(() => c.close());
   let now = DAY;
@@ -93,7 +93,7 @@ async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: numb
     const sync = await startKeySync({ key: d.key, transport: d.transport, registry: d.registry, clock: { now: () => now } as never }, {
       home, contract, named, notices: { add: (n) => notices.push(n) }, scanEveryMs: o.scanEveryMs ?? 0,
       // In these tests `acme-mail`'s `token` is its oauth-pkce sign-in; its other secrets are keys.
-      isPluginSignIn: (pluginId, name) => pluginId === PLUGIN && name === "token",
+      isPluginSignIn: o.isPluginSignIn ?? ((pluginId, name) => pluginId === PLUGIN && name === "token"),
       pluginName: (id) => (id === PLUGIN ? "Acme Mail" : undefined),
       log: (l) => logs.push(l),
     });
@@ -225,6 +225,8 @@ describe("the person's keys across his computers", () => {
     await s.named.set("web-search-api-key", DUMMIES[1]!);
     await s.named.set("codex-oauth:default", JSON.stringify({ kind: "oauth", accessToken: DUMMIES[6] }));
     await s.named.set("anthropic:console", JSON.stringify({ kind: "bearer", token: DUMMIES[6] }));
+    // A provider slot holding something other than an API key isn't named.
+    await s.named.set("anthropic:default", JSON.stringify({ kind: "bearer", token: DUMMIES[6] }));
     await s.contract.set(pluginRef("imap-password"), DUMMIES[5]!);
     await s.contract.set(pluginRef("token"), DUMMIES[6]!);
     await s.contract.set({ owner: { kind: "device" }, name: "device:file-id-key" }, DUMMIES[3]!);
@@ -339,5 +341,57 @@ describe("the person's keys across his computers", () => {
     await waitFor(() => laptop.inner.items.has("anthropic:default"));
     expect(studio.sync.stream.meta("named:openai:default")?.deleted).toBe(false);
     expect(laptop.inner.items.get("openai:default")).toBe(apiKey(DUMMIES[0]!));
+  });
+
+  test("a secret of a plugin the registry doesn't know, or whose manifest isn't loaded, counts as a sign-in and never goes", async () => {
+    const plugins = new Map<string, { manifest?: unknown }>([[PLUGIN, { manifest: {} }], ["half-loaded", {}]]);
+    const w = await world(["Studio", "Laptop"], { isPluginSignIn: pluginSignInsOf({ get: (id) => plugins.get(id) }, (_p, n) => n === "token") });
+    await w.link("Studio", "Laptop");
+    const s = w.get("Studio");
+    const gone = { owner: { kind: "plugin" as const, pluginId: "gone-plugin" }, name: "token" };
+    const half = { owner: { kind: "plugin" as const, pluginId: "half-loaded" }, name: "access" };
+    await s.contract.set(gone, DUMMIES[6]!);
+    await s.contract.set(half, DUMMIES[6]!);
+    await s.contract.set(pluginRef("token"), DUMMIES[6]!);
+    await s.contract.set(pluginRef("imap-password"), DUMMIES[5]!);
+    await waitFor(() => w.get("Laptop").sync.stream.meta(`plugin:${PLUGIN}:imap-password`) !== undefined);
+    await Bun.sleep(100);
+    expect(s.sync.stream.ids()).toEqual([`plugin:${PLUGIN}:imap-password`]);
+    for (const ref of [gone, half, pluginRef("token")]) expect(await w.get("Laptop").contract.get(ref)).toBeNull();
+  });
+
+  test("a plugin secret the store keeps to this computer (synced: false) never goes", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const s = w.get("Studio");
+    await s.contract.set(pluginRef("local-only"), DUMMIES[3]!, { synced: false });
+    await s.contract.set(pluginRef("imap-password"), DUMMIES[5]!);
+    await waitFor(() => w.get("Laptop").sync.stream.meta(`plugin:${PLUGIN}:imap-password`) !== undefined);
+    await s.sync.scan();
+    await Bun.sleep(100);
+    expect(s.sync.stream.ids()).toEqual([`plugin:${PLUGIN}:imap-password`]);
+    expect(await w.get("Laptop").contract.get(pluginRef("local-only"))).toBeNull();
+  });
+
+  test("a provider slot that comes to hold a sign-in's material is left as it is: no removal goes out, and another computer's key doesn't overwrite it", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(() => laptop.inner.items.get("openai:default") === apiKey(DUMMIES[0]!));
+    // On the Studio the slot now holds something else: the laptop keeps its key, and the record isn't a removal.
+    const other = JSON.stringify({ kind: "bearer", token: DUMMIES[6] });
+    studio.inner.items.set("openai:default", other);
+    await studio.sync.scan();
+    await Bun.sleep(100);
+    expect(laptop.inner.items.get("openai:default")).toBe(apiKey(DUMMIES[0]!));
+    expect(studio.sync.stream.meta("named:openai:default")?.deleted).toBe(false);
+    // On the laptop the anthropic slot holds a sign-in's material: the Studio's key for it doesn't replace it.
+    laptop.inner.items.set("anthropic:default", other);
+    await studio.named.set("anthropic:default", apiKey(DUMMIES[1]!));
+    await waitFor(() => laptop.logs.some((l) => l.includes("anthropic:default holds something other than an API key here")));
+    expect(laptop.inner.items.get("anthropic:default")).toBe(other);
+    expect(laptop.logs.join("\n").includes("dummy")).toBe(false);
   });
 });

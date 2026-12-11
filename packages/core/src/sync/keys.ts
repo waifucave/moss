@@ -26,7 +26,7 @@
 // * **Where a key came from** (`KeyOrigins`, key-origin.ts): the computer that wrote the current value and when, for
 //   the credential rows; a sign-in stream's records and its renewing computer plug in (`signIns`, `renewsOn`,
 //   `combineKeyOrigins`).
-import type { Unsubscribe } from "../contracts/common";
+import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { DeviceChange, DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
 import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
@@ -307,6 +307,7 @@ export class KeySync {
       }
       if (c.meta.ref.owner.kind !== "plugin") return;
       const id = keyRecordId({ store: "plugin", pluginId: c.meta.ref.owner.pluginId, name: c.meta.ref.name });
+      this.#source.noteSynced(id, c.deleted || c.meta.synced);
       if (this.#source.accepts(id)) void this.stream.changed(id);
     }));
     // Told it was revoked: as a link to the computer that revoked it closes, or found on the next look.
@@ -389,6 +390,8 @@ class KeySource implements RecordSource<string> {
   readonly #o: KeySyncOptions;
   /** Values `list` just read, taken once by the `read` right after (a scan reads each item once). */
   readonly #prefetch = new Map<string, string>();
+  /** The plugin secrets the contract store keeps to this computer alone (`synced: false`). */
+  readonly #unsynced = new Set<string>();
   #prefetchAt = 0;
 
   constructor(o: KeySyncOptions) {
@@ -403,7 +406,14 @@ class KeySource implements RecordSource<string> {
   accepts(id: string): boolean {
     const item = keyItemOf(id);
     if (!item || keyItemKind(item, this.deps) !== "key") return false;
-    return item.store === "plugin" || namedKeyNames().includes(item.name);
+    // A plugin secret kept to this computer (`synced: false`) is never read, sent or written by the sync.
+    return item.store === "plugin" ? !this.#unsynced.has(id) : namedKeyNames().includes(item.name);
+  }
+
+  /** What the contract store says of a plugin secret's `synced` flag (a removed item forgets it). */
+  noteSynced(id: string, synced: boolean): void {
+    if (synced) this.#unsynced.delete(id);
+    else this.#unsynced.add(id);
   }
 
   async list(): Promise<string[]> {
@@ -419,14 +429,19 @@ class KeySource implements RecordSource<string> {
         if ((e as { code?: unknown } | undefined)?.code === "locked") throw e;
         continue;
       }
-      const v = this.#syncable(name, text);
+      // A provider slot holding something other than an API key (a sign-in's material) is left out, and left as it is.
+      if (text && isProviderKeySlot(name) && !isApiKeyMaterial(text)) continue;
+      const v = text ? text : undefined;
       if (v === undefined) continue;
       ids.push(`named:${name}`);
       this.#prefetch.set(`named:${name}`, v);
     }
-    for (const m of await this.#o.contract.list()) {
+    const metas = await this.#o.contract.list();
+    this.#unsynced.clear();
+    for (const m of metas) {
       if (m.ref.owner.kind !== "plugin") continue;
       const id = keyRecordId({ store: "plugin", pluginId: m.ref.owner.pluginId, name: m.ref.name });
+      this.noteSynced(id, m.synced);
       if (this.accepts(id)) ids.push(id);
     }
     return ids;
@@ -439,7 +454,13 @@ class KeySource implements RecordSource<string> {
     if (pre !== undefined && Date.now() - this.#prefetchAt < PREFETCH_MS) return pre;
     const item = keyItemOf(id);
     if (!item) return undefined;
-    if (item.store === "named") return this.#syncable(item.name, await this.#o.named.get(item.name));
+    if (item.store === "named") {
+      const text = await this.#o.named.get(item.name);
+      if (!text) return undefined;
+      // Read as unreadable, never as removed: the stream leaves the record as it is (no removal goes anywhere).
+      if (isProviderKeySlot(item.name) && !isApiKeyMaterial(text)) throw new ContractError("conflict", "this slot holds something other than an API key here");
+      return text;
+    }
     const v = await this.#o.contract.get({ owner: { kind: "plugin", pluginId: item.pluginId }, name: item.name });
     const text = v?.value.reveal();
     return text ? text : undefined;
@@ -448,6 +469,14 @@ class KeySource implements RecordSource<string> {
   async apply(id: string, value: string | undefined, _from: RecordFrom): Promise<void> {
     const item = keyItemOf(id);
     if (!item) return;
+    // A provider slot that holds a sign-in's material here is neither overwritten nor removed by another computer's key.
+    if (item.store === "named" && isProviderKeySlot(item.name)) {
+      const here = await this.#o.named.get(item.name);
+      if (here && !isApiKeyMaterial(here)) {
+        this.#o.log?.(`[keys sync] ${item.name} holds something other than an API key here: left as it is`);
+        return;
+      }
+    }
     if (value === undefined) return this.remove(item);
     if (item.store === "named") await this.#o.named.set(item.name, value);
     else await this.#o.contract.set({ owner: { kind: "plugin", pluginId: item.pluginId }, name: item.name }, value);
@@ -469,12 +498,6 @@ class KeySource implements RecordSource<string> {
     return text;
   }
 
-  /** A named item's text when it syncs: not blank, and `api-key` material in a provider's slot. */
-  #syncable(name: string, text: string | null): string | undefined {
-    if (!text) return undefined;
-    if (isProviderKeySlot(name) && !isApiKeyMaterial(text)) return undefined;
-    return text;
-  }
 }
 
 function errCode(e: unknown): string {

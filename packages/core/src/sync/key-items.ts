@@ -97,6 +97,16 @@ export function isApiKeyMaterial(text: string): boolean {
   }
 }
 
+/** `isPluginSignIn` over the plugin registry: a secret of a plugin the registry doesn't know, or whose manifest isn't
+ *  loaded, counts as a sign-in (never synced as a key), since only its manifest can say it isn't one. */
+export function pluginSignInsOf(registry: { get(pluginId: string): { manifest?: unknown } | undefined }, handles: (pluginId: string, name: string) => boolean): (pluginId: string, name: string) => boolean {
+  return (pluginId, name) => {
+    const r = registry.get(pluginId);
+    if (r === undefined || r.manifest === undefined) return true;
+    return handles(pluginId, name);
+  };
+}
+
 /** A synced item's record id in its stream: `named:<name>` or `plugin:<pluginId>:<name>`. */
 export function keyRecordId(item: KeyItemId): string {
   return item.store === "named" ? `named:${item.name}` : `plugin:${item.pluginId}:${item.name}`;
@@ -144,7 +154,8 @@ export async function rotationItems(o: {
     for (const name of names) {
       if (keyItemKind({ store: "named", name }) === undefined) continue;
       const v = await o.named.get(name).catch(() => null);
-      if (v) out.push({ owner: "core", name });
+      // A provider slot holding something other than an API key isn't a synced key there.
+      if (v && (!isProviderKeySlot(name) || isApiKeyMaterial(v))) out.push({ owner: "core", name });
     }
   }
   if (o.contract) {

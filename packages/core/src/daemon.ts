@@ -176,6 +176,7 @@ import { createHash as createDeviceHash } from "node:crypto";
 import { startKeySync, type DeviceLinks } from "./links/node";
 import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
 import type { KeyOrigins } from "./sync/key-origin";
+import { pluginSignInsOf } from "./sync/key-items";
 import type { ComputerNode } from "./computers/node";
 import type { BotSide } from "./bots/wiring";
 import { installStagingDir, sweepInstallStages } from "./registry/install-folder";
@@ -4743,8 +4744,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       log: (line) => console.error(line),
     });
     // The key sync now knows which plugin secrets are sign-ins (never synced as keys): the rest join it.
-    pluginSignIns = (pluginId, name) => oauthRenewal.handles(pluginId, name);
-    void keySync?.scan();
+    // A plugin the registry doesn't know (removed, or its manifest not loaded) has its secrets counted as sign-ins.
+    pluginSignIns = pluginSignInsOf(opened.registry, (pluginId, name) => oauthRenewal.handles(pluginId, name));
+    void keySync?.scan().then(() => keySync?.catchUp()).catch(() => undefined);
     if (opts.modelPluginHost === undefined && modelPlugins === undefined) {
       // The model plugins' keyed fetch and secrets ride B's router as handlers (`addApiHandlers`), behind B's gate.
       void startModelPlugins({
