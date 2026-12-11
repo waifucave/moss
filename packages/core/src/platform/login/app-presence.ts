@@ -7,7 +7,8 @@
 // "present": an app record under the home (`<home>/apps/{code,moss}.json`, read strictly as host/world.ts reads it) whose
 // app executable is on disk, or an app at one of its fixed install places. "unknown": no app found, but a record names an
 // app whose folder's parent is missing too (an external disk not mounted, a translocated copy's mount gone), or (Linux) a
-// folder inside an AppImage's own mount, which says where it ran, not where it is: the item is kept. "none": neither.
+// folder inside an AppImage's own mount, which says where it ran, not where it is, or a record can't be read: the item is
+// kept. "none": neither.
 //
 // A server install (`moss-core server install`, packages/cli/src/server-install.ts) is never an app's: its home carries
 // `<home>/server-install.json`, which only `server install` writes and only `server uninstall` removes, or, from before
@@ -33,28 +34,31 @@ const APP_RECORDS_MAX = 64;
 
 /** Every app record under the home (`<home>/apps/*.json`), each read as host/world.ts reads one: a regular file, never through a link,
  *  at most APP_RECORD_MAX_BYTES, the protocol's shape. All of them, not only each program's newest: an older record may name a copy that
- *  is still installed. */
-export function appRecords(home: string): AppInstallRecord[] {
+ *  is still installed. `unreadable`: how many files there could not be read as one (a link, too large, not the shape, past the count
+ *  read): each says nothing about whether its app is installed, so the login start keeps the item. */
+export function appRecords(home: string): { records: AppInstallRecord[]; unreadable: number } {
   let names: string[];
-  try { names = readdirSync(join(home, APP_RECORDS_DIR)).filter((n) => n.endsWith(".json")).slice(0, APP_RECORDS_MAX); } catch { return []; }
-  const out: AppInstallRecord[] = [];
-  for (const name of names) {
+  try { names = readdirSync(join(home, APP_RECORDS_DIR)).filter((n) => n.endsWith(".json")); } catch { return { records: [], unreadable: 0 }; }
+  const records: AppInstallRecord[] = [];
+  let unreadable = Math.max(0, names.length - APP_RECORDS_MAX);
+  for (const name of names.slice(0, APP_RECORDS_MAX)) {
     let fd: number;
-    try { fd = openSync(join(home, APP_RECORDS_DIR, name), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)); } catch { continue; }
+    try { fd = openSync(join(home, APP_RECORDS_DIR, name), constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)); } catch { unreadable++; continue; }
     try {
       const st = fstatSync(fd);
-      if (!st.isFile() || st.size > APP_RECORD_MAX_BYTES) continue;
+      if (!st.isFile() || st.size > APP_RECORD_MAX_BYTES) { unreadable++; continue; }
       const buf = Buffer.alloc(st.size);
       const n = readSync(fd, buf, 0, st.size, 0);
       const parsed = AppInstallRecord.safeParse(JSON.parse(buf.subarray(0, n).toString("utf8")));
-      if (parsed.success && (parsed.data.program === "code" || parsed.data.program === "moss")) out.push(parsed.data);
+      if (!parsed.success) unreadable++;
+      else if (parsed.data.program === "code" || parsed.data.program === "moss") records.push(parsed.data);
     } catch {
-      // not a record
+      unreadable++;
     } finally {
       closeSync(fd);
     }
   }
-  return out;
+  return { records, unreadable };
 }
 
 /** Linux: a path inside an AppImage's own mount (its runtime mounts the image at a `.mount_<name>` folder while it runs): such a record
@@ -92,7 +96,7 @@ export interface PresenceDeps {
 /** Whether a MOSS app is installed: see the file's head. `why` names what decided it, for the one log line. */
 export function appPresence(home: string, os: DaemonPlatform, d: PresenceDeps): { presence: AppPresence; why: string } {
   const p = pathOf(os);
-  const records = appRecords(home);
+  const { records, unreadable } = appRecords(home);
   for (const rec of records) {
     const exe = recordedAppExecutable(rec, os);
     if (d.exists(exe)) return { presence: "present", why: `${rec.program}'s record: ${exe}` };
@@ -100,6 +104,7 @@ export function appPresence(home: string, os: DaemonPlatform, d: PresenceDeps): 
   for (const exe of fixedAppExecutables(os, d.userHome, d.env)) {
     if (d.exists(exe)) return { presence: "present", why: exe };
   }
+  if (unreadable > 0) return { presence: "unknown", why: `${unreadable} app record(s) under ${join(home, APP_RECORDS_DIR)} could not be read` };
   for (const rec of records) {
     if (os === "linux" && inAppImageMount(rec.bundlePath)) return { presence: "unknown", why: `${rec.bundlePath} is an AppImage's mount, not where it is installed` };
     const parent = p.dirname(rec.bundlePath);

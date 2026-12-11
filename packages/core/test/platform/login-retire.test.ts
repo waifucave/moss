@@ -98,12 +98,21 @@ describe("appPresence", () => {
     expect(appPresence(h, "linux", deps(on("/opt", "/home/me/Apps"))).presence).toBe("none");
   });
 
-  test("a record that isn't one (not the protocol's shape, a link) is not read", () => {
+  test("a record that can't be read (not the protocol's shape, a link, too large) is unknown, and keeps the item", () => {
     const h = home();
     writeFileSync(join(h, "apps", "code.json"), JSON.stringify({ program: "code", bundlePath: "/Volumes/X/MOSS Code.app" }));
-    writeFileSync(join(root, `real${n}.json`), JSON.stringify({ record: 1, program: "moss", bundlePath: "/Volumes/Y/MOSS.app", release: "1.2.0", carries: { engine: true, host: true }, seenAt: 1 }));
-    symlinkSync(join(root, `real${n}.json`), join(h, "apps", "moss.json"));
-    expect(appPresence(h, "darwin", deps(on())).presence).toBe("none");
+    const real = join(root, `real${n}.json`);
+    writeFileSync(real, JSON.stringify({ record: 1, program: "moss", bundlePath: "/Applications/MOSS.app", release: "1.2.0", carries: { engine: true, host: true }, seenAt: 1 }));
+    symlinkSync(real, join(h, "apps", "moss.json"));
+    expect(appPresence(h, "darwin", deps(on())).presence).toBe("unknown");
+    const linked = home();
+    symlinkSync(real, join(linked, "apps", "moss.json"));
+    expect(appPresence(linked, "darwin", deps(on())).presence).toBe("unknown");
+    const large = home();
+    writeFileSync(join(large, "apps", "code.json"), " ".repeat(64 * 1024 + 1));
+    expect(appPresence(large, "darwin", deps(on())).presence).toBe("unknown");
+    // ...unless an app is found.
+    expect(appPresence(large, "darwin", deps(on("/Applications/MOSS.app/Contents/Info.plist"))).presence).toBe("present");
   });
 });
 
