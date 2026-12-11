@@ -1,6 +1,11 @@
 // A message to a dormant agent whose backend plugin isn't on this computer: every sender is told it waits for the program,
 // not that it is queued for the agent's next turn, and ListAgents shows the same state.
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FakeClock, flush } from "../../contracts/fakes/clock";
+import { DurableSessionHost } from "../../sessions/durable-host";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
 import { AGENT_PROGRAM_MISSING, deliveryOutcome } from "../../agents/bridge/messenger";
 import { botToolDefs } from "../tools";
@@ -31,5 +36,30 @@ describe("an agent whose program isn't here", () => {
     expect((await list!.run({ kind: "agent" })).text).not.toContain(AGENT_PROGRAM_MISSING);
     expect((await send!.run({ to: "s_mine", message: "again" })).text).not.toContain(AGENT_PROGRAM_MISSING);
     await b.shutdown();
+  });
+});
+
+describe("the real host", () => {
+  test("a message to a restored dormant agent is queued and runs once when the agent reattaches", async () => {
+    const home = mkdtempSync(join(tmpdir(), "moss-m8-"));
+    try {
+      const clock = new FakeClock();
+      const spec = { id: "s_mine", kind: "agent" as const, bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "later", root: "home/Studio/app" };
+      const first = new DurableSessionHost({ home, clock });
+      first.open(spec, new FakeSessionDriver({ canFold: false }));
+      // The daemon restarts: the session is restored dormant, with no driver, as the manager finds it when a backend is missing.
+      const again = new DurableSessionHost({ home, clock });
+      const sent = await again.deliver("s_mine", { from: "session", session: "b_alpha", text: "while you were away", depth: 1 });
+      expect(sent.disposition).toBe("queued");
+      // The backend arrives and the agent reattaches: the message runs, once.
+      const driver = new FakeSessionDriver({ canFold: false });
+      again.open(spec, driver);
+      await flush();
+      expect(driver.turns.map((t) => (t.input.from === "session" ? t.input.text : ""))).toEqual(["while you were away"]);
+      await flush();
+      expect(driver.turns).toHaveLength(1);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
