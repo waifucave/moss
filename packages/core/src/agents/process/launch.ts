@@ -31,7 +31,9 @@ export const BASE_ENV_ALLOW: readonly string[] = [
   "ProgramData", "ProgramFiles", "ProgramFiles(x86)", "CommonProgramFiles", "TEMP", "TMP", "HOMEDRIVE", "HOMEPATH", "NUMBER_OF_PROCESSORS",
   "PROCESSOR_ARCHITECTURE", "OS",
   // Linux desktops
-  "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME",
+  "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_DATA_DIRS", "XDG_CONFIG_DIRS",
+  // Linux session: the person's own agent CLIs find the keyring (session bus) and open the sign-in page (display, desktop).
+  "DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "XDG_CURRENT_DESKTOP", "XDG_SESSION_TYPE", "XDG_SESSION_DESKTOP",
 ];
 
 /** Builds an agent's environment from the allow-list (S5 edit 4). `LC_*` passes with the locale. Names MOSS owns
