@@ -939,7 +939,8 @@ function KeptRewrite([string]$file, [string]$text) {
 }
 Section 'keptInvalidate' {
   $KI = New-Place 'botKI' @($pool1.sid)
-  Set-Content -NoNewline "$($KI.far)\a.txt" 'old-AAAA'
+  [IO.File]::WriteAllText("$($KI.far)\a.txt", 'old-AAAA')
+  Fact 'keptInvalidate.far' @(Get-ChildItem -LiteralPath $KI.far -Name)
   $e = Start-Engine $KI '' @('--cache-ttl-ms', '30000')
   $pt = $KI.point
   $sa = "`$global:t0 = [Diagnostics.Stopwatch]::StartNew(); Probe 'firstReads' { [IO.File]::ReadAllText('$pt\a.txt') + '|' + [IO.File]::ReadAllText('$pt\a.txt') }"
@@ -963,8 +964,9 @@ Section 'keptInvalidate' {
 Section 'keptReadRule' {
   $KR = New-Place 'botKR' @($pool1.sid)
   New-Item -ItemType Directory -Force -Path "$($KR.far)\warm", "$($KR.far)\inner" | Out-Null
-  1..24 | ForEach-Object { Set-Content -NoNewline "$($KR.far)\warm\w$_.txt" "warm $_" }
-  1..8 | ForEach-Object { Set-Content -NoNewline "$($KR.far)\inner\s$_.txt" "secret $_" }
+  foreach ($i in 1..24) { [IO.File]::WriteAllText("$($KR.far)\warm\w$i.txt", "warm $i") }
+  foreach ($i in 1..8) { [IO.File]::WriteAllText("$($KR.far)\inner\s$i.txt", "secret $i") }
+  Fact 'keptReadRule.far' @{ warm = @(Get-ChildItem -LiteralPath "$($KR.far)\warm" -Name).Count; inner = @(Get-ChildItem -LiteralPath "$($KR.far)\inner" -Name).Count }
   $e = Start-Engine $KR '' @('--cache-ttl-ms', '30000')
   $pt = $KR.point
   $sa = "`$global:t0 = [Diagnostics.Stopwatch]::StartNew(); `$n = 0; foreach (`$f in [IO.Directory]::GetFiles('$pt\warm')) { [void][IO.File]::ReadAllText(`$f); `$n++ }; Probe 'warmed' { `$n }; Probe 'listed' { @([IO.Directory]::GetFiles('$pt\inner')).Count }"
