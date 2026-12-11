@@ -29,6 +29,16 @@
 // folder) and nothing else; it is bound to the calling device (and its session when the call named one: a plugin's
 // names none); it lives 15 minutes from its LAST use, and the write's end drops it (`tree.ungrant`). A request after it
 // is gone is refused with `reason: "grant_gone"`, so the write can ask for another (its link dropped and came back).
+//
+// A FILE GRANT'S TEMPS: each temp made under a file grant (`tree.create`) is recorded here with its identity (device and
+// inode), and cleared when it is moved over the file or removed. A file grant that ends with temps still recorded (its
+// link dropped, it expired, it was dropped) leaves them as that device's LEFTOVERS, each with the deadline the grant
+// would have had (`MOUNT_GRANT_MAX_MS` from its last use):
+//   * a new file grant from the same device for the same file takes them over (the write goes on after a drop);
+//   * the device's `tree.ungrant` of the old grant removes them at once (`end`);
+//   * at the deadline they are removed (`sweepLeftovers`), by one unref'd timer armed only while there are any.
+// A leftover is removed only while it is still the regular file that was made (`useRemover`: the service removes it
+// through the holder, fenced as any change). The records are in memory: an engine restart here leaves such a temp.
 import { randomBytes } from "node:crypto";
 import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { levelDecision, strictestLevel, type ActionEffect } from "../contracts/approval-broker";
@@ -67,33 +77,163 @@ export interface MountGrant {
   file?: readonly string[];
 }
 
+/** A temp made under a file grant: its real path, and `dev:ino` as made. */
+type Temps = Map<string, string>;
+
+/** A file grant's temps left when it ended, and what is needed to remove them. */
+export interface Leftover {
+  grant: MountGrant;
+  temps: Temps;
+  deadline: number;
+}
+
+/** Removes one leftover temp (`real`, made as `ident`), when it is still that file. */
+export type LeftoverRemover = (grant: MountGrant, real: string, ident: string) => Promise<void>;
+
 export class MountGrants {
   readonly #grants = new Map<string, MountGrant>();
+  /** The temps recorded under each live file grant. */
+  readonly #temps = new Map<string, Temps>();
+  /** By the ended grant's id. */
+  readonly #leftovers = new Map<string, Leftover>();
+  #remover: LeftoverRemover | undefined;
+  #timer: ReturnType<typeof setTimeout> | undefined;
   constructor(private readonly o: { os: Os; now: () => number }) {}
 
-  add(g: Omit<MountGrant, "id" | "expiresAt">, ttlMs = MOUNT_GRANT_MAX_MS): MountGrant {
+  /** `adopt` (default true): a file grant takes over its device's leftovers for the same file. */
+  add(g: Omit<MountGrant, "id" | "expiresAt">, ttlMs = MOUNT_GRANT_MAX_MS, o: { adopt?: boolean } = {}): MountGrant {
     this.#sweep();
     const fileGrant = g.file !== undefined;
     const mine = [...this.#grants.values()].filter((x) => x.device === g.device && (x.file !== undefined) === fileGrant);
     if (mine.length >= (fileGrant ? MOUNT_FILE_GRANTS_PER_DEVICE : MOUNT_GRANTS_PER_DEVICE)) throw new ContractError("refused", "too many write grants from your computer at once");
     const grant: MountGrant = { ...g, id: `mg_${randomBytes(16).toString("hex")}`, expiresAt: this.o.now() + Math.min(Math.max(1, ttlMs), MOUNT_GRANT_MAX_MS) };
     this.#grants.set(grant.id, grant);
+    if (fileGrant && o.adopt !== false) {
+      for (const [id, left] of this.#leftovers) {
+        if (left.grant.device !== g.device || !left.grant.file?.some((f) => g.file!.includes(f))) continue;
+        const temps = this.#temps.get(grant.id) ?? new Map<string, string>();
+        for (const [real, ident] of left.temps) temps.set(real, ident);
+        this.#temps.set(grant.id, temps);
+        this.#leftovers.delete(id);
+      }
+      this.#arm();
+    }
     return grant;
   }
 
-  /** Only the device that holds it may drop it; an unknown id is no error (it may have expired). */
+  /** Only the device that holds it may drop it; an unknown id is no error (it may have expired). Its temps, if any,
+   *  are kept as leftovers. */
   drop(id: string, device: string): void {
     const g = this.#grants.get(id);
-    if (g !== undefined && g.device === device) this.#grants.delete(id);
+    if (g !== undefined && g.device === device) this.#retire(id, g);
+  }
+
+  /** The device's `tree.ungrant`: the grant dropped, and its temps and the leftovers of that grant removed now. */
+  async end(id: string, device: string): Promise<void> {
+    const g = this.#grants.get(id);
+    const sets: [MountGrant, Temps][] = [];
+    if (g !== undefined && g.device === device) {
+      this.#grants.delete(id);
+      const t = this.#temps.get(id);
+      this.#temps.delete(id);
+      if (t !== undefined && t.size > 0) sets.push([g, t]);
+    }
+    const left = this.#leftovers.get(id);
+    if (left !== undefined && left.grant.device === device) {
+      this.#leftovers.delete(id);
+      sets.push([left.grant, left.temps]);
+    }
+    this.#arm();
+    await this.#removeAll(sets);
   }
 
   dropDevice(device: string): void {
-    for (const [id, g] of this.#grants) if (g.device === device) this.#grants.delete(id);
+    for (const [id, g] of this.#grants) if (g.device === device) this.#retire(id, g);
   }
 
   get size(): number {
     this.#sweep();
     return this.#grants.size;
+  }
+
+  /** The temps recorded, under live grants and left over (a test's). */
+  get temps(): { live: number; left: number } {
+    let live = 0, left = 0;
+    for (const t of this.#temps.values()) live += t.size;
+    for (const l of this.#leftovers.values()) left += l.temps.size;
+    return { live, left };
+  }
+
+  /** What removes a leftover temp (the service's, through the holder). */
+  useRemover(fn: LeftoverRemover): void {
+    this.#remover = fn;
+  }
+
+  /** The real path of file grant `id`'s temp named `name` (in the file's folder), or undefined: no live file grant, or
+   *  not one of its temps' names. */
+  tempOf(id: string, name: string): string | undefined {
+    const g = this.#grants.get(id);
+    if (g?.file === undefined) return undefined;
+    const real = (this.o.os === "windows" ? win32 : posix).join(g.real, name);
+    return !g.file.includes(real) && g.file.some((f) => this.#fileOrTemp(real, f)) ? real : undefined;
+  }
+
+  /** A temp made under file grant `id`, with its identity. */
+  recordTemp(id: string, real: string, ident: string): void {
+    if (!this.#grants.has(id)) return;
+    const t = this.#temps.get(id) ?? new Map<string, string>();
+    t.set(real, ident);
+    this.#temps.set(id, t);
+    this.#arm();
+  }
+
+  /** A temp moved over its file or removed under file grant `id`: nothing left to clean up. */
+  settleTemp(id: string, real: string): void {
+    this.#temps.get(id)?.delete(real);
+    for (const left of this.#leftovers.values()) left.temps.delete(real);
+    this.#arm();
+  }
+
+  /** Leftovers whose deadline is `at` or past are removed (expired grants retired first); how many temps were tried. */
+  async sweepLeftovers(at = this.o.now()): Promise<number> {
+    this.#sweep();
+    const due: [MountGrant, Temps][] = [];
+    for (const [id, left] of this.#leftovers) {
+      if (left.deadline > at) continue;
+      this.#leftovers.delete(id);
+      due.push([left.grant, left.temps]);
+    }
+    this.#arm();
+    await this.#removeAll(due);
+    return due.reduce((n, [, t]) => n + t.size, 0);
+  }
+
+  async #removeAll(sets: readonly [MountGrant, Temps][]): Promise<void> {
+    const remove = this.#remover;
+    if (remove === undefined) return;
+    for (const [g, temps] of sets) for (const [real, ident] of temps) await remove(g, real, ident).catch(() => {});
+  }
+
+  /** A grant ends: its recorded temps, if any, become leftovers with the deadline it had. */
+  #retire(id: string, g: MountGrant): void {
+    this.#grants.delete(id);
+    const t = this.#temps.get(id);
+    this.#temps.delete(id);
+    if (t !== undefined && t.size > 0) this.#leftovers.set(id, { grant: g, temps: t, deadline: g.expiresAt });
+    this.#arm();
+  }
+
+  /** One unref'd timer at the soonest leftover deadline, or a live grant's expiry where it holds temps; none when there
+   *  is neither. */
+  #arm(): void {
+    if (this.#timer !== undefined) clearTimeout(this.#timer);
+    this.#timer = undefined;
+    let soonest = Infinity;
+    for (const l of this.#leftovers.values()) soonest = Math.min(soonest, l.deadline);
+    for (const [id, t] of this.#temps) if (t.size > 0) soonest = Math.min(soonest, this.#grants.get(id)?.expiresAt ?? Infinity);
+    if (soonest === Infinity) return;
+    this.#timer = setTimeout(() => { this.#timer = undefined; void this.sweepLeftovers(); }, Math.max(0, soonest - this.o.now()) + 1);
+    (this.#timer as { unref?: () => void }).unref?.();
   }
 
   /** Throws unless grant `id` covers this change: the caller's device and session, every real path inside F, not
@@ -102,7 +242,7 @@ export class MountGrants {
     const g = this.#grants.get(id);
     const refuse = (why: string): never => { throw new ContractError("refused", why, { errno: "EACCES" }); };
     if (g === undefined || this.o.now() >= g.expiresAt) {
-      if (g !== undefined) this.#grants.delete(id);
+      if (g !== undefined) this.#retire(id, g);
       // Said with its reason: a write that outlived its grant (its link dropped and came back) asks for another.
       throw new ContractError("refused", "no write grant for this (it ended, or was never given)", { errno: "EACCES", reason: "grant_gone" });
     }
@@ -132,7 +272,7 @@ export class MountGrants {
 
   #sweep(): void {
     const now = this.o.now();
-    for (const [id, g] of this.#grants) if (now >= g.expiresAt) this.#grants.delete(id);
+    for (const [id, g] of this.#grants) if (now >= g.expiresAt) this.#retire(id, g);
   }
 }
 

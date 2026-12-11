@@ -12,6 +12,7 @@ import { MossFence } from "../../src/fence/fence";
 import { grantFiles, PluginGrants } from "../../src/fence/plugin-grants";
 import { closeAllPiecedWrites, dropPluginPiecedWrites, PiecedWrites, usePiecedRecord, type PiecedBackend } from "../../src/files-pieced/pieced";
 import { treePiecedBackend } from "../../src/files-pieced/tree-backend";
+import { MOUNT_GRANT_MAX_MS } from "../../src/tree/mount-grants";
 import type { CoreTree } from "../../src/tree/tree";
 import { answersFor, makePhone } from "../tree/answer-support";
 import { Cluster, until } from "../tree/cluster-support";
@@ -468,21 +469,24 @@ describe("a pieced write to another computer: one grant for the whole write", ()
     expect(grants()).toBe(0);
   }, 60_000);
 
-  test("the link drops, then the write is ended without commit: no second card; the temp is left for want of a grant", async () => {
+  test("a link drop, then an end without commit after the link is back: the temp is removed on the other computer, no second card, the file untouched", async () => {
     const { laptop, files, grants, cards } = await pair();
     const studio = cluster!.get("Studio");
+    writeFileSync(join(laptop.home, "Decks/left.bin"), "OLD");
     const { handle } = (await files["files.writeBegin"]!(["home/Laptop1/Decks/left.bin"], ctx())) as { handle: string };
     await files["files.writePiece"]!([handle, new Uint8Array(64), 0], ctx());
     cluster!.net.partition(studio.device, laptop.device);
     await until(() => grants() === 0);
+    const leftAfterDrop = laptop.node.holder.mountGrants.temps.left;
     cluster!.net.heal(studio.device, laptop.device);
     const ended = await rejection(files["files.writeEnd"]!([handle, { commit: false }], ctx()));
-    console.log(`after a dropped link, an end without commit: error ${ended === undefined ? "none" : (ended as Error).message}, cards ${JSON.stringify(cards())}, temps left ${temps(join(laptop.home, "Decks")).length}, file ${existsSync(join(laptop.home, "Decks/left.bin"))}, grants ${grants()}`);
+    console.log(`after a dropped link, an end without commit: error ${ended === undefined ? "none" : (ended as Error).message}, cards ${JSON.stringify(cards())}, leftovers after the drop ${leftAfterDrop}, temps left ${temps(join(laptop.home, "Decks")).length}, file ${readFileSync(join(laptop.home, "Decks/left.bin"), "utf8")}, records ${JSON.stringify(laptop.node.holder.mountGrants.temps)}`);
     expect(ended).toBeUndefined();
     expect(cards()).toEqual(["tree.grant"]);
-    expect(temps(join(laptop.home, "Decks")).length).toBe(1);
-    expect(existsSync(join(laptop.home, "Decks/left.bin"))).toBe(false);
-    expect(grants()).toBe(0);
+    expect(leftAfterDrop).toBe(1);
+    expect(temps(join(laptop.home, "Decks"))).toEqual([]);
+    expect(readFileSync(join(laptop.home, "Decks/left.bin"), "utf8")).toBe("OLD");
+    expect(laptop.node.holder.mountGrants.temps).toEqual({ live: 0, left: 0 });
   }, 60_000);
 
   test("another computer's hard-linked target is refused at begin, before any card", async () => {
@@ -605,5 +609,84 @@ describe("a pieced write to another computer at each level", () => {
     console.log(`accept-edits ${JSON.stringify(editsRow)}, read-only ${JSON.stringify(roRow)}`);
     expect(editsRow).toEqual({ ok: true, cards: [] });
     expect(roRow).toEqual({ refused: true, cards: [], temps: 0, grants: 0 });
+  }, 60_000);
+});
+
+describe("a pieced write's temp left on another computer when the link drops", () => {
+  /** Studio writes to Laptop1 at automatic (no cards in the way), and the link drops after the first piece. */
+  async function dropped() {
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio");
+    const laptop = await cluster.add("Laptop1");
+    await cluster.get("Laptop1").node.registry.setLevel("Laptop1", "automatic", { via: "terminal" });
+    await cluster.join();
+    mkdirSync(join(laptop.home, "Decks"), { recursive: true });
+    writeFileSync(join(laptop.home, "Decks/deck.pptx"), "OLD");
+    const files = filesApiRoutes(studio.node.tree, undefined, new PiecedWrites({ timer: false }));
+    const grants = laptop.node.holder.mountGrants;
+    const { handle } = (await files["files.writeBegin"]!(["home/Laptop1/Decks/deck.pptx"], ctx())) as { handle: string };
+    await files["files.writePiece"]!([handle, new Uint8Array(1000).fill(1), 0], ctx());
+    const temp = temps(join(laptop.home, "Decks"))[0]!;
+    cluster.net.partition(studio.device, laptop.device);
+    await until(() => grants.size === 0);
+    return { studio, laptop, files, grants, handle, temp, decks: join(laptop.home, "Decks") };
+  }
+
+  test("a link drop and the writer never returns: the temp is removed at its deadline, the file untouched", async () => {
+    const { grants, decks, temp } = await dropped();
+    const early = await grants.sweepLeftovers(Date.now());
+    const keptEarly = temps(decks);
+    const due = await grants.sweepLeftovers(Date.now() + MOUNT_GRANT_MAX_MS + 1_000);
+    console.log(`never returned: swept before the deadline ${early} (kept ${JSON.stringify(keptEarly)}), at it ${due}, temps left ${temps(decks).length}, file ${readFileSync(join(decks, "deck.pptx"), "utf8")}`);
+    expect([early, keptEarly]).toEqual([0, [temp]]);
+    expect(due).toBe(1);
+    expect(temps(decks)).toEqual([]);
+    expect(readFileSync(join(decks, "deck.pptx"), "utf8")).toBe("OLD");
+    expect(grants.temps).toEqual({ live: 0, left: 0 });
+  }, 60_000);
+
+  test("a link drop, then the write goes on under a new grant: its temp is kept past the old deadline and the commit lands", async () => {
+    const { studio, laptop, files, grants, handle, decks, temp } = await dropped();
+    cluster!.net.heal(studio.device, laptop.device);
+    await files["files.writePiece"]!([handle, new Uint8Array(500).fill(2), 1000], ctx());
+    const swept = await grants.sweepLeftovers(Date.now() + MOUNT_GRANT_MAX_MS + 1_000);
+    const kept = temps(decks);
+    await files["files.writeEnd"]!([handle, { commit: true }], ctx());
+    const back = readFileSync(join(decks, "deck.pptx"));
+    console.log(`went on after a drop: swept past the old deadline ${swept}, temp kept ${JSON.stringify(kept)}, file ${back.length} bytes (1500 written), temps left ${temps(decks).length}, records ${JSON.stringify(grants.temps)}`);
+    expect([swept, kept]).toEqual([0, [temp]]);
+    expect(back.length).toBe(1500);
+    expect(temps(decks)).toEqual([]);
+    expect(grants.temps).toEqual({ live: 0, left: 0 });
+  }, 60_000);
+
+  test("a leftover's path replaced by another file is kept at the deadline", async () => {
+    const { grants, decks, temp } = await dropped();
+    rmSync(join(decks, temp));
+    writeFileSync(join(decks, temp), "SOMEONE ELSE'S");
+    const due = await grants.sweepLeftovers(Date.now() + MOUNT_GRANT_MAX_MS + 1_000);
+    console.log(`a replaced leftover: tried ${due}, still there ${existsSync(join(decks, temp))}, text ${readFileSync(join(decks, temp), "utf8")}`);
+    expect(due).toBe(1);
+    expect(readFileSync(join(decks, temp), "utf8")).toBe("SOMEONE ELSE'S");
+    expect(readFileSync(join(decks, "deck.pptx"), "utf8")).toBe("OLD");
+  }, 60_000);
+
+  test("a committed write leaves nothing to remove", async () => {
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio");
+    const laptop = await cluster.add("Laptop1");
+    await cluster.get("Laptop1").node.registry.setLevel("Laptop1", "automatic", { via: "terminal" });
+    await cluster.join();
+    mkdirSync(join(laptop.home, "Decks"), { recursive: true });
+    const files = filesApiRoutes(studio.node.tree, undefined, new PiecedWrites({ timer: false }));
+    await piecedWrite(files, "home/Laptop1/Decks/done.bin", new TextEncoder().encode("DONE"));
+    const grants = laptop.node.holder.mountGrants;
+    const records = grants.temps;
+    cluster.net.partition(studio.device, laptop.device);
+    const due = await grants.sweepLeftovers(Date.now() + MOUNT_GRANT_MAX_MS + 1_000);
+    console.log(`a committed write: records ${JSON.stringify(records)}, swept ${due}, file ${readFileSync(join(laptop.home, "Decks/done.bin"), "utf8")}`);
+    expect(records).toEqual({ live: 0, left: 0 });
+    expect(due).toBe(0);
+    expect(readFileSync(join(laptop.home, "Decks/done.bin"), "utf8")).toBe("DONE");
   }, 60_000);
 });

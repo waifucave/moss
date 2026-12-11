@@ -14,7 +14,7 @@
 // calling computer, with a short queue behind them, so one computer's burst can't fill this one's memory or disk
 // (review minor 5, check 2's N3); one write carries at most `TREE_IO_MAX`. A running call is known by its device, session and call id (minor 7).
 import { lstat, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join, posix } from "node:path";
 import { z } from "zod";
 import {
   COMPUTERS_METHODS, FencingToken, Level, SessionId, SignedCardAnswer, TreePath,
@@ -213,6 +213,24 @@ export class TreeService {
       }));
     };
     const h = opts.holder;
+    /** A file grant's temp moved over its file or removed: nothing of it is left to clean up. */
+    const settled = (call: HolderCall, path: string) => {
+      const temp = call.grant === undefined ? undefined : h.mountGrants.tempOf(call.grant, basename(path));
+      if (temp !== undefined) h.mountGrants.settleTemp(call.grant!, temp);
+    };
+    // A file grant's leftover temp (its write gone with its link): removed through this holder, as that computer's change
+    // under a grant for it alone, only while it is still the regular file that was made.
+    h.mountGrants.useRemover(async (g, real, ident) => {
+      const st = await lstat(real, { bigint: true }).catch(() => undefined);
+      if (!st?.isFile() || `${st.dev}:${st.ino}` !== ident) return;
+      const once = h.mountGrants.add({ device: g.device, session: g.session, real: g.real, folder: g.folder, level: g.level, ...(g.file === undefined ? {} : { file: g.file }) }, undefined, { adopt: false });
+      const as: Caller = { kind: "peer", device: g.device, ...(g.session === undefined ? {} : { sessionId: g.session }) };
+      try {
+        await h.remove(`${posix.dirname(g.folder)}/${basename(real)}`, { as, grant: once.id, kind: "file" });
+      } finally {
+        h.mountGrants.end(once.id, g.device).catch(() => {});
+      }
+    });
     // A `noFollow` answer says so (`noFollow: true`): the calling computer refuses one that doesn't, from a computer
     // whose build dropped the flag and followed links (#225's review).
     const echo = (p: { noFollow?: boolean | undefined }) => (p.noFollow ? { noFollow: true as const } : {});
@@ -235,10 +253,12 @@ export class TreeService {
     serve("tree.list", async (p, call) => ({ entries: await h.list(p.path, call) satisfies FileStat[] }));
     serve("tree.remove", async (p, call) => {
       await h.remove(p.path, { ...call, ...(p.recursive === undefined ? {} : { recursive: p.recursive }), ...(p.kind === undefined ? {} : { kind: p.kind }) });
+      settled(call, p.path);
       return { ok: true };
     });
     serve("tree.move", async (p, call) => {
       await h.move(p.from, p.to, { ...call, ...(p.replace === true ? { replace: true } : {}) });
+      settled(call, p.from);
       return { ok: true };
     });
     // Tree 1.2, for a mount (`mount.ts`).
@@ -249,12 +269,22 @@ export class TreeService {
       return { stat: await h.writeAt(p.path, p.offset, p.data, call) };
     });
     serve("tree.grant", (p, call, from) => this.#grant(p, call, from));
-    serve("tree.ungrant", (p, _call, from) => (h.mountGrants.drop(p.grant, from), { ok: true }));
+    // The write's end: a file grant's temps still there, and those it left when its link dropped, are removed now.
+    serve("tree.ungrant", async (p, _call, from) => (await h.mountGrants.end(p.grant, from), { ok: true }));
     serve("tree.walk", (p, call) => h.walk(p.path, {
       ...call, ...(p.depth === undefined ? {} : { depth: p.depth }), ...(p.cookie === undefined ? {} : { cookie: p.cookie }),
       ...(p.limit === undefined ? {} : { limit: p.limit }), ...(p.inlineMax === undefined ? {} : { inlineMax: p.inlineMax }),
     }));
-    serve("tree.create", async (p, call) => ({ stat: await h.create(p.path, { ...call, exclusive: p.exclusive, ...(p.executable === undefined ? {} : { executable: p.executable }) }) }));
+    serve("tree.create", async (p, call) => {
+      const stat = await h.create(p.path, { ...call, exclusive: p.exclusive, ...(p.executable === undefined ? {} : { executable: p.executable }) });
+      // A pieced write's temp under its file grant: recorded with what it is, so one its write leaves is removed later.
+      const temp = call.grant === undefined ? undefined : h.mountGrants.tempOf(call.grant, basename(p.path));
+      if (temp !== undefined) {
+        const st = await lstat(temp, { bigint: true }).catch(() => undefined);
+        if (st?.isFile()) h.mountGrants.recordTemp(call.grant!, temp, `${st.dev}:${st.ino}`);
+      }
+      return { stat };
+    });
     serve("tree.setattr", async (p, call) => ({
       stat: await h.setattr(p.path, {
         ...call, ...(p.size === undefined ? {} : { size: p.size }), ...(p.mtime === undefined ? {} : { mtime: p.mtime }),
