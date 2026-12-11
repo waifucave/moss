@@ -20,7 +20,9 @@ import { isTreeHashExcluded, MANIFEST_FILE } from "@waifucave/moss-plugin-sdk";
 import { ContractError } from "../../contracts/common";
 import { INSTALL_MAX_BYTES, INSTALL_MAX_FILES } from "../install-folder";
 
-const BLOCK = 512;
+/** The tar reader's own pieces, which the plugin downloads' streamed reader (`plugin-downloads/tar-stream.ts`) shares, so
+ *  both judge a header the same way. */
+export const BLOCK = 512;
 export const PATH_MAX = 1024;
 export const DEPTH_MAX = 32;
 
@@ -28,12 +30,12 @@ const bad = (why: string): never => {
   throw new ContractError("invalid", `the download isn't a plugin archive MOSS takes: ${why}`);
 };
 
-function field(h: Uint8Array, at: number, len: number): string {
+export function field(h: Uint8Array, at: number, len: number): string {
   const end = h.subarray(at, at + len).indexOf(0);
   return new TextDecoder("utf-8", { fatal: false }).decode(h.subarray(at, end === -1 ? at + len : at + end));
 }
 
-function octal(h: Uint8Array, at: number, len: number): number {
+export function octal(h: Uint8Array, at: number, len: number): number {
   // A base-256 number (high bit set) is never needed for a plugin's sizes: refused.
   if ((h[at]! & 0x80) !== 0) bad("a size or mode in base-256");
   const text = field(h, at, len).trim();
@@ -42,7 +44,7 @@ function octal(h: Uint8Array, at: number, len: number): number {
   return parseInt(text, 8);
 }
 
-function checksumOk(h: Uint8Array): boolean {
+export function checksumOk(h: Uint8Array): boolean {
   const want = octal(h, 148, 8);
   let sum = 0;
   for (let i = 0; i < BLOCK; i++) sum += i >= 148 && i < 156 ? 0x20 : h[i]!;
@@ -51,8 +53,8 @@ function checksumOk(h: Uint8Array): boolean {
 
 /** A path as the archive gives it, checked: relative, `/`-separated, nothing that leaves the folder. */
 export function safeArchivePath(raw: string): string {
-  let p = raw;
-  if (p.startsWith("./")) p = p.slice(2);
+  // `./a/b` is `a/b` (`tar -C dist .` writes every name so).
+  let p = raw.replace(/^(\.\/)+/, "");
   p = p.replace(/\/+$/, "");
   // eslint-disable-next-line no-control-regex
   if (p === "" || p.length > PATH_MAX || p.includes("\\") || /[\u0000-\u001f\u007f]/.test(p) || p.startsWith("/")) bad(`the path ${JSON.stringify(raw.slice(0, 200))}`);
@@ -61,9 +63,15 @@ export function safeArchivePath(raw: string): string {
   return p;
 }
 
+/** Whether a folder entry names the archive's own top (`./`, `.`, as `tar -C dist .` writes first): skipped, not refused. */
+export function isTopFolder(raw: string): boolean {
+  const p = raw.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
+  return p === "" || p === ".";
+}
+
 /** pax records (`<len> <key>=<value>\n`, `len` counting BYTES, the record's own included): parsed over the raw
  *  bytes, each value decoded (UTF-8) only once its record is cut out, so a non-ASCII name shifts nothing. */
-function paxPath(data: Uint8Array): string | undefined {
+export function paxPath(data: Uint8Array): string | undefined {
   const utf8 = new TextDecoder("utf-8", { fatal: true });
   let at = 0;
   let path: string | undefined;
@@ -186,6 +194,7 @@ export function readTar(tar: Uint8Array, limits: UnpackLimits = {}): { files: Ta
     const rawName = paxName ?? longName ?? (prefix !== "" ? `${prefix}/${field(h, 0, 100)}` : field(h, 0, 100));
     paxName = undefined;
     longName = undefined;
+    if (type === "5" && isTopFolder(rawName)) continue; // the archive's own top folder: nothing to make
     const path = safeArchivePath(rawName);
     // What the tree hash leaves out (`.git/`, `.DS_Store`, `Thumbs.db`) would be installed unchecked: refused.
     if (limits.root !== "none" && isTreeHashExcluded(path)) bad(`${path} is something the tree hash leaves out, so it can't be checked`);
