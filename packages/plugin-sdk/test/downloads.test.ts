@@ -52,6 +52,12 @@ describe("the manifest field", () => {
     expect(child.ok).toBe(false);
   });
 
+  test("a child of MOSS's own plugins may carry downloads", () => {
+    const kid = validateManifest({ manifest: 1, name: "Kid", engines: { moss: "^1.0.0" }, downloads: { editor: good } }, { parent: { id: "moss", namespace: "moss" }, folderName: "kid", bundled: true });
+    expect(kid.issues.filter((i) => i.severity === "error").map((i) => i.code)).toEqual([]);
+    expect(kid.ok).toBe(true);
+  });
+
   test("the helpers: the URL's rules, the kept file name, the root folder", () => {
     expect(downloadUrlProblem("https://objects.githubusercontent.com/x?token=a@b")).toBeNull();
     // An `@` in the path (an npm scope, a version) is fine, in the validator and in the schema the JSON Schema is made from.

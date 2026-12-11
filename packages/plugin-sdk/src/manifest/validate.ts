@@ -431,11 +431,11 @@ export function downloadRoot(raw: string): string | undefined {
   return p;
 }
 
-/** `downloads` (`DownloadSchema`): a top-level plugin's alone, at most `DOWNLOADS_MAX`, each field checked, each
+/** `downloads` (`DownloadSchema`): a top-level plugin's, or a child of MOSS's own's, at most `DOWNLOADS_MAX`, each field checked, each
  *  refusal by its own code. Every one refuses the plugin: a plugin that relies on a download it can't have would never work. */
-function checkDownloads(f: Findings, raw: unknown, isChild: boolean): void {
-  if (isChild) {
-    f.error("plugin", "downloads_child", ["downloads"], "only a top-level plugin names downloads; move them to the top plugin");
+function checkDownloads(f: Findings, raw: unknown, refusedChild: boolean): void {
+  if (refusedChild) {
+    f.error("plugin", "downloads_child", ["downloads"], "only a top-level plugin (or a child of MOSS's own) names downloads; move them to the top plugin");
     return;
   }
   if (!isObject(raw)) {
@@ -577,7 +577,10 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     f.error("plugin", "availability_bundled_only", ["availability"], "only the plugins MOSS ships can be marked not available yet");
   }
 
-  if (top.downloads !== undefined) checkDownloads(f, top.downloads, isChild);
+  // A top plugin, or a child of MOSS's own plugins, may run programs and name downloads (the card that says so is the
+  // top plugin's; MOSS's own children have none of their own). Any other child may do neither.
+  const mayRunPrograms = !isChild || opts.parent!.id === BUNDLED_ROOT_PLUGIN;
+  if (top.downloads !== undefined) checkDownloads(f, top.downloads, !mayRunPrograms);
 
   const capabilities = Array.isArray(top.capabilities) ? top.capabilities.filter((c): c is string => typeof c === "string") : [];
   capabilities.forEach((c, i) => {
@@ -611,8 +614,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     f.error("plugin", "host_programs_own_process", ["host", "programs"], "a host half that runs programs runs in a process of its own: add `\"process\": \"own\"` beside it");
   }
   // The OK card that says so is the top plugin's: a child's host may not run programs, unless it is a child of MOSS's
-  // own plugins (it has no card of its own, as a helper's rule: `checkHelper`).
-  const mayRunPrograms = !isChild || opts.parent!.id === BUNDLED_ROOT_PLUGIN;
+  // own plugins (it has no card of its own, as a helper's rule: `checkHelper`). `mayRunPrograms` is set above.
   if (!mayRunPrograms && isObject(top.host) && top.host.programs === true) {
     f.error("plugin", "host_programs_top_only", ["host", "programs"], "only a top-level plugin's host runs programs; move it to the top plugin");
   }
