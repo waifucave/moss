@@ -120,12 +120,19 @@ test("the person's press, wheel, key and typed text take the tab; a move, a rele
   expect([...afterGiveBack, { kind: "mouse", type: "down", x: 5, y: 5, button: "left" } as TabInputEvent].some(takesTab)).toBe(true);
 });
 
-test("Enter as a down and an up alone submits (its down is followed by the carriage return's char); Backspace deletes on its down; a sender's own char is not doubled", () => {
-  expect(electronInputs({ kind: "key", type: "down", key: "Enter" })).toEqual([{ type: "keyDown", keyCode: "Enter" }, { type: "char", keyCode: "\r" }]);
-  expect(electronInputs({ kind: "key", type: "down", key: "Enter", modifiers: ["Shift"] })).toEqual([{ type: "keyDown", keyCode: "Enter", modifiers: ["shift"] }, { type: "char", keyCode: "\r", modifiers: ["shift"] }]);
-  expect(electronInputs({ kind: "key", type: "up", key: "Enter" })).toEqual([{ type: "keyUp", keyCode: "Enter" }]);
-  expect(electronInputs({ kind: "key", type: "down", key: "Backspace" })).toEqual([{ type: "keyDown", keyCode: "Backspace" }]);
-  expect(electronInputs({ kind: "key", type: "up", key: "Backspace" })).toEqual([{ type: "keyUp", keyCode: "Backspace" }]);
-  expect(electronInputs({ kind: "key", type: "down", key: "a" })).toEqual([{ type: "keyDown", keyCode: "a" }]);
-  expect(electronInputs({ kind: "mouse", type: "down", x: 1, y: 2 })).toEqual([electronInput({ kind: "mouse", type: "down", x: 1, y: 2 })]);
+test("Enter as a down and an up alone submits (its down is followed by the carriage return's char); Backspace deletes on its down; a sender's own char after Enter is not doubled", () => {
+  const down = (key: string, modifiers?: string[]): TabInputEvent => ({ kind: "key", type: "down", key, ...(modifiers !== undefined ? { modifiers } : {}) });
+  const up = (key: string): TabInputEvent => ({ kind: "key", type: "up", key });
+  const char = (key: string): TabInputEvent => ({ kind: "key", type: "char", key });
+  expect(electronInputs([down("Enter"), up("Enter")])).toEqual([{ type: "keyDown", keyCode: "Enter" }, { type: "char", keyCode: "\r" }, { type: "keyUp", keyCode: "Enter" }]);
+  expect(electronInputs([down("Enter", ["Shift"])])).toEqual([{ type: "keyDown", keyCode: "Enter", modifiers: ["shift"] }, { type: "char", keyCode: "\r", modifiers: ["shift"] }]);
+  // A sender that sends its own char (down, char, up) gets exactly one.
+  for (const own of ["Enter", "\r", "\n"]) {
+    expect(electronInputs([down("Enter"), char(own), up("Enter")]).map((e) => e.type)).toEqual(["keyDown", "char", "keyUp"]);
+  }
+  // A char of another key right after is not Enter's.
+  expect(electronInputs([down("Enter"), char("a")]).map((e) => e.type)).toEqual(["keyDown", "char", "char"]);
+  expect(electronInputs([down("Backspace"), up("Backspace")])).toEqual([{ type: "keyDown", keyCode: "Backspace" }, { type: "keyUp", keyCode: "Backspace" }]);
+  expect(electronInputs([down("a")])).toEqual([{ type: "keyDown", keyCode: "a" }]);
+  expect(electronInputs([{ kind: "mouse", type: "down", x: 1, y: 2 }])).toEqual([electronInput({ kind: "mouse", type: "down", x: 1, y: 2 })]);
 });

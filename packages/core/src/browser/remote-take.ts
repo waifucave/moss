@@ -119,6 +119,7 @@ export class RemoteTake {
     const taken = meta.data.stream;
     const queue: TabInputEvent[][] = [];
     let running = false;
+    let failing = false;
     let pending = new Uint8Array(0);
     const pump = async (): Promise<void> => {
       if (running) return;
@@ -128,7 +129,17 @@ export class RemoteTake {
           // A device that no longer holds the tab has its input dropped, line by line as it comes to be forwarded.
           const h = this.holders.get(tab);
           if (h === undefined || h.device !== from || h.stream !== taken) { queue.length = 0; break; }
-          try { await this.forward(tab, batch); } catch (err) { this.log(`browser: input to tab ${tab} wasn't taken: ${err instanceof Error ? err.message : String(err)}`); }
+          try {
+            await this.forward(tab, batch);
+            failing = false;
+          } catch (err) {
+            this.log(`browser: input to tab ${tab} wasn't taken: ${err instanceof Error ? err.message : String(err)}`);
+            // The device is told, once for a run of failures (not once per batch): its taps do nothing, and it should say so.
+            if (!failing) {
+              failing = true;
+              void stream.write(inputFailedLine()).catch(() => undefined);
+            }
+          }
         }
       } finally {
         running = false;
@@ -167,6 +178,12 @@ export class RemoteTake {
 }
 
 const fromUtf8 = new TextDecoder("utf-8", { fatal: false });
+
+/** The one line the engine writes back on a device's `browser.input` stream when the page isn't taking its input: `BrowserInputReply`
+ *  (protocol browser.ts) as a JSON line. Fixed words, never the failure's own message (it can name the host's paths). */
+export function inputFailedLine(): Uint8Array {
+  return new TextEncoder().encode(`${JSON.stringify({ error: "The page isn't taking your input right now.", code: "input_failed" })}\n`);
+}
 
 /** One line of input as an event, or undefined for a line that is not one (dropped). */
 export function parseLine(line: Uint8Array): TabInputEvent | undefined {

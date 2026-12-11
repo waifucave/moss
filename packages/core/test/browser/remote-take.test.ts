@@ -38,7 +38,9 @@ class InputStream implements LinkStream {
   private data: ((c: Uint8Array) => void)[] = [];
   private end_: (() => void)[] = [];
   constructor(readonly id: string) {}
-  write(): Promise<void> { return Promise.resolve(); }
+  /** What the engine wrote back on the stream (the reply lines), decoded. */
+  readonly replies: unknown[] = [];
+  write(chunk: Uint8Array): Promise<void> { for (const l of new TextDecoder().decode(chunk).split("\n")) if (l !== "") this.replies.push(JSON.parse(l)); return Promise.resolve(); }
   end(): void { for (const f of this.end_) f(); }
   abort(reason?: string): void { this.aborted = reason ?? "aborted"; }
   onData(fn: (c: Uint8Array) => void): () => void { this.data.push(fn); return () => { this.data = this.data.filter((x) => x !== fn); }; }
@@ -153,6 +155,36 @@ describe("the phone takes a tab over and sends its input", () => {
     expect(cdps(s)).toEqual([]);
   });
 
+  test("a host input that fails is said to the device once for a run of failures, in fixed words, and the next failure after a success is said again", async () => {
+    let fail = true;
+    const sent: TabInputEvent[][] = [];
+    const s = setup({ hostInput: async (_tab, events) => { if (fail) throw new Error("host.tab.input timed out at /Users/someone/secret"); sent.push(events); return true; } });
+    const conn = await s.phone();
+    const { tab, stream } = await watching(s, conn);
+    await s.server.handle(conn, "browser.take", { id: tab, stream });
+    const input = s.wire.openInput(PHONE, { stream });
+    input.send(click);
+    await flush(); await flush();
+    input.send({ kind: "key", type: "down", key: "a" });
+    input.send({ kind: "key", type: "up", key: "a" });
+    await flush(); await flush();
+    // Three batches failed in one run: one line, fixed words (never the failure's own message), nothing reached the page.
+    expect(input.replies).toEqual([{ error: "The page isn't taking your input right now.", code: "input_failed" }]);
+    expect(JSON.stringify(input.replies)).not.toContain("secret");
+    expect(cdps(s)).toEqual([]);
+    // The host is back: the input is taken and nothing more is said; a later failure is a new run, said again.
+    fail = false;
+    input.send(click);
+    await flush(); await flush();
+    expect(sent).toHaveLength(1);
+    expect(input.replies).toHaveLength(1);
+    fail = true;
+    input.send(click);
+    await flush(); await flush();
+    expect(input.replies).toHaveLength(2);
+    expect(input.aborted).toBeUndefined();
+  });
+
   test("another of the person's computers takes a tab through peer.call, as the person", async () => {
     const s = setup();
     const user: Caller = { kind: "user", client: "app" };
@@ -170,6 +202,20 @@ describe("the phone takes a tab over and sends its input", () => {
 });
 
 describe("what is refused", () => {
+  test("a layer, cli or app connection is refused browser.take; a session, plugin or core on a device's link is refused too", async () => {
+    const s = setup();
+    const conn = await s.phone();
+    const { tab, stream } = await watching(s, conn);
+    const user: Caller = { kind: "user", client: "app" };
+    for (const role of ["layer", "cli", "app", "web"] as const) {
+      for (const caller of [user, { kind: "plugin", pluginId: "moss/browser-view" }] as Caller[]) {
+        await expect(s.server.dispatch("browser.take", { id: tab, stream }, { caller, role })).rejects.toMatchObject({ code: MOSS_ERR.ROLE_REFUSED });
+      }
+    }
+    expect(s.take.holder(tab)).toBeUndefined();
+    expect(s.service.tabs({ kind: "user" })[0]!.heldByUser).toBe(false);
+  });
+
   test("input with no take, from another device, on a stream that isn't the take's, or after the take ended, is refused or dropped", async () => {
     const s = setup();
     const conn = await s.phone();

@@ -200,11 +200,9 @@ export class BrowserHost {
     if (tab === undefined || tab.closed) throw new Error(`there's no tab ${id}`);
     if (events.some(takesTab)) this.took(id);
     // An Enter that comes as a down alone is followed by its `char`, so the page submits and breaks the line (`electronInputs`).
-    for (const ev of events) {
-      for (const e of electronInputs(ev)) {
-        if (e.type === "insertText") void tab.contents.insertText(e.text);
-        else tab.contents.sendInputEvent(e as Parameters<typeof tab.contents.sendInputEvent>[0]);
-      }
+    for (const e of electronInputs(events)) {
+      if (e.type === "insertText") void tab.contents.insertText(e.text);
+      else tab.contents.sendInputEvent(e as Parameters<typeof tab.contents.sendInputEvent>[0]);
     }
   }
 

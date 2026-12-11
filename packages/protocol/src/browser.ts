@@ -135,6 +135,11 @@ export const BrowserInputMeta = z.object({ stream: utf16(128, 1) });
 export type BrowserInputMeta = z.infer<typeof BrowserInputMeta>;
 /** The most bytes one line of input (one `TabInputEvent` as JSON) may be. */
 export const BROWSER_INPUT_LINE_MAX = 4096;
+/** The one reply line the engine may write back on the `browser.input` stream (the other direction, UTF-8 JSON plus `\n`):
+ *  the page isn't taking the device's input (the host that runs it failed or timed out). Sent once for a run of failures, so a
+ *  viewer shows it once and drops it when its next input is taken (nothing says so: the next failure says it again). */
+export const BrowserInputReply = z.object({ error: utf16(200), code: z.literal("input_failed") });
+export type BrowserInputReply = z.infer<typeof BrowserInputReply>;
 
 export const BROWSER_METHODS = {
   // For plugins with `browser`, and the browser view.
@@ -198,7 +203,9 @@ export const BROWSER_METHODS = {
      *  also takes several lines in one chunk and a line split across chunks), Enter and Backspace as key `down` and `up` alone
      *  (the engine adds what the page needs to submit and to delete), in the tab's own CSS pixels (the stream's config width and height). A wheel's `dx`
      *  and `dy` are in the sign MOSS Code's browser view sends them (negative `dy` scrolls the page down). A line that is
-     *  not an event, or that comes after the device lost the tab, is dropped. The hold ends when the device gives the tab
+     *  not an event, or that comes after the device lost the tab, is dropped. The engine writes at most one line back on the same
+     *  stream: `{"error":"<a plain sentence>","code":"input_failed"}` (`BrowserInputReply`) when the page isn't taking the input
+     *  (once for a run of failures). The hold ends when the device gives the tab
      *  back (`browser.giveBack`), when its watch stream ends, its link drops or the device is revoked, and when the tab
      *  closes or leaves the view. */
     name: "browser.take", owner: "L", roles: ["remote", "peer"], capability: "browser", noSessions: true,

@@ -11,7 +11,7 @@ import { BOTS_METHODS, PHONE_BOT_CREATES_PER_DAY } from "../src/bots";
 import { IROH_MAX_FRAME_BYTES, STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "../src/methods";
 import { SESSIONS_METHODS, STAGE_FILE_CHUNK_B64_MAX_LENGTH, STAGE_FILE_MAX_BYTES, STAGE_FILE_PENDING_MAX_BYTES, STAGE_FILE_DAY_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX } from "../src/sessions";
 import { MOSS_METHODS, allowedMethods, peerCallVerdict } from "../src/moss";
-import { BROWSER_METHODS } from "../src/browser";
+import { BROWSER_INPUT_LABEL, BROWSER_INPUT_LINE_MAX, BROWSER_METHODS, BrowserInputReply } from "../src/browser";
 
 const BEFORE = [
   "account.status", "activity.list", "bot.conversation", "bot.get", "bot.instructions.get", "bot.list", "bot.markRead", "bot.records",
@@ -132,6 +132,14 @@ describe("watching a computer's browser from another of the person's devices", (
     for (const role of ["web", "app", "cli"] as const) expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, false]);
     expect(allowedMethods("layer").has("browser.hold")).toBe(false);
     for (const role of ["remote", "web", "peer", "app", "cli"] as const) expect([role, allowedMethods(role).has("browser.hold")]).toEqual([role, role === "app"]);
+  });
+
+  test("the one line the engine writes back on a device's browser.input stream is an error and the code input_failed, and nothing else", () => {
+    expect(BrowserInputReply.safeParse({ error: "The page isn't taking your input right now.", code: "input_failed" }).success).toBe(true);
+    expect(BrowserInputReply.safeParse({ error: "x", code: "other" }).success).toBe(false);
+    expect(BrowserInputReply.safeParse({ code: "input_failed" }).success).toBe(false);
+    expect(BROWSER_INPUT_LABEL).toBe("browser.input");
+    expect(BROWSER_INPUT_LINE_MAX).toBe(4096);
   });
 
   test("another computer reaches both through peer.call as the person's own call, with no signed answer", () => {
