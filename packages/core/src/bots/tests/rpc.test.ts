@@ -97,6 +97,22 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("session.send to a session another computer runs, where only a copy is kept, is refused saying where it runs; nothing is written or staged", async () => {
+    const { b, clock, fails, call } = await setup();
+    const desk = await boot({ home: tempDir(), clock, computer: "Desk", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    desk.host.open({ id: "c_desk1", kind: "coding", computer: "Desk", title: "Desk project" }, new FakeSessionDriver());
+    b.host.ingest(desk.host.get("c_desk1")!, desk.host.history("c_desk1"), { from: "devdesk0000000000000", late: false });
+    const err = await fails(M.sessionSend, { id: "c_desk1", message: { text: "hello", clientMessageId: "c-copy" } }, thePhone);
+    expect(err.code).toBe(MOSS_ERR.NOT_MAIN);
+    expect(err.message).toBe("Not delivered: Desk project runs on Desk; send it there.");
+    expect(b.host.history("c_desk1").filter((x) => x.type === "input")).toEqual([]);
+    // A bot's own conversation is sent as before.
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "hi alpha", clientMessageId: "c-main" } }, thePhone);
+    expect(b.host.history("b_alpha").some((x) => x.type === "input" && x.input.from === "user" && x.input.text === "hi alpha")).toBe(true);
+    await desk.shutdown();
+    await b.shutdown();
+  });
+
   test("session.resend refuses a side thread, a turn that wasn't the user's, an unsigned relay, a turn that didn't fail and a second call", async () => {
     const { b, call, fails } = await setup();
     const driver = () => b.drivers.for("b_alpha");

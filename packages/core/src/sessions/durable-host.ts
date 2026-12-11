@@ -1007,6 +1007,11 @@ export class DurableSessionHost implements SessionHost {
       if (seen) return { ...seen };
       await this.#resume(stopped);
     }
+    // A synced copy of a session another computer runs takes no message from the person: it would sit in the copy and never reach
+    // the session. Said where it runs, so it is sent there; nothing is written.
+    if (stopped !== undefined && this.#elsewhere(stopped)) {
+      throw new ContractError("not_main", `Not delivered: ${stopped.meta.title ?? id} runs on ${stopped.meta.computer}; send it there.`);
+    }
     const s = this.#live(id);
     if (s.asleep) throw new ContractError("bot_asleep", "can't reach the computer running this bot; the draft is kept");
     if (s.meta.kind === "side-thread") throw new ContractError("refused", "a side thread takes no messages from the user");

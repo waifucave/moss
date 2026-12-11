@@ -333,6 +333,34 @@ describe("a session's message to a session another computer runs", () => {
   });
 });
 
+describe("the person's message to a session another computer runs", () => {
+  const typed = { text: "from the copy", device: "dev-phone", sentAt: Date.now(), clientMessageId: "c_copy" };
+
+  test("the person's message to a session another computer runs, sent where only a copy is kept, is refused saying where it runs, and nothing is written", async () => {
+    const w = await twoComputers();
+    const err = await w.laptop.host.sendUser("c_project1", typed).catch((e: unknown) => e);
+    expect(isContractError(err, "not_main")).toBe(true);
+    expect((err as Error).message).toBe("Not delivered: Project runs on Studio; send it there.");
+    await flush();
+    expect(w.laptop.host.history("c_project1").filter((x) => x.type === "input")).toEqual([]);
+    expect(w.studio.host.history("c_project1").filter((x) => x.type === "input")).toEqual([]);
+    expect(w.driver.turns).toEqual([]);
+    expect(w.laptop.outbox.waiting).toBe(0);
+    // Sent where it runs, it goes in.
+    expect((await w.studio.host.sendUser("c_project1", typed)).disposition).toBe("turn");
+  });
+
+  test("the same for a stopped session: it is not answered as ended, and nothing is written", async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    await w.studio.host.stop("c_project1", "stopped");
+    w.laptop.host.ingest(w.studio.host.get("c_project1")!, w.studio.host.history("c_project1"), { from: w.studio.dev.id, late: false });
+    const before = w.laptop.host.history("c_project1").length;
+    const err = await w.laptop.host.sendUser("c_project1", typed).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Project runs on Studio; send it there.");
+    expect(w.laptop.host.history("c_project1")).toHaveLength(before);
+  });
+});
+
 describe("a message to a stopped session another computer keeps", () => {
   /** The coding session on Studio is stopped there, and Laptop's copy of it reads stopped too. */
   async function stoppedElsewhere(o: { resumes: boolean; windowMs?: number }) {
