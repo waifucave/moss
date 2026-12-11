@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { findGitBash, gitBashSetting, installPathOf, LIVE_GIT_BASH_SOURCES, NO_GIT_BASH_SOURCES } from "../../src/fence/git-bash";
+import { findGitBash, installPathOf, gitBashSourcesFor, LIVE_GIT_BASH_SOURCES, NO_GIT_BASH_SOURCES } from "../../src/fence/git-bash";
 import { windowsHookShell } from "../../src/fence/spawn";
 import { windowsShells } from "../../src/fence/win-fenced";
 import { gitBashPathFrom, Settings } from "../../src/settings";
@@ -84,7 +84,6 @@ describe("the setting", () => {
     expect(gitBashPathFrom(Settings.parse({ schemaVersion: 3, gitBashPath: "  D:\\Dev\\Git " }))).toBe("D:\\Dev\\Git");
     expect(gitBashPathFrom(Settings.parse({ schemaVersion: 3, gitBashPath: "   " }))).toBeUndefined();
     expect(gitBashPathFrom(undefined)).toBeUndefined();
-    expect(gitBashSetting(undefined)).toBeUndefined();
   });
 
   test("installPathOf reads reg query's InstallPath line", () => {
@@ -114,5 +113,13 @@ describe("the setting is read live from settings.json", () => {
     expect(LIVE_GIT_BASH_SOURCES.setting()).toBe("E:\\Other\\Git");
     write(JSON.stringify({ schemaVersion: 3 }));
     expect(LIVE_GIT_BASH_SOURCES.setting()).toBeUndefined();
+  });
+
+  test("the home the daemon was started with is the one read when the caller has it, whatever MOSS_HOME says", () => {
+    const other = realpathSync(mkdtempSync(join(tmpdir(), "git-bash-home2-")));
+    try {
+      writeFileSync(join(other, "settings.json"), JSON.stringify({ schemaVersion: 3, gitBashPath: "F:\\Mine\\Git" }));
+      expect(gitBashSourcesFor(other).setting()).toBe("F:\\Mine\\Git");
+    } finally { rmSync(other, { recursive: true, force: true }); }
   });
 });

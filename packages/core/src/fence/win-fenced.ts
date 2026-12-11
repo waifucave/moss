@@ -87,7 +87,7 @@ import type { PersonReadRules as SharedReadRules } from "./person-reads";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
 import { ffiLib, ffiPtr } from "../platform/ffi";
-import { findGitBash, type GitBashSources } from "./git-bash";
+import { findGitBash, gitBashSourcesFor, type GitBashSources } from "./git-bash";
 /** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
  *  deny can be stamped on. `fs.access(W_OK)` on Windows reads only the read-only attribute, never the ACL, so the file is opened
  *  for WRITE_DAC itself; only "access denied" is a no (`canChangePermissions`: a lock is tried again, then the stamp decides and a failed
@@ -630,7 +630,7 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     programData: o.programData,
     systemRoot: process.env.SystemRoot ?? "C:\\Windows",
     // Looked up at each command (the setting and a Git installed meanwhile apply without a restart).
-    get shells() { return windowsShells(); },
+    get shells() { return windowsShells(process.env, existsSync, process.platform === "win32" ? gitBashSourcesFor(mossHome) : undefined); },
     leases: () => (store ??= createWindowsLockStore(leasesDir, { poolState: o.ownerSid !== null && o.programData !== null })),
     leasesDir,
     sddlOf,

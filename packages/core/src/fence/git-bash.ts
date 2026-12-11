@@ -22,21 +22,16 @@ export interface GitBashSources {
 /** An injected environment is a test's whole world, and so is any computer but Windows: no registry and no settings file are read for it. */
 export const NO_GIT_BASH_SOURCES: GitBashSources = { setting: () => undefined, registry: () => [] };
 
-/** The one reader of the setting's default: no value, or a blank one, is "not set". */
-export function gitBashSetting(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined;
-}
-
 // ── the setting, read live ────────────────────────────────────────────────────────────────────────────────────────
 // `<MOSS home>/settings.json`, read again whenever the file changes (never a boot snapshot: no setting needs a restart).
 // A file that doesn't parse keeps the last good value.
 let settingMemo: { key: string; value: string | undefined } | undefined;
 
-function liveSetting(): string | undefined {
+function liveSetting(home?: string): string | undefined {
   try {
     const { resolveMossHome } = require("../moss-dir") as typeof import("../moss-dir");
     const { loadSettings, gitBashPathFrom } = require("../settings") as typeof import("../settings");
-    const file = join(resolveMossHome(), "settings.json");
+    const file = join(home ?? resolveMossHome(), "settings.json");
     let st;
     try { st = statSync(file); } catch { settingMemo = { key: "missing", value: undefined }; return undefined; }
     const key = `${file}:${st.mtimeMs}:${st.size}`;
@@ -80,8 +75,14 @@ function liveRegistry(): string[] {
   return paths;
 }
 
-/** The sources of this computer (the setting file and the registry): what a call with the process's own environment reads. */
-export const LIVE_GIT_BASH_SOURCES: GitBashSources = { setting: liveSetting, registry: liveRegistry };
+/** The sources of this computer (the registry and the setting file of `home`, the home the daemon was started with where the
+ *  caller has it; else the process's own, `MOSS_HOME` or `~/.moss`). */
+export function gitBashSourcesFor(home?: string): GitBashSources {
+  return { setting: () => liveSetting(home), registry: liveRegistry };
+}
+
+/** The sources of this computer, with the process's own MOSS home: what a call with the process's own environment reads. */
+export const LIVE_GIT_BASH_SOURCES: GitBashSources = gitBashSourcesFor();
 
 // ── the lookup ────────────────────────────────────────────────────────────────────────────────────────────────────
 /** `bash.exe` of a place named as a file or as Git's folder: the file itself when it is named `bash.exe`, else the folder's
@@ -102,7 +103,8 @@ export function findGitBash(
   exists: (path: string) => boolean = existsSync,
   sources: GitBashSources = env === process.env && process.platform === "win32" ? LIVE_GIT_BASH_SOURCES : NO_GIT_BASH_SOURCES,
 ): string | null {
-  const set = (() => { try { return gitBashSetting(sources.setting()); } catch { return undefined; } })();
+  // The setting comes read by `gitBashPathFrom` (settings.ts, the one reader: trimmed, blank is unset).
+  const set = (() => { try { return sources.setting(); } catch { return undefined; } })();
   const standard = [env.ProgramFiles && win32.join(env.ProgramFiles, "Git"), env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, "Programs", "Git")];
   const scoop = (root: string | undefined) => (root ? win32.join(root, "apps", "git", "current") : undefined);
   const scoopPlaces = [
