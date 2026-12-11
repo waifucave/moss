@@ -106,14 +106,14 @@ jobs:
           version=$(bun -e 'console.log(require("./apps/desktop/package.json").version)')
           bun scripts/release/check-plugins-tarball.ts "$(ls apps/desktop/out/dist/moss-core-"$version"-*)" "$(ls apps/desktop/out/dist/moss-plugins-"$version"-*.tar.gz)"
 
-      # Windows: the two native helpers import no Visual C++ / universal C runtime DLL (the same check ci.yml's installers job makes): a release
+      # Windows: the three native helpers import no Visual C++ / universal C runtime DLL (the same check ci.yml's installers job makes): a release
       # fails if one comes back, since the package ships none.
-      - name: moss-link.exe and moss-conpty.exe import no C++ runtime DLL (Windows)
+      - name: moss-link.exe, moss-conpty.exe and moss-mount.exe import no C++ runtime DLL (Windows)
         if: matrix.os == 'win'
         shell: bash
         run: |
           for d in apps/desktop/out/dist/win-unpacked/resources/daemon apps/moss/out/dist/win-unpacked/resources/daemon; do
-            bun scripts/release/win-imports.ts "$d/moss-link.exe" "$d/moss-conpty.exe"
+            bun scripts/release/win-imports.ts "$d/moss-link.exe" "$d/moss-conpty.exe" "$d/moss-mount.exe"
           done
 
       # The daemon's release file answers `--version` in the environment a server's self-update gives it (the same check ci.yml's installers job makes).

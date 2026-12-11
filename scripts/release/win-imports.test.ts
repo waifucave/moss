@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { importedDlls, runtimeImports } from "./win-imports";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { linkBuildEnv } from "../build-packages";
+
+const repo = join(import.meta.dir, "..", "..");
+const read = (rel: string): string => readFileSync(join(repo, rel), "utf8");
 
 /** A minimal PE32+ image whose one section (RVA 0x1000, file offset 0x200) holds the import directory for `names` (and the
  *  delay-load directory for `delayed`). */
@@ -51,5 +56,17 @@ describe("the helpers' build links the C runtime in on Windows", () => {
     expect(win.some((f) => f.startsWith("--remap-path-prefix="))).toBe(true);
     expect(linkBuildEnv({ HOME: "/h" }, "/repo", "darwin").CARGO_ENCODED_RUSTFLAGS).not.toContain("crt-static");
     expect(linkBuildEnv({ HOME: "/h" }, "/repo", "linux").CARGO_ENCODED_RUSTFLAGS).not.toContain("crt-static");
+  });
+});
+
+describe("moss-mount.exe is built and checked like the other two helpers", () => {
+  test("the release build compiles the mount helper with the static-CRT flags (linkBuildEnv)", () => {
+    expect(read("scripts/release/build.ts")).toContain('must("the cross-computer mount helper", MOUNT_BUILD, root, linkBuildEnv(process.env, root));');
+  });
+  test("moss-mount.exe is in the import check of the release workflow and of ci.yml's installers job", () => {
+    for (const f of [".github/workflows/release.yml", ".github/workflows/ci.yml"]) {
+      const line = read(f).split("\n").find((l) => l.includes("scripts/release/win-imports.ts"));
+      expect(line).toContain('"$d/moss-link.exe" "$d/moss-conpty.exe" "$d/moss-mount.exe"');
+    }
   });
 });

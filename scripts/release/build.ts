@@ -675,7 +675,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
         const launcherBad = launcherProblem(join(root, ...SRT_WIN_OUTPUT.split("/")), "x64");
         if (launcherBad !== null) throw new Error(`the sandbox's launcher: ${launcherBad}`);
         copyFileSync(join(root, ...SRT_WIN_OUTPUT.split("/")), join(staged, "srt-win.exe"));
-        must("the cross-computer mount helper", MOUNT_BUILD, root);
+        must("the cross-computer mount helper", MOUNT_BUILD, root, linkBuildEnv(process.env, root));
         copyFileSync(join(root, ...`${MOUNT_OUTPUT}.exe`.split("/")), join(staged, "moss-mount.exe"));
         console.log(`release/build: WinFsp's installer, pinned and unmodified: ${await stageWinFspMsi(staged)}`);
       }

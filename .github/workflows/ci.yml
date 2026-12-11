@@ -996,15 +996,15 @@ jobs:
             test -f "$d/moss-conpty.exe" || { echo "::error::no moss-conpty.exe in $d"; exit 1; }
           done
 
-      # Windows: the two native helpers import no Visual C++ / universal C runtime DLL (the package ships none, and a computer
+      # Windows: the three native helpers import no Visual C++ / universal C runtime DLL (the package ships none, and a computer
       # without the redistributable would not start them): they are linked with the C runtime in (`+crt-static`). The PE import
       # table of each is read and printed.
-      - name: moss-link.exe and moss-conpty.exe import no C++ runtime DLL (Windows)
+      - name: moss-link.exe, moss-conpty.exe and moss-mount.exe import no C++ runtime DLL (Windows)
         if: runner.os == 'Windows'
         shell: bash
         run: |
           for d in apps/desktop/out/dist/win-unpacked/resources/daemon apps/moss/out/dist/win-unpacked/resources/daemon; do
-            bun scripts/release/win-imports.ts "$d/moss-link.exe" "$d/moss-conpty.exe"
+            bun scripts/release/win-imports.ts "$d/moss-link.exe" "$d/moss-conpty.exe" "$d/moss-mount.exe"
           done
 
       # The folder holds exactly the artifact table's files for this system: both apps' installers and update files, and the
