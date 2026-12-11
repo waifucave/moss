@@ -149,6 +149,11 @@ export function liveLoginOsDeps(run: Runner = bunRunner, taskXml: TaskXmlWriter 
     async reload(spec) {
       if (spec.os === "linux") await run(["systemctl", "--user", "daemon-reload"]);
     },
+    async unitState(spec) {
+      if (spec.os !== "linux") return undefined;
+      const r = await run(["systemctl", "--user", "is-active", systemdUnitName(spec.profile)]);
+      return r.out.trim().split(/\s+/)[0] || undefined;
+    },
     async hostDefined(spec) {
       return spec.os === "win32" && (await run([schtasksExe(), "/Query", "/TN", hostTaskName(spec.profile)])).ok;
     },
