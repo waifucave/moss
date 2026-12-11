@@ -157,10 +157,13 @@ export function shellScriptArgv(shell: WinShell, exe: string, scriptPath: string
 }
 
 /** The script for a command too long for the command line, written in `dir` (the command's own home folder, which goes with
- *  the command and is readable by its account): UTF-8, with the byte-order mark Windows PowerShell needs to read non-ASCII text. */
+ *  the command and is readable by its account): UTF-8, with the byte-order mark Windows PowerShell needs to read non-ASCII text;
+ *  PowerShell's ends with `-Command`'s exit code (below). */
 export function writeCommandScript(shell: WinShell, command: string, dir: string): string {
   const path = win32.join(dir, shell === "powershell" ? "command.ps1" : "command.sh");
-  writeFileSync(path, shell === "powershell" ? `\uFEFF${command}` : command, { mode: 0o600 });
+  // A script file ends with exit code 0 when its last statement fails (-File), a `-Command` with 1: the script ends with the same test
+  // as `-Command` makes (`$?` of the last statement, which this reads before anything else runs); an explicit `exit N` ends it before.
+  writeFileSync(path, shell === "powershell" ? `\uFEFF${command}\r\nif ($?) { exit 0 } else { exit 1 }\r\n` : command, { mode: 0o600 });
   return path;
 }
 
