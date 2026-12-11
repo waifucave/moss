@@ -14,7 +14,8 @@
 //! For the mount: `secByName` (an open's security lookup), `open`, `create`, `cleanup`, `close`; `readDirFetch`, a
 //! listing's page answered later from a thread of its own (a new enumeration, which asks the other computer), and
 //! `readDirHeld`, one answered at once from what the handle already read; `readKept`, a read the open's first bytes
-//! answered (kept.rs).
+//! answered (kept.rs); `openKept`, an open given a kept small file's bytes with no call; `inline`, a listing entry
+//! that came with its data.
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -109,6 +110,11 @@ pub fn add(io: &Io, kind: &'static str, d: Duration, bytes: u64) {
 /// A request no handle names (a `mount.getattr` round trip).
 pub fn add_mount(kind: &'static str, d: Duration) {
     all(|t| t.add(kind, d, 0));
+}
+
+/// As `add_mount`, with a count of bytes (a listing entry's inline data).
+pub fn add_count(kind: &'static str, d: Duration, bytes: u64) {
+    all(|t| t.add(kind, d, bytes));
 }
 
 /// One kernel write done: the bytes it asked, the `mount.write` calls it became (each counted as `writePiece` where it

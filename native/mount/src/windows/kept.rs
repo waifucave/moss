@@ -54,6 +54,12 @@ pub struct Stamp {
     mtime: f64,
 }
 
+impl Stamp {
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+}
+
 /// A regular file's stamp from its attributes (None for anything else).
 pub fn stamp(attr: &J) -> Option<Stamp> {
     if attr.get("type").and_then(|t| t.str()) != Some("file") {

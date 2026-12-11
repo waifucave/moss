@@ -647,6 +647,7 @@ fn look_ahead(path: &str, sid: &str) -> Option<Result<J, NTSTATUS>> {
             return None;
         }
         if let Some(first) = kept().first_for(sid, path, &a) {
+            iotrace::add_mount("openKept", std::time::Duration::ZERO);
             AHEAD.with(|x| *x.borrow_mut() = Some(Ahead { sid: sid.to_string(), path: path.to_string(), gen: kept().gen(), attr: a.clone(), first: Some(first) }));
             return Some(Ok(a));
         }
@@ -665,6 +666,11 @@ fn look_ahead(path: &str, sid: &str) -> Option<Result<J, NTSTATUS>> {
     kept().put_attr(gen, at, sid, path, &attr);
     let data = b64_decode(r.get("data").and_then(|d| d.str()).unwrap_or("")).unwrap_or_default();
     let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(false);
+    // A small file's whole bytes kept by their stamp too: the program's next open of it (a stat and then a read, a file
+    // read twice) takes them instead of asking again, while they last.
+    if eof && kept::stamp(&attr).is_some_and(|st| st.size() <= kept::SMALL && st.size() == data.len() as u64) {
+        kept().put_data(gen, at, sid, path, &attr, data.clone());
+    }
     let first = kept().first_of_open(gen, at, &attr, data, eof);
     AHEAD.with(|a| *a.borrow_mut() = Some(Ahead { sid: sid.to_string(), path: path.to_string(), gen, attr: attr.clone(), first }));
     Some(Ok(attr))
@@ -1243,11 +1249,20 @@ fn dir_info(name: &str, attr: &J) -> Vec<u8> {
 /// of entries shows its first ones, and the helper's memory stays bounded.
 const LISTING_MAX: usize = 65_536;
 
+/// Data mode's changes said once each (kept.rs): when listings start and stop bringing small files' data.
+fn note_data_mode(on: bool) {
+    static WAS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if WAS.swap(on, Ordering::SeqCst) != on {
+        eprintln!("moss-mount: data mode {}", if on { "on: listings bring small files' data" } else { "off" });
+    }
+}
+
 fn listing_of(c: &Ctx, path: &str) -> Result<Vec<(String, J)>, NTSTATUS> {
     let mut list: Vec<(String, J, Option<Vec<u8>>)> = Vec::new();
     let mut cookie: Option<String> = None;
     // In data mode (kept.rs) small files' whole data comes with their entries, kept for the opens that follow.
     let inline = kept().data_mode(std::time::Instant::now());
+    note_data_mode(inline);
     // Every entry's attributes are kept too, as of when the first page was asked for, unless something is dropped meanwhile.
     let (gen, at) = (kept().gen(), std::time::Instant::now());
     loop {
@@ -1262,6 +1277,9 @@ fn listing_of(c: &Ctx, path: &str) -> Result<Vec<(String, J)>, NTSTATUS> {
         for e in r.get("entries").and_then(|e| e.arr()).unwrap_or(&[]) {
             if let (Some(n), Some(a)) = (e.get("name").and_then(|n| n.str()), e.get("attr")) {
                 let data = e.get("data").and_then(|d| d.str()).and_then(|d| b64_decode(d).ok());
+                if let Some(d) = &data {
+                    iotrace::add_count("inline", std::time::Duration::ZERO, d.len() as u64);
+                }
                 list.push((n.to_string(), a.clone(), data));
             }
         }
