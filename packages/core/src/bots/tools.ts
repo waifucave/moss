@@ -79,7 +79,7 @@ export interface AgentRows {
   waitingForBackend?(id: string): string | undefined;
   /** The program of an idle agent whose backend is registered but not installed here (`AgentManager.missingProgram`). */
   missingProgram?(id: string): Promise<string | undefined>;
-  /** The computer an agent placed on another computer runs on, when that computer is off (`AgentManager.placedOff`). */
+  /** Why an agent placed on another computer can't be reached ("Laptop is off", or removed; `AgentManager.placedOff`). */
   placedOff?(id: string): Promise<string | undefined>;
 }
 
@@ -256,7 +256,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
           // An agent placed on a computer that is off would take it and then fail its turn: refused now, as the outbox does.
           const off = await deps.agents?.placedOff?.(target);
-          if (off !== undefined) return fail(`Not delivered: ${off} is off.`);
+          if (off !== undefined) return fail(`Not delivered: ${off}.`);
           const noProgram = await deps.agents?.missingProgram?.(target);
           if (noProgram !== undefined) return fail(programMissingRefusal(target, noProgram));
           const sent = await host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt));

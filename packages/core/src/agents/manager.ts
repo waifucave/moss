@@ -39,6 +39,7 @@ import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, type Level, type Os, type SealedValu
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
+import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
 import type { SessionDriver, SessionHost, TurnInput } from "../contracts/session-host";
@@ -1633,15 +1634,21 @@ export class AgentManager {
   // The bot's tools
   // ---------------------------------------------------------------------------------------------
 
-  /** The computer an agent this computer placed elsewhere runs on, when that computer is off: its link down through the
-   *  offline window (waiting out what is left of it, as the outbox does). Undefined for any other session, or one whose
-   *  computer can be reached. A message to it is then refused at once, "Not delivered: <computer> is off". */
+  /** Why an agent this computer placed elsewhere can't be reached: its computer is off (its link down through the offline
+   *  window, waiting out what is left of it, as the outbox does), or was removed from the person's computers. Undefined
+   *  for any other session, or one whose computer can be reached. A message to it is then refused at once, "Not
+   *  delivered: <why>". */
   async placedOff(sessionId: string): Promise<string | undefined> {
     const placed = this.#remote.get(sessionId);
     if (placed === undefined || this.#peers === undefined) return undefined;
     const device = placed.device || this.#peers.knownDevice(placed.computer);
     if (device === undefined) return undefined;
-    return (await this.#peers.reachable(device)) ? undefined : placed.computer;
+    try {
+      return (await this.#peers.reachable(device, placed.computer)) ? undefined : `${placed.computer} is off`;
+    } catch (err) {
+      if (isNotDeliveredOff(err)) return String(err.detail?.["why"]);
+      throw err;
+    }
   }
 
   /** `TaskStop`: a bot stops one of its own agents (the user may stop any). */
@@ -1653,7 +1660,7 @@ export class AgentManager {
     // either; nothing waits to stop it later, and a later TaskStop tries again.
     const placed = this.#remote.get(sessionId);
     const device = placed === undefined ? undefined : placed.device || this.#peers?.knownDevice(placed.computer);
-    if (placed !== undefined && device !== undefined && this.#peers !== undefined && !(await this.#peers.reachable(device))) {
+    if (placed !== undefined && device !== undefined && this.#peers !== undefined && !(await this.#peers.reachable(device, placed.computer))) {
       throw new ContractError("computer_offline", `Not delivered: ${placed.computer} is off, so ${sessionId} wasn't stopped and may still be running there`, { computer: placed.computer, notDelivered: true });
     }
     const ended = view.status === "stopped" || view.status === "failed";

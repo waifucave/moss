@@ -249,6 +249,8 @@ export class AgentPeers {
   readonly #downAt = new Map<string, number>();
   /** A device with no link up and no drop seen this run (off when MOSS started): when a dial to it first failed. */
   readonly #unreachedAt = new Map<string, number>();
+  /** Devices with a dial going in the background (one off past its window), so its link coming up is heard. */
+  readonly #dialing = new Set<string>();
   readonly #upWaiters = new Map<string, Set<() => void>>();
   /** A: devices whose owed stops and interrupts are tried again while the link is up, and the wake for each wait. */
   readonly #owedLoops = new Set<string>();
@@ -810,8 +812,9 @@ export class AgentPeers {
   }
 
   /** A: whether `device` can be reached, waiting for its link through what is left of its offline window: false once its
-   *  link has been down that long. */
-  async reachable(device: string): Promise<boolean> {
+   *  link has been down that long, at once. A device the person removed (the transport refuses it: unpaired or revoked)
+   *  is refused at once, "Not delivered: <computer> was removed from your computers". */
+  async reachable(device: string, computer: string = device): Promise<boolean> {
     if (this.#down.has(device)) {
       const deadline = (this.#downAt.get(device) ?? Date.now()) + this.offlineWindowMs;
       if (Date.now() < deadline) await this.#untilUp(device, deadline - Date.now());
@@ -822,11 +825,20 @@ export class AgentPeers {
     // fails starts the same window, from the first failed dial, and is tried again until it ends.
     let delay = this.resyncBaseMs;
     for (;;) {
+      const since = this.#unreachedAt.get(device);
+      if (since !== undefined && Date.now() >= since + this.offlineWindowMs) {
+        // Off past the window: off now. A dial goes on in the background only, so its link coming up is heard.
+        this.#dialLater(device);
+        return false;
+      }
       try {
         await this.#o.transport.connect(device);
         this.#unreachedAt.delete(device);
         return true;
-      } catch {
+      } catch (err) {
+        if (isContractError(err, "refused")) {
+          throw new ContractError("refused", `Not delivered: ${computer} was removed from your computers`, { computer, notDelivered: true, why: `${computer} was removed from your computers` });
+        }
         // Not reached: the window decides.
       }
       if (this.#closed) return false;
@@ -836,6 +848,12 @@ export class AgentPeers {
       await this.#untilUp(device, Math.min(left, delay));
       delay = Math.min(delay * 2, RESYNC_MAX_MS);
     }
+  }
+
+  #dialLater(device: string): void {
+    if (this.#dialing.has(device) || this.#closed) return;
+    this.#dialing.add(device);
+    void this.#o.transport.connect(device).then(() => void this.#unreachedAt.delete(device), () => {}).finally(() => this.#dialing.delete(device));
   }
 
   #wakeUpWaiters(device: string): void {

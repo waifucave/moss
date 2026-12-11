@@ -148,7 +148,7 @@ describe("a session's message to a session another computer runs", () => {
     const w = await twoComputers();
     const driver = new FakeSessionDriver();
     w.laptop.host.open({ id: "a_placed1", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", title: "placed", backend: "fake" }, driver);
-    const agents = { list: () => w.laptop.host.list().filter((v) => v.kind === "agent"), placedOff: async (id: string) => (id === "a_placed1" ? "Studio" : undefined) };
+    const agents = { list: () => w.laptop.host.list().filter((v) => v.kind === "agent"), placedOff: async (id: string) => (id === "a_placed1" ? "Studio is off" : undefined) };
     const [send] = botToolDefs({ host: w.laptop.host, bots: w.laptop.bots, agents }, "b_alpha");
     expect(await send!.run({ to: "a_placed1", message: "go on" })).toEqual({ text: "Not delivered: Studio is off.", isError: true });
     await flush();

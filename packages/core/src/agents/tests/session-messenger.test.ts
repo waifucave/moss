@@ -195,7 +195,7 @@ describe("a send says only what is true", () => {
     const placed = new EngineSessionMessenger({
       sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
       deliver: (to) => void sent.push(to),
-      placedOff: async (s) => (s === "c_theirs" ? "Laptop" : undefined),
+      placedOff: async (s) => (s === "c_theirs" ? "Laptop is off" : undefined),
       now: () => 0,
     });
     expect(await placed.send("a_mine", { message: "hi", to: "c_theirs" }, async () => { asked++; return undefined; })).toEqual({ refused: "Not delivered: Laptop is off." });

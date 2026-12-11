@@ -7,7 +7,7 @@ import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { join } from "node:path";
-import { isContractError } from "../../contracts/common";
+import { ContractError, isContractError } from "../../contracts/common";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { AgentManager, REATTACH_RETRY_MS } from "../manager";
 import { BridgeTokens } from "../bridge/tokens";
@@ -160,7 +160,7 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     await waitFor(() => p.peersA.isDown(LAPTOP), "Studio seeing the link down");
     await Bun.sleep(1_100);
     const at = Date.now();
-    expect(await p.a.manager.placedOff(r.sessionId)).toBe("Laptop");
+    expect(await p.a.manager.placedOff(r.sessionId)).toBe("Laptop is off");
     expect(Date.now() - at).toBeLessThan(500);
     // Any other session is no placed agent.
     expect(await p.a.manager.placedOff("s_alpha")).toBeUndefined();
@@ -184,20 +184,57 @@ describe("a stop or an interrupt to a computer that is off is given up after the
       home: p.a.mossHome, computer: "Studio", host, approvals: p.a.approvals, tree: p.a.tree, fence: p.a.fence, backends: () => [],
       tokens: new BridgeTokens(), bridge: { ...bridgeCommand(), socketPath: join(p.a.root, "unused.sock") }, watchdog: new StallWatchdog({ clock: p.a.clock }), clock: p.a.clock,
     });
-    const peers = new AgentPeers(manager, { transport: p.net.endpoint(STUDIO), computer: (n) => (n === "Laptop" ? { device: LAPTOP, online: false } : undefined), mayCall: () => true, fence: p.fenceA, clock: p.a.clock, home: p.a.mossHome, offlineWindowMs: 600 });
+    // Each dial to a computer that is off takes a while (here 1 s) before it fails.
+    let dials = 0;
+    const slowDials = slowDial(p.net.endpoint(STUDIO), 1_000, () => void dials++);
+    const peers = new AgentPeers(manager, { transport: slowDials, computer: (n) => (n === "Laptop" ? { device: LAPTOP, online: false } : undefined), mayCall: () => true, fence: p.fenceA, clock: p.a.clock, home: p.a.mossHome, offlineWindowMs: 600 });
     opened.push({ peers, manager });
     expect(manager.reattach(view)).toBe(true);
     expect(peers.isDown(LAPTOP)).toBe(false);
     const at = Date.now();
-    expect(await manager.placedOff(r.sessionId)).toBe("Laptop");
+    expect(await manager.placedOff(r.sessionId)).toBe("Laptop is off");
     const took = Date.now() - at;
     expect(took).toBeGreaterThanOrEqual(500);
-    expect(took).toBeLessThan(3_000);
-    // The window has run out: the TaskStop is refused at once, and the session is as it was.
+    expect(took).toBeLessThan(5_000);
+    // The window has run out: off now, answered at once, never after another dial (one goes on in the background).
+    const again = Date.now();
+    expect(await manager.placedOff(r.sessionId)).toBe("Laptop is off");
+    expect(Date.now() - again).toBeLessThan(300);
+    // The TaskStop is refused at once too, and the session is as it was.
     const before = host.get(r.sessionId)!.status;
+    const stopAt = Date.now();
     const err = await manager.stop(r.sessionId, { bot: "alpha" }).then(() => undefined, (e: unknown) => e);
+    expect(Date.now() - stopAt).toBeLessThan(300);
+    expect(dials).toBeGreaterThan(0);
     expect((err as Error).message).toBe(`Not delivered: Laptop is off, so ${r.sessionId} wasn't stopped and may still be running there`);
     expect(host.get(r.sessionId)!.status).toBe(before);
+  });
+
+  test("an agent whose computer was removed from the person's computers: a message and a TaskStop are refused at once, saying it was removed", async () => {
+    const p = make({ b: { script } });
+    const r = await delegate(p);
+    await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
+    const view = p.a.host.get(r.sessionId)!;
+    p.net.partition(STUDIO, LAPTOP);
+    p.peersA.close();
+    await p.a.manager.close();
+    const host = new FakeSessionHost({ clock: p.a.clock, approvals: p.a.approvals });
+    host.open({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const manager = new AgentManager({
+      home: p.a.mossHome, computer: "Studio", host, approvals: p.a.approvals, tree: p.a.tree, fence: p.a.fence, backends: () => [],
+      tokens: new BridgeTokens(), bridge: { ...bridgeCommand(), socketPath: join(p.a.root, "unused.sock") }, watchdog: new StallWatchdog({ clock: p.a.clock }), clock: p.a.clock,
+    });
+    // The transport refuses a device that isn't paired any more.
+    const unpaired = refusingDial(p.net.endpoint(STUDIO));
+    const peers = new AgentPeers(manager, { transport: unpaired, computer: (n) => (n === "Laptop" ? { device: LAPTOP, online: false } : undefined), mayCall: () => true, fence: p.fenceA, clock: p.a.clock, home: p.a.mossHome });
+    opened.push({ peers, manager });
+    expect(manager.reattach(view)).toBe(true);
+    const at = Date.now();
+    expect(await manager.placedOff(r.sessionId)).toBe("Laptop was removed from your computers");
+    expect(Date.now() - at).toBeLessThan(500);
+    const taskStop = agentToolDefs(manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"] }).find((t) => t.name === "TaskStop")!;
+    expect(await taskStop.run({ id: r.sessionId })).toEqual({ text: "Not delivered: Laptop was removed from your computers.", isError: true });
+    expect(Date.now() - at).toBeLessThan(1_000);
   });
 
   test("a TaskStop while the link just dropped waits through the window: the computer back within it stops the agent once", async () => {
@@ -350,3 +387,25 @@ test("a reattach of an agent on this computer whose record can't be read for a m
     await w.close();
   }
 });
+
+/** A transport whose dials take `ms` before they go on (a computer that is off answers no dial at once). */
+function slowDial(t: LinkTransport, ms: number, onDial: () => void): LinkTransport {
+  return new Proxy(t, {
+    get: (target, prop, recv) => {
+      if (prop === "connect") return async (peer: string, o?: { signal?: AbortSignal }) => { onDial(); await Bun.sleep(ms); return target.connect(peer, o); };
+      const v = Reflect.get(target, prop, recv) as unknown;
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+}
+
+/** A transport that refuses every dial, as one does for a device that isn't paired any more. */
+function refusingDial(t: LinkTransport): LinkTransport {
+  return new Proxy(t, {
+    get: (target, prop, recv) => {
+      if (prop === "connect") return async (peer: string) => { throw new ContractError("refused", `${peer} isn't a paired device`, { peer }); };
+      const v = Reflect.get(target, prop, recv) as unknown;
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+}
