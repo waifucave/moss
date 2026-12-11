@@ -41,7 +41,7 @@ take() { # <file> <kind> <dest>
   if [ "$kind" = deb822 ]; then text="$(deb822 "$f")"; else text="$(oneline "$f")"; fi
   if [ -n "$text" ]; then
     printf '%s\n' "$text" >> "$dest"
-    kept=$((kept + $(printf '%s\n' "$text" | grep -c '^[ \t]*\(deb\|Types:\)' || true)))
+    kept=$((kept + $(printf '%s\n' "$text" | grep -Ec '^[[:space:]]*(deb|Types:)' || true)))
   else
     case "$f" in */sources.list) ;; *) aside="$aside ${f##*/}";; esac
   fi

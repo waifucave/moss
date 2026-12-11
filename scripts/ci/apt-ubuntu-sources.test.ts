@@ -67,6 +67,12 @@ describe("only the Ubuntu archive sources are kept", () => {
     expect(Object.keys(kept)).toEqual(["sources.list"]);
   });
 
+  test("indented entries are kept and counted", () => {
+    const { kept, out } = run(fixture("indent", { "sources.list": "  deb http://security.ubuntu.com/ubuntu noble-security main\n\tdeb http://archive.ubuntu.com/ubuntu noble main\n" }));
+    expect(kept["sources.list"]!.trim().split("\n").length).toBe(2);
+    expect(out).toContain("kept 2,");
+  });
+
   test("ubuntu-24.04-arm: ports.ubuntu.com stays", () => {
     const { kept, out } = run(fixture("arm", { "sources.list.d/ubuntu.sources": UBUNTU_2404.replaceAll("azure.archive.ubuntu.com", "ports.ubuntu.com") }));
     expect(kept["ubuntu.sources"] ?? "").toContain("ports.ubuntu.com");
