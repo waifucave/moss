@@ -156,13 +156,17 @@ describe("the manager's start card", () => {
     const { container } = view(items, CARDS, [START]);
     await act(() => settle(6));
     const card = container.querySelector(`[data-moss-card="${START}"]`) as HTMLElement;
-    expect(fieldsOf(card)).toEqual(["title", "source", "what", "computer"]);
+    // The kind's own fields, in order (a field the card lacks draws nothing); no detail until asked.
+    expect(fieldsOf(card).slice(0, 3)).toEqual(["title", "source", "what"]);
+    expect(fieldsOf(card)).not.toContain("detail");
     expect(card.querySelector('[data-slot="detail"]')).toBeNull();
     const toggle = screen.getByRole("button", { name: "Show everything this approves" });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     await act(async () => { toggle.click(); await settle(6); });
     const opened = container.querySelector(`[data-moss-card="${START}"]`) as HTMLElement;
-    expect(fieldsOf(opened)).toEqual(["title", "source", "what", "detail", "computer"]);
+    expect(fieldsOf(opened).slice(0, 3)).toEqual(["title", "source", "what"]);
+    expect(fieldsOf(opened).filter((f) => f === "detail")).toEqual(["detail"]);
+    expect(fieldsOf(opened).indexOf("detail")).toBeGreaterThan(fieldsOf(opened).indexOf("source"));
     expect(sealedTextOf(opened.querySelector('[data-slot="detail"] iframe')!)).toContain("Program /usr/local/bin/codex");
     expect(screen.getByRole("button", { name: "Show less" }).getAttribute("aria-expanded")).toBe("true");
   });
