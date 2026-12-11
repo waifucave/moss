@@ -170,13 +170,19 @@ func (l *link) call(method string, params any, out any) error {
 	if l.closed.Load() {
 		return syscall.EIO
 	}
-	until := time.Now().Add(l.deadline)
+	asked := time.Now()
+	until := asked.Add(l.deadline)
 	select {
 	case l.slots <- struct{}{}:
 	case <-time.After(l.deadline):
 		return syscall.EIO
 	}
 	defer func() { <-l.slots }()
+	if statsOn {
+		statsSlotWait(time.Since(asked))
+		began := statsCallBegin()
+		defer statsCallEnd(method, params, began)
+	}
 	id := l.next.Add(1)
 	ch := make(chan answer, 1)
 	l.pmu.Lock()
