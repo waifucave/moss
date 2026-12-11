@@ -226,4 +226,13 @@ describe("a file handed back by path", () => {
     const upper = join(w.dir, "PLUGIN-TMP", "n.mp4");
     expect(handedFile(link(upper), w.tmp, undefined, { win32: true, realpath: (p) => (p === upper ? src : p) }).type).toBe("resource_link");
   });
+
+  test("on Windows a path outside the temp folder that does not exist is outside, not missing", () => {
+    const w = world();
+    const gone = (_p: string): string => { throw new Error("ENOENT"); };
+    const r = (p: string) => (p === w.tmp ? w.tmp : gone(p));
+    expect((handedFile(link(`${w.tmp}-other/x.mp4`), w.tmp, undefined, { win32: true, realpath: r }) as { text: string }).text).toContain("isn't inside");
+    // Inside by name and missing is still missing.
+    expect((handedFile(link(join(w.tmp, "nope.mp4")), w.tmp, undefined, { win32: true, realpath: r }) as { text: string }).text).toContain("isn't there");
+  });
 });

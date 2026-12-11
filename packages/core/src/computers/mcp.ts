@@ -205,7 +205,7 @@ export function handedFile(c: McpContent, tmp: string | undefined, max: number =
         base = hit;
       }
     } catch {
-      return notSaved("it isn't there");
+      // Not inside by name, and the disk can't place it either: outside, whether or not anything is there.
     }
   }
   if (base === undefined) return notSaved("it isn't inside the plugin's own temp folder");
