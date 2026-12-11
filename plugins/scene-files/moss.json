@@ -1,0 +1,63 @@
+{
+  "manifest": 1,
+  "id": "scene-files",
+  "name": "3D files",
+  "description": "Opens and saves 3D model files for the 3D plugin: the Open and Save buttons in its bar, and the bot tools that add a model file to a scene and export the scene to a file.",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "client": {
+    "entry": "client/index.tsx"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun",
+    "declares": {
+      "scene-files.scenes": {
+        "shape": "list",
+        "fields": {
+          "type": "object",
+          "required": ["id", "exportScene", "addModel"],
+          "properties": {
+            "id": { "type": "string" },
+            "exportScene": { "type": "string", "format": "handler" },
+            "addModel": { "type": "string", "format": "handler" }
+          }
+        },
+        "title": "Scenes",
+        "doc": "A plugin that holds scenes this one reads and fills. `exportScene` answers `{ scope, format }` (scope `{ session }` or `{ bot }`) with the scene as a file of that format, its bytes as a stream; `addModel` answers `{ scope, path, node?, name?, … }` by adding the model file `path` to the scene, with `{ ok, text }` or `{ ok: false, error }`.",
+        "fills": {
+          "ok": "it is asked for the scene as a file, to save where the person or a bot names, and told to add a model file the person or a bot named"
+        }
+      }
+    }
+  },
+  "capabilities": [
+    "files"
+  ],
+  "contributes": {
+    "ui": [
+      {
+        "spot": "scene.toolbar",
+        "id": "buttons",
+        "component": "SceneFileButtons"
+      }
+    ],
+    "scene.models": [
+      {
+        "id": "files",
+        "read": "read",
+        "saveMesh": "saveMesh"
+      }
+    ],
+    "mcpServers": {
+      "scene-files": {
+        "type": "host",
+        "tools": {
+          "*": "on-demand"
+        },
+        "instructions": "host/instructions.md"
+      }
+    }
+  }
+}

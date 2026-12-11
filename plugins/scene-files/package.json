@@ -1,0 +1,26 @@
+{
+  "name": "@waifucave/moss-plugin-scene-files",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "MOSS's 3D files: opening and saving 3D model files for the 3D plugin, its bot tools for adding a model file and exporting the scene.",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@waifucave/moss-plugin-sdk": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.4",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "5.9.3"
+  },
+  "exports": {
+    "./client": "./client/index.tsx",
+    "./package.json": "./package.json"
+  }
+}

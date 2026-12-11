@@ -6,7 +6,7 @@ import type {
   ApprovalsApi, BotsApi, DesktopNotifications, BrowserApi, CommandsApi, ComputersApi, ConversationApi, DevicesApi, FilesApi, HostApi, KeysApi,
   LogsApi, MemoryApi, NetApi, NotifyApi, OutsideApi, PluginApi, PluginsApi, PointsApi, RoutinesApi, SecretsApi, SettingsApi, SyncedStore,
   ShellApi, TerminalApi, UiSendApi, UsageApi,
-  TurnsApi, StreamsApi, SessionsApi, ActivityApi, PicturesApi, DownloadsApi,
+  TurnsApi, StreamsApi, SessionsApi, ActivityApi, PicturesApi, DownloadsApi, ToolsApi,
 } from "../api/plugin-api";
 import { isKindFamily, kindCapability, type HostProcess } from "@waifucave/moss-protocol";
 
@@ -26,7 +26,7 @@ export type ApiCallPath =
   | `desktop.${FnKeys<DesktopNotifications>}`
   | `turns.${FnKeys<TurnsApi>}` | `streams.${FnKeys<StreamsApi>}`
   | `sessions.${FnKeys<SessionsApi>}` | `activity.${FnKeys<ActivityApi>}` | `pictures.${FnKeys<PicturesApi>}`
-  | `downloads.${FnKeys<DownloadsApi>}`;
+  | `downloads.${FnKeys<DownloadsApi>}` | `tools.${FnKeys<ToolsApi>}`;
 
 /** How many notifications a plugin may send in a minute, and in an hour (`notify.send`, its host half and its layer
  *  together). */
@@ -185,6 +185,9 @@ export const API_CALLS = {
   /** A component's import of a module of its own ready download, made in the layer by the SDK (its own origin, under the
    *  download's base), never sent to the core: a host half reads files with `read`. */
   "downloads.import": { where: "ui" },
+  /** Whose tool call a host half is serving (the session, its kind and bot, as the core recorded it): no capability, a host
+   *  half's alone, refused outside a tool call. */
+  "tools.currentCaller": { where: "host" },
 } as const satisfies Record<ApiCallPath, ApiCallInfo>;
 
 /** Whether a plugin with these capabilities has a call, where it runs (§5.4: without the capability, the call doesn't

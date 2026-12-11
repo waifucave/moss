@@ -599,6 +599,13 @@ export interface ActivityApi {
   watch(kind: DataKind, listener: (activity: ActivityView) => void): Unsubscribe;
 }
 
+/** `tools.currentCaller` (a host half's, no capability): whose tool call it is serving right now, as the core recorded it. */
+export interface ToolsApi {
+  /** The session the `tools/call` this host half is serving is for: its id, its kind and its bot. Refused outside a tool
+   *  call ("not serving a tool call") and in components. */
+  currentCaller(): Promise<{ sessionId: string; sessionKind: "bot" | "side-thread" | "agent" | "coding"; bot?: string }>;
+}
+
 /** A tool's live picture (spec revision 19, §3.6, G5). Reading is by kind (`picture.read.sessions`,
  *  `picture.read.bots`); `open` gives the picture's frames as a byte stream (each frame a 4-byte big-endian length and one
  *  image). `publish` is a tool's host half's, while it serves a tool call, when its server declares `picture: true`: the
@@ -1166,4 +1173,6 @@ export interface PluginApi {
   readonly sessions?: SessionsApi;
   readonly activity?: ActivityApi;
   readonly pictures?: PicturesApi;
+  /** In host halves, no capability: `currentCaller`, whose tool call the host half is serving. */
+  readonly tools?: ToolsApi;
 }

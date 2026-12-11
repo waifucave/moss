@@ -45,6 +45,7 @@ import { PointMessages } from "./api/point-messages";
 import { confirmApi } from "./api/confirm";
 import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
+import { toolsApi } from "./api/tools";
 import { noUserHome, outsideApi, outsideReadFolders } from "./api/outside";
 import { pointChanges, pointsApi, type CoreLineEntry } from "./api/points";
 import { createApiRouter, handlerOf, type ApiHandlers } from "./api/router";
@@ -671,6 +672,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     settingsApi(settings),
     commandsApi(o.registry, host),
     logs.handlers,
+    toolsApi(),
     keysApi({ secrets: o.secrets }),
     // P5: the programs a plugin's manifest names, run by the daemon outside its sandbox with the user's own access.
     outsideApi({ userHome: o.userHome ?? noUserHome(), mossHome: o.home, log, writable: (id) => o.picked?.(id)?.write ?? [] }),

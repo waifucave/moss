@@ -1,0 +1,88 @@
+/* The 3D panel and the model preview. Every colour, face and size is a theme token; nothing is positioned out of the
+   flow but the line drawn over the empty or loading view. */
+.moss-scene {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--moss-color-surface);
+  color: var(--moss-color-text);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+}
+.moss-scene__bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 8px;
+}
+.moss-scene__bar button,
+.moss-scene__bar select {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 8px;
+  background: var(--moss-color-raised);
+  color: inherit;
+  font: inherit;
+}
+.moss-scene__bar button[aria-pressed="true"] { background: var(--moss-color-selected); }
+.moss-scene__modes { display: inline-flex; gap: 2px; }
+.moss-scene__note { margin: 0; padding: 0 8px 4px; color: var(--moss-color-text-muted); }
+.moss-scene__hint { margin: 0; padding: 12px; color: var(--moss-color-text-muted); }
+.moss-scene__view {
+  position: relative;
+  flex: 1 1 220px;
+  min-height: 160px;
+  overflow: hidden;
+}
+.moss-scene__view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.moss-scene__overlay {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 8px;
+  margin: 0;
+  text-align: center;
+  color: var(--moss-color-text-muted);
+  pointer-events: none;
+}
+.moss-scene__side {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 50%;
+  overflow: auto;
+  padding: 6px 8px 10px;
+  border-top: 1px solid var(--moss-color-hairline);
+}
+.moss-scene__tree, .moss-scene__tree ul { margin: 0; padding: 0; list-style: none; }
+.moss-scene__row { display: flex; align-items: center; gap: 2px; border-radius: 6px; }
+.moss-scene__row--on { background: var(--moss-color-selected); }
+.moss-scene__name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.moss-scene__name[data-hidden] { opacity: 0.55; }
+.moss-scene__name, .moss-scene__icon, .moss-scene__link { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.moss-scene__icon { width: 24px; height: 24px; }
+.moss-scene__link { align-self: flex-start; padding: 0; color: var(--moss-color-text-muted); text-decoration: underline; }
+.moss-scene__props, .moss-scene__material { display: flex; flex-direction: column; gap: 6px; }
+.moss-scene__line, .moss-scene__vec { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.moss-scene__label { min-width: 84px; color: var(--moss-color-text-muted); }
+.moss-scene input[type="number"] { width: 64px; }
+.moss-scene input[type="text"], .moss-scene input[type="number"], .moss-scene input[type="color"] {
+  min-height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--moss-color-hairline);
+  border-radius: 6px;
+  background: var(--moss-color-raised);
+  color: inherit;
+  font: inherit;
+}
+.moss-scene--preview .moss-scene__view { flex-basis: 180px; }
+
+/* The mesh-editing bar under the toolbar. */
+.moss-scene__edit { border-top: 1px solid var(--moss-color-hairline); }
+.moss-scene__edit button:disabled { opacity: 0.5; }
+.moss-scene__hint-inline { color: var(--moss-color-text-muted); }
+.moss-scene__edit .moss-scene__line { gap: 4px; }
+.moss-scene__edit input[type="range"] { width: 96px; }
