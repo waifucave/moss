@@ -1,7 +1,8 @@
 // moss.json (spec §5.9): a child of MOSS's own tree, not available yet, that brings OpenSky Helper.app as its helper
 // (§5.2) and one stdio MCP server, OpenSky in MOSS mode, which reaches the helper only at `${helperSocket}`.
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describeOk, validateManifest } from "../../../../../packages/plugin-sdk/src/index";
@@ -41,14 +42,36 @@ describe("moss.json", () => {
     console.log(`[opensky evidence] OK card: ${JSON.stringify(ok)}`);
   });
 
-  test("one stdio server, OpenSky's CLI in MOSS mode from the vendored runtime, given the helper's socket", () => {
+  test("one stdio server, its launcher, which runs OpenSky's CLI in MOSS mode from the runtime, given the helper's socket", () => {
     expect(Object.keys(manifest.contributes.mcpServers)).toEqual(["opensky"]);
     const s = manifest.contributes.mcpServers.opensky;
-    expect([s.type, s.command, s.args]).toEqual(["stdio", "bun", ["${plugin}/runtime/src/cli.mjs", "repl", "--host", "moss"]]);
+    expect([s.type, s.command, s.args]).toEqual(["stdio", "${plugin}/bin/opensky", undefined]);
     expect(s.env).toEqual({ OPENSKY_HOST: "moss", OPENSKY_BACKEND: "macos", OPENSKY_HELPER_SOCKET: "${helperSocket}" });
+    const launcher = readFileSync(join(root, "bin", "opensky"), "utf8");
+    expect(launcher.startsWith("#!/bin/sh\n")).toBe(true);
+    expect(launcher).toContain('exec bun "$cli" repl --host moss');
+    expect(launcher).toContain('cli="$dir/../runtime/src/cli.mjs"');
+    expect(statSync(join(root, "bin", "opensky")).mode & 0o111).toBe(0o111);
     // The CLI it runs is one of the runtime's files.
     expect(RUNTIME_PATHS).toContain("src");
   });
+
+  test("the release build takes it as it is: the launcher is copied, nothing of the runtime is built", async () => {
+    const { buildPluginForShipping } = await import("../../../../../packages/core/src/registry/ship");
+    const t = mkdtempSync(join(tmpdir(), "osky-ship-"));
+    try {
+      const src = join(t, "moss");
+      mkdirSync(join(src, "plugins", "opensky", "bin"), { recursive: true });
+      writeFileSync(join(src, "moss.json"), JSON.stringify({ manifest: 1, id: "moss", name: "MOSS", description: "MOSS" }));
+      cpSync(join(root, "moss.json"), join(src, "plugins", "opensky", "moss.json"));
+      cpSync(join(root, "bin", "opensky"), join(src, "plugins", "opensky", "bin", "opensky"));
+      const built = await buildPluginForShipping(src, { target: "darwin-arm64", out: join(t, "out"), include: () => true, bundled: true, dev: true });
+      expect(built.files).toContain("plugins/opensky/bin/opensky");
+      console.log(`[opensky evidence] release build: ${JSON.stringify(built.files)}`);
+    } finally {
+      rmSync(t, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   test("no tool skips its card: none is read-only or contained", () => {
     const s = manifest.contributes.mcpServers.opensky;
@@ -56,7 +79,7 @@ describe("moss.json", () => {
     expect([report.readOnlyTools, report.containedTools]).toEqual([[], []]);
   });
 
-  test("macOS only", () => {
+  test("macOS only: `platforms` leaves every other computer out, so it is off there and its server never starts", () => {
     expect(manifest.platforms).toEqual(["darwin-arm64"]);
   });
 });

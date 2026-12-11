@@ -5,19 +5,22 @@
 // without it every row prints "SKIPPED: runtime not fetched". CI has no runtime until OpenSky is public.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:net";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { interpolate } from "../../../../../packages/plugin-sdk/src/index";
 import { RUNTIME_DIR } from "../scripts/fetch-runtime";
 
 const root = join(import.meta.dir, "..");
 const manifest = JSON.parse(readFileSync(join(root, "moss.json"), "utf8"));
-const entry = manifest.contributes.mcpServers.opensky as { command: string; args: string[]; env: Record<string, string> };
+const entry = manifest.contributes.mcpServers.opensky as { command: string; args?: string[]; env: Record<string, string> };
 const present = existsSync(join(RUNTIME_DIR, "src", "cli.mjs"));
 if (!present) console.log("SKIPPED: runtime not fetched (run scripts/fetch-runtime.ts --from <an OpenSky checkout>); CI has none until OpenSky is public");
 const row = present ? test : test.skip;
+// The engine puts its plugin Bun first on the PATH, so the launcher's `bun` is it; here, the Bun running this test.
+const PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(":");
+const fillBase = (data: string) => ({ plugin: root, data, setting: () => undefined, secret: () => undefined });
 
 // A short folder: a Unix socket's path is at most 104 bytes on macOS.
 const temp = present ? mkdtempSync(join(process.platform === "darwin" ? "/tmp" : (process.env.TMPDIR ?? "/tmp"), "osky-")) : "";
@@ -58,12 +61,11 @@ function fakeHelper(socket: string): Promise<string[]> {
 /** The server started as the engine starts it, and a request/answer over its stdio (newline-delimited JSON-RPC). */
 function startServer(socket: string, dataDir: string) {
   const fill = { plugin: root, data: dataDir, helper: { socket, data: join(temp, "helper-data") }, setting: () => undefined, secret: () => undefined };
-  const args = entry.args.map((a) => interpolate(a, fill));
+  const args = (entry.args ?? []).map((a) => interpolate(a, fill));
   const env = Object.fromEntries(Object.entries(entry.env).map(([k, v]) => [k, interpolate(v, fill)]));
-  // `bun`: the engine runs it on its plugin Bun; here, the Bun running this test.
-  const child = spawn(entry.command === "bun" ? process.execPath : entry.command, args, {
+  const child = spawn(interpolate(entry.command, fill), args, {
     cwd: dataDir,
-    env: { PATH: process.env.PATH ?? "", HOME: temp, TMPDIR: join(temp, "tmp"), ...env },
+    env: { PATH, HOME: temp, TMPDIR: join(temp, "tmp"), ...env },
     stdio: ["pipe", "pipe", "pipe"],
   });
   children.push(child);
@@ -127,12 +129,30 @@ describe("the OpenSky stdio server, started as the engine starts it", () => {
   row("without the helper's socket it refuses to start (exit 2)", async () => {
     const env = { ...entry.env };
     delete (env as Record<string, string>).OPENSKY_HELPER_SOCKET;
-    const child = spawn(process.execPath, entry.args.map((a) => interpolate(a, { plugin: root, data: temp, setting: () => undefined, secret: () => undefined })), {
-      cwd: temp, env: { PATH: process.env.PATH ?? "", HOME: temp, ...env }, stdio: ["pipe", "pipe", "pipe"],
+    const child = spawn(interpolate(entry.command, fillBase(temp)), [], {
+      cwd: temp, env: { PATH, HOME: temp, ...env }, stdio: ["pipe", "pipe", "pipe"],
     });
     children.push(child);
     // Its exit code only: OpenSky's wording is its own, and nothing here matches it.
     const code = await new Promise<number | null>((resolve) => child.on("exit", (c) => resolve(c)));
     expect(code).toBe(2);
+  }, 30_000);
+});
+
+describe("the launcher without a runtime", () => {
+  test("says the runtime isn't installed, in one line, and exits 1", async () => {
+    const t = mkdtempSync(join(process.env.TMPDIR ?? "/tmp", "osky-bare-"));
+    try {
+      mkdirSync(join(t, "bin"));
+      cpSync(join(root, "bin", "opensky"), join(t, "bin", "opensky"));
+      const child = spawn(join(t, "bin", "opensky"), [], { cwd: t, env: { PATH }, stdio: ["pipe", "pipe", "pipe"] });
+      let err = "";
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (d) => (err += d));
+      const code = await new Promise<number | null>((resolve) => child.on("exit", (c) => resolve(c)));
+      expect([code, err]).toEqual([1, "OpenSky's runtime is not installed in this build\n"]);
+    } finally {
+      rmSync(t, { recursive: true, force: true });
+    }
   }, 30_000);
 });

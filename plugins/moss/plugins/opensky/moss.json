@@ -28,13 +28,7 @@
     "mcpServers": {
       "opensky": {
         "type": "stdio",
-        "command": "bun",
-        "args": [
-          "${plugin}/runtime/src/cli.mjs",
-          "repl",
-          "--host",
-          "moss"
-        ],
+        "command": "${plugin}/bin/opensky",
         "env": {
           "OPENSKY_HOST": "moss",
           "OPENSKY_BACKEND": "macos",
