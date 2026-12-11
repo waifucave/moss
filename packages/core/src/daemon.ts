@@ -181,6 +181,7 @@ import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys"
 import type { KeyOrigins } from "./sync/key-origin";
 import { pluginSignInsOf } from "./sync/key-items";
 import { startPluginListSync, type PluginListSync } from "./sync/plugins";
+import { isSyncComputer } from "./sync/record-stream";
 import type { ComputerNode } from "./computers/node";
 import type { BotSide } from "./bots/wiring";
 import { installStagingDir, sweepInstallStages } from "./registry/install-folder";
@@ -4040,9 +4041,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let pluginListSync: PluginListSync | undefined;
   /** A synced delete removes the plugin here as `plugin.remove` does, its data kept: set once the plugins are up. */
   let pluginSyncRemove: ((id: string) => Promise<void>) | undefined;
-  /** The names of the person's computers (an engine, not revoked), this one included, as the folder tree has them. */
+  /** The names of the person's computers (the synced list's own rule, `isSyncComputer`), this one included, as the folder
+   *  tree has them. */
   const ownComputerNames = (): string[] =>
-    (ownDevices?.list() ?? []).filter((d) => d.runsCore === true && d.revokedAt === undefined).map((d) => d.computer ?? d.name);
+    (ownDevices?.list() ?? []).filter(isSyncComputer).map((d) => d.computer ?? d.name);
   /** Whether a paired computer is the one that runs a bot (its tree name, as the links' registry has it, against the bot
    *  side's placement): a call from it for that bot may run the bot's own commands (`registry/commands.ts`). */
   function peerRunsBot(device: string, bot: string): boolean {

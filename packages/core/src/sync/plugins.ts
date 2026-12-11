@@ -64,14 +64,21 @@ export async function startPluginListSync(deps: PluginListSyncDeps): Promise<Plu
     transport, devices, home: deps.home, registry: opened.registry, inList: (id) => list.read(id) !== undefined,
     ...(deps.log ? { log: deps.log } : {}),
   });
-  const stream = await RecordStream.start<SyncedPlugin>({
-    home: deps.home, prefix: PLUGIN_LIST_PREFIX, fileName: PLUGIN_LIST_FILE, self, key, store: secrets, transport, registry: devices, now,
-    source: list,
-    ...(scanEveryMs !== undefined ? { scanEveryMs } : {}),
-    ...(firstScanInBackground === true ? { firstScanInBackground: true } : {}),
-    ...(onConflict ? { onConflict } : {}),
-    ...(deps.log ? { log: (l: string) => deps.log!(`plugins sync: ${l}`) } : {}),
-  });
+  // A stream that can't start leaves no copy method mounted behind it.
+  let stream: RecordStream<SyncedPlugin>;
+  try {
+    stream = await RecordStream.start<SyncedPlugin>({
+      home: deps.home, prefix: PLUGIN_LIST_PREFIX, fileName: PLUGIN_LIST_FILE, self, key, store: secrets, transport, registry: devices, now,
+      source: list,
+      ...(scanEveryMs !== undefined ? { scanEveryMs } : {}),
+      ...(firstScanInBackground === true ? { firstScanInBackground: true } : {}),
+      ...(onConflict ? { onConflict } : {}),
+      ...(deps.log ? { log: (l: string) => deps.log!(`plugins sync: ${l}`) } : {}),
+    });
+  } catch (e) {
+    offCopy();
+    throw e;
+  }
   list.start(stream);
   const offStore = secrets.watch?.((c) => {
     if ("status" in c && c.status.state !== "locked") void stream.catchUp().catch(() => undefined);
