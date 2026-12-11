@@ -20,7 +20,7 @@ function bridgeFor(page: ConversationPage, live: { fn?: (b: string, m: Message) 
   live.fn = (b, m) => { for (const f of fns) f(b, m); };
   return {
     conversation: async () => page, onMessage: (fn: (b: string, m: Message) => void) => { fns.add(fn); return () => { fns.delete(fn); }; },
-    markRead: () => {}, onCardHeight: () => () => {}, releaseAttachments: () => {}, openLink: async () => true, onCardSaid: () => () => {},
+    markRead: () => {}, cardFrame: async () => undefined, onCardHeight: () => () => {}, releaseAttachments: () => {}, openLink: async () => true, onCardSaid: () => () => {},
   } as unknown as MossBridge;
 }
 const bot: BotRow = { id: "kite", name: "Kite", mood: "idle", unread: false };
@@ -70,5 +70,21 @@ describe("the window's delivery marks", () => {
     const r = render(h(Conversation, { bot, cards: [], panelOpen: false, onPanel: () => {} }));
     await settle();
     expect(r.container.querySelector(".note[data-bubble=note]")?.textContent).toBe("Codex wasn't started: The person declined it.");
+  });
+});
+
+describe("the status line and a held card", () => {
+  test("the line shows while the bot works, with a card open or not; a note shows the command's first line in mono", async () => {
+    const live: { fn?: (b: string, m: Message) => void } = {};
+    (window as unknown as { moss: MossBridge }).moss = bridgeFor({ bot: "kite", hasMore: false, messages: [
+      { id: "s:6", from: "note", text: "You allowed this command; Kite will run it.", at: 1_006, command: "git push" },
+    ] }, live);
+    const working: BotRow = { ...bot, mood: "working", tool: "Bash" };
+    const r = render(h(Conversation, { bot: working, cards: [{ id: "c1", kind: "tool", place: "conversation", bot: "kite" }], panelOpen: false, onPanel: () => {} }));
+    await settle();
+    expect(r.container.querySelector("[data-status-line], .status-line")).not.toBeNull();
+    const cmd = r.container.querySelector("[data-note-command]")!;
+    expect(cmd.textContent).toBe("git push");
+    expect(cmd.parentElement?.textContent).toContain("You allowed this command; Kite will run it.");
   });
 });
