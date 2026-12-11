@@ -37,6 +37,7 @@ jobs:
       - name: the lock change
         run: |
           git status --short
-          echo "=====LOCK-PATCH-BEGIN====="
-          git diff --binary -- bun.lock pnpm-lock.yaml
-          echo "=====LOCK-PATCH-END====="
+          for f in bun.lock pnpm-lock.yaml; do
+            body=$(git diff --binary -- "$f" | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
+            echo "::notice title=lock patch $f::$body"
+          done
