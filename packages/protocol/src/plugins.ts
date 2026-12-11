@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, Scope, SemverVersion, Text,
+  AnyPluginId, BotId, KeyFromView, KeyRenewsOnView, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, Scope, SemverVersion, Text,
   SessionId, SessionKind, Timestamp, TopPluginId, TreeHash,
 } from "./common";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -241,6 +241,10 @@ export const PluginAuthView = z.object({
   /** Who is signed in, when the service says (an email, an account name). */
   account: utf16(320).optional(),
   reason: utf16(2000).optional(),
+  /** Where the stored key or token was written, when another computer wrote it (key sync). */
+  from: KeyFromView.optional(),
+  /** For a synced sign-in: which computer renews it, and whether that is this one. */
+  renewsOn: KeyRenewsOnView.optional(),
 });
 export type PluginAuthView = z.infer<typeof PluginAuthView>;
 
@@ -445,6 +449,12 @@ export const PLUGINS_METHODS = {
     }),
     result: ChangeResult,
     doc: "Ticks the computers a local server or a `chosen` host half runs on; Mirror ticks every computer (§9.1).",
+  }),
+  pluginSetOptedOut: defineMethod({
+    name: "plugin.setOptedOut", owner: "B", roles: ["app", "cli", "layer"], userOnly: true, change: "core",
+    params: z.object({ id: AnyPluginId, computer: ComputerName, out: z.boolean() }),
+    result: ChangeResult,
+    doc: "Leaves a plugin off one computer (or brings it back); the synced list carries it (§8.5).",
   }),
   pluginRestart: defineMethod({
     name: "plugin.restart", owner: "B", roles: ["app", "cli"], userOnly: true,

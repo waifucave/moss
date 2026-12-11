@@ -41,6 +41,7 @@ import { credentialStoreOverSecretStore } from "../providers/credential-store";
 import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { credentialValueRefusal, removeCredential } from "./credentials";
 import { bundledModelProviderOf, modelPluginSlotFor } from "./model-plugins/keychain-tokens";
+import { NO_KEY_ORIGINS, type KeyItemId, type KeyOrigins } from "../sync/key-origin";
 import { installedModelPlugins } from "./model-plugins";
 import { activeCatalog } from "./model-plugins/catalog-source";
 import { MOSS_CREDENTIAL_INVENTORY } from "./keychain";
@@ -124,6 +125,8 @@ export interface PluginAuthDeps {
   /** Keeps and drops what renews a third party's oauth-pkce sign-in (`model-plugins/oauth-renewal.ts`), and says why
    *  one ended when a renewal was refused. */
   oauthRenewal?: Pick<OAuthRenewal, "remember" | "forget" | "refusedReason">;
+  /** Where each synced key came from and which computer renews it (the keys stream); default: nothing came from elsewhere. */
+  origins?: KeyOrigins;
   xaiDevice?(store: CredentialStore, onUrl: (url: string) => void): Promise<unknown>;
   now?(): number;
   log?(line: string): void;
@@ -213,9 +216,14 @@ export function createPluginAuth(deps: PluginAuthDeps): PluginAuth {
   const secretName = (entry: AuthEntry): string | undefined =>
     entry.method === "api-key" || entry.method === "oauth-pkce" ? entry.secret : entry.method === "custom" ? entry.handler : undefined;
 
+  const origins = deps.origins ?? NO_KEY_ORIGINS;
   const view = async (id: string, n: NumberedEntry, provider: string | undefined): Promise<PluginAuthView> => {
     const name = secretName(n.entry);
-    const base = { index: n.index, method: n.entry.method, ...(name !== undefined ? { secret: name.slice(0, 64) } : {}) };
+    // The item a sign-in fills: a bundled model plugin's provider slot, or the plugin's own secret.
+    const item: KeyItemId | undefined = provider !== undefined ? { store: "named", name: modelPluginSlotFor(provider).account } : name !== undefined ? { store: "plugin", pluginId: id, name } : undefined;
+    const from = item !== undefined ? origins.fromOf(item) : undefined;
+    const renewsOn = item !== undefined && n.entry.method === "oauth-pkce" ? origins.renewsOn(item) : undefined;
+    const base = { index: n.index, method: n.entry.method, ...(name !== undefined ? { secret: name.slice(0, 64) } : {}), ...(from !== undefined ? { from } : {}), ...(renewsOn !== undefined ? { renewsOn } : {}) };
     const run = running.get(`${id}#${n.index}`);
     if (run === "refreshing") return { ...base, state: "refreshing" };
     if (provider !== undefined) {
