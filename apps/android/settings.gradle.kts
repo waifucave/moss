@@ -16,9 +16,14 @@ pluginManagement {
         // dependency verification. One repository per plugin: what verification-metadata.xml recorded. With Kotlin built
         // into AGP 9 the kotlin-android plugin is gone; what is still resolved here is the Compose compiler plugin's marker
         // and the Kotlin Gradle plugin AGP runs, both group org.jetbrains.kotlin*, so the same rule covers them.
+        // Roborazzi's plugin is taken from the mirror too: Central answered its marker pom with 429 on CI, on every cold run
+        // of a day. The mirror serves the same bytes; Central stays its fallback.
         maven("https://maven-central.storage-download.googleapis.com/maven2") {
             name = "MavenCentralMirror"
-            content { includeGroupByRegex("org\\.jetbrains\\.kotlin(\\..*)?") }
+            content {
+                includeGroupByRegex("org\\.jetbrains\\.kotlin(\\..*)?")
+                includeGroup("io.github.takahirom.roborazzi")
+            }
         }
         mavenCentral()
         gradlePluginPortal {
@@ -30,11 +35,14 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        // Google's mirror of Maven Central, for Robolectric's artifacts only (the ones Central throttled on CI with 429):
-        // every other group comes from Google's and Central's own repositories. Central stays as Robolectric's fallback.
+        // Google's mirror of Maven Central, for Robolectric's and Roborazzi's artifacts only (the ones Central throttled on
+        // CI with 429): every other group comes from Google's and Central's own repositories. Central stays their fallback.
         maven("https://maven-central.storage-download.googleapis.com/maven2") {
             name = "MavenCentralMirror"
-            content { includeGroup("org.robolectric") }
+            content {
+                includeGroup("org.robolectric")
+                includeGroup("io.github.takahirom.roborazzi")
+            }
         }
         mavenCentral()
     }
