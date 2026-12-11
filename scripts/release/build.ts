@@ -98,6 +98,7 @@ import { runNameScan } from "./name-scan";
 import { builtArtifactProblems } from "./artifacts";
 import { resolveDevSigningIdentity } from "../dev-daemon-lib";
 import { buildBundledPlugins, bundledPluginsProblems, STAGED_PLUGINS, walkTree, writeStagedManifest } from "./bundled-plugins";
+import { declaredExecutables, declaredHelpers, executableEntitlementProblems, helperAppProblems, insideHelper, signPluginTree } from "./plugin-signing";
 import {
   authenticodeCommand, authenticodeProblems, buildCommitFile, channelArgs, checkCoreFeed, checkoutCommit, checkUpdateInfo, codesignArgs, codesignDmgArgs, CORE_TARGET, entitlementsIn,
   expectedArtifacts, feedFile, formatUpdateInfo, identityTeam, parseEntitlementKeys, writeBuildCommit,
@@ -409,7 +410,13 @@ function verifyMacApp(label: string, app: string, teamId: string, root: string, 
   // The bundled plugins' native code, signed before the manifest was measured (and left alone by electron-builder).
   const plugins = join(app, "Contents", "Resources", "plugins");
   if (existsSync(plugins)) {
-    for (const rel of machOFiles(plugins)) {
+    // A helper app is checked whole, against its manifest (plugin-staging.ts); a program a build file declares carries
+    // the entitlements it declares.
+    const helpers = declaredHelpers(plugins);
+    problems.push(...helperAppProblems(label, plugins, teamId, (cmd) => run(cmd, cwd), { dev, helpers }));
+    problems.push(...executableEntitlementProblems(label, declaredExecutables(join(root, "plugins"), "darwin-arm64"), (rel) =>
+      existsSync(join(plugins, rel)) ? parseEntitlementKeys(run(["codesign", "-d", "--entitlements", "-", "--xml", join(plugins, rel)], cwd).out) : undefined));
+    for (const rel of machOFiles(plugins).filter((r) => !insideHelper(r, helpers))) {
       const path = join(plugins, rel);
       problems.push(...signatureProblems(`${label}'s plugins/${rel}`, display(path), teamId, nativeIdentifier(rel), { dev }));
       if (dev) {
@@ -626,16 +633,17 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       // A signed macOS build signs the plugins' native code (their addons) here, before the tree is measured, and
       // electron-builder.yml's signIgnore keeps the app's signing off it: signing changes a file's bytes, so the
       // manifest the core carries must name the signed ones. Notarization needs every Mach-O in the app signed.
+      // A helper app a manifest declares (plugin-staging.ts) is signed last, as a bundle under its own identifier, and
+      // the files inside it are left to that signing (signing one alone would break its seal); a program a build file
+      // declares gets its entitlements.
       if (a.sign && a.os === "mac") {
-        for (const rel of machOFiles(stagedPlugins)) {
-          must(`sign the plugins' ${rel}`, codesignArgs(join(stagedPlugins, rel), process.env.MOSS_MAC_IDENTITY!, nativeIdentifier(rel)), root);
-        }
+        signPluginTree(stagedPlugins, machOFiles(stagedPlugins), builtPlugins.executables, nativeIdentifier, (path, identifier, entitlements, step) =>
+          must(`sign the plugins' ${step.path}`, codesignArgs(path, process.env.MOSS_MAC_IDENTITY!, identifier, entitlements), root));
       }
       // --sign-dev likewise, in its dev form (lib.ts's codesignDevArgs: the team requirement, no timestamp).
       if (a.signDev) {
-        for (const rel of machOFiles(stagedPlugins)) {
-          must(`sign the plugins' ${rel} (dev)`, codesignDevArgs(join(stagedPlugins, rel), dev!.hash, nativeIdentifier(rel), MOSS_TEAM_ID, undefined, process.env.MOSS_MAC_DEV_KEYCHAIN || undefined), root);
-        }
+        signPluginTree(stagedPlugins, machOFiles(stagedPlugins), builtPlugins.executables, nativeIdentifier, (path, identifier, entitlements, step) =>
+          must(`sign the plugins' ${step.path} (dev)`, codesignDevArgs(path, dev!.hash, identifier, MOSS_TEAM_ID, entitlements, process.env.MOSS_MAC_DEV_KEYCHAIN || undefined), root));
       }
       manifest = writeStagedManifest(stagedPlugins, manifestFile);
       console.log(`release/build: the bundled plugins: ${builtPlugins.files.length} files built (${builtPlugins.natives.length} native addon files), ${Object.keys(manifest.files).length} measured`);

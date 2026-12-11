@@ -1,0 +1,353 @@
+// What a bundled plugin ships that isn't committed: the artifacts its build file (`moss.build.json`, beside its
+// moss.json) declares, made by the release before the plugins are built, signed and measured. The build file is read
+// ONLY here, by the release and build scripts: the engine never reads it, so an installed engine never gains a field
+// that makes it fetch or run anything. What the engine and the OK card need stays in moss.json (`botCode`,
+// `helper.bin`, `helper.identifier`).
+//
+// Two kinds of declaration, each keyed by the target it is for (`darwin-arm64`, `linux-x64`, `linux-arm64`,
+// `windows-x64`; a fetch may also be keyed `all`):
+//   - a pinned fetch (`fetch`): a public URL, its SHA-256, the folder it goes into (`into`), and for an archive which of
+//     its paths to keep (`include`, `exclude`). The download is checked against the hash before anything is unpacked; an
+//     archive has exactly one top folder (a GitHub source archive's), which is dropped, and a symlink anywhere in what
+//     is kept refuses the fetch. A single file (`format: "file"`, a pinned program) is saved as `name`. `executables`
+//     names the programs in it, each with the entitlements its macOS signature carries;
+//   - a helper build (`helper`): a command run in the plugin's folder (no shell) and the app it makes (`app`, the
+//     manifest's `helper.bin` for that target), which the release signs as a bundle under `helper.identifier`.
+//
+// `buildBundledPlugins` (bundled-plugins.ts) runs them all for its target, so every caller of it stages the same way:
+// the release's build (release/build.ts, which the try and the quick install run), the package builds and CI's
+// packaged stages. The plugins' own scripts call the same fetch (a plugin's `scripts/` is never shipped).
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { parseJsonc } from "../../packages/plugin-sdk/src/jsonc";
+import type { ShipTarget, StagedFolder } from "../../packages/core/src/registry/ship";
+
+/** The build file's name, beside a plugin's moss.json. */
+export const BUILD_FILE = "moss.build.json";
+/** What a fetched folder records about where it came from (shipped with it). */
+export const FETCH_STAMP = ".moss-fetch.json";
+/** The targets a declaration may be keyed by (the release's targets). */
+export const STAGE_TARGETS = ["darwin-arm64", "linux-x64", "linux-arm64", "windows-x64"] as const;
+/** The one target a helper app is for (spec §5.2). */
+export const HELPER_TARGET = "darwin-arm64";
+
+export interface FetchDecl {
+  url: string;
+  sha256: string;
+  /** The folder it goes into, relative to the plugin's folder. */
+  into: string;
+  format: "tar.gz" | "file";
+  /** An archive's paths to keep, relative to its top folder; default all. */
+  include?: string[];
+  /** Paths to leave out of what `include` keeps; each must be there. */
+  exclude?: string[];
+  /** A single file's name in `into`. */
+  name?: string;
+  /** Programs in it (relative to `into`), each with the entitlement keys its macOS signature carries. */
+  executables?: Record<string, { entitlements?: string[] }>;
+}
+
+export interface HelperBuildDecl {
+  /** Run in the plugin's folder, without a shell; `bun` is the Bun running the release. */
+  command: string[];
+  /** The app it makes, relative to the plugin's folder: the manifest's `helper.bin` for the target. */
+  app: string;
+}
+
+export interface BuildFile {
+  fetch: Partial<Record<ShipTarget | "all", FetchDecl[]>>;
+  helper: Partial<Record<ShipTarget, HelperBuildDecl>>;
+}
+
+type Json = Record<string, unknown>;
+const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** A plain relative path: `/`-separated, no empty, `.` or `..` segment, no backslash, colon or NUL. */
+export function plainRel(p: unknown): p is string {
+  return typeof p === "string" && p !== "" && !/[\\:\0]/.test(p) && !p.startsWith("/") && p.split("/").every((s) => s !== "" && s !== "." && s !== "..");
+}
+
+const within = (rel: string, folder: string) => rel === folder || rel.startsWith(`${folder}/`);
+const overlaps = (a: string, b: string) => within(a, b) || within(b, a);
+
+/** A build file's declarations, checked; throws naming `where` and each problem. */
+export function parseBuildFile(text: string, where: string): BuildFile {
+  const problems: string[] = [];
+  const bad = (why: string) => problems.push(`${where}: ${why}`);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error(`${where}: not JSON`);
+  }
+  if (!isObject(raw)) throw new Error(`${where}: not a JSON object`);
+  for (const k of Object.keys(raw)) if (!["$comment", "build", "fetch", "helper"].includes(k)) bad(`unknown field ${k}`);
+  if (raw.build !== 1) bad("`build` is 1");
+  const out: BuildFile = { fetch: {}, helper: {} };
+  const fetches = raw.fetch === undefined ? {} : raw.fetch;
+  if (!isObject(fetches)) bad("`fetch` is an object keyed by target");
+  else {
+    for (const [key, list] of Object.entries(fetches)) {
+      if (key !== "all" && !(STAGE_TARGETS as readonly string[]).includes(key)) { bad(`fetch.${key}: not a target (${STAGE_TARGETS.join(", ")}, or all)`); continue; }
+      if (!Array.isArray(list) || list.length === 0 || list.length > 16) { bad(`fetch.${key}: a list of 1 to 16 fetches`); continue; }
+      const decls: FetchDecl[] = [];
+      list.forEach((d, i) => {
+        const at = `fetch.${key}[${i}]`;
+        if (!isObject(d)) return bad(`${at}: not an object`);
+        for (const k of Object.keys(d)) if (!["url", "sha256", "into", "format", "include", "exclude", "name", "executables"].includes(k)) bad(`${at}: unknown field ${k}`);
+        if (typeof d.url !== "string" || !d.url.startsWith("https://")) bad(`${at}.url: an https URL`);
+        if (typeof d.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(d.sha256)) bad(`${at}.sha256: 64 lower-case hex digits, the download's SHA-256`);
+        if (!plainRel(d.into)) bad(`${at}.into: a folder of the plugin's, a plain relative path`);
+        const format = d.format ?? "tar.gz";
+        if (format !== "tar.gz" && format !== "file") bad(`${at}.format: tar.gz or file`);
+        for (const k of ["include", "exclude"] as const) {
+          if (d[k] === undefined) continue;
+          if (format === "file") bad(`${at}.${k}: a single file keeps no paths`);
+          else if (!Array.isArray(d[k]) || (d[k] as unknown[]).length === 0 || !(d[k] as unknown[]).every(plainRel)) bad(`${at}.${k}: a list of plain relative paths`);
+        }
+        if (format === "file" && (!plainRel(d.name) || (d.name as string).includes("/"))) bad(`${at}.name: the file's name, one segment`);
+        if (format !== "file" && d.name !== undefined) bad(`${at}.name: only a single file has one`);
+        const executables: Record<string, { entitlements?: string[] }> = {};
+        if (d.executables !== undefined) {
+          if (!isObject(d.executables)) bad(`${at}.executables: an object keyed by the program's path in \`into\``);
+          else for (const [p, e] of Object.entries(d.executables)) {
+            const ents = isObject(e) ? e.entitlements : undefined;
+            if (!plainRel(p) || !isObject(e) || Object.keys(e).some((k) => k !== "entitlements") || (ents !== undefined && (!Array.isArray(ents) || !ents.every((x) => typeof x === "string" && /^[A-Za-z0-9._-]+$/.test(x))))) {
+              bad(`${at}.executables.${p}: { "entitlements": [<entitlement keys>] } for a program in \`into\``);
+            } else executables[p] = ents === undefined ? {} : { entitlements: [...(ents as string[])].sort() };
+          }
+        }
+        decls.push({
+          url: d.url as string, sha256: d.sha256 as string, into: d.into as string, format: format as FetchDecl["format"],
+          ...(d.include !== undefined ? { include: d.include as string[] } : {}), ...(d.exclude !== undefined ? { exclude: d.exclude as string[] } : {}),
+          ...(d.name !== undefined ? { name: d.name as string } : {}), ...(Object.keys(executables).length > 0 ? { executables } : {}),
+        });
+      });
+      out.fetch[key as ShipTarget | "all"] = decls;
+    }
+  }
+  const helpers = raw.helper === undefined ? {} : raw.helper;
+  if (!isObject(helpers)) bad("`helper` is an object keyed by target");
+  else for (const [key, h] of Object.entries(helpers)) {
+    if (key !== HELPER_TARGET) { bad(`helper.${key}: a helper app is built for ${HELPER_TARGET} only`); continue; }
+    if (!isObject(h) || Object.keys(h).some((k) => k !== "command" && k !== "app")) { bad(`helper.${key}: { "command": [...], "app": "<folder>/<Name>.app" }`); continue; }
+    if (!Array.isArray(h.command) || h.command.length === 0 || !h.command.every((c) => typeof c === "string" && c !== "")) bad(`helper.${key}.command: a program and its arguments, as a list`);
+    if (!plainRel(h.app) || !h.app.endsWith(".app")) bad(`helper.${key}.app: the app it makes, a path in the plugin's folder ending in .app`);
+    out.helper[key] = { command: h.command as string[], app: h.app as string };
+  }
+  // One target's fetches and helper never write over one another.
+  for (const t of STAGE_TARGETS) {
+    const folders = [...(out.fetch.all ?? []), ...(out.fetch[t] ?? [])].map((d) => d.into).concat(out.helper[t]?.app ?? []);
+    for (let i = 0; i < folders.length; i++) for (let j = i + 1; j < folders.length; j++) {
+      if (plainRel(folders[i]) && plainRel(folders[j]) && overlaps(folders[i]!, folders[j]!)) bad(`${folders[i]} and ${folders[j]} overlap for ${t}`);
+    }
+  }
+  if (problems.length > 0) throw new Error(problems.join("; "));
+  return out;
+}
+
+/** The plugins of a top-level plugin folder that may have a build file: itself (`""`) and each child (`plugins/<name>/`). */
+export function unitsOf(dir: string): string[] {
+  const out = [""];
+  const children = join(dir, "plugins");
+  if (existsSync(children) && statSync(children).isDirectory()) {
+    for (const name of readdirSync(children).sort()) if (existsSync(join(children, name, "moss.json"))) out.push(`plugins/${name}/`);
+  }
+  return out;
+}
+
+export function readManifest(file: string): Json {
+  const parsed = parseJsonc(readFileSync(file, "utf8"));
+  if (!parsed.ok || !isObject(parsed.value)) throw new Error(`${file}: not a JSON object`);
+  return parsed.value;
+}
+
+function readBuildFileAt(dir: string, base: string): BuildFile | undefined {
+  const file = join(dir, ...base.split("/").filter(Boolean), BUILD_FILE);
+  return existsSync(file) ? parseBuildFile(readFileSync(file, "utf8"), `${base}${BUILD_FILE}`) : undefined;
+}
+
+/** The first symlink under `dir` (relative to it), or undefined. */
+export function firstSymlink(dir: string, rel = ""): string | undefined {
+  for (const name of readdirSync(rel === "" ? dir : join(dir, rel)).sort()) {
+    const r = rel === "" ? name : `${rel}/${name}`;
+    const st = lstatSync(join(dir, r));
+    if (st.isSymbolicLink()) return r;
+    if (st.isDirectory()) {
+      const found = firstSymlink(dir, r);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+/** A pinned download, checked against its SHA-256 before anything uses it. Public URLs only: no token, no
+ *  credentials of any kind. */
+export async function downloadPinned(decl: Pick<FetchDecl, "url" | "sha256">, get: typeof fetch = fetch): Promise<Buffer> {
+  const res = await get(decl.url, { redirect: "follow", headers: { "user-agent": "moss-release-fetch" } });
+  if (!res.ok) throw new Error(`${decl.url}: HTTP ${res.status}`);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  const got = createHash("sha256").update(bytes).digest("hex");
+  if (got !== decl.sha256) throw new Error(`${decl.url}: SHA-256 ${got}, but the build file says ${decl.sha256}`);
+  return bytes;
+}
+
+function tar(args: string[], input: Uint8Array): void {
+  const r = spawnSync("tar", args, { input, maxBuffer: 512 * 1024 * 1024 });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`tar ${args.join(" ")} failed (${r.status}): ${String(r.stderr).trim()}`);
+}
+
+/**
+ * Puts a checked download into `dest`, replacing what was there: an archive's one top folder, less what `include` and
+ * `exclude` leave out (`tar: true` for an uncompressed archive, `--from`'s), or a single file as `name`. A symlink in
+ * what is kept, a path `include` or `exclude` names that isn't there, or a declared program that isn't, refuses it with
+ * nothing written. `work` is where it unpacks first (beside `dest`, so the last step is a rename).
+ */
+export function unpackFetched(bytes: Uint8Array, decl: FetchDecl, dest: string, o: { stamp: Record<string, string>; tar?: boolean; work?: string }): void {
+  const work = mkdtempSync(join(o.work ?? dirname(dest), ".moss-fetch-"));
+  try {
+    const next = join(work, "out");
+    mkdirSync(next);
+    if (decl.format === "file") {
+      writeFileSync(join(next, decl.name!), bytes);
+    } else {
+      const raw = join(work, "raw");
+      mkdirSync(raw);
+      tar([o.tar === true ? "-xf" : "-xzf", "-", "-C", raw], bytes);
+      const tops = readdirSync(raw);
+      if (tops.length !== 1) throw new Error(`the archive has ${tops.length} top folders, not one`);
+      const top = join(raw, tops[0]!);
+      for (const rel of decl.include ?? readdirSync(top)) {
+        const from = join(top, ...rel.split("/"));
+        if (!existsSync(from) && lstatSync(from, { throwIfNoEntry: false }) === undefined) throw new Error(`the archive has no ${rel}`);
+        mkdirSync(dirname(join(next, ...rel.split("/"))), { recursive: true });
+        cpSync(from, join(next, ...rel.split("/")), { recursive: true, verbatimSymlinks: true });
+      }
+      for (const rel of decl.exclude ?? []) {
+        const at = join(next, ...rel.split("/"));
+        if (lstatSync(at, { throwIfNoEntry: false }) === undefined) throw new Error(`exclude names ${rel}, which isn't in what is kept`);
+        rmSync(at, { recursive: true, force: true });
+      }
+    }
+    const link = firstSymlink(next);
+    if (link !== undefined) throw new Error(`what it unpacks holds a symlink, ${link}: it is refused, and nothing was unpacked`);
+    for (const p of Object.keys(decl.executables ?? {})) {
+      const at = join(next, ...p.split("/"));
+      if (!existsSync(at) || !statSync(at).isFile()) throw new Error(`executables names ${p}, which isn't a file in what is kept`);
+      chmodSync(at, 0o755);
+    }
+    writeFileSync(join(next, FETCH_STAMP), `${JSON.stringify(o.stamp, null, 2)}\n`);
+    rmSync(dest, { recursive: true, force: true });
+    mkdirSync(dirname(dest), { recursive: true });
+    renameSync(next, dest);
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+/** Downloads a declared fetch, checks it, and puts it into its folder of `unitDir`. */
+export async function fetchDeclared(unitDir: string, decl: FetchDecl, get?: typeof fetch): Promise<string> {
+  const bytes = await downloadPinned(decl, get);
+  const dest = join(unitDir, ...decl.into.split("/"));
+  unpackFetched(bytes, decl, dest, { stamp: { url: decl.url, sha256: decl.sha256 } });
+  return dest;
+}
+
+/** A program a fetch declares, with its entitlements, by its path in the plugin folder (`<base><into>/<path>`). */
+export interface DeclaredExecutable { file: string; entitlements: string[] }
+
+export interface StagedPlugin {
+  /** The folders staged, relative to the top-level plugin's folder (`ShipOptions.staged`). */
+  staged: StagedFolder[];
+  executables: DeclaredExecutable[];
+}
+
+export interface StageOptions {
+  /** The download (default `fetch`). */
+  get?: typeof fetch;
+  /** Runs a helper build's command in a folder; throws when it fails. */
+  run?: (command: readonly string[], cwd: string) => void;
+  log?: (line: string) => void;
+}
+
+function runCommand(command: readonly string[], cwd: string): void {
+  const program = command[0] === "bun" ? process.execPath : command[0]!;
+  const r = spawnSync(program, command.slice(1), { cwd, stdio: ["ignore", "inherit", "inherit"] });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw new Error(`${command.join(" ")} failed (${r.status ?? r.signal})`);
+}
+
+/** What a top-level plugin folder's build files declare for `target`, without making anything. */
+export function declaredFor(dir: string, target: ShipTarget): { base: string; fetches: FetchDecl[]; helper?: HelperBuildDecl }[] {
+  const out: { base: string; fetches: FetchDecl[]; helper?: HelperBuildDecl }[] = [];
+  for (const base of unitsOf(dir)) {
+    const bf = readBuildFileAt(dir, base);
+    if (bf === undefined) continue;
+    const helper = bf.helper[target];
+    out.push({ base, fetches: [...(bf.fetch.all ?? []), ...(bf.fetch[target] ?? [])], ...(helper !== undefined ? { helper } : {}) });
+  }
+  return out;
+}
+
+/**
+ * Makes what a top-level plugin folder's build files declare for `target`, in the folder (each output's folder is
+ * one the plugin's .gitignore keeps out): every pinned fetch, then every helper build, whose app must be the
+ * manifest's `helper.bin` for the target, with a `helper.identifier` beside it. Answers the staged folders and the
+ * declared programs, relative to `dir`.
+ */
+export async function stagePluginArtifacts(dir: string, target: ShipTarget, o: StageOptions = {}): Promise<StagedPlugin> {
+  const staged: StagedFolder[] = [];
+  const executables: DeclaredExecutable[] = [];
+  for (const unit of declaredFor(dir, target)) {
+    const unitDir = join(dir, ...unit.base.split("/").filter(Boolean));
+    for (const decl of unit.fetches) {
+      o.log?.(`fetch ${decl.url} into ${unit.base}${decl.into} (SHA-256 ${decl.sha256.slice(0, 12)}…)`);
+      await fetchDeclared(unitDir, decl, o.get);
+      staged.push({ folder: `${unit.base}${decl.into}`, kind: "fetch" });
+      for (const [p, e] of Object.entries(decl.executables ?? {})) executables.push({ file: `${unit.base}${decl.into}/${p}`, entitlements: e.entitlements ?? [] });
+    }
+    if (unit.helper !== undefined) {
+      const m = readManifest(join(unitDir, "moss.json"));
+      const helper = isObject(m.helper) ? m.helper : {};
+      const bin = isObject(helper.bin) ? helper.bin[target] : undefined;
+      const identifier = isObject(helper.identifier) ? helper.identifier[target] : undefined;
+      if (bin !== unit.helper.app) throw new Error(`${unit.base}${BUILD_FILE}: helper.${target}.app is ${unit.helper.app}, but moss.json's helper.bin names ${String(bin)}`);
+      if (typeof identifier !== "string") throw new Error(`${unit.base}moss.json: a helper the release builds names its bundle identifier, helper.identifier["${target}"]`);
+      o.log?.(`build ${unit.base}${unit.helper.app}: ${unit.helper.command.join(" ")}`);
+      (o.run ?? runCommand)(unit.helper.command, unitDir);
+      const app = join(unitDir, ...unit.helper.app.split("/"));
+      if (!existsSync(join(app, "Contents", "Info.plist"))) throw new Error(`${unit.base}${unit.helper.app}: the helper build made no app there`);
+      const link = firstSymlink(app);
+      if (link !== undefined) throw new Error(`${unit.base}${unit.helper.app} holds a symlink, ${link}: a shipped plugin has none`);
+      staged.push({ folder: `${unit.base}${unit.helper.app}`, kind: "build" });
+    }
+  }
+  return { staged, executables };
+}
+
+/**
+ * Where a top-level plugin's `botCode` folders come from (relative to plugins/: `committed` holds `<id>/<path>`): each
+ * must be committed files or a pinned fetch's `into` (for any target); a folder a helper build writes, or one that is
+ * neither, is refused. A fetch's `into` that holds committed files is refused too: the fetch would replace them.
+ */
+export function botCodeSourceProblems(dir: string, id: string, committed: ReadonlySet<string>): string[] {
+  const problems: string[] = [];
+  const committedUnder = (rel: string) => [...committed].some((c) => c.startsWith(`${id}/${rel}/`));
+  for (const base of unitsOf(dir)) {
+    const m = readManifest(join(dir, ...base.split("/").filter(Boolean), "moss.json"));
+    const bf = readBuildFileAt(dir, base);
+    const intos = Object.values(bf?.fetch ?? {}).flatMap((l) => (l ?? []).map((d) => d.into));
+    const apps = Object.values(bf?.helper ?? {}).map((h) => h!.app);
+    for (const into of new Set(intos)) if (committedUnder(`${base}${into}`)) problems.push(`${id}/${base}${into}: a fetch goes into a folder that holds committed files`);
+    for (const raw of Array.isArray(m.botCode) ? (m.botCode as unknown[]) : []) {
+      if (typeof raw !== "string") continue;
+      const f = raw.replace(/^\.\//, "").replace(/\/+$/, "");
+      if (apps.some((a) => overlaps(f, a))) problems.push(`${id}/${base}${f}: botCode names a folder a helper build writes`);
+      else if (!intos.includes(f) && !committedUnder(`${base}${f}`)) problems.push(`${id}/${base}${f}: botCode names a folder that is neither committed files nor a pinned fetch's output (${BUILD_FILE})`);
+    }
+  }
+  return problems;
+}

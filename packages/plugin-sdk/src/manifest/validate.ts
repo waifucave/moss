@@ -74,6 +74,8 @@ export interface ManifestReport {
   helperClients?: string[];
   /** The plugin whose helper it uses (`helper.of`), which the OK names. */
   helperOf?: string;
+  /** Its folders that hold a runtime running code the bot writes (`botCode`), which the OK names; absent when none. */
+  botCode?: string[];
   capabilities: string[];
   /** Tools the manifest names, as the model sees them (`mcp__<namespace>__<Tool>`). */
   toolNames: string[];
@@ -597,6 +599,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     stdio: isObject(rawContributes) && isObject(rawContributes.mcpServers) && Object.values(rawContributes.mcpServers).some((s) => isObject(s) && s.type === "stdio"),
   });
   const helperApp = helperOf?.app;
+  const botCode = checkBotCode(f, top.botCode);
   // A host half runs under Bun, where MOSS's load guard holds it to its folder (#234's check 3, the controller's
   // ruling). Bun runs Node-style code (`node:` modules, npm packages), and a program of its own runs from a host half
   // with `host.programs` or as a `stdio` server, which the OK covers. Node isn't supported for any plugin: MOSS's own
@@ -896,6 +899,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     ...(helperApp !== undefined ? { helperApp } : {}),
     ...(helperOf?.of !== undefined ? { helperOf: helperOf.of } : {}),
     ...((helperOf?.clients ?? []).length > 0 ? { helperClients: helperOf!.clients! } : {}),
+    ...(botCode.length > 0 ? { botCode } : {}),
     capabilities,
     toolNames,
     settings: isObject(top.settings) ? Object.keys(top.settings) : [],
@@ -1823,6 +1827,7 @@ export function describeOk(
   lines.push(...downloadOkLines(report.manifest, opts.platform));
   if (report.helperApp !== undefined) lines.push(...helperOkLines(report.helperApp, report.helperPermissions, report.helperClients ?? []));
   if (report.helperOf !== undefined) lines.push(helperUseOkLine(report.helperOf));
+  if ((report.botCode?.length ?? 0) > 0) lines.push(`${BOT_CODE_LINE}.`);
   if (report.addons) lines.push("It loads add-ons of its own, which MOSS doesn't check.");
   if (report.adult) lines.push("It may contain adult content.");
   return lines;
@@ -1924,7 +1929,7 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
   };
   // A user of another plugin's helper names that plugin alone.
   if (helper.of !== undefined) {
-    const extra = ["bin", "permissions", "ipc", "clients"].filter((k) => helper[k] !== undefined);
+    const extra = ["bin", "identifier", "permissions", "ipc", "clients"].filter((k) => helper[k] !== undefined);
     if (extra.length > 0) {
       f.error("plugin", "helper_of_alone", ["helper", extra[0]!], `a plugin that uses another's helper names only \`of\`, the owner's id: the owner's manifest says its app, its permissions and who may use it (${extra.join(", ")} here)`);
       return undefined;
@@ -1958,6 +1963,17 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
     f.error("plugin", "helper_not_app", ["helper", "bin", HELPER_PLATFORM], `"${app}" isn't an app: a helper is a macOS app bundle in the plugin's folder, its path ending in ".app"`);
     return undefined;
   }
+  // Its bundle identifier, keyed like `bin`: what a release signs the app under and checks its Info.plist against.
+  const identifier = isObject(helper.identifier) ? helper.identifier : {};
+  for (const [key, value] of Object.entries(identifier)) {
+    if (key !== HELPER_PLATFORM) {
+      f.error("plugin", "helper_identifier_platform", ["helper", "identifier", key], `\`identifier\` names the bundle identifier of the app \`bin\` names, which is for macOS only (\`${HELPER_PLATFORM}\`)`);
+      ok = false;
+    } else if (typeof value !== "string" || !HELPER_IDENTIFIER_RE.test(value)) {
+      f.error("plugin", "helper_identifier_invalid", ["helper", "identifier", key], `"${String(value)}" isn't a bundle identifier: reverse-DNS, letters, digits, dots and hyphens, like "com.example.helper"`);
+      ok = false;
+    }
+  }
   const clients: string[] = [];
   (Array.isArray(helper.clients) ? helper.clients as unknown[] : []).forEach((c, i) => {
     if (typeof c !== "string" || !isAnyPluginId(c) || c === o.id) {
@@ -1968,6 +1984,37 @@ function checkHelper(f: Findings, helper: unknown, o: { id: string | undefined; 
   });
   reach();
   return ok ? { app: name, ...(clients.length > 0 ? { clients } : {}) } : undefined;
+}
+
+/** A helper's bundle identifier (`helper.identifier`): reverse-DNS, at least two labels. */
+export const HELPER_IDENTIFIER_RE = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/;
+
+/** What the OK card (with a full stop) and the plugin's Settings page say for a plugin with `botCode` folders. */
+export const BOT_CODE_LINE = "Runs code the bot writes";
+
+/** A manifest's `botCode` (its folders that hold a runtime running code the bot writes), checked: each a plain folder
+ *  of the plugin's own, neither the plugin's folder itself nor a child plugin's (`plugins/…`), listed once. Whether a
+ *  folder is committed files or a pinned fetch's output is the release scripts' to check: they alone read the build
+ *  file. Answers the folders, without a leading `./` or a trailing `/`. */
+function checkBotCode(f: Findings, botCode: unknown): string[] {
+  if (!Array.isArray(botCode)) return [];
+  const out: string[] = [];
+  botCode.forEach((raw, i) => {
+    if (typeof raw !== "string") return;
+    const folder = raw.replace(/^\.\//, "").replace(/\/+$/, "");
+    const problem = folder === "" || folder === "." ? "the plugin's own folder" : manifestPathProblem(folder);
+    if (problem !== null) {
+      f.error("plugin", "bot_code_folder", ["botCode", i], `"${raw}" isn't a folder of the plugin's own (${problem}): \`botCode\` names a folder inside it`);
+      return;
+    }
+    if (folder === "plugins" || folder.startsWith("plugins/")) {
+      f.error("plugin", "bot_code_folder", ["botCode", i], `"${raw}" is a child plugin's folder: a child declares its own \`botCode\``);
+      return;
+    }
+    if (out.includes(folder)) f.warn("bot_code_duplicate", ["botCode", i], `"${raw}" is listed twice`);
+    else out.push(folder);
+  });
+  return out;
 }
 
 /** The OK card's lines for a plugin's helper (§5.2), each a warning: the app it starts outside MOSS's sandbox, the

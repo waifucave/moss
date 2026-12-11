@@ -20,7 +20,7 @@
 // the build. Nothing here runs plugin code: the builds run with Bun's macros off (build.ts), so a plugin file's
 // `with { type: "macro" }` import fails the build instead of running in this process.
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join, posix, relative, sep } from "node:path";
 import { CLIENT_BARE_IMPORTS, MANIFEST_FILE, parseJsonc, validateTree } from "@waifucave/moss-plugin-sdk";
@@ -63,6 +63,17 @@ export interface ShipOptions {
   /** A development build (the dev daemon's stage): a native's platform package may come from this checkout's install,
    *  when its name and version are the lockfile's. Never for a release. */
   dev?: boolean;
+  /** Folders of the tree (relative to it, with `/`) the release filled from the plugins' build files before this build:
+   *  a pinned fetch's output (`fetch`) or a program a build command made (`build`). They are not committed, so
+   *  `include` passes none of their files: each is copied as it is, every file, and a symlink in it fails the build.
+   *  The copied JavaScript in them is scanned like any other. */
+  staged?: readonly StagedFolder[];
+}
+
+/** A folder the release filled before the build (`ShipOptions.staged`). */
+export interface StagedFolder {
+  folder: string;
+  kind: "fetch" | "build";
 }
 
 /** A module of the built tree: its path in it (with `/`), which side runs it, and its text. `host` covers programs. */
@@ -91,10 +102,11 @@ export interface ShippedPlugin {
   natives: ShippedNative[];
 }
 
-/** Files and folders that never ship (lane M's release filter, plus sources and loader configs). */
+/** Files and folders that never ship (lane M's release filter, plus sources and loader configs, and a bundled plugin's
+ *  build file, `moss.build.json`, which only the release scripts read). */
 /** `gallery` is a part's CI-only story renderer (docs/moss-layout.md "A gallery"), never part of what runs. */
 const LEFT_OUT_DIRS = new Set(["node_modules", ".git", "test", "tests", "__tests__", "gallery"]);
-const LEFT_OUT_FILE = /^(?:tsconfig.*\.json|bunfig\.toml|bun\.lockb?|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|\.DS_Store|\.env.*|.*\.(?:test|spec)\.[cm]?[jt]sx?|.*\.(?:[cm]?ts|tsx|jsx))$/;
+const LEFT_OUT_FILE = /^(?:tsconfig.*\.json|moss\.build\.json|bunfig\.toml|bun\.lockb?|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|\.DS_Store|\.env.*|.*\.(?:test|spec)\.[cm]?[jt]sx?|.*\.(?:[cm]?ts|tsx|jsx))$/;
 const CODE_FILE = /\.(?:[cm]?[jt]sx?)$/;
 
 type Json = Record<string, unknown>;
@@ -222,8 +234,13 @@ async function shipWith(src: string, out: string, o: ShipOptions, natives: Nativ
   }
   if (problems.length > 0) throw new PluginBuildError(problems);
 
-  // The rest of the folder, as it is.
-  copyTree(src, out, "", (rel) => include(rel) && !written.has(rel) && basename(rel) !== MANIFEST_FILE && basename(rel) !== "package.json", written);
+  // The rest of the folder, as it is. A package.json is the run package's (below), but in a folder that holds a runtime
+  // for code the bot writes (`botCode`), which reads its own.
+  const botCode = botCodeFolders(units);
+  const staged = (o.staged ?? []).map((x) => ({ ...x, folder: x.folder.replace(/\/+$/, "") }));
+  const inStaged = (rel: string) => staged.some((x) => rel === x.folder || rel.startsWith(`${x.folder}/`));
+  copyTree(src, out, "", (rel) => include(rel) && !inStaged(rel) && !written.has(rel) && basename(rel) !== MANIFEST_FILE && (basename(rel) !== "package.json" || inFolders(botCode, rel)), written);
+  for (const x of staged) copyStaged(src, out, x.folder, written);
   for (const unit of units) {
     const dir = join(out, ...unit.base.split("/").filter(Boolean));
     mkdirSync(dir, { recursive: true });
@@ -233,23 +250,65 @@ async function shipWith(src: string, out: string, o: ShipOptions, natives: Nativ
   const shippedNatives = await natives.finish(written);
   // JavaScript the folder ships as it is gets the built modules' checks too (#271's M1).
   const nativePackages = new Set(shippedNatives.map((n) => n.package));
-  const copiedProblems: string[] = [];
-  for (const rel of [...written].filter((f) => /\.[cm]?js$/.test(f) && !f.split("/").includes("node_modules") && !modules.some((m) => m.file === f)).sort()) {
-    const text = readFileSync(join(out, ...rel.split("/")), "utf8");
-    const allowed = (spec: string) => isRuntimeBuiltin(spec) || (CLIENT_BARE_IMPORTS as readonly string[]).includes(spec) || nativePackages.has(packageOfSpecifier(spec));
-    for (const i of new Bun.Transpiler({ loader: "js", ...({ macro: false } as object) }).scanImports(text)) {
-      if (/^[a-z][a-z0-9+.-]*:/i.test(i.path) && !i.path.startsWith("node:") && !i.path.startsWith("bun:")) copiedProblems.push(`${rel}: imports ${i.path}, a URL`);
-      else if (!i.path.startsWith(".") && !i.path.startsWith("/") && !allowed(i.path)) copiedProblems.push(`${rel}: imports ${i.path}, which nothing in the shipped tree provides`);
-      else if (i.path.startsWith("/")) copiedProblems.push(`${rel}: imports ${i.path}, an absolute path`);
-    }
-    copiedProblems.push(...runtimeLoadProblems(text, rel, { client: false, allowed }), ...forbiddenIn(text, rel, forbid));
-  }
+  const copied = [...written].filter((f) => /\.[cm]?js$/.test(f) && !f.split("/").includes("node_modules") && !modules.some((m) => m.file === f)).sort();
+  const copiedProblems = copiedScriptProblems(copied, (rel) => readFileSync(join(out, ...rel.split("/")), "utf8"), { nativePackages, forbid, botCode });
   if (copiedProblems.length > 0) throw new PluginBuildError(copiedProblems);
   for (const unit of units) writeRunPackage(src, out, unit, natives.dependenciesOf(unit.base), modules.some((x) => x.file.startsWith(unit.base) && (unit.base !== "" || !x.file.startsWith("plugins/"))), written);
 
   await checkBuiltTree(src, out, o.bundled === true);
   const files = listFiles(out);
   return { dir: out, files, modules: modules.sort((a, b) => (a.file < b.file ? -1 : 1)), natives: shippedNatives };
+}
+
+/** Each unit's `botCode` folders, as tree paths (`plugins/<id>/runtime`): where a runtime runs code the bot writes. */
+function botCodeFolders(units: readonly Unit[]): string[] {
+  const out: string[] = [];
+  for (const unit of units) {
+    const list = Array.isArray(unit.manifest.botCode) ? (unit.manifest.botCode as unknown[]) : [];
+    for (const f of list) {
+      if (typeof f !== "string") continue;
+      const rel = posix.normalize(`${unit.base}${f.replace(/^\.\//, "")}`).replace(/\/+$/, "");
+      if (rel !== "" && rel !== "." && !rel.startsWith("../") && !posix.isAbsolute(rel)) out.push(rel);
+    }
+  }
+  return out;
+}
+
+const inFolders = (folders: readonly string[], rel: string) => folders.some((d) => rel.startsWith(`${d}/`));
+
+/** A leading `#!` line, which is legal at the top of a script and which Bun's import scanner doesn't take: kept as an
+ *  empty line, so the scan sees the rest of the file as it is. */
+export function withoutHashbang(text: string): string {
+  return text.startsWith("#!") ? text.replace(/^#![^\n]*/, "") : text;
+}
+
+/**
+ * The checks on JavaScript a plugin ships as it is (copied, not built: #271's M1): no import of a URL, of an absolute
+ * path or of a package nothing in the shipped tree provides; no load the scan can't check (`runtimeLoadProblems`); no
+ * path of the computer that built it. In a `botCode` folder (`botCode`, tree paths), where a runtime runs code the bot
+ * writes, three loads go through: `import()` of a computed specifier, `createRequire()` and a Worker from a path or
+ * URL; every other check holds there too. `files` are tree paths; `read` reads one.
+ */
+export function copiedScriptProblems(files: readonly string[], read: (rel: string) => string, o: { nativePackages?: ReadonlySet<string>; forbid?: readonly Forbidden[]; botCode?: readonly string[] } = {}): string[] {
+  const problems: string[] = [];
+  const allowed = (spec: string) => isRuntimeBuiltin(spec) || (CLIENT_BARE_IMPORTS as readonly string[]).includes(spec) || (o.nativePackages?.has(packageOfSpecifier(spec)) ?? false);
+  for (const rel of files) {
+    const text = withoutHashbang(read(rel));
+    let imports: ReturnType<Bun.Transpiler["scanImports"]>;
+    try {
+      imports = new Bun.Transpiler({ loader: "js", ...({ macro: false } as object) }).scanImports(text);
+    } catch (e) {
+      problems.push(`${rel}: its imports can't be read (${e instanceof Error ? e.message : String(e)})`);
+      continue;
+    }
+    for (const i of imports) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(i.path) && !i.path.startsWith("node:") && !i.path.startsWith("bun:")) problems.push(`${rel}: imports ${i.path}, a URL`);
+      else if (!i.path.startsWith(".") && !i.path.startsWith("/") && !allowed(i.path)) problems.push(`${rel}: imports ${i.path}, which nothing in the shipped tree provides`);
+      else if (i.path.startsWith("/")) problems.push(`${rel}: imports ${i.path}, an absolute path`);
+    }
+    problems.push(...runtimeLoadProblems(text, rel, { client: false, allowed, botCode: inFolders(o.botCode ?? [], rel) }), ...forbiddenIn(text, rel, o.forbid ?? []));
+  }
+  return problems;
 }
 
 /** What no shipped file may hold: this computer's home folder and user name, the checkout, the plugin's folder and the
@@ -383,6 +442,29 @@ function copyTree(srcRoot: string, outRoot: string, rel: string, keep: (rel: str
     copyFileSync(join(dir, name), to);
     written.add(r);
   }
+}
+
+/** Copies a staged folder (`ShipOptions.staged`) as it is: every regular file, whatever its name, with its mode. A
+ *  symlink, or a folder that isn't there, fails the build. */
+function copyStaged(srcRoot: string, outRoot: string, folder: string, written: Set<string>): void {
+  const dir = join(srcRoot, ...folder.split("/"));
+  if (!existsSync(dir) || !lstatSync(dir).isDirectory()) throw new PluginBuildError([`${folder}: the release staged nothing here`]);
+  const walk = (rel: string) => {
+    for (const name of readdirSync(join(srcRoot, ...rel.split("/"))).sort()) {
+      const r = `${rel}/${name}`;
+      const st = lstatSync(join(srcRoot, ...r.split("/")));
+      if (st.isSymbolicLink()) throw new PluginBuildError([`${r} is a symlink; a shipped plugin has none`]);
+      if (st.isDirectory()) walk(r);
+      else if (st.isFile()) {
+        const to = join(outRoot, ...r.split("/"));
+        mkdirSync(dirname(to), { recursive: true });
+        copyFileSync(join(srcRoot, ...r.split("/")), to);
+        chmodSync(to, st.mode & 0o777);
+        written.add(r);
+      }
+    }
+  };
+  walk(folder);
 }
 
 /** A unit's `package.json`, cut down to what running its built modules needs: ES modules, and the natives beside

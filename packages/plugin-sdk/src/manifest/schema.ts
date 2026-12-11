@@ -601,9 +601,11 @@ export const ManifestSchema = z.strictObject({
    *  SIGTERM. A top-level plugin's, or a child's of MOSS's own tree. `ipc` is `socket` (the default); `stdio`, and a
    *  `bin` for Linux or Windows, are refused at validation, saying what to use. `clients`: the other plugins its owner
    *  lets use it, by id. A plugin that uses another's helper names only `of`, the owner's id, and is given it while the
-   *  owner lists it. */
+   *  owner lists it. `identifier`: the app's bundle identifier, keyed like `bin`, which a release signs the app under
+   *  and checks against its Info.plist. */
   helper: z.strictObject({
     bin: z.partialRecord(Platform, Path).optional(),
+    identifier: z.partialRecord(Platform, utf16(255, 1)).optional(),
     permissions: z.array(z.enum(HELPER_PERMISSIONS)).max(HELPER_PERMISSIONS.length).optional(),
     ipc: z.enum(["socket", "stdio"]).optional(),
     clients: z.array(utf16(200, 1)).max(16).optional(),
@@ -618,6 +620,12 @@ export const ManifestSchema = z.strictObject({
   addons: z.strictObject({ description: Text }).optional(),
   /** Archives the engine fetches for it when it first asks (`DownloadSchema`), by name; at most 8. Top level only. */
   downloads: DownloadsSchema.optional(),
+  /** Folders of the plugin's own that hold a runtime which runs code the bot writes (a REPL, a script engine), at
+   *  most 8. A release's import scan lets three loads through in these folders only: `import()` of a computed
+   *  specifier, `createRequire()`, and a Worker started from a path or URL; every other check stays. Each folder is
+   *  committed files or the output of a pinned, hash-checked fetch the release makes (the release scripts refuse any
+   *  other). The OK card and the plugin's Settings page say "Runs code the bot writes"; adding it asks again. */
+  botCode: z.array(Path).min(1).max(8).optional(),
   contributes: ContributionsSchema.optional(),
   /** Written by MOSS's release build (`buildPluginForShipping`, core `registry/ship.ts`), never by hand: `host.entry`,
    *  `client.entry` and each program a `stdio` server or agent backend runs with `bun` or `node` name built ES modules

@@ -20,6 +20,9 @@ export interface PluginFingerprint {
   capabilities: string[];
   networkHosts: string[];
   helperPermissions: string[];
+  /** Its folders that hold a runtime running code the bot writes (`botCode`): adding one asks again, like a helper
+   *  permission. Absent in older snapshots: read as none. */
+  botCode?: string[];
   hookEvents: string[];
   fetchesCode: string[];
   addons: boolean;
@@ -292,6 +295,7 @@ export function fingerprintOf(report: ManifestReport, codeFieldsOf: CodeFieldsOf
     capabilities: sorted(report.capabilities),
     networkHosts: sorted(report.networkHosts),
     helperPermissions: sorted(report.helperPermissions),
+    ...((report.botCode?.length ?? 0) > 0 ? { botCode: sorted(report.botCode!) } : {}),
     hookEvents: sorted((m?.contributes?.hooks ?? []).flatMap((h) => h.on)),
     fetchesCode: sorted(report.fetchesCode),
     addons: report.addons,
@@ -431,11 +435,12 @@ const reachesMore = (before: PluginFingerprint, after: PluginFingerprint) => add
  *  when it is code; a data child applies, like any data file. */
 function pluginAsksAgain(before: PluginFingerprint | undefined, after: PluginFingerprint): boolean {
   if (!before) return after.class !== "data" || after.adult || after.addons || after.capabilities.length > 0 || definitionsChanged(undefined, after)
-    || after.networkHosts.length > 0 || after.helperPermissions.length > 0 || after.hookEvents.length > 0 || after.dynamicHosts;
+    || after.networkHosts.length > 0 || after.helperPermissions.length > 0 || (after.botCode?.length ?? 0) > 0 || after.hookEvents.length > 0 || after.dynamicHosts;
   return CLASS_RANK[after.class] > CLASS_RANK[before.class]
     || adds(before.capabilities, after.capabilities)
     || adds(before.networkHosts, after.networkHosts)
     || adds(before.helperPermissions, after.helperPermissions)
+    || adds(before.botCode ?? [], after.botCode ?? [])
     || adds(before.hookEvents, after.hookEvents)
     || adds(before.fetchesCode, after.fetchesCode)
     || (after.addons && !before.addons)
@@ -537,6 +542,7 @@ export function updateAddsTrigger(ok: OkSnapshot, now: OkSnapshot): string | und
     if (adds(before.capabilities, after.capabilities)) return `${who} asks for more capabilities`;
     if (adds(before.networkHosts, after.networkHosts) || (after.dynamicHosts && !before.dynamicHosts)) return `${who} reaches more hosts`;
     if (adds(before.helperPermissions, after.helperPermissions)) return `${who} asks for more helper permissions`;
+    if (adds(before.botCode ?? [], after.botCode ?? [])) return `${who} now runs code the bot writes`;
     if (adds(before.hookEvents, after.hookEvents)) return `${who} hooks more events`;
     if (adds(before.fetchesCode, after.fetchesCode)) return `${who} fetches more code when it runs`;
     if (after.addons && !before.addons) return `${who} loads add-ons`;
