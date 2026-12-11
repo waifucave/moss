@@ -55,6 +55,21 @@ beforeAll(async () => {
 const get = async (layer: string, path: string) => handler(new Request(`moss-plugin://${layer}/_x/${path}`));
 
 describe("a plugin's download on /_x/", () => {
+  test("a range is served as 206 with Content-Range, and one past the end is 416", async () => {
+    const r = await handler(new Request("moss-plugin://office/_x/office/editor/index.js", { headers: { range: "bytes=0-5" } }));
+    const body = await r.text();
+    console.log(`evidence: Range bytes=0-5 on /_x/: ${r.status} ${r.headers.get("content-range")} "${body}"`);
+    expect(r.status).toBe(206);
+    expect(r.headers.get("content-range")).toBe("bytes 0-5/9");
+    expect(r.headers.get("accept-ranges")).toBe("bytes");
+    expect(body).toBe("export");
+    const past = await handler(new Request("moss-plugin://office/_x/office/editor/index.js", { headers: { range: "bytes=100-" } }));
+    console.log(`evidence: Range past the end on /_x/: ${past.status} ${past.headers.get("content-range")}`);
+    expect(past.status).toBe(416);
+    expect(past.headers.get("content-range")).toBe("bytes */9");
+    expect((await get("office", "office/editor/index.js")).status).toBe(200);
+  });
+
   test("its own layer gets its files, with /_p/'s types and the layer's headers, never cached", async () => {
     for (const [p, type] of [["index.js", "text/javascript"], ["app.wasm", "application/wasm"], ["style.css", "text/css"], ["data/conf.json", "application/json"], ["font.woff2", "font/woff2"], ["snippets/eframe-x/inline0.js", "text/javascript"]] as const) {
       const r = await get("office", `office/editor/${p}`);

@@ -12,7 +12,8 @@ import { tgz } from "../../registry/indexes/tests/tar-fixture";
 import { downloadsApi } from "../api";
 import { DOWNLOAD_STAMP, downloadFolder, downloadsTmp, pluginDownloadsFolder } from "../paths";
 import { PluginDownloads } from "../store";
-import { unpackDownload } from "../unpack";
+import { unpackDownload, UnpackRefused } from "../unpack";
+import { streamDownload } from "../fetch";
 import { uiPluginViews } from "../../plugin-host/ui";
 
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");
@@ -339,6 +340,215 @@ describe("a plugin removed during an unpack", () => {
     expect(existsSync(pluginDownloadsFolder(home, "office"))).toBe(false);
     expect(s.status("office", "editor", d).state).toBe("absent");
   }, 60_000);
+});
+
+describe("memory while unpacking", () => {
+  /** The most typed-array and Buffer memory held while `work` runs, above where it started: Bun counts it as `external`
+   *  (its `arrayBuffers` reads 0), sampled after a full collection, so it is what is held, not garbage waiting. */
+  async function peakHeld(work: () => Promise<unknown>): Promise<number> {
+    Bun.gc(true);
+    const start = process.memoryUsage().external;
+    let peak = 0;
+    let running = true;
+    const sampler = (async () => {
+      while (running) {
+        Bun.gc(true);
+        peak = Math.max(peak, process.memoryUsage().external - start);
+        await Bun.sleep(5);
+      }
+    })();
+    try {
+      await work();
+    } finally {
+      running = false;
+      await sampler;
+    }
+    return peak;
+  }
+
+  for (const kind of ["zip", "tar.gz"] as const) {
+    test(`a ${kind} that unpacks to 256 MiB holds far less than that while it unpacks (each entry written as it inflates)`, async () => {
+      const home = homeOf();
+      // Zeros: the archive is small and inflates to 256 MiB, so what is held is the unpacker's, not the archive's.
+      // Made in a function of its own, so the 256 MiB of zeros is garbage before the measuring starts.
+      const file = join(home, `zeros.${kind}`);
+      const size = ((): number => {
+        const zeros = new Uint8Array(256 * 1024 * 1024);
+        const archive = kind === "zip" ? zipOf([{ name: "big.bin", data: zeros, deflate: true }]) : tgz([{ path: "big.bin", data: zeros }]);
+        writeFileSync(file, archive);
+        return archive.byteLength;
+      })();
+      const work = join(home, "stage");
+      mkdirSync(work);
+      const peak = await peakHeld(() => unpackDownload(file, { url: `https://dl.test/zeros.${kind}`, unpack: kind }, join(work, "files"), work));
+      console.log(`evidence: ${kind} of ${size} bytes unpacked to 256 MiB; the most buffer memory held at once was ${Math.round(peak / (1024 * 1024))} MiB`);
+      expect(readdirSync(join(work, "files"))).toEqual(["big.bin"]);
+      expect(peak).toBeLessThan(64 * 1024 * 1024);
+      rmSync(home, { recursive: true, force: true });
+    }, 120_000);
+  }
+});
+
+test("the meter sees a held copy: holding the 256 MiB at once reads as at least that", async () => {
+  Bun.gc(true);
+  const start = process.memoryUsage().external;
+  const held = new Uint8Array(256 * 1024 * 1024);
+  held[1] = 1;
+  Bun.gc(true);
+  const seen = process.memoryUsage().external - start;
+  console.log(`evidence: the meter's control: a 256 MiB array held reads as ${Math.round(seen / (1024 * 1024))} MiB`);
+  expect(seen).toBeGreaterThanOrEqual(255 * 1024 * 1024);
+  expect(held[1]).toBe(1);
+});
+
+describe("the archive's own top folder", () => {
+  test("a ./ entry (tar -C dist .) is skipped and ./-prefixed paths are taken, in a zip and a tar.gz", async () => {
+    for (const kind of ["zip", "tar.gz"] as const) {
+      const home = homeOf();
+      const archive = kind === "zip"
+        ? zipOf([{ name: "./" }, { name: "./index.js", data: "1" }, { name: "./assets/" }, { name: "./assets/a.css", data: "a{}" }])
+        : tgz([{ path: "./", type: "5" }, { path: "./index.js", data: "1" }, { path: "./assets/", type: "5" }, { path: "./assets/a.css", data: "a{}" }]);
+      const file = join(home, `top.${kind}`);
+      writeFileSync(file, archive);
+      const work = join(home, "stage");
+      mkdirSync(work);
+      const placed = await unpackDownload(file, { url: `https://dl.test/top.${kind}`, unpack: kind }, join(work, "files"), work);
+      console.log(`evidence: ${kind} with a ./ entry placed ${JSON.stringify(placed.map((p) => p.path))}`);
+      expect(placed.map((p) => p.path)).toEqual(["assets/a.css", "index.js"]);
+    }
+  });
+});
+
+describe("the streamed tar's file", () => {
+  const openFds = () => readdirSync("/dev/fd").length;
+  test("a large archive refused mid-stream releases its file, and a read error is a refusal", async () => {
+    if (process.platform === "win32") return; // no /dev/fd to count there
+    const home = homeOf();
+    // 64 MiB of a file, then a link: refused at the link, with the rest of the archive unread.
+    const file = join(home, "late-link.tgz");
+    writeFileSync(file, tgz([{ path: "big.bin", data: new Uint8Array(64 * 1024 * 1024) }, { path: "l", type: "2", linkname: "/etc/hosts" }, { path: "after.bin", data: new Uint8Array(8 * 1024 * 1024) }]));
+    const before = openFds();
+    const work = join(home, "stage");
+    mkdirSync(work);
+    const why = await unpackDownload(file, { url: "https://dl.test/late-link.tgz", unpack: "tar.gz" }, join(work, "files"), work).then(() => "placed", (e: Error) => `${e instanceof UnpackRefused ? "refused" : "threw"}: ${e.message}`);
+    await Bun.sleep(50);
+    const after = openFds();
+    // An archive that isn't there: a refusal, not an unhandled error.
+    const work2 = join(home, "stage2");
+    mkdirSync(work2);
+    const missing = await unpackDownload(join(home, "gone.tgz"), { url: "https://dl.test/gone.tgz", unpack: "tar.gz" }, join(work2, "files"), work2).then(() => "placed", (e: Error) => `${e instanceof UnpackRefused ? "refused" : "threw"}: ${e.message}`);
+    console.log(`evidence: refused mid-stream: ${why}; open files before ${before}, after ${after}; a missing archive: ${missing}`);
+    expect(why).toContain("refused: l isn't a regular file");
+    expect(after).toBeLessThanOrEqual(before);
+    expect(missing).toMatch(/^refused: .*ENOENT/);
+  }, 60_000);
+});
+
+describe("the fetch's own clean-up", () => {
+  test("a temp file that can't be opened leaves no timer and no abort listener behind", async () => {
+    let listeners = 0;
+    const signal = { aborted: false, addEventListener: () => { listeners++; }, removeEventListener: () => { listeners--; } } as unknown as AbortSignal;
+    const live = new Set<unknown>();
+    const realSet = globalThis.setTimeout;
+    const realClear = globalThis.clearTimeout;
+    globalThis.setTimeout = ((fn: () => void, ms?: number) => { const t = realSet(fn, ms); live.add(t); return t; }) as typeof setTimeout;
+    globalThis.clearTimeout = ((t: ReturnType<typeof setTimeout>) => { live.delete(t); realClear(t); }) as typeof clearTimeout;
+    let why = "";
+    try {
+      why = await streamDownload("https://dl.test/editor.zip", { size: 10, dest: join(homeOf(), "no", "such", "folder", "x.part"), signal, platform }).then(() => "opened", (e: Error) => e.message);
+    } finally {
+      globalThis.setTimeout = realSet;
+      globalThis.clearTimeout = realClear;
+    }
+    console.log(`evidence: a refused open (${why.slice(0, 60)}) left ${live.size} timers and ${listeners} listeners`);
+    expect(why).toContain("ENOENT");
+    expect(live.size).toBe(0);
+    expect(listeners).toBe(0);
+  });
+});
+
+describe("the store's races", () => {
+  test("a manifest flipped back to a pin whose fetch is being stopped fetches it afresh", async () => {
+    const home = homeOf();
+    const s = store(home);
+    const v1 = zipOf([{ name: "v.txt", data: "one" }]);
+    const v2 = zipOf([{ name: "v.txt", data: "two" }]);
+    files.set("/slow/flip1.zip", v1);
+    files.set("/flip2.zip", v2);
+    gate = new Promise((r) => { release = r; });
+    const d1 = decl("/slow/flip1.zip", v1);
+    const first = s.fetch("office", "editor", d1).then(() => "placed", (e: Error) => e.message);
+    await Bun.sleep(20);
+    const second = s.fetch("office", "editor", decl("/flip2.zip", v2)).then(() => "placed", (e: Error) => e.message); // stops v1's
+    const back = s.fetch("office", "editor", d1); // and back to v1 while it stops
+    release?.();
+    gate = undefined;
+    const out = await back;
+    console.log(`evidence: flipped back to v1: ${JSON.stringify(out)}; the stopped v1 fetch ended "${await first}", v2's "${await second}"`);
+    expect(out).toEqual({ base: "/_x/office/editor/" });
+    expect(s.status("office", "editor", d1).state).toBe("ready");
+  });
+
+  test("a plugin installed again while its removal runs keeps the new download's folder", async () => {
+    const home = homeOf();
+    const s = store(home);
+    const one = zipOf([{ name: "a.txt", data: "1" }]);
+    files.set("/slow/again.zip", one);
+    gate = new Promise((r) => { release = r; });
+    const d = decl("/slow/again.zip", one);
+    const old = s.fetch("office", "editor", d).catch(() => undefined);
+    await Bun.sleep(20);
+    const removing = s.forget("office");
+    const again = s.fetch("office", "editor", { ...d }); // the plugin back, during the removal's wait
+    release?.();
+    gate = undefined;
+    await Promise.all([old, removing]);
+    expect(await again).toEqual({ base: "/_x/office/editor/" });
+    const kept = existsSync(join(downloadFolder(home, "office", "editor", d.sha256), DOWNLOAD_STAMP));
+    console.log(`evidence: installed again during its removal: the new download's folder is there afterwards: ${kept}`);
+    expect(kept).toBe(true);
+    expect(s.status("office", "editor", d).state).toBe("ready");
+  });
+
+  test("removed, installed again, then removed again: no folder and no fetch left", async () => {
+    const home = homeOf();
+    const s = store(home);
+    const one = zipOf([{ name: "a.txt", data: "1" }]);
+    files.set("/slow/twice.zip", one);
+    gate = new Promise((r) => { release = r; });
+    const d = decl("/slow/twice.zip", one);
+    const first = s.fetch("office", "editor", d).catch(() => undefined);
+    await Bun.sleep(20);
+    const removing1 = s.forget("office");
+    const again = s.fetch("office", "editor", d).then(() => "placed", (e: Error) => e.message); // during removal 1
+    const removing2 = s.forget("office");
+    release?.();
+    gate = undefined;
+    await Promise.all([first, removing1, removing2]);
+    const how = await again;
+    await Bun.sleep(50);
+    const left = existsSync(pluginDownloadsFolder(home, "office"));
+    console.log(`evidence: removed, installed again, removed again: the fetch between ended "${how}"; a folder left: ${left}; its state now: ${s.status("office", "editor", d).state}`);
+    expect(how).toContain("cancelled");
+    expect(left).toBe(false);
+    expect(s.status("office", "editor", d).state).toBe("absent");
+  });
+
+  test("a copy laid out by another root isn't served as ready, and the next fetch lays it out again", async () => {
+    const home = homeOf();
+    const s = store(home);
+    const d = decl("/editor.zip", EDITOR);
+    await s.fetch("office", "editor", d);
+    const dist = { ...d, root: "dist" };
+    const before = s.status("office", "editor", dist).state;
+    await Bun.sleep(20);
+    await s.fetch("office", "editor", dist);
+    const files_ = readdirSync(join(downloadFolder(home, "office", "editor", d.sha256), "files")).sort();
+    console.log(`evidence: root changed on the same archive: status was "${before}", then placed again with ${JSON.stringify(files_)}`);
+    expect(before).toBe("absent");
+    expect(files_).toEqual(["app.wasm", "index.js"]);
+    expect(s.status("office", "editor", d).state).toBe("absent");
+  });
 });
 
 describe("the API", () => {

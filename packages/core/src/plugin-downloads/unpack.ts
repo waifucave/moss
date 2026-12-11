@@ -3,8 +3,9 @@
 // Refused, with the reason: an absolute path, `..`, `.` or an empty part, a backslash or a control character; a link of
 // any kind, a device or any entry that isn't a file or a folder; more than `UNPACK_MAX_FILES` entries; more than
 // `UNPACK_MAX_BYTES` unpacked. A zip is read with the headless installer's reader (stored and deflated entries, ZIP64,
-// CRC checked), a `.tar.gz` with MOSS's own tar reader (`registry/indexes/unpack.ts`), and `none` keeps the one file
-// under its URL's last path segment.
+// CRC checked), a `.tar.gz` with MOSS's own tar reader's checks as it streams (`tar-stream.ts`), and `none` keeps the
+// one file under its URL's last path segment. Nothing is held twice: the zip is held once as read (a view), each entry
+// and the tar are written as they inflate, a piece at a time.
 //
 // Off the engine's own thread, in all but the small parts: the engine serves everything else while a download of 100 MB
 // and more unpacks. The archive is read, inflated (zlib's thread pool), written and listed asynchronously, its CRCs
@@ -14,14 +15,12 @@
 import { constants } from "node:fs";
 import { copyFile, lstat, mkdir, open, readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { promisify } from "node:util";
-import { gunzip, inflateRaw } from "node:zlib";
+import { createInflateRaw } from "node:zlib";
 import { downloadFileName, downloadRoot, type Download } from "@waifucave/moss-plugin-sdk";
 import { entryRaw, listEntries, type ZipEntry } from "../browser/headless/unzip";
-import { readTar, tarInflateCap } from "../registry/indexes/unpack";
+import { tarInflateCap } from "../registry/indexes/unpack";
+import { unpackTarGzStreamed } from "./tar-stream";
 
-const inflateRawAsync = promisify(inflateRaw) as (buf: Uint8Array, opts: { maxOutputLength: number }) => Promise<Buffer>;
-const gunzipAsync = promisify(gunzip) as (buf: Uint8Array, opts: { maxOutputLength: number }) => Promise<Buffer>;
 /** How much is written, or CRC'd, between turns of the event loop. */
 const PIECE = 4 * 1024 * 1024;
 /** A turn of the event loop, so timers and the engine's connections are served. */
@@ -44,11 +43,13 @@ const refuse = (why: string): never => {
   throw new UnpackRefused(why);
 };
 
-/** An entry's path checked: relative, `/`-separated, nothing that leaves the folder. A folder's trailing `/` is dropped. */
-export function entryPath(raw: string): string {
+/** An entry's path checked: relative, `/`-separated, nothing that leaves the folder. A folder's trailing `/` and a
+ *  leading `./` are dropped; the archive's own top folder (`./`) is "" (skipped by the caller). */
+export function entryPath(raw: string, isDir = false): string {
   const shown = JSON.stringify(raw.slice(0, 200));
   if (raw.startsWith("/") || /^[A-Za-z]:/.test(raw)) refuse(`it holds an absolute path, ${shown}`);
-  let p = raw.startsWith("./") ? raw.slice(2) : raw;
+  let p = raw.replace(/^(\.\/)+/, "");
+  if (isDir && (p.replace(/\/+$/, "") === "" || p.replace(/\/+$/, "") === ".")) return "";
   p = p.replace(/\/+$/, "");
   // eslint-disable-next-line no-control-regex
   if (p === "" || p.length > PATH_MAX || p.includes("\\") || /[\u0000-\u001f\u007f]/.test(p)) refuse(`it holds a path MOSS doesn't take, ${shown}`);
@@ -58,45 +59,49 @@ export function entryPath(raw: string): string {
   return p;
 }
 
-/** Writes `data` to a new file at `rel` under `dest` (its folders made), refusing anything already there, a piece at a time. */
-async function writeNew(dest: string, rel: string, data: Uint8Array, exec = false): Promise<void> {
-  const parts = rel.split("/");
+/** A view of a Buffer's bytes, never a copy. */
+const view = (b: Uint8Array): Uint8Array => new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
+
+/** One zip entry, written to a new file at `path` under `dest` as it inflates (zlib's thread pool), a piece at a time:
+ *  its size and CRC checked as `entryData` checks them, over the pieces, never the whole entry held at once. */
+async function writeZipEntry(zip: Uint8Array, e: ZipEntry, dest: string, path: string): Promise<void> {
+  const raw = entryRaw(zip, e);
+  if (e.method !== 0 && e.method !== 8) throw new Error(`unsupported compression ${e.method} for ${e.name}`);
+  const parts = path.split("/");
   if (parts.length > 1) await mkdir(join(dest, ...parts.slice(0, -1)), { recursive: true, mode: 0o755 });
   let fh: Awaited<ReturnType<typeof open>>;
   try {
-    fh = await open(join(dest, ...parts), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, exec ? 0o755 : 0o644);
+    fh = await open(join(dest, ...parts), constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL, 0o644);
   } catch (err) {
-    return refuse(`${rel} can't be written (${(err as NodeJS.ErrnoException).code ?? "error"}): two entries share its name`);
+    return refuse(`${path} can't be written (${(err as NodeJS.ErrnoException).code ?? "error"}): two entries share its name`);
   }
-  try {
+  let size = 0;
+  let crc = 0;
+  const sink = async (piece: Uint8Array) => {
+    size += piece.byteLength;
+    if (size > e.size) throw new Error(`size mismatch for ${e.name}`);
+    crc = Bun.hash.crc32(piece, crc);
     let off = 0;
-    while (off < data.byteLength) off += (await fh.write(data, off, Math.min(PIECE, data.byteLength - off))).bytesWritten;
+    while (off < piece.byteLength) off += (await fh.write(piece, off, piece.byteLength - off)).bytesWritten;
+    await yieldTurn();
+  };
+  try {
+    if (e.method === 0) {
+      for (let at = 0; at < raw.byteLength; at += PIECE) await sink(raw.subarray(at, Math.min(raw.byteLength, at + PIECE)));
+    } else {
+      const inflate = createInflateRaw();
+      inflate.end(raw);
+      try {
+        for await (const chunk of inflate as AsyncIterable<Buffer>) await sink(view(chunk));
+      } finally {
+        inflate.destroy();
+      }
+    }
   } finally {
     await fh.close();
   }
-}
-
-/** A CRC-32 taken a piece at a time, with a turn of the event loop between pieces. */
-async function crc32Yielding(data: Uint8Array): Promise<number> {
-  let crc = 0;
-  for (let at = 0; at < data.byteLength; at += PIECE) {
-    crc = Bun.hash.crc32(data.subarray(at, Math.min(data.byteLength, at + PIECE)), crc);
-    if (at + PIECE < data.byteLength) await yieldTurn();
-  }
-  return crc >>> 0;
-}
-
-/** One zip entry's bytes, as `entryData` takes them (stored or deflated, its size and CRC checked), inflated on zlib's
- *  thread pool. */
-async function entryBytes(zip: Uint8Array, e: ZipEntry): Promise<Uint8Array> {
-  const raw = entryRaw(zip, e);
-  let data: Uint8Array;
-  if (e.method === 0) data = raw;
-  else if (e.method === 8) data = new Uint8Array(await inflateRawAsync(raw, { maxOutputLength: Math.max(1, e.size) }));
-  else throw new Error(`unsupported compression ${e.method} for ${e.name}`);
-  if (data.length !== e.size) throw new Error(`size mismatch for ${e.name}`);
-  if ((await crc32Yielding(data)) !== e.crc) throw new Error(`CRC mismatch for ${e.name}`);
-  return data;
+  if (size !== e.size) throw new Error(`size mismatch for ${e.name}`);
+  if ((crc >>> 0) !== e.crc) throw new Error(`CRC mismatch for ${e.name}`);
 }
 
 const S_IFMT = 0o170000;
@@ -121,7 +126,7 @@ export async function unpackZip(zip: Uint8Array, dest: string, signal?: AbortSig
   // Every entry is judged before anything is written: its path, its kind and the sizes it declares.
   let total = 0;
   const checked = entries.map((e) => {
-    const path = entryPath(e.name);
+    const path = entryPath(e.name, e.isDir);
     const type = e.mode === undefined ? 0 : e.mode & S_IFMT;
     if (e.isSymlink || type === S_IFLNK) refuse(`${path} is a link`);
     if (type !== 0 && type !== S_IFREG && type !== S_IFDIR) refuse(`${path} isn't a file or a folder`);
@@ -134,39 +139,28 @@ export async function unpackZip(zip: Uint8Array, dest: string, signal?: AbortSig
   for (const { e, path } of checked) {
     stopIfAborted(signal);
     if (e.isDir) {
+      if (path === "") continue; // the archive's own top folder (`./`)
       await mkdir(join(dest, ...path.split("/")), { recursive: true, mode: 0o755 });
       continue;
     }
-    let data: Uint8Array;
     try {
-      data = await entryBytes(zip, e);
+      await writeZipEntry(zip, e, dest, path);
     } catch (err) {
+      if (err instanceof UnpackRefused) throw err;
       return refuse(`${path} can't be read (${(err as Error).message.slice(0, 120)})`);
     }
-    await writeNew(dest, path, data);
   }
 }
 
-/** A `.tar.gz` into `dest`: inflated on zlib's thread pool, read with every check of MOSS's tar reader (`readTar`), each
- *  file written as `unpackTarGz` writes it (exclusively, 0644 or 0755). */
-export async function unpackTarGzYielding(gz: Uint8Array, dest: string, signal?: AbortSignal): Promise<void> {
+/** A `.tar.gz` into `dest`, unpacked as it streams from `archive` (`tar-stream.ts`): every check of MOSS's tar reader,
+ *  each file written as it arrives (exclusively, 0644 or 0755), nothing held whole. */
+export async function unpackTarGzStreaming(archive: string, dest: string, signal?: AbortSignal): Promise<void> {
   const limits = { root: "none" as const, maxFiles: UNPACK_MAX_FILES, maxBytes: UNPACK_MAX_BYTES };
-  let tar: Uint8Array;
   try {
-    tar = new Uint8Array(await gunzipAsync(gz, { maxOutputLength: tarInflateCap(limits) }));
+    await unpackTarGzStreamed(archive, dest, { maxFiles: limits.maxFiles, maxBytes: limits.maxBytes, inflateMax: tarInflateCap(limits) }, () => stopIfAborted(signal));
   } catch (err) {
-    return refuse(`it doesn't inflate (${(err as Error).message.slice(0, 120)})`);
-  }
-  let files: ReturnType<typeof readTar>["files"];
-  try {
-    files = readTar(tar, limits).files;
-  } catch (err) {
-    return refuse((err instanceof Error ? err.message : String(err)).replace(/^the download isn't a plugin archive MOSS takes: /, ""));
-  }
-  await mkdir(dest, { recursive: true, mode: 0o700 });
-  for (const f of files) {
-    stopIfAborted(signal);
-    await writeNew(dest, f.rel, f.data, f.exec);
+    if (err instanceof UnpackRefused) throw err;
+    return refuse((err as Error).message);
   }
 }
 
@@ -202,10 +196,9 @@ export async function unpackDownload(archive: string, d: Pick<Download, "url" | 
     return listFiles(files);
   }
   const all = join(work, "all");
-  // The archive is read whole (a zip's directory is at its end, and a tar.gz is inflated in one call), on the I/O pool.
-  const bytes = new Uint8Array(await readFile(archive));
-  if (d.unpack === "zip") await unpackZip(bytes, all, signal);
-  else await unpackTarGzYielding(bytes, all, signal);
+  // A zip is read whole (its directory is at its end), held once as read (a view, never copied); a tar.gz streams.
+  if (d.unpack === "zip") await unpackZip(view(await readFile(archive)), all, signal);
+  else await unpackTarGzStreaming(archive, all, signal);
   stopIfAborted(signal);
   await mkdir(all, { recursive: true });
   let from = all;

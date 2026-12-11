@@ -25,6 +25,8 @@ export interface StreamOptions {
 export async function streamDownload(url: string, o: StreamOptions): Promise<{ sha256: string }> {
   const l: Required<FetchLimits> = { ...DOWNLOAD_LIMITS, ...o.limits };
   const platform = o.platform ?? pinnedFetch();
+  // The temp file first: a refused open (no room, no access) leaves no timer and no listener behind.
+  const file = await open(o.dest, "wx", 0o600);
   const ctl = new AbortController();
   const fail = (why: string) => ctl.abort(new Error(why));
   const total = setTimeout(() => fail(`it took longer than ${Math.round(l.totalMs / 1000)} s`), l.totalMs);
@@ -37,7 +39,6 @@ export async function streamDownload(url: string, o: StreamOptions): Promise<{ s
     phase = setTimeout(() => fail(why), ms);
   };
   const reason = (err: unknown): Error => (ctl.signal.aborted && ctl.signal.reason instanceof Error ? ctl.signal.reason : err instanceof Error ? err : new Error(String(err)));
-  const file = await open(o.dest, "wx", 0o600);
   try {
     let at = httpsUrl(url);
     let res: Response | undefined;

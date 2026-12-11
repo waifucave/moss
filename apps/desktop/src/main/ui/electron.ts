@@ -12,7 +12,7 @@ import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@wa
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
 import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
 import { openLinkFor } from "./open-link";
-import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
+import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_PRESS_WORDS } from "../sealed-pages";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
 import { FileGrants, PICK_METHODS, grantResponse, routeDrop, routePick, type DialogRequest, type Grant } from "./file-grants";
@@ -247,7 +247,7 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       const served = downloadFile(plugin, name, path);
       if (served === "forbidden") return forbidden();
       if (served === "missing") return notFound();
-      return modelResponse(served.file, served.type, layerHeaders(served.type), DOWNLOAD_FILE_MAX_BYTES);
+      return rangeResponse(served.file, served.type, layerHeaders(served.type), DOWNLOAD_FILE_MAX_BYTES, request.headers.get("range"));
     }
     if (url.pathname.startsWith("/_d/") && options.pluginDataDir !== undefined) {
       // What a plugin of this layer shares with its own pages (`<home>/plugin-data/<id>/shared/`): inert data and media, to
