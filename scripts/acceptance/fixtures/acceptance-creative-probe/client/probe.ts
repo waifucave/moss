@@ -474,11 +474,6 @@ export class Probe {
     this.fact("api.keys", keysOf(ed).join(","));
     this.fact("api.version", `appVersion=${json(ed.appVersion, 80)} version=${json(ed.version, 80)}`);
     const call = (method: string, params?: unknown): Promise<any> => within(ed.request(method, params), 15_000, method);
-    const listing = await this.guard("api.commands", async () => (vec ? ed.commands() : call("ui.commands")));
-    const ids = commandIds(listing);
-    this.fact("api.commands_count", ids.length);
-    for (let i = 0; i < ids.length; i += 40) this.fact(`api.commands[${i}]`, ids.slice(i, i + 40).join(" "));
-    if (ids.length === 0) this.fact("api.commands_raw", json(listing, 700));
     if (!vec) {
       // The editor answers a UI query on a frame, and an idle one draws none. Three conditions, each told: after 3 s of quiet
       // with no help; with only a `resize` event sent to the window (a repaint's nearest honest ask); with synthetic pointer input.
@@ -503,6 +498,11 @@ export class Probe {
       this.fact("api.frame_nudge", "on: a pointermove and a mousemove are sent to the canvas every 250 ms from here to the end of the pass");
       await ask("pointer_nudge", 10_000);
     }
+    const listing = await this.guard("api.commands", async () => (vec ? ed.commands() : call("ui.commands")));
+    const ids = commandIds(listing);
+    this.fact("api.commands_count", ids.length);
+    for (let i = 0; i < ids.length; i += 40) this.fact(`api.commands[${i}]`, ids.slice(i, i + 40).join(" "));
+    if (ids.length === 0) this.fact("api.commands_raw", json(listing, 700));
     const inspectOnce = async (): Promise<any> => (vec ? within(ed.docInspect(), 25_000, "docInspect") : call("ui.state"));
     const stateJson = async (): Promise<string> => json(await inspectOnce(), 20000);
     await this.guard("api.inspect", async () => {
