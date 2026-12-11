@@ -4,7 +4,7 @@ import { basename, join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
 import * as host from "../host/index";
 import { SceneFileButtons } from "../client";
-import { pluginToolContained, pluginToolReadOnly } from "../../../packages/core/src/registry/read-only-tools";
+import { containedToolsHold } from "@waifucave/moss-plugin-sdk";
 import { FILE_TOOLS } from "../host/tools";
 
 const root = join(import.meta.dir, "..");
@@ -34,11 +34,8 @@ describe("moss.json", () => {
   test("its tools are on no card-free list: the file part keeps the normal rule", () => {
     const server = manifest.contributes.mcpServers["scene-files"];
     for (const list of ["readOnly", "contained", "webSearch", "webFetch", "browserTools"]) expect(server[list]).toBeUndefined();
-    const record = { id: "scene-files", dev: false, state: "running", okHash: "h", treeHash: "h", capabilities: [], manifest, provenance: {} };
-    const registry = { get: () => record, list: () => [record] } as never;
-    for (const t of FILE_TOOLS) {
-      expect(pluginToolContained(registry, "scene-files", "scene-files", t.name, { fenced: true })).toBe(false);
-      expect(pluginToolReadOnly(registry, "scene-files", "scene-files", t.name, { fenced: true })).toBe(false);
-    }
+    // It holds `files`, which is not a contained capability: the SDK's rule (the registry's rows are in packages/core/test/scene-plugins-contained.test.ts).
+    expect(containedToolsHold(server, { capabilities: manifest.capabilities, wrappedNetwork: false, fenced: true })).toBe(false);
+    expect(FILE_TOOLS).toHaveLength(2);
   });
 });

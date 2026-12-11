@@ -1,38 +1,29 @@
-// The 3D tools are display-only (`contained`): they raise no card at the default level, as the registry's own rule judges
-// them for this plugin's tree (a top-level plugin the user's OK covers, holding no capability past `shell.control`).
+// The 3D tools are display-only (`contained`): they raise no card at the default level when the plugin's tree holds no
+// capability past `CONTAINED_TOOL_CAPABILITIES` and reaches no network (the SDK's `containedToolsHold`, the rule the OK card and the
+// call-time check share). The registry's own call-time rows for this manifest are packages/core/test/scene-plugins-contained.test.ts.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pluginToolContained, pluginToolReadOnly } from "../../../packages/core/src/registry/read-only-tools";
+import { containedToolsHold, CONTAINED_TOOL_CAPABILITIES } from "@waifucave/moss-plugin-sdk";
 import { SCENE_TOOLS } from "../host/tools";
 
 const manifest = JSON.parse(readFileSync(join(import.meta.dir, "..", "moss.json"), "utf8"));
-
-/** A registry holding this plugin as the build's approved, running top-level plugin. */
-function registry(id = "scene", m: Record<string, unknown> = manifest) {
-  const record = { id, dev: false, state: "running", okHash: "h", treeHash: "h", capabilities: [], manifest: { ...m, id }, provenance: {} };
-  return { get: (x: string) => (x === id ? record : undefined), list: () => [record] } as never;
-}
+const server = manifest.contributes.mcpServers.scene;
+const tree = (capabilities: readonly string[]) => ({ capabilities, wrappedNetwork: false, fenced: true });
 
 describe("the 3D tools are contained", () => {
-  test("every tool the server offers is on its contained list, and none on another", () => {
-    const server = manifest.contributes.mcpServers.scene;
+  test("every tool the server offers is on its contained list, none is read-only, and the manifest is a top-level one (it has an id)", () => {
     expect([...server.contained].sort()).toEqual(SCENE_TOOLS.map((t) => t.name).sort());
     expect(server.readOnly).toBeUndefined();
+    expect(manifest.id).toBe("scene");
   });
 
-  test("each one is contained for the top-level tree, with no card", () => {
-    for (const t of SCENE_TOOLS) expect(pluginToolContained(registry(), "scene", "scene", t.name, { fenced: true })).toBe(true);
-  });
-
-  test("a tool the server does not list is not, and the same tools as a child's list never count", () => {
-    expect(pluginToolContained(registry(), "scene", "scene", "scene_export", { fenced: true })).toBe(false);
-    expect(pluginToolContained(registry("moss/scene"), "moss/scene", "scene", "scene_add", { fenced: true })).toBe(false);
-    expect(pluginToolReadOnly(registry(), "scene", "scene", "scene_read", { fenced: true })).toBe(false);
+  test("the tree's capabilities are all in the contained list, so the list holds", () => {
+    for (const c of manifest.capabilities) expect(CONTAINED_TOOL_CAPABILITIES).toContain(c);
+    expect(containedToolsHold(server, tree(manifest.capabilities))).toBe(true);
   });
 
   test("holding a file capability would end it (the reason the files part is another plugin)", () => {
-    const withFiles = { ...manifest, capabilities: [...manifest.capabilities, "files"] };
-    expect(pluginToolContained(registry("scene", withFiles), "scene", "scene", "scene_add", { fenced: true })).toBe(false);
+    expect(containedToolsHold(server, tree([...manifest.capabilities, "files"]))).toBe(false);
   });
 });
