@@ -8,6 +8,7 @@ import { PLUGIN_API_VERSION, treeHash, validateTree } from "@waifucave/moss-plug
 import { classifyChange, okSnapshot, updateAddsTrigger } from "../changes";
 import { treeOkLines } from "../folders";
 import { folderReader, treeEntries } from "../tree";
+import { validatePluginFolder } from "../validate";
 
 const SHA = "b".repeat(64);
 const editor = { url: "https://github.com/acme/editor/releases/download/v1/editor.zip", sha256: SHA, size: 14_000_000, unpack: "zip", title: "the editor" };
@@ -46,5 +47,19 @@ describe("downloads and the OK", () => {
     expect(one.okLines).toContain('It downloads "the editor" (about 14 MB) from github.com when it first needs it, checked against the hash in its manifest.');
     const none = await snap();
     expect(JSON.parse(none.plugins[""]!.runs)).not.toHaveProperty("downloads");
+  });
+});
+
+describe("the OK text for another computer", () => {
+  test("a check for another OS names that OS's downloads and the shared ones, never this computer's own", async () => {
+    const root = join(mkdtempSync(join(tmpdir(), "moss-downloads-os-")), "office");
+    mkdirSync(root, { recursive: true });
+    writeFileSync(join(root, "moss.json"), manifest({ mac: { ...editor, title: "the Mac build", platform: "darwin-arm64" }, win: { ...editor, title: "the Windows build", platform: "windows-x64" }, all: { ...editor, title: "the shared part" } }));
+    const titles = async (os: "macos" | "windows" | "linux") => (await validatePluginFolder(root, { os })).okText.map((l) => /^It downloads "([^"]+)"/.exec(l)?.[1]).filter((t) => t !== undefined);
+    const win = await titles("windows");
+    const linux = await titles("linux");
+    console.log(`evidence: the OK text written for windows names ${JSON.stringify(win)}; for linux ${JSON.stringify(linux)}`);
+    expect(win).toEqual(["the Windows build", "the shared part"]);
+    expect(linux).toEqual(["the shared part"]);
   });
 });

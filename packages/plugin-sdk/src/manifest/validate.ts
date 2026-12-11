@@ -30,7 +30,7 @@ import { checkArgsSchema } from "./args";
 import { TEXT_EDITING_KEYS } from "./keys";
 import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, usesHelper, usesSecretFiles, usesSecrets } from "./interpolation";
 import { fetchesCodeAtRunTime, toolWireName } from "./names";
-import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, DOWNLOAD_MAX_BYTES, DOWNLOAD_NAME_RE, DOWNLOAD_SHA256_RE, DOWNLOAD_UNPACK, DOWNLOADS_MAX, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
+import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, DOWNLOAD_MAX_BYTES, DOWNLOAD_NAME_RE, DOWNLOAD_SHA256_RE, DOWNLOAD_UNPACK, DOWNLOADS_MAX, DOWNLOADS_TOTAL_MAX, downloadIsFor, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
 import type { Manifest, PointDecl } from "./types";
 
 /** The OK card's line for a plugin whose tools publish a live picture (spec revision 19, item 115's words). */
@@ -385,7 +385,8 @@ function checkDeclares(f: Findings, topId: string | undefined, declares: unknown
 }
 
 /** The fields a download entry has (`DownloadSchema`). */
-const DOWNLOAD_FIELDS: ReadonlySet<string> = new Set(["url", "sha256", "size", "unpack", "root", "title"]);
+const DOWNLOAD_FIELDS: ReadonlySet<string> = new Set(["url", "sha256", "size", "unpack", "root", "title", "platform"]);
+const PLATFORMS: readonly string[] = ["darwin-arm64", "windows-x64", "linux-x64", "linux-arm64"];
 
 /** Why a download's `url` isn't one the engine fetches (https only, no user name or password, no fragment), or null. */
 export function downloadUrlProblem(raw: string): string | null {
@@ -442,7 +443,17 @@ function checkDownloads(f: Findings, raw: unknown, isChild: boolean): void {
     return;
   }
   const names = Object.keys(raw);
-  if (names.length > DOWNLOADS_MAX) f.error("plugin", "downloads_too_many", ["downloads"], `a plugin names at most ${DOWNLOADS_MAX} downloads; this one names ${names.length}`);
+  // At most 8 on any one platform (an entry with no `platform` counts for every one), 32 in all.
+  if (names.length > DOWNLOADS_TOTAL_MAX) f.error("plugin", "downloads_too_many", ["downloads"], `a plugin names at most ${DOWNLOADS_TOTAL_MAX} downloads; this one names ${names.length}`);
+  else {
+    for (const p of PLATFORMS) {
+      const on = names.filter((n) => isObject(raw[n]) && downloadIsFor(raw[n] as { platform?: unknown }, p)).length;
+      if (on > DOWNLOADS_MAX) {
+        f.error("plugin", "downloads_too_many", ["downloads"], `a plugin offers at most ${DOWNLOADS_MAX} downloads on one platform; this one offers ${on} on ${p}`);
+        break;
+      }
+    }
+  }
   for (const name of names) {
     const at = ["downloads", name];
     if (!DOWNLOAD_NAME_RE.test(name)) f.error("plugin", "download_name_invalid", at, `"${name.slice(0, 64)}" isn't a download name: a lowercase letter, then up to 31 lowercase letters, digits and "-"`);
@@ -469,6 +480,12 @@ function checkDownloads(f: Findings, raw: unknown, isChild: boolean): void {
     }
     if (unpack === "none" && typeof url === "string" && urlProblem === null && downloadFileName(url) === undefined) {
       f.error("plugin", "download_file_name_invalid", [...at, "url"], "a download that isn't unpacked is kept under its URL's last path segment, which must be a plain file name");
+    }
+    if (d.platform !== undefined) {
+      const list = Array.isArray(d.platform) ? d.platform : [d.platform];
+      if (list.length === 0 || list.length > PLATFORMS.length || list.some((p) => typeof p !== "string" || !PLATFORMS.includes(p)) || new Set(list).size !== list.length) {
+        f.error("plugin", "download_platform_invalid", [...at, "platform"], `\`platform\` is one of ${PLATFORMS.map((p) => `"${p}"`).join(", ")}, or a list of them`);
+      }
     }
     if (d.title !== undefined && !TextField.safeParse(d.title).success) f.error("plugin", "download_title_invalid", [...at, "title"], "`title` is text: a string, or translations with English");
   }
@@ -1688,9 +1705,12 @@ export function downloadSizeWords(bytes: number): string {
 
 /** The OK card's line for each download a plugin names (`downloads`): what, how big, from which host, and that it is
  *  fetched only when the plugin first needs it, checked against its pinned hash. In the manifest's order. */
-export function downloadOkLines(manifest: Manifest | undefined): string[] {
+export function downloadOkLines(manifest: Manifest | undefined, platform?: string | readonly string[]): string[] {
   const lines: string[] = [];
+  const targets = platform === undefined ? undefined : typeof platform === "string" ? [platform] : platform;
   for (const [name, d] of Object.entries(manifest?.downloads ?? {})) {
+    // Only what the target computer would fetch: another platform's download isn't for it.
+    if (targets !== undefined && !targets.some((p) => downloadIsFor(d, p))) continue;
     const raw = d.title === undefined ? undefined : typeof d.title === "string" ? d.title : d.title.en;
     const title = raw === undefined ? "" : plainLine(raw, FILLS_NAME_MAX);
     let host: string;
@@ -1730,6 +1750,9 @@ export function describeOk(
     treeCapabilities?: readonly string[];
     /** Its install record carries a wrapper's network grant (`wrapped.network`), whatever the tree declares. */
     wrappedNetwork?: boolean;
+    /** The computer's platform (`darwin-arm64`…), or the platforms of the OS the card is for: downloads for any other
+     *  aren't named. Absent: every one is. */
+    platform?: string | readonly string[];
   } = {},
 ): string[] {
   const lines: string[] = [];
@@ -1797,7 +1820,7 @@ export function describeOk(
   if (report.hostPrograms === true) lines.push(opts.sandboxed === false ? HOST_PROGRAMS_OK_LINE_UNFENCED : HOST_PROGRAMS_OK_LINE);
   if (opts.sandboxed === false && report.class === "code") lines.push("Its programs run without MOSS's sandbox on this computer.");
   lines.push(...outsideOkLines(report.outside ?? { programs: [], read: [] }));
-  lines.push(...downloadOkLines(report.manifest));
+  lines.push(...downloadOkLines(report.manifest, opts.platform));
   if (report.helperApp !== undefined) lines.push(...helperOkLines(report.helperApp, report.helperPermissions, report.helperClients ?? []));
   if (report.helperOf !== undefined) lines.push(helperUseOkLine(report.helperOf));
   if (report.addons) lines.push("It loads add-ons of its own, which MOSS doesn't check.");

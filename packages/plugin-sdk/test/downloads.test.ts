@@ -63,6 +63,37 @@ describe("the manifest field", () => {
   });
 });
 
+describe("a download's platform", () => {
+  test("platform names one platform or a list; anything else is refused by name", () => {
+    expect(codes({ ffmpeg: { ...good, platform: "linux-x64" }, deno: { ...good, platform: ["darwin-arm64", "windows-x64"] } })).toEqual([]);
+    for (const platform of ["macos", ["linux-x64", "linux-x64"], [], ["linux-x64", "amiga"], 7]) expect([platform, codes({ ffmpeg: { ...good, platform } })]).toEqual([platform, ["download_platform_invalid"]]);
+  });
+
+  test("at most 8 on one platform: 9 split across platforms pass, 9 on one (or 8 plus one for every platform) are refused", () => {
+    const split = Object.fromEntries([...Array.from({ length: 8 }, (_, i) => [`mac${i}`, { ...good, platform: "darwin-arm64" }]), ...Array.from({ length: 8 }, (_, i) => [`lin${i}`, { ...good, platform: "linux-x64" }])]);
+    expect(codes(split)).toEqual([]);
+    const crowded = { ...split, everywhere: good };
+    const r = errors(crowded);
+    console.log(`evidence: 8 per platform plus one for all: ${r[0]?.code}: ${r[0]?.message}`);
+    expect(r.map((i) => i.code)).toEqual(["downloads_too_many"]);
+    expect(r[0]!.message).toContain("8 downloads on one platform");
+  });
+
+  test("the OK card names only this computer's downloads", () => {
+    const m = { downloads: { win: { ...good, title: "the Windows build", platform: "windows-x64" }, mac: { ...good, title: "the Mac build", platform: "darwin-arm64" }, all: { ...good, title: "the shared part" } } } as never;
+    const mac = downloadOkLines(m, "darwin-arm64");
+    console.log(`evidence: the OK card on darwin-arm64 says: ${mac.join(" / ")}`);
+    expect(mac.map((l) => /^It downloads "([^"]+)"/.exec(l)?.[1])).toEqual(["the Mac build", "the shared part"]);
+    expect(downloadOkLines(m)).toHaveLength(3);
+    // For an OS's every platform (a card written for another computer): its downloads, and the shared ones.
+    expect(downloadOkLines(m, ["windows-x64"]).map((l) => /^It downloads "([^"]+)"/.exec(l)?.[1])).toEqual(["the Windows build", "the shared part"]);
+  });
+
+  test("list is in both halves with no capability", () => {
+    expect(API_CALLS["downloads.list"]).toEqual({ where: "both" });
+  });
+});
+
 describe("the OK card", () => {
   test("one line per download: its title or name, its size, its host, fetched when first needed and checked", () => {
     const r = validateManifest(manifest({ editor: { ...good, title: "the editor" }, engine: { ...good, url: "https://cdn.example.org/engine.wasm", unpack: "none", size: 300_000 } }), { folderName: "office" });
@@ -206,7 +237,7 @@ describe("the SDK's fake API", () => {
     expect(await api.downloads.fetch("editor").then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.fetch");
     expect(await api.downloads.read("editor", "index.html", { encoding: "utf8" }).then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.read");
     expect(await api.downloads.import("editor", "glue.js").then(() => "ok", (e: Error) => e.message)).toBe("the fake API has no downloads.import");
-    const mine = fakeApi({ downloads: { status: async () => ({ state: "ready", size: 3, base: "/_x/test.plugin/editor/" }), fetch: async () => ({ base: "/_x/test.plugin/editor/" }), read: (async () => "<p>") as never, import: (async () => ({})) as never } });
+    const mine = fakeApi({ downloads: { list: async () => ["editor"], status: async () => ({ state: "ready", size: 3, base: "/_x/test.plugin/editor/" }), fetch: async () => ({ base: "/_x/test.plugin/editor/" }), read: (async () => "<p>") as never, import: (async () => ({})) as never } });
     expect(await mine.downloads.fetch("editor")).toEqual({ base: "/_x/test.plugin/editor/" });
   });
 });

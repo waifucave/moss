@@ -20,6 +20,8 @@ import { downloadFileName, downloadRoot, type Download } from "@waifucave/moss-p
 import { entryRaw, listEntries, type ZipEntry } from "../browser/headless/unzip";
 import { tarInflateCap } from "../registry/indexes/unpack";
 import { unpackTarGzStreamed } from "./tar-stream";
+import { fileMode } from "./modes";
+export { fileMode } from "./modes";
 
 /** How much is written, or CRC'd, between turns of the event loop. */
 const PIECE = 4 * 1024 * 1024;
@@ -75,6 +77,9 @@ async function writeZipEntry(zip: Uint8Array, e: ZipEntry, dest: string, path: s
   } catch (err) {
     return refuse(`${path} can't be written (${(err as NodeJS.ErrnoException).code ?? "error"}): two entries share its name`);
   }
+  // The mode the zip recorded, when it was made on Unix (a program keeps its execute bits), without setuid, setgid or
+  // sticky; 0644 otherwise. Set exactly, whatever the umask.
+  await fh.chmod(fileMode(e.mode)).catch(async (err: unknown) => { await fh.close(); throw err; });
   let size = 0;
   let crc = 0;
   const sink = async (piece: Uint8Array) => {

@@ -49,7 +49,7 @@ export function ownPointsFirst(tree: TreeReport, fallback: CodeFieldsOf): CodeFi
     return decl !== undefined ? codeFieldsFrom(decl) : undefined;
   };
 }
-import type { RegistryCore, RegistryInput } from "./core";
+import { thisPlatform, type RegistryCore, type RegistryInput } from "./core";
 import type { OkText } from "./ok-cards";
 import { wrapperNetworkOpen } from "./wrap";
 import { FingerprintCache, fingerprint } from "./fingerprint";
@@ -253,7 +253,7 @@ export function fillsFrom(registry: Pick<RegistryCore, "points" | "get">, point:
 export function treeOkLines(folder: string, tree: TreeReport, fillsOf?: FillsOf): string[] {
   const all = [tree.top, ...tree.children.map((c) => c.report)];
   return [
-    ...describeOk(tree.top, { restylesCards: tree.restylesCards, treeCapabilities: all.flatMap((m) => m.capabilities) }),
+    ...describeOk(tree.top, { restylesCards: tree.restylesCards, treeCapabilities: all.flatMap((m) => m.capabilities), platform: thisPlatform() }),
     ...fillsOkLines(all, fillsOf),
     ...hookOkLines(all),
     ...backgroundOkLines(all),
@@ -655,7 +655,7 @@ export class PluginFolders {
       title,
       lines: [
         ...describeOk(r.tree.top, {
-          os, restylesCards: r.tree.restylesCards, restylesWindow: r.tree.restylesWindow, hostNetworkHeld,
+          os, restylesCards: r.tree.restylesCards, restylesWindow: r.tree.restylesWindow, hostNetworkHeld, platform: thisPlatform(),
           ...(sandboxed !== undefined ? { sandboxed } : {}),
           // The fence reads the same fact (`wrapperOpensNetwork`): the record's grant, and no `network:` host in the tree.
           ...(wrapperNetworkOpen(r.provenance.wrapped, [r.tree.top, ...r.tree.children.map((c) => c.report)].flatMap((m) => m.capabilities)) ? { networkOpen: true } : {}),

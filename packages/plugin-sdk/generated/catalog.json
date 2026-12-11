@@ -3505,6 +3505,9 @@
     "downloads.fetch": {
       "where": "both"
     },
+    "downloads.list": {
+      "where": "both"
+    },
     "downloads.read": {
       "where": "host"
     },

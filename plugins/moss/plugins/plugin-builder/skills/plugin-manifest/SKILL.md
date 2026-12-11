@@ -85,6 +85,12 @@ Big files a plugin's pages need but that don't belong in its folder (a web build
   are refused.
 - `root` (not with `none`): a folder inside the archive whose contents are served; the rest is left out.
 - `title`: `Text` for the OK card; the name when absent.
+- `platform` (optional): `"darwin-arm64"`, `"windows-x64"`, `"linux-x64"` or `"linux-arm64"`, or a list of them, for a
+  build that differs by computer (a program per platform). Absent: every platform. At most 8 downloads on any one
+  platform (one with no `platform` counts for each). On another platform the calls answer that it is not for this
+  computer, and the OK card there doesn't name it; `api.downloads.list()` gives the names for this computer.
+- Files keep the modes their archive records (a zip made on Unix, a tar.gz), so a program keeps its execute bit;
+  setuid, setgid and sticky are dropped.
 
 Nothing is fetched at install. The plugin calls `api.downloads.fetch("editor")` (plugin-catalog lists the calls) when
 it first needs it, and its pages load the files from the `base` it resolves with, `/_x/<plugin id>/editor/`, on their

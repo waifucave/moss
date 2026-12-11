@@ -11,6 +11,7 @@ import { pipeline } from "node:stream";
 import { mkdir, open } from "node:fs/promises";
 import { join } from "node:path";
 import { createGunzip } from "node:zlib";
+import { fileMode } from "./modes";
 import { BLOCK, checksumOk, field, isTopFolder, octal, paxPath, safeArchivePath } from "../registry/indexes/unpack";
 
 /** The most a pax or GNU long-name record may be (a path is at most 1024 characters). */
@@ -164,10 +165,12 @@ export async function unpackTarGzStreamed(archive: string, dest: string, limits:
       let fh: Awaited<ReturnType<typeof open>>;
       try {
         // Created, never opened over: a clash on a case-insensitive disk (or anything already there) refuses it.
-        fh = await open(join(dest, ...parts), "wx", (mode & 0o111) !== 0 ? 0o755 : 0o644);
+        fh = await open(join(dest, ...parts), "wx", 0o644);
       } catch (err) {
         throw new Error(`${path} can't be written (${(err as NodeJS.ErrnoException).code ?? "error"})`);
       }
+      // The mode the archive records, without setuid, setgid or sticky (`fileMode`), set exactly, whatever the umask.
+      await fh.chmod(fileMode(mode)).catch(async (err: unknown) => { await fh.close(); throw err; });
       try {
         await pump(size, async (piece) => {
           let off = 0;
