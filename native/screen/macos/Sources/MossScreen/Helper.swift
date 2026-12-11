@@ -365,7 +365,12 @@ final class Helper: @unchecked Sendable {
     /// SIGTERM or SIGINT: the same as `shutdown` (what a viewer held down is let go first).
     func terminate() { shutdown() }
 
+    /// The exit scheduled at the start of every way the helper ends (a test sets it to see that it was; left alone, it exits the process).
+    var backstop: () -> Void = { _exit(0) }
+
     private func shutdown() {
+        // Bounded first: the engine may be gone (stdin closed) or the capture may never finish stopping, and no kill is coming.
+        ExitBackstop.schedule(run: backstop)
         // The engine is gone or going (stdin closed, or `shutdown`): whatever it held down for a viewer is let go first.
         injector.releaseAll()
         stopStream(reason: "shutdown")

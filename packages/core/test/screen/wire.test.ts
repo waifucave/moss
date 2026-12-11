@@ -240,7 +240,9 @@ describe("a helper process that is told to stop", () => {
     const polite = spawnProcess(["/bin/sh", "-c", "read x"], { data: () => {}, exit: (e) => exits.push(e) }, 150);
     polite.kill();
     await until(() => exits.length === 1, 3000);
-    expect(exits[0]!.signal).toBe("SIGTERM");
+    expect(exits[0]!.signal).toBe("SIGTERM"); // by the TERM itself
+    await new Promise((r) => setTimeout(r, 300)); // past its kill time: no SIGKILL follows an exit
+    expect(exits).toHaveLength(1);
 
     const stubborn: { code: number | null; signal?: string }[] = [];
     const proc = spawnProcess(["/bin/sh", "-c", "trap '' TERM; read x"], { data: () => {}, exit: (e) => stubborn.push(e) }, 200);

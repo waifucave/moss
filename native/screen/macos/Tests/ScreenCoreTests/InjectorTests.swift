@@ -70,4 +70,20 @@ final class InjectorTests: XCTestCase {
         release.signal()
         sources.forEach { $0.cancel() }
     }
+
+    func testTheBackstopRunsAtItsTimeAndOnlyThen() {
+        let backstopped = expectation(description: "the backstop ran")
+        let t0 = Date()
+        var ranAfter = 0.0
+        ExitBackstop.schedule(afterMs: 150) {
+            ranAfter = Date().timeIntervalSince(t0)
+            backstopped.fulfill()
+        }
+        // Scheduled, not run at once: the helper's `shutdown` schedules it first and goes on to let go and exit by itself.
+        XCTAssertEqual(ranAfter, 0)
+        wait(for: [backstopped], timeout: 5)
+        XCTAssertGreaterThanOrEqual(ranAfter, 0.14)
+        XCTAssertEqual(ExitBackstop.afterMs, 1000)
+        XCTAssertEqual(ShutdownSignals.backstopMs, ExitBackstop.afterMs)
+    }
 }

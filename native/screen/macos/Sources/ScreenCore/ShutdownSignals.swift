@@ -6,7 +6,7 @@ import Foundation
 /// behind it would be ignored), and before the handler runs a backstop is scheduled that exits the process `backstopMs` later whatever
 /// the handler does. The handler is expected to let go of what is held and exit; the backstop is only for when it cannot.
 public enum ShutdownSignals {
-    public static let backstopMs = 1000
+    public static let backstopMs = ExitBackstop.afterMs
 
     /// The sources, which must be kept alive for as long as the signals should be heard.
     public static func install(
@@ -21,7 +21,7 @@ public enum ShutdownSignals {
             let source = DispatchSource.makeSignalSource(signal: sig, queue: queue)
             source.setEventHandler {
                 // The backstop first, on a global queue of its own: it does not depend on the main queue, nor on the handler returning.
-                DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(backstopMs), execute: backstop)
+                ExitBackstop.schedule(afterMs: backstopMs, run: backstop)
                 handler(sig)
             }
             source.resume()
