@@ -9,7 +9,7 @@
 import { STREAM_CHUNK_MAX } from "@waifucave/moss-plugin-sdk/streams";
 import type { HostProcess } from "@waifucave/moss-protocol";
 import type { LinkStream } from "../contracts/link-transport";
-import type { Unsubscribe } from "../contracts/common";
+import { ContractError, type Unsubscribe } from "../contracts/common";
 import { ENGINE, type EngineStreamOffer, type StreamEvent, type StreamHub } from "../streams/hub";
 import type { ScreenRemote } from "./remote";
 
@@ -30,6 +30,8 @@ interface Pending {
   ended: boolean;
   writes: Promise<void>;
   finished: boolean;
+  /** The viewer (plugin id, or `@window:<connection>`) of the first half opened: the other half is the same viewer's. */
+  viewer?: string;
 }
 
 export class RemoteHubPorts {
@@ -37,10 +39,33 @@ export class RemoteHubPorts {
 
   constructor(private readonly o: { hub: StreamHub; remote: ScreenRemote }) {}
 
+  /** Who may open a session's streams: the app window that started it (a window is `@window:<its connection>`), and, once one half
+   *  is open, the same viewer for the other half: no other window, and no other plugin, opens or takes over a session's stream. */
+  private vet(who: Who, session: string, p: Pending): void {
+    try {
+      this.check(who, session, p);
+    } catch (e) {
+      // A refused open leaves nothing behind for a session that has no half open.
+      if (p.down === undefined && p.up === undefined) this.sessions.delete(session);
+      throw e;
+    }
+  }
+
+  private check(who: Who, session: string, p: Pending): void {
+    const owner = this.o.remote.ownerOf(session);
+    if (owner === undefined) throw new ContractError("not_found", "no such screen session");
+    if (who.pluginId.startsWith("@window:")) {
+      if (`@window:${owner}` !== who.pluginId) throw new ContractError("refused", "this screen session is another window's");
+    }
+    if (p.viewer !== undefined && p.viewer !== who.pluginId) throw new ContractError("refused", "this screen session's other stream is open for another viewer");
+  }
+
   /** The view's reader of the session's frames: the engine writes to it. Returns the watch's stop. */
   downlink(who: Who, session: string, listener: (event: StreamEvent) => void): Unsubscribe {
     const p = this.pending(session);
-    if (p.down !== undefined) throw new Error("this screen session's downlink is already open");
+    this.vet(who, session, p);
+    if (p.down !== undefined) throw new ContractError("conflict", "this screen session's downlink is already open");
+    p.viewer ??= who.pluginId;
     const half = this.o.hub.openFromEngine({ ...who, listener: (e) => {
       listener(e);
       if (e.type === "aborted") this.over(session, p, new Error(e.reason));
@@ -56,7 +81,9 @@ export class RemoteHubPorts {
   /** The view's writer of the session's uplink (acks and inputs): the engine reads it. Returns the watch's stop. */
   uplink(who: Who, session: string, listener: (event: StreamEvent) => void): Unsubscribe {
     const p = this.pending(session);
-    if (p.up !== undefined) throw new Error("this screen session's uplink is already open");
+    this.vet(who, session, p);
+    if (p.up !== undefined) throw new ContractError("conflict", "this screen session's uplink is already open");
+    p.viewer ??= who.pluginId;
     const half = this.o.hub.openIntoEngine({ ...who, listener }, `screen.remote/${session}/up`, (e) => {
       if (e.type === "chunk") {
         // The engine has the bytes: the writer's window opens again.

@@ -135,6 +135,13 @@ describe("the plugin API's gating", () => {
     }
   });
 
+  test("the OK card words screen.remote plainly: it watches the screens of the person's other computers and acts on them, with a warning", () => {
+    const c = CAPABILITIES.find((x) => x.name === "screen.remote")!;
+    expect(c.ok).toBe("watches the screens of your other computers and clicks and types on them for you");
+    expect(c.warns).toBe(true);
+    expect(describeOk(["screen.remote"])).toContain("It watches the screens of your other computers and clicks and types on them for you.");
+  });
+
   test("every capability but call: and network: gates at least one call", () => {
     const used = new Set(Object.values(API_CALLS).flatMap((i) => {
       const cap = (i as { capability?: string }).capability;

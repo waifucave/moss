@@ -169,6 +169,8 @@ import { pagesOwner } from "./host/tab-frames";
 import { browserCallerOf } from "./browser/service";
 import { noteCheckedHost } from "./browser/checked-hosts";
 import { hearsTabsOf } from "./browser/rpc-handlers";
+import { RemoteHubPorts, screenStreamOffer } from "./screen";
+import { streamWindowHandlers } from "./streams/window-door";
 import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals, startDaemonParts, type DaemonAgents, type DaemonAgentsInput, type DaemonBotsInput, type DaemonParts, type DaemonPartsInput } from "./daemon-parts";
 import { DeviceKey } from "./identity/device-key";
 import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./contracts/secret-store";
@@ -3962,6 +3964,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     return where !== undefined && named !== undefined && named.revokedAt === undefined && named.runsCore === true && (named.computer ?? named.name) === where;
   }
   let daemonParts: DaemonParts | undefined;
+  /** Takes the screen's viewer doors away again (the stop of the parts). */
+  let offScreenDoors: (() => void) | undefined;
   // Lane J (J-M2, on B's #376): the user's yes to a plugin's OK card here ticks its local MCP servers on this computer.
   // One answered before the computer node is up waits for it (`flush` after the node starts).
   const okTicks = pluginOkTicks(() => daemonParts?.node, (line) => console.error(line));
@@ -5512,6 +5516,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // Unfinished pieced writes end with the engine: their temps go now (the node and the links still
     // up, for another computer's), not at the next start.
     await closeAllPiecedWrites().catch((err: unknown) => { console.error(`[files] ending the pieced writes failed: ${(err as Error).message}`); });
+    offScreenDoors?.();
+    offScreenDoors = undefined;
     if (parts !== undefined) await tracked("the parts' close (the approval broker, the sync, the bot side and its agents, the node)", parts.close());
     offBotKeysWatch?.();
     offBotKeysWatch = undefined;
@@ -5812,6 +5818,21 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         log: (line) => console.error(line),
       });
       console.error("[parts] the computer node, the browser and the agents are up");
+      // The screen's viewer doors, on the plugin host's one stream hub: a plugin holding `screen.remote` opens the session's streams
+      // (`streams.fromEngine` / `streams.intoEngine`), and the app's window opens the same by name (`stream.*`).
+      {
+        const hub = pluginHost?.streams;
+        const remote = daemonParts.screen?.remote;
+        if (hub !== undefined && remote !== undefined) {
+          const offerOff = hub.offer(screenStreamOffer(new RemoteHubPorts({ hub, remote })));
+          const doors = streamWindowHandlers({ hub });
+          Object.assign(mossLaneHandlers, doors);
+          offScreenDoors = () => {
+            offerOff();
+            for (const name of Object.keys(doors)) delete mossLaneHandlers[name];
+          };
+        }
+      }
       try {
         const made = backfillEntryHomes(mossHome);
         if (made > 0) console.error(`[mounts] ${made} scratch folder${made === 1 ? "" : "s"} given the home/ the engine keeps for live folders`);

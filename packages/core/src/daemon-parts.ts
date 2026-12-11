@@ -49,7 +49,7 @@ import { RemoteTake } from "./browser/remote-take";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
-import { mountScreen, type ScreenHelperChoice } from "./screen";
+import { mountScreen, type MountedScreen, type ScreenHelperChoice } from "./screen";
 import { createAgents, type AgentPauseGate, type AgentsOptions } from "./agents";
 import { pluginAgentDefinitions } from "./agents/rpc";
 import { MossApprovalBroker } from "./approvals/broker";
@@ -263,6 +263,8 @@ export interface DaemonParts {
   node?: ComputerNode;
   /** The MOSS Browser, when it runs here. */
   browser?: DaemonBrowser;
+  /** The screen control mounted here (`screen.*`), when it runs: its remote side (`screen.remote.*`) is what the viewer doors attach to. */
+  screen?: MountedScreen;
   bots?: BotSide;
   /** Lane K's agents, when they run here. */
   agents?: DaemonAgents;
@@ -835,6 +837,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // other devices watch a tab of this computer: `browser.watchable` and `browser.stream` for a phone's link and `peer.call`
     // (`browserViewerHandlers`, the viewer's own calls only), streamed on this device's link, and the app's encoded chunks come
     // in on `browser.stream.data`, from the connection that runs the pages.
+    let mountedScreen: MountedScreen | undefined;
     let browser: DaemonBrowser | undefined;
     if (input.browser !== false && input.browser !== undefined) {
       const o = input.browser;
@@ -885,7 +888,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     if (links && input.screen !== false) {
       const sc = input.screen;
       const coreEvent = input.coreEvent;
-      const screen = mountScreen({
+      mountedScreen = mountScreen({
         transport: links.transport,
         devices: links.registry,
         ...(sc?.helper !== undefined ? { helper: sc.helper } : {}),
@@ -895,6 +898,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         remote: { deviceOf: (name) => links.registry.list().find((d) => d.revokedAt === undefined && d.runsCore && d.computer === name)?.id },
         log: (line) => log(`[screen] ${line}`),
       });
+      const screen = mountedScreen;
       closers.push(() => screen.close());
       Object.assign(input.handlers, laneMethodHandlers(screen.handlers), screen.remoteHandlers ?? {});
     }
@@ -905,7 +909,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       closers.push(() => b.close());
     }
     const registry = input.bots ? input.bots.registry : undefined;
-    return { ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
+    return { ...(node ? { node } : {}), ...(browser ? { browser } : {}), ...(mountedScreen ? { screen: mountedScreen } : {}), ...(side ? { bots: side } : {}), ...(agents ? { agents } : {}), ...(agents && registry ? { agentDefinitions: () => pluginAgentDefinitions(registry) } : {}), ...(broker ? { broker } : {}), ...(main ? { main } : {}), ...(usageLedger ? { usage: usageLedger } : {}), close };
   } catch (err) {
     await close();
     throw err;

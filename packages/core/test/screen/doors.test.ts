@@ -4,6 +4,7 @@
 // the last carry a screen session's frames through the window door, on two in-memory engines.
 import { afterEach, describe, expect, test } from "bun:test";
 import { STREAM_EVENT_NOTIFICATION, SCREEN_FRAME_INPUT } from "@waifucave/moss-protocol";
+import { encodeStreamFrame } from "../../src/browser/stream";
 import { FakeLinkNetwork } from "../../src/contracts/fakes/link-transport";
 import type { MossConn } from "../../src/ipc/moss";
 import { peerCall } from "../../src/links/peer-call";
@@ -205,5 +206,91 @@ describe("a screen session's frames through the window door", () => {
     remote.stop(7, answer.session);
     await until(() => w.sent.some((m) => m.params.type === "end" || m.params.type === "aborted"));
     await until(() => helper.ops("stop").length === 1);
+  });
+});
+
+/** Two engines on the in-memory network, the hub with the screen's offer, and the window door: what both doors stand on. */
+function viewerEngines(o: { deviceOf?: (n: string) => string | undefined } = {}) {
+  const net = new FakeLinkNetwork();
+  const helper = new FakeHelper();
+  const b = mountScreen({ transport: net.endpoint("B"), helper: { spawn: helper.spawn }, tuning: { idleMs: 25 }, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
+  net.endpoint("B").handle("peer.call", (params, from) => peerCall({
+    computer: () => "Studio", devices: {} as never, ledger: {} as never, render: {} as never, clock: { now: () => 1_000 },
+    dispatch: async (method, p, caller) => b.handlers[method]!(p, { caller }),
+  }, params, from));
+  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: o.deviceOf ?? ((n) => (n === "Studio" ? "B" : undefined)), streamWaitMs: 300 });
+  const hub = new StreamHub();
+  hub.offer(screenStreamOffer(new RemoteHubPorts({ hub, remote })));
+  const door = streamWindowHandlers({ hub });
+  stops.push(() => { remote.close(); b.close(); hub.close(); });
+  const window = (connId: number) => {
+    const sent: { method: string; params: Record<string, unknown> }[] = [];
+    const c = { connId, role: "app", caller: { kind: "user", client: "app" }, features: [], clientName: "t", areas: new Set(), send() {}, notify: (method: string, params: Record<string, unknown>) => sent.push({ method, params }), follows: new Map<string, () => void>() } as unknown as MossConn;
+    return { c, sent };
+  };
+  return { net, helper, b, remote, hub, door, window, api: streamsApi({ hub }) };
+}
+
+describe("the checks the hub already makes hold on both doors", () => {
+  test("only a computer on the person's own device list is reached: an unpaired or revoked one is not found, and nothing is opened", async () => {
+    // `deviceOf` in daemon-parts.ts answers only `links.registry.list()` entries that are not revoked and run the core (`list()`: "Devices still paired");
+    // B's `screen.*` calls come only on a paired link through `peer.call` (links/peer-call.ts: "who calls is the device the link authenticated").
+    const e = viewerEngines({ deviceOf: () => undefined });
+    await expect(e.remote.watch(1, { computer: "Studio", display: 1 })).rejects.toMatchObject({ code: "not_found" });
+    await expect(e.remote.displays("Studio")).rejects.toMatchObject({ code: "not_found" });
+    expect(e.helper.spawned).toBe(0);
+    expect(e.net.endpoint("A").links()).toEqual([]);
+  });
+
+  test("a window can't open another window's session, nor an unknown one", async () => {
+    const e = viewerEngines();
+    const answer = await e.remote.watch(7, { computer: "Studio", display: 1 });
+    const other = e.window(8);
+    for (const dir of ["from", "into"] as const) {
+      await expect(e.door["stream.open"]!(other.c, { name: `screen.remote/${answer.session}`, dir })).rejects.toMatchObject({ message: expect.stringContaining("another window's") });
+    }
+    await expect(e.door["stream.open"]!(other.c, { name: "screen.remote/sr_nobody", dir: "from" })).rejects.toMatchObject({ message: expect.stringContaining("no such screen session") });
+    expect(e.hub.size).toBe(0);
+    // The window that started it opens it.
+    const own = e.window(7);
+    expect(await e.door["stream.open"]!(own.c, { name: `screen.remote/${answer.session}`, dir: "from" })).toMatchObject({ stream: expect.any(String) });
+  });
+
+  test("a plugin can't take over the other half of a session another viewer opened, and a half is opened once", async () => {
+    const e = viewerEngines();
+    const answer = await e.remote.watch(7, { computer: "Studio", display: 1 });
+    const name = `screen.remote/${answer.session}`;
+    e.api["streams.fromEngine"]!(ctxOf(["screen.remote"], "viewer-a"), [name, {}, () => {}]);
+    expect(() => e.api["streams.intoEngine"]!(ctxOf(["screen.remote"], "viewer-b"), [name, {}, () => {}])).toThrow(/another viewer/);
+    expect(() => e.api["streams.fromEngine"]!(ctxOf(["screen.remote"], "viewer-a"), [name, {}, () => {}])).toThrow(/already open/);
+    // Without the capability a plugin opens none.
+    expect(() => e.api["streams.intoEngine"]!(ctxOf([], "viewer-a"), [name, {}, () => {}])).toThrow(/holds screen.remote/);
+    e.api["streams.intoEngine"]!(ctxOf(["screen.remote"], "viewer-a"), [name, {}, () => {}]);
+    expect(e.remote.list()[0]!.attached).toBe(true);
+  });
+
+  test("a relayed link gives the window stills, or says why not, and never stalls: B sends JPEG pictures and the window reads them", async () => {
+    const e = viewerEngines();
+    e.net.setPath("A", "B", "relay");
+    const answer = await e.remote.watch(7, { computer: "Studio", display: 1 });
+    expect(answer).toMatchObject({ relayed: true, mode: "stills" });
+    expect(e.helper.ops("start")[0]).toMatchObject({ codec: "jpeg", fps: 1, scale: 0.5 });
+    const w = e.window(7);
+    const down = (await e.door["stream.open"]!(w.c, { name: `screen.remote/${answer.session}`, dir: "from" })) as { stream: string };
+    await e.door["stream.open"]!(w.c, { name: `screen.remote/${answer.session}`, dir: "into" });
+    const jpegConfig = encodeStreamFrame({ kind: "config", codec: "jpeg", width: 1440, height: 900, codecString: "jpeg" });
+    const picture = frameBytes(true, 5, [0xff, 0xd8, 0xff, 0xd9]);
+    e.helper.video(jpegConfig);
+    e.helper.video(picture);
+    await until(() => Buffer.concat(w.sent.filter((m) => m.params.type === "chunk").map((m) => Buffer.from(String(m.params.data), "base64"))).length >= jpegConfig.byteLength + picture.byteLength);
+    const bytes = new Uint8Array(Buffer.concat(w.sent.filter((m) => m.params.type === "chunk").map((m) => Buffer.from(String(m.params.data), "base64"))));
+    expect(bytes).toEqual(new Uint8Array([...jpegConfig, ...picture]));
+    await e.door["stream.ack"]!(w.c, { stream: down.stream, bytes: bytes.length });
+    // A window that stops reading doesn't stall B: the pictures after the full window are dropped on the way (one at a time), not queued.
+    const many = Array.from({ length: 12 }, (_, i) => frameBytes(true, 100 + i, Array(40_000).fill(1)));
+    for (const f of many) e.helper.video(f);
+    await flush();
+    await flush();
+    expect(e.remote.list()[0]!.backlog).toBeLessThan(8 * 1024 * 1024);
   });
 });
