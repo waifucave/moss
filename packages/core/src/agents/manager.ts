@@ -708,6 +708,15 @@ export class AgentManager {
     return e?.peer ? { id, driver: e.driver, peer: e.peer } : undefined;
   }
 
+  /** A: an agent on another computer answered on its own after its last turn: its session here starts a turn for it,
+   *  whose end carries that answer to the bot. */
+  remoteLate(id: string): void {
+    if (!this.#remote.has(id)) return;
+    void this.#o.host.deliver(id, { from: "task", task: LATE_RESULT_TASK, status: "completed", text: LATE_RESULT_TEXT }).catch((err: unknown) => {
+      this.#o.log?.(`agents: ${id}'s late answer waits for its next turn: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
+
   /** A: an agent's `SendMessage` from the computer running it: judged here, by the one rule, as any session's. */
   async remoteMessage(id: string, text: string, to?: string): Promise<void> {
     const r = this.#remote.get(id);
@@ -939,7 +948,11 @@ export class AgentManager {
       // and its end carries that answer to the bot. An agent run here for another computer has no session here: the
       // answer goes with its next turn there.
       lateResult: () => {
-        if (entry.peer) return;
+        // An agent run here for another computer: that computer keeps its session, and starts the turn there.
+        if (entry.peer) {
+          this.#peers?.sendLate(entry.peer.device, id);
+          return;
+        }
         void this.#o.host.deliver(id, { from: "task", task: LATE_RESULT_TASK, status: "completed", text: LATE_RESULT_TEXT }).catch((err: unknown) => {
           this.#o.log?.(`agents: ${id}'s late answer waits for its next turn: ${err instanceof Error ? err.message : String(err)}`);
         });
@@ -1596,7 +1609,8 @@ export class AgentManager {
     // An agent on a computer that couldn't be reached: its stop is owed and goes when that computer is back, so the
     // bot is never told "Stopped" before it is.
     const owed = this.#peers?.stopOwed(sessionId);
-    if (owed !== undefined) throw new ContractError("computer_offline", `stopping; ${owed} is unreachable, the stop goes when it is back`, { computer: owed });
+    if (owed?.unreachable === true) throw new ContractError("computer_offline", `stopping; ${owed.computer} is unreachable, the stop goes when it is back`, { computer: owed.computer });
+    if (owed !== undefined) throw new ContractError("timeout", `stopping; ${owed.computer} hasn't confirmed yet, the stop is sent again until it does`, { computer: owed.computer });
   }
 
   /** Whether a bot's agent's commands run without a card (`childCommandsHeld`): only a backend that draws the child by

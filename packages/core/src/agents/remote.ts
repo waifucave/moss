@@ -26,8 +26,9 @@
 //   and `MAX_STREAM_TURN` per turn; past that, one record says so and the rest of the turn's lines are dropped.
 //
 // Wire (all `control`, so a turn's end never overtakes its events): A → B `agent.open`, `agent.turn` (answered at once),
-// `agent.interrupt`, `agent.stop`, `agent.setModel` (requests) and `agent.pause` (a notice); B → A `agent.event`,
-// `agent.transcript`, `agent.turnEnded` (notices) and `agent.message` (a request).
+// `agent.interrupt`, `agent.stop`, `agent.setModel`, `agent.turnState` (requests) and `agent.pause` (a notice); B → A
+// `agent.event`, `agent.transcript`, `agent.turnEnded`, `agent.truncated`, `agent.late` (notices) and `agent.message` (a
+// request). A turn's notices carry the run (the opener's daemon) that sent it.
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
 import { join } from "node:path";
@@ -113,6 +114,9 @@ const TurnStateReply = z.discriminatedUnion("state", [
 export function cutOffText(computer: string): string {
   return `cut off: ${computer} restarted while it ran`;
 }
+/** B → A: the agent answered on its own after its last turn (an in-process agent's background work finished): its session
+ *  on A starts a turn for it, whose end carries that answer. */
+const LateParams = z.object({ id: AgentId, ...Fence });
 const MessageParams = z.object({ id: AgentId, text: z.string().min(1).max(MAX_STREAM_LINE), to: SessionId.optional(), ...Fence });
 
 function parse<T>(schema: z.ZodType<T>, raw: unknown, what: string): T {
@@ -230,6 +234,12 @@ export class AgentPeers {
    *  run folder, so a restart still sends them. While one is owed, that computer holds this side's agents (paused). */
   readonly #stops = new Map<string, { device: string; computer: string }>();
   readonly #sendingStops = new Map<string, Promise<boolean>>();
+  /** A: why each owed stop's last try failed: the computer couldn't be reached, or it didn't confirm (a timeout, a lease
+   *  briefly behind). */
+  readonly #stopFail = new Map<string, "unreachable" | "unconfirmed">();
+  /** A: devices whose owed stops and interrupts are tried again while the link is up, and the wake for each wait. */
+  readonly #owedLoops = new Set<string>();
+  readonly #owedKick = new Map<string, () => void>();
 
   /** Serves the link's `agent.*` methods and hands the manager this side (`attachPeers`). */
   constructor(manager: AgentManager, o: AgentPeersOptions) {
@@ -381,6 +391,8 @@ export class AgentPeers {
       this.#bumpEpoch(from);
       // That computer saw a drop this side may not have: a turn's end it sent then may be lost, so A asks after its turns.
       for (const d of this.#drivers.values()) if (d.device === from) void d.resyncTurn();
+      // It hears this side again: what this side still owes it goes now rather than at the next wait's end.
+      this.#retryOwed(from, true);
       return { paused: this.#pausedFor(from), epoch: this.epochFor(from) };
     }));
     // ---- A: agents this computer placed elsewhere ----
@@ -421,6 +433,13 @@ export class AgentPeers {
       if (!p.success || !this.#fenceOk(p.data.fence, "agent.truncated")) return;
       this.#heard(from);
       if (this.#ourRun(p.data.run)) this.#driverFrom(p.data.id, from)?.truncatedThere(p.data.turn);
+    }));
+    this.#offs.push(t.onNotify("agent.late", (raw, from) => {
+      if (!o.mayCall(from)) return;
+      const p = LateParams.safeParse(raw);
+      if (!p.success || !this.#fenceOk(p.data.fence, "agent.late")) return;
+      this.#heard(from);
+      if (this.#driverFrom(p.data.id, from)) this.#manager.remoteLate(p.data.id);
     }));
     // ---- Both: the link to a device went down or came back ----
     this.#offs.push(t.watch((view) => {
@@ -484,6 +503,7 @@ export class AgentPeers {
       // link-up, or the agent's next turn, tries it again. Each driver then asks after the turn it waits on.
       void Promise.all([this.#sendStops(device), ...drivers.map((d) => d.linkUp())]).then((ok) => {
         if (ok.every(Boolean)) this.#notify(device, "agent.pause", { paused: this.#pausedFor(device) });
+        else this.#retryOwed(device);
         for (const d of drivers) void d.resyncTurn();
       });
     }
@@ -727,12 +747,66 @@ export class AgentPeers {
     await this.#sendingStops.get(device)?.catch(() => false);
     const ok = await this.#sendStops(device);
     if (ok) this.sendState(device);
+    else this.#retryOwed(device);
     return !this.#stops.has(id);
   }
 
-  /** The computer a stop of `id` waits for, while one is owed. */
-  stopOwed(id: string): string | undefined {
-    return this.#stops.get(id)?.computer;
+  /** The computer a stop of `id` waits for, while one is owed, and whether it couldn't be reached (else it hasn't
+   *  confirmed yet). */
+  stopOwed(id: string): { computer: string; unreachable: boolean } | undefined {
+    const s = this.#stops.get(id);
+    if (!s) return undefined;
+    return { computer: s.computer, unreachable: this.#down.has(s.device) || this.#stopFail.get(id) !== "unconfirmed" };
+  }
+
+  /** B → A: an agent run here for `device` answered on its own after its last turn; in order with its other notices. */
+  sendLate(device: string, id: string): void {
+    this.#notify(device, "agent.late", { id });
+  }
+
+  /** A: something is owed to `device` (a stop, an interrupt): tried again while its link is up (`#retryOwed`). */
+  owedChanged(device: string): void {
+    this.#retryOwed(device);
+  }
+
+  #owes(device: string): boolean {
+    return this.#stopsFor(device) || [...this.#drivers.values()].some((d) => d.device === device && d.interruptOutstanding);
+  }
+
+  /** Tries what is owed to `device` again, 1 s doubling to 30 s, while its link is up and until it is taken, then this
+   *  side's state goes (which lets that computer's agents go on): a failure that isn't the link's (a timeout, a lease
+   *  briefly behind after a wake) never holds that computer's agents until the next drop. `now`: that computer was just
+   *  heard from (it asked for this side's state), so the wait ends early. */
+  #retryOwed(device: string, now = false): void {
+    if (this.#owedLoops.has(device)) {
+      if (now) this.#owedKick.get(device)?.();
+      return;
+    }
+    if (this.#closed || this.#down.has(device) || !this.#owes(device)) return;
+    this.#owedLoops.add(device);
+    void (async () => {
+      let delay = now ? 0 : this.resyncBaseMs;
+      try {
+        while (!this.#closed && !this.#down.has(device) && this.#owes(device)) {
+          await new Promise<void>((resolve) => {
+            const t = setTimeout(resolve, delay);
+            this.#owedKick.set(device, () => { clearTimeout(t); resolve(); });
+          });
+          this.#owedKick.delete(device);
+          if (this.#closed || this.#down.has(device)) return;
+          const drivers = [...this.#drivers.values()].filter((d) => d.device === device);
+          const ok = await Promise.all([this.#sendStops(device), ...drivers.map((d) => d.settleOwed())]);
+          if (ok.every(Boolean)) {
+            this.#notify(device, "agent.pause", { paused: this.#pausedFor(device) });
+            return;
+          }
+          delay = Math.min(Math.max(delay, this.resyncBaseMs) * 2, RESYNC_MAX_MS);
+        }
+      } finally {
+        this.#owedLoops.delete(device);
+        this.#owedKick.delete(device);
+      }
+    })();
   }
 
   #stopsFor(device: string): boolean {
@@ -754,12 +828,14 @@ export class AgentPeers {
         } catch (err) {
           if (!isContractError(err, "refused")) {
             ok = false;
+            this.#stopFail.set(id, isContractError(err, "offline") || isContractError(err, "computer_offline") || isContractError(err, "closed") ? "unreachable" : "unconfirmed");
             this.#o.log?.(`agents: the stop of ${id} on ${s.computer} waits for it: ${err instanceof Error ? err.message : String(err)}`);
             continue;
           }
         }
         if (this.#stops.get(id) === s) {
           this.#stops.delete(id);
+          this.#stopFail.delete(id);
           this.#saveStops();
         }
       }
@@ -772,7 +848,7 @@ export class AgentPeers {
   /** Owed stops to a device whose link is up, outside the link-up steps (a daemon that started with them owed). */
   #retryStops(device: string): void {
     if (!this.#stopsFor(device) || this.#down.has(device)) return;
-    void this.#sendStops(device).then((ok) => { if (ok) this.sendState(device); });
+    void this.#sendStops(device).then((ok) => { if (ok) this.sendState(device); else this.#retryOwed(device); });
   }
 
   #saveStops(): void {
@@ -1073,6 +1149,11 @@ export class RemoteAgentDriver implements SessionDriver {
     return this.#closeEndedTurn();
   }
 
+  /** What this driver still owes its computer (an interrupt, a closing interrupt), tried again; true when nothing is. */
+  settleOwed(): Promise<boolean> {
+    return this.#closeEndedTurn();
+  }
+
   /** A turn this side ended at the grace still has to be interrupted there. */
   get interruptOutstanding(): boolean {
     return this.#endedAtGrace !== undefined || this.#interruptOwed !== undefined;
@@ -1138,7 +1219,10 @@ export class RemoteAgentDriver implements SessionDriver {
         this.#finish(turn, { reason: "cancelled", text: cutOffText(this.#e.computer) });
         return;
       }
-      if (this.#active?.turn === turn) this.#interruptOwed = turn;
+      if (this.#active?.turn === turn) {
+        this.#interruptOwed = turn;
+        this.#peers.owedChanged(this.device);
+      }
     }
   }
 
@@ -1168,9 +1252,9 @@ export class RemoteAgentDriver implements SessionDriver {
             this.#finish(a.turn, { reason: "cancelled", text: `cut off: another computer took this agent over on ${this.#e.computer}` });
             return;
           }
-          // Only an answer that never came (a half-open connection) is asked again; a drop leaves it to the next link-up,
-          // and a computer that serves no such method is not asked again and again.
-          if (!isContractError(err, "timeout")) return;
+          // A drop leaves it to the next link-up, and a computer that serves no such method is not asked again and again;
+          // anything else (an answer that never came, a lease briefly behind after a wake) is asked again.
+          if (isContractError(err, "offline") || isContractError(err, "computer_offline") || isContractError(err, "closed") || isContractError(err, "not_found")) return;
         }
         await new Promise((resolve) => setTimeout(resolve, delay));
         delay = Math.min(delay * 2, RESYNC_MAX_MS);

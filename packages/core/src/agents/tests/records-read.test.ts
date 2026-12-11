@@ -34,8 +34,8 @@ describe("reading an agent's record", () => {
     expect(readAgentRecord(home, "agent_bbbbbbbb")).toBeUndefined();
   });
 
-  test("too many open files, a busy file, a read to try again: transient; any other read error holds for good", () => {
-    for (const code of ["EMFILE", "ENFILE", "EBUSY", "EAGAIN", "EINTR"]) {
+  test("too many open files, a busy file, an I/O error, a read to try again: transient; any other read error holds for good", () => {
+    for (const code of ["EMFILE", "ENFILE", "EBUSY", "EAGAIN", "EINTR", "EIO"]) {
       expect(readAgentRecordFully(home, "agent_aaaaaaaa", () => { throw errno(code); })).toEqual({ kind: "transient", code });
     }
     expect(readAgentRecordFully(home, "agent_aaaaaaaa", () => { throw errno("ENOENT"); })).toEqual({ kind: "missing" });

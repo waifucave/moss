@@ -59,9 +59,9 @@ export function readAgentRecord(home: string, sessionId: string): DaemonAgentRec
   return r.kind === "ok" ? r.record : undefined;
 }
 
-/** Read errors that pass by themselves (too many open files, a busy or briefly unavailable file): the read is tried
+/** Read errors that pass by themselves (too many open files, a busy or briefly unavailable file, an I/O error): the read is tried
  *  again later. Any other error counts as for good. */
-const TRANSIENT_READ_ERRORS: ReadonlySet<string> = new Set(["EMFILE", "ENFILE", "EBUSY", "EAGAIN", "EINTR"]);
+const TRANSIENT_READ_ERRORS: ReadonlySet<string> = new Set(["EMFILE", "ENFILE", "EBUSY", "EAGAIN", "EINTR", "EIO"]);
 
 /** The daemon's record, or why not: `missing` and `malformed` hold for good; `transient` is a read error that may pass
  *  (a reattach tries again later instead of ending a live agent). `read` is for tests. */

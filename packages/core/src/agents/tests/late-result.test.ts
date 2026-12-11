@@ -7,6 +7,7 @@ import { IN_PROCESS_BACKEND_ID } from "../../runtime-sdk/turn-loop/subagent-back
 import { inProcessBackend } from "../index";
 import { LATE_RESULT_TASK } from "../driver";
 import { waitFor, World } from "./world";
+import { closePair, delegate, make } from "./pair";
 
 setDefaultTimeout(60_000);
 
@@ -14,6 +15,7 @@ let world: World | undefined;
 afterEach(async () => {
   await world?.close();
   world = undefined;
+  await closePair();
 });
 
 /** A runtime that yields what the test pushes, and counts the prompts it was handed. */
@@ -71,4 +73,25 @@ test("an in-process agent's answer after its turn ended starts a turn of its own
   await Bun.sleep(300);
   expect(w.host.history(r.sessionId).filter((x) => x.type === "input" && x.input.from === "task")).toHaveLength(1);
   expect(reports()).toHaveLength(2);
+});
+
+test("an in-process agent on another computer: its answer after its turn ended reaches the bot on the bot's computer, with that computer's next turn there", async () => {
+  const runtime = scriptedRuntime();
+  const p = make({
+    b: { extraBackends: (_wire, self) => [inProcessBackend({ home: self.mossHome, query: runtime.query, spawn: (() => { throw new Error("not spawned"); }) as never, defaultModel: () => "winter-test/echo" }, { home: self.mossHome, userHome: self.userHome, sandboxReady: () => true })] },
+  });
+  const r = await delegate(p, { backend: IN_PROCESS_BACKEND_ID });
+  await waitFor(() => runtime.prompts() === 1, "the first prompt there");
+  runtime.push(result("Started the build."));
+  const reports = () => p.a.parentInputs("task-notification").map((x) => x.input as { text: string });
+  await waitFor(() => reports().length === 1, "the first report");
+  // The build finishes there after the turn, with nobody writing: the session on the bot's computer starts a turn.
+  runtime.push(result("The build passed."));
+  await waitFor(() => p.a.host.history(r.sessionId).some((x) => x.type === "input" && x.input.from === "task" && x.input.task === LATE_RESULT_TASK), "a turn started for it on the bot's computer");
+  await waitFor(() => runtime.prompts() === 2, "that turn's prompt there");
+  runtime.push(result("Nothing more to add."));
+  await waitFor(() => reports().length === 2, "the second report");
+  const text = reports()[1]!.text;
+  expect(text).toContain("The build passed.");
+  expect(text.split("The build passed.").length - 1).toBe(1);
 });
