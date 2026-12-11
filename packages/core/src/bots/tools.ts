@@ -28,6 +28,7 @@ import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { EXCHANGE_DEPTH_LIMIT, brakeRefusal } from "../sessions/exchange-depth";
 import { AGENT_PROGRAM_MISSING, deliveredAs, deliveryOutcome, programMissingRefusal } from "../agents/bridge/messenger";
+import { isNotDeliveredOff } from "../links/outbox";
 import { plainText, type BotService } from "./service";
 
 /** A core tool in the neutral shape the runtime registers (lane K's `CoreToolDef`). */
@@ -256,7 +257,8 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           const sent = await host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt));
           return { text: `Sent to ${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`}): ${what(sent.disposition, sent.waitingFor, deps.agents?.waitingForBackend?.(target))}.`, isError: false };
         } catch (err) {
-          return fail(`The message wasn't sent: ${errorText(err)}`);
+          // A computer that is off: "Not delivered: Studio is off", its whole answer.
+          return fail(isNotDeliveredOff(err) ? `${err.message}.` : `The message wasn't sent: ${errorText(err)}`);
         }
       },
     },

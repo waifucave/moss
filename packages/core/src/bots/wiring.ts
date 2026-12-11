@@ -28,7 +28,7 @@ import { BotGate } from "./gate";
 import { soleComputer, type MainComputer } from "./main-computer";
 import { sessionsMethods, type MethodHandler, type SessionsMethodsDeps } from "./rpc";
 import { BotService, type BotRelay, type BotServiceOptions, type DriverFactory } from "./service";
-import { OUTBOX_STOP_MAX_AGE_MS, type OutboxHooks } from "../links/outbox";
+import { AGENT_REPORT_LABEL, type OutboxHooks } from "../links/outbox";
 import { botToolDefs, SendLimiter, type AgentRows, type CoreToolDef } from "./tools";
 import { turnMayStart, type UpdateGateLike } from "./update-gate";
 import { RoutineEngine, type RoutineEngineOptions } from "../routines/engine";
@@ -247,8 +247,8 @@ function senderOfInput(input: DeliveredInput): string | undefined {
  *  wire yet (sessions/wire.ts drops a type it doesn't know). */
 export const OUTBOUND_DELIVERY_EVENT = "outbound_delivery";
 
-/** The label of an agent's report carried as the engine's notice (`placedAgentReport`). */
-export const AGENT_REPORT_LABEL = "Agent report";
+/** The label of an agent's report carried as the engine's notice (`placedAgentReport`): the outbox holds it as a report. */
+export { AGENT_REPORT_LABEL };
 
 /** An agent's report (the engine's own delivery) for its bot's conversation on another computer, when this computer keeps the
  *  agent's session but another computer runs the agent (agents/remote.ts): no computer but this one holds a record of that
@@ -373,13 +373,15 @@ export function createBotSide(o: BotSideOptions): BotSide {
         return relay.deliver(view.computer, view.id, sent);
       },
       // `TaskStop` (or a session's end) on a copy here: the computer running it stops it. Until that computer answers,
-      // nothing is stopped, and the caller hears that the stop waits for it (it goes when that computer is back).
+      // nothing is stopped; one that stays out of reach through the outbox's window is refused, saying the session may
+      // still be running there (links/outbox.ts `notDeliveredOff`). Nothing waits for it.
       ...(relay.stop === undefined ? {} : {
         // The copy's length goes with it: the other computer refuses the stop if the person wrote to the session since.
         forwardStop: async (view: SessionView, reason: string) => {
           const r = await relay.stop!(view.computer, view.id, reason, { seenSeq: host.length(view.id) });
           if (!r.stopped) {
-            throw new ContractError("computer_offline", `${r.waitingFor ?? view.computer} is off; ${view.id} is still running there. The stop goes if that computer is back within ${Math.round(OUTBOX_STOP_MAX_AGE_MS / 60_000)} minutes; after that it is dropped and the session goes on`);
+            // Its answer didn't come in time (the receiver asked for it again): not stopped yet, and said so.
+            throw new ContractError("timeout", `Not confirmed: ${r.waitingFor ?? view.computer} hasn't taken the stop yet, so ${view.id} may still be running there`, { computer: r.waitingFor ?? view.computer });
           }
         },
       }),

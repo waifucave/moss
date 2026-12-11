@@ -11,6 +11,14 @@
 // * **In order, per sender and session.** The entries for one computer go one at a time, oldest first. One that can't
 //   go now because the computer is out of reach holds back everything for that computer; one the receiver asks to send
 //   again (`busy`) holds back only its lane, that sender's later messages to that session (`laneOf`).
+// * **Held, or failed fast.** A message for a computer that is off fails; it never waits for it to come back. Only what
+//   a session owes a bot is held for a computer that is off: an agent's report (its turn's end or its final one,
+//   `heldDelivery`) and a routine's result. It waits however long that computer is off while it is paired. Everything else (a bot's, a session's or an agent's message, the engine's other
+//   notices, every stop) gets a short window for a computer that is waking or reconnecting (`OUTBOX_OFFLINE_WINDOW_MS`,
+//   counted from when that computer was first found out of reach): tried on the backoff and when its link comes up, and
+//   past the window refused, "Not delivered: <computer> is off" (`notDeliveredOff`), with nothing left behind. A stop's
+//   refusal says the session may still be running there. Such a message found on the drive at a start (a crash in its
+//   window, or one an earlier build kept) is refused then, and its sender told.
 // * **Retried.** An entry that couldn't go (the computer is off or still starting, the link dropped, the answer never
 //   came, the receiver doesn't have the sending session's copy yet) is tried again when that computer's link comes back,
 //   and on a backoff (1 s doubling to a minute) while anything waits. No timer runs while the outbox is empty. The
@@ -19,14 +27,16 @@
 //   transport "serves no" the method, as while it starts or stops), which is that computer's to come back from. A stop to
 //   an older MOSS, which has the delivery door and not the stop's, is refused at once (bot-relay.ts `linkDeliverySender`),
 //   so it holds nothing back.
-// * **The truth to the sender.** A send waits a moment for its answer: taken, the receiver's own answer; refused, the
-//   refusal; otherwise "waiting for <computer> to come back" (`waitingFor`), never "not sent" for what may have landed.
-//   What is refused or given up on after the sender was told it waits is said to the sending session (`onUndeliverable`).
+// * **The truth to the sender.** A send waits for its answer: taken, the receiver's own answer; refused, the refusal; a
+//   message the window ran out on, "Not delivered: <computer> is off". A held report that couldn't go at once, and a
+//   message the receiver asks to send again (`busy`), is told "waiting for <computer>" (`waitingFor`), never "not sent"
+//   for what may have landed. What is refused or given up on after the sender was told it waits is said to the sending
+//   session (`onUndeliverable`).
 // * **Bounded.** At most `OUTBOX_MAX_ENTRIES` entries and `OUTBOX_MAX_BYTES` bytes wait; past that a new send is refused
-//   at once, said so (nothing is written). A message for a computer that is off but still paired waits for it however
+//   at once, said so (nothing is written). A report for a computer that is off but still paired waits for it however
 //   long that takes; one for a computer the person removed is refused at its next try ("was removed", bot-relay.ts), and
-//   the sender told. A stop is given up on after `OUTBOX_STOP_MAX_AGE_MS` (15 minutes), and the receiver refuses a stop
-//   if the person wrote to the session after the copy the stop was asked on (`seenSeq`).
+//   the sender told. The receiver refuses a stop if the person wrote to the session after the copy the stop was asked on
+//   (`seenSeq`).
 // * **The fence** (H-M2's review: an old main's message is refused, not taken late): each try carries this computer's
 //   lease fence as it is at that try, never the one an entry was written under (the epoch rises on an ordinary lapse, and
 //   a message written before it is still this computer's to send). A receiver that has seen a newer lease refuses it
@@ -46,9 +56,12 @@ const DELIVERY_ID = /^[A-Za-z0-9_-]{8,128}$/;
 /** The most entries that wait at once, and their size together on the drive. */
 export const OUTBOX_MAX_ENTRIES = 2_000;
 export const OUTBOX_MAX_BYTES = 64 * 1024 * 1024;
-/** How long a stop may wait: a stop asked long ago must not end a session the person has gone on using since. Past
- *  it, the stop is dropped and the session goes on there. */
-export const OUTBOX_STOP_MAX_AGE_MS = 15 * 60_000;
+/** How long a message or a stop is tried for a computer found out of reach (waking, reconnecting) before it is refused
+ *  "Not delivered: <computer> is off". Counted from when that computer was first found out of reach, so a message to
+ *  one that has been off a while is refused at its first try. Held reports never run out. */
+export const OUTBOX_OFFLINE_WINDOW_MS = 30_000;
+/** The label of an agent's report carried as the engine's notice (bots/wiring.ts `placedAgentReport`): held as a report. */
+export const AGENT_REPORT_LABEL = "Agent report";
 /** How long a send waits for its answer before the sender is told it waits for the computer. */
 export const OUTBOX_ANSWER_WAIT_MS = 15_000;
 /** The backoff between tries while something waits: from the first delay, doubling, to the last. */
@@ -101,6 +114,40 @@ export function failureOf(err: unknown): "computer" | "lane" | "final" {
   }
 }
 
+/** Whether the outbox holds `input` for a computer that is off, however long that takes: what a session owes a bot, an
+ *  agent's report (as itself, or as the engine's notice, `AGENT_REPORT_LABEL`) and a routine's result. Anything else is
+ *  refused once the offline window runs out. */
+export function heldDelivery(input: DeliveredInput): boolean {
+  return input.from === "task-notification" || input.from === "routine" || (input.from === "notice" && input.label === AGENT_REPORT_LABEL);
+}
+
+/** The refusal of a message or a stop whose computer stayed out of reach through the window: code `computer_offline`,
+ *  `detail.notDelivered`, and the sender's words ("Not delivered: Studio is off"). A stop's says the session may still be
+ *  running there. */
+export function notDeliveredOff(computer: string, err: unknown, stop?: { session: string }): ContractError {
+  const why = offReason(computer, err);
+  // A try that got no answer may have landed: never said "not delivered".
+  const lead = err instanceof ContractError && err.code === "timeout" ? "Not confirmed" : "Not delivered";
+  const text = stop === undefined ? `${lead}: ${why}` : `${lead}: ${why}, so ${stop.session} ${lead === "Not delivered" ? "wasn't stopped" : "may not have been stopped"} and may still be running there`;
+  return new ContractError("computer_offline", text, { computer, why, notDelivered: true });
+}
+
+/** A refusal `notDeliveredOff` made (its text is the sender's whole answer). */
+export function isNotDeliveredOff(err: unknown): err is ContractError {
+  return err instanceof ContractError && err.detail?.["notDelivered"] === true;
+}
+
+/** Why a computer couldn't be reached, as its last try said: off, its doors not up yet, or no answer (a try that may have
+ *  landed, so never "off"). */
+function offReason(computer: string, err: unknown): string {
+  if (err instanceof ContractError) {
+    if (err.code === "offline" || err.code === "computer_offline") return `${computer} is off`;
+    if (err.code === "busy" || err.code === "not_found") return `${computer} is starting or stopping`;
+    if (err.code === "timeout") return `${computer} didn't answer, so it may or may not have arrived`;
+  }
+  return `${computer} couldn't be reached`;
+}
+
 /** Whether the same delivery may still land after `err` (the sender is then told it waits). */
 export function retryable(err: unknown): boolean {
   return failureOf(err) !== "final";
@@ -124,6 +171,7 @@ export function wireDeliveryId(hostId: string): string {
 
 /** Words for a final answer the sender reads: an ended or unknown session plainly, anything else as the receiver said. */
 function finalReason(err: unknown, session: string): string {
+  if (isNotDeliveredOff(err)) return String(err.detail?.["why"]);
   if (err instanceof ContractError && (err.code === "closed" || err.code === "not_found")) return `${session} has ended`;
   return err instanceof Error ? err.message : String(err);
 }
@@ -170,7 +218,9 @@ type Unstamped = OutboxEntryView extends infer V ? (V extends OutboxEntryView ? 
  *  a restart records its end, and only then. */
 /** `fence`: on an entry written by an earlier build, the fence it was written under, never sent again. `busySince`: when
  *  its run of counted answers began. */
-type Entry = OutboxEntryView & { v: 1; seq: number; fence?: CallFence; tries: number; busy?: number; busySince?: number; told?: true };
+/** `hold`: a report held for a computer that is off however long that takes (`heldDelivery`); without it, the entry is
+ *  refused once the offline window runs out. */
+type Entry = OutboxEntryView & { v: 1; seq: number; fence?: CallFence; tries: number; busy?: number; busySince?: number; told?: true; hold?: true };
 
 type Answer = { ok: { disposition: Disposition; seq: number } | { stopped: boolean } } | { refused: unknown } | { waiting: string };
 
@@ -188,7 +238,8 @@ export interface LinkOutboxOptions {
   retryMaxMs?: number;
   maxEntries?: number;
   maxBytes?: number;
-  stopMaxAgeMs?: number;
+  /** How long a message or a stop is tried for a computer out of reach (`OUTBOX_OFFLINE_WINDOW_MS`); tests shorten it. */
+  offlineWindowMs?: number;
   busyTries?: number;
   busyMaxMs?: number;
   log?(line: string): void;
@@ -216,6 +267,11 @@ export class LinkOutbox {
   readonly #writes: ForwardedWrites;
   /** Entries on the drive a start couldn't read yet. */
   #unread: string[] = [];
+  /** When each computer (its route key) was first found out of reach, since it last answered or its link came up: the
+   *  start of the window its messages and stops are tried in. */
+  readonly #offSince = new Map<string, number>();
+  /** Messages and stops found on the drive at the start: their window ended with the engine that wrote them. */
+  readonly #fromBefore = new Set<Entry>();
 
   constructor(o: LinkOutboxOptions) {
     this.#o = o;
@@ -223,7 +279,13 @@ export class LinkOutbox {
     try { chmodSync(o.dir, 0o700); } catch { /* a folder this process can't chmod is still its own */ }
     this.#writes = new ForwardedWrites({ path: join(o.dir, "wrote.json"), ...(o.log === undefined ? {} : { log: o.log }) });
     this.#load();
-    if (o.watchLinks) this.#offs.push(o.watchLinks((computer) => this.#kick(computer)));
+    if (o.watchLinks) {
+      this.#offs.push(o.watchLinks((computer) => {
+        // It is back: a later failure starts a new window.
+        this.#offSince.delete(computer.toLowerCase());
+        this.#kick(computer);
+      }));
+    }
   }
 
   /** The bot side's hooks (wiring.ts), once its host exists. Starts what waits from before a restart. */
@@ -279,7 +341,11 @@ export class LinkOutbox {
     this.#timer = undefined;
     for (const [id, w] of this.#waiters) {
       const e = this.#queue.find((q) => q.id === id);
-      w({ waiting: e?.computer ?? "the other computer" });
+      // A message or a stop whose sender waits is refused, never left for the next start; a held report waits on the drive.
+      if (e !== undefined && e.hold !== true) {
+        this.#drop(e);
+        w({ refused: new ContractError("closed", `Not delivered: MOSS stopped before ${e.computer} answered`) });
+      } else w({ waiting: e?.computer ?? "the other computer" });
     }
     this.#waiters.clear();
   }
@@ -291,7 +357,7 @@ export class LinkOutbox {
     // The same delivery again (its id): it is the one already waiting, never a second copy.
     const held = this.#queue.find((q) => q.id === e.id);
     if (held !== undefined) return this.#wait(held);
-    const entry = { ...e, v: 1, seq: this.#nextSeq++, at: this.#o.now(), tries: 0 } as Entry;
+    const entry = { ...e, v: 1, seq: this.#nextSeq++, at: this.#o.now(), tries: 0, ...(e.kind === "deliver" && heldDelivery(e.input) ? { hold: true } : {}) } as Entry;
     const size = Buffer.byteLength(JSON.stringify(entry, null, 2)) + 1;
     const maxEntries = this.#o.maxEntries ?? OUTBOX_MAX_ENTRIES;
     const maxBytes = this.#o.maxBytes ?? OUTBOX_MAX_BYTES;
@@ -317,7 +383,10 @@ export class LinkOutbox {
     return new Promise<Answer>((resolve) => {
       const earlier = this.#waiters.get(e.id);
       let done = false;
-      const timer = setTimeout(() => finish({ waiting: e.computer }), this.#o.answerWaitMs ?? OUTBOX_ANSWER_WAIT_MS);
+      // A message or a stop waits for its answer through the offline window (and a try still out at its end): its sender
+      // hears the answer or the refusal. This is only the bound.
+      const answerWait = this.#o.answerWaitMs ?? OUTBOX_ANSWER_WAIT_MS;
+      const timer = setTimeout(() => finish({ waiting: e.computer }), e.hold === true ? answerWait : answerWait + 2 * this.#window());
       const finish = (a: Answer) => {
         if (done) return;
         done = true;
@@ -381,7 +450,12 @@ export class LinkOutbox {
           throw new Error("not an outbox entry");
         }
         if (this.#queue.some((q) => q.id === e.id)) continue;
-        this.#queue.push({ ...e, tries: typeof e.tries === "number" ? e.tries : 0 });
+        // A report an earlier build wrote is held as one now; anything else from before the start is refused (`#refuseFromBefore`).
+        const hold = e.hold === true || (e.kind === "deliver" && heldDelivery(e.input));
+        const entry: Entry = { ...e, tries: typeof e.tries === "number" ? e.tries : 0, ...(hold ? { hold: true } : {}) };
+        if (!hold) delete entry.hold;
+        this.#queue.push(entry);
+        if (!hold) this.#fromBefore.add(entry);
         this.#bytes.set(e.id, size);
       } catch (err) {
         this.#o.log?.(`[outbox] ${name} isn't a delivery it can read (${err instanceof Error ? err.message : String(err)}); removed`);
@@ -411,9 +485,43 @@ export class LinkOutbox {
 
   #kickAll(): void {
     this.#readUnread();
+    this.#refuseFromBefore();
     for (const key of new Set(this.#queue.map((e) => this.#routeKey(e)))) this.#kick(key);
     // What a start couldn't read is read again on the backoff.
     if (this.#unread.length > 0) this.#schedule();
+  }
+
+  /** The messages and stops found on the drive at the start are refused, each sender told: their window ended with the
+   *  engine that wrote them, and nothing but a report waits for a computer through a restart. */
+  #refuseFromBefore(): void {
+    for (const e of [...this.#fromBefore]) {
+      this.#fromBefore.delete(e);
+      if (!this.#queue.includes(e)) continue;
+      this.#settle(e, { refused: new ContractError("computer_offline", `Not delivered: MOSS restarted before ${e.computer} answered`, { computer: e.computer, why: `MOSS restarted before ${e.computer} answered`, notDelivered: true }) });
+    }
+  }
+
+  #window(): number {
+    return this.#o.offlineWindowMs ?? OUTBOX_OFFLINE_WINDOW_MS;
+  }
+
+  /** When a message or a stop for `key` is refused: the end of that computer's window, once it was found out of reach. */
+  #deadline(key: string): number | undefined {
+    const since = this.#offSince.get(key);
+    return since === undefined ? undefined : since + this.#window();
+  }
+
+  /** Takes an entry out of the queue and off the drive, telling no one (the caller answers its sender). */
+  #drop(e: Entry): void {
+    const i = this.#queue.indexOf(e);
+    if (i >= 0) this.#queue.splice(i, 1);
+    this.#bytes.delete(e.id);
+    this.#fromBefore.delete(e);
+    try {
+      removeFileDurably(this.#path(e));
+    } catch (err) {
+      this.#o.log?.(`[outbox] ${e.id} wasn't removed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /** Starts sending what waits for one computer (its tree name, any case), unless that is going already. */
@@ -434,26 +542,37 @@ export class LinkOutbox {
    *  never holds back another's messages. */
   async #pump(key: string): Promise<void> {
     let blocked = false;
+    /** The computer was out of reach at this pass's end: its messages and stops hear at their window's end, not now. */
+    let off: unknown;
     const held = new Set<string>();
     const tried = new Set<Entry>();
     for (;;) {
       if (this.#closed) return;
+      this.#refuseFromBefore();
       const e = this.#queue.find((q) => !tried.has(q) && !held.has(laneOf(q)) && this.#routeKey(q) === key);
       if (e === undefined) break;
       tried.add(e);
-      const age = this.#o.now() - e.at;
-      if (e.kind === "stop" && age > (this.#o.stopMaxAgeMs ?? OUTBOX_STOP_MAX_AGE_MS)) {
-        this.#settle(e, { refused: new ContractError("offline", `${e.computer} wasn't back within ${Math.round((this.#o.stopMaxAgeMs ?? OUTBOX_STOP_MAX_AGE_MS) / 60_000)} minutes of the stop, so ${e.session} wasn't stopped and goes on there`) });
+      const route = this.#route(e);
+      // A stop is never left to go later, whatever held it (a stop long after it was asked could end a session the person
+      // went on using): one not taken within the window is refused. One whose computer is out of reach is refused as
+      // that, at its try (`#expire`).
+      if (e.kind === "stop" && !this.#offSince.has(key) && this.#o.now() - e.at > this.#window()) {
+        const computer = "here" in route ? e.computer : route.computer;
+        const why = `${computer} didn't take the stop in time`;
+        this.#settle(e, { refused: new ContractError("timeout", `Not confirmed: ${why}, so ${e.session} may still be running there`, { computer, why, notDelivered: true }) });
         continue;
       }
-      const route = this.#route(e);
       let answer: Answer;
       try {
         answer = { ok: await this.#try(e, route) };
+        this.#offSince.delete(key);
       } catch (err) {
         e.tries++;
         const kind = failureOf(err);
         const now = this.#o.now();
+        if (kind === "computer") {
+          if (!this.#offSince.has(key)) this.#offSince.set(key, now);
+        } else this.#offSince.delete(key);
         if (countsTowardGivingUp(err)) {
           e.busySince ??= now;
           e.busy = (e.busy ?? 0) + 1;
@@ -467,8 +586,13 @@ export class LinkOutbox {
         const busyTooLong = (e.busy ?? 0) >= (this.#o.busyTries ?? OUTBOX_BUSY_TRIES) && now - (e.busySince ?? now) >= (this.#o.busyMaxMs ?? OUTBOX_BUSY_MAX_MS);
         if (kind !== "final" && !busyTooLong) {
           blocked = true;
-          this.#o.log?.(`[outbox] ${e.kind === "stop" ? "a stop" : "a message"} for ${e.session} on ${"here" in route ? "this computer" : route.computer} waits (try ${e.tries}): ${err instanceof Error ? err.message : String(err)}`);
-          if (kind === "computer") break;
+          this.#o.log?.(`[outbox] ${e.kind === "stop" ? "a stop" : e.hold === true ? "a report" : "a message"} for ${e.session} on ${"here" in route ? "this computer" : route.computer} waits (try ${e.tries}): ${err instanceof Error ? err.message : String(err)}`);
+          if (kind === "computer") {
+            off = err;
+            // Its messages and stops whose window ran out are refused now, those behind a held report too.
+            this.#expire(key, err, now);
+            break;
+          }
           held.add(laneOf(e));
           continue;
         }
@@ -478,11 +602,26 @@ export class LinkOutbox {
     }
     if (blocked) this.#failedPasses++;
     else this.#failedPasses = 0;
-    // What this pass didn't deliver waits: its senders are told so now, not at their answer wait's end.
+    // What this pass didn't deliver waits: its senders are told so now, not at their answer wait's end. A message or a
+    // stop for a computer out of reach isn't: it hears at its window's end, delivered or refused.
     for (const e of this.#queue) {
       if (this.#routeKey(e) !== key) continue;
+      if (off !== undefined && e.hold !== true) continue;
       const route = this.#route(e);
       this.#waiters.get(e.id)?.({ waiting: "here" in route ? e.computer : route.computer });
+    }
+  }
+
+  /** Refuses each message and stop for `key` whose window has run out (that computer has been out of reach since before
+   *  it), "Not delivered: <computer> is off"; held reports stay. */
+  #expire(key: string, err: unknown, now: number): void {
+    const deadline = this.#deadline(key);
+    if (deadline === undefined || now < deadline) return;
+    for (const e of [...this.#queue]) {
+      if (e.hold === true || this.#routeKey(e) !== key) continue;
+      const route = this.#route(e);
+      const computer = "here" in route ? e.computer : route.computer;
+      this.#settle(e, { refused: notDeliveredOff(computer, err, e.kind === "stop" ? { session: e.session } : undefined) });
     }
   }
 
@@ -504,15 +643,8 @@ export class LinkOutbox {
 
   /** The receiver answered (or the entry is given up on): it leaves the folder, and its sender hears it. */
   #settle(e: Entry, answer: Answer): void {
-    const i = this.#queue.indexOf(e);
-    if (i >= 0) this.#queue.splice(i, 1);
-    this.#bytes.delete(e.id);
-    try {
-      removeFileDurably(this.#path(e));
-    } catch (err) {
-      // Left on the drive, it goes again after a restart: the receiver takes it once by its id.
-      this.#o.log?.(`[outbox] ${e.id} wasn't removed: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    // Left on the drive (it couldn't be removed), it goes again after a restart: the receiver takes it once by its id.
+    this.#drop(e);
     const w = this.#waiters.get(e.id);
     // A message its sender was told waits (before a restart too, or sent again since): how it ended, in the sender's own record.
     if (e.told === true && !("waiting" in answer)) this.#tell(e, "ok" in answer ? { state: "taken" } : { state: "not_delivered", why: finalReason(answer.refused, e.session) });
@@ -554,7 +686,16 @@ export class LinkOutbox {
     if (this.#closed || this.#timer !== undefined || (this.#queue.length === 0 && this.#unread.length === 0) || this.#pumping.size > 0) return;
     const first = this.#o.retryFirstMs ?? OUTBOX_RETRY_FIRST_MS;
     const max = this.#o.retryMaxMs ?? OUTBOX_RETRY_MAX_MS;
-    const delay = Math.min(max, first * 2 ** Math.min(16, Math.max(0, this.#failedPasses - 1)));
+    let delay = Math.min(max, first * 2 ** Math.min(16, Math.max(0, this.#failedPasses - 1)));
+    // A message or a stop is refused at its window's end, never only at the next backoff (a report held for days has
+    // pushed that to a minute).
+    const now = this.#o.now();
+    for (const e of this.#queue) {
+      if (e.hold === true) continue;
+      for (const deadline of [this.#deadline(this.#routeKey(e)), e.kind === "stop" ? e.at + this.#window() : undefined]) {
+        if (deadline !== undefined && deadline > now) delay = Math.min(delay, deadline - now + 5);
+      }
+    }
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       this.#kickAll();
