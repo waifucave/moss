@@ -63,7 +63,12 @@ export interface EngineMessengerWorld extends Omit<SessionMessengerWorld, "deliv
   drivenFrom?(session: string): string | undefined;
   /** The backend a dormant agent waits for (`AgentManager.waitingForBackend`): its program isn't on this computer now. */
   waitingForBackend?(session: string): string | undefined;
+  /** The program of an idle agent whose backend is registered but not installed here (`AgentManager.missingProgram`). */
+  missingProgram?(session: string): Promise<string | undefined>;
 }
+
+/** The refusal for a message to an agent whose program isn't installed: said at send time, never run and failed. */
+export const programMissingRefusal = (agent: string, program: string): string => `Not delivered: ${agent} can't run here: its program ${program} isn't installed on this computer`;
 
 const MAX_CHAIN = 8;
 
@@ -213,6 +218,8 @@ export class EngineSessionMessenger implements SessionMessenger {
       return { refused: brakeRefusal(depth) };
     }
     const at = depth + 1;
+    const noProgram = await this.#world.missingProgram?.(to);
+    if (noProgram !== undefined) return { refused: programMissingRefusal(to, noProgram) };
     const refusal = await approve?.(target);
     if (refusal !== undefined) return { refused: refusal };
     // A message to a session the person started reaches it as that session's own (`session_message`, with the sender's title

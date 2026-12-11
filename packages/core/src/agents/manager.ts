@@ -177,7 +177,7 @@ const PAUSE_POLL_MS = 1_000;
 /** Lane K's side of lane D's hooks, in #176's shapes: `BotToolsDeps.agents`, `SessionsMethodsDeps.setAgentModel` and
  *  `BotServiceOptions.reattach`. */
 export interface AgentSessionHooks {
-  agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined };
+  agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined; missingProgram?(id: string): Promise<string | undefined> };
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   reattach(views: SessionView[]): void;
@@ -354,6 +354,7 @@ export class AgentManager {
       endedWhy: (session) => (opts.host as { endedWhy?(id: string): string | undefined }).endedWhy?.(session),
       drivenFrom: (session) => (opts.host as { drivenFrom?(id: string): string | undefined }).drivenFrom?.(session),
       waitingForBackend: (session) => this.waitingForBackend(session),
+      missingProgram: (session) => this.missingProgram(session),
       // The session graph hears a delivery through the host (lane CG's `session_link`); nothing to tell it here.
       now: () => opts.clock.now(),
     }, opts.sendSlots ?? sendSlots(() => opts.clock.now()), opts.depths);
@@ -744,6 +745,16 @@ export class AgentManager {
       this.#reattachTimer = undefined;
       this.backendsChanged();
     }, REATTACH_RETRY_MS);
+  }
+
+  /** The program of an agent that isn't running when its backend is registered but the program is not installed on this
+   *  computer: a message would only run and fail its turn, so a send is refused saying which (undefined: nothing missing, or
+   *  not an agent of this computer's that sits idle). */
+  async missingProgram(id: string): Promise<string | undefined> {
+    const e = this.#entries.get(id);
+    if (e === undefined || e.peer !== undefined || e.driver.session !== undefined) return undefined;
+    const d = await e.backend.detect().catch(() => undefined);
+    return d !== undefined && !d.installed ? e.backend.id : undefined;
   }
 
   /** The backend id a dormant agent waits for: its reattach found no plugin backend of that id on this computer and is
@@ -1694,7 +1705,7 @@ export class AgentManager {
    *  `sessionsMethods`' `session.setModel`, and `reattach` for `BotService`'s dormant agent sessions. */
   sessionHooks(): AgentSessionHooks {
     return {
-      agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id) },
+      agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id), missingProgram: (id) => this.missingProgram(id) },
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       reattach: (views) => this.reattachAll(views),

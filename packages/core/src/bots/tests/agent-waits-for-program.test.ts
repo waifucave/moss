@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { DurableSessionHost } from "../../sessions/durable-host";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
-import { AGENT_PROGRAM_MISSING, deliveryOutcome } from "../../agents/bridge/messenger";
+import { AGENT_PROGRAM_MISSING, deliveryOutcome, programMissingRefusal } from "../../agents/bridge/messenger";
 import { botToolDefs } from "../tools";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "./fixtures";
 
@@ -35,6 +35,22 @@ describe("an agent whose program isn't here", () => {
     missing = undefined;
     expect((await list!.run({ kind: "agent" })).text).not.toContain(AGENT_PROGRAM_MISSING);
     expect((await send!.run({ to: "s_mine", message: "again" })).text).not.toContain(AGENT_PROGRAM_MISSING);
+    await b.shutdown();
+  });
+});
+
+describe("an agent whose program is missing", () => {
+  test("a bot's SendMessage is refused at send time, saying which program, and nothing is delivered", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs });
+    const driver = new FakeSessionDriver({ canFold: false });
+    b.host.open({ id: "s_mine", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", backend: "codex", root: "home/Studio/app" }, driver);
+    const agents = { list: () => b.host.list().filter((v) => v.kind === "agent"), missingProgram: async (id: string) => (id === "s_mine" ? "codex" : undefined) };
+    const [send] = botToolDefs({ host: b.host, bots: b.bots, agents }, "b_alpha");
+    const r = await send!.run({ to: "s_mine", message: "hi" });
+    expect(r).toEqual({ text: programMissingRefusal("s_mine", "codex"), isError: true });
+    expect(r.text).toContain("its program codex isn't installed on this computer");
+    await flush();
+    expect(driver.turns).toHaveLength(0);
     await b.shutdown();
   });
 });

@@ -20,6 +20,7 @@ import { serveMoss } from "../testing/moss-endpoint";
 import { bridgeCommand } from "../bridge/main";
 import { BridgeTokens } from "../bridge/tokens";
 import { AgentManager } from "../manager";
+import { programMissingRefusal } from "../bridge/messenger";
 import { bundledBackends } from "../testing/bundled-backends";
 
 // The bundled backends' rows, as their plugins hold them.
@@ -776,6 +777,20 @@ describe("models and sessions", () => {
     expect(host2.get(r.sessionId)?.status).not.toBe("stopped");
   });
 
+  test("a message to an agent whose program is missing is refused at send time, saying which program", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = w.host.get(r.sessionId)!;
+    const { m2, backend2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    expect(m2.reattach({ ...view, status: "idle" })).toBe(true);
+    expect(await m2.missingProgram(r.sessionId)).toBeUndefined();
+    const detect = backend2.detect.bind(backend2);
+    backend2.detect = async () => ({ ...(await detect()), installed: false });
+    expect(await m2.missingProgram(r.sessionId)).toBe("fake");
+    expect(programMissingRefusal(r.sessionId, "fake")).toBe(`Not delivered: ${r.sessionId} can't run here: its program fake isn't installed on this computer`);
+  });
+
   test("a dormant agent whose backend isn't there says it waits for it, until the backend arrives and it reattaches", async () => {
     const w = make({ script: [[{ say: "first done" }]] });
     const r = await w.delegate();
@@ -867,7 +882,7 @@ async function restart(w: World, quirks: AgentQuirks, pluginId = "moss/agent-fak
     await m2.close();
     ep2.close();
   });
-  return { host2, tokens2, m2 };
+  return { host2, tokens2, m2, backend2 };
 }
 const afterRestart: (() => Promise<void>)[] = [];
 afterEach(async () => {

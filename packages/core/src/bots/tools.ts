@@ -27,7 +27,7 @@ import { isContractError } from "../contracts/common";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { EXCHANGE_DEPTH_LIMIT, brakeRefusal } from "../sessions/exchange-depth";
-import { AGENT_PROGRAM_MISSING, deliveredAs, deliveryOutcome } from "../agents/bridge/messenger";
+import { AGENT_PROGRAM_MISSING, deliveredAs, deliveryOutcome, programMissingRefusal } from "../agents/bridge/messenger";
 import { plainText, type BotService } from "./service";
 
 /** A core tool in the neutral shape the runtime registers (lane K's `CoreToolDef`). */
@@ -76,6 +76,8 @@ export interface AgentRows {
   list(): SessionView[];
   /** The backend a dormant agent waits for, when its program isn't on this computer now (`AgentManager.waitingForBackend`). */
   waitingForBackend?(id: string): string | undefined;
+  /** The program of an idle agent whose backend is registered but not installed here (`AgentManager.missingProgram`). */
+  missingProgram?(id: string): Promise<string | undefined>;
 }
 
 export interface BotToolsDeps {
@@ -249,6 +251,8 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           const client = host.drivenFrom?.(target);
           if (client !== undefined) return fail(`This session is driven from ${client}: message it there.`);
           if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
+          const noProgram = await deps.agents?.missingProgram?.(target);
+          if (noProgram !== undefined) return fail(programMissingRefusal(target, noProgram));
           const sent = await host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt));
           return { text: `Sent to ${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`}): ${what(sent.disposition, sent.waitingFor, deps.agents?.waitingForBackend?.(target))}.`, isError: false };
         } catch (err) {
