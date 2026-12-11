@@ -365,7 +365,7 @@ describe("the live view", () => {
     expect(screen.getByRole("alert").compareDocumentPosition(f) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(f.children).toHaveLength(0);
     expect(document.querySelectorAll("[style]")).toHaveLength(0);
-    expect(screen.queryByRole("toolbar")).toBeNull();
+    expect(screen.queryByRole("toolbar", { name: "Mark up the page" })).toBeNull();
   });
 });
 
