@@ -39,7 +39,7 @@ import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { parseInterpolation } from "@waifucave/moss-plugin-sdk";
 import { ContractError, Listeners, type Unsubscribe } from "../contracts/common";
 import type { McpChannel } from "../contracts/plugin-host";
@@ -49,8 +49,6 @@ import type { PluginRunGuard } from "../registry/plugin-run";
 import type { PluginSecretFiles } from "../registry/secret-files";
 import { resolvedPluginStdioMcpServer } from "../runtime-sdk/external-mcp";
 import { pluginLogWriter } from "../plugin-host/daemon-host";
-import { envValue, findProgram } from "../plugin-host/api/outside";
-import { spawnPlan } from "../agents/process/spawn-plan";
 
 /** A server ready to start: its command (guarded and fenced), the folder it starts in, and what to undo when it stops. */
 export interface StdioServerSpec {
@@ -414,13 +412,8 @@ export class StdioMcpLauncher {
     }
     let child: ChildProcess;
     try {
-      // Windows: a bare command (`npx`) is looked up on the server's PATH x PATHEXT, and a `.cmd` or `.bat` (npx is
-      // `npx.cmd`) runs through `cmd.exe` with each part quoted; `node:child_process` starts neither by itself.
-      const named = spec.config.command;
-      const command = process.platform === "win32" && !isAbsolute(named) ? (findProgram(named, envValue(env, "PATH")) ?? named) : named;
-      const plan = spawnPlan(command, spec.config.args ?? []);
-      child = nodeSpawn(plan.file, plan.args, {
-        cwd: spec.cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true, windowsVerbatimArguments: plan.verbatim,
+      child = nodeSpawn(spec.config.command, spec.config.args ?? [], {
+        cwd: spec.cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32", windowsHide: true,
       });
     } catch (err) {
       spec.release();
