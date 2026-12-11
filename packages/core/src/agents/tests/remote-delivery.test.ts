@@ -237,6 +237,33 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     expect(Date.now() - at).toBeLessThan(1_000);
   });
 
+  test("an agent whose computer doesn't know this device yet (it just restarted): a message is not refused as removed, it is tried through the window", async () => {
+    const p = make({ b: { script } });
+    const r = await delegate(p);
+    await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
+    const view = p.a.host.get(r.sessionId)!;
+    p.net.partition(STUDIO, LAPTOP);
+    p.peersA.close();
+    await p.a.manager.close();
+    const host = new FakeSessionHost({ clock: p.a.clock, approvals: p.a.approvals });
+    host.open({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const manager = new AgentManager({
+      home: p.a.mossHome, computer: "Studio", host, approvals: p.a.approvals, tree: p.a.tree, fence: p.a.fence, backends: () => [],
+      tokens: new BridgeTokens(), bridge: { ...bridgeCommand(), socketPath: join(p.a.root, "unused.sock") }, watchdog: new StallWatchdog({ clock: p.a.clock }), clock: p.a.clock,
+    });
+    let dials = 0;
+    const notYet = refusingDial(p.net.endpoint(STUDIO), "unpaired", () => void dials++);
+    const peers = new AgentPeers(manager, { transport: notYet, computer: (n) => (n === "Laptop" ? { device: LAPTOP, online: false } : undefined), mayCall: () => true, fence: p.fenceA, clock: p.a.clock, home: p.a.mossHome, offlineWindowMs: 600 });
+    opened.push({ peers, manager });
+    expect(manager.reattach(view)).toBe(true);
+    const at = Date.now();
+    expect(await manager.placedOff(r.sessionId)).toBe("Laptop is off");
+    const took = Date.now() - at;
+    expect(took).toBeGreaterThanOrEqual(500);
+    expect(took).toBeLessThan(5_000);
+    expect(dials).toBeGreaterThan(1);
+  });
+
   test("a TaskStop while the link just dropped waits through the window: the computer back within it stops the agent once", async () => {
     const p = make({ windowMs: 5_000, b: { script } });
     const r = await delegate(p);
@@ -399,11 +426,17 @@ function slowDial(t: LinkTransport, ms: number, onDial: () => void): LinkTranspo
   });
 }
 
-/** A transport that refuses every dial, as one does for a device that isn't paired any more. */
-function refusingDial(t: LinkTransport): LinkTransport {
+/** A transport that refuses every dial: by default as one does for a device that isn't paired here any more (`revoked`);
+ *  `unpaired` as the other computer says it doesn't know this device yet. Each dial is counted in `onDial`. */
+function refusingDial(t: LinkTransport, how: "revoked" | "unpaired" = "revoked", onDial: () => void = () => {}): LinkTransport {
   return new Proxy(t, {
     get: (target, prop, recv) => {
-      if (prop === "connect") return async (peer: string) => { throw new ContractError("refused", `${peer} isn't a paired device`, { peer }); };
+      if (prop === "connect") return async (peer: string) => {
+        onDial();
+        throw how === "revoked"
+          ? new ContractError("refused", `${peer} isn't a paired device`, { peer, revoked: true })
+          : new ContractError("refused", `${peer} doesn't know this device yet`, { peer, unpaired: true });
+      };
       const v = Reflect.get(target, prop, recv) as unknown;
       return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
     },

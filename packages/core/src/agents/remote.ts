@@ -812,8 +812,8 @@ export class AgentPeers {
   }
 
   /** A: whether `device` can be reached, waiting for its link through what is left of its offline window: false once its
-   *  link has been down that long, at once. A device the person removed (the transport refuses it: unpaired or revoked)
-   *  is refused at once, "Not delivered: <computer> was removed from your computers". */
+   *  link has been down that long, at once. A device the person removed (the transport refuses it as not paired here,
+   *  or revoked by the other side) is refused at once, "Not delivered: <computer> was removed from your computers". */
   async reachable(device: string, computer: string = device): Promise<boolean> {
     if (this.#down.has(device)) {
       const deadline = (this.#downAt.get(device) ?? Date.now()) + this.offlineWindowMs;
@@ -836,7 +836,9 @@ export class AgentPeers {
         this.#unreachedAt.delete(device);
         return true;
       } catch (err) {
-        if (isContractError(err, "refused")) {
+        // Removed: this side no longer has it paired, or the other side revoked this one (`detail.revoked`). A computer that
+        // doesn't know this device yet (`detail.unpaired`, as one that just restarted can say) is tried through the window.
+        if (isContractError(err, "refused") && err.detail?.revoked === true) {
           throw new ContractError("refused", `Not delivered: ${computer} was removed from your computers`, { computer, notDelivered: true, why: `${computer} was removed from your computers` });
         }
         // Not reached: the window decides.
