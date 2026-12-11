@@ -192,6 +192,19 @@ function readBuildFileAt(dir: string, base: string): BuildFile | undefined {
   return existsSync(file) ? parseBuildFile(readFileSync(file, "utf8"), `${base}${BUILD_FILE}`) : undefined;
 }
 
+/** The first `.app` or `.framework` folder under `dir` (relative to it), or undefined. */
+export function firstBundle(dir: string, rel = ""): string | undefined {
+  for (const name of readdirSync(join(dir, ...rel.split("/").filter(Boolean))).sort()) {
+    const r = rel === "" ? name : `${rel}/${name}`;
+    const st = lstatSync(join(dir, ...r.split("/")));
+    if (!st.isDirectory()) continue;
+    if (/\.(app|framework)$/i.test(name)) return r;
+    const found = firstBundle(dir, r);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
 /** The first symlink under `dir` (relative to it), or undefined. */
 export function firstSymlink(dir: string, rel = ""): string | undefined {
   for (const name of readdirSync(rel === "" ? dir : join(dir, rel)).sort()) {
@@ -268,6 +281,9 @@ export function unpackFetched(bytes: Uint8Array, decl: FetchDecl, dest: string, 
     }
     const link = firstSymlink(next);
     if (link !== undefined) throw new Error(`what it unpacks holds a symlink, ${link}: it is refused, and nothing was unpacked`);
+    // A bundle is signed as one; the plugins tree signs a fetch's files one by one, so a fetch brings none.
+    const bundle = firstBundle(next);
+    if (bundle !== undefined) throw new Error(`what it unpacks holds a bundle, ${bundle}: a fetch brings loose files only (a helper app is built, and named in helper.bin), so it is refused, and nothing was unpacked`);
     for (const [p, e] of Object.entries(decl.executables ?? {})) {
       const at = join(next, ...p.split("/"));
       const st = lstatSync(at, { throwIfNoEntry: false });

@@ -164,10 +164,18 @@ export function publisherSignatureProblems(label: string, pluginsDir: string, ex
     if (files.length === 0) { problems.push(`${label}'s plugins/${e.file} holds no program`); continue; }
     for (const rel of files) {
       const path = join(pluginsDir, ...rel.split("/"));
-      problems.push(...signatureProblems(`${label}'s plugins/${rel}`, parseCodesignDisplay(run(["codesign", "-dvvv", path]).out), e.publisher!));
+      problems.push(...publisherDisplayProblems(`${label}'s plugins/${rel}`, run(["codesign", "-dvvv", path]).out, e.publisher!));
       const strict = run(["codesign", "--verify", "--strict", "--verbose=2", path]);
       if (strict.status !== 0) problems.push(`codesign --verify --strict refuses ${label}'s plugins/${rel}: ${strict.out.trim().slice(0, 300)}`);
     }
   }
+  return problems;
+}
+
+/** What notarization asks of a file another publisher signed, read from its `codesign -dvvv`: a Developer ID
+ *  Application authority, the declared team, the hardened runtime and a secure timestamp. */
+export function publisherDisplayProblems(name: string, display: string, team: string): string[] {
+  const problems = signatureProblems(name, parseCodesignDisplay(display), team);
+  if (!/^Authority=Developer ID Application: /m.test(display)) problems.push(`${name} has no Developer ID Application authority`);
   return problems;
 }

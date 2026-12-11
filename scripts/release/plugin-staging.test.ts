@@ -102,11 +102,13 @@ describe("a pinned fetch", () => {
     expect(existsSync(join(unit, "runtime"))).toBe(false);
   });
 
-  test("a symlink in what is kept, two top folders, or an exclude that isn't there refuses it, and nothing is unpacked", () => {
+  test("a symlink in what is kept, two top folders, an exclude that isn't there, or a bundle (.app, .framework) refuses it, and nothing is unpacked", () => {
     const cases: [Uint8Array, Partial<FetchDecl>, string][] = [
       [archive(UPSTREAM, { links: { "src/linked.mjs": "../../outside" } }), {}, "what it unpacks holds a symlink, src/linked.mjs: it is refused, and nothing was unpacked"],
       [archive(UPSTREAM, { tops: ["a", "b"] }), {}, "the archive has 2 top entries, not one folder"],
       [archive(UPSTREAM), { exclude: ["src/missing"] }, "exclude names src/missing, which isn't in what is kept"],
+      [archive({ ...UPSTREAM, "src/Tool.framework/Tool": "binary\n" }), {}, "what it unpacks holds a bundle, src/Tool.framework: a fetch brings loose files only (a helper app is built, and named in helper.bin), so it is refused, and nothing was unpacked"],
+      [archive({ ...UPSTREAM, "Other.app/Contents/Info.plist": "<plist/>\n" }), { include: ["src", "Other.app"] }, "what it unpacks holds a bundle, Other.app: a fetch brings loose files only (a helper app is built, and named in helper.bin), so it is refused, and nothing was unpacked"],
     ];
     for (const [bytes, extra, says] of cases) {
       const unit = temp("moss-unit-");

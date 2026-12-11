@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { darwinTest } from "../../packages/core/test/helpers/darwin-only";
 import { machOFiles, nativeIdentifier } from "./build";
 import { codesignArgs } from "./lib";
-import { declaredHelpers, executableEntitlementProblems, helperAppProblems, pluginSigningPlan, signPluginTree, type Runner } from "./plugin-signing";
+import { declaredHelpers, executableEntitlementProblems, helperAppProblems, pluginSigningPlan, publisherDisplayProblems, publisherSignatureProblems, signPluginTree, type Runner } from "./plugin-signing";
 
 const temps: string[] = [];
 afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
@@ -84,6 +84,41 @@ describe("the plugins tree's signing plan", () => {
     expect(executableEntitlementProblems("MOSS.app", declared, () => ["com.apple.security.cs.allow-jit"])).toEqual([]);
     expect(executableEntitlementProblems("MOSS.app", declared, () => [])).toEqual(["MOSS.app's plugins/moss/plugins/tool/bin/yt has the entitlements [], not [com.apple.security.cs.allow-jit]"]);
     expect(executableEntitlementProblems("MOSS.app", declared, () => undefined)).toEqual(["MOSS.app's plugins/moss/plugins/tool/bin/yt is missing"]);
+  });
+});
+
+describe("a program that keeps its publisher's signature", () => {
+  // codesign -dvvv's lines for a program its publisher signed (a stand-in: no Developer ID is made in a test).
+  const display = (o: { team?: string; authority?: boolean; timestamp?: boolean; runtime?: boolean } = {}) => [
+    "Executable=/x/bin/deno",
+    "Identifier=deno",
+    `CodeDirectory v=20500 size=1 flags=0x${o.runtime === false ? "0(none)" : "10000(runtime)"} hashes=1+7 location=embedded`,
+    ...(o.authority === false ? [] : ["Authority=Developer ID Application: Example Publisher (PUBL123456)", "Authority=Developer ID Certification Authority", "Authority=Apple Root CA"]),
+    ...(o.timestamp === false ? [] : ["Timestamp=Dec 1, 2026 at 10:00:00"]),
+    `TeamIdentifier=${o.team ?? "PUBL123456"}`,
+  ].join("\n");
+  const name = "MOSS.app's plugins/x/bin/deno";
+
+  test("signed by the declared team with a Developer ID, the hardened runtime and a timestamp passes", () => {
+    expect(publisherDisplayProblems(name, display(), "PUBL123456")).toEqual([]);
+  });
+
+  test("another team, no Developer ID authority, no timestamp or no hardened runtime each fails the check", () => {
+    expect(publisherDisplayProblems(name, display({ team: "OTHER12345" }), "PUBL123456")).toEqual([`${name} is signed by team OTHER12345, not PUBL123456`]);
+    expect(publisherDisplayProblems(name, display({ authority: false }), "PUBL123456")).toEqual([`${name} has no Developer ID Application authority`]);
+    expect(publisherDisplayProblems(name, display({ timestamp: false }), "PUBL123456")).toEqual([`${name} has no secure timestamp`]);
+    expect(publisherDisplayProblems(name, display({ runtime: false }), "PUBL123456")).toEqual([`${name} has no hardened runtime`]);
+  });
+
+  test("the build's check reads each Mach-O of a declared file or folder, and runs codesign --verify --strict on it", () => {
+    const asked: string[] = [];
+    const run: Runner = (cmd) => {
+      asked.push(`${cmd.slice(0, -1).join(" ")} ${cmd.at(-1)!.split("/plugins/")[1]}`);
+      return cmd[1] === "-dvvv" ? { status: 0, out: display({ team: "OTHER12345" }) } : { status: 1, out: "a sealed resource is missing or invalid" };
+    };
+    const problems = publisherSignatureProblems("MOSS.app", "/x/plugins", [{ file: "x/bin/yt", entitlements: [], publisher: "PUBL123456" }], ["x/bin/yt/yt-dlp", "x/bin/ffmpeg"], run);
+    expect(asked).toEqual(["codesign -dvvv x/bin/yt/yt-dlp", "codesign --verify --strict --verbose=2 x/bin/yt/yt-dlp"]);
+    expect(problems).toEqual(["MOSS.app's plugins/x/bin/yt/yt-dlp is signed by team OTHER12345, not PUBL123456", "codesign --verify --strict refuses MOSS.app's plugins/x/bin/yt/yt-dlp: a sealed resource is missing or invalid"]);
   });
 });
 
