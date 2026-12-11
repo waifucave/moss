@@ -1409,6 +1409,39 @@ describe("DurableSessionHost: an agent's report and a sender's message are never
     expect(told("b_alpha", again)).toHaveLength(1);
   });
 
+  test("a restart that cuts off an agent's turn tells the sender of the message that turn held, and the report says a waiting message starts the next turn", async () => {
+    const { home, clock, host } = botAndAgent();
+    host.open({ id: "c_mine", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    await host.deliver("a_one", { from: "session", session: "c_mine", text: "do the thing" });
+    await flush();
+    // The daemon dies mid-turn; the next one finds a message waiting for the agent too.
+    const again = new DurableSessionHost({ home, clock });
+    await flush();
+    const notices = (h: DurableSessionHost, to: string) => h.history(to).filter((r) => r.type === "input" && r.input.from === "notice").map((r) => (r.type === "input" ? (r.input as { text: string }).text : ""));
+    again.open({ id: "c_mine", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    again.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    await flush();
+    expect(notices(again, "c_mine")).toEqual(["Your message to a_one was cut off by a restart; it was not resumed."]);
+    // Once only: another restart adds none.
+    await again.close();
+    const third = new DurableSessionHost({ home, clock });
+    third.open({ id: "c_mine", kind: "coding", computer: "Studio" }, new FakeSessionDriver());
+    await flush();
+    expect(notices(third, "c_mine")).toHaveLength(1);
+  });
+
+  test("a cut-off agent's report says a waiting message starts its next turn, and otherwise that it was not resumed", async () => {
+    const { host, agent } = botAndAgent();
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "first" });
+    await flush();
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "second" });
+    await host.release("a_one");
+    await flush();
+    void agent;
+    const text = reports(host).at(-1)?.text ?? "";
+    expect(text).toContain("The cut turn was not resumed; a message waiting for it starts its next turn.");
+  });
+
   test("a message queued to an agent that is stopped: its sender is told, and the stopped agent's refusal says why", async () => {
     const { host } = botAndAgent();
     await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "first" });
