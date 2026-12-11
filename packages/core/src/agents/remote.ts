@@ -793,6 +793,7 @@ export class AgentPeers {
     this.#stopFail.delete(id);
     this.#stopGivenUp.set(id, { device, computer, why });
     this.#o.log?.(`agents: the stop of ${id} on ${computer} was given up: ${computer} ${why === "unreachable" ? "is off" : "didn't confirm it"} (it may still be running there)`);
+    if (!this.#down.has(device) && !this.#owes(device)) this.sendState(device);
     return false;
   }
 

@@ -272,6 +272,8 @@ export class LinkOutbox {
   readonly #offSince = new Map<string, number>();
   /** Messages and stops found on the drive at the start: their window ended with the engine that wrote them. */
   readonly #fromBefore = new Set<Entry>();
+  /** The bot side's hooks are in: a refusal from before the start can be said to its sender. */
+  #attached = false;
 
   constructor(o: LinkOutboxOptions) {
     this.#o = o;
@@ -291,6 +293,7 @@ export class LinkOutbox {
   /** The bot side's hooks (wiring.ts), once its host exists. Starts what waits from before a restart. */
   attach(hooks: OutboxHooks): void {
     this.#hooks = hooks;
+    this.#attached = true;
     this.#kickAll();
   }
 
@@ -496,6 +499,7 @@ export class LinkOutbox {
   /** The messages and stops found on the drive at the start are refused, each sender told: their window ended with the
    *  engine that wrote them, and nothing but a report waits for a computer through a restart. */
   #refuseFromBefore(): void {
+    if (!this.#attached) return;
     for (const e of [...this.#fromBefore]) {
       this.#fromBefore.delete(e);
       if (!this.#queue.includes(e)) continue;
@@ -551,7 +555,8 @@ export class LinkOutbox {
     for (;;) {
       if (this.#closed) return;
       this.#refuseFromBefore();
-      const e = this.#queue.find((q) => !tried.has(q) && !held.has(laneOf(q)) && this.#routeKey(q) === key);
+      // One from before the start is never sent: it is refused once its sender can be told.
+      const e = this.#queue.find((q) => !tried.has(q) && !held.has(laneOf(q)) && !this.#fromBefore.has(q) && this.#routeKey(q) === key);
       if (e === undefined) break;
       tried.add(e);
       const route = this.#route(e);
@@ -620,7 +625,7 @@ export class LinkOutbox {
     const deadline = this.#deadline(key);
     if (deadline === undefined || now < deadline) return;
     for (const e of [...this.#queue]) {
-      if (e.hold === true || this.#routeKey(e) !== key) continue;
+      if (e.hold === true || this.#fromBefore.has(e) || this.#routeKey(e) !== key) continue;
       const route = this.#route(e);
       const computer = "here" in route ? e.computer : route.computer;
       this.#settle(e, { refused: notDeliveredOff(computer, err, e.kind === "stop" ? { session: e.session } : undefined) });
