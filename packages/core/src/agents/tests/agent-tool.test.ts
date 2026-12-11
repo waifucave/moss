@@ -1141,6 +1141,18 @@ describe("K-M2 review", () => {
     expect((await waitFor(() => notification(w), "the notification")).stopReason).toBe("cancelled");
   });
 
+  test("a message to an idle agent whose process died restarts it on its saved session and is answered", async () => {
+    const w = make({ script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    // The agent had spoken; its process dies while it sits idle.
+    await w.manager.sessionOptions(r.sessionId)!.session!.stop();
+    await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Two." });
+    await waitFor(() => w.parentInputs("task-notification").length === 2, "the second notification");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    expect(notification(w)).toBeDefined();
+  });
+
   test("a session outliving its bridge token is restarted under a new one at a turn boundary (minor 12)", async () => {
     const w = make({ tokenTtlMs: 2 * 60 * 60_000, script: [[{ say: "one" }]] });
     const r = await w.delegate();
