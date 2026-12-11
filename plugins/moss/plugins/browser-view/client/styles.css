@@ -226,7 +226,7 @@
   outline-offset: -1px;
 }
 
-/* The device control: a line under the bar, so the bar keeps its width for the address. */
+/* The device menu: a line of the flow under the bar while it is open (the live view covers anything over the frame). */
 .cl-browser__device {
   display: flex;
   align-items: center;
@@ -256,7 +256,7 @@
 }
 
 .cl-browser__device-size {
-  margin-left: auto;
+  flex: none;
   color: var(--moss-color-text-muted);
   font-size: var(--moss-font-size-label);
   font-variant-numeric: tabular-nums;

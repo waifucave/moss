@@ -29,9 +29,14 @@ async function mount(api: FakeBrowser) {
 }
 
 const kind = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+/** Opens the device menu if it is closed. */
+const menu = async () => {
+  if (screen.queryByRole("toolbar", { name: "Device" }) === null) await act(async () => void fireEvent.click(kind("Device")));
+};
 const pressed = (name: string) => kind(name).getAttribute("aria-pressed");
 const frame = () => document.querySelector(".cl-browser__frame") as HTMLElement;
 const pick = async (name: string) => {
+  await menu();
   await act(async () => void fireEvent.click(kind(name)));
   await flush();
 };
@@ -65,20 +70,31 @@ describe("the device control", () => {
   test("Fit is the default: the page fills the panel, no bezel, rotate off", async () => {
     const api = fakeBrowser([A]);
     await mount(api);
+    expect(screen.queryByRole("toolbar", { name: "Device" })).toBeNull();
+    expect(kind("Device").getAttribute("aria-pressed")).toBe("false");
+    await menu();
     expect(pressed("Fit")).toBe("true");
     expect(pressed("Phone")).toBe("false");
     expect(pressed("Tablet")).toBe("false");
     expect(kind("Rotate").disabled).toBe(true);
     expect(document.querySelector(".cl-browser__bezel")).toBeNull();
-    await resize(640, 480);
+    expect(document.querySelector(".cl-browser__stage")).toBeNull();
+    await act(async () => void fireEvent.click(kind("Device")));
+    await resize(640.7, 480.2);
     await flush();
+    // The frame is measured as it always was: whole pixels, no inline size, the page at the frame's own size.
     expect(api.of("show")).toEqual([["a", "browser", { width: 640, height: 480 }]]);
+    expect(frame().getAttribute("style")).toBeNull();
+    expect(frame().parentElement?.className).toBe("cl-browser");
     expect(screen.queryByText(/×/)).toBeNull();
   });
 
-  test("there is no control without a tab", async () => {
+  test("there is no control without a tab, and a closed menu takes no room", async () => {
     await mount(fakeBrowser([]));
-    expect(screen.queryByRole("toolbar", { name: "Device" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Device" })).toBeNull();
+    cleanup();
+    await mount(fakeBrowser([A]));
+    expect(screen.queryByRole("toolbar")).toBeNull();
   });
 
   test("Phone lays the page out at the phone's size inside a bezel around the frame, centred, with its true size said", async () => {
@@ -87,7 +103,7 @@ describe("the device control", () => {
     await pick("Phone");
     await resize(900, 1000);
     await flush();
-    expect(pressed("Phone")).toBe("true");
+    expect(kind("Device").getAttribute("aria-pressed")).toBe("true");
     expect(api.of("show").at(-1)).toEqual(["a", "browser", { width: 390, height: 844 }]);
     const bezel = document.querySelector(".cl-browser__bezel") as HTMLElement;
     expect(bezel.contains(frame())).toBe(true);
@@ -133,6 +149,7 @@ describe("the device control", () => {
     await resize(900, 700);
     await flush();
     await pick("Fit");
+    expect(screen.queryByRole("toolbar", { name: "Device" })).toBeNull();
     await resize(900, 640);
     await settle();
     expect(document.querySelector(".cl-browser__bezel")).toBeNull();
@@ -150,12 +167,12 @@ describe("the device control", () => {
     await act(async () => void fireEvent.click(screen.getByRole("tab", { name: "Plugin index" })));
     await resize(900, 1000);
     await flush();
-    expect(pressed("Fit")).toBe("true");
+    expect(kind("Device").getAttribute("aria-pressed")).toBe("false");
     expect(api.of("show").at(-1)).toEqual(["b", "browser", { width: 900, height: 1000 }]);
     await act(async () => void fireEvent.click(screen.getByRole("tab", { name: "Docs preview" })));
     await resize(900, 1000);
     await flush();
-    expect(pressed("Phone")).toBe("true");
+    expect(kind("Device").getAttribute("aria-pressed")).toBe("true");
     expect(api.of("show").at(-1)).toEqual(["a", "browser", { width: 390, height: 844 }]);
   });
 

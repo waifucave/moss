@@ -8,7 +8,7 @@
 // the live view in another panel; the paused mark is a line above the frame).
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { BEZEL, KINDS } from "./device";
-import { IconAlert, IconBack, IconBox, IconForward, IconGlobe, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconStop, IconText } from "./icons";
+import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconGlobe, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconStop, IconText } from "./icons";
 import { S } from "./strings";
 import type { AnnotateTool, BrowserChromeProps } from "./types";
 
@@ -18,6 +18,9 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
+  // The device menu is a line of the flow under the bar, open only while it is wanted: the live view covers anything
+  // drawn over the frame, so the menu never floats.
+  const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<{ tab: string; text: string } | null>(null);
   const typed = draft !== null && draft.tab === tab?.id ? draft.text : undefined;
   const address = typed ?? tab?.url ?? "";
@@ -85,27 +88,41 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
               }
             }}
           />
+          {device && tab && device.choice.kind !== "fit" && device.size && (
+            <span className="cl-browser__device-size" title={S.device.sizeHint} role="status">
+              {S.device.size(device.size.width, device.size.height)}
+            </span>
+          )}
           {tab?.held && onGiveBack && (
             <button type="button" className="cl-browser__give-back" title={S.giveBackHint} onClick={onGiveBack}>
               {S.giveBack}
             </button>
           )}
+          {device && tab && (
+            <button type="button" className="cl-browser__button" aria-label={S.device.label} title={S.device.label} aria-expanded={open} aria-pressed={device.choice.kind !== "fit"} onClick={() => setOpen((o) => !o)}>
+              <IconDevice />
+            </button>
+          )}
         </div>
-        {device && tab && (
+        {device && tab && open && (
           <div className="cl-browser__device" role="toolbar" aria-label={S.device.label}>
             {KINDS.map((kind) => (
-              <button key={kind} type="button" className="cl-browser__device-kind" aria-pressed={device.choice.kind === kind} onClick={() => device.onKind(kind)}>
+              <button
+                key={kind}
+                type="button"
+                className="cl-browser__device-kind"
+                aria-pressed={device.choice.kind === kind}
+                onClick={() => {
+                  device.onKind(kind);
+                  setOpen(false);
+                }}
+              >
                 {S.device[kind]}
               </button>
             ))}
             <button type="button" className="cl-browser__button" aria-label={S.device.rotate} title={S.device.rotate} disabled={device.choice.kind === "fit"} aria-pressed={device.choice.kind !== "fit" ? device.choice.rotated : undefined} onClick={device.onRotate}>
               <IconRotate />
             </button>
-            {device.choice.kind !== "fit" && device.size && (
-              <span className="cl-browser__device-size" title={S.device.sizeHint} role="status">
-                {S.device.size(device.size.width, device.size.height)}
-              </span>
-            )}
           </div>
         )}
         {error && (
