@@ -1,6 +1,7 @@
 // A reply's interface: `openui-lang` blocks drawn live through OpenUI's Renderer with MOSS's library (client/openui/).
 import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -509,10 +510,23 @@ describe("one send per press, and buttons wait for the turn", () => {
 
   test("the buttons are enabled again when the turn changes", () => {
     const onVisualPress = mock((_: string) => undefined);
-    const { rerender } = render(view(onVisualPress, false));
+    // The turn is state inside the layer (the layer keeps the children it first drew), flipped by the test.
+    let setTurn: (live: boolean) => void = () => undefined;
+    function Turn() {
+      const [live, set] = useState(false);
+      setTurn = set;
+      return (
+        <TurnLiveContext.Provider value={live}>
+          <ConversationView bot={BOT} now={NOW} device={DEVICE} format={FORMAT} items={items} onVisualPress={onVisualPress} />
+        </TurnLiveContext.Provider>
+      );
+    }
+    render(<TestLayer runtime={mockRuntime()}><Turn /></TestLayer>);
     press(screen.getByRole("button", { name: "Monday" }));
-    rerender(view(onVisualPress, true));
-    rerender(view(onVisualPress, false));
+    expect(disabled("Monday")).toBe(true);
+    act(() => setTurn(true));
+    expect(disabled("Monday")).toBe(true);
+    act(() => setTurn(false));
     expect(disabled("Monday")).toBe(false);
     press(screen.getByRole("button", { name: "Tuesday" }));
     expect(onVisualPress.mock.calls).toEqual([["Monday"], ["Tuesday"]]);
