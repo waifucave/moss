@@ -5,7 +5,7 @@ declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.112";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.113";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
@@ -47,7 +47,9 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.112 (2026-12-11): a sandboxed command starts at any deny-list size (macOS: the Seatbelt profile goes to `sandbox-exec` as a
+/** Bumped to 0.0.113 (2026-12-11): a command run under the macOS process holder reports its own exit code; a model plugin may be handed a keyed
+ *  WebSocket (`AdapterContext.socket`, optional; MOSS's plugin host offers no `net.socket`, so adapters stay on HTTP); Codex and Azure rows carry
+ *  the optional catalog fields `websocket` and `continuity`. Before that, 0.0.112 (2026-12-11): a sandboxed command starts at any deny-list size (macOS: the Seatbelt profile goes to `sandbox-exec` as a
  *  file in a checked folder under `/private/tmp`; Linux: bubblewrap's argument limit), and the roots left out so it fits are named
  *  `too-many-mounts` ("too many protected paths for one command's sandbox" in Bash's note; `writeRootsLeftOut` here reads it); the plan is
  *  drawn faster; `Query.runCommand` lets a host start an approved Bash or PowerShell command as a background task (not used by MOSS yet).
