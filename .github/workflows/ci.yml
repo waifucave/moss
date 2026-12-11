@@ -1741,13 +1741,13 @@ jobs:
 
   # The CLI's whole suite (`packages/cli/test/*.ts`) on Linux and on Windows, beside the macOS job's run of it (`macOS (core, cli, ...)`):
   # the CLI is the daemon's launcher, its servers' installer and its terminal client, and each of those has an OS's own code. Two jobs,
-  # so a leg that is red names its machine and the Linux one can join the lane gate alone. Not on a pull request. Neither is in a gate
+  # so a leg that is red names its machine and the Linux one can join the lane gate alone. On a push to an integration branch and a manual run, not in the merge queue or a pull request. Neither is in a gate
   # until its rows are read green (`gate` and `lane-gate` do not need them yet). The runtime's `winter` binary comes from the install
   # as the macOS job takes it; a platform that has no package for it runs the tests that need none (the run says which).
   cli-linux:
     name: cli · linux-x64
     needs: changes
-    if: github.event_name != 'pull_request' && needs.changes.outputs.cli == 'true'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -1791,7 +1791,7 @@ jobs:
   cli-windows:
     name: cli · windows-x64
     needs: changes
-    if: github.event_name != 'pull_request' && needs.changes.outputs.cli == 'true'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.cli == 'true'
     runs-on: windows-latest
     timeout-minutes: 40
     defaults:
@@ -1831,11 +1831,11 @@ jobs:
   # The cross-computer mount helper's own unit tests, where each runs: `cargo test` for the Linux launcher (native/mount, Rust; its
   # Windows files are `cfg(windows)` and compile on a Windows runner only) and `go test` for the macOS helper (native/mount/macos, Go,
   # `//go:build darwin`, so a Mac runner). The end-to-end jobs stay in fs-mount-helper.yml, on the lane's own branches. On any change under
-  # native/mount/ (the `mount` area), a push to an integration branch and a manual run; not on a pull request. In no gate until a green run is read.
+  # native/mount/ (the `mount` area), a push to an integration branch and a manual run; not on a pull request or in the merge queue. In no gate until a green run is read.
   mount-tests:
     name: mount · ${{ matrix.what }}
     needs: changes
-    if: github.event_name != 'pull_request' && needs.changes.outputs.mount == 'true'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.mount == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:

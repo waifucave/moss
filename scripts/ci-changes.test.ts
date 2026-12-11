@@ -103,9 +103,8 @@ describe("ci-changes", () => {
     expect((jobs.machine!.strategy!.matrix!.include as Array<{ runner: string }>).map((r) => r.runner)).toContain("macos-latest");
     expect(jobs.machine!.if).toStartWith("github.event_name != 'pull_request' && ");
     expect(macJobs(["packages/core/src/daemon.ts"])).toEqual(["machine", "sealed-core", "macos"]);
-    // (a change to CI itself or the lockfile also starts the mount helper's `go test` leg, the one macOS runner of its own)
-    expect(macJobs(["bun.lock"])).toEqual(["machine", "sealed-core", "macos", "mount-tests"]);
-    expect(macJobs([".github/workflows/ci.yml"])).toEqual(["machine", "sealed-core", "macos", "mount-tests"]);
+    expect(macJobs(["bun.lock"])).toEqual(["machine", "sealed-core", "macos"]);
+    expect(macJobs([".github/workflows/ci.yml"])).toEqual(["machine", "sealed-core", "macos"]);
     expect(macJobs(["packages/cli/src/main.ts"])).toEqual(["machine", "sealed-core", "macos"]);
     // An apple/ change: the Swift kits on demand only; the core's tests read apple/ (the guest's sources, the Computer Use core, the plist pins), so its macos job runs.
     expect(macJobs(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"])).toEqual(["macos"]);
@@ -140,7 +139,7 @@ describe("ci-changes", () => {
     const runners = (j: Job): string[] => [...(j["runs-on"] !== undefined && !j["runs-on"].includes("${{") ? [j["runs-on"]] : []), ...(j.strategy?.matrix?.include ?? []).map((r) => r.runner), ...(j.strategy?.matrix?.runner ?? [])];
     const on = (event: Event): string[] => Object.keys(jobs).filter((id) => id !== "gate" && can(jobs[id]!, event)).sort();
     // What only a push to an integration branch and a manual run take, besides the dispatch-only jobs.
-    const LANE_ONLY = ["acceptance", "acceptance-packaged", "lane-gate", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "computers-windows-packaged", "win-peer-probe"];
+    const LANE_ONLY = ["cli-linux", "cli-windows", "mount-tests", "acceptance", "acceptance-packaged", "lane-gate", "acceptance-linux", "acceptance-linux-packaged", "acceptance-windows", "computers-windows", "computers-windows-packaged", "win-peer-probe"];
     expect(on("pull_request")).toEqual(["changes", "core-linux", "lockfiles", "names", "protocol-codegen", "scripts", "test-extension", "typecheck", "workspaces-pr"]);
     for (const id of on("pull_request")) expect([id, runners(jobs[id]!).every((r) => r.startsWith("ubuntu-24.04") && !r.endsWith("-arm"))]).toEqual([id, true]);
     // The merge queue: every job a change can take, but the PR-only one, the dispatch-only ones and the lane's two.
@@ -157,8 +156,8 @@ describe("ci-changes", () => {
     expect(["acceptance-windows", on("pull_request").includes("acceptance-windows"), on("merge_group").includes("acceptance-windows"), on("push").includes("acceptance-windows"), on("workflow_dispatch").includes("acceptance-windows")]).toEqual(["acceptance-windows", false, false, false, true]);
     // And the computers unit on Windows (lane XC, owed item 7): two Windows jobs, on a push to an integration branch and a manual run, in neither gate.
     for (const id of ["computers-windows", "computers-windows-packaged"]) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
-    // The CLI's whole suite on Linux and Windows, and the mount helper's unit tests: everywhere but a pull request, in no gate yet.
-    for (const id of ["cli-linux", "cli-windows", "mount-tests"]) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, true, true, true]);
+    // The CLI's whole suite on Linux and Windows, and the mount helper's unit tests: a push and a manual run, in no gate yet.
+    for (const id of ["cli-linux", "cli-windows", "mount-tests"]) expect([id, on("pull_request").includes(id), on("merge_group").includes(id), on("push").includes(id), on("workflow_dispatch").includes(id)]).toEqual([id, false, false, true, true]);
     // And the Windows peer folder's probe (lane XC, docs/windows-peer-folder.md §5 test 0).
     expect(["win-peer-probe", on("pull_request").includes("win-peer-probe"), on("merge_group").includes("win-peer-probe"), on("push").includes("win-peer-probe"), on("workflow_dispatch").includes("win-peer-probe")]).toEqual(["win-peer-probe", false, false, false, true]);
     // The machines: Windows is its own job, so the lane gate can leave it out.
