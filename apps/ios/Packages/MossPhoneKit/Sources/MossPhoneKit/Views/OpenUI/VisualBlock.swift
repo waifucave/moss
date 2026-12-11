@@ -8,7 +8,7 @@ import SwiftUI
 /// * `live`: the conversation's turn is running and this is its newest reply. Fields and buttons wait.
 /// * `canSend`: a press may become the person's message (the conversation can take one now). `send` sends it and
 ///   says whether it went; a refused send lets the person press again.
-/// * Links open through the system's `openURL`, http and https only, at most one per press.
+/// * Links open through the system's `openURL`, http and https with a host or mailto (`VisualLinks.safe`), at most one per press.
 struct VisualBlock<Fallback: View>: View {
     let code: String
     var live: Bool

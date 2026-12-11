@@ -106,12 +106,48 @@ final class VisualAnswersTests: XCTestCase {
     private func open(_ url: String) -> ActionStep { .openURL(LangText(url)) }
     private func say(_ text: String) -> ActionStep { .continueConversation(message: LangText(text), context: nil) }
 
-    func testOnlyWebLinksWithAHostMayOpen() {
+    /// The desktop's safeLink, case by case: web links with a host and mail links open; nothing else does.
+    func testWebLinksWithAHostAndMailLinksMayOpen() {
         XCTAssertEqual(VisualLinks.safe("https://example.com/docs")?.absoluteString, "https://example.com/docs")
         XCTAssertEqual(VisualLinks.safe(" http://example.com ")?.absoluteString, "http://example.com")
-        for bad in ["javascript:alert(1)", "file:///etc/hosts", "mailto:a@example.com", "/relative", "//host/x", "https://", "data:text/html,x", ""] {
+        XCTAssertEqual(VisualLinks.safe("mailto:ann@example.com")?.absoluteString, "mailto:ann@example.com")
+        for bad in ["javascript:alert(1)", "file:///etc/hosts", "/relative", "relative/page", "//host/x", "https://", "http:///path",
+                    "data:text/html,x", "ftp://example.com/x", ""] {
             XCTAssertNil(VisualLinks.safe(bad), bad)
         }
+    }
+
+    func testAMailLinkOpensAndShowsItsAddress() {
+        let to = VisualLinks.destination(plan([open("mailto:ann@example.com?subject=Booking")]), shown: "Write to us")
+        XCTAssertEqual(to?.url.absoluteString, "mailto:ann@example.com?subject=Booking")
+        XCTAssertEqual(to?.host, "ann@example.com")
+        XCTAssertNil(VisualLinks.destination(plan([open("mailto:ann@example.com")]), shown: "ann@example.com")?.host, "the words already say it")
+        XCTAssertEqual(VisualLinks.target(of: URL(string: "http://example.com:8080/x")!), "example.com:8080")
+        print("VISUAL mail link: opens \(to?.url.absoluteString ?? "nil"), shows \(to?.host ?? "nil")")
+    }
+
+    @MainActor func testAJavascriptARelativeAndAHostlessLinkAreRefused() {
+        for bad in ["javascript:alert(1)", "/coast", "http:coast"] {
+            XCTAssertNil(VisualLinks.destination(plan([open(bad)]), shown: "Go"), bad)
+        }
+        let gate = VisualPressGate()
+        var opened: [String] = []
+        gate.open = { opened.append($0.absoluteString) }
+        gate.press("Go") { gate.handle(.open(URL(string: "http:coast")!)) }
+        XCTAssertEqual(opened, [])
+        gate.press("Mail") { gate.handle(.open(URL(string: "mailto:ann@example.com")!)) }
+        XCTAssertEqual(opened, ["mailto:ann@example.com"], "a mail link opens")
+    }
+
+    /// Markdown's links keep the same rule.
+    func testMarkdownLinksKeepTheSameRule() {
+        XCTAssertTrue(Markdown.isOpenable(URL(string: "mailto:ann@example.com")!))
+        XCTAssertTrue(Markdown.isOpenable(URL(string: "https://example.com/x")!))
+        XCTAssertFalse(Markdown.isOpenable(URL(string: "javascript:alert(1)")!))
+        XCTAssertFalse(Markdown.isOpenable(URL(string: "http:coast")!))
+        XCTAssertFalse(Markdown.isOpenable(URL(string: "/coast")!))
+        XCTAssertEqual(Markdown.host(of: URL(string: "mailto:ann@example.com?subject=x")!), "ann@example.com")
+        XCTAssertEqual(Markdown.host(of: URL(string: "https://user@Example.com:8443/x")!), "example.com:8443")
     }
 
     /// The desktop's host rows: Docs shows its host, example.org already says it, a bad link shows none, a row shows its own.

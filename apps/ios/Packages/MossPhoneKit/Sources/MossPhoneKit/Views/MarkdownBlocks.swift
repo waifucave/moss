@@ -173,20 +173,12 @@ enum Markdown {
         return b
     }
 
-    /// A web link's host (a `user@` before it is not the host), a mail link's address.
-    static func host(of url: URL) -> String {
-        if url.scheme?.lowercased() == "mailto" {
-            let s = url.absoluteString
-            return String(s.dropFirst("mailto:".count).prefix { $0 != "?" })
-        }
-        return (url.host(percentEncoded: false) ?? "").lowercased()
-    }
+    /// Where a link goes, as the desktop's `targetOf` says it: a web link's host with its port (a `user@` before it is
+    /// not the host), a mail link's address. The same rule as a reply's interface (`VisualLinks`).
+    static func host(of url: URL) -> String { VisualLinks.target(of: url) ?? "" }
 
-    /// Only the web and mail open.
-    static func isOpenable(_ url: URL) -> Bool {
-        guard let s = url.scheme?.lowercased() else { return false }
-        return s == "https" || s == "http" || s == "mailto"
-    }
+    /// Only the web (with a host) and mail open: the desktop's `safeLink`, the rule every surface keeps (`VisualLinks.safe`).
+    static func isOpenable(_ url: URL) -> Bool { VisualLinks.safe(url.absoluteString) != nil }
 
     /// The text without the newlines the parser leaves at a block's ends (a code block's own spaces stay).
     private static func trimmed(_ a: AttributedString) -> AttributedString {

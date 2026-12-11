@@ -500,20 +500,16 @@ struct VASelect: View {
     @OpenUIBinding var value: String?
     @Environment(\.visualBlock) private var block
     @Environment(\.visualFieldSlot) private var slot
+    @State private var choosing = false
 
     var body: some View {
         let fieldName = name.isEmpty ? "field" : name
         OpenUIFormField(fieldName, value: $value) { field in
             let current = field.value ?? ""
             let chosen = options.first { $0.value == current }
-            Menu {
-                ForEach(options.indices, id: \.self) { i in
-                    SwiftUI.Button {
-                        field.value = options[i].value
-                    } label: {
-                        if options[i].value == current { Label(options[i].shown, systemImage: "checkmark") } else { Text(verbatim: options[i].shown) }
-                    }
-                }
+            // A plain button that opens the choices (a Menu's own button reads to the audit as a second, unlabelled one).
+            SwiftUI.Button {
+                choosing = true
             } label: {
                 HStack {
                     Text(verbatim: chosen?.shown ?? ((placeholder?.isEmpty ?? true) ? VisualStrings.selectPlaceholder : placeholder!))
@@ -521,9 +517,19 @@ struct VASelect: View {
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.up.chevron.down").font(.footnote).foregroundStyle(VisualTheme.subtle).accessibilityHidden(true)
                 }
+                .font(.body)
                 .padding(.horizontal, 10).padding(.vertical, 9)
                 .frame(minHeight: 44)
                 .background(VisualTheme.controlFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(UndimmedButtonStyle())
+            .confirmationDialog(slot?.label ?? fieldName, isPresented: $choosing, titleVisibility: .visible) {
+                ForEach(options.indices, id: \.self) { i in
+                    SwiftUI.Button(options[i].value == current ? "\(options[i].shown) \u{2713}" : options[i].shown) {
+                        field.value = options[i].value
+                    }
+                }
             }
             .disabled(block.live)
             .opacity(block.live ? VisualTheme.waitingOpacity : 1)
@@ -724,6 +730,8 @@ struct VisualFlow: Layout {
         var rows: [Row] = [], row = Row()
         for i in subviews.indices {
             var size = subviews[i].sizeThatFits(.unspecified)
+            // Whole points up, so a control's last words never lose a fraction of a point to rounding (clipped text).
+            size.width = size.width.rounded(.up)
             if width.isFinite { size.width = Swift.min(size.width, width) }
             if !row.items.isEmpty, row.width + spacing + size.width > width {
                 rows.append(row); row = Row()

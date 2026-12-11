@@ -9,7 +9,7 @@ import SwiftUI
 // * continue the conversation: the armed words are sent, once, as plain text (never the bot's `@ToAssistant` message,
 //   its context or the form's state). A button sends its label, a list row its title, a form's button the form's
 //   "Label: value" lines.
-// * open a link: the first `@OpenUrl` of the press that may open (http or https), at most one per press.
+// * open a link: the first `@OpenUrl` of the press that may open (http or https with a host, or mailto), at most one per press.
 // * anything else: nothing.
 // After a send the block's presses wait until the send is refused (the person may press again) or the turn changes.
 

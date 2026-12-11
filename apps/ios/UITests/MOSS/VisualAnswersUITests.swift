@@ -3,6 +3,7 @@ import XCTest
 /// A reply's interface, drawn on the fake, headless in a simulator (`-scenario visualReply`): a press is the person's
 /// next message (a button its label, a form its "Label: value" lines), and while the turn it started runs the other
 /// presses wait. Each test prints `VISUAL …` lines.
+@MainActor
 final class VisualAnswersUITests: XCTestCase {
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")

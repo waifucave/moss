@@ -2,22 +2,33 @@ import Foundation
 import OpenUI
 
 // Where a control's `@OpenUrl` goes: a port of the desktop's links.ts (`safeLink`, `targetOf`, `wordsShowTarget`) and
-// components.tsx's `destination`, for the phone's rule: http and https only, with a host. One press opens at most the
-// first link of its plan that may open; the control shows that link's host after its words unless they already say it.
+// components.tsx's `destination`, one rule on every surface: http and https with a host, and mailto. One press opens
+// at most the first link of its plan that may open; the control shows where it goes after its words (a web link's
+// host, a mail link's address) unless they already say it. Markdown's links follow the same rule (`Markdown.isOpenable`).
 enum VisualLinks {
-    /// The link's absolute URL when it may open (http or https with a non-empty host), else nil.
+    /// The link's absolute URL when it may open, else nil: it starts with its scheme, it parses, the scheme is http,
+    /// https or mailto, and an http or https link has a host (a mailto link needs none).
     static func safe(_ raw: String?) -> URL? {
         guard let text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty,
               text.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) != nil,
-              let url = URL(string: text), let scheme = url.scheme?.lowercased(),
-              scheme == "http" || scheme == "https", let host = url.host(percentEncoded: false), !host.isEmpty
+              let url = URL(string: text), let scheme = url.scheme?.lowercased()
         else { return nil }
-        return url
+        switch scheme {
+        case "mailto": return url
+        case "http", "https":
+            guard let host = url.host(percentEncoded: false), !host.isEmpty else { return nil }
+            return url
+        default: return nil
+        }
     }
 
-    /// Where a safe link goes, for the reader: its host, with a port if it has one.
+    /// Where a safe link goes, for the reader: a web link's host (with a port if it has one), a mail link's address.
     static func target(of url: URL) -> String? {
-        guard let host = url.host(percentEncoded: false), !host.isEmpty else { return nil }
+        if url.scheme?.lowercased() == "mailto" {
+            let address = url.path(percentEncoded: false)
+            return address.isEmpty ? nil : address
+        }
+        guard let host = url.host(percentEncoded: false)?.lowercased(), !host.isEmpty else { return nil }
         return url.port.map { "\(host):\($0)" } ?? host
     }
 
@@ -44,8 +55,8 @@ enum VisualLinks {
         }
     }
 
-    /// Where a press of this control would go: the first `@OpenUrl` step that may open, and its host to show after
-    /// `shown` (nil when the words already say it).
+    /// Where a press of this control would go: the first `@OpenUrl` step that may open, and where it goes to show
+    /// after `shown` (nil when the words already say it).
     static func destination(_ plan: OpenUIActionPlan?, shown: String) -> (url: URL, host: String?)? {
         guard let url = openSteps(plan).lazy.compactMap({ safe($0) }).first else { return nil }
         let host = target(of: url)

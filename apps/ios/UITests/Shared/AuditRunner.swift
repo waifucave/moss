@@ -187,7 +187,12 @@ enum AuditRunner {
             for q in [app.buttons, app.staticTexts, app.textFields, app.switches] {
                 for e in q.allElementsBoundByIndex where e.exists && !e.label.isEmpty { labels.append(e.label) }
             }
-            let unlabelled = app.buttons.allElementsBoundByIndex.filter { $0.exists && $0.label.isEmpty }.count
+            let unlabelledButtons = app.buttons.allElementsBoundByIndex.filter { $0.exists && $0.label.isEmpty }
+            let unlabelled = unlabelledButtons.count
+            // Where each one is, so a red names the control to label.
+            for b in unlabelledButtons {
+                print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
+            }
             print("AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
             // Dynamic type is checked at the large size; contrast and the rest at both.
