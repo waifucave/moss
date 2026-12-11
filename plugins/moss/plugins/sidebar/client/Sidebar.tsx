@@ -93,7 +93,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
           <IconClose />
         </button>
       )}
-      {finished && props.onCloseAgent && (
+      {finished && props.onCloseAgent && (props.canCloseAgent?.(session.id) ?? true) && (
         <button type="button" className="cl-sidebar__close" aria-label={S.close(session.title)} title={S.close(session.title)} onClick={() => props.onCloseAgent?.(session.id)}>
           <IconClose />
         </button>

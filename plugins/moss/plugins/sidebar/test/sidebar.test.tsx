@@ -138,6 +138,10 @@ describe("the room for the window's controls, and ids", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Close Stuck/ }));
     expect(h.onCloseAgent).toHaveBeenCalledWith("st");
     cleanup();
+    setup({ projects, canCloseAgent: (id) => id === "dn" });
+    expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Close Done/ })).toBeTruthy();
+    cleanup();
     setup({ projects, onCloseAgent: undefined });
     expect(screen.queryByRole("button", { name: /^Close Stuck/ })).toBeNull();
   });

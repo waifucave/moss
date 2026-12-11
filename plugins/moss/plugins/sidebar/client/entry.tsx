@@ -202,7 +202,8 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
       onNew={() => go({ kind: "new" })}
       onNewSession={() => go({ kind: "new" })}
       {...(core ? { onDeleteSession: (id: string) => void (core.call as (m: string, p: unknown) => Promise<unknown>)("session.delete", { id }).catch(() => undefined) } : {})}
-      {...(props.onClose ? { onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
+      // Closing a tab drops the panels of the tab shown, so only its row has the button; another tab has nothing to drop.
+      {...(props.onClose ? { canCloseAgent: (id: string) => props.route.route === "agent" && props.route.params.session === id, onCloseAgent: (id: string) => void Promise.resolve(props.onClose?.(id)).catch(() => undefined) } : {})}
       onOpenSettings={() => go({ kind: "settings" })}
       onPlugins={() => go({ kind: "plugins" })}
       collapsed={collapsed}

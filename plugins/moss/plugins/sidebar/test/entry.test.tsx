@@ -45,19 +45,25 @@ async function mount(route: ShellRoute = { route: "agent", params: { session: "c
 }
 
 describe("closing a session's tab", () => {
-  const closeButton = () => screen.queryByRole("button", { name: /^Close The docs/ });
-  test("with the shell's say (onClose) the finished row's close button asks it, by id, and nothing else moves", async () => {
+  const closeButton = (title: string) => screen.queryByRole("button", { name: new RegExp(`^Close ${title}`) });
+  test("with the shell's say (onClose) only the shown tab's finished row has the close button; it asks the shell, by id", async () => {
     const closed: string[] = [];
-    const { routes } = await mount(undefined, { onClose: (id) => (closed.push(id), false) });
-    fireEvent.click(closeButton()!);
+    const { routes } = await mount({ route: "agent", params: { session: "code-2" } }, { onClose: (id) => (closed.push(id), false) });
+    expect(closeButton("The panels")).toBeNull();
+    fireEvent.click(closeButton("The docs")!);
     await act(() => settle());
     expect(closed).toEqual(["code-2"]);
     expect(routes).toEqual([]);
   });
 
+  test("a finished row that is not the shown tab has no close button, since closing it would do nothing", async () => {
+    await mount({ route: "agent", params: { session: "code-1" } }, { onClose: () => true });
+    expect(closeButton("The docs")).toBeNull();
+  });
+
   test("without it, as before: no tab-close button", async () => {
-    await mount();
-    expect(closeButton()).toBeNull();
+    await mount({ route: "agent", params: { session: "code-2" } });
+    expect(closeButton("The docs")).toBeNull();
   });
 });
 
