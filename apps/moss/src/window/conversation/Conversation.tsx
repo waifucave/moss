@@ -15,6 +15,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { MarkdownText } from "../../../../../plugins/moss/plugins/conversation/client/Markdown";
 import { openUIFence } from "../../../../../plugins/moss/plugins/conversation/client/openui/Block";
+import { DeliveryMark } from "../../../../../plugins/moss/plugins/conversation/client/messages/DeliveryMark";
 import { QuestionMessage } from "../../../../../plugins/moss/plugins/conversation/client/messages/QuestionMessage";
 import type { MessageContext } from "../../../../../plugins/moss/plugins/conversation/client/context";
 import type { QuestionItem } from "../../../../../plugins/moss/plugins/conversation/client/types";
@@ -78,8 +79,13 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
     });
     const off = bridge().onMessage((bot, m) => {
       if (bot !== id) return;
-      // A question comes again with the same id when it is answered (here or elsewhere), runs out or is withdrawn: it changes in place.
-      setMessages((now) => now.some((x) => x.id === m.id) ? (m.from === "question" ? now.map((x) => x.id === m.id ? m : x) : now) : [...now, m]);
+      // A question comes again with the same id when it is answered (here or elsewhere), runs out or is withdrawn, and a message when a
+      // turn takes it or it is dropped (its Queued or Not delivered mark changes): it changes in place.
+      setMessages((now) => {
+        const old = now.find((x) => x.id === m.id);
+        if (old === undefined) return [...now, m];
+        return m.from === "question" || JSON.stringify(old.delivery) !== JSON.stringify(m.delivery) ? now.map((x) => x.id === m.id ? m : x) : now;
+      });
     });
     bridge().markRead(id);
     return () => { live = false; off(); };
@@ -189,7 +195,7 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
         {shown.map((m, i) => <Bubble key={m.id} m={m} showTime={i === shown.length - 1 || shown[i + 1]?.from !== m.from} asker={props.bot.id} askerName={props.bot.name} live={turnLive} onAction={pressSend} {...(m.failed === true && i === shown.length - 1 ? { bot: props.bot.id } : {})} />)}
         {pressWhy !== undefined ? <p className="composer__why" role="status" data-press-said>{pressWhy}</p> : null}
         {props.cards.map((c) => <CardFrame key={c.id} card={c} />)}
-        {phrase !== undefined && props.cards.length === 0 ? <StatusLine phrase={phrase} /> : null}
+        {phrase !== undefined ? <StatusLine phrase={phrase} /> : null}
         <div ref={end} />
       </div>
       <Composer bot={props.bot} waitsOnCard={props.cards.length > 0} {...(props.talk !== undefined ? { talk: props.talk } : {})} />
@@ -228,7 +234,7 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
   if (m.from === "question" && m.question !== undefined) return <BotQuestion m={m} bot={props.asker} name={props.askerName} />;
   if (m.from === "report" && m.report !== undefined) return <ReportCard m={m} />;
   if (m.from === "note" && props.bot !== undefined) return <FailedNote text={m.text} bot={props.bot} />;
-  if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}</p>;
+  if (m.from === "note") return <p className={`note${m.routineFailed === true ? " note--failed" : ""}`} data-bubble="note" {...(m.routineFailed === true ? { "data-routine-failed": "" } : {})}>{m.text}{m.command !== undefined ? <> <code className="note__command" data-note-command style={{ fontFamily: "ui-monospace, Menlo, Consolas, monospace", wordBreak: "break-all" }}>{m.command}</code></> : null}<DeliveryMark delivery={m.delivery} /></p>;
   return (
     <div className={`bubble-row bubble-row--${m.from}`}>
       {m.files?.map((f, i) => (
@@ -247,6 +253,7 @@ const Bubble = memo(function Bubble(props: { m: Message; showTime: boolean; /** 
         : m.text !== "" && m.from === "user" && m.quoted !== undefined ? <div className="bubble bubble--user" data-bubble="user" data-answer>{answerLines(m.text)}</div>
         : m.text !== "" ? <div className={`bubble bubble--${m.from}`} data-bubble={m.from}>{m.text}</div> : null}
       {props.showTime ? <span className="bubble__time">{shortTime(m.at)}</span> : null}
+      <DeliveryMark delivery={m.delivery} />
     </div>
   );
 });
@@ -282,6 +289,7 @@ function ReportCard(props: { m: Message }) {
           <button type="button" className="cl-conv-fold__toggle" aria-expanded={open} data-report-toggle onClick={() => setOpen((o) => !o)}>{open ? "Show less" : "Show all"}</button>
         </div>
       ) : <div className="cl-conv-event__body" data-report-body>{body}</div>}
+      <DeliveryMark delivery={m.delivery} />
     </section>
   );
 }

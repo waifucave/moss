@@ -472,7 +472,7 @@ export function ownCardPage(input: {
         : value.type === "list"
           ? `<ul class="list">${value.items.map((i) => `<li>${esc(sealedNow(i))}</li>`).join("")}</ul>`
           : `<dl class="rows">${value.rows.map((r) => `<dt>${esc(sealedNow(r.label))}</dt><dd>${valueHtml(sealedEscape(r.value, r.name === true))}</dd>`).join("")}</dl>`;
-    return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(FIELD_TITLES[name] ?? name)}</h3>${body}</section>`;
+    return `<section class="field${extra}" data-name="${esc(name)}"><h3 class="fname">${esc(name === "detail" && value.type !== "code" ? DETAIL_ROWS_TITLE : FIELD_TITLES[name] ?? name)}</h3>${body}</section>`;
   };
   const bits = fields.map((name) => bit(name, input.fields[name] as SealedValue)).join("\n");
   // Deny first, then an "always" approve, then the plain approve last, where the eye ends.
@@ -693,6 +693,9 @@ const FIELD_TITLES: Record<string, string> = {
   title: "What", what: "Tool", command: "Command", computer: "Computer", risk: "Risk", reason: "Why", source: "From", host: "Site",
   paths: "Files", detail: "Everything it sends", expires: "Expires",
 };
+
+/** A card's `detail` is a tool call's whole input as code ("Everything it sends"); any other card's is the core's own rows or list ("Details"). */
+const DETAIL_ROWS_TITLE = "Details";
 
 const textOfField = (v: unknown): string | undefined => {
   const f = v as SealedValue | undefined;

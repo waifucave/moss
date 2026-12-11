@@ -144,6 +144,33 @@ describe("a card with no line of its own: the main item, the rest behind one con
     expect(inside).toContain("<dt>Keeps</dt>");
   });
 
+  test("the manager's start card: the title names the agent, what it asks is the main item, source and detail are formatted rows behind the control", () => {
+    const fields = {
+      title: text("Start Codex without a sandbox?"),
+      what: text("This agent has no sandbox MOSS can count on here."),
+      computer: text("Delta"),
+      source: rows([["Agent's name", "Codex"], ["Started by", "You"], ["Folder", "home/work/docs-site"]]),
+      detail: rows([["Why", "no sandbox"], ["Agent", "codex"], ["Version", "1.2.3"], ["Program", "/usr/local/bin/codex"]]),
+    };
+    // No line of the app's own (that is a tool call's): the card reads through its fields.
+    expect(summarize({ kind: "change", fields, options })).toBeUndefined();
+    expect(mainFieldNames((n) => n in fields)).toEqual(["what"]);
+    const page = ownCardPage({ ...base, fields, computer: "Delta" });
+    const { first, inside } = parts(page);
+    expect(first).toContain("Start Codex without a sandbox?");
+    expect(first).toContain("This agent has no sandbox MOSS can count on here.");
+    expect(first).not.toContain("Started by");
+    expect(first).not.toContain("/usr/local/bin/codex");
+    // Behind the control, as labelled rows: never a block of JSON.
+    for (const word of ["<dt>Agent&#39;s name</dt>", "<dt>Started by</dt>", "<dt>Folder</dt>", "<dt>Why</dt>", "<dt>Version</dt>", "<dt>Program</dt>", "/usr/local/bin/codex"]) expect(inside, word).toContain(word);
+    // Not a call's input: its rows are headed "Details", while a tool call's input as code keeps "Everything it sends".
+    expect(inside).toContain(">Details<");
+    expect(inside).not.toContain("Everything it sends");
+    expect(ownCardPage({ ...base, fields: { title: text("Run?"), what: text("mcp__x__Tool"), detail: { type: "code", code: "{}", language: "json" } } })).toContain(">Everything it sends<");
+    expect(page).not.toContain("&quot;Program&quot;");
+    expect(inside).not.toContain('{"');
+  });
+
   test("a card with only a title and its place has no control: the head says it all", () => {
     const page = ownCardPage({ ...base, fields: { title: text("Raise Studio?"), computer: text("Studio") }, computer: "Studio" });
     expect(page).not.toContain("<details");
