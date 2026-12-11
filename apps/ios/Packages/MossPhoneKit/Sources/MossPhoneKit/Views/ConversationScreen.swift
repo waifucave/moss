@@ -76,7 +76,6 @@ public struct ConversationScreen: View {
             .scrollEdgeEffectStyle(.soft, for: .bottom)
             // Only where it opens: growth (a card's opened list) is not pinned to the bottom, so it grows downward from where it was.
             .defaultScrollAnchor(startsAtTop ? .top : .bottom, for: .initialOffset)
-            .defaultScrollAnchor(.top, for: .sizeChanges)
             .cardViewport(cards, covered: composerCovering)
             .task(id: scrollTarget) { if let t = scrollTarget { try? await Task.sleep(for: .seconds(1)); proxy.scrollTo(t, anchor: .top) } }
             // Never scrolled by itself while a card's buttons are on screen: nothing moves under the person's finger.
