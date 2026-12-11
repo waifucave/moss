@@ -1137,6 +1137,8 @@ interface Ui {
 
   A model takes 0.5–3 s just to start answering, so the network is a few percent of a turn. Bandwidth matters more than delay for screenshots and files.
 
+  **[D] Relayed throughput** (lead L2's measurements and the owner's decision, 2026-12-10: n0's free public relays stay the default for the first release). When two computers can't connect directly (strict routers, some mobile networks), the link goes through n0's free public relays, end-to-end encrypted; the relay sees which devices are online, their IP addresses and how much they send. Through those relays a link carries only about 90 KB/s, so a 1 MiB file takes about 11 seconds, while a direct link moved 75 MB/s or more on CI (measured 2026-12-10). Live folders, large files and screenshots are slow on a relayed link; the Devices tab says when a computer is linked through a relay ("Through a relay").
+
 ### 8.3 Direct first; relays are plugins
 
 * **[D] Links are direct.** The waifucave handshake only exchanges each device's addresses (signalling); it never carries content.
