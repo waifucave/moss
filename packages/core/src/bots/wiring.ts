@@ -19,7 +19,8 @@ import { grantsInForce, type PluginRegistry } from "../contracts/plugin-registry
 import type { PluginHost } from "../contracts/plugin-host";
 import { userSendMethods } from "../pill/rpc";
 import { CacheTimedCompaction, type CompactionPolicy } from "../sessions/compaction";
-import { DurableSessionHost, NOT_DELIVERED_LABEL, notDeliveredText, type DurableSessionHostOptions } from "../sessions/durable-host";
+import { DurableSessionHost, ENGINE_DELIVERY_PREFIX, NOT_DELIVERED_LABEL, notDeliveredText, type DurableSessionHostOptions } from "../sessions/durable-host";
+import { mainSessionIdFor } from "../sessions/ids";
 import { SessionGrants } from "../sessions/grants";
 import { BotProviderConsent } from "./provider-consent";
 import { botQuestions, type BotQuestions } from "./questions";
@@ -49,6 +50,7 @@ import { recordToolDefs } from "./records-tools";
 import { botSource, type BotSource } from "./source";
 import { DEFAULT_BOT_ID } from "./default-bot";
 import { registerBotOwnership } from "../runtime-sdk/turn-loop/only-backends";
+import { TASK_NOTIFICATION_FRAME } from "../runtime-sdk/turn-loop/input";
 import { brokerCardOpener, type CardOpener } from "../devices/rpc";
 import { sessionDeletionMethods } from "../deletion/session-rpc";
 import { botDeletionMethods } from "../deletion/bot-rpc";
@@ -240,6 +242,28 @@ function senderOfInput(input: DeliveredInput): string | undefined {
   }
 }
 
+/** The core record in a sending session's own log of a message it sent that waits for another computer (the outbox's
+ *  `onState`): `{ state: "waiting", computer, toSession, delivery }`, then `taken` or `not_delivered` with `why`. Not on the
+ *  wire yet (sessions/wire.ts drops a type it doesn't know). */
+export const OUTBOUND_DELIVERY_EVENT = "outbound_delivery";
+
+/** The label of an agent's report carried as the engine's notice (`placedAgentReport`). */
+export const AGENT_REPORT_LABEL = "Agent report";
+
+/** An agent's report (the engine's own delivery) for its bot's conversation on another computer, when this computer keeps the
+ *  agent's session but another computer runs the agent (agents/remote.ts): no computer but this one holds a record of that
+ *  agent, so the one running the bot now can't judge it as the agent's, and would never take it. It goes as this engine's
+ *  notice instead (a notice is never the person's, and is taken by the computer running the session), the report's words
+ *  framed as data, with the same delivery id, so it still lands once. Undefined for any other delivery. */
+export function placedAgentReport(host: Pick<DurableSessionHost, "get" | "runsElsewhere">, computer: string, input: DeliveredInput, meta: { deliveryId?: string; engine?: boolean } | undefined): DeliveredInput | undefined {
+  if (meta?.engine !== true || input.from !== "task-notification") return undefined;
+  const agent = host.get(input.agent);
+  if (agent === undefined || agent.kind === "bot" || agent.computer.toLowerCase() === computer.toLowerCase() || host.runsElsewhere(agent.id)) return undefined;
+  const tokens = input.usage === undefined ? "" : `, ${input.usage.inputTokens} tokens in, ${input.usage.outputTokens} out`;
+  const text = `${TASK_NOTIFICATION_FRAME}\nThe report of your agent ${agent.title === undefined ? agent.id : `${agent.title} (${agent.id})`}, which ran on ${agent.computer} (${input.backend}): ${input.stopReason}${tokens}. Its transcript is kept on ${computer}, at ${input.transcript}.\n\n${input.text}`;
+  return { from: "notice", label: AGENT_REPORT_LABEL, text, ...(meta.deliveryId === undefined ? {} : { deliveryId: meta.deliveryId }) } as DeliveredInput;
+}
+
 /** The outbox's hooks into this side's host (links/outbox.ts): where a waiting delivery's session runs now (a bot's
  *  conversation follows the lease, here included), this host for one that runs here now, which bot's session sent a
  *  delivery (for "that bot messaged it first"), and a note in the sending session when what it was told waits won't
@@ -252,6 +276,9 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
       if (v.kind === "bot") {
         if (main.runsHere()) return { here: true };
         const runner = main.runner();
+        // This computer holds the lease but can't act on it yet (right after a wake): never a call to itself. Its own host
+        // answers `bot_asleep` until then (`forward`'s guard), and the entry waits.
+        if (runner !== undefined && runner.toLowerCase() === computer.toLowerCase()) return { here: true };
         return runner === undefined ? undefined : { computer: runner };
       }
       return v.computer === computer ? { here: true } : { computer: v.computer };
@@ -262,9 +289,32 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
       const v = host.get(input.session);
       return v?.bot !== undefined && (v.kind === "bot" || v.kind === "side-thread") ? v.bot : undefined;
     },
+    onState: (entry, state) => {
+      if (entry.kind !== "deliver") return;
+      const sender = senderOfInput(entry.input);
+      const v = sender === undefined ? undefined : host.get(sender);
+      // Only in a sending session this computer runs, never in a copy of one another computer runs.
+      if (sender === undefined || v === undefined || v.status === "stopped" || v.status === "failed") return;
+      if (v.kind === "bot" ? !main.runsHere() : host.runsElsewhere(sender)) return;
+      host.recordCore(sender, { type: OUTBOUND_DELIVERY_EVENT, ...state, toSession: entry.session, delivery: entry.id });
+    },
     onUndeliverable: (entry, reason) => {
       if (entry.kind !== "deliver") return;
       const i = entry.input;
+      // An agent's report that won't reach the session it was for goes to its bot's main conversation, as the host's owed
+      // report does when that session has ended (the host counted it delivered once the outbox held it). Never dropped
+      // while the bot's conversation can take it.
+      if (i.from === "task-notification") {
+        const bot = host.get(i.agent)?.bot;
+        const to = bot === undefined ? undefined : mainSessionIdFor(bot);
+        if (to === undefined || to === entry.session || host.get(to) === undefined) {
+          warn?.(`the report of ${i.agent} didn't reach ${entry.session} on ${entry.computer} (${reason}), and has nowhere else to go`);
+          return;
+        }
+        host.deliver(to, { ...i, deliveryId: `${ENGINE_DELIVERY_PREFIX}redirect:${entry.id}`.slice(0, DELIVERY_ID_MAX) } as DeliveredInput, { engine: true })
+          .catch((err: unknown) => warn?.(`the report of ${i.agent} didn't reach ${to} either: ${err instanceof Error ? err.message : String(err)}`));
+        return;
+      }
       const sender = i.from === "bot" || i.from === "session" ? i.session : i.from === "agent" ? i.agent : undefined;
       const v = sender === undefined ? undefined : host.get(sender);
       if (sender === undefined || v === undefined || v.status === "stopped" || v.status === "failed") return;
@@ -286,8 +336,12 @@ export function createBotSide(o: BotSideOptions): BotSide {
   const gate = new BotGate({ home: o.home, main, ...(o.warn === undefined ? {} : { warn: o.warn }) });
   const relay = o.relay;
   const updates = o.updateGate;
+  // The bot service, once it exists (it is made over this host): whether a bot let go of its conversation for good.
+  let letGo: ((bot: string) => boolean) | undefined;
   const host: DurableSessionHost = new DurableSessionHost({
     home: o.home, clock: o.clock, computer: o.computer, epoch: () => main.epoch(),
+    // Archived or removed, not only switched off (bots/service.ts `letGo`): before the service exists, as before it.
+    botLetGo: (bot) => letGo === undefined || letGo(bot),
     ...(o.titles === undefined ? {} : { titles: o.titles }),
     // An update's restart holds every turn (lane M's gate); what waits starts on its reopen, below.
     mayStart: (view) => gate.mayStart(view) && turnMayStart(updates),
@@ -299,20 +353,22 @@ export function createBotSide(o: BotSideOptions): BotSide {
       // names (it never moves).
       // The host's delivery id (in the input, or beside it) goes with it: the outbox keeps it on every try and the
       // receiving host takes the delivery once by it.
-      forward: (view: SessionView, input: DeliveredInput, meta?: { deliveryId?: string }) => {
+      forward: (view: SessionView, input: DeliveredInput, meta?: { deliveryId?: string; engine?: boolean }) => {
         const sent: DeliveredInput = meta?.deliveryId === undefined ? input : { ...input, deliveryId: meta.deliveryId };
         if (view.kind === "bot") {
           const runner = main.runner();
           if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no computer runs ${view.bot ?? view.id}'s conversation now`);
-          return relay.deliver(runner, view.id, sent);
+          // The report of an agent this computer keeps but another runs goes as the engine's notice (`placedAgentReport`).
+          return relay.deliver(runner, view.id, placedAgentReport(host, o.computer, input, meta) ?? sent);
         }
         if (view.computer === o.computer) throw new ContractError("closed", `session ${view.id} isn't running on this computer`);
-        // An agent this computer runs for one of its bots on another computer (its view names that computer) has no copy
-        // there, so that computer can't confirm it sent the message: said at once, holding nothing back.
+        // An agent this computer keeps for one of its bots, run on another computer (its view names that computer), has no
+        // copy anywhere else: the computer running it vouches for it from its own record (links/bot-relay.ts `peerAgents`),
+        // but a third computer can't confirm it sent the message: said at once, holding nothing back.
         const sender = senderOfInput(input);
         const from = sender === undefined ? undefined : host.get(sender);
-        if (from !== undefined && from.computer !== o.computer && !host.runsElsewhere(from.id) && from.kind !== "bot") {
-          throw new ContractError("refused", `${view.computer} can't confirm the session that sent it (${from.id} runs its agent there for this computer)`);
+        if (from !== undefined && from.computer !== o.computer && !host.runsElsewhere(from.id) && from.kind !== "bot" && from.computer.toLowerCase() !== view.computer.toLowerCase()) {
+          throw new ContractError("refused", `${view.computer} can't confirm the session that sent it (${from.id} runs its agent on ${from.computer} for this computer)`);
         }
         return relay.deliver(view.computer, view.id, sent);
       },
@@ -331,6 +387,9 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.approvals === undefined ? {} : { approvals: o.approvals }), ...(o.warn === undefined ? {} : { warn: o.warn }),
   });
   relay?.attach?.(outboxHooks(host, main, o.computer, o.warn));
+  // The lease moved (here, or away): what waits for a bot's conversation goes now, before a sender's later message can
+  // land first, never only at the next backoff.
+  const offRunnerKick = relay?.flush === undefined ? undefined : main.watch(() => relay.flush!());
   const levelOf = o.levelOf ?? (() => undefined);
   const limiter = new SendLimiter(() => o.clock.now());
   const agents = o.agents?.({ host, levelOf });
@@ -382,6 +441,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.assetUrl === undefined ? {} : { assetUrl: o.assetUrl }),
     ...(o.warn === undefined ? {} : { warn: o.warn }),
   });
+  letGo = (bot) => bots.letGo(bot);
   const computerLevel = (): Level => levelOf(o.computer) ?? "ask-risky";
   let ingress: WebhookIngress | undefined;
   const routines: RoutineEngine | undefined = o.routines === undefined ? undefined : new RoutineEngine({
@@ -531,6 +591,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
       offBusy?.();
       offQuestions?.();
       offReopen?.();
+      offRunnerKick?.();
       ingress?.stop();
       routines?.stop();
       offEnded?.();

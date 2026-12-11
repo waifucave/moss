@@ -7,11 +7,13 @@ import { BotView, MOSS_ERR, RoutineRunView, SESSIONS_EVENTS, SessionView } from 
 import { isContractError } from "../../contracts/common";
 import { FakeClock, flush } from "../../contracts/fakes/clock";
 import { FakeFence } from "../../contracts/fakes/fence";
+import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import type { DeliveredInput } from "../../contracts/session-host";
 import type { FakePluginInput } from "../../contracts/fakes/plugin-registry";
 import { sessionLogPath } from "../../sessions/ids";
 import { projectRecords } from "../../sessions/wire";
 import { botPaths, userLayerFile } from "../paths";
-import type { BotServiceEvent } from "../service";
+import { routineResultId, type BotServiceEvent } from "../service";
 import { ALPHA_FOLDER, boot, botManifest, pluginFromFolder, removeTemps, tempDir, writePlugin } from "./fixtures";
 
 afterEach(removeTemps);
@@ -181,7 +183,9 @@ describe("bots from plugins", () => {
     await b.registry.setEnabled("pack/luna", false);
     await b.bots.settled();
     expect(b.bots.list().map((v) => v.id)).toEqual(["pack/nova"]);
-    expect(events.filter((e) => e.type === "bot_removed")).toEqual([{ type: "bot_removed", ts: b.clock.now(), id: "pack/luna" }]);
+    // Switched off, not let go of: it keeps what it is owed (`letGo` reads the registry, so a restart agrees).
+    expect(events.filter((e) => e.type === "bot_removed")).toEqual([{ type: "bot_removed", ts: b.clock.now(), id: "pack/luna", reason: "off" }]);
+    expect(b.bots.letGo("pack/luna")).toBe(false);
     expect(b.host.isAttached("b_pack--luna")).toBe(false);
     expect(b.drivers.for("b_pack--luna").stopped).toBe(true);
     SESSIONS_EVENTS.botRemoved.schema.parse(events.find((e) => e.type === "bot_removed"));
@@ -536,6 +540,22 @@ describe("a bot's state and its sessions", () => {
     await again.shutdown();
   });
 
+  test("a run whose result its conversation holds already is not posted again as interrupted after a crash", async () => {
+    const home = tempDir();
+    const clock = new FakeClock();
+    const first = await boot({ home, clock, plugins: await alphaInputs() });
+    void first.bots.runSideThread("alpha", { routine: "r_digest", name: "Digest", text: "Summarise the feeds." });
+    await flush();
+    const side = first.drivers.made.at(-1)!.ctx.sessionId;
+    // Its result reached the conversation (or waits in the outbox under the same id) before the crash cut the run off.
+    await first.host.deliver("b_alpha", { from: "routine", routine: "r_digest", name: "Digest", sideThread: side, text: "Two new posts.", deliveryId: routineResultId(side) } as DeliveredInput);
+    const again = await boot({ home, clock, plugins: await alphaInputs() });
+    expect(again.host.get(side)?.status).toBe("stopped");
+    const results = projectRecords(again.host.history("b_alpha"), { kind: "bot" }).filter((e) => e.type === "routine_result");
+    expect(results.map((e) => (e as unknown as { text: string }).text)).toEqual(["Two new posts."]);
+    await again.shutdown();
+  });
+
   test("another computer's running side thread, copied here, is left running when the bot loads again here", async () => {
     const clock = new FakeClock();
     const studio = await boot({ home: tempDir(), clock, plugins: await alphaInputs() });
@@ -566,6 +586,62 @@ describe("a bot's state and its sessions", () => {
     b.drivers.made.at(-1)!.driver.end({ reason: "failed", failure: "error", text: "the provider is down" });
     expect(await run).toMatchObject({ outcome: "failed", summary: "The run failed (error): the provider is down" });
     expect(projectRecords(b.host.history("b_alpha"), { kind: "bot" }).at(-1)).toMatchObject({ type: "routine_result", text: "The run failed (error): the provider is down" });
+    await b.shutdown();
+  });
+});
+
+describe("what a bot's agents owe it when the bot stops running here (BotService.letGo)", () => {
+  type Booted = Awaited<ReturnType<typeof boot>>;
+  const reports = (b: Booted, session: string) => b.host.history(session).filter((r) => r.type === "input" && r.input.from === "task-notification").length;
+  const agentOf = (b: Booted, bot: string, parent: string) =>
+    b.host.open({ id: `a_${bot.replace(/[^a-z]/g, "")}1`, kind: "agent", bot, parent, computer: "Studio", backend: "fake" }, new FakeSessionDriver({ canFold: false }));
+
+  test("a bot whose plugin is switched off keeps its agent's report, and runs it when it is back", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(packFolder(tempDir()))).inputs });
+    agentOf(b, "pack/luna", "b_pack--luna");
+    await b.registry.setEnabled("pack/luna", false);
+    await b.bots.settled();
+    expect(b.bots.letGo("pack/luna")).toBe(false);
+    await b.host.stop("a_packluna1", "stopped");
+    await flush();
+    expect(reports(b, "b_pack--luna")).toBe(1);
+    await b.registry.setEnabled("pack/luna", true);
+    await b.bots.settled();
+    await flush();
+    expect(b.drivers.for("b_pack--luna").turns.map((t) => t.input.from)).toEqual(["task-notification"]);
+    await b.shutdown();
+  });
+
+  test("a bot whose plugin was removed owes its agent nothing: no report reaches its conversation", async () => {
+    const b = await boot({ home: tempDir(), plugins: (await pluginFromFolder(packFolder(tempDir()))).inputs });
+    const events: BotServiceEvent[] = [];
+    b.bots.onEvent((e) => events.push(e));
+    agentOf(b, "pack/luna", "b_pack--luna");
+    b.registry.remove("pack/luna");
+    await b.bots.settled();
+    expect(events.filter((e) => e.type === "bot_removed")).toMatchObject([{ id: "pack/luna", reason: "removed" }]);
+    expect(b.bots.letGo("pack/luna")).toBe(true);
+    await b.host.stop("a_packluna1", "stopped");
+    await flush();
+    expect(reports(b, "b_pack--luna")).toBe(0);
+    await b.shutdown();
+  });
+
+  test("an archived bot owes its agent nothing: archiving stops the agent and no report is owed", async () => {
+    const b = await boot({ home: tempDir(), plugins: [], botSource: "records" });
+    const made = await b.bots.createBot({ name: "Nova" }, { kind: "user" });
+    const agentId = `a_${made.id.replace(/[^a-z]/g, "")}1`;
+    agentOf(b, made.id, made.mainSession);
+    const seen: { sessionId: string; type: string; event?: { type?: string }; input?: { from?: string } }[] = [];
+    b.host.tap(({ record }) => void seen.push(record as never));
+    const events: BotServiceEvent[] = [];
+    b.bots.onEvent((e) => events.push(e));
+    await b.bots.archiveBot(made.id);
+    await flush();
+    expect(events.filter((e) => e.type === "bot_removed")).toMatchObject([{ id: made.id, reason: "archived" }]);
+    expect(b.bots.letGo(made.id)).toBe(true);
+    expect(seen.some((r) => r.sessionId === agentId && r.type === "driver" && r.event?.type === "delivery_owed")).toBe(false);
+    expect(seen.some((r) => r.sessionId === made.mainSession && r.type === "input" && r.input?.from === "task-notification")).toBe(false);
     await b.shutdown();
   });
 });

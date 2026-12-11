@@ -97,7 +97,7 @@ import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
 import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-reads";
 import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
-import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay } from "./links/bot-relay";
+import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay, peerAgentsOf } from "./links/bot-relay";
 import { LinkOutbox } from "./links/outbox";
 import { leaseFence } from "./tree/fencing";
 import { peerSessionMethods } from "./bots/rpc";
@@ -728,7 +728,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       if (input.coreEvent) {
         const send = input.coreEvent;
         closers.push(s.bots.onEvent((e) => {
-          if (e.type === "bot_changed" || e.type === "bot_removed" || e.type === "bots_paused") send(e);
+          // `bot_removed` as the protocol has it: the engine's own reason (switched off, or let go of) stays here.
+          if (e.type === "bot_removed") send({ type: e.type, ts: e.ts, id: e.id });
+          else if (e.type === "bot_changed" || e.type === "bots_paused") send(e);
           // A session's view as it changes (§9.5: who started it, what it waits on, its subagents, its title), heard by
           // each reader of its kind (`sendCoreEvent`'s gate).
           else if (e.type === "session_changed" || e.type === "session_removed") send(e);
@@ -747,6 +749,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         closers.push(mountSessionDoors({
           transport: links.transport, registry: links.registry, host: s.host, bots: s.bots, computer: () => runner.self,
           ...(s.routines ? { routines: s.routines } : {}), ...(outbox ? { outbox } : {}),
+          // The agents this computer runs for another computer's bot: its own record of each vouches for it to that computer.
+          ...(agents ? { peerAgents: peerAgentsOf(agents.manager) } : {}),
           ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
         }));
         Object.assign(input.handlers, laneMethodHandlers(peerSessionMethods({
