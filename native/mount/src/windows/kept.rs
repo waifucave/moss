@@ -3,7 +3,7 @@
 //! folder and then opens and reads its small files costs a call per folder, or one per file, not three or four.
 //!
 //!   * ATTRIBUTES, by lease and path, for the hello's short lifetime (`attrTtlMs`, 1 s where nothing is watched): from
-//!     `mount.getattr`, from a read's answer, and from every entry of a `mount.readdir` page (its attributes come with
+//!     `mount.getattr`, from `mount.open` (asked in its place for an open to read), from a read's answer, and from every entry of a `mount.readdir` page (its attributes come with
 //!     it). An open they answer asks nothing. Only what is there is kept ("not there" never is: `negativeTtlMs` 0), under
 //!     the exact spelling the answer gave: a lookup in any other spelling (another case, another normalization) is a
 //!     miss and is asked for, so a kept listing never answers for a name it doesn't hold exactly (a case-insensitive
@@ -33,6 +33,8 @@ const STATUS_ACCESS_DENIED: Status = 0xC000_0022u32 as i32;
 
 /// A small file: its whole data may come inline in a listing (the contract's `MOUNT_READDIR_INLINE_MAX`).
 pub const SMALL: u64 = 64 * 1024;
+/// The most bytes `mount.open` brings (`MOUNT_OPEN_INLINE`).
+pub const OPEN_INLINE: u64 = 128 * 1024;
 /// Data mode: listings bring small files' data once this many small-file reads went through the mount ...
 pub const DATA_MODE_READS: usize = 16;
 /// ... within this long.

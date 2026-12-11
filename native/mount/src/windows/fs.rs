@@ -598,6 +598,81 @@ fn getattr(path: &str, sid: &str) -> Result<J, NTSTATUS> {
     r.ok_or(STATUS_OBJECT_NAME_NOT_FOUND)
 }
 
+/// What an open's security lookup brought for the open after it, on the same dispatcher thread (WinFsp asks the
+/// security of the name and then opens it within one Create): the file's attributes and its first bytes.
+struct Ahead {
+    sid: String,
+    path: String,
+    gen: u64,
+    attr: J,
+    first: Option<First>,
+}
+thread_local! {
+    static AHEAD: std::cell::RefCell<Option<Ahead>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Whether the Create being served opens an existing file to read its data (never a folder, a new file or a rename's
+/// target folder): then its lookup asks `mount.open`, which brings the attributes and the first bytes together.
+fn opens_to_read() -> bool {
+    unsafe {
+        let oc = (st().wf.get_operation_context)();
+        if oc.is_null() || (*oc).Request.is_null() {
+            return false;
+        }
+        let rq = (*oc).Request;
+        let kind = std::ptr::read_unaligned(rq.add(REQ_KIND) as *const u32);
+        let options = std::ptr::read_unaligned(rq.add(REQ_CREATE_OPTIONS) as *const u32);
+        let desired = std::ptr::read_unaligned(rq.add(REQ_CREATE_DESIRED_ACCESS) as *const u32);
+        let flags = std::ptr::read_unaligned(rq.add(REQ_CREATE_FLAGS) as *const u32);
+        kind == KIND_CREATE
+            && options >> 24 == FILE_OPEN
+            && options & FILE_DIRECTORY_FILE == 0
+            && flags & REQ_CREATE_OPEN_TARGET_DIRECTORY == 0
+            && desired & (FILE_READ_DATA | GENERIC_READ | GENERIC_ALL | MAXIMUM_ALLOWED) != 0
+    }
+}
+
+/// The lookup of a file opened to be read whose attributes aren't kept: one `mount.open` in place of the getattr it would
+/// send (attributes and the first `OPEN_INLINE` bytes: a small file's reads, its end included, then cost nothing more),
+/// its bytes left for the open that follows. None: not asked, or not answered in a way that stands for a getattr (a
+/// folder, a read refused, an engine without it): the caller asks `mount.getattr` as before (or has it kept).
+fn look_ahead(path: &str, sid: &str) -> Option<Result<J, NTSTATUS>> {
+    // Kept attributes answer the lookup with no call at all (the open then takes kept bytes, or its first read fetches
+    // them): `mount.open` only stands in for the getattr an open would send anyway.
+    if kept().keep().is_zero() || kept().attr(sid, path).is_some() || !opens_to_read() {
+        return None;
+    }
+    let gen = kept().gen();
+    let at = std::time::Instant::now();
+    let r = call("mount.open", obj(vec![("path", s(path)), ("length", u(kept::OPEN_INLINE))]), sid);
+    iotrace::add_mount("open", at.elapsed());
+    let r = match r {
+        Ok(r) => r,
+        // What a getattr would have answered too, or a wait it would only repeat.
+        Err(e) if e == STATUS_OBJECT_NAME_NOT_FOUND || e == STATUS_IO_TIMEOUT || e == STATUS_NETWORK_BUSY => return Some(Err(e)),
+        Err(_) => return None,
+    };
+    let attr = r.get("attr").filter(|a| !a.is_null())?.clone();
+    kept().put_attr(gen, at, sid, path, &attr);
+    let data = b64_decode(r.get("data").and_then(|d| d.str()).unwrap_or("")).unwrap_or_default();
+    let eof = r.get("eof").and_then(|e| e.boolean()).unwrap_or(false);
+    // A small file's whole bytes kept by their stamp too: the program's next open of it (a stat and then a read, a file
+    // read twice) takes them instead of asking again, while they last.
+    if eof && kept::stamp(&attr).is_some_and(|st| st.size() <= kept::SMALL && st.size() == data.len() as u64) {
+        kept().put_data(gen, at, sid, path, &attr, data.clone());
+    }
+    let first = kept().first_of_read(gen, at, &attr, data, eof);
+    AHEAD.with(|a| *a.borrow_mut() = Some(Ahead { sid: sid.to_string(), path: path.to_string(), gen, attr: attr.clone(), first }));
+    Some(Ok(attr))
+}
+
+/// What this thread's lookup left for an open of `path` by `sid`: nothing once anything kept was dropped after it was
+/// asked for (`gen`, the open's own snapshot).
+fn take_ahead(path: &str, sid: &str, gen: u64) -> Option<Ahead> {
+    let a = AHEAD.with(|a| a.borrow_mut().take())?;
+    (a.sid == sid && a.path == path && a.gen == gen).then_some(a)
+}
+
 fn put_sd(sd: PVOID, psize: *mut usize) -> NTSTATUS {
     if psize.is_null() {
         return STATUS_SUCCESS;
@@ -641,7 +716,11 @@ unsafe extern "C" fn get_security_by_name(_fs: *mut FileSystem, name: PWSTR, pat
         return refusal(&who);
     }
     let path = tri!(rel(name));
-    let a = tri!(getattr(&path, &who));
+    AHEAD.with(|a| *a.borrow_mut() = None);
+    let a = match look_ahead(&path, &who) {
+        Some(r) => tri!(r),
+        None => tri!(getattr(&path, &who)),
+    };
     if !pattr.is_null() {
         *pattr = if a.get("type").and_then(|t| t.str()) == Some("dir") { FILE_ATTRIBUTE_DIRECTORY } else { FILE_ATTRIBUTE_ARCHIVE };
     }
@@ -691,6 +770,7 @@ fn new_ctx(path: String, dir: bool, sid: String, size0: u64, first: Option<First
 
 unsafe extern "C" fn create(_fs: *mut FileSystem, name: PWSTR, options: u32, _granted: u32, _attrs: u32, _sd: PVOID, _alloc: u64, pfc: *mut PVOID, fi: *mut FileInfo) -> NTSTATUS {
     let _t = iotrace::timed_mount("create");
+    AHEAD.with(|a| *a.borrow_mut() = None);
     let path = tri!(rel(name));
     let sid = opener();
     if !live(&sid) {
@@ -717,6 +797,8 @@ unsafe extern "C" fn open(_fs: *mut FileSystem, name: PWSTR, _options: u32, gran
     let path = tri!(rel(name));
     let sid = opener();
     let gen = kept().gen();
+    // What this Create's security lookup brought (taken in any case: it is for this open or none).
+    let ahead = take_ahead(&path, &sid, gen);
     if !live(&sid) {
         eprintln!("moss-mount: refused opener {sid}");
         return refusal(&sid);
@@ -725,15 +807,26 @@ unsafe extern "C" fn open(_fs: *mut FileSystem, name: PWSTR, _options: u32, gran
         return STATUS_CANT_WAIT;
     }
     tri!(room(&sid));
-    // An open asks nothing when kept attributes answer it (a listing's, a getattr's): its first read fetches the data.
-    let a = tri!(getattr(&path, &sid));
+    // The lookup's `mount.open` answer, else kept attributes (no call), else the getattr: an open never asks more than
+    // the baseline's one getattr, and nothing when kept attributes answer it.
+    let (a, first) = match ahead {
+        Some(x) => (x.attr, x.first),
+        None => (tri!(getattr(&path, &sid)), None),
+    };
     let dir = fill(&a, fi);
     let size0 = a.get("size").and_then(|v| v.num()).unwrap_or(0.0) as u64;
     // A file opened to read its data takes kept bytes of the same stamp (a listing's in data mode, an earlier read's).
-    let first = if dir || granted & (FILE_READ_DATA | GENERIC_READ | GENERIC_ALL) == 0 { None } else { kept().first_for(&sid, &path, &a) };
-    if first.is_some() {
-        iotrace::add_mount("openKept", std::time::Duration::ZERO);
-    }
+    let first = if dir || granted & (FILE_READ_DATA | GENERIC_READ | GENERIC_ALL) == 0 {
+        None
+    } else {
+        first.or_else(|| {
+            let f = kept().first_for(&sid, &path, &a);
+            if f.is_some() {
+                iotrace::add_mount("openKept", std::time::Duration::ZERO);
+            }
+            f
+        })
+    };
     new_ctx(path, dir, sid, size0, first, gen, pfc);
     STATUS_SUCCESS
 }
