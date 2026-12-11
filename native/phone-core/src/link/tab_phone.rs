@@ -27,17 +27,21 @@ const RESET_ABORTED: u32 = 1;
 const READY: &[u8] = br#"{"ev":"ready","v":1}"#;
 
 pub(super) struct PhoneBridge {
-    tx: mpsc::Sender<String>,
-    rx: tokio::sync::Mutex<mpsc::Receiver<String>>,
-    /// The writer of the stream now open (one at a time: a newer stream replaces it), and which one it is.
-    out: StdMutex<(u64, Option<mpsc::UnboundedSender<Vec<u8>>>)>,
+    /// Requests, each with the number of the stream it came on.
+    tx: mpsc::Sender<(u64, String)>,
+    rx: tokio::sync::Mutex<mpsc::Receiver<(u64, String)>>,
+    /// The writer of the stream now open (one at a time: a newer stream replaces it).
+    out: StdMutex<Option<mpsc::UnboundedSender<Vec<u8>>>>,
+    /// The number of the newest stream: a request from an older one is never served (the engine's ids start again at 1
+    /// on each stream, so a stale request could be taken for an answer to a new ask).
+    generation: watch::Sender<u64>,
     closed: watch::Sender<bool>,
 }
 
 impl Default for PhoneBridge {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel(QUEUE);
-        PhoneBridge { tx, rx: tokio::sync::Mutex::new(rx), out: StdMutex::new((0, None)), closed: watch::channel(false).0 }
+        PhoneBridge { tx, rx: tokio::sync::Mutex::new(rx), out: StdMutex::new(None), generation: watch::channel(0).0, closed: watch::channel(false).0 }
     }
 }
 
@@ -59,13 +63,53 @@ pub fn message_bytes(text: &str) -> Result<Vec<u8>, CoreError> {
     Ok(text.as_bytes().to_vec())
 }
 
+/// The answer to a request the app has no room for: a plain error, so the bot doesn't wait out its ask.
+pub fn busy_answer(request: &str) -> Option<Vec<u8>> {
+    let id = serde_json::from_str::<Value>(request).ok()?.get("id")?.as_u64()?;
+    Some(serde_json::to_vec(&serde_json::json!({ "id": id, "ok": false, "error": { "code": "app_failed", "message": "The phone's browser is busy; try again in a moment." } })).expect("JSON"))
+}
+
 impl PhoneBridge {
     pub(super) fn close(&self) {
         let _ = self.closed.send(true);
     }
 
-    fn out(&self) -> std::sync::MutexGuard<'_, (u64, Option<mpsc::UnboundedSender<Vec<u8>>>)> {
+    fn out(&self) -> std::sync::MutexGuard<'_, Option<mpsc::UnboundedSender<Vec<u8>>>> {
         self.out.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A new stream starts: it takes the writer's place and the number, and every request still queued from an older stream
+    /// is dropped when it comes up. Returns its number.
+    fn begin(&self, out: mpsc::UnboundedSender<Vec<u8>>) -> u64 {
+        let mut n = 0;
+        self.generation.send_modify(|g| {
+            *g += 1;
+            n = *g;
+        });
+        *self.out() = Some(out);
+        n
+    }
+
+    /// The stream numbered `mine` ends: it lets go of the writer, unless a newer stream already took it.
+    fn end(&self, mine: u64) {
+        if *self.generation.borrow() == mine {
+            *self.out() = None;
+        }
+    }
+
+    /// Queues a request of stream `mine`. False when the app has no room (the request is answered busy) or the bridge is
+    /// closed (nothing more is read).
+    fn offer(&self, mine: u64, text: String) -> bool {
+        match self.tx.try_send((mine, text.clone())) {
+            Ok(()) => true,
+            Err(mpsc::error::TrySendError::Full(_)) => {
+                if let (Some(a), Some(o)) = (busy_answer(&text), self.out().as_ref()) {
+                    let _ = o.send(a);
+                }
+                true
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => false,
+        }
     }
 
     pub(super) async fn next(&self) -> Option<String> {
@@ -74,15 +118,21 @@ impl PhoneBridge {
             return None;
         }
         let mut rx = self.rx.lock().await;
-        tokio::select! {
-            r = rx.recv() => r,
-            _ = closed.changed() => None,
+        loop {
+            let got = tokio::select! {
+                r = rx.recv() => r,
+                _ = closed.changed() => return None,
+            };
+            let (from, text) = got?;
+            if from == *self.generation.borrow() {
+                return Some(text);
+            }
         }
     }
 
     pub(super) fn send(&self, text: &str) -> Result<(), CoreError> {
         let bytes = message_bytes(text)?;
-        match self.out().1.as_ref() {
+        match self.out().as_ref() {
             Some(o) => o.send(bytes).map_err(|_| CoreError::offline("the computer's browser stream has ended")),
             None => Err(CoreError::offline("the computer hasn't opened its browser stream")),
         }
@@ -90,19 +140,17 @@ impl PhoneBridge {
 }
 
 impl Inner {
-    /// The computer's `browser.phone` stream: read for requests, written with the app's answers. Runs to the stream's end.
+    /// The computer's `browser.phone` stream: read for requests, written with the app's answers. Runs to the stream's end,
+    /// or until a newer stream replaces it (its writer is stopped, its stream let go, and what it had queued is never served).
     pub(super) async fn take_phone_stream(self: Arc<Self>, s: Arc<Session>, mut send: SendStream, mut recv: RecvStream) {
         let bridge = self.phone.clone();
         let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Vec<u8>>();
-        let out_tx_ready = out_tx.clone();
-        let mine = {
-            let mut g = bridge.out();
-            g.0 += 1;
-            g.1 = Some(out_tx);
-            g.0
-        };
         // MOSS is open on this phone, so the browser is awake: the computer waits for this first, a few seconds at most.
-        let _ = out_tx_ready.send(READY.to_vec());
+        let _ = out_tx.send(READY.to_vec());
+        let mine = bridge.begin(out_tx);
+        // Subscribed after this stream's own number was set, so only a NEWER stream moves it.
+        let mut replaced = bridge.generation.subscribe();
+        let already = *replaced.borrow() != mine;
         let writer = tokio::spawn(async move {
             while let Some(f) = out_rx.recv().await {
                 if net::write_frame(&mut send, &f).await.is_err() {
@@ -112,7 +160,19 @@ impl Inner {
             let _ = send.finish();
         });
         loop {
-            let frame = match net::read_frame(&mut recv, REQUEST_MAX).await {
+            if already {
+                let _ = recv.stop(VarInt::from_u32(RESET_ABORTED));
+                break;
+            }
+            let read = tokio::select! {
+                r = net::read_frame(&mut recv, REQUEST_MAX) => r,
+                // A newer stream replaced this one.
+                _ = replaced.changed() => {
+                    let _ = recv.stop(VarInt::from_u32(RESET_ABORTED));
+                    break;
+                }
+            };
+            let frame = match read {
                 Ok(Some(f)) => f,
                 // Ended, lost, or a frame longer than a request may be: this stream ends, the link stays.
                 _ => break,
@@ -120,7 +180,7 @@ impl Inner {
             s.heard();
             match request_text(&frame) {
                 Some(t) => {
-                    if bridge.tx.send(t).await.is_err() {
+                    if !bridge.offer(mine, t) {
                         break;
                     }
                 }
@@ -130,11 +190,7 @@ impl Inner {
                 }
             }
         }
-        let mut g = bridge.out();
-        if g.0 == mine {
-            g.1 = None;
-        }
-        drop(g);
+        bridge.end(mine);
         writer.abort();
     }
 }
@@ -157,8 +213,10 @@ mod tests {
     #[tokio::test]
     async fn requests_come_out_in_order_and_a_close_ends_the_wait() {
         let b = Arc::new(PhoneBridge::default());
-        b.tx.send("{\"id\":1}".into()).await.unwrap();
-        b.tx.send("{\"id\":2}".into()).await.unwrap();
+        let (out, _rx) = mpsc::unbounded_channel();
+        let n = b.begin(out);
+        assert!(b.offer(n, "{\"id\":1}".into()));
+        assert!(b.offer(n, "{\"id\":2}".into()));
         assert_eq!(b.next().await.as_deref(), Some("{\"id\":1}"));
         assert_eq!(b.next().await.as_deref(), Some("{\"id\":2}"));
         let waiting = { let b = b.clone(); tokio::spawn(async move { b.next().await }) };
@@ -168,12 +226,52 @@ mod tests {
         assert_eq!(b.next().await, None);
     }
 
+    #[tokio::test]
+    async fn a_newer_stream_replaces_the_old_one_and_what_the_old_one_queued_is_never_served() {
+        let b = Arc::new(PhoneBridge::default());
+        let (old_out, mut old_rx) = mpsc::unbounded_channel();
+        let old = b.begin(old_out);
+        assert!(b.offer(old, "{\"id\":1,\"method\":\"tab.list\"}".into()));
+        assert!(b.offer(old, "{\"id\":2,\"method\":\"tab.list\"}".into()));
+        // The engine's ids start again at 1 on a new stream: a stale id 1 must not be mistaken for the new one.
+        let (new_out, mut new_rx) = mpsc::unbounded_channel();
+        let new = b.begin(new_out);
+        assert_ne!(old, new);
+        assert!(b.offer(new, "{\"id\":1,\"method\":\"tab.open\"}".into()));
+        assert_eq!(b.next().await.as_deref(), Some("{\"id\":1,\"method\":\"tab.open\"}"));
+        // The old stream's end doesn't take the new one's writer, and answers go to the new stream only.
+        b.end(old);
+        b.send(r#"{"id":1,"ok":true}"#).unwrap();
+        assert_eq!(new_rx.try_recv().unwrap(), br#"{"id":1,"ok":true}"#.to_vec());
+        assert!(old_rx.try_recv().is_err(), "the old writer is let go: nothing is sent to it");
+        assert!(old_rx.recv().await.is_none(), "its channel is closed, which ends its writer");
+        b.end(new);
+        assert!(matches!(b.send("{}"), Err(CoreError::Offline { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_full_queue_answers_the_request_busy_instead_of_waiting() {
+        let b = PhoneBridge::default();
+        let (out, mut rx) = mpsc::unbounded_channel();
+        let n = b.begin(out);
+        for i in 0..QUEUE {
+            assert!(b.offer(n, format!("{{\"id\":{i}}}")));
+        }
+        // The app has stopped draining: the next request is answered with a plain error, not left to time out.
+        assert!(b.offer(n, "{\"id\":99,\"method\":\"tab.list\"}".into()));
+        let a: Value = serde_json::from_slice(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!((a["id"].clone(), a["ok"].clone(), a["error"]["code"].clone()), (serde_json::json!(99), serde_json::json!(false), serde_json::json!("app_failed")));
+        assert!(a["error"]["message"].as_str().unwrap().contains("busy"));
+        assert_eq!(busy_answer("not json"), None);
+        assert_eq!(busy_answer("{\"method\":\"x\"}"), None);
+    }
+
     #[test]
     fn nothing_is_sent_before_the_computer_opens_its_stream() {
         let b = PhoneBridge::default();
         assert!(matches!(b.send(r#"{"id":1,"ok":true}"#), Err(CoreError::Offline { .. })));
         let (tx, mut rx) = mpsc::unbounded_channel();
-        b.out().1 = Some(tx);
+        let _ = b.begin(tx);
         b.send(r#"{"id":1,"ok":true}"#).unwrap();
         assert_eq!(rx.try_recv().unwrap(), br#"{"id":1,"ok":true}"#.to_vec());
         assert!(b.send("[]").is_err());
