@@ -918,12 +918,16 @@ export class MossEngine {
 
   /** Adds a plugin behind its OK card (the engine raises it; the router places it in this window, the card having no
    *  session). A link that is an `npm:` name installs from npm; any other `https://` link is wrapped as an MCP server. */
-  async addPlugin(from: { link: string } | { folder: string }): Promise<{ ok: true } | { ok: false; why: string }> {
+  async addPlugin(from: { link: string } | { folder: string } | { file: string }): Promise<{ ok: true } | { ok: false; why: string }> {
     const client = this.client;
     if (client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
     let source: unknown;
     if ("folder" in from) source = { from: "folder", path: from.folder };
-    else {
+    // A picked file is an agent file the core wraps into a plugin; a zip is not one (it is unpacked first, by the person).
+    else if ("file" in from) {
+      if (/\.zip$/i.test(from.file)) return { ok: false, why: "Unzip it first, then add the folder." };
+      source = { from: "wrap", kind: "agent-file", value: from.file };
+    } else {
       const link = from.link.trim();
       if (link.startsWith("npm:")) source = { from: "npm", name: link.slice(4) };
       else if (/^https:\/\/\S+$/.test(link)) source = { from: "wrap", kind: "mcp-url", value: link };

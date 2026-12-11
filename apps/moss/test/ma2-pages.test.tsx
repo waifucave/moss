@@ -205,6 +205,18 @@ describe("the Plugins page", () => {
     r.unmount();
   });
 
+  test("From a file…: a picked folder installs as a folder, a picked file as an agent file, a zip is refused with words", async () => {
+    const { e, engine } = await setup();
+    expect(await engine.addPlugin({ folder: "/work/my-plugin" })).toEqual({ ok: true });
+    expect(await engine.addPlugin({ file: "/work/reviewer.md" })).toEqual({ ok: true });
+    expect(callsOf(e, "plugin.install")).toEqual([
+      { source: { from: "folder", path: "/work/my-plugin" } },
+      { source: { from: "wrap", kind: "agent-file", value: "/work/reviewer.md" } },
+    ]);
+    for (const zip of ["/work/p.zip", "/work/P.ZIP"]) expect(await engine.addPlugin({ file: zip })).toEqual({ ok: false, why: "Unzip it first, then add the folder." });
+    expect(callsOf(e, "plugin.install")).toHaveLength(2);
+  });
+
   test("adding from a link only starts the install (the OK card is the engine's)", async () => {
     const { e } = await setup();
     const r = render(h(PluginsPage, {}));

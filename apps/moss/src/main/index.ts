@@ -5,7 +5,7 @@
 // MOSS's own key (answer-key.ts). Quitting MOSS stops nothing: the engine, the host and every bot keep working.
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, Notification, protocol, safeStorage, session, shell, webContents, webFrameMain, type IpcMainEvent, type IpcMainInvokeEvent, type Session, type WebFrameMain } from "electron";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync, watchFile, writeFileSync } from "node:fs";
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
@@ -753,9 +753,13 @@ function wireBridge(): void {
   handle("moss:add-plugin", async (w, a) => {
     if (a.file === true) {
       if (headless) return { ok: false, why: "No dialog in a headless run." };
-      const r = await dialog.showOpenDialog(w, { properties: ["openDirectory"], title: "Add a plugin from a folder" });
+      const r = await dialog.showOpenDialog(w, { properties: ["openDirectory", "openFile"], title: "Add a plugin from a file or a folder" });
       if (r.canceled || r.filePaths[0] === undefined) return { ok: false, why: "Nothing picked." };
-      return engine.addPlugin({ folder: r.filePaths[0] });
+      // A folder installs as a folder; a file as an agent file (a zip is refused with words, inside `addPlugin`).
+      const picked = r.filePaths[0];
+      let isFolder = true;
+      try { isFolder = statSync(picked).isDirectory(); } catch { /* unreadable: the engine says what it can't add */ }
+      return engine.addPlugin(isFolder ? { folder: picked } : { file: picked });
     }
     const link = str(a.link, 2_000);
     return link === undefined ? { ok: false, why: "No link." } : engine.addPlugin({ link });
@@ -1162,9 +1166,16 @@ function wireSealed(): void {
 
 if (!app.requestSingleInstanceLock()) {
   app.exit(0);
+} else if (args.quit) {
+  // A first launch that only says "quit": nothing is running to quit, and none is started.
+  app.exit(0);
 } else {
   gpuGuard.ownStart();
-  app.on("second-instance", () => { if (!headless) void openWindow(); });
+  // A second launch with `--quit` (the Linux launcher's "Quit MOSS", a second run on Windows) quits this one; any other opens the window.
+  app.on("second-instance", (_event, argv) => {
+    if (parseLaunchArgs(argv).quit) app.quit();
+    else if (!headless) void openWindow();
+  });
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {
     if (windowsClosedQuits(process.platform, headless)) app.quit();

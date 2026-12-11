@@ -167,3 +167,15 @@ describe("the render's size", () => {
     expect(parseLaunchArgs(["x", "--moss-render-scale=2"]).renderScale).toBeUndefined();
   });
 });
+
+describe("--quit", () => {
+  test("it asks MOSS to quit, alone or beside Chromium's own flags; without it nothing quits", async () => {
+    const { parseLaunchArgs } = await import("../src/main/identity");
+    expect(parseLaunchArgs(["moss-app", "--quit"]).quit).toBe(true);
+    expect(parseLaunchArgs(["moss-app", "--no-sandbox", "--quit", "--enable-features=UseOzonePlatform", "--ozone-platform=wayland"]).quit).toBe(true);
+    expect(parseLaunchArgs(["moss-app"]).quit).toBe(false);
+    expect(parseLaunchArgs(["moss-app", "--no-sandbox", "--moss-headless"])).toMatchObject({ quit: false, headless: true });
+    // A flag that only contains the word is not it.
+    expect(parseLaunchArgs(["moss-app", "--quiet", "--quit-now"]).quit).toBe(false);
+  });
+});
