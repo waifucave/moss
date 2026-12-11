@@ -503,6 +503,7 @@ export function announceAuthOnOrigins(o: {
         void o.auth.list(r.id).then((views) => { for (const v of views) o.emit(r.id, v); }, () => undefined);
       }
     }, o.quietMs ?? 400);
+    (timer as { unref?: () => void }).unref?.();
   });
   return () => { off(); if (timer !== undefined) clearTimeout(timer); timer = undefined; };
 }
