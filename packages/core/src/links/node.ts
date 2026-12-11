@@ -11,7 +11,8 @@
 import type { Clock } from "../contracts/clock";
 import type { Lease, LeaseState } from "../contracts/lease";
 import type { Unsubscribe } from "../contracts/common";
-import type { SecretMeta, SecretStore } from "../contracts/secret-store";
+import type { SecretStore } from "../contracts/secret-store";
+import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
 import type { AccountClient } from "../identity/account";
 import { BoxKey } from "../identity/box-key";
 import { DeviceKey } from "../identity/device-key";
@@ -27,6 +28,8 @@ import { DialPolicy, type NatMapping } from "./dial-policy";
 import { GroupKeeper } from "./group";
 import { KnownAddresses, withKnownAddresses } from "./known-addresses";
 import { MemorySync, type MemorySyncOptions } from "../sync/memory";
+import { rotationItems } from "../sync/key-items";
+import { KeySync, type KeySyncOptions } from "../sync/keys";
 import type { CardOpener } from "../devices/rpc";
 import type { HandshakeClient } from "./handshake";
 import { HandshakeDirectory } from "./handshake-directory";
@@ -165,7 +168,9 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
   const key = await DeviceKey.loadOrCreate(o.store);
   const boxKey = await BoxKey.loadOrCreate(o.store);
   const registry = await FileDeviceRegistry.open({
-    home: o.home, key, clock: o.clock, self: o.self, syncedSecrets: async (): Promise<SecretMeta[]> => (await o.store.list()).filter((m) => m.synced),
+    // A revocation's rotation list: the plugins' synced secrets here, until the key sync is up and names the named
+    // store's keys and sign-ins too (`startKeySync`).
+    home: o.home, key, clock: o.clock, self: o.self, rotationItems: () => rotationItems({ contract: o.store }),
   });
   registry.setBoxKey(key.id, boxKey.publicKeyBase64Url);
   o.onRegistry?.(registry);
@@ -465,6 +470,30 @@ export async function startDeviceLinks(o: DeviceLinksOptions): Promise<DeviceLin
       await transport.close();
     },
   };
+}
+
+/** What the key sync takes beyond the links: the stores and what the daemon knows of plugins and notices. */
+export type KeySyncDeps = Pick<KeySyncOptions, "named" | "isPluginSignIn" | "pluginName" | "notices" | "signIns" | "renewsOn" | "scanEveryMs" | "log"> & {
+  /** The MOSS home (the links' own). */
+  home: string;
+  /** The contract secret store (the links' own `store`). */
+  contract: KeySyncOptions["contract"];
+  /** Named sign-ins the named store can't list, for the rotation list (the sign-in stream's MCP sign-ins). */
+  moreSignIns?: () => string[] | Promise<string[]>;
+};
+
+/** The person's API keys on his paired computers (lead L12's key sync, sync/keys.ts), on these links: started by the
+ *  daemon once the links are up, as the bots' memories are above, with versions signed by this device's link key and
+ *  stamped by the shared clock. From then on a revocation's rotation list names the named store's keys and sign-ins
+ *  too. (Lane KS2's sign-in stream starts beside it, from the same links and deps, and hands its records and refresher
+ *  to `KeySync.origins` through `combineKeyOrigins`.) */
+export async function startKeySync(links: Pick<DeviceLinks, "key" | "transport" | "registry" | "clock">, o: KeySyncDeps): Promise<KeySync> {
+  const ks = await KeySync.start({
+    ...o, self: links.key.id, key: links.key, transport: links.transport, registry: links.registry, now: () => links.clock.now(),
+    revokedByPeer: (peer) => links.transport.link(peer).revokedByPeer,
+  });
+  links.registry.setRotationItems(() => rotationItems({ named: o.named, contract: o.contract, ...(o.moreSignIns ? { moreNamed: o.moreSignIns } : {}) }));
+  return ks;
 }
 
 /** The port the link is bound on: a local address's (a STUN answer's port is the NAT's, not this socket's). */

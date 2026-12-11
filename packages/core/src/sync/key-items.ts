@@ -1,0 +1,159 @@
+// What of the person's secrets is copied to his other computers (lead L12's key sync; spec §8.5 "Credentials"): ONE
+// allow list, read by the keys stream (keys.ts), the sign-in stream (lane KS2's) and a revocation's rotation list.
+//
+// * `key`, the keys stream's: the provider API-key slots (`credentialInventory()`'s rows holding `api-key` material),
+//   the tool keys (`exa-api-key`, `web-search-api-key`), and a plugin's own secrets that are not an oauth-pkce sign-in's
+//   access token (`isPluginSignIn`, the renewal's `handles`; without it no plugin item counts as a key).
+// * `sign-in`, the sign-in stream's and never the keys stream's: `codex-oauth:default`, the MCP sign-ins and their
+//   client registrations (`mcp-oauth:*`, `mcp-oauth-client:*`, `mcp-oauth-client-secret:*`), a plugin's oauth-pkce
+//   access token.
+// * Everything else never leaves the computer: every device item (the device key, link, pair, group and box keys, the
+//   memory content keys, the account session, the file-id key, a plugin sign-in's renewal material), `anthropic:console`
+//   (each computer's own `ant` renews it), the app, pairing, admin, harness and remote tokens, the bridge's per-session
+//   tokens, the plugin registry's key and counters, and any name not named above.
+//
+// Never a value here: names, kinds and display names only.
+import { isAnyPluginId } from "@waifucave/moss-protocol";
+import { loadCatalog } from "@waifucave/clover-provider-catalog";
+import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
+import { SECRET_NAME_RE, type SecretStore } from "../contracts/secret-store";
+import { EXA_API_KEY_SECRET } from "../agent/exa-key";
+import { WEB_SEARCH_API_KEY_SECRET } from "../agent/tools/web";
+import { ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME, credentialInventory } from "../runtime-sdk/keychain";
+import type { KeyItemId } from "./key-origin";
+
+export type KeyItemKind = "key" | "sign-in";
+
+/** The Codex sign-in's slot in the named store. */
+export const CODEX_SIGN_IN_NAME = "codex-oauth:default";
+/** The tool keys in the named store. */
+export const TOOL_KEY_NAMES: readonly string[] = [EXA_API_KEY_SECRET, WEB_SEARCH_API_KEY_SECRET];
+/** The MCP sign-ins' prefixes in the named store (`mcp-oauth-client:` and `mcp-oauth-client-secret:` included). */
+export const MCP_SIGN_IN_PREFIXES: readonly string[] = ["mcp-oauth:", "mcp-oauth-client:", "mcp-oauth-client-secret:"];
+
+export interface KeyItemDeps {
+  /** Whether a plugin's secret is one of its oauth-pkce sign-ins (`OAuthRenewal.handles`). Unknown: every plugin item
+   *  counts as a sign-in, so none goes with the keys. */
+  isPluginSignIn?(pluginId: string, name: string): boolean;
+}
+
+let providerKeys: Map<string, string> | undefined;
+
+/** The provider API-key slots by secret name, with the provider's display name. */
+function providerKeySlots(): Map<string, string> {
+  if (providerKeys) return providerKeys;
+  const names = new Map<string, string>();
+  const catalog = new Map(loadCatalog().providers.map((p) => [p.id, p.displayName] as const));
+  for (const slot of credentialInventory()) {
+    if (slot.secretName === CODEX_SIGN_IN_NAME || slot.secretName === ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME) continue;
+    names.set(slot.secretName, catalog.get(slot.provider) ?? slot.provider);
+  }
+  providerKeys = names;
+  return names;
+}
+
+/** Whether a name in the named store is a provider's API-key slot (whose value must be `api-key` material to sync). */
+export function isProviderKeySlot(name: string): boolean {
+  return providerKeySlots().has(name);
+}
+
+/** An MCP sign-in or its client registration, in the named store. */
+export function isMcpSignInName(name: string): boolean {
+  return MCP_SIGN_IN_PREFIXES.some((p) => name.startsWith(p) && name.length > p.length);
+}
+
+/** Whether an item is a sign-in (lane KS2's stream): the Codex sign-in, an MCP sign-in, or a plugin's oauth-pkce token
+ *  (with no `isPluginSignIn` every plugin item counts as one). */
+export function isSignInItem(item: KeyItemId, deps: KeyItemDeps = {}): boolean {
+  return keyItemKind(item, deps) === "sign-in";
+}
+
+/** THE allow list: `key` (the keys stream's), `sign-in` (the sign-in stream's), or undefined (never synced). */
+export function keyItemKind(item: KeyItemId, deps: KeyItemDeps = {}): KeyItemKind | undefined {
+  if (!SECRET_NAME_RE.test(item.name)) return undefined;
+  if (item.store === "named") {
+    if (item.name === ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME) return undefined;
+    if (item.name === CODEX_SIGN_IN_NAME || isMcpSignInName(item.name)) return "sign-in";
+    if (isProviderKeySlot(item.name) || TOOL_KEY_NAMES.includes(item.name)) return "key";
+    return undefined;
+  }
+  if (!isAnyPluginId(item.pluginId)) return undefined;
+  if (deps.isPluginSignIn === undefined) return "sign-in";
+  return deps.isPluginSignIn(item.pluginId, item.name) ? "sign-in" : "key";
+}
+
+/** The named store's key names the keys stream looks for (the store can't list): provider slots and tool keys. */
+export function namedKeyNames(): string[] {
+  return [...providerKeySlots().keys(), ...TOOL_KEY_NAMES];
+}
+
+/** Whether a provider slot's stored text is `api-key` material (`{"kind":"api-key","key":"…"}`). */
+export function isApiKeyMaterial(text: string): boolean {
+  try {
+    const v = JSON.parse(text) as { kind?: unknown; key?: unknown };
+    return v !== null && typeof v === "object" && v.kind === "api-key" && typeof v.key === "string" && v.key.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** A synced item's record id in its stream: `named:<name>` or `plugin:<pluginId>:<name>`. */
+export function keyRecordId(item: KeyItemId): string {
+  return item.store === "named" ? `named:${item.name}` : `plugin:${item.pluginId}:${item.name}`;
+}
+
+/** The item a record id names, or undefined when it names none. */
+export function keyItemOf(id: string): KeyItemId | undefined {
+  if (id.startsWith("named:")) {
+    const name = id.slice(6);
+    return SECRET_NAME_RE.test(name) ? { store: "named", name } : undefined;
+  }
+  if (id.startsWith("plugin:")) {
+    const rest = id.slice(7);
+    const at = rest.indexOf(":");
+    if (at <= 0) return undefined;
+    const pluginId = rest.slice(0, at);
+    const name = rest.slice(at + 1);
+    return isAnyPluginId(pluginId) && SECRET_NAME_RE.test(name) ? { store: "plugin", pluginId, name } : undefined;
+  }
+  return undefined;
+}
+
+/** What the person reads for an item: never a value. */
+export function keyItemDisplayName(item: KeyItemId, pluginName?: (pluginId: string) => string | undefined): string {
+  if (item.store === "plugin") return `${pluginName?.(item.pluginId) ?? item.pluginId} ${item.name}`;
+  if (item.name === EXA_API_KEY_SECRET) return "Exa API key";
+  if (item.name === WEB_SEARCH_API_KEY_SECRET) return "web search API key";
+  if (item.name === CODEX_SIGN_IN_NAME) return "Codex sign-in";
+  if (isMcpSignInName(item.name)) return `MCP sign-in ${item.name.slice(item.name.indexOf(":") + 1)}`;
+  const provider = providerKeySlots().get(item.name);
+  return provider !== undefined ? `${provider} API key` : item.name;
+}
+
+/** A revocation's rotation list (§8.1): every synced item this computer holds, keys and sign-ins, by owner and name
+ *  only. `moreNamed`: named sign-ins the named store can't list (the MCP sign-ins the sign-in stream knows). */
+export async function rotationItems(o: {
+  named?: Pick<NamedSecretStore, "get">;
+  contract?: Pick<SecretStore, "list">;
+  moreNamed?: () => string[] | Promise<string[]>;
+}): Promise<{ owner: string; name: string }[]> {
+  const out: { owner: string; name: string }[] = [];
+  if (o.named) {
+    const more = await Promise.resolve().then(() => o.moreNamed?.() ?? []).catch((): string[] => []);
+    const names = new Set([...namedKeyNames(), CODEX_SIGN_IN_NAME, ...more]);
+    for (const name of names) {
+      if (keyItemKind({ store: "named", name }) === undefined) continue;
+      const v = await o.named.get(name).catch(() => null);
+      if (v) out.push({ owner: "core", name });
+    }
+  }
+  if (o.contract) {
+    const metas = await o.contract.list().catch(() => []);
+    for (const m of metas) {
+      if (m.ref.owner.kind !== "plugin" || !m.synced) continue;
+      if (keyItemKind({ store: "plugin", pluginId: m.ref.owner.pluginId, name: m.ref.name }) === undefined) continue;
+      out.push({ owner: `plugin:${m.ref.owner.pluginId}`, name: m.ref.name });
+    }
+  }
+  return out;
+}
