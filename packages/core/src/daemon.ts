@@ -23,6 +23,7 @@ import { pluginToolContained, pluginToolReadOnly, pluginWebTool } from "./regist
 import { bundledManifest, bundledPluginsDir, loadBundledManifest, type BundledManifest } from "./bundled-plugins-dir";
 import { buildDevBundledPlugins, devBundledSource, stageBundledPlugins, stagedBotChoice, stagedBundledDir, stagedManifest } from "./registry/bundled-stage";
 import { budgetRootOf, SeenUrls } from "./approvals/seen-urls";
+import { botSandboxDraws } from "./fence/draw-cache";
 import { botSandboxSettings, runLaterByName, sweepRemoteReads } from "./fence/sandbox-settings";
 import { runtimeSocketSettings } from "./fence/runtime-sockets";
 import { botPaths } from "./bots/paths";
@@ -5084,16 +5085,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const levelOfSession = (ctx: BotSessionContext) => ctx.level ?? node?.registry.get(ctx.computer)?.level;
         // The folders given to a shell with no card at fully automatic: one notice per turn, and a lapse before the next command when the level goes down mid-turn.
         const shellGrantsWatch = shellGrantWatch({ grants, levelOf: levelOfSession, notice: (n) => void engineNotices.add(n) });
-        const sandboxOf = (ctx: BotSessionContext) => {
-          return botSandboxSettings(fence.forCaller(ctx.caller).policy(), {
-            mossHome: fence.mossHome, userHome: fence.home, level: levelOfSession(ctx),
-            ...(process.platform === "win32" ? { windows: true } : {}),
-            grantedWrite: grants.folders(ctx.sessionId, ctx.botId, levelOfSession(ctx)), ownFolders: [ctx.paths.scratch, ctx.paths.root],
-            // Windows: the person's PATH from the registry at this draw (lane PW), as the command's own PATH. macOS and
-            // Linux: the person's PATH folders and tool homes as their shell last answered too (never a write root).
-            pathFolders: hostShellHeldFolders(hostOs(), fence.home),
-          });
-        };
+        // The bot's sandbox draw. Every settings input is read here, by value, and is the key of the draw kept for the turn
+        // (fence/draw-cache.ts): the turn start draws afresh from the disk (`sandboxAtTurnStart`, the driver's) and keeps it;
+        // a file-tool permission check (`sandboxForChecks`) reuses it while the policy, level, grants, own folders and PATH
+        // folders are the same, and draws again on any change; every other caller draws at each call (`sandboxOf`).
+        const sandboxDraws = botSandboxDraws<BotSessionContext>({
+          fence, levelOf: levelOfSession, windows: process.platform === "win32",
+          grantedWrite: (ctx, level) => grants.folders(ctx.sessionId, ctx.botId, level),
+          // Windows: the person's PATH from the registry at this draw (lane PW), as the command's own PATH. macOS and
+          // Linux: the person's PATH folders and tool homes as their shell last answered too (never a write root).
+          pathFolders: () => hostShellHeldFolders(hostOs(), fence.home),
+        });
+        const sandboxOf = (ctx: BotSessionContext) => sandboxDraws.uncached(ctx);
+        const sandboxAtTurnStart = (ctx: BotSessionContext) => sandboxDraws.fresh(ctx);
+        const sandboxForChecks = (ctx: BotSessionContext) => sandboxDraws.reuse(ctx);
         // Windows (lane WS): a bot's Bash and PowerShell are the core's (fence/win-shell-tools.ts), run through the fence's
         // Windows leg and held to the same settings the runtime gets (`sandboxOf`, under the driver's floors), since the
         // runtime has no Windows sandbox. Elsewhere none: the runtime's own Bash runs under Seatbelt or bubblewrap.
@@ -5138,8 +5143,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...fileToolCheckOptions({
             userHome: opts.parts?.userHome ?? homedir(), userHomeReal: realOrSelfPath(fence.home), mossHome, localComputer: main.self, fence, os: hostOs(),
             levelOf: (c) => node?.registry.get(c)?.level,
-            // One draw per check for the run-later places and the shell's roots (`shellRoots`, from this builder too).
-            sandboxOf,
+            // One draw per check for the run-later places and the shell's roots (`shellRoots`, from this builder too); the turn's
+            // own draw while its settings inputs are the same (`sandboxForChecks`).
+            sandboxOf: sandboxForChecks,
             folderClass,
           }),
           // The drop: a bot's file-tool write into a folder it makes new in the plugins folder names it as the builder.
@@ -5409,7 +5415,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // runtime; one that can't be built fails the turn), at the session's level: a routine's own, else its computer's.
         // With what RequestAccess granted the conversation: a grant changes it, so the runtime reopens on it.
         // Its own Unix sockets, inside its own scratch folder (a browser's profile): the runtime's seccomp filter and our inner shim, or the Seatbelt rule (fence/runtime-sockets.ts).
-        sandbox: (ctx: BotSessionContext) => ({ ...sandboxOf(ctx), ...runtimeSocketSettings({ os: hostOs(), roots: [ctx.paths.scratch] }) }) as ReturnType<typeof sandboxOf>,
+        sandbox: (ctx: BotSessionContext) => ({ ...sandboxAtTurnStart(ctx), ...runtimeSocketSettings({ os: hostOs(), roots: [ctx.paths.scratch] }) }) as ReturnType<typeof sandboxOf>,
         shellGrants: shellGrantsWatch,
         ...(node ? {
           holds: node.holds, terminals: node.terminals,

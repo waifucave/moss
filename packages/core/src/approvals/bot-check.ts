@@ -1300,7 +1300,8 @@ export function fileToolCheckOptions(o: {
   const sandboxOf = o.sandboxOf;
   const denyWriteOf = o.denyWriteOf;
   const refuse = (): never => { throw new Error("no sandbox to draw the run-later places from"); };
-  // Inside one check (`oneCheck`) the session's sandbox is drawn once for all its uses; outside one, at each call.
+  // Inside one check (`oneCheck`) the session's sandbox is drawn once for all its uses; outside one, at each call. The `sandboxOf` the host gives
+  // may hand back the turn's own draw while its settings inputs are the same (`SandboxDraws.reuse`, fence/draw-cache.ts).
   const denyNow = (ctx: BotSessionContext): readonly string[] => (sandboxOf !== undefined ? drawnOnce(ctx, sandboxOf).filesystem?.denyWrite ?? []
     : denyWriteOf !== undefined ? drawnOnce(ctx, denyWriteOf) : refuse());
   return {
