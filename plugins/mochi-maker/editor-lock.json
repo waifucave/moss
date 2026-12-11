@@ -1,0 +1,11 @@
+{
+  "name": "editor",
+  "repo": "waifucave/Mochi-Maker",
+  "tag": "v0.1.1",
+  "commit": "6da822f8464c9258d9e5ea7351f5666dad24af7b",
+  "license": "MIT",
+  "url": "https://github.com/waifucave/Mochi-Maker/releases/download/v0.1.1/mochi-maker-web.zip",
+  "sha256": "0e04fe58a0a4c3509267cf7b122f2c89e8f9a5b9c8f79ea1ed4bdd48378b40e7",
+  "size": 561341,
+  "unpack": "zip"
+}

@@ -1,0 +1,120 @@
+// The host half of Mochi Maker (its `host.entry`): the `editor` MCP server, whose tools reach the panel open for the call's
+// session, and what the panel calls (`ui`): its registration, its answers, the recent projects and the auto-saved copies.
+//
+// Exports (the plugin SDK's `HostModule` and handlers):
+//   start(api) / stop()    the data folder and the relay to the panels
+//   mcp.editor             the `mochi_*` tools (tools.ts)
+//   ui                     what the panel calls: register, unregister, ack, decline, reply, editorEntry, recent*, autosave*
+import { acceptChannels } from "@waifucave/moss-plugin-sdk";
+import { serveChannel } from "./channel";
+import { serveMcp, type McpServerTransport } from "./mcp";
+import { PanelRelay } from "./relay";
+import { PluginData } from "./store";
+import { runTool, TOOLS } from "./tools";
+import { entryFiles } from "../shared/entry-files";
+import { filesFromWire, filesToWire, fromBase64, type WireFiles } from "../shared/blobs";
+import { CHANNEL_NAME, type PanelReply } from "../shared/protocol";
+
+/** The parts of the plugin API this half uses. */
+export interface MochiHostApi {
+  readonly ui: { send(event: string, data?: unknown): void };
+  readonly storage: { readonly dataFolder?: string };
+  /** The streams the plugin channel stands on; absent in a test that has no channel. */
+  readonly streams?: Parameters<typeof acceptChannels>[0]["streams"];
+  /** The plugin's own downloads (its manifest's `downloads`): the editor's web build. */
+  readonly downloads: { fetch(name: string): Promise<{ base: string }>; read(name: string, path: string, opts: { encoding: "utf8" }): Promise<string> };
+  /** The `files` capability: a file in a folder the person picked (a grant), which a page can't write whole past 1 MB. */
+  readonly files?: { write(path: string, data: Uint8Array, opts?: { createDirs?: boolean }): Promise<void> };
+}
+
+const INSTRUCTIONS = [
+  "These tools drive the Mochi Maker editor open in the Mochi Maker panel of this MOSS Code session.",
+  "The person sees every change land and can undo it. While they edit, a change fails with control_held: wait and run it again.",
+  "Start with mochi_status and mochi_describe, read with mochi_query, change with mochi_run, look with mochi_render.",
+].join(" ");
+
+let api: MochiHostApi | undefined;
+let data: PluginData | undefined;
+let relay: PanelRelay | undefined;
+/** The API the MCP server was given: the host runs each tool call inside its call, so `ui.send` through it carries the call's session. */
+let stopChannels: (() => void) | undefined;
+let callApi: MochiHostApi | undefined;
+
+const ready = (): { api: MochiHostApi; relay: PanelRelay } => {
+  if (api === undefined || relay === undefined) throw new Error("Mochi Maker's host half isn't started yet");
+  return { api, relay };
+};
+const store = (): PluginData => {
+  if (data === undefined) throw new Error("Mochi Maker has no data folder");
+  return data;
+};
+
+export function start(a: MochiHostApi): void {
+  api = a;
+  data = a.storage.dataFolder === undefined ? undefined : new PluginData(a.storage.dataFolder);
+  relay = new PanelRelay({ send: (event, value) => (callApi ?? ready().api).ui.send(event, value) });
+  // Each panel opens a channel by this name; its requests are answered by the handlers below.
+  stopChannels = a.streams === undefined ? undefined : acceptChannels({ streams: a.streams }, CHANNEL_NAME, serveChannel(ui as Record<string, (args: unknown, bytes?: Uint8Array) => unknown>)) as () => void;
+}
+
+export function stop(): void {
+  stopChannels?.();
+  stopChannels = undefined;
+  api = undefined;
+  data = undefined;
+  relay = undefined;
+  callApi = undefined;
+}
+
+export const mcp = {
+  async editor(transport: McpServerTransport, a?: MochiHostApi): Promise<void> {
+    if (a !== undefined) callApi = a;
+    await serveMcp(transport, { name: "mochi", version: "1.0.0", instructions: INSTRUCTIONS, tools: TOOLS, call: (name, args) => runTool(name, args, ready().relay) });
+  },
+};
+
+const str = (v: unknown, max = 256): string => {
+  if (typeof v !== "string" || v === "" || v.length > max) throw new Error("expected a short text");
+  return v;
+};
+const rec = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" ? (v as Record<string, unknown>) : {});
+
+/** What the panel calls (`host.call(name, args)`), by name. */
+export const ui = {
+  register: (a: unknown) => { ready().relay.register(str(rec(a).peer)); },
+  unregister: (a: unknown) => { ready().relay.unregister(str(rec(a).peer)); },
+  ack: (a: unknown) => ready().relay.ack(str(rec(a).id), str(rec(a).peer)),
+  decline: (a: unknown) => { ready().relay.decline(str(rec(a).id), str(rec(a).peer)); },
+  reply: (a: unknown) => { ready().relay.reply(str(rec(a).id), rec(a).reply as PanelReply); },
+  /** The editor's web build comes through the engine's download of it: fetched once, then its `index.html` is read as text and the
+   *  panel is told where the files are (the download's base) and which to load. */
+  editorEntry: async () => {
+    const downloads = ready().api.downloads;
+    const { base } = await downloads.fetch("editor");
+    return { base, ...entryFiles(await downloads.read("editor", "index.html", { encoding: "utf8" })) };
+  },
+  /** A file too large for the page to write in one call, into a folder the person picked (a grant path only). */
+  writeFile: async (a: unknown, bytes?: Uint8Array) => {
+    const r = rec(a);
+    const path = str(r.path, 4096);
+    if (!path.startsWith("grant:") || path.split("/").includes("..")) throw new Error("A file is written only inside a folder the person picked.");
+    const files = ready().api.files;
+    if (files === undefined) throw new Error("The files capability isn't available.");
+    const data = bytes ?? (typeof r.data === "string" ? fromBase64(r.data) : undefined);
+    if (data === undefined) throw new Error("writeFile takes the file's bytes.");
+    await files.write(path, data, { createDirs: true });
+  },
+  recentList: async () => (await store().recent()),
+  recentAdd: async (a: unknown) => (await store().addRecent(str(rec(a).label), str(rec(a).token, 512))),
+  autosavePut: async (a: unknown) => {
+    const r = rec(a);
+    const dir = r.dir === null || r.dir === undefined ? null : str(r.dir, 512);
+    return store().saveCopy({ key: str(r.key, 80), name: str(r.name, 256), dir }, filesFromWire(r.files as WireFiles));
+  },
+  autosaveLatest: async () => (await store().latest()),
+  autosaveRead: async (a: unknown) => {
+    const r = rec(a);
+    return filesToWire(await store().readCopy(str(r.key, 80), Number(r.time)));
+  },
+  autosaveClear: async (a: unknown) => { await store().clear(str(rec(a).key, 80)); },
+};

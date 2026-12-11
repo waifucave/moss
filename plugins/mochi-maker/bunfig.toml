@@ -1,0 +1,2 @@
+# This plugin's own test settings; nothing is preloaded. The tests use fakes only: no network, no window, no home.
+[test]
