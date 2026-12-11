@@ -14,7 +14,19 @@ import type { SecretStore } from "../contracts/secret-store";
 import type { OpenedRegistry } from "../registry/open";
 import { SyncedPluginList, type SyncedPlugin, type SyncedPluginListOptions } from "../registry/synced-list";
 import { linkCopier, servePluginCopy } from "./plugin-copy";
-import { RecordStream } from "./record-stream";
+import { isSyncComputer, RecordStream } from "./record-stream";
+
+/** The names of the person's computers the list syncs with (`isSyncComputer`: an engine on a desktop, server or cloud
+ *  machine, not revoked), as the folder tree has them: what `plugin.setComputers` accepts. */
+export function syncComputerNames(devices: readonly DeviceRecord[]): string[] {
+  return devices.filter(isSyncComputer).map((d) => d.computer ?? d.name);
+}
+
+/** The device id of one of those computers, by its name in the folder tree (`plugin.setOptedOut`); a phone, a browser,
+ *  a revoked computer or a name no computer has gives none. */
+export function computerDeviceOf(devices: readonly DeviceRecord[], name: string): string | undefined {
+  return devices.find((d) => isSyncComputer(d) && (d.computer ?? d.name) === name)?.id;
+}
 
 /** The stream's prefix on the sync methods, and its state file's name. */
 export const PLUGIN_LIST_PREFIX = "plugins:";

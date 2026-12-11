@@ -15,7 +15,7 @@ import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { makeLinkCluster, recordFor, type ClusterDevice } from "../../links/testing";
 import { pluginRegistryMethods, removeForSync } from "../../plugin-host/registry-methods";
-import { startPluginListSync, type PluginListSync } from "../../sync/plugins";
+import { computerDeviceOf, startPluginListSync, syncComputerNames, type PluginListSync } from "../../sync/plugins";
 import { PLUGIN_COPY_LINK } from "../../sync/plugin-copy";
 import { OLD_PLUGIN_MANIFEST } from "../../old-names";
 import { openPluginRegistry, type OpenedRegistry } from "../open";
@@ -130,6 +130,7 @@ async function world(names: string[], others: { name: string; kind: DeviceKind }
     const m = pluginRegistryMethods({
       opened, host: { restart: async () => {} }, home, indexes: opened.indexes!, updater: opened.updater!,
       pluginList: sync.list, computerNames: () => names, onRemoved: (id) => sync!.removed(id),
+      deviceOfComputer: (n) => computerDeviceOf(d.registry.list(), n),
     });
     const me: Computer = { name, d, home, opened, m, sync, ticks, notices, secrets, stop: () => { sync!.stop(); opened.close(); } };
     computers.set(name, me);
@@ -589,5 +590,41 @@ describe("started as the daemon starts it", () => {
     expect([onB.treeHash, onB.state, onB.okHash]).toEqual([hash, "found", undefined]);
     expect(afterUnlock).toBeGreaterThan(0);
     expect(catchUps - afterUnlock).toBe(0);
+  });
+});
+
+describe("plugin.setOptedOut", () => {
+  test("served for the user only (a bot or a plugin is refused), by computer name; the computer named leaves the plugin off", async () => {
+    const { a, b } = await twoWithLuna();
+    await installOn(a, "luna");
+    await waitFor("luna on B", () => b.opened.registry.get("luna") !== undefined);
+    const call = (p: unknown, ctx: never) => Promise.resolve(a.m["plugin.setOptedOut"]!(p, ctx)).then((r) => JSON.stringify(r), (e: Error) => e.message);
+    const bot = await call({ id: "luna", computer: "Beta", out: true }, BOT);
+    const plugin = await call({ id: "luna", computer: "Beta", out: true }, { caller: { kind: "plugin", pluginId: "luna" } } as never);
+    const stranger = await call({ id: "luna", computer: "Gamma", out: true }, APP);
+    const ok = await call({ id: "luna", computer: "Beta", out: true }, APP);
+    await waitFor("luna gone from B", () => b.opened.registry.get("luna") === undefined);
+    console.log(`row: plugin.setOptedOut: from a bot "${bot}"; from a plugin "${plugin}"; an unknown computer "${stranger}"; Beta ${ok}, B holds luna=${b.opened.registry.get("luna") !== undefined}, A holds luna=${a.opened.registry.get("luna") !== undefined}`);
+    expect([bot.includes("only the user"), plugin.includes("only the user"), stranger, ok, a.opened.registry.get("luna") !== undefined]).toEqual([true, true, "not one of your computers: Gamma", JSON.stringify({ applied: true }), true]);
+  });
+});
+
+describe("which computer a name means", () => {
+  test("a paired desktop resolves; a phone, a browser or a revoked computer named as the computer is not one of yours", async () => {
+    const w = await world(["Alpha", "Beta", "Gamma"], [{ name: "Pocket", kind: "phone" }, { name: "Tabs", kind: "browser" }]);
+    w.publish(INDEX, { index: 1, name: "Index", plugins: [] });
+    const a = await w.open("Alpha");
+    const list = a.d.registry.list().map((d) => (d.id === w.c.devices.get("Gamma")!.id ? { ...d, revokedAt: Date.UTC(2026, 11, 11) } : d));
+    const of = (n: string) => computerDeviceOf(list, n);
+    console.log(`row: by name: Beta resolves ${of("Beta") === w.c.devices.get("Beta")!.id}, Alpha (this one) ${of("Alpha") === a.d.id}, Pocket ${of("Pocket") ?? "none"}, Tabs ${of("Tabs") ?? "none"}, revoked Gamma ${of("Gamma") ?? "none"}; names ${JSON.stringify(syncComputerNames(list))}`);
+    expect([of("Beta"), of("Alpha"), of("Pocket"), of("Tabs"), of("Gamma"), of("Nowhere")]).toEqual([w.c.devices.get("Beta")!.id, a.d.id, undefined, undefined, undefined, undefined]);
+    expect(syncComputerNames(list).sort()).toEqual(["Alpha", "Beta"]);
+    // Through the method, Gamma revoked for real: each of them is refused by name; Beta passes the name check (and
+    // luna, never installed here, isn't in the list).
+    const call = (computer: string) => Promise.resolve(a.m["plugin.setOptedOut"]!({ id: "luna", computer, out: true }, APP)).then((r) => JSON.stringify(r), (e: Error) => e.message);
+    await a.d.registry.revoke(w.c.devices.get("Gamma")!.id);
+    const answers = [await call("Pocket"), await call("Tabs"), await call("Gamma"), await call("Beta")];
+    console.log(`row: plugin.setOptedOut by name: ${answers.join(" | ")}`);
+    expect(answers).toEqual(["not one of your computers: Pocket", "not one of your computers: Tabs", "not one of your computers: Gamma", "luna isn't in the synced plugin list"]);
   });
 });

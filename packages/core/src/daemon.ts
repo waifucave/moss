@@ -180,8 +180,7 @@ import { startKeySync, type DeviceLinks } from "./links/node";
 import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
 import type { KeyOrigins } from "./sync/key-origin";
 import { pluginSignInsOf } from "./sync/key-items";
-import { startPluginListSync, type PluginListSync } from "./sync/plugins";
-import { isSyncComputer } from "./sync/record-stream";
+import { computerDeviceOf, startPluginListSync, syncComputerNames, type PluginListSync } from "./sync/plugins";
 import type { ComputerNode } from "./computers/node";
 import type { BotSide } from "./bots/wiring";
 import { installStagingDir, sweepInstallStages } from "./registry/install-folder";
@@ -4044,7 +4043,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** The names of the person's computers (the synced list's own rule, `isSyncComputer`), this one included, as the folder
    *  tree has them. */
   const ownComputerNames = (): string[] =>
-    (ownDevices?.list() ?? []).filter(isSyncComputer).map((d) => d.computer ?? d.name);
+    syncComputerNames(ownDevices?.list() ?? []);
   /** Whether a paired computer is the one that runs a bot (its tree name, as the links' registry has it, against the bot
    *  side's placement): a call from it for that bot may run the bot's own commands (`registry/commands.ts`). */
   function peerRunsBot(device: string, bot: string): boolean {
@@ -4851,8 +4850,13 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             pluginListSync.list.setComputers(pluginId, target, computers);
           },
           computersOf: (pluginId) => pluginListSync?.list.computersOf(pluginId),
+          setOptedOut: (pluginId, device, out) => {
+            if (pluginListSync === undefined) throw new ContractError("busy", "the plugin list isn't synced with your other computers yet");
+            pluginListSync.list.setOptedOut(pluginId, device, out);
+          },
         },
         computerNames: ownComputerNames,
+        deviceOfComputer: (name) => computerDeviceOf(ownDevices?.list() ?? [], name),
         onRemoved: (id) => pluginListSync?.removed(id),
       }),
       ...pluginUiParts.methods,

@@ -300,7 +300,13 @@ export function pluginRegistryMethods(o: {
   componentInstalls?: (door: ComponentInstallDoor) => void;
   /** The synced plugin list (`registry/synced-list.ts`): where `plugin.setComputers` keeps the user's computers, and
    *  `plugin.get` reads them. Absent, `plugin.setComputers` isn't served. */
-  pluginList?: { setComputers(pluginId: string, target: string, computers: readonly string[]): void; computersOf(pluginId: string): Record<string, string[]> | undefined };
+  pluginList?: {
+    setComputers(pluginId: string, target: string, computers: readonly string[]): void;
+    computersOf(pluginId: string): Record<string, string[]> | undefined;
+    setOptedOut(id: string, device: string, out: boolean): void;
+  };
+  /** The device id of one of the person's computers, by its name in the folder tree (`plugin.setOptedOut`). */
+  deviceOfComputer?: (name: string) => string | undefined;
   /** The names of the person's computers in the folder tree, for `plugin.setComputers`' check. */
   computerNames?: () => readonly string[];
   /** A plugin was removed here (`plugin.remove`, or a removal finished at start): the synced list sends the delete. */
@@ -787,6 +793,18 @@ export function pluginRegistryMethods(o: {
       o.pluginList!.setComputers(id, target, computers);
       return { applied: true as const };
     }),
+    // Leaves a plugin off one computer, or brings it back (§8.5: "A device can opt a plugin out"): kept in the synced
+    // plugin list, which that computer applies (it removes the plugin there, its data kept, and doesn't install it).
+    [M.pluginSetOptedOut.name]: handler(M.pluginSetOptedOut, ({ id, computer, out }, ctx) => {
+      requireUser(ctx, "leave a plugin off a computer");
+      if (o.pluginList === undefined) notServed("plugin.setOptedOut", "the synced plugin list isn't running on this computer");
+      const top = topPluginIdOf(id);
+      if (top !== id) throw new ContractError("invalid", `${id} is part of ${top}; a whole plugin is left off a computer`);
+      const device = o.deviceOfComputer?.(computer);
+      if (device === undefined) throw new ContractError("invalid", `not one of your computers: ${computer}`);
+      o.pluginList!.setOptedOut(top, device, out);
+      return { applied: true as const };
+    }),
     [M.pluginRenameFolder.name]: handler(M.pluginRenameFolder, () => notServed("plugin.renameFolder", "a found folder is named by its manifest's id")),
   };
 }
@@ -794,7 +812,7 @@ export function pluginRegistryMethods(o: {
 /** The plugin methods' names, registered from the daemon's start so a call before the registry opens gets an answer:
  *  the lists are empty until then, and anything else is refused while it opens. */
 export const PLUGIN_METHOD_NAMES: readonly string[] = [
-  "plugin.list", "plugin.get", "plugin.setEnabled", "plugin.setScope", "plugin.setComputers", "plugin.restart", "plugin.logs",
+  "plugin.list", "plugin.get", "plugin.setEnabled", "plugin.setScope", "plugin.setComputers", "plugin.setOptedOut", "plugin.restart", "plugin.logs",
   "plugin.settings.get", "plugin.settings.set", "plugin.install", "plugin.remove", "plugin.update", "plugin.pin",
   "plugin.renameFolder", "plugin.confirmAdult", "plugin.dev.list", "plugin.dev.add", "plugin.dev.remove", "plugin.dev.renew",
   "plugin.index.list", "plugin.index.add", "plugin.index.remove", "plugin.index.search", "point.list", "point.active.list", "point.active.set", "command.list",
