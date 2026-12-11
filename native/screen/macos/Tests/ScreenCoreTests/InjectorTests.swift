@@ -12,23 +12,38 @@ final class InjectorTests: XCTestCase {
             if e.type == .keyUp { keyUps.append((e.getIntegerValueField(.keyboardEventKeycode), e.flags)) }
         }
         XCTAssertNil(inj.handle(["kind": "down", "button": "left", "x": 10.0, "y": 20.0]))
-        XCTAssertNil(inj.handle(["kind": "keyDown", "code": 55, "flags": ["command"]]))
+        XCTAssertNil(inj.handle(["kind": "keyDown", "code": 0, "flags": ["shift"]]))
         XCTAssertNil(inj.handle(["kind": "keyDown", "code": 8]))
         XCTAssertNil(inj.handle(["kind": "keyUp", "code": 8]))
         XCTAssertEqual(inj.held().buttons, ["left"])
-        XCTAssertEqual(inj.held().keys, [55])
+        XCTAssertEqual(inj.held().keys, [0])
         seen.removeAll()
-        inj.releaseAll()
+        keyUps.removeAll()
+        XCTAssertEqual(inj.releaseAll(), [])
         XCTAssertTrue(seen.contains(.leftMouseUp))
         XCTAssertTrue(seen.contains(.keyUp))
-        XCTAssertEqual(keyUps.map { $0.code }, [55])
-        XCTAssertTrue(keyUps[0].flags.contains(.maskCommand))
+        XCTAssertEqual(keyUps.map { $0.code }, [0])
+        XCTAssertTrue(keyUps.first?.flags.contains(.maskShift) == true)
         XCTAssertEqual(inj.held().buttons, [])
         XCTAssertEqual(inj.held().keys, [])
         // Nothing is held now: a second release posts nothing.
         seen.removeAll()
-        inj.releaseAll()
+        XCTAssertEqual(inj.releaseAll(), [])
         XCTAssertEqual(seen, [])
+    }
+
+    func testAHeldModifierKeyIsLetGoOfToo() {
+        // A modifier's own key code (55 is Command) may be made as a flags-changed event rather than a key-up; either is its release.
+        let inj = InputInjector()
+        var seen: [CGEventType] = []
+        inj.sink = { e in seen.append(e.type) }
+        XCTAssertNil(inj.handle(["kind": "keyDown", "code": 55, "flags": ["command"]]))
+        XCTAssertEqual(inj.held().keys, [55])
+        seen.removeAll()
+        XCTAssertEqual(inj.releaseAll(), [])
+        XCTAssertEqual(inj.held().keys, [])
+        XCTAssertEqual(seen.count, 1, "its release was handed on once")
+        XCTAssertTrue(seen[0] == .keyUp || seen[0] == .flagsChanged)
     }
 
     func testARightButtonIsReleasedWhereItWasPressed() {
@@ -52,7 +67,8 @@ final class InjectorTests: XCTestCase {
             onMain = Thread.isMainThread
             handled.fulfill()
         }
-        raise(SIGUSR1)
+        // Sent to the process, as the engine does: `raise` aims at the calling thread, which a signal source does not hear.
+        kill(getpid(), SIGUSR1)
         wait(for: [handled, backstopped], timeout: 5)
         XCTAssertFalse(onMain, "the stop is not queued behind the main queue")
         XCTAssertEqual(sources.count, 1)
@@ -65,7 +81,7 @@ final class InjectorTests: XCTestCase {
         let sources = ShutdownSignals.install([SIGUSR2], backstopMs: 50, backstop: { backstopped.fulfill() }) { _ in
             release.wait() // a handler stuck behind something it cannot finish
         }
-        raise(SIGUSR2)
+        kill(getpid(), SIGUSR2)
         wait(for: [backstopped], timeout: 5)
         release.signal()
         sources.forEach { $0.cancel() }

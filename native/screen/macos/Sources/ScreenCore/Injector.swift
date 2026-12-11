@@ -85,17 +85,21 @@ public final class InputInjector {
 
     /// Lets go of everything this injector holds down: the engine that held it is gone (its stream ended, or it died), and a button or
     /// key held for a person who is no longer there would otherwise stay down on this computer.
-    public func releaseAll() {
+    /// Returns the reasons any release could not be made (empty when everything held was let go and its up was handed on).
+    @discardableResult
+    public func releaseAll() -> [String] {
         let (buttons, keys, point, flagsOf): ([String], [Int], CGPoint, [Int: CGEventFlags]) = {
             lock.lock(); defer { lock.unlock() }
             return (heldButtons.sorted(), heldKeys.keys.sorted(), lastPoint, heldKeys)
         }()
-        for b in buttons { _ = handle(["kind": "up", "button": b, "x": point.x, "y": point.y, "clicks": 1]) }
+        var failed: [String] = []
+        for b in buttons { if let why = handle(["kind": "up", "button": b, "x": point.x, "y": point.y, "clicks": 1]) { failed.append(why) } }
         for k in keys {
             let names = ["shift": CGEventFlags.maskShift, "control": .maskControl, "option": .maskAlternate, "command": .maskCommand]
                 .filter { flagsOf[k]?.contains($0.value) == true }.map { $0.key }
-            _ = handle(["kind": "keyUp", "code": k, "flags": names])
+            if let why = handle(["kind": "keyUp", "code": k, "flags": names]) { failed.append(why) }
         }
+        return failed
     }
 
     private func post(_ e: CGEvent?) -> String? {
