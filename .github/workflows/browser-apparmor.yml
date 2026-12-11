@@ -1,0 +1,167 @@
+name: browser-apparmor
+
+# The bots' headless browser on a STOCK Ubuntu 24.04 (the restriction on unprivileged user namespaces left at its default, asserted to read 1).
+# Row 1 (today): the shell the engine downloads (pinned, digest-checked), started the way the engine starts it (installHeadlessShell, stageForLaunch,
+# launchHeadlessShell, headlessArgs, never --no-sandbox) from <MOSS_HOME>/browser/run/shared-<digest>/..., with no profile of ours: refused.
+# Row 2: the same start after the MOSS and the MOSS Code packages' own after-install.sh (both, one after the other, as installed): ONE profile,
+# /etc/apparmor.d/moss-browser, and the shell starts with its sandbox on. Row 3: what AppArmor does with two profiles of different names for one
+# attachment (measured, printed). Row 4: removal of the first package keeps the profile, of the last removes it, and the start is refused again.
+# By hand and weekly only (not on a push); every sudo step refuses off a GitHub-hosted runner. Everything is made on the disposable runner.
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: browser-apparmor-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  headless-shell-userns:
+    name: headless shell on stock ${{ matrix.runner }} · today refused, with the profile starts
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - name: Only on a GitHub-hosted runner (every step below uses sudo)
+        run: |
+          if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; then echo "::error::refusing: not a GitHub-hosted runner"; exit 1; fi
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: The probe, which starts the shell as the engine does
+        run: |
+          set -e
+          mkdir -p "$RUNNER_TEMP/probe"
+          cat > "$RUNNER_TEMP/probe/start.ts" <<'TS'
+          // argv: <repo> <expect: refused|start>. HOME is the runner's; MOSS_HOME is the default <HOME>/.moss, a folder this disposable runner makes.
+          import { readdirSync, readFileSync, readlinkSync, mkdirSync } from "node:fs";
+          import { join } from "node:path";
+          const [repo, expect] = [process.argv[2]!, process.argv[3]!];
+          const h = await import(`${repo}/packages/core/src/browser/headless`);
+          const dir = join(process.env.HOME!, ".moss", "browser");
+          mkdirSync(dir, { recursive: true, mode: 0o700 });
+          const installed = await h.installHeadlessShell({ dir });
+          const staged = await h.stageForLaunch(installed, { dir });
+          const args = h.headlessArgs({ profile: join(dir, "profiles", "probe"), proxy: "socks5://127.0.0.1:9" });
+          mkdirSync(join(dir, "profiles", "probe"), { recursive: true, mode: 0o700 });
+          mkdirSync(join(dir, "home"), { recursive: true, mode: 0o700 });
+          console.log(`engine launch path: ${staged.bin}`);
+          console.log(`args include --no-sandbox: ${args.includes("--no-sandbox")}`);
+          let conn: any;
+          try {
+            conn = await h.launchHeadlessShell({ bin: staged.bin, args, env: h.browserEnv(dir), timeoutMs: 20_000 });
+          } catch (e) {
+            const why = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 400);
+            console.log(`BROWSER REFUSED: ${why}`);
+            process.exit(expect === "refused" ? 0 : 1);
+          }
+          const v = await conn.send("Browser.getVersion", {}, undefined, 10_000);
+          // The shell's own processes (this probe's children): the browser's label, and whether its sandboxed children run.
+          const mine = readdirSync("/proc").filter((p) => /^\d+$/.test(p)).flatMap((p) => {
+            try {
+              if (readlinkSync(`/proc/${p}/exe`) !== staged.bin) return [];
+              const cmd = readFileSync(`/proc/${p}/cmdline`, "utf8").split("\0");
+              const label = readFileSync(`/proc/${p}/attr/apparmor/current`, "utf8").trim();
+              return [{ type: (cmd.find((a: string) => a.startsWith("--type=")) ?? "browser").replace("--type=", ""), label }];
+            } catch { return []; }
+          });
+          console.log(`BROWSER STARTED: ${v.product} (sandbox on: no --no-sandbox, and it answered)`);
+          console.log(`its processes and AppArmor labels: ${mine.map((m) => `${m.type}=${m.label}`).join(", ")}`);
+          const types = new Set(mine.map((m) => m.type));
+          console.log(`sandboxed children running (zygote): ${types.has("zygote")}`);
+          conn.close?.();
+          process.exit(expect === "start" && types.has("zygote") ? 0 : 1);
+          TS
+
+      - name: Row 1 · today, no profile of ours (the sysctl is NOT touched)
+        run: |
+          set -e
+          echo "machine: $(uname -m), kernel $(uname -r); kernel.apparmor_restrict_unprivileged_userns = $(sysctl -n kernel.apparmor_restrict_unprivileged_userns)"
+          test "$(sysctl -n kernel.apparmor_restrict_unprivileged_userns)" = 1
+          ! sudo aa-status 2>/dev/null | grep -q moss-browser
+          bun "$RUNNER_TEMP/probe/start.ts" "$GITHUB_WORKSPACE" refused 2>&1 | tee "$RUNNER_TEMP/probe/today.log"
+          grep -q '^BROWSER REFUSED' "$RUNNER_TEMP/probe/today.log"
+          echo "TODAY: refused -> $(grep '^BROWSER REFUSED' "$RUNNER_TEMP/probe/today.log" | cut -c1-300)"
+
+      - name: Row 2 · both packages' after-install.sh, one after the other (MOSS Code, then MOSS)
+        run: |
+          set -e
+          render() { sed -e "s/\${sanitizedProductName}/$2/g" -e "s/\${executable}/$3/g" "packaging/linux/$1" > "$RUNNER_TEMP/probe/$4"; }
+          render after-install.sh moss-code moss-code install-code.sh
+          render after-install.sh moss moss-app install-moss.sh
+          render after-remove.sh moss-code moss-code remove-code.sh
+          render after-remove.sh moss moss-app remove-moss.sh
+          for p in moss-code moss; do
+            sudo mkdir -p "/opt/$p/resources/daemon"
+            printf '#!/bin/sh\nexit 0\n' | sudo tee "/opt/$p/resources/daemon/moss-core" > /dev/null
+            sudo chmod 0755 "/opt/$p/resources/daemon/moss-core"
+          done
+          sed -e 's/\${sanitizedProductName}/moss-code/g' -e 's/\${executable}/moss-code/g' packaging/linux/apparmor-profile | sudo tee /opt/moss-code/resources/apparmor-profile > /dev/null
+          sed -e 's/\${sanitizedProductName}/moss/g' -e 's/\${executable}/moss-app/g' packaging/linux/apparmor-profile | sudo tee /opt/moss/resources/apparmor-profile > /dev/null
+          sudo bash "$RUNNER_TEMP/probe/install-code.sh" configure
+          sudo bash "$RUNNER_TEMP/probe/install-moss.sh" configure
+          test -f /etc/apparmor.d/moss-browser
+          echo "profiles with the headless shell's attachment, files: $(sudo grep -l 'chrome-headless-shell' /etc/apparmor.d/* | tr '\n' ' ')"
+          echo "profiles named moss-browser, loaded: $(sudo cat /sys/kernel/security/apparmor/profiles | grep -c '^moss-browser ')"
+          test "$(sudo cat /sys/kernel/security/apparmor/profiles | grep -c '^moss-browser ')" = 1
+          test "$(sudo grep -l 'chrome-headless-shell' /etc/apparmor.d/* | wc -l)" = 1
+          echo "---- /etc/apparmor.d/moss-browser ----"; cat /etc/apparmor.d/moss-browser
+
+      - name: Row 2 · with the profile, the same start
+        run: |
+          set -e
+          bun "$RUNNER_TEMP/probe/start.ts" "$GITHUB_WORKSPACE" start 2>&1 | tee "$RUNNER_TEMP/probe/with.log"
+          grep -q '^BROWSER STARTED' "$RUNNER_TEMP/probe/with.log"
+          grep -q 'moss-browser' "$RUNNER_TEMP/probe/with.log"
+          echo "WITH THE PROFILE: started -> $(grep '^BROWSER STARTED' "$RUNNER_TEMP/probe/with.log") ; $(grep '^its processes' "$RUNNER_TEMP/probe/with.log" | cut -c1-300)"
+
+      - name: Row 3 · what AppArmor does with two profiles of different names for ONE attachment (measured, printed)
+        run: |
+          set -e
+          sudo cp /bin/cat /usr/local/bin/moss-aa-two
+          for n in a b; do
+            printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile moss-aa-two-%s /usr/local/bin/moss-aa-two flags=(unconfined) {\n  userns,\n}\n' "$n" | sudo tee "/etc/apparmor.d/moss-aa-two-$n" > /dev/null
+          done
+          sudo apparmor_parser -r /etc/apparmor.d/moss-aa-two-a /etc/apparmor.d/moss-aa-two-b || echo "apparmor_parser said the pair is refused (exit $?)"
+          echo "loaded: $(sudo cat /sys/kernel/security/apparmor/profiles | grep '^moss-aa-two' | tr '\n' ' ')"
+          echo "TWO PROFILES, ONE ATTACHMENT: the program's own label is: $(/usr/local/bin/moss-aa-two /proc/self/attr/apparmor/current 2>&1 | head -c 200)"
+          sudo apparmor_parser -R /etc/apparmor.d/moss-aa-two-a /etc/apparmor.d/moss-aa-two-b || true
+          sudo rm -f /etc/apparmor.d/moss-aa-two-a /etc/apparmor.d/moss-aa-two-b /usr/local/bin/moss-aa-two
+
+      - name: Row 4 · removing MOSS Code keeps the one profile (MOSS stays); removing MOSS takes it, and the start is refused again
+        run: |
+          set -e
+          sudo rm -f /opt/moss-code/resources/daemon/moss-core
+          sudo bash "$RUNNER_TEMP/probe/remove-code.sh" remove
+          test -f /etc/apparmor.d/moss-browser
+          test "$(sudo cat /sys/kernel/security/apparmor/profiles | grep -c '^moss-browser ')" = 1
+          echo "after removing MOSS Code: profile file and loaded profile stay: true"
+          sudo rm -f /opt/moss/resources/daemon/moss-core
+          sudo bash "$RUNNER_TEMP/probe/remove-moss.sh" remove
+          test ! -e /etc/apparmor.d/moss-browser
+          test "$(sudo cat /sys/kernel/security/apparmor/profiles | grep -c '^moss-browser ')" = 0
+          echo "after removing the last package: profile file and loaded profile gone: true"
+          bun "$RUNNER_TEMP/probe/start.ts" "$GITHUB_WORKSPACE" refused 2>&1 | grep '^BROWSER REFUSED' | cut -c1-200
+
+      - name: AppArmor's and the kernel's denial lines, if any
+        if: always()
+        run: |
+          echo "---- dmesg ----"; sudo dmesg 2>&1 | grep -iE 'apparmor|userns|DENIED' | tail -40 || true
