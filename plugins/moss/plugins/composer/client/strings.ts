@@ -31,6 +31,9 @@ export const S = {
     automatic: { label: "Fully automatic", detail: "Never asks; the fences still hold" },
   } as const,
   effort: "Effort",
+  /** The menu section offering a model's faster modes; its first choice is the model at its standard speed. */
+  speed: "Speed",
+  standardSpeed: "Standard",
   interruptHint: (bot: string) => `Sending now interrupts ${bot}.`,
   asleep: (bot: string, reason: string) => `${bot} is asleep: ${reason}. Your message waits here until it's back.`,
   tooManyAttachments: (max: number) => `A message can carry at most ${max} attachments.`,

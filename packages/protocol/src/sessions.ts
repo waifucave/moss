@@ -307,6 +307,10 @@ export const ModelListing = z.object({
   images: z.boolean(),
   /** Whether its provider is signed in; a model whose provider isn't can't run a turn yet. */
   signedIn: z.boolean(),
+  /** A faster mode of another listed model (its catalog row's `variant` field, never its id's ending): `model` is the base
+   *  model's id and `label` the provider's own word for the mode ("fast", "ultrafast"). A picker shows the base model
+   *  once and offers its modes as choices; picking one sets the model to this id. */
+  variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
 });
 export type ModelListing = z.infer<typeof ModelListing>;
 

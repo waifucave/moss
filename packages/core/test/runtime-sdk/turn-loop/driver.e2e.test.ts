@@ -1914,7 +1914,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const hooks: TurnHooks = {
       ...NO_HOOKS,
       toolBefore: async (_s, tool, input) => {
-        const backend = (input as { backend?: unknown }).backend;
+        const backend = (input as { worker?: unknown }).worker;
         seen.push({ name: tool.name, backend });
         return tool.name === "Agent" && backend !== "moss" ? { deny: "this bot delegates only to MOSS's own agents", input } : { input };
       },
@@ -1924,9 +1924,9 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       coreTools: (ctx) => agentToolDefs(manager, { bot: ctx.botId, session: ctx.sessionId, origin: "bot" }, { backends: () => ["claude-code", "moss"] }),
     }));
     try {
-      const out = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", backend: "claude-code", root: "home/Studio/p" })}`), control());
+      const out = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", worker: "claude-code", root: "home/Studio/p" })}`), control());
       expect(results(out)[0]!.content).toContain("delegates only to MOSS's own agents");
-      const ok = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", backend: "moss", root: "home/Studio/p" })}`), control());
+      const ok = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", worker: "moss", root: "home/Studio/p" })}`), control());
       expect(results(ok)[0]!.isError).toBe(false);
       expect(seen).toEqual([{ name: "Agent", backend: "claude-code" }, { name: "Agent", backend: "moss" }]);
       expect(started).toEqual(["moss"]);

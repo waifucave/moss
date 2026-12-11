@@ -214,7 +214,7 @@ async function botReach(ctx: ExampleCtx): Promise<string> {
   // K: a session Alpha starts on the fake agent, scripted to list its sessions and message B.
   cfg(reportK, [bridge("ListSessions", {}), bridge("SendMessage", { message: FROM_BOT, to: b }), { say: "K-DONE" }]);
   const before = new Set((await rpc.request<{ sessions: { id: string }[] }>("session.list", { kinds: ["agent"] })).sessions.map((x) => x.id));
-  const input = JSON.stringify({ agent: "alpha:study-buddy", backend: CROSS_ID, root: `home/${computer}/cross-work`, description: "Cross probe", prompt: "Tell the user's session B the report is ready." });
+  const input = JSON.stringify({ agent: "alpha:study-buddy", worker: CROSS_ID, root: `home/${computer}/cross-work`, description: "Cross probe", prompt: "Tell the user's session B the report is ready." });
   await ctx.turn(bot.mainSession, `ACCEPTANCE-CALL Agent ${input}`, 150_000);
   const k = await until("the session Alpha started", 60_000, async () => (await rpc.request<{ sessions: { id: string; bot?: string; parent?: string; startedBy?: { kind: string } }[] }>("session.list", { kinds: ["agent"] })).sessions.find((x) => !before.has(x.id) && x.parent === bot.mainSession));
   if (k.bot !== "alpha" || k.startedBy?.kind !== "bot") fail(`the session Alpha started reads ${JSON.stringify(k).slice(0, 300)}: a bot's session`);

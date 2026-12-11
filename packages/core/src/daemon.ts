@@ -322,7 +322,10 @@ import { createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-
 import { evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
 import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogChange } from "./runtime-sdk/model-plugins";
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
-import { catalogModelListings, contributedProviders, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
+import { catalogModelListings, contributedProviders, installAccountTiers, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
+import { AccountTierLists, accountListedProviders } from "./runtime-sdk/model-plugins/account-tiers";
+import { catalogApiEndpointFor, internalAdapterFor } from "./providers/internal-adapters";
+import { internalCredentialAccountFor } from "./providers/internal-provider";
 import { coldResumeRunHomeFor, createMossSessionDrivers, sessionPermissionClassFor, type MossLegDeps, type MossSessionDrivers } from "./runtime-sdk/session-driver";
 import { linkedRouterSupportsRunHome, linkedRunHomeBuilder, runHomeHandleOf, droppedWorkFolderNotices, runHomeReportSummary } from "./runtime-sdk/run-home-support";
 import { recoverRunRoots, rootRecoveryDetail, type RootReconcile } from "./runtime-state/root-recovery";
@@ -3624,6 +3627,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     endpoints: () => localServerEndpoints(activeCatalog(), installedModelPlugins()?.snapshot?.set.byProvider ?? [], (provider) => providerBaseUrlFor(settings, provider)),
   });
   setLocalServers(localServerProbe);
+  // The faster modes an account's plan decides (the Codex tiers): its own model list, read through the provider's adapter
+  // with the stored sign-in, on demand only (`account-tiers.ts`).
+  const accountTierLists = new AccountTierLists({
+    providers: () => accountListedProviders(activeCatalog()),
+    list: async (provider, signal) => {
+      const account = internalCredentialAccountFor(provider);
+      const adapter = internalAdapterFor(provider);
+      if (account === undefined || adapter === undefined || (await credentialPresenceFrom(secrets)).byProvider[provider] === undefined) return undefined;
+      const override = providerBaseUrlFor(settings, provider);
+      const baseUrl = override ?? catalogApiEndpointFor(provider);
+      return adapter.listModels({
+        connection: { providerId: provider, ...(baseUrl === undefined ? {} : { baseUrl }), ...(override !== undefined ? { local: true } : {}) },
+        credentials: credentialStoreOverSecretStore(secrets),
+        authRef: { kind: "keychain", account },
+        stallTimeoutMs: 10_000,
+        log: () => {},
+        signal,
+        limits: { maxBytes: 2 * 1024 * 1024, maxItems: 1_000, timeoutMs: 10_000 },
+      });
+    },
+  });
+  installAccountTiers(accountTierLists);
   const setup = new SetupService({
     seed: presentProviders,
     // Complete only once the plugins' sign-ins can be read (the registry open, the model plugins started), that read
@@ -4004,7 +4029,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     catalog: async () => {
       const models = catalogModelListings(activeCatalog(), await signedInNow()).filter((m) => m.signedIn).slice(0, 1_000)
-        .map((m) => ({ id: m.id, name: m.name, efforts: m.efforts ?? [], ...(m.defaultEffort !== undefined ? { defaultEffort: m.defaultEffort } : {}) }));
+        .map((m) => ({ id: m.id, name: m.name, efforts: m.efforts ?? [], ...(m.defaultEffort !== undefined ? { defaultEffort: m.defaultEffort } : {}), ...(m.variantOf !== undefined ? { variantOf: m.variantOf } : {}) }));
       const model = setup.defaultModel();
       return { models, ...(model !== undefined && models.some((m) => m.id === model) ? { default: { model, ...(setup.state().default?.effort !== undefined ? { effort: setup.state().default!.effort! } : {}) } } : {}) };
     },
@@ -5890,6 +5915,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       offModelCatalog();
       // The local servers' prober let go, so nothing outlives this daemon (another one in the same process starts its own).
       if (localServers() === localServerProbe) setLocalServers(undefined);
+      installAccountTiers(undefined);
       modelPlugins?.stop(); // A-M2: the compiled catalog back, the registry watch let go
       // The app is told to quit (`app.quit`, written now; no wait for it), and the pair starts nothing
       // more: no app start from here on, and this run's app token goes.

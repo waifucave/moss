@@ -389,8 +389,8 @@ describe("the bot keeps control", () => {
     const tools = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"] });
     expect(tools.map((t) => t.name)).toEqual(["Agent", "AgentModels", "TaskStop"]);
     const [agent, , taskStop] = tools;
-    expect(agent!.inputSchema).toMatchObject({ required: ["prompt", "backend", "root"] });
-    const started = await agent!.run({ prompt: "Fix it.", backend: "fake", root: "home/Studio/project1", description: "Fix it" });
+    expect(agent!.inputSchema).toMatchObject({ required: ["prompt", "worker", "root"] });
+    const started = await agent!.run({ prompt: "Fix it.", worker: "fake", root: "home/Studio/project1", description: "Fix it" });
     expect(started.isError).toBe(false);
     const id = /agent_[A-Za-z0-9_-]+/.exec(started.text)![0];
     // The rows in place of the host's own agent rows: agents only, never the bot's session.
@@ -412,7 +412,7 @@ describe("the bot keeps control", () => {
     expect(await taskStop!.run({ task_id: "bash_7" })).toEqual({ text: "stopped background task bash_7", isError: false });
     expect(await taskStop!.run({ id: "monitor_2" })).toEqual({ text: "stopped background task monitor_2", isError: false });
     // An agent of another bot is refused, never passed on; the bot's own agent stops as before.
-    const started = await agent!.run({ prompt: "Fix it.", backend: "fake", root: "home/Studio/project1", description: "Fix it" });
+    const started = await agent!.run({ prompt: "Fix it.", worker: "fake", root: "home/Studio/project1", description: "Fix it" });
     const id = /agent_[A-Za-z0-9_-]+/.exec(started.text)![0];
     const [, , otherStop] = agentToolDefs(w.manager, { bot: "beta", session: "s_beta", origin: "user" }, { stopRuntimeTask });
     expect((await otherStop!.run({ id })).isError).toBe(true);
@@ -510,57 +510,108 @@ describe("the bot's Agent tool and the agent's own models", () => {
     default: { model: "fake-model-a" },
   });
   const bot = (w: World) => agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"], modelsOf: offered });
-  const call = { prompt: "Fix it.", backend: "fake", root: "home/Studio/project1", description: "Fix it" };
+  const call = { prompt: "Fix it.", worker: "fake", root: "home/Studio/project1", description: "Fix it" };
 
-  test("the model is the agent's own: its id, or its name or another case of it, and it reaches the agent as its id", async () => {
+  test("worker names the agent and its own model in one line, and the model reaches the agent as its id", async () => {
     const w = make({ script: [[{ wait: true }]] });
     const [agent] = bot(w);
-    expect(agent!.inputSchema).toMatchObject({ properties: { model_id: { type: "string" } } });
-    // The runtime puts one family's aliases into the `model` property of any tool named Agent: this one has none by that name.
-    expect((agent!.inputSchema as { properties: Record<string, unknown> }).properties).not.toHaveProperty("model");
+    expect(agent!.inputSchema).toMatchObject({ properties: { worker: { type: "string" } }, required: ["prompt", "worker", "root"] });
+    // The runtime puts one family's aliases into the `model` property of any tool named Agent: this one has none by that name, and no backend or model_id.
+    const props = (agent!.inputSchema as { properties: Record<string, unknown> }).properties;
+    for (const gone of ["model", "model_id", "backend"]) expect(props).not.toHaveProperty(gone);
+    expect(props).toHaveProperty("effort");
     expect(JSON.stringify(agent!.inputSchema)).not.toContain("fable");
-    const r = await agent!.run({ ...call, model_id: "Fake B" });
+    const r = await agent!.run({ ...call, worker: "fake/fake-model-b" });
     expect(r.isError).toBe(false);
+    expect(r.text).toContain("(fake/fake-model-b)");
     await waitFor(() => w.report("config").length > 0, "the model to be set");
     expect(w.report("config")).toMatchObject([{ option: "model", value: "fake-model-b" }]);
   });
 
-  test("a model the agent doesn't offer is refused naming the ones it does, and nothing is started", async () => {
+  test("only an exact listed line starts: a name, another case or another family's model is refused with the lines, and nothing starts", async () => {
     const w = make({ script: [[{ wait: true }]] });
     const [agent] = bot(w);
-    for (const wrong of ["terra", "fable", "opus"]) {
-      const r = await agent!.run({ ...call, model_id: wrong });
+    for (const wrong of ["fake/Fake B", "fake/FAKE-MODEL-B", "fake/terra", "fake/opus", "fake/fake-model-b-fast", "fake/"]) {
+      const r = await agent!.run({ ...call, worker: wrong });
       expect(r.isError).toBe(true);
-      expect(r.text).toContain(`doesn't offer a model "${wrong}"`);
-      expect(r.text).toContain("fake-model-a (Fake A)");
-      expect(r.text).toContain("fake-model-b (Fake B)");
+      if (wrong === "fake/") { expect(r.text).toContain("names no model"); continue; }
+      expect(r.text).toContain(`"${wrong}" isn't a line fake offers`);
+      expect(r.text).toContain("fake/fake-model-a (Fake A) [efforts: low, high]");
+      expect(r.text).toContain("fake/fake-model-b (Fake B)");
+    }
+    expect(w.manager.sessionHooks().agents.list()).toEqual([]);
+    // An agent that isn't here.
+    const r = await agent!.run({ ...call, worker: "codex/gpt-6.2-sol" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("no agent codex here (fake)");
+  });
+
+  test("a call carrying the fields worker replaced (backend, model_id, model) is refused plainly, naming the worker line, and nothing starts", async () => {
+    const w = make({ script: [[{ wait: true }]] });
+    const [agent] = bot(w);
+    const { worker: _w, ...noWorker } = call;
+    const cases: Array<[Record<string, unknown>, string]> = [
+      [{ ...noWorker, backend: "fake" }, 'worker: "fake"'],
+      [{ ...noWorker, backend: "fake", model_id: "fake-model-b" }, 'worker: "fake/fake-model-b"'],
+      [{ ...call, model_id: "fake-model-b" }, 'worker: "fake/fake-model-b"'],
+      [{ ...call, model: "opus" }, 'worker: "fake/opus"'],
+    ];
+    for (const [input, line] of cases) {
+      const r = await agent!.run(input);
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain("Agent takes no");
+      expect(r.text).toContain(line);
     }
     expect(w.manager.sessionHooks().agents.list()).toEqual([]);
   });
 
-  test("with no model the agent's own default is used; an agent whose list isn't known takes the model as given", async () => {
+  test("the agent alone starts on its default; an agent whose list isn't known takes no model", async () => {
     const w = make({ script: [[{ wait: true }]] });
     const [agent] = bot(w);
     expect((await agent!.run(call)).isError).toBe(false);
     expect(w.report("config")).toEqual([]);
     const w2 = make({ script: [[{ wait: true }]] });
     const [unknown] = agentToolDefs(w2.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"], modelsOf: async (backend) => ({ backend, known: false, source: "unknown", models: [] }) });
-    expect((await unknown!.run({ ...call, model_id: "fake-model-b" })).isError).toBe(false);
+    const refused = await unknown!.run({ ...call, worker: "fake/fake-model-b" });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("aren't known until it runs");
+    expect((await unknown!.run(call)).isError).toBe(false);
   });
 
-  test("AgentModels lists what an agent offers and starts nothing; an unknown list says so", async () => {
+  test("AgentModels lists the lines worker takes (the agent alone first) and starts nothing; search narrows; an unknown list says so", async () => {
     const w = make({ script: [[{ wait: true }]] });
     const [agent, models] = bot(w);
     expect(agent!.description).toContain("AgentModels");
-    const r = await models!.run({ backend: "fake" });
+    const r = await models!.run({ agent: "fake" });
     expect(r.isError).toBe(false);
-    expect(r.text).toContain("fake-model-a (Fake A) [efforts: low, high]");
-    expect(r.text).toContain("fake-model-b (Fake B)");
-    expect(r.text).toContain("Its default is fake-model-a");
-    expect((await models!.run({ backend: "nope" })).isError).toBe(true);
+    expect(r.text.split("\n").slice(1)).toEqual(["fake (its default model (now fake-model-a))", "fake/fake-model-a (Fake A) [efforts: low, high]", "fake/fake-model-b (Fake B)"]);
+    expect((await models!.run({ agent: "fake", search: "Fake B" })).text.split("\n").slice(2)).toEqual(["fake/fake-model-b (Fake B)"]);
+    expect((await models!.run({ agent: "nope" })).isError).toBe(true);
     expect(w.manager.sessionHooks().agents.list()).toEqual([]);
     const [, none] = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"], modelsOf: async (backend) => ({ backend, known: false, source: "unknown", models: [] }) });
-    expect((await none!.run({ backend: "fake" })).text).toContain("aren't known until it runs");
+    expect((await none!.run({ agent: "fake" })).text).toContain("aren't known until it runs");
+  });
+
+  test("a model's faster mode is a line of its own (its catalog row's variantOf), named as such; a name ending in -fast is just a model", async () => {
+    const w = make({ script: [[{ wait: true }]] });
+    const catalog = async (backend: string) => ({
+      backend, known: true, source: "catalog" as const,
+      models: [
+        { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5", efforts: ["low", "high"] },
+        { id: "anthropic/claude-opus-5-5-fast", name: "Claude Opus 5.5 (fast)", efforts: ["low", "high"], variantOf: { model: "anthropic/claude-opus-5-5", label: "fast" } },
+        { id: "xai/grok-code-fast-1", name: "Grok Code Fast 1", efforts: [] },
+      ],
+    });
+    const asked: string[] = [];
+    const [agent, models] = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake", "moss-code"], modelsOf: async (b) => { asked.push(b); return catalog(b); } });
+    const text = (await models!.run({ agent: "moss-code" })).text;
+    expect(text).toContain("moss-code/anthropic/claude-opus-5-5-fast (Claude Opus 5.5 (fast)) [fast mode of moss-code/anthropic/claude-opus-5-5]");
+    expect(text.split("\n")).toContain("moss-code/xai/grok-code-fast-1 (Grok Code Fast 1)");
+    expect(text).not.toContain("grok-code-fast-1 (Grok Code Fast 1) [fast mode");
+    // MOSS's own agents read the model catalog (as moss-code lists it), and an unlisted mode line is refused.
+    const refused = await agent!.run({ ...call, worker: "moss-code/xai/grok-code-ultrafast" });
+    expect(refused.isError).toBe(true);
+    expect(asked.every((b) => b === "moss-code")).toBe(true);
   });
 });
 
