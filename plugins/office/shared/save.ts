@@ -2,7 +2,7 @@
 // `<app>:save` event) may replace. The one rule above the others: an editor's round trip can lose content, so nothing
 // is ever written over the person's file but by their own Save (the header's, or a bot's OfficeSave), and an export
 // never replaces the open file.
-import { baseName, extOf, withExt, type OfficeApp } from "./apps";
+import { baseName, extOf, nameKey, withExt, type OfficeApp } from "./apps";
 
 /** Where the open document's Save writes: a tree path (opened from the Files panel or by a bot), or a file the person
  *  picked (a grant token: an Open… pick is read-only, a Save as… pick is writable). */
@@ -57,10 +57,15 @@ export interface SaveEvent { name: string; saveAs?: boolean; size: number }
 /** What a handed-over file is for: the bytes of the Save or copy we asked for (`use`), or something else (the editor's
  *  own Save or Save As, an export, an autosave), which is held for the person's Save as… and never written over the open
  *  file (`hold`). A Save we asked for is used only when the file is in the format we asked for and isn't the editor
- *  making a new file of it (`saveAs`): GridCraft says no `saveAs`, so the format decides there. */
-export function routeSaveEvent(e: SaveEvent, asked: { format: string; copy?: boolean } | undefined): "use" | "hold" {
+ *  making a new file of it (`saveAs`): GridCraft says no `saveAs`, so the format decides there.
+ *
+ *  A Save of the open file (not a copy) names a document: when `names` is given (every name the open document goes by)
+ *  and the event names another, it is another document's save (`other`): never used, never held, and the Save stops
+ *  there, whatever `saveAs` says. */
+export function routeSaveEvent(e: SaveEvent, asked: { format: string; copy?: boolean; names?: ReadonlySet<string> } | undefined): "use" | "hold" | "other" {
   if (asked === undefined) return "hold";
   if (extOf(e.name) !== asked.format) return "hold";
+  if (asked.copy !== true && asked.names !== undefined && !asked.names.has(nameKey(e.name))) return "other";
   // A copy we asked for may come as a new file (WordCraft's export to .docx or .odt says `saveAs: true`): it is still
   // ours, and the open file isn't touched by it. A Save we asked for that the editor makes a new file of isn't.
   if (e.saveAs === true && asked.copy !== true) return "hold";

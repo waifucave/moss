@@ -353,12 +353,61 @@ describe("the review's rules", () => {
   test("OfficeOpen over unsaved work is refused by the file's name; discard: true replaces it", async () => {
     const frames = new Frames();
     const files = fakeFiles({ "home/S/New.xlsx": zip() });
-    const p = await panel(frames, "gridcraft", { state: { name: "Budget.xlsx", dirty: true }, answer: (m) => (m.op === "open" ? (m.discard === true ? { opened: true } : { opened: false, reason: "Budget.xlsx has unsaved changes" }) : undefined) });
+    const p = await panel(frames, "gridcraft", { state: { name: "Budget.xlsx", dirty: true }, answer: (m) => (m.op === "open" ? (m.discard === true ? { opened: true } : { opened: false, reason: "Budget.xlsx has unsaved changes", unsaved: true }) : undefined) });
     const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx" });
     expect(r.isError).toBe(true);
     expect(textOf(r)).toBe("New.xlsx wasn't opened: Budget.xlsx has unsaved changes. Save it first, or pass discard: true to replace it.");
     expect(textOf(await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx", discard: true }))).toBe("Opened New.xlsx in Sheets.");
     expect(p.asked.map((a) => (a.m as { discard?: boolean }).discard ?? false)).toEqual([false, true]);
+  });
+
+  test("an open the panel's editor didn't confirm is no open: opened: false says why, and nothing about the panel or the files changes", async () => {
+    const frames = new Frames();
+    const files = fakeFiles({ "home/S/New.xlsx": zip(), "home/S/Budget.xlsx": zip(90) });
+    const reason = "Sheets didn't show New.xlsx as a new open document within 18 s, so it wasn't opened and the open document is unchanged";
+    const p = await panel(frames, "gridcraft", { state: { name: "Budget.xlsx", target: "home/S/Budget.xlsx" }, answer: (m) => (m.op === "open" ? { opened: false, reason } : undefined) });
+    const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx", discard: true });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toBe(`New.xlsx wasn't opened: ${reason}. The panel's open document and where it saves are unchanged.`);
+    expect(frames.list("gridcraft")[0]!.state).toMatchObject({ name: "Budget.xlsx", target: "home/S/Budget.xlsx" });
+    expect(frames.pending("gridcraft")).toBeUndefined();
+    expect(files.store.get("home/S/Budget.xlsx")).toEqual(zip(90));
+    expect(p.asked.length).toBe(1);
+  });
+
+  test("only the panel's own word is an open: an answer without opened: true is not one", async () => {
+    const frames = new Frames();
+    const files = fakeFiles({ "home/S/New.xlsx": zip() });
+    await panel(frames, "gridcraft", { answer: (m) => (m.op === "open" ? { ok: true } : undefined) });
+    const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("New.xlsx wasn't opened: the panel didn't confirm it");
+  });
+
+  test("a panel that isn't showing can't confirm an open: the file waits for it, and is handed over once it shows", async () => {
+    const frames = new Frames();
+    const files = fakeFiles({ "home/S/New.xlsx": zip() });
+    const p = await panel(frames, "gridcraft", { state: { hidden: true } });
+    const r = await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/New.xlsx" });
+    expect(textOf(r)).toBe(`New.xlsx will open in Sheets when its panel is showing. Ask the person to bring it into view (its "Sheets" button in the session's bar).`);
+    expect(p.asked).toEqual([]);
+    expect(frames.pending("gridcraft")?.name).toBe("New.xlsx");
+    await p.tell({ hidden: false });
+    for (let i = 0; i < 50 && p.asked.length === 0; i++) await new Promise((r2) => setTimeout(r2, 5));
+    expect(p.asked[0]!.m).toMatchObject({ op: "open", name: "New.xlsx" });
+  });
+
+  test("a save the panel refuses because its editor shows another document writes nothing, and says so", async () => {
+    const frames = new Frames();
+    const target = zip(90);
+    const files = fakeFiles({ "home/S/Budget.xlsx": target });
+    const reason = "The editor is showing a different document than the one this would save over: nothing was written.";
+    await panel(frames, "gridcraft", { state: { name: "Budget.xlsx", target: "home/S/Budget.xlsx", dirty: true }, answer: (m) => (m.op === "save" ? { saved: false, reason } : undefined) });
+    const r = await runTool(deps(frames, files), "OfficeSave", { app: "sheets" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toBe(`Not saved: ${reason}`);
+    expect(files.store.get("home/S/Budget.xlsx")).toEqual(target);
+    expect(files.pieced.calls.writeBegin).toBe(0);
   });
 
   test("a waiting open expires after 10 minutes, and is never handed over unsaved work", async () => {

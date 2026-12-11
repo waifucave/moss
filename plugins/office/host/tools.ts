@@ -203,6 +203,9 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   const notes = `${app.importOnly.includes(extOf(path)) ? ` ${app.title} can't write .${extOf(path)}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}`;
   if (r.delivered) return `Opened ${baseName(path)} in ${app.title}.${notes}`;
   if ("refused" in r) return refuse(`${baseName(path)} wasn't opened: ${r.refused}. Save it first, or pass discard: true to replace it.`);
+  // The editor didn't show the file as a document of its own: the panel's open document and its save target are as they were.
+  if ("failed" in r) return refuse(`${baseName(path)} wasn't opened: ${r.failed}. The panel's open document and where it saves are unchanged.`);
+  if (r.frame?.state?.ready === true && r.frame.state.hidden === true) return `${baseName(path)} will open in ${app.title} when its panel is showing. Ask the person to bring it into view (${button(app)}).`;
   if (r.frame === undefined) return `${baseName(path)} will open in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).`;
   if (r.frame.state?.fetched !== "ready") return `${baseName(path)} will open once ${app.title}'s editor is downloaded. Ask the person to press "Get the editor" in the ${app.title} panel.`;
   return `${baseName(path)} will open in ${app.title} as soon as its editor has started.`;

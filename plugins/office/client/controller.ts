@@ -6,7 +6,7 @@ import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
 import { baseName, extOf, OPEN_MAX, type OfficeApp } from "../shared/apps";
 import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../shared/save";
-import { CHANNEL, WHO_EVENT, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
+import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
 
 export interface PanelView {
@@ -57,7 +57,8 @@ export class PanelController {
   #activeAt: number;
   /** When the open document was handed to the editor. */
   #openedAt = 0;
-  /** The open document came in over the most one save writes: it can't be saved yet. */
+  /** Opens in progress: the editor's own new document waits for them (it would take the place of the file's). */
+  #opening = 0;
   readonly #undo: (() => void)[] = [];
 
   constructor(o: ControllerOptions) {
@@ -172,7 +173,7 @@ export class PanelController {
     // Documents (WordCraft) starts with no document: one is made when nothing was opened meanwhile.
     if (this.#o.app.id !== "wordcraft") return;
     setTimeout(() => {
-      if (this.#disposed || this.view.name !== undefined) return;
+      if (this.#disposed || this.view.name !== undefined || this.#opening > 0) return;
       void this.#o.editor.call("execute", ["file.new", {}]).catch(() => undefined);
     }, this.#o.newAfterMs ?? 1500);
   }
@@ -207,10 +208,9 @@ export class PanelController {
       case "open": {
         if (bytes === undefined) throw new Error("no file came with the open");
         // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it was asked for.
-        if (this.view.dirty && m.discard !== true) return reply({ opened: false, reason: `${this.view.name ?? "the open document"} has unsaved changes` });
-        if (m.at !== undefined && this.#openedAt > m.at) return reply({ opened: false, reason: `${this.view.name ?? "another document"} was opened since` });
-        this.openBytes(m.name, bytes, m.path !== undefined ? { kind: "path", path: m.path } : undefined);
-        return reply({ opened: true });
+        if (this.view.dirty && m.discard !== true) return reply({ opened: false, reason: `${this.view.name ?? "the open document"} has unsaved changes`, unsaved: true } satisfies OpenAnswer);
+        if (m.at !== undefined && this.#openedAt > m.at) return reply({ opened: false, reason: `${this.view.name ?? "another document"} was opened since` } satisfies OpenAnswer);
+        return reply(await this.openBytes(m.name, bytes, m.path !== undefined ? { kind: "path", path: m.path } : undefined));
       }
       case "call":
         return reply({ result: await e.call(m.method, m.args) });
@@ -223,15 +223,28 @@ export class PanelController {
       case "adopt":
         this.#update({ target: { kind: "path", path: m.path }, name: baseName(m.path) });
         this.#o.editor.saved(baseName(m.path));
+        await this.#o.editor.bindActive(baseName(m.path));
         return reply({ ok: true });
     }
   }
 
-  /** A document handed to the editor: from the host half (a path), or from the person's Open… (a read-only pick). */
-  openBytes(name: string, bytes: Uint8Array, target?: Target): void {
-    this.#o.editor.open(name, bytes);
-    this.#openedAt = (this.#o.now ?? Date.now)();
-    this.#update({ name, dirty: false, note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
+  /** A document handed to the editor: from the host half (a path), or from the person's Open… (a read-only pick). It is the
+   *  open document, and where Save writes, only once the editor has shown it (see `Editor.open`): until then, and if it
+   *  never does, the name and the save target stay as they were. */
+  async openBytes(name: string, bytes: Uint8Array, target?: Target): Promise<OpenAnswer> {
+    this.#opening++;
+    try {
+      const r = await this.#o.editor.open(name, bytes);
+      if (!r.opened) {
+        this.#update({ note: { text: `${name} wasn't opened: ${r.reason}`, error: true } });
+        return r;
+      }
+      this.#openedAt = (this.#o.now ?? Date.now)();
+      this.#update({ name, dirty: false, note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
+      return { opened: true };
+    } finally {
+      this.#opening--;
+    }
   }
 
   /** Open…: the person picks a file (the pick first, inside their press), read through its media URL. */
@@ -250,7 +263,7 @@ export class PanelController {
       const res = await fetch(files.url(g.token));
       if (!res.ok) throw new Error(`reading ${g.name} failed (${res.status})`);
       const bytes = new Uint8Array(await res.arrayBuffer());
-      this.openBytes(g.name, bytes, { kind: "grant", token: g.token, name: g.name, writable: false });
+      await this.openBytes(g.name, bytes, { kind: "grant", token: g.token, name: g.name, writable: false });
     } catch (e) {
       this.#update({ note: { text: message(e), error: true } });
     } finally {
@@ -320,6 +333,7 @@ export class PanelController {
       const target: Target = { kind: "grant", token: g.token, name: g.name, writable: true };
       await this.#write(target, r.bytes);
       this.#o.editor.saved(g.name);
+      await this.#o.editor.bindActive(g.name);
       this.#update({ target, name: g.name, note: { text: `Saved as ${g.name}.` } });
       return { saved: true, name: g.name, to: g.name };
     } catch (e) {

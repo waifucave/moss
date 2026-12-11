@@ -100,6 +100,11 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
+/** A file name as the editors and the save events compare it: its last part, lower case, a window's ":2" suffix cut off. */
+export function nameKey(name: string): string {
+  return baseName(name.replace(/\\/g, "/")).trim().toLowerCase().replace(/:\d+$/, "");
+}
+
 /** A name with its extension changed (or added). */
 export function withExt(name: string, ext: string): string {
   const base = baseName(name);

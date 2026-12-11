@@ -6,11 +6,15 @@
 // person's Save as… and never written over the open file.
 import type { DownloadsApi } from "@waifucave/moss-plugin-sdk";
 import { routeSaveEvent, type SaveEvent } from "../shared/save";
-import { withExt, type OfficeApp } from "../shared/apps";
+import { nameKey, withExt, type OfficeApp } from "../shared/apps";
+import { bind, DIFFERENT_DOCUMENT, describeSnapshot, isBound, judgeOpen, readSnapshot, switchCall, type Bound, type Snapshot } from "./identity";
 
 export type EditorStatus = "idle" | "loading" | "ready" | "failed";
 
 export interface HeldFile { name: string; bytes: Uint8Array; saveAs?: boolean }
+
+/** What came of handing the editor a file: it shows it as a document of its own (`opened`), or why that isn't known. */
+export type OpenResult = { opened: true } | { opened: false; reason: string };
 
 /** What the panel needs of an editor (tests give a fake). */
 export interface EditorLike {
@@ -25,7 +29,12 @@ export interface EditorLike {
   /** Puts the canvas in `el` (the panel's stage). */
   attach(el: HTMLElement): void;
   call(method: "commands" | "docInspect" | "uiInspect" | "execute" | "request" | "screenshot", args: unknown[]): Promise<unknown>;
-  open(name: string, bytes: Uint8Array): void;
+  /** Hands the editor a file and answers only once the editor's own list of documents shows it, as a document it didn't
+   *  hold before, and as the one it shows. Until then nothing about the open document (its name) changes. */
+  open(name: string, bytes: Uint8Array): Promise<OpenResult>;
+  /** Takes the document the editor shows now as the one the panel's Save writes (after a Save as…, or a copy that became
+   *  the document's file), going by `name` too. */
+  bindActive(name: string): Promise<void>;
   /** The document's bytes in `format`, through the editor's own Save when its name already has that format (so the
    *  editor counts it as saved), else as a copy. */
   save(format: string): Promise<{ name: string; bytes: Uint8Array }>;
@@ -45,6 +54,11 @@ export const SAVE_EVENT_MS = 15_000;
 export const EDITOR_SAVE_MAX_MS = 2 * (22_000 + 15_000);
 /** An editor call's limit here: under the host half's relay limit (25 s), itself under the editors' own 30 s. */
 export const CALL_MS = 22_000;
+/** How long an open waits for the editor to show the file: under the host half's relay limit, every step inside it. */
+export const OPEN_CONFIRM_MS = 18_000;
+/** How long one read of the editor's documents may take, and how often an open looks again. */
+export const SNAPSHOT_MS = 4_000;
+export const OPEN_POLL_MS = 250;
 
 type CraftApi = {
   request(method: string, params?: unknown): Promise<unknown>;
@@ -84,13 +98,16 @@ export class Editor implements EditorLike {
   name?: string;
   readonly canvas: HTMLCanvasElement;
   #starting?: Promise<void>;
-  #asked: { format: string; copy: boolean; take(e: SaveEvent & { bytes: Uint8Array }): void } | undefined;
+  #asked: { format: string; copy: boolean; names?: ReadonlySet<string>; take(e: SaveEvent & { bytes: Uint8Array }): void; other(): void } | undefined;
+  /** The document Office opened (or saved as): what the editor must show for a Save to write its file. */
+  #bound?: Bound;
+  #binding?: Promise<void>;
   /** One Save or copy at a time: the next waits for the one before. */
   #line: Promise<unknown> = Promise.resolve();
   readonly #change = new Set<() => void>();
   readonly #held = new Set<(f: HeldFile) => void>();
 
-  constructor(readonly app: OfficeApp, private readonly doc: Document = document) {
+  constructor(readonly app: OfficeApp, private readonly doc: Document = document, private readonly o: { confirmMs?: number; pollMs?: number } = {}) {
     const c = doc.createElement("canvas");
     c.id = `${app.id}_canvas`;
     c.setAttribute("data-host", "page");
@@ -136,9 +153,15 @@ export class Editor implements EditorLike {
     const e: SaveEvent & { bytes: Uint8Array } = { name: String(d.name ?? "untitled"), size: bytes.length, bytes, ...(typeof d.saveAs === "boolean" ? { saveAs: d.saveAs } : {}) };
     const asked = this.#asked;
     // While we wait for our own Save or copy, a file in the format asked is ours; anything else (an export the person
-    // or a bot made meanwhile, a new deck's own format) is held for the person's Save as…, as any other is.
-    if (asked !== undefined && routeSaveEvent(e, asked) === "use") {
+    // or a bot made meanwhile, a new deck's own format) is held for the person's Save as…, as any other is. A Save of
+    // another document than the one Office opened is neither: the Save is stopped (see `save`).
+    const route = routeSaveEvent(e, asked);
+    if (asked !== undefined && route === "use") {
       asked.take(e);
+      return;
+    }
+    if (asked !== undefined && route === "other") {
+      asked.other();
       return;
     }
     for (const fn of [...this.#held]) fn({ name: e.name, bytes: e.bytes, ...(e.saveAs !== undefined ? { saveAs: e.saveAs } : {}) });
@@ -186,23 +209,111 @@ export class Editor implements EditorLike {
     return within(fn.apply(api, args), CALL_MS, `${this.app.title}: ${method}`);
   }
 
-  open(name: string, bytes: Uint8Array): void {
-    this.name = name;
+  /** One call into the editor's page API, bounded. */
+  #askWithin(method: "execute" | "request" | "docInspect" | "uiInspect", args: unknown[], ms: number): Promise<unknown> {
+    const api = this.#api();
+    const fn = api[method] as (...a: unknown[]) => Promise<unknown>;
+    return within(fn.apply(api, args), Math.max(500, ms), `${this.app.title}: ${method}`);
+  }
+
+  #snapshot(ms = SNAPSHOT_MS): Promise<Snapshot> {
+    return readSnapshot(this.app.id, (method, args) => this.#askWithin(method, args, ms));
+  }
+
+  open(name: string, bytes: Uint8Array): Promise<OpenResult> {
+    return this.#inLine(() => this.#open(name, bytes));
+  }
+
+  /** The editor takes a file by an event that answers nothing, and may put the document BESIDE the one shown, so the open
+   *  is known only from the editor's own list of documents: a document it didn't hold before, called `name`, that it
+   *  shows (made the shown one by the editor's own switch where it is beside). Anything less is no open. */
+  async #open(name: string, bytes: Uint8Array): Promise<OpenResult> {
+    const title = this.app.title;
+    const no = (reason: string): OpenResult => ({ opened: false, reason });
+    if (this.doc.hidden) return no(`the ${title} panel isn't showing, and its editor answers only while it shows`);
+    if (this.status !== "ready") return no(`${title}'s editor isn't ready`);
+    const total = this.o.confirmMs ?? OPEN_CONFIRM_MS;
+    const deadline = Date.now() + total;
+    const left = () => Math.min(SNAPSHOT_MS, deadline - Date.now());
+    let before: Snapshot;
+    try {
+      before = await this.#snapshot(left());
+    } catch (e) {
+      return no(`${title} didn't say which documents it holds, so the open couldn't be confirmed and wasn't tried (${msg(e)})`);
+    }
     this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:open`, { detail: { name, bytes } }));
-    this.#tell();
+    let after: Snapshot | undefined;
+    let why = "";
+    let switches = 0;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, this.o.pollMs ?? OPEN_POLL_MS));
+      try {
+        after = await this.#snapshot(left());
+        const j = judgeOpen(before, after, name);
+        if ("confirmed" in j) {
+          this.#bound = bind(j.confirmed, name);
+          this.#binding = undefined;
+          this.name = name;
+          this.#tell();
+          return { opened: true };
+        }
+        if ("hidden" in j && switches < 3) {
+          switches++;
+          const call = switchCall(this.app.id, j.hidden);
+          if (call !== undefined) await this.#askWithin(call.method, call.args, left());
+        }
+      } catch (e) {
+        why = msg(e);
+      }
+    }
+    return no(`${title} didn't show ${name} as a new open document within ${Math.round(total / 1000)} s, so it wasn't opened and the open document is unchanged (before: ${describeSnapshot(before)}; after: ${describeSnapshot(after)}${why !== "" ? `; ${why}` : ""})`);
   }
 
   saved(name: string): void {
     this.name = name;
+    this.#bound?.names.add(nameKey(name));
     this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:saved`, { detail: { name } }));
     this.#tell();
   }
 
-  /** Runs `act` while waiting for the file it makes the editor hand over in `format`. */
-  async #handed(format: string, copy: boolean, act: () => Promise<unknown>): Promise<{ name: string; bytes: Uint8Array } | undefined> {
+  bindActive(name: string): Promise<void> {
+    const run = (async () => {
+      try {
+        const s = await this.#snapshot();
+        this.#bound = bind(s.active, name);
+      } catch {
+        // The editor didn't say: the document stays bound as it was, now going by this name too.
+        this.#bound?.names.add(nameKey(name));
+      }
+    })();
+    this.#binding = run;
+    return run;
+  }
+
+  /** The shown document must be the one Office opened: else the editor's save would be of another file's content. */
+  async #assertBound(): Promise<void> {
+    await this.#binding;
+    const b = this.#bound;
+    if (b === undefined) throw new Error(`${this.app.title} didn't confirm which document it shows, so nothing was written.`);
+    let shown: Snapshot;
+    try {
+      shown = await this.#snapshot();
+    } catch {
+      throw new Error(`${this.app.title} didn't say which document it is showing, so nothing was written.`);
+    }
+    if (!isBound(b, shown.active)) throw new Error(DIFFERENT_DOCUMENT);
+  }
+
+  /** Runs `act` while waiting for the file it makes the editor hand over in `format`. With `names` (a Save of the open
+   *  file), a file that names another document comes back as `{ other: true }`. */
+  async #handed(format: string, copy: boolean, act: () => Promise<unknown>, names?: ReadonlySet<string>): Promise<{ name: string; bytes: Uint8Array } | { other: true } | undefined> {
     let take!: (e: { name: string; bytes: Uint8Array }) => void;
-    const got = new Promise<{ name: string; bytes: Uint8Array }>((r) => (take = r));
-    this.#asked = { format, copy, take: (e) => take({ name: e.name, bytes: e.bytes }) };
+    let other!: () => void;
+    const got = new Promise<{ name: string; bytes: Uint8Array } | { other: true }>((r) => {
+      take = r;
+      other = () => r({ other: true });
+    });
+    this.#asked = { format, copy, ...(names !== undefined ? { names } : {}), take: (e) => take({ name: e.name, bytes: e.bytes }), other };
     try {
       const answer = await act();
       const direct = bytesOfAnswer(answer);
@@ -225,10 +336,17 @@ export class Editor implements EditorLike {
   save(format: string): Promise<{ name: string; bytes: Uint8Array }> {
     return this.#inLine(async () => {
       this.#api();
+      // The one document Office opened must be the one shown, and the file the editor hands over must be named for it:
+      // a mismatch stops the Save here (it never falls through to a copy of whatever the editor shows).
+      await this.#assertBound();
       const own = this.name !== undefined && this.name.toLowerCase().endsWith(`.${format}`);
       if (own) {
-        const r = await this.#handed(format, false, () => this.call("execute", ["file.save", {}]));
+        const names = new Set([...(this.#bound?.names ?? []), nameKey(this.name!)]);
+        const r = await this.#handed(format, false, () => this.call("execute", ["file.save", {}]), names);
+        if (r !== undefined && "other" in r) throw new Error(DIFFERENT_DOCUMENT);
         if (r !== undefined) return r;
+        // The Save handed nothing over in time: a copy is made instead, of the document confirmed again here.
+        await this.#assertBound();
       }
       return this.#copy(format, withExt(this.name ?? this.app.untitled, format));
     });
@@ -243,7 +361,7 @@ export class Editor implements EditorLike {
     const r = this.app.id === "wordcraft"
       ? await this.#handed(format, true, () => this.call("execute", ["file.saveAs", { path: name, copy: true }]))
       : await this.#handed(format, true, () => this.call("execute", ["file.saveBytes", { format }]));
-    if (r === undefined) throw new Error(`${this.app.title}'s editor didn't hand over a .${format} file`);
+    if (r === undefined || "other" in r) throw new Error(`${this.app.title}'s editor didn't hand over a .${format} file`);
     return { name, bytes: r.bytes };
   }
 }

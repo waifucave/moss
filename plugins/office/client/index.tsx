@@ -123,7 +123,7 @@ export function OfficePreview({ props }: { props: { path: string; mediaType: str
       refusedPanel = panelRefused(e);
       setSaid({ text: refusedPanel, error: true });
     });
-    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; session?: string }>("open", { path: props.path, mediaType: props.mediaType, ...(discard ? { discard: true } : {}) }, { timeoutMs: 120_000 });
+    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string }>("open", { path: props.path, mediaType: props.mediaType, ...(discard ? { discard: true } : {}) }, { timeoutMs: 120_000 });
     setSaid({ text: `Opening in ${app.title}…` });
     void (async () => {
       try {
@@ -134,6 +134,7 @@ export function OfficePreview({ props }: { props: { path: string; mediaType: str
           if (!yes) return setSaid({ text: `${baseName(props.path)} wasn't opened: ${r.unsaved}.` });
           r = await send(true);
         }
+        if (r.failed !== undefined) return setSaid({ text: `${baseName(props.path)} wasn't opened: ${r.failed}.`, error: true });
         await panel;
         const where = r.delivered ? `Opened in ${app.title}.` : `It opens in ${app.title} once its editor is there.`;
         if (refusedPanel === undefined) return setSaid({ text: `${where}` });

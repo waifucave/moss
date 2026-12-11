@@ -67,7 +67,7 @@ export const ui = {
   },
   /** `{ path, mediaType?, app?, discard? }` from the preview's press: the file goes to its editor's panel (now, or when
    *  it's up). A panel with unsaved work refuses it unless `discard` (the person said yes on the preview's question). */
-  async open(args: unknown): Promise<{ delivered: boolean; app: string; unsaved?: string; session?: string }> {
+  async open(args: unknown): Promise<{ delivered: boolean; app: string; unsaved?: string; failed?: string; session?: string }> {
     const a = (args ?? {}) as { path?: unknown; mediaType?: unknown; app?: unknown; discard?: unknown };
     if (typeof a.path !== "string" || a.path === "") throw new Error("open needs a path");
     const app = (typeof a.app === "string" ? appById(a.app) : undefined) ?? (typeof a.mediaType === "string" ? appForMediaType(a.mediaType) : undefined) ?? appForFile(a.path);
@@ -75,6 +75,7 @@ export const ui = {
     const bytes = await readWhole(filesOf(api), a.path);
     const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes }, undefined, a.discard === true);
     if ("refused" in r) return { delivered: false, app: app.id, unsaved: r.refused };
+    if ("failed" in r) return { delivered: false, app: app.id, failed: r.failed };
     // Where it went: the session whose tab holds the panel that took it, for the preview to say.
     const session = r.delivered ? r.frame.session : undefined;
     return { delivered: r.delivered, app: app.id, ...(session !== undefined ? { session } : {}) };
