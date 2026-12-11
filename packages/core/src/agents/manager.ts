@@ -51,7 +51,7 @@ import type { BridgeHandlers } from "./bridge/handlers";
 import { BRIDGE_ENV } from "./bridge/server";
 import { exposureOf, listChangeModeOf } from "./exposure";
 import { NO_PLUGIN_TOOLS, BRIDGE_OWN_TOOLS, bridgeInstructions, type AgentSessionFacts, type BridgeCallContext, type GlossaryAnswer, type BridgeToolDef, type BridgeToolSource } from "./bridge/tools";
-import { AgentDriver } from "./driver";
+import { AgentDriver, LATE_RESULT_TASK, LATE_RESULT_TEXT } from "./driver";
 import { AgentToolDisplays } from "./tool-shows";
 import { MemoryAgentOks, programHash, type AgentOks } from "./sandbox/oks";
 import { adapterDeclinedLine, adapterFailedLine, isAdapterBackend, type AdapterBackend, type AdapterOffer, type AdapterPlaced, type AdapterStartFacts } from "./adapter/types";
@@ -64,7 +64,7 @@ import { agentPaths, namesUnlistedPaths } from "./paths";
 import { agentPolicyOf, homeReach, withHomeDenied, withSecretsDenied } from "./memory";
 import { withPersonLiterals } from "../fence/person-fence";
 import type { PersonReadRules } from "../fence/person-reads";
-import { type DaemonAgentRecord, readAgentRecord, removeAgentRecord, writeAgentRecord } from "./records";
+import { type DaemonAgentRecord, readAgentRecordFully, removeAgentRecord, writeAgentRecord } from "./records";
 import { AgentTranscript, type AgentRecordFile } from "./transcript";
 import { peerLevel, peerPromptOf, type AgentPeers, type PeerOpen } from "./remote";
 import type { StallWatchdog } from "./watchdog";
@@ -86,6 +86,8 @@ export const HOOKED_IN_RUNTIME_BACKEND = "moss";
 export interface AgentManagerOptions {
   /** The MOSS home: transcripts go under `<home>/bots/<bot>/agents/`. */
   home: string;
+  /** Reads a daemon record file (`readAgentRecordFully`); a test gives one that fails as the disk may. Default: the file. */
+  readRecord?: (path: string) => string;
   /** The plugins' turn hooks (the bots' `pluginHooks`), read at each request (`HookSource`): an agent's permission
    *  requests meet `tool.before` before the broker; refused while the hooks are expected and not up; straight to the
    *  broker when there are none to wait for. */
@@ -706,6 +708,15 @@ export class AgentManager {
     return e?.peer ? { id, driver: e.driver, peer: e.peer } : undefined;
   }
 
+  /** A: an agent on another computer answered on its own after its last turn: its session here starts a turn for it,
+   *  whose end carries that answer to the bot. */
+  remoteLate(id: string): void {
+    if (!this.#remote.has(id)) return;
+    void this.#o.host.deliver(id, { from: "task", task: LATE_RESULT_TASK, status: "completed", text: LATE_RESULT_TEXT }).catch((err: unknown) => {
+      this.#o.log?.(`agents: ${id}'s late answer waits for its next turn: ${err instanceof Error ? err.message : String(err)}`);
+    });
+  }
+
   /** A: an agent's `SendMessage` from the computer running it: judged here, by the one rule, as any session's. */
   async remoteMessage(id: string, text: string, to?: string): Promise<void> {
     const r = this.#remote.get(id);
@@ -762,8 +773,14 @@ export class AgentManager {
     if (view.computer !== this.#o.computer) return this.#reattachRemote(view, refuse, refuseForGood);
     if (!view.backend || !view.root) return refuseForGood("the host's view names no backend or root");
     if ((view.kind === "agent") !== (view.bot !== undefined)) return refuseForGood("its kind and its bot disagree");
-    const daemon = readAgentRecord(this.#o.home, view.id);
-    if (!daemon) return refuseForGood("the daemon's record of it is missing");
+    const read = readAgentRecordFully(this.#o.home, view.id, this.#o.readRecord);
+    if (read.kind === "transient") {
+      // A read that may pass by itself (too many open files at the start): tried again later, never stopped for it.
+      this.#retryReattachLater(view);
+      return refuse(`its record couldn't be read yet (${read.code})`);
+    }
+    if (read.kind !== "ok") return refuseForGood(read.kind === "missing" ? "the daemon's record of it is missing" : "the daemon's record of it can't be read");
+    const daemon = read.record;
     if (daemon.backend !== view.backend || daemon.root !== view.root || daemon.computer !== view.computer || daemon.bot !== view.bot || daemon.parent !== view.parent) {
       return refuseForGood("the daemon's record doesn't match the session");
     }
@@ -832,8 +849,14 @@ export class AgentManager {
     if (this.#remote.has(view.id)) return false;
     if (!view.backend || !view.root) return refuseForGood("the host's view names no backend or root");
     if ((view.kind === "agent") !== (view.bot !== undefined)) return refuseForGood("its kind and its bot disagree");
-    const daemon = readAgentRecord(this.#o.home, view.id);
-    if (!daemon) return refuseForGood("the daemon's record of it is missing");
+    const read = readAgentRecordFully(this.#o.home, view.id, this.#o.readRecord);
+    if (read.kind === "transient") {
+      // A read that may pass by itself (too many open files at the start): tried again later, never stopped for it.
+      this.#retryReattachLater(view);
+      return refuse(`its record couldn't be read yet (${read.code})`);
+    }
+    if (read.kind !== "ok") return refuseForGood(read.kind === "missing" ? "the daemon's record of it is missing" : "the daemon's record of it can't be read");
+    const daemon = read.record;
     if (daemon.backend !== view.backend || daemon.root !== view.root || daemon.computer !== view.computer || daemon.bot !== view.bot || daemon.parent !== view.parent) {
       return refuseForGood("the daemon's record doesn't match the session");
     }
@@ -921,6 +944,19 @@ export class AgentManager {
       },
       // An agent that keeps its tool list for its next session says so to the person, once per change.
       noticeBeforeTurn: () => this.#toolsNotice(entry),
+      // The agent answered on its own after its last turn (its background work finished): a turn of its session starts,
+      // and its end carries that answer to the bot. An agent run here for another computer has no session here: the
+      // answer goes with its next turn there.
+      lateResult: () => {
+        // An agent run here for another computer: that computer keeps its session, and starts the turn there.
+        if (entry.peer) {
+          this.#peers?.sendLate(entry.peer.device, id);
+          return;
+        }
+        void this.#o.host.deliver(id, { from: "task", task: LATE_RESULT_TASK, status: "completed", text: LATE_RESULT_TEXT }).catch((err: unknown) => {
+          this.#o.log?.(`agents: ${id}'s late answer waits for its next turn: ${err instanceof Error ? err.message : String(err)}`);
+        });
+      },
       ended: () => {
         entry.gone.abort();
         this.#o.tokens.revoke(id);
@@ -1570,6 +1606,11 @@ export class AgentManager {
     if (!view || (view.kind !== "agent" && view.kind !== "coding")) throw new ContractError("not_found", `no agent ${sessionId}`);
     if (by.bot !== undefined && view.bot !== by.bot) throw new ContractError("refused", "a bot may stop only its own agents");
     await this.#o.host.stop(sessionId, "stopped");
+    // An agent on a computer that couldn't be reached: its stop is owed and goes when that computer is back, so the
+    // bot is never told "Stopped" before it is.
+    const owed = this.#peers?.stopOwed(sessionId);
+    if (owed?.unreachable === true) throw new ContractError("computer_offline", `stopping; ${owed.computer} is unreachable, the stop goes when it is back`, { computer: owed.computer });
+    if (owed !== undefined) throw new ContractError("timeout", `stopping; ${owed.computer} hasn't confirmed yet, the stop is sent again until it does`, { computer: owed.computer });
   }
 
   /** Whether a bot's agent's commands run without a card (`childCommandsHeld`): only a backend that draws the child by

@@ -681,7 +681,7 @@ export function botApprovalCheck(
       // A refused start is told to the person too: one engine record in the conversation, in MOSS's own words.
       const refuse = (message: string): { behavior: "deny"; message: string } => {
         try {
-          opts.recordCore?.(ctx.sessionId, { type: AGENT_START_REFUSED_EVENT, backend: typeof input.backend === "string" ? plainOf(input.backend).slice(0, 64) : "", reason: message });
+          opts.recordCore?.(ctx.sessionId, { type: AGENT_START_REFUSED_EVENT, backend: typeof input.worker === "string" ? plainOf(input.worker.split("/")[0] ?? "").slice(0, 64) : "", reason: message });
         } catch { /* the conversation is gone: the model's refusal stands */ }
         return { behavior: "deny", message };
       };
@@ -716,11 +716,15 @@ export function botApprovalCheck(
             if (decided === undefined) return refuse(tooLong.message);
           } else if ((ctx.level ?? opts.levelOf?.(ctx.computer)) !== "automatic") return refuse(tooLong.message);
         }
-        // The start is taken from the turn's budgets only now, past every refusal that comes before the card.
-        const over = start.take?.();
+        // The budgets are checked before the card; the start is taken from them only once it is allowed, so a declined
+        // start, or one the level refuses, never uses one up.
+        const over = (start.check ?? start.take)?.();
         if (over !== undefined) return refuse(over);
         const decision = decided ?? await broker.request(req, { signal: call.signal });
-        if (decision.allowed) return { behavior: "allow", updatedInput: input };
+        if (decision.allowed) {
+          const spent = start.check === undefined ? undefined : start.take?.();
+          return spent === undefined ? { behavior: "allow", updatedInput: input } : refuse(spent);
+        }
         return refuse(`Agent was refused: ${decision.by === "level" ? "this computer's level doesn't allow it" : decision.by === "expired" ? "no one answered its card in time" : decision.by === "withdrawn" || decision.by === "cancelled" ? "the turn was stopped" : "the person declined it"}.`);
       }
     }
@@ -995,7 +999,7 @@ export type AgentStartClass =
   | { kind: "contained" }
   /** `take`: the start taken from the turn's budgets, called once every refusal before the card has passed (a task too
    *  long for its card first); a message is the budget's refusal. */
-  | { kind: "card"; backend: string; text: string; take?: () => string | undefined }
+  | { kind: "card"; backend: string; text: string; take?: () => string | undefined; /** The budgets' refusal, if any, without taking a start: asked before the card, and then `take` only once it is allowed. */ check?: () => string | undefined }
   | { kind: "refused"; message: string };
 
 /** Where a bot's `SendMessage` goes, for the approvals (`sendMessageTarget`). */

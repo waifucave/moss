@@ -619,7 +619,7 @@ describe("an agent on another computer", () => {
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
     const other = await p.net.endpoint(OTHER).connect(LAPTOP);
     const fence = p.fenceB.token();
-    for (const [method, params] of [["agent.stop", { id: r.sessionId }], ["agent.interrupt", { id: r.sessionId }], ["agent.setModel", { id: r.sessionId, model: "m" }]] as const) {
+    for (const [method, params] of [["agent.stop", { id: r.sessionId }], ["agent.interrupt", { id: r.sessionId }], ["agent.setModel", { id: r.sessionId, model: "m" }], ["agent.turnState", { id: r.sessionId, turn: 1 }]] as const) {
       expect(isContractError(await other.request(method, { ...params, fence }).catch((e: unknown) => e), "refused")).toBe(true);
     }
     expect(p.b.manager.peerHosted(r.sessionId)?.peer.device).toBe(STUDIO);
@@ -638,6 +638,8 @@ describe("an agent on another computer", () => {
     const studio = await p.net.endpoint(STUDIO).connect(LAPTOP);
     expect(isContractError(await studio.request("agent.interrupt", { id: r.sessionId, fence: p.fenceB.token() }).catch((e: unknown) => e), "refused")).toBe(true);
     expect(isContractError(await studio.request("agent.interrupt", { id: r.sessionId, fence }).catch((e: unknown) => e), "not_main")).toBe(true);
+    expect(isContractError(await studio.request("agent.turnState", { id: r.sessionId, turn: 1, fence: p.fenceB.token() }).catch((e: unknown) => e), "refused")).toBe(true);
+    expect(isContractError(await studio.request("agent.turnState", { id: r.sessionId, turn: 1, fence }).catch((e: unknown) => e), "not_main")).toBe(true);
   });
 
   test("a transcript file name is one of the three logs exactly: never a name the prototype has", async () => {

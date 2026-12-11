@@ -213,7 +213,7 @@ describe("an outside agent's start follows the level: the backend, the whole tas
     const ac = new AbortController();
     const off = broker.watch((e) => { if (e.type === "requested") ac.abort(); });
     try {
-      return (await check(ctxOf("bot"), () => "user")("Agent", { backend: "codex", prompt }, { ...run(), signal: ac.signal })) as { behavior: string; message?: string };
+      return (await check(ctxOf("bot"), () => "user")("Agent", { worker: "codex", prompt }, { ...run(), signal: ac.signal })) as { behavior: string; message?: string };
     } finally { off(); }
   }
 
@@ -240,10 +240,10 @@ describe("an outside agent's start follows the level: the backend, the whole tas
     const ac = new AbortController();
     const off = broker.watch((e) => { if (e.type === "requested") queueMicrotask(() => void broker.answer(e.card.id, { optionId: "deny", hash: e.card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(e.card.id)!, input: "click", at: 1 } }, { role: "app" })); });
     const go = async (origin: TurnOrigin, input: Record<string, unknown>) => (await check(origin)("Agent", input, { ...run(), signal: ac.signal })) as { behavior: string; message?: string };
-    const outside = await go("plugin", { backend: "codex", prompt: "Fix it." });
-    const long = await go("user", { backend: "codex", prompt: "y".repeat(AGENT_TASK_CARD_MAX + 1) });
-    const declined = await go("user", { backend: "codex", prompt: "Fix it." });
-    expect((await go("user", { backend: "moss-code", prompt: "Fix it." })).behavior).toBe("allow");
+    const outside = await go("plugin", { worker: "codex", prompt: "Fix it." });
+    const long = await go("user", { worker: "codex", prompt: "y".repeat(AGENT_TASK_CARD_MAX + 1) });
+    const declined = await go("user", { worker: "codex", prompt: "Fix it." });
+    expect((await go("user", { worker: "moss-code", prompt: "Fix it." })).behavior).toBe("allow");
     off();
     expect(records.map((r) => r.session)).toEqual(["b_alpha", "b_alpha", "b_alpha"]);
     expect(records.map((r) => r.event)).toEqual([
@@ -267,6 +267,17 @@ describe("an outside agent's start follows the level: the backend, the whole tas
 });
 
 describe("budgets the bot can't reset itself", () => {
+  test("a start the person declines, or the level refuses, uses none of the turn's starts; one past the budget raises no card", async () => {
+    const starts = fresh("bot");
+    for (let i = 0; i < AGENT_STARTS_PER_TURN + 2; i++) expect(await startAt("ask-risky", "bot", "codex", { starts, answer: "none" })).toMatchObject({ behavior: "deny" });
+    for (let i = 0; i < AGENT_STARTS_PER_TURN + 2; i++) expect(await startAt("read-only", "bot", "codex", { starts })).toMatchObject({ behavior: "deny", cards: [] });
+    // Every start of the turn is still there.
+    for (let i = 0; i < AGENT_STARTS_PER_TURN; i++) expect((await startAt("ask-risky", "bot", "codex", { starts, answer: "approve" })).behavior).toBe("allow");
+    const past = await startAt("ask-risky", "bot", "codex", { starts, answer: "approve" });
+    expect(past).toMatchObject({ behavior: "deny", cards: [] });
+    expect(past.message).toContain(`at most ${AGENT_STARTS_PER_TURN} agents start in one turn`);
+  });
+
   test(`the chain: a user's turn starts ${AGENT_STARTS_PER_TURN}, the reports' turns ${AGENT_STARTS_PER_USER_MESSAGE - AGENT_STARTS_PER_TURN} more, then nothing until the user speaks again`, async () => {
     const starts = new AgentStarts();
     const go = (origin: TurnOrigin) => startAt("ask-risky", "bot", "moss-code", { starts, origin });
