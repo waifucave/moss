@@ -95,10 +95,10 @@ export const BOT_BUILTIN_TOOLS: readonly string[] = [
 
 /** What the runtime was given of the plugins' servers: each server's name and each of its tools with how it loads. A tool turned
  *  off, preloaded or put behind `Glossary` by the user's tool setting (§6.7) changes it, so the next turn opens the runtime
- *  again with the list as it is now (the agent SDK takes `mcpServers` only when a runtime opens). A tool whose description
- *  depends on the session's level (`BotMcpTool.byLevel`) adds the text it is served, so a change of level reopens it too. */
+ *  again with the list as it is now (the agent SDK takes `mcpServers` only when a runtime opens). A tool's description is not in it,
+ *  so a change of the session's level (a plugin's `moss/descriptionByLevel`) never reopens a runtime by itself. */
 export function serversSignature(servers: readonly BotMcpServer[]): string {
-  return ["moss_core", ...servers.filter((s) => s.server !== "moss_core").map((s) => `${s.server}\u0001${s.tools.map((t) => `${t.name}:${t.load ?? "on-demand"}${t.byLevel === true ? `:${t.description ?? ""}` : ""}`).sort().join("\u0002")}`)].sort().join("\u0000");
+  return ["moss_core", ...servers.filter((s) => s.server !== "moss_core").map((s) => `${s.server}\u0001${s.tools.map((t) => `${t.name}:${t.load ?? "on-demand"}`).sort().join("\u0002")}`)].sort().join("\u0000");
 }
 
 /** The built-ins that start on-demand (§6.7 [D]), with what `Glossary` says of them. */

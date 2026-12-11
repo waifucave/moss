@@ -142,7 +142,7 @@ describe("a plugin tool's description by level", () => {
     } finally { w.close(); }
   });
 
-  test("a tool without the field is served exactly as before, at every level", async () => {
+  test("a tool without the field is served exactly as before, and a level change leaves the signature alone", async () => {
     const w = await world();
     try {
       for (const level of [undefined, ...LEVELS]) {
@@ -150,12 +150,13 @@ describe("a plugin tool's description by level", () => {
         expect(descriptionOf(w, "otherMeta", level)).toBe("Plain otherMeta.");
       }
       const tools = w.mcp.servers("bot", undefined, "alpha", { level: "automatic" }).find((s) => s.server === SERVER)!.tools;
-      expect(tools.find((t) => t.name === "plain")!.byLevel).toBeUndefined();
-      expect(tools.find((t) => t.name === "otherMeta")!.byLevel).toBeUndefined();
-      expect(tools.find((t) => t.name === "all5")!.byLevel).toBe(true);
-      // The signature the driver compares: a level change moves a tool that has texts, never one that has none.
+      expect(tools.find((t) => t.name === "plain")!.description).toBe("Plain plain.");
+      // The signature the driver compares at each turn's start: a level change moves it for no tool, so it never reopens a
+      // runtime by itself; the text reaches the model when the runtime next opens.
       const at = (level: (typeof LEVELS)[number], names: string[]) => serversSignature(mergedServers(w.mcp.servers("bot", undefined, "alpha", { level }).map((s) => ({ ...s, tools: s.tools.filter((t) => names.includes(t.name)) }))));
-      expect(at("ask", ["all5"])).not.toBe(at("automatic", ["all5"]));
+      expect(at("ask", ["all5"])).toContain("all5");
+      expect(at("ask", ["all5"])).toBe(at("automatic", ["all5"]));
+      expect(at("ask", ["shortstar", "all5"])).toBe(at("accept-edits", ["shortstar", "all5"]));
       expect(at("ask", ["plain", "otherMeta"])).toBe(at("automatic", ["plain", "otherMeta"]));
     } finally { w.close(); }
   });

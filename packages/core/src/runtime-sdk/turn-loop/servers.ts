@@ -60,9 +60,6 @@ export interface BotMcpTool {
   title?: string;
   /** MCP Apps: the page this tool names (its `_meta.ui`), when it has one. */
   ui?: ToolUi;
-  /** Its description depends on the session's level (`_meta["moss/descriptionByLevel"]`): a change of level changes what
-   *  the runtime is given, so the driver opens it again at the next turn. */
-  byLevel?: true;
 }
 
 /** A plugin's MCP server as the session sees it (lanes B and D's host, J's placement). */

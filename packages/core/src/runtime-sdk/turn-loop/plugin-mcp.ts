@@ -1111,7 +1111,6 @@ export class PluginMcp {
           load: loads[t.name] ?? loads["*"] ?? "on-demand",
           ...(t.title === undefined ? {} : { title: t.title }),
           ...(t.ui === undefined ? {} : { ui: t.ui }),
-          ...(t.descriptionByLevel === undefined ? {} : { byLevel: true as const }),
         };
       }), opts?.keepOff === true);
       // Every tool of it turned off: the server is not offered at all (no empty block, no instructions about nothing).
