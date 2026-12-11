@@ -678,6 +678,7 @@ export async function officePicturesStep(ctx: ExampleCtx): Promise<string> {
       const hits = (inspect.match(/image|picture|drawing|media|blip/gi) ?? []).length;
       out(`picture_probe ${label} fixture_media=${fmtMedia(want)} bytes=${bytes.length} inspect_hits=${hits} inspect=${inspect.replace(/\s+/g, " ").slice(0, 500)}`);
       if (app === "documents") {
+        out(`picture_probe ${label} file.info=${(await inLayer<string>(ctx, `(async () => { try { return JSON.stringify(await globalThis.wordcraft.execute("file.info", {})); } catch (e) { return 'ERR ' + String((e && e.message) || e); } })()`))?.value?.replace(/\s+/g, " ").slice(0, 600)}`);
         // WordCraft's own record of the pictures an open left out (#6005): file.strictReport's missing_pictures.
         const report = await tool(ctx, "OfficeExecute", { app, command: "file.strictReport", params: {} }).then((r) => r.text, (e: Error) => `error ${e.message}`);
         out(`picture_probe ${label} strict_report=${report.replace(/\s+/g, " ").slice(0, 500)}`);
@@ -705,39 +706,58 @@ export async function officePicturesStep(ctx: ExampleCtx): Promise<string> {
     });
   };
   const small = (type: 0 | 2) => noisePng(64, 64, type);
-  // Documents.
-  await probe("docx_rgb_small", DOCS, "documents", "Pic-rgb.docx", docxWithPictures([{ name: "p1.png", bytes: small(2) }]));
-  await probe("docx_grey_small", DOCS, "documents", "Pic-grey.docx", docxWithPictures([{ name: "p1.png", bytes: small(0) }]));
-  await probe("docx_rgb_big", DOCS, "documents", "Pic-big.docx", docxWithPictures([{ name: "big.png", bytes: noisePng(2048, 3400, 2) }]));
-  // The editor's own picture: inserted by its command, saved, opened again, saved again.
+  // Documents. The editor may hold several documents (a file opens "beside" the open ones unless the open one is an
+  // untouched blank), so each variant says which document it acted on: file.info after the open, and a copy saved by path.
+  const edit = async (app: string, call: string): Promise<string> =>
+    (await inLayer<string>(ctx, `(async () => { try { return JSON.stringify(await globalThis.${app}.${call}); } catch (e) { return 'ERR ' + String((e && e.message) || e); } })()`))?.value ?? "none";
+  const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
+  const show = (label: string, what: string, text: string) => out(`picture_probe ${label} ${what}=${text.replace(/\s+/g, " ").slice(0, 700)}`);
+  /** The saved copy at a path of its own: what the editor's active document holds. */
+  const copyOf = async (label: string, file: string): Promise<Map<string, string>> => {
+    const saved = await tool(ctx, "OfficeSave", { app: "documents", path: await treePath(ctx, file) });
+    if (!saved.text.startsWith("Saved")) fail(`OfficeSave copy: ${saved.text.slice(0, 160)}`);
+    const bytes = new Uint8Array(readFileSync(join(run.folder!, file)));
+    const m = mediaOf(bytes);
+    const text = zipFacts(bytes, "Picture report.", "word/document.xml", DOC_PARTS).has;
+    out(`picture_probe ${label} copy ${file} bytes=${bytes.length} media=${fmtMedia(m)} has_fixture_text=${text}`);
+    return m;
+  };
+  // Control: Office's own open, as a person's second open into the Documents panel.
+  await probe("docx_open_control", DOCS, "documents", "Pic-ctl.docx", docxWithPictures([{ name: "p1.png", bytes: small(2) }]));
+  // The editor's own open command, then a copy by path (which document is active?).
+  await attempt("docx_cmd_open", async () => {
+    const png = small(2);
+    const bytes = docxWithPictures([{ name: "p1.png", bytes: png }]);
+    const want = mediaOf(bytes);
+    const opened = await edit("wordcraft", `execute("file.open", { path: "Pic-cmd.docx", data: "${b64(bytes)}" })`);
+    show("docx_cmd_open", "file.open_answer", opened);
+    show("docx_cmd_open", "file.info", await edit("wordcraft", `execute("file.info", {})`));
+    const got = await copyOf("docx_cmd_open", "Pic-cmd-copy.docx");
+    const missing = lostMedia(want, got);
+    if (missing.length > 0) fail(`lost ${missing.join(", ")}`);
+    return `kept ${fmtMedia(got)}`;
+  });
+  // The editor's own picture: inserted by its command, a copy saved, that copy opened again and a copy of it saved.
   await attempt("docx_own_insert", async () => {
-    const file = "Pic-own.docx";
-    const path = join(run.folder!, file);
-    writeFileSync(path, minimalDocx());
-    await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app: "documents", discard: true });
-    await nameShown(DOCS, file);
-    const cmds = (await tool(ctx, "OfficeCommands", { app: "documents", search: "picture" })).text;
-    out(`picture_probe docx_own_insert commands=${cmds.replace(/\s+/g, " ").slice(0, 600)}`);
-    const names = [...cmds.matchAll(/"((?:[\w-]+\.)*[\w-]*[pP]icture[\w.-]*)"/g)].map((m) => m[1]!);
-    const command = names.find((n) => /insert/i.test(n)) ?? names[0] ?? fail("no picture command listed");
-    const png = noisePng(64, 64, 2);
-    const done = await tool(ctx, "OfficeExecute", { app: "documents", command, params: { data: Buffer.from(png).toString("base64"), alt: "probe" } });
-    out(`picture_probe docx_own_insert command=${command} answer=${done.text.slice(0, 200)}`);
-    const ins = (await tool(ctx, "OfficeInspect", { app: "documents" })).text;
-    out(`picture_probe docx_own_insert inspect_hits=${(ins.match(/image|picture|drawing|media|blip/gi) ?? []).length}`);
-    out(`picture_probe docx_own_insert strict_report=${(await tool(ctx, "OfficeExecute", { app: "documents", command: "file.strictReport", params: {} }).then((r) => r.text, (e: Error) => `error ${e.message}`)).replace(/\s+/g, " ").slice(0, 400)}`);
-    await tool(ctx, "OfficeSave", { app: "documents" });
-    const first = mediaOf(new Uint8Array(readFileSync(path)));
-    out(`picture_probe docx_own_insert saved media=${fmtMedia(first)}`);
-    await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app: "documents", discard: true });
-    await sleep(1500);
-    await tool(ctx, "OfficeSave", { app: "documents" });
-    const second = mediaOf(new Uint8Array(readFileSync(path)));
-    out(`picture_probe docx_own_insert saved_again media=${fmtMedia(second)}`);
-    if (first.size === 0) fail("its own picture isn't in the first save");
-    if (second.size === 0) fail("its own picture isn't in the save after it was opened again");
+    const png = small(2);
+    const want = new Set(mediaOf(docxWithPictures([{ name: "p1.png", bytes: png }])).values());
+    const answer = await edit("wordcraft", `execute("insert.picture", { data: "${b64(png)}", alt: "probe" })`);
+    show("docx_own_insert", "insert.picture_answer", answer);
+    show("docx_own_insert", "docInspect_after_insert", await edit("wordcraft", `docInspect()`));
+    const first = await copyOf("docx_own_insert", "Pic-own-1.docx");
+    if (![...first.values()].some((h) => want.has(h))) fail("its own picture isn't in the first copy");
+    const bytes = new Uint8Array(readFileSync(join(run.folder!, "Pic-own-1.docx")));
+    show("docx_own_insert", "reopen_answer", await edit("wordcraft", `execute("file.open", { path: "Pic-own-2.docx", data: "${b64(bytes)}" })`));
+    const second = await copyOf("docx_own_insert", "Pic-own-2-copy.docx");
+    if (![...second.values()].some((h) => want.has(h))) fail("its own picture isn't in the copy after it was opened again");
     return `kept ${fmtMedia(second)}`;
   });
+  // The big picture through Office's open after the editor's active document was closed.
+  await attempt("docx_close_then_open_big", async () => {
+    show("docx_close_then_open_big", "closeDocument", await edit("wordcraft", `execute("file.closeDocument", {})`));
+    return "closed";
+  });
+  await probe("docx_rgb_big", DOCS, "documents", "Pic-big.docx", docxWithPictures([{ name: "big.png", bytes: noisePng(2048, 3400, 2) }]));
   // Sheets.
   await closePanel(ctx, DOCS);
   await attempt("xlsx_editor", async () => { await editorUp(ctx, SHEETS); return "up"; });
