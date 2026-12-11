@@ -1,6 +1,6 @@
 ---
 title: The moss command
-description: The commands of `moss`, MOSS's command line, that you can run today: start a coding session, manage plugins, delete things, and look after the engine.
+description: The commands of `moss`, MOSS's command line, that you can run today: start a coding session, serve MOSS to other apps over MCP, manage plugins, delete things, and look after the engine.
 ---
 
 > **Not released yet.** This page describes MOSS as it is being built for the first release.
@@ -14,6 +14,22 @@ The plugin and delete commands ask the running engine, as you, and never start M
 | Command | What it does |
 | :- | :- |
 | `moss code [folder] --computer <name> --backend <agent>` | Starts a coding session with that agent in that folder. `--computer` is this computer's name in MOSS (or set `MOSS_COMPUTER`); `--model`, `--effort` and `-p "<prompt>"` set the rest. [MOSS Code and coding agents](/docs/moss-code/#starting-a-session) has an example. |
+
+## MOSS as an MCP server
+
+`moss mcp serve` serves MOSS to other apps over MCP, on stdio, so an app such as Claude Desktop, Claude Code, Cursor, Codex or VS Code can ask one of your bots something, hand a coding task to a coding agent, and read back the result. MOSS must be running on this computer: the server asks it for each request and starts nothing itself.
+
+Its tools are `list_bots`, `list_agents`, `ask_bot`, `start_coding_task`, `task_status`, `task_result`, `send_followup` and `cancel_task`. A task that needs a card answered waits until you answer it in MOSS or on your phone: the other app can't answer one, and `task_status` says the task is waiting for you.
+
+Add it to an app with its own settings. Where `moss` isn't a command in your terminal, put the engine's full path in its place; `moss mcp serve --help` prints these lines with the right command filled in.
+
+| App | Where | What to add |
+| :- | :- | :- |
+| Claude Desktop | `~/Library/Application Support/Claude/claude_desktop_config.json` | `"mcpServers": { "moss": { "command": "moss", "args": ["mcp", "serve"] } }` |
+| Claude Code | its command line | `claude mcp add --transport stdio moss -- moss mcp serve` |
+| Cursor | `~/.cursor/mcp.json` | the same `"mcpServers"` entry as Claude Desktop's |
+| Codex | `~/.codex/config.toml` | a `[mcp_servers.moss]` table with `command = "moss"` and `args = ["mcp", "serve"]` |
+| VS Code | its `mcp.json` | `"servers": { "moss": { "type": "stdio", "command": "moss", "args": ["mcp", "serve"] } }` (older versions read `"mcpServers"`) |
 
 ## Plugins
 

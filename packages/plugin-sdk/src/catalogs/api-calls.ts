@@ -115,6 +115,7 @@ export const API_CALLS = {
    *  places, never a card's text. A host half has no cards: they are the user's, and a sealed frame is a component's. */
   "approvals.pending": { capability: "approvals", where: "ui" }, "approvals.watch": { capability: "approvals", where: "ui" },
   "files.stat": both("files"), "files.readText": both("files"), "files.readBytes": both("files"), "files.write": both("files"),
+  "files.writeBegin": both("files"), "files.writePiece": both("files"), "files.writeEnd": both("files"),
   "files.list": both("files"), "files.remove": both("files"), "files.move": both("files"), "files.glob": both("files"), "files.grep": both("files"),
   "files.watch": both("files"),
   "files.path": { capability: "files", where: "host" },
@@ -132,6 +133,8 @@ export const API_CALLS = {
   /** Components only: a listener can't cross a call, so the panel hears the tabs change as the core's `tab_changed` and
    *  `tab_closed` events; a page's DevTools events (`onCdpEvent`) are a component's watch, the panel's alone, of the `Page.*` events. */
   "browser.watch": { capability: "browser", where: "ui" }, "browser.onCdpEvent": { capability: "browser", where: "ui" },
+  /** Components only: the person's explicit give-back of a tab they took over. */
+  "browser.giveBack": { capability: "browser", where: "ui" },
   /** Components only, of the bundled `moss` tree: what reaches a terminal the runtime derives from trusted events. */
   "terminal.open": { capability: "terminal", where: "ui" }, "terminal.input": { capability: "terminal", where: "ui" },
   "terminal.onData": { capability: "terminal", where: "ui" }, "terminal.resize": { capability: "terminal", where: "ui" },
@@ -179,6 +182,9 @@ export const API_CALLS = {
   "downloads.status": both(), "downloads.fetch": both(),
   /** A file of its own ready download, read by its host half (a page's `index.html`, up to 4 MiB). */
   "downloads.read": { where: "host" },
+  /** A component's import of a module of its own ready download, made in the layer by the SDK (its own origin, under the
+   *  download's base), never sent to the core: a host half reads files with `read`. */
+  "downloads.import": { where: "ui" },
 } as const satisfies Record<ApiCallPath, ApiCallInfo>;
 
 /** Whether a plugin with these capabilities has a call, where it runs (§5.4: without the capability, the call doesn't

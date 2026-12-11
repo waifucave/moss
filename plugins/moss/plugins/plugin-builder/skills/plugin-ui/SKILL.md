@@ -70,7 +70,8 @@ your own, with a button of its own:
   menu. Pressing it opens your component in the panel; two panels are open at most, so a third pushes the oldest out.
 - **Space**: your frame fills the panel's column and scrolls inside itself, like a `main` page ("Fitting the space you
   get"). The column is narrower than the main area: lay it out for a narrow width first.
-- **From your own frames** you can open, close or toggle it by its bare key, with the `shell.control` capability:
+- **From your own frames** you can open, close or toggle it by its bare key, with the `shell.control` capability, on
+  the person's own press or key in that frame (one call per press; any other is refused), on any tab:
   `const api = usePluginApi(); await api.shell.openPanel("sheets")` (`closePanel`, `togglePanel`). `shell.state()`
   lists it in `panels.available` and `panels.open` as `<your plugin id>#sheets`.
 - **Two panels in one plugin** each need their own `id`.
@@ -332,6 +333,9 @@ paths:
   says why. It returns the function that stops listening.
 - `api.files.url(token)`: a URL on the page's own origin that a `<video>`, `<audio>` or `<img>` plays directly, served
   in ranges, so a large file never passes through the page's memory. It works for a file the plugin may read.
+- A file bigger than one call carries (a page's call holds about 1 MB): `writeLarge(api, path, bytes)` from
+  `@waifucave/moss-plugin-sdk/ui` writes it in pieces of 1,000,000 bytes, seen whole or not at all (plugin-host,
+  "Picked files", says how). It takes a tree path or a save pick's token.
 - Everything else with a picked file happens in the host half: pass the token with `api.host.call` (plugin-host,
   "Picked files").
 - Places no plugin may hold (the whole disk, the home folder itself, MOSS's own folder, secret places) are refused
@@ -350,6 +354,26 @@ a login for its images won't serve them into the page; fetch those through the h
 folder, a worker, the media URL, approval cards and the app around it; WebCodecs and WebGL are checked in a plain page
 only, so test them in yours. Without `isolated`, use a single-threaded build, or a program the host half runs
 (plugin-host, "Programs").
+
+## Code and assets from a download
+
+A big web build (an editor, a WebAssembly engine) comes as one of the plugin's `downloads` (plugin-manifest), not in its
+folder. `const { base } = await api.downloads.fetch("editor")` waits as long as the fetch takes and resolves with the
+prefix its files are served under on your own origin (`/_x/<plugin id>/editor/`). Poll `api.downloads.status("editor")`
+for `got` of `size` to draw progress, and ask the person before you fetch from a part MOSS ships.
+
+- **Assets** (wasm, images, fonts, JSON, styles): load them from `base`: `fetch(base + "engine_bg.wasm")`, or a
+  `<link rel="stylesheet" href={base + "style.css"}>`. HTML is never served there.
+- **A module in your part's realm** (a web build's glue): your built client can't `import()` a computed name, so the SDK
+  does it: `const glue = await api.downloads.import("editor", "gridcraft-web-1a2b.js"); await glue.default({ module_or_path:
+  base + "gridcraft-web-1a2b_bg.wasm" })`. The module's own relative imports (`./snippets/…/inline0.js`) resolve under
+  `base`. The path is relative, `.js` or `.mjs`, with no `..`, `?`, `#` or scheme.
+- **A build that boots in a document of its own**: make an `iframe` with no `src`, add it to your page, put on its window
+  what the build reads, add its stylesheets as `<link>` tags with `href` prefixed by `base`, then
+  `await api.downloads.import("editor", "assets/index-9f8e.js", { frame })`: the SDK adds the module script to that frame
+  and resolves once it has loaded. Only a frame of your part's own document, with no `src`, on your own origin.
+- The names of hashed files are often only in the build's `index.html`: your host half reads it
+  (`api.downloads.read("editor", "index.html", { encoding: "utf8" })`, plugin-host) and tells the page.
 
 ## A renderer for the avatar plugin
 

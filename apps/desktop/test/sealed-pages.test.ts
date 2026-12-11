@@ -94,17 +94,17 @@ describe("the app's own fallback card page", () => {
         { id: "deny", kind: "deny", label: "Deny" },
       ],
     });
-    // The command (the one thing it asks about) first; the title's field and the risk behind the control, in the card's own order; the buttons beneath.
+    // The command (the one thing it asks about) first, then the risk: a warning is in the first look, never behind the control.
+    // The title is in the card's head, so nothing is left to open; the buttons are beneath.
     const commandAt = p.indexOf('data-name="command"');
-    const detailsAt = p.indexOf("<details");
-    const titleAt = p.indexOf('data-name="title"');
     const riskAt = p.indexOf('data-name="risk"');
     const buttonsAt = p.indexOf('data-option="allow_once"');
     expect(commandAt).toBeGreaterThan(0);
-    expect(commandAt).toBeLessThan(detailsAt);
-    expect(detailsAt).toBeLessThan(titleAt);
-    expect(titleAt).toBeLessThan(riskAt);
-    expect(p).toContain("Show everything this approves");
+    expect(commandAt).toBeLessThan(riskAt);
+    expect(p).toContain("Deletes a folder");
+    expect(p).not.toContain("<details");
+    expect(p).not.toContain("Show everything this approves");
+    expect(riskAt).toBeLessThan(buttonsAt);
     expect(buttonsAt).toBeGreaterThan(0);
     expect(p).toContain('data-option="always"');
     expect(p).toContain(">Always allow</span>");

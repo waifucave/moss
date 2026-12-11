@@ -79,6 +79,7 @@ import { startIpcServer, type InternalSessionCreator, type IpcServer, type IpcSe
 import { MossFence } from "./fence/fence";
 import { sessionSockets } from "./fence/socket-table";
 import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-grants";
+import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
 import { dropPluginServers, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
 import { EngineToolSettings } from "./approvals/tool-settings";
 import { createMossServer, isWindowConn, laneMethodHandlers, MossRpcError, type MossHandler, type MossServer } from "./ipc/moss";
@@ -131,6 +132,7 @@ import { defaultDeviceName, openOnBroker, startDaemonLinks, type DaemonLinks, ty
 import { testBuildLinks } from "./ipc/test-build-links";
 import { mailRelaysOf, PluginRelayMailbox } from "./sync/relay-mailbox";
 import { botApprovalCheck, botPathsJudge, botToolRequest, fileToolCheckOptions, type BundledToolKind } from "./approvals/bot-check";
+import { deferredCommands, type DeferredCommands } from "./bots/deferred-commands";
 import { builtCopy } from "./approvals/bundled-tools";
 import { sendMessageTarget } from "./bots/tools";
 import type { BotSessionContext } from "./bots/service";
@@ -321,7 +323,10 @@ import { createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-
 import { evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
 import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogChange } from "./runtime-sdk/model-plugins";
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
-import { catalogModelListings, contributedProviders, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
+import { catalogModelListings, contributedProviders, installAccountTiers, listModels, modelOffer, modelsMethods, type ModelsListDeps } from "./runtime-sdk/models-list";
+import { AccountTierLists, accountListedProviders } from "./runtime-sdk/model-plugins/account-tiers";
+import { catalogApiEndpointFor, internalAdapterFor } from "./providers/internal-adapters";
+import { internalCredentialAccountFor } from "./providers/internal-provider";
 import { coldResumeRunHomeFor, createMossSessionDrivers, sessionPermissionClassFor, type MossLegDeps, type MossSessionDrivers } from "./runtime-sdk/session-driver";
 import { linkedRouterSupportsRunHome, linkedRunHomeBuilder, runHomeHandleOf, droppedWorkFolderNotices, runHomeReportSummary } from "./runtime-sdk/run-home-support";
 import { recoverRunRoots, rootRecoveryDetail, type RootReconcile } from "./runtime-state/root-recovery";
@@ -1747,6 +1752,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
   });
   const pickedFiles = grantFiles(pluginGrants);
+  // Pieced writes (`files.writeBegin`…): the temps a crash left on this disk go now, and the record of the open ones
+  // is kept in the run folder from here on.
+  try {
+    const gone = usePiecedRecord(dirs.runDir);
+    if (gone > 0) console.error(`[files] removed ${gone} unfinished pieced write${gone === 1 ? "" : "s"} a previous run left`);
+  } catch (err) { console.error(`[files] the pieced writes' record wasn't read: ${(err as Error).message}`); }
   let grantRegistry: { get(id: string): unknown } | undefined;
   try {
     // 2g: a hook or MCP server of a plugin reaches the network only through its tree's proxy (none before the host starts).
@@ -1755,6 +1766,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       openNetwork: (id) => wrapperOpen(id),
       reads: (id) => wrapperRead(id),
       picked: (id) => pluginGrants.fencePaths(id),
+      // A plugin's helper (§5.2), once the plugin host is up: its stdio servers start after it and reach its socket.
+      helper: (id) => pluginHostForProxy()?.helperFor?.(id),
     };
   } catch (err) {
     console.error(`plugin run files: ${(err as Error).message}`);
@@ -3621,6 +3634,28 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     endpoints: () => localServerEndpoints(activeCatalog(), installedModelPlugins()?.snapshot?.set.byProvider ?? [], (provider) => providerBaseUrlFor(settings, provider)),
   });
   setLocalServers(localServerProbe);
+  // The faster modes an account's plan decides (the Codex tiers): its own model list, read through the provider's adapter
+  // with the stored sign-in, on demand only (`account-tiers.ts`).
+  const accountTierLists = new AccountTierLists({
+    providers: () => accountListedProviders(activeCatalog()),
+    list: async (provider, signal) => {
+      const account = internalCredentialAccountFor(provider);
+      const adapter = internalAdapterFor(provider);
+      if (account === undefined || adapter === undefined || (await credentialPresenceFrom(secrets)).byProvider[provider] === undefined) return undefined;
+      const override = providerBaseUrlFor(settings, provider);
+      const baseUrl = override ?? catalogApiEndpointFor(provider);
+      return adapter.listModels({
+        connection: { providerId: provider, ...(baseUrl === undefined ? {} : { baseUrl }), ...(override !== undefined ? { local: true } : {}) },
+        credentials: credentialStoreOverSecretStore(secrets),
+        authRef: { kind: "keychain", account },
+        stallTimeoutMs: 10_000,
+        log: () => {},
+        signal,
+        limits: { maxBytes: 2 * 1024 * 1024, maxItems: 1_000, timeoutMs: 10_000 },
+      });
+    },
+  });
+  installAccountTiers(accountTierLists);
   const setup = new SetupService({
     seed: presentProviders,
     // Complete only once the plugins' sign-ins can be read (the registry open, the model plugins started), that read
@@ -3920,6 +3955,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   let partsBrokerSettled: (b: MossApprovalBroker | undefined) => void = () => {};
   const partsBroker = new Promise<MossApprovalBroker | undefined>((resolve) => { partsBrokerSettled = resolve; });
   const pluginsBroker = lateApprovalBroker(partsBroker);
+  /** A bot's commands that wait for the person without holding its turn (bots/deferred-commands.ts): made with the bots'
+   *  approval check, raised again at each start, withdrawn with the bot or its conversation. */
+  let waitingCommands: DeferredCommands | undefined;
   let selfUpdate: SelfUpdate | undefined;
   // Lane D's app methods: the archive of the previous app's sessions (this home's own store, read-only), and the user's
   // own apps' plan readings (the usage service's readers), named for this computer as the tree names it.
@@ -3998,7 +4036,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
     catalog: async () => {
       const models = catalogModelListings(activeCatalog(), await signedInNow()).filter((m) => m.signedIn).slice(0, 1_000)
-        .map((m) => ({ id: m.id, name: m.name, efforts: m.efforts ?? [], ...(m.defaultEffort !== undefined ? { defaultEffort: m.defaultEffort } : {}) }));
+        .map((m) => ({ id: m.id, name: m.name, efforts: m.efforts ?? [], ...(m.defaultEffort !== undefined ? { defaultEffort: m.defaultEffort } : {}), ...(m.variantOf !== undefined ? { variantOf: m.variantOf } : {}) }));
       const model = setup.defaultModel();
       return { models, ...(model !== undefined && models.some((m) => m.id === model) ? { default: { model, ...(setup.state().default?.effort !== undefined ? { effort: setup.state().default!.effort! } : {}) } } : {}) };
     },
@@ -4285,6 +4323,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     coreEvent: (event) => void mossServer?.coreEvent(event as Parameters<MossServer["coreEvent"]>[0]),
     busy: () => updateGate.verdict().busy,
     tabs: () => daemonParts?.browser?.service.tabs({ kind: "user" }) ?? [],
+    releaseTab: (id) => { daemonParts?.browser?.service.hold(id, false); },
     quitEverything: () => { if (pairSide) pairSide.pair.quit("quit"); else if (!stopping) { server.stopAccepting(); setTimeout(() => resolvePairStopped("quit everything"), 50); } },
     // Lane RL's one source of the app that carries the host (its records, checked against the bundles, with its grace).
     source: () => releaseHome.hostSource(),
@@ -4594,6 +4633,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // A removed plugin's picked files go with it.
     grantRegistry = opened.registry;
     const stopGrantDrops = opened.registry.watch((change) => {
+      // A plugin stopped, switched off or removed: its unfinished pieced writes end, their temps removed.
+      if (change.type === "removed" || (change.type === "plugin" && (change.state === "stopped" || change.state === "off"))) {
+        void dropPluginPiecedWrites(change.id).catch((err: unknown) => console.error(`[files] ${change.id}'s pieced writes: ${(err as Error).message}`));
+      }
       if (change.type !== "removed") return;
       pluginGrants.dropPlugin(change.id);
       // An uninstalled plugin's tool choices (Settings, Tools) go with it; a stop or a switch-off keeps them.
@@ -4884,7 +4927,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         // A bot-built plugin's OK card names its builder as the user sees the bot (the workshop rule, §5.6).
         partsRegistry?.folders.setBotNames((id) => (side.bots.has(id) ? plainText(side.bots.effective(id).name) : undefined));
         const offBots = side.bots.onEvent((e) => {
-          if (e.type === "bot_removed") { shellGrants?.forgetBot(e.id); }
+          if (e.type === "bot_removed") { shellGrants?.forgetBot(e.id); waitingCommands?.forgetBot(e.id); }
+          if (e.type === "session_removed") waitingCommands?.forgetSession(e.id);
           if (e.type === "bot_removed" || e.type === "bot_deleted") void socketDisks?.remove(e.id);
           // The person deleted a bot: its saved rules go too, so a bot made later with its id starts with none.
           if (e.type === "bot_deleted") { shellGrants?.forgetBot(e.id); void partsBroker.then((b) => b?.forgetBot(e.id)); }
@@ -5091,7 +5135,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           ...fileToolCheckOptions({
             userHome: opts.parts?.userHome ?? homedir(), userHomeReal: realOrSelfPath(fence.home), mossHome, localComputer: main.self, fence, os: hostOs(),
             levelOf: (c) => node?.registry.get(c)?.level,
-            denyWriteOf: (ctx) => sandboxOf(ctx).filesystem?.denyWrite ?? [],
+            // One draw per check for the run-later places and the shell's roots (`shellRoots`, from this builder too).
+            sandboxOf,
             folderClass,
           }),
           // The drop: a bot's file-tool write into a folder it makes new in the plugins folder names it as the builder.
@@ -5113,6 +5158,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
             backends: agentBackendIds, definition: (ctx, name) => agentDefinitionOf(registry, name, (pluginId, entryScope) => partsServe(registry, pluginId, { kind: ctx.kind, ...(ctx.botId === undefined ? {} : { bot: ctx.botId }) }, entryScope)), starts: agentStarts,
             running: (bot) => agents()?.manager.running(bot) ?? 0,
           }),
+          // A refused Agent start leaves one engine record in the conversation, for the person (`agent_start_refused`).
+          recordCore: (sessionId, event) => void side()?.host.recordCore(sessionId, event),
+          // A bot's command that needs the person raises its card and doesn't hold the turn (bots/deferred-commands.ts).
+          ...(broker === undefined ? {} : { deferred: waitingCommands ??= deferredCommands({
+            broker, clock: partsClock, warn: (line) => console.error(`[approvals] ${line}`),
+            // The bot side's host, read at each use (it comes up with the bots).
+            host: {
+              get: (id) => side()?.host.get(id),
+              history: (id, x) => side()?.host.history(id, x) ?? [],
+              length: (id) => side()?.host.length(id) ?? 0,
+              recordCore: (id, event) => { const h = side()?.host; if (h === undefined) throw new Error("the bots aren't running"); return h.recordCore(id, event); },
+              deliver: (id, input) => side()?.host.deliver(id, input) ?? Promise.reject(new Error("the bots aren't running")),
+            },
+          }) }),
           bundledTool,
           toolPlugin,
           // The site the session's own browser tab is on (a bot's tab, or a user's coding session's own, which has no bot),
@@ -5155,7 +5214,6 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           },
           // The link race's interim: while a background command runs, a write inside its folders isn't contained.
           liveShell: (ctx) => (liveTasks.get(ctx.sessionId) ?? 0) > 0,
-          shellRoots: (ctx) => { try { return sandboxOf(ctx).filesystem?.allowWrite ?? []; } catch { return []; } },
           // The card's "Let it work in <folder>" for an edit outside the shell's folders at accept edits: the file tools only, for the conversation (the shell's roots are its sandbox's alone).
           editFolders: {
             has: (ctx, real) => editFolderGrants.has(ctx.sessionId, ctx.botId, real, hostOs()),
@@ -5426,6 +5484,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopFeedEvents();
     // The plugins' hooks went with the bot side: an in-process delegation still running is refused until they're back.
     agentTurnHooks = undefined;
+    // Unfinished pieced writes end with the engine: their temps go now (the node and the links still
+    // up, for another computer's), not at the next start.
+    await closeAllPiecedWrites().catch((err: unknown) => { console.error(`[files] ending the pieced writes failed: ${(err as Error).message}`); });
     if (parts !== undefined) await tracked("the parts' close (the approval broker, the sync, the bot side and its agents, the node)", parts.close());
     offBotKeysWatch?.();
     offBotKeysWatch = undefined;
@@ -5637,6 +5698,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           app: appTabPort(appDoors),
           // lane HS: only the program that runs the pages reports and holds its tabs.
           pagesOwnerIs: (conn) => pagesOwner(appDoors.connections(), { hostOwnsScreen: appDoors.hostOwnsScreen() })?.connId === conn.connId,
+          // A window that shows the tab may give it back (the person's "Give back" in MOSS's panel or MOSS Code's view).
+          windowMayGiveBack: (conn, tab) => hostSupervision?.door.viewing(conn, tab) === true,
           computer: computerNameFor(defaultDeviceName(hostname())) || "Computer",
           // The tabs' changes go to the app and to the layers of plugins holding `browser` (F5: by capability): the events
           // are a live view's way to hear them (a listener can't cross a layer's call), and no other plugin hears a tab.
@@ -5717,6 +5780,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // The lease is read now: a `host.start: "main"` host half starts here when this computer is the main (no lease
       // here: it is its own).
       setPluginMain(daemonParts.main);
+      // A bot's commands that were waiting for the person when MOSS last stopped: their cards raised again, and an answer
+      // recorded but not yet told sent now (bots/deferred-commands.ts). Never awaited: a paused bot's message only waits.
+      const waitingSide = daemonParts.bots;
+      if (waitingSide !== undefined && waitingCommands !== undefined) {
+        const waiting = waitingCommands;
+        for (const id of waitingSide.bots.botsRunHere()) {
+          void waiting.restore(waitingSide.bots.mainSession(id)).catch((err: unknown) => console.error(`[approvals] ${id}: its waiting commands weren't raised again: ${err instanceof Error ? err.message : String(err)}`));
+        }
+      }
       // Windows background commands (lane WS7, the WS7 reviewer's item 2; spec §9.2: the pause switch pauses everything,
       // and a background command can't be held at a tool call as a turn is): MOSS ends a conversation's background
       // commands, each told why, when the bots are paused or this computer stops running them, when the bot is removed or
@@ -5860,6 +5932,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       offModelCatalog();
       // The local servers' prober let go, so nothing outlives this daemon (another one in the same process starts its own).
       if (localServers() === localServerProbe) setLocalServers(undefined);
+      installAccountTiers(undefined);
       modelPlugins?.stop(); // A-M2: the compiled catalog back, the registry watch let go
       // The app is told to quit (`app.quit`, written now; no wait for it), and the pair starts nothing
       // more: no app start from here on, and this run's app token goes.

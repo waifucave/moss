@@ -28,6 +28,10 @@ A few background jobs use the same provider, without a message from you:
 - **MOSS Code's memory**: at most every two hours, MOSS reads what happened in your MOSS Code dispatch session, up to 200,000 characters at a time, and keeps notes from it.
 - **Clearing empty sessions**: a coding session idle for a day or more is read, up to 4,000 characters of it, and deleted if the model judges there is nothing in it worth keeping. Each pass judges at most 10 sessions. A session with nothing in it at all is deleted after a while without asking the model.
 
+With Anthropic's own API, MOSS uses Anthropic's message threads (a beta) so each turn sends only what is new; Anthropic holds that conversation in memory, encrypted, for at most an hour after its last use, never on disk, and threads are not covered by zero data retention.
+
+With OpenAI's and xAI's own APIs, MOSS keeps one connection per conversation and sends only what is new; nothing is stored at the provider: storing stays off.
+
 Coding agents you install, such as Claude Code or Codex, talk to their own company under your account with them, by their own terms. MOSS starts them; it doesn't sit between them and their company.
 
 ## Your voice provider
@@ -44,7 +48,7 @@ There is no switch for search alone. To stop it, turn off the *Web search and fe
 moss plugin disable moss/web
 ```
 
-That turns off reading web pages too. A page a bot reads is fetched straight from your computer, not through anyone.
+That turns off reading web pages too. A page a bot reads, and a picture or video it saves from the web, is fetched straight from your computer, not through anyone.
 
 ## Updates come from GitHub
 
@@ -59,9 +63,9 @@ When you pair your computers and phones:
 - **n0's address lookup** helps devices without an account find each other.
 - **A relay** carries the traffic of two devices that can't connect directly: n0's public relays unless you choose a relay server of your own, or none, in Settings under **Relay** ([Relays](/docs/relays/)). What your devices say to each other is encrypted end to end, so a relay can't read it. It does see their IP addresses, which of them are online, which talk to each other, and how much they send.
 - **Public time servers** at Cloudflare and Google keep your devices' clocks in step while they are linked.
-- **Phone notifications** say only how many things are waiting, never what they are. The [phone apps](/docs/phones/) are being built.
+- **Phone notifications** say only how many things are waiting, never what they are. Not in this release yet: the [phone apps](/docs/phones/) and their push service aren't running.
 
-If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your phones' push addresses, your computers' webhook keys and the webhooks waiting for them. Your other computers and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your computer.
+If you signed in to an account at WaifuCave, **Delete account** in Settings, or `moss account delete` in a terminal, deletes it for good: your sign-in, your devices' list with their names and keys, your phones' push addresses (once phone notifications run), your computers' webhook keys and the webhooks waiting for them. Your other computers and phones sign out the next time they reach WaifuCave. Your conversations, bots, memory, settings and files, and your providers' keys, stay on your computer.
 
 ## Webhook routines
 

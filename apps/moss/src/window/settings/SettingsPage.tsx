@@ -317,7 +317,7 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
     props.onChanged();
   };
   const signOut = async (): Promise<void> => {
-    setNote((await bridge().signOut(r.pluginId, r.index)) ? "Look for the card to confirm signing out." : "The engine didn't take it.");
+    setNote((await bridge().signOut(r.pluginId, r.index)) ? `Look for the card to confirm ${r.method === "api-key" ? "removing the key" : "signing out"}.` : "The engine didn't take it.");
   };
   const askKey = r.method === "api-key" && (!signedIn || editing);
   return (
@@ -354,7 +354,7 @@ function BotPage(props: { bot: BotRow }) {
   const id = props.bot.id;
   const [rec, setRec] = useState<BotRecordRow | "waiting" | undefined>(undefined);
   const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
-  const [dflt, setDflt] = useState<{ model: string } | undefined>(undefined);
+  const [dflt, setDflt] = useState<{ model: string; effort?: string } | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   const load = (): void => { void bridge().botRecord(id).then((r) => setRec("waiting" in r ? "waiting" : r)); };
   useEffect(() => {
@@ -371,8 +371,15 @@ function BotPage(props: { bot: BotRow }) {
   if (rec === undefined) return <Pending />;
   if (rec === "waiting") return <Card title={props.bot.name}><Waiting what="bots" /></Card>;
   // The model the bot runs on: its own, or the default model; the effort choice shows only when that model lists levels.
-  const runsOn = models === undefined || models === "waiting" ? undefined : models.find((m) => m.id === (rec.model ?? dflt?.model));
+  const runsOnId = rec.model ?? dflt?.model;
+  const runsOn = models === undefined || models === "waiting" ? undefined : models.find((m) => m.id === runsOnId);
   const levels = runsOn?.efforts ?? [];
+  // A faster mode is its own model (`variantOf`): the Model choice lists each base model once, and Speed offers the modes
+  // of the model the bot runs on, its standard speed first.
+  const listedModels = models === undefined || models === "waiting" ? [] : models;
+  const baseOf = (model: string): string => listedModels.find((m) => m.id === model)?.variantOf?.model ?? model;
+  const runsOnBase = runsOnId === undefined ? undefined : baseOf(runsOnId);
+  const modes = runsOnBase === undefined ? [] : listedModels.filter((m) => m.variantOf?.model === runsOnBase);
   return (
     <div className="ma2-bot" data-bot-page={id}>
       <header className="ma2-bot__head" data-settings="name">
@@ -387,7 +394,7 @@ function BotPage(props: { bot: BotRow }) {
         {models === undefined ? <Pending /> : models === "waiting" ? <Waiting what="models" /> : (
           <>
             <Pick
-              value={rec.model ?? ""} label={`${rec.name}'s model`} data="model-picker"
+              value={rec.model === undefined ? "" : baseOf(rec.model)} label={`${rec.name}'s model`} data="model-picker"
               onSave={(v) => {
                 // The effort stays only when the new model lists it; else the same edit clears it.
                 const next = v === "" ? dflt?.model : v;
@@ -398,16 +405,33 @@ function BotPage(props: { bot: BotRow }) {
               options={[
                 { value: "", label: "Your default model" },
                 ...(rec.model !== undefined && !models.some((m) => m.id === rec.model) ? [{ value: rec.model, label: rec.model }] : []),
-                ...models.map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
+                ...models.filter((m) => m.variantOf === undefined).map((m) => ({ value: m.id, label: `${m.title} · ${m.provider}${m.ready ? "" : " (not signed in)"}` })),
               ]}
             />
+            {modes.length > 0 && runsOnBase !== undefined && runsOnId !== undefined ? (
+              <div className="ma2-effort" data-settings="speed">
+                <span className="muted small">Speed</span>{" "}
+                <Pick
+                  value={runsOnId} label={`${rec.name}'s speed`} data="speed-picker"
+                  onSave={(v) => {
+                    if (v === runsOnId) return;
+                    // A mode is a model of its own: the pick sets the bot's model to it (or back to its standard one).
+                    const levels = models.find((m) => m.id === v)?.efforts ?? [];
+                    const clear = rec.effort !== undefined && !levels.includes(rec.effort);
+                    void edit({ model: v, ...(clear ? { effort: null } : {}) }, "Speed saved.");
+                  }}
+                  options={[{ value: runsOnBase, label: "Standard" }, ...modes.map((m) => ({ value: m.id, label: m.variantOf!.label }))]}
+                />
+              </div>
+            ) : null}
             {levels.length > 0 ? (
               <div className="ma2-effort" data-settings="effort">
                 <span className="muted small">Effort</span>{" "}
                 <Pick
                   value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
                   options={[
-                    { value: "", label: runsOn?.defaultEffort !== undefined ? `Model's default (${runsOn.defaultEffort})` : "Model's default" },
+                    // What the bot runs at with none picked: the person's default effort when it runs on the default model, else the model's own.
+                    { value: "", label: ((e) => e !== undefined ? `Default (${e})` : "Default")(rec.model === undefined ? dflt?.effort ?? runsOn?.defaultEffort : runsOn?.defaultEffort) },
                     ...(rec.effort !== undefined && !levels.includes(rec.effort) ? [{ value: rec.effort, label: rec.effort }] : []),
                     ...levels.map((l) => ({ value: l, label: l })),
                   ]}

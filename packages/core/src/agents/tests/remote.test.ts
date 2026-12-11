@@ -53,6 +53,18 @@ describe("an agent on another computer", () => {
     expect(p.a.manager.list().map((v) => v.id)).toContain(r.sessionId);
   });
 
+  test("a bot's start of an agent on another computer raises no card there: the start is judged on the bot's computer", async () => {
+    // Laptop asks before acts (`ask`): what the agent does there is its own to judge, but opening the agent isn't.
+    const p = make({ b: { level: "ask", script: [[{ say: "Done." }]] } });
+    const shown: string[] = [];
+    p.b.approvals.watch((e) => { if (e.type === "requested") shown.push(e.card.kind); });
+    const r = await delegate(p);
+    await waitFor(() => notification(p.a), "the task notification");
+    expect(p.a.host.get(r.sessionId)).toMatchObject({ kind: "agent", computer: "Laptop" });
+    expect(p.b.report("session")).toHaveLength(1);
+    expect(shown).toEqual([]);
+  });
+
   test("a backend the other computer hasn't, or a root on another computer, refuses the start at once", async () => {
     const p = make();
     expect(isContractError(await delegate(p, { backend: "nope" }).catch((e: unknown) => e), "not_installed")).toBe(true);
@@ -607,7 +619,7 @@ describe("an agent on another computer", () => {
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
     const other = await p.net.endpoint(OTHER).connect(LAPTOP);
     const fence = p.fenceB.token();
-    for (const [method, params] of [["agent.stop", { id: r.sessionId }], ["agent.interrupt", { id: r.sessionId }], ["agent.setModel", { id: r.sessionId, model: "m" }]] as const) {
+    for (const [method, params] of [["agent.stop", { id: r.sessionId }], ["agent.interrupt", { id: r.sessionId }], ["agent.setModel", { id: r.sessionId, model: "m" }], ["agent.turnState", { id: r.sessionId, turn: 1 }]] as const) {
       expect(isContractError(await other.request(method, { ...params, fence }).catch((e: unknown) => e), "refused")).toBe(true);
     }
     expect(p.b.manager.peerHosted(r.sessionId)?.peer.device).toBe(STUDIO);
@@ -626,6 +638,8 @@ describe("an agent on another computer", () => {
     const studio = await p.net.endpoint(STUDIO).connect(LAPTOP);
     expect(isContractError(await studio.request("agent.interrupt", { id: r.sessionId, fence: p.fenceB.token() }).catch((e: unknown) => e), "refused")).toBe(true);
     expect(isContractError(await studio.request("agent.interrupt", { id: r.sessionId, fence }).catch((e: unknown) => e), "not_main")).toBe(true);
+    expect(isContractError(await studio.request("agent.turnState", { id: r.sessionId, turn: 1, fence: p.fenceB.token() }).catch((e: unknown) => e), "refused")).toBe(true);
+    expect(isContractError(await studio.request("agent.turnState", { id: r.sessionId, turn: 1, fence }).catch((e: unknown) => e), "not_main")).toBe(true);
   });
 
   test("a transcript file name is one of the three logs exactly: never a name the prototype has", async () => {

@@ -21,13 +21,19 @@
   color: var(--moss-color-text);
 }
 
+/* A two-tone ring: the outline in the focus colour, and a halo in the surface colour filling the gap the offset leaves, so
+   it shows on white and near-white (the dark outline) and on black, like the island's (the light halo), in both
+   appearances. */
 :focus-visible {
   outline: 2px solid var(--moss-color-focus);
   outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--moss-color-surface);
 }
 
+/* Links are neutral (the owner's plain theme, no blue): the text colour, set apart by an underline. */
 a {
   color: var(--moss-color-accent-text);
+  text-decoration: underline;
   text-underline-offset: 0.2em;
 }
 

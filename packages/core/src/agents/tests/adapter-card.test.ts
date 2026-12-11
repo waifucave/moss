@@ -372,13 +372,17 @@ describe("one card for the download and the start", () => {
     const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "deny");
     const own = await waitFor(() => allCards(s.w)[0], "the own adapter's start card");
-    expect(own.fields["title"]).toEqual({ type: "text", text: "Start an agent without a sandbox?" });
-    expect((own.fields["source"] as { rows: { label: string; value: string }[] }).rows.find((r) => r.label === "Program")!.value).toContain("claude-agent-acp");
+    expect(own.fields["title"]).toEqual({ type: "text", text: "Start Claude Code without a sandbox?" });
+    expect((own.fields["detail"] as { rows: { label: string; value: string }[] }).rows.find((r) => r.label === "Program")!.value).toContain("claude-agent-acp");
+    // Who asks, in short: the agent by its name; the program and its version are the detail.
+    expect((own.fields["source"] as { rows: { label: string; value: string; name?: true }[] }).rows).toEqual([
+      { label: "Agent's name", value: "Claude Code", name: true }, { label: "Started by", value: "You" }, expect.objectContaining({ label: "Folder" }),
+    ]);
     await answer(s.w, own, "approve");
     expect((await endedWith(s.w, one)).text).toBe("OWN");
     expect(s.reg.asked).toEqual([]);
     expect(existsSync(adapterDir(s.w))).toBe(false);
-    expect(s.raised.map((r) => r.title)).toEqual(["Start Claude Code?", "Start an agent without a sandbox?"]);
+    expect(s.raised.map((r) => r.title)).toEqual(["Start Claude Code?", "Start Claude Code without a sandbox?"]);
     // The second start: the download isn't offered again, and the OK kept for their adapter means no card at all.
     const two = await person(s.w, "two");
     await endedWith(s.w, two);
@@ -396,8 +400,8 @@ describe("one card for the download and the start", () => {
     expect(s.w.report("started")).toEqual([]);
     const two = await person(s.w, "two");
     const again = await waitFor(() => allCards(s.w)[0], "the start card again");
-    expect(again.fields["title"]).toEqual({ type: "text", text: "Start an agent without a sandbox?" });
-    expect(s.raised.map((r) => r.title)).toEqual(["Start Claude Code?", "Start an agent without a sandbox?", "Start an agent without a sandbox?"]);
+    expect(again.fields["title"]).toEqual({ type: "text", text: "Start Claude Code without a sandbox?" });
+    expect(s.raised.map((r) => r.title)).toEqual(["Start Claude Code?", "Start Claude Code without a sandbox?", "Start Claude Code without a sandbox?"]);
   });
 
   test("a tampered tarball after the yes: nothing is kept and nothing starts, and no second card asks", async () => {
@@ -457,7 +461,7 @@ describe("one card for the download and the start", () => {
     const one = await person(s.w, "one");
     const card = await waitFor(() => allCards(s.w)[0], "the start card");
     expect(card).toMatchObject({ kind: "change", change: "agent-unsandboxed" });
-    expect(card.fields["title"]).toEqual({ type: "text", text: "Start an agent without a sandbox?" });
+    expect(card.fields["title"]).toEqual({ type: "text", text: "Start Claude Code without a sandbox?" });
     expect(adapterCards(s.w)).toEqual([]);
     await answer(s.w, card, "approve");
     expect((await endedWith(s.w, one)).text).toBe(REPLY);
@@ -518,7 +522,7 @@ describe("one card for the download and the start", () => {
     const one = await person(s.w, "one");
     await answer(s.w, await waitFor(() => allCards(s.w)[0], "the one card"), "approve");
     const second = await waitFor(() => allCards(s.w)[0], "the start's own card");
-    expect(second.fields["title"]).toEqual({ type: "text", text: "Start an agent without a sandbox?" });
+    expect(second.fields["title"]).toEqual({ type: "text", text: "Start Claude Code without a sandbox?" });
     expect(s.w.report("started")).toEqual([]);
     await answer(s.w, second, "deny");
     await endedWith(s.w, one);

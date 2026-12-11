@@ -59,7 +59,7 @@ function fresh(kind: "bot" | "side-thread", origin?: TurnOrigin): AgentStarts {
 }
 
 /** One Agent call through the check and the real broker at `level`: allowed or refused, and the cards it raised. */
-async function startAt(level: Level, kind: "bot" | "side-thread", backend: string, o: { answer?: "approve" | "always" | "none"; prompt?: string; agent?: string; starts?: AgentStarts; origin?: TurnOrigin; running?: number; broker?: MossApprovalBroker; bot?: string; reviewer?: "safe" } = {}) {
+async function startAt(level: Level, kind: "bot" | "side-thread", backend: string, o: { answer?: "approve" | "always" | "none"; prompt?: string; agent?: string; model?: string; starts?: AgentStarts; origin?: TurnOrigin; running?: number; broker?: MossApprovalBroker; bot?: string; reviewer?: "safe" } = {}) {
   const broker = o.broker ?? new MossApprovalBroker({ clock: new FakeClock(), levels: () => level, localComputer: "Studio", ...(o.reviewer === undefined ? {} : { reviewer: async () => o.reviewer! }) });
   const ac = new AbortController();
   const cards: ApprovalRequest[] = [];
@@ -89,7 +89,7 @@ async function startAt(level: Level, kind: "bot" | "side-thread", backend: strin
       running: () => o.running ?? 0,
     }),
   });
-  const input = { backend, prompt: o.prompt ?? "Fix the failing test.", root: "home/Studio/project", ...(o.agent ? { agent: o.agent } : {}) };
+  const input = { worker: o.model === undefined ? backend : `${backend}/${o.model}`, prompt: o.prompt ?? "Fix the failing test.", root: "home/Studio/project", ...(o.agent ? { agent: o.agent } : {}) };
   const r = await check(o.bot === undefined ? ctxOf(kind) : ctxOf(kind, `b_${o.bot}`, o.bot), () => o.origin ?? (kind === "bot" ? "user" : "routine"))("Agent", input, { ...run(), signal: ac.signal });
   return { input, updatedInput: (r as { updatedInput?: unknown } | null)?.updatedInput, behavior: r!.behavior, message: (r as { message?: string } | null)?.message, cards, card: shown[0] === undefined ? undefined : broker.get(shown[0])?.card };
 }
@@ -128,6 +128,14 @@ describe("an outside agent's start follows the level: the backend, the whole tas
     expect(r.cards[0]!.ruleKey).toBe("agent-start:codex");
     expect(JSON.stringify((r.card!.fields as Record<string, unknown>).rule)).toContain("Start codex");
     expect(JSON.stringify((r.card!.fields as Record<string, unknown>).rule)).not.toContain("failing test");
+  });
+
+  test("a worker line with a model is judged by its agent part: the card and the kept rule name the agent, never the model", async () => {
+    const r = await startAt("ask-risky", "bot", "codex", { model: "gpt-6.2-sol-fast" });
+    expect(r.cards).toHaveLength(1);
+    expect(r.cards[0]!.ruleKey).toBe("agent-start:codex");
+    // A model that looks like a path still splits at the first "/" only; MOSS's own agent stays contained with a catalog id.
+    expect(await startAt("ask-risky", "bot", "moss-code", { model: "anthropic/claude-opus-5-5-fast" })).toMatchObject({ behavior: "allow", cards: [] });
   });
 
   test("at fully automatic an outside backend starts with no card, whatever the task", async () => {
@@ -195,9 +203,81 @@ describe("an outside agent's start follows the level: the backend, the whole tas
     // The longest a card holds still shows.
     expect((await startAt("ask-risky", "bot", "codex", { prompt: "y".repeat(AGENT_TASK_CARD_MAX) })).cards).toHaveLength(1);
   });
+
+  /** A start through the real broker itself (its decision with no card is asked for a task too long for a card). */
+  async function startDirect(broker: MossApprovalBroker, level: Level, starts: AgentStarts, prompt: string) {
+    const check = botApprovalCheck(broker, {
+      hostTools: () => ["Agent"], levelOf: () => level,
+      agentStart: agentStartPolicy({ contained: async () => false, backends: () => ["codex"], starts, running: () => 0 }),
+    });
+    const ac = new AbortController();
+    const off = broker.watch((e) => { if (e.type === "requested") ac.abort(); });
+    try {
+      return (await check(ctxOf("bot"), () => "user")("Agent", { worker: "codex", prompt }, { ...run(), signal: ac.signal })) as { behavior: string; message?: string };
+    } finally { off(); }
+  }
+
+  test("a kept Always allow means no card shows: a task too long for a card starts all the same; the level's yes at fully automatic likewise", async () => {
+    const long = "y".repeat(AGENT_TASK_CARD_MAX + 1);
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask-risky", localComputer: "Studio" });
+    // Refused while a card would show it.
+    expect((await startDirect(broker, "ask-risky", fresh("bot"), long)).message).toContain("more than its card can show whole");
+    // Kept for this bot and backend: the long task starts with no card.
+    await startAt("ask-risky", "bot", "codex", { answer: "always", broker });
+    expect(await startDirect(broker, "ask-risky", fresh("bot"), long)).toMatchObject({ behavior: "allow" });
+    const automatic = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic", localComputer: "Studio" });
+    expect(await startDirect(automatic, "automatic", fresh("bot"), long)).toMatchObject({ behavior: "allow" });
+  });
+
+  test("a refused start is recorded in the conversation for the person (the budget, the origin rule, the length, a declined card); a start that goes on records nothing", async () => {
+    const records: { session: string; event: Record<string, unknown> }[] = [];
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask-risky", localComputer: "Studio" });
+    const starts = fresh("bot");
+    const check = (origin: TurnOrigin) => botApprovalCheck(broker, {
+      hostTools: () => ["Agent"], levelOf: () => "ask-risky", recordCore: (session, event) => void records.push({ session, event }),
+      agentStart: agentStartPolicy({ contained: async (b) => b === "moss-code", backends: () => ["codex", "moss-code"], starts, running: () => 0 }),
+    })(ctxOf("bot"), () => origin);
+    const ac = new AbortController();
+    const off = broker.watch((e) => { if (e.type === "requested") queueMicrotask(() => void broker.answer(e.card.id, { optionId: "deny", hash: e.card.hash, proof: { via: "sealed-frame", frame: broker.frameChannel(e.card.id)!, input: "click", at: 1 } }, { role: "app" })); });
+    const go = async (origin: TurnOrigin, input: Record<string, unknown>) => (await check(origin)("Agent", input, { ...run(), signal: ac.signal })) as { behavior: string; message?: string };
+    const outside = await go("plugin", { worker: "codex", prompt: "Fix it." });
+    const long = await go("user", { worker: "codex", prompt: "y".repeat(AGENT_TASK_CARD_MAX + 1) });
+    const declined = await go("user", { worker: "codex", prompt: "Fix it." });
+    expect((await go("user", { worker: "moss-code", prompt: "Fix it." })).behavior).toBe("allow");
+    off();
+    expect(records.map((r) => r.session)).toEqual(["b_alpha", "b_alpha", "b_alpha"]);
+    expect(records.map((r) => r.event)).toEqual([
+      { type: "agent_start_refused", backend: "codex", reason: outside.message },
+      { type: "agent_start_refused", backend: "codex", reason: long.message },
+      { type: "agent_start_refused", backend: "codex", reason: declined.message },
+    ]);
+    expect(declined.message).toContain("the person declined it");
+  });
+
+  test("a start refused for its length uses none of the turn's starts", async () => {
+    const long = "y".repeat(AGENT_TASK_CARD_MAX + 1);
+    const broker = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "automatic", localComputer: "Studio" });
+    const starts = fresh("bot");
+    const strict = new MossApprovalBroker({ clock: new FakeClock(), levels: () => "ask-risky", localComputer: "Studio" });
+    for (let i = 0; i < AGENT_STARTS_PER_TURN + 2; i++) expect((await startDirect(strict, "ask-risky", starts, long)).message).toContain("more than its card can show whole");
+    // Every start of the turn is still there.
+    for (let i = 0; i < AGENT_STARTS_PER_TURN; i++) expect((await startDirect(broker, "automatic", starts, "Fix it.")).behavior).toBe("allow");
+    expect((await startDirect(broker, "automatic", starts, "Fix it.")).message).toContain(`at most ${AGENT_STARTS_PER_TURN} agents start in one turn`);
+  });
 });
 
 describe("budgets the bot can't reset itself", () => {
+  test("a start the person declines, or the level refuses, uses none of the turn's starts; one past the budget raises no card", async () => {
+    const starts = fresh("bot");
+    for (let i = 0; i < AGENT_STARTS_PER_TURN + 2; i++) expect(await startAt("ask-risky", "bot", "codex", { starts, answer: "none" })).toMatchObject({ behavior: "deny" });
+    for (let i = 0; i < AGENT_STARTS_PER_TURN + 2; i++) expect(await startAt("read-only", "bot", "codex", { starts })).toMatchObject({ behavior: "deny", cards: [] });
+    // Every start of the turn is still there.
+    for (let i = 0; i < AGENT_STARTS_PER_TURN; i++) expect((await startAt("ask-risky", "bot", "codex", { starts, answer: "approve" })).behavior).toBe("allow");
+    const past = await startAt("ask-risky", "bot", "codex", { starts, answer: "approve" });
+    expect(past).toMatchObject({ behavior: "deny", cards: [] });
+    expect(past.message).toContain(`at most ${AGENT_STARTS_PER_TURN} agents start in one turn`);
+  });
+
   test(`the chain: a user's turn starts ${AGENT_STARTS_PER_TURN}, the reports' turns ${AGENT_STARTS_PER_USER_MESSAGE - AGENT_STARTS_PER_TURN} more, then nothing until the user speaks again`, async () => {
     const starts = new AgentStarts();
     const go = (origin: TurnOrigin) => startAt("ask-risky", "bot", "moss-code", { starts, origin });
@@ -293,7 +373,7 @@ describe("who may start what, by the turn's origin", () => {
 test("only a bot's own conversation starts agents: an agent's session is refused", async () => {
   const policy = agentStartPolicy({ contained: async () => true, backends: () => ["moss-code"], starts: new AgentStarts(), running: () => 0 });
   const agentCtx = { ...ctxOf("bot"), kind: "agent" } as unknown as BotSessionContext;
-  expect(await policy(agentCtx, { backend: "moss-code", prompt: "x" }, "bot")).toMatchObject({ kind: "refused" });
+  expect(await policy(agentCtx, { worker: "moss-code", prompt: "x" }, "bot")).toMatchObject({ kind: "refused" });
 });
 
 describe("what holds the child to its bot", () => {

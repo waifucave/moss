@@ -4,7 +4,7 @@ export { startDaemon, stopOnSignals, stopWithin, STOP_BUDGET_MS, CORE_VERSION, t
 export { bootstrapMossDir, resolveMossHome, isDefaultMossHome } from "./moss-dir";
 export { resolveEndpoint, homePipeId, isPipe, endpointPresent, WINDOWS_PIPE_PREFIX, type DaemonPlatform, type Endpoint } from "./platform/transport";
 export {
-  loginEnable, loginDisable, loginRemove, loginStatus, readUnit, liveLoginOsDeps, bunRunner, startDaemonThroughOs, windowsUserSid, windowsProfilePath, parseProfileImagePath, stopDaemonCleanly, stopThroughOs,
+  loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, readUnit, liveLoginOsDeps, bunRunner, startDaemonThroughOs, windowsUserSid, windowsProfilePath, parseProfileImagePath, stopDaemonCleanly, stopThroughOs,
   hostExecutable, renderLaunchdPlist, renderSystemdUnit, renderSchtasksXml, schtasksFallbackProblem, loginLabel, loginUnitPath,
   systemdUnitName, schtasksTaskName, SUPERVISE_ARGS,
   superviseLoop, backoffMs, UPDATE_RESTART_EXIT_CODE,
@@ -58,6 +58,7 @@ export * from "./fence/win-first-run";
 export { homeItemLinksWin, linkAdvice } from "./fence/win-home-registry";
 export { claimDaemonChildren, spawnDisclaimed, type DisclaimedProcess } from "./platform/daemon-children";
 export { runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE } from "./update/engine-install-command";
+export { ENGINE_BUILD } from "./engine-build";
 export { runErase, ERASE_USAGE } from "./deletion/erase-command";
 export { dropMossOsItems } from "./deletion/erase-home";
 export { tombstoneProblem } from "./deletion/tombstones";

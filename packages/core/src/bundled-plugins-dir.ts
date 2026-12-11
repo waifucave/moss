@@ -130,7 +130,7 @@ export function bundledManifest(): BundledManifest {
 }
 
 /** A bundled file's verified bytes, or why it was refused. */
-export type BundledRead = { ok: true; bytes: Uint8Array } | { ok: false; refusal: string };
+export type BundledRead = { ok: true; bytes: Uint8Array; executable: boolean } | { ok: false; refusal: string };
 
 /**
  * Reads `rel` under the bundled folder `root` ONCE and returns its bytes only when they are the manifest's: the path
@@ -168,7 +168,9 @@ export function readBundledFile(root: string, rel: string, manifest: BundledMani
       at += n;
     }
     if (createHash("sha256").update(bytes).digest("hex") !== entry.sha256) return { ok: false, refusal: `${rel}: its contents aren't the manifest's (SHA-256 differs)` };
-    return { ok: true, bytes };
+    // The owner-execute bit of the file as opened. It is not part of the manifest or the hash (the bytes are what is
+    // verified, and a zip or a Windows build may not keep modes): staging only carries it to the copy.
+    return { ok: true, bytes, executable: (st.mode & 0o100) !== 0 };
   } catch (err) {
     return { ok: false, refusal: `${rel}: can't be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})` };
   } finally {
@@ -182,7 +184,7 @@ export function bundledPluginIds(manifest: BundledManifest = bundledManifest()):
 }
 
 /** A whole bundled plugin's verified files (paths relative to the plugins folder), or why it isn't bundled. */
-export type BundledPluginRead = { ok: true; files: Map<string, Uint8Array> } | { ok: false; refusal: string };
+export type BundledPluginRead = { ok: true; files: Map<string, Uint8Array>; executable: ReadonlySet<string> } | { ok: false; refusal: string };
 
 /**
  * Every file of the top-level plugin `id`, each through `readBundledFile`. The plugin counts as bundled only when the
@@ -196,12 +198,14 @@ export function readBundledPlugin(root: string, id: string, manifest: BundledMan
   const extra = extraFiles(root, id, manifest);
   if (extra.length > 0) return { ok: false, refusal: `${id}: its folder holds what the manifest doesn't name: ${extra.slice(0, 5).join(", ")}${extra.length > 5 ? ", …" : ""}` };
   const files = new Map<string, Uint8Array>();
+  const executable = new Set<string>();
   for (const rel of names) {
     const r = readBundledFile(root, rel, manifest);
     if (!r.ok) return { ok: false, refusal: r.refusal };
     files.set(rel, r.bytes);
+    if (r.executable) executable.add(rel);
   }
-  return { ok: true, files };
+  return { ok: true, files, executable };
 }
 
 /** What's under `root/id` that the manifest doesn't name (files and symlinks; a folder only through its contents). */

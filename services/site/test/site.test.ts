@@ -220,7 +220,7 @@ describe("the commands the docs print", () => {
       const calls: { method: string; params: unknown }[] = [];
       const errors: string[] = [];
       const code = await runCodeCommand(argv, {
-        connect: async () => ({ request: async (method: string, params?: unknown) => { calls.push({ method, params }); return { session: "s1" }; }, close() {} }),
+        call: async (method: string, params?: unknown) => { calls.push({ method, params }); return { session: "s1" }; },
         log: () => {}, error: (l) => errors.push(l), cwd: home, home, env: {},
       });
       expect([line, code, errors]).toEqual([line, 0, []]);

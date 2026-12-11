@@ -29,7 +29,7 @@ Found a security problem? Don't open an issue — see [SECURITY.md](SECURITY.md)
 | **macOS on Apple silicon, Windows 11 x64 or Linux** | MOSS's three systems. Each one builds and runs the engine and both apps; the release targets are in [docs/moss-spec.md](docs/moss-spec.md) §4. |
 | **[Bun](https://bun.sh)**, the version in `.bun-version` | The runtime. TypeScript runs directly; there is no build step for the engine in dev. CI runs that version; `scripts/pinned-bun` fetches it beside any other Bun you have. |
 | **pnpm** | Runs the workspaces' tests (`pnpm test`). `bun install` is what installs them. |
-| **A GitHub token with `read:packages`** | The `@waifucave` packages (the agent SDK's `@waifucave/moss-*` among them) are on GitHub Packages, which needs a token even to read. `bun install` takes it from `NODE_AUTH_TOKEN` (see [First build](#first-build)). |
+| **A GitHub token with `read:packages`** | The `@waifucave` packages (the agent SDK's `@waifucave/clover-agent-sdk`, `@waifucave/clover-agent-runtime`, `@waifucave/clover-provider-runtime`, `@waifucave/clover-provider-catalog` and `@waifucave/clover-provider-conformance` among them, published from the `clover-sdk` repo) are on GitHub Packages, which needs a token even to read. The repo's own `@waifucave/moss-*` packages are workspaces here and never come from the registry. `bun install` takes it from `NODE_AUTH_TOKEN` (see [First build](#first-build)). |
 | **Rust (`cargo`)** | Only for `native/link`, the link sidecar (`moss-link`). Without it the dev daemon still runs, local-only, with no links to other devices. |
 | **Xcode with `xcodegen`**, or **Gradle 8.13 with JDK 21** | Only for the phone apps: `apps/ios` (iOS 26 or later) and `apps/android`. |
 

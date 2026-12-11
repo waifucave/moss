@@ -5,7 +5,7 @@ import PackageDescription
 // flow, the card views and the theme. No networking: lane PC's shared core will implement `EngineClient`.
 let package = Package(
     name: "MossPhoneKit",
-    platforms: [.iOS("26.0")],
+    platforms: [.iOS("27.0")],
     products: [.library(name: "MossPhoneKit", targets: ["MossPhoneKit"])],
     targets: [
         .target(

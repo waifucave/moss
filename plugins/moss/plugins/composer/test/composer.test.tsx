@@ -197,31 +197,68 @@ describe("model, voice and actions", () => {
     expect(document.activeElement).toBe(pill);
   });
 
+  test("a model's faster modes: the model is listed once, its modes are a Speed choice, a pick sets the mode's own model id", () => {
+    const onChange = mock((_c: { model: string; effort?: string }) => undefined);
+    const models = [
+      { id: "anthropic/claude-opus-5-5", label: "Claude Opus 5.5", efforts: ["low", "high"] },
+      { id: "anthropic/claude-opus-5-5-fast", label: "Claude Opus 5.5 (fast)", efforts: ["low", "high"], variantOf: { model: "anthropic/claude-opus-5-5", label: "fast" } },
+      // An ordinary model whose name happens to end in "-fast": listed as itself, never as a mode.
+      { id: "xai/grok-code-fast-1", label: "Grok Code Fast 1" },
+    ];
+    setup({ model: { model: "anthropic/claude-opus-5-5", effort: "high", models, efforts: ["low", "high"], onChange } });
+    fireEvent.click(screen.getByRole("button", { name: "Model: Claude Opus 5.5, high" }));
+    const items = screen.getAllByRole("menuitemradio").map((i) => i.querySelector(".cl-composer__menu-label")?.textContent ?? i.textContent);
+    expect(items.filter((t) => t?.includes("Claude Opus 5.5"))).toEqual(["Claude Opus 5.5"]);
+    expect(items).toContain("Grok Code Fast 1");
+    expect(screen.getByRole("menuitemradio", { name: "Standard" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "fast" }));
+    expect(onChange).toHaveBeenCalledWith({ model: "anthropic/claude-opus-5-5-fast", effort: "high" });
+  });
+
+  test("on a mode, its base model stays ticked and Standard goes back to it; a model with no modes shows no Speed", () => {
+    const onChange = mock((_c: { model: string; effort?: string }) => undefined);
+    const models = [
+      { id: "openai/gpt-6.2-sol", label: "GPT-6.2 Sol" },
+      { id: "openai/gpt-6.2-sol-ultrafast", label: "GPT-6.2 Sol (ultrafast)", variantOf: { model: "openai/gpt-6.2-sol", label: "ultrafast" } },
+      { id: "xai/grok-5", label: "Grok 5" },
+    ];
+    setup({ model: { model: "openai/gpt-6.2-sol-ultrafast", models, onChange } });
+    fireEvent.click(screen.getByRole("button", { name: "Model: GPT-6.2 Sol (ultrafast)" }));
+    expect(screen.getByRole("menuitemradio", { name: /GPT-6.2 Sol/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("menuitemradio", { name: "ultrafast" }).getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "Standard" }));
+    expect(onChange).toHaveBeenCalledWith({ model: "openai/gpt-6.2-sol" });
+    cleanup();
+    setup({ model: { model: "xai/grok-5", models, onChange } });
+    fireEvent.click(screen.getByRole("button", { name: "Model: Grok 5" }));
+    expect(screen.queryByRole("menuitemradio", { name: "Standard" })).toBeNull();
+  });
+
   test("the level pill names its computer and offers MOSS's five levels; a pick is a request (review SF1)", () => {
     const onRequest = mock((_l: string) => undefined);
     setup({ level: { ...LEVEL, onRequest } });
-    fireEvent.click(screen.getByRole("button", { name: "Approval level on Studio: Ask when risky" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approval level on Studio: Ask before risky actions" }));
     expect(screen.getByRole("menu", { name: "Approval level on Studio" })).toBeTruthy();
     const items = screen.getAllByRole("menuitemradio");
     expect(items.map((i) => i.querySelector(".cl-composer__menu-label")?.textContent)).toEqual([
-      "Read only", "Ask first", "Ask when risky", "Accept edits", "Fully automatic",
+      "Read only", "Ask before every action", "Ask before risky actions", "Ask before risky actions, edits allowed", "Fully automatic",
     ]);
     expect(screen.getByText("A change raises a card for you to answer, and applies only then.")).toBeTruthy();
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /Accept edits/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /edits allowed/ }));
     expect(onRequest).toHaveBeenCalledWith("accept-edits");
     // Picking the level it already has asks for nothing.
     fireEvent.click(screen.getByRole("button", { name: /^Approval level on Studio/ }));
-    fireEvent.click(screen.getByRole("menuitemradio", { name: /Ask when risky/ }));
+    fireEvent.click(screen.getByRole("menuitemradio", { name: /^Ask before risky actions(?!,)/ }));
     expect(onRequest).toHaveBeenCalledTimes(1);
   });
 
   test("a level asked for shows beside the old one, which stands until the card is answered", () => {
     setup({ level: { ...LEVEL, requested: "automatic" } });
-    const pill = screen.getByRole("button", { name: "Approval level on Studio: Ask when risky, Fully automatic asked for" });
+    const pill = screen.getByRole("button", { name: "Approval level on Studio: Ask before risky actions, Fully automatic asked for" });
     expect(pill.getAttribute("data-level")).toBe("ask-risky");
     expect(pill.textContent).toContain("Fully automatic asked for");
     fireEvent.click(pill);
-    expect(screen.getByRole("menuitemradio", { name: /Ask when risky/ }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("menuitemradio", { name: /^Ask before risky actions(?!,)/ }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("menuitemradio", { name: /Fully automatic/ }).textContent).toContain("Asked for");
   });
 

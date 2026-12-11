@@ -60,6 +60,9 @@ export interface BrowserApi {
   navigate(tab: string, url: string): Promise<TabView>;
   show(tab: string, view: string, viewport: Viewport): Promise<TabView>;
   hide(tab: string): Promise<TabView>;
+  /** Gives a tab the person took back to its bot. Present only where the plugin API serves it: the panel draws its "Give back"
+   *  only then. */
+  giveBack?(tab: string): Promise<void>;
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** What the browser reports: a tab changed (or is new), or one is gone. */
@@ -135,6 +138,8 @@ export interface BrowserChromeProps {
   /** The live view went to another panel the person used since (ruling R8): the frame holds the tab's last picture,
    *  and using it brings the live view back here. */
   paused?: { picture?: string; onResume: () => void };
+  /** The person gives the held tab back to its bot: drawn beside the address bar while the tab is held. */
+  onGiveBack?: () => void;
   /** The frame the browser's live view fills; the container measures it. */
   frameRef?: Ref<HTMLDivElement>;
   /** Mark up the page for the bot: point, draw, box or write on it. Not mounted until the API can send marks. */

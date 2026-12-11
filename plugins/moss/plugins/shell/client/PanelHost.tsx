@@ -9,6 +9,7 @@
 // with a composer of its own), and the browser.
 import { useRef, useState } from "react";
 import { IconClose, IconExpand, IconPlugin } from "./icons";
+import { useCloseGuard } from "./close-guard";
 import { belongsIn } from "./PanelToggles";
 import { S } from "./strings";
 import type { PanelHostProps } from "./panel-types";
@@ -31,6 +32,8 @@ export function PanelEmpty({ id, title, onFindPlugin }: { id: string; title: str
 }
 
 export function PanelHost({ kind, views, onClose, onExpand, onFindPlugin }: PanelHostProps) {
+  // Closing a view whose frame (or one under it) holds unsaved work asks first.
+  const guard = useCloseGuard();
   const shown = views.filter((v) => belongsIn(v, kind)).slice(0, 2);
   // Each view's header row, offered to its contents: a panel that brings its own header (a terminal's tabs, the
   // changes' base) draws it there, and the title steps aside.
@@ -69,7 +72,7 @@ export function PanelHost({ kind, views, onClose, onExpand, onFindPlugin }: Pane
                 <IconExpand />
               </button>
             )}
-            <button type="button" className="cl-panel__icon-button" aria-label={S.close(view.title)} title={S.close(view.title)} onClick={() => onClose(view.id)}>
+            <button type="button" className="cl-panel__icon-button" aria-label={S.close(view.title)} title={S.close(view.title)} onClick={(e) => guard.request(view.title, e.currentTarget.closest("section"), () => onClose(view.id))}>
               <IconClose />
             </button>
           </header>
@@ -84,6 +87,7 @@ export function PanelHost({ kind, views, onClose, onExpand, onFindPlugin }: Pane
           </div>
         </section>
       ))}
+      {guard.dialog}
     </div>
   );
 }

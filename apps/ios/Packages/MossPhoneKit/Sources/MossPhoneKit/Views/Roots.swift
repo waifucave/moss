@@ -32,10 +32,12 @@ public struct AppLaunch {
             case "manyPaths": l.scenario = .manyPaths
             case "longCardChat": l.scenario = .longCardChat
             case "tallCardChat": l.scenario = .tallCardChat
+            case "hugeCardChat": l.scenario = .hugeCardChat
             case "providerConsent": l.scenario = .providerConsent
             case "botLimit": l.scenario = .botLimit
             case "questionSwitch": l.scenario = .questionSwitch
             case "pluginOK": l.scenario = .pluginOK
+            case "browserTab": l.scenario = .browserTab
             default: break
             }
         }

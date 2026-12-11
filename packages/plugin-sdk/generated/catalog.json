@@ -3200,6 +3200,18 @@
       "capability": "files",
       "where": "both"
     },
+    "files.writeBegin": {
+      "capability": "files",
+      "where": "both"
+    },
+    "files.writePiece": {
+      "capability": "files",
+      "where": "both"
+    },
+    "files.writeEnd": {
+      "capability": "files",
+      "where": "both"
+    },
     "files.list": {
       "capability": "files",
       "where": "both"
@@ -3289,6 +3301,10 @@
       "where": "ui"
     },
     "browser.onCdpEvent": {
+      "capability": "browser",
+      "where": "ui"
+    },
+    "browser.giveBack": {
       "capability": "browser",
       "where": "ui"
     },
@@ -3491,6 +3507,9 @@
     },
     "downloads.read": {
       "where": "host"
+    },
+    "downloads.import": {
+      "where": "ui"
     }
   },
   "deviceTurns": [

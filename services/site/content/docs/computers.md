@@ -18,7 +18,7 @@ A bot sees `home/<Computer>/` for each of your computers that runs MOSS: `home/S
 
 ## Other computers' folders in a bot's commands (Linux)
 
-When the computer that runs your bots is a Linux computer, `home/<Computer>/` is also a real folder in each of a bot's commands there: `ls home/Studio/web-app`, a script, or a build tool reading or writing under `home/Studio/` work on Studio's files directly, through the network, while the command runs on this computer. Each change is judged by Studio as any other: a command that writes there names the folder it writes (`echo hi > home/Studio/notes/today.md`), and Studio asks you on a card, or not, by its approval level. When Studio is off, the folder is empty and the bot is told Studio is offline; it fills again when Studio is back. This needs MOSS installed from its deb or rpm package: an AppImage can't have it, and MOSS tells you so once you pair another computer. On Windows, a bot's commands reach other computers by `cd home/<Computer>/…` and by copying, as above.
+When the computer that runs your bots is a Linux computer, `home/<Computer>/` is also a real folder in each of a bot's commands there: `ls home/Studio/web-app`, a script, or a build tool reading or writing under `home/Studio/` work on Studio's files directly, through the network, while the command runs on this computer. Each change is judged by Studio as any other: a command that writes there names the folder it writes (`echo hi > home/Studio/notes/today.md`), and Studio asks you on a card, or not, by its approval level. When Studio is off, the folder is empty and the bot is told Studio is offline; it fills again when Studio is back. This needs MOSS installed from its deb or rpm package: an AppImage can't have it, and MOSS tells you so once you pair another computer. On Windows, the same folder appears through WinFsp: [On Windows: WinFsp](#on-windows-winfsp), below.
 
 ## Other computers' folders in a bot's commands (Mac)
 
@@ -35,6 +35,12 @@ A computer's name is unique whatever its case, and uses only letters, digits and
 On Windows, the other computers' folders in a bot's `home\` appear through WinFsp, the Windows File System Proxy. MOSS carries WinFsp's own installer, unchanged, and installs it when it sets up the sandbox, with Windows' permission prompt; a WinFsp of the same or a newer version that is already there is left as it is. Without WinFsp everything else works, and a bot is told what to install.
 
 WinFsp - Windows File System Proxy, Copyright (C) Bill Zissimopoulos. Its source and licence: [github.com/winfsp/winfsp](https://github.com/winfsp/winfsp).
+
+## When two computers can't connect directly
+
+Your computers connect to each other directly whenever they can. Some can't, for example behind strict routers or on some mobile networks. Then MOSS links them through n0's public relays, unless you chose another [relay](/docs/relays/). Everything stays end-to-end encrypted. The relay sees which of your devices are online, their IP addresses and how much they send, never what they say.
+
+A link through those relays is slow. It carries only about 90 KB a second, so a 1 MiB file takes about 11 seconds; a direct link moved 75 MB a second or more in MOSS's own tests (measured on 2026-12-10). On a relayed link, live folders, large files and screenshots are slow. The Devices tab says *Through a relay* beside a computer linked that way.
 
 ## Whose rules apply
 

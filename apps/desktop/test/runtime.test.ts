@@ -234,14 +234,14 @@ describe("each part themed by its tab (decision 77)", () => {
     return readUiPlugins([{ pluginId: id, treeHash: `sha256:${"0".repeat(64)}`, layer: id, assetBase: dir, ui: [], themes: [{ id, file: "theme.json" }], locales: [], bots: "all", isBot: true, botTheme: id, name: id }] as never)[0]!;
   }
 
-  test("an appearance or accent change re-themes every document", () => {
+  test("an appearance change re-themes every document, and the OS accent does not recolour the neutral base", () => {
     const s = setup();
     const shell = mountShell(s);
     s.sent.length = 0;
     s.rt.setAppearance("dark", "#FF0000");
     const tokens = s.sent.find((x) => x.m.type === "tokens" && x.to === `${shell.shellFrame.processId}:${shell.shellFrame.routingId}`);
     expect(tokens).toBeDefined();
-    expect((tokens!.m as { tokens: Record<string, Record<string, unknown>> }).tokens[shell.info.mount]!["color.accent"]).toBe("#FF0000");
+    expect((tokens!.m as { tokens: Record<string, Record<string, unknown>> }).tokens[shell.info.mount]!["color.accent"]).toBe("#F2F2F2");
   });
 });
 

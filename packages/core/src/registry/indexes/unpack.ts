@@ -20,7 +20,9 @@ import { isTreeHashExcluded, MANIFEST_FILE } from "@waifucave/moss-plugin-sdk";
 import { ContractError } from "../../contracts/common";
 import { INSTALL_MAX_BYTES, INSTALL_MAX_FILES } from "../install-folder";
 
-const BLOCK = 512;
+/** The tar reader's own pieces, which the plugin downloads' streamed reader (`plugin-downloads/tar-stream.ts`) shares, so
+ *  both judge a header the same way. */
+export const BLOCK = 512;
 export const PATH_MAX = 1024;
 export const DEPTH_MAX = 32;
 
@@ -28,12 +30,12 @@ const bad = (why: string): never => {
   throw new ContractError("invalid", `the download isn't a plugin archive MOSS takes: ${why}`);
 };
 
-function field(h: Uint8Array, at: number, len: number): string {
+export function field(h: Uint8Array, at: number, len: number): string {
   const end = h.subarray(at, at + len).indexOf(0);
   return new TextDecoder("utf-8", { fatal: false }).decode(h.subarray(at, end === -1 ? at + len : at + end));
 }
 
-function octal(h: Uint8Array, at: number, len: number): number {
+export function octal(h: Uint8Array, at: number, len: number): number {
   // A base-256 number (high bit set) is never needed for a plugin's sizes: refused.
   if ((h[at]! & 0x80) !== 0) bad("a size or mode in base-256");
   const text = field(h, at, len).trim();
@@ -42,7 +44,7 @@ function octal(h: Uint8Array, at: number, len: number): number {
   return parseInt(text, 8);
 }
 
-function checksumOk(h: Uint8Array): boolean {
+export function checksumOk(h: Uint8Array): boolean {
   const want = octal(h, 148, 8);
   let sum = 0;
   for (let i = 0; i < BLOCK; i++) sum += i >= 148 && i < 156 ? 0x20 : h[i]!;
@@ -51,8 +53,8 @@ function checksumOk(h: Uint8Array): boolean {
 
 /** A path as the archive gives it, checked: relative, `/`-separated, nothing that leaves the folder. */
 export function safeArchivePath(raw: string): string {
-  let p = raw;
-  if (p.startsWith("./")) p = p.slice(2);
+  // `./a/b` is `a/b` (`tar -C dist .` writes every name so).
+  let p = raw.replace(/^(\.\/)+/, "");
   p = p.replace(/\/+$/, "");
   // eslint-disable-next-line no-control-regex
   if (p === "" || p.length > PATH_MAX || p.includes("\\") || /[\u0000-\u001f\u007f]/.test(p) || p.startsWith("/")) bad(`the path ${JSON.stringify(raw.slice(0, 200))}`);
@@ -61,9 +63,15 @@ export function safeArchivePath(raw: string): string {
   return p;
 }
 
+/** Whether a folder entry names the archive's own top (`./`, `.`, as `tar -C dist .` writes first): skipped, not refused. */
+export function isTopFolder(raw: string): boolean {
+  const p = raw.replace(/^(\.\/)+/, "").replace(/\/+$/, "");
+  return p === "" || p === ".";
+}
+
 /** pax records (`<len> <key>=<value>\n`, `len` counting BYTES, the record's own included): parsed over the raw
  *  bytes, each value decoded (UTF-8) only once its record is cut out, so a non-ASCII name shifts nothing. */
-function paxPath(data: Uint8Array): string | undefined {
+export function paxPath(data: Uint8Array): string | undefined {
   const utf8 = new TextDecoder("utf-8", { fatal: true });
   let at = 0;
   let path: string | undefined;
@@ -109,15 +117,50 @@ export interface UnpackLimits {
  *  `package.json`, `limits.root: "package"`; with `limits.root: "none"`, `dest` with every file). Throws
  *  `ContractError` (`invalid`) with why. */
 export function unpackTarGz(gz: Uint8Array, dest: string, limits: UnpackLimits = {}): string {
-  const maxBytes = limits.maxBytes ?? INSTALL_MAX_BYTES;
-  const maxFiles = limits.maxFiles ?? INSTALL_MAX_FILES;
   let tar: Uint8Array;
   try {
-    // The tar framing is at most a block per file plus padding on top of the files' bytes.
-    tar = gunzipSync(gz, { maxOutputLength: maxBytes + (maxFiles + 2) * BLOCK * 2 });
+    tar = gunzipSync(gz, { maxOutputLength: tarInflateCap(limits) });
   } catch (err) {
     return bad(`it doesn't inflate (${(err as Error).message.slice(0, 120)})`);
   }
+  const read = readTar(tar, limits);
+  mkdirSync(dest, { recursive: true, mode: 0o700 });
+  for (const f of read.files) {
+    const parts = f.rel.split("/");
+    if (parts.length > 1) mkdirSync(join(dest, ...parts.slice(0, -1)), { recursive: true, mode: 0o755 });
+    let fd: number;
+    try {
+      // Created, never opened over: a clash on a case-insensitive disk (or anything already there) refuses it.
+      fd = openSync(join(dest, ...parts), "wx", f.exec ? 0o755 : 0o644);
+    } catch (err) {
+      return bad(`${f.rel} can't be written (${(err as NodeJS.ErrnoException).code ?? "error"})`);
+    }
+    try {
+      let off = 0;
+      while (off < f.data.byteLength) off += writeSync(fd, f.data, off, f.data.byteLength - off);
+    } finally {
+      closeSync(fd);
+    }
+  }
+  return dest;
+}
+
+/** The most a `.tar.gz` may inflate to under these limits: the files' bytes, plus at most a block per entry and padding for
+ *  the tar framing. */
+export function tarInflateCap(limits: UnpackLimits = {}): number {
+  return (limits.maxBytes ?? INSTALL_MAX_BYTES) + ((limits.maxFiles ?? INSTALL_MAX_FILES) + 2) * BLOCK * 2;
+}
+
+/** A file of an inflated tar to write: its path under the folder (its root stripped), its bytes and whether it is
+ *  executable. */
+export interface TarFile { rel: string; data: Uint8Array; exec: boolean }
+
+/** Reads an inflated tar with every check `unpackTarGz` makes (the header checksums, the kinds of entry, the paths, the
+ *  caps, a path twice or under a file, the root's marker) and gives the files to write, in the archive's order, writing
+ *  nothing. Throws `ContractError` (`invalid`) with why. */
+export function readTar(tar: Uint8Array, limits: UnpackLimits = {}): { files: TarFile[] } {
+  const maxBytes = limits.maxBytes ?? INSTALL_MAX_BYTES;
+  const maxFiles = limits.maxFiles ?? INSTALL_MAX_FILES;
   const files = new Map<string, { data: Uint8Array; exec: boolean }>();
   const dirs = new Set<string>();
   let total = 0;
@@ -151,6 +194,7 @@ export function unpackTarGz(gz: Uint8Array, dest: string, limits: UnpackLimits =
     const rawName = paxName ?? longName ?? (prefix !== "" ? `${prefix}/${field(h, 0, 100)}` : field(h, 0, 100));
     paxName = undefined;
     longName = undefined;
+    if (type === "5" && isTopFolder(rawName)) continue; // the archive's own top folder: nothing to make
     const path = safeArchivePath(rawName);
     // What the tree hash leaves out (`.git/`, `.DS_Store`, `Thumbs.db`) would be installed unchecked: refused.
     if (limits.root !== "none" && isTreeHashExcluded(path)) bad(`${path} is something the tree hash leaves out, so it can't be checked`);
@@ -184,25 +228,10 @@ export function unpackTarGz(gz: Uint8Array, dest: string, limits: UnpackLimits =
     root = only!;
   }
   const strip = (p: string) => (root === "" ? p : p.slice(root.length + 1));
-  mkdirSync(dest, { recursive: true, mode: 0o700 });
+  const out: TarFile[] = [];
   for (const [p, f] of files) {
     if (root !== "" && !p.startsWith(`${root}/`)) continue;
-    const rel = strip(p);
-    const parts = rel.split("/");
-    if (parts.length > 1) mkdirSync(join(dest, ...parts.slice(0, -1)), { recursive: true, mode: 0o755 });
-    let fd: number;
-    try {
-      // Created, never opened over: a clash on a case-insensitive disk (or anything already there) refuses it.
-      fd = openSync(join(dest, ...parts), "wx", f.exec ? 0o755 : 0o644);
-    } catch (err) {
-      return bad(`${rel} can't be written (${(err as NodeJS.ErrnoException).code ?? "error"})`);
-    }
-    try {
-      let off = 0;
-      while (off < f.data.byteLength) off += writeSync(fd, f.data, off, f.data.byteLength - off);
-    } finally {
-      closeSync(fd);
-    }
+    out.push({ rel: strip(p), data: f.data, exec: f.exec });
   }
-  return dest;
+  return { files: out };
 }

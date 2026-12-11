@@ -125,6 +125,34 @@ describe.skipIf(!onDarwin)("the MOSS Browser panel's calls over the real socket"
     panel.close();
   });
 
+  test("a component holding browser gives a held tab back (browser.giveBack); one without it is refused, and the call never takes a tab, and a tab that isn't there says so", async () => {
+    const b = await boot();
+    const botTab = await b.service.open({ kind: "user" }, { owner: { kind: "bot", bot: "alpha" }, url: "https://example.com/" });
+    b.service.hold(botTab.id, true);
+    expect(b.service.tabs({ kind: "user" })[0]?.heldByUser).toBe(true);
+    const panel = await b.layerOf("moss/browser-view");
+    expect((await panel.request("browser.giveBack", { id: botTab.id })).result).toEqual({ ok: true });
+    expect(b.service.tabs({ kind: "user" })[0]?.heldByUser).toBe(false);
+    const none = await panel.request("browser.giveBack", { id: "tab_none" });
+    expect(none.error?.data).toMatchObject({ code: "no_tab" });
+    // A plugin that doesn't hold browser, and a third party that does: only the capability decides, never an id.
+    b.service.hold(botTab.id, true);
+    for (const id of ["moss/other", "bare"]) {
+      const c = await b.layerOf(id);
+      const r = await c.request("browser.giveBack", { id: botTab.id });
+      expect([id, r.error?.code === MOSS_ERR.ROLE_REFUSED || r.error?.code === MOSS_ERR.CAPABILITY_REFUSED]).toEqual([id, true]);
+      c.close();
+    }
+    expect(b.service.tabs({ kind: "user" })[0]?.heldByUser).toBe(true);
+    const acme = await b.layerOf("acme/panel");
+    expect((await acme.request("browser.giveBack", { id: botTab.id })).result).toEqual({ ok: true });
+    expect(b.service.tabs({ kind: "user" })[0]?.heldByUser).toBe(false);
+    // Giving back a tab nobody holds takes nothing.
+    expect((await panel.request("browser.giveBack", { id: botTab.id })).result).toEqual({ ok: true });
+    expect(b.service.tabs({ kind: "user" })[0]?.heldByUser).toBe(false);
+    panel.close(); acme.close();
+  });
+
   test("F5: a third-party component holding browser is a live view (the person's tabs); a plugin without it is refused", async () => {
     const b = await boot();
     const botTab = await b.service.open({ kind: "user" }, { owner: { kind: "bot", bot: "alpha" }, url: "https://example.com/" });

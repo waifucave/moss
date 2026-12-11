@@ -39,7 +39,7 @@ export interface BrowserArgs {
 }
 
 export const DESCRIPTION = [
-  "Use the MOSS Browser: web pages in tabs of your own, drawn out of sight at 1280×800. The person can watch your tabs live in the browser view and take one over; while they hold it, only tabs and screenshot work on it until they let go.",
+  "Use the MOSS Browser: web pages in tabs of your own, drawn out of sight at 1280×800. The person can watch your tabs live and take one over; while they hold it, only tabs and screenshot work on it. You are told in your conversation when they take it and when they give it back (an idle conversation wakes for the give-back), and after it you must read the page again before acting.",
   "Pick a verb:",
   "• tabs: your open tabs.",
   "• open: a new tab, on url if you give one. Open once, then navigate that tab instead of opening more.",

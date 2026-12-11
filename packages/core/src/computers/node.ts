@@ -54,7 +54,7 @@ export interface ComputerNodeOptions {
   home: string;
   /** The MOSS home: the bots' folders (`bots/`) and this computer's own entry (`levels/computer.json`). */
   mossHome: string;
-  fence?: Pick<Fence, "check" | "fencedSet">;
+  fence?: Pick<Fence, "check" | "fencedSet"> & Partial<Pick<Fence, "oneFencedSet">>;
   /** The paired devices (lane H): the computers in the tree and the only devices served (review minor 1). */
   devices: DeviceRegistry;
   /** What checks a signed answer here: the paired devices, the ledger of card ids used, this computer's own cards. */

@@ -50,10 +50,10 @@ async function until(what: () => boolean, ms = 3_000): Promise<void> {
 
 /** MOSS's window bridge over the real engine seam, as main wires it (no press gate: there is no main here). Every call
  *  the page makes is recorded by name. */
-async function setup(opts: { longTalk?: { bot: string; messages: number } } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
+async function setup(opts: { longTalk?: { bot: string; messages: number }; models?: unknown[] } = {}): Promise<{ e: FakeEngine; engine: MossEngine; bridge: MossBridge; used: string[]; opened: string[] }> {
   const home = mkdtempSync(join(tmpdir(), "ma2-"));
   homes.push(home);
-  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}) });
+  const e = await startFakeEngine({ home, picturePng: PNG, frameMs: 100, ...(opts.longTalk !== undefined ? { longTalk: opts.longTalk } : {}), ...(opts.models !== undefined ? { models: opts.models as never } : {}) });
   closers.push(() => e.close());
   const client = (await dial(daemonEndpoint(home)))!;
   closers.push(() => client.close());
@@ -75,7 +75,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number } } = {}
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {},
     plugins: () => engine.plugins(), setAvailability: (s, t, a) => engine.setAvailability(s, t, a),
-    addPlugin: (from) => engine.addPlugin("link" in from ? from : { folder: "/nowhere" }),
+    addPlugin: (from) => engine.addPlugin("link" in from ? from : "file" in from ? { file: "/nowhere.md" } : { folder: "/nowhere" }),
     settings: () => engine.settings(), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l),
@@ -205,6 +205,31 @@ describe("the Plugins page", () => {
     r.unmount();
   });
 
+  test("the two pickers: From a folder… asks for a folder, From a file… for a file", async () => {
+    const { e } = await setup();
+    const r = render(h(PluginsPage, {}));
+    await settle();
+    const press = async (label: string) => { await act(async () => { fireEvent.click([...r.container.querySelectorAll("button")].find((b) => b.textContent === label)!); }); };
+    await press("From a folder…");
+    await until(() => callsOf(e, "plugin.install").length === 1);
+    await press("From a file…");
+    await until(() => callsOf(e, "plugin.install").length === 2);
+    expect(callsOf(e, "plugin.install")).toEqual([{ source: { from: "folder", path: "/nowhere" } }, { source: { from: "wrap", kind: "agent-file", value: "/nowhere.md" } }]);
+    r.unmount();
+  });
+
+  test("From a file…: a picked folder installs as a folder, a picked file as an agent file, a zip is refused with words", async () => {
+    const { e, engine } = await setup();
+    expect(await engine.addPlugin({ folder: "/work/my-plugin" })).toEqual({ ok: true });
+    expect(await engine.addPlugin({ file: "/work/reviewer.md" })).toEqual({ ok: true });
+    expect(callsOf(e, "plugin.install")).toEqual([
+      { source: { from: "folder", path: "/work/my-plugin" } },
+      { source: { from: "wrap", kind: "agent-file", value: "/work/reviewer.md" } },
+    ]);
+    for (const zip of ["/work/p.zip", "/work/P.ZIP"]) expect(await engine.addPlugin({ file: zip })).toEqual({ ok: false, why: "Unzip it first, then add the folder." });
+    expect(callsOf(e, "plugin.install")).toHaveLength(2);
+  });
+
   test("adding from a link only starts the install (the OK card is the engine's)", async () => {
     const { e } = await setup();
     const r = render(h(PluginsPage, {}));
@@ -215,7 +240,9 @@ describe("the Plugins page", () => {
     await until(() => callsOf(e, "plugin.install").length === 1);
     expect(callsOf(e, "plugin.install")[0]).toEqual({ source: { from: "npm", name: "moss-weather" } });
     await until(() => (r.container.textContent ?? "").includes("Look for its card"));
-    expect([...r.container.querySelectorAll("button")].some((b) => b.textContent === "From a file…")).toBe(true);
+    const labels = [...r.container.querySelectorAll("button")].map((b) => b.textContent);
+    expect(labels).toContain("From a file…");
+    expect(labels).toContain("From a folder…");
     r.unmount();
   });
 });
@@ -245,6 +272,33 @@ describe("Settings", () => {
     await act(async () => { fireEvent.click(out); });
     await until(() => callsOf(e, "plugin.auth.signOut").length === 1);
     expect(callsOf(e, "plugin.auth.signOut")[0]).toEqual({ id: "moss/model-anthropic", index: 0, card: true });
+    r.unmount();
+  });
+
+  test("a key row offers Remove key and never Sign out; a sign-in row offers Sign out and never Remove key; each says its own words after", async () => {
+    const { bridge } = await setup();
+    const rows = [
+      { pluginId: "p/key", name: "Key", index: 0, method: "api-key" as const, state: "signed-in" },
+      { pluginId: "p/oauth", name: "Oauth", index: 0, method: "oauth-pkce" as const, state: "signed-in", account: "sam" },
+      { pluginId: "p/custom", name: "Custom", index: 0, method: "custom" as const, state: "signed-in" },
+    ];
+    const out: string[] = [];
+    (window as unknown as { moss: MossBridge }).moss = { ...bridge, settings: async () => ({ ...(await bridge.settings()), signIns: rows }), signOut: async (p: string) => { out.push(p); return true; } };
+    const r = render(h(SettingsPage, { bots: [] }));
+    await until(() => r.container.querySelector("[data-sign-in=\"p/key#0\"]") !== null);
+    const words = (id: string) => [...r.container.querySelectorAll(`[data-sign-in="${id}#0"] button`)].map((b) => b.textContent);
+    expect(words("p/key")).toContain("Remove key");
+    expect(words("p/key")).not.toContain("Sign out");
+    for (const id of ["p/oauth", "p/custom"]) {
+      expect(words(id)).toContain("Sign out");
+      expect(words(id)).not.toContain("Remove key");
+    }
+    const press = async (id: string, label: string) => { await act(async () => { fireEvent.click([...r.container.querySelectorAll(`[data-sign-in="${id}#0"] button`)].find((b) => b.textContent === label)!); }); await settle(); };
+    await press("p/key", "Remove key");
+    expect(r.container.querySelector("[data-sign-in=\"p/key#0\"] .ma2-key__note")?.textContent).toBe("Look for the card to confirm removing the key.");
+    await press("p/oauth", "Sign out");
+    expect(r.container.querySelector("[data-sign-in=\"p/oauth#0\"] .ma2-key__note")?.textContent).toBe("Look for the card to confirm signing out.");
+    expect(out).toEqual(["p/key", "p/oauth"]);
     r.unmount();
   });
 
@@ -549,9 +603,10 @@ describe("Settings", () => {
     if ("waiting" in models) throw new Error("waiting");
     let rec: { id: string; name: string; model?: string; effort?: string; instructionsBytes: number } = { id: "juniper", name: "Juniper", model: "anthropic/claude-sonnet", effort: "high", instructionsBytes: 10 };
     let dflt = "anthropic/claude-haiku";
+    let dfltEffort: string | undefined;
     const over: Partial<MossBridge> = {
       botRecord: async () => rec,
-      setup: async () => ({ ready: true, missing: [], providers: [], default: { model: dflt, source: "chosen" }, dismissed: true }),
+      setup: async () => ({ ready: true, missing: [], providers: [], default: { model: dflt, source: "chosen", ...(dfltEffort !== undefined ? { effort: dfltEffort } : {}) }, dismissed: true }),
     };
     (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
     const open = async () => {
@@ -563,12 +618,12 @@ describe("Settings", () => {
     expect(models.find((m) => m.id === "anthropic/claude-sonnet")).toMatchObject({ efforts: ["low", "medium", "high"], defaultEffort: "medium" });
     expect(models.find((m) => m.id === "anthropic/claude-haiku")?.efforts).toBeUndefined();
 
-    // A model with levels: the select shows the saved one as picked, with "Model's default (medium)" first.
+    // A model with levels: the select shows the saved one as picked, with "Default (medium)" first.
     let r = await open();
     await until(() => r.container.querySelector("[data-effort-picker]") !== null);
     let pick = r.container.querySelector("[data-effort-picker]") as HTMLSelectElement;
     expect(pick.value).toBe("high");
-    expect([...pick.options].map((o) => o.textContent)).toEqual(["Model's default (medium)", "low", "medium", "high"]);
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Default (medium)", "low", "medium", "high"]);
     await act(async () => { fireEvent.change(pick, { target: { value: "low" } }); });
     await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=effort] button")].find((b) => b.textContent === "Save")!); });
     await until(() => callsOf(e, "bot.edit").length === 1);
@@ -615,7 +670,69 @@ describe("Settings", () => {
     await until(() => r.container.querySelector("[data-effort-picker]") !== null);
     pick = r.container.querySelector("[data-effort-picker]") as HTMLSelectElement;
     expect(pick.value).toBe("");
-    expect([...pick.options].map((o) => o.textContent)).toEqual(["Model's default (medium)", "low", "medium", "high"]);
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Default (medium)", "low", "medium", "high"]);
+    r.unmount();
+    // The person's own default effort is what a bot on the default model runs at: it leads the label; a bot with a model of
+    // its own runs at that model's default.
+    dfltEffort = "high";
+    r = await open();
+    await until(() => r.container.querySelector("[data-effort-picker]") !== null);
+    expect([...(r.container.querySelector("[data-effort-picker]") as HTMLSelectElement).options].map((o) => o.textContent)[0]).toBe("Default (high)");
+    r.unmount();
+    rec = { ...rec, model: "anthropic/claude-sonnet" };
+    r = await open();
+    await until(() => r.container.querySelector("[data-effort-picker]") !== null);
+    expect([...(r.container.querySelector("[data-effort-picker]") as HTMLSelectElement).options].map((o) => o.textContent)[0]).toBe("Default (medium)");
+    r.unmount();
+  });
+
+  test("a bot's speed: a model's faster modes are its own models, listed once under the model and offered as Speed", async () => {
+    const sonnet = { id: "anthropic/claude-sonnet", name: "Claude Sonnet", provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", efforts: ["low", "high"], images: true, signedIn: true };
+    const models = [
+      sonnet,
+      { ...sonnet, id: "anthropic/claude-sonnet-fast", name: "Claude Sonnet (fast)", efforts: ["low"], variantOf: { model: "anthropic/claude-sonnet", label: "fast" } },
+      // An ordinary model whose name ends in "-fast": listed as a model, never as a mode.
+      { id: "xai/grok-code-fast-1", name: "Grok Code Fast 1", provider: "xai", providerName: "xAI", plugin: "moss/model-xai", efforts: [], images: false, signedIn: true },
+    ];
+    const { e, engine, bridge } = await setup({ models });
+    const bots = engine.view().bots;
+    let rec: { id: string; name: string; model?: string; effort?: string; instructionsBytes: number } = { id: "juniper", name: "Juniper", model: "anthropic/claude-sonnet", effort: "high", instructionsBytes: 10 };
+    const over: Partial<MossBridge> = {
+      botRecord: async () => rec,
+      setup: async () => ({ ready: true, missing: [], providers: [], default: { model: "xai/grok-code-fast-1", source: "chosen" }, dismissed: true }),
+    };
+    (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
+    const open = async () => {
+      const r = render(h(SettingsPage, { bots, bot: "juniper" }));
+      await until(() => r.container.querySelector("[data-bot-page=juniper] [data-model-picker]") !== null);
+      return r;
+    };
+    let r = await open();
+    const modelPick = r.container.querySelector("[data-model-picker]") as HTMLSelectElement;
+    // The model list has each base model once; the mode is not a model of its own there.
+    expect([...modelPick.options].map((o) => o.value)).toEqual(["", "anthropic/claude-sonnet", "xai/grok-code-fast-1"]);
+    await until(() => r.container.querySelector("[data-speed-picker]") !== null);
+    const speed = r.container.querySelector("[data-speed-picker]") as HTMLSelectElement;
+    expect([...speed.options].map((o) => o.textContent)).toEqual(["Standard", "fast"]);
+    expect(speed.value).toBe("anthropic/claude-sonnet");
+    // Picking the mode sets the bot's model to the mode's own id; an effort the mode doesn't list goes in the same edit.
+    await act(async () => { fireEvent.change(speed, { target: { value: "anthropic/claude-sonnet-fast" } }); });
+    await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=speed] button")].find((b) => b.textContent === "Save")!); });
+    await until(() => callsOf(e, "bot.edit").length === 1);
+    expect(callsOf(e, "bot.edit")[0]).toEqual({ id: "juniper", patch: { model: "anthropic/claude-sonnet-fast", effort: null } });
+    r.unmount();
+    // On the mode: the model choice still shows its base, and Speed shows the mode.
+    rec = { ...rec, model: "anthropic/claude-sonnet-fast", effort: undefined };
+    r = await open();
+    expect((r.container.querySelector("[data-model-picker]") as HTMLSelectElement).value).toBe("anthropic/claude-sonnet");
+    await until(() => r.container.querySelector("[data-speed-picker]") !== null);
+    expect((r.container.querySelector("[data-speed-picker]") as HTMLSelectElement).value).toBe("anthropic/claude-sonnet-fast");
+    r.unmount();
+    // A model with no modes (the -fast-named ordinary one): no Speed choice.
+    rec = { ...rec, model: "xai/grok-code-fast-1" };
+    r = await open();
+    await settle();
+    expect(r.container.querySelector("[data-speed-picker]")).toBeNull();
     r.unmount();
   });
 

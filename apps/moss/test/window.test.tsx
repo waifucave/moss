@@ -33,6 +33,7 @@ let retried: string[] = [];
 let answered: { bot: string; callId: string; answers: Record<string, string>; notes?: Record<string, string>; skipped?: true }[] = [];
 let answerWhy: string | undefined;
 let stopped: string[] = [];
+let sent: { bot: string; text: string }[] = [];
 let opened: string[] = [];
 let messageTo: ((bot: string, m: import("../src/shared/view").Message) => void)[] = [];
 let viewTo: ((v: MossView) => void)[] = [];
@@ -43,7 +44,7 @@ function stub(v: MossView, page: ConversationPage | { waiting: true }): MossBrid
   const none = () => () => {};
   return {
     view: async () => v, onView: (fn) => { viewTo.push(fn); return () => {}; }, showing: () => {}, pendingShow: async () => pendingBot, onShow: (fn) => { showTo.push(fn); return () => {}; }, conversation: async () => page, onMessage: (fn) => { messageTo.push(fn); return () => {}; },
-    send: async () => ({ ok: true }), pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {},
+    send: async (bot, text) => { sent.push({ bot, text }); return { ok: true }; }, pickAttachments: async () => [], dropAttachments: async () => [], releaseAttachments: () => {}, createBot: async () => ({ ok: false, why: "no" }), markRead: () => {},
     routines: async () => [], routineInstructions: async () => ({ ok: false, why: "no" }), runRoutine: async () => ({ ok: false, why: "no" }),
     editRoutine: async () => ({ ok: false, why: "no" }), memory: async () => ({ waiting: true }), memoryFile: async () => ({ ok: false, why: "no" }),
     pictures: async () => [], openPicture: async () => false, closePicture: () => {}, onPictureFrame: none,
@@ -476,6 +477,30 @@ describe("the setup guide (2026-11-20)", () => {
     r.unmount();
   });
 
+  test("a provider row says how it is added: Sign in, API key, both, No key needed, and nothing when it has none", async () => {
+    const row = (pluginId: string, auth: { index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string }[], local?: { running: boolean; models: number }) => ({ pluginId, name: pluginId, auth, ...(local !== undefined ? { local } : {}) });
+    const r = await withGuide(view({ setup: NOT_SET }), {
+      setupProviders: async () => [
+        row("p/oauth", [{ index: 0, method: "oauth-pkce", state: "signed-out" }]),
+        row("p/custom", [{ index: 0, method: "custom", state: "signed-out" }]),
+        row("p/key", [{ index: 0, method: "api-key", state: "signed-out" }]),
+        row("p/both", [{ index: 0, method: "oauth-pkce", state: "signed-out" }, { index: 1, method: "api-key", state: "signed-out" }]),
+        row("p/local", [], { running: true, models: 1 }),
+        row("p/none", []),
+      ],
+    });
+    const ways = (id: string) => r.container.querySelector(`[data-setup-ways='${id}']`)?.textContent ?? null;
+    expect(ways("p/oauth")).toBe("Sign in");
+    expect(ways("p/custom")).toBe("Sign in");
+    expect(ways("p/key")).toBe("API key");
+    expect(ways("p/both")).toBe("Sign in or API key");
+    expect(ways("p/local")).toBe("No key needed");
+    // Nothing to say: no label at all.
+    expect(r.container.querySelector("[data-setup-provider='p/none']")).not.toBeNull();
+    expect(ways("p/none")).toBeNull();
+    r.unmount();
+  });
+
   test("a home that isn't set up opens it by itself; a skip goes to the engine and closes it", async () => {
     let skipped = 0;
     const r = await withGuide(view({ setup: NOT_SET }), {
@@ -723,5 +748,139 @@ describe("the Windows sandbox's button (the guide's Windows step and the Setting
     const waiting = await panel({ waiting: true }, []);
     expect(waiting.r.container.querySelector("[data-sandbox]")).toBeNull();
     waiting.r.unmount();
+  });
+});
+
+describe("an answered or skipped question is one message (2026-12-10)", () => {
+  const Q1 = "Which model should the Codex agent use?";
+  const Q2 = "Which folder?";
+  const card = (state: "pending" | "answered" | "skipped" | "expired" | "withdrawn", questions: string[] = [Q1], id = "s:qcall_1"): import("../src/shared/view").Message => ({
+    id, from: "question", text: "", at: Date.now(),
+    question: { callId: id.split(":q")[1]!, state, questions: questions.map((question) => ({ question, header: "Pick", multiSelect: false, options: [{ label: "Use opus" }, { label: "Use fable" }] })) },
+  });
+  const bubble = (text: string, quoted: string | undefined, id = "u1", answers?: string): import("../src/shared/view").Message => ({ id, from: "user", text, at: Date.now(), ...(quoted !== undefined ? { quoted } : {}), ...(answers !== undefined ? { answers } : {}) });
+  const kite = async (messages: import("../src/shared/view").Message[]) => {
+    pendingBot = { bot: "kite" };
+    try { return await draw(view(), { bot: "kite", hasMore: false, messages }); } finally { pendingBot = undefined; }
+  };
+  const lines = (el: Element) => [...el.children].map((c) => [c.tagName, c.textContent]);
+
+  test("an answered question is the person's own bubble, a small Q line over an A line, and its settled card is not drawn", async () => {
+    const r = await kite([card("answered"), bubble(`Q: ${Q1}\nA: Use opus`, Q1, "u1", "call_1")]);
+    expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
+    const b = r.container.querySelectorAll(".bubble--user");
+    expect(b.length).toBe(1);
+    expect(lines(b[0]!)).toEqual([["SMALL", `Q: ${Q1}`], ["SPAN", "A: Use opus"]]);
+    expect(b[0]!.querySelector("[data-quoted]")?.textContent).toBe(`Q: ${Q1}`);
+    expect(r.container.textContent).not.toContain("You answered");
+    r.unmount();
+  });
+
+  test("a skipped question reads Q and A: Skipped, once, with no card", async () => {
+    const r = await kite([card("skipped"), bubble(`Q: ${Q1}\nA: Skipped`, Q1, "u1", "call_1")]);
+    expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
+    expect(lines(r.container.querySelector(".bubble--user")!)).toEqual([["SMALL", `Q: ${Q1}`], ["SPAN", "A: Skipped"]]);
+    expect(r.container.textContent).not.toContain("Skipped the question");
+    r.unmount();
+  });
+
+  test("several questions are one Q/A pair each, in one bubble", async () => {
+    const r = await kite([card("answered", [Q1, Q2]), bubble(`Q: ${Q1}\nA: Use opus\nQ: ${Q2}\nA: ~/notes`, Q1, "u1", "call_1")]);
+    expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
+    expect(r.container.querySelectorAll(".bubble--user").length).toBe(1);
+    expect(lines(r.container.querySelector(".bubble--user")!)).toEqual([["SMALL", `Q: ${Q1}`], ["SPAN", "A: Use opus"], ["SMALL", `Q: ${Q2}`], ["SPAN", "A: ~/notes"]]);
+    r.unmount();
+  });
+
+  test("an open card stays; a settled card with no answer bubble for its call stays; a bubble hides only the card of its own call, even when the same question was asked again", async () => {
+    const r = await kite([card("pending", [Q2], "s:qcall_2"), card("expired", [Q1], "s:qcall_3"), card("answered", [Q1], "s:qcall_4"), card("answered", [Q1], "s:qcall_5"), bubble(`Q: ${Q1}\nA: Use opus`, Q1, "u1", "call_4")]);
+    const cards = [...r.container.querySelectorAll("[data-kind=question]")].map((q) => [q.closest("[data-question]")?.getAttribute("data-question"), q.getAttribute("data-state")]);
+    expect(cards).toEqual([["call_2", "pending"], ["call_3", "expired"], ["call_5", "answered"]]);
+    r.unmount();
+  });
+
+  test("a person's own typed words that start with Q: are plain text, not a Q/A bubble", async () => {
+    const r = await kite([bubble("Q: is this on?", undefined)]);
+    expect(r.container.querySelector(".bubble--user [data-quoted]")).toBeNull();
+    expect(r.container.querySelector(".bubble--user")?.textContent).toBe("Q: is this on?");
+    r.unmount();
+  });
+});
+
+describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
+  const PICK = "Pick one:\n\n```openui-lang\nroot = Card([Buttons([Button(\"Monday\"), Button(\"Tuesday\")])])\n```";
+  const IDLE = () => view({ bots: [{ id: "juniper", name: "Juniper", mood: "idle", unread: false }] });
+  const reply = (text = PICK): ConversationPage => ({ bot: "juniper", hasMore: false, messages: [{ id: "r1", from: "bot", text, at: Date.now() }] });
+  const realPress = (el: Element): Promise<void> => act(async () => {
+    const e = new MouseEvent("click", { bubbles: true, cancelable: true });
+    Object.defineProperty(e, "isTrusted", { value: true });
+    el.dispatchEvent(e);
+    await new Promise((res) => setTimeout(res, 20));
+  });
+  const button = (r: { container: HTMLElement }, name: string) => [...r.container.querySelectorAll<HTMLButtonElement>(".cl-conv-ui__button")].find((b) => b.textContent === name)!;
+
+  test("a reply's block is drawn as an interface, the rest of the reply as it was", async () => {
+    sent = [];
+    const r = await draw(IDLE(), reply());
+    expect(r.container.querySelector(".cl-conv-ui")).not.toBeNull();
+    expect([...r.container.querySelectorAll(".cl-conv-ui__button")].map((b) => b.textContent)).toEqual(["Monday", "Tuesday"]);
+    expect(r.container.textContent).toContain("Pick one:");
+    r.unmount();
+  });
+
+  test("a real press sends the person's next message through the send path, once; a click the person didn't make does nothing", async () => {
+    sent = [];
+    const r = await draw(IDLE(), reply());
+    await act(async () => { button(r, "Tuesday").click(); button(r, "Monday").dispatchEvent(new MouseEvent("click", { bubbles: true })); await new Promise((res) => setTimeout(res, 20)); });
+    expect(sent).toEqual([]);
+    await realPress(button(r, "Tuesday"));
+    expect(sent).toEqual([{ bot: "juniper", text: "Tuesday" }]);
+    r.unmount();
+  });
+
+  test("while the bot's turn runs the controls are disabled, and a press sends nothing; they work again once it is over", async () => {
+    sent = []; viewTo = [];
+    const r = await draw(view({ bots: [{ id: "juniper", name: "Juniper", mood: "thinking", unread: false }] }), reply());
+    expect(button(r, "Monday").disabled).toBe(true);
+    await realPress(button(r, "Monday"));
+    expect(sent).toEqual([]);
+    await act(async () => { for (const f of viewTo) f(IDLE()); });
+    expect(button(r, "Monday").disabled).toBe(false);
+    await realPress(button(r, "Monday"));
+    expect(sent).toEqual([{ bot: "juniper", text: "Monday" }]);
+    r.unmount();
+  });
+
+  test("two quick presses are one press: the message is sent once", async () => {
+    sent = [];
+    const r = await draw(IDLE(), reply());
+    await act(async () => {
+      for (const name of ["Monday", "Monday", "Tuesday"]) {
+        const e = new MouseEvent("click", { bubbles: true, cancelable: true });
+        Object.defineProperty(e, "isTrusted", { value: true });
+        button(r, name).dispatchEvent(e);
+      }
+      await new Promise((res) => setTimeout(res, 20));
+    });
+    expect(sent).toEqual([{ bot: "juniper", text: "Monday" }]);
+    r.unmount();
+  });
+
+  test("a refused send is told under the messages; a block that can't be drawn stays code; the person's own words never draw a block", async () => {
+    sent = [];
+    const b = { ...stub(IDLE(), reply()), send: async () => ({ ok: false as const, why: "Press again." }) };
+    (window as unknown as { moss: MossBridge }).moss = b;
+    const r = render(h(App));
+    await act(async () => { await new Promise((res) => setTimeout(res, 30)); });
+    await realPress(button(r, "Monday"));
+    expect(r.container.querySelector("[data-press-said]")?.textContent).toBe("Press again.");
+    r.unmount();
+    const bad = await draw(IDLE(), reply("```openui-lang\nroot = Card([Nope(1)])\n```"));
+    expect(bad.container.querySelector(".cl-conv-ui")).toBeNull();
+    expect(bad.container.textContent).toContain("Nope");
+    bad.unmount();
+    const mine = await draw(IDLE(), { bot: "juniper", hasMore: false, messages: [{ id: "u", from: "user", text: PICK, at: Date.now() }] });
+    expect(mine.container.querySelector(".cl-conv-ui")).toBeNull();
+    mine.unmount();
   });
 });

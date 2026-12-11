@@ -11,7 +11,8 @@
     "./updater": "./src/updater.ts",
     "./app-log": "./src/app-log.ts",
     "./stall-watch": "./src/stall-watch.ts",
-    "./gpu-guard": "./src/gpu-guard.ts"
+    "./gpu-guard": "./src/gpu-guard.ts",
+    "./start-time": "./src/start-time.ts"
   },
   "scripts": {
     "test": "bun test",

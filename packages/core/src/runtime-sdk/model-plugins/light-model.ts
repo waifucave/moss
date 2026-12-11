@@ -37,7 +37,8 @@ export function familyOfModel(catalog: CatalogView, providerId: string, modelKey
 }
 
 /** A row this provider serves for jobs: not blocked, not deprecated (a deprecated or blocked light row counts as not served). */
-const served = (m: { providerId: string; status: string }, providerId: string): boolean => m.providerId === providerId && m.status !== "blocked" && m.status !== "deprecated";
+// Never a faster mode's row (its `variant` field): a background job runs the model at its standard speed and price.
+const served = (m: { providerId: string; status: string; variant?: unknown }, providerId: string): boolean => m.providerId === providerId && m.status !== "blocked" && m.status !== "deprecated" && m.variant === undefined;
 
 /** The family's light model as this provider serves it (an aggregator's own row counts: it is that provider's offering): the
  *  first of the light entry and its fallbacks (`choicesOf`) with a row of that provider that isn't blocked or deprecated.

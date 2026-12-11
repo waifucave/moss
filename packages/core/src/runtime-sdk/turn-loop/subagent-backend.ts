@@ -200,6 +200,8 @@ class InProcessSession implements AgentSession {
   /** What the runtime answered on its own after the last turn ended (its background task finished and it took the result
    *  up): carried into the next turn's end, so that turn's report has it. */
   #after: string[] = [];
+  /** Told when such an answer is kept with no turn running (the driver has the host start one, so it reaches the bot). */
+  readonly #lateListeners = new Set<() => void>();
   /** An interrupt the runtime hasn't answered yet. */
   #interruptOut: Promise<void> | undefined;
   #pump: Promise<void> | undefined;
@@ -522,7 +524,12 @@ class InProcessSession implements AgentSession {
       const t = this.#turn;
       if (t === undefined) {
         // A turn the runtime ran by itself for a background task that finished after the last turn: kept, never dropped.
-        if (typeof msg.result === "string" && msg.result !== "") this.#after.push(msg.result);
+        if (typeof msg.result === "string" && msg.result !== "") {
+          this.#after.push(msg.result);
+          for (const fn of this.#lateListeners) {
+            try { fn(); } catch { /* a listener's fault is its own */ }
+          }
+        }
         return;
       }
       this.#turn = undefined;
@@ -671,6 +678,18 @@ class InProcessSession implements AgentSession {
 
   onPermission(fn: (ask: AgentPermissionAsk) => Promise<AgentPermissionAnswer>): void {
     this.#permission = fn;
+  }
+
+  /** Called when the runtime answered on its own after the last turn ended: what it said waits for the next turn's end
+   *  (the carry-over), so a turn should start. */
+  onLate(fn: () => void): Unsubscribe {
+    this.#lateListeners.add(fn);
+    return () => { this.#lateListeners.delete(fn); };
+  }
+
+  /** Whether such an answer waits for the next turn's end. */
+  hasLate(): boolean {
+    return this.#after.length > 0;
   }
 
   onEvent(fn: (event: AgentEvent) => void): Unsubscribe {

@@ -307,6 +307,10 @@ export const ModelListing = z.object({
   images: z.boolean(),
   /** Whether its provider is signed in; a model whose provider isn't can't run a turn yet. */
   signedIn: z.boolean(),
+  /** A faster mode of another listed model (its catalog row's `variant` field, never its id's ending): `model` is the base
+   *  model's id and `label` the provider's own word for the mode ("fast", "ultrafast"). A picker shows the base model
+   *  once and offers its modes as choices; picking one sets the model to this id. */
+  variantOf: z.object({ model: utf16(200, 1), label: utf16(32, 1) }).optional(),
 });
 export type ModelListing = z.infer<typeof ModelListing>;
 
@@ -770,14 +774,50 @@ function sessionEvent<T extends string, S extends z.ZodRawShape>(type: T, shape:
   });
 }
 
+/** What the engine did with a message when it reached the session (lead L10, M6): `turn`, it started a turn; `interrupted`, the
+ *  person's message stopped the running step and starts the next one; `folded`, it joined the running turn (the model reads it
+ *  after its next tool call); `queued`, it waits for the next turn, which it starts; `note`, it waits for the next turn and
+ *  starts none itself (a note, or a routine's result in a bot's conversation). Set on the event a message is first shown as
+ *  (`user_message` and each event below that a message becomes); absent on a log written before it was. A later change is a
+ *  `message_delivery`. */
+export const MessageDisposition = z.enum(["turn", "interrupted", "folded", "queued", "note"]);
+export type MessageDisposition = z.infer<typeof MessageDisposition>;
+const delivered = { disposition: MessageDisposition.optional() };
+
+/** The longest list of messages one `message_delivery` names. */
+export const MESSAGE_DELIVERY_MAX = 1_000;
+/** A message's seq, as its first event carries it. */
+const MessageSeq = z.number().int().nonnegative();
+
+/** A change to how messages already shown stand (lead L10, M6), naming each by the seq of the event it was first shown as (a
+ *  message put back in line keeps that seq). `taken`: the model has them now (a turn that was running took them after its
+ *  end was recorded); `waiting`: put back in line (the turn they were handed to ended before the model read them), they wait
+ *  for the next turn; `not_delivered`: dropped from the line (the session's turn failed, or it was stopped, or it was a note
+ *  for an agent that takes no notes while it works: one sent during a turn, or held for a turn that then started without it), and `why`
+ *  says why; the sender of each, when another session sent it, is told so in its own conversation ("Not delivered"). A message
+ *  a turn starts with is named by that turn's `turn_started` (`messages`), not here. */
+export const MessageDeliveryEvent = sessionEvent("message_delivery", {
+  messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX),
+  state: z.enum(["taken", "waiting", "not_delivered"]),
+  why: utf16(500).optional(),
+});
+/** The field `turn_started` gains (lead L10, M6): the messages the turn starts with, by the seq of the event each was first
+ *  shown as: the one that started it, then the notes that waited for it. Absent on a log written before it was (the turn then
+ *  started with the oldest message waiting). */
+export const TurnStartedStamp = z.object({ messages: z.array(MessageSeq).min(1).max(MESSAGE_DELIVERY_MAX).optional() });
+
+/** A bot's `Agent` call MOSS refused before any agent started (lane M4, `approvals/bot-check.ts`): the backend as the call
+ *  named it, and MOSS's own refusal, the words the model was given. Recorded in the bot's conversation for the person. */
+export const AgentStartRefusedEvent = sessionEvent("agent_start_refused", { backend: utf16(128), reason: utf16(4_000) });
+
 /** Another bot's `SendMessage`, folded into this conversation (§6.4). */
-export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000) });
+export const BotMessageEvent = sessionEvent("bot_message", { from: BotId, fromSession: SessionId, text: utf16(1_000_000), ...delivered });
 /** Another session's `SendMessage` to this one, where neither is a bot's (§9.5: a session the person drives messaging
  *  another of the person's code sessions): the sending session and the words. A message between a bot's sessions stays
  *  `bot_message` / `agent_message`. */
-export const SessionMessageEvent = sessionEvent("session_message", { fromSession: SessionId, text: utf16(1_000_000) });
+export const SessionMessageEvent = sessionEvent("session_message", { fromSession: SessionId, text: utf16(1_000_000), ...delivered });
 /** A background agent's `SendMessage` to its bot while it works (§9.3). Shown as `agent-report` (§5.5). */
-export const AgentMessageEvent = sessionEvent("agent_message", { agent: SessionId, text: utf16(1_000_000) });
+export const AgentMessageEvent = sessionEvent("agent_message", { agent: SessionId, text: utf16(1_000_000), ...delivered });
 /** A background agent finished: the task notification, with the final text unchanged (spike S5 §8). */
 export const AgentFinishedEvent = sessionEvent("agent_finished", {
   agent: SessionId,
@@ -787,6 +827,7 @@ export const AgentFinishedEvent = sessionEvent("agent_finished", {
   /** Its full transcript in the tree (`bots/<bot>/agents/…`). */
   transcript: TreePath,
   usage: z.object({ inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
+  ...delivered,
 });
 /** A routine run's short result, posted into the bot's main conversation (§7). */
 export const RoutineResultEvent = sessionEvent("routine_result", {
@@ -794,6 +835,7 @@ export const RoutineResultEvent = sessionEvent("routine_result", {
   /** The run didn't finish well: an error, a timeout, a refusal, or it was stopped or cut off (lane G's notifier shows
    *  only these when the user asks for routine failures). */
   failed: z.boolean(),
+  ...delivered,
 });
 /** A labelled note: a plugin's (`conversation.post`), a `turn.start` hook's, or the core's (servers added between
  *  compactions, §6.1). */
@@ -805,6 +847,7 @@ export const NoteEvent = sessionEvent("note", {
   ]),
   label: utf16(120),
   text: utf16(100_000),
+  ...delivered,
 });
 /** A message a plugin sends a bot: its `conversation.send` (with `conversation.post`), or an MCP Apps page's
  *  `ui/message`, which is never the user's, whatever key press or click came with it (§5.5). The turn it starts is the
@@ -814,15 +857,17 @@ export const PluginMessageEvent = sessionEvent("plugin_message", {
   text: utf16(1_000_000),
   /** An MCP Apps page's message: the tool call whose page sent it. */
   app: z.object({ callId: utf16(128, 1) }).optional(),
+  ...delivered,
 });
 /** The fields the user's `user_message` gains (§6.4): the device it came from and its send time on the shared
  *  clock. A message stamped before output the model already produced sits after that output, showing its time. */
-export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp });
+export const UserMessageStamp = z.object({ device: DeviceId, sentAt: Timestamp, ...delivered });
 
 export const SetupChangedEvent = coreEvent("setup_changed", { setup: SetupState });
 
 export const MossSessionEvent = z.discriminatedUnion("type", [
   BotMessageEvent, AgentMessageEvent, AgentFinishedEvent, RoutineResultEvent, NoteEvent, PluginMessageEvent, SessionMessageEvent,
+  MessageDeliveryEvent, AgentStartRefusedEvent,
 ]);
 export type MossSessionEvent = z.infer<typeof MossSessionEvent>;
 
@@ -877,7 +922,7 @@ export const SESSIONS_EVENTS = {
   }),
   botMessage: defineEvent({
     type: "bot_message", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: BotMessageEvent,
-    fixture: { type: "bot_message", seq: 12, sessionId: "s_alpha", ts: 1781270000000, epoch: 3, from: "pack/luna", fromSession: "s_luna", text: "The deploy finished." },
+    fixture: { type: "bot_message", seq: 12, sessionId: "s_alpha", ts: 1781270000000, epoch: 3, from: "pack/luna", fromSession: "s_luna", text: "The deploy finished.", disposition: "folded" },
     doc: "Another bot's message, folded in.",
   }),
   agentMessage: defineEvent({
@@ -913,5 +958,15 @@ export const SESSIONS_EVENTS = {
     type: "plugin_message", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: PluginMessageEvent,
     fixture: { type: "plugin_message", seq: 17, sessionId: "s_alpha", ts: 1781270005000, from: { kind: "plugin", pluginId: "blender" }, text: "Render the next frame.", app: { callId: "call_7" } },
     doc: "A plugin's message to the bot; the turn it starts is the plugin's.",
+  }),
+  messageDelivery: defineEvent({
+    type: "message_delivery", owner: "D", roles: READERS, capability: "conversation.read", scope: "session", schema: MessageDeliveryEvent,
+    fixture: { type: "message_delivery", seq: 19, sessionId: "s_alpha", ts: 1781270007000, messages: [12, 15], state: "not_delivered", why: "its turn failed" },
+    doc: "Messages already shown changed how they stand: taken by the model, waiting again for the next turn, or not delivered and why.",
+  }),
+  agentStartRefused: defineEvent({
+    type: "agent_start_refused", owner: "K", roles: READERS, capability: "conversation.read", scope: "session", schema: AgentStartRefusedEvent,
+    fixture: { type: "agent_start_refused", seq: 20, sessionId: "s_alpha", ts: 1781270008000, backend: "codex", reason: "The tool was refused: the person declined it." },
+    doc: "A bot's agent start that MOSS refused before anything started, and why.",
   }),
 } as const;

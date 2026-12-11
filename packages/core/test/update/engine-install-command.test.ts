@@ -125,6 +125,23 @@ describe("the home's engine is checked before the app starts it, and engine rese
     expect(asked[0]).toContain("identifier");
   });
 
+  test("macOS: an ordinary start with nothing changed runs no code check of the placed copy; a new install checks it in full", async () => {
+    const home = join(root, "h11");
+    const placedChecks: string[] = [];
+    const check = (p: string) => { if (!p.endsWith(".new")) placedChecks.push(p); return true; };
+    expect((await run(home, app("1.0.0"), "1.0.0", ["--build", "7"], { platform: "darwin", check })).out[0]).toMatchObject({ installed: true });
+    const afterInstall = placedChecks.length;
+    expect(afterInstall).toBeGreaterThan(0);
+    // The next start checks what it hadn't yet (the sidecars, for `intact`); the one after, with nothing changed, runs no codesign at all.
+    expect((await run(home, app("1.0.0"), "1.0.0", ["--build", "7"], { platform: "darwin", check })).out[0]).toMatchObject({ installed: false });
+    const second = placedChecks.length;
+    expect((await run(home, app("1.0.0"), "1.0.0", ["--build", "7"], { platform: "darwin", check })).out[0]).toMatchObject({ installed: false });
+    expect(placedChecks.length).toBe(second);
+    // A newer build placed: its files are new, so they are checked in full.
+    expect((await run(home, app("1.0.0"), "1.0.0", ["--build", "8"], { platform: "darwin", check })).out[0]).toMatchObject({ installed: true });
+    expect(placedChecks.length).toBeGreaterThan(second);
+  });
+
   test("engine reset takes out the engine, its sidecars, tree, marker and records, refuses while an engine answers, and touches nothing else", async () => {
     const home = join(root, "h9");
     await run(home, app("1.0.0"), "1.0.0");

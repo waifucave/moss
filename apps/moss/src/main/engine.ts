@@ -19,6 +19,7 @@ import { oneLine, safeDetail } from "../shared/status-line";
 import type { SealedFrames } from "./sealed";
 import { talkCommandOf, type TalkCommand } from "./voice";
 import { QuestionLog } from "./questions";
+import type { TabEvent, TabLite } from "./take-over";
 import { asName } from "../shared/view";
 import type {
   BotEdit, BotRecordRow, BotRow, BotSetting, CardRow, ConnectionKind, MemoryFileRow, ModelRow, ProviderRow, SandboxRow, SettingsView, SetupRow, ConversationPage, Message, MossView, NoticeRow, PairingRow, RelayRow, Piece, PieceState, PictureFrameView, PictureRow, PluginRow, RoutineEdit, RoutineRow, ToolRow,
@@ -29,7 +30,7 @@ export interface EngineClient {
 }
 
 /** The areas whose events MOSS follows. */
-export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "app"] as const;
+export const MOSS_EVENT_AREAS = ["bots", "activity", "approvals", "surfaces", "plugins", "host", "release", "devices", "app", "browser"] as const;
 
 /** Whether an error is the engine's "not served yet" (a method with no handler). */
 export function notServed(err: unknown): boolean {
@@ -38,7 +39,7 @@ export function notServed(err: unknown): boolean {
 
 /** One bot conversation event as a message, or undefined for what the window doesn't show as a bubble. The text stays
  *  text: it is drawn as a text node, never as markup. */
-export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string } | undefined, botName?: (id: string) => string | undefined): Message | undefined {
+export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string; call?: string } | undefined, botName?: (id: string) => string | undefined): Message | undefined {
   const seq = typeof e.seq === "number" ? e.seq : undefined;
   const at = typeof e.ts === "number" ? e.ts : 0;
   const id = `${String(e.sessionId ?? "s")}:${seq ?? at}`;
@@ -48,7 +49,7 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
     const all = [...files, ...images];
     // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
     const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;
-    if (said !== undefined) return { id, from: "user", text: said.text, ...(said.quoted !== undefined ? { quoted: said.quoted } : {}), at };
+    if (said !== undefined) return { id, from: "user", text: said.text, ...(said.quoted !== undefined ? { quoted: said.quoted } : {}), ...(said.call !== undefined ? { answers: said.call } : {}), at };
     return { id, from: "user", text: stripTokens(e.text), at, ...(all.length > 0 ? { files: all } : {}) };
   }
   if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "bot", text: e.text, at };
@@ -207,6 +208,12 @@ export class MossEngine {
   private sessionBot = new Map<string, string>();
   /** The live pictures this window follows: stream → picture id. */
   private streams = new Map<string, string>();
+  /** The bot and publisher of each picture this window listed (`pictures`), for taking a bot's browser tab over. */
+  private pictureOf = new Map<string, { bot: string; publisher: string }>();
+  /** The tab events (`tab_changed`, `tab_closed`) the engine sends the app, for the take-over. */
+  private tabListeners = new Set<(e: TabEvent) => void>();
+  /** The engine's own views of tabs this window opened for the take-over: their pictures are not the window's. */
+  private viewStreams = new Set<string>();
   /** A stream's latest frame that came before `picture.open`'s answer named it (the engine sends the picture's latest frame
    *  at once, and a still picture sends no other): kept until the answer comes, a few streams at most. */
   private early = new Map<string, PictureFrameView & { stream: string }>();
@@ -327,6 +334,28 @@ export class MossEngine {
   onMessage(fn: (bot: string, m: Message) => void): () => void {
     this.messageListeners.add(fn);
     return () => this.messageListeners.delete(fn);
+  }
+
+  /** One request to the engine, for the take-over (rejects with the engine's refusal; an engine not connected rejects too). */
+  async request<T = unknown>(method: string, params: unknown, timeoutMs = 10_000): Promise<T> {
+    const client = this.client;
+    if (client === undefined) throw new Error("MOSS isn't connected to its engine.");
+    return client.request<T>(method, params, timeoutMs);
+  }
+
+  /** The bot and publisher behind a picture `pictures` listed. */
+  pictureInfo(id: string): { bot: string; publisher: string } | undefined {
+    return this.pictureOf.get(id);
+  }
+
+  onTab(fn: (e: TabEvent) => void): () => void {
+    this.tabListeners.add(fn);
+    return () => this.tabListeners.delete(fn);
+  }
+
+  /** A view stream the take-over opened (`browser.view.open`): its frames are left alone. */
+  viewStream(stream: string, open: boolean): void {
+    if (open) this.viewStreams.add(stream); else this.viewStreams.delete(stream);
   }
 
   onPictureFrame(fn: (f: PictureFrameView) => void): () => void {
@@ -691,6 +720,12 @@ export class MossEngine {
         for (const n of list) { this.noticeHeard(n, e.gone === true); const id = (n as { id?: unknown } | null)?.id; if (typeof id === "string") this.noticeEvents.add(id); }
         break;
       }
+      case "tab_changed":
+        if (typeof (e.tab as { id?: unknown } | undefined)?.id === "string") for (const l of this.tabListeners) l({ type: "tab_changed", tab: e.tab as TabLite });
+        return;
+      case "tab_closed":
+        if (typeof e.id === "string") for (const l of this.tabListeners) l({ type: "tab_closed", id: e.id });
+        return;
       case "host_changed":
         this.hostEvent = true;
         this.listed.host = true;
@@ -747,6 +782,7 @@ export class MossEngine {
   private frame(params: unknown): void {
     const f = params as { stream?: unknown; seq?: unknown; format?: unknown; data?: unknown };
     if (typeof f?.stream !== "string" || typeof f.data !== "string" || typeof f.seq !== "number") return;
+    if (this.viewStreams.has(f.stream)) return;
     if (f.format !== "jpeg" && f.format !== "png" && f.format !== "webp") return;
     // Inert pixels: a data URL of the declared image type, base64 only.
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(f.data)) return;
@@ -876,6 +912,10 @@ export class MossEngine {
     // The publisher's name from the plugin list, best effort (the id is always there).
     const listed = await this.client?.request<{ plugins: { id: string; name: string | { en: string } }[] }>("plugin.list", {}, 5_000).catch(() => undefined);
     const names = new Map((listed?.plugins ?? []).map((p) => [p.id, textOf(p.name)]));
+    for (const p of r.pictures) {
+      this.pictureOf.set(p.id, { bot, publisher: p.publisher });
+      while (this.pictureOf.size > 200) this.pictureOf.delete(this.pictureOf.keys().next().value!);
+    }
     return r.pictures.map((p) => ({ id: p.id, publisher: p.publisher, ...(names.has(p.publisher) ? { publisherName: names.get(p.publisher)! } : {}), ...(p.tool !== undefined ? { tool: p.tool } : {}), width: p.width, height: p.height, screen: p.screen }));
   }
 
@@ -918,12 +958,16 @@ export class MossEngine {
 
   /** Adds a plugin behind its OK card (the engine raises it; the router places it in this window, the card having no
    *  session). A link that is an `npm:` name installs from npm; any other `https://` link is wrapped as an MCP server. */
-  async addPlugin(from: { link: string } | { folder: string }): Promise<{ ok: true } | { ok: false; why: string }> {
+  async addPlugin(from: { link: string } | { folder: string } | { file: string }): Promise<{ ok: true } | { ok: false; why: string }> {
     const client = this.client;
     if (client === undefined) return { ok: false, why: "MOSS isn't connected to its engine." };
     let source: unknown;
     if ("folder" in from) source = { from: "folder", path: from.folder };
-    else {
+    // A picked file is an agent file the core wraps into a plugin; a zip is not one (it is unpacked first, by the person).
+    else if ("file" in from) {
+      if (/\.zip$/i.test(from.file)) return { ok: false, why: "Unzip it first, then add the folder." };
+      source = { from: "wrap", kind: "agent-file", value: from.file };
+    } else {
       const link = from.link.trim();
       if (link.startsWith("npm:")) source = { from: "npm", name: link.slice(4) };
       else if (/^https:\/\/\S+$/.test(link)) source = { from: "wrap", kind: "mcp-url", value: link };
@@ -1242,7 +1286,12 @@ export class MossEngine {
   }
 
   async models(): Promise<ModelRow[] | { waiting: true }> {
-    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown }[] }>("models", "models.list", {});
+    // A faster mode names its base model and the provider's word for it (`models.list`'s `variantOf`); read defensively.
+    const variantOfRow = (v: unknown): { variantOf?: { model: string; label: string } } => {
+      const o = v as { model?: unknown; label?: unknown } | undefined;
+      return typeof o?.model === "string" && o.model.length > 0 && typeof o.label === "string" && o.label.length > 0 ? { variantOf: { model: o.model, label: o.label } } : {};
+    };
+    const r = await this.read<{ models: { id: string; name: string | { en: string }; providerName: string | { en: string }; signedIn?: boolean; efforts?: unknown; defaultEffort?: unknown; variantOf?: unknown }[] }>("models", "models.list", {});
     if (r === undefined) return { waiting: true };
     return r.models.map((m) => {
       // Read defensively: only non-empty strings, and a default only when it is one of the levels.
@@ -1251,6 +1300,7 @@ export class MossEngine {
         id: m.id, title: textOf(m.name), provider: textOf(m.providerName), ready: m.signedIn !== false,
         ...(efforts.length > 0 ? { efforts } : {}),
         ...(efforts.length > 0 && typeof m.defaultEffort === "string" && efforts.includes(m.defaultEffort) ? { defaultEffort: m.defaultEffort } : {}),
+        ...variantOfRow(m.variantOf),
       };
     });
   }

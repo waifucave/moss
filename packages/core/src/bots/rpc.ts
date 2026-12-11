@@ -8,7 +8,7 @@
 //
 // `peerSessionMethods` is the receiving side of `peer.session.send` (devices.ts), for a computer that runs a bot the
 // user messaged from another device: the sending device's signature decides whether the turn is the user's (N3).
-import { botSenderCheck, routineSenderCheck } from "../links/bot-relay";
+import { botSenderCheck, routineSenderCheck, sessionDeliveryCheck } from "../links/bot-relay";
 import type { RoutineEngine } from "../routines/engine";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -19,7 +19,7 @@ import {
 } from "@waifucave/moss-protocol";
 import type { DeviceRegistry } from "../contracts/device-registry";
 import { openQuestionsOf } from "./open-questions";
-import { verifyUserMessage } from "../contracts/session-host";
+import { DELIVERY_ID_MAX, verifyUserMessage, type DeliveredInput } from "../contracts/session-host";
 import { StageImageRefusal, stageSessionImage, validateImageRefs, type StageImageMediaType } from "../agent/stage-image";
 import type { Clock } from "../contracts/clock";
 import { ContractError, isContractError, RPC_ERROR_OF, type Unsubscribe } from "../contracts/common";
@@ -480,7 +480,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
 
 export interface PeerSessionMethodsDeps {
   bots: Pick<BotService, "has" | "botsRunHere" | "mainSession" | "computerFor">;
-  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver">;
+  host: Pick<DurableSessionHost, "get" | "sendUser" | "deliver"> & Partial<Pick<DurableSessionHost, "botsThatWrote">>;
   clock: Pick<Clock, "now">;
   /** The paired devices (lane H): whose answer key signs a user's message. Without it, no relayed message is signed. */
   devices?: Pick<DeviceRegistry, "get" | "verifyAnswer">;
@@ -500,10 +500,14 @@ export const PeerSessionDeliverParams = z.object({
   id: SessionId,
   /** The computer the message comes from; it must be the one the link authenticated. */
   computer: ComputerName,
+  /** The sender's id for this delivery, the same on every try: the host takes it once (a repeat answers the first). */
+  deliveryId: z.string().min(1).max(DELIVERY_ID_MAX).regex(/^[A-Za-z0-9_-]+$/).optional(),
   input: z.discriminatedUnion("from", [
     // `depth`: the exchange brake's count, carried across the link (sessions/exchange-depth.ts; one beyond its limit reads as the limit).
     z.object({ from: z.literal("bot"), bot: BotId, session: SessionId, text: utf16(100_000, 1), depth: z.number().int().nonnegative().max(1_000).optional() }),
     z.object({ from: z.literal("agent"), agent: SessionId, text: utf16(100_000, 1), depth: z.number().int().nonnegative().max(1_000).optional() }),
+    // Another session's message (§9.5): judged as `link.session.deliver` judges it (`sessionDeliveryCheck`).
+    z.object({ from: z.literal("session"), session: SessionId, text: utf16(100_000, 1), depth: z.number().int().nonnegative().max(1_000).optional() }),
     z.object({ from: z.literal("routine"), routine: utf16(128, 1), name: utf16(200, 1), sideThread: SessionId, text: utf16(100_000) }),
     z.object({
       from: z.literal("task-notification"), agent: SessionId, backend: utf16(128, 1),
@@ -537,14 +541,19 @@ export function peerSessionMethods(deps: PeerSessionMethodsDeps): Record<string,
       const parsed = PeerSessionDeliverParams.safeParse(raw);
       if (!parsed.success) throw new MethodError(ERR.INVALID_PARAMS, `${PEER_SESSION_DELIVER}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "params"}: ${i.message}`).join("; ")}`);
       try {
-        const { id, computer, input } = parsed.data;
+        const { id, computer, input, deliveryId } = parsed.data;
         const linked = deps.computerOf?.(ctx.caller.device);
         if (deps.computerOf !== undefined && linked !== computer) throw new ContractError("refused", `the message names ${computer}, but it came from ${linked ?? "a device that runs no computer"}`);
         const target = runningBot(id, PEER_SESSION_DELIVER);
         // A bot's message only from the computer running that bot (#313's review): a peer can't name a sender it doesn't run.
         if (input.from === "bot") botSenderCheck(deps.bots, input, computer);
         if (input.from === "routine") routineSenderCheck(deps.routines, input, target.bot!, computer);
-        const { seq } = await deps.host.deliver(id, fromPeer(input));
+        if (input.from === "session") {
+          const here = deps.bots.computerFor(target.bot!) ?? "";
+          sessionDeliveryCheck({ host: deps.host, bots: deps.bots, computer: () => here })(id, input as DeliveredInput, { device: ctx.caller.device, computer });
+        }
+        const delivered = fromPeer(input as DeliveredInput);
+        const { seq } = await deps.host.deliver(id, deliveryId === undefined ? delivered : { ...delivered, deliveryId });
         return { seq };
       } catch (err) {
         throw toMethodError(err);

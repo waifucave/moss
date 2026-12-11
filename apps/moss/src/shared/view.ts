@@ -2,6 +2,7 @@
 // states and names, never a sealed card's text and never markup. The window draws it with React text nodes only. Types
 // alone, shared by the main process and the window (no Node, no DOM).
 import type { ActivityState, BotFace, ToolAvailability } from "@waifucave/moss-protocol";
+import type { TabTakeOver } from "./take-over";
 
 /** A face's pinned traits (§6.9, lane BT's record): shape, colour, eyes and temper, each optional, the rest from the name. */
 export type { BotFace };
@@ -197,6 +198,8 @@ export interface Message {
   files?: Attachment[];
   /** The question this bubble answers or skips (the person's answer to a bot's question), drawn small under the words. */
   quoted?: string;
+  /** The call id of the question this bubble answers or skips: that question's settled card is not drawn beside it. */
+  answers?: string;
   /** A note that a turn ended in an error: the conversation offers Try again while it is the last thing there. */
   failed?: true;
   /** A routine's run that failed: its note says why, marked as a failure. */
@@ -332,6 +335,9 @@ export interface ModelRow {
   efforts?: string[];
   /** Its own default level, one of `efforts`. */
   defaultEffort?: string;
+  /** A faster mode of another listed model (`models.list`'s `variantOf`, the catalog row's own field): the base model's id
+   *  and the provider's own word for the mode. The bot page lists the base model once and offers its modes as Speed. */
+  variantOf?: { model: string; label: string };
 }
 
 /** What the window may ask MOSS's main process: a fixed list, never a generic call (preload.ts). */
@@ -389,7 +395,7 @@ export interface MossBridge {
   plugins(): Promise<PluginRow[] | { waiting: true }>;
   setAvailability(server: string, tool: string, availability: ToolAvailability): Promise<boolean>;
   /** Adds a plugin from a link, behind the normal OK card (the router draws it here); a file is picked by main. */
-  addPlugin(from: { link: string } | { file: true }): Promise<{ ok: true } | { ok: false; why: string }>;
+  addPlugin(from: { link: string } | { file: true } | { folder: true }): Promise<{ ok: true } | { ok: false; why: string }>;
   settings(): Promise<SettingsView>;
   botSettings(bot: string): Promise<BotSetting[] | { waiting: true }>;
   /** A person's change to a bot's plugin setting; main takes it only right after their own press. */
@@ -448,6 +454,8 @@ export interface MossBridge {
   openLink(url: string): Promise<boolean>;
   /** The person tried to act on a bot's screen (a click, a key, a scroll): it is watch only, and main says so. */
   pictureInput(kind: "pointer" | "key" | "wheel"): void;
+  /** Taking a bot's browser tab over from the side panel (the owner's ruling of 2026-12-10). Absent: every picture is watch only. */
+  takeOver?: TabTakeOver;
   models(): Promise<ModelRow[] | { waiting: true }>;
   /** The setup guide: the home's setup as the engine has it now, the model providers to add, a provider's terms opened in
    *  the person's browser by main, the default model picked, and the guide skipped (the engine's, for both apps). */

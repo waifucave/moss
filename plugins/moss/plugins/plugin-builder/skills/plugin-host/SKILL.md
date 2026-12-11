@@ -215,6 +215,13 @@ capability the host half uses a token as the path:
   `grant:<uuid>/<relative path>` (`grant:<uuid>/clips/a.mp4`). `remove`, `move`, `glob` and `grep` don't take a token.
 - An open pick is read-only; a save pick writes that one file (and reads it); a folder picked for writing reads and
   writes everything under it. Another plugin's token, or one the user removed, is refused.
+- A file bigger than one `write` carries (16 MiB), such as a 40 MB deck saved to a save pick: `writeLarge(ctx.api,
+  token, bytes)` from `@waifucave/moss-plugin-sdk` (bytes, or an async iterable of chunks; `{ pieceSize? }` up to
+  16 MiB in a host half). It works the same on a tree path. MOSS writes a hidden temp beside the file
+  (`.<name>.moss-write-…`) and renames it over the file at the end, so a reader sees the old file or the whole new one;
+  on any error the temp is removed and the error is thrown. Under it are `files.writeBegin(path, { createDirs?,
+  executable? })` → `{ handle }`, `files.writePiece(handle, bytes, offset)` (an offset at most the length written so
+  far) and `files.writeEnd(handle, { commit })`; a handle is this plugin's alone and ends after ten minutes with no piece.
 - `api.files.path(token)` (host half only) gives the real path, for a program that takes paths (plugin-host,
   "Programs"). The plugin's own processes (its host, its `stdio` servers, its hook commands) may read the open picks
   and read and write the save picks and export folders, nothing else of the user's.

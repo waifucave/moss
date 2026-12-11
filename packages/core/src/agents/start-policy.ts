@@ -31,7 +31,7 @@
 import type { TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentStartClass } from "../approvals/bot-check";
 import type { BotSessionContext } from "../bots/service";
-import { agentTaskText, type AgentDefinitionView } from "./tools";
+import { agentTaskText, splitWorker, type AgentDefinitionView } from "./tools";
 
 /** How many agents a bot's session may start in one turn. */
 export const AGENT_STARTS_PER_TURN = 3;
@@ -74,8 +74,23 @@ export class AgentStarts {
     try { return this.#rootOf(session); } catch { return undefined; }
   }
 
+  /** Whether one more start for `session` would be taken, without taking it (a card is raised only for a start the
+   *  budgets still allow; the start is taken once it really goes ahead). */
+  check(session: string, routine: boolean): { ok: true } | { ok: false; why: string } {
+    return this.#judge(session, routine);
+  }
+
   /** One more start for `session`, or why not. `routine`: the session is a routine's run (its own budget). */
   take(session: string, routine: boolean): { ok: true } | { ok: false; why: string } {
+    const v = this.#judge(session, routine);
+    if (!v.ok) return v;
+    const root = this.#rootOfSafe(session)!;
+    this.#turn.set(session, (this.#turn.get(session) ?? 0) + 1);
+    this.#root.set(root, (this.#root.get(root) ?? 0) + 1);
+    return { ok: true };
+  }
+
+  #judge(session: string, routine: boolean): { ok: true } | { ok: false; why: string } {
     const root = this.#rootOfSafe(session);
     if (root === undefined) return { ok: false, why: "its conversation can't be told apart, so nothing is started from it" };
     const inTurn = this.#turn.get(session) ?? 0;
@@ -88,8 +103,6 @@ export class AgentStarts {
     if (sinceUser >= limit) {
       return { ok: false, why: routine ? `at most ${AGENT_STARTS_PER_ROUTINE_RUN} agents start in one routine's run` : `at most ${AGENT_STARTS_PER_USER_MESSAGE} agents start between two of the person's messages; ask them before starting more` };
     }
-    this.#turn.set(session, inTurn + 1);
-    this.#root.set(root, sinceUser + 1);
     return { ok: true };
   }
 }
@@ -113,7 +126,8 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
   return async (ctx, input, origin) => {
     const refused = (message: string): AgentStartClass => ({ kind: "refused", message });
     if (ctx.kind !== "bot" && ctx.kind !== "side-thread") return refused("Agent was refused: only a bot's own conversation starts agents, never an agent");
-    const backend = typeof input.backend === "string" ? input.backend : "";
+    // The agent is `worker`'s part before its first "/" (`splitWorker`); its model is the tool's to check.
+    const backend = typeof input.worker === "string" ? splitWorker(input.worker).agent : "";
     const brief = typeof input.prompt === "string" ? input.prompt : "";
     if (backend === "" || !o.backends().includes(backend)) return refused(`Agent was refused: no agent backend ${backend.slice(0, 64) || "was named"} here (${o.backends().join(", ") || "none"})`);
     const named = typeof input.agent === "string" ? input.agent : undefined;
@@ -126,8 +140,18 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
     }
     const text = def === undefined ? brief : agentTaskText(def, brief);
     if (o.running(ctx.botId) >= AGENTS_RUNNING_PER_BOT) return refused(`Agent was refused: ${AGENTS_RUNNING_PER_BOT} of your agents are running; wait for one to finish (its report comes to you) or stop one with TaskStop`);
-    const took = o.starts.take(ctx.sessionId, ctx.kind === "side-thread");
-    if (!took.ok) return refused(`Agent was refused: ${took.why}`);
-    return contained ? { kind: "contained" } : { kind: "card", backend, text };
+    const take = (): string | undefined => {
+      const took = o.starts.take(ctx.sessionId, ctx.kind === "side-thread");
+      return took.ok ? undefined : `Agent was refused: ${took.why}`;
+    };
+    const check = (): string | undefined => {
+      const v = o.starts.check(ctx.sessionId, ctx.kind === "side-thread");
+      return v.ok ? undefined : `Agent was refused: ${v.why}`;
+    };
+    // An outside agent's start is checked against the budgets before its card, and taken from them by the approval check
+    // only once it is allowed: a refused or declined start never uses one up.
+    if (!contained) return { kind: "card", backend, text, take, check };
+    const over = take();
+    return over === undefined ? { kind: "contained" } : refused(over);
   };
 }

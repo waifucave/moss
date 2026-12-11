@@ -13,7 +13,7 @@ import type { AnnotateTool, BrowserChromeProps } from "./types";
 
 const TOOL_ICONS: Record<AnnotateTool, () => ReactNode> = { pointer: IconPointer, pen: IconPen, box: IconBox, text: IconText };
 
-export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNavigate, error, paused, frameRef, annotate }: BrowserChromeProps) {
+export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNavigate, onGiveBack, error, paused, frameRef, annotate }: BrowserChromeProps) {
   const errorId = useId();
   // What the user is typing, while they are: it belongs to one tab, and the bar follows the page whenever there is
   // none. A page that loads or redirects under the user's typing does not take it away.
@@ -65,6 +65,11 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
               }
             }}
           />
+          {tab?.held && onGiveBack && (
+            <button type="button" className="cl-browser__give-back" title={S.giveBackHint} onClick={onGiveBack}>
+              {S.giveBack}
+            </button>
+          )}
         </div>
         {error && (
           <p className="cl-browser__error" id={errorId} role="alert">

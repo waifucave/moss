@@ -7,6 +7,7 @@ import { Readable } from "node:stream";
 import { isAbsolute, join, normalize, relative } from "node:path";
 import type { DataFilesView } from "@waifucave/moss-protocol";
 import type { UiPlugin } from "./model";
+import { parseRange } from "./file-grants";
 
 /** Whether `child` is `parent` or inside it. */
 export function isInside(parent: string, child: string): boolean {
@@ -52,6 +53,42 @@ export function modelResponse(path: string, type: string, headers: Record<string
       return new Response(new Uint8Array(0), { headers: { ...headers, "Content-Type": type, "Content-Length": "0" } });
     }
     return new Response(Readable.toWeb(stream) as unknown as ReadableStream, { headers: { ...headers, "Content-Type": type, "Content-Length": String(st.size) } });
+  } catch {
+    if (fd !== undefined) closeSync(fd);
+    return new Response("not found", { status: 404, headers });
+  }
+}
+
+/** `modelResponse` with Range (`/_x/`, a download's video or audio a page seeks in), as `/_g/` answers it: the whole file
+ *  (200) or one range (206, `Content-Range`), 416 for a range past the end; `Accept-Ranges: bytes` always. Opened once,
+ *  without following a link at the end, streamed from the same descriptor. */
+export function rangeResponse(path: string, type: string, headers: Record<string, string>, limit: number, rangeHeader: string | null): Response {
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    const st = fstatSync(fd);
+    if (!st.isFile()) throw new Error("not a regular file");
+    if (st.size > limit) {
+      closeSync(fd);
+      return new Response(`This file is ${Math.ceil(st.size / 1024 / 1024)} MiB; the most it can be is ${Math.floor(limit / 1024 / 1024)} MiB.`, { status: 413, headers });
+    }
+    const base = { ...headers, "Content-Type": type, "Accept-Ranges": "bytes" };
+    const range = parseRange(rangeHeader, st.size);
+    if (range === "unsatisfiable") {
+      closeSync(fd);
+      return new Response("range not satisfiable", { status: 416, headers: { ...headers, "Content-Range": `bytes */${st.size}` } });
+    }
+    if (st.size === 0) {
+      closeSync(fd);
+      return new Response(new Uint8Array(0), { headers: { ...base, "Content-Length": "0" } });
+    }
+    const [start, end, status] = range === "whole" ? [0, st.size - 1, 200] : [range.start, range.end, 206];
+    const stream = createReadStream(path, { fd, start, end, autoClose: true });
+    fd = undefined;
+    return new Response(Readable.toWeb(stream) as unknown as ReadableStream, {
+      status,
+      headers: { ...base, "Content-Length": String(end - start + 1), ...(status === 206 ? { "Content-Range": `bytes ${start}-${end}/${st.size}` } : {}) },
+    });
   } catch {
     if (fd !== undefined) closeSync(fd);
     return new Response("not found", { status: 404, headers });

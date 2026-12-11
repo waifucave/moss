@@ -118,6 +118,7 @@ import { ACP_BACKEND_STEP, acpBackendStep } from "./acp-backend-step";
 import { CANVAS_BOT_REACH_STEP, canvasBotReachStep, CANVAS_CROSS_SESSION_STEP, canvasCrossSessionStep, CANVAS_CHILD_STEP, CANVAS_SUBAGENT_STEP, CANVAS_TITLE_STEP, CANVAS_WAITING_STEP, canvasChildStep, canvasSubagentStep, canvasTitleStep, canvasWaitingStep } from "./canvas-step";
 import { BUILDER_EXAMPLES_STEP, builderExamplesStep } from "./builder-examples-step";
 import { WORKSHOP_POINTS_STEP, workshopPointsStep } from "./workshop-points-step";
+import { OFFICE_DOCS_STEP, OFFICE_EXPORT_STEP, OFFICE_FETCH_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_SAVE_STEP, officeDocsStep, officeExportStep, officeFetchStep, officePanelSaveStep, officeSaveStep, UNIT_FILE_PICKS } from "./office-step";
 import { callText, WORKSHOP_STEP, workshopStep } from "./workshop-step";
 import { BOT_RECORDS_ENV, BOT_RECORDS_STEP, botRecordsWrong } from "./bot-records-step";
 import { SECOND_PROVIDER, SETUP_STEPS, setupUnit } from "./setup-step";
@@ -142,6 +143,7 @@ import { WEB_STEP, webStep } from "./web-step";
 import { DRAG_STEP, dragStep } from "./drag-step";
 import { REVIEW_STEP, reviewStep } from "./review-step";
 import { SURFACE_COPY_STEP, surfaceCopyStep } from "./surface-copy-step";
+import { MOCHI_MAKER_STEP, mochiMakerStep } from "./mochi-maker-step";
 import { CONVERSATION_COPY_STEP, conversationCopyStep } from "./conversation-copy-step";
 import { STAGE_COPY_STEP, stageCopyStep } from "./stage-copy-step";
 import { AGENT_STEP, COLD_START_STEP, COPY_UPGRADE_STEPS, FULL_STEPS, IDLE_STEP, OUTSIDE_STEP, REOPEN_STEPS, SHELL_STEP, STAGE_STEP, UPGRADE_STEPS, finishTable, stepNumber, type Row, type Status } from "./steps";
@@ -5739,7 +5741,7 @@ async function otherUnitsRun(app: { exe: string; args: string[] }, ids: readonly
       await uiPhase(app, true, session, pressing, new Set(windowIds.flatMap((id) => windowIndexes(id)!)), bot);
     }
   }
-  const windowed = ids.filter((id) => id === "examples" || id === "bundled-tools" || id === "cards" || id === "workshop" || id === "arrivals" || id === "addons" || id === "archive" || id === "acp" || id === "builder-examples" || id === "workshop-points" || id === "browser" || id === "plugin-app" || id === "canvas");
+  const windowed = ids.filter((id) => id === "examples" || id === "bundled-tools" || id === "cards" || id === "workshop" || id === "arrivals" || id === "addons" || id === "archive" || id === "acp" || id === "builder-examples" || id === "workshop-points" || id === "browser" || id === "plugin-app" || id === "canvas" || id === "office");
   if (windowed.length > 0) await unitWindow(app, windowed, session, undefined, bot);
   if (ids.includes("release")) await releaseSteps(app);
   if (ids.includes("cold")) await coldStartStep(app, 1);
@@ -5789,7 +5791,10 @@ async function unitWindow(app: { exe: string; args: string[] }, ids: readonly Un
     const unitAppearance = join(root, "unit-appearance");
     // A key held in the window (the listen row's Ctrl+Shift+Space): main's own sendInputEvent from this file, as the full run's.
     const unitKeys = join(root, "unit-press-key");
-    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_KEY_FILE: unitKeys, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
+    // The file pickers' answers (MOSS_TEST_PICK_FILES, `open=`/`save=` lines read at each pick; none = cancel): the office rows write it.
+    const unitFilePicks = join(root, UNIT_FILE_PICKS);
+    writeFileSync(unitFilePicks, "");
+    const env = { ...baseEnv(), ...(browserFixture !== undefined ? { MOSS_TEST_BROWSER_NAMES: browserFixture.names } : {}), MOSS_DAEMON_BIN: stubBin, MOSS_TEST_SEALED_PRESS: "1", MOSS_TEST_APPEARANCE_FILE: unitAppearance, MOSS_TEST_PICK: pickFile, MOSS_TEST_PICK_FILES: unitFilePicks, MOSS_TEST_MAIN_FRONT_FILE: frontFile, MOSS_TEST_KEY_FILE: unitKeys, ...(target === "source" ? { MOSS_DEV_DEBUG: "1" } : { MOSS_TEST_DEBUG: "1" }) };
     proc = startChild("unit-app", app.exe, [...app.args, "--moss-headless", `--moss-capture=${join(root, "capture.png")}`, "--use-mock-keychain", `--remote-debugging-port=${port}`], env);
     await until("the window's DevTools port", 120_000, async () => {
       if (!alive(proc!.proc)) fail(`the app exited (${proc!.proc.exitCode ?? proc!.proc.signalCode}): ${lastLines(proc!.log)}`);
@@ -5908,6 +5913,12 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     // The plugin builder's 15 examples installed and drawn on the app (checklist 5.4), and a bot's plugin that takes a plugin (5.12).
     [BUILDER_EXAMPLES_STEP, () => builderExamplesStep(ctx, session)],
     [WORKSHOP_POINTS_STEP, () => workshopPointsStep(ctx, bot)],
+    // The Office plugin: its Sheets panel (the engine's download on the runner), a bot's edit and save of a file opened from the Files preview, an export, the panel's own Save.
+    [OFFICE_FETCH_STEP, () => officeFetchStep(ctx)],
+    [OFFICE_SAVE_STEP, () => officeSaveStep(ctx)],
+    [OFFICE_EXPORT_STEP, () => officeExportStep(ctx)],
+    [OFFICE_PANEL_SAVE_STEP, () => officePanelSaveStep(ctx)],
+    [OFFICE_DOCS_STEP, () => officeDocsStep(ctx)],
     // A plugin that holds a plugin, and the core's updates reaching the notifier plugins.
     [CHILD_STEP, () => childStep(ctx, bot)],
     [NOTIFY_STEP, () => notifyStep(ctx, session)],
@@ -5923,6 +5934,8 @@ function uiRowRunners(ctx: ExampleCtx, session: string, launch?: Awaited<ReturnT
     [CONVERSATION_COPY_STEP, () => conversationCopyStep(ctx, session)],
     // A copy of the stage (the character part) under another id, behind its OK card, takes the bundled one's place: it draws a bot's figure and its report answers (F6).
     [STAGE_COPY_STEP, () => stageCopyStep(ctx, session)],
+    // Mochi Maker: its panel drawn in a coding session, the editor booted from its download, one bot tool call changing the open model and a second reading it back.
+    [MOCHI_MAKER_STEP, () => mochiMakerStep(ctx)],
   ] as const;
 }
 
@@ -7778,7 +7791,14 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
     const bin = join(home, "bin");
     rmSync(bin, { recursive: true, force: true });
     try {
+      // Timed (the start-up lane's evidence): one run of the engine binary that places a fresh copy, and one that only loads and says
+      // its version, so the cost of loading the engine for a command is a number in this row.
+      const installAt = Date.now();
       const installed = spawnSync(join(bundleDaemon, "moss-core"), ["engine", "install", "--app", appBundle!], { env: baseEnv(), encoding: "utf8", timeout: 120_000 });
+      const installMs = Date.now() - installAt;
+      const versionAt = Date.now();
+      spawnSync(join(bundleDaemon, "moss-core"), ["--version"], { env: baseEnv(), encoding: "utf8", timeout: 60_000 });
+      const versionMs = Date.now() - versionAt;
       const said = (installed.stdout ?? "").trim().split("\n").at(-1) ?? "";
       let result: { installed?: boolean; unsafe?: boolean; binary?: string; build?: string } = {};
       try { result = JSON.parse(said) as typeof result; } catch { /* named below */ }
@@ -7818,7 +7838,7 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
         try { called = await callTurn({ requests: () => fake!.requests, turn: (s: string, t: string, ms?: number) => turn(c, s, t, ms) } as unknown as ExampleCtx, session, "figure_status", {}); } finally { appless = wasAppless; }
         // The plugin's own words: its code ran in the plugin Bun beside the engine (no avatar is shown in a run, and it says so).
         if (!/no avatar is shown/.test(called.result.text)) fail(`${called.called} answered, but not with the plugin's own words: ${called.result.text.slice(0, 200)}`);
-        record(installN, "PASS", `engine install placed ${bundled.join(", ")} and the plugin tree in the home (marker build ${marker.build}), the engine started from there found the process holder and the link sidecar (no missing-file line), "${listed.replace(/^\[plugins\] /, "").slice(0, 90)}", and ${called.called} answered in the plugin's words`);
+        record(installN, "PASS", `engine install placed ${bundled.join(", ")} and the plugin tree in the home (marker build ${marker.build}; that run took ${installMs} ms, a --version run ${versionMs} ms), the engine started from there found the process holder and the link sidecar (no missing-file line), "${listed.replace(/^\[plugins\] /, "").slice(0, 90)}", and ${called.called} answered in the plugin's words`);
       } finally {
         c.close();
       }

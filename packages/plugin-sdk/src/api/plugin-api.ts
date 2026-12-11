@@ -288,7 +288,9 @@ export async function webhookKeyHash(key: string): Promise<string> {
  *  `expect({ api }).toEqual({ api })` and a bundle's `import * as ns` are safe. A call's `bind`, `call` and `apply`
  *  work, and `JSON.stringify(api)` gives undefined; `api` is calls, not data, so `structuredClone(api)` fails as
  *  cloning any function does. `api.plugin` is plain data. */
-export type HostPluginApi = Omit<PluginApi, "t" | "conversation"> & {
+export type HostPluginApi = Omit<PluginApi, "t" | "conversation" | "downloads"> & {
+  /** `import` is a component's alone: a host half reads a download's files with `read`. */
+  readonly downloads: Omit<DownloadsApi, "import">;
   /** `answer` is a component's alone (the user's own answer): a host half never answers a question as the user. */
   readonly conversation?: Partial<Omit<ConversationApi, "answer">>;
 };
@@ -694,6 +696,16 @@ export interface FilesApi {
   readText(path: string, opts?: { offset?: number; length?: number; noFollow?: boolean }): Promise<string>;
   readBytes(path: string, opts?: { offset?: number; length?: number; noFollow?: boolean }): Promise<Uint8Array>;
   write(path: string, data: string | Uint8Array, opts?: { createDirs?: boolean }): Promise<void>;
+  /** A pieced write: a file bigger than one `write` carries (16 MiB; a page's call about 1 MB), seen whole or not at
+   *  all. Use the SDK's `writeLarge`, which makes these three calls. `writeBegin` makes a hidden temp beside `path` (a
+   *  tree path or a `grant:` save file; the checks of a write there apply) and answers a handle that is this plugin's
+   *  alone. Each piece (at most 16 MiB) lands at `offset`, which is at most the length written so far (no gap).
+   *  `writeEnd` with `commit: true` puts the temp in the file's place in one rename (a reader sees the old file or the
+   *  whole new one); `commit: false` removes it. A handle with no piece for ten minutes is ended and its temp removed.
+   *  The old file's executable bit is kept unless `executable` says. Optional in the type so a stand-in needn't carry them. */
+  writeBegin?(path: string, opts?: { createDirs?: boolean; executable?: boolean }): Promise<{ handle: string }>;
+  writePiece?(handle: string, data: Uint8Array, offset: number): Promise<{ written: number }>;
+  writeEnd?(handle: string, opts: { commit: boolean }): Promise<void>;
   list(path: string): Promise<FileStat[]>;
   /** The real path of a file or folder the user picked in this plugin's page (`grant:<uuid>`, or `grant:<uuid>/<path>`
    *  under a picked folder), for a program the host half starts (ffmpeg takes paths). The host half only, never the
@@ -869,6 +881,9 @@ export interface BrowserApi {
   navigate(tab: string, url: string): Promise<TabView>;
   show(tab: string, view: string, viewport: Viewport): Promise<TabView>;
   hide(tab: string): Promise<TabView>;
+  /** The person's explicit "Give back" of a tab they took over (the bot is told and goes on). A component's alone, like `show` and
+   *  `hide`; it only lets go, it can never take a tab. */
+  giveBack(tab: string): Promise<void>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** Resolves with the DevTools method's own result, unwrapped. */
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
@@ -927,6 +942,19 @@ export interface DownloadsApi {
   read(name: string, path: string, opts: { encoding: "utf8" }): Promise<string>;
   read(name: string, path: string, opts?: { encoding?: undefined }): Promise<Uint8Array>;
   read(name: string, path: string, opts?: { encoding?: "utf8" }): Promise<string | Uint8Array>;
+  /** A component's import of an ES module (`.js` or `.mjs`) of its own download, once it is ready (waiting as `fetch`
+   *  does): a web build's glue code, which a built client can't `import()` by a computed name. `path` is relative to the
+   *  download's `base`: no `..`, `.` or empty part, no `\`, `?`, `#` or scheme. The module's own relative imports resolve
+   *  under the same `base`. Components only: a host half reads files with `read`.
+   *
+   *  With `{ frame }`, the module runs in that frame instead (a web build that boots in a document of its own): the frame
+   *  must be a child of the component's own document, with no `src` or `srcdoc`, on the component's own origin; the SDK
+   *  adds `<script type="module" src="…">` for the module to the frame's document and resolves once it has loaded (it
+   *  rejects when it fails to load, or when the frame isn't such a child). Its stylesheets are the plugin's own `<link>`
+   *  tags, their `href` prefixed with the `base` `fetch` resolves with. */
+  import(name: string, path: string): Promise<Record<string, unknown>>;
+  import(name: string, path: string, opts: { frame: HTMLIFrameElement }): Promise<void>;
+  import(name: string, path: string, opts?: { frame?: HTMLIFrameElement }): Promise<Record<string, unknown> | void>;
 }
 
 /** `notify`: a notification to the user through the notifiers (§10), always under the plugin's own name. The core
@@ -973,7 +1001,7 @@ export type StreamsAcceptHandle = Unsubscribe & { readonly opened: Promise<void>
  *
  *  A half `accept`s a name; the other half `open`s it (a component to its host half, a host half to one of its
  *  components: the newest acceptor of the name there is picked, and none is a refusal naming why). The opener writes, the
- *  acceptor reads. At most 8 streams open at once per plugin; a write waits while the reader hasn't consumed what it was
+ *  acceptor reads. At most 24 streams open at once per plugin, and its halves accept at most 48 names; a write waits while the reader hasn't consumed what it was
  *  sent (the daemon buffers 256 KiB and has 192 KiB unacknowledged at most, in pieces of at most 32 KiB). */
 export interface StreamsApi {
   /** Opens `name` to the other half. Resolves once an acceptor took it, with the writable end: `write` any number of
@@ -1111,8 +1139,8 @@ export interface PluginApi {
   readonly files?: FilesApi;
   /** The bundled `moss` tree's host halves only (its Browser tool, for the session a tool call serves): `tabs`, `open`,
    *  `close`, `navigate`, `screenshot`, `cdp` (the tool's own nine DevTools methods) and `caller`. `show`, `hide`,
-   *  `onCdpEvent` and `watch` are the person's panel's (a component's), not a host half's; a third-party plugin's `browser` isn't served. */
-  readonly browser?: NotYet<BrowserApi, "show" | "hide" | "onCdpEvent" | "watch">;
+   *  `giveBack`, `onCdpEvent` and `watch` are the person's panel's (a component's), not a host half's; a third-party plugin's `browser` isn't served. */
+  readonly browser?: NotYet<BrowserApi, "show" | "hide" | "giveBack" | "onCdpEvent" | "watch">;
   /** Components only. `shell.read`, `shell.control`: each gives its own members. */
   readonly shell?: Partial<ShellApi>;
   /** Components only. */

@@ -68,7 +68,7 @@ describe("projecting a session's log", () => {
 
   test("a routine's input is the run's instructions in its side thread, and its result in the conversation", () => {
     const record: SessionRecord = { type: "input", disposition: "turn", seq: 0, sessionId: "t_1", ts: 1, input: { from: "routine", routine: "r_1", name: "Nightly backup", sideThread: "t_1", text: "Back up the photos." } };
-    expect(projectRecord(record, { kind: "side-thread" })).toEqual({ type: "note", seq: 0, sessionId: "t_1", ts: 1, from: { kind: "core" }, label: "Nightly backup", text: "Back up the photos." });
+    expect(projectRecord(record, { kind: "side-thread" })).toEqual({ type: "note", seq: 0, sessionId: "t_1", ts: 1, from: { kind: "core" }, label: "Nightly backup", text: "Back up the photos.", disposition: "turn" });
     expect(projectRecord(record, { kind: "bot" })).toMatchObject({ type: "routine_result", routine: "r_1", sideThread: "t_1" });
   });
 
@@ -88,5 +88,93 @@ describe("projecting a session's log", () => {
     expect(forPlugin.summary).toBeUndefined();
     expect(forPlugin.reviewerReason).toBeUndefined();
     expect(forPlugin).toMatchObject({ type: "approval_requested", callId: "call_2", toolName: "Bash" });
+  });
+});
+
+describe("how a message stands, as clients read it (lead L10, M6)", () => {
+  const hostOf = () => {
+    const home = mkdtempSync(join(tmpdir(), "moss-d-wire-"));
+    homes.push(home);
+    const clock = new FakeClock();
+    return { host: new DurableSessionHost({ home, clock, epoch: () => 1 }), clock };
+  };
+  const seqOf = (events: readonly Record<string, unknown>[], text: string) => events.find((e) => e.text === text)!.seq as number;
+
+  test("each message says whether it started a turn, joined the running one or waits for the next, and a turn names what it takes", async () => {
+    const { host, clock } = hostOf();
+    const d = new FakeSessionDriver();
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    await host.sendUser("b_alpha", { text: "Start", device: "studio0000000000000", sentAt: clock.now(), clientMessageId: "c1" });
+    await flush();
+    await host.deliver("b_alpha", { from: "bot", bot: "pack/luna", session: "b_pack--luna", text: "Joined" });
+    await host.deliver("b_alpha", { from: "note", label: "Forecast", text: "Joined note", by: { kind: "plugin", pluginId: "weather" } });
+    d.end();
+    await flush();
+    await host.deliver("b_alpha", { from: "note", label: "Forecast", text: "Waiting note", by: { kind: "plugin", pluginId: "weather" } });
+    await host.deliver("b_alpha", { from: "bot", bot: "pack/luna", session: "b_pack--luna", text: "Starts one" });
+    await flush();
+    const events = projectRecords(host.history("b_alpha"), { kind: "bot" });
+    for (const e of events) parseWire(e);
+    const of = (text: string) => events.find((e) => e.text === text)!.disposition;
+    expect(["Start", "Joined", "Joined note", "Waiting note", "Starts one"].map(of)).toEqual(["turn", "folded", "folded", "note", "turn"]);
+    const starts = events.filter((e) => e.type === "turn_started").map((e) => e.messages);
+    expect(starts).toEqual([[seqOf(events, "Start")], [seqOf(events, "Starts one"), seqOf(events, "Waiting note")]]);
+  });
+
+  test("a message that waits says so, and the turn that takes it names it", async () => {
+    const { host, clock } = hostOf();
+    const d = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "b_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, d);
+    await host.sendUser("b_alpha", { text: "Start", device: "studio0000000000000", sentAt: clock.now(), clientMessageId: "c1" });
+    await flush();
+    await host.deliver("b_alpha", { from: "bot", bot: "pack/luna", session: "b_pack--luna", text: "Waits" });
+    const before = projectRecords(host.history("b_alpha"), { kind: "bot" });
+    expect(before.find((e) => e.text === "Waits")!.disposition).toBe("queued");
+    d.end();
+    await flush();
+    const events = projectRecords(host.history("b_alpha"), { kind: "bot" });
+    expect(events.filter((e) => e.type === "turn_started").at(-1)!.messages).toEqual([seqOf(events, "Waits")]);
+  });
+
+  test("messages dropped from the line are not delivered, with why", async () => {
+    const { host, clock } = hostOf();
+    const d = new FakeSessionDriver({ canFold: false });
+    host.open({ id: "s_code", kind: "coding", computer: "Studio", backend: "claude-code" }, d);
+    host.open({ id: "s_other", kind: "coding", computer: "Studio", backend: "claude-code" }, new FakeSessionDriver());
+    await host.sendUser("s_code", { text: "Start", device: "studio0000000000000", sentAt: clock.now(), clientMessageId: "c1" });
+    await flush();
+    await host.deliver("s_code", { from: "session", session: "s_other", text: "Dropped" });
+    await host.stop("s_code");
+    await flush();
+    const events = projectRecords(host.history("s_code"), { kind: "coding" });
+    for (const e of events) parseWire(e);
+    const dropped = events.filter((e) => e.type === "message_delivery" && e.state === "not_delivered");
+    expect(dropped).toHaveLength(1);
+    expect(dropped[0]!.messages).toEqual([seqOf(events, "Dropped")]);
+    expect(dropped[0]!.why).toBe("s_code was stopped (stopped)");
+    // Only the messages and why: never what the drop owes other sessions.
+    expect(dropped[0]!.owed).toBeUndefined();
+  });
+
+  test("a message put back in line waits again; one a turn took after its end is taken; both by the message's first seq", () => {
+    const back: SessionRecord = { type: "input", disposition: "queued", requeues: 4, seq: 9, sessionId: "b_alpha", ts: 1, input: { from: "bot", bot: "pack/luna", session: "b_pack--luna", text: "Again" } };
+    expect(projectRecord(back, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 9, sessionId: "b_alpha", ts: 1, messages: [4], state: "waiting" });
+    const taken: SessionRecord = { type: "driver", seq: 10, sessionId: "b_alpha", ts: 2, event: { type: "inputs_withdrawn", orders: [4, 6] } };
+    expect(projectRecord(taken, { kind: "bot" })).toEqual({ type: "message_delivery", seq: 10, sessionId: "b_alpha", ts: 2, messages: [4, 6], state: "taken" });
+    for (const e of [projectRecord(back, { kind: "bot" })!, projectRecord(taken, { kind: "bot" })!]) expect(MossSessionEvent.safeParse(e).success).toBe(true);
+  });
+
+  test("a driver's own message_delivery never reaches clients; a log written before turn_started named its messages reads its input's seq", () => {
+    const forged: SessionRecord = { type: "driver", seq: 3, sessionId: "b_alpha", ts: 1, event: { type: "message_delivery", messages: [1], state: "taken" } };
+    expect(projectRecord(forged, { kind: "bot" })).toBeUndefined();
+    const old = { type: "turn_started", origin: "user", inputSeq: 2, seq: 3, sessionId: "b_alpha", ts: 1 } as SessionRecord;
+    expect(projectRecord(old, { kind: "bot" })).toMatchObject({ type: "turn_started", messages: [2] });
+  });
+
+  test("a refused agent start in a bot's conversation reaches clients as agent_start_refused", () => {
+    const record: SessionRecord = { type: "driver", seq: 5, sessionId: "b_alpha", ts: 1, event: { type: "agent_start_refused", backend: "codex", reason: "The tool was refused: the person declined it." } };
+    const e = projectRecord(record, { kind: "bot" })!;
+    expect(e).toMatchObject({ type: "agent_start_refused", backend: "codex", reason: "The tool was refused: the person declined it.", seq: 5 });
+    expect(MossSessionEvent.safeParse(e).success).toBe(true);
   });
 });

@@ -84,9 +84,20 @@ describe("a card with no line of its own: the main item, the rest behind one con
     expect(first).not.toContain("echo line 6");
     expect(first.indexOf("Shortened here")).toBeGreaterThanOrEqual(0);
     expect(first.indexOf("Shortened here")).toBeLessThan(first.indexOf('data-name="command"'));
-    expect(first).not.toContain("Writes files");
+    // The warning is seen at first look, never behind the control.
+    expect(first).toContain("Writes files");
     expect(inside).toContain("echo line 19");
-    expect(inside).toContain("Writes files");
+    expect(inside).not.toContain("Writes files");
+  });
+
+  test("risk and reason stay in the first look on a card that holds files, and are not repeated behind the control", () => {
+    const page = ownCardPage({ ...base, fields: { title: text("Share?"), paths: { type: "list", items: ["/Volumes/share/a.md"] }, risk: text("Give shell commands write access"), reason: text("The bot asked to edit it"), source: rows([["Agent", "x"]]) } });
+    const { first, inside } = parts(page);
+    expect(first).toContain("Give shell commands write access");
+    expect(first).toContain("The bot asked to edit it");
+    expect(inside).not.toContain("Give shell commands write access");
+    expect(inside).not.toContain("The bot asked to edit it");
+    expect(inside).toContain("Agent");
   });
 
   test("a short command is whole and not repeated behind the control", () => {
@@ -142,6 +153,9 @@ describe("a card with no line of its own: the main item, the rest behind one con
   test("the main item is chosen by the fields the card holds", () => {
     const names = (...have: string[]) => mainFieldNames((n) => have.includes(n));
     expect(names("title", "what", "paths", "command")).toEqual(["paths"]);
+    expect(names("paths", "risk", "reason", "source")).toEqual(["paths", "risk", "reason"]);
+    expect(names("command", "reason")).toEqual(["command", "reason"]);
+    expect(names("title", "risk")).toEqual(["risk"]);
     expect(names("host", "command", "what")).toEqual(["host", "command"]);
     expect(names("what", "command", "detail")).toEqual(["command", "detail"]);
     expect(names("what", "detail", "source")).toEqual(["what"]);
@@ -165,6 +179,18 @@ describe("the \"Always allow\" sentence is plain", () => {
   });
   test("the sentence keeps the shape the acceptance run reads", () => {
     expect(ruleSentence(rule("tool", "Read", "", "Delta"))).toMatch(/Always allow: .* for \S.* on .* only\./);
+  });
+});
+
+describe("a command the bot does not wait for", () => {
+  const held = "Runs a shell command. The bot didn't wait for this: if you allow it, it gets a message and may run exactly this command once.";
+  const bash = (tool: string, reason?: string) => ({ kind: "tool", bot: "alpha", fields: { title: text("Run a command?"), what: text(tool), detail: { type: "code" as const, code: JSON.stringify({ command: "git status" }) }, ...(reason === undefined ? {} : { reason: text(reason) }) } });
+  test("its line carries the plain note at first look; an ordinary command has none", () => {
+    const s = summarize(bash("Bash", held), "Alpha", "/Users/k")!;
+    expect(s.note).toBe("The bot isn't waiting: allowing sends it a message to run this once.");
+    expect(summarize(bash("PowerShell", held), "Alpha", "/Users/k")!.note).toBeDefined();
+    expect(summarize(bash("Bash", "Runs a shell command."), "Alpha", "/Users/k")!.note).toBeUndefined();
+    expect(summarize(bash("Bash"), "Alpha", "/Users/k")!.note).toBeUndefined();
   });
 });
 

@@ -18,7 +18,7 @@ const MEMBERS: Record<string, string[]> = {
   "devices.list": ["device.list"],
   "approvals.pending": ["card.pending"], "approvals.watch": ["card.pending"],
   "browser.tabs": ["browser.tabs"], "browser.open": ["browser.open"], "browser.close": ["browser.close"], "browser.navigate": ["browser.navigate"],
-  "browser.show": ["browser.show"], "browser.hide": ["browser.hide"], "browser.screenshot": ["browser.screenshot"], "browser.cdp": ["browser.cdp"],
+  "browser.show": ["browser.show"], "browser.hide": ["browser.hide"], "browser.giveBack": ["browser.giveBack"], "browser.screenshot": ["browser.screenshot"], "browser.cdp": ["browser.cdp"],
 };
 
 const plugins = (): { id: string; dir: string }[] => {

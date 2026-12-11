@@ -16,7 +16,7 @@ import type { CardMeta } from "@waifucave/moss-protocol";
 import type { TokenValue } from "../catalogs/tokens";
 import { cssProperty } from "../catalogs/tokens";
 import { COMPONENT_CALLS, fromLayerWire, listenerArgOf, toLayerWire } from "../catalogs/layer-calls";
-import { fetchUntilReady } from "../api/downloads";
+import { fetchUntilReady, importFromDownload } from "../api/downloads";
 import type { HostMessageCall, PluginApi, ShellAccount, ShellApp, ShellState, Unsubscribe } from "../api/plugin-api";
 import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent } from "../api/plugin-api";
 import { acceptStreams, openPicture, openStream, pointStream, type StreamsTransport } from "../api/streams";
@@ -31,6 +31,7 @@ import { FaceCanvas, makeBot } from "./faces";
 export * from "./bridge";
 // A channel to this plugin's host half (`openChannel`): messages and requests of any size, in order (src/channel/).
 export * from "../channel/index";
+export { writeLarge, WRITE_LARGE_PIECE, type WriteLargeFiles, type WriteLargeOptions } from "../api/write-large";
 export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type AgentMarkProps, type BotFaceProps } from "./marks";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
 // `TimedSpeech` (./speech), a feed made from mouth levels stamped in epoch milliseconds.
@@ -1093,6 +1094,12 @@ export function usePluginApi(): PluginApi {
       // A page's fetch outlives one layer call: it resolves when the download is ready (`fetchUntilReady`).
       downloads: {
         fetch: (name: string) => fetchUntilReady((path, args) => layerCall(part.mount, path, args), name),
+        // Made here, in the layer, on its own origin: the core serves the files (`/_x/`), never this call.
+        import: (name: string, path: string, opts?: { frame?: HTMLIFrameElement }) => importFromDownload((p, args) => layerCall(part.mount, p, args), name, path, {
+          origin: location.origin, document,
+          load: (url) => import(/* @vite-ignore */ url) as Promise<Record<string, unknown>>,
+          ...(opts?.frame !== undefined ? { frame: opts.frame } : {}),
+        }),
       } as unknown as Partial<PluginApi["downloads"]>,
       turns: {
         take: (name: string, opts?: { limitMs?: number; note?: string; signal?: AbortSignal }, onEvent?: (e: unknown) => void) => layerTurnTake(part.mount, part.entry.pluginId, name, opts, onEvent),
@@ -1170,6 +1177,7 @@ export function usePluginApi(): PluginApi {
         navigate: (tab: string, url: string) => call<{ tab: unknown }>("browser.navigate", { id: tab, url }).then((r) => r.tab),
         show: (tab: string, view: string, viewport: unknown) => call<{ tab: unknown }>("browser.show", { id: tab, view, viewport }).then((r) => r.tab),
         hide: (tab: string) => call<{ tab: unknown }>("browser.hide", { id: tab }).then((r) => r.tab),
+        giveBack: (tab: string) => call<unknown>("browser.giveBack", { id: tab }).then(() => undefined),
         screenshot: (tab: string, opts?: { format?: string; quality?: number }) => call<unknown>("browser.screenshot", { id: tab, ...(opts ?? {}) }),
         cdp: (tab: string, method: string, params?: unknown, opts?: { viewport?: unknown }) =>
           call<{ result: unknown }>("browser.cdp", { id: tab, method, ...(params !== undefined ? { params } : {}), ...(opts?.viewport !== undefined ? { viewport: opts.viewport } : {}) }).then((r) => r.result),

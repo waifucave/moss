@@ -162,6 +162,25 @@ pub struct OperationContext {
     pub Response: *mut u8,
 }
 pub const REQ_CREATE_ACCESS_TOKEN: usize = 40;
+/// The request kinds (WinFsp's fsctl.h, in order from Reserved, 0): a Create, and a SetInformation.
+pub const KIND_CREATE: u32 = 1;
+pub const KIND_SET_INFORMATION: u32 = 8;
+/// A SetInformation request: `UserContext`, `UserContext2`, then `FileInformationClass` at 32 and its `Info` union at
+/// 40; a rename's `Info.Rename` is its new name's buffer (4 bytes) and then, at 48, the renamer's `AccessToken`.
+pub const REQ_SET_INFORMATION_CLASS: usize = 32;
+pub const REQ_RENAME_ACCESS_TOKEN: usize = 48;
+pub const FILE_RENAME_INFORMATION_CLASS: u32 = 10;
+pub const FILE_RENAME_INFORMATION_EX_CLASS: u32 = 65;
+/// The rest of `Req.Create` an open's look-ahead reads (WinFsp's fsctl.h): `CreateOptions` (the disposition in its high
+/// 8 bits, the options in the low 24), `DesiredAccess` after the access token, and the flags word after `ShareAccess` and
+/// the `Ea` buffer (`OpenTargetDirectory` is its bit 4).
+pub const REQ_CREATE_OPTIONS: usize = 16;
+pub const REQ_CREATE_DESIRED_ACCESS: usize = 48;
+pub const REQ_CREATE_FLAGS: usize = 64;
+pub const REQ_CREATE_OPEN_TARGET_DIRECTORY: u32 = 1 << 4;
+pub const FILE_READ_DATA: u32 = 0x1;
+pub const GENERIC_READ: u32 = 0x8000_0000;
+pub const GENERIC_ALL: u32 = 0x1000_0000;
 /// The request's `Hint` (Version, Size, Kind come first): a pending request's answer carries it back.
 pub const REQ_HINT: usize = 8;
 pub const REQ_KIND: usize = 4;

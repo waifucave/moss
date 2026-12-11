@@ -617,6 +617,13 @@ public actor CoreEngineClient: EngineClient {
     }
     public func runCommand(session: String, command: String) async throws { try await link().runCommand(name: command) }
 
+    public func watchableTabs() async throws -> [ViewableTab] {
+        try await notOfferedMapped("browser.watchable") { try await link().watchable() }
+    }
+    public func watchTab(id: String) async throws -> TabWatching {
+        try await notOfferedMapped("browser.stream") { try await link().watchTab(id: id, maxKbps: nil) }
+    }
+
     public func pendingQuestion(session: String) async throws -> AskQuestion? { try await link().pendingQuestion(session: session) }
     public func answerQuestion(session: String, question: AskQuestion, answers: [String: String]) async throws {
         try await link().answerQuestion(session: session, callId: question.callId, answers: answers)

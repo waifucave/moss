@@ -158,6 +158,10 @@ public protocol ConnectionLink: AnyObject, Sendable {
     /// `models.list`: the models on offer (signed in), and the default.
     func models(session: String?) async throws -> NewBotOptions
     func runCommand(name: String) async throws
+    /// `browser.watchable`: the tabs on the computer this phone may watch.
+    func watchable() async throws -> [ViewableTab]
+    /// `browser.stream`: starts watching a tab, H.264 or pictures; the core's `TabWatch`, in the screens' terms.
+    func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching
 
     func state() -> LinkState
     func networkChanged()

@@ -9,12 +9,13 @@ import { existsSync, readFileSync, rmSync, watchFile, writeFileSync } from "node
 import { basename, dirname, extname, isAbsolute, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BotFace as ProtocolBotFace, compareReleases, CORE_EVENT_NOTIFICATION, ReleaseChangedEvent, TOOL_AVAILABILITIES, type MossHelloResult, type ToolAvailability } from "@waifucave/moss-protocol";
-import { adoptHomeEngine, cliLauncher, installEngineCopy, startEngineThroughOs } from "@waifucave/moss-app-release/engine-launch";
+import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, engineAnswered, prepareHomeEngine, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "@waifucave/moss-app-release/engine-launch";
 import { createRelease, type ReleaseNotice } from "@waifucave/moss-app-release/release";
 import { InstallGate, MOSS_APP_FEED_PREFIX, startUpdater, type Updater } from "@waifucave/moss-app-release/updater";
 import { AppLog, appLogPath, LineLimiter, MOSS_APP_LOG_FILE } from "@waifucave/moss-app-release/app-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { fileLine } from "./file-log";
 import { takeEraseResult } from "./erase-outcome";
 import { daemonEndpoint, dial, type DaemonClient } from "./client";
@@ -22,6 +23,7 @@ import { bundlePathOf, carriesHost, writeOwnRecord } from "./install-record";
 import { EngineConnection, locateEngine, tokenPath, type ConnectionState } from "./connection";
 import { asksAgain, mossInstallGateDeps, releaseBanner, releaseChoice } from "./release";
 import { MossEngine, routineEditOf } from "./engine";
+import { BotTabTakeOver } from "./take-over";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
 import { tellQuit, windowsClosedQuits } from "./quit";
@@ -112,6 +114,9 @@ function log(line: string): void {
   console.log(`moss: ${line}`);
   appLog.write(fileLine(line));
 }
+// Where the start's seconds go: one line per step with its milliseconds since the process started (start-time.ts).
+const startClock = new StartClock(log);
+startClock.at("main process running");
 
 const sealed = new SealedFrames("moss");
 const engine = new MossEngine(sealed, log);
@@ -130,6 +135,16 @@ const answerKey = new ProgramAnswerKey((() => {
 })(), log);
 let device: string | undefined;
 let mainWindow: BrowserWindow | undefined;
+/** Taking a bot's browser tab over from the side panel (take-over.ts): a take needs the person's own press in the window. */
+const takeOver = new BotTabTakeOver({
+  request: (method, params, ms) => engine.request(method, params, ms),
+  picture: (id) => engine.pictureInfo(id),
+  pressed: () => mainWindow !== undefined && !mainWindow.isDestroyed() && personPressed(mainWindow, "taking a tab"),
+  viewOpened: (stream) => engine.viewStream(stream, true),
+  viewClosed: (stream) => engine.viewStream(stream, false),
+});
+engine.onTab((e) => takeOver.tabEvent(e));
+takeOver.onHeld((tab, held) => { const w = mainWindow; if (w !== undefined && !w.isDestroyed()) w.webContents.send("moss:take-held", tab, held); });
 /** What the window shows now, as its page said (checked against the bots the engine has). */
 let showing: { bot: string } | { page: string } = { page: "none" };
 
@@ -147,6 +162,15 @@ function readRelease(): string {
 // break MOSS Code's login start, nor the other way round).
 const bundledEngine = locateEngine({ env: devOverrides ? process.env : {}, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
 let installedEngine: string | undefined;
+/** The engine's placement under the home (`adoptHomeEngine`, started at launch beside the first dial): every OS start waits for it. */
+let adopted: Promise<void> = Promise.resolve();
+/** The login item's status the placement read: the first OS start uses it instead of asking the binary again. */
+const adoptedStatus = new TakeOnce<AutostartStatus>();
+/** The start `engine prepare` already asked the OS for (nothing answered), and how it went: the first OS start answers with it. */
+const adoptedStart = new TakeOnce<LoginResult>();
+/** Stopped once the app really quits (`will-quit`: a quit the person called off doesn't count): an `engine prepare` still running is told to start nothing (its SIGTERM). */
+const prepareStop = new AbortController();
+app.on?.("will-quit", () => prepareStop.abort());
 let updater: Updater | undefined;
 /** When MOSS's downloaded update installs: at the engine's first idle moment, the engine (and the host) stopped first
  *  (release.ts `mossInstallGateDeps`); never at the person's Quit. */
@@ -176,9 +200,9 @@ const installs = new InstallGate(mossInstallGateDeps({
 /** Starts the engine through the OS as MOSS Code does (`startEngineThroughOs`): registers the login item only when none is
  *  installed (one the person turned off stays off), then `autostart start`. A test build never does. */
 async function startEngine(): Promise<boolean> {
-  const binary = installedEngine ?? bundledEngine;
-  if (binary === undefined || (typeof __MOSS_TEST_BUILD__ === "string")) return false;
-  return await startEngineThroughOs(profile, cliLauncher({ binary, home, profile }), log);
+  if (bundledEngine === undefined || (typeof __MOSS_TEST_BUILD__ === "string")) return false;
+  // The home's copy, once the placement that runs beside the first dial is done (`afterAdopt`); else MOSS's own.
+  return await startEngineThroughOs(profile, startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundledEngine, home, profile }), () => adoptedStatus.take(), () => adoptedStart.take())), log);
 }
 /** The release notice now (behind: updating, offline, can't; ahead: waiting, switching, engine down), or none. */
 let releaseNow: ReleaseNotice | undefined;
@@ -226,6 +250,7 @@ const connection = new EngineConnection({
     await bringWatch.start(release, ownBundle());
   },
   onState: (s) => stateChanged(s),
+  onStep: (step, ms) => startClock.took(`connection ${step}`, ms),
   onEngineQuit: (reason) => {
     log(`the engine asked MOSS to leave (${reason})`);
     app.exit(0);
@@ -292,6 +317,7 @@ connection.handle("app.show", async (params) => {
 });
 
 async function connected(client: DaemonClient, hello: MossHelloResult): Promise<void> {
+  startClock.at("connected");
   // On the engine's release: whatever a release switch waited for is done.
   bringWatch.done();
   device = hello.device;
@@ -301,11 +327,16 @@ async function connected(client: DaemonClient, hello: MossHelloResult): Promise<
   void answerKey.register(client, hello.device, () => connection.client === client);
   void recordInstall(client);
   await engine.attach(client);
+  startClock.at("engine attached");
   pushPresence();
 }
 
 function stateChanged(s: ConnectionState): void {
   log(`connection: ${s.kind}`);
+  startClock.at(`connection ${s.kind}`);
+  // What the placement read at launch is for the first start only: once an engine answered (connected, ahead or behind: an update's
+  // engine swap comes through the last two), a later start asks the OS afresh.
+  if (engineAnswered(s.kind)) { adoptedStatus.clear(); adoptedStart.clear(); }
   if (s.kind !== "connected") presence.disconnected();
   // Through a release switch the engine goes away and the new one comes up (BringWatch watches it).
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
@@ -470,12 +501,15 @@ async function openWindow(): Promise<BrowserWindow> {
   });
   for (const e of ["focus", "blur", "show", "hide", "minimize", "restore"] as const) win.on(e as "focus", () => { if (e === "blur" || e === "hide" || e === "minimize") talk.cancel(); pushPresence(); });
   win.on("closed", () => {
+    // The person left with a bot's tab in hand: it is given back, so the bot is told and isn't left waiting.
+    void takeOver.releaseAll();
     record.forget(id);
     talk.cancel();
     if (mainWindow === win) mainWindow = undefined;
     pushPresence();
   });
   win.once("ready-to-show", () => {
+    startClock.at("window ready to show");
     if (!headless) win.show();
   });
   // A headless run puts nothing on the screen: should anything ever show this window, it says so (the tests look for it).
@@ -727,7 +761,20 @@ function wireBridge(): void {
   });
   handle("moss:pictures", (_w, a) => engine.pictures(str(a.bot, 64) ?? ""));
   handle("moss:picture-open", (_w, a) => engine.openPicture(str(a.id, 64) ?? ""));
-  on("moss:picture-close", (_w, a) => { const id = str(a.id, 64); if (id !== undefined) engine.closePicture(id); });
+  on("moss:picture-close", (_w, a) => { const id = str(a.id, 64); if (id !== undefined) { engine.closePicture(id); void takeOver.release(id); } });
+  // Taking a bot's browser tab over (the owner's ruling of 2026-12-10): the person's input goes on only as their own press allows
+  // (take-over.ts), and Give back is their own click.
+  handle("moss:take-tab", (_w, a) => takeOver.tab(str(a.pictureId, 64) ?? ""));
+  on("moss:take-input", (_w, a) => {
+    const tab = str(a.tab, 128);
+    // The press that takes the tab is read when the take is decided (take-over.ts `pressed`), in this window's own frame.
+    if (tab !== undefined && Array.isArray(a.events)) takeOver.input(tab, a.events);
+  });
+  handle("moss:take-give-back", (w, a) => {
+    const tab = str(a.tab, 128);
+    if (tab === undefined || !personPressed(w, "giving a tab back")) return false;
+    return takeOver.giveBack(tab);
+  });
   handle("moss:card-frame", (w, a) => {
     const cardId = str(a.cardId, 64);
     if (cardId === undefined) return undefined;
@@ -751,11 +798,15 @@ function wireBridge(): void {
     return engine.setAvailability(server, tool, availability);
   });
   handle("moss:add-plugin", async (w, a) => {
-    if (a.file === true) {
+    // Two buttons, one picker each, so the dialog is the same on every OS (a dialog that is both file and folder is a
+    // folder picker on Windows and Linux): a folder installs as a folder, a file as an agent file (a zip is refused with
+    // words, inside `addPlugin`).
+    if (a.folder === true || a.file === true) {
       if (headless) return { ok: false, why: "No dialog in a headless run." };
-      const r = await dialog.showOpenDialog(w, { properties: ["openDirectory"], title: "Add a plugin from a folder" });
+      const folder = a.folder === true;
+      const r = await dialog.showOpenDialog(w, { properties: [folder ? "openDirectory" : "openFile"], title: folder ? "Add a plugin from a folder" : "Add a plugin from a file" });
       if (r.canceled || r.filePaths[0] === undefined) return { ok: false, why: "Nothing picked." };
-      return engine.addPlugin({ folder: r.filePaths[0] });
+      return engine.addPlugin(folder ? { folder: r.filePaths[0] } : { file: r.filePaths[0] });
     }
     const link = str(a.link, 2_000);
     return link === undefined ? { ok: false, why: "No link." } : engine.addPlugin({ link });
@@ -1162,9 +1213,16 @@ function wireSealed(): void {
 
 if (!app.requestSingleInstanceLock()) {
   app.exit(0);
+} else if (args.quit) {
+  // A first launch that only says "quit": nothing is running to quit, and none is started.
+  app.exit(0);
 } else {
   gpuGuard.ownStart();
-  app.on("second-instance", () => { if (!headless) void openWindow(); });
+  // A second launch with `--quit` (the Linux launcher's "Quit MOSS", a second run on Windows) quits this one; any other opens the window.
+  app.on("second-instance", (_event, argv) => {
+    if (parseLaunchArgs(argv).quit) app.quit();
+    else if (!headless) void openWindow();
+  });
   // Closing the window only closes it; on macOS the app stays until quit, elsewhere it leaves. Neither stops any work.
   app.on("window-all-closed", () => {
     if (windowsClosedQuits(process.platform, headless)) app.quit();
@@ -1183,7 +1241,9 @@ if (!app.requestSingleInstanceLock()) {
     if (!quitTold) {
       e.preventDefault();
       quitTold = true;
-      void tellQuit({ client: connection.client, engineAsked: connection.engineStopped, log }).finally(() => {
+      // A bot's tab the person holds is given back first (the bot is told), for at most two seconds.
+      const gaveBack = connection.engineStopped ? Promise.resolve() : Promise.race([takeOver.releaseAll(), new Promise<void>((done) => setTimeout(done, 2_000))]).catch(() => undefined);
+      void gaveBack.then(() => tellQuit({ client: connection.client, engineAsked: connection.engineStopped, log })).finally(() => {
         presence.stop();
         connection.stop();
         installs.stop();
@@ -1195,27 +1255,43 @@ if (!app.requestSingleInstanceLock()) {
     connection.stop();
   });
   void app.whenReady().then(async () => {
+    startClock.at("ready");
     if (headless) log("audio: muted (headless: every page muted)");
     startFrontSeam();
     startGlassSeam();
     startAppearanceSeam();
     windowSession = session.fromPartition(WINDOW_PARTITION);
     await hardenSession(windowSession);
+    startClock.at("session hardened");
     wireBridge();
     wireSealed();
-    const win = await openWindow();
+    // The window loads while the engine is placed and dialled (the start's seconds were these three one after another).
+    const opened = openWindow().then((w) => { startClock.at("window loaded"); return w; });
     // Where this copy is, under the home, before the first dial (a packaged run or a test build; a source run records nothing).
     if (app.isPackaged || (typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { bundlePath: ownBundle(), release, carriesEngine: carriesEngine(), carriesHost: ownHost() }, log);
     // Then its engine under the home, under the install lock (`engine install`), so the login item and every start use the NEWEST
     // installed copy, whichever app placed it; an item already registered is registered again from it (MOSS Code's same steps).
+    // It runs beside the first dial: an engine that already answers is connected at once, and an OS start waits for it (`startEngine`).
     if (bundledEngine !== undefined && app.isPackaged && !(typeof __MOSS_TEST_BUILD__ === "string")) {
-      const placed = await adoptHomeEngine(profile, {
-        install: () => installEngineCopy({ binary: bundledEngine, home, profile, bundlePath: ownBundle() }),
-        launcherFor: (binary) => cliLauncher({ binary, home, profile }),
-        log,
+      // One run of the engine for all of it (`engine prepare`: placement, login item, start); the older steps only if it gave no answer.
+      adopted = startClock.time("engine prepare", () => prepareHomeEngine({ binary: bundledEngine, home, profile, bundlePath: ownBundle(), signal: prepareStop.signal })).then(async (prep) => {
+      // Quitting: the placement finished in the engine's own run; nothing more is asked of the OS for an app that leaves.
+      if (prepareStop.signal.aborted) return;
+        const placed = prep !== undefined
+          ? (prep.placed === undefined ? undefined : { ...prep.placed, reregistered: prep.reregistered, status: prep.status })
+          : await adoptHomeEngine(profile, {
+            install: () => startClock.time("engine install", () => installEngineCopy({ binary: bundledEngine, home, profile, bundlePath: ownBundle() })),
+            launcherFor: (binary) => startClock.launcher(cliLauncher({ binary, home, profile })),
+            log,
+          });
+        // Kept for the first OS start only while not yet connected (a dial that connected meanwhile needs neither).
+        if (!engineAnswered(connection.state.kind)) {
+          adoptedStatus.put(prep !== undefined ? prep.status : placed?.status);
+          adoptedStart.put(prep?.start);
+        }
+        if (placed === undefined) log("release: the engine wasn't put under the home; MOSS starts its own copy");
+        else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
       });
-      if (placed === undefined) log("release: the engine wasn't put under the home; MOSS starts its own copy");
-      else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
     }
     // MOSS's own updates: its own update files of the same release (`moss-<channel>-mac.yml`), packaged builds only, never a
     // headless or test run (no network from those). A downloaded update installs through the idle gate (`installs`), which
@@ -1229,7 +1305,9 @@ if (!app.requestSingleInstanceLock()) {
         },
       }).then((u) => { updater = u; }).catch((err: unknown) => log(`updater: ${err instanceof Error ? err.message : String(err)}`));
     }
+    startClock.at("first dial");
     void connection.start();
+    const win = await opened;
     if ((typeof __MOSS_TEST_BUILD__ === "string") && args.smoke !== undefined) void runSmoke({ win, engine, file: args.smoke, log, logLines, connection });
     else if ((typeof __MOSS_TEST_BUILD__ === "string") && args.render !== undefined) void runRender({ win, engine, dir: args.render, log, logLines });
   });

@@ -31,7 +31,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
   const [note, setNote] = useState<{ ok: boolean; text: string } | undefined>(undefined);
   const load = (): void => { void bridge().plugins().then((p) => setPlugins("waiting" in p ? "waiting" : p)); };
   useEffect(load, []);
-  const add = async (from: { link: string } | { file: true }): Promise<void> => {
+  const add = async (from: { link: string } | { file: true } | { folder: true }): Promise<void> => {
     const r = await bridge().addPlugin(from);
     setNote(r.ok ? { ok: true, text: "Look for its card. Nothing runs until you OK it." } : { ok: false, text: r.why });
     if (r.ok) { setLink(""); load(); }
@@ -57,6 +57,7 @@ export function PluginsPage(props: { strip?: React.ReactNode }) {
           <div className="add__row">
             <input type="url" placeholder="A link (https://… or npm:name)" value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={onLinkKey} aria-label="A plugin's link" spellCheck={false} />
             <button type="button" className="text-button text-button--solid" disabled={link.trim() === ""} onClick={() => void add({ link: link.trim() })}>Add</button>
+            <button type="button" className="text-button" onClick={() => void add({ folder: true })}>From a folder…</button>
             <button type="button" className="text-button" onClick={() => void add({ file: true })}>From a file…</button>
           </div>
           {note !== undefined ? <p className={`add__note${note.ok ? "" : " ma2-why"}`} role="status">{note.text}</p> : null}

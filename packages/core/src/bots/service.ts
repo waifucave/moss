@@ -71,6 +71,7 @@ import { moveInputs, pendingPluginBots } from "./move";
 import { readMarkFile, type BotRecordStore } from "./records";
 import type { BotSource } from "./source";
 import { hostOs } from "../tree/names";
+import type { OutboxHooks } from "../links/outbox";
 
 /** A bot as it stands now: its plugin's entry under the user layer. */
 export interface EffectiveBot {
@@ -152,7 +153,13 @@ export interface BotRelay {
   /** `peer.session.send`: the message as its device sent it (its signature too, which the runner checks), the device,
    *  and this computer's stamp. */
   sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
-  deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }>;
+  /** Another session's message. `waitingFor`: it waits in the outbox for that computer to come back (`seq` is then 0:
+   *  recorded nowhere yet), and arrives once when it does. */
+  deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number; waitingFor?: string }>;
+  /** Stops a session that runs on `computer` (`TaskStop` on a copy here): `stopped` once it did, else `waitingFor`. */
+  stop?(computer: string, session: string, reason?: string, o?: { seenSeq?: number }): Promise<{ stopped: boolean; waitingFor?: string }>;
+  /** The outbox's hooks into this side's host (links/outbox.ts `LinkOutbox.attach`), set once the host exists. */
+  attach?(hooks: OutboxHooks): void;
 }
 
 export type DriverFactory = (ctx: BotSessionContext) => SessionDriver;
@@ -1066,7 +1073,8 @@ export class BotService {
 
   /** Side threads a crash cut off: restored dormant with their run interrupted, and nothing left to finish them. Each
    *  posts that it was interrupted, as a run cut off by a shutdown does, and ends. Whether it runs again is the routine
-   *  engine's missed-run rule (M3). */
+   *  engine's missed-run rule (M3). Only this computer's own runs: a side thread another computer runs is a copy here
+   *  (synced, never driven here), alive or not on that computer, which ends it and posts its result itself. */
   async #endCutOffRuns(botId: string, mainSession: string): Promise<void> {
     const host = this.#o.host;
     for (const s of host.list({ bot: botId, kind: "side-thread" })) {

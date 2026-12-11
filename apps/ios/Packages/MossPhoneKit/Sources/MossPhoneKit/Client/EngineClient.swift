@@ -80,6 +80,12 @@ public protocol EngineClient: AnyObject, Sendable {
     /// Skips a bot's open question: no answer; the bot is told it was skipped. Only the person does this.
     func skipQuestion(session: String, question: AskQuestion) async throws
 
+    /// The tabs on the computer the person may watch (`browser.watchable`): a bot's, a coding session's, their own. Throws
+    /// when the computer's engine doesn't offer it (no Browser button then).
+    func watchableTabs() async throws -> [ViewableTab]
+    /// Starts watching a tab (`browser.stream`): H.264 or whole pictures, never VP8. One watch of a tab at a time.
+    func watchTab(id: String) async throws -> TabWatching
+
     /// The state of the link now (`events()` tells the changes), and forgetting this computer.
     func connectionState() async -> ConnectionState
     func unpair() async

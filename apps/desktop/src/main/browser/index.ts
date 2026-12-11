@@ -24,7 +24,7 @@ import { guardPage, isSessionReady, prepareTabSession, resetViewportSession } fr
 import { TabStreamer, type StreamPageAssets, type StreamStats } from "./stream";
 import { BrowserTab, HostTab, OffscreenTab, tabWebPreferences, type TabEnv } from "./tab";
 import { Viewport, type ViewportAssets } from "./viewport";
-import { electronInput } from "./tab-input";
+import { electronInput, takesTab } from "./tab-input";
 import type { TabInputEvent } from "@waifucave/moss-protocol";
 
 export { BROWSER_ASSETS } from "./assets";
@@ -191,12 +191,14 @@ export class BrowserHost {
     }
   }
 
-  /** `host.tab.input` (lane HS): the person's input, forwarded from MOSS Code's panel, into one tab's page. Their input
-   *  takes the tab from the agent, as the panel's own viewport does. */
+  /** `host.tab.input` (lane HS): the person's input, forwarded from a window's panel (MOSS Code's, or MOSS's for a bot's
+   *  tab), into one tab's page. A press, a wheel turn, a key or typed text takes the tab from the agent, as the panel's
+   *  own viewport does; a move or a release that follows one does not, so a tab the person has given back stays given
+   *  back until their next press. */
   input(id: string, events: readonly TabInputEvent[]): void {
     const tab = this.tabs.get(id);
     if (tab === undefined || tab.closed) throw new Error(`there's no tab ${id}`);
-    this.took(id);
+    if (events.some(takesTab)) this.took(id);
     for (const ev of events) {
       const e = electronInput(ev);
       if (e.type === "insertText") void tab.contents.insertText(e.text);

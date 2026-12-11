@@ -22,6 +22,8 @@ export interface CoreToolDef {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** The tool changes nothing (no write, send, start or stop): listed with `readOnlyHint`, so the runtime runs its calls of one round together. */
+  readOnly?: boolean;
   /** `signal`: the runtime's abort of this call (the user's stop, a pause, the turn's end), for a tool whose work can
    *  be stopped part way (the Windows Bash and PowerShell). A tool may ignore it. */
   run(input: unknown, extra?: { signal?: AbortSignal }): Promise<CoreToolResult>;
@@ -98,7 +100,11 @@ export function coreToolsServer(tools: () => readonly CoreToolDef[]): McpSdkServ
   const toolNames: Record<string, string> = {};
   for (const t of initial) toolNames[t.name] = t.name;
   const instance: WinterMcpServerInstance = {
-    listTools: () => tools().map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema, _meta: { "anthropic/alwaysLoad": true } })),
+    listTools: () => tools().map((t) => ({
+      name: t.name, description: t.description, inputSchema: t.inputSchema,
+      ...(t.readOnly === true ? { annotations: { readOnlyHint: true } } : {}),
+      _meta: { "anthropic/alwaysLoad": true },
+    })),
     async callTool(name, args, extra) {
       const def = tools().find((t) => t.name === name);
       if (def === undefined) return text(`unknown tool: ${name}`, true);

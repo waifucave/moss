@@ -5,7 +5,7 @@ declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.107";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.110";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
@@ -47,7 +47,15 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.107 (2026-12-03): on Linux the folders the sandbox makes to protect a name (`.vscode`, `.idea`, `.claude/commands`,
+/** Bumped to 0.0.110 (2026-12-10): on a provider's own catalog endpoint, openai and xai keep one Responses WebSocket per conversation and
+ *  send only what is new (storing stays off; any miss falls back to the full request or plain HTTP), anthropic and console use Anthropic's
+ *  message threads (a user's own base URL stays plain); fewer transcript fsyncs; a host's hook callbacks of one event travel in one round
+ *  trip (`hook_batch`, negotiated by the SDK); the catalog rows carry `websocket` and `continuity`. */
+/** Earlier: bumped to 0.0.108 (2026-12-10): a model's faster modes (Anthropic's fast, OpenAI's fast and ultrafast, the Codex backend's tiers)
+ *  are catalog rows of their own, each naming its base by its `variant` field; a session runs one like any model, the usage says
+ *  what really ran and a run at standard speed is priced under the base row. The Codex adapter's `listModels` gives each model's
+ *  service tiers for the account. */
+/** Earlier: bumped to 0.0.107 (2026-12-03): on Linux the folders the sandbox makes to protect a name (`.vscode`, `.idea`, `.claude/commands`,
  *  `.claude/agents`) and a write root the runtime made are KEPT when a command ends (an empty one may stay in the project); a protected
  *  folder that is gone at the end is said (`heldGone`), one not moved aside because another command is live is said (`notMoved`), and a
  *  write root a deny at or above it keeps read-only is named (`writeRootsReadOnly`, the driver logs it). Write roots bind shallowest first. */

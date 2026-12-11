@@ -30,6 +30,7 @@ import { WEB_STEP } from "./web-step";
 import { DRAG_STEP } from "./drag-step";
 import { REVIEW_STEP } from "./review-step";
 import { SURFACE_COPY_STEP } from "./surface-copy-step";
+import { MOCHI_MAKER_STEP } from "./mochi-maker-step";
 import { CONVERSATION_COPY_STEP } from "./conversation-copy-step";
 import { STAGE_COPY_STEP } from "./stage-copy-step";
 import { API_AREAS_STEP } from "./api-areas-step";
@@ -40,6 +41,7 @@ import { BROWSER_STEP } from "./browser-step";
 import { SCHEDULED_ROUTINE_STEP } from "./routine-schedule-step";
 import { BOT_RECORDS_STEP } from "./bot-records-step";
 import { MOSS_STEPS } from "./moss-step";
+import { OFFICE_STEPS } from "./office-step";
 import { BROWSER_HOST_STEP, HOST_GAVE_UP_STEP, HOST_IDLE_STEP, HOST_STEP, SURFACE_COPY_HOST_STEP } from "./host-step";
 
 export type Status = "PASS" | "FAIL" | "BLOCKED";
@@ -109,6 +111,7 @@ export const FULL_STEPS = [
   SURFACE_COPY_STEP,
   CONVERSATION_COPY_STEP,
   STAGE_COPY_STEP,
+  MOCHI_MAKER_STEP,
   BROWSER_STEP,
   "each boot lists the bundled web tools within 5 s and offers them; an installed plugin's server lists too",
   "the bot's WebSearch reaches the fake search backend; nothing leaves the machine",
@@ -160,6 +163,8 @@ export const FULL_STEPS = [
   ...MOUNT_STEPS,
   // The unit's last rows, which restart both engines (computers-step.ts), after the mount rows so none of theirs changes its number.
   ...COMPUTERS_LAST_STEPS,
+  // The Office plugin (office-step.ts; the `office` unit): its Sheets panel, a save from the Files preview, an export, a bot's tool call.
+  ...OFFICE_STEPS,
   COLD_START_STEP,
   IDLE_STEP,
 ] as const;

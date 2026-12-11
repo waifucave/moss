@@ -42,7 +42,9 @@ import { mergePersonReadRules, personReadRulesFromRules } from "./fence/win-read
 import { sdkHomeFor, sdkSettingsPath } from "./agent/paths";
 import { sdkDenyRules } from "./settings";
 import { browserAppHandlers } from "./browser/app-port";
+import { tabHandback } from "./browser/handback";
 import { browserRpcHandlers } from "./browser/rpc-handlers";
+import { browserStreamDataHandlers, browserViewerHandlers } from "./browser/methods";
 import { startBrowser, type DaemonBrowser, type StartBrowserOptions } from "./browser/daemon";
 import { DEFAULT_PROXY_SETTING } from "./browser/proxy";
 import type { AppTabPort, BrowserEvent } from "./browser/service";
@@ -54,6 +56,7 @@ import type { CloudCard } from "./computers/cloud";
 import { CloudPairer } from "./computers/cloud-join";
 import { cloudInit, imageDownloads, type Download } from "./computers/image";
 import { realpathSync } from "node:fs";
+import { join } from "node:path";
 import { heldFolderOfAny, pathsClassOnDisk } from "./approvals/ordinary-paths";
 import { personHeldFolders } from "./approvals/held-folders";
 import { requestReviewer } from "./approvals/request-reviewer";
@@ -93,11 +96,11 @@ import { MossUsageCounter } from "./usage/counter";
 import { mossUsageDbPath, UsageLedger } from "./usage/ledger";
 import { usageMethods } from "./usage/rpc";
 import { sessionPanelMethods, type SessionPanelDeps } from "./sessions/panel-reads";
-import { computerNodeLinks, type DeviceLinks } from "./links/node";
-import { botDeliveryCheck, linkBotRelay, mountSessionDelivery } from "./links/bot-relay";
+import { computerNodeLinks, fencingLease, type DeviceLinks } from "./links/node";
+import { linkBotRelay, linkDeliverySender, mountSessionDoors, outboxRelay } from "./links/bot-relay";
+import { LinkOutbox } from "./links/outbox";
+import { leaseFence } from "./tree/fencing";
 import { peerSessionMethods } from "./bots/rpc";
-import { isContractError } from "./contracts/common";
-import type { DeliveredInput, Disposition } from "./contracts/session-host";
 import { hostForSync } from "./daemon-session-sync";
 import { SessionRecordSync } from "./sync/session-records";
 
@@ -144,8 +147,6 @@ export interface DaemonBotsInput {
    *  the plugin MCP servers a session gets with their plugins' sign-ins (sessions/panel-reads.ts). */
   contextWindowOf?: SessionPanelDeps["contextWindowOf"];
   connectorsOf?: SessionPanelDeps["connectorsOf"];
-  /** The relay plugin's mailbox (#277): where a message goes when the computer running its bot can't be reached. */
-  relayMailbox?: BotRelayMailbox;
   /** The engine's titles of code sessions (§9.5 "Titles"): the titler and the light model of a session's model's family. */
   titles?: BotSideOptions["titles"];
   /** The plugin host that runs `pill.target` entries' handlers (#323's `user.send`). */
@@ -160,11 +161,6 @@ export type BotPluginHost = NonNullable<NonNullable<BotSideOptions["routines"]>[
   /** The plugin triggers' arm and disarm (lane B's `triggers` point). */
   triggers?: NonNullable<NonNullable<BotSideOptions["routines"]>["pluginTriggers"]>;
 };
-
-/** The relay plugin's mailbox (#277): it keeps a message for the computer running a bot until that computer is back. */
-export interface BotRelayMailbox {
-  deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number }>;
-}
 
 export interface DaemonPartsInput {
   /** The person's read rules (`livePersonReads`), shared with the rest of the daemon; left out, this one makes its own. */
@@ -243,6 +239,9 @@ export interface DaemonBrowserInput {
   /** Whether a connection is the one that runs the pages (`pagesOwner`): only it reports and holds tabs. */
   pagesOwnerIs?: (conn: MossConn) => boolean;
   // lane HS: end
+  /** Whether a window that doesn't run the pages has a view of this tab it may take input on, so it may give the tab back
+   *  (`browser.hold` with `held: false`; the host door's `viewing`). Left out: only the pages' owner holds and releases. */
+  windowMayGiveBack?: (conn: MossConn, tab: string) => boolean;
   /** No app runs on this computer at all; by default, never (a desktop's tabs live in its app). */
   headless?: boolean;
   /** The browser's events (`tab_changed`, `tab_closed`), for the MOSS server's core events. */
@@ -588,6 +587,23 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         const approvals = broker;
         // The read rules the person wrote bind a bot's agents as they bind the bot (fence/person-reads.ts).
         const readRules = personReads;
+        // Agents on the person's other computers (K-M3, agents/remote.ts) over this device's link: only paired computers
+        // that run a core call, and every act carries this computer's lease fence, judged there (#237).
+        const l = links;
+        const agentFence = l.main ? leaseFence(fencingLease(l.main.lease)) : undefined;
+        if (agentFence) closers.push(() => agentFence.close());
+        const peers = {
+          transport: l.transport,
+          computer: (name: string) => {
+            const c = n.registry.get(name);
+            return c === undefined ? undefined : { device: c.device, online: c.state === "online" };
+          },
+          mayCall: (device: string) => {
+            const dev = l.registry.get(device);
+            return dev !== undefined && dev.revokedAt === undefined && dev.runsCore;
+          },
+          ...(agentFence ? { fence: agentFence } : {}),
+        };
         agentsFactory = (d) => {
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
@@ -595,7 +611,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             // MOSS's sandbox is said not to be held to them (its OK card and a notice; fence/person-reads.ts).
             readRules: personReads,
             ...(input.notices === undefined ? {} : { readRulesGap: (backend: string) => { input.notices?.add({ kind: `read-rule.agent-unheld.${backend.toLowerCase().replace(/[^a-z0-9._-]/g, "-").slice(0, 60)}`, text: `Your read rules don't hold for the ${backend} agent: it runs outside MOSS's sandbox, so it can read a file you ruled out. Only MOSS's own agents are held to them.` }); } }),
-            registry: b.registry, levelOf: d.levelOf, pause, userHome: input.userHome,
+            registry: b.registry, levelOf: d.levelOf, pause, userHome: input.userHome, peers,
             // The plugins' tool.before hooks see an agent's permission requests (best effort, the manager's header).
             ...(a.hooks ? { hooks: a.hooks } : {}),
             // A computer's level changing (the user lowers it, or it goes off) reaches every running agent's mode floor.
@@ -603,6 +619,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
             mossCode: {
               baseOptions: (s) => embeddedSessionOptions({ home: input.mossHome, spawn: a.spawn, readRules }, s),
               readRules: () => readRules(),
+              // Its AskUserQuestion is the blocking question, asked through the bots' question bridge (`session.answer` answers it).
+              questions: (id, inner) => side?.questions.canUseTool(id, inner),
               defaultModel: a.defaultModel, ...(a.defaultEffort ? { defaultEffort: a.defaultEffort } : {}), ...(a.fillProvider ? { fillProvider: a.fillProvider } : {}),
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
@@ -663,6 +681,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       } else if (a) {
         log("[agents] not started: they need this computer's node (its links), and the bot side");
       }
+      // What this computer delivers to sessions other computers run waits here until they answer (links/outbox.ts).
+      const outbox = links ? deliveryOutbox(links, input.mossHome, runner.self, log) : undefined;
+      if (outbox) closers.push(() => outbox.close());
       const s = createBotSide({
         home: input.mossHome, computer: runner.self, clock: input.clock, registry: b.registry, main: runner,
         drivers: b.drivers({ side: () => side, node, main: runner, broker, fence, agents: () => agents }),
@@ -687,7 +708,7 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
         ...(input.updateGate ? { updateGate: input.updateGate } : {}),
         ...(agentsFactory ? { agents: agentsFactory } : {}),
         // Lane D's bot-side options: the relay to the computer running a bot, routines, voices, compaction, assets.
-        ...botSideOptions({ b, links, node, computer: runner.self }),
+        ...botSideOptions({ b, links, node, computer: runner.self, ...(outbox ? { outbox } : {}) }),
         warn: (line) => log(`[bots] ${line}`),
       });
       side = s;
@@ -720,13 +741,14 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       }
       // Lane D's bot-side options, the receiving half: other computers' messages to the bots this computer runs.
       if (links) {
-        // Only a bot's own sessions take another computer's message, and a bot's message only from the computer running
-        // that bot (#313's review): never an agent's or a coding session, never a sender the peer doesn't run.
-        const offDelivery = mountSessionDelivery(links.transport, links.registry, (session, input) => s.host.deliver(session, input), {
+        // Only a session this computer runs takes another computer's message, judged with this computer's own views: the
+        // sending session runs on the sending computer (its copy here says so), and the reach rule lets it reach this one
+        // (#313's review; lead L10). Its stop the same way, never a bot's main conversation.
+        closers.push(mountSessionDoors({
+          transport: links.transport, registry: links.registry, host: s.host, bots: s.bots, computer: () => runner.self,
+          ...(s.routines ? { routines: s.routines } : {}), ...(outbox ? { outbox } : {}),
           ...(links.main ? { isStale: (epoch: number, scope?: string) => links.main!.lease.isStale(epoch, scope) } : {}),
-          check: botDeliveryCheck({ host: s.host, bots: s.bots, ...(s.routines ? { routines: s.routines } : {}) }),
-        });
-        closers.push(offDelivery);
+        }));
         Object.assign(input.handlers, laneMethodHandlers(peerSessionMethods({
           bots: s.bots, host: s.host, clock: input.clock, devices: links.registry, ...(s.routines ? { routines: s.routines } : {}),
           ...(input.updateGate ? { updateGate: input.updateGate } : {}),
@@ -796,7 +818,10 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
     // The MOSS Browser (lane L), started after the bot side and stopped before it. Its tabs live in the app; the app
     // reports back with `browser.report` and `browser.hold` (its own connection only). The bundled tree's Browser tool
     // drives it through the plugin API's `browser.*` (`browserApiHandlers`, served by the plugin host's areas off `parts.browser`): the session whose tool call it serves, its own
-    // tabs only, the tool's own nine DevTools methods only. Peers (other computers' browsers) are not served.
+    // tabs only, the tool's own nine DevTools methods only. Other computers' browsers are not reached from here. The person's
+    // other devices watch a tab of this computer: `browser.watchable` and `browser.stream` for a phone's link and `peer.call`
+    // (`browserViewerHandlers`, the viewer's own calls only), streamed on this device's link, and the app's encoded chunks come
+    // in on `browser.stream.data`, from the connection that runs the pages.
     let browser: DaemonBrowser | undefined;
     if (input.browser !== false && input.browser !== undefined) {
       const o = input.browser;
@@ -813,7 +838,24 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       });
       closers.push(() => br.shutdown());
       browser = br;
-      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser")));
+      // The person takes a bot's (or a coding session's) tab over and gives it back: the session that owns it is told in its own
+      // conversation, a give-back waking it (`browser/handback.ts`, through the session host's own delivery).
+      const botSide = side as BotSide | undefined;
+      if (botSide !== undefined) {
+        const s = botSide;
+        const handback = tabHandback({
+          computer: here,
+          log: (line) => log(`[browser] ${line}`),
+          deliver: (owner, delivered) => (owner.kind === "bot"
+            ? (s.bots.has(owner.bot) ? s.bots.deliverTo(owner.bot, delivered) : Promise.reject(new Error(`the bot ${owner.bot} isn't on this computer`)))
+            : s.host.deliver(owner.session, delivered)),
+        });
+        const off = br.service.onEvent((e) => handback.tabEvent(e));
+        closers.push(() => { off(); handback.stop(); });
+      }
+      Object.assign(input.handlers, browserAppHandlers(() => br.service, o.pagesOwnerIs, o.windowMayGiveBack), browserRpcHandlers(() => br.service, (id) => grantsInForce((input.bots === false ? undefined : input.bots)?.registry.get(id)).includes("browser")));
+      if (links) br.service.serveStreams({ transport: links.transport, devices: links.registry });
+      Object.assign(input.handlers, laneMethodHandlers(browserViewerHandlers({ service: br.service })), browserStreamDataHandlers(() => br.service, o.pagesOwnerIs));
     }
     // The broker closes first at the stop (closers run in reverse): its open cards are cancelled and no new one is
     // raised, so nothing the bot side or the agents wait on is left hanging while they stop.
@@ -831,21 +873,22 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
 
 /** Lane D's bot-side options: what `createBotSide` takes from the daemon beyond the bots themselves.
  *
- * * **The relay** (§6.4): a message for a bot another computer runs goes there over the link (`linkBotRelay`, stamped
- *   with this computer's lease token); when that computer can't be reached, to the relay plugin's mailbox when there
- *   is one (#277), else the sender is told the bot is asleep.
+ * * **The relay** (§6.4): a message for a session another computer runs goes there over the link through the outbox
+ *   (links/outbox.ts, stamped with this computer's lease token as it is written): kept until that computer answers,
+ *   tried again when it is back, taken there once by its id. The user's own message goes at once (`linkBotRelay`), or
+ *   is kept as a draft.
  * * **Routines** (§7) run on this computer's engine: their secrets and the user's time zone from the daemon, the
  *   computers a routine may go to and their levels from the computer node, a routine made for another computer written
  *   there through the folder tree, and the plugins' triggers from the registry. The webhook ingress and the plugin
  *   triggers' arming run on the plugin host, once there is one (#277).
  * * **Push-to-talk** (§6.6, the listening half) runs on the plugin host too.
  * * **Compaction** takes the daemon's numbers; **assets**, the app's URL for a plugin's file. */
-export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | null; node: ComputerNode | undefined; computer: string }): Partial<BotSideOptions> {
+export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | null; node: ComputerNode | undefined; computer: string; outbox?: LinkOutbox }): Partial<BotSideOptions> {
   const { b, links, node } = o;
   const host = b.pluginHost;
-  const relay = links === null ? undefined : withMailbox(linkBotRelay({
+  const relay = links === null ? undefined : outboxRelay(linkBotRelay({
     transport: links.transport, registry: links.registry, self: () => o.computer, ...(links.main ? { fence: () => links.main!.lease.fence() } : {}),
-  }), b.relayMailbox);
+  }), o.outbox);
   const routines: NonNullable<BotSideOptions["routines"]> = {
     ...(b.routines?.secrets ? { secrets: b.routines.secrets } : {}),
     ...(b.routines?.userTimeZone ? { userTimeZone: b.routines.userTimeZone } : {}),
@@ -869,21 +912,21 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
   };
 }
 
-/** The relay, falling back to the mailbox when the computer running the bot can't be reached (a session's message
- *  only: the user's own message is kept as a draft, §6.4). */
-function withMailbox(relay: NonNullable<BotSideOptions["relay"]>, mailbox: BotRelayMailbox | undefined): NonNullable<BotSideOptions["relay"]> {
-  if (mailbox === undefined) return relay;
-  return {
-    sendUser: (computer, session, p) => relay.sendUser(computer, session, p),
-    deliver: async (computer, session, input) => {
-      try {
-        return await relay.deliver(computer, session, input);
-      } catch (err) {
-        if (isContractError(err, "bot_asleep")) return mailbox.deliver(computer, session, input);
-        throw err;
-      }
-    },
-  };
+/** This computer's outbox (`<MOSS home>/run/outbox`): it sends over the link, stamps the lease's fence, and tries again
+ *  as soon as a computer's link comes up. */
+function deliveryOutbox(links: DeviceLinks, mossHome: string, computer: string, log: (line: string) => void): LinkOutbox {
+  return new LinkOutbox({
+    dir: join(mossHome, "run", "outbox"),
+    send: linkDeliverySender({ transport: links.transport, registry: links.registry, self: () => computer }),
+    now: () => links.clock.now(),
+    ...(links.main ? { fence: () => links.main!.lease.fence() } : {}),
+    watchLinks: (fn) => links.transport.watch((view) => {
+      if (!view.up) return;
+      const name = links.registry.get(view.peer)?.computer;
+      if (name !== undefined) fn(name);
+    }),
+    log,
+  });
 }
 
 /** Keeps the computer registry's `isMain` on the lease's main computer: this computer while it runs the bots, and of

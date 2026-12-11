@@ -980,6 +980,72 @@ pub async fn run_command(c: &impl Caller, name: &str) -> Result<(), CoreError> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// Tabs a phone may watch (`browser.watchable`)
+// ---------------------------------------------------------------------------------------------------------------
+
+/// Whose a tab is.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum WatchOwner {
+    /// A bot's tab.
+    Bot { id: String },
+    /// A coding session's own tab.
+    Session { id: String },
+    /// A plugin's, in its own partition.
+    Plugin { id: String },
+    /// The person's own, in their logged-in partition.
+    User,
+    Other { value: String },
+}
+
+/// A tab on a computer the person may watch (`TabView`, from `browser.watchable`).
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct WatchableTab {
+    /// The tab's id, as the computer gave it (handed back to `watch_tab` unchanged).
+    pub id: String,
+    pub computer: String,
+    pub owner: WatchOwner,
+    pub title: String,
+    pub url: String,
+    pub width: u32,
+    pub height: u32,
+    pub loading: bool,
+    /// The person holds the tab in the computer's browser view: the bot's commands are refused meanwhile.
+    pub held_by_user: bool,
+}
+
+pub fn watchable_tab(v: &Value) -> Option<WatchableTab> {
+    let id = value(v, "id", 128)?;
+    let o = get(v, "owner")?;
+    let owner = match raw_str(o, "kind")? {
+        "bot" => WatchOwner::Bot { id: raw_str(o, "bot").filter(|b| is_bot_id(b))?.to_string() },
+        "session" => WatchOwner::Session { id: raw_str(o, "session").filter(|s| is_session_id(s))?.to_string() },
+        "plugin" => WatchOwner::Plugin { id: other(raw_str(o, "plugin")?) },
+        "user" => WatchOwner::User,
+        x => WatchOwner::Other { value: other(x) },
+    };
+    let vp = get(v, "viewport");
+    let side = |k: &str| vp.and_then(|p| int(p, k)).filter(|n| (1..=16_384).contains(n)).map_or(0, |n| n as u32);
+    Some(WatchableTab {
+        id,
+        computer: text(v, "computer", 63).unwrap_or_default(),
+        owner,
+        title: text(v, "title", 200).unwrap_or_default(),
+        url: text(v, "url", 500).unwrap_or_default(),
+        width: side("width"),
+        height: side("height"),
+        loading: boolean(v, "loading").unwrap_or(false),
+        held_by_user: boolean(v, "heldByUser").unwrap_or(false),
+    })
+}
+
+/// `browser.watchable`: this computer's tabs a viewer may watch; a tab whose id the phone couldn't hand back is dropped.
+pub async fn watchable(c: &impl Caller) -> Result<Vec<WatchableTab>, CoreError> {
+    let r = c.call_json("browser.watchable", json!({})).await?;
+    answer_of(&r, "browser.watchable")?;
+    Ok(arr(&r, "tabs").iter().filter_map(watchable_tab).take(200).collect())
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Sizes, for the event queue's byte cap: every string a record holds, plus a little for the rest. Written out, so a
 // new field is counted where it is added.
 // ---------------------------------------------------------------------------------------------------------------

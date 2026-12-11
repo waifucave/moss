@@ -762,6 +762,234 @@ Section 'R11' {
   End-Engine $K $e2
 }
 
+# ---- cost (lane WB1): what ordinary work on a live folder costs, as the leased pool account, at the stand-in's delays of
+# 0, 20 and 150 ms an answer: a listing of a 2,000-entry folder, a grep over 2,000 small files (20 folders of 100), `git
+# status` on a 2,000-file repository (cold, again at once, and after 5 s), and three editor-style saves (a temp file
+# written, then renamed over the original). Each line: its time, its exit code and what it found (lines of output), and
+# the engine's requests by method within it (the stand-in's log). Printed, never judged. Each measurement has a wall limit
+# of its own (`rc=HUNG`: stopped there). The delays run on the short `foreign` part, before it changes WinFsp, well
+# inside its step's limit (a part of its own would need the workflow's matrix; on `repair` the runner was lost three
+# runs out of three).
+$sectionsOf['foreign'] += @('cost.delay0ms', 'cost.delay20ms', 'cost.delay150ms')
+$sectionsOf['mount'] += @('kept.unit')
+# The helper's kept attributes and data (src/windows/kept.rs): its unit tests, by module path, as readahead.unit.
+Section 'kept.unit' {
+  $manifest = (Resolve-Path "$PSScriptRoot/../../Cargo.toml").Path
+  $out = & cargo test --release --locked --manifest-path $manifest 'windows::kept::' 2>&1
+  $rc = $LASTEXITCODE
+  $lines = @($out | ForEach-Object { "$_" })
+  foreach ($l in @($lines | Where-Object { $_ -match '^test windows::kept::' })) { Write-Output "[wm] kept.unit| $l" }
+  $result = ($lines | Where-Object { $_ -match '^test result:' } | Select-Object -Last 1)
+  Fact 'kept.unit' @{ rc = $rc; result = "$result" }
+  if ($rc -ne 0) { Write-Output ($lines | Select-Object -Last 80) }
+  Expect 'kept.unit' (($rc -eq 0) -and ("$result" -match ' 0 failed') -and ("$result" -notmatch ' 0 passed'))
+}
+# `-ListOnly`: a mount of its own for the 2,000-entry listing alone (listed three times: at once, again, and after 2 s), so
+# the helper's served: line at its end is the listing's own requests by kind.
+function Cost([int]$delay, [int]$cap, [switch]$ListOnly) {
+  $k = if ($ListOnly) { "cost.delay${delay}ms.listOnly" } else { "cost.delay${delay}ms" }
+  $C = New-Place ("botCost$delay" + $(if ($ListOnly) { 'L' } else { '' })) @($pool1.sid)
+  $far = $C.far
+  New-Item -ItemType Directory -Force -Path "$far\big2000" | Out-Null
+  foreach ($i in 1..2000) { [IO.File]::WriteAllText(("$far\big2000\f{0:d4}.txt" -f $i), 'x') }
+  # The control for the listing: the same 2,000 entries in a plain local folder the pool account can read.
+  $local = Join-Path $Shared "cost${delay}-local"
+  if ($ListOnly) { New-Item -ItemType Directory -Force -Path "$local\big2000" | Out-Null; foreach ($i in 1..2000) { [IO.File]::WriteAllText(("$local\big2000\f{0:d4}.txt" -f $i), 'x') } }
+  if (-not $ListOnly) {
+  foreach ($d in 1..40) { New-Item -ItemType Directory -Force -Path "$far\repo\p$d" | Out-Null; foreach ($i in 1..50) { [IO.File]::WriteAllText("$far\repo\p$d\f$i.txt", "$d $i`n") } }
+  foreach ($d in 1..20) { New-Item -ItemType Directory -Force -Path "$far\small\d$d" | Out-Null; foreach ($i in 1..100) { [IO.File]::WriteAllText("$far\small\d$d\f$i.txt", "line $i`nneedle $d`n") } }
+  [IO.File]::WriteAllText("$far\save.txt", 'v0')
+  $git = 'C:\Program Files\Git\cmd\git.exe'
+  $gitArgs = @('-c', 'safe.directory=*', '-c', 'user.email=a@b.c', '-c', 'user.name=a', '-C', "$far\repo")
+  & $git @gitArgs init -q 2>&1 | Out-Null; & $git @gitArgs add -A 2>&1 | Out-Null; & $git @gitArgs commit -qm x 2>&1 | Out-Null
+  # The repository as the other computer left it: its index refreshed there (nothing racily clean).
+  Start-Sleep -Milliseconds 1100; & $git @gitArgs status --porcelain 2>&1 | Out-Null
+  }
+  Fact "$k.far" @{ repoFiles = @(Get-ChildItem -LiteralPath "$far\repo" -Recurse -File -Exclude '.git' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\\.git\\' }).Count; small = @(Get-ChildItem -LiteralPath "$far\small" -Recurse -File -ErrorAction SilentlyContinue).Count; big2000 = @(Get-ChildItem -LiteralPath "$far\big2000" -File).Count }
+  $e = Start-Engine $C
+  $pt = $C.point
+  $b = @'
+$pt = '@PT@'; $cap = @CAP@; $out = '@OUT@'
+$git = 'C:\Program Files\Git\cmd\git.exe'; $grep = 'C:\Program Files\Git\usr\bin\grep.exe'
+function Now { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+function Run([string]$name, [string]$exe, [string[]]$argv) {
+  $o = Join-Path $out "$name.out"; $er = Join-Path $out "$name.err"
+  $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew()
+  $p = try { Start-Process -FilePath $exe -ArgumentList $argv -WorkingDirectory $pt -RedirectStandardOutput $o -RedirectStandardError $er -NoNewWindow -PassThru -ErrorAction Stop } catch { $why = $_.Exception.Message; $null }
+  if (-not $p) { return "phase=$name from=$t0 to=$(Now) ms=0 rc=NOSTART lines=0 err=$why" }
+  $null = $p.Handle
+  $done = $p.WaitForExit($cap * 1000)
+  if (-not $done) { try { $p.Kill($true) } catch {} }
+  $ms = $sw.ElapsedMilliseconds; $t1 = Now
+  $n = @(Get-Content -LiteralPath $o -ErrorAction SilentlyContinue).Count
+  $x = ((Get-Content -LiteralPath $er -Raw -ErrorAction SilentlyContinue) -replace '\s+', ' ').Trim(); if ($x.Length -gt 160) { $x = $x.Substring(0, 160) }
+  "phase=$name from=$t0 to=$t1 ms=$ms rc=$(if ($done) { $p.ExitCode } else { 'HUNG' }) lines=$n err=$x"
+}
+$gs = @('-c', 'safe.directory=*', '-C', 'repo', 'status', '--porcelain')
+Run 'start' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'cd')
+if ('@MODE@' -eq 'list') {
+  Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+  Run 'listAgain' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+  Start-Sleep -Seconds 2
+  Run 'listAfter2s' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+  # The controls: the same command on a plain local folder, and the live folder listed in this process (.NET).
+  Run 'listLocal' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', '@LOCAL@\big2000')
+  $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew(); $n = try { [IO.Directory]::GetFiles("$pt\big2000").Count } catch { -1 }; $ms = $sw.ElapsedMilliseconds
+  "phase=listDotNet from=$t0 to=$(Now) ms=$ms rc=0 lines=$n err="
+  return
+}
+Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+Run 'grepCold' $grep @('-r', '-l', 'needle', 'small')
+Run 'gitCold' $git $gs
+Run 'gitWarm' $git $gs
+Start-Sleep -Seconds 5
+Run 'gitAfter5s' $git $gs
+foreach ($i in 1..3) {
+  $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew()
+  $x = try { [IO.File]::WriteAllText("$pt\save.txt.tmp", "v$i"); [IO.File]::Move("$pt\save.txt.tmp", "$pt\save.txt", $true); 'saved' } catch { 'FAIL ' + $_.Exception.Message }
+  $ms = $sw.ElapsedMilliseconds; $t1 = Now
+  $back = try { [IO.File]::ReadAllText("$pt\save.txt") } catch { 'unread' }
+  "phase=save$i from=$t0 to=$t1 ms=$ms rc=0 lines=1 err=$x reads=$back"
+}
+'@
+  $tag = "cost$delay" + $(if ($ListOnly) { 'L' } else { '' })
+  $b = $b.Replace('@PT@', $pt).Replace('@CAP@', "$cap").Replace('@OUT@', (Join-Path $Shared $tag)).Replace('@MODE@', $(if ($ListOnly) { 'list' } else { 'all' })).Replace('@LOCAL@', $local)
+  $j = Start-Pool $pool1.cred $tag "'ready'" $b
+  if (-not $j.logon) { Fact "$k.noLogon" "the runner's pool gave no logon in 90 s"; Stop-Job2 $j; End-Engine $C $e; return }
+  Fact "$k.lease" @{ mounted = $e.mounted; appliedMs = (Callers $C 1 @(Lease $pool1.sid $j.logon)) }
+  $null = Step $j 'go1' 'ready.txt'
+  Ctl $C "slow $delay"
+  Start-Sleep -Milliseconds 300
+  Set-Content -Path (Join-Path $j.dir 'go2') -Value 'go'
+  $sw = [Diagnostics.Stopwatch]::StartNew()
+  while (-not (Test-Path (Join-Path $j.dir 'done.txt')) -and $sw.ElapsedMilliseconds -lt (($cap * 5 + 90) * 1000)) { Start-Sleep -Milliseconds 500 }
+  $phases = @(Get-Content (Join-Path $j.dir 'done.txt') -ErrorAction SilentlyContinue)
+  # Every request the stand-in read, by when and method.
+  $reqs = @(Get-Content $C.log -ErrorAction SilentlyContinue | ForEach-Object { if ($_ -match '^\{"t":(\d+),"method":"mount\.(\w+)"(?:,"path":"([^"]*)")?') { , @([int64]$matches[1], $matches[2], "$($matches[3])") } })
+  $order = 0
+  foreach ($ph in $phases) {
+    if ($ph -notmatch '^phase=(\S+) from=(\d+) to=(\d+) ms=(\d+) rc=(\S+) lines=(\d+) err=(.*)$') { Fact "$k.unparsed" "$ph"; continue }
+    $name = $matches[1]; $from = [int64]$matches[2]; $to = [int64]$matches[3]
+    $order++
+    $row = [ordered]@{ order = $order; at = [DateTimeOffset]::FromUnixTimeMilliseconds($from).UtcDateTime.ToString('HH:mm:ss'); ms = [int]$matches[4]; rc = $matches[5]; lines = [int]$matches[6]; err = $matches[7] }
+    $calls = [ordered]@{}; $total = 0; $opened = @{}; $statted = @{}
+    foreach ($r in $reqs) {
+      if ($r[0] -ge $from -and $r[0] -le $to) {
+        $calls[$r[1]] = 1 + [int]$calls[$r[1]]; $total++
+        if ($r[1] -eq 'open') { $opened[$r[2]] = 1 + [int]$opened[$r[2]] } elseif ($r[1] -eq 'getattr') { $statted[$r[2]] = 1 + [int]$statted[$r[2]] }
+      }
+    }
+    $row.calls = $calls; $row.total = $total
+    # Paths asked by mount.open and by getattr in the same case, and paths asked more than once (where calls repeat).
+    $both = @($opened.Keys | Where-Object { $statted.ContainsKey($_) })
+    $row.openAndGetattr = @{ n = $both.Count; first = @($both | Select-Object -First 6) }
+    $row.repeated = @{ open = @($opened.Values | Where-Object { $_ -gt 1 }).Count; getattr = @($statted.Values | Where-Object { $_ -gt 1 }).Count; getattrTop = @($statted.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object { "$($_.Key)=$($_.Value)" }) }
+    Fact "$k.$name" $row
+  }
+  if ($phases.Count -eq 0) { Fact "$k.unfinished" @{ out = (Job-Out $j); progress = @(Get-Content (Join-Path $j.dir 'progress.txt') -ErrorAction SilentlyContinue) } }
+  # What else the stand-in saw (the helper's own lines, its exit, the changes asked for), the bulk reads left out.
+  $other = @(Get-Content $C.log -ErrorAction SilentlyContinue | Where-Object { $_ -notmatch '"method":"mount\.(getattr|read|readdir|open)"' })
+  Fact "$k.log" @($other | Select-Object -Last 40 | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0, 300) } else { $_ } })
+  Ctl $C 'slow 0'
+  Stop-Job2 $j
+  End-Engine $C $e
+  Start-Sleep -Seconds 1
+  Fact "$k.served" @(Get-Content $C.log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'served:|kept|data mode' } | Select-Object -Last 4)
+}
+Section 'cost.delay0ms' { Cost 0 120 -ListOnly; Cost 0 120 }
+Section 'cost.delay20ms' { Cost 20 300 -ListOnly; Cost 20 300 }
+Section 'cost.delay150ms' { Cost 150 150 -ListOnly; Cost 150 150 }
+# ---- a save over the original (a temp file written, then renamed over it, as editors and git do) by the leased account:
+# it works twice, the file reads back right through the folder and on the far side, and the folder stays mounted ------
+$sectionsOf['mount'] += @('renameOver')
+Section 'renameOver' {
+  $RO = New-Place 'botRO' @($pool1.sid)
+  Set-Content "$($RO.far)\doc.txt" 'v0'
+  $e = Start-Engine $RO
+  $pt = $RO.point
+  $j = Start-Pool $pool1.cred 'ro' "'ready'" "Probe 'save' { [IO.File]::WriteAllText('$pt\doc.txt.tmp', 'v1'); [IO.File]::Move('$pt\doc.txt.tmp', '$pt\doc.txt', `$true); [IO.File]::ReadAllText('$pt\doc.txt') }; Probe 'again' { [IO.File]::WriteAllText('$pt\doc.txt.tmp', 'v2'); [IO.File]::Move('$pt\doc.txt.tmp', '$pt\doc.txt', `$true); [IO.File]::ReadAllText('$pt\doc.txt') }; Probe 'listed' { (@([IO.Directory]::GetFileSystemEntries('$pt') | ForEach-Object { [IO.Path]::GetFileName(`$_) }) | Sort-Object) -join ',' }"
+  if (-not $j.logon) { $k = "renameOver: the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; End-Engine $RO $e; return }
+  Callers $RO 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $null = Step $j 'go1' 'ready.txt'
+  $r = Step $j 'go2' 'done.txt'
+  $rt = ($r | ConvertTo-Json -Compress -Depth 4)
+  $far = "$(Get-Content "$($RO.far)\doc.txt" -Raw -ErrorAction SilentlyContinue)".Trim()
+  $exits = @(Get-Content $RO.log | Where-Object { $_ -match '"event":"helper-exit"' })
+  Fact 'renameOver' @{ saves = $r; far = $far; pointThere = (Test-Path -LiteralPath $pt); helperExits = $exits; renames = @(Get-Content $RO.log | Where-Object { $_ -match '"method":"mount\.rename"' }).Count }
+  Expect 'renameOver: a save over the original works twice and reads back right' ($rt -match 'save=ok v1' -and $rt -match 'again=ok v2' -and $rt -match 'listed=ok doc\.txt' -and $far -eq 'v2')
+  Expect 'renameOver: the helper is still serving and the folder still mounted after it' ($exits.Count -eq 0 -and (Test-Path -LiteralPath $pt))
+  Stop-Job2 $j
+  End-Engine $RO $e
+}
+
+# ---- what the helper keeps of small files is never served past a change (src/windows/kept.rs), as the leased account.
+# Both mounts are told a 30 s lifetime by the stand-in's hello (`--cache-ttl-ms`), so what is kept outlives any stall of the
+# runner and only the invalidation can change the answer: a helper that ignored it would serve the kept copy (the time
+# since the first read is printed, not judged).
+# keptInvalidate: a small file read twice (its bytes kept), then rewritten on the far side with the SAME size and mtime (the
+# same stamp) and `mount.invalidate` sent for it: the next read gives the new bytes.
+# keptReadRule: data mode on (twenty small files read), then a folder listed (its small files' bytes come with it); a read
+# rule added for one of them and `mount.invalidate {all}` sent, as the engine does on a rule change: the next read of it is
+# refused.
+$sectionsOf['mount'] += @('keptInvalidate', 'keptReadRule')
+function KeptRewrite([string]$file, [string]$text) {
+  $old = (Get-Item -LiteralPath $file).LastWriteTimeUtc
+  [IO.File]::WriteAllText($file, $text)
+  (Get-Item -LiteralPath $file).LastWriteTimeUtc = $old
+}
+Section 'keptInvalidate' {
+  $KI = New-Place 'botKI' @($pool1.sid)
+  [IO.File]::WriteAllText("$($KI.far)\a.txt", 'old-AAAA')
+  Fact 'keptInvalidate.far' @(Get-ChildItem -LiteralPath $KI.far -Name)
+  $e = Start-Engine $KI '' @('--cache-ttl-ms', '30000')
+  $pt = $KI.point
+  $sa = "`$global:t0 = [Diagnostics.Stopwatch]::StartNew(); Probe 'firstReads' { [IO.File]::ReadAllText('$pt\a.txt') + '|' + [IO.File]::ReadAllText('$pt\a.txt') }"
+  $sb = "Probe 'afterInvalidate' { [IO.File]::ReadAllText('$pt\a.txt') + ' after ' + `$global:t0.ElapsedMilliseconds + ' ms' }"
+  $j = Start-Pool $pool1.cred 'ki' $sa $sb
+  if (-not $j.logon) { $k = "keptInvalidate: the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; End-Engine $KI $e; return }
+  Callers $KI 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $first = Step $j 'go1' 'ready.txt'
+  KeptRewrite "$($KI.far)\a.txt" 'new-AAAA'
+  Ctl $KI 'invalidate a.txt'
+  Start-Sleep -Milliseconds 150
+  $r = Step $j 'go2' 'done.txt'
+  $rt = ($r | ConvertTo-Json -Compress -Depth 4)
+  Fact 'keptInvalidate' @{ first = $first; then = $r; helper = @(Get-Content $KI.log | Where-Object { $_ -match 'invalidated|kept for' } | Select-Object -Last 3) }
+  Expect 'keptInvalidate: the mount keeps for 30 s (so only the invalidation can change the answer)' ((@(Get-Content $KI.log | Where-Object { $_ -match 'kept for 30000 ms' }).Count -gt 0))
+  Expect 'keptInvalidate: the reads before were the old bytes' ((($first | ConvertTo-Json -Compress) -match 'firstReads=ok old-AAAA\|old-AAAA'))
+  Expect 'keptInvalidate: after mount.invalidate the next read gives the new bytes (same size, same mtime)' ($rt -match 'afterInvalidate=ok new-AAAA')
+  Stop-Job2 $j
+  End-Engine $KI $e
+}
+Section 'keptReadRule' {
+  $KR = New-Place 'botKR' @($pool1.sid)
+  New-Item -ItemType Directory -Force -Path "$($KR.far)\warm", "$($KR.far)\inner" | Out-Null
+  foreach ($i in 1..24) { [IO.File]::WriteAllText("$($KR.far)\warm\w$i.txt", "warm $i") }
+  foreach ($i in 1..8) { [IO.File]::WriteAllText("$($KR.far)\inner\s$i.txt", "secret $i") }
+  Fact 'keptReadRule.far' @{ warm = @(Get-ChildItem -LiteralPath "$($KR.far)\warm" -Name).Count; inner = @(Get-ChildItem -LiteralPath "$($KR.far)\inner" -Name).Count }
+  $e = Start-Engine $KR '' @('--cache-ttl-ms', '30000')
+  $pt = $KR.point
+  $sa = "`$global:t0 = [Diagnostics.Stopwatch]::StartNew(); `$n = 0; foreach (`$f in [IO.Directory]::GetFiles('$pt\warm')) { [void][IO.File]::ReadAllText(`$f); `$n++ }; Probe 'warmed' { `$n }; Probe 'listed' { @([IO.Directory]::GetFiles('$pt\inner')).Count }"
+  $sb = "Probe 'readAfterRule' { [IO.File]::ReadAllText('$pt\inner\s3.txt') }; Probe 'otherFile' { [IO.File]::ReadAllText('$pt\inner\s4.txt') }; Probe 'elapsed' { `$global:t0.ElapsedMilliseconds }"
+  $j = Start-Pool $pool1.cred 'kr' $sa $sb
+  if (-not $j.logon) { $k = "keptReadRule: the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; End-Engine $KR $e; return }
+  Callers $KR 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $first = Step $j 'go1' 'ready.txt'
+  Ctl $KR 'deny inner/s3.txt'
+  Ctl $KR 'invalidate all'
+  Start-Sleep -Milliseconds 150
+  $r = Step $j 'go2' 'done.txt'
+  $rt = ($r | ConvertTo-Json -Compress -Depth 4)
+  $mode = @(Get-Content $KR.log | Where-Object { $_ -match 'data mode' } | Select-Object -Last 2)
+  Fact 'keptReadRule' @{ first = $first; then = $r; dataMode = $mode; inlineAsked = @(Get-Content $KR.log | Where-Object { $_ -match '"method":"mount\.readdir","path":"inner"' }).Count }
+  Expect 'keptReadRule: data mode was on for the listing' ((($mode -join ' ') -match 'data mode on'))
+  Expect 'keptReadRule: the mount keeps for 30 s (so only the invalidation can change the answer)' ((@(Get-Content $KR.log | Where-Object { $_ -match 'kept for 30000 ms' }).Count -gt 0))
+  Expect 'keptReadRule: after the rule and mount.invalidate the read is refused' ($rt -match 'readAfterRule=FAIL')
+  Expect 'keptReadRule: another file of the folder still reads' ($rt -match 'otherFile=ok secret 4')
+  Stop-Job2 $j
+  End-Engine $KR $e
+}
+
 # ---- WinFsp's control devices: a deny for the sandbox group, read back by the person (the engine's account) -------------
 function Dev([string]$mode, $cred = $null) { if ($cred) { RunCmd "`"$bin\moss-mount.exe`" $mode" $cred 30 } else { $o = & "$bin\moss-mount.exe" $mode.Split(' ') 2>&1; @{ rc = $LASTEXITCODE; out = (Brief $o 1500) } } }
 # The engine's check before a lease: as the person, unelevated; it loads the driver itself when it isn't loaded.
@@ -1400,7 +1628,7 @@ Section 'slowClose' {
   $sw = [Diagnostics.Stopwatch]::StartNew()
   do {
     Start-Sleep -Milliseconds 200
-    $sent = @(Get-Content $SC.log | Select-Object -Skip $before | Where-Object { $_ -match '"method":"mount\.getattr"' })
+    $sent = @(Get-Content $SC.log | Select-Object -Skip $before | Where-Object { $_ -match '"method":"mount\.(getattr|open)"' })
     $both = (@($sent | Where-Object { $_ -match '"path":"seed\.txt"' }).Count -gt 0) -and (@($sent | Where-Object { $_ -match '"path":"sub"' }).Count -gt 0)
   } while (-not $both -and $sw.ElapsedMilliseconds -lt 20000)
   Expect 'slowClose: both requests were waiting on the far side when the link closed' $both

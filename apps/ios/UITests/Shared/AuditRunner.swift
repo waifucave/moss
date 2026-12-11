@@ -27,6 +27,28 @@ enum AuditRunner {
         .init(app: "com.waifucave.moss.code.ios", screen: "sessions", element: "moss",
               reason: "pinned section header on the list's material; the screenshot shows clean grey on white; cause not found (room under the bar and an opaque ground didn't clear it; the same headers further down pass)",
               owed: "a real iPhone look"),
+        .init(app: "com.waifucave.moss.ios", screen: "cards", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "settings", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "cardStates", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "providerConsent", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.ios", screen: "manyPaths", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "cards", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "settings", element: "Done",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Cancel",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "newSession", element: "Start",
+              reason: "iOS 27's own toolbar glass button (Apple's component, not restyled per the settled look)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "empty", element: "No sessions",
+              reason: "ContentUnavailableView's own label, no colour chosen by the app (iOS 27's drawing)", owed: "re-check at the next iOS"),
+        .init(app: "com.waifucave.moss.code.ios", screen: "session", element: "MOSS Code · kimi-k3",
+              reason: "the system's own navigation subtitle on iOS 27's bar, no colour chosen by the app (navigationSubtitle)", owed: "re-check at the next iOS"),
     ]
 
     /// A known entry names an element by its label's first line (a question's label goes on over several lines), its
@@ -102,17 +124,24 @@ enum AuditRunner {
         for (name, bar) in [("header", header), ("composer", composer)] where bar.exists {
             // The composer's chrome is its bar's frame plus the system's fade above it (across the screen's width);
             // the header gets no band.
-            let fade = name == "composer" ? composerFadeBand(above: bar.frame) : .null
+            var fade = name == "composer" ? composerFadeBand(above: bar.frame) : CGRect.null
+            // iOS 27's top bar has a hard edge at its bottom, and the status bar's zone above it is part of the same
+            // chrome: content scrolled up there is under it too. The region is everything from the screen's top to the
+            // bar's bottom edge; the numbers are printed so the measurement can be read from the log.
+            if name == "header" {
+                fade = CGRect(x: -10_000, y: -10_000, width: 20_000, height: 10_000 + bar.frame.maxY)
+                if overlaps(fade) && !overlaps(bar.frame) { print("AUDIT HEADER REGION bar frame \(bar.frame); element frame \(frame): above the bar, in the zone from the screen's top to the bar's bottom edge") }
+            }
             guard overlaps(bar.frame) || overlaps(fade) else { continue }
             if isOwn(bar) { return nil }
-            return overlaps(bar.frame) ? name : "composer fade"
+            return overlaps(bar.frame) ? name : (name == "header" ? "header" : "composer fade")
         }
         return nil
     }
 
     /// The height of the soft fade the system draws above the composer's bar: the conversation's
     /// `.scrollEdgeEffectStyle(.soft, for: .bottom)`. Measured once, not read (the system exposes no value): in the
-    /// audit's own screenshots on the iOS 26.5 simulator (CI's), at the default and the largest text size alike, the
+    /// audit's own screenshots on the iOS 26.5 simulator (the CI image's then; iOS 27 re-measured by the audits), at the default and the largest text size alike, the
     /// content under it first changes 38.33 points above the bar's top edge (a card's border column; the plain
     /// background visibly dims from 19 points). Re-measure it if the effect changes; AUDIT NEAR FADE says when a
     /// failing element sits just above this band.

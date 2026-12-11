@@ -19,7 +19,8 @@ import { CORE_VERSION } from "../version";
 import { ENGINE_BUILD } from "../engine-build";
 import { resolveMossProfile } from "../profile";
 import { SystemClock } from "../clock/system-clock";
-import { codesignCheck, engineBinaryPath, engineCopyRequirement, engineTreePath, ENGINE_MARKER, installedSetProblem, placeEngine, verifyStagedEngine, verifyStagedSidecar, type CodeCheck, type CopyPolicy } from "./engine-copy";
+import { codesignCheck, engineBinaryPath, engineCopyRequirement, engineTreePath, ENGINE_MARKER, installedSetProblem, placeEngine, readEngineMarker, verifyStagedEngine, verifyStagedSidecar, type CodeCheck, type CopyPolicy } from "./engine-copy";
+import { cachedCodeCheck, CODE_CHECKS_FILE } from "./code-check-cache";
 import { EngineReleaseHome } from "./release-home";
 import { appPeerRequirement } from "../platform/peer-signature";
 import { endpointAnswers, resolveEndpoint } from "../platform/transport";
@@ -56,7 +57,10 @@ export async function runEngineInstall(argv: readonly string[], env: EngineInsta
     // The app is about to start the home's binary: on macOS it must meet the engine's code requirement (the one a staged copy
     // meets), or the app says so and starts its own bundled engine instead. Checked here, in this binary's own process, so the
     // app (which carries no copy of the requirement) never executes an unchecked file from the home.
-    const unsafe = (): boolean => platform === "darwin" && existsSync(dest) && !(env.check ?? codesignCheck)(dest, engineCopyRequirement(profile, policy.developerId));
+    // The checks of the copy ALREADY in place (this one and `intact` below) are run again only when a file or the placed copy changed
+    // since one passed (code-check-cache.ts); a staged copy's checks (`verifyStaged…`, at an install) always run.
+    const placedCheck = cachedCodeCheck(env.check ?? codesignCheck, join(env.home, "bin", CODE_CHECKS_FILE), () => { const m = readEngineMarker(env.home); return m === undefined ? undefined : `${m.release}+${m.build ?? ""}+${m.from}`; });
+    const unsafe = (): boolean => platform === "darwin" && existsSync(dest) && !placedCheck(dest, engineCopyRequirement(profile, policy.developerId));
     // A running engine reads its bundled tree and is the one to be swapped, by `release.bring` once nothing is mid-work: the app
     // that starts beside it never places a copy under it (the engine's tree is checked file by file against its own manifest).
     const running = await (env.engineRunning ?? (() => endpointAnswers(resolveEndpoint(join(env.home, "run"), platform === "win32" ? "win32" : platform === "darwin" ? "darwin" : "linux").path)))();
@@ -72,7 +76,7 @@ export async function runEngineInstall(argv: readonly string[], env: EngineInsta
         const sidecars = engineSidecars(platform).map((s) => join(dirname(exec), s.file));
         placeEngine(env.home, { binary: exec, sidecars, ...(existsSync(tree) ? { tree } : {}) }, copy, platform, (staged) => (env.verify ?? ((s, r) => verifyStagedEngine(s, r, policy)))(staged, copy.release), (staged, file) => verifyStagedSidecar(staged, file, policy));
       },
-      intact: () => installedSetProblem(env.home, policy) === undefined,
+      intact: () => installedSetProblem(env.home, { ...policy, check: placedCheck }) === undefined,
     });
     // Already running from the home's own copy: there is nothing to put anywhere.
     let installed = false;
@@ -106,7 +110,7 @@ export async function runEngineReset(env: Pick<EngineInstallEnv, "home" | "platf
     const bin = engineBinaryPath(env.home, platform);
     const tree = engineTreePath(env.home);
     const sidecars = engineSidecars(platform).flatMap((s) => { const f = join(dirname(bin), s.file); return [f, `${f}.new`, `${f}.old`]; });
-    const targets = [bin, `${bin}.new`, `${bin}.old`, ...sidecars, tree, `${tree}.new`, `${tree}.old`, join(env.home, ENGINE_MARKER), join(env.home, "bin", ".restarted-into.json"), ...MOSS_PROGRAMS.map((p) => join(env.home, APP_RECORDS_DIR, `${p}.json`))];
+    const targets = [bin, `${bin}.new`, `${bin}.old`, ...sidecars, tree, `${tree}.new`, `${tree}.old`, join(env.home, ENGINE_MARKER), join(env.home, "bin", ".restarted-into.json"), join(env.home, "bin", CODE_CHECKS_FILE), ...MOSS_PROGRAMS.map((p) => join(env.home, APP_RECORDS_DIR, `${p}.json`))];
     try { for (const e of readdirSync(join(env.home, "bin"))) if (e.startsWith(".verify-")) targets.push(join(env.home, "bin", e)); } catch { /* no bin/ */ }
     for (const t of targets) if (existsSync(t)) { rmSync(t, { recursive: true, force: true }); removed.push(t.slice(env.home.length + 1)); }
     env.out(JSON.stringify({ reset: true, removed }));

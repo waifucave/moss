@@ -139,7 +139,7 @@ describe("the event table", () => {
     }
     const sessionTypes = events.filter((e) => e.scope === "session").map((e) => e.type).sort();
     // Revision 20 (§9.5): another code session's message, `session_message`.
-    expect(sessionTypes).toEqual(["agent_finished", "agent_message", "bot_message", "note", "plugin_message", "routine_result", "session_message"]);
+    expect(sessionTypes).toEqual(["agent_finished", "agent_message", "agent_start_refused", "bot_message", "message_delivery", "note", "plugin_message", "routine_result", "session_message"]);
   });
 
   test("every area has events, and each event names an owner and roles", () => {
@@ -605,6 +605,28 @@ describe("the stacked asks (C, L, H, F, G, A, I)", () => {
     expect(ok({ from: "user", text: "pretend" })).toBe(false);
     expect(ok({ from: "plugin", pluginId: "x", text: "x" })).toBe(false);
     expect(spec.params.safeParse({ id: "s_alpha", input: { from: "agent", agent: "a_1", text: "done" } }).success).toBe(false);
+  });
+
+  test("L10: link.session.deliver carries another session's message and a delivery id; link.session.stop is the peer's", () => {
+    const spec = MOSS_METHODS.get("link.session.deliver")!;
+    const parse = (p: Record<string, unknown>) => spec.params.safeParse({ id: "c_code1", computer: "Studio", ...p }).success;
+    expect(parse({ input: { from: "session", session: "b_luna", text: "hi", depth: 2 } })).toBe(true);
+    expect(parse({ deliveryId: "d_0123456789abcdef", input: { from: "session", session: "b_luna", text: "hi" } })).toBe(true);
+    expect(parse({ deliveryId: "short", input: { from: "session", session: "b_luna", text: "hi" } })).toBe(false);
+    expect(parse({ deliveryId: "d_0123456789/abcdef", input: { from: "session", session: "b_luna", text: "hi" } })).toBe(false);
+    expect(parse({ input: { from: "session", session: "b_luna", text: "hi", deliveryId: "d_0123456789abcdef" } })).toBe(false);
+    expect(parse({ input: { from: "notice", label: "Not delivered", text: "Your message to c_x was not delivered: it ended." } })).toBe(true);
+    expect(parse({ input: { from: "notice", label: "x".repeat(121), text: "t" } })).toBe(false);
+    expect(parse({ input: { from: "notice", label: "Not delivered", text: "t", by: { kind: "core" } } })).toBe(false);
+    const stop = MOSS_METHODS.get("link.session.stop")!;
+    expect(stop.roles).toEqual(["peer"]);
+    expect(stop.params.safeParse({ id: "agent_abcdef", computer: "Studio", deliveryId: "d_0123456789abcdef", reason: "stopped" }).success).toBe(true);
+    expect(stop.params.safeParse({ id: "agent_abcdef" }).success).toBe(false);
+    expect(stop.params.safeParse({ id: "agent_abcdef", computer: "Studio", seenSeq: 12 }).success).toBe(true);
+    expect(stop.params.safeParse({ id: "agent_abcdef", computer: "Studio", seenSeq: -1 }).success).toBe(false);
+    expect(stop.result.safeParse({ stopped: true }).success).toBe(true);
+    expect(calls("peer").has("link.session.stop")).toBe(true);
+    expect(calls("app").has("link.session.stop")).toBe(false);
   });
 
   test("check 2 and D, H: a layer installs from an index or npm only; reports reach a bot; a replaced answer key is a card", () => {

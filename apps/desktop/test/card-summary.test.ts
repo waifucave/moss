@@ -12,6 +12,19 @@ const card = (what: string, input: unknown, extra: Record<string, unknown> = {})
 });
 
 const HOME = "/Users/k";
+describe("a command the bot does not wait for", () => {
+  const held = "Runs a shell command. The bot didn't wait for this: if you allow it, it gets a message and may run exactly this command once.";
+  test("its line carries the plain note at first look; an ordinary command has none", () => {
+    const text = (t: string) => ({ type: "text" as const, text: t });
+    const s = summarize(card("Bash", { command: "git status" }, { reason: text(held) }), "Alpha", HOME)!;
+    expect(s.note).toBe("The bot isn't waiting: allowing sends it a message to run this once.");
+    expect(askHtml(s)).toContain("allowing sends it a message to run this once.");
+    for (const tool of ["Bash", "PowerShell"]) expect(summarize(card(tool, { command: "ls" }, { reason: text(held) }), "Alpha", HOME)!.note).toBeDefined();
+    expect(summarize(card("Bash", { command: "git status" }, { reason: text("Runs a shell command.") }), "Alpha", HOME)!.note).toBeUndefined();
+    expect(summarize(card("Bash", { command: "git status" }), "Alpha", HOME)!.note).toBeUndefined();
+  });
+});
+
 describe("the one line", () => {
   test("an edit says who wants to edit which file: the core's resolved path under the home, whole", () => {
     const s = summarize(card("Edit", { file_path: "~/Downloads/story_of_egypt.md", old_string: "a\nb", new_string: "a\nc" }, { paths: { type: "code", code: "/Users/k/Downloads/story_of_egypt.md" } }), "Alpha", HOME)!;

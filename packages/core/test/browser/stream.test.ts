@@ -51,8 +51,8 @@ class SlowStream implements LinkStream {
   }
 
   /** The receiver acknowledges the frame stamped `timestamp`. */
-  ack(timestamp: number): void {
-    for (const fn of this.dataFns) fn(encodeStreamAck(timestamp));
+  ack(timestamp: number, needKeyframe = false): void {
+    for (const fn of this.dataFns) fn(encodeStreamAck(timestamp, needKeyframe ? { needKeyframe } : {}));
   }
 
   onEnd(fn: (error?: Error) => void): () => void {
@@ -464,6 +464,94 @@ describe("frame acknowledgements", () => {
     streams.data(appStream(), frame(true, 6));
     await flush();
     expect(link.kinds().at(-1)).toBe("key");
+  });
+
+  /** A viewer that has acked once, then is offered `n` more deltas without another ack: how many got through. */
+  async function deltasThrough(window: number | undefined, n: number): Promise<{ sent: number; got: { stream: string; window: number }; meta: StreamLinkMeta }> {
+    const { transport, streams, appStream } = setup();
+    const got = await streams.start({ tab: "tab_1", device: "phone", codecs: ["h264"], ...(window !== undefined ? { window } : {}) });
+    const link = transport.streams[0]!;
+    streams.data(appStream(), config);
+    streams.data(appStream(), frame(true, 0));
+    await flush();
+    link.ack(0); // the window applies from the first ack, and nothing is out
+    for (let i = 1; i <= n; i++) streams.data(appStream(), frame(false, i));
+    await flush();
+    return { sent: link.kinds().filter((k) => k === "delta").length, got, meta: link.meta as StreamLinkMeta };
+  }
+
+  test("the window is the receiver's to ask for: none asked is two, as before; a larger one lets that many frames be out", async () => {
+    const old = await deltasThrough(undefined, 10);
+    expect(old.sent).toBe(2);
+    expect(old.got.window).toBe(2);
+    expect(old.meta).toEqual({ v: 1, stream: old.got.stream, tab: "tab_1", computer: "Studio", acks: true }); // an older receiver's meta is untouched
+    const six = await deltasThrough(6, 10);
+    expect(six.sent).toBe(6);
+    expect(six.got.window).toBe(6);
+    expect(six.meta).toMatchObject({ acks: true, window: 6 });
+  });
+
+  test("a window is at least the default and at most 8", async () => {
+    expect((await deltasThrough(1, 20)).sent).toBe(2);
+    expect((await deltasThrough(0, 20)).got.window).toBe(2);
+    expect((await deltasThrough(8, 20)).sent).toBe(8);
+    expect((await deltasThrough(100, 20)).sent).toBe(8);
+    expect((await deltasThrough(100, 20)).got.window).toBe(8);
+  });
+
+  test("a stream already running for the tab and the device keeps its window", async () => {
+    const { streams } = setup();
+    const first = await streams.start({ tab: "tab_1", device: "phone", window: 5 });
+    const again = await streams.start({ tab: "tab_1", device: "phone", window: 8 });
+    expect(again).toEqual(first);
+    expect(first.window).toBe(5);
+  });
+
+  test("an ack with flags bit 0 asks for a keyframe: deltas wait for it, the encoder is asked at once, at most every 500 ms, the bitrate is not lowered; plain acks ask for nothing", async () => {
+    const { transport, app, streams, appStream, tick } = setup();
+    await streams.start({ tab: "tab_1", device: "phone", codecs: ["h264"] });
+    const link = transport.streams[0]!;
+    const keyAsks = () => app.of("stream-control").filter((c) => (c as { keyframe?: boolean }).keyframe === true).length;
+    streams.data(appStream(), config);
+    streams.data(appStream(), frame(true, 0));
+    streams.data(appStream(), frame(false, 1));
+    await flush();
+    link.ack(0);
+    link.ack(1 * 33_333);
+    const before = keyAsks();
+    streams.data(appStream(), frame(false, 2));
+    await flush();
+    expect(keyAsks()).toBe(before); // plain acks ask for nothing
+    expect(link.kinds()).toEqual(["config", "key", "delta", "delta"]);
+    const kbps = streams.list()[0]!.kbps;
+    link.ack(2 * 33_333, true); // the receiver couldn't decode: it needs a keyframe
+    expect(keyAsks()).toBe(before + 1);
+    streams.data(appStream(), frame(false, 3));
+    await flush();
+    expect(link.kinds()).toEqual(["config", "key", "delta", "delta"]); // the delta waits
+    tick(100);
+    link.ack(2 * 33_333, true);
+    expect(keyAsks()).toBe(before + 1); // inside 500 ms: not asked again
+    tick(600);
+    link.ack(2 * 33_333, true);
+    expect(keyAsks()).toBe(before + 2);
+    streams.data(appStream(), frame(true, 4));
+    await flush();
+    expect(link.kinds().at(-1)).toBe("key");
+    expect(streams.list()[0]!.kbps).toBe(kbps);
+    expect(streams.list()[0]!.lowered).toBe(0);
+  });
+
+  test("the ack's flags byte is bit 0 of offset 2, and the reader still returns the timestamps", () => {
+    const plain = encodeStreamAck(5_000_000);
+    const asking = encodeStreamAck(5_000_000, { needKeyframe: true });
+    expect([plain[1], plain[2], asking[1], asking[2]]).toEqual([4, 0, 4, 1]);
+    const r = new StreamAckReader();
+    expect(r.push(plain)).toEqual([5_000_000]);
+    expect(r.takeKeyRequest()).toBe(false);
+    expect(r.push(asking)).toEqual([5_000_000]);
+    expect(r.takeKeyRequest()).toBe(true);
+    expect(r.takeKeyRequest()).toBe(false);
   });
 
   test("a receiver that never acks is not held to the window", async () => {

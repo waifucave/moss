@@ -1,0 +1,96 @@
+// The Mochi Maker panel: the editor in a frame of its own, on the person's files (`MossDesktop`), and the answers to the
+// host half's tool requests for this panel's session. `MochiPanel` fills the `panel` spot keyed `mochi-maker`, in coding
+// sessions (`when.session`).
+import { openChannel, useHoldAwake, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { useEffect, useRef, useState } from "react";
+import { answerRequests } from "./answer";
+import { CHANNEL_NAME, channelAdapter, type ChannelLike, type HostEvents } from "./channel";
+import { bootEditor, domFrameHost, type BootedEditor, type EditorEntry } from "./editor-frame";
+import { MossDesktop, type FilesLike } from "./editor-files";
+import type { PanelChannel } from "./channel";
+import { canvasScaler } from "./images";
+import { exporters, type EditorHandle } from "./run-glue";
+import { runPanelTool, type MochiLike } from "./run-tool";
+
+export interface MochiPanelProps { session?: string }
+
+/** How long the panel waits for the editor to put `window.mochi` up once its script is loaded. */
+const BOOT_MS = 30_000;
+/** Room in a reply for what is around the picture. */
+const REPLY_OVERHEAD = 8 * 1024;
+
+type Status = { state: "loading" } | { state: "ready" } | { state: "error"; message: string };
+
+const newPeer = (): string => `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+export function MochiPanel({ props }: { props: MochiPanelProps }) {
+  const api = usePluginApi();
+  const holder = useRef<HTMLDivElement | null>(null);
+  const [status, setStatus] = useState<Status>({ state: "loading" });
+  const [busy, setBusy] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  // A tool running, or work not yet saved, keeps the panel from being put to sleep.
+  useHoldAwake(busy || dirty);
+
+  useEffect(() => {
+    let booted: BootedEditor | undefined;
+    let stopAnswering: (() => void) | undefined;
+    let stopped = false;
+    const peer = newPeer();
+    let closeChannel: (() => Promise<void>) | undefined;
+    let channel: PanelChannel | undefined;
+    void (async () => {
+      try {
+        const files = api.files;
+        if (files?.pickFolder === undefined || files.pickOpen === undefined) throw new Error("MOSS did not give this panel the files it needs.");
+        const opened = await openChannel(api, CHANNEL_NAME, { peer, session: props.session ?? null });
+        closeChannel = () => opened.close();
+        const link = channelAdapter(opened as unknown as ChannelLike, api.host as unknown as HostEvents);
+        channel = link;
+        const desktop = new MossDesktop({ files: files as unknown as FilesLike, channel: link, onDirty: (s) => setDirty(s.dirty) });
+        const scaler = canvasScaler();
+        await link.request("register", { peer, session: props.session });
+        stopAnswering = answerRequests({
+          channel: link, session: props.session, peer, busy: setBusy,
+          run: async (req) => {
+            const win = booted?.window as { mochi?: MochiLike; mochiEditor?: EditorHandle } | undefined;
+            if (win?.mochi === undefined) return { ok: false, error: { message: "The editor is still loading; try again in a moment.", code: "loading" } };
+            return runPanelTool(req, { mochi: win.mochi, scaler, imageBytes: Math.max(16 * 1024, link.limit - REPLY_OVERHEAD), ...exporters(desktop, () => win.mochiEditor) });
+          },
+        });
+        // The host half fetches the editor's download, reads its page and says where its files are and which to load.
+        const entry = await link.request<EditorEntry>("editorEntry", undefined, { timeoutMs: 10 * 60_000 });
+        if (stopped || holder.current === null) return;
+        booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => api.downloads.import("editor", path, { frame: frame as HTMLIFrameElement }));
+        for (let waited = 0; booted.mochi() === undefined; waited += 100) {
+          if (stopped) return;
+          if (waited >= BOOT_MS) throw new Error("The editor did not start.");
+          await sleep(100);
+        }
+        setStatus({ state: "ready" });
+      } catch (err) {
+        if (!stopped) setStatus({ state: "error", message: err instanceof Error ? err.message : String(err) });
+      }
+    })();
+    return () => {
+      stopped = true;
+      stopAnswering?.();
+      booted?.stop();
+      void channel?.request("unregister", { peer }).catch(() => {}).then(() => closeChannel?.()).catch(() => {});
+    };
+    // The panel is for one session: a different session mounts another panel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.session]);
+
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%" }}>
+      <div ref={holder} style={{ position: "absolute", inset: 0 }} />
+      {status.state !== "ready" && (
+        <div role="status" style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", padding: 16, textAlign: "center" }}>
+          {status.state === "loading" ? "Opening Mochi Maker…" : status.message}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -183,6 +183,8 @@ export function fakeApi(
     routines: { list: none("routines.list"), runs: none("routines.runs"), fire: none("routines.fire") },
     logs: { read: none("logs.read"), follow: () => () => undefined },
     turns: { take: none("turns.take"), done: none("turns.done"), extend: none("turns.extend"), state: none("turns.state"), watch: () => () => undefined },
+    // A plugin's downloads: absent until a test hands its own (`fakeApi({ downloads: { … } })`), so fetching names what it lacks.
+    downloads: { status: async () => ({ state: "absent", size: 0 }), fetch: none("downloads.fetch"), read: none("downloads.read"), import: none("downloads.import") },
     streams: { open: none("streams.open"), accept: () => Object.assign(() => undefined, { opened: Promise.resolve() }), write: none("streams.write"), end: none("streams.end"), cancel: none("streams.cancel"), ack: none("streams.ack") },
     points: {
       entries: async <T,>(point: string) => (points[point] ?? []) as PointEntry<T>[],
@@ -225,7 +227,54 @@ export function fakeFiles(members: Partial<NonNullable<PluginApi["files"]>>): No
   const no = async () => {
     throw new Error("the fake files API has no such call");
   };
-  return { stat: no, readText: no, readBytes: no, write: no, list: no, remove: no, move: no, glob: no, grep: no, ...members } as NonNullable<PluginApi["files"]>;
+  return { stat: no, readText: no, readBytes: no, write: no, writeBegin: no, writePiece: no, writeEnd: no, list: no, remove: no, move: no, glob: no, grep: no, ...members } as NonNullable<PluginApi["files"]>;
+}
+
+/** The pieced write (`writeBegin`, `writePiece`, `writeEnd`) over an in-memory disk, as the engine does it: a file
+ *  appears in `disk` only at a commit, whole; a gap or another's handle is refused; `fail` (a test's) makes a call
+ *  throw. Spread it into `fakeFiles` to test a plugin's `writeLarge`. */
+export function fakePiecedWrites(disk: Map<string, Uint8Array> = new Map(), fail?: (call: "writeBegin" | "writePiece" | "writeEnd", n: number) => boolean) {
+  const open = new Map<string, { path: string; bytes: Uint8Array; written: number }>();
+  const calls = { writeBegin: 0, writePiece: 0, writeEnd: 0 };
+  let next = 0;
+  const check = (call: keyof typeof calls) => {
+    const n = ++calls[call];
+    if (fail?.(call, n)) throw new Error(`the fake disk failed ${call} #${n}`);
+  };
+  return {
+    disk,
+    /** Handles not yet ended: a temp the engine would still hold. */
+    open,
+    calls,
+    async writeBegin(path: string): Promise<{ handle: string }> {
+      check("writeBegin");
+      const handle = `pw_fake_${++next}`;
+      open.set(handle, { path, bytes: new Uint8Array(0), written: 0 });
+      return { handle };
+    },
+    async writePiece(handle: string, data: Uint8Array, offset: number): Promise<{ written: number }> {
+      const w = open.get(handle);
+      if (w === undefined) throw new Error(`no pieced write ${handle}`);
+      check("writePiece");
+      if (offset > w.written) throw new Error(`a piece at ${offset} leaves a gap`);
+      const end = offset + data.length;
+      if (end > w.bytes.length) {
+        const grown = new Uint8Array(Math.max(end, w.bytes.length * 2));
+        grown.set(w.bytes.subarray(0, w.written));
+        w.bytes = grown;
+      }
+      w.bytes.set(data, offset);
+      w.written = Math.max(w.written, end);
+      return { written: w.written };
+    },
+    async writeEnd(handle: string, opts: { commit: boolean }): Promise<void> {
+      const w = open.get(handle);
+      if (w === undefined) throw new Error(`no pieced write ${handle}`);
+      open.delete(handle);
+      check("writeEnd");
+      if (opts.commit) disk.set(w.path, w.bytes.slice(0, w.written));
+    },
+  };
 }
 
 // The core's views with every field, for fixtures: what a test cares about, over plain defaults.

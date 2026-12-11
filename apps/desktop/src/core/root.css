@@ -50,11 +50,14 @@ body { font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; color: v
 .moss-page__ok { color: var(--moss-color-success, #1E7F47); font-weight: 600; }
 .moss-page button { font: inherit; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--moss-color-hairline, GrayText); background: var(--moss-color-control, ButtonFace); color: inherit; cursor: default; }
 .moss-page button:disabled { opacity: 0.55; }
-.moss-page__primary { background: var(--moss-color-accent, AccentColor) !important; color: var(--moss-color-accent-contrast, AccentColorText) !important; border-color: transparent !important; }
+.moss-page__primary { background: var(--moss-color-accent, CanvasText) !important; color: var(--moss-color-accent-contrast, Canvas) !important; border-color: transparent !important; }
 .moss-page__danger { color: var(--moss-color-danger, #b3261e) !important; }
 [data-moss-key-confirm] { align-items: center; }
 .moss-page [hidden] { display: none !important; }
-.moss-page__link { border: none !important; background: none !important; padding: 0 !important; color: var(--moss-color-accent-text, LinkText) !important; text-decoration: underline; align-self: flex-start; }
+.moss-page__link { border: none !important; background: none !important; padding: 0 !important; color: var(--moss-color-accent-text, CanvasText) !important; text-decoration: underline; align-self: flex-start; }
+/* The guide's checkboxes and focus ring follow the theme's neutral accent, never the OS's. */
+.moss-page, .moss-notices__panel { accent-color: var(--moss-color-accent, CanvasText); }
+.moss-page :focus-visible, .moss-notices__panel :focus-visible, .moss-notices__pill:focus-visible { outline: 2px solid var(--moss-color-focus, CanvasText); outline-offset: 2px; }
 
 /* The engine's notices (notices.ts): a small quiet pill in the window's lower corner while there are notices, a short list above it. */
 #moss-notices { position: fixed; right: 12px; bottom: 12px; z-index: 25; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; max-width: min(360px, calc(100vw - 24px)); -webkit-app-region: no-drag; }

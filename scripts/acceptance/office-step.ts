@@ -1,0 +1,476 @@
+// The Office plugin (plugins/office) in the real headless app, on a coding session's tab: its Sheets panel's editor
+// fetched by the engine from its pinned GitHub release on the person's press; a .xlsx opened from the Files panel's
+// preview, which opens the panel itself; a bot in that coding session editing the open workbook with the office tools
+// and saving it through MOSS's files (the cell's value read back from the file on disk); an export held for Save as…
+// and saved where the person picks, the workbook unchanged; the panel's own Save; and a .docx in the Documents panel,
+// edited and saved by the bot the same way. The plugin is one of the repo's top-level plugins, so a source run has it
+// bundled and running with no card; nothing is installed here.
+//
+// The download is the engine's, over the network, so these rows run on GitHub's runners only: off a runner each row
+// says so and skips. Every fact is printed as an evidence line, `office <os> <fact>=<value>`.
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { entryData, listEntries } from "../../packages/core/src/browser/headless/unzip";
+import { callTurn, fail, layerDocs, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { dumpFrames, ensureCodingSession, FILES_FOLDER, toCodingSession } from "./ui-steps";
+
+export const OFFICE_FETCH_STEP = "office: the Sheets panel's \"Get the editor\" pressed, the engine fetches the pinned editor from GitHub, the editor starts in the panel, and the coding session's OfficeScreenshot answers a picture of it";
+export const OFFICE_SAVE_STEP = "office: with Sheets closed, the Files panel's preview \"Open in Sheets\" opens the panel and the .xlsx in it; the coding session's bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
+export const OFFICE_EXPORT_STEP = "office: a PDF export the bot asks of the editor is held, not written over the open file; the held file's Save as… writes it where the person picks, and the .xlsx on disk is unchanged";
+export const OFFICE_PANEL_SAVE_STEP = "office: a bot's second edit (OfficeExecute) saved with the panel's own Save: on disk the cell holds it";
+export const OFFICE_DOCS_STEP = "office: the Documents panel's editor fetched and started; a .docx opened by the bot (OfficeOpen), edited (OfficeExecute text.insert) and saved (OfficeSave) through MOSS's files: word/document.xml on disk holds the text; a copy saved to a path of its own (WordCraft's copy) holds it too";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP] as const;
+
+export const PLUGIN_ID = "office";
+export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
+export const WORKBOOK = "Budget.xlsx";
+export const DOCUMENT = "Report.docx";
+/** The file the unit's app reads its file pickers' answers from, in the run's folder (run.ts sets MOSS_TEST_PICK_FILES). */
+export const UNIT_FILE_PICKS = "unit-files.pick";
+const MARK = "OFFICE-ROW-42";
+const MARK2 = "OFFICE-ROW-43";
+const DOC_MARK = "OFFICE-DOC-44";
+
+export function onRunner(env: Record<string, string | undefined> = process.env): boolean {
+  return env.GITHUB_ACTIONS === "true";
+}
+
+export function osName(platform: NodeJS.Platform = process.platform): string {
+  return platform === "win32" ? "windows" : platform === "darwin" ? "macos" : "linux";
+}
+
+/** A zip of stored entries (no compression): enough for a minimal .xlsx or .docx the editors open. */
+export function storedZip(files: Record<string, string>): Uint8Array {
+  const enc = new TextEncoder();
+  const locals: Uint8Array[] = [];
+  const centrals: Uint8Array[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = enc.encode(text);
+    const nameBytes = enc.encode(name);
+    const crc = Bun.hash.crc32(data) >>> 0;
+    const local = new Uint8Array(30 + nameBytes.length + data.length);
+    const lv = new DataView(local.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0, true); lv.setUint16(8, 0, true);
+    lv.setUint16(10, 0, true); lv.setUint16(12, 0x21, true); lv.setUint32(14, crc, true); lv.setUint32(18, data.length, true);
+    lv.setUint32(22, data.length, true); lv.setUint16(26, nameBytes.length, true); lv.setUint16(28, 0, true);
+    local.set(nameBytes, 30);
+    local.set(data, 30 + nameBytes.length);
+    const central = new Uint8Array(46 + nameBytes.length);
+    const cv = new DataView(central.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(8, 0, true); cv.setUint16(10, 0, true);
+    cv.setUint16(12, 0, true); cv.setUint16(14, 0x21, true); cv.setUint32(16, crc, true); cv.setUint32(20, data.length, true); cv.setUint32(24, data.length, true);
+    cv.setUint16(28, nameBytes.length, true); cv.setUint16(30, 0, true); cv.setUint16(32, 0, true); cv.setUint16(34, 0, true); cv.setUint16(36, 0, true);
+    cv.setUint32(38, 0, true); cv.setUint32(42, offset, true);
+    central.set(nameBytes, 46);
+    locals.push(local);
+    centrals.push(central);
+    offset += local.length;
+  }
+  const cdSize = centrals.reduce((n, c) => n + c.length, 0);
+  const end = new Uint8Array(22);
+  const ev = new DataView(end.buffer);
+  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, centrals.length, true); ev.setUint16(10, centrals.length, true);
+  ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true);
+  const out = new Uint8Array(offset + cdSize + 22);
+  let at = 0;
+  for (const p of [...locals, ...centrals, end]) { out.set(p, at); at += p.length; }
+  return out;
+}
+
+const NS = "http://schemas.openxmlformats.org";
+
+/** A one-sheet workbook with a number in A1. */
+export function minimalXlsx(): Uint8Array {
+  return storedZip({
+    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+    "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`,
+    "xl/workbook.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
+    "xl/worksheets/sheet1.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="${NS}/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>`,
+  });
+}
+
+/** A one-paragraph document. */
+export function minimalDocx(): Uint8Array {
+  return storedZip({
+    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+    "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+    "word/document.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${NS}/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Quarterly report.</w:t></w:r></w:p></w:body></w:document>`,
+  });
+}
+
+/** The parts of an .xlsx a cell's value is written in: the sheet (a number or an inline string) and the shared strings. */
+export const CELL_PARTS = ["xl/worksheets/sheet1.xml", "xl/sharedStrings.xml"];
+/** The part of a .docx its body text is written in. */
+export const DOC_PARTS = ["word/document.xml"];
+
+/** What an Office file on disk holds: whether it is a zip with its main part (`main`), and whether one of `parts` has `text`. */
+export function zipFacts(bytes: Uint8Array, text: string, main: string, parts: readonly string[]): { zip: boolean; main: boolean; has: boolean; parts: number } {
+  const zip = bytes.length > 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+  if (!zip) return { zip, main: false, has: false, parts: 0 };
+  try {
+    const entries = listEntries(bytes);
+    let has = false;
+    for (const e of entries) {
+      if (e.isDir || !parts.includes(e.name) || e.size > 32 * 1024 * 1024) continue;
+      if (new TextDecoder().decode(entryData(bytes, e, (d) => Bun.hash.crc32(d), e.size)).includes(text)) has = true;
+    }
+    return { zip, main: entries.some((e) => e.name === main), has, parts: entries.length };
+  } catch {
+    return { zip, main: false, has: false, parts: 0 };
+  }
+}
+
+/** What an .xlsx holds: a zip with xl/workbook.xml, and whether a cell part has `text`. */
+export function xlsxFacts(bytes: Uint8Array, text: string): { zip: boolean; workbook: boolean; has: boolean; parts: number } {
+  const f = zipFacts(bytes, text, "xl/workbook.xml", CELL_PARTS);
+  return { zip: f.zip, workbook: f.main, has: f.has, parts: f.parts };
+}
+
+const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
+
+/** The unit's state, kept between its rows (each row needs the one before). */
+interface OfficeRun { workbook?: string; folder?: string; session?: string; savedSha?: string; failed?: string }
+const run: OfficeRun = {};
+
+const out = (line: string): void => console.error(`office ${osName()} ${line.replace(/\s+/g, " ").slice(0, 600)}`);
+
+async function inLayer<T>(ctx: ExampleCtx, expr: string): Promise<{ session: string; value: T } | undefined> {
+  for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+    const v = await ctx.cdp.evaluate(d.session, expr).catch(() => undefined);
+    if (v !== undefined && v !== null && v !== false && v !== "") return { session: d.session, value: v as T };
+  }
+  return undefined;
+}
+
+async function pressInLayer(ctx: ExampleCtx, what: string, selector: string, text?: string, ms = 30_000): Promise<void> {
+  const at = await until(what, ms, async () => {
+    for (const d of await layerDocs(ctx.cdp, PLUGIN_ID)) {
+      const c = await ctx.cdp.centerOf(d.session, selector, text).catch(() => undefined);
+      if (c !== undefined) return { session: d.session, c };
+    }
+    return undefined;
+  }, () => dumpFrames(ctx.cdp));
+  await ctx.cdp.click(at.session, at.c.x, at.c.y);
+  await sleep(700);
+}
+
+async function pressInTree(ctx: ExampleCtx, what: string, selector: string, text?: string, ms = 30_000): Promise<void> {
+  const at = await until(what, ms, async () => {
+    for (const d of await treeDocs(ctx.cdp)) {
+      const c = await ctx.cdp.centerOf(d.session, selector, text).catch(() => undefined);
+      if (c !== undefined) return { session: d.session, c };
+    }
+    return undefined;
+  }, () => dumpFrames(ctx.cdp));
+  await ctx.cdp.click(at.session, at.c.x, at.c.y);
+  await sleep(700);
+}
+
+const inTreeHas = async (ctx: ExampleCtx, sel: string): Promise<boolean> => {
+  for (const d of await treeDocs(ctx.cdp)) if ((await ctx.cdp.evaluate(d.session, `!!document.querySelector(${JSON.stringify(sel)})`).catch(() => false)) === true) return true;
+  return false;
+};
+
+/** An Office panel's selectors: its button on the session's bar, its view, its root in the plugin's frame. */
+interface PanelSel { title: string; key: string; app: string; button: string; view: string; root: string }
+const panelOf = (title: string, key: string, app: string): PanelSel => ({ title, key, app, button: `[data-own-panel="${PLUGIN_ID}#${key}"]`, view: `[data-view="${PLUGIN_ID}#${key}"]`, root: `[data-office-panel=${app}]` });
+const SHEETS = panelOf("Sheets", "sheets", "gridcraft");
+const DOCS = panelOf("Documents", "documents", "wordcraft");
+const stateOf = (ctx: ExampleCtx, p: PanelSel) => inLayer<string>(ctx, `(document.querySelector(${JSON.stringify(p.root)}) || {}).getAttribute?.('data-office-state') || ''`);
+/** Open: the panel's view is in the window (its button may be on the bar or in the "Other panels" menu). */
+const isOpen = (ctx: ExampleCtx, p: PanelSel) => inTreeHas(ctx, p.view);
+
+/** Presses a panel's toggle: its button on the bar, or, past the bar's three added panels, its item in the "Other panels"
+ *  menu (opened first). Says which. */
+async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<string> {
+  const onBar = `.cl-panel-toggles--own > button${p.button}`;
+  const found = await until(`the ${p.title} panel's button or the Other panels menu`, ms, async () => ((await inTreeHas(ctx, onBar)) ? "bar" : (await inTreeHas(ctx, "[data-own-menu]")) ? "menu" : undefined));
+  if (found === "bar") {
+    await pressInTree(ctx, `the ${p.title} panel's button`, onBar, undefined, 10_000);
+    return "bar";
+  }
+  await pressInTree(ctx, "the Other panels menu", "[data-own-menu]", undefined, 10_000);
+  await pressInTree(ctx, `${p.title} in the Other panels menu`, `[role=menuitemcheckbox]${p.button}`, undefined, 10_000);
+  return "menu";
+}
+
+/** An Office panel open on the coding session's tab, its frame drawn (the window may load again when the layer is first
+ *  served, which closes the panel: it is opened again until it stands). */
+async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
+  let why = "";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      if (!(await isOpen(ctx, p))) out(`${p.key} toggled_from=${await togglePanel(ctx, p, attempt === 0 ? 45_000 : 15_000)}`);
+      return await until(`the ${p.title} panel's frame`, 20_000, async () => (await stateOf(ctx, p))?.value);
+    } catch (e) {
+      why = String((e as Error).message ?? e).slice(0, 200);
+    }
+  }
+  return fail(`the ${p.title} panel didn't open (${why})`);
+}
+
+async function closePanel(ctx: ExampleCtx, p: PanelSel): Promise<void> {
+  for (let attempt = 0; attempt < 3 && (await isOpen(ctx, p)); attempt++) {
+    await togglePanel(ctx, p, 10_000).catch(() => undefined);
+    await sleep(500);
+  }
+}
+
+/** The editor of a panel fetched (on "Get the editor", if it isn't there) and started. */
+async function editorUp(ctx: ExampleCtx, p: PanelSel): Promise<number> {
+  const first = await openPanel(ctx, p);
+  out(`${p.key} panel_state_at_open=${first}`);
+  out(`${p.key} graphics=${await graphicsFacts(ctx, p)}`);
+  if (first === "download-absent" || first === "download-failed") {
+    await pressInLayer(ctx, "Get the editor", `${p.root} button.office__primary`);
+    out(`${p.key} pressed=Get the editor`);
+  }
+  const t0 = Date.now();
+  let progress = "";
+  await until(`the ${p.title} editor ready`, 6 * 60_000, async () => {
+    const s = (await stateOf(ctx, p))?.value;
+    const g = (await inLayer<string>(ctx, `(document.querySelector('${p.root} [data-office-progress]') || {}).textContent || ''`))?.value;
+    if (g !== undefined && g !== progress) { progress = g; out(`${p.key} progress=${g}`); }
+    if (s === "download-failed" || s === "failed") {
+      const why = (await inLayer<string>(ctx, `[...document.querySelectorAll('${p.root} [role=alert]')].map((e) => e.textContent).join(' | ')`))?.value;
+      out(`${p.key} panel_says=${s}: ${why ?? "no reason shown"}`);
+      fail(`the ${p.title} panel says ${s}: ${why ?? "no reason shown"}`);
+    }
+    return s === "ready" ? s : undefined;
+  }, async () => `state ${(await stateOf(ctx, p))?.value ?? "no frame"}; ${await dumpFrames(ctx.cdp)}`);
+  const ms = Date.now() - t0;
+  out(`${p.key} ready_after_ms=${ms}`);
+  return ms;
+}
+
+/** The coding session's tab, with the workbook and the document in its folder. */
+async function codingTab(ctx: ExampleCtx): Promise<string> {
+  const codeId = (await ensureCodingSession(ctx, { withFile: true })) ?? fail("this run could not start a coding session");
+  const folder = join(dirname(ctx.home), FILES_FOLDER);
+  mkdirSync(folder, { recursive: true });
+  const workbook = join(folder, WORKBOOK);
+  if (!existsSync(workbook)) writeFileSync(workbook, minimalXlsx());
+  if (!existsSync(join(folder, DOCUMENT))) writeFileSync(join(folder, DOCUMENT), minimalDocx());
+  run.workbook = workbook;
+  run.folder = folder;
+  run.session = codeId;
+  await toCodingSession(ctx.cdp, codeId, (what, selector, text, ms) => pressInTree(ctx, what, selector, text, ms));
+  return codeId;
+}
+
+/** The tree path of a file in the coding session's folder, as a bot names it. */
+async function treePath(ctx: ExampleCtx, name: string): Promise<string> {
+  const computer = (await ctx.rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name ?? fail("computer.list lists no computer");
+  return `home/${computer}/${FILES_FOLDER}/${name}`;
+}
+
+/** What graphics the panel's frame has: a WebGPU adapter (and whose), and WebGL2 (and its renderer). */
+async function graphicsFacts(ctx: ExampleCtx, p: PanelSel): Promise<string> {
+  const r = await inLayer<string>(ctx, `(async () => {
+    if (!document.querySelector(${JSON.stringify(p.root)})) return "";
+    let gpu = "no navigator.gpu";
+    if ("gpu" in navigator) {
+      try { const a = await Promise.race([navigator.gpu.requestAdapter(), new Promise((r) => setTimeout(() => r("timeout"), 8000))]); gpu = a === "timeout" ? "requestAdapter timed out" : a ? "adapter " + [a.info && a.info.vendor, a.info && a.info.architecture].filter(Boolean).join("/") + (a.isFallbackAdapter ? " (fallback)" : "") : "no adapter"; } catch (e) { gpu = "error " + String(e && e.message || e).slice(0, 80); }
+    }
+    let gl = "no webgl2";
+    try { const c = document.createElement("canvas"); const g = c.getContext("webgl2"); if (g) { const d = g.getExtension("WEBGL_debug_renderer_info"); gl = "webgl2 " + (d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)); const l = g.getExtension("WEBGL_lose_context"); if (l) l.loseContext(); } } catch (e) { gl = "webgl2 error " + String(e && e.message || e).slice(0, 80); }
+    return "webgpu: " + gpu + "; " + gl;
+  })()`);
+  return r?.value ?? "no frame answered";
+}
+
+/** A bot's tool call in the coding session whose tab holds the panel, its evidence line, and its failure when it errs. */
+async function tool(ctx: ExampleCtx, name: string, input: Record<string, unknown>): Promise<{ text: string; images: number }> {
+  const session = run.session ?? fail("no coding session");
+  const seen = ctx.requests().length;
+  const r = await callTurn(ctx, session, name, input);
+  const images = ctx.requests().slice(seen).map((q) => q.toolResult?.images ?? 0).reduce((a, b) => Math.max(a, b), 0);
+  out(`${name} session=${session} called=${r.called} isError=${r.result.isError} images=${images} cards=${r.cards.length} text=${r.result.text.slice(0, 300)}`);
+  if (r.result.isError) fail(`${name}: ${r.result.text.slice(0, 240)}`);
+  return { text: r.result.text, images };
+}
+
+/** A file on disk: changed from `before`, still a zip with its main part, one of `parts` holding `mark`. */
+function onDisk(file: string, before: Uint8Array | undefined, mark: string, main: string, parts: readonly string[]): { after: Uint8Array; line: string } {
+  if (!existsSync(file)) fail(`${file} isn't there`);
+  const after = new Uint8Array(readFileSync(file));
+  const f = zipFacts(after, mark, main, parts);
+  const line = `sha=${sha(after)} bytes=${after.length} zip=${f.zip} ${main}=${f.main} parts=${f.parts} ${parts.join("|")}_has_${mark}=${f.has}`;
+  out(`on_disk ${file.split(/[\\/]/).pop()} ${line}`);
+  if (before !== undefined && sha(after) === sha(before)) fail("the file on disk didn't change");
+  if (!f.zip || !f.main) fail(`the saved file isn't the format (zip=${f.zip}, ${main}=${f.main})`);
+  if (!f.has) fail(`neither of ${parts.join(", ")} holds ${mark}`);
+  return { after, line };
+}
+
+/** The picture a tool answered: inline (`images`), or a PNG file the coding session's bridge saved and named. */
+export function pictureOf(ctx: Pick<ExampleCtx, "home">, r: { text: string; images: number }): string {
+  if (r.images > 0) return `inline images=${r.images}`;
+  const m = /Saved an image to home\/[^/\s]+\/(\S+\.png)/.exec(r.text);
+  if (m === null) return "none: no image and no saved file named";
+  // `home/<computer>/` is the folder the run's home sits in (as the coding session's own folder is: ensureCodingSession).
+  const file = join(dirname(ctx.home), ...m[1]!.split("/"));
+  if (!existsSync(file)) return `none: ${m[1]} isn't in the home`;
+  const b = readFileSync(file);
+  const png = b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+  const w = png ? b.readUInt32BE(16) : 0;
+  const h = png ? b.readUInt32BE(20) : 0;
+  return png && w > 0 && h > 0 ? `file ${m[1]} png ${w}x${h} bytes=${b.length}` : `none: ${m[1]} isn't a PNG`;
+}
+
+/** Row 1: "Get the editor" pressed, the engine's fetch, the editor ready; the bot's OfficeScreenshot answers a picture. */
+export async function officeFetchStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  try {
+    const state = (await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id: PLUGIN_ID }).catch(() => undefined))?.plugin.state;
+    out(`plugin_state=${state}`);
+    if (state !== "running") fail(`the bundled office plugin is ${state ?? "not installed"}, not running`);
+    const code = await codingTab(ctx);
+    out(`coding_session=${code}`);
+    const ms = await editorUp(ctx, SHEETS);
+    const status = await tool(ctx, "OfficeStatus", {});
+    if (!status.text.includes(code)) fail(`OfficeStatus doesn't list a Sheets panel on the coding session ${code}`);
+    const shot = await tool(ctx, "OfficeScreenshot", { app: "sheets" });
+    // A coding session's bridge keeps a tool's picture as a file and answers its path ("Saved an image to home/<computer>/…");
+    // a bot's session gets it inline. Either way it is a real PNG of the editor.
+    const picture = pictureOf(ctx, shot);
+    out(`screenshot ${picture}`);
+    if (picture.startsWith("none")) fail(`OfficeScreenshot answered no picture (${shot.text.slice(0, 160)})`);
+    return `office ${osName()}: the Sheets panel's "Get the editor" fetched the pinned editor through the engine and it started (ready in ${ms} ms); the coding session ${code}'s OfficeStatus listed its panel and OfficeScreenshot answered a picture (${picture})`;
+  } catch (e) {
+    run.failed = "fetch";
+    throw e;
+  }
+}
+
+/** The Files panel, the workbook in its tree, and the preview's "Open in Sheets" (a real press: it opens the panel). */
+async function openFromPreview(ctx: ExampleCtx): Promise<void> {
+  await until("the Files toggle", 30_000, async () => {
+    if (await inTreeHas(ctx, "button.cl-panel-toggle[aria-label=Files][aria-pressed=true]")) return true;
+    await pressInTree(ctx, "the Files toggle", "button.cl-panel-toggle[aria-label=Files][aria-pressed=false]", undefined, 5_000).catch(() => undefined);
+    return undefined;
+  });
+  await pressInTree(ctx, `${WORKBOOK} in the Files tree`, "[role=treeitem]", WORKBOOK, 20_000);
+  await pressInLayer(ctx, "the preview's Open in Sheets", "[data-office-preview=gridcraft] button", "Open in Sheets", 20_000);
+  const said = await until("the preview's answer", 60_000, async () => {
+    const t = (await inLayer<string>(ctx, "(document.querySelector('[data-office-preview] [role=status]') || {}).textContent || ''"))?.value;
+    return t !== undefined && !t.startsWith("Opening") ? t : undefined;
+  }).catch(() => "no answer");
+  out(`preview_said=${said}`);
+  const opened = await until("the Sheets panel open after the preview's press", 30_000, async () => ((await isOpen(ctx, SHEETS)) ? true : undefined)).then(() => true, () => false);
+  out(`sheets_open_after_preview=${opened}`);
+  if (!opened) fail(`the preview's press didn't open the Sheets panel (it said: ${said})`);
+  await until(`${WORKBOOK} in the Sheets panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${SHEETS.root} .office__name') || {}).textContent === ${JSON.stringify(WORKBOOK)}`))?.value === true ? true : undefined));
+  out(`opened_from_preview=${WORKBOOK}`);
+}
+
+/** Row 2: Sheets closed; the preview's "Open in Sheets" opens it with the workbook; the bot edits and saves it. */
+export async function officeSaveStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.workbook === undefined) fail(`needs the row before (${run.failed ?? "not run"})`);
+  const before = new Uint8Array(readFileSync(run.workbook!));
+  out(`workbook_before sha=${sha(before)} bytes=${before.length}`);
+  await closePanel(ctx, SHEETS);
+  const closed = !(await isOpen(ctx, SHEETS));
+  out(`sheets_closed_before_preview=${closed}`);
+  if (!closed) fail("the Sheets panel wouldn't close before the preview's press");
+  await openFromPreview(ctx);
+  const status = await tool(ctx, "OfficeStatus", {});
+  if (!status.text.includes(WORKBOOK)) fail(`OfficeStatus doesn't name ${WORKBOOK} as open`);
+  await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A2", input: MARK } });
+  const read = await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A2" } });
+  out(`cell_get_A2_has_mark=${read.text.includes(MARK)}`);
+  const saved = await tool(ctx, "OfficeSave", { app: "sheets" });
+  if (!saved.text.startsWith("Saved")) fail(`OfficeSave: ${saved.text.slice(0, 200)}`);
+  const { after, line } = onDisk(run.workbook!, before, MARK, "xl/workbook.xml", CELL_PARTS);
+  run.savedSha = sha(after);
+  return `office ${osName()}: with Sheets closed, the Files preview's "Open in Sheets" opened the panel with ${WORKBOOK}; the coding session's OfficeExecute set A2 to ${MARK} and its OfficeSave said "${saved.text.slice(0, 80)}"; on disk ${line}`;
+}
+
+/** Row 3: a PDF export is held; its Save as… writes it where the person picks; the workbook on disk is unchanged. */
+export async function officeExportStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.savedSha === undefined || run.workbook === undefined || run.folder === undefined) fail("needs the save row before");
+  const tries: [string, Record<string, unknown>][] = [["file.exportPdf", {}], ["file.exportPdf", { path: "Budget.pdf" }], ["file.saveAs", { path: "Budget.pdf" }]];
+  let held = "";
+  for (const [command, params] of tries) {
+    const session = run.session!;
+    const r = await callTurn(ctx, session, "OfficeExecute", { app: "sheets", command, params });
+    out(`export_try ${command} ${JSON.stringify(params)} isError=${r.result.isError} text=${r.result.text.slice(0, 160)}`);
+    held = await until("the held export", 15_000, async () => (await inLayer<string>(ctx, "(document.querySelector('[data-office-held]') || {}).getAttribute?.('data-office-held') || ''"))?.value).catch(() => "");
+    if (held !== "") break;
+  }
+  out(`held=${held || "none"}`);
+  if (held === "") fail("the editor handed over no export for any of the commands tried");
+  if (!held.toLowerCase().endsWith(".pdf")) fail(`the held file is ${held}, not a PDF`);
+  const middle = sha(new Uint8Array(readFileSync(run.workbook!)));
+  out(`workbook_after_export sha=${middle} (saved ${run.savedSha})`);
+  if (middle !== run.savedSha) fail(`${WORKBOOK} on disk changed after the export (${run.savedSha} → ${middle})`);
+  // The held file's Save as…: the person picks where (the test build's picker answers from the unit's answers file).
+  const pdf = join(run.folder!, "Budget-export.pdf");
+  const answers = join(ctx.root, UNIT_FILE_PICKS);
+  writeFileSync(answers, `save=${pdf}\n`);
+  try {
+    await pressInLayer(ctx, "the held file's Save as…", "[data-office-held] button", "Save as…");
+    await until("the exported PDF on disk", 30_000, async () => (existsSync(pdf) ? true : undefined)).catch(() => undefined);
+  } finally {
+    writeFileSync(answers, "");
+  }
+  const note = (await inLayer<string>(ctx, "(document.querySelector('[data-office-note]') || {}).textContent || ''"))?.value;
+  out(`held_save_note=${note ?? "none"}`);
+  if (!existsSync(pdf)) fail(`the held export's Save as… wrote nothing at ${pdf} (the panel said: ${note ?? "nothing"})`);
+  const head = new TextDecoder().decode(readFileSync(pdf).subarray(0, 5));
+  const now = sha(new Uint8Array(readFileSync(run.workbook!)));
+  out(`exported_pdf bytes=${readFileSync(pdf).length} starts=${JSON.stringify(head)} workbook_sha=${now}`);
+  if (head !== "%PDF-") fail(`the saved export isn't a PDF (it starts ${JSON.stringify(head)})`);
+  if (now !== run.savedSha) fail(`${WORKBOOK} on disk changed (${run.savedSha} → ${now})`);
+  const target = (await inLayer<string>(ctx, `(document.querySelector('${SHEETS.root} .office__name') || {}).textContent || ''`))?.value;
+  if (target !== WORKBOOK) fail(`the panel's open file is ${target} after the export, not ${WORKBOOK}`);
+  return `office ${osName()}: the bot's PDF export (${held}) was held, not written over the open file; its Save as… wrote ${pdf.split(/[\\/]/).pop()} (a PDF) where the person picked, and ${WORKBOOK} on disk is unchanged (${now}) and still the panel's file`;
+}
+
+/** Row 4: a bot's second edit, saved with the panel's own Save (the person's press). */
+export async function officePanelSaveStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.savedSha === undefined || run.workbook === undefined) fail("needs the save row before");
+  const before = new Uint8Array(readFileSync(run.workbook!));
+  await tool(ctx, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A3", input: MARK2 } });
+  await pressInLayer(ctx, "the panel's Save", `${SHEETS.root} [data-office-save]`);
+  const note = await until("the Save's note", 60_000, async () => {
+    const n = (await inLayer<string>(ctx, `(document.querySelector('${SHEETS.root} [data-office-note]') || {}).textContent || ''`))?.value;
+    return n !== undefined && /^(Saved|Not saved|Files over)/.test(n) ? n : undefined;
+  });
+  out(`panel_save_note=${note}`);
+  out(`dirty_after_save=${(await inLayer<boolean>(ctx, `!!document.querySelector('${SHEETS.root} [data-office-dirty]')`))?.value === true}`);
+  if (!note.startsWith("Saved")) fail(`the panel's Save: ${note}`);
+  const { line } = onDisk(run.workbook!, before, MARK2, "xl/workbook.xml", CELL_PARTS);
+  return `office ${osName()}: a bot's OfficeExecute set A3 to ${MARK2}, the panel's own Save said "${note}"; on disk ${line}`;
+}
+
+/** Row 5: the Documents panel; a .docx opened, edited and saved by the bot; a copy at a path of its own. */
+export async function officeDocsStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  // Two panels show at most: Sheets goes so Documents and Files fit.
+  await closePanel(ctx, SHEETS);
+  const ms = await editorUp(ctx, DOCS);
+  const file = join(run.folder!, DOCUMENT);
+  const before = new Uint8Array(readFileSync(file));
+  const path = await treePath(ctx, DOCUMENT);
+  const opened = await tool(ctx, "OfficeOpen", { path, app: "documents", discard: true });
+  if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 200)}`);
+  await until(`${DOCUMENT} in the Documents panel`, 30_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${DOCS.root} .office__name') || {}).textContent === ${JSON.stringify(DOCUMENT)}`))?.value === true ? true : undefined));
+  await tool(ctx, "OfficeExecute", { app: "documents", command: "text.insert", params: { text: ` ${DOC_MARK}` } });
+  const saved = await tool(ctx, "OfficeSave", { app: "documents" });
+  if (!saved.text.startsWith("Saved")) fail(`OfficeSave: ${saved.text.slice(0, 200)}`);
+  const { line } = onDisk(file, before, DOC_MARK, "word/document.xml", DOC_PARTS);
+  // WordCraft's copy (file.saveAs with copy): what it hands over is taken as the copy asked for, whatever its saveAs says.
+  const copyPath = await treePath(ctx, "Report-copy.docx");
+  const copy = await tool(ctx, "OfficeSave", { app: "documents", path: copyPath });
+  if (!copy.text.startsWith("Saved")) fail(`OfficeSave with a path: ${copy.text.slice(0, 200)}`);
+  const { line: copyLine } = onDisk(join(run.folder!, "Report-copy.docx"), undefined, DOC_MARK, "word/document.xml", DOC_PARTS);
+  return `office ${osName()}: the Documents panel's editor started (${ms} ms); the coding session's OfficeOpen opened ${DOCUMENT}, OfficeExecute text.insert added ${DOC_MARK}, OfficeSave said "${saved.text.slice(0, 60)}"; on disk ${line}; a copy by OfficeSave with a path: ${copyLine}`;
+}

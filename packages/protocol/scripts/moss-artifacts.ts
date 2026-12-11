@@ -9,6 +9,7 @@ import { z } from "zod";
 import { canonicalJson, cardAnswerSigningInput, cardHashInput } from "../src/approvals";
 import { MOSS_AREAS, AREA_EVENTS, AREA_METHODS, AREA_OWNERS, CORE_METHODS, allowedEvents, allowedMethods, daemonRequestsTo } from "../src/moss";
 import { MOSS_ROLES } from "../src/roles";
+import { TurnStartedStamp, UserMessageStamp } from "../src/sessions";
 import type { EventSpec, MethodSpec } from "../src/rpc";
 
 /** Params and events are what a sender writes (`input`: unknown keys are stripped, not refused); results are what
@@ -83,6 +84,11 @@ function cardHashVectors() {
   };
 }
 
+/** The fields MOSS adds to inherited session events (events.ts) the wire sends, by area: their schemas, beside the area's own events. */
+const INHERITED_EVENT_FIELDS: Partial<Record<(typeof MOSS_AREAS)[number], Record<string, z.ZodType>>> = {
+  sessions: { user_message: UserMessageStamp, turn_started: TurnStartedStamp },
+};
+
 /** Path (relative to `generated/moss/`) → file content. */
 export function buildMossArtifacts(): Map<string, string> {
   const files = new Map<string, string>();
@@ -98,6 +104,9 @@ export function buildMossArtifacts(): Map<string, string> {
       area, owner: AREA_OWNERS[area],
       methods: Object.fromEntries(methods.map((m) => [m.name, methodDoc(m)])),
       events: Object.fromEntries(events.map((e) => [e.type, eventDoc(e)])),
+      ...(INHERITED_EVENT_FIELDS[area] === undefined ? {} : {
+        inheritedEventFields: Object.fromEntries(Object.entries(INHERITED_EVENT_FIELDS[area]!).map(([type, s]) => [type, schemaOf(s, "input")])),
+      }),
     }));
     for (const e of events) files.set(`fixtures/${e.type}.json`, json(e.fixture));
   }

@@ -20,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -124,9 +125,9 @@ fun SettingsScreen(model: SettingsModel, appName: String, onUnpaired: () -> Unit
 }
 
 /**
- * First run: scan the code shown on the computer, check the four words, confirm. The same screen in both apps. Until the
- * camera scanner exists the pairing code is pasted into a field; the fake build's pictures pass a `sampleCode` and show
- * the sample code's button instead.
+ * First run: scan the code shown on the computer, check the four words, confirm. The same screen in both apps. The real build
+ * reads the code with the camera ([PairingCamera]) and always keeps a field to paste it into; the fake build's pictures pass
+ * a `sampleCode` and show the sample code's button instead, and never open the camera.
  */
 @Composable
 fun PairingScreen(model: PairingModel, appName: String, sampleCode: String? = null, onPaired: (PairedComputer) -> Unit) {
@@ -159,17 +160,23 @@ fun PairingScreen(model: PairingModel, appName: String, sampleCode: String? = nu
                         style = MossType.body, color = c.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 24.dp))
                     Spacer(Modifier.height(20.dp))
                     Box(
-                        Modifier.padding(horizontal = 32.dp).fillMaxWidth().aspectRatio(1f).background(c.softButton, RoundedCornerShape(28.dp))
+                        Modifier.padding(horizontal = 32.dp).fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(28.dp))
+                            .background(c.softButton, RoundedCornerShape(28.dp))
                             .semantics { contentDescription = "Camera for the pairing code" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        // The camera that reads the code arrives with the shared core; until then a sample code stands in, as on the iPhone.
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(Icons.Outlined.QrCodeScanner, null, tint = c.secondary, modifier = Modifier.size(64.dp))
-                            Spacer(Modifier.height(10.dp))
-                            Text("No camera here.", style = MossType.footnote, color = c.secondary)
-                            Spacer(Modifier.height(10.dp))
-                            sampleCode?.let { code -> FilledTonalButton(onClick = { scope.launch { model.scanned(code) } }) { Text("Use a sample code") } }
+                        if (codeEntry) {
+                            // The real build: the live camera (asked for only now, after a line saying why); the field below stays.
+                            PairingCamera(active = step == PairingModel.Step.Scanning) { code -> scope.launch { model.scanned(code.trim()) } }
+                        } else {
+                            // The fake build's pictures never open a camera: a sample code stands in, as on the iPhone.
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(Icons.Outlined.QrCodeScanner, null, tint = c.secondary, modifier = Modifier.size(64.dp))
+                                Spacer(Modifier.height(10.dp))
+                                Text("No camera here.", style = MossType.footnote, color = c.secondary)
+                                Spacer(Modifier.height(10.dp))
+                                FilledTonalButton(onClick = { scope.launch { model.scanned(sampleCode!!) } }) { Text("Use a sample code") }
+                            }
                         }
                         if (step == PairingModel.Step.Checking) CircularProgressIndicator(color = c.text)
                     }

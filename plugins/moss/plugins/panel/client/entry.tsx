@@ -13,9 +13,9 @@ import type { SessionAgentStatus, SessionKind, SessionViewProps } from "./types"
 
 const LEVEL_LABELS: Record<string, string> = {
   "read-only": "Read only",
-  ask: "Ask first",
-  "ask-risky": "Ask when risky",
-  "accept-edits": "Accept edits",
+  ask: "Ask before every action",
+  "ask-risky": "Ask before risky actions",
+  "accept-edits": "Ask before risky actions, edits allowed",
   automatic: "Fully automatic",
 };
 

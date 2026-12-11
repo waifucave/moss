@@ -1,6 +1,6 @@
 // Lane A's bot driver on the real embedded runtime (one Worker per session), with the runtime's scripted test models:
 // a turn answers, core tools run under their plain names, MCP calls go to the router as the session, the pause holds a
-// tool call, the user's interrupt stops a turn and what folded in is carried, the turn ends release the holds, the
+// tool call, the user's interrupt stops a turn and what folded in and wasn't taken goes back to the host, the turn ends release the holds, the
 // transcript resumes after a rebuild, and compaction runs on the host's word.
 import { agentToolDefs } from "../../../src/agents/tools";
 import type { AgentManager } from "../../../src/agents/manager";
@@ -44,6 +44,8 @@ interface Ctl extends TurnControl {
   records: { type: string; [k: string]: unknown }[];
   fold(input: TurnInput): void;
   abort(): void;
+  /** How many of the turn's inputs the driver said the model took (its own first, then each fold). */
+  readonly taken: number;
 }
 
 function control(origin: TurnControl["origin"] = "user"): Ctl {
@@ -51,8 +53,11 @@ function control(origin: TurnControl["origin"] = "user"): Ctl {
   const listeners: ((i: TurnInput) => void)[] = [];
   const held: TurnInput[] = [];
   const records: { type: string; [k: string]: unknown }[] = [];
+  let taken = 0;
   return {
     origin, signal: ac.signal, records,
+    get taken() { return taken; },
+    inputsTaken(n: number) { taken = Math.max(taken, n); },
     onFold(fn) {
       listeners.push(fn);
       for (const h of held.splice(0)) fn(h);
@@ -1629,7 +1634,37 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     }
   }, 60_000);
 
-  test("a model turn the pause holds at its start: the interrupt ends it with no request and its text leads the next turn; the runtime's end lets a held one go", async () => {
+  test("a message that arrives as the bot's turn is ending is not given to the ended runtime turn nor told taken; given again as the next turn, the model has it once", async () => {
+    const home = tempHome();
+    let ending: (() => void) | undefined;
+    const ended = new Promise<void>((r) => { ending = r; });
+    const hooks: TurnHooks = { ...NO_HOOKS, turnEnd: async () => { ending?.(); await Bun.sleep(300); } };
+    const { frames, query } = tappedQuery();
+    const driver = new BotSessionDriver(context(home, "winter-test/echo"), deps(home, spawn, { query, hooks }));
+    try {
+      const ctl = control();
+      const p = driver.turn(user("first words"), ctl);
+      await ended;
+      // The runtime's turn is over; the host's isn't. The control has a listener now (the driver's, for the whole turn).
+      ctl.fold({ from: "bot", bot: "sol", session: "s_sol", text: "late words from sol" } as TurnInput);
+      const end = await p;
+      expect(end.reason).toBe("end_turn");
+      expect(ctl.taken).toBe(1);
+      expect(frames.filter((f) => f.msg.type === "result")).toHaveLength(1);
+      // The host puts it back in line: it starts the next turn.
+      const again = control();
+      const next = await driver.turn({ from: "bot", bot: "sol", session: "s_sol", text: "late words from sol" } as TurnInput, again);
+      expect(next.text).toContain("late words from sol");
+      expect(again.taken).toBe(1);
+      const echoed = frames.filter((f) => f.msg.type === "result" && String(f.msg.result ?? "").includes("late words from sol")).length;
+      expect(echoed).toBe(1);
+      console.log(`[turn-end-window] told taken in the ending turn: ${ctl.taken}; results naming the late message: ${echoed}`);
+    } finally {
+      await driver.stop();
+    }
+  }, 60_000);
+
+  test("a model turn the pause holds at its start: the interrupt ends it with no request, its input never told taken (the host has it back, the driver carries none of it); the runtime's end lets a held one go", async () => {
     const home = tempHome();
     let may = false;
     let resume: () => void = () => {};
@@ -1654,11 +1689,15 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       const end = await p;
       expect(end.reason).toBe("interrupted");
       expect(frames.some((f) => f.msg.type === "assistant")).toBe(false);
+      expect(ctl.taken).toBe(0);
       resume();
-      const next = await driver.turn(user("after the resume"), control());
+      const after = control();
+      const next = await driver.turn(user("after the resume"), after);
       expect(next.reason).toBe("end_turn");
-      expect(next.text).toContain("held hello");
+      expect(next.text).not.toContain("held hello");
       expect(next.text).toContain("after the resume");
+      expect(after.taken).toBe(1);
+      console.log(`[pause-held-start] interrupted input told taken: ${ctl.taken}; the next turn's input told taken: ${after.taken}`);
     } finally {
       await driver.stop();
     }
@@ -1914,7 +1953,7 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
     const hooks: TurnHooks = {
       ...NO_HOOKS,
       toolBefore: async (_s, tool, input) => {
-        const backend = (input as { backend?: unknown }).backend;
+        const backend = (input as { worker?: unknown }).worker;
         seen.push({ name: tool.name, backend });
         return tool.name === "Agent" && backend !== "moss" ? { deny: "this bot delegates only to MOSS's own agents", input } : { input };
       },
@@ -1924,9 +1963,9 @@ describeWithEmbeddedRuntime("the bot driver on the embedded runtime", (spawn) =>
       coreTools: (ctx) => agentToolDefs(manager, { bot: ctx.botId, session: ctx.sessionId, origin: "bot" }, { backends: () => ["claude-code", "moss"] }),
     }));
     try {
-      const out = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", backend: "claude-code", root: "home/Studio/p" })}`), control());
+      const out = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", worker: "claude-code", root: "home/Studio/p" })}`), control());
       expect(results(out)[0]!.content).toContain("delegates only to MOSS's own agents");
-      const ok = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", backend: "moss", root: "home/Studio/p" })}`), control());
+      const ok = await driver.turn(user(`CALL Agent ${JSON.stringify({ description: "fix", prompt: "Fix it.", worker: "moss", root: "home/Studio/p" })}`), control());
       expect(results(ok)[0]!.isError).toBe(false);
       expect(seen).toEqual([{ name: "Agent", backend: "claude-code" }, { name: "Agent", backend: "moss" }]);
       expect(started).toEqual(["moss"]);

@@ -583,7 +583,7 @@ describe("a bot's calls: what MOSS knows beyond a tool's name", () => {
   test("the core tools: listing is a read; stopping a task and starting an agent are contained", async () => {
     expect(await call("ListAgents", {})).toMatchObject({ effect: "read" });
     // What an agent offers (its model list) starts nothing: a read, no card.
-    expect(await call("AgentModels", { backend: "codex" })).toMatchObject({ effect: "read" });
+    expect(await call("AgentModels", { agent: "codex" })).toMatchObject({ effect: "read" });
     for (const t of ["TaskStop", "Agent"]) expect([t, await call(t, { id: "x" })]).toMatchObject([t, { effect: "other", contained: true }]);
     expect([...CORE_TOOL_RULES.keys()].sort()).toEqual(["Agent", "AgentModels", "AppScreenshot", "EditBotInstructions", "Glossary", "ListAgents", "MakeBot", "PluginInstall", "PluginStatus", "PluginValidate", "RequestAccess", "SendMessage", "TaskStop"]);
     // Loading an on-demand tool is a read: its own call is judged after (the 14c workshop row's red was Glossary's card).

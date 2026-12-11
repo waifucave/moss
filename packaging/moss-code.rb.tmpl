@@ -23,24 +23,22 @@ cask "moss-code" do
 
   depends_on arch: :arm64
 
-  # electron-updater updates the app and the daemon together (spec §3.1).
+  # electron-updater updates the app and the daemon together.
   auto_updates true
 
   app "MOSS Code.app"
   binary "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core", target: "moss"
 
-  # Login start is the daemon's (lane C: a launchd agent running moss-core supervise). The app turns it on at its
-  # first launch; uninstalling removes it through the daemon's own command, as the user, before the app's files go
-  # (packaging/installer-hooks.ts): `autostart remove` stops the daemon and deletes its agent. Homebrew runs these in
-  # its own order: launchctl, then quit, then the script. The script runs through /bin/sh and exits 0 when the app's
-  # binary is gone (the app dragged to the Trash first), since Homebrew refuses a missing executable before
-  # must_succeed counts; then the launchctl stanza has already removed the agent, MOSS's own label only, and
-  # must_succeed: false keeps a failing command from stopping the uninstall.
-  uninstall launchctl: "com.waifucave.moss.core",
-            quit:      "com.waifucave.moss.code",
-            script:    {
+  # Login start and the engine are shared with MOSS. Uninstalling runs the daemon's own `autostart remove` (it stops the daemon and
+  # deletes its login item), as the user, before the app's files go, and only when MOSS is not installed in the app folder,
+  # /Applications or ~/Applications; with MOSS still there, nothing is removed and its bots keep running. There is no `launchctl`
+  # stanza: it would remove the shared login item whatever stays installed. The script runs through /bin/sh and exits 0 when the
+  # app's binary is gone, since Homebrew refuses a missing executable before must_succeed counts; must_succeed: false keeps a
+  # failing command from stopping the uninstall.
+  uninstall quit:   "com.waifucave.moss.code",
+            script: {
               executable:   "/bin/sh",
-              args:         ["-c", '[ -x "$1" ] || exit 0; exec "$1" autostart remove', "sh", "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core"],
+              args:         ["-c", '[ -x "$1" ] || exit 0; for d in "$2" "$3" "$HOME/Applications/MOSS.app"; do [ -d "$d" ] && exit 0; done; exec "$1" autostart remove', "sh", "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS.app", "/Applications/MOSS.app"],
               sudo:         false,
               must_succeed: false,
             }

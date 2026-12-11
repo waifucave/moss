@@ -66,6 +66,8 @@ You can read everything a bot keeps in its settings, under **Memory**. To change
 
 Open a bot's settings from the side panel's settings button, or from your account at the bottom of the list. There you can change its model, pin its face, and read its memory.
 
+**Effort.** Beside the model, an **Effort** choice shows when the model the bot runs on (its own, or your default model) offers effort levels. **Model's default** leaves it to the model, and names the level that means. When you switch to a model that doesn't offer the effort you picked, the effort goes back to the model's default.
+
 When you're done with a bot, **Archive** puts it away. Nothing is deleted: its conversation, memory and routines come back with it when you bring it back from Settings.
 
 To delete instead, open the bot's settings: under **Delete**, **Delete the conversation with** and its name empties its conversation, and **Delete** and its name deletes the bot. A card says what goes and what stays before anything is deleted, and it can't be undone. Deleting removes it from this computer only: your other computers keep their copies until you delete it there too. [Archiving and deleting](/docs/archiving/#deleting) has more.

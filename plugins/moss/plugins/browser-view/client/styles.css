@@ -176,6 +176,22 @@
   cursor: default;
 }
 
+/* The person gives a held tab back to its bot. */
+.cl-browser__give-back {
+  flex: none;
+  height: 28px;
+  padding: 0 var(--moss-space-m);
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: var(--moss-color-raised);
+  color: var(--moss-color-text);
+  cursor: pointer;
+}
+
+.cl-browser__give-back:hover {
+  background: var(--moss-color-hover);
+}
+
 .cl-browser__address {
   box-sizing: border-box;
   flex: 1 1 auto;

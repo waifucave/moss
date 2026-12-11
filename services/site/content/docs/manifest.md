@@ -28,7 +28,7 @@ A path in the manifest is relative to the plugin's folder and must stay inside i
 | `onlyBackends` | Only these coding agents get it, such as `["claude-code"]`. |
 | `host` | The plugin's code that runs in the background (below). |
 | `client` | The plugin's parts of the window: `entry`, one JavaScript module of React components, or TypeScript that MOSS builds; `css`, its stylesheets; `isolated`, for a part that needs threaded WebAssembly. |
-| `helper` | A native program MOSS starts and watches over: `bin`, the file for each platform (a signed `.app` on macOS); `permissions` it needs from the system (`accessibility`, `screen-recording`, `input-monitoring`, `microphone`, `camera`); and `ipc`, `socket` or `stdio`. |
+| `helper` | macOS only: a native app MOSS starts and watches over, which holds the system permissions the plugin's programs need (below). |
 | `capabilities` | What it may do through the plugin API, such as `conversation.read`, `notify` or `network:<host>`. Its OK card names them. |
 | `settings` | Its settings (below). |
 | `auth` | Sign-ins for its own service. |
@@ -51,6 +51,24 @@ Two more fields, `availability` and `built`, belong to MOSS's own plugins only. 
 | `outside` | Programs (`programs`) it runs outside its sandbox, with your own access, and folders of yours (`read`) it reads. The OK card names each one with a warning, and a change to either list asks again. |
 | `start` | Where it starts at once: `each` computer, the `main` one or the `chosen` ones. Otherwise only when it is needed. |
 | `declares` | Points it offers other plugins. |
+
+## helper
+
+A helper is a macOS app in the plugin's folder. MOSS starts it through Launch Services, so macOS treats it as an app of its own and grants permissions such as Accessibility and Screen Recording to it, never to the plugin's other processes.
+
+| Field | What it is |
+| :- | :- |
+| `bin` | The `.app`, under `darwin-arm64`. A key for Linux or Windows is refused: there a plugin's own processes start their programs themselves. |
+| `permissions` | What it asks macOS for: `accessibility`, `screen-recording`, `input-monitoring`, `microphone`, `camera`. |
+| `ipc` | `socket`, the default. `stdio` is refused, since an app Launch Services starts has no pipe to MOSS. |
+| `clients` | Other plugins, by id, that may use this helper too, so a permission is granted once. |
+| `of` | In place of the rest, in a plugin that uses another plugin's helper: that plugin's id. It gets the helper only while that plugin lists it in `clients`. |
+
+A helper belongs to a top-level plugin, or to a plugin inside MOSS's own. MOSS starts it with `--socket <path> --data <folder>`. It listens on the socket, keeps what it writes in the folder, writes its process id to `helper.pid` beside the socket, and exits when sent SIGTERM. It shouldn't use the App Sandbox, which would keep it out of those folders.
+
+It runs while a process that may use it runs: a `stdio` server of the plugin, or of a plugin it lists, or a host half that runs in a process of its own (`host.process: "own"`). A `stdio` server names the socket and folder as `${helperSocket}` and `${helperData}` in its `args` and `env`; a host half gets them as `MOSS_HELPER_SOCKET` and `MOSS_HELPER_DATA`. A host half that shares a process with other plugins never gets it. When the last of those processes ends, MOSS stops the helper. One that exits on its own is started again, and after 4 exits in a minute MOSS gives up on it until every process using it has stopped and one starts again, the plugin is turned off and on, or MOSS restarts.
+
+The OK card names the app, each permission it asks for and the plugins it lets use it. A change to `helper`, or to any file in the app, asks for the OK again. macOS ties a permission to the app's signature, so a helper signed ad hoc, or with a development certificate, loses its permissions each time it is rebuilt.
 
 ## settings
 
@@ -78,8 +96,8 @@ Each setting is a key, with:
 | `commands` | Commands people run, each with a `name`, a `description`, a `handler` and, if you like, a `key` to press. |
 | `triggers` | New ways for a [routine](/docs/routines/) to start: a `type`, a `title`, the `fields` it asks for and a `handler`. |
 | `turns` | Turns of its own another plugin may take. |
-| `computerProviders` | A provider of cloud computers, with its sign-ins and a `handler`. |
-| `computer` | One cloud computer: its `provider`, `name`, `size`, `region` and, if you like, `image`. |
+| `computerProviders` | A provider of cloud computers, with its sign-ins and a `handler`. Cloud computers are not in this release yet. |
+| `computer` | One cloud computer: its `provider`, `name`, `size`, `region` and, if you like, `image`. Not in this release yet. |
 | `relays`, `notifiers`, `companions` | Services, each with an `id` and a `handler`. |
 | `themes` | Themes, each an `id` and a theme `file` ([Themes and window parts](/docs/window-parts/)). |
 | `locales` | Translations, each a language (`lang`) and a `file`. |
