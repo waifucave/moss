@@ -26,16 +26,14 @@ export async function readWhole(files: FileCalls, path: string, piece = READ_PIE
   return out;
 }
 
-/** The engine's refusal when another computer wants the person's own answer first (`tree/judge.ts`: "<computer> needs
- *  the user's answer for this, signed and bound to it"; a pieced write is refused with it at begin). */
-const NEEDS_ANSWER = /needs the user's answer/;
-
-/** A refusal said plainly; anything else keeps its own words. The computer is named from the tree path
- *  (`home/<computer>/…`), the one place its name is certain. */
+/** A refusal said plainly; anything else keeps its own words. The engine marks a refusal that waits on the person's
+ *  answer with `detail.needsAnswer` (and `detail.computer`); the text is never matched. When the detail names no
+ *  computer it is named from the tree path (`home/<computer>/…`). */
 export function writeFailure(err: unknown, path = ""): Error {
   const text = err instanceof Error ? err.message : String(err);
-  if (NEEDS_ANSWER.test(text)) {
-    const name = /^(?:home|computers)\/([^/]+)\//.exec(path)?.[1];
+  const d = (err as { detail?: { needsAnswer?: unknown; computer?: unknown } } | null)?.detail;
+  if (d?.needsAnswer === true) {
+    const name = typeof d.computer === "string" && d.computer !== "" ? d.computer : /^(?:home|computers)\/([^/]+)\//.exec(path)?.[1];
     return new Error(`Saving to ${name ?? "that computer"} needs MOSS to ask you first: save it on this computer or raise the level.`);
   }
   return err instanceof Error ? err : new Error(text);

@@ -299,7 +299,7 @@ describe("opening and saving", () => {
   });
 
   test("another computer that must ask the person first: the refusal at begin is said plainly, nothing written", async () => {
-    const refusal = new Error("Studio needs the user's answer for this, signed and bound to it");
+    const refusal = Object.assign(new Error("the other computer refused this"), { code: "refused", detail: { needsAnswer: true, computer: "Studio", method: "files.writeBegin" } });
     const files = fakeFiles({}, { failBegin: refusal });
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);

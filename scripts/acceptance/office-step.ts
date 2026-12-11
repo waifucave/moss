@@ -19,8 +19,9 @@ export const OFFICE_FETCH_STEP = "office: the Sheets panel's \"Get the editor\" 
 export const OFFICE_SAVE_STEP = "office: with Sheets closed, the Files panel's preview \"Open in Sheets\" opens the panel and the .xlsx in it; the coding session's bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
 export const OFFICE_EXPORT_STEP = "office: a PDF export the bot asks of the editor is held, not written over the open file; the held file's Save as… writes it where the person picks, and the .xlsx on disk is unchanged";
 export const OFFICE_PANEL_SAVE_STEP = "office: a bot's second edit (OfficeExecute) saved with the panel's own Save: on disk the cell holds it";
-export const OFFICE_DOCS_STEP = "office: the Documents panel's editor fetched and started; a .docx opened by the bot (OfficeOpen), edited (OfficeExecute text.insert) and saved (OfficeSave) through MOSS's files: word/document.xml on disk holds the text; a copy saved to a path of its own (WordCraft's copy) holds it too; and a document over 16 MB (a large picture of random noise) saves through MOSS's files: on disk it is over 16 MB and still a package with its main part
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP] as const;
+export const OFFICE_DOCS_STEP = "office: the Documents panel's editor fetched and started; a .docx opened by the bot (OfficeOpen), edited (OfficeExecute text.insert) and saved (OfficeSave) through MOSS's files: word/document.xml on disk holds the text; a copy saved to a path of its own (WordCraft's copy) holds it too";
+export const OFFICE_BIG_SAVE_STEP = "office: a document over 16 MB saves through MOSS's files: a .docx with a large picture of random noise, opened by the bot and saved by OfficeSave in pieces, is on disk over 16 MB and still a package with its main part";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -533,7 +534,16 @@ export async function officeDocsStep(ctx: ExampleCtx): Promise<string> {
   const copy = await tool(ctx, "OfficeSave", { app: "documents", path: copyPath });
   if (!copy.text.startsWith("Saved")) fail(`OfficeSave with a path: ${copy.text.slice(0, 200)}`);
   const { line: copyLine } = onDisk(join(run.folder!, "Report-copy.docx"), undefined, DOC_MARK, "word/document.xml", DOC_PARTS);
-  // A document over 16 MB: opened, edited and saved the same way (a pieced write); the file on disk is read back whole.
+  return `office ${osName()}: the Documents panel's editor started (${ms} ms); the coding session's OfficeOpen opened ${DOCUMENT}, OfficeExecute text.insert added ${DOC_MARK}, OfficeSave said "${saved.text.slice(0, 60)}"; on disk ${line}; a copy by OfficeSave with a path: ${copyLine}`;
+}
+
+/** Row 6: a document over 16 MB (a picture of random noise in word/media/) is opened and saved by the bot through MOSS's
+ *  files, which write it in pieces; the file on disk is read back whole. */
+export async function officeBigSaveStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  // The Documents panel is up from the row before; if it isn't, it is started here.
+  if ((await inLayer<boolean>(ctx, `!!document.querySelector('${DOCS.root}')`))?.value !== true) await editorUp(ctx, DOCS);
   const bigFile = join(run.folder!, BIG_DOCUMENT);
   writeFileSync(bigFile, bigDocx(BIG_PICTURE_BYTES));
   const bigBefore = new Uint8Array(readFileSync(bigFile));
@@ -547,5 +557,5 @@ export async function officeDocsStep(ctx: ExampleCtx): Promise<string> {
   const media = listEntries(bigAfter).filter((e) => !e.isDir && e.name.startsWith("word/media/")).map((e) => `${e.name}=${e.size}`);
   out(`big_document bytes=${bigAfter.length} before=${bigBefore.length} media=${media.join(",") || "none"}`);
   if (bigAfter.length <= 16 * 1024 * 1024) fail(`the saved document is ${bigAfter.length} bytes, not over 16 MB (media kept: ${media.join(", ") || "none"})`);
-  return `office ${osName()}: the Documents panel's editor started (${ms} ms); the coding session's OfficeOpen opened ${DOCUMENT}, OfficeExecute text.insert added ${DOC_MARK}, OfficeSave said "${saved.text.slice(0, 60)}"; on disk ${line}; a copy by OfficeSave with a path: ${copyLine}; a ${Math.round(bigBefore.length / 1048576)} MB document (${media.join(", ")}) edited and saved by OfficeSave said "${bigSaved.text.slice(0, 60)}"; on disk ${bigLine} (over 16 MB)`;
+  return `office ${osName()}: a ${Math.round(bigBefore.length / 1048576)} MB document (${media.join(", ")}) opened by OfficeOpen, edited and saved by OfficeSave said "${bigSaved.text.slice(0, 60)}"; on disk ${bigLine} (over 16 MB)`;
 }

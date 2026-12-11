@@ -49,7 +49,7 @@ describe("the office rows' helpers", () => {
     expect(onRunner({ GITHUB_ACTIONS: "true" })).toBe(true);
     expect(onRunner({})).toBe(false);
     expect([osName("darwin"), osName("linux"), osName("win32")]).toEqual(["macos", "linux", "windows"]);
-    expect(OFFICE_STEPS.length).toBe(5);
+    expect(OFFICE_STEPS.length).toBe(6);
   });
 
   test("a tool's picture is found inline, or as the PNG file a coding session's bridge saved and named", () => {
