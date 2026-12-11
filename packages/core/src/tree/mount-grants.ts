@@ -22,10 +22,17 @@
 //   * a hard expiry (`MOUNT_GRANT_MAX_MS`), whatever the caller says; the caller's `tree.ungrant` at the command's end
 //     drops it sooner, and the link going down drops every grant of that device. Never on disk.
 // The fence, the peer floor and the hard-link refusal still judge every request before the grant is looked at.
+//
+// A FILE'S WRITE GRANT (tree 1.4, `tree.grant` with `file`): a plugin's pieced write to a file here
+// (`files-pieced/tree-backend.ts`), judged once as a write of that file is (the card names the file). It covers that
+// file (`file`, its real path) and the temps beside it (`.<name>.moss-write-<16 hex>`, the name maybe cut, in the same
+// folder) and nothing else; it is bound to the calling device (and its session when the call named one: a plugin's
+// names none); it lives 15 minutes from its LAST use, and the write's end drops it (`tree.ungrant`).
 import { randomBytes } from "node:crypto";
 import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { levelDecision, strictestLevel, type ActionEffect } from "../contracts/approval-broker";
 import { ContractError } from "../contracts/common";
+import { posix, win32 } from "node:path";
 /** `path` at or under `root`, both the disk's own spelling: compared exactly, by this OS's separators. */
 export function exactlyWithin(path: string, root: string, os: Os): boolean {
   const norm = (p: string) => (os === "windows" ? p.replace(/\//g, "\\") : p).replace(/[\\/]+$/, "");
@@ -42,13 +49,17 @@ export const MOUNT_GRANTS_PER_DEVICE = 16;
 export interface MountGrant {
   id: string;
   device: string;
-  session: string;
+  /** The calling session; none for a file's write grant asked by a plugin (no session). */
+  session: string | undefined;
   /** F's real path on this computer, and its tree path (for the words). */
   real: string;
   folder: string;
   /** The level it was judged at (the stricter of this computer's and the caller's). */
   level: Level;
   expiresAt: number;
+  /** A file's write grant: the file's real path (`real` is its folder). Only it and its temps are covered, and each
+   *  use moves the expiry to `MOUNT_GRANT_MAX_MS` from then. */
+  file?: string;
 }
 
 export class MountGrants {
@@ -90,9 +101,25 @@ export class MountGrants {
     }
     if (as.kind !== "peer" || as.device !== g.device || as.sessionId !== g.session) return refuse("that write grant is another's");
     if (reals.length === 0) return refuse("a change under a write grant names what it changes");
-    for (const r of reals) if (!exactlyWithin(r, g.real, this.o.os)) return refuse(`${g.folder} is the folder this command may write; this is outside it`);
+    if (g.file !== undefined) {
+      for (const r of reals) if (!this.#fileOrTemp(r, g.file)) return refuse(`${g.folder} is the file this write may change; this is another`);
+    } else {
+      for (const r of reals) if (!exactlyWithin(r, g.real, this.o.os)) return refuse(`${g.folder} is the folder this command may write; this is outside it`);
+    }
     const level = strictestLevel([ownLevel ?? g.level, g.level, ...(callLevel === undefined ? [] : [callLevel])])!;
     if (levelDecision(level, effect) === "deny") return refuse("this computer's level no longer lets another computer change files");
+    if (g.file !== undefined) g.expiresAt = this.o.now() + MOUNT_GRANT_MAX_MS;
+  }
+
+  /** `real` is `file` itself, or a pieced write's temp of it in the same folder (`piecedTempName`: the name, maybe cut). */
+  #fileOrTemp(real: string, file: string): boolean {
+    const path = this.o.os === "windows" ? win32 : posix;
+    const strip = (p: string) => p.replace(/[\\/]+$/, "");
+    const r = strip(real), f = strip(file);
+    if (r === f) return true;
+    if (path.dirname(r) !== path.dirname(f)) return false;
+    const m = /^\.(.+)\.moss-write-[0-9a-f]{16}$/s.exec(path.basename(r));
+    return m !== null && path.basename(f).startsWith(m[1]!);
   }
 
   #sweep(): void {

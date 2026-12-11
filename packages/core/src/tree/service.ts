@@ -13,6 +13,8 @@
 // Bulk calls (reads, writes, glob, grep, and the direct path's transfers) run at most `BULK_PER_DEVICE` at once per
 // calling computer, with a short queue behind them, so one computer's burst can't fill this one's memory or disk
 // (review minor 5, check 2's N3); one write carries at most `TREE_IO_MAX`. A running call is known by its device, session and call id (minor 7).
+import { lstat } from "node:fs/promises";
+import { join } from "node:path";
 import { z } from "zod";
 import {
   COMPUTERS_METHODS, FencingToken, Level, SessionId, SignedCardAnswer, TreePath,
@@ -22,6 +24,7 @@ import type { AnswerDevices, AnswerLedger, CallCardRenderer } from "../contracts
 import type { Clock } from "../contracts/clock";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { LinkTransport } from "../contracts/link-transport";
+import type { TreeChange } from "../contracts/tree";
 import { checkNoFollow } from "../contracts/tree";
 import { TREE_IO_MAX, type HolderCall, type LocalHolder } from "./holder";
 import type { TreeChangedNotice } from "./remote";
@@ -393,6 +396,9 @@ export class TreeService {
    *  stricter level, then `peerFolderFor` on each folder), each grant bound to the caller's device and session. A folder
    *  the command wouldn't be let write gets no grant; with none let, the call is refused. */
   async #grant(p: z.infer<(typeof TREE_PEER_PARAMS)["tree.grant"]>, call: HolderCall, from: string): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }> {
+    if (p.file !== undefined) return this.#fileGrant(p.file, p.createDirs === true, p, call, from);
+    if (p.folders === undefined || p.command === undefined) throw new ContractError("invalid", "a grant is for a command's folders or for one file's write");
+    const folders = p.folders, command = p.command;
     if (call.as.kind !== "peer" || call.as.sessionId === undefined || p.session === undefined) throw new ContractError("invalid", "a write grant is for one session's command");
     if (p.level === undefined) throw new ContractError("invalid", "a peer's grant says its level");
     if (p.grant !== undefined) throw new ContractError("invalid", "a grant isn't asked under another grant");
@@ -400,7 +406,7 @@ export class TreeService {
     if (tools?.peerFolder === undefined) throw new ContractError("refused", "this computer gives no write grants to other computers' commands");
     const holder = this.#o.holder.name;
     const reals: string[] = [];
-    for (const folder of p.folders) reals.push(await this.#o.holder.realFolder(folder, call));
+    for (const folder of folders) reals.push(await this.#o.holder.realFolder(folder, call));
     // Repeated or nested, judged on the folders themselves: their real paths (a link resolved), compared as this disk
     // compares names (`Proj` is `proj` where the volume folds case).
     const keys = reals.map((r) => pathKey(r, this.#o.holder.os));
@@ -408,10 +414,10 @@ export class TreeService {
     if (new Set(keys).size !== keys.length || keys.some((a) => keys.some((b) => a !== b && a.startsWith(b.endsWith(sep) ? b : `${b}${sep}`)))) {
       throw new ContractError("invalid", "a grant's folders repeat or one is inside another");
     }
-    if (fencedReadOnlyCommand("Bash", { command: p.command })) {
+    if (fencedReadOnlyCommand("Bash", { command: command })) {
       throw new ContractError("refused", "a read-only command needs no write grant", { reason: "read_only" });
     }
-    const params = { folders: p.folders, command: p.command };
+    const params = { folders: folders, command: command };
     const pass = await judgePeer({
       computer: holder, ownLevel: this.#o.level?.(), callLevel: p.level, effect: "execute",
       method: "tree.grant", params, as: call.as, now: this.#o.clock.now(),
@@ -432,11 +438,55 @@ export class TreeService {
     let why: string | undefined;
     ds.forEach((d, i) => {
       if (!("folder" in d)) { if ("why" in d) why ??= d.why; return; }
-      const g = this.#o.holder.mountGrants.add({ device: from, session: p.session!, real: d.folder, folder: p.folders[i]!, level: pass.level }, p.ttlMs);
-      grants.push({ grant: g.id, folder: p.folders[i]!, expiresAt: g.expiresAt });
+      const g = this.#o.holder.mountGrants.add({ device: from, session: p.session!, real: d.folder, folder: folders[i]!, level: pass.level }, p.ttlMs);
+      grants.push({ grant: g.id, folder: folders[i]!, expiresAt: g.expiresAt });
     });
     if (grants.length === 0) throw new ContractError("refused", why ?? `${holder} gives this command no write grant`, { reason: "not_granted" });
     return { grants };
+  }
+
+  /** A file's write grant (tree 1.4, `mount-grants.ts`): a plugin's pieced write to `file` here, judged ONCE as a write
+   *  of that file is (`LocalHolder.judge`: the level, accept edits' folders, the reviewer, or the person's signed yes
+   *  to the card naming the file), then each of its calls (the temp's create, pieces, cut, the move over the file, the
+   *  temp's removal) rides the grant. Refused before any card when the file has other names (hard links), as the
+   *  commit's move would be; the folders on the way are made after the answer, as a write's are, under that one card. */
+  async #fileGrant(file: string, createDirs: boolean, p: { level?: Level; ttlMs?: number; grant?: string }, call: HolderCall, from: string): Promise<{ grants: { grant: string; folder: string; expiresAt: number }[] }> {
+    if (call.as.kind !== "peer") throw new ContractError("invalid", "a file's write grant is another computer's");
+    if (p.level === undefined) throw new ContractError("invalid", "a peer's grant says its level");
+    if (p.grant !== undefined) throw new ContractError("invalid", "a grant isn't asked under another grant");
+    const h = this.#o.holder;
+    const cut = file.lastIndexOf("/");
+    const dir = file.slice(0, cut), name = file.slice(cut + 1);
+    if (cut <= 0 || name === "" || name === "." || name === "..") throw new ContractError("invalid", `${file} isn't a file's path`);
+    const folderReal = async (): Promise<string | undefined> => {
+      try { return await h.realFolder(dir, call); } catch (e) { if (createDirs && e instanceof ContractError && e.code === "not_found") return undefined; throw e; }
+    };
+    const refuseLinked = async (real: string) => {
+      const st = await lstat(join(real, name)).catch(() => undefined);
+      if (st?.isDirectory()) throw new ContractError("invalid", `${file} is a folder`, { errno: "EISDIR" });
+      if (st?.isFile() && st.nlink > 1) throw new ContractError("refused", `${file} has other names (hard links)`, { errno: "EPERM" });
+    };
+    let real = await folderReal();
+    if (real !== undefined) await refuseLinked(real);
+    const params = createDirs ? { file, createDirs: true } : { file };
+    await h.judge(call, { method: "tree.grant", params } as unknown as TreeChange, "edit", [file]);
+    if (real === undefined) {
+      // The folders on the way, under the answer just given: a grant for this one mkdir, from the nearest folder that is
+      // there, dropped at once.
+      let base = dir;
+      let baseReal: string | undefined;
+      while (baseReal === undefined) {
+        const up = base.lastIndexOf("/");
+        if (up <= 0) throw new ContractError("not_found", `${dir} doesn't exist`);
+        base = base.slice(0, up);
+        baseReal = await h.realFolder(base, call).catch((e: unknown) => { if (e instanceof ContractError && e.code === "not_found") return undefined; throw e; });
+      }
+      const once = h.mountGrants.add({ device: from, session: call.as.sessionId, real: baseReal, folder: base, level: p.level });
+      try { await h.mkdir(dir, { ...call, grant: once.id }); } finally { h.mountGrants.drop(once.id, from); }
+      real = await h.realFolder(dir, call);
+    }
+    const g = h.mountGrants.add({ device: from, session: call.as.sessionId, real, folder: file, level: p.level, file: join(real, name) }, p.ttlMs);
+    return { grants: [{ grant: g.id, folder: file, expiresAt: g.expiresAt }] };
   }
 
   /** What the folder a peer's command runs in gets (step 3b): the executor's rule (`peerFolderFor`) on how the call

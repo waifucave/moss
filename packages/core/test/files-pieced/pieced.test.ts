@@ -7,12 +7,13 @@ import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, r
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { filesApiRoutes } from "../../src/computers/api";
-import { isContractError } from "../../src/contracts/common";
+import { ContractError, isContractError } from "../../src/contracts/common";
 import { MossFence } from "../../src/fence/fence";
 import { grantFiles, PluginGrants } from "../../src/fence/plugin-grants";
 import { closeAllPiecedWrites, dropPluginPiecedWrites, PiecedWrites, usePiecedRecord, type PiecedBackend } from "../../src/files-pieced/pieced";
 import { treePiecedBackend } from "../../src/files-pieced/tree-backend";
 import type { CoreTree } from "../../src/tree/tree";
+import { answersFor, makePhone } from "../tree/answer-support";
 import { Cluster } from "../tree/cluster-support";
 
 const MB = 1024 * 1024;
@@ -379,4 +380,101 @@ describe("the store", () => {
     await store.close();
     expect(store.size).toBe(0);
   });
+});
+
+describe("a pieced write to another computer: one grant for the whole write", () => {
+  /** Studio writes to Laptop1, whose level is `level`; the person answers Laptop1's cards on their phone. */
+  async function pair(level?: "automatic") {
+    const phone = await makePhone();
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask });
+    const laptop = await cluster.add("Laptop1", { answers: () => answersFor(phone), askUser: () => phone.ask });
+    if (level !== undefined) await cluster.get("Laptop1").node.registry.setLevel("Laptop1", level, { via: "terminal" });
+    await cluster.join();
+    mkdirSync(join(laptop.home, "Decks"), { recursive: true });
+    const files = filesApiRoutes(studio.node.tree, undefined, new PiecedWrites({ timer: false }));
+    const grants = () => laptop.node.holder.mountGrants.size;
+    return { phone, laptop, files, grants, cards: () => phone.shown.map((s) => s.method) };
+  }
+
+  test("a pieced write to another computer at a level that asks: one card at begin, answered yes, the write lands, no card on later pieces", async () => {
+    const { laptop, files, grants, cards } = await pair();
+    writeFileSync(join(laptop.home, "Decks/big.pptx"), "OLD");
+    const big = new Uint8Array(randomBytes(9 * MB));
+    const { handle } = (await files["files.writeBegin"]!(["home/Laptop1/Decks/big.pptx"], ctx())) as { handle: string };
+    const atBegin = cards().length;
+    for (let at = 0; at < big.length; at += PIECE) await files["files.writePiece"]!([handle, big.subarray(at, Math.min(at + PIECE, big.length)), at], ctx());
+    const grantsDuring = grants();
+    await files["files.writeEnd"]!([handle, { commit: true }], ctx());
+    const back = readFileSync(join(laptop.home, "Decks/big.pptx"));
+    console.log(`asked at begin: cards ${JSON.stringify(cards())} (${atBegin} at begin), grants during ${grantsDuring}, after ${grants()}, hash match ${sha(back) === sha(big)}, temps ${temps(join(laptop.home, "Decks")).length}`);
+    expect(cards()).toEqual(["tree.grant"]);
+    expect(atBegin).toBe(1);
+    expect(grantsDuring).toBe(1);
+    expect(sha(back)).toBe(sha(big));
+    expect(temps(join(laptop.home, "Decks"))).toEqual([]);
+    expect(grants()).toBe(0);
+  }, 60_000);
+
+  test("answered no: refused at begin, nothing written", async () => {
+    const { phone, laptop, files, grants, cards } = await pair();
+    writeFileSync(join(laptop.home, "Decks/talk.pptx"), "OLD DECK");
+    phone.deny = true;
+    const no = await rejection(files["files.writeBegin"]!(["home/Laptop1/Decks/talk.pptx"], ctx()));
+    const made = await rejection(files["files.writeBegin"]!(["home/Laptop1/Decks/New/fresh.pptx", { createDirs: true }], ctx()));
+    console.log(`answered no: refused ${isContractError(no, "refused")} and ${isContractError(made, "refused")}, cards ${cards().length}, original ${readFileSync(join(laptop.home, "Decks/talk.pptx"), "utf8")}, temps ${temps(join(laptop.home, "Decks")).length}, folder made ${existsSync(join(laptop.home, "Decks/New"))}, grants ${grants()}`);
+    expect([isContractError(no, "refused"), isContractError(made, "refused")]).toEqual([true, true]);
+    expect(cards()).toEqual(["tree.grant", "tree.grant"]);
+    expect(readFileSync(join(laptop.home, "Decks/talk.pptx"), "utf8")).toBe("OLD DECK");
+    expect(temps(join(laptop.home, "Decks"))).toEqual([]);
+    expect(existsSync(join(laptop.home, "Decks/New"))).toBe(false);
+    expect(grants()).toBe(0);
+  }, 60_000);
+
+  test("a grant does not outlive its write: committed, ended without commit, or with folders made, a later write asks again", async () => {
+    const { laptop, files, grants, cards } = await pair();
+    await piecedWrite(files, "home/Laptop1/Decks/one.bin", new TextEncoder().encode("first"));
+    const afterFirst = [cards().length, grants()];
+    const { handle } = (await files["files.writeBegin"]!(["home/Laptop1/Decks/one.bin"], ctx())) as { handle: string };
+    await files["files.writePiece"]!([handle, new Uint8Array(64), 0], ctx());
+    await files["files.writeEnd"]!([handle, { commit: false }], ctx());
+    const afterAbort = [cards().length, grants()];
+    const { handle: made } = (await files["files.writeBegin"]!(["home/Laptop1/Decks/A/B/two.bin", { createDirs: true }], ctx())) as { handle: string };
+    await files["files.writePiece"]!([made, new TextEncoder().encode("second"), 0], ctx());
+    await files["files.writeEnd"]!([made, { commit: true }], ctx());
+    const afterMade = [cards().length, grants()];
+    console.log(`grants after each write: committed ${JSON.stringify(afterFirst)}, ended ${JSON.stringify(afterAbort)}, folders made ${JSON.stringify(afterMade)} ([cards so far, grants held])`);
+    expect([afterFirst, afterAbort, afterMade]).toEqual([[1, 0], [2, 0], [3, 0]]);
+    expect(readFileSync(join(laptop.home, "Decks/one.bin"), "utf8")).toBe("first");
+    expect(readFileSync(join(laptop.home, "Decks/A/B/two.bin"), "utf8")).toBe("second");
+    expect(temps(join(laptop.home, "Decks"))).toEqual([]);
+  }, 60_000);
+
+  test("another computer's hard-linked target is refused at begin, before any card", async () => {
+    const asks = await pair();
+    writeFileSync(join(asks.laptop.home, "Decks/one.bin"), "ONE");
+    linkSync(join(asks.laptop.home, "Decks/one.bin"), join(asks.laptop.home, "Decks/two.bin"));
+    const linked = await rejection(asks.files["files.writeBegin"]!(["home/Laptop1/Decks/one.bin"], ctx()));
+    console.log(`a hard-linked file on another computer at begin: refused ${isContractError(linked, "refused")}, cards ${asks.cards().length}, temps ${temps(join(asks.laptop.home, "Decks")).length}`);
+    expect(isContractError(linked, "refused")).toBe(true);
+    expect(asks.cards()).toEqual([]);
+    expect(temps(join(asks.laptop.home, "Decks"))).toEqual([]);
+    expect(readFileSync(join(asks.laptop.home, "Decks/two.bin"), "utf8")).toBe("ONE");
+  }, 60_000);
+
+  test("a computer on an older tree protocol (unsupported) keeps today's path: written at automatic, refused at begin where it asks", async () => {
+    const older = (laptop: { device: string }) => cluster!.net.peer(laptop.device)!.handle("tree.grant", async () => { throw new ContractError("unsupported", "Laptop1 speaks tree protocol 1.3, which can't take tree.grant as asked"); });
+    const auto = await pair("automatic");
+    older(auto.laptop);
+    await piecedWrite(auto.files, "home/Laptop1/Decks/old.bin", new TextEncoder().encode("written"));
+    const written = readFileSync(join(auto.laptop.home, "Decks/old.bin"), "utf8");
+    cluster?.close();
+    const asks = await pair();
+    older(asks.laptop);
+    const refused = await rejection(asks.files["files.writeBegin"]!(["home/Laptop1/Decks/old.bin"], ctx()));
+    console.log(`an older computer: at automatic ${written}, where it asks refused ${isContractError(refused, "refused")}, temps ${temps(join(asks.laptop.home, "Decks")).length}`);
+    expect(written).toBe("written");
+    expect(isContractError(refused, "refused")).toBe(true);
+    expect(temps(join(asks.laptop.home, "Decks"))).toEqual([]);
+  }, 60_000);
 });

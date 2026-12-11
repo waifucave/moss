@@ -4,9 +4,10 @@
 // by that holder exactly as a write there is.
 import { lstatSync } from "node:fs";
 import type { Caller } from "@waifucave/moss-protocol";
-import { ContractError } from "../contracts/common";
+import { ContractError, isContractError } from "../contracts/common";
 import { splitTreePath } from "../contracts/tree";
 import { LocalHolder } from "../tree/holder";
+import { RemoteHolder } from "../tree/remote";
 import type { CoreTree } from "../tree/tree";
 import { piecedTempName, type PiecedBackend } from "./pieced";
 
@@ -15,7 +16,9 @@ export async function treePiecedBackend(tree: CoreTree, target: string, as: Call
   if (!parts || parts.rest === "") throw new ContractError("invalid", `${target} isn't a file's path in the folder tree`);
   const cut = target.lastIndexOf("/");
   const dir = target.slice(0, cut), name = target.slice(cut + 1);
-  const { holder, call } = tree.mountReach(target, { as });
+  const reach = tree.mountReach(target, { as });
+  const holder = reach.holder;
+  let call = reach.call;
   const st = await holder.stat(target, call);
   if (st?.type === "dir") throw new ContractError("invalid", `${target} is a folder`, { errno: "EISDIR" });
   const local = holder instanceof LocalHolder;
@@ -28,9 +31,26 @@ export async function treePiecedBackend(tree: CoreTree, target: string, as: Call
   }
   // A rename doesn't keep the old file's mode as a write does: the executable bit is carried over unless the call says.
   const executable = o.executable ?? st?.executable === true;
-  if (o.createDirs === true) await holder.mkdir(dir, call);
+  // Another computer's file: one grant for the whole write, judged there once (its one card here, at begin), carried
+  // on each call after it and dropped at the end; a computer on 1.3 or older takes each call as it comes.
+  let grant: string | undefined;
+  if (holder instanceof RemoteHolder) {
+    try {
+      grant = (await holder.grantFile(target, { ...call, ...(o.createDirs === true ? { createDirs: true } : {}) })).grant;
+    } catch (e) {
+      if (!isContractError(e, "unsupported")) throw e;
+    }
+  }
+  const release = async () => { if (grant !== undefined) await (holder as RemoteHolder).ungrant(grant).catch(() => {}); };
+  if (grant !== undefined) call = { ...call, grant };
+  else if (o.createDirs === true) await holder.mkdir(dir, call);
   const temp = `${dir}/${piecedTempName(name)}`;
-  await holder.create(temp, { ...call, exclusive: true, ...(executable ? { executable: true } : {}) });
+  try {
+    await holder.create(temp, { ...call, exclusive: true, ...(executable ? { executable: true } : {}) });
+  } catch (e) {
+    await release();
+    throw e;
+  }
   return {
     ...(local ? { local: tree.resolve(temp, as).path } : {}),
     async piece(offset, bytes) {
@@ -40,9 +60,10 @@ export async function treePiecedBackend(tree: CoreTree, target: string, as: Call
       // Cut to the length written: a piece that failed part way may have left bytes past it.
       await holder.setattr(temp, { ...call, size: length });
       await holder.move(temp, target, { ...call, replace: true });
+      await release();
     },
     async abort() {
-      await holder.remove(temp, { ...call, kind: "file" });
+      try { await holder.remove(temp, { ...call, kind: "file" }); } finally { await release(); }
     },
   };
 }

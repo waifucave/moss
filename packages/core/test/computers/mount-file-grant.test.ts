@@ -1,0 +1,58 @@
+// A file's write grant (tree 1.4, `tree.grant` with `file`; src/tree/mount-grants.ts): a plugin's pieced write to a
+// file on this computer, judged once; it covers that file and its temps beside it, from the calling device, and lives
+// 15 minutes from its last use.
+import { describe, expect, test } from "bun:test";
+import { MountGrants, MOUNT_GRANT_MAX_MS } from "../../src/tree/mount-grants";
+
+const DEVICE = "a".repeat(16);
+const code = (fn: () => void): string => { try { fn(); return "ok"; } catch (e) { return (e as { code?: string }).code ?? "error"; } };
+
+function fileGrant() {
+  let now = 1_000_000;
+  const grants = new MountGrants({ os: "macos", now: () => now });
+  const g = grants.add({ device: DEVICE, session: undefined, real: "/Users/p/Decks", folder: "home/Studio/Decks/big.pptx", level: "ask", file: "/Users/p/Decks/big.pptx" });
+  const peer = { kind: "peer" as const, device: DEVICE };
+  return { grants, g, peer, tick: (ms: number) => { now += ms; } };
+}
+
+describe("a file's write grant", () => {
+  test("covers the file and its temps beside it, and nothing else in the folder", () => {
+    const { grants, g, peer } = fileGrant();
+    const at = (real: string, effect: "edit" | "move" | "delete" = "edit") => code(() => grants.check(g.id, peer, [real], effect, "ask", "ask"));
+    const rows = {
+      file: at("/Users/p/Decks/big.pptx"),
+      temp: at("/Users/p/Decks/.big.pptx.moss-write-0123456789abcdef"),
+      cutTemp: at("/Users/p/Decks/.big.p.moss-write-0123456789abcdef"),
+      move: code(() => grants.check(g.id, peer, ["/Users/p/Decks/.big.pptx.moss-write-0123456789abcdef", "/Users/p/Decks/big.pptx"], "move", "ask", "ask")),
+      removeTemp: at("/Users/p/Decks/.big.pptx.moss-write-0123456789abcdef", "delete"),
+      sibling: at("/Users/p/Decks/other.pptx"),
+      otherTemp: at("/Users/p/Decks/.other.pptx.moss-write-0123456789abcdef"),
+      inside: at("/Users/p/Decks/Sub/big.pptx"),
+      folder: at("/Users/p/Decks"),
+    };
+    console.log(`a file's write grant: ${JSON.stringify(rows)}`);
+    expect(rows).toEqual({ file: "ok", temp: "ok", cutTemp: "ok", move: "ok", removeTemp: "ok", sibling: "refused", otherTemp: "refused", inside: "refused", folder: "refused" });
+  });
+
+  test("is the calling device's: another device's request, or a session's, doesn't ride it", () => {
+    const { grants, g } = fileGrant();
+    const other = code(() => grants.check(g.id, { kind: "peer", device: "b".repeat(16) }, ["/Users/p/Decks/big.pptx"], "edit", "ask"));
+    const session = code(() => grants.check(g.id, { kind: "peer", device: DEVICE, sessionId: "s_alpha" }, ["/Users/p/Decks/big.pptx"], "edit", "ask"));
+    console.log(`another device: ${other}, a session of the same device: ${session}`);
+    expect([other, session]).toEqual(["refused", "refused"]);
+  });
+
+  test("lives 15 minutes from its last use, and a level lowered to read-only voids it", () => {
+    const { grants, g, peer, tick } = fileGrant();
+    const use = (own: "ask" | "read-only" = "ask") => code(() => grants.check(g.id, peer, ["/Users/p/Decks/big.pptx"], "edit", own, "ask"));
+    tick(MOUNT_GRANT_MAX_MS - 1_000);
+    const late = use();
+    tick(MOUNT_GRANT_MAX_MS - 1_000);
+    const stillUsed = use();
+    const readOnly = use("read-only");
+    tick(MOUNT_GRANT_MAX_MS);
+    const idle = use();
+    console.log(`used just before 15 min: ${late}, again 15 min after that: ${stillUsed}, at read-only: ${readOnly}, idle 15 min: ${idle}, grants left ${grants.size}`);
+    expect([late, stillUsed, readOnly, idle, grants.size]).toEqual(["ok", "ok", "refused", "refused", 0]);
+  });
+});

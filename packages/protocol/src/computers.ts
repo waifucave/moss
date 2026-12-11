@@ -125,8 +125,10 @@ const NoFollow = z.boolean().optional();
  *  `tree/<major>.<minor>` (`treeFeature`); a peer that names none speaks 1.0. 1.1 adds `noFollow`. 1.2 adds what a mount
  *  needs (`mount.ts`): `tree.writeAt`, `tree.create`, `tree.setattr`, `replace` on `tree.move`, `exact` on
  *  `tree.mkdir`, `kind` on `tree.remove`, `tree.walk`, and `id` in `FileStat`. 1.3: `tree.grant` takes a command's
- *  folders on one computer together (`folders`, one card and one answer for them all) and gives one grant per folder. */
-export const TREE_PROTOCOL = { major: 1, minor: 3 } as const;
+ *  folders on one computer together (`folders`, one card and one answer for them all) and gives one grant per folder.
+ *  1.4: `tree.grant` also takes one file's write (`file`, a plugin's pieced write): one card, one grant for that file
+ *  and its temps beside it. */
+export const TREE_PROTOCOL = { major: 1, minor: 4 } as const;
 
 /** The most folders one command's write grant names on one computer (`tree.grant`'s `folders`). */
 export const TREE_GRANT_FOLDERS_MAX = 4;
@@ -152,7 +154,7 @@ export function treeProtocolOf(features: readonly string[] | undefined): { major
  *  `tree.read`, else 1.0. */
 export function treeCallNeeds(method: string, params: unknown): { major: number; minor: number } {
   const p = params as { noFollow?: unknown; replace?: unknown; exact?: unknown } | null;
-  if (method === "tree.grant") return { major: 1, minor: 3 };
+  if (method === "tree.grant") return (params as { file?: unknown } | null)?.file !== undefined ? { major: 1, minor: 4 } : { major: 1, minor: 3 };
   if (["tree.writeAt", "tree.create", "tree.setattr", "tree.walk", "tree.ungrant"].includes(method)) return { major: 1, minor: 2 };
   if ((params as { grant?: unknown } | null)?.grant !== undefined) return { major: 1, minor: 2 };
   if ((method === "tree.move" && p?.replace === true) || (method === "tree.mkdir" && p?.exact === true)) return { major: 1, minor: 2 };
@@ -282,13 +284,20 @@ export const COMPUTERS_METHODS = {
       ...ViaPeer,
       /** The command's folders on this computer, each written whole (tree 1.3): different, none inside another (the
        *  holder refuses a list that repeats or nests one). */
-      folders: z.array(TreePath).min(1).max(TREE_GRANT_FOLDERS_MAX),
-      command: utf16(100_000, 1),
+      folders: z.array(TreePath).min(1).max(TREE_GRANT_FOLDERS_MAX).optional(),
+      command: utf16(100_000, 1).optional(),
+      /** Tree 1.4, instead of `folders` and `command`: one file's write in pieces (a plugin's), the file and the temps
+       *  beside it; `createDirs`: the folders on the way are made as a write's are. */
+      file: TreePath.optional(),
+      createDirs: z.boolean().optional(),
       /** How long the command may run; the holder caps it (`MOUNT_GRANT_MAX_MS`). */
       ttlMs: z.number().int().positive().max(3_600_000).optional(),
-    }),
+    }).refine(
+      (p) => (p.file === undefined ? p.folders !== undefined && p.command !== undefined && p.createDirs === undefined : p.folders === undefined && p.command === undefined),
+      { message: "a grant is for a command's folders or for one file's write" },
+    ),
     result: z.object({ grants: z.array(z.object({ grant: utf16(64, 1), folder: TreePath, expiresAt: Timestamp })).max(TREE_GRANT_FOLDERS_MAX) }),
-    doc: "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant).",
+    doc: "A mount's write grants (tree 1.3): writes under each of `folders` on this computer for the session's one command, judged once for them all as `tool.run` with that command would be judged running in each folder here (level, reviewer, or the person's signed yes to this computer's ONE card naming every folder). One grant per folder let; a folder the command running here would not be let write gets none, and with none let the call is refused. Refused for a read-only command (nothing to grant). Tree 1.4: with `file` instead, one file's write in pieces (a plugin's), judged as a write of that file is (level, reviewer, or the person's signed yes to this computer's card naming it); one grant for the file and its temps beside it, refused when the file has other names (hard links).",
   }),
   treeUngrant: defineMethod({
     name: "tree.ungrant", owner: "J", roles: ["peer"],
