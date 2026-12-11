@@ -12,7 +12,7 @@ import { tgz } from "../../registry/indexes/tests/tar-fixture";
 import { downloadsApi } from "../api";
 import { DOWNLOAD_STAMP, downloadFolder, downloadsTmp, pluginDownloadsFolder } from "../paths";
 import { PluginDownloads } from "../store";
-import { unpackDownload } from "../unpack";
+import { unpackDownload, UnpackRefused } from "../unpack";
 import { streamDownload } from "../fetch";
 import { uiPluginViews } from "../../plugin-host/ui";
 
@@ -419,6 +419,31 @@ describe("the archive's own top folder", () => {
   });
 });
 
+describe("the streamed tar's file", () => {
+  const openFds = () => readdirSync("/dev/fd").length;
+  test("a large archive refused mid-stream releases its file, and a read error is a refusal", async () => {
+    if (process.platform === "win32") return; // no /dev/fd to count there
+    const home = homeOf();
+    // 64 MiB of a file, then a link: refused at the link, with the rest of the archive unread.
+    const file = join(home, "late-link.tgz");
+    writeFileSync(file, tgz([{ path: "big.bin", data: new Uint8Array(64 * 1024 * 1024) }, { path: "l", type: "2", linkname: "/etc/hosts" }, { path: "after.bin", data: new Uint8Array(8 * 1024 * 1024) }]));
+    const before = openFds();
+    const work = join(home, "stage");
+    mkdirSync(work);
+    const why = await unpackDownload(file, { url: "https://dl.test/late-link.tgz", unpack: "tar.gz" }, join(work, "files"), work).then(() => "placed", (e: Error) => `${e instanceof UnpackRefused ? "refused" : "threw"}: ${e.message}`);
+    await Bun.sleep(50);
+    const after = openFds();
+    // An archive that isn't there: a refusal, not an unhandled error.
+    const work2 = join(home, "stage2");
+    mkdirSync(work2);
+    const missing = await unpackDownload(join(home, "gone.tgz"), { url: "https://dl.test/gone.tgz", unpack: "tar.gz" }, join(work2, "files"), work2).then(() => "placed", (e: Error) => `${e instanceof UnpackRefused ? "refused" : "threw"}: ${e.message}`);
+    console.log(`evidence: refused mid-stream: ${why}; open files before ${before}, after ${after}; a missing archive: ${missing}`);
+    expect(why).toContain("refused: l isn't a regular file");
+    expect(after).toBeLessThanOrEqual(before);
+    expect(missing).toMatch(/^refused: .*ENOENT/);
+  }, 60_000);
+});
+
 describe("the fetch's own clean-up", () => {
   test("a temp file that can't be opened leaves no timer and no abort listener behind", async () => {
     let listeners = 0;
@@ -483,6 +508,30 @@ describe("the store's races", () => {
     console.log(`evidence: installed again during its removal: the new download's folder is there afterwards: ${kept}`);
     expect(kept).toBe(true);
     expect(s.status("office", "editor", d).state).toBe("ready");
+  });
+
+  test("removed, installed again, then removed again: no folder and no fetch left", async () => {
+    const home = homeOf();
+    const s = store(home);
+    const one = zipOf([{ name: "a.txt", data: "1" }]);
+    files.set("/slow/twice.zip", one);
+    gate = new Promise((r) => { release = r; });
+    const d = decl("/slow/twice.zip", one);
+    const first = s.fetch("office", "editor", d).catch(() => undefined);
+    await Bun.sleep(20);
+    const removing1 = s.forget("office");
+    const again = s.fetch("office", "editor", d).then(() => "placed", (e: Error) => e.message); // during removal 1
+    const removing2 = s.forget("office");
+    release?.();
+    gate = undefined;
+    await Promise.all([first, removing1, removing2]);
+    const how = await again;
+    await Bun.sleep(50);
+    const left = existsSync(pluginDownloadsFolder(home, "office"));
+    console.log(`evidence: removed, installed again, removed again: the fetch between ended "${how}"; a folder left: ${left}; its state now: ${s.status("office", "editor", d).state}`);
+    expect(how).toContain("cancelled");
+    expect(left).toBe(false);
+    expect(s.status("office", "editor", d).state).toBe("absent");
   });
 
   test("a copy laid out by another root isn't served as ready, and the next fetch lays it out again", async () => {

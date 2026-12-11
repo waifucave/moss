@@ -39,7 +39,7 @@ export interface PluginDownloadsOptions {
   log?: (line: string) => void;
 }
 
-interface Flight { got: number; promise: Promise<{ base: string }>; abort: AbortController; /** Started while its plugin's removal ran: it waits for it, and that removal doesn't stop it. */ waitsForForget?: boolean }
+interface Flight { got: number; promise: Promise<{ base: string }>; abort: AbortController; /** When it started, in the store's own count: a removal stops the flights started before it began, never after. */ seq: number }
 
 /** A download's identity as placed: its hash, and how it is laid out (`unpack`, `root`). A change to any is another copy. */
 type Identity = Pick<Download, "sha256" | "unpack" | "root">;
@@ -54,6 +54,10 @@ export class PluginDownloads {
   readonly #known = new Set<string>();
   /** A plugin's removal in progress (`forget`), which its new fetches wait for, so its folder goes before they write. */
   readonly #forgetting = new Map<string, Promise<void>>();
+  /** How many removals each plugin has had (`forget`), so a fetch asked before one is cancelled by it. */
+  readonly #removals = new Map<string, number>();
+  /** A count of the flights started, so a removal knows which were there before it. */
+  #seq = 0;
 
   constructor(o: PluginDownloadsOptions) {
     this.#o = o;
@@ -104,18 +108,25 @@ export class PluginDownloads {
 
   /** Fetches the download unless it is ready, sharing a fetch already running; resolves with its `base`. */
   fetch(pluginId: string, name: string, d: Download): Promise<{ base: string }> {
+    return this.#fetch(pluginId, name, d, this.#removals.get(pluginId) ?? 0);
+  }
+
+  /** `fetch`, asked while the plugin had seen `removals` removals: one that waits (for a stopping fetch) is cancelled by a
+   *  removal made after it was asked. */
+  #fetch(pluginId: string, name: string, d: Download, removals: number): Promise<{ base: string }> {
+    if ((this.#removals.get(pluginId) ?? 0) !== removals) return Promise.reject(new ContractError("failed", `${name} couldn't be downloaded: it was cancelled (its plugin was removed)`));
     if (this.ready(pluginId, name, d)) return Promise.resolve({ base: downloadBase(pluginId, name) });
     const key = keyOf(pluginId, name, d);
     const running = this.#flights.get(key);
     // A fetch of this very pin that is being stopped (the manifest flipped away and back) isn't joined: this one waits
     // for it to end, then fetches afresh.
-    if (running !== undefined && running.abort.signal.aborted) return running.promise.catch(() => undefined).then(() => this.fetch(pluginId, name, d));
+    if (running !== undefined && running.abort.signal.aborted) return running.promise.catch(() => undefined).then(() => this.#fetch(pluginId, name, d, removals));
     if (running !== undefined) return running.promise;
     // A fetch of another pin of the same name (the manifest changed since) is stopped: only the pin now may land.
     for (const [k, f] of this.#flights) if (k.startsWith(`${pluginId}\u0000${name}\u0000`)) f.abort.abort(new Error("its pinned hash changed"));
     this.#failed.delete(key);
     const abort = new AbortController();
-    const flight: Flight = { got: 0, abort, promise: Promise.resolve({ base: "" }), ...(this.#forgetting.has(pluginId) ? { waitsForForget: true } : {}) };
+    const flight: Flight = { got: 0, abort, promise: Promise.resolve({ base: "" }), seq: ++this.#seq };
     flight.promise = this.#place(pluginId, name, d, abort.signal, (got) => { flight.got = got; }).then(
       () => {
         this.#flights.delete(key);
@@ -181,9 +192,12 @@ export class PluginDownloads {
     // Its fetches there now are stopped at once (a fetch asked for right after sees them stopping, and starts afresh once
     // this removal is done), and their placements (an unpack between two entries, its staging being removed) are waited
     // for, so nothing of theirs is written after the folder goes.
+    // Every flight started before this removal began, those started during an earlier removal included; none after.
+    const mark = this.#seq;
+    this.#removals.set(pluginId, (this.#removals.get(pluginId) ?? 0) + 1);
     const placing: Promise<unknown>[] = [];
     for (const [key, f] of [...this.#flights]) {
-      if (!key.startsWith(`${pluginId}\u0000`) || f.waitsForForget) continue;
+      if (!key.startsWith(`${pluginId}\u0000`) || f.seq > mark) continue;
       f.abort.abort(new Error("its plugin was removed"));
       placing.push(f.promise.catch(() => undefined));
     }

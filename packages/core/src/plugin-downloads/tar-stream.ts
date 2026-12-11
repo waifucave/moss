@@ -7,6 +7,7 @@
 // archive that ends before its end marker or inflates past the cap. A refusal stops it where it is; the caller's staging
 // folder (written only beside the download's final one) is removed then, as for any failure.
 import { createReadStream } from "node:fs";
+import { pipeline } from "node:stream";
 import { mkdir, open } from "node:fs/promises";
 import { join } from "node:path";
 import { createGunzip } from "node:zlib";
@@ -40,7 +41,11 @@ export async function unpackTarGzStreamed(archive: string, dest: string, limits:
   // The bytes as they come: a queue of chunks and a reader of exact lengths over it.
   let pending: Uint8Array[] = [];
   let pendingBytes = 0;
-  const source = createReadStream(archive).pipe(createGunzip());
+  // Joined with `pipeline`, so an error of either (the file's read, the inflate) ends both and reaches the reader below
+  // as a refusal; both are destroyed when this ends, however it ends (a refusal mid-stream, an end marker with bytes left).
+  const file = createReadStream(archive);
+  const source = createGunzip();
+  pipeline(file, source, () => undefined);
   const chunks = source[Symbol.asyncIterator]() as AsyncIterator<Buffer>;
   const more = async (): Promise<boolean> => {
     let next: IteratorResult<Buffer>;
@@ -178,6 +183,7 @@ export async function unpackTarGzStreamed(archive: string, dest: string, limits:
   } finally {
     pending = [];
     source.destroy();
+    file.destroy();
   }
   if (!ended) throw new Error("it ends before its end marker");
 }
