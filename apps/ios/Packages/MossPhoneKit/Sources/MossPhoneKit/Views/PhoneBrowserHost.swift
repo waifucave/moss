@@ -41,11 +41,15 @@ public final class PhoneBrowserHost {
         }
     }
 
-    /// The sheet was dismissed: the next tab that opened meanwhile is shown.
+    /// The sheet was dismissed: the next tab that opened meanwhile is shown, on the next turn of the main queue, once the
+    /// dismissal has settled (a sheet presented in the turn that dismisses another can be dropped).
     func sheetDismissed() {
         guard presented == nil, !pending.isEmpty else { return }
-        let next = pending.removeFirst()
-        presented = PhoneBrowserModel(tab: next, backend: backend)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.presented == nil, !self.pending.isEmpty else { return }
+            let next = self.pending.removeFirst()
+            self.presented = PhoneBrowserModel(tab: next, backend: self.backend)
+        }
     }
 }
 

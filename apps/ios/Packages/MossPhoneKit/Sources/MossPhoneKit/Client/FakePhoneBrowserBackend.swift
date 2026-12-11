@@ -43,6 +43,20 @@ public actor FakePhoneBrowserBackend: PhoneBrowserBackend {
         emit(.held(id: id, held))
     }
     public func isHeld(tab id: String) async -> Bool { heldTabs.contains(id) }
+    private var adopted: Set<String> = []
+    public func abandon(tabs ids: [String]) async {
+        for id in ids where tabs[id] != nil {
+            if heldTabs.contains(id) { adopted.insert(id); continue }
+            tabs[id] = nil
+            emit(.closed(id: id))
+        }
+    }
+    public func closeIfAdopted(tab id: String) async {
+        guard adopted.contains(id), tabs[id] != nil, !heldTabs.contains(id) else { return }
+        adopted.remove(id)
+        tabs[id] = nil
+        emit(.closed(id: id))
+    }
     public func events() async -> AsyncStream<PhoneTabEvent> {
         let id = UUID()
         let (s, c) = AsyncStream<PhoneTabEvent>.makeStream()

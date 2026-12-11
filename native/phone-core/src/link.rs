@@ -37,6 +37,7 @@ mod tab_input;
 mod tab_phone;
 mod tab_watch;
 pub use tab_input::{KeyAction, MouseAction, MouseButton, TabInput};
+pub use tab_phone::PhoneBrowserItem;
 pub use tab_watch::{TabCodec, TabEnd, TabFrame, TabWatch};
 use crate::cards::{CardState, Checked};
 use crate::names::computers_words;
@@ -1325,9 +1326,9 @@ impl Connection {
         typed!(self, |i| crate::engine::run_command(&*i, &name))
     }
 
-    /// The next request the computer made of the phone's own browser (a JSON object `{id, method, params}`, on its
-    /// `browser.phone` stream), waiting for one; None once the connection is closed. Safe to abandon.
-    pub async fn next_phone_request(&self) -> Option<String> {
+    /// The next thing the computer's `browser.phone` stream brings (a request `{id, method, params}`, or its end), waiting
+    /// for one; None once the connection is closed. Safe to abandon.
+    pub async fn next_phone_item(&self) -> Option<PhoneBrowserItem> {
         self.inner.phone.next().await
     }
 

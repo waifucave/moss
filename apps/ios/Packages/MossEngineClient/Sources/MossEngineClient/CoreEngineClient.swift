@@ -99,7 +99,14 @@ public actor CoreEngineClient: EngineClient {
                 let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
                 Task {
                     await server.start()
-                    while let request = await link.nextPhoneRequest() { await server.receive(request) }
+                    while let item = await link.nextPhoneItem() {
+                        switch item {
+                        case .request(let r): await server.receive(r)
+                        // The computer's stream is over (or a newer one replaced it): the tabs its bot opened go.
+                        case .streamEnded: await server.streamEnded()
+                        }
+                    }
+                    await server.streamEnded()
                     await server.stop()
                 }
             }

@@ -568,8 +568,12 @@ async fn the_computers_browser_stream_is_served_and_what_is_not_a_request_ends_o
     assert_eq!(serde_json::from_slice::<Value>(&ready).unwrap(), json!({ "ev": "ready", "v": 1 }));
     write_frame(&mut send, br#"{"id":1,"method":"tab.list","params":{}}"#).await.unwrap();
     write_frame(&mut send, br#"{"id":2,"method":"tab.open","params":{"url":"https://example.com/"}}"#).await.unwrap();
-    let first = tokio::time::timeout(Duration::from_secs(20), conn.next_phone_request()).await.expect("a request in time").unwrap();
-    let second = tokio::time::timeout(Duration::from_secs(20), conn.next_phone_request()).await.expect("a request in time").unwrap();
+    let request = |item: Option<moss_phone_core::PhoneBrowserItem>| match item {
+        Some(moss_phone_core::PhoneBrowserItem::Request { json }) => json,
+        other => panic!("a request, got {other:?}"),
+    };
+    let first = request(tokio::time::timeout(Duration::from_secs(20), conn.next_phone_item()).await.expect("a request in time"));
+    let second = request(tokio::time::timeout(Duration::from_secs(20), conn.next_phone_item()).await.expect("a request in time"));
     assert_eq!(serde_json::from_str::<Value>(&first).unwrap()["method"], json!("tab.list"));
     assert_eq!(serde_json::from_str::<Value>(&second).unwrap()["id"], json!(2));
 
@@ -593,6 +597,9 @@ async fn the_computers_browser_stream_is_served_and_what_is_not_a_request_ends_o
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(conn.send_phone_message(r#"{"id":3,"ok":true}"#.into()).is_err(), "the broken stream was let go");
+    // The app is told the stream ended, so it closes the bot's tabs.
+    let ended = tokio::time::timeout(Duration::from_secs(20), conn.next_phone_item()).await.expect("the end in time");
+    assert_eq!(ended, Some(moss_phone_core::PhoneBrowserItem::StreamEnded));
     assert_eq!(conn.state(), LinkState::Up);
     assert!(conn.watchable().await.is_ok(), "the link still carries calls");
 }

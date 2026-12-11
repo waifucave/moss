@@ -182,6 +182,40 @@ final class PhoneBrowserServerTests: XCTestCase {
         XCTAssertEqual(reply(5)?["ok"] as? Bool, true)
     }
 
+    func testABotsPhoneTabsCloseWhenTheComputersStreamEndsAndAHeldOneStays() async throws {
+        let wire = Wire()
+        let backend = FakePhoneBrowserBackend()
+        let s = server(backend, wire)
+        await s.start()
+        for id in ["a", "b", "c"] {
+            await s.receive(#"{"id":1,"method":"tab.open","params":{"id":"\#(id)","owner":{"kind":"bot","bot":"alpha"},"url":"https://example.com/\#(id)"}}"#)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        // The person is touching b when the computer's stream ends (or a newer stream replaces it).
+        await backend.setHeld(true, tab: "b")
+        try await Task.sleep(for: .milliseconds(100))
+        let told = wire.messages.count
+        await s.streamEnded()
+        try await Task.sleep(for: .milliseconds(200))
+        let left = await backend.listTabs()
+        XCTAssertEqual(left.map(\.id), ["b"], "the others are closed; the held one stays open as the person's own")
+        XCTAssertEqual(wire.messages.count, told, "nothing is told to the stream that is gone")
+        // The engine forgot b, so a new stream does not see it, and its events are not the computer's to hear of.
+        await s.receive(#"{"id":9,"method":"tab.list","params":{}}"#)
+        let list = try XCTUnwrap(wire.messages.first { ($0["id"] as? Int) == 9 }?["value"] as? [String: Any])
+        XCTAssertEqual((list["tabs"] as? [[String: Any]])?.count, 0)
+        await backend.setHeld(false, tab: "b")
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertFalse(wire.messages.contains { ($0["ev"] as? String)?.hasPrefix("tab.") == true && $0["id"] as? String == "b" })
+        // The person leaves its sheet: the tab goes with it.
+        let m = await MainActor.run { PhoneBrowserModel(tab: PhoneTab(id: "b", url: "https://example.com/b"), backend: backend) }
+        await backend.setHeld(true, tab: "b")
+        await m.leave()
+        let after = await backend.listTabs()
+        XCTAssertTrue(after.isEmpty)
+        await s.stop()
+    }
+
     func testTheTabsComputerNameIsOneTheEngineTakes() {
         XCTAssertEqual(PhoneBrowserServer.computerName("iPhone test"), "iPhone-test")
         XCTAssertEqual(PhoneBrowserServer.computerName("Sam's iPhone"), "Sam-s-iPhone")

@@ -2,7 +2,7 @@
 // (`plugins/moss/plugins/browser/src/page.ts`, the one read and click logic every browser of MOSS uses) as source an iPhone's
 // WKWebView runs in an isolated content world, with the secure-field tokens of `floor.ts`.
 //   scripts/pinned-bun apps/ios/Scripts/gen-tab-page-script.ts
-// A test holds the committed copy to this output (`TabWatchTests`).
+// `scripts/ios-tab-page-script.test.ts` (run by CI's `scripts · linux`) holds the committed copy to this output.
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pageScript } from "../../../plugins/moss/plugins/browser/src/page";

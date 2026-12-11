@@ -111,6 +111,31 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
     }
     public func isHeld(tab id: String) async -> Bool { tabs[id]?.held ?? false }
 
+    /// Tabs the computer let go of that the person was holding: theirs now.
+    private var adopted: Set<String> = []
+
+    public func abandon(tabs ids: [String]) async {
+        for id in ids {
+            guard let tab = tabs[id] else { continue }
+            if tab.held { adopted.insert(id); continue }
+            tabs[id] = nil
+            order.removeAll { $0 == id }
+            tab.settle(CancellationError())
+            tab.web.stopLoading()
+            emit(.closed(id: id))
+        }
+    }
+
+    public func closeIfAdopted(tab id: String) async {
+        guard adopted.contains(id), let tab = tabs[id], !tab.held else { return }
+        adopted.remove(id)
+        tabs[id] = nil
+        order.removeAll { $0 == id }
+        tab.settle(CancellationError())
+        tab.web.stopLoading()
+        emit(.closed(id: id))
+    }
+
     public func events() async -> AsyncStream<PhoneTabEvent> {
         let id = UUID()
         let (stream, c) = AsyncStream<PhoneTabEvent>.makeStream()

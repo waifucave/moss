@@ -85,11 +85,20 @@ public actor PhoneBrowserServer {
         }
     }
 
+    /// The computer's stream is over, or a newer one replaced it: the engine forgets the tabs its bot opened here, so they
+    /// are closed, except one the person is holding, which stays as theirs until they close it.
+    public func streamEnded() async {
+        let ids = Array(owners.keys)
+        owners = [:]
+        await backend.abandon(tabs: ids)
+    }
+
     private func serve(_ method: String, _ p: [String: Any]) async throws -> Any {
         switch method {
         case "tab.list":
             var tabs: [[String: Any]] = []
-            for t in await backend.listTabs() { tabs.append(await view(t)) }
+            // The tabs this computer's bot opened: not one the person is holding as their own.
+            for t in await backend.listTabs() where owners[t.id] != nil { tabs.append(await view(t)) }
             return ["tabs": tabs]
         case "tab.open":
             guard let id = p["id"] as? String, !id.isEmpty else { throw PhoneBrowserError("bad_args", "tab.open needs an id.") }
@@ -151,9 +160,12 @@ public actor PhoneBrowserServer {
 
     private func tell(_ e: PhoneTabEvent) async {
         switch e {
-        case .changed(let t): reply(["ev": "tab.changed", "tab": await view(t)])
-        case .closed(let id): owners[id] = nil; reply(["ev": "tab.closed", "id": id, "by": "user"])
-        case .held(let id, let held): reply(["ev": "tab.held", "id": id, "held": held])
+        // A tab the computer's bot didn't open (the person's own now) is not the computer's to hear of.
+        case .changed(let t): if owners[t.id] != nil { reply(["ev": "tab.changed", "tab": await view(t)]) }
+        case .closed(let id):
+            // Only a tab the computer knows is told of; one it was told to close, or let go, is gone from it already.
+            if owners[id] != nil { owners[id] = nil; reply(["ev": "tab.closed", "id": id, "by": "user"]) }
+        case .held(let id, let held): if owners[id] != nil { reply(["ev": "tab.held", "id": id, "held": held]) }
         }
     }
 

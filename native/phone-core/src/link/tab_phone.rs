@@ -3,7 +3,7 @@
 //! error}` and tells the tab events, each as one JSON object per link frame, on the same stream. A phone serves no other
 //! stream, and this one only from the computer it is paired with (every stream on the link is the paired computer's).
 //!
-//! This is the transport only: the core bounds and passes the JSON objects through (`Connection::next_phone_request`,
+//! This is the transport only: the core bounds and passes the JSON objects through (`Connection::next_phone_item`,
 //! `send_phone_message`) and the app serves them with its WKWebView tabs. What a request or an event means is the app's
 //! (and lane B3e's wire) business, not parsed here.
 
@@ -15,6 +15,16 @@ use tokio::sync::{mpsc, watch};
 
 use super::{Inner, Session};
 use crate::{error::CoreError, net};
+
+/// What the app hears about the computer's browser stream, in order.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+pub enum PhoneBrowserItem {
+    /// One request from the computer (a JSON object `{id, method, params}`).
+    Request { json: String },
+    /// The computer's stream ended, or a newer one replaced it: the tabs its bot opened are no longer the computer's (the
+    /// engine forgets them too), so the app closes them, except one the person is holding.
+    StreamEnded,
+}
 
 pub const PHONE_LABEL: &str = "browser.phone";
 /// The most one request from the computer may be.
@@ -35,13 +45,16 @@ pub(super) struct PhoneBridge {
     /// The number of the newest stream: a request from an older one is never served (the engine's ids start again at 1
     /// on each stream, so a stale request could be taken for an answer to a new ask).
     generation: watch::Sender<u64>,
+    /// How many streams have ended (or been replaced), and how many of those the app was told of.
+    endings: watch::Sender<u64>,
+    told: StdMutex<u64>,
     closed: watch::Sender<bool>,
 }
 
 impl Default for PhoneBridge {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel(QUEUE);
-        PhoneBridge { tx, rx: tokio::sync::Mutex::new(rx), out: StdMutex::new(None), generation: watch::channel(0).0, closed: watch::channel(false).0 }
+        PhoneBridge { tx, rx: tokio::sync::Mutex::new(rx), out: StdMutex::new(None), generation: watch::channel(0).0, endings: watch::channel(0).0, told: StdMutex::new(0), closed: watch::channel(false).0 }
     }
 }
 
@@ -81,6 +94,10 @@ impl PhoneBridge {
     /// A new stream starts: it takes the writer's place and the number, and every request still queued from an older stream
     /// is dropped when it comes up. Returns its number.
     fn begin(&self, out: mpsc::UnboundedSender<Vec<u8>>) -> u64 {
+        // A stream already open is replaced by this one: that is its end.
+        if self.out().is_some() {
+            self.endings.send_modify(|e| *e += 1);
+        }
         let mut n = 0;
         self.generation.send_modify(|g| {
             *g += 1;
@@ -94,6 +111,7 @@ impl PhoneBridge {
     fn end(&self, mine: u64) {
         if *self.generation.borrow() == mine {
             *self.out() = None;
+            self.endings.send_modify(|e| *e += 1);
         }
     }
 
@@ -112,20 +130,33 @@ impl PhoneBridge {
         }
     }
 
-    pub(super) async fn next(&self) -> Option<String> {
+    /// The next thing the computer's browser stream brings, waiting for it; None once the connection is closed. A stream's
+    /// end is told before anything from a newer stream, and a request from an older stream is never served.
+    pub(super) async fn next(&self) -> Option<PhoneBrowserItem> {
         let mut closed = self.closed.subscribe();
+        let mut endings = self.endings.subscribe();
         if *closed.borrow() {
             return None;
         }
         let mut rx = self.rx.lock().await;
         loop {
-            let got = tokio::select! {
-                r = rx.recv() => r,
+            {
+                let total = *endings.borrow_and_update();
+                let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);
+                if *told < total {
+                    *told += 1;
+                    return Some(PhoneBrowserItem::StreamEnded);
+                }
+            }
+            tokio::select! {
+                r = rx.recv() => {
+                    let (from, json) = r?;
+                    if from == *self.generation.borrow() {
+                        return Some(PhoneBrowserItem::Request { json });
+                    }
+                }
+                _ = endings.changed() => {}
                 _ = closed.changed() => return None,
-            };
-            let (from, text) = got?;
-            if from == *self.generation.borrow() {
-                return Some(text);
             }
         }
     }
@@ -199,6 +230,10 @@ impl Inner {
 mod tests {
     use super::*;
 
+    fn req(json: &str) -> PhoneBrowserItem {
+        PhoneBrowserItem::Request { json: json.into() }
+    }
+
     #[test]
     fn a_request_is_one_json_object_and_so_is_a_message() {
         assert!(request_text(br#"{"id":1,"method":"tab.list","params":{}}"#).is_some());
@@ -217,8 +252,8 @@ mod tests {
         let n = b.begin(out);
         assert!(b.offer(n, "{\"id\":1}".into()));
         assert!(b.offer(n, "{\"id\":2}".into()));
-        assert_eq!(b.next().await.as_deref(), Some("{\"id\":1}"));
-        assert_eq!(b.next().await.as_deref(), Some("{\"id\":2}"));
+        assert_eq!(b.next().await, Some(req("{\"id\":1}")));
+        assert_eq!(b.next().await, Some(req("{\"id\":2}")));
         let waiting = { let b = b.clone(); tokio::spawn(async move { b.next().await }) };
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         b.close();
@@ -238,14 +273,20 @@ mod tests {
         let new = b.begin(new_out);
         assert_ne!(old, new);
         assert!(b.offer(new, "{\"id\":1,\"method\":\"tab.open\"}".into()));
-        assert_eq!(b.next().await.as_deref(), Some("{\"id\":1,\"method\":\"tab.open\"}"));
+        // The old stream's end is told first (it was replaced), then the new stream's own request.
+        assert_eq!(b.next().await, Some(PhoneBrowserItem::StreamEnded));
+        assert_eq!(b.next().await, Some(req("{\"id\":1,\"method\":\"tab.open\"}")));
         // The old stream's end doesn't take the new one's writer, and answers go to the new stream only.
         b.end(old);
+        assert!(b.offer(new, "{\"id\":2}".into()));
+        assert_eq!(b.next().await, Some(req("{\"id\":2}")), "the old stream's late end tells nothing more");
         b.send(r#"{"id":1,"ok":true}"#).unwrap();
         assert_eq!(new_rx.try_recv().unwrap(), br#"{"id":1,"ok":true}"#.to_vec());
         assert!(old_rx.try_recv().is_err(), "the old writer is let go: nothing is sent to it");
         assert!(old_rx.recv().await.is_none(), "its channel is closed, which ends its writer");
         b.end(new);
+        // The newest stream ending is told too.
+        assert_eq!(b.next().await, Some(PhoneBrowserItem::StreamEnded));
         assert!(matches!(b.send("{}"), Err(CoreError::Offline { .. })));
     }
 

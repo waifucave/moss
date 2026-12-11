@@ -233,7 +233,7 @@ final class FakeConnection: ConnectionLink, @unchecked Sendable {
     func startSession(_ request: StartRequest) async throws -> String { "c1" }
     func models(session: String?) async throws -> NewBotOptions { NewBotOptions(models: []) }
     func runCommand(name: String) async throws {}
-    func nextPhoneRequest() async -> String? { nil }
+    func nextPhoneItem() async -> PhoneLinkItem? { nil }
     func sendPhoneMessage(_ json: String) throws {}
     var tabs: [ViewableTab] = []
     var watchOffered = false

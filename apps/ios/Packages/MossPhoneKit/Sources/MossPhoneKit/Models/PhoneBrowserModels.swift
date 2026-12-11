@@ -78,6 +78,11 @@ public protocol PhoneBrowserBackend: AnyObject, Sendable {
     /// The person starts using a tab (a touch on it) or gives it back; reported as `.held`.
     func setHeld(_ held: Bool, tab id: String) async
     func isHeld(tab id: String) async -> Bool
+    /// The computer let go of these tabs (its stream ended): each is closed, except one the person is holding, which stays
+    /// open as their own (its sheet goes on) until they close it (`closeIfAdopted`).
+    func abandon(tabs ids: [String]) async
+    /// The person left the sheet of a tab: closed when it is one the computer let go of and the person has now given back.
+    func closeIfAdopted(tab id: String) async
     /// Tab changes and the hold, for the computer.
     func events() async -> AsyncStream<PhoneTabEvent>
 }

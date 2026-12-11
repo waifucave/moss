@@ -56,6 +56,10 @@ public final class PhoneBrowserModel {
     /// Leaving the sheet gives the tab back.
     public func leave() async {
         listener?.cancel(); listener = nil
-        await giveBack()
+        // Whether or not this model saw the hold (the computer's stream may have ended meanwhile), it is given back.
+        held = false
+        await backend.setHeld(false, tab: tab.id)
+        // A tab the computer let go of while the person held it is theirs: it goes with the sheet.
+        await backend.closeIfAdopted(tab: tab.id)
     }
 }

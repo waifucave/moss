@@ -317,7 +317,13 @@ final class ConnectionImpl: ConnectionLink, @unchecked Sendable {
         }
     }
     func runCommand(name: String) async throws { try await mapped { try await c.runCommand(name: name) } }
-    func nextPhoneRequest() async -> String? { await c.nextPhoneRequest() }
+    func nextPhoneItem() async -> PhoneLinkItem? {
+        switch await c.nextPhoneItem() {
+        case .request(let json): return .request(json)
+        case .streamEnded: return .streamEnded
+        case nil: return nil
+        }
+    }
     func sendPhoneMessage(_ json: String) throws { do { try c.sendPhoneMessage(json: json) } catch { throw linkError(error) } }
     func watchable() async throws -> [MossPhoneKit.ViewableTab] { try await mapped { try await c.watchable().map(Records.tab) } }
     func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching {
