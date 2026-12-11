@@ -102,7 +102,9 @@
           "scene_set_material",
           "scene_remove",
           "scene_clear",
-          "scene_look"
+          "scene_look",
+          "scene_decimate",
+          "scene_paint"
         ]
       }
     }

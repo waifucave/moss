@@ -71,7 +71,7 @@ export function linearOf(hex: string): [number, number, number] {
 /** The geometry's `color` attribute (three floats a vertex, white where nothing was painted), made when it has none. */
 export function colorAttribute(geometry: BufferGeometry): BufferAttribute {
   const have = geometry.getAttribute("color");
-  if (have !== undefined && !have.isInterleavedBufferAttribute && have.array instanceof Float32Array) return have as BufferAttribute;
+  if (have !== undefined && (have as { isInterleavedBufferAttribute?: boolean }).isInterleavedBufferAttribute !== true && have.array instanceof Float32Array) return have as BufferAttribute;
   const count = geometry.getAttribute("position").count;
   const fresh = new Float32Array(count * 3).fill(1);
   if (have !== undefined) for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) fresh[i * 3 + k] = have.getComponent(i, k);

@@ -8,7 +8,8 @@ import { fakeScenes } from "./host-fakes";
 
 const scope: Scope = { session: "s1" };
 
-function setup(answer: Awaited<ReturnType<MeshDeps["meshOp"]>> = { ok: true, note: "Simplified 1 part from 800 to 400 triangles." }) {
+function setup(given: Awaited<ReturnType<MeshDeps["meshOp"]>> | null = { ok: true, note: "Simplified 1 part from 800 to 400 triangles." }) {
+  const answer = given ?? undefined;
   const f = fakeScenes();
   const asked: unknown[] = [];
   const deps: ToolDeps = {
@@ -52,7 +53,7 @@ describe("the tools", () => {
   });
 
   test("no panel open: the honest sentence, and nothing was changed", async () => {
-    const t = setup(undefined);
+    const t = setup(null);
     await t.run("scene_add", { kind: "box" });
     expect(await t.run("scene_decimate", { node: "n1", ratio: 0.5 })).toEqual({ error: true, text: NO_PANEL_EDIT });
     expect(NO_PANEL_EDIT).toContain("Open the 3D panel to let me edit a mesh");

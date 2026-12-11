@@ -13,11 +13,13 @@ export const NO_PANEL_EDIT = "Open the 3D panel to let me edit a mesh: nothing a
 /** A simplify of a big mesh takes a while in the panel. */
 export const MESH_OP_MS = 60_000;
 
+/** A request without the id and scope the host adds (taken apart per variant: `Omit` of a union would lose the variants). */
+export type MeshOpBody = MeshOpRequest extends infer T ? (T extends unknown ? Omit<T, "id" | "scope"> : never) : never;
 export type MeshAnswer = { ok: true; note: string } | { ok: false; error: string } | undefined;
 export interface MeshDeps {
   read(scope: Scope): Promise<SceneDoc>;
   /** Asks the open panel to do `op` on a node (an id); undefined when no panel answered. */
-  meshOp(scope: Scope, op: Omit<MeshOpRequest, "id" | "scope">): Promise<MeshAnswer>;
+  meshOp(scope: Scope, op: MeshOpBody): Promise<MeshAnswer>;
 }
 
 const ref = { type: "string", minLength: 1, maxLength: 80, description: "A node's id (n1…) or its name when no other node has it." };
@@ -71,7 +73,7 @@ export async function runMeshTool(name: string, args: unknown, scope: Scope, d: 
 }
 
 /** Asks the open panel(s) for one mesh operation and waits for the first answer. */
-export async function askMeshOp(requests: Requests, api: Pick<SceneApi, "ui">, scope: Scope, op: Omit<MeshOpRequest, "id" | "scope">, ms = MESH_OP_MS): Promise<MeshAnswer> {
+export async function askMeshOp(requests: Requests, api: Pick<SceneApi, "ui">, scope: Scope, op: MeshOpBody, ms = MESH_OP_MS): Promise<MeshAnswer> {
   const a = await requests.request<{ ok: boolean; note?: unknown; error?: unknown }>(api, EVENT_MESH_OP, { scope, ...op }, ms, (m) => m as { ok: boolean });
   if (a === undefined) return undefined;
   if (a.ok === true) return { ok: true, note: typeof a.note === "string" ? a.note.slice(0, 600) : "done" };

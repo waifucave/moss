@@ -14,7 +14,11 @@ const hooks = (): EditorHooks & { changes: number; states: number } => {
   const h = { changes: 0, states: 0, changed() { h.changes++; }, state() { h.states++; } };
   return h;
 };
-const ball = (detail = 12) => new Mesh(new IcosahedronGeometry(1, detail), new MeshStandardMaterial({ color: 0x336699 }));
+const ball = (detail = 12) => {
+  const g = new IcosahedronGeometry(1, detail);
+  g.deleteAttribute("uv"); // a mesh with texture coordinates is told they are dropped: that has its own row
+  return new Mesh(g, new MeshStandardMaterial({ color: 0x336699 }));
+};
 const camera = () => new PerspectiveCamera();
 const front = new Vector3(0, 0, 4), forward = new Vector3(0, 0, -1);
 const zOfFront = (m: Mesh): number => {
@@ -79,6 +83,7 @@ describe("sculpting", () => {
     const e = new MeshEditor(mesh, camera(), hooks());
     expect(e.sculpt(el())).toMatch(/colours and texture coordinates are dropped/);
     expect(mesh.geometry.getAttribute("uv")).toBeUndefined();
+    e.stopSculpt();
     expect(e.undo()).toBe(true);
     expect(mesh.geometry.getAttribute("uv")).toBeDefined();
     e.dispose();

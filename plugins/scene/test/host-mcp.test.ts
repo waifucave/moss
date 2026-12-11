@@ -36,7 +36,7 @@ describe("the server", () => {
     const s = await up();
     expect((await s.rpc("initialize", { protocolVersion: "2025-06-18" })).result).toMatchObject({ protocolVersion: "2025-06-18", serverInfo: { name: "scene" } });
     expect((await s.rpc("ping")).result).toEqual({});
-    expect((await s.rpc("tools/list")).result.tools).toHaveLength(10);
+    expect((await s.rpc("tools/list")).result.tools).toHaveLength(12);
     expect((await s.rpc("tools/call", { name: "nope" })).error.code).toBe(-32602);
     expect((await s.rpc("nope")).error.code).toBe(-32601);
   });
