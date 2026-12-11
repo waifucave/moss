@@ -1768,7 +1768,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: The runtime's winter binary from the install
-        id: winter
+        id: runtime-bin
         working-directory: packages/core
         run: |
           BIN=$(bun -e '
