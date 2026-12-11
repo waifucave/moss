@@ -17,13 +17,15 @@
 //   raised for it.
 // * one tab per bot: `open` with a tab already open is refused with the tab's id, so the tool navigates it.
 // * DevTools only through the tool's own short list (`TOOL_CDP_METHODS`): the nine methods the tool calls, nothing
-//   wider, whatever the core's wider allow list passes for the browser view.
+//   wider, whatever the core's wider allow list passes for the browser view. A component (the person's live view) has
+//   three more, its device preview's (`PANEL_CDP_METHODS`: touch and a mobile user agent); the tool never has them, and
+//   the page's size stays the app's alone (`Emulation.setDeviceMetricsOverride` is refused by the browser's policy).
 // * nothing of a network filter's is loosened: a bot's tab still reaches no loopback or private address (network.ts).
 import type { Caller } from "@waifucave/moss-protocol";
 import type { ApiCallContext, ApiHandlers } from "../plugin-host/api/router";
 import { ContractError } from "../contracts/common";
 import type { TabOwner, TabView, Screenshot } from "./contract";
-import { BrowserError } from "./policy";
+import { BrowserError, PANEL_CDP_METHODS } from "./policy";
 import { takeCheckedHost } from "./checked-hosts";
 import { browserCallerOf, type BrowserCaller, type BrowserService, type ProtocolCaller } from "./service";
 
@@ -39,6 +41,11 @@ export const TOOL_CDP_METHODS: readonly string[] = [
   "Page.reload",
   "Runtime.evaluate",
 ];
+
+/** The DevTools methods a call may pass: the tool's nine, and for a component its device preview's three too. */
+export function cdpMethodsFor(component: boolean): readonly string[] {
+  return component ? [...TOOL_CDP_METHODS, ...PANEL_CDP_METHODS] : TOOL_CDP_METHODS;
+}
 
 /** What the tool is told of its caller: the session, its kind and its bot, nothing the core keeps to itself. */
 export interface ToolCaller {
@@ -203,7 +210,8 @@ export function browserApiHandlers(getService: () => BrowserService | undefined,
     "browser.cdp": async (ctx, args) => {
       const a = actorOf(ctx);
       const method = str(args[1], "the DevTools method", 128);
-      if (!TOOL_CDP_METHODS.includes(method)) throw new ContractError("refused", `${method} isn't one the Browser uses; it passes only: ${TOOL_CDP_METHODS.join(", ")}`, { code: "method_refused" });
+      const allowed = cdpMethodsFor(a.own === undefined);
+      if (!allowed.includes(method)) throw new ContractError("refused", `${method} isn't one the Browser uses; it passes only: ${allowed.join(", ")}`, { code: "method_refused" });
       const params = args[2] === undefined ? undefined : obj(args[2]);
       const opts = obj(args[3]);
       const viewport = opts.viewport as { width: number; height: number } | undefined;

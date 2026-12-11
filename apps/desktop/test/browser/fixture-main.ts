@@ -293,6 +293,31 @@ async function main(): Promise<void> {
     return { ok: v === "hi", detail: { value: v } };
   });
 
+  // The device preview (presenting.ts): a live view shows the page as a phone would, through the tab's own DevTools path.
+  let desktop: { ua: string; touchPoints: number; coarse: boolean } | undefined;
+  const PRESENTED_EVENTS = "(() => { window.__ev = []; for (const t of ['touchstart', 'touchend', 'mousedown', 'mouseup', 'click']) addEventListener(t, () => window.__ev.push(t), true); return 1; })()";
+  const presentingNow = async () => (await evalIn(host, tab.id, "JSON.stringify({ ua: navigator.userAgent, touchPoints: navigator.maxTouchPoints, coarse: matchMedia('(pointer: coarse)').matches })")) as string;
+
+  await step("the device preview on the shown tab: touch, the mouse as touch and a mobile user agent", async () => {
+    const before = JSON.parse(await presentingNow()) as { ua: string; touchPoints: number; coarse: boolean };
+    desktop = before;
+    const phoneUa = "Mozilla/5.0 (Linux; Android 14; Phone) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
+    await host.command(tab.id, { kind: "cdp", method: "Emulation.setTouchEmulationEnabled", params: { enabled: true, maxTouchPoints: 5 } });
+    await host.command(tab.id, { kind: "cdp", method: "Emulation.setEmitTouchEventsForMouse", params: { enabled: true, configuration: "mobile" } });
+    await host.command(tab.id, { kind: "cdp", method: "Emulation.setUserAgentOverride", params: { userAgent: phoneUa } });
+    const now = JSON.parse(await presentingNow()) as { ua: string; touchPoints: number; coarse: boolean };
+    return { ok: now.ua === phoneUa && now.touchPoints > 0 && now.ua !== before.ua, detail: { desktop: before, now } };
+  });
+
+  await step("the device preview: a click through the viewport reaches the page as a touch", async () => {
+    await evalIn(host, tab.id, PRESENTED_EVENTS);
+    vin({ type: "mouseDown", x: 450, y: 420, button: "left", clickCount: 1 });
+    await sleep(60);
+    vin({ type: "mouseUp", x: 450, y: 420, button: "left", clickCount: 1 });
+    const events = await until(async () => { const e = (await evalIn(host, tab.id, "window.__ev")) as string[]; return e.includes("touchend") || e.includes("mouseup") ? e : undefined; }, 3000);
+    return { ok: events !== undefined && events.includes("touchstart") && events.includes("touchend"), detail: { events: events ?? null } };
+  });
+
   await step("the browser's webContents are its own from their making on, with its WebRTC policy, the network filter as their proxy and no spellchecker; the app's window's aren't", async () => {
     const tabWc = webContents.getAllWebContents().find((w) => isBrowserTab(w) && w.getURL().startsWith(`${origin}/page`));
     const ses = tabWc?.session;
@@ -311,6 +336,14 @@ async function main(): Promise<void> {
     const size = await until(async () => { const s = await evalIn(host, tab.id, "innerWidth + 'x' + innerHeight"); return s === "1280x800" ? s : undefined; });
     const same = await evalIn(host, tab.id, "window.__t.token");
     return { ok: size === "1280x800" && same === token, detail: { size, sameDocument: same === token } };
+  });
+
+  await step("out of the view, the device preview is undone: the browser's own user agent, no touch, and a bot's click is a mouse click", async () => {
+    const back = await until(async () => { const n = JSON.parse(await presentingNow()) as { ua: string; touchPoints: number; coarse: boolean }; return desktop !== undefined && n.ua === desktop.ua && n.touchPoints === desktop.touchPoints && n.coarse === desktop.coarse ? n : undefined; }, 5000);
+    await evalIn(host, tab.id, PRESENTED_EVENTS);
+    for (const type of ["mousePressed", "mouseReleased"]) await host.command(tab.id, { kind: "cdp", method: "Input.dispatchMouseEvent", params: { type, x: 450, y: 420, button: "left", clickCount: 1 } });
+    const events = await until(async () => { const e = (await evalIn(host, tab.id, "window.__ev")) as string[]; return e.includes("mouseup") || e.includes("touchend") ? e : undefined; }, 3000);
+    return { ok: back !== undefined && events !== undefined && events.includes("mousedown") && !events.includes("touchstart"), detail: { now: back ?? JSON.parse(await presentingNow()), desktop: desktop ?? null, events: events ?? null } };
   });
 
   await step("resting: no frames, but a picture still comes (the compositor's copy)", async () => {

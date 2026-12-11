@@ -11,6 +11,7 @@ import { TabDebugger } from "./cdp";
 import { AGENT_VIEWPORT, MAX_VIEWPORT_PIXELS, isBrowserUrlAllowed, partitionFor, type AppTabEvent, type Screenshot, type ScreenshotFormat, type TabOwner, type TabPlace, type TabView, type Viewport } from "./contract";
 import { FrameStore } from "./frames";
 import { guardPage, hardenSession } from "./session";
+import { PRESENTING_RESETS } from "./presenting";
 
 /** Frame rates (S7 §7.1): a bot's tab draws at 10 fps while nobody watches, at 60 while the person does. */
 export const BOT_FPS = 10;
@@ -63,6 +64,10 @@ export abstract class BrowserTab {
   view: string | undefined;
   readonly debugger: TabDebugger;
   private closedBy: "user" | "page" | "crash" | undefined;
+  /** The device preview's calls made on this tab (`presenting.ts`), and the view it was shown in then: undone when the
+   *  tab leaves that view, so a bot's next use sees a desktop's page. */
+  private readonly presented = new Set<string>();
+  private presentedIn: string | undefined;
 
   protected constructor(readonly id: string, readonly owner: TabOwner, readonly kind: "offscreen" | "host", readonly contents: WebContents, protected readonly env: TabEnv) {
     this.partition = partitionFor(owner);
@@ -89,7 +94,11 @@ export abstract class BrowserTab {
     });
     c.on("context-menu", (_e, params) => { if (this.place === "shown") this.env.contextMenu(this, params); });
     c.on("cursor-changed", (_e, type) => { if (this.place === "shown") this.env.cursor(this, type); });
-    this.debugger.onDetach = () => this.forgetPin();
+    this.debugger.onDetach = () => {
+      // What was set through DevTools went with the debugger: nothing is left to undo.
+      this.presented.clear();
+      this.forgetPin();
+    };
     this.debugger.attach();
     // File choosers never open a native dialog on their own: while shown, the person picks through the app's dialog.
     void this.debugger.internal("Page.enable").then(() => this.debugger.internal("Page.setInterceptFileChooserDialog", { enabled: true })).catch(() => undefined);
@@ -130,7 +139,23 @@ export abstract class BrowserTab {
   }
 
   async cdp(method: string, params?: Record<string, unknown>): Promise<unknown> {
-    return this.debugger.call(method, params);
+    const result = await this.debugger.call(method, params);
+    if (PRESENTING_RESETS[method] !== undefined) {
+      this.presented.add(method);
+      this.presentedIn = this.view;
+    }
+    return result;
+  }
+
+  /** After a place change: the device preview is the view's that set it, and is undone when the tab leaves that view
+   *  (hidden, resting, drawing for its bot, or shown in another view). */
+  protected leftPresentingView(): void {
+    if (this.presented.size === 0 || (this.place === "shown" && this.view === this.presentedIn)) return;
+    const undo = [...this.presented];
+    this.presented.clear();
+    this.presentedIn = undefined;
+    if (this.contents.isDestroyed()) return;
+    for (const method of undo) void this.debugger.internal(method, { ...PRESENTING_RESETS[method] }).catch(() => undefined);
   }
 
   /** The debugger let go or the renderer is gone: what was set through DevTools is gone too. */
@@ -232,6 +257,7 @@ export class OffscreenTab extends BrowserTab {
       this.drawn = false;
     }
     this.applyRate();
+    this.leftPresentingView();
     if (place !== "resting") this.contents.invalidate();
     this.changed();
   }
@@ -385,6 +411,7 @@ export class HostTab extends BrowserTab {
     this.webView.setBounds(place === "shown" && target !== undefined
       ? { x: Math.round(target.bounds.x), y: Math.round(target.bounds.y), width: viewport.width, height: viewport.height }
       : { x: 0, y: 0, width: viewport.width, height: viewport.height });
+    this.leftPresentingView();
     this.changed();
   }
 
