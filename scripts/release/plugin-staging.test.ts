@@ -48,7 +48,7 @@ function standIn(bytes: Uint8Array, urls: string[] = []): typeof fetch {
     urls.push(String(url));
     const h = new Headers(init?.headers);
     if (h.has("authorization") || h.has("cookie")) throw new Error("a credential was sent");
-    return new Response(bytes);
+    return new Response(new Uint8Array(bytes).buffer as ArrayBuffer);
   }) as typeof fetch;
 }
 
@@ -97,7 +97,7 @@ describe("a pinned fetch", () => {
   test("a download whose SHA-256 isn't the build file's is refused before anything is unpacked", async () => {
     const bytes = archive(UPSTREAM);
     const unit = temp("moss-unit-");
-    const e = await fetchDeclared(unit, { ...decl(bytes), sha256: "0".repeat(64) }, standIn(bytes)).catch((x) => x as Error);
+    const e = await fetchDeclared(unit, { ...decl(bytes), sha256: "0".repeat(64) }, standIn(bytes)).then(() => new Error("no refusal"), (x: unknown) => x as Error);
     expect(e.message).toBe(`https://example.com/upstream.tar.gz: SHA-256 ${sha(bytes)}, but the build file says ${"0".repeat(64)}`);
     expect(existsSync(join(unit, "runtime"))).toBe(false);
   });
@@ -125,7 +125,7 @@ describe("a pinned fetch", () => {
     expect(readdirSync(dest).sort()).toEqual([FETCH_STAMP, "LICENSE.LGPL-2.1", "SOURCE.txt", "ffmpeg", "ffprobe"]);
     expect([modeOf(join(dest, "ffmpeg")), modeOf(join(dest, "ffprobe")), modeOf(join(dest, "SOURCE.txt"))]).toEqual([0o755, 0o755, 0o644]);
     // The default (one top folder, dropped) refuses the same archive.
-    const e = await fetchDeclared(temp("moss-unit-"), { url: "https://example.com/ffmpeg.tar.gz", sha256: sha(bytes), into: "bin/ffmpeg", format: "tar.gz" }, standIn(bytes)).catch((x) => x as Error);
+    const e = await fetchDeclared(temp("moss-unit-"), { url: "https://example.com/ffmpeg.tar.gz", sha256: sha(bytes), into: "bin/ffmpeg", format: "tar.gz" }, standIn(bytes)).then(() => new Error("no refusal"), (x: unknown) => x as Error);
     expect(e.message).toBe("the archive has 4 top entries, not one folder");
   });
 
