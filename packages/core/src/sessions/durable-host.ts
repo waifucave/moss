@@ -75,7 +75,7 @@ import { ContractError, Listeners, type Unsubscribe } from "../contracts/common"
 import { CUT_QUESTION_TAIL, engineCutQuestion } from "./cut-questions";
 import {
   originOf,
-  DELIVERY_ID_MAX,
+  DELIVERY_ID_MAX, RESUMABLE_STOP_REASONS,
   type AgentStopReason, type DeliveredInput, type Disposition, type SessionDriver, type SessionHost, type SessionRecord,
   type SessionRecordBody, type SessionSpec, type TurnControl, type TurnEnd, type TurnInput, type UserInput,
 } from "../contracts/session-host";
@@ -168,7 +168,7 @@ export const DELIVERED_FROM: ReadonlySet<string> = new Set(["bot", "agent", "ses
  *  wait for the person (bots/deferred-commands.ts, whose constants name them; written here as text, that module reads
  *  this one). */
 export const CORE_ONLY_EVENT_TYPES: ReadonlySet<string> = new Set(["session_grant", "session_grant_copied", "session_grant_declined", "session_grant_lifted", INPUTS_TAKEN_EVENT, INPUTS_WITHDRAWN_EVENT, INPUTS_DROPPED_EVENT, OWED_EVENT, OWED_DONE_EVENT,
-  "command_approval_asked", "command_approval_answered", "command_approval_used", "command_approval_lapsed", "command_approval_withdrawn"]);
+  "outbound_delivery", "command_approval_asked", "command_approval_answered", "command_approval_used", "command_approval_lapsed", "command_approval_withdrawn"]);
 
 /** What a copied `session_grant` becomes in this computer's log (review N7, H-M3): a record of another computer's grant,
  *  which grants nothing here (`SessionGrants` reads only `session_grant`) and, core-only, is never sent to clients. */
@@ -583,6 +583,9 @@ class Replay {
   /** The running turn's own inputs when its driver says what it took (`acks`): its start, what folded into it in the order
    *  it was handed, how many were taken, and which were put back already (by their first record's seq). */
   turn: { start: QueueItem | undefined; folds: QueueItem[]; taken: number; back: Set<number> } | undefined;
+  /** What the running turn ran on, whatever its driver: its start and what folded into it (for the senders a restart cuts off). */
+  ranStart: QueueItem | undefined;
+  ranFolds: QueueItem[] = [];
   /** The calls the core closed as interrupted (`closedCalls`). */
   readonly closedCalls = new Set<string>();
   /** The driver events that start or end a subagent row, in order, with their times (§9.5 "Subagents"). */
@@ -616,10 +619,14 @@ class Replay {
           case "note":
             // While a turn ran, a note folded into it (or, for a driver that can't fold, was only recorded).
             if (!this.running) this.pending.push({ seq: r.seq, input: r.input });
-            else this.turn?.folds.push({ seq: r.seq, input: r.input });
+            else {
+              this.turn?.folds.push({ seq: r.seq, input: r.input });
+              this.ranFolds.push({ seq: r.seq, input: r.input });
+            }
             break;
           case "folded":
             this.turn?.folds.push({ seq: r.seq, input: r.input });
+            if (this.running) this.ranFolds.push({ seq: r.seq, input: r.input });
             break;
         }
         break;
@@ -635,6 +642,8 @@ class Replay {
         }
         // The notes waiting for it were the first folds handed to it.
         this.turn = (r as Partial<TurnStartedBody>).acks === true ? { start, folds: [...this.pending], taken: 0, back: new Set() } : undefined;
+        this.ranStart = start;
+        this.ranFolds = [...this.pending];
         this.pending = [];
         this.running = true;
         this.runningSeq = r.seq;
@@ -646,6 +655,8 @@ class Replay {
         this.running = false;
         this.openCalls.clear();
         this.turn = undefined;
+        this.ranStart = undefined;
+        this.ranFolds = [];
         break;
       case "status":
         this.status = r.status;
@@ -1107,6 +1118,8 @@ export class DurableSessionHost implements SessionHost {
       const seen = seenDelivery(known.deliveryIds, deliveryId);
       if (seen !== undefined) return { ...seen };
     }
+    // A message after a stop starts the agent's next turn in its saved conversation (the stop means "stop now", not "ended for good").
+    if (this.#resumable(known)) await this.#resume(known);
     const s = this.#live(id);
     // Sent on as it was sent (no id inside the input, which the link's own form doesn't carry); the id rides beside it.
     const sendOn = () => {
@@ -1263,6 +1276,63 @@ export class DurableSessionHost implements SessionHost {
     if (s.meta.kind === "agent" && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop`));
     this.#setStatus(s, "stopped");
     this.#settleOwed(s);
+  }
+
+  /** Reopens a stopped agent or coding session (`setResumer`): the driver given takes up its saved conversation, and the session is idle again. */
+  reopenStopped(id: string, driver: SessionDriver): void {
+    const s = this.#sessions.get(id);
+    if (!s || s.view.status !== "stopped") throw new ContractError("conflict", `session ${id} isn't stopped`);
+    s.stopping = false;
+    delete s.stopReason;
+    delete s.driver;
+    s.driver = driver;
+    const { ended: _ended, owes: _owes, ...rest } = s.meta;
+    s.meta = rest as SessionMeta;
+    try {
+      writeJsonAtomic(sessionMetaPath(this.#home, s.meta.bot, id), s.meta);
+    } catch (err) {
+      this.#warn(`session ${id}: its meta wasn't marked running again: ${errorText(err)}`);
+    }
+    this.#setStatus(s, "idle");
+  }
+
+  /** Whether a message to this stopped session would start it again (ListAgents says "resumable"). */
+  canResume(id: string): boolean {
+    const s = this.#sessions.get(id);
+    return s !== undefined && this.#resumable(s);
+  }
+
+  /** The hook that reopens a stopped agent's driver on its saved conversation (the agent manager's): true once the session is open again. */
+  setResumer(fn: (view: SessionView) => Promise<boolean>): void {
+    this.#resumer = fn;
+  }
+  #resumer: ((view: SessionView) => Promise<boolean>) | undefined;
+  #resuming = new Map<string, Promise<boolean>>();
+
+  /** The session's stop reason, while it is stopping or once stopped. */
+  stopReasonOf(id: string): string | undefined {
+    const s = this.#sessions.get(id);
+    return s?.stopReason ?? s?.meta.ended?.reason;
+  }
+
+  /** Whether a message may start a stopped agent again: stopped by a person's or a bot's stop (never deleted, archived, removed, failed to start), its bot still holding it. */
+  #resumable(s: Hosted): boolean {
+    if (this.#resumer === undefined || s.view.status !== "stopped" || (s.meta.kind !== "agent" && s.meta.kind !== "coding")) return false;
+    if (!RESUMABLE_STOP_REASONS.has(s.stopReason ?? s.meta.ended?.reason ?? "")) return false;
+    if (s.meta.kind === "agent" && this.#botLetGo(this.#botOf(s))) return false;
+    return !this.#elsewhere(s);
+  }
+
+  async #resume(s: Hosted): Promise<void> {
+    let p = this.#resuming.get(s.meta.id);
+    if (p === undefined) {
+      p = this.#resumer!(this.#viewOf(s)).catch((err: unknown) => {
+        this.#warn(`session ${s.meta.id}: it wasn't started again: ${errorText(err)}`);
+        return false;
+      }).finally(() => this.#resuming.delete(s.meta.id));
+      this.#resuming.set(s.meta.id, p);
+    }
+    await p;
   }
 
   /** Why an ended session takes nothing: its stop's reason, when it was stopped. */
@@ -2315,7 +2385,8 @@ export class DurableSessionHost implements SessionHost {
   #reportText(s: Hosted, end: Partial<TurnEnd>): string {
     if (end.reason !== "interrupted") return end.text ?? "";
     const why = s.releasing ? "MOSS stopped while it worked (a restart or a shutdown)" : "the person interrupted it";
-    return `Cut off: ${why}. It was not resumed; message it to go on.${end.text === undefined || end.text === "" ? "" : `\n\n${end.text}`}`;
+    const waiting = s.queue.length > 0 || s.pending.length > 0;
+    return `Cut off: ${why}. ${waiting ? "The cut turn was not resumed; a message waiting for it starts its next turn." : "It was not resumed; message it to go on."}${end.text === undefined || end.text === "" ? "" : `\n\n${end.text}`}`;
   }
 
   /** A background agent's report to its bot (§9.3, S5 §8): to the session that started it, or its bot's main conversation
@@ -2662,10 +2733,12 @@ export class DurableSessionHost implements SessionHost {
       this.#closeOpenCalls(s, replay.openCalls);
       // What its driver never said it took goes back in line, before the end is recorded (what an earlier start put back
       // already is not put back again).
-      this.#putBack(s, replay.untaken(startGoesBack(meta.kind)));
+      const wentBack = replay.untaken(startGoesBack(meta.kind));
+      this.#putBack(s, wentBack);
+      if (meta.kind === "agent" || meta.kind === "coding") this.#oweCutOff(s, replay, wentBack);
       // An agent cut off by a crash: its bot is told, once (the same report a clean stop would have owed is not owed twice).
       if (meta.kind === "agent" && replay.runningSeq >= 0) {
-        this.#owe(s, this.#report(s, "cancelled", { reason: "interrupted", text: "Cut off: MOSS stopped unexpectedly while it worked (a crash). It was not resumed; message it to go on." }, `${ENGINE_DELIVERY_PREFIX}report:${meta.id}:${replay.runningSeq}`));
+        this.#owe(s, this.#report(s, "cancelled", { reason: "interrupted", text: `Cut off: MOSS stopped unexpectedly while it worked (a crash). ${s.queue.length > 0 || s.pending.length > 0 ? "The cut turn was not resumed; a message waiting for it starts its next turn." : "It was not resumed; message it to go on."}` }, `${ENGINE_DELIVERY_PREFIX}report:${meta.id}:${replay.runningSeq}`));
       }
       this.#tryRecord(s, { type: "turn_ended", end: { reason: "interrupted" } });
     }
@@ -2677,6 +2750,24 @@ export class DurableSessionHost implements SessionHost {
     if (s.view.status === "prompting" || s.view.status === "cancelling" || s.view.status === "starting") this.#setStatus(s, "idle");
     // Ended before its meta said so (a crash between the two writes, or an older home): the next start skips its log.
     if (isEnded(s.view.status) && meta.ended === undefined) this.#markEnded(s);
+  }
+
+  /** A restart cut off the turn that held these messages and it isn't started again: each sender (another session or bot) is told
+   *  so, as the "Not delivered" notices are (owed, delivered once). Messages put back in line run in a later turn and aren't told. */
+  #oweCutOff(s: Hosted, replay: Replay, wentBack: readonly QueueItem[]): void {
+    const back = new Set([...wentBack.map(orderOf), ...(replay.turn?.back ?? [])]);
+    const name = s.meta.title === undefined ? s.meta.id : `${s.meta.title} (${s.meta.id})`;
+    for (const item of [replay.ranStart, ...replay.ranFolds]) {
+      if (item === undefined || back.has(orderOf(item))) continue;
+      const sender = senderOf(item.input);
+      if (sender === undefined || sender === s.meta.id) continue;
+      const from = this.#sessions.get(sender);
+      const bot = from?.meta.bot ?? (from?.meta.parent === undefined ? undefined : this.#sessions.get(from.meta.parent)?.meta.bot) ?? (item.input.from === "bot" ? item.input.bot : undefined);
+      if (this.#botLetGo(bot)) continue;
+      const id = `${ENGINE_DELIVERY_PREFIX}cutoff:${s.meta.id}:${orderOf(item)}`.slice(0, DELIVERY_ID_MAX);
+      if (s.owed.has(id)) continue;
+      this.#owe(s, { to: sender, ...(bot === undefined ? {} : { bot }), input: { from: "notice", label: NOT_DELIVERED_LABEL, text: `Your message to ${name} was cut off by a restart; it was not resumed.`, deliveryId: id } });
+    }
   }
 
   /** A bot's question an engine stop withdrew before bot questions became open cards, with nothing after it: asked again (the same

@@ -1153,6 +1153,25 @@ describe("K-M2 review", () => {
     expect(notification(w)).toBeDefined();
   });
 
+  test("a message to a stopped agent starts its next turn on its saved session, once; with nothing sent it stays stopped", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+    // Nothing sent: it stays stopped and no process starts.
+    await flush();
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new"]);
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+    // A message after the stop starts its next turn in the saved conversation.
+    await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Go on." });
+    await waitFor(() => w.report("session").length === 2 ? true : undefined, "the resumed session");
+    await waitFor(() => w.host.get(r.sessionId)?.status === "idle" ? true : undefined, "idle again");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    expect(w.report("prompt").filter((x) => String(x["text"]).includes("Go on."))).toHaveLength(1);
+    // Messages queued at a stop are still told "was stopped".
+  });
+
   test("a session outliving its bridge token is restarted under a new one at a turn boundary (minor 12)", async () => {
     const w = make({ tokenTtlMs: 2 * 60 * 60_000, script: [[{ say: "one" }]] });
     const r = await w.delegate();
