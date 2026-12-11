@@ -5171,9 +5171,9 @@ async function computersRun(): Promise<void> {
         p.kill("SIGTERM");
         await until(`${who}'s engine to stop`, 30_000, () => (alive(p) ? undefined : true));
       };
-      handover.begin();
       const stoppedPid = alpha.proc.pid;
       await stop(alpha.proc, "Alpha");
+      handover.begin();
       rmSync(join(home, "devices", "program-keys.json"), { force: true });
       alpha = await startAlpha();
       // For reading a failed first turn: the pid of the engine stopped above, the pid the session's lock file records, and the restarted engine's own.
