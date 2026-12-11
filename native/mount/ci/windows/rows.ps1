@@ -865,16 +865,25 @@ foreach ($i in 1..3) {
   while (-not (Test-Path (Join-Path $j.dir 'done.txt')) -and $sw.ElapsedMilliseconds -lt (($cap * 5 + 90) * 1000)) { Start-Sleep -Milliseconds 500 }
   $phases = @(Get-Content (Join-Path $j.dir 'done.txt') -ErrorAction SilentlyContinue)
   # Every request the stand-in read, by when and method.
-  $reqs = @(Get-Content $C.log -ErrorAction SilentlyContinue | ForEach-Object { if ($_ -match '^\{"t":(\d+),"method":"mount\.(\w+)"') { , @([int64]$matches[1], $matches[2]) } })
+  $reqs = @(Get-Content $C.log -ErrorAction SilentlyContinue | ForEach-Object { if ($_ -match '^\{"t":(\d+),"method":"mount\.(\w+)"(?:,"path":"([^"]*)")?') { , @([int64]$matches[1], $matches[2], "$($matches[3])") } })
   $order = 0
   foreach ($ph in $phases) {
     if ($ph -notmatch '^phase=(\S+) from=(\d+) to=(\d+) ms=(\d+) rc=(\S+) lines=(\d+) err=(.*)$') { Fact "$k.unparsed" "$ph"; continue }
     $name = $matches[1]; $from = [int64]$matches[2]; $to = [int64]$matches[3]
     $order++
     $row = [ordered]@{ order = $order; at = [DateTimeOffset]::FromUnixTimeMilliseconds($from).UtcDateTime.ToString('HH:mm:ss'); ms = [int]$matches[4]; rc = $matches[5]; lines = [int]$matches[6]; err = $matches[7] }
-    $calls = [ordered]@{}; $total = 0
-    foreach ($r in $reqs) { if ($r[0] -ge $from -and $r[0] -le $to) { $calls[$r[1]] = 1 + [int]$calls[$r[1]]; $total++ } }
+    $calls = [ordered]@{}; $total = 0; $opened = @{}; $statted = @{}
+    foreach ($r in $reqs) {
+      if ($r[0] -ge $from -and $r[0] -le $to) {
+        $calls[$r[1]] = 1 + [int]$calls[$r[1]]; $total++
+        if ($r[1] -eq 'open') { $opened[$r[2]] = 1 + [int]$opened[$r[2]] } elseif ($r[1] -eq 'getattr') { $statted[$r[2]] = 1 + [int]$statted[$r[2]] }
+      }
+    }
     $row.calls = $calls; $row.total = $total
+    # Paths asked by mount.open and by getattr in the same case, and paths asked more than once (where calls repeat).
+    $both = @($opened.Keys | Where-Object { $statted.ContainsKey($_) })
+    $row.openAndGetattr = @{ n = $both.Count; first = @($both | Select-Object -First 6) }
+    $row.repeated = @{ open = @($opened.Values | Where-Object { $_ -gt 1 }).Count; getattr = @($statted.Values | Where-Object { $_ -gt 1 }).Count; getattrTop = @($statted.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object { "$($_.Key)=$($_.Value)" }) }
     Fact "$k.$name" $row
   }
   if ($phases.Count -eq 0) { Fact "$k.unfinished" @{ out = (Job-Out $j); progress = @(Get-Content (Join-Path $j.dir 'progress.txt') -ErrorAction SilentlyContinue) } }
