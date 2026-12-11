@@ -348,6 +348,30 @@ pub fn folder_hint(sid: &str, path: &str) -> bool {
     FOLDERS.lock().unwrap().as_ref().is_some_and(|f| f.contains(&(sid.to_string(), folded(path))))
 }
 
+/// The inline bytes one listing may hold while it is read, `DATA_BYTES_MAX` in all: past it, later entries are listed
+/// and their attributes kept, but their data is let go (and no more is asked for).
+#[derive(Default)]
+pub struct InlineBudget(usize);
+
+impl InlineBudget {
+    pub fn new() -> InlineBudget {
+        InlineBudget(0)
+    }
+    /// Whether `n` more bytes may be held.
+    pub fn take(&mut self, n: usize) -> bool {
+        if self.0.saturating_add(n) > DATA_BYTES_MAX {
+            self.0 = DATA_BYTES_MAX;
+            return false;
+        }
+        self.0 += n;
+        true
+    }
+    /// Whether the budget is spent (a later page needn't bring data).
+    pub fn spent(&self) -> bool {
+        self.0 >= DATA_BYTES_MAX
+    }
+}
+
 /// Whether a page of a folder's listing is answered from what the handle already read: a later page (the kernel names
 /// the entry it ended at) of a listing read within `max`. A new enumeration (no marker) reads the folder afresh.
 pub fn from_held(read_at: Option<Instant>, marker: bool, max: Duration) -> bool {
@@ -536,6 +560,19 @@ mod tests {
         note_folder("S-A", "hint/Ärger");
         assert!(folder_hint("S-A", "hint/Ärger"));
         assert!(!folder_hint("S-A", "hint/ärger"), "beyond ASCII: exactly as given");
+    }
+
+    #[test]
+    fn a_listing_holds_inline_bytes_up_to_the_bound_and_lists_on_past_it() {
+        let mut b = InlineBudget::new();
+        let chunk = 64 * 1024;
+        let fits = DATA_BYTES_MAX / chunk;
+        for _ in 0..fits {
+            assert!(b.take(chunk));
+        }
+        assert!(!b.take(chunk), "past the bound: the entry is listed, its data let go");
+        assert!(b.spent(), "and no more data is asked for");
+        assert!(!b.take(1));
     }
 
     #[test]

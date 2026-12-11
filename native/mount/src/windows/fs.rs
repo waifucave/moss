@@ -1326,6 +1326,8 @@ fn listing_of(c: &Ctx, path: &str) -> Result<Vec<(String, J)>, NTSTATUS> {
     // In data mode (kept.rs) small files' whole data comes with their entries, kept for the opens that follow.
     let inline = kept().data_mode(std::time::Instant::now());
     note_data_mode(inline);
+    // The inline bytes this listing holds until it is kept, at most `DATA_BYTES_MAX`.
+    let mut budget = kept::InlineBudget::new();
     // Every entry's attributes are kept too, as of when the first page was asked for, unless something is dropped meanwhile.
     let (gen, at) = (kept().gen(), std::time::Instant::now());
     loop {
@@ -1333,13 +1335,13 @@ fn listing_of(c: &Ctx, path: &str) -> Result<Vec<(String, J)>, NTSTATUS> {
         if let Some(k) = &cookie {
             p.push(("cookie", s(k)));
         }
-        if inline {
+        if inline && !budget.spent() {
             p.push(("inlineMax", u(kept::SMALL)));
         }
         let r = call("mount.readdir", obj(p), &c.sid)?;
         for e in r.get("entries").and_then(|e| e.arr()).unwrap_or(&[]) {
             if let (Some(n), Some(a)) = (e.get("name").and_then(|n| n.str()), e.get("attr")) {
-                let data = e.get("data").and_then(|d| d.str()).and_then(|d| b64_decode(d).ok());
+                let data = e.get("data").and_then(|d| d.str()).and_then(|d| b64_decode(d).ok()).filter(|d| budget.take(d.len()));
                 if let Some(d) = &data {
                     iotrace::add_count("inline", std::time::Duration::ZERO, d.len() as u64);
                 }
