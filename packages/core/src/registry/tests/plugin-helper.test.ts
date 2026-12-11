@@ -85,6 +85,7 @@ class FakeMac {
       this.signals.push([pid, sig]);
       this.procs.delete(pid);
     },
+    instances: (appReal) => [...this.procs].filter(([, image]) => imageInApp(image, appReal)).map(([pid]) => pid),
   };
   readonly launcher: HelperLauncher = {
     open: async (app, args) => {
@@ -110,13 +111,13 @@ class FakeMac {
 
 const fast = { startWaitMs: 400, pollMs: 10, restartDelaysMs: [10, 20], crashLimit: 3, crashWindowMs: 10_000, stopGraceMs: 30, platform: "darwin" as const };
 
-function setup(o: { records?: PluginRecord[]; home?: string; platform?: NodeJS.Platform } = {}) {
+function setup(o: { records?: PluginRecord[]; home?: string; platform?: NodeJS.Platform; opts?: Partial<ConstructorParameters<typeof PluginHelpers>[0]> } = {}) {
   const records = o.records ?? [pluginWith()];
   const registry = registryOf(...records);
   const mac = new FakeMac();
   const lines: string[] = [];
   const home = o.home ?? shortHome();
-  const helpers = new PluginHelpers({ home, registry, launcher: mac.launcher, world: mac.world, log: (l) => lines.push(l), ...fast, ...(o.platform !== undefined ? { platform: o.platform } : {}) });
+  const helpers = new PluginHelpers({ home, registry, launcher: mac.launcher, world: mac.world, log: (l) => lines.push(l), ...fast, ...(o.platform !== undefined ? { platform: o.platform } : {}), ...(o.opts ?? {}) });
   return { registry, mac, lines, home, helpers };
 }
 
@@ -217,6 +218,42 @@ describe("when the engine starts it", () => {
     expect(mac.signals[0]).toEqual([39_999, "SIGTERM"]);
     expect(helpers.pidOf("luna")).not.toBe(39_999);
     helpers.close();
+  });
+});
+
+describe("a helper that is slow to come up", () => {
+  test("a first start waits longer than a later one: a pid that appears after the short wait is taken, with no second launch", async () => {
+    const { helpers, mac } = setup({ opts: { startWaitMs: 100, firstStartWaitMs: 800 } });
+    mac.delayMs = 300;
+    expect(await take(helpers, "luna")).toBe(true);
+    expect(mac.opens.length).toBe(1);
+    helpers.close();
+  });
+
+  test("one that is still coming up when the wait ends is waited for and adopted, never launched over", async () => {
+    const { helpers, mac, lines } = setup({ opts: { startWaitMs: 800, firstStartWaitMs: 100 } });
+    mac.delayMs = 300;
+    expect(await take(helpers, "luna")).toBe(false);
+    for (let i = 0; i < 100 && helpers.pidOf("luna") === undefined; i++) await Bun.sleep(20);
+    expect(helpers.pidOf("luna")).toBeDefined();
+    expect(mac.opens.length).toBe(1);
+    expect(lines.some((l) => l.includes("still coming up"))).toBe(true);
+    expect(mac.running().length).toBe(1);
+    helpers.close();
+  });
+
+  test("stopping it signals every instance of its app, and a process outside the app is never signalled", async () => {
+    const { helpers, mac, registry } = setup();
+    expect(await take(helpers, "luna")).toBe(true);
+    const tracked = helpers.pidOf("luna")!;
+    const app = realpathSync(join(registry.get("luna")!.folder, "helper", "Echo.app"));
+    mac.procs.set(50_000, join(app, "Contents", "MacOS", "Echo"));
+    mac.procs.set(50_001, "/usr/bin/caffeinate");
+    mac.procs.set(50_002, join(app, "Contents", "Resources", "other"));
+    registry.set("luna", { enabled: false });
+    helpers.close();
+    expect(mac.signals.map(([p]) => p).sort()).toEqual([tracked, 50_000].sort());
+    expect(mac.procs.has(50_001) && mac.procs.has(50_002)).toBe(true);
   });
 });
 
