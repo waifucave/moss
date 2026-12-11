@@ -170,8 +170,6 @@ export function outsideApi(o: {
   userHome?: string; mossHome: string; log?: (line: string) => void; path?: () => string | undefined; writable?: (pluginId: string) => readonly string[];
   /** The engine's download store: a program in one of the plugin's downloads (`download:<name>/<path>`) runs only with it. */
   downloads?: Pick<PluginDownloads, "program">;
-  /** The engine's supervisor of plugins' servers: `outside.serve` and `outside.stop` work only with it. */
-  servers?: Pick<PluginServers, "serve" | "stop">;
 }): ApiHandlers {
   const userHome = o.userHome ?? noUserHome();
   const moss = real(o.mossHome);
@@ -240,15 +238,18 @@ export function outsideApi(o: {
         if (graceTimer !== undefined) clearTimeout(graceTimer);
       }
     },
-    "outside.serve": (ctx, args) => {
-      if (o.servers === undefined) throw new ContractError("refused", "outside.serve isn't available here: this engine starts no plugin servers");
-      return o.servers.serve(ctx, args[0], args[1], args[2]);
-    },
+  };
+}
+
+/** `outside.serve` and `outside.stop`, served by the engine's supervisor of plugins' servers (`outside-servers.ts`). The
+ *  plugin host composes them beside `outsideApi` (until it does, the catalog marks both not served yet). */
+export function outsideServersApi(servers: Pick<PluginServers, "serve" | "stop">): ApiHandlers {
+  return {
+    "outside.serve": (ctx, args) => servers.serve(ctx, args[0], args[1], args[2]),
     "outside.stop": async (ctx, args) => {
-      if (o.servers === undefined) throw new ContractError("refused", "outside.stop isn't available here: this engine starts no plugin servers");
       const name = args[0];
       if (typeof name !== "string" || name === "") throw new ContractError("invalid", "outside.stop takes a server's name");
-      o.servers.stop(ctx.pluginId, name, "its plugin stopped it");
+      servers.stop(ctx.pluginId, name, "its plugin stopped it");
     },
   };
 }

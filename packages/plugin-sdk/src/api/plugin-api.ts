@@ -429,7 +429,7 @@ export interface OutsideApi {
    *  starts it again after a delay that grows (each restart reaches the plugin's components as the event
    *  `OUTSIDE_SERVER_RESTARTED_EVENT` on `host.on`, with `{ name, url }`).
    *
-   *  In `args` and in `env`'s values the engine puts: `${port}`, a free loopback port it picked; `${host}`,
+   *  In `args` and in `env`'s values the engine puts: `${port}`, a loopback port it picked (the server's last one when it is free, so its page keeps its origin; else a new one); `${host}`,
    *  `127.0.0.1`; `${tokenFile}`, a file in the plugin's own data folder holding a fresh random token (mode 0600);
    *  `${downloadDir}`, for a program in one of its downloads, that download's folder. The args or env must name
    *  `${tokenFile}`: requiring the token on every request is the program's own business (for example
@@ -1144,7 +1144,7 @@ export interface PluginApi {
   /** Only in a process of the plugin's own (§5.2). */
   readonly secrets?: SecretsApi;
   /** In host halves: the programs its manifest names, run outside the sandbox (P5). */
-  readonly outside?: OutsideApi;
+  readonly outside?: NotYet<OutsideApi, "serve" | "stop">;
   /** The `moss` process's per-computer keys: the plugin's own X25519 pairs, whose private half stays in the core. */
   readonly keys?: KeysApi;
   readonly settings: SettingsApi;

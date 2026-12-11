@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { OUTSIDE_SERVER_RESTARTED_EVENT } from "@waifucave/moss-plugin-sdk/api-calls";
 import type { PluginRecord, RegistryChange } from "../../contracts/plugin-registry";
 import { DOWNLOAD_STAMP, downloadFolder, PluginDownloads } from "../../plugin-downloads";
-import { outsideApi } from "../api/outside";
+import { outsideApi, outsideServersApi } from "../api/outside";
 import { uiPluginViews } from "../ui";
 import { PluginServers, realServerWorld, type ServerChild, type ServerWorld } from "../api/outside-servers";
 
@@ -87,6 +87,7 @@ function world(o: { others?: string[]; elsewhere?: (host: string) => boolean } =
       return c;
     },
     freePort: realServerWorld.freePort,
+    portFree: realServerWorld.portFree,
     connects: (host, port, ms) => (host === "127.0.0.1" ? realServerWorld.connects(host, port, ms) : Promise.resolve(o.elsewhere?.(host) ?? false)),
     otherAddresses: () => o.others ?? [],
   };
@@ -196,10 +197,34 @@ describe("a plugin's own servers (outside.serve)", () => {
     }
   });
 
+  test("a server started again after a stop gets its last port when it's free, and a new one when it isn't", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const { servers, world: w } = setup([r]);
+    const a = await servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening" });
+    servers.stop("editor", "web", "the test stopped it");
+    expect(await ended(w.started[0]!)).toBe(true);
+    const b = await servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening" });
+    expect(b.url).toBe(a.url);
+    expect(b.token).not.toBe(a.token);
+    servers.stop("editor", "web", "the test stopped it");
+    expect(await ended(w.started[1]!)).toBe(true);
+    // Its last port taken by something else: a new one.
+    const port = Number(new URL(a.url).port);
+    const holder = Bun.listen({ hostname: "127.0.0.1", port, socket: { data() {} } });
+    try {
+      const c = await servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening" });
+      expect(c.url).not.toBe(a.url);
+      expect((await fetch(c.url, { headers: { "x-token": c.token } })).status).toBe(200);
+    } finally {
+      holder.stop(true);
+      servers.close();
+    }
+  });
+
   test("outside.stop stops it, and nothing restarts it", async () => {
     const r = record("editor", { servers: [{ name: "web", program: bun }] });
     const { servers, world: w } = setup([r]);
-    const api = outsideApi({ mossHome: temp("moss-servers-api-"), servers });
+    const api = outsideServersApi(servers);
     await api["outside.serve"]!({ pluginId: r.id, record: r } as never, [bun, [echo, ...ARGS], { readyLine: "echo listening" }]);
     await api["outside.stop"]!({ pluginId: r.id, record: r } as never, ["web"]);
     expect(await ended(w.started[0]!)).toBe(true);

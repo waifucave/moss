@@ -45,7 +45,7 @@ The engine fills in:
 
 | Placeholder | Value |
 |---|---|
-| `${port}` | a free loopback port it picked |
+| `${port}` | a loopback port it picked: the server's last one when it is free (its page's origin, and what the page keeps in it, stays the same), else a new one |
 | `${host}` | `127.0.0.1` |
 | `${tokenFile}` | a file in the plugin's own data folder holding a fresh random token (mode 0600) |
 | `${downloadDir}` | for a program in a download, that download's folder |

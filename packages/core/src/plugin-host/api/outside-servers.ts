@@ -22,10 +22,10 @@
 //
 // It runs the same on every OS: nothing is fenced, the program runs as the person.
 import { randomBytes } from "node:crypto";
-import { chmodSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
 import { networkInterfaces } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { OUTSIDE_SERVE_READY_MS, OUTSIDE_SERVER_RESTARTED_EVENT } from "@waifucave/moss-plugin-sdk/api-calls";
 import { ContractError } from "../../contracts/common";
 import { RUNNING_STATES, type PluginRecord, type PluginRegistry } from "../../contracts/plugin-registry";
@@ -63,6 +63,8 @@ export interface ServerWorld {
   spawn(argv: readonly string[], o: { cwd: string; env: Record<string, string> }): ServerChild;
   /** A loopback port free now. */
   freePort(): Promise<number>;
+  /** Whether `port` on loopback is free now (a server started again takes its last port when it is). */
+  portFree(port: number): Promise<boolean>;
   /** Whether a TCP connection to `host:port` is taken within `timeoutMs`. */
   connects(host: string, port: number, timeoutMs: number): Promise<boolean>;
   /** This computer's addresses other than loopback ones, each as a host a connection can name. */
@@ -89,6 +91,12 @@ export const realServerWorld: ServerWorld = {
       const port = typeof addr === "object" && addr !== null ? addr.port : 0;
       srv.close(() => (port > 0 ? resolve(port) : reject(new Error("no free port"))));
     });
+  }),
+  portFree: (port) => new Promise((resolve) => {
+    const srv = createServer();
+    srv.unref();
+    srv.once("error", () => resolve(false));
+    srv.listen({ host: SERVER_HOST, port, exclusive: true }, () => srv.close(() => resolve(true)));
   }),
   connects: (host, port, timeoutMs) => new Promise((resolve) => {
     const sock = createConnection({ host, port });
@@ -254,13 +262,22 @@ export class PluginServers {
       const mode = statSync(resolved.at).mode;
       if ((mode & 0o100) === 0) chmodSync(resolved.at, (mode & 0o777) | 0o500);
     }
-    const port = await this.#world.freePort();
+    // Its last port when it is free (a page's origin, and what the page keeps there, survives a stop), else a new one.
+    const folder = join(pluginPath(join(this.#o.home, "plugin-data"), pluginId), ".moss-servers");
+    const portFile = join(folder, `${name}.port`);
+    let last: number | undefined;
+    try {
+      const n = Number(readFileSync(portFile, "utf8").trim());
+      if (Number.isInteger(n) && n > 1024 && n < 65536) last = n;
+    } catch { /* none yet */ }
+    const port = last !== undefined && (await this.#world.portFree(last)) ? last : await this.#world.freePort();
     if (this.#closed) throw new ContractError("refused", "MOSS is stopping, so no server starts");
     const now = this.#o.registry.get(pluginId);
     if (now === undefined || !startable(now)) throw new ContractError("refused", `${pluginId} stopped while ${name} was starting, so it doesn't start`);
     const token = randomBytes(32).toString("hex");
-    const tokenFile = join(pluginPath(join(this.#o.home, "plugin-data"), pluginId), ".moss-servers", `${name}.token`);
-    mkdirSync(dirname(tokenFile), { recursive: true, mode: 0o700 });
+    const tokenFile = join(folder, `${name}.token`);
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    if (port !== last) writeFileSync(portFile, `${port}\n`, { mode: 0o600 });
     rmSync(tokenFile, { force: true });
     writeFileSync(tokenFile, token, { mode: 0o600, flag: "wx" });
     const values = { port: String(port), host: SERVER_HOST, tokenFile, ...(resolved.downloadDir !== undefined ? { downloadDir: resolved.downloadDir } : {}) };
