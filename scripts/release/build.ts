@@ -89,6 +89,7 @@ import { BUNDLED_MANIFEST_FILE, type BundledManifest } from "../../packages/core
 import { MOSS_APP_IDENTIFIER as MOSS_APP_IDENTIFIERS, MOSS_PROGRAM_IDENTIFIERS, appRequirement } from "../../packages/core/src/bundled-identities";
 import { hostRequirement } from "../../packages/core/src/host/world";
 import { CODE_APP, HOST_HELPER, HOST_HELPER_STASH, MOSS_APP as MOSS_BOTS_APP, MOSS_TEST_BUILD_ARTIFACT_ARGS, hostTreeProblems, mossFeedFile, mossInstallers, mossServedCopies, mossTestBuildArtifacts, moveMossOutputs, oneVersionProblems, samePayloadProblems, type ReleaseApp } from "./two-apps";
+import { WIN_LAUNCH_BUILD, WIN_LAUNCH_FILE, WIN_LAUNCH_OUTPUT } from "./win-launch";
 import { CONPTY_BUILD, CONPTY_OUTPUT, SRT_WIN_BUILD, SRT_WIN_OUTPUT, LINK_BUILD, LINK_OUTPUT, linkBuildEnv, goProblem, MOUNT_BUILD, MOUNT_OUTPUT, MOUNT_MAC_BUILD, MOUNT_MAC_DIR, MOUNT_MAC_OUTPUT, mountMacEnv } from "../build-packages";
 import { stageWinFspMsi, windowsMountFileProblems } from "./winfsp-msi";
 import { bundledBinaryProblems, bundledFiles } from "../bundled-binaries";
@@ -528,6 +529,7 @@ function verifyWin(outDir: string, version: string, publisher: string, mossUnpac
     ["moss-link.exe", join(unpacked, "resources", "daemon", "moss-link.exe")],
     ["moss-plugin-bun.exe", join(unpacked, "resources", "daemon", "moss-plugin-bun.exe")],
     ["moss-conpty.exe", join(unpacked, "resources", "daemon", "moss-conpty.exe")],
+    [WIN_LAUNCH_FILE, join(unpacked, "resources", "daemon", WIN_LAUNCH_FILE)],
     ["srt-win.exe", join(unpacked, "resources", "daemon", "srt-win.exe")],
     ["moss-mount.exe", join(unpacked, "resources", "daemon", "moss-mount.exe")],
   ] as const;
@@ -587,6 +589,7 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
     console.log(`release/build: the daemon: bun scripts/build-daemon.ts --target ${target} --plugins-manifest apps/desktop/out/${BUNDLED_MANIFEST_FILE}${testFlag}`);
     console.log(`release/build: the link sidecar: ${LINK_BUILD.join(" ")}`);
     if (a.os === "win") console.log(`release/build: the terminal's pseudo-console helper: ${CONPTY_BUILD.join(" ")}`);
+    if (a.os === "win") console.log(`release/build: the logon task's window-less launcher: ${WIN_LAUNCH_BUILD.join(" ")}`);
     if (a.os === "win") console.log(`release/build: the cross-computer mount helper: ${MOUNT_BUILD.join(" ")}; WinFsp's installer, fetched on CI and checked against its pin`);
     if (a.os === "mac") console.log(`release/build: the mount helper: (in ${MOUNT_MAC_DIR}, CGO_ENABLED=1 GOTOOLCHAIN=local) ${MOUNT_MAC_BUILD.join(" ")}`);
     if (a.sign && a.os === "mac") console.log(`release/build: sign each Mach-O file of the staged plugins (their native addons) before measuring: ${codesignArgs("out/plugins/<file>", "<MOSS_MAC_IDENTITY>", nativeIdentifier("<file>")).join(" ")}`);
@@ -669,6 +672,9 @@ export async function main(argv: readonly string[], root: string): Promise<numbe
       if (a.os === "win") {
         must("the terminal's pseudo-console helper", CONPTY_BUILD, root, linkBuildEnv(process.env, root));
         copyFileSync(join(root, ...CONPTY_OUTPUT.split("/")), join(staged, "moss-conpty.exe"));
+        // The logon task's launcher (no console window for the engine at login), beside the engine.
+        must("the logon task's window-less launcher", WIN_LAUNCH_BUILD, root, linkBuildEnv(process.env, root));
+        copyFileSync(join(root, ...WIN_LAUNCH_OUTPUT.split("/")), join(staged, WIN_LAUNCH_FILE));
         // The sandbox's launcher: the pinned source with MOSS's patches, built here, and its digest checked against the pin the engine's launches check
         // (SRT_WIN_PINS): a launcher the engine would refuse never ships. The first-run setup copies it to the protected folder.
         must("the sandbox's launcher (srt-win)", SRT_WIN_BUILD, root);

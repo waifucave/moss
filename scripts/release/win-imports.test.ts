@@ -3,6 +3,7 @@ import { importedDlls, runtimeImports } from "./win-imports";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { linkBuildEnv } from "../build-packages";
+import { WIN_LAUNCH_BUILD, WIN_LAUNCH_FILE } from "./win-launch";
 
 const repo = join(import.meta.dir, "..", "..");
 const read = (rel: string): string => readFileSync(join(repo, rel), "utf8");
@@ -68,5 +69,24 @@ describe("moss-mount.exe is built and checked like the other two helpers", () =>
       const line = read(f).split("\n").find((l) => l.includes("scripts/release/win-imports.ts"));
       expect(line).toContain('"$d/moss-link.exe" "$d/moss-conpty.exe" "$d/moss-mount.exe"');
     }
+  });
+});
+
+describe("moss-win-launch.exe (the logon task's window-less launcher)", () => {
+  test("the release build compiles it with the static-CRT flags and stages it beside the engine", () => {
+    const build = read("scripts/release/build.ts");
+    expect(build).toContain('must("the logon task\'s window-less launcher", WIN_LAUNCH_BUILD, root, linkBuildEnv(process.env, root));');
+    expect(build).toContain("copyFileSync(join(root, ...WIN_LAUNCH_OUTPUT.split(\"/\")), join(staged, WIN_LAUNCH_FILE));");
+    expect(WIN_LAUNCH_BUILD.join(" ")).toBe("cargo build --release --locked --manifest-path native/win-launch/Cargo.toml");
+    expect(WIN_LAUNCH_FILE).toBe("moss-win-launch.exe");
+  });
+  test("both apps' packages carry it, and the signed-release check lists it", () => {
+    for (const f of ["apps/desktop/electron-builder.yml", "apps/moss/electron-builder.yml"]) expect(read(f)).toContain("      - moss-win-launch.exe\n");
+    expect(read("scripts/release/build.ts")).toContain("[WIN_LAUNCH_FILE, join(unpacked");
+  });
+  test("it is in the import check of both workflows, and is a window-less (GUI-subsystem) program", () => {
+    for (const f of [".github/workflows/release.yml", ".github/workflows/ci.yml"]) expect(read(f)).toContain('"$d/moss-win-launch.exe"');
+    expect(read("native/win-launch/src/main.rs")).toContain('#![windows_subsystem = "windows"]');
+    expect(read("native/win-launch/src/win.rs")).toMatch(/CREATE_NO_WINDOW[\s\S]*JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE[\s\S]*CREATE_NO_WINDOW/);
   });
 });

@@ -1,6 +1,6 @@
 // The DLLs a Windows executable imports (its PE import table), and the ones a package must not depend on: the Visual C++
-// runtime and the universal CRT are not part of every Windows computer, and MOSS ships no Microsoft redistributable, so the three
-// native helpers (moss-link.exe, moss-conpty.exe, moss-mount.exe) are linked with the C runtime in (`+crt-static`, scripts/build-packages.ts's
+// runtime and the universal CRT are not part of every Windows computer, and MOSS ships no Microsoft redistributable, so the four
+// native helpers (moss-link.exe, moss-conpty.exe, moss-mount.exe, moss-win-launch.exe) are linked with the C runtime in (`+crt-static`, scripts/build-packages.ts's
 // `linkBuildEnv`) and import only what Windows itself carries. `bun scripts/release/win-imports.ts <exe>...` prints each file's
 // imports and exits 1 when one names a runtime DLL.
 import { readFileSync } from "node:fs";
