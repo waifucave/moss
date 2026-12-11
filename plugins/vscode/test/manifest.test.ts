@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { API_CALLS, OUTSIDE_SERVER_RESTARTED_EVENT, validateManifest } from "@waifucave/moss-plugin-sdk";
+import { API_CALLS, describeOk, OUTSIDE_SERVER_RESTARTED_EVENT, validateManifest } from "@waifucave/moss-plugin-sdk";
 import { validatePluginFolder } from "../../../packages/core/src/registry/validate";
 import { SERVER_ENTRIES } from "../shared/plan";
 import { RESTARTED_EVENT } from "../shared/protocol";
@@ -115,7 +115,21 @@ describe("the OK card, read for each system", () => {
     }
   });
 
-  test("it names the one download this system fetches, with its size (the card lists every server the manifest declares)", async () => {
+  test("it names only this system's server: one line on macOS and on Windows, two on Linux (x64 and arm64), and one on linux-x64", async () => {
+    const servers = (text: string) => text.split("\n").filter((l) => l.startsWith("Careful: it runs a program as you"));
+    expect(servers(await card("macos"))).toHaveLength(1);
+    expect(servers(await card("windows"))).toHaveLength(1);
+    expect(servers(await card("linux"))).toHaveLength(2);
+    const report = validateManifest(raw, { folderName: "vscode", bundled: true, file: "moss.json" });
+    const x64 = describeOk(report, { os: "linux", platform: "linux-x64" });
+    expect(servers(x64.join("\n"))).toHaveLength(1);
+    expect(x64.join("\n")).toContain('its server "editor-linux-x64"');
+    expect(x64.join("\n")).not.toContain("editor-linux-arm64");
+    expect(x64.join("\n")).not.toContain("editor-darwin");
+    expect(x64.join("\n")).toContain("Its panel shows pages its own servers serve on this computer.");
+  });
+
+  test("it names the one download this system fetches, with its size", async () => {
     const line = (text: string) => text.split("\n").filter((l) => l.startsWith('It downloads "MOSS Editor server"'));
     const mac = await card("macos");
     expect(line(mac)).toEqual(['It downloads "MOSS Editor server" (about 88 MB) from github.com when it first needs it, checked against the hash in its manifest.']);

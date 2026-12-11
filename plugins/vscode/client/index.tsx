@@ -22,9 +22,14 @@ const centered = { position: "absolute", inset: 0, display: "grid", placeItems: 
 export function EditorPanel({ props }: { props: EditorPanelProps }) {
   const api = usePluginApi();
   const lease = useRef(newLease());
+  /** What the panel opened with (the session's computer and folder), and the page it frames now. */
+  const opened = useRef<{ computer?: string; root?: string }>({});
+  const framed = useRef<string | undefined>(undefined);
   const [view, setView] = useState<View>({ kind: "loading" });
   /** Bumped by Reload: the page is asked for again and the frame made anew. */
   const [round, setRound] = useState(0);
+  /** Bumped when a beat finds the server on a new page: the frame is made anew, with no second open. */
+  const [frame, setFrame] = useState(0);
   const [restarted, setRestarted] = useState(false);
   // The editor is a running program (its terminals, its extensions, work not yet saved): while it is shown it isn't put to sleep.
   useHoldAwake(view.kind === "ready");
@@ -35,12 +40,15 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
     void (async () => {
       try {
         const session = props.session !== undefined && api.sessions?.get !== undefined ? await api.sessions.get(props.session) : undefined;
-        const answer = await api.host.call<OpenAnswer>("open", {
-          lease: lease.current,
+        opened.current = {
           ...(session?.computer !== undefined ? { computer: session.computer } : {}),
           ...(session?.root !== undefined ? { root: session.root } : {}),
-        }, { timeoutMs: OPEN_TIMEOUT_MS });
-        if (live) setView(answer);
+        };
+        const answer = await api.host.call<OpenAnswer>("open", { lease: lease.current, ...opened.current }, { timeoutMs: OPEN_TIMEOUT_MS });
+        if (live) {
+          framed.current = answer.kind === "ready" ? answer.src : undefined;
+          setView(answer);
+        }
       } catch (err) {
         if (live) setView({ kind: "failed", message: err instanceof Error ? err.message : String(err) });
       }
@@ -50,10 +58,20 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.session, round]);
 
-  // Still open: the host half stops the server 15 minutes after the last panel is gone.
+  // Still open: the host half stops the server 15 minutes after the last panel is gone. A beat answers the page too: when
+  // the server was started again (its host half stopped while this panel was open) it is a different page, and the frame
+  // is made anew on it.
   useEffect(() => {
     if (view.kind !== "ready") return;
-    const t = setInterval(() => void api.host.call("beat", { lease: lease.current }).catch(() => undefined), BEAT_MS);
+    const t = setInterval(() => {
+      void api.host.call<OpenAnswer>("beat", { lease: lease.current, ...opened.current }, { timeoutMs: OPEN_TIMEOUT_MS }).then((answer) => {
+        if (answer.kind !== "ready" || answer.src === framed.current) return;
+        framed.current = answer.src;
+        setRestarted(false);
+        setView(answer);
+        setFrame((n) => n + 1);
+      }, () => undefined);
+    }, BEAT_MS);
     return () => clearInterval(t);
   }, [view.kind, api]);
 
@@ -80,7 +98,7 @@ export function EditorPanel({ props }: { props: EditorPanelProps }) {
             <button type="button" onClick={reload}>Reload</button>
           </div>
         )}
-        <iframe key={round} data-vscode="frame" title="MOSS Editor" src={view.src} style={{ flex: 1, width: "100%", border: 0 }} />
+        <iframe key={`${round}-${frame}`} data-vscode="frame" title="MOSS Editor" src={view.src} style={{ flex: 1, width: "100%", border: 0 }} />
       </div>
     );
   }

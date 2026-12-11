@@ -49,6 +49,18 @@ test("the OK card says it runs a program as you outside MOSS's sandbox, and that
   expect(outsideServersOkLines([])).toEqual([]);
 });
 
+test("a server run from a download meant for another platform isn't named on the card; the panel line stays while one server is", () => {
+  const servers = [{ name: "a-linux", program: "download:linux/bin/x" }, { name: "a-mac", program: "download:mac/bin/x" }, { name: "own", program: "/usr/bin/own" }];
+  const here = (name: string) => name === "linux";
+  const lines = outsideServersOkLines(servers, here);
+  expect(lines.filter((l) => l.startsWith("Careful"))).toHaveLength(2);
+  expect(lines.join("\n")).toContain('its server "a-linux"');
+  expect(lines.join("\n")).not.toContain('its server "a-mac"');
+  expect(lines.at(-1)).toBe("Its panel shows pages its own servers serve on this computer.");
+  expect(outsideServersOkLines([servers[1]!], here)).toEqual([]);
+  expect(outsideServersOkLines(servers)).toHaveLength(4);
+});
+
 test("outside.serve and outside.stop are a host half's own process's calls, with no capability", () => {
   expect(API_CALLS["outside.serve"]).toMatchObject({ where: "own" });
   expect(API_CALLS["outside.stop"]).toMatchObject({ where: "own" });

@@ -35,13 +35,17 @@ function setup(o: { platform?: string; arch?: string; computer?: string; data?: 
   const served: Served[] = [];
   const stopped: string[] = [];
   const fetched: string[] = [];
+  /** The engine's supervisor in small: a running server answers as it is; one that isn't running is started on a fresh token. */
+  let running = false;
+  let starts = 0;
   const api: EditorHostApi = {
     plugin: { computer: o.computer ?? "Mac" },
     outside: {
       serve: async (program, args = [], opts = {}) => {
         if (o.failServe !== undefined) throw new Error(o.failServe);
         served.push({ program, args, opts });
-        return { url: "http://127.0.0.1:43111", token: "tok/en+1" };
+        if (!running) { running = true; starts++; }
+        return { url: "http://127.0.0.1:43111", token: starts === 1 ? "tok/en+1" : `tok/en+${starts}` };
       },
       stop: async (name) => void stopped.push(name),
     },
@@ -49,7 +53,7 @@ function setup(o: { platform?: string; arch?: string; computer?: string; data?: 
     downloads: { fetch: async (name) => void fetched.push(name) },
   };
   const world: EditorWorld = { platform: o.platform ?? "darwin", arch: o.arch ?? "arm64", userHome: "/Users/me", clock };
-  return { host: new EditorHost(api, world), clock, served, stopped, fetched };
+  return { host: new EditorHost(api, world), clock, served, stopped, fetched, kill: () => { running = false; } };
 }
 
 describe("a panel opens", () => {
@@ -130,6 +134,42 @@ describe("a panel opens", () => {
   });
 });
 
+describe("a server that is gone while a panel is open", () => {
+  const open = { lease: "p1", computer: "Mac", root: "home/Mac/proj" };
+
+  test("a beat finds it running and answers the same page, without fetching the archive again", async () => {
+    const { host, fetched } = setup();
+    const a = await host.open(open);
+    const b = await host.beat(open);
+    expect(b).toEqual(a);
+    expect(fetched).toEqual(["editor-darwin-arm64"]);
+  });
+
+  test("a beat finds it gone (the host half stopped and took it with it), serves it again and answers the new page", async () => {
+    const { host, kill, served } = setup();
+    const a = (await host.open(open)) as Extract<OpenAnswer, { kind: "ready" }>;
+    kill();
+    const b = (await host.beat(open)) as Extract<OpenAnswer, { kind: "ready" }>;
+    expect(b.kind).toBe("ready");
+    expect(b.src).not.toBe(a.src);
+    expect(b.src).toBe("http://127.0.0.1:43111/?tkn=tok%2Fen%2B2&folder=%2FUsers%2Fme%2Fproj");
+    expect(served).toHaveLength(2);
+    expect(host.panels()).toBe(1);
+  });
+
+  test("a host half started again, which has never seen the panel, takes its beat as an open", async () => {
+    const first = setup();
+    await first.host.open(open);
+    first.kill();
+    const again = new EditorHost(
+      { plugin: { computer: "Mac" }, outside: { serve: async () => ({ url: "http://127.0.0.1:43111", token: "new" }), stop: async () => {} }, storage: { dataFolder: "/d" }, downloads: { fetch: async () => {} } },
+      { platform: "darwin", arch: "arm64", userHome: "/Users/me", clock: first.clock },
+    );
+    expect(await again.beat(open)).toMatchObject({ kind: "ready", src: "http://127.0.0.1:43111/?tkn=new&folder=%2FUsers%2Fme%2Fproj" });
+    expect(again.panels()).toBe(1);
+  });
+});
+
 describe("the lease and the stop", () => {
   const MIN = 60_000;
 
@@ -138,7 +178,7 @@ describe("the lease and the stop", () => {
     await host.open({ lease: "p1", computer: "Mac", root: "home/Mac" });
     for (let i = 0; i < 40; i++) {
       clock.advance(30_000);
-      host.beat({ lease: "p1" });
+      await host.beat({ lease: "p1", computer: "Mac", root: "home/Mac" });
     }
     host.release({ lease: "p1" });
     clock.advance(15 * MIN - 1);
@@ -152,7 +192,7 @@ describe("the lease and the stop", () => {
     await host.open({ lease: "p1", computer: "Mac", root: "home/Mac" });
     for (let i = 0; i < 100; i++) {
       clock.advance(30_000);
-      expect(host.beat({ lease: "p1" })).toBe(true);
+      expect((await host.beat({ lease: "p1", computer: "Mac", root: "home/Mac" })).kind).toBe("ready");
     }
     expect(stopped).toEqual([]);
     clock.advance(90_000 + 15 * MIN);
@@ -178,9 +218,9 @@ describe("the lease and the stop", () => {
     expect(stopped).toEqual([]);
   });
 
-  test("a beat with no name is not a beat", () => {
+  test("a beat with no name is not a beat", async () => {
     const { host } = setup();
-    expect(host.beat({})).toBe(false);
-    expect(host.beat(null)).toBe(false);
+    expect((await host.beat({})).kind).toBe("failed");
+    expect((await host.beat(null)).kind).toBe("failed");
   });
 });

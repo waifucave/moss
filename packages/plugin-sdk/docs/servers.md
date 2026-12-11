@@ -27,8 +27,9 @@ download's SHA-256 matched and the file is still the one the engine checked (its
 is a plain relative path inside the download, reached through no link. A server the manifest doesn't list doesn't start.
 
 The OK card says that the plugin runs a program as the person, outside MOSS's sandbox, kept running as a server on this
-computer, and that its panel shows pages its own servers serve on this computer. A change to a declared server or its
-program asks again.
+computer, and that its panel shows pages its own servers serve on this computer. A server run from a download meant for
+another platform (the download's `platform`) is not named on a computer it isn't for, as that download's own line isn't. A
+change to a declared server or its program asks again.
 
 ## Start it
 

@@ -1835,7 +1835,12 @@ export function describeOk(
   if (report.hostPrograms === true) lines.push(opts.sandboxed === false ? HOST_PROGRAMS_OK_LINE_UNFENCED : HOST_PROGRAMS_OK_LINE);
   if (opts.sandboxed === false && report.class === "code") lines.push("Its programs run without MOSS's sandbox on this computer.");
   lines.push(...outsideOkLines(report.outside ?? { programs: [], read: [] }));
-  lines.push(...outsideServersOkLines(report.outside?.servers ?? []));
+  // A server run from a download meant for another platform isn't named: the download's own line isn't either.
+  const targets = opts.platform === undefined ? undefined : typeof opts.platform === "string" ? [opts.platform] : opts.platform;
+  lines.push(...outsideServersOkLines(report.outside?.servers ?? [], targets === undefined ? undefined : (name) => {
+    const d = report.manifest?.downloads?.[name];
+    return d === undefined || targets.some((p) => downloadIsFor(d, p));
+  }));
   lines.push(...downloadOkLines(report.manifest, opts.platform));
   if (report.helperApp !== undefined) lines.push(...helperOkLines(report.helperApp, report.helperPermissions, report.helperClients ?? []));
   if (report.helperOf !== undefined) lines.push(helperUseOkLine(report.helperOf));

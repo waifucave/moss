@@ -2,7 +2,7 @@
 
 MOSS Editor is a build of Code - OSS (the open-source editor behind VS Code) in a panel beside a code session, open on the
 session's folder. Turn on the panel from the session's right-hand buttons; the first time, MOSS fetches the editor
-(about 90 MB, pinned by hash in `moss.json`).
+(about 90 MB, pinned by hash in `moss.json`; the linux-x64 archive unpacks to 3,874 files, 285.5 MB, well under the engine's unpack caps).
 
 ## How it works
 
@@ -10,7 +10,9 @@ session's folder. Turn on the panel from the session's right-hand buttons; the f
   (`host.outside.servers`: macOS on Apple silicon, Linux on x64 and arm64, Windows on x64), each a file of its own download
   (`downloads`), and MOSS's engine runs the one for this computer. A Mac with an Intel chip has no build.
 - The server starts when the first panel opens and is shared by every MOSS Editor panel of this computer. It stops 15
-  minutes after the last panel closed. The engine starts it again if it exits on its own, and the panel shows a Reload bar.
+  minutes after the last panel closed. The engine starts it again if it exits on its own, and the panel shows a Reload bar. If this plugin's host half stops while a
+  panel is open (that ends its servers), the panel's next beat, every 30 seconds, serves the editor again and the panel frames
+  the new page.
 - The panel frames `http://127.0.0.1:<port>/?tkn=<token>&folder=<the session's folder>`. The token is a fresh random one
   for each start, kept in a file only you can read; the server answers nothing without it.
 - A session on another computer shows "MOSS Editor runs on the computer the session is on; open it on <that computer>"

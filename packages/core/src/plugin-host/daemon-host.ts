@@ -768,7 +768,9 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     if (s.state === "stopped") {
       void areas?.forget(s.pluginId);
       logs.forget(s.pluginId);
-      // The servers it started go with it (a restart or reload keeps them: its next `serve` answers the running one).
+      // The servers it started go with it. A restart (the `restarting` state, which is not this one) keeps them: its next `serve` answers
+      // the running one. After a stop its next `serve` starts a new one, on a fresh token; a plugin that keeps a server for a panel
+      // serves again when its panel next calls (the MOSS Editor panel's beat does).
       servers.stopPlugin(s.pluginId, `its host half stopped${s.reason !== undefined ? `: ${s.reason}` : ""}`);
     }
   });

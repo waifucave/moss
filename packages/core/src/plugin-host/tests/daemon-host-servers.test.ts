@@ -139,6 +139,22 @@ describe("a plugin's servers, through the daemon's plugin host", () => {
     }
   }, 60_000);
 
+  test("a host half that stopped took its server with it, and its next call serves a new one on a fresh token", async () => {
+    const t = await boot();
+    try {
+      const a = await t.serve();
+      expect(await answers(a.url, a.token)).toBe(true);
+      const pids = t.ph.stopOwn("editor");
+      expect(await until(() => pids.every((p) => !alive(p)))).toBe(true);
+      expect(await until(async () => !(await answers(a.url, a.token)))).toBe(true);
+      const b = await t.serve();
+      expect(b.token).not.toBe(a.token);
+      expect(await answers(b.url, b.token)).toBe(true);
+    } finally {
+      await t.close();
+    }
+  }, 60_000);
+
   test("closing the plugin host ends every server", async () => {
     const t = await boot();
     const a = await t.serve();

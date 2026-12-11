@@ -18,7 +18,7 @@ function fakes(answer: OpenAnswer | (() => OpenAnswer), session: { computer: str
     host: {
       call: async (name: string, args: any) => {
         calls.push({ name, args });
-        if (name === "open") return typeof answer === "function" ? answer() : answer;
+        if (name === "open" || name === "beat") return typeof answer === "function" ? answer() : answer;
         return true;
       },
       on: (event: string, l: (d: unknown) => void) => { listeners.set(event, l); return () => void listeners.delete(event); },
@@ -93,6 +93,32 @@ describe("the MOSS Editor panel", () => {
     expect(document.querySelector("iframe")).not.toBeNull();
   });
 
+  test("a beat that finds the server on a new page makes the frame anew on it, and one that finds the same page leaves the frame alone", async () => {
+    let page = "a";
+    const f = fakes(() => ({ ...READY, src: `${READY.src}&page=${page}` }));
+    const realSet = globalThis.setInterval;
+    const timers: { fn: () => void; ms: number }[] = [];
+    (globalThis as { setInterval: unknown }).setInterval = ((fn: () => void, ms: number) => { timers.push({ fn, ms }); return timers.length; }) as unknown as typeof setInterval;
+    try {
+      mount(f);
+      await flush();
+      const first = document.querySelector("iframe") as HTMLIFrameElement;
+      const beat = () => act(async () => { timers.filter((t) => t.ms === BEAT_MS).at(-1)!.fn(); await new Promise((r) => setTimeout(r, 5)); });
+      await beat();
+      expect(document.querySelector("iframe")).toBe(first);
+      expect(f.calls.filter((c) => c.name === "open")).toHaveLength(1);
+      expect(f.calls.find((c) => c.name === "beat")!.args).toMatchObject({ computer: "Mac", root: "home/Mac/proj" });
+      page = "b";
+      await beat();
+      const second = document.querySelector("iframe") as HTMLIFrameElement;
+      expect(second).not.toBe(first);
+      expect(second.getAttribute("src")).toContain("page=b");
+      expect(f.calls.filter((c) => c.name === "open")).toHaveLength(1);
+    } finally {
+      (globalThis as { setInterval: unknown }).setInterval = realSet;
+    }
+  });
+
   test("while it shows the editor it beats with its lease, and when it closes it releases that lease", async () => {
     const f = fakes(READY);
     const realSet = globalThis.setInterval;
@@ -105,7 +131,7 @@ describe("the MOSS Editor panel", () => {
       const beat = timers.find((t) => t.ms === BEAT_MS);
       expect(beat).toBeDefined();
       beat!.fn();
-      expect(f.calls.filter((c) => c.name === "beat")).toEqual([{ name: "beat", args: { lease } }]);
+      expect(f.calls.filter((c) => c.name === "beat")).toEqual([{ name: "beat", args: { lease, computer: "Mac", root: "home/Mac/proj" } }]);
       view.unmount();
       await flush();
       expect(f.calls.filter((c) => c.name === "release")).toEqual([{ name: "release", args: { lease } }]);

@@ -5,7 +5,8 @@
 //
 // Exports (the plugin SDK's `HostModule` and handlers):
 //   start(api) / stop()    the idle count, from the moment the host half starts
-//   ui                     what the panel calls: open (answers the page to frame), beat (it is still open), release (it closed)
+//   ui                     what the panel calls: open (answers the page to frame), beat (it is still open: it serves the editor
+//                          again, with the page to frame, when the server isn't running), release (it closed)
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { IDLE_STOP_MS, LEASE_MS, type OpenAnswer, type OpenArgs } from "../shared/protocol";
@@ -43,6 +44,8 @@ export class EditorHost {
   readonly #world: EditorWorld;
   readonly #entry: ServerEntry | undefined;
   readonly #idle: IdleStop;
+  /** The archive was fetched (and found placed) by this host half: a later open doesn't ask for it again. */
+  #fetched = false;
 
   constructor(api: EditorHostApi, world: EditorWorld = realEditorWorld()) {
     this.#api = api;
@@ -79,7 +82,10 @@ export class EditorHost {
     this.#idle.touch(lease);
     try {
       // The archive is fetched the first time (checked against its pin before anything is unpacked); a later call finds it placed.
-      await this.#api.downloads.fetch(this.#entry.name);
+      if (!this.#fetched) {
+        await this.#api.downloads.fetch(this.#entry.name);
+        this.#fetched = true;
+      }
       const { url, token } = await this.#api.outside.serve(this.#entry.program, serveArgs(data, join), { env: SERVE_ENV, name: this.#entry.name });
       const folder = computer === undefined ? undefined : nativeFolder(text(a.root, 4096), computer, this.#world.userHome, this.#world.platform);
       return { kind: "ready", src: panelUrl(url, token, folder), server: url };
@@ -88,12 +94,11 @@ export class EditorHost {
     }
   }
 
-  /** The panel is still open. */
-  beat(args: unknown): boolean {
-    const lease = text((args as { lease?: unknown } | null)?.lease, 80);
-    if (lease === undefined) return false;
-    this.#idle.touch(lease);
-    return true;
+  /** The panel is still open. It carries what `open` did, and answers as `open` does: the engine answers the running server
+   *  as it is (the same page), and starts it again when it isn't running (a host half that stopped took its servers with it
+   *  and a panel's beat started this one), so the panel sees a different page and frames that one. */
+  beat(args: unknown): Promise<OpenAnswer> {
+    return this.open(args);
   }
 
   /** The panel closed. */
