@@ -23,10 +23,10 @@ const BEFORE = [
 ];
 
 describe("the remote role's calls", () => {
-  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions and browser.watchable (the list of tabs a viewer may watch, beside browser.stream)", () => {
+  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, browser.watchable (the list of tabs a viewer may watch, beside browser.stream), and browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back)", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "browser.watchable"].sort());
-    expect(allowedMethods("remote").size).toBe(57);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "browser.watchable", "browser.take", "browser.giveBack"].sort());
+    expect(allowedMethods("remote").size).toBe(59);
   });
 
   test("bot.create, session.stageFile, session.stagePicture and session.composerOffers are the person's own calls (userOnly) with no `change` class; the file and picture doors and the offers are the phone's alone", () => {
@@ -111,27 +111,37 @@ describe("watching a computer's browser from another of the person's devices", (
     expect([...BROWSER_METHODS.browserTabs.roles]).toEqual(["app", "layer"]);
   });
 
-  test("browser.hold stays the app's and the person's own call; a layer holding browser can only give a tab back, which is no userOnly call and never takes one", () => {
+  test("browser.hold stays the app's and the person's own call; browser.giveBack only releases (a layer's Give back, and a device's that took the tab), is no userOnly call and never takes one; browser.take is the person's own, a device's alone", () => {
     const hold = BROWSER_METHODS.browserHold;
     expect([...hold.roles]).toEqual(["app"]);
     expect([(hold as { capability?: unknown }).capability, hold.userOnly === true]).toEqual([undefined, true]);
     const back = BROWSER_METHODS.browserGiveBack;
-    expect([...back.roles]).toEqual(["layer"]);
+    expect([...back.roles]).toEqual(["layer", "remote", "peer"]);
     expect([back.capability, back.userOnly === true, (back as { change?: unknown }).change === undefined]).toEqual(["browser", false, true]);
     expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1" }).success).toBe(true);
     expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1", held: true }).success).toBe(true); // an extra field is ignored: it can only release
-    expect(allowedMethods("layer").has("browser.giveBack")).toBe(true);
+    const take = BROWSER_METHODS.browserTake;
+    expect([...take.roles]).toEqual(["remote", "peer"]);
+    expect([take.capability, take.noSessions === true, take.userOnly === true]).toEqual(["browser", true, false]);
+    expect(take.params.safeParse({ id: "tab_1", stream: "bs_1" }).success).toBe(true);
+    expect(take.params.safeParse({ id: "tab_1" }).success).toBe(false);
+    expect(take.params.safeParse({ tab: "tab_1", stream: "bs_1" }).success).toBe(false);
+    for (const role of ["layer", "remote", "peer"] as const) expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, true]);
+    for (const role of ["remote", "peer"] as const) expect([role, allowedMethods(role).has("browser.take")]).toEqual([role, true]);
+    for (const role of ["web", "app", "cli", "layer"] as const) expect([role, allowedMethods(role).has("browser.take")]).toEqual([role, false]);
+    for (const role of ["web", "app", "cli"] as const) expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, false]);
     expect(allowedMethods("layer").has("browser.hold")).toBe(false);
-    for (const role of ["remote", "web", "peer", "app", "cli"] as const) {
-      expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, false]);
-      expect([role, allowedMethods(role).has("browser.hold")]).toEqual([role, role === "app"]);
-    }
+    for (const role of ["remote", "web", "peer", "app", "cli"] as const) expect([role, allowedMethods(role).has("browser.hold")]).toEqual([role, role === "app"]);
   });
 
   test("another computer reaches both through peer.call as the person's own call, with no signed answer", () => {
     expect(peerCallVerdict("browser.watchable", "remote", { kind: "user" })).toBe("allowed");
     expect(peerCallVerdict("browser.stream", "remote", { kind: "user" })).toBe("allowed");
     expect(peerCallVerdict("browser.stream.data", "remote", { kind: "user" })).toBe("refused");
+    // Taking a tab over is the person's own call on the other computer, never a session's, a plugin's or the core's there.
+    expect(peerCallVerdict("browser.take", "remote", { kind: "user" })).toBe("allowed");
+    expect(peerCallVerdict("browser.giveBack", "remote", { kind: "user" })).toBe("allowed");
+    for (const as of [{ kind: "session" }, { kind: "plugin" }, { kind: "core" }] as const) expect([as.kind, peerCallVerdict("browser.take", "remote", as as never)]).toEqual([as.kind, "refused"]);
   });
 
   test("the window is optional: an older receiver's params are as they were, and the answer's window is optional too", () => {
