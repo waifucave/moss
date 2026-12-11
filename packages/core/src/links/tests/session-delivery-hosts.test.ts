@@ -15,6 +15,7 @@ import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../.
 import { AGENT_MESSAGE_LABEL, AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks, placedAgentMessage } from "../../bots/wiring";
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
+import { projectRecords } from "../../sessions/wire";
 import { botToolDefs } from "../../bots/tools";
 import { makeLinkCluster } from "../testing";
 
@@ -343,6 +344,19 @@ describe("the outbox's hooks into this computer's bot side", () => {
     await flush();
     const got = b.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "task-notification");
     expect(got.map((x) => (x.type === "input" ? (x.input as { text: string }).text : ""))).toEqual(["The build passed."]);
+  });
+
+  test("a message held for a slow computer is recorded in its sending session, and no client event comes of that record", async () => {
+    const b = await boot({ home: tempDir(), clock: new FakeClock(), computer: "Studio", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, main: alphaOn("Studio")("Studio") });
+    stops.push(() => b.shutdown());
+    const hooks = outboxHooks(b.host, alphaOn("Studio")("Studio"), "Studio");
+    const entry = { kind: "deliver" as const, id: "d_slow000000000000000001", computer: "Laptop", session: "c_far1", input: { from: "bot", bot: "alpha", session: "b_alpha", text: "hello", depth: 1 } as DeliveredInput, at: 0 };
+    hooks.onState!(entry, { state: "waiting", computer: "Laptop" });
+    hooks.onState!(entry, { state: "taken" });
+    const written = () => b.host.history("b_alpha").filter((x) => x.type === "driver" && x.event.type === OUTBOUND_DELIVERY_EVENT);
+    expect(written().map((x) => (x.type === "driver" ? x.event["state"] : ""))).toEqual(["waiting", "taken"]);
+    const shown = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
+    expect(shown.some((e) => e.type === "outbound_delivery" || e.type === "message_delivery")).toBe(false);
   });
 
   test("a computer that holds the lease but can't act on it yet never sends a bot's conversation's message to itself", async () => {
