@@ -198,6 +198,8 @@ export class AgentPeers {
   /** B: each agent's last turn end that went to its opener, kept for `agent.turnState` (a notice can be lost with the
    *  link after it left the outbox). */
   readonly #lastEnd = new Map<string, { device: string; turn: number; key?: string; end: TurnEnd }>();
+  /** B: a turn interrupted here and still winding down: its end isn't queued yet, so it still counts as running. */
+  readonly #ending = new Map<string, RunningTurn>();
   /** A: each remote agent's driver. */
   readonly #drivers = new Map<string, RemoteAgentDriver>();
   /** A: the link epoch's base and each device's count; B: each device's last epoch, and the one in force at its drop. */
@@ -294,6 +296,7 @@ export class AgentPeers {
         .catch((err): TurnEnd => ({ reason: "failed", failure: "error", text: err instanceof Error ? err.message : String(err) }))
         .then((end) => {
           if (this.#running.get(p.id) === run) this.#running.delete(p.id);
+          if (this.#ending.get(p.id) === run) this.#ending.delete(p.id);
           // A turn its opener closed, or another device took over, ends here; nobody is left to tell.
           if (!run.closed && e.peer.device === from) {
             const ended = run.endAs ?? end;
@@ -351,6 +354,9 @@ export class AgentPeers {
       const same = (turn: number, key: string | undefined) => turn === p.turn && (p.run === undefined || key === undefined || key === p.run);
       const r = this.#running.get(p.id);
       if (r && r.device === from && same(r.turn, r.key)) return { state: "running" };
+      // Interrupted and still winding down: its end comes once the driver's turn settles.
+      const w = this.#ending.get(p.id);
+      if (w && !w.closed && w.device === from && same(w.turn, w.key)) return { state: "running" };
       // Its end still waits in the outbox: it goes, after the turn's lines, once the opener has said its state.
       const queued = this.#outbox.get(from)?.items.some((m) => m.method === "agent.turnEnded" && m.params["id"] === p.id && same(m.params["turn"] as number, m.params["run"] as string | undefined));
       if (queued) return { state: "running" };
@@ -654,6 +660,7 @@ export class AgentPeers {
       }
     }
     this.#running.delete(id);
+    this.#ending.set(id, r);
     r.abort.abort();
   }
 
@@ -716,6 +723,8 @@ export class AgentPeers {
   async stopAgent(id: string, device: string, computer: string): Promise<boolean> {
     this.#stops.set(id, { device, computer });
     this.#saveStops();
+    // A send already under way to that computer began before this stop was owed: this one goes in the next.
+    await this.#sendingStops.get(device)?.catch(() => false);
     const ok = await this.#sendStops(device);
     if (ok) this.sendState(device);
     return !this.#stops.has(id);
@@ -1119,7 +1128,11 @@ export class RemoteAgentDriver implements SessionDriver {
       await this.#peers.request(this.device, "agent.interrupt", { id: this.#e.id, turn }, undefined, STATE_TIMEOUT_MS);
       if (this.#interruptOwed === turn) this.#interruptOwed = undefined;
     } catch (err) {
-      if (isContractError(err, "refused")) return;
+      // Another device took the agent there: its open ended this turn, and that device's fence decides.
+      if (isContractError(err, "refused")) {
+        if (this.#interruptOwed === turn) this.#interruptOwed = undefined;
+        return;
+      }
       // That computer no longer has the agent: the turn there is gone with it.
       if (isContractError(err, "not_found")) {
         this.#finish(turn, { reason: "cancelled", text: cutOffText(this.#e.computer) });
@@ -1155,7 +1168,9 @@ export class RemoteAgentDriver implements SessionDriver {
             this.#finish(a.turn, { reason: "cancelled", text: `cut off: another computer took this agent over on ${this.#e.computer}` });
             return;
           }
-          if (isContractError(err, "offline") || isContractError(err, "computer_offline") || isContractError(err, "closed")) return;
+          // Only an answer that never came (a half-open connection) is asked again; a drop leaves it to the next link-up,
+          // and a computer that serves no such method is not asked again and again.
+          if (!isContractError(err, "timeout")) return;
         }
         await new Promise((resolve) => setTimeout(resolve, delay));
         delay = Math.min(delay * 2, RESYNC_MAX_MS);

@@ -292,6 +292,7 @@ export class AgentDriver implements SessionDriver {
         if (replaced) {
           this.#session = replaced;
           session = replaced;
+          this.#watchLate(replaced);
         }
       } catch (err) {
         this.#origin = undefined;

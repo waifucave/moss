@@ -14,7 +14,7 @@ import { bridgeCommand } from "../bridge/main";
 import { StallWatchdog } from "../watchdog";
 import { AgentPeers, cutOffText, pendingStopsFile, readPendingStops } from "../remote";
 import { waitFor } from "./world";
-import { blockedOn, closePair, delegate, HeldWatch, LAPTOP, make, notification, proceed, STUDIO, type Pair } from "./pair";
+import { blockedOn, closePair, delegate, LAPTOP, make, notification, proceed, STUDIO, type Pair } from "./pair";
 
 setDefaultTimeout(60_000);
 
@@ -67,23 +67,32 @@ describe("a turn on another computer always ends", () => {
     expect(notifications(p)).toHaveLength(1);
   });
 
-  test("a turn's end lost with the link (sent as the link dropped) is taken from the other computer once the link is back", async () => {
-    // Laptop doesn't see the drop, so it sends the end into a link that loses it and keeps nothing in its outbox.
-    const held = new HeldWatch();
-    const p = make({ heldWatchB: held, b: { script: [[{ say: "Working." }, { wait: true }, { say: "Done." }]] } });
+  test("a turn's end lost on the link after it left the other computer is taken from there once the link is back", async () => {
+    const p = make({ b: { script: [[{ say: "Working." }, { wait: true }, { say: "Done." }]] } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
-    held.held = true;
-    p.net.partition(STUDIO, LAPTOP);
+    // The link loses the turn's end after Laptop sent it (and took it off its outbox).
+    const link = p.net.endpoint(LAPTOP).linkTo(STUDIO);
+    const send = link.notify.bind(link);
+    let lost = 0;
+    link.notify = (method: string, params: unknown, opts?: Parameters<typeof send>[2]) => {
+      if (method === "agent.turnEnded" && lost === 0) {
+        lost++;
+        return;
+      }
+      send(method, params, opts);
+    };
     proceed(p.b);
-    // The turn ends there (no call to hold), and its end goes into the cut link.
-    await Bun.sleep(800);
-    expect(p.b.manager.peerHosted(r.sessionId)).toBeDefined();
+    await waitFor(() => lost === 1, "the end lost");
+    await Bun.sleep(300);
     expect(notification(p.a)).toBeUndefined();
+    expect(p.b.manager.peerHosted(r.sessionId)).toBeDefined();
+    // A drop and the link back: Studio asks after the turn it waits on.
+    p.net.partition(STUDIO, LAPTOP);
+    await Bun.sleep(100);
     p.net.heal(STUDIO, LAPTOP);
     const n = await waitFor(() => notification(p.a), "the turn's end, asked for");
     expect(n).toMatchObject({ stopReason: "end_turn", text: "Done." });
-    held.release();
     await Bun.sleep(300);
     expect(notifications(p)).toHaveLength(1);
   });
@@ -128,7 +137,7 @@ describe("a stop or an interrupt the other computer couldn't be told is owed unt
     await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped there");
     await waitFor(() => readPendingStops(p.a.mossHome).length === 0, "the stop no longer owed");
     // Its held call never ran, and nothing of it reached the session after the stop.
-    expect(p.b.report("answer").every((a) => (a["answer"] as { outcome: string }).outcome !== "selected")).toBe(true);
+    expect(p.b.report("answer").map((a) => (a["answer"] as { outcome: string }).outcome).filter((o) => o !== "cancelled")).toEqual([]);
     expect(JSON.stringify(p.a.host.history(r.sessionId))).not.toContain("npm test");
     await p.a.manager.stop(r.sessionId, { bot: "alpha" });
   });
@@ -168,6 +177,8 @@ describe("a stop or an interrupt the other computer couldn't be told is owed unt
     p.net.heal(STUDIO, LAPTOP);
     const n = await waitFor(() => notification(p.a), "the interrupted turn's end");
     expect(n.stopReason).not.toBe("end_turn");
+    // Its own end, from there: never taken for a restart.
+    expect(n.text).not.toBe(cutOffText("Laptop"));
     await waitFor(() => p.b.report("answer").length === 1, "the held call answered");
     expect(p.b.report("answer")[0]).toMatchObject({ answer: { outcome: "cancelled" } });
     expect(JSON.stringify(p.a.host.history(r.sessionId))).not.toContain("npm test");
