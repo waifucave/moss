@@ -134,6 +134,72 @@ public enum SampleData {
         .init(header: "Seat", text: "Which seats do you want?", options: [.init(label: "Window"), .init(label: "Aisle"), .init(label: "Table")], multiSelect: true),
     ])
 
+    // MARK: Replies with interface (`-scenario visualReply`)
+
+    /// The desktop gallery's programs (plugins/moss/plugins/conversation/gallery/fixtures.ts), word for word.
+    static let visualTrip = """
+        root = Card([header, table, chart, choose])
+        header = CardHeader("Three weekends in May", "Forecast and prices for two")
+        table = Table(["Weekend", "Sun", "Rain", "Price"], [["May 3", "6 h", "10%", 420], ["May 10", "4 h", "35%", 380], ["May 17", "7 h", "5%", 455]])
+        chart = BarChart(["May 3", "May 10", "May 17"], [Series("Sun (h)", [6, 4, 7]), Series("Rain (%)", [10, 35, 5])], "Sun and rain")
+        choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Show more dates")])
+        """
+    static let visualForm = """
+        root = Card([title, form])
+        title = CardHeader("Your booking")
+        form = Form("booking", [name, guests, room, extras, nights], Buttons([Button("Book", null, "primary")]))
+        name = FormControl("Name", Input("name", "Your name"))
+        guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two"), Option("3", "Three")], "How many?"))
+        room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+        extras = FormControl("Extras", CheckBoxGroup("extras", [Option("bfast", "Breakfast"), Option("park", "Parking")]))
+        nights = FormControl("Nights", Slider("nights", 1, 7, 1))
+        """
+    static let visualTip = """
+        $bill = 84
+        $tip = 15
+        root = Card([bill, tip, total, trend])
+        bill = FormControl("Bill", Input("bill", "0", "number", $bill))
+        tip = FormControl("Tip %", Slider("tip", 0, 30, 1, $tip))
+        total = Stat("Each of two pays", @Round($bill * (1 + $tip / 100) / 2, 2))
+        trend = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Lunch", [12, 14, 11, 16, 15]), Series("Dinner", [28, 31, 25, 36, 40])], "This week")
+        """
+    static let visualFallback = """
+        root = Card([map])
+        map = CoastMap("Brittany", 12)
+        """
+    /// The phone's own reply: a list, buttons (one opens a link) and a short form.
+    static let visualChoice = """
+        root = Card([header, days, choose, form])
+        header = CardHeader("Three weekends in May", "Forecast and prices for two")
+        days = List([ListItem("May 3", "6 h sun, 10% rain"), ListItem("May 10", "4 h sun, 35% rain"), ListItem("May 17", "7 h sun, 5% rain")])
+        choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Docs", @OpenUrl("https://example.com/coast"))])
+        form = Form("booking", [name, guests, room], Buttons([Button("Book", null, "primary")]))
+        name = FormControl("Name", Input("name", "Your name"))
+        guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two")], "How many?"))
+        room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+        """
+
+    static func fenced(_ program: String) -> String { "```openui-lang\n\(program)\n```" }
+
+    /// A conversation whose replies draw interface: the desktop's gallery replies (a table and a bar chart, a form, a
+    /// calculator with a line chart, a block that can't be drawn), and last the phone's own choice. `role` is the
+    /// replies' (a bot's or a coding agent's).
+    public static func visualConversation(role: MessageRole) -> [ChatMessage] {
+        [
+            ChatMessage(id: "v1", role: .user, text: "Which weekend in May is best for the coast? Then help me book it.", at: ago(900)),
+            ChatMessage(id: "v2", role: role, text: ["Here are the three May weekends side by side:", "", fenced(visualTrip), "",
+                                                     "May 17 has the most sun and the least rain. When you've picked, fill this in:", "",
+                                                     fenced(visualForm)].joined(separator: "\n"), at: ago(880)),
+            ChatMessage(id: "v3", role: .user, text: "And split the dinner bill?", at: ago(700)),
+            ChatMessage(id: "v4", role: role, text: ["Move the tip and it adds up as you go:", "", fenced(visualTip)].joined(separator: "\n"), at: ago(690)),
+            ChatMessage(id: "v5", role: .user, text: "Show me a map of the coast.", at: ago(500)),
+            ChatMessage(id: "v6", role: role, text: ["I can't draw a map here, so here is the program as written:", "", fenced(visualFallback), "",
+                                                     "The towns, north to south: Saint-Malo, Dinard, Erquy."].joined(separator: "\n"), at: ago(490)),
+            ChatMessage(id: "v7", role: .user, text: "Which one should I book?", at: ago(120)),
+            ChatMessage(id: "v8", role: role, text: ["Pick a weekend, or fill in the booking:", "", fenced(visualChoice)].joined(separator: "\n"), at: ago(110)),
+        ]
+    }
+
     public static func sessionMessages(for id: String) -> [ChatMessage] {
         switch id {
         case "c1":

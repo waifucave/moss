@@ -50,3 +50,28 @@ struct VisualBlock<Fallback: View>: View {
         gate.changed = { flag.wrappedValue = gate.sent }
     }
 }
+
+/// What a conversation tells its replies' interfaces: which reply is the newest (its controls wait while the turn
+/// runs), whether a press may send now, and the send itself. Without it (cards, questions, anything outside a
+/// conversation) a reply's `openui-lang` blocks show as their code.
+struct VisualReplyContext {
+    var newestReplyID: String?
+    var running: Bool
+    var canPress: Bool
+    var send: @MainActor (String) async -> Bool
+}
+
+extension EnvironmentValues {
+    @Entry var visualReply: VisualReplyContext? = nil
+}
+
+/// The drawn block for one `openui-lang` fence of the reply `messageID`, or its plain code.
+@MainActor
+func visualSlot(code: String, block: MarkdownBlock, messageID: String, context: VisualReplyContext) -> some View {
+    VisualBlock(code: code,
+                live: context.running && context.newestReplyID == messageID,
+                canSend: context.canPress,
+                send: context.send) {
+        MarkdownBlockView(block: block)
+    }
+}

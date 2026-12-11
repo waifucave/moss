@@ -202,3 +202,31 @@ enum Markdown {
         return a
     }
 }
+
+/// A reply cut where it holds a top-level `openui-lang` block: the prose around it, drawn in the bubble, and each such
+/// block, drawn in its own slot outside the bubble (VisualBlock). A fence inside a quote or a list is not cut out: it
+/// stays in its prose and draws in place.
+enum MarkdownSegment {
+    case prose([MarkdownBlock])
+    case visual(code: String, block: MarkdownBlock)
+}
+
+extension Markdown {
+    /// Whether a block is an `openui-lang` fence (exactly that tag).
+    static func isVisualFence(_ b: MarkdownBlock) -> Bool { b.style == .code(language: VisualLibrary.fenceTag) }
+
+    /// The blocks as segments, in order: runs of prose, and each top-level `openui-lang` fence on its own.
+    static func segments(_ blocks: [MarkdownBlock]) -> [MarkdownSegment] {
+        var out: [MarkdownSegment] = [], prose: [MarkdownBlock] = []
+        for b in blocks {
+            if isVisualFence(b), b.quoteDepth == 0, b.listDepth == 0 {
+                if !prose.isEmpty { out.append(.prose(prose)); prose = [] }
+                out.append(.visual(code: String(b.text.characters), block: b))
+            } else {
+                prose.append(b)
+            }
+        }
+        if !prose.isEmpty { out.append(.prose(prose)) }
+        return out
+    }
+}

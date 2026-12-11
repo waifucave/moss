@@ -100,7 +100,7 @@ jobs:
           # Nor the fake engine client or its sample data: a scenario name, a sample bot, the sample pairing code.
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do
             BIN="$APP/$(basename "$APP" .app)"
-            for W in FakeEngineClient SampleData midTurn cardStates sendFails botLimit providerConsent manyPaths moss-pair:sample "Use a sample code" Juniper Marlow Sorrel Hazel "Quarterly report.pdf"; do
+            for W in FakeEngineClient SampleData midTurn cardStates sendFails botLimit providerConsent manyPaths visualReply "Three weekends in May" moss-pair:sample "Use a sample code" Juniper Marlow Sorrel Hazel "Quarterly report.pdf"; do
               if strings -a "$BIN" "$APP"/*.debug.dylib 2>/dev/null | grep -qF -e "$W"; then echo "release build of $(basename "$APP") carries the fake's '$W'"; FOUND=1; fi
             done
           done
@@ -124,17 +124,18 @@ jobs:
       # A gate: missing descriptions, wrong traits, small hit regions and failed contrast fail it (AuditRunner.swift says
       # which issues are only reported, and which failed contrasts are known and owed). Both apps' audits run even when the
       # card tests or the other app's audits failed (only those failures, never a failed build), and the job still fails.
+      # Also runs the reply interface's drawn presses (VisualAnswersUITests): a gate like the audits.
       - name: Accessibility audits at the default and the largest text size (MOSS)
         id: moss_audit
         if: success() || (failure() && steps.cardgate.outcome == 'failure')
         run: |
           DEST="id=$SIM"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -skip-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/audits-moss.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-moss.log" | grep -E "AUDIT|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -skip-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/audits-moss.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-moss.log" | grep -E "AUDIT|VISUAL|Test Case .*Visual|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
       - name: Accessibility audits at the default and the largest text size (MOSS Code)
         if: success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))
         run: |
           DEST="id=$SIM"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/audits-code.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-code.log" | grep -E "AUDIT|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/audits-code.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-code.log" | grep -E "AUDIT|VISUAL|Test Case .*Visual|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
       # The audits' bundles hold the FAKE app's screens only (sample data): a whole-screen picture and the element's crop
       # at each failed contrast, known or not, so its cause can be read. Kept for pushes and manual runs, never uploaded
       # from a pull request's run.

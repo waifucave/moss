@@ -221,4 +221,81 @@ final class VisualAnswersTests: XCTestCase {
         }
         print("VISUAL source scan: \(files.count) files, no HTML path, no colour literal")
     }
+
+    // MARK: In the conversation
+
+    /// A reply cut at its top-level blocks: prose, a block, prose; a fence in a list stays in its prose; a ts fence is code.
+    func testSegments() {
+        let reply = "Here it is:\n\n```openui-lang\nroot = Card([TextContent(\"inside\")])\n```\n\nThat's all.\n\n- a list\n\n  ```openui-lang\n  root = Card([])\n  ```\n\n```ts\nconst a = 1;\n```"
+        let segments = Markdown.segments(Markdown.blocks(reply))
+        let kinds = segments.map { segment -> String in
+            switch segment {
+            case .prose(let blocks): return "prose(\(blocks.count))"
+            case .visual(let code, _): return "visual(\(code))"
+            }
+        }
+        print("VISUAL segments: \(kinds)")
+        XCTAssertEqual(kinds.count, 3)
+        XCTAssertEqual(kinds[1], #"visual(root = Card([TextContent("inside")]))"#)
+        guard case .prose(let after) = segments[2] else { return XCTFail("prose after the block") }
+        XCTAssertTrue(after.contains { $0.style == .code(language: "ts") })
+        XCTAssertEqual(Markdown.segments(Markdown.blocks("Just words.")).count, 1)
+    }
+
+    @MainActor func testAPressIsTheNextMessageAndLeavesTheComposerAlone() async {
+        let c = FakeEngineClient(scenario: .visualReply)
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: c, makeID: { "press-1" })
+        await m.load()
+        XCTAssertTrue(m.canPress)
+        m.draft = "half a thought"
+        let went = await m.sendPress("Book May 17")
+        XCTAssertTrue(went)
+        XCTAssertEqual(m.draft, "half a thought")
+        let sent = await c.sent
+        XCTAssertEqual(sent.map(\.text), ["Book May 17"])
+        XCTAssertFalse(m.pressInFlight)
+    }
+
+    @MainActor func testAPressThatFailsSaysSoAndOneToADeletedBotIsRefused() async {
+        let failing = FakeEngineClient(scenario: .sendFails)
+        let m = ConversationModel(source: .bot(SampleData.bots[0]), client: failing)
+        await m.load()
+        let went = await m.sendPress("Monday")
+        XCTAssertFalse(went)
+        XCTAssertEqual(m.errorText, ConversationModel.pressNotSent)
+
+        let c = FakeEngineClient(scenario: .visualReply)
+        let gone = ConversationModel(source: .bot(SampleData.bots[0]), client: c)
+        await gone.load()
+        gone.apply(.botRemoved(id: SampleData.bots[0].id))
+        XCTAssertFalse(gone.canPress)
+        let refused = await gone.sendPress("Monday")
+        XCTAssertFalse(refused)
+        let sent = await c.sent
+        XCTAssertTrue(sent.isEmpty)
+    }
+
+    /// The scenario's replies hold the desktop's programs, and each judged as the desktop judges it.
+    @MainActor func testTheScenarioRepliesDrawOrFallBack() {
+        let replies = SampleData.visualConversation(role: .bot).filter { $0.role == .bot }
+        let verdicts = replies.flatMap { m in
+            Markdown.segments(Markdown.blocks(m.text)).compactMap { seg -> Bool? in
+                if case .visual(let code, _) = seg { return VisualLibrary.drawable(code) }
+                return nil
+            }
+        }
+        print("VISUAL scenario blocks drawn: \(verdicts)")
+        XCTAssertEqual(verdicts, [true, true, true, false, true])
+        XCTAssertEqual(SampleData.visualTrip, VisualFixtures.trip)
+        XCTAssertEqual(SampleData.visualForm, VisualFixtures.form)
+        XCTAssertEqual(SampleData.visualTip, VisualFixtures.tip)
+    }
+
+    @MainActor func testWhatAPressOfEachControlWouldSend() {
+        let reply = "Pick one\n\n```openui-lang\nroot = Card([Buttons([Button(\"Monday\"), Button(\"Tuesday\")]), List([ListItem(\"May 3\", \"sun\")])])\n```"
+        let drawn = VisualAnswers.drawnBlocks(in: "Reply: " + reply)
+        XCTAssertEqual(drawn.count, 1)
+        XCTAssertEqual(drawn.first.map(VisualAnswers.pressLabels(in:)), ["Monday", "Tuesday", "May 3"])
+        XCTAssertEqual(VisualAnswers.drawnBlocks(in: "```openui-lang\nroot = Card([Map(\"x\")])\n```"), [])
+    }
 }

@@ -64,3 +64,37 @@ enum VisualLibrary {
         return !result.meta.errors.contains { $0.code == .unknownComponent || $0.code == .parseFailed }
     }
 }
+
+/// What a reply's interface would draw, for tests outside this package (the real-engine flow): read from the program
+/// with the same parser and verdict the drawn block uses.
+public enum VisualAnswers {
+    /// The code of each top-level `openui-lang` block of `reply` that this phone draws (not shown as code).
+    @MainActor public static func drawnBlocks(in reply: String) -> [String] {
+        Markdown.segments(Markdown.blocks(reply)).compactMap { segment in
+            if case .visual(let code, _) = segment, VisualLibrary.drawable(code) { return code }
+            return nil
+        }
+    }
+
+    /// The words of every Button and ListItem in a block's program, in order: what a press of each would send.
+    @MainActor public static func pressLabels(in code: String) -> [String] {
+        guard let parser = VisualLibrary.parser,
+              let root = parser.parse(LangText(code)).evaluateRoot(OpenUILang.EvaluationContext()) else { return [] }
+        var out: [String] = []
+        func walk(_ value: OpenUIValue) {
+            switch value.kind {
+            case .element(let e): visit(e)
+            case .array(let a): a.items.forEach(walk)
+            case .object(let o): o.entries.forEach { walk($0.value) }
+            default: break
+            }
+        }
+        func visit(_ e: OpenUILang.ElementNode) {
+            if e.typeName == "Button", let label = e.props["label"]?.stringValue { out.append(label) }
+            if e.typeName == "ListItem", let title = e.props["title"]?.stringValue { out.append(title) }
+            for (_, v) in e.props.entries { walk(v) }
+        }
+        visit(root)
+        return out
+    }
+}

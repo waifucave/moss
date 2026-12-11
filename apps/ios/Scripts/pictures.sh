@@ -71,6 +71,13 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings -screen settings
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
+  # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
+  # gallery's table and chart, form, calculator, and a block that can't be drawn (shown as its code).
+  shoot $AP moss $MOSS visual-reply -screen conversation -scenario visualReply
+  shoot $AP moss $MOSS visual-reply-largest -screen conversation -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS visual-trip -screen conversation -scenario visualReply -scrollTo v2
+  shoot $AP moss $MOSS visual-tip -screen conversation -scenario visualReply -scrollTo v4
+  shoot $AP moss $MOSS visual-fallback -screen conversation -scenario visualReply -scrollTo v6
   # MOSS Code
   shoot $AP code $CODE sessions -screen sessions
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
@@ -87,6 +94,8 @@ for AP in light dark; do
   shoot $AP code $CODE pair-words -screen pairWords
   shoot $AP code $CODE settings -screen settings
   shoot $AP code $CODE new-session -screen newSession
+  shoot $AP code $CODE visual-reply -screen session -scenario visualReply
+  shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
 done
 
 # Print every PNG in the log, in the format decode-pictures.py reads.
