@@ -2903,7 +2903,8 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
     const made = Bun.spawnSync(["git", "init", "-q", repo], { stdout: "pipe", stderr: "pipe" });
     expect(made.exitCode).toBe(0);
     writeFileSync(join(repo, "a.txt"), "hello\n");
-    const r = await call(tools.Bash!, { command: "cd person-repo && git status --short && echo GIT_STATUS_DONE", timeout: 120_000 });
+    // GIT_CONFIG_NOSYSTEM: the CI image sets `safe.directory *` in git's system config (Install-Git.ps1), which a normal Git for Windows install does not; the row runs as on a normal machine.
+    const r = await call(tools.Bash!, { command: "cd person-repo && GIT_CONFIG_NOSYSTEM=1 git status --short && echo GIT_STATUS_DONE", timeout: 120_000 });
     console.log(`[e2e] git status in the person's repo: ${r.isError ? "error" : "ok"}: ${JSON.stringify(r.text.slice(0, 240))}`);
     expect(r.text).toContain("GIT_STATUS_DONE");
     expect(r.text).toContain("a.txt");
