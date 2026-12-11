@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import type { ReactElement, ReactNode } from "react";
 import { PanelHost } from "../client/PanelHost";
 import { belongsIn, PanelToggles, toggleView } from "../client/PanelToggles";
 
 afterEach(cleanup);
+
+/** The host reads the core's notices of held frames (the close guard), so it renders in a test layer of its own, not in whatever
+ *  layer an earlier test file in the same process left set up. */
+const host = (ui: ReactElement) => render(ui, { wrapper: ({ children }: { children?: ReactNode }) => <TestLayer runtime={runtimeWith({})}>{children}</TestLayer> });
 
 describe("the toggles", () => {
   test("each toggle says whether its view is open, and a click reaches the host", () => {
@@ -46,7 +52,7 @@ describe("the toggles", () => {
 describe("the host", () => {
   test("a panel no installed plugin fills shows the host's placeholder, which says so", () => {
     const onFindPlugin = mock((_id: string) => undefined);
-    render(<PanelHost kind="coding" views={[{ id: "browser", title: "Browser" }]} onClose={() => undefined} onFindPlugin={onFindPlugin} />);
+    host(<PanelHost kind="coding" views={[{ id: "browser", title: "Browser" }]} onClose={() => undefined} onFindPlugin={onFindPlugin} />);
     expect(screen.getByText("No plugin shows the browser here yet")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Find a plugin" }));
     expect(onFindPlugin).toHaveBeenCalledWith("browser");
@@ -55,7 +61,7 @@ describe("the host", () => {
   test("holds two views one above the other, each with expand and close; a view can bring its own header", () => {
     const onClose = mock((_id: string) => undefined);
     const onExpand = mock((_id: string) => undefined);
-    render(
+    host(
       <PanelHost
         kind="coding"
         views={[
@@ -78,7 +84,7 @@ describe("the host", () => {
   });
 
   test("in a bot's tab, the terminal, the changes and the files are never drawn; its agent and the browser are", () => {
-    render(
+    host(
       <PanelHost
         kind="bot"
         views={[
@@ -105,7 +111,7 @@ describe("the host", () => {
   });
 
   test("with nothing that belongs in the tab, the host draws nothing", () => {
-    const { container } = render(<PanelHost kind="bot" views={[{ id: "files", title: "Files", content: <p>a folder</p> }]} onClose={() => undefined} />);
+    const { container } = host(<PanelHost kind="bot" views={[{ id: "files", title: "Files", content: <p>a folder</p> }]} onClose={() => undefined} />);
     expect(container.querySelector(".cl-panel")).toBeNull();
   });
 });

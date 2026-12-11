@@ -3304,6 +3304,10 @@
       "capability": "browser",
       "where": "ui"
     },
+    "browser.giveBack": {
+      "capability": "browser",
+      "where": "ui"
+    },
     "terminal.open": {
       "capability": "terminal",
       "where": "ui"

@@ -106,7 +106,7 @@ const ARGS: Record<string, unknown[]> = {
   "files.pickOpen": [{}], "files.pickFolder": [{}], "files.pickSave": [{}], "files.url": [GRANT], "files.onDrop": [FN],
   "browser.open": [{ owner: { kind: "plugin", plugin: PLUGIN } }], "browser.close": ["tab_none"], "browser.navigate": ["tab_none", "about:blank"],
   "browser.show": ["tab_none"], "browser.hide": ["tab_none"], "browser.screenshot": ["tab_none"], "browser.cdp": ["tab_none", "Page.reload", {}],
-  "browser.onCdpEvent": ["tab_none", FN], "browser.watch": [FN],
+  "browser.onCdpEvent": ["tab_none", FN], "browser.watch": [FN], "browser.giveBack": ["tab_none"],
   "terminal.open": [{ computer: "Studio", cols: 80, rows: 24 }], "terminal.input": ["term_none", { type: "key", key: "a", isTrusted: false }],
   "terminal.onData": ["term_none", FN], "terminal.resize": ["term_none", 80, 24], "terminal.close": ["term_none"],
   "shell.watch": [FN], "plugins.install": [{ from: "folder", path: "/nonexistent/truth" }],

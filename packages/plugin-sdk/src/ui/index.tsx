@@ -1177,6 +1177,7 @@ export function usePluginApi(): PluginApi {
         navigate: (tab: string, url: string) => call<{ tab: unknown }>("browser.navigate", { id: tab, url }).then((r) => r.tab),
         show: (tab: string, view: string, viewport: unknown) => call<{ tab: unknown }>("browser.show", { id: tab, view, viewport }).then((r) => r.tab),
         hide: (tab: string) => call<{ tab: unknown }>("browser.hide", { id: tab }).then((r) => r.tab),
+        giveBack: (tab: string) => call<unknown>("browser.giveBack", { id: tab }).then(() => undefined),
         screenshot: (tab: string, opts?: { format?: string; quality?: number }) => call<unknown>("browser.screenshot", { id: tab, ...(opts ?? {}) }),
         cdp: (tab: string, method: string, params?: unknown, opts?: { viewport?: unknown }) =>
           call<{ result: unknown }>("browser.cdp", { id: tab, method, ...(params !== undefined ? { params } : {}), ...(opts?.viewport !== undefined ? { viewport: opts.viewport } : {}) }).then((r) => r.result),

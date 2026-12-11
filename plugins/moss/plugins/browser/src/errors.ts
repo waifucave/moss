@@ -10,7 +10,7 @@ export class ToolFailure extends Error {}
  * reads `code` off the error, or `data.code` for a JSON-RPC error, and falls back to the error's own message.
  */
 const SENTENCES: Record<string, string> = {
-  held: "The person is using this tab in the browser view right now, so it's theirs until they let go of it. Wait and try again, or work in another tab. (You can still list tabs and take screenshots.)",
+  held: "The person has taken over this tab, so it's theirs until they give it back. You'll be told in this conversation when they do, and you'll be woken for it if you're idle then: until then, work in another tab, do other work, or end your turn and wait; don't retry this tab. (You can still list tabs and take screenshots.)",
   point_stale: "That point came from a screenshot taken at another size: the tab has changed size since. Take a new screenshot and use its points.",
   stalled: "The tab has stopped drawing, so there's no fresh picture of it. Try again in a moment, or reload it.",
   no_tab: "That tab isn't open any more. Use tabs to see the tabs you have.",

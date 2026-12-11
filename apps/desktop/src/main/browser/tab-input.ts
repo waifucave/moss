@@ -31,3 +31,16 @@ export function electronInput(ev: TabInputEvent): ElectronInput {
       return { type: "insertText", text: ev.text };
   }
 }
+
+/** Whether one forwarded event means the person is using the tab: a press, a wheel turn, a key going down or a typed
+ *  character, an IME's text. A move, a release, a key coming up and the pointer entering or leaving do not: they follow
+ *  a press that took the tab, and after the person gave the tab back they must not take it again (the first hover over
+ *  the view after "Give back" would). Mirrors `Viewport`'s `TAKING` for the tab the host runs. */
+export function takesTab(ev: TabInputEvent): boolean {
+  switch (ev.kind) {
+    case "mouse": return ev.type === "down";
+    case "wheel": return true;
+    case "key": return ev.type === "down" || ev.type === "char";
+    case "ime": return true;
+  }
+}

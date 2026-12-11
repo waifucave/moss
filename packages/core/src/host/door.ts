@@ -7,9 +7,11 @@
 //   image). Every `app` connection may reach these methods by the role's allow list; this is the check.
 // * One host connection at a time: its close (its process ended, or the heartbeat ended it) is the supervisor's `exited`,
 //   a crash unless it said `host.exiting` first. The daemon hands every close to `closed` (the MOSS server's `onClosed`).
-// * `browser.view.input` is the person's input: only from program `code` (MOSS Code's window, which saw the press come
-//   from the hardware), only on a stream that connection opened, and only to a code session's tab or the person's own.
-//   MOSS's window (`moss`) is watch only, and sees only bots' tabs; MOSS Code's sees no bot's tab.
+// * `browser.view.input` is the person's input: only from a window's program (`code` or `moss`, whose main process saw
+//   the press come from the hardware), only on a stream that connection opened, and only to a tab that window may take
+//   input on: MOSS Code's, a code session's tab or the person's own; MOSS's (the bots app), a bot's tab. Taking a bot's
+//   tab over from MOSS's window is the owner's ruling of 2026-12-10 (the spec's browser section); MOSS Code's sees no
+//   bot's tab once the bots are MOSS's.
 import { ERR, MOSS_ERR, HOST_METHODS, type HostExitReason, type MidWork, type MossWindow, type Program, type TabInputEvent, type TabView } from "@waifucave/moss-protocol";
 import { randomUUID } from "node:crypto";
 import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
@@ -41,8 +43,10 @@ export function viewMayShow(program: Program | undefined, tab: Pick<TabView, "ow
 }
 
 /** Which tabs take the person's input from a view: MOSS Code's, on a code session's tab or the person's own, and on a
- *  bot's while MOSS Code still shows the bots (today's rule). MOSS's view is watch only. */
+ *  bot's while MOSS Code still shows the bots (today's rule, unchanged); MOSS's (the bots app), on a bot's tab (the
+ *  person takes over the browser the bot is controlling). */
 export function viewTakesInput(program: Program | undefined, tab: Pick<TabView, "owner">, bots: BotsShownIn = "moss"): boolean {
+  if (program === "moss") return tab.owner.kind === "bot";
   return program === "code" && (tab.owner.kind === "session" || tab.owner.kind === "user" || (bots === "code" && tab.owner.kind === "bot"));
 }
 
@@ -80,6 +84,9 @@ export interface HostDoorDeps {
   windowFront?(): boolean;
   /** A tab the browser knows, by id (the MOSS Browser's `BrowserService`). */
   tab(id: string): TabView | undefined;
+  /** Gives a tab the person holds back to its bot (`BrowserService.hold(id, false)`): called when the window whose view of it
+   *  closes, or whose connection goes away, leaves it held, so the bot is told and isn't left waiting on a tab nobody can give back. */
+  releaseTab?(tab: string): void;
   /** A tab's pictures (`tab-frames.ts`); `accept` takes `host.tab.frame`. */
   frames: TabFrames & Pick<EngineTabFrames, "accept" | "ownerGone" | "reown">;
   log?(line: string): void;
@@ -89,6 +96,10 @@ export interface HostDoor {
   readonly handlers: Readonly<Record<string, MossHandler>>;
   /** The live host's connection, if any. */
   hostConn(): MossConn | undefined;
+  /** Whether this window connection has a view of the tab open that it may take input on: the right to give the tab back
+   *  (`browser.hold` with `held: false` from a window that does not run the pages). A window with no such view, and any
+   *  other program, has none. */
+  viewing(conn: MossConn, tabId: string): boolean;
   /** Sends the live host `host.stop`; false when none is connected. */
   stopHost(reason: HostExitReason): boolean;
   /** A connection closed (the MOSS server's `onClosed`): the host's is its exit; a window's views and a pages owner's
@@ -124,6 +135,14 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
     if (!v) return;
     views.delete(id);
     try { v.stop?.(); } catch { /* the host is gone */ }
+  };
+
+  /** A window left a tab (its view closed, or its connection went): a tab still held, with no other view of it open, is given back. */
+  const leftTab = (tabId: string): void => {
+    if (deps.releaseTab === undefined) return;
+    for (const v of views.values()) if (v.tab === tabId) return;
+    if (deps.tab(tabId)?.heldByUser !== true) return;
+    try { deps.releaseTab(tabId); } catch (e) { log(`[host] giving tab ${tabId} back after its view closed failed: ${(e as Error).message}`); }
   };
 
   const hostClosed = (conn: MossConn): void => {
@@ -243,12 +262,13 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
       const v = views.get(p.stream);
       if (v === undefined || v.connId !== conn.connId) throw new MossRpcError(ERR.INVALID_PARAMS, "no such view on this connection");
       closeView(p.stream);
+      leftTab(v.tab);
       return { ok: true };
     },
     [HOST_METHODS.browserViewInput.name]: async (conn, raw) => {
       const p = HOST_METHODS.browserViewInput.params.parse(raw);
       const program = programOf(conn);
-      if (conn.role !== "app" || program !== "code") throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "only MOSS Code's window forwards the person's input; MOSS's view is watch only");
+      if (conn.role !== "app" || (program !== "code" && program !== "moss")) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "only a MOSS window forwards the person's input");
       const v = views.get(p.stream);
       if (v === undefined || v.connId !== conn.connId) throw new MossRpcError(MOSS_ERR.NOT_THE_USER, "input goes only to a view this window opened");
       const tab = deps.tab(v.tab);
@@ -264,9 +284,19 @@ export function hostDoor(deps: HostDoorDeps): HostDoor {
   return {
     handlers,
     hostConn: () => host,
+    viewing(conn, tabId) {
+      const program = programOf(conn);
+      if (conn.role !== "app" || (program !== "code" && program !== "moss")) return false;
+      const tab = deps.tab(tabId);
+      if (tab === undefined || !viewTakesInput(program, tab, deps.botsShownIn?.())) return false;
+      for (const v of views.values()) if (v.connId === conn.connId && v.tab === tabId) return true;
+      return false;
+    },
     stopHost,
     closed(conn) {
-      for (const [id, v] of [...views]) if (v.connId === conn.connId) closeView(id);
+      const left = new Set<string>();
+      for (const [id, v] of [...views]) if (v.connId === conn.connId) { closeView(id); left.add(v.tab); }
+      for (const tabId of left) leftTab(tabId);
       deps.frames.ownerGone(conn.connId);
       hostClosed(conn);
       deps.frames.reown();

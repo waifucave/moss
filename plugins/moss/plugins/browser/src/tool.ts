@@ -266,7 +266,7 @@ export class BrowserTool {
       const notes = [
         v.id === current ? "your current tab" : "",
         v.loading ? "loading" : "",
-        v.heldByUser ? "the person is using it" : v.place === "shown" ? "shown in the browser view" : "",
+        v.heldByUser ? "the person has taken it over" : v.place === "shown" ? "shown in the browser view" : "",
       ].filter((s) => s !== "");
       const title = v.title.trim() === "" ? "(no title)" : `"${cut(v.title.trim(), 120)}"`;
       return `${v.id}: ${title} at ${shortUrl(v.url)}${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
@@ -341,7 +341,7 @@ export class BrowserTool {
     const shot = await this.browser().screenshot(tab.id, { format: "png" });
     this.shots.set(tab.id, { viewport: { ...tab.viewport }, width: shot.width, height: shot.height });
     const age = shot.contentAgeMs !== undefined && shot.contentAgeMs > 5_000 ? ` What it shows is ${Math.round(shot.contentAgeMs / 1000)} s old.` : "";
-    const held = tab.heldByUser ? " The person is using this tab right now, so look but don't act on it yet." : "";
+    const held = tab.heldByUser ? " The person has taken over this tab, so look but don't act on it; you'll be told when they give it back." : "";
     const text = `Screenshot of ${this.describe(tab)}: ${shot.width}×${shot.height} pixels of a ${tab.viewport.width}×${tab.viewport.height} view. click and scroll take x and y in this picture's pixels.${age}${held}`;
     return { content: [{ type: "text", text }, { type: "image", data: shot.data, mimeType: MIME[shot.format] ?? "image/png" }] };
   }

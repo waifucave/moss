@@ -881,6 +881,9 @@ export interface BrowserApi {
   navigate(tab: string, url: string): Promise<TabView>;
   show(tab: string, view: string, viewport: Viewport): Promise<TabView>;
   hide(tab: string): Promise<TabView>;
+  /** The person's explicit "Give back" of a tab they took over (the bot is told and goes on). A component's alone, like `show` and
+   *  `hide`; it only lets go, it can never take a tab. */
+  giveBack(tab: string): Promise<void>;
   screenshot(tab: string, opts?: { format?: "png" | "jpeg" | "webp"; quality?: number }): Promise<Screenshot>;
   /** Resolves with the DevTools method's own result, unwrapped. */
   cdp<R = unknown>(tab: string, method: string, params?: Record<string, unknown>, opts?: { viewport?: Viewport }): Promise<R>;
@@ -1136,8 +1139,8 @@ export interface PluginApi {
   readonly files?: FilesApi;
   /** The bundled `moss` tree's host halves only (its Browser tool, for the session a tool call serves): `tabs`, `open`,
    *  `close`, `navigate`, `screenshot`, `cdp` (the tool's own nine DevTools methods) and `caller`. `show`, `hide`,
-   *  `onCdpEvent` and `watch` are the person's panel's (a component's), not a host half's; a third-party plugin's `browser` isn't served. */
-  readonly browser?: NotYet<BrowserApi, "show" | "hide" | "onCdpEvent" | "watch">;
+   *  `giveBack`, `onCdpEvent` and `watch` are the person's panel's (a component's), not a host half's; a third-party plugin's `browser` isn't served. */
+  readonly browser?: NotYet<BrowserApi, "show" | "hide" | "giveBack" | "onCdpEvent" | "watch">;
   /** Components only. `shell.read`, `shell.control`: each gives its own members. */
   readonly shell?: Partial<ShellApi>;
   /** Components only. */

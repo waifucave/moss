@@ -133,6 +133,8 @@ export const API_CALLS = {
   /** Components only: a listener can't cross a call, so the panel hears the tabs change as the core's `tab_changed` and
    *  `tab_closed` events; a page's DevTools events (`onCdpEvent`) are a component's watch, the panel's alone, of the `Page.*` events. */
   "browser.watch": { capability: "browser", where: "ui" }, "browser.onCdpEvent": { capability: "browser", where: "ui" },
+  /** Components only: the person's explicit give-back of a tab they took over. */
+  "browser.giveBack": { capability: "browser", where: "ui" },
   /** Components only, of the bundled `moss` tree: what reaches a terminal the runtime derives from trusted events. */
   "terminal.open": { capability: "terminal", where: "ui" }, "terminal.input": { capability: "terminal", where: "ui" },
   "terminal.onData": { capability: "terminal", where: "ui" }, "terminal.resize": { capability: "terminal", where: "ui" },

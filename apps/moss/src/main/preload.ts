@@ -103,6 +103,12 @@ if (where === "moss-app:" && location.host === "app" && window.top === window) {
     stop: (bot) => ipcRenderer.invoke("moss:stop", { bot }),
     openLink: (url) => ipcRenderer.invoke("moss:open-link", { url }),
     pictureInput: (kind) => ipcRenderer.send("moss:picture-input", { kind }),
+    takeOver: {
+      tab: (pictureId) => ipcRenderer.invoke("moss:take-tab", { pictureId }),
+      onHeld: (fn) => listen<[string, boolean]>("moss:take-held", fn),
+      input: (tab, events) => ipcRenderer.send("moss:take-input", { tab, events }),
+      giveBack: (tab) => ipcRenderer.invoke("moss:take-give-back", { tab }),
+    },
     models: () => ipcRenderer.invoke("moss:models"),
     setup: () => ipcRenderer.invoke("moss:setup"),
     setupProviders: () => ipcRenderer.invoke("moss:setup-providers"),
