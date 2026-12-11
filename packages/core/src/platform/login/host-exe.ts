@@ -50,3 +50,19 @@ export function hostExecutable(home: string, os: DaemonPlatform, exists: (p: str
   // The newer release; on the same release MOSS Code's own executable (it is the program that updates on its own).
   return found.reduce((best, c) => (compareReleases(c.release, best.release) > 0 ? c : best), found.find((f) => f.program === "code") ?? found[0]!);
 }
+
+/** `exists` with everything inside `folder` counted as gone: an uninstaller hands the host to the app that stays (`autostart refresh
+ *  --leaving <its folder>`) while its own files are still on disk. Windows paths compare without case and with either separator. */
+export function existsOutside(folder: string, os: DaemonPlatform, exists: (p: string) => boolean = existsSync): (p: string) => boolean {
+  const norm = (p: string): string => {
+    const s = p.replace(/[\\/]+$/, "");
+    return os === "win32" ? s.replace(/\//g, "\\").toLowerCase() : s;
+  };
+  const root = norm(folder);
+  if (root === "") return exists;
+  const sep = os === "win32" ? "\\" : "/";
+  return (p) => {
+    const n = norm(p);
+    return n !== root && !n.startsWith(root + sep) && exists(p);
+  };
+}

@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { existsSync, readFileSync, mkdirSync, realpathSync } from "node:fs";
 import { resolveMossHome, isDefaultMossHome, OtherInstallHomeRefused, KeychainSecretStore, startDaemon, stopWithin, TOKEN_NAMES, loadSettings, CORE_VERSION, runWorkflowSubprocess, runAutomationWorker, AUTOMATION_WORKER_ARG, processSatisfiesRequirement, runRuntimeWorkflowWorker, RUNTIME_WORKFLOW_WORKER_ARG, runRuntimeStateProbe, runRuntimesProbe, keychainUnlocked, processStartSecondsViaSysctl, runEmbeddedProbe, runDevKeychainAdopt, DEV_KEYCHAIN_ADOPT_ARG, resolveMossProfile, splitTag, sdkLocalMcpServers, installMossProcessIdentity, hostExecutable, loginEnable, loginDisable, loginRemove, loginStatus, enableWouldChangeNothing, disableWouldChangeNothing, liveLoginOsDeps, superviseLoop, UPDATE_RESTART_EXIT_CODE, readInstallMarker, writeInstallMarker, removeInstallMarker, updatesItself, startDaemonThroughOs, windowsUserSid, windowsProfilePath, stopDaemonCleanly, stopThroughOs, mossCall, checkDaemonServer, processImage, spawnDisclaimed, bunRunner, resolveEndpoint, endpointPresent, endpointAnswers, tlsEnvRefusal, TLS_ENV_REFUSAL_EXIT, DIST_BUILD, rawEnvironment, homeRefusal, homeItemLinksWin, linkAdvice, type LoginSpec, type LoginOsDeps, type Runner, type DaemonRun, type DaemonStartResult, dyldRefusal, testBuildStartRefusal, testKeychainRefusal, loadBundledManifest, loadPrebuiltHostBundles, runEngineInstall, runEngineReset, ENGINE_INSTALL_USAGE, ENGINE_RESET_USAGE, ENGINE_BUILD, runErase, dropMossOsItems, openMossSecretStore, keychainService, tombstoneProblem } from "@waifucave/moss-core";
 import type { CredentialRow, SecretStore, Settings } from "@waifucave/moss-core";
+import { endHostTask, existsOutside, loginRefresh } from "@waifucave/moss-core";
 import { METHODS, type ApprovalPolicy, type Task } from "@waifucave/moss-protocol";
 import { POLICY_ORDER } from "./tui/policy-order";
 import { policySwitchNotes } from "./tui/policy-switch-notes";
@@ -1496,7 +1497,7 @@ function currentLoginSpec(app?: string): LoginSpec {
   };
 }
 
-const AUTOSTART_USAGE = "usage: moss autostart enable|disable [--stop]|stop|remove|start|status [--json] [--app <path to the app>]";
+const AUTOSTART_USAGE = "usage: moss autostart enable|disable [--stop]|stop|remove|refresh [--leaving <install folder>]|start|status [--json] [--app <path to the app>]";
 
 /** Whether a process's executable is the daemon's binary (`bin`, or this CLI's own when they're one binary). */
 function isDaemonImage(image: string | null, bin: string): boolean {
@@ -1567,12 +1568,41 @@ async function runPersonDelete(argv: readonly string[]): Promise<number> {
   }
 }
 
+/** `moss autostart refresh [--leaving <install folder>]`: an uninstaller that leaves the other app (packaging/windows/*.nsh) writes the
+ *  definitions again from what is installed now, login start on or off as it was, and nothing in <install folder> a candidate for the
+ *  host (its files are still on disk while the uninstaller runs); with nothing registered, nothing is written. */
+async function runAutostartRefresh(rest: readonly string[]): Promise<void> {
+  const leavingAt = rest.indexOf("--leaving");
+  const leaving = leavingAt >= 0 ? rest[leavingAt + 1] : undefined;
+  if (leavingAt >= 0 && !leaving) { console.error(AUTOSTART_USAGE); process.exitCode = 1; return; }
+  const base = currentLoginSpec();
+  if (!isDefaultMossHome(base.home, base.profile)) {
+    console.error(`autostart serves the ${base.profile} profile's default home; MOSS_HOME is ${base.home}`);
+    process.exitCode = 1;
+    return;
+  }
+  // The definitions must run a real `moss-core` binary; under `bun src/main.ts` the executable is bun.
+  if (/[\\/]bun(\.exe)?$/.test(process.execPath)) {
+    console.error("autostart refresh needs the compiled moss-core binary");
+    process.exitCode = 1;
+    return;
+  }
+  const winUser = base.os === "win32" ? await windowsUserSid(bunRunner) : undefined;
+  const withUser: LoginSpec = winUser ? { ...base, winUser } : base;
+  const hostBin = hostExecutable(withUser.home, withUser.os, leaving ? existsOutside(leaving, withUser.os) : undefined);
+  const spec: LoginSpec = hostBin ? { ...withUser, host: { bin: hostBin.bin } } : withUser;
+  mkdirSync(spec.logsDir, { recursive: true });
+  const st = await loginRefresh(spec, liveLoginOsDeps());
+  console.log(st.state === "not-installed" ? `autostart: nothing registered (${spec.profile}); unchanged` : `autostart refreshed (${spec.profile}, ${st.state}); the host: ${spec.host?.bin ?? "none"}`);
+}
+
 async function runAutostartCommand(sub: string | undefined, rest: readonly string[] = []): Promise<void> {
   // A test-marked build (scripts/test-build.ts) never registers a login item or starts anything through the OS.
   if (typeof __MOSS_TEST_BUILD__ === "string") { console.error(TEST_BUILD_NO_OS_START); process.exitCode = 1; return; }
   // `start` is `moss daemon start` under the name the app calls (E-M1): through the OS, never as
   // the caller's child.
   if (sub === "start") { await runDaemonStart(); return; }
+  if (sub === "refresh") { await runAutostartRefresh(rest); return; }
   const appAt = rest.indexOf("--app");
   const app = appAt >= 0 ? rest[appAt + 1] : undefined;
   if (appAt >= 0 && !app) { console.error(AUTOSTART_USAGE); process.exitCode = 1; return; }
@@ -1621,6 +1651,8 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
       // An upgrade (lane M, #174): the running pair stopped cleanly, the login entry kept as it is, so the new
       // version starts at the next login or `autostart start`. Succeeds when nothing is running.
       const stopped = await stopRunningDaemon(spec);
+      // Windows: a host the engine started through its task ends with it (an uninstall or an upgrade replaces the files it runs from).
+      await endHostTask(spec, bunRunner);
       console.log(`the daemon: ${stopped}; autostart unchanged (${spec.profile})`);
       if (stopped === "still running") process.exitCode = 1;
       break;
@@ -3265,7 +3297,7 @@ if (import.meta.main) {
     break;
   }
   case "autostart": {
-    // `moss-core autostart enable|disable|remove|start|status` — login start on this OS (spec §3.1).
+    // `moss-core autostart enable|disable|stop|remove|refresh|start|status` — login start on this OS (spec §3.1).
     // Lane M's install hooks run `enable` and `disable`, the app runs `status --json` and `start`;
     // `enable` writes the launchd agent, systemd user unit or Task Scheduler task that runs
     // `moss-core supervise`, and with `--app` the app's own unit, task or XDG entry. The exit code
@@ -5249,7 +5281,7 @@ if (import.meta.main) {
     const unknown = cmdKey !== "" && cmdKey !== "help" && cmdKey !== "--help" && cmdKey !== "-h" && cmdKey !== "--auto" && cmdKey !== "--plan";
     if (unknown) console.error(`moss: unknown command "${cmdKey}"`);
     (unknown ? console.error : console.log)(`moss ${CORE_VERSION} — commands:
-  daemon run | daemon start | daemon stop | daemon check-server --image <path> [--json] | autostart enable|disable [--stop]|stop|remove|start|status [--json] [--app <path>] (daemon install|uninstall|status are aliases) | supervise
+  daemon run | daemon start | daemon stop | daemon check-server --image <path> [--json] | autostart enable|disable [--stop]|stop|remove|refresh [--leaving <folder>]|start|status [--json] [--app <path>] (daemon install|uninstall|status are aliases) | supervise
   ping | sessions | status | quota | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
   steer <sessionId> <text> | interrupt <sessionId> | compact <sessionId>
   doctor [--repair <op> [--session <id>] [--backend <uuid>] [--backup <path>]]   runtime-state diagnostics and repair (runs without a daemon)

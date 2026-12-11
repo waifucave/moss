@@ -234,7 +234,7 @@ describe("the commands the docs print", () => {
     // `moss autostart`'s subcommands, from its own usage line (the command acts on the OS, so it is read, never run, here).
     const usage = /const AUTOSTART_USAGE = "usage: moss autostart ([^"]+)"/.exec(readFileSync(join(REPO_ROOT, "packages", "cli", "src", "main.ts"), "utf8"))![1]!;
     const autostartSubs = new Set(usage.replace(/\[[^\]]*\]/g, "").split(/[\s|]+/).filter((w) => /^[a-z]+$/.test(w)));
-    expect([...autostartSubs].sort()).toEqual(["disable", "enable", "remove", "start", "status", "stop"]);
+    expect([...autostartSubs].sort()).toEqual(["disable", "enable", "refresh", "remove", "start", "status", "stop"]);
     const engineText = readFileSync(join(REPO_ROOT, "packages", "core", "src", "update", "engine-install-command.ts"), "utf8");
     const engineSubs = new Set([...engineText.matchAll(/usage: moss-core engine ([a-z]+)/g)].map((m) => m[1]!));
     expect([...engineSubs].sort()).toEqual(["install", "reset"]);

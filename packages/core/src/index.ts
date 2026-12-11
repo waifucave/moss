@@ -11,6 +11,8 @@ export {
   type LoginSpec, type LoginOsDeps, type LoginStatus, type LoginState, type Runner, type DaemonStartResult, type CleanStopResult, type CleanStopDeps,
   type SuperviseDeps, type SuperviseResult, type DaemonRun,
 } from "./platform/login";
+// An uninstaller's hand-over to the app that stays (`autostart refresh --leaving`) and the host's end with the engine (`autostart stop`).
+export { endHostTask, existsOutside, loginRefresh } from "./platform/login";
 export {
   DaemonPair, appRestartPlan, resolveAppLauncher, appStarter, startDaemonPairSide, PAIR_DEFAULTS,
   mintAppToken, removeAppToken, writeAppStart, appTokenPath, appStartPath, APP_TOKEN_FILE, APP_START_FILE, proveDaemon, checkDaemonProof,
