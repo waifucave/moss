@@ -784,21 +784,25 @@ Section 'kept.unit' {
   if ($rc -ne 0) { Write-Output ($lines | Select-Object -Last 80) }
   Expect 'kept.unit' (($rc -eq 0) -and ("$result" -match ' 0 failed') -and ("$result" -notmatch ' 0 passed'))
 }
-function Cost([int]$delay, [int]$cap) {
-  $k = "cost.delay${delay}ms"
-  $C = New-Place "botCost$delay" @($pool1.sid)
+# `-ListOnly`: a mount of its own for the 2,000-entry listing alone (listed three times: at once, again, and after 2 s), so
+# the helper's served: line at its end is the listing's own requests by kind.
+function Cost([int]$delay, [int]$cap, [switch]$ListOnly) {
+  $k = if ($ListOnly) { "cost.delay${delay}ms.listOnly" } else { "cost.delay${delay}ms" }
+  $C = New-Place ("botCost$delay" + $(if ($ListOnly) { 'L' } else { '' })) @($pool1.sid)
   $far = $C.far
-  foreach ($d in 1..40) { New-Item -ItemType Directory -Force -Path "$far\repo\p$d" | Out-Null; foreach ($i in 1..50) { [IO.File]::WriteAllText("$far\repo\p$d\f$i.txt", "$d $i`n") } }
-  foreach ($d in 1..20) { New-Item -ItemType Directory -Force -Path "$far\small\d$d" | Out-Null; foreach ($i in 1..100) { [IO.File]::WriteAllText("$far\small\d$d\f$i.txt", "line $i`nneedle $d`n") } }
   New-Item -ItemType Directory -Force -Path "$far\big2000" | Out-Null
   foreach ($i in 1..2000) { [IO.File]::WriteAllText(("$far\big2000\f{0:d4}.txt" -f $i), 'x') }
+  if (-not $ListOnly) {
+  foreach ($d in 1..40) { New-Item -ItemType Directory -Force -Path "$far\repo\p$d" | Out-Null; foreach ($i in 1..50) { [IO.File]::WriteAllText("$far\repo\p$d\f$i.txt", "$d $i`n") } }
+  foreach ($d in 1..20) { New-Item -ItemType Directory -Force -Path "$far\small\d$d" | Out-Null; foreach ($i in 1..100) { [IO.File]::WriteAllText("$far\small\d$d\f$i.txt", "line $i`nneedle $d`n") } }
   [IO.File]::WriteAllText("$far\save.txt", 'v0')
   $git = 'C:\Program Files\Git\cmd\git.exe'
   $gitArgs = @('-c', 'safe.directory=*', '-c', 'user.email=a@b.c', '-c', 'user.name=a', '-C', "$far\repo")
   & $git @gitArgs init -q 2>&1 | Out-Null; & $git @gitArgs add -A 2>&1 | Out-Null; & $git @gitArgs commit -qm x 2>&1 | Out-Null
   # The repository as the other computer left it: its index refreshed there (nothing racily clean).
   Start-Sleep -Milliseconds 1100; & $git @gitArgs status --porcelain 2>&1 | Out-Null
-  Fact "$k.far" @{ repoFiles = @(Get-ChildItem -LiteralPath "$far\repo" -Recurse -File -Exclude '.git' | Where-Object { $_.FullName -notmatch '\\\.git\\' }).Count; small = @(Get-ChildItem -LiteralPath "$far\small" -Recurse -File).Count; big2000 = @(Get-ChildItem -LiteralPath "$far\big2000" -File).Count }
+  }
+  Fact "$k.far" @{ repoFiles = @(Get-ChildItem -LiteralPath "$far\repo" -Recurse -File -Exclude '.git' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '\\\.git\\' }).Count; small = @(Get-ChildItem -LiteralPath "$far\small" -Recurse -File -ErrorAction SilentlyContinue).Count; big2000 = @(Get-ChildItem -LiteralPath "$far\big2000" -File).Count }
   $e = Start-Engine $C
   $pt = $C.point
   $b = @'
@@ -820,6 +824,13 @@ function Run([string]$name, [string]$exe, [string[]]$argv) {
 }
 $gs = @('-c', 'safe.directory=*', '-C', 'repo', 'status', '--porcelain')
 Run 'start' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'cd')
+if ('@MODE@' -eq 'list') {
+  Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+  Run 'listAgain' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+  Start-Sleep -Seconds 2
+  Run 'listAfter2s' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+  return
+}
 Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
 Run 'grepCold' $grep @('-r', '-l', 'needle', 'small')
 Run 'gitCold' $git $gs
@@ -834,8 +845,9 @@ foreach ($i in 1..3) {
   "phase=save$i from=$t0 to=$t1 ms=$ms rc=0 lines=1 err=$x reads=$back"
 }
 '@
-  $b = $b.Replace('@PT@', $pt).Replace('@CAP@', "$cap").Replace('@OUT@', (Join-Path $Shared "cost$delay"))
-  $j = Start-Pool $pool1.cred "cost$delay" "'ready'" $b
+  $tag = "cost$delay" + $(if ($ListOnly) { 'L' } else { '' })
+  $b = $b.Replace('@PT@', $pt).Replace('@CAP@', "$cap").Replace('@OUT@', (Join-Path $Shared $tag)).Replace('@MODE@', $(if ($ListOnly) { 'list' } else { 'all' }))
+  $j = Start-Pool $pool1.cred $tag "'ready'" $b
   if (-not $j.logon) { Fact "$k.noLogon" "the runner's pool gave no logon in 90 s"; Stop-Job2 $j; End-Engine $C $e; return }
   Fact "$k.lease" @{ mounted = $e.mounted; appliedMs = (Callers $C 1 @(Lease $pool1.sid $j.logon)) }
   $null = Step $j 'go1' 'ready.txt'
@@ -847,10 +859,12 @@ foreach ($i in 1..3) {
   $phases = @(Get-Content (Join-Path $j.dir 'done.txt') -ErrorAction SilentlyContinue)
   # Every request the stand-in read, by when and method.
   $reqs = @(Get-Content $C.log -ErrorAction SilentlyContinue | ForEach-Object { if ($_ -match '^\{"t":(\d+),"method":"mount\.(\w+)"') { , @([int64]$matches[1], $matches[2]) } })
+  $order = 0
   foreach ($ph in $phases) {
     if ($ph -notmatch '^phase=(\S+) from=(\d+) to=(\d+) ms=(\d+) rc=(\S+) lines=(\d+) err=(.*)$') { Fact "$k.unparsed" "$ph"; continue }
     $name = $matches[1]; $from = [int64]$matches[2]; $to = [int64]$matches[3]
-    $row = [ordered]@{ ms = [int]$matches[4]; rc = $matches[5]; lines = [int]$matches[6]; err = $matches[7] }
+    $order++
+    $row = [ordered]@{ order = $order; at = [DateTimeOffset]::FromUnixTimeMilliseconds($from).UtcDateTime.ToString('HH:mm:ss'); ms = [int]$matches[4]; rc = $matches[5]; lines = [int]$matches[6]; err = $matches[7] }
     $calls = [ordered]@{}; $total = 0
     foreach ($r in $reqs) { if ($r[0] -ge $from -and $r[0] -le $to) { $calls[$r[1]] = 1 + [int]$calls[$r[1]]; $total++ } }
     $row.calls = $calls; $row.total = $total
@@ -866,9 +880,9 @@ foreach ($i in 1..3) {
   Start-Sleep -Seconds 1
   Fact "$k.served" @(Get-Content $C.log -ErrorAction SilentlyContinue | Where-Object { $_ -match 'served:|kept|data mode' } | Select-Object -Last 4)
 }
-Section 'cost.delay0ms' { Cost 0 120 }
-Section 'cost.delay20ms' { Cost 20 300 }
-Section 'cost.delay150ms' { Cost 150 150 }
+Section 'cost.delay0ms' { Cost 0 120 -ListOnly; Cost 0 120 }
+Section 'cost.delay20ms' { Cost 20 300 -ListOnly; Cost 20 300 }
+Section 'cost.delay150ms' { Cost 150 150 -ListOnly; Cost 150 150 }
 # ---- a save over the original (a temp file written, then renamed over it, as editors and git do) by the leased account:
 # it works twice, the file reads back right through the folder and on the far side, and the folder stays mounted ------
 $sectionsOf['mount'] += @('renameOver')
