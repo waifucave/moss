@@ -30,6 +30,18 @@ const ROOT_URL = "moss-core://app/";
 const MODEL = "anthropic/claude-opus-5-5";
 /** The whole run's budget: past it the remaining scenes are skipped (and said), and the run returns normally. */
 const BUDGET_MS = Number(process.env.PICTURES_BUDGET_MS ?? 35 * 60_000);
+/** PICTURES_README=1: only the README's two pictures (the canvas with sessions, a session with the model menu open), light,
+ *  1280x820, `readme-<scene>.png`, each with the words of every document beside it (`.txt`) read against README_LEAK. */
+const README = process.env.PICTURES_README === "1";
+/** Words that must never be in a README picture (apps/moss/src/main/test-runs.ts has the same). Case-sensitive. */
+const README_LEAK = /ACCEPT(ANCE)?-|\/private\/|\/var\/folders|\/Users\/|clv-ui-|Untitled session|to see it wrap|Long message|example\.(com|test|invalid)|\brunner\b|Mac-\d|\.local\b|sk-ant-|someone/;
+/** Page script: the words a document shows (its text, and every title, label, placeholder, alt and field value). */
+const WORDS = `(() => {
+  const out = [document.body ? document.body.innerText : ""];
+  for (const e of document.querySelectorAll("[title], [aria-label], [placeholder], [alt]")) for (const a of ["title", "aria-label", "placeholder", "alt"]) { const v = e.getAttribute(a); if (v) out.push(a + ": " + v); }
+  for (const e of document.querySelectorAll("input, textarea, select")) if (e.value) out.push("value: " + e.value);
+  return out.join("\\n");
+})()`;
 const J = JSON.stringify;
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const say = (line: string) => console.log(`pictures: ${line}`);
@@ -126,7 +138,7 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
     },
     {
       phrase: "Why does the rate limiter let bursts through at the start of a window",
-      title: "Rate limiter burst at window start",
+      title: "Rate limiter bursts",
       directive: calls([{ tool: "Read", input: { file_path: join(dirs.api, "src", "limiter.ts") } }]),
       reply: "Let me look.",
       afterTools: "`take()` refills the whole bucket the moment a new window starts, so a client that waits for the boundary can spend the last window's tokens and then a full new bucket at once: twice the limit in a few milliseconds. Refilling by the time that passed (`tokens += limit * elapsed / windowMs`, capped at `limit`) makes the rate smooth across the boundary.",
@@ -138,7 +150,7 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
     },
     {
       phrase: "List the screens that still use the old navigation bar",
-      title: "Screens on the old navigation bar",
+      title: "Old nav bar screens",
       directive: calls([{ tool: "Bash", input: { command: "grep -rln LegacyNavBar src", description: "Find the old navigation bar" } }]),
       reply: "Searching.",
       afterTools: "Three screens still use `LegacyNavBar`: Settings, Profile and Order history. Everything else already uses `NavHeader`.",
@@ -286,6 +298,7 @@ const shots: string[] = [];
 /** The window at 1280x800, light then dark: `<nn>-<scene>-<scheme>.png`. `ensure` runs after the scheme is taken and before the
  *  picture (a menu or card that closed is opened again). */
 async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise<void>): Promise<void> {
+  if (README) return;
   const root = await rootDoc(cdp);
   await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false }, root.session).catch(() => undefined);
   const made: Buffer[] = [];
@@ -306,6 +319,38 @@ async function shoot(cdp: Cdp, nn: string, scene: string, ensure?: () => Promise
   }
   if (made.length === 2 && made[0]!.equals(made[1]!)) say(`${nn}-${scene}: the light and dark pictures are the same bytes`);
   say(`pictured ${nn}-${scene} (light, dark)`);
+}
+
+/** A README picture: the window at 1280x820, light, `<scene>.png`, and the words of every document of the window beside it in
+ *  `<scene>.txt` (read at the same moment). A leak is said (`README LEAK`) and listed in README-LEAKS.txt. */
+async function shootReadme(cdp: Cdp, scene: string, ensure?: () => Promise<void>): Promise<void> {
+  const root = await rootDoc(cdp);
+  await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false }, root.session).catch(() => undefined);
+  await emulate(cdp, "light");
+  await layGround(cdp, "light");
+  await sleep(900);
+  if (ensure !== undefined) await ensure();
+  await cdp.evaluate(root.session, "new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))").catch(() => undefined);
+  await sleep(400);
+  const shot = await cdp.send<{ data: string }>("Page.captureScreenshot", { format: "png" }, root.session);
+  const parts: string[] = [];
+  let i = 0;
+  for (const d of await cdp.documents()) {
+    if (/[?&]surface=/.test(d.url)) continue;
+    const words = await cdp.evaluate(d.session, WORDS).catch((e: unknown) => `(unreadable: ${why(e)})`);
+    parts.push(`--- document ${i++} (${d.url.split(":")[0]})\n${String(words)}`);
+  }
+  const text = parts.join("\n");
+  writeFileSync(join(OUT, `${scene}.png`), Buffer.from(shot.data, "base64"));
+  writeFileSync(join(OUT, `${scene}.txt`), text);
+  shots.push(`${scene}.png`);
+  const leaks = [...text.matchAll(new RegExp(README_LEAK.source, "g"))];
+  if (leaks.length > 0) {
+    const line = `README LEAK in ${scene}: ${leaks.slice(0, 20).map((m) => `"${m[0]}" near "${text.slice(Math.max(0, (m.index ?? 0) - 40), (m.index ?? 0) + 40).replace(/\s+/g, " ")}"`).join("; ")}`;
+    say(line);
+    writeFileSync(join(OUT, "README-LEAKS.txt"), `${line}\n`, { flag: "a" });
+  }
+  say(`pictured ${scene} (light, 1280x820)`);
 }
 
 /** A surface the window's process draws in a window of its own (the island, the pill): its page at its own size, on an opaque
@@ -494,6 +539,11 @@ export async function run(ctx: Ctx): Promise<void> {
   say(`documents at the start: ${docs.map((d) => d.url.slice(0, 70)).join(" | ")}`);
   const computer = (await rpc.request<{ computers: { name: string }[] }>("computer.list", {})).computers[0]?.name;
   if (computer === undefined) throw new Error("computer.list lists no computer");
+  if (README && computer !== "Studio") {
+    say(`README LEAK: this computer is named "${computer}", not "Studio": no README pictures`);
+    writeFileSync(join(OUT, "README-LEAKS.txt"), `the computer is not named Studio\n`, { flag: "a" });
+    return;
+  }
   const rootOf = (dir: string) => `home/${computer}/work/${dir.split("/").pop()}`;
 
   // 1. A fresh home, first open: the setup guide as the app shows it, then the empty start page.
@@ -583,6 +633,11 @@ export async function run(ctx: Ctx): Promise<void> {
     await press(cdp, "the sidebar's New session", ".cl-sidebar__action", "New session", 30_000).catch((e: unknown) => say(`02: ${why(e)}`));
     await until("the canvas", 60_000, () => docWith(cdp, "section.cv"));
     await sleep(2_500);
+    if (README) {
+      const blocks = await cdp.evaluate((await docWith(cdp, "section.cv"))!.session, "document.querySelector('section.cv').innerText").catch(() => "");
+      if (String(blocks).includes("Untitled session")) say("02: a session block is still untitled");
+      await shootReadme(cdp, "readme-canvas");
+    }
     await shoot(cdp, "02", "start-page-sessions");
   });
 
@@ -597,6 +652,22 @@ export async function run(ctx: Ctx): Promise<void> {
     await openSession(target);
     await until("the session's answer on screen", 30_000, async () => docWith(cdp, ".cl-conv__unit", "redirect test passes")).catch(() => say("02: the last answer's words weren't found on screen"));
     await sleep(1_000);
+    if (README) {
+      // The tool rows stay closed; the conversation at its end, the model menu open with its checked row in the middle.
+      const PILL = ".cl-composer button[aria-label^=\"Model:\"]";
+      const CHECKED = "[role=menu] [role=menuitemradio][aria-checked=true]";
+      const openMenu = async () => {
+        const conv = await docWith(cdp, ".cl-conv");
+        if (conv !== undefined) await cdp.evaluate(conv.session, "(() => { const c = document.querySelector('.cl-conv'); c.scrollTop = c.scrollHeight; return true; })()").catch(() => undefined);
+        if ((await docWith(cdp, CHECKED)) === undefined) await press(cdp, "the model button", PILL);
+        const m = await until("the model menu's checked row", 15_000, () => docWith(cdp, CHECKED));
+        await cdp.evaluate(m.session, `document.querySelector(${J(CHECKED)}).scrollIntoView({ block: "center" })`);
+        await sleep(600);
+      };
+      await shootReadme(cdp, "readme-model-menu", openMenu);
+      await escape(cdp);
+      return;
+    }
     await shoot(cdp, "02", "session-tools");
     // The tool rows opened as a person opens them (a press on the row), the latest first: the Edit's diff, then the Read.
     let opened = 0;
@@ -616,6 +687,12 @@ export async function run(ctx: Ctx): Promise<void> {
     }
   });
 
+  if (README) {
+    say(`README pictures (${shots.length}): ${shots.join(" ")}`);
+    relay.stop();
+    upstream.close();
+    return;
+  }
   await scene(cdp, "02", "the side panels", 5 * 60_000, async () => {
     const holder = await until("the panel toggles", 20_000, () => docWith(cdp, "button.cl-panel-toggle"));
     const labels = (await cdp.evaluate(holder.session, "[...document.querySelectorAll('button.cl-panel-toggle')].map((b) => b.getAttribute('aria-label') || '')")) as string[];

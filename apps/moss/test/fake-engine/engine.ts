@@ -17,7 +17,7 @@ import {
 import { FakeActivityFeed, FakeBotRecords, FakeCardRouter, FakeLivePictures, FakeProgramAnswerKeys, FakeToolSettings } from "@waifucave/moss-core/contracts/fakes";
 import type { Clock, TimerHandle } from "@waifucave/moss-core/contracts";
 import { daemonEndpoint } from "../../src/main/client";
-import { BOTS, botId, cardsAt, MEMORY, MODELS, PLUGINS, routinesOf, TOOL_VALUES } from "./fixtures";
+import { BOTS, botId, cardsAt, MEMORY, MODELS, PLUGINS, README_BOTS, README_DEFAULT_MODEL, README_MODELS, readmeCardsAt, routinesOf, TOOL_VALUES } from "./fixtures";
 
 export const FAKE_DEVICE = "devstudio0000000001";
 
@@ -69,6 +69,9 @@ export interface FakeEngineOptions {
   signedOutWhileFile?: string;
   /** What `host.status` answers (the background host's state). */
   host?: { state: string; crashes: number; since: number; gaveUp?: boolean };
+  /** Which made-up world it serves: the tests' (default) or the README pictures' (`README_BOTS`, its one card, the catalog's
+   *  current models, no plugin that isn't in this build). */
+  world?: "test" | "readme";
 }
 
 interface Conn {
@@ -146,6 +149,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   let beforeList: (() => void) | undefined;
 
   const now = Date.now();
+  const readme = o.world === "readme";
   const bots = new FakeBotRecords({ clock: realClock });
   const feed = new FakeActivityFeed();
   const pictures = new FakeLivePictures({ clock: realClock });
@@ -177,8 +181,8 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     return full;
   };
   const summaries = new Map<string, { id: string; last?: { text: string; from: "user" | "bot" | "note"; at: number }; unread: boolean }>();
-  for (const b of BOTS) {
-    const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
+  for (const b of readme ? README_BOTS : BOTS) {
+    const v = await bots.create({ name: b.name, ...(b.face !== undefined ? { face: b.face } : {}), ...(b.model !== undefined ? { model: b.model } : {}), ...(b.effort !== undefined ? { effort: b.effort } : {}), ...(b.instructions !== undefined ? { instructions: b.instructions } : {}) }, { kind: "user" });
     const session = v.mainSession;
     const events: Record<string, unknown>[] = [];
     const start = now - b.ago * 60_000 - b.talk.length * 90_000;
@@ -210,7 +214,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     pub.frame(o.picturePng);
     pictureId = pub.id;
   }
-  const cards = new Map<string, Card>((o.noCards === true ? [] : cardsAt(now)).map((c) => [c.id, c]));
+  const cards = new Map<string, Card>((o.noCards === true ? [] : readme ? readmeCardsAt(now) : cardsAt(now)).map((c) => [c.id, c]));
   for (const c of cards.values()) router.pending({ id: c.id, ...(c.session !== undefined ? { session: c.session } : {}), ...(c.bot !== undefined ? { bot: c.bot } : {}) });
 
   const conns = new Map<number, Conn>();
@@ -484,7 +488,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "plugin.list":
         // Names as the real engine sends them: a plugin's `Text` may be a table of languages (the first as one, the rest
         // as plain strings), which the window must never draw as it is (it once took the whole window down).
-        return { plugins: [...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", enabled: p.enabled, state: "running" })), { id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", labels: ["Relay"] }] };
+        return { plugins: [...PLUGINS.map((p) => ({ id: p.id, name: p.id === "fish-audio" ? { en: p.name } : p.name, version: "1.0.0", enabled: p.enabled, state: "running" })), ...(readme ? [] : [{ id: "moss/relay-cloudflare", name: "Cloudflare relay", version: "1.0.0", enabled: false, state: "off", reason: "not available in this build yet", labels: ["Relay"] }])] };
       case "tool.permissions": {
         piece("tools", method);
         const rows = tools.list();
@@ -542,7 +546,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "host.status":
         return o.host ?? { state: "running", crashes: 0, since: now };
       case "models.list":
-        return { models: o.models ?? MODELS, default: "anthropic/claude-sonnet" };
+        return { models: o.models ?? (readme ? README_MODELS : MODELS), default: readme ? README_DEFAULT_MODEL : "anthropic/claude-sonnet" };
       case "plugin.install":
         return { id: "added-plugin", state: "found", card: "card_added_plugin" };
       case "account.status":

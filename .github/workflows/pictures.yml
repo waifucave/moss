@@ -8,6 +8,10 @@ name: pictures
 #                              pages, the Plugins page; a red row still prints what was drawn, and its failed-step picture
 #   pictures · galleries       the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
 #
+# The README's MOSS pictures (`readme-*.png`, light, 1280x820, the fake engine's README world) are drawn in `pictures · moss`, each
+# printed as a PNG with its words (`@@TEXT <name>` … `@@ENDTEXT <name>`); the job fails on a leak in the words (README-LEAKS.txt),
+# on a picture over 400 KB, or on a missing one. On lane/l3-readme-pass only the README's pictures are made.
+#
 # The log format, per picture: `@@BEGIN <job> <name> <bytes> <sha256>`, lines `@@D <base64>`, `@@END <job> <name>`. macOS jobs
 # print a JPEG made with sips (quality 85) to keep the log small; Linux prints the PNG as drawn. The reader checks every hash.
 on:
@@ -101,19 +105,50 @@ jobs:
 
       - name: Render MOSS (every scene, light and dark, usual and narrow)
         id: render
+        if: ${{ github.ref_name != 'lane/l3-readme-pass' }}
         continue-on-error: true
         working-directory: apps/moss
         run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
 
-      - name: Print the pictures (usual size first)
+      - name: Render the README's pictures (light, 1280x820)
+        id: readme
+        continue-on-error: true
+        working-directory: apps/moss
+        env:
+          MOSS_RENDER_SCENES: readme-
+        run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/readme"
+
+      - name: Print the README's pictures and their words
         if: ${{ !cancelled() }}
+        run: |
+          dir="$RUNNER_TEMP/pictures/readme"
+          for f in "$dir"/readme-*.png; do [ -f "$f" ] && echo "@@SIZE $(basename "$f") $(wc -c < "$f" | tr -d ' ') bytes $(sips -g pixelWidth -g pixelHeight "$f" 2>/dev/null | awk '/pixel/ {printf "%s ", $2}')"; done
+          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$dir" moss-readme '^readme-[a-z-]+\.png$'
+          for f in "$dir"/readme-*.txt; do [ -f "$f" ] || continue; n="$(basename "$f" .txt)"; echo "@@TEXT $n"; cat "$f"; echo; echo "@@ENDTEXT $n"; done
+          [ -f "$dir/README-LEAKS.txt" ] && cat "$dir/README-LEAKS.txt" || echo "no README leak"
+
+      - name: Print the pictures (usual size first)
+        if: ${{ !cancelled() && github.ref_name != 'lane/l3-readme-pass' }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-usual '-usual\.png$'
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
-          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-readme '^(moss-status-web|moss-question|moss-conversation|ma2-settings-bot|ma2-plugins)-(light|dark)-usual\.png$'
+
+      # Last, so a failure still printed what was drawn: four pictures, none over 400 KB, no leak in their words, the render ok.
+      - name: The README's pictures are clean
+        if: ${{ !cancelled() }}
+        run: |
+          dir="$RUNNER_TEMP/pictures/readme"
+          bad=0
+          for n in readme-conversation readme-bot-settings readme-plugins readme-approval; do [ -f "$dir/$n.png" ] || { echo "missing: $n.png"; bad=1; }; done
+          big="$(find "$dir" -name 'readme-*.png' -size +400000c 2>/dev/null)"
+          [ -z "$big" ] || { echo "over 400 KB: $big"; bad=1; }
+          [ ! -f "$dir/README-LEAKS.txt" ] || { echo "README LEAK:"; cat "$dir/README-LEAKS.txt"; bad=1; }
+          [ "${{ steps.readme.outcome }}" = success ] || { echo "the README render failed (${{ steps.readme.outcome }})"; bad=1; }
+          exit "$bad"
 
   acceptance:
     name: pictures · ${{ matrix.unit }}
+    if: ${{ github.ref_name != 'lane/l3-readme-pass' }}
     runs-on: macos-latest
     timeout-minutes: 45
     strategy:
@@ -169,6 +204,7 @@ jobs:
 
   galleries:
     name: pictures · galleries (pretend world)
+    if: ${{ github.ref_name != 'lane/l3-readme-pass' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

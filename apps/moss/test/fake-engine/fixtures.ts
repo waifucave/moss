@@ -8,6 +8,8 @@ import { cardHashInput, type ActivityState, type BotFace, type Card, type Routin
 export interface FixtureBot {
   name: string;
   model?: string;
+  /** The bot's own effort (`bots.create`'s); none: the model's default. */
+  effort?: string;
   instructions?: string;
   mood: ActivityState;
   tool?: string;
@@ -150,3 +152,64 @@ export const PAGE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="1280" he
   <g fill="#0b7a4b"><rect x="1080" y="290" width="136" height="30" rx="6"/><rect x="1080" y="450" width="136" height="30" rx="6" opacity="0.5"/><rect x="1080" y="610" width="136" height="30" rx="6" opacity="0.5"/></g>
   <rect x="24" y="242" width="1232" height="156" rx="18" fill="none" stroke="#e5a72e" stroke-width="4"/>
 </svg>`;
+
+// ---------------------------------------------------------------------------------------------
+// The README world (`startFakeEngine({ world: "readme" })`, the renders' `readme-` scenes): the pictures in the README, with
+// natural words, the catalog's current model names and the computer "Studio". The test world above is not changed by it.
+// ---------------------------------------------------------------------------------------------
+
+export const README_BOTS: readonly FixtureBot[] = [
+  {
+    name: "Juniper", mood: "asking", ago: 1, model: "anthropic/claude-opus-5-5",
+    instructions: "You plan trips. Book nothing without asking, keep receipts in the Travel folder, prefer window seats.", talk: [
+      ["user", "Find me a morning flight to Lisbon on the 12th. Window seat, under $350."],
+      ["bot", "On it. I'll compare three airlines and come back with the best two."],
+      ["user", "Use my travel notes for the seat and the bag.", ["Travel notes.pdf"]],
+      ["bot", "Got them: window seat, one checked bag. The 8:05 nonstop is $312.40 with seat 14A free. I've filled in the booking form; it needs your OK to submit."],
+    ],
+  },
+  {
+    name: "Maple", mood: "working", tool: "Read", ago: 2, model: "anthropic/claude-sonnet-5-5", talk: [
+      ["user", "Plan this week's dinners around what's in the fridge."],
+      ["bot", "Spinach, rice and chickpeas need using first, so Monday to Wednesday are built around them. I'm pricing the shopping list now."],
+    ],
+  },
+  { name: "Kite", mood: "thinking", ago: 6, talk: [["user", "Draft a short reply to the landlord about the boiler repair."], ["bot", "Sure. I'll mention the two mornings you're home next week."]] },
+  { name: "Cobalt", mood: "stuck", ago: 22, talk: [["user", "Back up the photos from March to the external drive."], ["bot", "The external drive isn't plugged in, so I've stopped here. Plug it in and I'll pick up where I left off."]] },
+  { name: "Fern", mood: "done", unread: true, ago: 41, talk: [["user", "Summarise the meeting notes from this morning."], ["bot", "Done: the summary is in your Notes folder, with the three action items at the top."]] },
+  { name: "Ada", mood: "idle", ago: 60 * 5, face: { shape: "cup", color: "violet" }, talk: [["user", "Thanks for the reading list!"], ["bot", "Anytime. I'll add new papers as they come out."]] },
+  { name: "Onyx", mood: "asleep", ago: 60 * 26, talk: [["bot", "Paused until Monday, as you asked."]] },
+];
+
+/** Maple's question in the README's conversation picture (an open card, the status line under it). */
+export const README_QUESTION = { header: "Tuesday", question: "Should Tuesday be vegetarian?", options: ["Yes, a lentil curry", "No, keep the salmon"] } as const;
+
+/** The README's one approval card: Juniper's booking, in her conversation. */
+export function readmeCardsAt(now: number): Card[] {
+  return [
+    sealedCard({
+      id: "card_juniper_book", kind: "tool", computer: "Studio", session: "bot:juniper", bot: "juniper", origin: "user", issuedAt: now - 30_000, expiresAt: null,
+      fields: {
+        title: { type: "text", text: "Submit the booking form?" },
+        what: { type: "text", text: "Browser: click Book on the airline's site" },
+        command: { type: "text", text: "Press \u201cBook\u201d: 8:05 nonstop to Lisbon, seat 14A, $312.40" },
+        risk: { type: "text", text: "Spends $312.40 on your saved card" },
+        computer: { type: "text", text: "Studio" },
+      },
+      options: [{ id: "allow_once", kind: "approve", label: "Book it" }, { id: "deny", kind: "deny", label: "Not now" }],
+    }),
+  ];
+}
+
+const README_EFFORTS = ["low", "medium", "high", "xhigh", "max"];
+const anthropic = { provider: "anthropic", providerName: "Anthropic", plugin: "moss/model-anthropic", images: true, signedIn: true } as const;
+/** The README's models (the catalog's ids and names), all signed in; Opus 5.5's fast mode as `models.list` sends it. */
+export const README_MODELS = [
+  { id: "anthropic/claude-opus-5-5", name: "Claude Opus 5.5", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium" },
+  { id: "anthropic/claude-opus-5-5-fast", name: "Claude Opus 5.5 (fast)", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium", variantOf: { model: "anthropic/claude-opus-5-5", label: "fast" } },
+  { id: "anthropic/claude-sonnet-5-5", name: "Claude Sonnet 5.5", ...anthropic, efforts: README_EFFORTS, defaultEffort: "high" },
+  { id: "anthropic/claude-haiku-5-5", name: "Claude Haiku 5.5", ...anthropic, efforts: README_EFFORTS, defaultEffort: "medium" },
+  { id: "openai/gpt-6.2-sol", name: "GPT-6.2 Sol", provider: "openai", providerName: "OpenAI", plugin: "moss/model-openai", efforts: README_EFFORTS, defaultEffort: "medium", images: true, signedIn: true },
+];
+/** The README world's default model (`models.list`'s `default`), as the default bot's. */
+export const README_DEFAULT_MODEL = "anthropic/claude-sonnet-5-5";

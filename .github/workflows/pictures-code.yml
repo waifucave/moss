@@ -8,6 +8,12 @@ name: pictures-code
 #
 # The log format, per picture (the same as pictures.yml's): `@@BEGIN <label> <name> <bytes> <sha256>`, lines `@@D <base64>`,
 # `@@END <label> <name>`; a JPEG made with sips (quality 85) to keep the log small.
+#
+# Mode `readme` (PICTURES_README=1) takes only the README's two pictures (the canvas with sessions, a session with the model menu
+# open: `readme-*.png`, light, 1280x820), printed as PNGs with their words (`@@TEXT` … `@@ENDTEXT`); it fails on a leak in the
+# words, a picture over 400 KB or a missing one. TMPDIR is a real folder (no symlink in its path), so the throwaway user home
+# is the same path the engine resolves and the window shortens a project's folder to `~/work/<name>`. On lane/l3-readme-pass
+# only the readme mode runs.
 on:
   workflow_dispatch:
   push:
@@ -51,12 +57,17 @@ env:
 
 jobs:
   moss-code:
-    name: pictures · moss-code
+    name: pictures · moss-code (${{ matrix.mode }})
     runs-on: macos-latest
     timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: ${{ github.ref_name == 'lane/l3-readme-pass' && fromJSON('["readme"]') || fromJSON('["review","readme"]') }}
     env:
       MOSS_PINNED_BUN: "0"
       MOSS_ACCEPT_TIME_SCALE: "3"
+      PICTURES_README: ${{ matrix.mode == 'readme' && '1' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
@@ -116,6 +127,10 @@ jobs:
           export PROBE_LOGS="$RUNNER_TEMP/pc-logs"
           export PICTURES_OUT="$RUNNER_TEMP/pc-out"
           export PICTURES_BUDGET_MS=2400000
+          # A temp folder whose path has no symlink in it (macOS's own TMPDIR is under /var, a link to /private/var).
+          export TMPDIR="$(cd "$RUNNER_TEMP" && pwd -P)/probe-tmp"
+          mkdir -p "$TMPDIR"
+          echo "TMPDIR $TMPDIR"
           bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/pictures-probe.ts
 
       - name: The engine's and the app's last log lines
@@ -126,8 +141,30 @@ jobs:
             [ -f "$f" ] && tail -n 150 "$f" | cut -c1-400 || echo "(none)"
           done
 
+      - name: Print the README's pictures and their words
+        if: ${{ !cancelled() && matrix.mode == 'readme' }}
+        run: |
+          dir="$RUNNER_TEMP/pc-out"
+          for f in "$dir"/readme-*.png; do [ -f "$f" ] && echo "@@SIZE $(basename "$f") $(wc -c < "$f" | tr -d ' ') bytes $(sips -g pixelWidth -g pixelHeight "$f" 2>/dev/null | awk '/pixel/ {printf "%s ", $2}')"; done
+          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$dir" moss-code-readme '^readme-[a-z-]+\.png$'
+          for f in "$dir"/readme-*.txt; do [ -f "$f" ] || continue; n="$(basename "$f" .txt)"; echo "@@TEXT $n"; cat "$f"; echo; echo "@@ENDTEXT $n"; done
+          [ -f "$dir/README-LEAKS.txt" ] && cat "$dir/README-LEAKS.txt" || echo "no README leak"
+          # A scene that failed kept a picture of what the window showed.
+          bash -c "$PRINT_PICTURES" _ "$dir" moss-code-failed '^zz-failed-'
+
+      - name: The README's pictures are clean
+        if: ${{ !cancelled() && matrix.mode == 'readme' }}
+        run: |
+          dir="$RUNNER_TEMP/pc-out"
+          bad=0
+          for n in readme-canvas readme-model-menu; do [ -f "$dir/$n.png" ] || { echo "missing: $n.png"; bad=1; }; done
+          big="$(find "$dir" -name 'readme-*.png' -size +400000c 2>/dev/null)"
+          [ -z "$big" ] || { echo "over 400 KB: $big"; bad=1; }
+          [ ! -f "$dir/README-LEAKS.txt" ] || { echo "README LEAK:"; cat "$dir/README-LEAKS.txt"; bad=1; }
+          exit "$bad"
+
       - name: Print the pictures
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.mode == 'review' }}
         run: |
           bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code
           PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code-png '(02-start-page-sessions|02-session-tools|02-session-panel-changes|03-model-menu|03-model-menu-effort|04-settings-06-tools)-(light|dark)\.png$'
