@@ -311,6 +311,26 @@ impl Kept {
     }
 }
 
+/// Whether a page of a folder's listing is answered from what the handle already read: a later page (the kernel names
+/// the entry it ended at) of a listing read within `max`. A new enumeration (no marker) reads the folder afresh.
+pub fn from_held(read_at: Option<Instant>, marker: bool, max: Duration) -> bool {
+    marker && read_at.is_some_and(|t| t.elapsed() <= max)
+}
+
+/// Where a page starts: just after the entry named `marker` (from the first with none); past the end when the marker
+/// isn't there (the page is empty: the enumeration ends).
+pub fn page_start<'a>(names: impl Iterator<Item = &'a str>, marker: Option<&str>) -> usize {
+    let Some(m) = marker else { return 0 };
+    let mut n = 0;
+    for name in names {
+        n += 1;
+        if name == m {
+            return n;
+        }
+    }
+    usize::MAX
+}
+
 // Run on the Windows runner by rows.ps1's `kept.unit` section (`cargo test … windows::kept::`).
 #[cfg(test)]
 mod tests {
@@ -446,6 +466,21 @@ mod tests {
         k.seed(k.gen(), Instant::now(), "S-A", "", &[("f".to_string(), a.clone(), Some(b"hi".to_vec()))]);
         assert!(k.attr("S-A", "f").is_some());
         assert!(k.first_for("S-A", "f", &a).is_some());
+    }
+
+    #[test]
+    fn a_later_page_comes_from_the_listing_held_and_a_new_enumeration_reads_afresh() {
+        let max = Duration::from_millis(1000);
+        let now = Some(Instant::now());
+        assert!(from_held(now, true, max), "a later page of a listing just read");
+        assert!(!from_held(now, false, max), "a new enumeration reads the folder afresh");
+        assert!(!from_held(None, true, max), "nothing held");
+        assert!(!from_held(Instant::now().checked_sub(Duration::from_millis(1500)), true, max), "held too long");
+        let names = ["a", "b", "c"];
+        assert_eq!(page_start(names.iter().copied(), None), 0);
+        assert_eq!(page_start(names.iter().copied(), Some("a")), 1);
+        assert_eq!(page_start(names.iter().copied(), Some("c")), 3, "after the last: an empty page");
+        assert_eq!(page_start(names.iter().copied(), Some("B")), usize::MAX, "a marker not held: nothing more");
     }
 
     #[test]

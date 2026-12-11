@@ -1301,6 +1301,10 @@ unsafe extern "C" fn read_directory(fs: *mut FileSystem, fc: PVOID, _pattern: PW
     tri!(check(c));
     // The marker lives in the request, which the dispatcher reuses once this returns: copied now.
     let after = if marker.is_null() { None } else { Some(from_wide(marker)) };
+    // A later page of a listing the handle already read is answered at once, here: nothing to wait for.
+    if let Some(status) = page_from_held(c, after.as_deref(), buf, len, pbt) {
+        return status;
+    }
     if let Some((hint, kind)) = pending_of() {
         let (fsu, fcu, bufu) = (fs as usize, fc as usize, buf as usize);
         if std::thread::Builder::new().name("mount-list".into()).spawn(move || {
@@ -1315,6 +1319,36 @@ unsafe extern "C" fn read_directory(fs: *mut FileSystem, fc: PVOID, _pattern: PW
         return STATUS_INSUFFICIENT_RESOURCES;
     }
     list_into(c, after, buf, len, pbt)
+}
+
+/// A later page from the listing the handle holds (kept.rs's `from_held`), the lease checked first; None when it must
+/// be read afresh, or while the listing is being read (answered later, from a thread of its own: a dispatcher thread
+/// never waits on the other computer).
+unsafe fn page_from_held(c: &Ctx, after: Option<&str>, buf: PVOID, len: u32, pbt: *mut u32) -> Option<NTSTATUS> {
+    let held = c.listing.try_lock().ok()?;
+    let max = std::time::Duration::from_millis(st().watched_max_ms.load(Ordering::SeqCst));
+    if !kept::from_held(held.as_ref().map(|(at, _)| *at), after.is_some(), max) {
+        return None;
+    }
+    let _t = iotrace::timed_mount("readDirHeld");
+    if let Err(e) = check(c) {
+        return Some(e);
+    }
+    let list = &held.as_ref().unwrap().1;
+    fill_page(list, after, buf, len, pbt);
+    Some(STATUS_SUCCESS)
+}
+
+/// The entries after the marker into WinFsp's buffer, as many as fit; the end marked when all did.
+unsafe fn fill_page(list: &[(String, J)], after: Option<&str>, buf: PVOID, len: u32, pbt: *mut u32) {
+    let from = kept::page_start(list.iter().map(|(n, _)| n.as_str()), after);
+    for (name, attr) in list.iter().skip(from) {
+        let mut di = dir_info(name, attr);
+        if (st().wf.add_dir_info)(di.as_mut_ptr(), buf, len, pbt) == 0 {
+            return;
+        }
+    }
+    (st().wf.add_dir_info)(std::ptr::null_mut(), buf, len, pbt);
 }
 
 /// One page of a folder's listing into WinFsp's buffer: the folder read afresh for a new enumeration (no marker).
@@ -1337,20 +1371,7 @@ unsafe fn list_into(c: &Ctx, after: Option<String>, buf: PVOID, len: u32, pbt: *
         *held = Some((std::time::Instant::now(), fresh));
     }
     let list = &held.as_ref().unwrap().1;
-    let mut started = after.is_none();
-    for (name, attr) in list {
-        if !started {
-            if Some(name) == after.as_ref() {
-                started = true;
-            }
-            continue;
-        }
-        let mut di = dir_info(name, attr);
-        if (st().wf.add_dir_info)(di.as_mut_ptr(), buf, len, pbt) == 0 {
-            return STATUS_SUCCESS;
-        }
-    }
-    (st().wf.add_dir_info)(std::ptr::null_mut(), buf, len, pbt);
+    fill_page(list, after.as_deref(), buf, len, pbt);
     STATUS_SUCCESS
 }
 
