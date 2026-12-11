@@ -4,9 +4,9 @@ import XCTest
 /// next message (a button its label, a form its "Label: value" lines), and while the turn it started runs the other
 /// presses wait. Each test prints `VISUAL …` lines.
 final class VisualAnswersUITests: XCTestCase {
-    private func launch() -> XCUIApplication {
+    private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.waifucave.moss.ios")
-        app.launchArguments = ["-screen", "conversation", "-scenario", "visualReply", "-stillMotion"]
+        app.launchArguments = ["-screen", "conversation", "-scenario", "visualReply", "-stillMotion"] + extra
         app.launch()
         return app
     }
@@ -60,6 +60,23 @@ final class VisualAnswersUITests: XCTestCase {
         book.tap()
         XCTAssertTrue(bubble(app, "Name: Ann Lee\nRoom: Sea view").waitForExistence(timeout: 10), "the form's lines were sent")
         print("VISUAL form: sent 'Name: Ann Lee\\nRoom: Sea view'")
+    }
+}
+
+extension VisualAnswersUITests {
+    /// The calculator: a number field and a slider bound to $variables, the total follows them (84 and 15% for two
+    /// is 48.3; a bill of 100 makes it 57.5).
+    func testTheCalculatorFollowsItsFields() {
+        let app = launch(["-scrollTo", "v4"])
+        let first = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "48.3")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 15), "the total is drawn from the defaults")
+        let bill = app.textFields.matching(NSPredicate(format: "label == %@", "Bill")).firstMatch
+        XCTAssertTrue(bill.waitForExistence(timeout: 5))
+        bill.tap()
+        bill.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 6) + "100")
+        let next = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "57.5")).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "the total follows the bill")
+        print("VISUAL calculator: 48.3 then 57.5")
     }
 }
 
