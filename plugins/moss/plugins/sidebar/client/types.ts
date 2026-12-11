@@ -120,6 +120,8 @@ export interface SidebarProps {
   onDeleteSession?: (sessionId: string) => void;
   /** Close a finished agent's or session's tab. */
   onCloseAgent?: (id: string) => void;
+  /** Which finished rows get that button (all, when absent): the host says where closing does something. */
+  canCloseAgent?: (id: string) => boolean;
   /** Projects drawn folded at first. */
   initialFoldedProjects?: string[];
   link?: LinkState;

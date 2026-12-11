@@ -34,7 +34,7 @@ import { S } from "./strings";
 import { needsYouCount } from "./types";
 import type { AgentStatus, SidebarApp, SidebarProject, SidebarProps, SidebarRoute, SidebarSession } from "./types";
 
-const FINISHED: ReadonlySet<AgentStatus | "idle"> = new Set(["completed", "failed", "stopped", "crashed", "sign-in"]);
+const FINISHED: ReadonlySet<AgentStatus | "idle"> = new Set(["completed", "failed", "stopped", "stalled", "crashed", "sign-in"]);
 
 export function sameRoute(a: SidebarRoute, b: SidebarRoute): boolean {
   if (a.kind !== b.kind) return false;
@@ -93,7 +93,7 @@ function SessionRow({ session, props }: { session: SidebarSession; props: Sideba
           <IconClose />
         </button>
       )}
-      {finished && props.onCloseAgent && (
+      {finished && props.onCloseAgent && (props.canCloseAgent?.(session.id) ?? true) && (
         <button type="button" className="cl-sidebar__close" aria-label={S.close(session.title)} title={S.close(session.title)} onClick={() => props.onCloseAgent?.(session.id)}>
           <IconClose />
         </button>

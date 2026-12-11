@@ -43,6 +43,12 @@ const SidebarStub: EntryComponent = ({ props }) => (
     <button type="button" onClick={() => (props.navigate as (r: unknown) => void)({ route: "plugins", params: {} })}>
       go plugins
     </button>
+    <button type="button" onClick={() => void (props.onClose as ((id: string) => unknown) | undefined)?.("code-1")}>
+      close code-1
+    </button>
+    <button type="button" onClick={() => void (props.onClose as ((id: string) => unknown) | undefined)?.("code-other")}>
+      close other
+    </button>
   </nav>
 );
 
@@ -520,6 +526,35 @@ describe("the shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Leave anyway" }));
     await act(() => settle(20));
     expect(route()).toContain('"route":"plugins"');
+  });
+
+  test("closing the shown tab from the sidebar with a held panel asks; Keep open keeps it, Close anyway closes it", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] });
+    await hold(true);
+    fireEvent.click(screen.getByRole("button", { name: "close code-1" }));
+    expect(screen.getByRole("alertdialog").textContent).toContain("Close Terminal? It has changes that aren't saved.");
+    fireEvent.click(screen.getByRole("button", { name: "Keep open" }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(route()).toContain('"route":"agent"');
+    fireEvent.click(screen.getByRole("button", { name: "close code-1" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close anyway" }));
+    await act(() => settle(20));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(route()).toContain('"route":"start"');
+  });
+
+  test("closing the shown tab with nothing held, or another tab, goes at once", async () => {
+    await mount({ route: { route: "agent", params: { session: "code-1" } }, panels: ["terminal"] });
+    await hold(true);
+    fireEvent.click(screen.getByRole("button", { name: "close other" }));
+    await act(() => settle(20));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(route()).toContain('"route":"agent"');
+    await hold(false);
+    fireEvent.click(screen.getByRole("button", { name: "close code-1" }));
+    await act(() => settle(20));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(route()).toContain('"route":"start"');
   });
 
   test("a tab switch with nothing held goes at once, and so does Settings over a held tab (the tab stays)", async () => {
