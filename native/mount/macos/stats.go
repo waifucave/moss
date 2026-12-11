@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	nfs "github.com/willscott/go-nfs"
@@ -44,6 +46,7 @@ type statsState struct {
 	nfsN        [nfs.NFSProcedureCommit + 1]int64
 	nfsTime     [nfs.NFSProcedureCommit + 1]time.Duration
 	nfsSlow     [nfs.NFSProcedureCommit + 1]int64
+	nfsWhole    [nfs.NFSProcedureCommit + 1]time.Duration
 }
 
 var st statsState
@@ -56,7 +59,7 @@ func statsStart() {
 	st.mu.Lock()
 	st.t0 = time.Now()
 	st.mu.Unlock()
-	nfs.Served = func(proc uint32, start time.Time, d time.Duration) {
+	nfs.Served = func(proc uint32, start time.Time, d, whole time.Duration) {
 		if proc > uint32(nfs.NFSProcedureCommit) {
 			return
 		}
@@ -64,6 +67,7 @@ func statsStart() {
 		defer st.mu.Unlock()
 		st.nfsN[proc]++
 		st.nfsTime[proc] += d
+		st.nfsWhole[proc] += whole
 		if d >= 2*time.Millisecond {
 			st.nfsSlow[proc]++
 			st.keepLocked(traceRec{false, nfs.NFSProcedure(proc).String(), "", start.Sub(st.t0), start.Add(d).Sub(st.t0)})
@@ -145,10 +149,18 @@ func statsPrint(w io.Writer, fsLine string) {
 	parts := []string{}
 	for p := nfs.NFSProcedureNull; p <= nfs.NFSProcedureCommit; p++ {
 		if n := st.nfsN[p]; n > 0 {
-			parts = append(parts, fmt.Sprintf("%s=%d/%dus/%dslow", p, n, st.nfsTime[p].Microseconds(), st.nfsSlow[p]))
+			parts = append(parts, fmt.Sprintf("%s=%d/%dus/whole%dus/%dslow", p, n, st.nfsTime[p].Microseconds(), st.nfsWhole[p].Microseconds(), st.nfsSlow[p]))
 		}
 	}
 	fmt.Fprintf(w, "moss-mount stats: nfs %s\n", strings.Join(parts, " "))
+	// The helper's own CPU and memory over its life: a cost the kernel's client waits on without any call in flight.
+	var ru syscall.Rusage
+	_ = syscall.Getrusage(syscall.RUSAGE_SELF, &ru)
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	fmt.Fprintf(w, "moss-mount stats: cpu userMs=%d sysMs=%d gc=%d gcPauseUs=%d allocMB=%d heapMB=%d\n",
+		ru.Utime.Sec*1000+int64(ru.Utime.Usec)/1000, ru.Stime.Sec*1000+int64(ru.Stime.Usec)/1000, m.NumGC,
+		m.PauseTotalNs/1000, m.TotalAlloc>>20, m.HeapInuse>>20)
 	if fsLine != "" {
 		fmt.Fprintf(w, "moss-mount stats: fs %s\n", fsLine)
 	}
