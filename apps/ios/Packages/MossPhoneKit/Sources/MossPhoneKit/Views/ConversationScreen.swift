@@ -81,6 +81,16 @@ public struct ConversationScreen: View {
             // Never scrolled by itself while a card's buttons are on screen: nothing moves under the person's finger.
             .onChange(of: model.messages.count) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
             .onChange(of: model.statusLine) { _, _ in if !startsAtTop, scrollTarget == nil, waitingCards.isEmpty { withAnimation { proxy.scrollTo("end") } } }
+            // A card that opens a cut list is shown from its top: the view keeps its bottom in view when content grows (iOS 27),
+            // which would put the list's end on screen at once with its middle never seen. From the card's top the list is
+            // read down to its end, which is what the model counts.
+            .onChange(of: cards.opened) { old, new in
+                guard let id = new.first(where: { $0.value.count > (old[$0.key]?.count ?? 0) })?.key else { return }
+                Task { @MainActor in
+                    await FrameClock.presented()
+                    proxy.scrollTo(id, anchor: .top)
+                }
+            }
         }
         .safeAreaBar(edge: .bottom, spacing: 0) {
             VStack(spacing: 6) {

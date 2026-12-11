@@ -195,6 +195,12 @@ public enum SampleData {
              fields: ["title": .text("Change these files?"), "what": .text("Alpha wants to write to them."),
                       "paths": .list((1...38).map { $0 == 15 ? "~/.ssh/authorized_keys" : "notes/file-\($0).md" })],
              options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
+    /// At the foot of Alpha's conversation: eight paths shown, 112 more cut. Opened, the list is longer than the screen.
+    public static let hugeListCard = Card(id: "card_huge0120", kind: "tool", computer: computerName, bot: "alpha", origin: "bot",
+             issuedAt: ago(20), expiresAt: now + 580_000, hash: String(repeating: "9", count: 64),
+             fields: ["title": .text("Change these files?"), "what": .text("Alpha wants to write to them."),
+                      "paths": .list((1...120).map { "notes/file-\($0).md" })],
+             options: [CardOption(id: "approve", kind: .approve, label: "Allow"), CardOption(id: "deny", kind: .deny, label: "Deny")])
     /// At the foot of Alpha's conversation, taller than the screen: it opens at its bottom, its heading out of sight.
     public static let tallCard = Card(id: "card_tall0002", kind: "tool", computer: computerName, bot: "alpha", origin: "bot",
              issuedAt: ago(20), expiresAt: now + 580_000, hash: String(repeating: "8", count: 64),

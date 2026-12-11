@@ -48,6 +48,21 @@ final class CardGateUITests: XCTestCase {
         usleep(400_000)
     }
 
+    /// The path lines (`notes/file-N.md`, and the 15th `~/.ssh/authorized_keys`) wholly inside the band a person can see:
+    /// from the navigation bar's bottom edge to the composer's top edge.
+    private func visiblePaths(_ app: XCUIApplication) -> Set<String> {
+        let top = app.navigationBars.firstMatch.frame.maxY
+        let composer = app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch
+        let bottom = composer.exists ? composer.frame.minY : app.windows.firstMatch.frame.maxY
+        let lines = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'notes/file-' OR label == '~/.ssh/authorized_keys'"))
+        var seen = Set<String>()
+        for e in lines.allElementsBoundByIndex where e.exists {
+            let f = e.frame
+            if f.minY >= top - 1 && f.maxY <= bottom + 1 { seen.insert(e.label) }
+        }
+        return seen
+    }
+
     func testAllowWaitsUntilTheNinthPathIsOnScreen() throws {
         let app = launch(["-screen", "cards", "-scenario", "manyPaths"])
         let allow = app.buttons["Allow"].firstMatch
@@ -87,11 +102,22 @@ final class CardGateUITests: XCTestCase {
         XCTAssertTrue(show.waitForExistence(timeout: 10))
         let allow = app.buttons["Allow"].firstMatch
         XCTAssertFalse(allow.isEnabled)
+        var seenPaths = visiblePaths(app)
+        let before = seenPaths.count
         show.tap()
         sleep(1)
-        XCTAssertFalse(allow.isEnabled, "opening is not reading")
         let fifteenth = app.staticTexts["~/.ssh/authorized_keys"]
         let last = app.staticTexts["notes/file-38.md"]
+        // Where everything is the moment after opening, printed so a failure below can be read from the log.
+        func frameText(_ e: XCUIElement) -> String { e.exists ? "\(e.frame) hittable \(e.isHittable)" : "absent" }
+        print("IW opened: allow \(frameText(allow)) enabled \(allow.isEnabled); 15th \(frameText(fifteenth)); last \(frameText(last)); window \(app.windows.firstMatch.frame); composer \(frameText(app.descendants(matching: .any).matching(identifier: "chrome-composer").firstMatch))")
+        // The rule itself: opening is not reading. Allow is enabled exactly when every path has been inside the visible
+        // band in some frame so far (the first ones before opening). How much opening shows at once depends on the OS
+        // and the screen, so the count is printed, not assumed.
+        let enabledAfterOpening = allow.isEnabled
+        seenPaths.formUnion(visiblePaths(app))
+        print("IW paths seen: \(before) before opening, \(seenPaths.count) of 38 after; Allow enabled \(enabledAfterOpening)")
+        XCTAssertEqual(enabledAfterOpening, seenPaths.count == 38, "Allow is enabled exactly when every path has been on screen")
         var fifteenthSeen = fifteenth.exists && fifteenth.isHittable
         var lastSeen = last.exists && last.isHittable
         scroll(app, up: true, tries: 40, guardrail: {
@@ -104,6 +130,35 @@ final class CardGateUITests: XCTestCase {
         }, until: { allow.isEnabled })
         XCTAssertTrue(fifteenthSeen, "the 15th path was on screen")
         XCTAssertTrue(lastSeen, "the 38th path was on screen")
+        XCTAssertTrue(allow.isEnabled, "read to the end: Allow answers")
+        app.terminate()
+    }
+
+    /// A list too long for opening to show the rest at once (120 paths): Allow is disabled right after opening, and enables
+    /// only after the last line has been on screen, every line before it having been seen too.
+    func testAHugeOpenedListIsNotReadByOpeningIt() throws {
+        let app = launch(["-screen", "conversation", "-scenario", "hugeCardChat", "-open", "alpha"])
+        let show = app.buttons["showAll-paths"].firstMatch
+        XCTAssertTrue(show.waitForExistence(timeout: 10))
+        let allow = app.buttons["Allow"].firstMatch
+        XCTAssertFalse(allow.isEnabled)
+        var seen = visiblePaths(app)
+        show.tap()
+        sleep(1)
+        let enabledAfterOpening = allow.isEnabled
+        seen.formUnion(visiblePaths(app))
+        print("IW huge: \(seen.count) of 120 paths seen after opening; Allow enabled \(enabledAfterOpening); last seen \(seen.contains("notes/file-120.md"))")
+        XCTAssertFalse(enabledAfterOpening, "opening is not reading: 120 paths do not fit")
+        XCTAssertLessThan(seen.count, 120, "opening does not show all 120 at once")
+        scroll(app, up: true, tries: 60, guardrail: {
+            seen.formUnion(visiblePaths(app))
+            if allow.isEnabled {
+                XCTAssertTrue(seen.contains("notes/file-120.md"), "Allow enabled before the last line was on screen")
+                XCTAssertEqual(seen.count, 120, "Allow enabled before every path was on screen")
+            }
+        }, until: { allow.isEnabled })
+        print("IW huge: finished with \(seen.count) of 120 seen; Allow enabled \(allow.isEnabled)")
+        XCTAssertTrue(seen.contains("notes/file-120.md"), "the last path was on screen")
         XCTAssertTrue(allow.isEnabled, "read to the end: Allow answers")
         app.terminate()
     }

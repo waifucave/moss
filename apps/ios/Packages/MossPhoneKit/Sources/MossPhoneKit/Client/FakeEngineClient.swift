@@ -33,6 +33,8 @@ public actor FakeEngineClient: EngineClient {
         case longCardChat
         /// Paired; a card taller than the screen at the foot of Alpha's conversation.
         case tallCardChat
+        /// Paired; a card with 120 paths (one cut list) at the foot of Alpha's conversation: opening it cannot show the rest at once.
+        case hugeCardChat
         /// This phone has already made the day's 5 bots: the next `createBot` is refused.
         case botLimit
         /// Paired; Alpha asks a question with four options, and a few seconds after it is first read a question with two
@@ -117,6 +119,9 @@ public actor FakeEngineClient: EngineClient {
         case .tallCardChat:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = [SampleData.tallCard]
+        case .hugeCardChat:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = [SampleData.hugeListCard]
         case .questionSwitch:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
         case .pluginOK:
