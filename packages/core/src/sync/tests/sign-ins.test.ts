@@ -18,15 +18,20 @@ import {
   encodeMcpOAuthClientRecord,
   encodeMcpOAuthTokenRecord,
   MCP_OAUTH_HOST_HELD_REFRESH_TOKEN,
+  refreshMcpOAuthToken,
   type RefreshMcpOAuthTokenOptions,
   type RefreshMcpOAuthTokenResult,
 } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { codexFake, openaiResponsesFake } from "@waifucave/clover-provider-conformance/fakes";
 import { SystemClock } from "../../clock/system-clock";
 import type { SecretStore as NamedSecretStore } from "../../auth/secret-store";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { FileDeviceRegistry } from "../../devices/registry";
 import { type ClusterDevice, makeDeviceKey, makeLinkCluster, recordFor } from "../../links/testing";
 import { credentialStoreOverSecretStore } from "../../providers/credential-store";
+import { createInternalProviderView } from "../../providers/internal-view";
+import { createInternalRouter, isInternalRefusal } from "../../providers/internal-router";
+import { Settings } from "../../settings";
 import { TokenExchangeError } from "../../providers/pkce";
 import { createHostCredentialBroker } from "../../runtime-sdk/host-credentials";
 import { createOAuthRenewal, oauthKeptRef, type OAuthRenewal } from "../../runtime-sdk/model-plugins/oauth-renewal";
@@ -42,6 +47,7 @@ afterEach(async () => {
 
 const CODEX = "codex-oauth:default";
 const CODEX_ID = `named:${CODEX}`;
+const XAI = "xai-oauth:default";
 const PLUGIN = "acme/fish";
 const PLUGIN_SECRET = "FISH_TOKEN";
 const PLUGIN_ID = `plugin:${PLUGIN}:${PLUGIN_SECRET}`;
@@ -102,6 +108,11 @@ class FakeTokenEndpoint {
 }
 
 const endpoints: FakeTokenEndpoint[] = [];
+
+/** A row's evidence: a count or a yes/no, never a value. */
+function ev(what: string, v: number | boolean): void {
+  console.log(`[evidence] ${what}: ${v}`);
+}
 
 class NamedStore implements NamedSecretStore {
   readonly m = new Map<string, string>();
@@ -283,6 +294,8 @@ describe("a sign-in reaches the person's other computers, and one computer renew
     expect(w.at("Studio").sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Studio", self: true });
     expect((await w.codexOf("Laptop"))?.refreshToken).toBe(t.refreshToken);
     expect(w.ep.posts).toEqual([]);
+    ev("B names A as the refresher", w.at("Laptop").sync.source.refresherOf(CODEX_ID) === studio);
+    ev("token endpoint posts", w.ep.posts.length);
   });
 
   test("a renewal on A reaches B at once", async () => {
@@ -295,6 +308,8 @@ describe("a sign-in reaches the person's other computers, and one computer renew
     await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === renewed?.accessToken, 2_000);
     expect(w.ep.grantsBy("Studio")).toBe(1);
     expect(w.ep.postsBy("Laptop")).toBe(0);
+    ev("grants by A", w.ep.grantsBy("Studio"));
+    ev("posts by B", w.ep.postsBy("Laptop"));
   });
 
   test("B never calls the token endpoint: near expiry its credential broker asks A and gets the new token", async () => {
@@ -317,6 +332,8 @@ describe("a sign-in reaches the person's other computers, and one computer renew
     expect(material.refreshToken).toBeUndefined();
     expect(w.ep.grantsBy("Studio")).toBe(1);
     expect(w.ep.postsBy("Laptop")).toBe(0);
+    ev("grants by A", w.ep.grantsBy("Studio"));
+    ev("posts by B", w.ep.postsBy("Laptop"));
   });
 
   test("an internal job's 401 on B goes through store.refresh to A", async () => {
@@ -337,6 +354,8 @@ describe("a sign-in reaches the person's other computers, and one computer renew
     // A slot that isn't a sign-in answers what is stored, as `get` does.
     await laptop.named.set("openai:default", JSON.stringify({ kind: "api-key", key: "sk-dummy-1" }));
     expect(await store.refresh!({ kind: "keychain", account: "openai:default" })).toEqual({ kind: "api-key", key: "sk-dummy-1" });
+    ev("grants by A", w.ep.grantsBy("Studio"));
+    ev("posts by B", w.ep.postsBy("Laptop"));
   });
 });
 
@@ -362,6 +381,9 @@ describe("the refresher is off", () => {
     expect(w.at("Studio").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Laptop").d.id);
     await w.at("Studio").sync.router.renewAccount(CODEX);
     expect(w.ep.postsBy("Studio")).toBe(0);
+    ev("posts in all", w.ep.posts.length);
+    ev("grants by B", w.ep.grantsBy("Laptop"));
+    ev("posts by A after it came back", w.ep.postsBy("Studio"));
   });
 
   test("A off, no lease: zero grants from B and renewsOn.waiting is off", async () => {
@@ -376,6 +398,8 @@ describe("the refresher is off", () => {
     expect(w.ep.posts).toEqual([]);
     expect(w.at("Laptop").sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Studio", self: false, waiting: "off" });
     expect((await w.codexOf("Laptop"))?.accessToken).toBe(first.accessToken);
+    ev("posts in all", w.ep.posts.length);
+    ev("B shows waiting off", w.at("Laptop").sync.renewsOn({ store: "named", name: CODEX })?.waiting === "off");
   });
 
   test("B signs in again: B becomes the refresher, and A adopts it on reconnect with no grant", async () => {
@@ -393,6 +417,8 @@ describe("the refresher is off", () => {
     expect(w.at("Studio").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Laptop").d.id);
     expect(w.at("Studio").sync.renewsOn({ store: "named", name: CODEX })).toEqual({ computer: "Laptop", self: false });
     expect(w.ep.posts).toEqual([]);
+    ev("posts in all", w.ep.posts.length);
+    ev("A names B as the refresher", w.at("Studio").sync.source.refresherOf(CODEX_ID) === w.at("Laptop").d.id);
   });
 });
 
@@ -418,6 +444,8 @@ describe("a dead refresh token", () => {
     expect(a.kept?.refreshToken).toBe(again.refreshToken);
     expect(w.at("Studio").sync.source.refresherOf(PLUGIN_ID)).toBe(w.at("Laptop").d.id);
     expect((await w.pluginOf("Laptop")).token).toBe(again.accessToken);
+    ev("refused grants by A", w.ep.posts.filter((p) => !p.ok && p.by === "Studio").length);
+    ev("sign-outs on A", w.at("Studio").signedOut.length);
   });
 
   test("the refresher's invalid_grant with no newer version anywhere: a sign-out that reaches B", async () => {
@@ -433,6 +461,9 @@ describe("a dead refresh token", () => {
     expect((await w.pluginOf("Laptop")).kept).toBeNull();
     expect(w.at("Laptop").sync.stream.meta(PLUGIN_ID)?.deleted).toBe(true);
     expect(w.ep.postsBy("Laptop")).toBe(0);
+    ev("sign-outs on A", w.at("Studio").signedOut.length);
+    ev("B holds the removal", w.at("Laptop").sync.stream.meta(PLUGIN_ID)?.deleted === true);
+    ev("posts by B", w.ep.postsBy("Laptop"));
   });
 });
 
@@ -453,6 +484,9 @@ describe("plugin and MCP sign-ins", () => {
     expect(t?.value).toBe(studio.token!);
     expect(w.ep.grantsBy("Studio")).toBe(1);
     expect(w.ep.postsBy("Laptop")).toBe(0);
+    ev("B keeps the renewal material as a device item", b.keptSynced === false);
+    ev("grants by A", w.ep.grantsBy("Studio"));
+    ev("posts by B", w.ep.postsBy("Laptop"));
   });
 
   test("an MCP sign-in syncs with its registration; on B the in-process view holds no refresh token and the broker's refresh goes to A", async () => {
@@ -476,6 +510,85 @@ describe("plugin and MCP sign-ins", () => {
     expect(b.accessToken).toBe((await w.mcpOf("Studio"))!.accessToken);
     expect(w.ep.grantsBy("Studio")).toBe(1);
     expect(w.ep.postsBy("Laptop")).toBe(0);
+    ev("grants by A", w.ep.grantsBy("Studio"));
+    ev("posts by B", w.ep.postsBy("Laptop"));
+  });
+});
+
+describe("every renewal seam goes through the refresher", () => {
+  test("an internal job's 401 on B, through the internal router, is renewed on A: B posts no grant", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === first.accessToken);
+    const fake = await codexFake.startCodexFake({ scenarios: { "gpt-6-luna": [openaiResponsesFake.responsesStream({ text: ["Codex Title"] })] }, requireRefreshFor: ["gpt-6-luna"] });
+    stops.push(() => fake.close());
+    const laptop = w.at("Laptop");
+    const view = createInternalProviderView({ secrets: laptop.named, log: () => {} });
+    await view.refresh();
+    const router = createInternalRouter({ view, secrets: laptop.named, renewal: laptop.sync.router, testBackendUrl: (id) => (id === "codex-oauth" ? fake.url : undefined), log: () => {} });
+    const call = router.resolve("titles.model", Settings.parse({ schemaVersion: 3, provider: { model: "codex-oauth/gpt-6.1-terra" } }));
+    if (isInternalRefusal(call)) throw new Error(`refused: ${call.reason}`);
+    const out: string[] = [];
+    for await (const e of call.provider.streamTurn({ model: call.model, instructions: "t", input: [{ type: "message", role: "user", content: "hi" }], tools: [] })) {
+      if (e.type === "text_delta") out.push(e.delta);
+      if (e.type === "error") throw new Error(`provider error: ${e.code}`);
+    }
+    expect(out.join("")).toBe("Codex Title");
+    // The 401 was answered with the token A renewed, and nothing reached the fake's own token route.
+    const renewed = (await w.codexOf("Studio"))!.accessToken;
+    expect(fake.bearers.length).toBe(2);
+    expect(fake.bearers[0] === first.accessToken && fake.bearers[1] === renewed).toBe(true);
+    const fakeTokenPosts = fake.requests.filter((r) => r.path === "/oauth/token").length;
+    expect(fakeTokenPosts).toBe(0);
+    expect(w.ep.grantsBy("Studio")).toBe(1);
+    expect(w.ep.postsBy("Laptop")).toBe(0);
+    ev("B's retry carried A's renewed token", fake.bearers[1] === renewed);
+    ev("grants B posted to the backend's token route", fakeTokenPosts);
+    ev("grants by A", w.ep.grantsBy("Studio"));
+    ev("posts by B", w.ep.postsBy("Laptop"));
+  });
+
+  test("the mcp.list probe's in-process refresh on B posts nothing: the shared view holds no refresh token, and a token near expiry is renewed on A first", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.mcpSignIn("Studio", 20_000);
+    await waitFor(async () => (await w.mcpOf("Laptop"))?.accessToken === first.accessToken);
+    const laptop = w.at("Laptop");
+    const view = laptop.sync.router.mcpStore(laptop.mcp);
+    // One instance per store, so the agent runtime's single-flight (keyed on the store object) is shared.
+    expect(laptop.sync.router.mcpStore(laptop.mcp)).toBe(view);
+    let fetched = 0;
+    // The agent runtime's own refresh, as the probe's in-process session provider runs it.
+    const r = await refreshMcpOAuthToken({ account: MCP, store: view, fetch: (async () => {
+      fetched++;
+      return new Response(null, { status: 500 });
+    }) as unknown as typeof fetch });
+    expect(r).toEqual({ ok: false, reason: "needs_auth" });
+    expect(fetched).toBe(0);
+    expect((await w.mcpOf("Laptop"))!.accessToken).toBe((await w.mcpOf("Studio"))!.accessToken);
+    expect(w.ep.grantsBy("Studio")).toBe(1);
+    expect(w.ep.postsBy("Laptop")).toBe(0);
+    ev("requests B's in-process refresh sent", fetched);
+    ev("grants by A", w.ep.grantsBy("Studio"));
+    ev("posts by B", w.ep.postsBy("Laptop"));
+  });
+
+  test("xAI's sign-in syncs with A as its refresher; with no grant registered no computer renews it", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const t = w.ep.mint(20_000);
+    const material = JSON.stringify({ kind: "oauth", accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt });
+    await w.at("Studio").named.set(XAI, material);
+    await w.at("Studio").sync.stream.changed(`named:${XAI}`);
+    await waitFor(async () => (await w.at("Laptop").named.get(XAI)) === material);
+    expect(w.at("Laptop").sync.source.refresherOf(`named:${XAI}`)).toBe(w.at("Studio").d.id);
+    await w.at("Laptop").sync.router.renewAccount(XAI);
+    await w.at("Studio").sync.router.renewAccount(XAI);
+    expect(w.ep.posts.length).toBe(0);
+    expect(await w.at("Laptop").named.get(XAI)).toBe(material);
+    ev("B names A as the refresher", w.at("Laptop").sync.source.refresherOf(`named:${XAI}`) === w.at("Studio").d.id);
+    ev("token endpoint posts", w.ep.posts.length);
   });
 });
 
@@ -497,6 +610,8 @@ describe("the role moves", () => {
     await w.at("Studio").sync.router.renewAccount(CODEX);
     expect(w.ep.postsBy("Studio")).toBe(0);
     expect(w.ep.grantsBy("Laptop")).toBe(1);
+    ev("posts by A after the hand-over", w.ep.postsBy("Studio"));
+    ev("grants by B", w.ep.grantsBy("Laptop"));
   });
 
   test("revoking the refresher makes the revoker claim the role and renew once", async () => {
@@ -512,6 +627,8 @@ describe("the role moves", () => {
     expect(w.at("Laptop").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Laptop").d.id);
     // The revoked computer's copy is dead at the provider.
     expect(w.ep.alive(first.refreshToken)).toBe(false);
+    ev("grants by the revoker", w.ep.grantsBy("Laptop"));
+    ev("the revoked computer's refresh token still works", w.ep.alive(first.refreshToken));
   });
 });
 
@@ -526,6 +643,7 @@ describe("only the person's computers, and only sign-ins", () => {
     await expect(l.call(SIGNIN_LINK.pull, {}, "Phone")).rejects.toThrow("only a paired computer asks");
     await expect(l.call("sync.pull", { stream: "signins:all" }, "Phone")).rejects.toThrow("only a paired computer syncs");
     expect(await l.call("sync.heads", { prefixes: ["signins:"] }, "Phone")).toEqual({ heads: {} });
+    ev("pushes to the phone", l.sent.filter((s) => s.method === "sync.push" && s.peer === l.id("Phone")).length);
   });
 
   test("anthropic:console never leaves the computer", async () => {
@@ -539,6 +657,7 @@ describe("only the person's computers, and only sign-ins", () => {
     expect(await w.at("Laptop").named.get("anthropic:console")).toBeNull();
     expect(w.at("Studio").sync.stream.ids()).toEqual([CODEX_ID]);
     expect(w.at("Studio").sync.source.accepts("named:anthropic:console")).toBe(false);
+    ev("console sign-in on B", (await w.at("Laptop").named.get("anthropic:console")) !== null);
   });
 
   test("no log line or state file holds a dummy token, nor a plain hash of one", async () => {
@@ -555,22 +674,25 @@ describe("only the person's computers, and only sign-ins", () => {
     w.ep.kill((await w.pluginOf("Laptop")).kept!.refreshToken);
     await w.at("Laptop").renewal.renew(PLUGIN, PLUGIN_SECRET);
     expect(w.ep.issued.length).toBeGreaterThan(6);
+    let found = 0;
     for (const n of ["Studio", "Laptop"]) {
       const dir = join(w.at(n).home, "sync");
       const files = readdirSync(dir).sort();
       expect(files).toEqual(["sign-in-roles.json", "sign-ins.json"]);
       const text = files.map((f) => readFileSync(join(dir, f), "utf8")).join("\n") + w.at(n).logs.join("\n");
-      for (const v of w.ep.issued) {
-        expect(text.includes(v)).toBe(false);
-        expect(text.includes(createHash("sha256").update(v).digest("hex"))).toBe(false);
-      }
+      for (const v of w.ep.issued) if (text.includes(v) || text.includes(createHash("sha256").update(v).digest("hex"))) found++;
     }
+    ev("tokens looked for", w.ep.issued.length);
+    ev("tokens or hashes found in files and logs", found);
+    expect(found).toBe(0);
   });
 });
 
 // Runs last in the file: every endpoint the rows above made.
 test("across every row, never two grants with the same refresh token", () => {
   expect(endpoints.length).toBeGreaterThan(10);
+  ev("rows with a token endpoint", endpoints.length);
+  ev("refresh tokens posted twice", endpoints.flatMap((e) => e.reused()).length);
   expect(endpoints.flatMap((e) => e.reused())).toEqual([]);
 });
 
