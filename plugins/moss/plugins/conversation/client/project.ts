@@ -105,8 +105,8 @@ export function project(events: readonly CoreEvent[], options: ProjectOptions = 
   let failedWhy: string | undefined;
   /** The messages that can carry a delivery mark, by the seq of the event each was first shown as. */
   const marked = new Map<number, ConversationItem & { delivery?: Delivery }>();
-  /** A message as the log first showed it: its `disposition` (lead L10's M6 field, read as unknown until the protocol's own types
-   *  are here). `queued` is the only one that marks; later events change the mark (`turn_started`, `message_delivery`). */
+  /** A message as the log first showed it: its `disposition` (the protocol's `MessageDisposition`; this view reads core events as plain
+   *  records, as it does every other field, and imports no protocol type). `queued` is the only one that marks; later events change the mark (`turn_started`, `message_delivery`). */
   const mark = <T extends ConversationItem & { delivery?: Delivery }>(item: T, seq: number | undefined, e: CoreEvent): T => {
     if (seq !== undefined) marked.set(seq, item);
     if (e.disposition === "queued") item.delivery = { state: "queued" };
