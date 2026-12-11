@@ -35,6 +35,31 @@ function renderLinux(rel: string): string {
   });
 }
 
+/** The script a cask's `uninstall script:` runs through /bin/sh, run here against fake engines in a throwaway HOME and
+ *  throwaway app folders (the candidate paths are the cask's own arguments, rebuilt under the temp dir). `other` is the other app's name. */
+function caskGuardRows(code: string, other: string): void {
+  const script = /args:\s+\["-c", '([^']+)'/.exec(code)?.[1];
+  expect(script).toBeDefined();
+  const root = mkdtempSync(join(tmpdir(), "moss-cask-guard-"));
+  const run = (where: "appdir" | "applications" | "home" | "none", binary = true): { status: number | null; stdout: string } => {
+    const base = mkdtempSync(join(root, "case-"));
+    const appdir = join(base, "appdir"), applications = join(base, "Applications"), home = join(base, "home");
+    mkdirSync(appdir, { recursive: true }); mkdirSync(applications, { recursive: true }); mkdirSync(join(home, "Applications"), { recursive: true });
+    const engine = join(base, "moss-core");
+    if (binary) writeFileSync(engine, `#!/bin/sh\necho "ran: $*"\n`, { mode: 0o755 });
+    const dirs = { appdir: join(appdir, `${other}.app`), applications: join(applications, `${other}.app`), home: join(home, "Applications", `${other}.app`) };
+    if (where !== "none") mkdirSync(dirs[where]);
+    const r = spawnSync("/bin/sh", ["-c", script!, "sh", engine, dirs.appdir, dirs.applications], { encoding: "utf8", env: { PATH: process.env.PATH, HOME: home } });
+    return { status: r.status, stdout: r.stdout };
+  };
+  // The other app is in the app folder, /Applications or ~/Applications: nothing is removed.
+  for (const where of ["appdir", "applications", "home"] as const) expect(run(where), where).toEqual({ status: 0, stdout: "" });
+  // No other app anywhere: login start goes, through the daemon's own command.
+  expect(run("none")).toEqual({ status: 0, stdout: "ran: autostart remove\n" });
+  // The app's own binary is gone: exit 0 and nothing runs.
+  expect(run("none", false)).toEqual({ status: 0, stdout: "" });
+}
+
 describe("the installers' hooks", () => {
   test("the one command they call is lane C's login start, and an uninstall removes it (stopping the daemon)", () => {
     expect(autostartArgs("remove")).toEqual([AUTOSTART_SUBCOMMAND, "remove"]);
@@ -50,25 +75,19 @@ describe("the installers' hooks", () => {
     }
   });
 
-  test("the Homebrew cask's uninstall removes it through the daemon, as the user, and goes on without the app", () => {
+  test("the Homebrew cask's uninstall removes it through the daemon, as the user, only when MOSS is not installed, and goes on without the app", () => {
     const code = codeLines(read("packaging/moss-code.rb.tmpl"), "#").join("\n");
     // Through /bin/sh, so a binary already gone (the app in the Trash) exits 0: Homebrew refuses a missing executable.
     expect(code).toContain('executable:   "/bin/sh"');
-    expect(code).toContain(`args:         ["-c", '[ -x "$1" ] || exit 0; exec "$1" ${autostartArgs("remove").join(" ")}', "sh", "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core"]`);
+    expect(code).toContain(`${autostartArgs("remove").join(" ")}'`);
+    expect(code).toContain('"sh", "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS.app", "/Applications/MOSS.app"]');
     expect(code).toContain("sudo:         false");
     // Homebrew fails an uninstall whose script fails unless told otherwise; the app may already be gone.
     expect(code).toContain("must_succeed: false");
-    // The fallback for a deleted app, MOSS's own label only.
-    expect(code).toContain(`uninstall launchctl: "${LAUNCHD_LABEL}"`);
-    // The guard itself: a missing binary exits 0 without running anything; a present one gets `autostart remove`.
-    if (process.platform !== "win32") {
-      const guard = '[ -x "$1" ] || exit 0; exec "$1" autostart remove';
-      const dir = mkdtempSync(join(tmpdir(), "moss-cask-guard-"));
-      const fake = join(dir, "moss-core");
-      expect(spawnSync("/bin/sh", ["-c", guard, "sh", fake], { encoding: "utf8" }).status).toBe(0);
-      writeFileSync(fake, `#!/bin/sh\necho "ran: $*"\n`, { mode: 0o755 });
-      expect(spawnSync("/bin/sh", ["-c", guard, "sh", fake], { encoding: "utf8" }).stdout).toBe("ran: autostart remove\n");
-    }
+    // No launchctl stanza: it would remove the login item MOSS shares.
+    expect(code).not.toContain("launchctl");
+    expect(code).toContain('uninstall quit:   "com.waifucave.moss.code"');
+    if (process.platform !== "win32") caskGuardRows(code, "MOSS");
   });
 
   test("the cask's zap takes exactly the caches, the preferences, the logs and the login item (the owner's rule)", () => {
@@ -87,9 +106,9 @@ describe("the installers' hooks", () => {
     expect(code).not.toContain("ExecWait");
   });
 
-  test("none reaches systemctl or Task Scheduler itself, launchctl only in the cask's fallback, and none turns it on", () => {
+  test("none reaches launchctl, systemctl or Task Scheduler itself, and none turns it on", () => {
     for (const [rel, comment] of [["packaging/moss-code.rb.tmpl", "#"], ["packaging/windows/installer.nsh", ";"], ["packaging/linux/after-install.sh", "#"], ["packaging/linux/after-remove.sh", "#"]] as const) {
-      const code = codeLines(read(rel), comment).filter((l) => !(rel.endsWith(".rb.tmpl") && l === `uninstall launchctl: "${LAUNCHD_LABEL}",`)).join("\n");
+      const code = codeLines(read(rel), comment).join("\n");
       expect(code, rel).not.toMatch(/\b(launchctl|systemctl|schtasks)\b/);
       expect(code, rel).not.toContain(`${AUTOSTART_SUBCOMMAND} enable`);
     }
@@ -621,20 +640,8 @@ describe("MOSS's Windows installer and Homebrew cask: removing one app leaves th
     expect(code).toContain("must_succeed: false");
     expect(code).toContain("sudo:         false");
     expect(code).toContain('quit:   "com.waifucave.moss"');
-    expect(code).toContain(`"#{appdir}/MOSS.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS Code.app"]`);
-    if (process.platform !== "win32") {
-      const guard = '[ -x "$1" ] || exit 0; [ -d "$2" ] && exit 0; exec "$1" autostart remove';
-      const dir = mkdtempSync(join(tmpdir(), "moss-cask-guard-"));
-      const fake = join(dir, "moss-core"), other = join(dir, "MOSS Code.app");
-      expect(spawnSync("/bin/sh", ["-c", guard, "sh", fake, other], { encoding: "utf8" }).status).toBe(0);
-      writeFileSync(fake, `#!/bin/sh\necho "ran: $*"\n`, { mode: 0o755 });
-      // MOSS Code is installed: nothing is removed.
-      spawnSync("mkdir", ["-p", other]);
-      expect(spawnSync("/bin/sh", ["-c", guard, "sh", fake, other], { encoding: "utf8" }).stdout).toBe("");
-      // It is not: login start goes, through the daemon's own command.
-      rmSync(other, { recursive: true });
-      expect(spawnSync("/bin/sh", ["-c", guard, "sh", fake, other], { encoding: "utf8" }).stdout).toBe("ran: autostart remove\n");
-    }
+    expect(code).toContain('"sh", "#{appdir}/MOSS.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS Code.app", "/Applications/MOSS Code.app"]');
+    if (process.platform !== "win32") caskGuardRows(code, "MOSS Code");
   });
 
   test("the cask's zap takes the caches, the preferences and the logs of MOSS, never ~/.moss or the shared login item", () => {
