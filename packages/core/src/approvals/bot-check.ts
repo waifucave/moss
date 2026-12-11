@@ -681,7 +681,7 @@ export function botApprovalCheck(
       // A refused start is told to the person too: one engine record in the conversation, in MOSS's own words.
       const refuse = (message: string): { behavior: "deny"; message: string } => {
         try {
-          opts.recordCore?.(ctx.sessionId, { type: AGENT_START_REFUSED_EVENT, backend: typeof input.backend === "string" ? plainOf(input.backend).slice(0, 64) : "", reason: message });
+          opts.recordCore?.(ctx.sessionId, { type: AGENT_START_REFUSED_EVENT, backend: typeof input.worker === "string" ? plainOf(input.worker.split("/")[0] ?? "").slice(0, 64) : "", reason: message });
         } catch { /* the conversation is gone: the model's refusal stands */ }
         return { behavior: "deny", message };
       };

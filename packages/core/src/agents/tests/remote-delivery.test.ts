@@ -182,6 +182,9 @@ describe("a stop or an interrupt the other computer couldn't be told is owed unt
     // Its own end, from there: never taken for a restart.
     expect(notifications(p).filter((x) => x.text === cutOffText("Laptop"))).toEqual([]);
     expect(p.b.report("answer")[0]).toMatchObject({ answer: { outcome: "cancelled" } });
-    expect(JSON.stringify(p.a.host.history(r.sessionId))).not.toContain("npm test");
+    // The call shows in the turn's log as it was: started, then failed, never completed; the turn ended interrupted.
+    const log = p.a.host.history(r.sessionId) as { type: string; event?: { type: string; status?: string }; end?: { reason: string } }[];
+    expect(log.filter((x) => x.type === "driver" && x.event?.type === "agent_tool_call_update").map((x) => x.event!.status)).not.toContain("completed");
+    expect(log.some((x) => x.type === "turn_ended" && x.end?.reason === "interrupted")).toBe(true);
   });
 });
