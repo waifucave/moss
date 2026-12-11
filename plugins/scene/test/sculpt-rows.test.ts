@@ -49,7 +49,7 @@ describe("sculpt rows", () => {
     const welded = mergeVertices(new IcosahedronGeometry(1, 99));
     const before = triCount(welded);
     const t0 = performance.now();
-    const out = await new SimplifyModifier().modify(welded, Math.floor(welded.attributes.position.count * 0.5));
+    const out = await new SimplifyModifier().modify(welded, Math.floor(welded.attributes.position!.count * 0.5));
     const ms = performance.now() - t0;
     const after = triCount(out);
     console.log(`ROW decimate_ms=${ms.toFixed(0)} tris=${before}`);

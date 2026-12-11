@@ -18,7 +18,7 @@ function registry(id: string, manifest: object) {
 describe("the 3D plugins' tools in the registry", () => {
   test("each of the scene editor's tools is contained for the top-level tree, with no card", () => {
     const names = scene.contributes.mcpServers.scene!.contained!;
-    expect(names).toHaveLength(10);
+    expect(names).toHaveLength(12);
     for (const t of names) expect(pluginToolContained(registry("scene", scene), "scene", "scene", t, { fenced: true }), t).toBe(true);
   });
 
