@@ -725,7 +725,8 @@ func (f *linkFS) readdirPage(p, cookie string) (dirPage, string, error) {
 		if len(f.listed) >= 4096 {
 			f.listed = map[string]listed{}
 		}
-		if haveA && !f.staleLocked(p, since, true) {
+		// Only while the whole mount is watched: it answers misses, which the contract lets be kept only then.
+		if f.watched && haveA && !f.staleLocked(p, since, true) {
 			f.listed[p] = listed{out.names, time.Now(), dirA}
 		}
 		f.mu.Unlock()
@@ -1073,10 +1074,13 @@ func (f *linkFS) note(n note) {
 			f.dropUnder("")
 		}
 	case "mount.watching":
-		// The whole mount is watched again: the long lifetimes apply from now.
+		// The whole mount is watched again: the long lifetimes apply from now, to what is asked for from now. What was
+		// kept while unwatched may already be stale (a change no note reported), and a lifetime is checked when read,
+		// so it all goes (a numbered drop: an answer on its way is not kept either).
 		f.mu.Lock()
 		f.watched = f.long > 0
 		f.mu.Unlock()
+		f.dropUnder("")
 	}
 }
 
