@@ -4,13 +4,17 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { copyOutOfAppImage } from "../../../../app-release/src/engine-launch";
+import { LINUX_ENGINE_SIDECARS, copyOutOfAppImage } from "../../../../app-release/src/engine-launch";
 import { engineSidecars } from "../../../src/bundled-identities";
 
 const root = mkdtempSync(join(tmpdir(), "moss-l13-appimage-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 describe.skipIf(process.platform === "win32")("copyOutOfAppImage", () => {
+  test("the sidecars it copies are the engine's Linux set", () => {
+    expect([...LINUX_ENGINE_SIDECARS] as string[]).toEqual(engineSidecars("linux").map((s) => s.file));
+  });
+
   test("copies moss-core and the Linux sidecars beside it", () => {
     const mount = join(root, "mount", "resources", "daemon");
     mkdirSync(mount, { recursive: true });

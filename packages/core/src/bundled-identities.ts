@@ -1,8 +1,9 @@
 // The binaries MOSS ships beside its core, and the code identities they are signed under: one source, shared by the
 // core's runtime checks (`registry/plugin-run.ts`'s `pluginBun`) and lane M's packaging and signing (#244), so the
 // requirement the core checks and the signature the release makes can't drift apart.
+import { WINFSP_PIN } from "./mount/winfsp-pin"; // a file of constants that imports nothing itself
 /** The Apple developer team MOSS's apps and shipped binaries are signed by (`apple/Winter/project.yml`'s
- *  `DEVELOPMENT_TEAM`). This module imports nothing, so scripts and the guard's checks read it anywhere. */
+ *  `DEVELOPMENT_TEAM`). This module imports only the WinFsp pin's constants (a file that imports nothing), so scripts and the guard's checks read it anywhere. */
 export const MOSS_TEAM_ID = "37N77U9RSZ";
 
 /** The bundle identifiers of the product's three programs per profile (spec revision 19, §3.1, item 120): MOSS Code
@@ -60,6 +61,15 @@ export const MOUNT_IDENTIFIER = { dist: "com.waifucave.moss.core.mount", dev: "c
 export const CONPTY_FILE = "moss-conpty";
 export const CONPTY_IDENTIFIER = { dist: "com.waifucave.moss.core.conpty", dev: "com.waifucave.moss.core.conpty.dev" } as const;
 
+/** The Windows sandbox's launcher beside the core (`fence/windows-launcher.ts`'s `srtWinPath` looks for it there; the first-run setup copies
+ *  it, and WinFsp's installer, from beside the running engine to the protected folder). Windows only; no signature of ours is checked on it
+ *  (its own pin is: `launcherProblem`), so the identifier is the set's shape. */
+export const SRT_WIN_FILE = "srt-win";
+export const SRT_WIN_IDENTIFIER = { dist: "com.waifucave.moss.core.srt-win", dev: "com.waifucave.moss.core.srt-win.dev" } as const;
+/** WinFsp's installer as the Windows packages carry it (`mount/winfsp-pin.ts`'s one pinned file), beside the core; the first-run setup
+ *  copies it to the protected folder. Not our signature to check: the identifier is the set's shape. */
+export const WINFSP_IDENTIFIER = { dist: "com.waifucave.moss.core.winfsp", dev: "com.waifucave.moss.core.winfsp.dev" } as const;
+
 /** The files a MOSS app bundle ships in its `daemon/` folder besides `moss-core`, each with the identifier it is signed
  *  under (dist, dev): the set the engine copy places beside the engine (`update/engine-copy.ts`) and the set
  *  `scripts/try/verify.sh` holds a build's `Resources/daemon/` to. The process holder is macOS's alone, the terminal's
@@ -76,6 +86,16 @@ export function engineSidecars(platform: NodeJS.Platform = process.platform): { 
     // OPTIONAL: carried when the bundle has it, never a reason to refuse one without it (a bundle built before it existed, a
     // quick install, a dev build). The terminal runs its shell on pipes without it.
     ...(platform === "win32" ? [{ file: `${CONPTY_FILE}.exe`, identifier: CONPTY_IDENTIFIER, optional: true as const }] : []),
+    // OPTIONAL, and all looked for BESIDE THE RUNNING ENGINE, which on a real install is the home's copy (`<home>/bin/daemon/`): the
+    // sandbox's launcher (`srtWinPath`, the first-run setup), the mount helper (`windowsHelperPath`) and WinFsp's installer (the
+    // first-run setup copies it on). The Windows release carries all three; a dev or quick build lacks them and is still a whole engine.
+    ...(platform === "win32"
+      ? [
+          { file: `${SRT_WIN_FILE}.exe`, identifier: SRT_WIN_IDENTIFIER, optional: true as const },
+          { file: `${MOUNT_FILE}.exe`, identifier: MOUNT_IDENTIFIER, optional: true as const },
+          { file: WINFSP_PIN.file, identifier: WINFSP_IDENTIFIER, optional: true as const },
+        ]
+      : []),
   ];
 }
 

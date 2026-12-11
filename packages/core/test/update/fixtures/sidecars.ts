@@ -2,8 +2,9 @@
 // every name any OS places, so a bundle written for one platform is whole for any.
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { WINFSP_PIN } from "../../../src/mount/winfsp-pin";
 
-export const SIDECAR_NAMES = ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount", "moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe"] as const;
+export const SIDECAR_NAMES = ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount", "moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file] as const;
 
 /** Writes each stand-in into `daemonDir`, its content naming `tag` (so a test can tell one bundle's from another's). */
 export function writeSidecars(daemonDir: string, tag = "sidecar"): void {
