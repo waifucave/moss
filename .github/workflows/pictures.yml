@@ -1,0 +1,196 @@
+name: pictures
+
+# The product review's pictures: both apps drawn offscreen on a runner (never on a person's screen), each picture printed
+# into the job's log so a reviewer reads it through the API (no artifact). Round one runs only what already draws:
+#   pictures · moss            MOSS (apps/moss) against its fake engine, scene by scene (apps/moss/scripts/render.ts), light and dark, two sizes
+#   pictures · <unit>          real MOSS Code and MOSS from source over a real engine on a fresh home: the acceptance units that keep renders
+#                              (scripts/ci/acceptance-unit.ts writes them under <out>/renders): the setup guide, the canvas start
+#                              pages, the Plugins page; a red row still prints what was drawn, and its failed-step picture
+#   pictures · galleries       the plugins' own galleries (a pretend world in Chromium, not the app): the canvas and the shell's whole-window screens
+#
+# The log format, per picture: `@@BEGIN <job> <name> <bytes> <sha256>`, lines `@@D <base64>`, `@@END <job> <name>`. macOS jobs
+# print a JPEG made with sips (quality 85) to keep the log small; Linux prints the PNG as drawn. The reader checks every hash.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["lane/l3-readme-pass"]
+    paths: [".github/workflows/pictures.yml", "apps/moss/**", "apps/desktop/**", "plugins/moss/plugins/**"]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: pictures-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Prints every PNG under a folder whose path (relative to it) matches a pattern: `bash -c "$PRINT_PICTURES" _ <dir> <label> [regex]`.
+  PRINT_PICTURES: |
+    set -u
+    dir="$1"; label="$2"; filter="${3:-.}"
+    work="$RUNNER_TEMP/print-$label-$RANDOM"
+    mkdir -p "$work"
+    if [ ! -d "$dir" ]; then echo "@@MANIFEST $label 0 (no folder $dir)"; exit 0; fi
+    list="$work/list.txt"
+    ( cd "$dir" && find . -type f -name '*.png' | sed 's|^\./||' | grep -E -e "$filter" | sort ) > "$list" || true
+    echo "@@MANIFEST $label $(grep -c . "$list" || true)"
+    i=0
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      i=$((i+1))
+      src="$dir/$f"
+      if [ "${PRINT_AS:-jpg}" != png ] && command -v sips >/dev/null 2>&1 && sips -s format jpeg -s formatOptions 85 "$src" --out "$work/$i.jpg" >/dev/null 2>&1; then out="$work/$i.jpg"; ext=jpg; else out="$src"; ext=png; fi
+      sum="$(shasum -a 256 "$out" | cut -d' ' -f1)"
+      bytes="$(wc -c < "$out" | tr -d ' ')"
+      name="$(printf '%s' "${f%.png}" | tr '/ ' '__').$ext"
+      echo "@@BEGIN $label $name $bytes $sum"
+      base64 < "$out" | tr -d '\n' | fold -w 3000 | sed 's/^/@@D /'
+      echo
+      echo "@@END $label $name"
+    done < "$list"
+    echo "@@DONE $label $i"
+
+jobs:
+  moss:
+    name: pictures · moss
+    runs-on: macos-latest
+    timeout-minutes: 40
+    env:
+      MOSS_PINNED_BUN: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # A short computer name in the pictures (the engine names this computer from its host name): runner only.
+      - name: Name the runner "Studio"
+        run: |
+          [ "$GITHUB_ACTIONS" = true ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo "not a GitHub-hosted runner: refusing"; exit 1; }
+          sudo scutil --set HostName Studio && sudo scutil --set LocalHostName Studio && sudo scutil --set ComputerName Studio
+          hostname
+
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # bun's install doesn't run electron's postinstall (the binary's fetch); then a background-only copy, which render.ts requires on macOS.
+      - name: Electron for MOSS, background-only
+        working-directory: apps/moss
+        run: |
+          set -e
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js"
+          bun run scripts/background-electron.ts "$RUNNER_TEMP/bg-electron"
+          echo "MOSS_UI_LOCAL_ELECTRON=$RUNNER_TEMP/bg-electron/Electron.app/Contents/MacOS/Electron" >> "$GITHUB_ENV"
+
+      - name: Render MOSS (every scene, light and dark, usual and narrow)
+        id: render
+        continue-on-error: true
+        working-directory: apps/moss
+        run: bun run scripts/render.ts "$RUNNER_TEMP/pictures/moss"
+
+      - name: Print the pictures (usual size first)
+        if: ${{ !cancelled() }}
+        run: |
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-usual '-usual\.png$'
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-narrow '-narrow\.png$'
+          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pictures/moss" moss-readme '^(moss-status-web|moss-question|moss-conversation|ma2-settings-bot|ma2-plugins)-(light|dark)-usual\.png$'
+
+  acceptance:
+    name: pictures · ${{ matrix.unit }}
+    runs-on: macos-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        unit: [setup, canvas-app, window-2, chain]
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TICK_MIN: "10"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+      MOSS_ACCEPT_MEASURE: "mac-only"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # A short computer name in the pictures (the engine names this computer from its host name): runner only.
+      - name: Name the runner "Studio"
+        run: |
+          [ "$GITHUB_ACTIONS" = true ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo "not a GitHub-hosted runner: refusing"; exit 1; }
+          sudo scutil --set HostName Studio && sudo scutil --set LocalHostName Studio && sudo scutil --set ComputerName Studio
+          hostname
+
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Acceptance · ${{ matrix.unit }} (for its renders)
+        continue-on-error: true
+        run: bun scripts/ci/acceptance-unit.ts ${{ matrix.unit }} "$RUNNER_TEMP/acceptance-${{ matrix.unit }}"
+
+      - name: Print the pictures
+        if: ${{ !cancelled() }}
+        run: |
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/acceptance-${{ matrix.unit }}/renders" "${{ matrix.unit }}"
+          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/acceptance-${{ matrix.unit }}/renders" "${{ matrix.unit }}-png" '(start-page|canvas-plus|plugins-installed|plugins-detail)-(light|dark)\.png$'
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/acceptance-${{ matrix.unit }}/logs" "${{ matrix.unit }}-logs"
+
+  galleries:
+    name: pictures · galleries (pretend world)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and render every gallery
+        continue-on-error: true
+        env:
+          MOSS_GALLERY_OUT: ${{ runner.temp }}/gallery
+        run: bun scripts/workspaces.ts run gallery
+
+      - name: Print the pictures (the canvas, the shell's whole-window screens)
+        if: ${{ !cancelled() }}
+        run: |
+          ( cd "$RUNNER_TEMP/gallery" 2>/dev/null && find . -type f -name '*.png' | sed 's|^\./||' | awk -F/ '{print $1}' | sort | uniq -c ) || true
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/gallery" galleries '^(canvas/.*|shell/png/[a-z]+/screen--.*)\.png$'

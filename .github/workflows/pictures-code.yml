@@ -1,0 +1,133 @@
+name: pictures-code
+
+# The product review's pictures of MOSS Code (apps/desktop), drawn OFFSCREEN on a runner (never on a person's screen) and printed
+# into the job's log, so a reviewer reads them through the API (no artifact). One job: MOSS Code built from source (the acceptance
+# build: its appearance and front-window test seams), a real engine on a throwaway home with the acceptance run's fake model
+# provider (scripts/acceptance/ui-probe.ts), and apps/desktop/scripts/pictures-probe.ts walking the scenes: the first open, a
+# lived-in home, the model menu, every Settings section, the cards, the island and the pill.
+#
+# The log format, per picture (the same as pictures.yml's): `@@BEGIN <label> <name> <bytes> <sha256>`, lines `@@D <base64>`,
+# `@@END <label> <name>`; a JPEG made with sips (quality 85) to keep the log small.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["lane/l3-readme-pass"]
+    paths: [".github/workflows/pictures-code.yml", "apps/desktop/scripts/pictures-probe.ts"]
+
+permissions:
+  contents: read
+  packages: read
+
+concurrency:
+  group: pictures-code-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Prints every PNG under a folder whose path (relative to it) matches a pattern: `bash -c "$PRINT_PICTURES" _ <dir> <label> [regex]`.
+  PRINT_PICTURES: |
+    set -u
+    dir="$1"; label="$2"; filter="${3:-.}"
+    work="$RUNNER_TEMP/print-$label-$RANDOM"
+    mkdir -p "$work"
+    if [ ! -d "$dir" ]; then echo "@@MANIFEST $label 0 (no folder $dir)"; exit 0; fi
+    list="$work/list.txt"
+    ( cd "$dir" && find . -type f -name '*.png' | sed 's|^\./||' | grep -E "$filter" | sort ) > "$list" || true
+    echo "@@MANIFEST $label $(grep -c . "$list" || true)"
+    i=0
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      i=$((i+1))
+      src="$dir/$f"
+      if [ "${PRINT_AS:-jpg}" != png ] && command -v sips >/dev/null 2>&1 && sips -s format jpeg -s formatOptions 85 "$src" --out "$work/$i.jpg" >/dev/null 2>&1; then out="$work/$i.jpg"; ext=jpg; else out="$src"; ext=png; fi
+      sum="$(shasum -a 256 "$out" | cut -d' ' -f1)"
+      bytes="$(wc -c < "$out" | tr -d ' ')"
+      name="$(printf '%s' "${f%.png}" | tr '/ ' '__').$ext"
+      echo "@@BEGIN $label $name $bytes $sum"
+      base64 < "$out" | tr -d '\n' | fold -w 3000 | sed 's/^/@@D /'
+      echo
+      echo "@@END $label $name"
+    done < "$list"
+    echo "@@DONE $label $i"
+
+jobs:
+  moss-code:
+    name: pictures · moss-code
+    runs-on: macos-latest
+    timeout-minutes: 80
+    env:
+      MOSS_PINNED_BUN: "0"
+      MOSS_ACCEPT_TIME_SCALE: "3"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      # A short computer name in the pictures (the engine names this computer from its host name): runner only.
+      - name: Name the runner "Studio"
+        run: |
+          [ "$GITHUB_ACTIONS" = true ] && [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo "not a GitHub-hosted runner: refusing"; exit 1; }
+          sudo scutil --set HostName Studio && sudo scutil --set LocalHostName Studio && sudo scutil --set ComputerName Studio
+          hostname
+
+      - name: The runner's own start-up work (Spotlight off)
+        run: scripts/ci/mac-quiet.sh
+        env:
+          MOSS_QUIET_MDUTIL: "1"
+          MOSS_QUIET_MAX_S: "0"
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ~/Library/Caches/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('bun.lock') }}
+          restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # ui-probe.ts doesn't build the app or fetch Electron's binary (bun's install doesn't run electron's postinstall): both here,
+      # as scripts/acceptance/run.ts's source target does. The acceptance build carries the test seams the pictures use.
+      - name: Build MOSS Code (the acceptance build) and Electron's binary
+        working-directory: apps/desktop
+        run: |
+          set -e
+          bun run build --acceptance
+          pkg="$(bun -e 'const { createRequire } = require("node:module"); console.log(require("node:path").dirname(createRequire(process.cwd() + "/package.json").resolve("electron/package.json")))')"
+          [ -f "$pkg/path.txt" ] || node "$pkg/install.js" || node "$pkg/install.js" || node "$pkg/install.js"
+          test -f "$pkg/path.txt"
+
+      - name: Typecheck the pictures probe (apps/desktop's tools)
+        continue-on-error: true
+        working-directory: apps/desktop
+        run: bun x tsc --noEmit -p tsconfig.tools.json
+
+      - name: Take the pictures (MOSS Code offscreen over a real engine on a throwaway home)
+        id: pictures
+        continue-on-error: true
+        timeout-minutes: 50
+        run: |
+          mkdir -p "$RUNNER_TEMP/pc-seams" "$RUNNER_TEMP/pc-logs" "$RUNNER_TEMP/pc-out"
+          printf 'system' > "$RUNNER_TEMP/pc-seams/appearance"
+          printf 'front' > "$RUNNER_TEMP/pc-seams/front"
+          export PROBE_APP_ENV="{\"MOSS_TEST_APPEARANCE_FILE\":\"$RUNNER_TEMP/pc-seams/appearance\",\"MOSS_TEST_MAIN_FRONT_FILE\":\"$RUNNER_TEMP/pc-seams/front\",\"MOSS_TEST_SEALED_PRESS\":\"1\"}"
+          export PROBE_LOGS="$RUNNER_TEMP/pc-logs"
+          export PICTURES_OUT="$RUNNER_TEMP/pc-out"
+          export PICTURES_BUDGET_MS=2400000
+          bun scripts/acceptance/ui-probe.ts apps/desktop/scripts/pictures-probe.ts
+
+      - name: The engine's and the app's last log lines
+        if: ${{ !cancelled() }}
+        run: |
+          for f in "$RUNNER_TEMP/pc-logs/daemon.log" "$RUNNER_TEMP/pc-logs/app.log"; do
+            echo "=== $f"
+            [ -f "$f" ] && tail -n 150 "$f" | cut -c1-400 || echo "(none)"
+          done
+
+      - name: Print the pictures
+        if: ${{ !cancelled() }}
+        run: |
+          bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code
+          PRINT_AS=png bash -c "$PRINT_PICTURES" _ "$RUNNER_TEMP/pc-out" moss-code-png '(02-start-page-sessions|02-session-tools|02-session-panel-changes|03-model-menu|03-model-menu-effort|04-settings-06-tools)-(light|dark)\.png$'
