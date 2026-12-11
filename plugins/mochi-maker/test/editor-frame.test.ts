@@ -14,8 +14,9 @@ function fakeHost(): { host: FrameHost; ops: string[]; win: FrameWindow & Record
       create() {
         ops.push("create");
         return {
+          frame: { tag: "iframe" },
           window: new Proxy(win, { set(t, k, v) { ops.push(`set ${String(k)}`); (t as Record<string | symbol, unknown>)[k] = v; return true; } }),
-          add(tag, attrs) { ops.push(`add ${tag} ${attrs.src ?? attrs.href ?? attrs.id ?? ""}`); },
+          add(tag, attrs) { ops.push(`add ${tag} ${attrs.href ?? attrs.id ?? ""}`); },
           remove() { ops.push("remove"); },
         };
       },
@@ -24,29 +25,46 @@ function fakeHost(): { host: FrameHost; ops: string[]; win: FrameWindow & Record
 }
 
 describe("the editor's page", () => {
-  test("the file layer is on the editor's window before any script is added", async () => {
+  test("the editor's entry scripts are imported into the editor frame through downloads.import, in order, after the file layer is on its window", async () => {
     const { host, ops, win } = fakeHost();
     const desktop = { marker: true };
-    const booted = await bootEditor(host, {}, desktop, { base: BASE, scripts: ["assets/index-AbC123.js"], styles: ["assets/index-XyZ.css"] });
+    const imports: [string, unknown][] = [];
+    const booted = await bootEditor(host, {}, desktop, { base: BASE, scripts: ["assets/index-AbC123.js", "assets/second.js"], styles: ["assets/index-XyZ.css"] }, async (path, frame) => {
+      imports.push([path, frame]);
+      ops.push(`import ${path}`);
+      if (path.endsWith("second.js")) win.mochi = { ok: true };
+    });
     expect(win.mochiDesktop).toBe(desktop);
     expect(ops).toEqual([
       "create", "set mochiDesktop",
-      "add div app", `add link ${BASE}assets/index-XyZ.css`, `add script ${BASE}assets/index-AbC123.js`,
+      "add div app", `add link ${BASE}assets/index-XyZ.css`, "import assets/index-AbC123.js", "import assets/second.js",
     ]);
-    expect(booted.mochi()).toBeUndefined();
-    win.mochi = { ok: true };
+    // Each import is given the editor's own frame element, and no script tag is added by hand.
+    expect(imports).toEqual([["assets/index-AbC123.js", { tag: "iframe" }], ["assets/second.js", { tag: "iframe" }]]);
+    expect(ops.some((o) => o.startsWith("add script"))).toBe(false);
     expect(booted.mochi()).toEqual({ ok: true });
   });
 
-  test("a base with no closing slash still joins; scripts load in the order given", async () => {
+  test("a failed import shows a plain error and leaves no frame; the scripts after it are not run", async () => {
     const { host, ops } = fakeHost();
-    await bootEditor(host, {}, {}, { base: "/_x/mochi-maker/editor", scripts: ["a.js", "b.js"], styles: [] });
-    expect(ops.filter((o) => o.startsWith("add script"))).toEqual(["add script /_x/mochi-maker/editor/a.js", "add script /_x/mochi-maker/editor/b.js"]);
+    const ran: string[] = [];
+    await expect(bootEditor(host, {}, {}, { base: BASE, scripts: ["a.js", "b.js"], styles: [] }, async (path) => {
+      ran.push(path);
+      throw new Error("a.js did not load");
+    })).rejects.toThrow("The editor could not be loaded: a.js did not load");
+    expect(ran).toEqual(["a.js"]);
+    expect(ops.at(-1)).toBe("remove");
+  });
+
+  test("a base with no closing slash still joins for the stylesheets", async () => {
+    const { host, ops } = fakeHost();
+    await bootEditor(host, {}, {}, { base: "/_x/mochi-maker/editor", scripts: ["a.js"], styles: ["s.css"] }, async () => {});
+    expect(ops).toContain("add link /_x/mochi-maker/editor/s.css");
   });
 
   test("a page with no script is an error and makes no frame", async () => {
     const { host, ops } = fakeHost();
-    await expect(bootEditor(host, {}, {}, { base: BASE, scripts: [], styles: [] })).rejects.toThrow(/no script/);
+    await expect(bootEditor(host, {}, {}, { base: BASE, scripts: [], styles: [] }, async () => {})).rejects.toThrow(/no script/);
     expect(ops).toEqual([]);
   });
 });

@@ -62,7 +62,7 @@ export function MochiPanel({ props }: { props: MochiPanelProps }) {
         // The host half fetches the editor's download, reads its page and says where its files are and which to load.
         const entry = await link.request<EditorEntry>("editorEntry", undefined, { timeoutMs: 10 * 60_000 });
         if (stopped || holder.current === null) return;
-        booted = await bootEditor(domFrameHost(), holder.current, desktop, entry);
+        booted = await bootEditor(domFrameHost(), holder.current, desktop, entry, (path, frame) => api.downloads.import("editor", path, { frame: frame as HTMLIFrameElement }));
         for (let waited = 0; booted.mochi() === undefined; waited += 100) {
           if (stopped) return;
           if (waited >= BOOT_MS) throw new Error("The editor did not start.");
