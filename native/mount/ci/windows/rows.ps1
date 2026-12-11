@@ -922,6 +922,69 @@ Section 'renameOver' {
   End-Engine $RO $e
 }
 
+# ---- what the helper keeps of small files is never served past a change (src/windows/kept.rs), as the leased account.
+# keptInvalidate: a small file read twice (its bytes kept), then rewritten on the far side with the SAME size and mtime (the
+# same stamp) and `mount.invalidate` sent for it: the next read gives the new bytes. The read comes within the kept bytes'
+# lifetime (1 s; its time since the first read is printed), where a helper that kept them through the invalidation would
+# serve the old ones.
+# keptReadRule: data mode on (twenty small files read), then a folder listed (its small files' bytes come with it); a read
+# rule added for one of them and `mount.invalidate {all}` sent, as the engine does on a rule change: the next read of it is
+# refused.
+$sectionsOf['mount'] += @('keptInvalidate', 'keptReadRule')
+function KeptRewrite([string]$file, [string]$text) {
+  $old = (Get-Item -LiteralPath $file).LastWriteTimeUtc
+  [IO.File]::WriteAllText($file, $text)
+  (Get-Item -LiteralPath $file).LastWriteTimeUtc = $old
+}
+Section 'keptInvalidate' {
+  $KI = New-Place 'botKI' @($pool1.sid)
+  Set-Content -NoNewline "$($KI.far)\a.txt" 'old-AAAA'
+  $e = Start-Engine $KI
+  $pt = $KI.point
+  $sa = "`$global:t0 = [Diagnostics.Stopwatch]::StartNew(); Probe 'firstReads' { [IO.File]::ReadAllText('$pt\a.txt') + '|' + [IO.File]::ReadAllText('$pt\a.txt') }"
+  $sb = "Probe 'afterInvalidate' { [IO.File]::ReadAllText('$pt\a.txt') + ' after ' + `$global:t0.ElapsedMilliseconds + ' ms' }"
+  $j = Start-Pool $pool1.cred 'ki' $sa $sb
+  if (-not $j.logon) { $k = "keptInvalidate: the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; End-Engine $KI $e; return }
+  Callers $KI 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $first = Step $j 'go1' 'ready.txt'
+  KeptRewrite "$($KI.far)\a.txt" 'new-AAAA'
+  Ctl $KI 'invalidate a.txt'
+  Start-Sleep -Milliseconds 150
+  $r = Step $j 'go2' 'done.txt'
+  $rt = ($r | ConvertTo-Json -Compress -Depth 4)
+  Fact 'keptInvalidate' @{ first = $first; then = $r; helper = @(Get-Content $KI.log | Where-Object { $_ -match 'invalidated' } | Select-Object -Last 2) }
+  Expect 'keptInvalidate: the reads before were the old bytes' ((($first | ConvertTo-Json -Compress) -match 'firstReads=ok old-AAAA\|old-AAAA'))
+  Expect 'keptInvalidate: after mount.invalidate the next read gives the new bytes (same size, same mtime)' ($rt -match 'afterInvalidate=ok new-AAAA')
+  Stop-Job2 $j
+  End-Engine $KI $e
+}
+Section 'keptReadRule' {
+  $KR = New-Place 'botKR' @($pool1.sid)
+  New-Item -ItemType Directory -Force -Path "$($KR.far)\warm", "$($KR.far)\inner" | Out-Null
+  1..24 | ForEach-Object { Set-Content -NoNewline "$($KR.far)\warm\w$_.txt" "warm $_" }
+  1..8 | ForEach-Object { Set-Content -NoNewline "$($KR.far)\inner\s$_.txt" "secret $_" }
+  $e = Start-Engine $KR
+  $pt = $KR.point
+  $sa = "`$n = 0; foreach (`$f in [IO.Directory]::GetFiles('$pt\warm')) { [void][IO.File]::ReadAllText(`$f); `$n++ }; Probe 'warmed' { `$n }; Probe 'listed' { @([IO.Directory]::GetFiles('$pt\inner')).Count }"
+  $sb = "Probe 'readAfterRule' { [IO.File]::ReadAllText('$pt\inner\s3.txt') }; Probe 'otherFile' { [IO.File]::ReadAllText('$pt\inner\s4.txt') }"
+  $j = Start-Pool $pool1.cred 'kr' $sa $sb
+  if (-not $j.logon) { $k = "keptReadRule: the runner's pool gave no logon in 90 s"; $script:failed += $k; Write-Host "[wm] EXPECT FAILED: $k"; Stop-Job2 $j; End-Engine $KR $e; return }
+  Callers $KR 1 @(Lease $pool1.sid $j.logon) | Out-Null
+  $first = Step $j 'go1' 'ready.txt'
+  Ctl $KR 'deny inner/s3.txt'
+  Ctl $KR 'invalidate all'
+  Start-Sleep -Milliseconds 150
+  $r = Step $j 'go2' 'done.txt'
+  $rt = ($r | ConvertTo-Json -Compress -Depth 4)
+  $mode = @(Get-Content $KR.log | Where-Object { $_ -match 'data mode' } | Select-Object -Last 2)
+  Fact 'keptReadRule' @{ first = $first; then = $r; dataMode = $mode; inlineAsked = @(Get-Content $KR.log | Where-Object { $_ -match '"method":"mount\.readdir","path":"inner"' }).Count }
+  Expect 'keptReadRule: data mode was on for the listing' ((($mode -join ' ') -match 'data mode on'))
+  Expect 'keptReadRule: after the rule and mount.invalidate the read is refused' ($rt -match 'readAfterRule=FAIL')
+  Expect 'keptReadRule: another file of the folder still reads' ($rt -match 'otherFile=ok secret 4')
+  Stop-Job2 $j
+  End-Engine $KR $e
+}
+
 # ---- WinFsp's control devices: a deny for the sandbox group, read back by the person (the engine's account) -------------
 function Dev([string]$mode, $cred = $null) { if ($cred) { RunCmd "`"$bin\moss-mount.exe`" $mode" $cred 30 } else { $o = & "$bin\moss-mount.exe" $mode.Split(' ') 2>&1; @{ rc = $LASTEXITCODE; out = (Brief $o 1500) } } }
 # The engine's check before a lease: as the person, unelevated; it loads the driver itself when it isn't loaded.
