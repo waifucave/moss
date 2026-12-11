@@ -4,7 +4,9 @@ import { describe, expect, test } from "bun:test";
 import { LIST_SESSIONS_MAX, SESSION_SEND_LIMIT, SESSION_SEND_WINDOW_MS, reachRefusal, type SessionKind, type SessionView } from "@waifucave/moss-protocol";
 import { runSessionMessengerConformance } from "../../contracts/conformance/session-reach";
 import type { DeliveredInput } from "../../contracts/session-host";
-import { EngineSessionMessenger, type EngineMessengerWorld } from "../bridge/messenger";
+import { ContractError } from "../../contracts/common";
+import { notDeliveredOff } from "../../links/outbox";
+import { EngineSessionMessenger, deliveryOutcome, type EngineMessengerWorld } from "../bridge/messenger";
 
 runSessionMessengerConformance((world) => new EngineSessionMessenger(world));
 
@@ -178,6 +180,16 @@ describe("a send says only what is true", () => {
   test("a send that waits for another computer says which", async () => {
     const { m } = make({ answer: { disposition: "queued", seq: -1, waitingFor: "Laptop" } });
     expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ delivered: "c_theirs", disposition: "queued", waitingFor: "Laptop" });
+  });
+
+  test("a send to a computer that is off is refused with the outbox's own words, nothing more", async () => {
+    const m = new EngineSessionMessenger({
+      sessions: () => [{ id: "b_moss", kind: "bot", bot: "moss", computer: "Studio", status: "idle", startedAt: 0, updatedAt: 0 }, me, theirs],
+      deliver: () => { throw notDeliveredOff("Laptop", new ContractError("offline", "no path")); },
+      now: () => 0,
+    });
+    expect(await m.send("a_mine", { message: "hi", to: "c_theirs" })).toEqual({ refused: "Not delivered: Laptop is off." });
+    expect(deliveryOutcome("queued", "Laptop")).toBe("Laptop hasn't taken it yet; it is sent again, and you are told if it can't be delivered");
   });
 
   test("an ended session's refusal says why it ended", async () => {

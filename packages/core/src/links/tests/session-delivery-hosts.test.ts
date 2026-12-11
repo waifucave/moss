@@ -15,6 +15,7 @@ import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../.
 import { AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks } from "../../bots/wiring";
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
+import { botToolDefs } from "../../bots/tools";
 import { makeLinkCluster } from "../testing";
 
 const wall = new SystemClock();
@@ -133,6 +134,14 @@ describe("a session's message to a session another computer runs", () => {
     await Bun.sleep(500);
     expect(w.driver.turns).toEqual([]);
     expect(w.studio.host.history("c_project1").filter((x) => x.type === "input")).toEqual([]);
+  });
+
+  test("a bot's SendMessage to a session on a computer that is off answers Not delivered, its whole answer", async () => {
+    const w = await twoComputers();
+    w.c.net.partition(w.studio.dev.key.publicKey);
+    const [send] = botToolDefs({ host: w.laptop.host, bots: w.laptop.bots }, "b_alpha");
+    expect(await send!.run({ to: "c_project1", message: "are you there" })).toEqual({ text: "Not delivered: Studio is off.", isError: true });
+    expect(w.laptop.outbox.waiting).toBe(0);
   });
 
   test("a message to a computer that comes back within the window lands once", async () => {
