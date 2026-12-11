@@ -26,16 +26,17 @@ export async function readWhole(files: FileCalls, path: string, piece = READ_PIE
   return out;
 }
 
-/** The engine's refusal when another computer wants the person's own answer first (`tree/judge.ts`). */
-const NEEDS_ANSWER = /^(.*?) needs the user's answer for this/;
+/** The engine's refusal when another computer wants the person's own answer first (`tree/judge.ts`: "<computer> needs
+ *  the user's answer for this, signed and bound to it"; a pieced write is refused with it at begin). */
+const NEEDS_ANSWER = /needs the user's answer/;
 
-/** A refusal said plainly; anything else keeps its own words. */
-export function writeFailure(err: unknown): Error {
+/** A refusal said plainly; anything else keeps its own words. The computer is named from the tree path
+ *  (`home/<computer>/…`), the one place its name is certain. */
+export function writeFailure(err: unknown, path = ""): Error {
   const text = err instanceof Error ? err.message : String(err);
-  const m = NEEDS_ANSWER.exec(text);
-  if (m !== null) {
-    const computer = m[1] === "" ? "that computer" : m[1]!;
-    return new Error(`Saving to ${computer} needs MOSS to ask you first: save it on this computer or raise the level.`);
+  if (NEEDS_ANSWER.test(text)) {
+    const name = /^(?:home|computers)\/([^/]+)\//.exec(path)?.[1];
+    return new Error(`Saving to ${name ?? "that computer"} needs MOSS to ask you first: save it on this computer or raise the level.`);
   }
   return err instanceof Error ? err : new Error(text);
 }
@@ -46,6 +47,6 @@ export async function writeDocument(files: FileCalls, path: string, bytes: Uint8
   try {
     await writeLarge(files, path, bytes);
   } catch (e) {
-    throw writeFailure(e);
+    throw writeFailure(e, path);
   }
 }

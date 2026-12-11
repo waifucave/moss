@@ -304,14 +304,13 @@ describe("saves from the panel", () => {
   test("a write the host half fails is said as Not saved: with its reason, and the document stays unsaved", async () => {
     const w = world({ failWrite: "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level." });
     const { c, editor } = await ready(w);
-    c.openBytes("Big.xlsx", zip(10), { kind: "path", path: "computers/Studio/Big.xlsx" });
+    c.openBytes("Big.xlsx", zip(10), { kind: "path", path: "home/Studio/Big.xlsx" });
     const r = await c.save(true);
     expect(r).toEqual({ saved: false, reason: "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level." });
     expect(c.view.note).toEqual({ text: "Not saved: Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.", error: true });
     expect(editor.savedNames).toEqual([]);
     c.dispose();
   });
-});
 });
 
 describe("the Files panel's preview", () => {

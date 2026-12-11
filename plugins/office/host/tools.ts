@@ -218,7 +218,11 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
     const got = await relay(d, frame, { op: "copy", format: f.format, name: baseName(path) }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
     if (got.bytes === undefined || got.bytes.length === 0) refuse("the editor gave no file to save");
     if (!looksLike(f.format, got.bytes!)) refuse(`the editor's file isn't a .${f.format} file, so nothing was written`);
-    await writeDocument(d.files, path, got.bytes!);
+    try {
+      await writeDocument(d.files, path, got.bytes!);
+    } catch (e) {
+      return refuse(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+    }
     let after = " The open document keeps its own file.";
     if (frame.state?.target === undefined && app.writes.includes(f.format)) {
       const adopted = await relay(d, frame, { op: "adopt", path }).then(() => true, () => false);

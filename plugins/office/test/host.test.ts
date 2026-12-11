@@ -294,6 +294,7 @@ describe("opening and saving", () => {
     const bad = fakeFiles({ "home/S/bot/Out.xlsx": old }, { failPiece: 2 });
     const r = await runTool(deps(frames, bad), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx" });
     expect(r.isError).toBe(true);
+    expect(textOf(r)).toBe("Not saved: the fake disk failed writePiece #2");
     expect(bad.store.get("home/S/bot/Out.xlsx")).toEqual(old);
   });
 
@@ -302,7 +303,7 @@ describe("opening and saving", () => {
     const files = fakeFiles({}, { failBegin: refusal });
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);
-    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "computers/Studio/x.xlsx" } }, new Uint8Array(20)).then(() => "", (e: Error) => e.message);
+    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/Studio/x.xlsx" } }, new Uint8Array(20)).then(() => "", (e: Error) => e.message);
     expect(err).toBe("Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.");
     expect(files.store.size).toBe(0);
   });

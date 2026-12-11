@@ -502,7 +502,7 @@ export async function officePanelSaveStep(ctx: ExampleCtx): Promise<string> {
   await pressInLayer(ctx, "the panel's Save", `${SHEETS.root} [data-office-save]`);
   const note = await until("the Save's note", 60_000, async () => {
     const n = (await inLayer<string>(ctx, `(document.querySelector('${SHEETS.root} [data-office-note]') || {}).textContent || ''`))?.value;
-    return n !== undefined && /^(Saved|Not saved|Files over)/.test(n) ? n : undefined;
+    return n !== undefined && /^(Saved|Not saved)/.test(n) ? n : undefined;
   });
   out(`panel_save_note=${note}`);
   out(`dirty_after_save=${(await inLayer<boolean>(ctx, `!!document.querySelector('${SHEETS.root} [data-office-dirty]')`))?.value === true}`);
