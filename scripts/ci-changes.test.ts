@@ -448,7 +448,7 @@ describe("the path-to-area map", () => {
     { name: "a fixture of the acceptance", files: ["scripts/acceptance/fixtures/acceptance-ui/moss.json"], areas: ["typecheck", "corelinux", "scripts", "acceptance"], units: "all" },
     { name: "the unit runner", files: ["scripts/ci/acceptance-unit.ts"], areas: ["typecheck", "corelinux", "scripts", "acceptance"], units: "all" },
     // CI's own scripts take no macOS leg of the scripts' darwin tests: none reads them.
-    { name: "the lane script", files: ["scripts/ci/lane"], areas: ["workspaces", "daemon", "app", "packages", "gallery", "typecheck", "lockfiles", "extension", "core", "corelinux", "windows", "fenceguard", "cli", "scripts", "scriptsmac", "codegen", "verify", "tree", "link", "linuxrepo", "adapters", "acceptance"], units: "all" },
+    { name: "the lane script", files: ["scripts/ci/lane"], areas: ["workspaces", "daemon", "app", "packages", "gallery", "typecheck", "lockfiles", "extension", "core", "corelinux", "windows", "fenceguard", "cli", "scripts", "scriptsmac", "codegen", "verify", "tree", "link", "linuxrepo", "adapters", "acceptance", "mount"], units: "all" },
     { name: "the Windows fence's CI scripts", files: ["scripts/ci/windows-fence/hold-account.ts", "scripts/ci/windows-fence/remove.ps1"], areas: ["typecheck", "corelinux", "windows", "scripts"], units: [] },
     // The sources of the Windows-only core tests (the windows-fence unit job's step for the plugin host, the guard, the ACL read-back and the secrets store) start the `windows` area as well as the core's.
     { name: "a source the Windows-only core tests exercise", files: ["packages/core/src/platform/win-acl.ts", "packages/core/src/plugin-host/link.ts"], areas: ["workspaces", "daemon", "packages", "typecheck", "core", "windows", "cli", "scripts", "scriptsmac", "verify", "acceptance"], units: "all" },
@@ -575,7 +575,7 @@ describe("regression list: the lanes of this week", () => {
     { lane: "agents early start", what: "the idle timer of an early-started agent", files: ["packages/core/src/agents/driver.ts"],
       areas: ["workspaces","daemon","packages","typecheck","core","cli","scripts","scriptsmac","verify","adapters","acceptance"], units: "all", macos: true },
     { lane: "CI lane wait", what: "scripts/ci/lane polls once a minute", files: ["scripts/ci/lane"],
-      areas: ["workspaces","daemon","app","packages","gallery","typecheck","lockfiles","extension","core","corelinux","windows","fenceguard","cli","scripts","scriptsmac","codegen","verify","tree","link","linuxrepo","adapters","acceptance"], units: "all", macos: true },
+      areas: ["workspaces","daemon","app","packages","gallery","typecheck","lockfiles","extension","core","corelinux","windows","fenceguard","cli","scripts","scriptsmac","codegen","verify","tree","link","linuxrepo","adapters","acceptance","mount"], units: "all", macos: true },
     { lane: "composer model read", what: "the composer's model read and acceptance row 11", files: ["plugins/moss/plugins/composer/client/entry.tsx","scripts/acceptance/ui-steps.ts"],
       areas: ["workspaces","app","gallery","typecheck","corelinux","scripts","acceptance"], units: "all", macos: true },
     { lane: "core test only", what: "one engine test file", files: ["packages/core/test/fence/win-fenced.test.ts"],
