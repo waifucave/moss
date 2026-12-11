@@ -7,8 +7,13 @@ LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
 mkdir -p "$OUT"
 cd "$IOS"
 xcodegen generate || exit 1
+# The apps resolve the shared package's dependencies as it pins them (OpenUI and swift-syntax), when it pins any.
+if [ -f Packages/MossPhoneKit/Package.resolved ]; then
+  mkdir -p MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+  cp Packages/MossPhoneKit/Package.resolved MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+fi
 for S in MOSS MOSSCode; do
-  xcodebuild -project MOSSPhone.xcodeproj -scheme "$S" -sdk iphonesimulator -destination "id=$SIM" -derivedDataPath "$DD" -skipMacroValidation CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+  xcodebuild -project MOSSPhone.xcodeproj -scheme "$S" -sdk iphonesimulator -destination "id=$SIM" -derivedDataPath "$DD" -skipMacroValidation -clonedSourcePackagesDirPath "$DD-spm" CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
   [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 done
 xcrun simctl boot "$SIM" 2>/dev/null || true

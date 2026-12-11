@@ -30,7 +30,7 @@ concurrency:
 jobs:
   ios:
     runs-on: xcode-27
-    timeout-minutes: 120
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: apps/ios
@@ -51,18 +51,21 @@ jobs:
           xcodebuild -version
           SIM="$(Scripts/pick-sim.sh "iPhone 17")"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
-      # The shared package depends on OpenUI (thesysdev/openui, pinned exact), whose macros build from swift-syntax:
-      # resolved first, on its own, and every Package.resolved found is printed, so what SwiftPM picked is on record.
+      # The shared package depends on OpenUI (thesysdev/openui, pinned exact), whose macros build on swift-syntax's
+      # prebuilt (Apple's, for the pinned 604.0.0): resolved first, on its own, and every Package.resolved found is
+      # printed, so what SwiftPM picked is on record. Every xcodebuild here shares ONE SourcePackages folder ($RUNNER_TEMP/spm):
+      # a second derived-data folder that finds the checkouts cached never unpacks the prebuilt into its own SourcePackages,
+      # and OpenUI's macros then can't find SwiftSyntax.
       - name: Resolve the package's dependencies (OpenUI and swift-syntax)
         working-directory: apps/ios/Packages/MossPhoneKit
         run: |
-          xcodebuild -resolvePackageDependencies -scheme MossPhoneKit -derivedDataPath "$RUNNER_TEMP/dd-pkg" 2>&1 | tail -30 ; test ${PIPESTATUS[0]} -eq 0
-          find . "$RUNNER_TEMP/dd-pkg" -name Package.resolved -not -path "*/checkouts/*" 2>/dev/null | while read -r f; do echo "== $f"; cat "$f"; done
+          xcodebuild -resolvePackageDependencies -scheme MossPhoneKit -derivedDataPath "$RUNNER_TEMP/dd-pkg" -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" 2>&1 | tail -30 ; test ${PIPESTATUS[0]} -eq 0
+          find . "$RUNNER_TEMP/spm" -name Package.resolved -not -path "*/checkouts/*" 2>/dev/null | while read -r f; do echo "== $f"; cat "$f"; done
       - name: Package tests (simulator, no app host)
         working-directory: apps/ios/Packages/MossPhoneKit
         run: |
           DEST="id=$SIM"
-          xcodebuild test -scheme MossPhoneKit -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd-pkg" -skipMacroValidation CODE_SIGNING_ALLOWED=NO
+          xcodebuild test -scheme MossPhoneKit -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd-pkg" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO
       - name: Generate the project
         run: xcodegen generate
       # The apps resolve the package's dependencies as the package itself pins them (Package.resolved), so swift-syntax
@@ -77,15 +80,15 @@ jobs:
             echo "no Package.resolved committed yet: the project resolves on its own"
           fi
       - name: Build MOSS
-        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSS -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSS -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO build
       - name: Build MOSS Code
-        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSSCode -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSSCode -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO build
       - name: The project's resolved packages
         run: find MOSSPhone.xcodeproj -name Package.resolved | while read -r f; do echo "== $f"; cat "$f"; done
       - name: Release builds carry no launch-argument door
         run: |
           for S in MOSS MOSSCode; do
-            xcodebuild -project MOSSPhone.xcodeproj -scheme $S -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-rel" -skipMacroValidation CODE_SIGNING_ALLOWED=NO build
+            xcodebuild -project MOSSPhone.xcodeproj -scheme $S -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-rel" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO build
           done
           FOUND=0
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do
@@ -107,7 +110,7 @@ jobs:
         id: cardgate
         run: |
           DEST="id=$SIM"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -only-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" 2>&1 | grep -E "Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -only-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/cardgate.xcresult" 2>&1 | grep -E "Test Case|error:|XCTAssert|Executed|TEST (SUCC|FAIL)|IW " | cut -c1-400 ; exit ${PIPESTATUS[0]}
       # The bundle holds only the FAKE app's screens (sample data, no person's words or computer): a screenshot and the
       # view hierarchy at each failed card test. Kept for pushes and manual runs, never uploaded from a pull request's run.
       - name: Keep the cards' test results (screenshot and view hierarchy at each failure)
@@ -126,12 +129,12 @@ jobs:
         if: success() || (failure() && steps.cardgate.outcome == 'failure')
         run: |
           DEST="id=$SIM"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -skip-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/audits-moss.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-moss.log" | grep -E "AUDIT|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSS -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -skip-testing:MOSSUITests/CardGateUITests -resultBundlePath "$RUNNER_TEMP/audits-moss.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-moss.log" | grep -E "AUDIT|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
       - name: Accessibility audits at the default and the largest text size (MOSS Code)
         if: success() || (failure() && (steps.cardgate.outcome == 'failure' || steps.moss_audit.outcome == 'failure'))
         run: |
           DEST="id=$SIM"
-          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/audits-code.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-code.log" | grep -E "AUDIT|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
+          xcodebuild test -project MOSSPhone.xcodeproj -scheme MOSSCode -destination "$DEST" -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO -resultBundlePath "$RUNNER_TEMP/audits-code.xcresult" 2>&1 | tee "$RUNNER_TEMP/ui-code.log" | grep -E "AUDIT|error:|Executed|TEST (SUCC|FAIL)" | cut -c1-400 ; exit ${PIPESTATUS[0]}
       # The audits' bundles hold the FAKE app's screens only (sample data): a whole-screen picture and the element's crop
       # at each failed contrast, known or not, so its cause can be read. Kept for pushes and manual runs, never uploaded
       # from a pull request's run.
