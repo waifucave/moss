@@ -25,6 +25,8 @@ export interface SculptCtx {
   node: SceneNode | undefined;
   /** Bumps whenever an editor's state changes, so this redraws its buttons. */
   tick: number;
+  /** Counts the times something stopped sculpting for a paint-all (the bot's tool): the bar moves to Paint. */
+  paintAsked: number;
   send(op: Op): Promise<ApplyResult | undefined>;
   say(message: string | null): void;
   points: {
@@ -48,6 +50,7 @@ export function SculptBar({ ctx }: { ctx: SculptCtx }) {
   const editor = part === undefined || editors === undefined ? undefined : editors.of(part.mesh, part.name);
 
   useEffect(() => setPartIndex(0), [id]);
+  useEffect(() => { if (ctx.paintAsked > 0) setMode((m) => (m === "sculpt" ? "paint" : m)); }, [ctx.paintAsked]);
 
   // Start and stop the brush as the choice changes; leaving the bar (or the node) puts the view back to ordinary.
   useEffect(() => {

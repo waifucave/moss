@@ -78,14 +78,77 @@ describe("sculpting", () => {
     e.dispose();
   });
 
-  test("a mesh with colours or texture coordinates is told they are dropped, and undo gets them back", () => {
+  test("a mesh with colours or texture coordinates is told they are dropped; one undo of the first stroke gets them back", () => {
     const mesh = new Mesh(new BoxGeometry(1, 1, 1, 8, 8, 8), new MeshStandardMaterial());
     const e = new MeshEditor(mesh, camera(), hooks());
     expect(e.sculpt(el())).toMatch(/colours and texture coordinates are dropped/);
     expect(mesh.geometry.getAttribute("uv")).toBeUndefined();
+    e.set("detail", 0);
+    expect(e.stamp(front, forward, 0.3)).toBe(true);
+    e.endStamps();
     e.stopSculpt();
-    expect(e.undo()).toBe(true);
+    expect(e.undo()).toBe(true); // one undo, not two
     expect(mesh.geometry.getAttribute("uv")).toBeDefined();
+    expect(e.undo()).toBe(false);
+    e.dispose();
+  });
+
+  test("sculpting and stopping with no stroke leaves the mesh as it was, uv included, and nothing to undo", () => {
+    const mesh = new Mesh(new BoxGeometry(1, 1, 1, 4, 4, 4), new MeshStandardMaterial());
+    const source = mesh.geometry;
+    const e = new MeshEditor(mesh, camera(), hooks());
+    e.sculpt(el());
+    e.stopSculpt();
+    expect(mesh.geometry).toBe(source);
+    expect(mesh.geometry.getAttribute("uv")).toBeDefined();
+    expect(e.canUndo).toBe(false);
+    e.dispose();
+  });
+
+  test("the material draws vertex colours exactly when the mesh has a colour attribute: sculpted, stopped, undone, redone", () => {
+    const shared = new MeshStandardMaterial();
+    const mesh = new Mesh(new IcosahedronGeometry(1, 12), shared);
+    mesh.geometry.deleteAttribute("uv");
+    const e = new MeshEditor(mesh, camera(), hooks());
+    const agrees = () => (mesh.material as MeshStandardMaterial).vertexColors === (mesh.geometry.getAttribute("color") !== undefined);
+    e.fill("#ff0000");
+    expect(mesh.geometry.getAttribute("color")).toBeDefined();
+    expect((mesh.material as MeshStandardMaterial).vertexColors).toBe(true);
+    expect(e.sculpt(el())).toMatch(/dropped/);
+    expect(mesh.geometry.getAttribute("color")).toBeUndefined();
+    expect(agrees()).toBe(true);
+    expect((mesh.material as MeshStandardMaterial).vertexColors).toBe(false); // not black
+    e.set("detail", 0);
+    e.stamp(front, forward, 0.3);
+    e.endStamps();
+    e.stopSculpt();
+    expect(agrees()).toBe(true);
+    expect(e.undo()).toBe(true); // the sculpt step: the painted geometry is back
+    expect(mesh.geometry.getAttribute("color")).toBeDefined();
+    expect(agrees()).toBe(true);
+    expect((mesh.material as MeshStandardMaterial).vertexColors).toBe(true);
+    expect(e.redo()).toBe(true);
+    expect(agrees()).toBe(true);
+    expect(shared.vertexColors).toBe(false); // the shared material was never touched
+    e.dispose();
+  });
+
+  test("a paint-all while sculpting stops the sculptor, keeps the colours and tells the panel to move to Paint", () => {
+    const h = hooks() as ReturnType<typeof hooks> & { left: number; leftSculpt(): void };
+    h.left = 0;
+    h.leftSculpt = () => { h.left++; };
+    const mesh = new Mesh(new IcosahedronGeometry(1, 8), new MeshStandardMaterial());
+    mesh.geometry.deleteAttribute("uv");
+    const e = new MeshEditor(mesh, camera(), h);
+    e.sculpt(el());
+    expect(e.sculpting).toBe(true);
+    e.fill("#00ff00");
+    expect(e.sculpting).toBe(false);
+    expect(h.left).toBe(1);
+    expect(mesh.geometry.getAttribute("color")).toBeDefined();
+    expect((mesh.material as MeshStandardMaterial).vertexColors).toBe(true);
+    e.fill("#0000ff"); // not sculpting now: no second notice
+    expect(h.left).toBe(1);
     e.dispose();
   });
 
