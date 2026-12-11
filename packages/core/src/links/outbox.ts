@@ -309,8 +309,9 @@ export class LinkOutbox {
     return this.#queue.map((e) => viewOf(e));
   }
 
-  /** A message to `session`, which runs on `computer`. Resolves with the receiver's answer, or `waitingFor` when it
-   *  waits for that computer; rejects with the receiver's refusal, or at once when the outbox is full. */
+  /** A message to `session`, which runs on `computer`. Resolves with the receiver's answer, or `waitingFor` when a held
+   *  report waits for that computer (or the receiver asked for a message again); rejects with the receiver's refusal,
+   *  "Not delivered: <computer> is off" once a message's offline window runs out, or at once when the outbox is full. */
   async deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number; waitingFor?: string }> {
     const { deliveryId, ...rest } = input as DeliveredInput & { deliveryId?: string };
     // The host's own id when it gave one (made one the link can carry, the same each time), else a new one.
@@ -321,7 +322,8 @@ export class LinkOutbox {
     return answer.ok as { disposition: Disposition; seq: number };
   }
 
-  /** A stop of `session`, which runs on `computer`: `stopped` once that computer stopped it, else `waitingFor`. */
+  /** A stop of `session`, which runs on `computer`: `stopped` once that computer stopped it; refused once the offline
+   *  window runs out (it may still be running there); `waitingFor` only when the receiver asked for it again meanwhile. */
   async stop(computer: string, session: string, reason?: string, o: { seenSeq?: number } = {}): Promise<{ stopped: boolean; waitingFor?: string }> {
     const answer = await this.#enqueue({ kind: "stop", id: mintDeliveryId(), computer, session, ...(reason === undefined ? {} : { reason }), ...(o.seenSeq === undefined ? {} : { seenSeq: o.seenSeq }) });
     if ("refused" in answer) throw answer.refused;

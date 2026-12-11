@@ -360,8 +360,9 @@ export function mountSessionStop(
   });
 }
 
-/** The relay over the outbox (links/outbox.ts): another session's message and a stop wait in it until the computer
- *  answers; the user's own message goes at once (or is kept as a draft, §6.4). Without an outbox, each goes once. */
+/** The relay over the outbox (links/outbox.ts): another session's message and a stop are tried in it through the
+ *  offline window, and an agent's report or a routine's result is held in it until the computer answers; the user's own
+ *  message goes at once (or is kept as a draft, §6.4). Without an outbox, each goes once. */
 export function outboxRelay(relay: LinkBotRelay, outbox: LinkOutbox | undefined): LinkBotRelay & { stop?: LinkOutbox["stop"]; attach?: LinkOutbox["attach"]; flush?: () => void } {
   if (outbox === undefined) return relay;
   return {
