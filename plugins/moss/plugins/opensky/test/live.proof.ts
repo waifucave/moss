@@ -122,7 +122,7 @@ function calculatorPid(): number | undefined {
  *  are found by name in the element list (never by position) and clicked by element number, as the runtime's own guide
  *  says a background app is driven. */
 const CALCULATOR_JS = `
-const tokensOf = (rest) => rest.toLowerCase().split(/[\\s,:]+/).filter(Boolean);
+const tokensOf = (rest) => rest.replace(/[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]/g, "").toLowerCase().split(/[\\s,:]+/).filter(Boolean);
 const buttonFor = (text, names) => {
   for (const line of text.split("\\n")) {
     const m = line.match(/^\\s*(\\d+) button\\b(.*)$/);
@@ -130,7 +130,7 @@ const buttonFor = (text, names) => {
   }
   return null;
 };
-const displayOf = (text) => text.split("\\n").map((line) => line.match(/^\\s*\\d+ text\\b(.*)$/)).filter(Boolean).map((m) => m[1].trim());
+const displayOf = (text) => text.split("\\n").map((line) => line.match(/^\\s*\\d+ text\\b(.*)$/)).filter(Boolean).map((m) => m[1].replace(/[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]/g, "").trim());
 const listed = (await cua.listApps()).find((a) => a.id === "com.apple.calculator");
 const calc = await cua.getApp("Calculator");
 const first = await calc.getAXStateAndScreenshot({ disableDiffing: true, emit: false });
