@@ -394,7 +394,7 @@ export interface MossBridge {
   plugins(): Promise<PluginRow[] | { waiting: true }>;
   setAvailability(server: string, tool: string, availability: ToolAvailability): Promise<boolean>;
   /** Adds a plugin from a link, behind the normal OK card (the router draws it here); a file is picked by main. */
-  addPlugin(from: { link: string } | { file: true }): Promise<{ ok: true } | { ok: false; why: string }>;
+  addPlugin(from: { link: string } | { file: true } | { folder: true }): Promise<{ ok: true } | { ok: false; why: string }>;
   settings(): Promise<SettingsView>;
   botSettings(bot: string): Promise<BotSetting[] | { waiting: true }>;
   /** A person's change to a bot's plugin setting; main takes it only right after their own press. */

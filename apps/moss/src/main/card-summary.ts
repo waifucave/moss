@@ -169,16 +169,21 @@ export function alwaysSentence(card: { fields: Readonly<Record<string, unknown>>
   return rule === undefined ? undefined : ruleSentence(rule, card.bot === rule.bot ? botName : undefined, home);
 }
 
-/** The ONE thing a card without a line of the app's own is asking about, by the fields it holds: the files, else the site
- *  and the link, else the command (with its rows), else what it asks, else its rows. The title and the place are the card's head and the
- *  rest sits behind "Show everything this approves". */
+/** What a card without a line of the app's own asks about, by the fields it holds: the ONE thing it asks (the files, else
+ *  the site and the link, else the command (with its rows), else what it asks), then the warning when it has one: `risk` and
+ *  `reason` are never behind "Show everything this approves", on every kind of card, so a warning is seen at first look
+ *  ("Give shell commands write access" for a network share). The title and the place are the card's head and the rest
+ *  sits behind that control. */
 export function mainFieldNames(has: (name: string) => boolean): readonly string[] {
-  if (has("paths")) return ["paths"];
-  if (has("host") && has("command")) return ["host", "command"];
-  // A command with its rows (a bot making a bot: the new bot's instructions and who makes it): both are what is approved.
-  if (has("command") && has("detail")) return ["command", "detail"];
-  for (const name of ["host", "command", "what", "detail", "source", "reason", "risk"]) if (has(name)) return [name];
-  return [];
+  const main = ((): readonly string[] => {
+    if (has("paths")) return ["paths"];
+    if (has("host") && has("command")) return ["host", "command"];
+    // A command with its rows (a bot making a bot: the new bot's instructions and who makes it): both are what is approved.
+    if (has("command") && has("detail")) return ["command", "detail"];
+    for (const name of ["host", "command", "what", "detail", "source"]) if (has(name)) return [name];
+    return [];
+  })();
+  return [...main, ...["risk", "reason"].filter(has)];
 }
 
 /** A main item as the card shows it first, as a tool preview shows its own: the files shortened the way a preview shortens a
@@ -197,6 +202,9 @@ export function mainView(name: string, value: SealedValue): { value: SealedValue
   const cut = all.length > PREVIEW_LINES || shown.some((p, i) => p !== all[i]);
   return { value: value.type === "list" ? { type: "list", items: shown } : { type: "code", code: shown.join("\n") }, cut };
 }
+
+/** The start of the sentence a held command's card ends its reason with (the core's `CARD_SENTENCE`, bots/deferred-commands.ts). */
+const HELD_COMMAND_REASON = "The bot didn't wait for this";
 
 /** The card's one line and preview, or undefined for a card that isn't a tool call this knows how to say. */
 export function summarize(card: { kind: string; fields: Readonly<Record<string, unknown>>; bot?: string; options?: readonly { remember?: string }[] }, botName?: string, home?: string): CardSummary | undefined {
@@ -291,6 +299,9 @@ export function summarize(card: { kind: string; fields: Readonly<Record<string, 
     case "Monitor": {
       const text = command ?? str(input?.command);
       const out: CardSummary = { ...base, verb: "run a command", shortened: false };
+      // A bot's command the core held without making the bot wait: its card's reason says so at the end. The line that rides
+      // with the ask says it at first look, since every field sits behind "Show everything" on a summarised card.
+      if (textOf(f.reason)?.includes(HELD_COMMAND_REASON) === true) out.note = "The bot isn't waiting: allowing sends it a message to run this once.";
       if (text !== undefined) {
         const h = head(text);
         out.preview = { kind: "lines", lines: h.lines, hidden: h.hidden, mono: true };

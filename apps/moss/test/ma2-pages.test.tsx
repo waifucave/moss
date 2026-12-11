@@ -75,7 +75,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {},
     plugins: () => engine.plugins(), setAvailability: (s, t, a) => engine.setAvailability(s, t, a),
-    addPlugin: (from) => engine.addPlugin("link" in from ? from : { folder: "/nowhere" }),
+    addPlugin: (from) => engine.addPlugin("link" in from ? from : "file" in from ? { file: "/nowhere.md" } : { folder: "/nowhere" }),
     settings: () => engine.settings(), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l),
@@ -205,6 +205,31 @@ describe("the Plugins page", () => {
     r.unmount();
   });
 
+  test("the two pickers: From a folder… asks for a folder, From a file… for a file", async () => {
+    const { e } = await setup();
+    const r = render(h(PluginsPage, {}));
+    await settle();
+    const press = async (label: string) => { await act(async () => { fireEvent.click([...r.container.querySelectorAll("button")].find((b) => b.textContent === label)!); }); };
+    await press("From a folder…");
+    await until(() => callsOf(e, "plugin.install").length === 1);
+    await press("From a file…");
+    await until(() => callsOf(e, "plugin.install").length === 2);
+    expect(callsOf(e, "plugin.install")).toEqual([{ source: { from: "folder", path: "/nowhere" } }, { source: { from: "wrap", kind: "agent-file", value: "/nowhere.md" } }]);
+    r.unmount();
+  });
+
+  test("From a file…: a picked folder installs as a folder, a picked file as an agent file, a zip is refused with words", async () => {
+    const { e, engine } = await setup();
+    expect(await engine.addPlugin({ folder: "/work/my-plugin" })).toEqual({ ok: true });
+    expect(await engine.addPlugin({ file: "/work/reviewer.md" })).toEqual({ ok: true });
+    expect(callsOf(e, "plugin.install")).toEqual([
+      { source: { from: "folder", path: "/work/my-plugin" } },
+      { source: { from: "wrap", kind: "agent-file", value: "/work/reviewer.md" } },
+    ]);
+    for (const zip of ["/work/p.zip", "/work/P.ZIP"]) expect(await engine.addPlugin({ file: zip })).toEqual({ ok: false, why: "Unzip it first, then add the folder." });
+    expect(callsOf(e, "plugin.install")).toHaveLength(2);
+  });
+
   test("adding from a link only starts the install (the OK card is the engine's)", async () => {
     const { e } = await setup();
     const r = render(h(PluginsPage, {}));
@@ -215,7 +240,9 @@ describe("the Plugins page", () => {
     await until(() => callsOf(e, "plugin.install").length === 1);
     expect(callsOf(e, "plugin.install")[0]).toEqual({ source: { from: "npm", name: "moss-weather" } });
     await until(() => (r.container.textContent ?? "").includes("Look for its card"));
-    expect([...r.container.querySelectorAll("button")].some((b) => b.textContent === "From a file…")).toBe(true);
+    const labels = [...r.container.querySelectorAll("button")].map((b) => b.textContent);
+    expect(labels).toContain("From a file…");
+    expect(labels).toContain("From a folder…");
     r.unmount();
   });
 });
@@ -576,9 +603,10 @@ describe("Settings", () => {
     if ("waiting" in models) throw new Error("waiting");
     let rec: { id: string; name: string; model?: string; effort?: string; instructionsBytes: number } = { id: "juniper", name: "Juniper", model: "anthropic/claude-sonnet", effort: "high", instructionsBytes: 10 };
     let dflt = "anthropic/claude-haiku";
+    let dfltEffort: string | undefined;
     const over: Partial<MossBridge> = {
       botRecord: async () => rec,
-      setup: async () => ({ ready: true, missing: [], providers: [], default: { model: dflt, source: "chosen" }, dismissed: true }),
+      setup: async () => ({ ready: true, missing: [], providers: [], default: { model: dflt, source: "chosen", ...(dfltEffort !== undefined ? { effort: dfltEffort } : {}) }, dismissed: true }),
     };
     (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
     const open = async () => {
@@ -590,12 +618,12 @@ describe("Settings", () => {
     expect(models.find((m) => m.id === "anthropic/claude-sonnet")).toMatchObject({ efforts: ["low", "medium", "high"], defaultEffort: "medium" });
     expect(models.find((m) => m.id === "anthropic/claude-haiku")?.efforts).toBeUndefined();
 
-    // A model with levels: the select shows the saved one as picked, with "Model's default (medium)" first.
+    // A model with levels: the select shows the saved one as picked, with "Default (medium)" first.
     let r = await open();
     await until(() => r.container.querySelector("[data-effort-picker]") !== null);
     let pick = r.container.querySelector("[data-effort-picker]") as HTMLSelectElement;
     expect(pick.value).toBe("high");
-    expect([...pick.options].map((o) => o.textContent)).toEqual(["Model's default (medium)", "low", "medium", "high"]);
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Default (medium)", "low", "medium", "high"]);
     await act(async () => { fireEvent.change(pick, { target: { value: "low" } }); });
     await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=effort] button")].find((b) => b.textContent === "Save")!); });
     await until(() => callsOf(e, "bot.edit").length === 1);
@@ -642,7 +670,19 @@ describe("Settings", () => {
     await until(() => r.container.querySelector("[data-effort-picker]") !== null);
     pick = r.container.querySelector("[data-effort-picker]") as HTMLSelectElement;
     expect(pick.value).toBe("");
-    expect([...pick.options].map((o) => o.textContent)).toEqual(["Model's default (medium)", "low", "medium", "high"]);
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Default (medium)", "low", "medium", "high"]);
+    r.unmount();
+    // The person's own default effort is what a bot on the default model runs at: it leads the label; a bot with a model of
+    // its own runs at that model's default.
+    dfltEffort = "high";
+    r = await open();
+    await until(() => r.container.querySelector("[data-effort-picker]") !== null);
+    expect([...(r.container.querySelector("[data-effort-picker]") as HTMLSelectElement).options].map((o) => o.textContent)[0]).toBe("Default (high)");
+    r.unmount();
+    rec = { ...rec, model: "anthropic/claude-sonnet" };
+    r = await open();
+    await until(() => r.container.querySelector("[data-effort-picker]") !== null);
+    expect([...(r.container.querySelector("[data-effort-picker]") as HTMLSelectElement).options].map((o) => o.textContent)[0]).toBe("Default (medium)");
     r.unmount();
   });
 

@@ -354,7 +354,7 @@ function BotPage(props: { bot: BotRow }) {
   const id = props.bot.id;
   const [rec, setRec] = useState<BotRecordRow | "waiting" | undefined>(undefined);
   const [models, setModels] = useState<ModelRow[] | "waiting" | undefined>(undefined);
-  const [dflt, setDflt] = useState<{ model: string } | undefined>(undefined);
+  const [dflt, setDflt] = useState<{ model: string; effort?: string } | undefined>(undefined);
   const [note, setNote] = useState<string | undefined>(undefined);
   const load = (): void => { void bridge().botRecord(id).then((r) => setRec("waiting" in r ? "waiting" : r)); };
   useEffect(() => {
@@ -430,7 +430,8 @@ function BotPage(props: { bot: BotRow }) {
                 <Pick
                   value={rec.effort ?? ""} label={`${rec.name}'s effort`} data="effort-picker" onSave={(v) => void edit({ effort: v === "" ? null : v }, "Effort saved.")}
                   options={[
-                    { value: "", label: runsOn?.defaultEffort !== undefined ? `Model's default (${runsOn.defaultEffort})` : "Model's default" },
+                    // What the bot runs at with none picked: the person's default effort when it runs on the default model, else the model's own.
+                    { value: "", label: ((e) => e !== undefined ? `Default (${e})` : "Default")(rec.model === undefined ? dflt?.effort ?? runsOn?.defaultEffort : runsOn?.defaultEffort) },
                     ...(rec.effort !== undefined && !levels.includes(rec.effort) ? [{ value: rec.effort, label: rec.effort }] : []),
                     ...levels.map((l) => ({ value: l, label: l })),
                   ]}

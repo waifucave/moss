@@ -22,6 +22,7 @@ import { Spot, SpotHints, useApprovals, useBackendNames, useCore, useOpenLink, u
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 import type { AgentStatus } from "./agents";
 import { ConversationView, DEFAULT_RENDERERS, type MessageRenderers } from "./ConversationView";
+import { TurnLiveContext } from "./openui/press";
 import type { MessageSpotProps } from "./context";
 import { project, type CoreEvent } from "./project";
 import type { ActionOutcome, ConversationItem, MessageAction, QuestionAnswer, SharedTime } from "./types";
@@ -91,6 +92,17 @@ function spotRenderers(): Partial<MessageRenderers> {
 
 const RENDERERS = spotRenderers();
 
+/** Why a press in a reply's interface did not send, in a few words, the way the composer says a refused send. */
+const PRESS_REFUSED = {
+  stopped: "MOSS isn't running, so your choice wasn't sent.",
+  gesture: "Your choice wasn't sent: press it again.",
+  other: "Your choice wasn't sent.",
+};
+export function pressRefusal(err: unknown): string {
+  const text = err instanceof Error ? err.message : "";
+  return /isn't running/.test(text) ? PRESS_REFUSED.stopped : /key press or click/.test(text) ? PRESS_REFUSED.gesture : PRESS_REFUSED.other;
+}
+
 export function ConversationEntry({ props }: { props: ConversationEntryProps }) {
   const api = usePluginApi();
   const openLink = useOpenLink();
@@ -98,6 +110,9 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
   // A press in a reply's interface sends the person's words the way the composer does (`useUserSend` to this session,
   // inside the press: the app counts it as theirs only there).
   const send = useUserSend();
+  // A refused press says why, under the conversation, until the next press or another session.
+  const [pressNotice, setPressNotice] = useState<string | undefined>(undefined);
+  useEffect(() => setPressNotice(undefined), [props.session]);
   // MOSS Code's window shows code sessions only (spec §9.4): read through `sessions.*` (`sessions.read`); the user's
   // answer to a question card goes through `conversation.answer` (`conversation.post`). An archived session (the
   // previous app's, whose kind isn't kept) is read with both reads (`archive.history`), so the part keeps
@@ -255,6 +270,8 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
 
   return (
     <SpotHints.Provider value={hints}>
+     <TurnLiveContext.Provider value={turn?.running === true}>
+      <div style={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>
       <ConversationView
         bot={props.bot}
         session={props.session}
@@ -280,8 +297,29 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
         {...(messageActions.length > 0 && core !== undefined ? { messageActions, onMessageAction: runAction } : {})}
         // Try again on a failed turn: the app's own door checks the session's log and sends the user's own words again.
         onTryAgain={archived || !core ? undefined : () => core.call("session.resend", { session: props.session })}
-        {...(archived || send === undefined ? {} : { onVisualPress: (text: string) => void send({ session: props.session }, { text }).catch(() => undefined) })}
+        {...(archived || send === undefined
+          ? {}
+          : {
+              // Returns whether the send went, so the block lets the person press again when it did not.
+              onVisualPress: (text: string) => {
+                setPressNotice(undefined);
+                return send({ session: props.session }, { text }).then(
+                  () => true,
+                  (err: unknown) => {
+                    setPressNotice(pressRefusal(err));
+                    return false;
+                  },
+                ) as unknown as void;
+              },
+            })}
       />
+      {pressNotice !== undefined && (
+        <p role="status" style={{ flex: "none", margin: 0, padding: "6px 16px", fontSize: "var(--moss-font-size-small, 12px)" }}>
+          {pressNotice}
+        </p>
+      )}
+      </div>
+     </TurnLiveContext.Provider>
     </SpotHints.Provider>
   );
 }

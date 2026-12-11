@@ -38,6 +38,9 @@ export interface LaunchArgs {
   render?: string;
   /** `--moss-render-scale=2`: with `--moss-render`, the offscreen window draws at twice the pixels (sharp pictures). Absent: 1. */
   renderScale?: 2;
+  /** `--quit`: the Linux launcher's "Quit MOSS" and a second launch on Windows: a running MOSS quits; a first launch with it
+   *  starts nothing. Other flags (Chromium's own) may ride with it. */
+  quit: boolean;
 }
 
 export function parseLaunchArgs(argv: readonly string[]): LaunchArgs {
@@ -51,6 +54,7 @@ export function parseLaunchArgs(argv: readonly string[]): LaunchArgs {
   const scale = render !== undefined && value("--moss-render-scale") === "2" ? (2 as const) : undefined;
   return {
     headless: smoke !== undefined || render !== undefined || argv.includes("--moss-headless"),
+    quit: argv.includes("--quit"),
     ...(smoke !== undefined ? { smoke } : {}),
     ...(render !== undefined ? { render } : {}),
     ...(scale !== undefined ? { renderScale: scale } : {}),

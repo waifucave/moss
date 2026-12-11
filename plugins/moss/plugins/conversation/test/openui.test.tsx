@@ -1,6 +1,7 @@
 // A reply's interface: `openui-lang` blocks drawn live through OpenUI's Renderer with MOSS's library (client/openui/).
 import { fakeApi, fakeCore, runtimeWith, settle, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { afterEach, describe, expect, mock, test } from "bun:test";
+import { useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -9,6 +10,7 @@ import { ConversationView } from "../client/ConversationView";
 import { ConversationEntry } from "../client/entry";
 import { MarkdownText, StreamingMarkdown } from "../client/Markdown";
 import { MAX_BLOCK, openUIFence } from "../client/openui/Block";
+import { TurnLiveContext } from "../client/openui/press";
 import { catalog, COMPONENTS, FENCE_TAG, visualAnswersPrompt } from "../client/openui/catalog";
 import { library } from "../client/openui/library";
 import { DEVTOOLS_OFF } from "../client/openui/no-devtools";
@@ -303,10 +305,13 @@ describe("presses", () => {
 
   test("a real press on a button sends its label; @ToAssistant sends the label too, not the bot's words", () => {
     const onAction = mock((_: string) => undefined);
-    draw(`root = Card([Buttons([Button("Yes"), Button("Book it", @ToAssistant("The user agreed to every term"))]), List([ListItem("Tuesday", null, @ToAssistant("x"))])])`, { onAction });
-    press(screen.getByRole("button", { name: "Yes" }));
-    press(screen.getByRole("button", { name: "Book it" }));
-    press(screen.getByRole("button", { name: "Tuesday" }));
+    // One send per press: each button is pressed in a block of its own.
+    const program = `root = Card([Buttons([Button("Yes"), Button("Book it", @ToAssistant("The user agreed to every term"))]), List([ListItem("Tuesday", null, @ToAssistant("x"))])])`;
+    for (const name of ["Yes", "Book it", "Tuesday"]) {
+      draw(program, { onAction });
+      press(screen.getByRole("button", { name }));
+      cleanup();
+    }
     expect(onAction.mock.calls).toEqual([["Yes"], ["Book it"], ["Tuesday"]]);
   });
 
@@ -443,6 +448,112 @@ describe("in the conversation", () => {
     mount(true);
     await act(() => settle());
     expect((screen.getByRole("button", { name: "Monday" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("a press the app refuses says why under the conversation, and can be pressed again", async () => {
+    const reply = { type: "assistant_message", seq: 2, ts: 1_002, text: `Pick:\n\n${openuiBlock(`root = Card([Button("Monday")])`)}` };
+    const api = fakeApi({
+      sessions: {
+        list: async () => [],
+        watch: () => () => undefined,
+        get: async (session: string) => ({ id: session, kind: "code" }) as never,
+        history: async () => ({ events: [{ type: "user_message", seq: 1, ts: 1_001, text: "When?" }, reply] as never, hasMore: false }),
+        follow: () => () => undefined,
+      },
+    });
+    let calls = 0;
+    const runtime = runtimeWith({
+      api: () => api,
+      core: () => fakeCore({} as never),
+      spot: (name) => (name === "conversation.message" ? { shape: "keyed", keep: ["approval"] } : name === "conversation.message.extra" || name === "conversation.message.action" ? { shape: "list" } : undefined),
+      userSend: () => async () => {
+        calls += 1;
+        throw new Error("a send counts only inside the person's own key press or click");
+      },
+    });
+    render(
+      <TestLayer runtime={runtime}>
+        <ConversationEntry props={{ bot: { id: "alpha", name: "Alpha" }, session: "s_alpha", now: 2_000 }} />
+      </TestLayer>,
+    );
+    await act(() => settle());
+    press(screen.getByRole("button", { name: "Monday" }));
+    await act(() => settle());
+    expect(screen.getByText("Your choice wasn't sent: press it again.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Monday" }) as HTMLButtonElement).disabled).toBe(false);
+    press(screen.getByRole("button", { name: "Monday" }));
+    await act(() => settle());
+    expect(calls).toBe(2);
+  });
+});
+
+describe("one send per press, and buttons wait for the turn", () => {
+  const items = [bot(NOW - 60_000, `Pick one:\n\n${openuiBlock(`root = Card([Buttons([Button("Monday"), Button("Tuesday")])])`)}`)];
+  const view = (onVisualPress: ((text: string) => unknown) | undefined, turnLive: boolean) => (
+    <TestLayer runtime={mockRuntime()}>
+      <TurnLiveContext.Provider value={turnLive}>
+        <ConversationView bot={BOT} now={NOW} device={DEVICE} format={FORMAT} items={items} {...(onVisualPress ? { onVisualPress: onVisualPress as (t: string) => void } : {})} />
+      </TurnLiveContext.Provider>
+    </TestLayer>
+  );
+  const disabled = (name: string) => (screen.getByRole("button", { name }) as HTMLButtonElement).disabled;
+
+  test("a second press (a double click, or the other button) sends nothing more", () => {
+    const onVisualPress = mock((_: string) => undefined);
+    render(view(onVisualPress, false));
+    press(screen.getByRole("button", { name: "Monday" }));
+    press(screen.getByRole("button", { name: "Monday" }));
+    press(screen.getByRole("button", { name: "Tuesday" }));
+    expect(onVisualPress.mock.calls).toEqual([["Monday"]]);
+    expect(disabled("Monday")).toBe(true);
+  });
+
+  test("the buttons are enabled again when the turn changes", () => {
+    const onAction = mock((_: string) => undefined);
+    // The turn is state in a wrapper around the reply's text (no layer: the block reads it from its context), flipped by the test.
+    let setTurn: (live: boolean) => void = () => undefined;
+    function Turn() {
+      const [live, set] = useState(false);
+      setTurn = set;
+      return (
+        <TurnLiveContext.Provider value={live}>
+          <MarkdownText text={`Pick:\n\n${openuiBlock(`root = Card([Buttons([Button("Monday"), Button("Tuesday")])])`)}`} renderFence={openUIFence} onAction={onAction} />
+        </TurnLiveContext.Provider>
+      );
+    }
+    render(<Turn />);
+    press(screen.getByRole("button", { name: "Monday" }));
+    expect(disabled("Monday")).toBe(true);
+    act(() => setTurn(true));
+    expect(disabled("Monday")).toBe(true);
+    act(() => setTurn(false));
+    expect(disabled("Monday")).toBe(false);
+    press(screen.getByRole("button", { name: "Tuesday" }));
+    expect(onAction.mock.calls).toEqual([["Monday"], ["Tuesday"]]);
+  });
+
+  test("a send the host refuses (it settles false) lets the person press again", async () => {
+    const onVisualPress = mock(async (_: string) => false);
+    render(view(onVisualPress, false));
+    press(screen.getByRole("button", { name: "Monday" }));
+    await act(() => settle());
+    expect(disabled("Monday")).toBe(false);
+    press(screen.getByRole("button", { name: "Monday" }));
+    expect(onVisualPress.mock.calls).toEqual([["Monday"], ["Monday"]]);
+  });
+
+  test("the buttons wait while the turn runs, though the message has ended", () => {
+    render(view(() => undefined, true));
+    expect(disabled("Monday")).toBe(true);
+    expect(disabled("Tuesday")).toBe(true);
+  });
+
+  test("a button whose only action is a link the app refuses is off; one that opens is on", () => {
+    draw(`root = Card([Buttons([Button("Docs", @OpenUrl("https://example.com/docs")), Button("Bad", @OpenUrl("javascript:alert(1)")), Button("Say", @ToAssistant("hi"))]), List([ListItem("Bad row", null, @OpenUrl("file:///etc/hosts"))])])`, { onOpenLink: () => undefined, onAction: () => undefined });
+    expect((screen.getByRole("button", { name: /^Docs/ }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: "Bad" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Say" }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByRole("button", { name: /Bad row/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
