@@ -31,6 +31,7 @@ class FakeEditor implements EditorLike {
   opened: { name: string; size: number }[] = [];
   calls: { method: string; args: unknown[] }[] = [];
   saves: string[] = [];
+  saveSize = 64;
   copies: { format: string; name: string }[] = [];
   savedNames: string[] = [];
   #change = new Set<() => void>();
@@ -42,8 +43,8 @@ class FakeEditor implements EditorLike {
   attach() {}
   async call(method: string, args: unknown[]) { this.calls.push({ method, args }); return { ok: method }; }
   open(name: string, bytes: Uint8Array) { this.name = name; this.opened.push({ name, size: bytes.length }); this.tell(); }
-  async save(format: string) { this.saves.push(format); return { name: this.name ?? `x.${format}`, bytes: zip() }; }
-  async copy(format: string, name: string) { this.copies.push({ format, name }); return { name, bytes: zip(80) }; }
+  async save(format: string) { this.saves.push(format); return { name: this.name ?? `x.${format}`, bytes: zip(this.saveSize) }; }
+  async copy(format: string, name: string) { this.copies.push({ format, name }); return { name, bytes: zip(Math.max(80, this.saveSize)) }; }
   saved(name: string) { this.savedNames.push(name); this.name = name; this.dirty = false; this.tell(); }
   hand(f: HeldFile) { for (const fn of [...this.#held]) fn(f); }
   onChange(fn: () => void) { this.#change.add(fn); return () => this.#change.delete(fn); }
@@ -54,7 +55,7 @@ const sheets = appById("gridcraft")!;
 
 /** A panel's world: the plugin API (its downloads controlled by the test), the host half's end of the channel (its
  *  writes recorded), and the picks the person makes. */
-function world(o: { status?: DownloadStatus; fetch?: () => Promise<{ base: string }>; save?: FilePickResult; openPick?: FilePickResult } = {}) {
+function world(o: { failWrite?: string; status?: DownloadStatus; fetch?: () => Promise<{ base: string }>; save?: FilePickResult; openPick?: FilePickResult } = {}) {
   const streams = fakeStreams();
   const writes: { to: unknown; size: number }[] = [];
   const hostChannels: Channel[] = [];
@@ -64,7 +65,8 @@ function world(o: { status?: DownloadStatus; fetch?: () => Promise<{ base: strin
       const m = msg as ToHost;
       if (m.op === "write") {
         writes.push({ to: m.to, size: bytes?.length ?? 0 });
-        await reply?.({ ok: true });
+        if (o.failWrite !== undefined) reply?.fail(o.failWrite);
+        else await reply?.({ ok: true });
       } else await reply?.({ ok: true });
     });
   });
@@ -285,18 +287,31 @@ describe("saves from the panel", () => {
     c.dispose();
   });
 
-  test("a file over 16 MB opens with the plain word that it can't be saved yet; Save and Save as… refuse with it up front", async () => {
+  test("a file over 16 MB opens with no word about saving; Save and Save as… send all of it to the host half", async () => {
     const w = world({ save: { grants: [{ token: "grant:x", name: "Big.xlsx", kind: "file", access: "write" }] } });
     const { c, editor } = await ready(w);
+    const size = 40 * 1024 * 1024;
+    editor.saveSize = size;
     c.openBytes("Big.xlsx", zip(17 * 1024 * 1024), { kind: "path", path: "home/S/Big.xlsx" });
-    expect(c.view.note?.text).toBe("Opened Big.xlsx. Files over 16 MB can be edited here but not saved yet.");
-    expect(await c.save(true)).toEqual({ saved: false, reason: "Files over 16 MB can be edited here but not saved yet." });
-    expect(await c.saveAs()).toEqual({ saved: false, reason: "Files over 16 MB can be edited here but not saved yet." });
-    expect(editor.saves).toEqual([]);
-    expect(w.picks).toEqual([]);
-    expect(w.writes).toEqual([]);
+    expect(c.view.note?.text).toBe("Opened Big.xlsx.");
+    expect(await c.save(true)).toEqual({ saved: true, name: "Big.xlsx", to: "home/S/Big.xlsx" });
+    expect(await c.saveAs()).toEqual({ saved: true, name: "Big.xlsx", to: "Big.xlsx" });
+    console.log(`panel writes: ${JSON.stringify(w.writes.map((x) => x.size))}`);
+    expect(w.writes).toEqual([{ to: { kind: "path", path: "home/S/Big.xlsx" }, size }, { to: { kind: "grant", token: "grant:x" }, size }]);
     c.dispose();
   });
+
+  test("a write the host half fails is said as Not saved: with its reason, and the document stays unsaved", async () => {
+    const w = world({ failWrite: "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level." });
+    const { c, editor } = await ready(w);
+    c.openBytes("Big.xlsx", zip(10), { kind: "path", path: "computers/Studio/Big.xlsx" });
+    const r = await c.save(true);
+    expect(r).toEqual({ saved: false, reason: "Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level." });
+    expect(c.view.note).toEqual({ text: "Not saved: Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.", error: true });
+    expect(editor.savedNames).toEqual([]);
+    c.dispose();
+  });
+});
 });
 
 describe("the Files panel's preview", () => {

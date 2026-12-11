@@ -2,10 +2,10 @@
 // that frame's channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the
 // panel not showing, the editor not downloaded or not started). A save is reported only once it was written.
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
-import { APPS, appForFile, appNamed, baseName, extOf, TOO_BIG_TO_SAVE, WRITE_MAX, type OfficeApp } from "../shared/apps";
+import { APPS, appForFile, appNamed, baseName, extOf, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
-import { readWhole, writeChecked, type FileCalls } from "./files";
+import { readWhole, writeDocument, type FileCalls } from "./files";
 import { RELAY_TIMEOUT_MS, type Frame, type Frames } from "./frames";
 
 export interface ToolDef { name: string; description: string; inputSchema: Record<string, unknown>; annotations?: Record<string, unknown> }
@@ -200,7 +200,7 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   const bytes = await readWhole(d.files, path);
   const frame = await d.frames.choose(app.id);
   const r = await d.frames.open(app, { name: baseName(path), path, bytes }, frame, args.discard === true);
-  const notes = `${app.importOnly.includes(extOf(path)) ? ` ${app.title} can't write .${extOf(path)}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}${bytes.length > WRITE_MAX ? ` ${TOO_BIG_TO_SAVE}` : ""}`;
+  const notes = `${app.importOnly.includes(extOf(path)) ? ` ${app.title} can't write .${extOf(path)}: saving it needs OfficeSave with a path ending .${app.native}.` : ""}`;
   if (r.delivered) return `Opened ${baseName(path)} in ${app.title}.${notes}`;
   if ("refused" in r) return refuse(`${baseName(path)} wasn't opened: ${r.refused}. Save it first, or pass discard: true to replace it.`);
   if (r.frame === undefined) return `${baseName(path)} will open in ${app.title} when its panel opens. Ask the person to open the ${app.title} panel (${button(app)}).`;
@@ -218,7 +218,7 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
     const got = await relay(d, frame, { op: "copy", format: f.format, name: baseName(path) }, d.saveTimeoutMs ?? SAVE_RELAY_MS);
     if (got.bytes === undefined || got.bytes.length === 0) refuse("the editor gave no file to save");
     if (!looksLike(f.format, got.bytes!)) refuse(`the editor's file isn't a .${f.format} file, so nothing was written`);
-    await writeChecked(d.files, path, got.bytes!);
+    await writeDocument(d.files, path, got.bytes!);
     let after = " The open document keeps its own file.";
     if (frame.state?.target === undefined && app.writes.includes(f.format)) {
       const adopted = await relay(d, frame, { op: "adopt", path }).then(() => true, () => false);

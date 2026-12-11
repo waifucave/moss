@@ -6,7 +6,8 @@ import { listEntries } from "../../packages/core/src/browser/headless/unzip";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CELL_PARTS, DOC_PARTS, minimalDocx, minimalXlsx, OFFICE_STEPS, onRunner, osName, pictureOf, storedZip, xlsxFacts, zipFacts } from "./office-step";
+import { inflateSync } from "node:zlib";
+import { bigDocx, CELL_PARTS, DOC_PARTS, minimalDocx, noisePng, minimalXlsx, OFFICE_STEPS, onRunner, osName, pictureOf, storedZip, xlsxFacts, zipFacts } from "./office-step";
 
 describe("the office rows' helpers", () => {
   test("the workbook the run writes is a zip the repo's reader lists, with xl/workbook.xml", () => {
@@ -20,6 +21,20 @@ describe("the office rows' helpers", () => {
     const d = minimalDocx();
     expect(listEntries(d).map((e) => e.name)).toEqual(["[Content_Types].xml", "_rels/.rels", "word/document.xml"]);
     expect(zipFacts(d, "Quarterly report.", "word/document.xml", DOC_PARTS)).toEqual({ zip: true, main: true, has: true, parts: 3 });
+  });
+
+  test("the noise picture is a valid PNG whose data is its own size, and the big document keeps it in word/media/", () => {
+    const png = noisePng(64, 32);
+    expect(Array.from(png.subarray(1, 4))).toEqual([0x50, 0x4e, 0x47]);
+    // The IDAT chunk follows the signature (8 bytes) and the IHDR chunk (25): its length, its type, then the zlib data.
+    expect(new TextDecoder().decode(png.subarray(37, 41))).toBe("IDAT");
+    const data = inflateSync(png.subarray(41, 41 + new DataView(png.buffer).getUint32(33, false)));
+    expect(data.length).toBe(32 * 65);
+    const d = bigDocx(300_000);
+    const entries = listEntries(d);
+    expect(entries.map((e) => e.name)).toEqual(["[Content_Types].xml", "_rels/.rels", "word/_rels/document.xml.rels", "word/document.xml", "word/media/noise.png"]);
+    expect(entries.find((e) => e.name === "word/media/noise.png")!.size).toBeGreaterThan(300_000);
+    expect(zipFacts(d, "Big report.", "word/document.xml", DOC_PARTS)).toMatchObject({ zip: true, main: true, has: true, parts: 5 });
   });
 
   test("a file that isn't a zip, or a value outside the cell parts, says so", () => {

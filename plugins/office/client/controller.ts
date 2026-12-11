@@ -4,7 +4,7 @@
 // that relays a bot's calls and carries every write.
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
-import { baseName, extOf, OPEN_MAX, TOO_BIG_TO_SAVE, WRITE_MAX, type OfficeApp } from "../shared/apps";
+import { baseName, extOf, OPEN_MAX, type OfficeApp } from "../shared/apps";
 import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
@@ -56,7 +56,6 @@ export class PanelController {
   /** When the open document was handed to the editor. */
   #openedAt = 0;
   /** The open document came in over the most one save writes: it can't be saved yet. */
-  #tooBig = false;
   readonly #undo: (() => void)[] = [];
 
   constructor(o: ControllerOptions) {
@@ -229,8 +228,7 @@ export class PanelController {
   openBytes(name: string, bytes: Uint8Array, target?: Target): void {
     this.#o.editor.open(name, bytes);
     this.#openedAt = (this.#o.now ?? Date.now)();
-    this.#tooBig = bytes.length > WRITE_MAX;
-    this.#update({ name, dirty: false, note: { text: this.#tooBig ? `Opened ${name}. ${TOO_BIG_TO_SAVE}` : `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
+    this.#update({ name, dirty: false, note: { text: `Opened ${name}.` }, ...(target !== undefined ? { target } : { target: undefined }) });
   }
 
   /** Open…: the person picks a file (the pick first, inside their press), read through its media URL. */
@@ -242,11 +240,10 @@ export class PanelController {
     if ("cancelled" in picked) return;
     const g = picked.grants[0];
     if (g === undefined) return;
-    // The pick says the file's size: one past what a panel opens is refused before it is read; one past what a save
-    // writes is opened, with the word that it can't be saved yet (openBytes says it).
+    // The pick says the file's size: one past what a panel opens is refused before it is read.
     if (g.size !== undefined && g.size > OPEN_MAX) return this.#update({ note: { text: `${g.name} is ${Math.round(g.size / 1024 / 1024)} MB; the Office panels open files of up to ${Math.round(OPEN_MAX / 1024 / 1024)} MB.`, error: true } });
     try {
-      this.#update({ busy: `Opening ${g.name}${g.size !== undefined && g.size > WRITE_MAX ? ` (${TOO_BIG_TO_SAVE})` : ""}…` });
+      this.#update({ busy: `Opening ${g.name}…` });
       const res = await fetch(files.url(g.token));
       if (!res.ok) throw new Error(`reading ${g.name} failed (${res.status})`);
       const bytes = new Uint8Array(await res.arrayBuffer());
@@ -262,7 +259,6 @@ export class PanelController {
     const ch = this.#channel;
     if (ch === undefined) throw new Error("the Office plugin isn't connected; try again in a moment");
     const wire = to.kind === "path" ? { kind: "path" as const, path: to.path } : { kind: "grant" as const, token: to.token };
-    if (bytes.length > WRITE_MAX) throw new Error(TOO_BIG_TO_SAVE);
     try {
       await ch.request({ op: "write", to: wire }, bytes, { timeoutMs: WRITE_MS });
     } catch (e) {
@@ -275,10 +271,6 @@ export class PanelController {
    *  is refused with why (a bot's). Never reports a save that didn't happen. */
   async save(fromPress = true): Promise<SaveAnswer> {
     const a = this.#o.app;
-    if (this.#tooBig) {
-      this.#update({ note: { text: TOO_BIG_TO_SAVE, error: true } });
-      return { saved: false, reason: TOO_BIG_TO_SAVE };
-    }
     const plan = planSave(a, { name: this.view.name ?? "", ...(this.view.target !== undefined ? { target: this.view.target } : {}) });
     if (plan.action === "save-as") {
       if (fromPress) return this.saveAs(plan.suggestedName);
@@ -310,7 +302,6 @@ export class PanelController {
       if (shown) this.#update({ note: { text: reason, error: true } });
       return { saved: false, reason };
     };
-    if (this.#tooBig) return no(TOO_BIG_TO_SAVE);
     if (files?.pickSave === undefined) return no("Save as… isn't available here.");
     const name = suggested ?? `${baseName(this.view.name ?? a.untitled).replace(/\.[^.]*$/, "")}.${a.native}`;
     const picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...a.writes] }] });

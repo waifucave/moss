@@ -1,9 +1,10 @@
 // The host half's reads and writes of a document: read whole in pieces (`files.readBytes` with offset and length), and
-// written in one call, which a size cap keeps under what the host link carries.
-import type { FilesApi } from "@waifucave/moss-plugin-sdk";
-import { OPEN_MAX, READ_PIECE, TOO_BIG_TO_SAVE, WRITE_MAX } from "../shared/apps";
+// written through the SDK's `writeLarge` (a pieced write: a hidden temp beside the file, moved into its place at the
+// end, so the old file stays whole if a write fails part way). There is no size cap on a write.
+import { writeLarge, type FilesApi } from "@waifucave/moss-plugin-sdk";
+import { OPEN_MAX, READ_PIECE } from "../shared/apps";
 
-export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "write">;
+export type FileCalls = Pick<FilesApi, "stat" | "readBytes" | "writeBegin" | "writePiece" | "writeEnd">;
 
 const mb = (n: number) => `${(n / 1024 / 1024).toFixed(1)} MB`;
 
@@ -25,8 +26,26 @@ export async function readWhole(files: FileCalls, path: string, piece = READ_PIE
   return out;
 }
 
-/** Writes `bytes` to `path` (a tree path or a save grant's token), refusing past WRITE_MAX with a plain reason. */
-export async function writeChecked(files: FileCalls, path: string, bytes: Uint8Array): Promise<void> {
-  if (bytes.length > WRITE_MAX) throw new Error(`${TOO_BIG_TO_SAVE} This one is ${mb(bytes.length)}, so it wasn't saved.`);
-  await files.write(path, bytes);
+/** The engine's refusal when another computer wants the person's own answer first (`tree/judge.ts`). */
+const NEEDS_ANSWER = /^(.*?) needs the user's answer for this/;
+
+/** A refusal said plainly; anything else keeps its own words. */
+export function writeFailure(err: unknown): Error {
+  const text = err instanceof Error ? err.message : String(err);
+  const m = NEEDS_ANSWER.exec(text);
+  if (m !== null) {
+    const computer = m[1] === "" ? "that computer" : m[1]!;
+    return new Error(`Saving to ${computer} needs MOSS to ask you first: save it on this computer or raise the level.`);
+  }
+  return err instanceof Error ? err : new Error(text);
+}
+
+/** Writes `bytes` to `path` (a tree path or a save grant's token) in pieces, of any size. The file at `path` is the old
+ *  one or the whole new one, never part of either; a failure is thrown with its reason. */
+export async function writeDocument(files: FileCalls, path: string, bytes: Uint8Array): Promise<void> {
+  try {
+    await writeLarge(files, path, bytes);
+  } catch (e) {
+    throw writeFailure(e);
+  }
 }

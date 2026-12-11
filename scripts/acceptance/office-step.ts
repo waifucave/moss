@@ -19,7 +19,7 @@ export const OFFICE_FETCH_STEP = "office: the Sheets panel's \"Get the editor\" 
 export const OFFICE_SAVE_STEP = "office: with Sheets closed, the Files panel's preview \"Open in Sheets\" opens the panel and the .xlsx in it; the coding session's bot edits a cell with OfficeExecute and saves with OfficeSave through MOSS's files: on disk it is still a .xlsx and its cell holds the bot's value";
 export const OFFICE_EXPORT_STEP = "office: a PDF export the bot asks of the editor is held, not written over the open file; the held file's Save as… writes it where the person picks, and the .xlsx on disk is unchanged";
 export const OFFICE_PANEL_SAVE_STEP = "office: a bot's second edit (OfficeExecute) saved with the panel's own Save: on disk the cell holds it";
-export const OFFICE_DOCS_STEP = "office: the Documents panel's editor fetched and started; a .docx opened by the bot (OfficeOpen), edited (OfficeExecute text.insert) and saved (OfficeSave) through MOSS's files: word/document.xml on disk holds the text; a copy saved to a path of its own (WordCraft's copy) holds it too";
+export const OFFICE_DOCS_STEP = "office: the Documents panel's editor fetched and started; a .docx opened by the bot (OfficeOpen), edited (OfficeExecute text.insert) and saved (OfficeSave) through MOSS's files: word/document.xml on disk holds the text; a copy saved to a path of its own (WordCraft's copy) holds it too; and a document over 16 MB (a large picture of random noise) saves through MOSS's files: on disk it is over 16 MB and still a package with its main part
 export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP] as const;
 
 export const PLUGIN_ID = "office";
@@ -31,6 +31,9 @@ export const UNIT_FILE_PICKS = "unit-files.pick";
 const MARK = "OFFICE-ROW-42";
 const MARK2 = "OFFICE-ROW-43";
 const DOC_MARK = "OFFICE-DOC-44";
+export const BIG_DOCUMENT = "Big-report.docx";
+/** The noise picture's size in the big document: past the 16 MiB a single write once carried. */
+export const BIG_PICTURE_BYTES = 20 * 1024 * 1024;
 
 export function onRunner(env: Record<string, string | undefined> = process.env): boolean {
   return env.GITHUB_ACTIONS === "true";
@@ -41,13 +44,13 @@ export function osName(platform: NodeJS.Platform = process.platform): string {
 }
 
 /** A zip of stored entries (no compression): enough for a minimal .xlsx or .docx the editors open. */
-export function storedZip(files: Record<string, string>): Uint8Array {
+export function storedZip(files: Record<string, string | Uint8Array>): Uint8Array {
   const enc = new TextEncoder();
   const locals: Uint8Array[] = [];
   const centrals: Uint8Array[] = [];
   let offset = 0;
   for (const [name, text] of Object.entries(files)) {
-    const data = enc.encode(text);
+    const data = typeof text === "string" ? enc.encode(text) : text;
     const nameBytes = enc.encode(name);
     const crc = Bun.hash.crc32(data) >>> 0;
     const local = new Uint8Array(30 + nameBytes.length + data.length);
@@ -98,6 +101,64 @@ export function minimalDocx(): Uint8Array {
     "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
     "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
     "word/document.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${NS}/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Quarterly report.</w:t></w:r></w:p></w:body></w:document>`,
+  });
+}
+
+/** A PNG (8-bit grey, `width` x `height`) whose pixels are random noise, so it neither compresses nor shrinks: its IDAT
+ *  is a zlib stream of stored blocks, `height * (width + 1)` bytes of data and a little more. */
+export function noisePng(width: number, height: number): Uint8Array {
+  const raw = new Uint8Array(height * (width + 1));
+  for (let at = 0; at < raw.length; at += 65_536) crypto.getRandomValues(raw.subarray(at, Math.min(at + 65_536, raw.length)));
+  for (let row = 0; row < height; row++) raw[row * (width + 1)] = 0; // each row's filter byte: none
+  let a = 1, b = 0;
+  for (let i = 0; i < raw.length; i += 3800) {
+    const to = Math.min(i + 3800, raw.length);
+    for (let j = i; j < to; j++) { a += raw[j]!; b += a; }
+    a %= 65521; b %= 65521;
+  }
+  const blocks = Math.ceil(raw.length / 65_535);
+  const z = new Uint8Array(2 + raw.length + blocks * 5 + 4);
+  z[0] = 0x78; z[1] = 0x01;
+  let at = 2;
+  for (let i = 0; i < raw.length; i += 65_535) {
+    const n = Math.min(65_535, raw.length - i);
+    z[at++] = i + n >= raw.length ? 1 : 0;
+    z[at++] = n & 0xff; z[at++] = n >> 8; z[at++] = ~n & 0xff; z[at++] = (~n >> 8) & 0xff;
+    z.set(raw.subarray(i, i + n), at);
+    at += n;
+  }
+  new DataView(z.buffer).setUint32(at, ((b << 16) | a) >>> 0, false);
+  const chunk = (type: string, data: Uint8Array): Uint8Array => {
+    const out = new Uint8Array(12 + data.length);
+    const v = new DataView(out.buffer);
+    v.setUint32(0, data.length, false);
+    out.set(new TextEncoder().encode(type), 4);
+    out.set(data, 8);
+    v.setUint32(8 + data.length, Bun.hash.crc32(out.subarray(4, 8 + data.length)) >>> 0, false);
+    return out;
+  };
+  const ihdr = new Uint8Array(13);
+  const hv = new DataView(ihdr.buffer);
+  hv.setUint32(0, width, false); hv.setUint32(4, height, false); ihdr[8] = 8; ihdr[9] = 0;
+  const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", z), chunk("IEND", new Uint8Array(0))];
+  const png = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) { png.set(p, o); o += p.length; }
+  return png;
+}
+
+/** A document of `pictureBytes` or more: one paragraph and a picture of random noise that it shows, in word/media/. */
+export function bigDocx(pictureBytes: number): Uint8Array {
+  const width = 4096;
+  const png = noisePng(width, Math.ceil(pictureBytes / (width + 1)));
+  const A = `${NS}/drawingml/2006`;
+  const drawing = `<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="${NS}/drawingml/2006/wordprocessingDrawing"><wp:extent cx="914400" cy="914400"/><wp:docPr id="1" name="Picture 1"/><a:graphic xmlns:a="${A}/main"><a:graphicData uri="${A}/picture"><pic:pic xmlns:pic="${A}/picture"><pic:nvPicPr><pic:cNvPr id="0" name="noise.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="914400" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+  return storedZip({
+    "[Content_Types].xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+    "_rels/.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+    "word/_rels/document.xml.rels": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/image" Target="media/noise.png"/></Relationships>`,
+    "word/document.xml": `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="${NS}/wordprocessingml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><w:body><w:p><w:r><w:t>Big report.</w:t></w:r></w:p>${drawing}</w:body></w:document>`,
+    "word/media/noise.png": png,
   });
 }
 
@@ -472,5 +533,19 @@ export async function officeDocsStep(ctx: ExampleCtx): Promise<string> {
   const copy = await tool(ctx, "OfficeSave", { app: "documents", path: copyPath });
   if (!copy.text.startsWith("Saved")) fail(`OfficeSave with a path: ${copy.text.slice(0, 200)}`);
   const { line: copyLine } = onDisk(join(run.folder!, "Report-copy.docx"), undefined, DOC_MARK, "word/document.xml", DOC_PARTS);
-  return `office ${osName()}: the Documents panel's editor started (${ms} ms); the coding session's OfficeOpen opened ${DOCUMENT}, OfficeExecute text.insert added ${DOC_MARK}, OfficeSave said "${saved.text.slice(0, 60)}"; on disk ${line}; a copy by OfficeSave with a path: ${copyLine}`;
+  // A document over 16 MB: opened, edited and saved the same way (a pieced write); the file on disk is read back whole.
+  const bigFile = join(run.folder!, BIG_DOCUMENT);
+  writeFileSync(bigFile, bigDocx(BIG_PICTURE_BYTES));
+  const bigBefore = new Uint8Array(readFileSync(bigFile));
+  const bigOpened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, BIG_DOCUMENT), app: "documents", discard: true });
+  if (!bigOpened.text.startsWith("Opened") || /not saved|can't be saved/i.test(bigOpened.text)) fail(`OfficeOpen of the big document: ${bigOpened.text.slice(0, 200)}`);
+  await until(`${BIG_DOCUMENT} in the Documents panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${DOCS.root} .office__name') || {}).textContent === ${JSON.stringify(BIG_DOCUMENT)}`))?.value === true ? true : undefined));
+  await tool(ctx, "OfficeExecute", { app: "documents", command: "text.insert", params: { text: ` ${DOC_MARK}` } });
+  const bigSaved = await tool(ctx, "OfficeSave", { app: "documents" });
+  if (!bigSaved.text.startsWith("Saved")) fail(`OfficeSave of the big document: ${bigSaved.text.slice(0, 200)}`);
+  const { after: bigAfter, line: bigLine } = onDisk(bigFile, bigBefore, DOC_MARK, "word/document.xml", DOC_PARTS);
+  const media = listEntries(bigAfter).filter((e) => !e.isDir && e.name.startsWith("word/media/")).map((e) => `${e.name}=${e.size}`);
+  out(`big_document bytes=${bigAfter.length} before=${bigBefore.length} media=${media.join(",") || "none"}`);
+  if (bigAfter.length <= 16 * 1024 * 1024) fail(`the saved document is ${bigAfter.length} bytes, not over 16 MB (media kept: ${media.join(", ") || "none"})`);
+  return `office ${osName()}: the Documents panel's editor started (${ms} ms); the coding session's OfficeOpen opened ${DOCUMENT}, OfficeExecute text.insert added ${DOC_MARK}, OfficeSave said "${saved.text.slice(0, 60)}"; on disk ${line}; a copy by OfficeSave with a path: ${copyLine}; a ${Math.round(bigBefore.length / 1048576)} MB document (${media.join(", ")}) edited and saved by OfficeSave said "${bigSaved.text.slice(0, 60)}"; on disk ${bigLine} (over 16 MB)`;
 }

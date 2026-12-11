@@ -128,10 +128,6 @@ export function creditOf(app: OfficeApp): string {
   return `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
 }
 
-/** The most one save writes: MOSS's files write a file in one piece of at most 16 MiB (a pieced write comes later). */
-export const WRITE_MAX = 16 * 1024 * 1024 - 64 * 1024;
-/** What the panel says of a file it can't save yet, when it opens and when Save or Save as… is pressed. */
-export const TOO_BIG_TO_SAVE = "Files over 16 MB can be edited here but not saved yet.";
 /** The most a document the plugin opens may be: one message on the panel's channel (CHANNEL_MESSAGE_MAX_BYTES). */
 export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
 /** How long an open waiting for its panel is kept: a later one, or one older than this, never replaces a document. */

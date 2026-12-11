@@ -9,9 +9,9 @@
 //   mcp.office            the bot's tools (tools.ts); their instructions are the manifest's (instructions.md)
 import { acceptChannels, type Channel, type ChannelAcceptHandle, type HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import type { McpServerTransport } from "@waifucave/moss-plugin-sdk";
-import { appById, appForFile, appForMediaType, baseName, WRITE_MAX } from "../shared/apps";
+import { appById, appForFile, appForMediaType, baseName } from "../shared/apps";
 import { CHANNEL, type ToHost } from "../shared/wire";
-import { readWhole, writeChecked, type FileCalls } from "./files";
+import { readWhole, writeDocument, type FileCalls } from "./files";
 import { Frames } from "./frames";
 import { serveMcp } from "./mcp";
 import { runTool, TOOLS } from "./tools";
@@ -34,7 +34,7 @@ export function servePanel(channel: Channel, files: () => FileCalls): void {
     if (m?.op !== "write" || reply === undefined) return;
     if (bytes === undefined) return void reply.fail("no bytes to write");
     const to = m.to.kind === "path" ? m.to.path : m.to.token;
-    await writeChecked(files(), to, bytes);
+    await writeDocument(files(), to, bytes);
     await reply({ ok: true, bytes: bytes.length });
   });
 }
@@ -67,18 +67,17 @@ export const ui = {
   },
   /** `{ path, mediaType?, app?, discard? }` from the preview's press: the file goes to its editor's panel (now, or when
    *  it's up). A panel with unsaved work refuses it unless `discard` (the person said yes on the preview's question). */
-  async open(args: unknown): Promise<{ delivered: boolean; app: string; unsaved?: string; tooBig?: boolean; session?: string }> {
+  async open(args: unknown): Promise<{ delivered: boolean; app: string; unsaved?: string; session?: string }> {
     const a = (args ?? {}) as { path?: unknown; mediaType?: unknown; app?: unknown; discard?: unknown };
     if (typeof a.path !== "string" || a.path === "") throw new Error("open needs a path");
     const app = (typeof a.app === "string" ? appById(a.app) : undefined) ?? (typeof a.mediaType === "string" ? appForMediaType(a.mediaType) : undefined) ?? appForFile(a.path);
     if (app === undefined) throw new Error(`${baseName(a.path)}: no Office editor opens it`);
     const bytes = await readWhole(filesOf(api), a.path);
     const r = await ready().open(app, { name: baseName(a.path), path: a.path, bytes }, undefined, a.discard === true);
-    const tooBig = bytes.length > WRITE_MAX ? { tooBig: true } : {};
-    if ("refused" in r) return { delivered: false, app: app.id, unsaved: r.refused, ...tooBig };
+    if ("refused" in r) return { delivered: false, app: app.id, unsaved: r.refused };
     // Where it went: the session whose tab holds the panel that took it, for the preview to say.
     const session = r.delivered ? r.frame.session : undefined;
-    return { delivered: r.delivered, app: app.id, ...tooBig, ...(session !== undefined ? { session } : {}) };
+    return { delivered: r.delivered, app: app.id, ...(session !== undefined ? { session } : {}) };
   },
 };
 

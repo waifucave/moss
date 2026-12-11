@@ -2,7 +2,7 @@
 // the plain answers when no panel is open, it isn't showing or its editor isn't there, a relay that times out, which
 // frame a call goes to, a file that waits for its panel, and a file over 3 MB carried whole both ways.
 import { describe, expect, test } from "bun:test";
-import { channelPair } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
 import { servePanel } from "../host/index";
@@ -10,11 +10,17 @@ import { runTool, type ToolDeps, type ToolResult } from "../host/tools";
 import { appById, type AppId } from "../shared/apps";
 import { WHO_EVENT, type PanelState, type ToPanel } from "../shared/wire";
 
-function fakeFiles(initial: Record<string, Uint8Array> = {}) {
+const zipBytes = (n: number) => { const b = new Uint8Array(n); b.set([0x50, 0x4b, 0x03, 0x04]); return b; };
+
+function fakeFiles(initial: Record<string, Uint8Array> = {}, o: { failBegin?: Error; failPiece?: number } = {}) {
   const store = new Map(Object.entries(initial));
+  const pieced = fakePiecedWrites(store, (call, n) => call === "writePiece" && n === o.failPiece);
   const reads: { path: string; offset?: number; length?: number }[] = [];
   const files = {
-    store, reads,
+    store, reads, pieced,
+    writeBegin: async (path: string) => { if (o.failBegin !== undefined) throw o.failBegin; return pieced.writeBegin(path); },
+    writePiece: pieced.writePiece,
+    writeEnd: pieced.writeEnd,
     stat: async (path: string): Promise<FileStat | null> => (store.has(path) ? { path, type: "file", size: store.get(path)!.length, modifiedAt: 0, executable: false } as FileStat : null),
     readBytes: async (path: string, o?: { offset?: number; length?: number }) => {
       reads.push({ path, ...o });
@@ -23,7 +29,6 @@ function fakeFiles(initial: Record<string, Uint8Array> = {}) {
       const from = o?.offset ?? 0;
       return b.slice(from, o?.length === undefined ? undefined : from + o.length);
     },
-    write: async (path: string, data: string | Uint8Array) => void store.set(path, typeof data === "string" ? new TextEncoder().encode(data) : data.slice()),
   };
   return files;
 }
@@ -253,12 +258,52 @@ describe("opening and saving", () => {
     expect(files.store.has("grant:abc")).toBe(true);
   });
 
-  test("a write over the host's limit is refused with its size, and nothing is written", async () => {
+  test("a 40 MB write goes through the pieced write, in pieces, and lands whole", async () => {
     const files = fakeFiles();
     const pair = await channelPair("office", { app: "gridcraft" });
     servePanel(pair.host, () => files);
-    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/x.xlsx" } }, new Uint8Array(17 * 1024 * 1024)).then(() => "", (e: Error) => e.message);
-    expect(err).toContain("Files over 16 MB can be edited here but not saved yet.");
+    const big = new Uint8Array(40 * 1024 * 1024).map((_, i) => (i * 31 + 7) & 0xff);
+    const r = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/big.xlsx" } }, big);
+    console.log(`40 MB save: ${files.pieced.calls.writePiece} pieces, ${files.store.get("home/S/big.xlsx")?.length} bytes on the fake disk`);
+    expect(r.msg).toEqual({ ok: true, bytes: big.length });
+    expect(files.pieced.calls).toEqual({ writeBegin: 1, writePiece: 42, writeEnd: 1 });
+    expect(Buffer.from(files.store.get("home/S/big.xlsx")!).equals(Buffer.from(big))).toBe(true);
+    expect(files.pieced.open.size).toBe(0);
+  });
+
+  test("a pieced write that fails part way leaves the original and says Not saved: with the reason", async () => {
+    const old = new TextEncoder().encode("OLD");
+    const files = fakeFiles({ "home/S/big.xlsx": old }, { failPiece: 3 });
+    const pair = await channelPair("office", { app: "gridcraft" });
+    servePanel(pair.host, () => files);
+    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "home/S/big.xlsx" } }, new Uint8Array(5 * 1024 * 1024)).then(() => "", (e: Error) => e.message);
+    console.log(`failed save: ${JSON.stringify(err)}, disk ${new TextDecoder().decode(files.store.get("home/S/big.xlsx"))}, open ${files.pieced.open.size}`);
+    expect(err).toBe("the fake disk failed writePiece #3");
+    expect(files.store.get("home/S/big.xlsx")).toEqual(old);
+    expect(files.pieced.open.size).toBe(0);
+  });
+
+  test("OfficeSave of a 40 MB copy writes it in pieces; a failure comes back as Not saved: and the old file stays", async () => {
+    const frames = new Frames();
+    const bytes = zipBytes(40 * 1024 * 1024);
+    await panel(frames, "gridcraft", { answer: (m) => (m.op === "copy" ? bytes : { ok: true }) });
+    const files = fakeFiles();
+    expect(textOf(await runTool(deps(frames, files), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx" }))).toContain(`Saved Out.xlsx (${bytes.length} bytes) at home/S/bot/Out.xlsx.`);
+    expect(files.store.get("home/S/bot/Out.xlsx")!.length).toBe(bytes.length);
+    const old = new TextEncoder().encode("OLD");
+    const bad = fakeFiles({ "home/S/bot/Out.xlsx": old }, { failPiece: 2 });
+    const r = await runTool(deps(frames, bad), "OfficeSave", { app: "sheets", path: "home/S/bot/Out.xlsx" });
+    expect(r.isError).toBe(true);
+    expect(bad.store.get("home/S/bot/Out.xlsx")).toEqual(old);
+  });
+
+  test("another computer that must ask the person first: the refusal at begin is said plainly, nothing written", async () => {
+    const refusal = new Error("Studio needs the user's answer for this, signed and bound to it");
+    const files = fakeFiles({}, { failBegin: refusal });
+    const pair = await channelPair("office", { app: "gridcraft" });
+    servePanel(pair.host, () => files);
+    const err = await pair.ui.request({ op: "write", to: { kind: "path", path: "computers/Studio/x.xlsx" } }, new Uint8Array(20)).then(() => "", (e: Error) => e.message);
+    expect(err).toBe("Saving to Studio needs MOSS to ask you first: save it on this computer or raise the level.");
     expect(files.store.size).toBe(0);
   });
 
@@ -370,11 +415,11 @@ describe("the review's rules", () => {
     expect(textOf(r)).toBe("Saved x.xlsx (10 bytes) at home/S/bot/x.xlsx. The open document still has no file of its own (the panel didn't take the path).");
   });
 
-  test("a file over 16 MB opens with the plain word that it can't be saved yet, and its write is refused with it", async () => {
+  test("a file over 16 MB opens with no word about saving", async () => {
     const frames = new Frames();
-    const files = fakeFiles({ "home/S/Huge.xlsx": zip(17 * 1024 * 1024) });
+    const files = fakeFiles({ "home/S/Huge.xlsx": zipBytes(17 * 1024 * 1024) });
     await panel(frames, "gridcraft");
-    expect(textOf(await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/Huge.xlsx" }))).toBe("Opened Huge.xlsx in Sheets. Files over 16 MB can be edited here but not saved yet.");
+    expect(textOf(await runTool(deps(frames, files), "OfficeOpen", { path: "home/S/Huge.xlsx" }))).toBe("Opened Huge.xlsx in Sheets.");
   });
 
   test("OfficeStatus asks the editor for a document's name the panel hasn't said", async () => {
