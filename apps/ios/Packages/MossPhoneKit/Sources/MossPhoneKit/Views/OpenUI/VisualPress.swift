@@ -33,6 +33,8 @@ final class VisualFormLines {
     var buttons = 0
 
     func set(_ index: Int, label: String, words: String) { fields[index] = (label, words) }
+    /// Records how many buttons the form draws (from its body).
+    func count(buttons n: Int) { buttons = n }
 
     /// One "Label: value" line per field with a value, in the form's order.
     func lines() -> [String] {

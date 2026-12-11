@@ -360,7 +360,7 @@ struct VAForm: View {
     @State private var lines = VisualFormLines()
 
     var body: some View {
-        let _ = lines.buttons = buttons.buttons.count
+        let _ = lines.count(buttons: buttons.buttons.count)
         OpenUIForm(name.isEmpty ? "form" : name) { _ in
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(fields.indices, id: \.self) { i in
