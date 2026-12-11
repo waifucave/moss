@@ -11,6 +11,10 @@
 //! it became; `getattrFirst`, the size asked before a write to the end or a constrained one; `readCall`, one `mount.read`
 //! the read-ahead or a direct read sent; `getattr`, any `mount.getattr` round trip (kept answers aren't counted);
 //! `flush`, `fileInfo`, `setSize`, `setAlloc`, `setBasic`, `overwrite`, the kernel's other requests on an open file.
+//! For the mount: `secByName` (an open's security lookup), `open`, `create`, `cleanup`, `close`; `readDirFetch`, a
+//! listing's page answered later from a thread of its own (a new enumeration, which asks the other computer), and
+//! `readDirHeld`, one answered at once from what the handle already read; `readKept`, a read the open's first bytes
+//! answered (kept.rs).
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
@@ -219,4 +223,18 @@ impl Drop for Timed<'_> {
 
 pub fn timed<'a>(io: &'a Io, kind: &'static str) -> Timed<'a> {
     Timed(io, kind, Instant::now())
+}
+
+/// A kernel request no handle's counts take (an open's security lookup, an open, a close, a listing's page), counted
+/// for the mount when it ends, however it ends (`let _t = timed_mount(..)` first thing).
+pub struct TimedMount(&'static str, Instant);
+
+impl Drop for TimedMount {
+    fn drop(&mut self) {
+        all(|t| t.add(self.0, self.1.elapsed(), 0));
+    }
+}
+
+pub fn timed_mount(kind: &'static str) -> TimedMount {
+    TimedMount(kind, Instant::now())
 }

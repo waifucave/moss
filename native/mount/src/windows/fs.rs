@@ -712,6 +712,7 @@ unsafe extern "C" fn get_volume_info(_fs: *mut FileSystem, vi: *mut VolumeInfo) 
 }
 
 unsafe extern "C" fn get_security_by_name(_fs: *mut FileSystem, name: PWSTR, pattr: *mut u32, sd: PVOID, psize: *mut usize) -> NTSTATUS {
+    let _t = iotrace::timed_mount("secByName");
     // Refused first, locally: an opener outside the live leases never reaches a lookup or the link.
     let who = opener();
     if !live(&who) {
@@ -772,6 +773,7 @@ fn new_ctx(path: String, dir: bool, sid: String, size0: u64, first: Option<First
 }
 
 unsafe extern "C" fn create(_fs: *mut FileSystem, name: PWSTR, options: u32, _granted: u32, _attrs: u32, _sd: PVOID, _alloc: u64, pfc: *mut PVOID, fi: *mut FileInfo) -> NTSTATUS {
+    let _t = iotrace::timed_mount("create");
     AHEAD.with(|a| *a.borrow_mut() = None);
     let path = tri!(rel(name));
     let sid = opener();
@@ -795,6 +797,7 @@ unsafe extern "C" fn create(_fs: *mut FileSystem, name: PWSTR, options: u32, _gr
 }
 
 unsafe extern "C" fn open(_fs: *mut FileSystem, name: PWSTR, _options: u32, granted: u32, pfc: *mut PVOID, fi: *mut FileInfo) -> NTSTATUS {
+    let _t = iotrace::timed_mount("open");
     let path = tri!(rel(name));
     let sid = opener();
     // What this Create's security lookup brought (taken in any case: it is for this open or none).
@@ -831,6 +834,7 @@ unsafe extern "C" fn overwrite(_fs: *mut FileSystem, fc: PVOID, _attrs: u32, _re
 }
 
 unsafe extern "C" fn cleanup(_fs: *mut FileSystem, fc: PVOID, _name: PWSTR, flags: u32) {
+    let _t = iotrace::timed_mount("cleanup");
     let c = ctx(fc);
     inject::note(|| format!("cleanup {} flags={flags:#x} leased={}", c.path.lock().unwrap(), check(c).is_ok()));
     // A delete-on-close is a request like any other: refused here once the handle's lease is dropped.
@@ -841,6 +845,7 @@ unsafe extern "C" fn cleanup(_fs: *mut FileSystem, fc: PVOID, _name: PWSTR, flag
 }
 
 unsafe extern "C" fn close(_fs: *mut FileSystem, fc: PVOID) {
+    let _t = iotrace::timed_mount("close");
     st().handles.lock().unwrap().remove(&(fc as usize));
     let b = Box::from_raw(fc as *mut Ctx);
     // Nothing is kept after close; a call still on its way is thrown away when it comes.
@@ -1299,6 +1304,7 @@ unsafe extern "C" fn read_directory(fs: *mut FileSystem, fc: PVOID, _pattern: PW
     if let Some((hint, kind)) = pending_of() {
         let (fsu, fcu, bufu) = (fs as usize, fc as usize, buf as usize);
         if std::thread::Builder::new().name("mount-list".into()).spawn(move || {
+            let _t = iotrace::timed_mount("readDirFetch");
             let mut n = 0u32;
             // The handle's context outlives the request: WinFsp closes a handle only once its requests are answered.
             let status = unsafe { list_into(ctx(fcu as PVOID), after, bufu as PVOID, len, &mut n) };
