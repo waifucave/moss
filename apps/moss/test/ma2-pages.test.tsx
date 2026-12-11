@@ -549,9 +549,10 @@ describe("Settings", () => {
     if ("waiting" in models) throw new Error("waiting");
     let rec: { id: string; name: string; model?: string; effort?: string; instructionsBytes: number } = { id: "juniper", name: "Juniper", model: "anthropic/claude-sonnet", effort: "high", instructionsBytes: 10 };
     let dflt = "anthropic/claude-haiku";
+    let dfltEffort: string | undefined;
     const over: Partial<MossBridge> = {
       botRecord: async () => rec,
-      setup: async () => ({ ready: true, missing: [], providers: [], default: { model: dflt, source: "chosen" }, dismissed: true }),
+      setup: async () => ({ ready: true, missing: [], providers: [], default: { model: dflt, source: "chosen", ...(dfltEffort !== undefined ? { effort: dfltEffort } : {}) }, dismissed: true }),
     };
     (window as unknown as { moss: MossBridge }).moss = new Proxy(bridge, { get: (t, k: string) => (k in over ? over[k as keyof MossBridge] : t[k as keyof MossBridge]) });
     const open = async () => {
@@ -563,12 +564,12 @@ describe("Settings", () => {
     expect(models.find((m) => m.id === "anthropic/claude-sonnet")).toMatchObject({ efforts: ["low", "medium", "high"], defaultEffort: "medium" });
     expect(models.find((m) => m.id === "anthropic/claude-haiku")?.efforts).toBeUndefined();
 
-    // A model with levels: the select shows the saved one as picked, with "Model's default (medium)" first.
+    // A model with levels: the select shows the saved one as picked, with "Default (medium)" first.
     let r = await open();
     await until(() => r.container.querySelector("[data-effort-picker]") !== null);
     let pick = r.container.querySelector("[data-effort-picker]") as HTMLSelectElement;
     expect(pick.value).toBe("high");
-    expect([...pick.options].map((o) => o.textContent)).toEqual(["Model's default (medium)", "low", "medium", "high"]);
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Default (medium)", "low", "medium", "high"]);
     await act(async () => { fireEvent.change(pick, { target: { value: "low" } }); });
     await act(async () => { fireEvent.click([...r.container.querySelectorAll("[data-settings=effort] button")].find((b) => b.textContent === "Save")!); });
     await until(() => callsOf(e, "bot.edit").length === 1);
@@ -615,7 +616,19 @@ describe("Settings", () => {
     await until(() => r.container.querySelector("[data-effort-picker]") !== null);
     pick = r.container.querySelector("[data-effort-picker]") as HTMLSelectElement;
     expect(pick.value).toBe("");
-    expect([...pick.options].map((o) => o.textContent)).toEqual(["Model's default (medium)", "low", "medium", "high"]);
+    expect([...pick.options].map((o) => o.textContent)).toEqual(["Default (medium)", "low", "medium", "high"]);
+    r.unmount();
+    // The person's own default effort is what a bot on the default model runs at: it leads the label; a bot with a model of
+    // its own runs at that model's default.
+    dfltEffort = "high";
+    r = await open();
+    await until(() => r.container.querySelector("[data-effort-picker]") !== null);
+    expect([...(r.container.querySelector("[data-effort-picker]") as HTMLSelectElement).options].map((o) => o.textContent)[0]).toBe("Default (high)");
+    r.unmount();
+    rec = { ...rec, model: "anthropic/claude-sonnet" };
+    r = await open();
+    await until(() => r.container.querySelector("[data-effort-picker]") !== null);
+    expect([...(r.container.querySelector("[data-effort-picker]") as HTMLSelectElement).options].map((o) => o.textContent)[0]).toBe("Default (medium)");
     r.unmount();
   });
 
