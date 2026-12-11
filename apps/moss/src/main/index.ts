@@ -26,9 +26,9 @@ import { MossEngine, routineEditOf } from "./engine";
 import { BotTabTakeOver } from "./take-over";
 import { startAccountSignIn } from "./account-sign-in";
 import { PickedAttachments, STORE_FILES_MAX } from "./attachments";
-import { appMenuTemplate } from "./app-menu";
+import { appMenuTemplate, runAppShortcut } from "./app-menu";
 import { tellQuit, windowsClosedQuits } from "./quit";
-import type { BotEdit } from "../shared/view";
+import type { BotEdit, ShowWhat } from "../shared/view";
 import { engineHome, MAIN_WINDOW_ID, mossIdentity, parseLaunchArgs, resolveProfile, WINDOW_PARTITION } from "./identity";
 import { fileVault, memoryVault, ProgramAnswerKey, safeStorageVault, vaultChoice } from "./answer-key";
 import { refusedLaunchSwitches } from "./debug-guard";
@@ -297,7 +297,14 @@ async function offerReleaseChoice(n: ReleaseNotice | undefined): Promise<void> {
   else await bringWatch.retry();
 }
 /** A bot's conversation the engine asked this window to show, held until the window's page has asked for it. */
-let pendingShow: { bot: string } | undefined;
+let pendingShow: ShowWhat | undefined;
+/** The app menu's and Ctrl+,'s Settings: the window shows the settings page (a window already open is told; a new one reads it at load). */
+function showSettings(): void {
+  const open = mainWindow !== undefined && !mainWindow.isDestroyed();
+  if (!open) pendingShow = { page: "settings" };
+  if (!headless) void openWindow();
+  if (open) { if (!headless) { mainWindow!.show(); mainWindow!.focus(); } mainWindow!.webContents.send("moss:show", { page: "settings" }); }
+}
 connection.handle("app.show", async (params) => {
   // `what` (spec revision 20, §9.5): a bot's conversation opens in the window (MOSS's own place for a bot); a place MOSS has none
   // for stays what it was, the window shown. A bot MOSS doesn't have is refused with words, never guessed (the engine says so).
@@ -490,7 +497,8 @@ async function openWindow(): Promise<BrowserWindow> {
       setTimeout(() => void noticeMissedPress(win, id), MISS_BOUND_MS + 30).unref?.();
     }
   });
-  win.webContents.on("before-input-event", (_event, input) => {
+  win.webContents.on("before-input-event", (event, input) => {
+    if (runAppShortcut(input, process.platform, { quit: () => app.quit(), closeWindow: () => win.close(), settings: showSettings })) { event.preventDefault(); return; }
     if (isTalkKey(input) || (talk.holding && input.type === "keyUp" && input.code === "Space")) {
       // The talk key belongs to MOSS's main process: it reads the key here and never prevents it (Chromium would then drop
       // the key's release, and the hold would never end); the preload keeps it from every page (preload.ts).
@@ -1258,7 +1266,7 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(async () => {
     startClock.at("ready");
-    { const menu = appMenuTemplate({ platform: process.platform, productName: identity.productName, openSettings: () => void openWindow(), quit: () => app.quit() }); Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu)); }
+    { const menu = appMenuTemplate({ platform: process.platform, productName: identity.productName, openSettings: showSettings, quit: () => app.quit() }); Menu.setApplicationMenu(menu === null ? null : Menu.buildFromTemplate(menu)); }
     if (headless) log("audio: muted (headless: every page muted)");
     startFrontSeam();
     startGlassSeam();

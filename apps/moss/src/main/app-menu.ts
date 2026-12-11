@@ -25,3 +25,31 @@ export function appMenuTemplate(o: { platform: NodeJS.Platform; productName: str
     { role: "windowMenu" },
   ];
 }
+
+/** The keys the app takes ahead of every page, the same chords as MOSS Code's (apps/desktop/src/main/shortcuts.ts): Cmd on
+ *  macOS, Ctrl elsewhere, with no menu on Windows and Linux to carry them. Quit, close the window, Settings. No chord
+ *  reloads the page or opens the developer tools. */
+export type AppShortcut = "quit" | "close-window" | "settings";
+
+export interface KeyInput { type: string; key: string; control: boolean; meta: boolean; alt: boolean; shift: boolean }
+
+export function appShortcut(input: KeyInput, platform: NodeJS.Platform): AppShortcut | undefined {
+  if (input.type !== "keyDown" || input.alt) return undefined;
+  const primary = platform === "darwin" ? input.meta && !input.control : input.control && !input.meta;
+  if (!primary) return undefined;
+  const key = input.key.toLowerCase();
+  if (key === "q" && !input.shift) return "quit";
+  if (key === "w" && !input.shift) return "close-window";
+  if (key === ",") return "settings";
+  return undefined;
+}
+
+/** Runs the chord's action; true when the press was the app's (the caller then keeps it from the page). */
+export function runAppShortcut(input: KeyInput, platform: NodeJS.Platform, actions: { quit: () => void; closeWindow: () => void; settings: () => void }): boolean {
+  const which = appShortcut(input, platform);
+  if (which === undefined) return false;
+  if (which === "quit") actions.quit();
+  else if (which === "close-window") actions.closeWindow();
+  else actions.settings();
+  return true;
+}
