@@ -134,16 +134,17 @@ enum Markdown {
         flush()
         // Ids follow the final order.
         for i in out.indices { out[i] = MarkdownBlock(id: i, style: out[i].style, text: out[i].text, quoteDepth: out[i].quoteDepth, listDepth: out[i].listDepth, marker: out[i].marker) }
-        return out.map(cleaned)
+        let refused = backslashedAddresses(source)
+        return out.map { cleaned($0, refused: refused) }
     }
 
     /// Links only to the web and mail (the rest are plain words), bare web addresses linked too, and, beside a link whose
     /// words are not where it goes, the real host.
-    private static func cleaned(_ b: MarkdownBlock) -> MarkdownBlock {
+    private static func cleaned(_ b: MarkdownBlock, refused: Set<String> = []) -> MarkdownBlock {
         var b = b
         if case .code = b.style { return b }
         for run in Array(b.text.runs) {
-            if let url = run.link, !isOpenable(url) { b.text[run.range].link = nil }
+            if let url = run.link, !isOpenable(url) || refused.contains(url.absoluteString.lowercased()) { b.text[run.range].link = nil }
             if run.imageURL != nil { b.text[run.range].imageURL = nil }
         }
         // Where each link ends (a character count from the start) and the host it goes to, when its words aren't it.
@@ -171,6 +172,23 @@ enum Markdown {
             b.text.insert(note, at: b.text.characters.index(b.text.startIndex, offsetBy: n.end))
         }
         return b
+    }
+
+    /// The web addresses a reply's links name with a backslash in them, as the parser may hand them on without it (the URL
+    /// reader turns `\` into `/`, or drops an escape): each in the forms the link may come back as, lower-cased. A link that
+    /// comes back as one of these is no link, as on Android (a browser reads `\` as `/`, so the host can't be told).
+    private static func backslashedAddresses(_ source: String) -> Set<String> {
+        guard source.contains("\\"), let re = try? NSRegularExpression(pattern: #"\]\(\s*<?([^)\s>]{1,2000})"#) else { return [] }
+        var out = Set<String>()
+        let ns = source as NSString
+        for m in re.matches(in: source, range: NSRange(location: 0, length: ns.length)).prefix(500) {
+            let raw = ns.substring(with: m.range(at: 1)).lowercased()
+            guard raw.contains("\\"), raw.hasPrefix("http://") || raw.hasPrefix("https://") else { continue }
+            out.insert(raw.replacingOccurrences(of: "\\", with: "/"))
+            out.insert(raw.replacingOccurrences(of: "\\", with: ""))
+            out.insert(raw.replacingOccurrences(of: "\\", with: "%5c"))
+        }
+        return out
     }
 
     /// A web link's host (a `user@` before it is not the host), a mail link's address.
