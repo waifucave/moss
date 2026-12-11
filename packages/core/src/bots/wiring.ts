@@ -119,7 +119,7 @@ export interface BotSideOptions {
   /** `AppScreenshot` in a bot's own sessions: a look at a place in this computer's app (bots/app-screenshot.ts). */
   appScreenshot?: AppScreenshotDeps;
   /** This computer's routines (§7): the engine runs when given. */
-  routines?: Pick<RoutineEngineOptions, "userTimeZone" | "secrets" | "webhookBase" | "pluginTriggers" | "watchFiles"> & Partial<Pick<RoutineToolDeps, "computers" | "writeRemote">> & {
+  routines?: Pick<RoutineEngineOptions, "userTimeZone" | "secrets" | "webhookBase" | "pluginTriggers" | "watchFiles" | "watchSleep"> & Partial<Pick<RoutineToolDeps, "computers" | "writeRemote">> & {
     /** The `webhook.ingress` entries and the plugin host that runs them (lane I's forwarder): webhooks.ts. */
     ingress?: Pick<WebhookIngressOptions, "registry" | "host"> & { poll?: boolean };
     /** The plugin registry's `triggers` entries: which plugin may fire which trigger type (`RoutineEngine.fire`). */
@@ -476,6 +476,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
     ...(o.routines.pluginTriggers === undefined ? {} : { pluginTriggers: o.routines.pluginTriggers }),
     ...(o.routines.triggers === undefined ? {} : { triggerOwners: triggerOwnersFrom(o.routines.triggers) }),
     ...(o.routines.watchFiles === undefined ? {} : { watchFiles: o.routines.watchFiles }),
+    ...(o.routines.watchSleep === undefined ? {} : { watchSleep: o.routines.watchSleep }),
     ...(o.routines.ingress === undefined ? {} : { registerWebhook: (id: string, key: string, name?: string): Promise<string> => ingress!.register(id, key, name) }),
     // Read from the registry at each use: an active `webhook` trigger type (moss/trigger-webhook's) and, where the
     // ingress runs, an active `webhook.ingress` entry. Neither is hardcoded: a plugin listed as not available has none.
