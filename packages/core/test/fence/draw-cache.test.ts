@@ -83,6 +83,17 @@ describe("the turn's draw is reused by its file-tool checks", () => {
     expect(w.draws.draws).toBe(2);
   });
 
+  test("a session's kept draw is dropped when the session ends", () => {
+    const w = world();
+    w.draws.fresh(w.ctx);
+    w.draws.reuse(w.ctx);
+    expect(w.draws.draws).toBe(1);
+    w.draws.drop(w.ctx.sessionId);
+    w.draws.reuse(w.ctx);
+    w.draws.reuse(w.ctx);
+    expect(w.draws.draws).toBe(3);
+  });
+
   test("the draw handed out is what a plain draw gives, and a caller changing it changes nothing kept", () => {
     const w = world();
     w.s.level = "accept-edits";

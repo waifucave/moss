@@ -4921,6 +4921,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // The conversations' shell grants (lane C's `SandboxGrants`, made with the drivers): a removed bot's go with it, and
     // a conversation's own when it ends.
     let shellGrants: SandboxGrants | undefined;
+    // The kept sandbox draws (`botSandboxDraws`, set below): a session's goes with it.
+    let sandboxDrawsKept: { drop(session: string): void } | undefined;
     // The card's "let its file tools change files in <folder>" answers, per conversation: ended with it (a resumed one asks again).
     const editFolderGrants = new EditFolderGrants();
     return {
@@ -4941,6 +4943,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const offEnded = side.host.watch((view) => {
           if (view.status !== "stopped" && view.status !== "failed") return;
           shellGrants?.forgetSession(view.id);
+          sandboxDrawsKept?.drop(view.id);
           sessionSockets.end(view.id); // the sockets its commands made (`fence/socket-table.ts`) end with it
           // Windows (lane PW, should-fix c): the write grants its commands' current plan named, no other caller's, go.
           if (process.platform === "win32") windowsSessionEnded(view.id, (line) => console.error(line));
@@ -5096,6 +5099,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
           // Linux: the person's PATH folders and tool homes as their shell last answered too (never a write root).
           pathFolders: () => hostShellHeldFolders(hostOs(), fence.home),
         });
+        sandboxDrawsKept = sandboxDraws;
         const sandboxOf = (ctx: BotSessionContext) => sandboxDraws.uncached(ctx);
         const sandboxAtTurnStart = (ctx: BotSessionContext) => sandboxDraws.fresh(ctx);
         const sandboxForChecks = (ctx: BotSessionContext) => sandboxDraws.reuse(ctx);
