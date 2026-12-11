@@ -541,7 +541,7 @@ function insideOwnPluginData(path: string, ctx: FenceContext | undefined, mossHo
 }
 
 /** A fence bound to one caller: the same rules, with its `bot-memory` reach. */
-export type CallerFence = Pick<Fence, "os" | "fencedSet" | "touches" | "checkAgentRoot"> & {
+export type CallerFence = Pick<Fence, "os" | "fencedSet" | "beginOneFencedSet" | "oneFencedSet" | "touches" | "checkAgentRoot"> & {
   readonly context: FenceContext;
   check(op: FenceOp): FenceVerdict;
   policy(): SandboxPolicy;
@@ -550,6 +550,13 @@ export type CallerFence = Pick<Fence, "os" | "fencedSet" | "touches" | "checkAge
 export interface Fence {
   readonly os: Os;
   fencedSet(): readonly FencedPath[];
+  /** Opens one check's scope: until the end it returns is called, `fencedSet` is worked out at most once however often
+   *  it is asked for (by `check`, `policy`, or the caller), then dropped, so the next check works it out again. Scopes
+   *  nest; ending one twice ends it once. Synchronous only: end it before any await (a rule, a level or a development
+   *  folder may change while one waits). */
+  beginOneFencedSet(): () => void;
+  /** `fn` inside one such scope, which ends when `fn` returns; `fn` must be synchronous. */
+  oneFencedSet<T>(fn: () => T): T;
   /** One file operation by a bot, an agent or a plugin. A write, delete or move is refused inside a fenced item and
    *  on any folder that holds one (renaming an ancestor moves the item); a read only inside a read-denied item. Names
    *  compare folded on every OS (`foldName`), whether or not the item exists yet, and a name that isn't ASCII where

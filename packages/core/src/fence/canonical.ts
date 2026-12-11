@@ -4,7 +4,7 @@
 // dangling link creates its target). Whatever exists is then given the disk's own spelling (`realpath`: on Windows
 // long names for 8.3 short ones, and the final path of a junction). The part that doesn't exist yet is kept as
 // written; the fence folds it (fold.ts).
-import { lstatSync, readlinkSync, realpathSync } from "node:fs";
+import { lstatSync, readlinkSync, realpathSync, type Stats } from "node:fs";
 import { posix, win32 } from "node:path";
 import { liveMounts } from "./live-mounts";
 
@@ -15,6 +15,38 @@ const atLivePoint = (path: string, platform: NodeJS.Platform): boolean =>
 
 const MAX_LINKS = 40;
 
+/** The disk calls the walks below make, so one fenced-set build can share them (`memoIo`). */
+export interface CanonicalIo {
+  lstat(path: string): Stats;
+  readlink(path: string): string;
+  realpath(path: string): string;
+}
+
+/** The disk itself: every call asks it. */
+export const diskIo: CanonicalIo = {
+  lstat: (p) => lstatSync(p),
+  readlink: (p) => readlinkSync(p),
+  realpath: (p) => realpathSync.native(p),
+};
+
+/** `io`'s answers kept by path, its refusals too (rethrown as they were): for ONE fenced-set build, whose items share most
+ *  of their folders on the way, and then dropped. Never kept past that build: the disk may change between two checks. */
+export function memoIo(io: CanonicalIo = diskIo): CanonicalIo {
+  const memo = <T>(fn: (p: string) => T) => {
+    const seen = new Map<string, { ok: T } | { err: unknown }>();
+    return (p: string): T => {
+      let hit = seen.get(p);
+      if (hit === undefined) {
+        try { hit = { ok: fn(p) }; } catch (err) { hit = { err }; }
+        seen.set(p, hit);
+      }
+      if ("err" in hit) throw hit.err;
+      return hit.ok;
+    };
+  };
+  return { lstat: memo((p) => io.lstat(p)), readlink: memo((p) => io.readlink(p)), realpath: memo((p) => io.realpath(p)) };
+}
+
 /** A path whose walk met more than `MAX_LINKS` links: the fence refuses it. */
 export class TooManyLinks extends Error {
   /** The links the walk met before it gave up (`linksOnTheWay` only), each by its own path: all of them are held under their own names. */
@@ -22,7 +54,7 @@ export class TooManyLinks extends Error {
   constructor(path: string, hops: readonly string[] = []) { super(`more than ${MAX_LINKS} links on the way to ${path.slice(0, 200)}`); this.name = "TooManyLinks"; this.hops = hops; }
 }
 
-export function canonicalPath(input: string, platform: NodeJS.Platform = process.platform): string {
+export function canonicalPath(input: string, platform: NodeJS.Platform = process.platform, io: CanonicalIo = diskIo): string {
   const p = platform === "win32" ? win32 : posix;
   // Absolute without normalizing: `resolve` and `join` would take `..` lexically, before the links.
   const sep = platform === "win32" ? /[\\/]+/ : /\/+/;
@@ -39,7 +71,7 @@ export function canonicalPath(input: string, platform: NodeJS.Platform = process
     if (c === "..") {
       at = p.dirname(at);
       // Climbing back out of what doesn't exist may land on what does, whose links count again.
-      if (!exists) { try { lstatSync(at); exists = true; } catch { /* still missing */ } }
+      if (!exists) { try { io.lstat(at); exists = true; } catch { /* still missing */ } }
       if (exists) deepestReal = at;
       continue;
     }
@@ -47,13 +79,13 @@ export function canonicalPath(input: string, platform: NodeJS.Platform = process
     if (!exists) { at = next; continue; }
     if (atLivePoint(next, platform)) { at = next; exists = false; continue; }
     let st: ReturnType<typeof lstatSync> | undefined;
-    try { st = lstatSync(next); } catch { st = undefined; }
+    try { st = io.lstat(next); } catch { st = undefined; }
     if (st === undefined) { exists = false; at = next; continue; }
     if (st.isSymbolicLink()) {
       // Past MAX_LINKS (a loop, or a chain built to tire the walk) the path is refused, never judged half-walked.
       if (++links > MAX_LINKS) throw new TooManyLinks(input);
       let target: string;
-      try { target = readlinkSync(next); } catch { at = next; deepestReal = next; continue; }
+      try { target = io.readlink(next); } catch { at = next; deepestReal = next; continue; }
       // The target's components are walked in turn: from its root when absolute, else from the link's folder.
       if (p.isAbsolute(target)) {
         const r = p.parse(target).root;
@@ -70,7 +102,7 @@ export function canonicalPath(input: string, platform: NodeJS.Platform = process
   }
   // The disk's spelling of what exists, then the rest as written.
   let real = deepestReal;
-  try { real = realpathSync.native(deepestReal); } catch { /* keep the walked path */ }
+  try { real = io.realpath(deepestReal); } catch { /* keep the walked path */ }
   const rest = p.relative(deepestReal, at);
   return rest === "" ? real : p.join(real, rest);
 }
@@ -80,7 +112,7 @@ export function canonicalPath(input: string, platform: NodeJS.Platform = process
  *  a final chain (`~/.gitconfig` → `~/dotfiles/gitconfig` → …). A sandbox resolves a path before it judges it, so
  *  denying the end alone leaves each of these free to be removed and pointed elsewhere (#392's review): they are
  *  held under their own names. Past `MAX_LINKS`, `TooManyLinks`. */
-export function linksOnTheWay(input: string, platform: NodeJS.Platform = process.platform): string[] {
+export function linksOnTheWay(input: string, platform: NodeJS.Platform = process.platform, io: CanonicalIo = diskIo): string[] {
   const p = platform === "win32" ? win32 : posix;
   const sep = platform === "win32" ? /[\\/]+/ : /\/+/;
   const abs = p.isAbsolute(input) ? input : `${process.cwd()}${p.sep}${input}`;
@@ -96,12 +128,12 @@ export function linksOnTheWay(input: string, platform: NodeJS.Platform = process
     const next = p.join(at, c);
     if (atLivePoint(next, platform)) break; // another computer's files: never looked at
     let st: ReturnType<typeof lstatSync> | undefined;
-    try { st = lstatSync(next); } catch { break; } // the rest isn't there: no link on it
+    try { st = io.lstat(next); } catch { break; } // the rest isn't there: no link on it
     if (!st.isSymbolicLink()) { at = next; continue; }
     if (++links > MAX_LINKS) throw new TooManyLinks(input, out);
     out.push(next);
     let target: string;
-    try { target = readlinkSync(next); } catch { break; }
+    try { target = io.readlink(next); } catch { break; }
     if (p.isAbsolute(target)) {
       const r = p.parse(target).root;
       queue.unshift(...target.slice(r.length).split(sep).filter((x) => x !== ""));

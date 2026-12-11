@@ -62,6 +62,9 @@ import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
 import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
 import { mountTrace, mountTraceOn } from "../mount/trace";
 
+/** How many entries of a listing, walk, glob or grep are judged together, the fence's set worked out once for them. */
+const CHECK_CHUNK = 128;
+
 /** The most entries one `walk` call looks at, shown or not (the page ends there, with a cookie). */
 const TREE_WALK_VISIT_MAX = 50_000;
 
@@ -146,7 +149,7 @@ export interface LocalHolderOptions {
   runsBot?: (bot: string) => boolean;
   os?: Os;
   /** This computer's fence. Calls for the user and the core never ask it. */
-  fence?: Pick<Fence, "check" | "fencedSet" | "contextFor">;
+  fence?: Pick<Fence, "check" | "fencedSet" | "contextFor"> & Partial<Pick<Fence, "oneFencedSet">>;
   /** The MOSS home, where a fenced caller may make no name that isn't ASCII (B-M1's contract review): a name the
    *  disk folds where no fold here does can't reach a fenced item. */
   mossHome?: string;
@@ -738,10 +741,12 @@ export class LocalHolder implements Holder {
     const walk = async (real: string, tree: string, level: number): Promise<void> => {
       let names: string[];
       try { names = (await fsp.readdir(real)).sort(); } catch { return; }
-      for (const name of names) {
+      const readable = this.#readableEach(call, (i) => join(real, names[i]!), names.length);
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i]!;
         if (++visited > TREE_WALK_VISIT_MAX) { more = true; return; }
         const childReal = join(real, name), childTree = `${tree}/${name}`;
-        if (!this.#mayRead(childReal, call)) continue;
+        if (!readable(i)) continue;
         const st = await fsp.lstat(childReal).catch(() => null);
         if (st === null) continue;
         if (seen++ >= from) {
@@ -806,12 +811,13 @@ export class LocalHolder implements Holder {
     }
     const base = this.#treePath(path);
     const out: FileStat[] = [];
-    for (let i = 0; i < ents.length; i += 128) {
-      const batch = ents.slice(i, i + 128);
-      const stats = await Promise.all(batch.map(async (d) => {
+    for (let i = 0; i < ents.length; i += CHECK_CHUNK) {
+      const batch = ents.slice(i, i + CHECK_CHUNK);
+      const readable = this.#readableEach(call, (j) => join(r.real, batch[j]!.name), batch.length);
+      const stats = await Promise.all(batch.map(async (d, j) => {
         const real = join(r.real, d.name);
         // A read-denied item (the run folder, the secrets file) doesn't show to anyone the fence judges.
-        if (!this.#mayRead(real, call)) return null;
+        if (!readable(j)) return null;
         const st = await fsp.lstat(real).catch(() => null);
         return st ? this.#statOf(`${base}/${d.name}`, real, st) : null; // gone meanwhile: skipped
       }));
@@ -968,12 +974,19 @@ export class LocalHolder implements Holder {
     const out: string[] = [];
     let walked = 0;
     let truncated = false;
+    // Judged a chunk at a time as the scan finds them (`#readableEach`).
+    const found: string[] = [];
+    const judgeFound = () => {
+      const readable = this.#readableEach(call, (j) => join(r.real, found[j]!), found.length);
+      for (let j = 0; j < found.length; j++) if (readable(j)) out.push(`${base}/${found[j]!.split(sep).join("/")}`);
+      found.length = 0;
+    };
     for await (const rel of new Bun.Glob(pattern).scan({ cwd: r.real, onlyFiles: true, dot: true, followSymlinks: false })) {
       if (++walked > WALK_MAX) { truncated = true; break; }
-      const posix = rel.split(sep).join("/");
-      if (!this.#mayRead(join(r.real, rel), call)) continue;
-      out.push(`${base}/${posix}`);
+      found.push(rel);
+      if (found.length >= CHECK_CHUNK) judgeFound();
     }
+    judgeFound();
     out.sort();
     if (out.length > limit) { out.length = limit; truncated = true; }
     return { paths: out, truncated };
@@ -1007,9 +1020,12 @@ export class LocalHolder implements Holder {
       files = [""];
     }
     const matches: { path: string; line: number; text: string }[] = [];
-    for (const rel of files) {
-      const real = rel === "" ? r.real : join(r.real, rel);
-      if (!this.#mayRead(real, call)) continue;
+    const realOf = (i: number) => (files[i] === "" ? r.real : join(r.real, files[i]!));
+    const readable = this.#readableEach(call, realOf, files.length);
+    for (let i = 0; i < files.length; i++) {
+      const rel = files[i]!;
+      const real = realOf(i);
+      if (!readable(i)) continue;
       // The same checked open as `read` (check 2's N1): no link followed, the opened file's identity compared, and a
       // file with other names (hard links) skipped for anyone the fence judges.
       const bytes = await this.#contents(real, r.root, call, GREP_FILE_MAX);
@@ -1422,6 +1438,38 @@ export class LocalHolder implements Holder {
 
   /** Every caller but the user on this computer and the core meets the fence; a peer always (review N2). */
   #fenced(op: FenceOp, call: HolderCall): void {
+    this.#oneSet(() => this.#fencedNow(op, call));
+  }
+
+  /** `fn`, synchronous, with the fence's set worked out at most once however often it is asked for (`Fence.oneFencedSet`),
+   *  then dropped: one check's scope, never across an await. A fence without such a scope works it out each time. */
+  #oneSet<T>(fn: () => T): T {
+    const fence = this.#o.fence;
+    const out = fence?.oneFencedSet !== undefined ? fence.oneFencedSet(fn) : fn();
+    if (typeof (out as { then?: unknown } | null | undefined)?.then === "function") throw new Error("a fenced-set scope is synchronous: it never spans an await");
+    return out;
+  }
+
+  /** Whether `call` may read each of `count` real paths (`realOf(i)`), asked in order: judged `CHECK_CHUNK` at a time in one
+   *  scope (`#oneSet`), so a chunk shares one fenced set. A path whose check threw throws the same when it is asked. */
+  #readableEach(call: HolderCall, realOf: (i: number) => string, count: number): (i: number) => boolean {
+    const verdicts: ({ ok: boolean } | { err: unknown })[] = [];
+    return (i) => {
+      if (verdicts[i] === undefined) {
+        const to = Math.min(count, i + CHECK_CHUNK);
+        this.#oneSet(() => {
+          for (let j = i; j < to; j++) {
+            try { verdicts[j] = { ok: this.#mayRead(realOf(j), call) }; } catch (err) { verdicts[j] = { err }; }
+          }
+        });
+      }
+      const v = verdicts[i]!;
+      if ("err" in v) throw v.err;
+      return v.ok;
+    };
+  }
+
+  #fencedNow(op: FenceOp, call: HolderCall): void {
     const as = call.as;
     if (as.kind === "user" || as.kind === "core") {
       // The read-denied items (the run folder, the secrets file, key files…) are no one's through the tree, the user's
@@ -1562,6 +1610,10 @@ export class LocalHolder implements Holder {
 
   /** The fence's verdict, as is and folded (review B1): refused when either refuses. */
   #check(op: FenceOp, as: Caller, call?: HolderCall): FenceVerdict | PersonRuleVerdict {
+    return this.#oneSet(() => this.#checkNow(op, as, call));
+  }
+
+  #checkNow(op: FenceOp, as: Caller, call?: HolderCall): FenceVerdict | PersonRuleVerdict {
     // Another computer's call: never more than a bot here (fence/peer-floor.ts, the same rule its Bash is held to): no
     // write, removal or move onto a place that runs later, and none of the user's secret places, read or written.
     if (as.kind === "peer") {
