@@ -276,6 +276,15 @@ describe("saves from the panel", () => {
     c.dispose();
   });
 
+  test("Open… refuses a picked file past what a panel opens, before reading it", async () => {
+    const w = world({ openPick: { grants: [{ token: "grant:huge", name: "Huge.xlsx", kind: "file", access: "read", size: 200 * 1024 * 1024 }] } });
+    const { c, editor } = await ready(w);
+    await c.open();
+    expect(c.view.note).toEqual({ text: "Huge.xlsx is 200 MB; the Office panels open files of up to 128 MB.", error: true });
+    expect(editor.opened).toEqual([]);
+    c.dispose();
+  });
+
   test("a file over 16 MB opens with the plain word that it can't be saved yet; Save and Save as… refuse with it up front", async () => {
     const w = world({ save: { grants: [{ token: "grant:x", name: "Big.xlsx", kind: "file", access: "write" }] } });
     const { c, editor } = await ready(w);
@@ -317,7 +326,12 @@ describe("the Files panel's preview", () => {
   test("a refused panel is said, never swallowed: the person opens it from the bar, and the file waits there", async () => {
     mountPreview({ openPanel: async () => { throw new Error("the window answers only while one of this plugin's bots shows its tab"); }, answers: [{ delivered: false }] });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });
-    expect(screen.getByRole("status").textContent).toBe("Open the Sheets panel from the bar (the window answers only while one of this plugin's bots shows its tab). Budget.xlsx waits there.");
+    expect(screen.getByRole("status").textContent).toBe("Open the Sheets panel from the bar (the window answers only while one of this plugin's bots shows its tab). Budget.xlsx opens there once the panel is open.");
+    cleanup();
+    // A Sheets panel already open (another tab's) took it: the preview says where it went.
+    mountPreview({ openPanel: async () => { throw new Error("refused"); }, answers: [{ delivered: true, session: "code-2" }] });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in Sheets" })); await settle(); });
+    expect(screen.getByRole("status").textContent).toBe("Open the Sheets panel from the bar (refused). Budget.xlsx opened in the Sheets panel that was already open (session code-2).");
   });
 
   test("over unsaved work it asks first: no keeps the work, yes replaces it", async () => {

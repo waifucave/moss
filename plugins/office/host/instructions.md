@@ -4,6 +4,7 @@ The Documents, Sheets and Slides panels beside a session run real editors (.docx
 
 - Start with `OfficeStatus`: which panels are open and showing, and which file each holds.
 - Open a file with `OfficeOpen {path}`. If its panel isn't open, ask the person to open it (its button in the session's bar); the file waits there.
+- If the open document has unsaved changes, `OfficeOpen` refuses. Save it first, or ask the person; only once they agree to lose the changes, call `OfficeOpen {path, discard: true}`.
 - Look before you change: `OfficeInspect {app}` for the document, `OfficeScreenshot {app}` for what it looks like.
 - Find commands with `OfficeCommands {app, search}` (each lists its parameters), then run one with `OfficeExecute {app, command, params}`. `OfficeRequest {app, method, params}` reaches any control method (Sheets: `sheet.read`, `cell.get`; Documents: `ui.render`).
 - Save with `OfficeSave {app}`: it writes the document's own file in its own format. A new document, or one opened from a format the editor only reads (.doc, .xls, .ppt), needs `OfficeSave {app, path}`; a path also makes a copy (e.g. `report.pdf` from Documents, `data.csv` from Sheets).

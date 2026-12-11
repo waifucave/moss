@@ -4,7 +4,7 @@
 // that relays a bot's calls and carries every write.
 import { openChannel } from "@waifucave/moss-plugin-sdk/ui";
 import type { Channel, FileGrant, PluginApi } from "@waifucave/moss-plugin-sdk";
-import { baseName, extOf, TOO_BIG_TO_SAVE, WRITE_MAX, type OfficeApp } from "../shared/apps";
+import { baseName, extOf, OPEN_MAX, TOO_BIG_TO_SAVE, WRITE_MAX, type OfficeApp } from "../shared/apps";
 import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
@@ -242,8 +242,11 @@ export class PanelController {
     if ("cancelled" in picked) return;
     const g = picked.grants[0];
     if (g === undefined) return;
+    // The pick says the file's size: one past what a panel opens is refused before it is read; one past what a save
+    // writes is opened, with the word that it can't be saved yet (openBytes says it).
+    if (g.size !== undefined && g.size > OPEN_MAX) return this.#update({ note: { text: `${g.name} is ${Math.round(g.size / 1024 / 1024)} MB; the Office panels open files of up to ${Math.round(OPEN_MAX / 1024 / 1024)} MB.`, error: true } });
     try {
-      this.#update({ busy: `Opening ${g.name}…` });
+      this.#update({ busy: `Opening ${g.name}${g.size !== undefined && g.size > WRITE_MAX ? ` (${TOO_BIG_TO_SAVE})` : ""}…` });
       const res = await fetch(files.url(g.token));
       if (!res.ok) throw new Error(`reading ${g.name} failed (${res.status})`);
       const bytes = new Uint8Array(await res.arrayBuffer());

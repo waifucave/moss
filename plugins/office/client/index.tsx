@@ -122,7 +122,7 @@ export function OfficePreview({ props }: { props: { path: string; mediaType: str
       refusedPanel = panelRefused(e);
       setSaid({ text: refusedPanel, error: true });
     });
-    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; tooBig?: boolean }>("open", { path: props.path, mediaType: props.mediaType, ...(discard ? { discard: true } : {}) }, { timeoutMs: 120_000 });
+    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; tooBig?: boolean; session?: string }>("open", { path: props.path, mediaType: props.mediaType, ...(discard ? { discard: true } : {}) }, { timeoutMs: 120_000 });
     const big = (r: { tooBig?: boolean }) => (r.tooBig === true ? ` ${TOO_BIG_TO_SAVE}` : "");
     setSaid({ text: `Opening in ${app.title}…` });
     void (async () => {
@@ -136,7 +136,13 @@ export function OfficePreview({ props }: { props: { path: string; mediaType: str
         }
         await panel;
         const where = r.delivered ? `Opened in ${app.title}.` : `It opens in ${app.title} once its editor is there.`;
-        setSaid(refusedPanel !== undefined ? { text: `${refusedPanel} ${baseName(props.path)} waits there.`, error: true } : { text: `${where}${big(r)}` });
+        if (refusedPanel === undefined) return setSaid({ text: `${where}${big(r)}` });
+        // The panel didn't open here: say where the file went. A panel already open (on this tab or another) took it, or it
+        // waits for the panel to open.
+        const went = r.delivered
+          ? `${baseName(props.path)} opened in the ${app.title} panel that was already open${r.session !== undefined ? ` (session ${r.session})` : ""}.`
+          : `${baseName(props.path)} opens there once the panel is open.`;
+        setSaid({ text: `${refusedPanel} ${went}${big(r)}`, error: true });
       } catch (e) {
         setSaid({ text: e instanceof Error ? e.message : String(e), error: true });
       }
