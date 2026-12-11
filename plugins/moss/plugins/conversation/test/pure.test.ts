@@ -21,6 +21,16 @@ describe("a tool named with a long path", () => {
     expect(shortenPaths("Read C:\\Users\\me\\work\\app\\main.ts")).toBe("Read …/app/main.ts");
     expect(toolSentence([call("Read")])).toBe("Read a file");
   });
+  test("only an absolute file path is shortened: a URL and a relative path stay as they are", () => {
+    expect(shortenPaths("Fetch https://example.com/a/b/c/d.html")).toBe("Fetch https://example.com/a/b/c/d.html");
+    expect(shortenPaths("Fetch https://example.com/a/b")).toBe("Fetch https://example.com/a/b");
+    expect(shortenPaths("Read src/a/b/c.ts")).toBe("Read src/a/b/c.ts");
+    expect(shortenPaths("Read ./a/b/c/d.ts")).toBe("Read ./a/b/c/d.ts");
+    expect(shortenPaths("Read ../a/b/c/d.ts")).toBe("Read ../a/b/c/d.ts");
+    expect(shortenPaths("Read ~/a/b/c/d.ts")).toBe("Read ~/a/b/c/d.ts");
+    expect(shortenPaths("Read /one/two/three/four.ts")).toBe("Read …/three/four.ts");
+    expect(shortenPaths("Diff /one/two/three/a.ts src/x/y/z.ts")).toBe("Diff …/three/a.ts src/x/y/z.ts");
+  });
 });
 
 describe("format", () => {

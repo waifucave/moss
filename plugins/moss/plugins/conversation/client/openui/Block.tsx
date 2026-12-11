@@ -11,12 +11,13 @@
 //   label, or a form's "Label: value" lines). `@OpenUrl` opens only what `links.ts` allows, through `onOpenLink`.
 import "./no-devtools";
 import { createParser, Renderer, type ActionEvent } from "@openuidev/react-lang";
-import { Component, useCallback, useMemo, useRef, type ReactNode } from "react";
+import { Component, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { safeLink } from "../links";
 import type { FenceBlock } from "../Markdown";
 import { BlockContext, type BlockApi } from "./block-context";
 import { FENCE_TAG } from "./catalog";
 import { library } from "./library";
+import { TurnLiveContext } from "./press";
 import { UI } from "./strings";
 
 let parser: ReturnType<typeof createParser> | undefined;
@@ -54,13 +55,20 @@ class Boundary extends Component<{ code: string; fallback: ReactNode; children: 
 const quiet = () => undefined;
 
 export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fallback }: FenceBlock) {
-  const live = streaming;
+  // Buttons and fields wait while the reply arrives AND while the turn runs (a message that has ended is not a turn that has),
+  // and after a press has sent, until the turn changes: one send per press, so a double click sends once.
+  const turnLive = useContext(TurnLiveContext);
+  const [sent, setSent] = useState(false);
+  useEffect(() => setSent(false), [turnLive]);
+  const live = streaming || turnLive || sent;
   const arriving = streaming && !closed;
   const tooBig = code.length > MAX_BLOCK;
   const ok = useMemo(() => !tooBig && (arriving || drawable(code)), [code, arriving, tooBig]);
   // What a press may still do, set only for the moment OpenUI runs that press's action: send its one message, open
   // its one link (a plan of several @OpenUrl steps opens the first that may open, never a tab per step).
   const pending = useRef<{ text?: string; open: boolean } | undefined>(undefined);
+  const sentRef = useRef(false);
+  sentRef.current = sent;
   const latest = useRef({ onAction, onOpenLink });
   latest.current = { onAction, onOpenLink };
   const canSend = onAction !== undefined;
@@ -72,6 +80,7 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
       canOpen,
       press(event, text, run) {
         if (event.nativeEvent.isTrusted !== true) return;
+        if (sentRef.current) return;
         pending.current = { text, open: true };
         try {
           const ran = run() as Promise<unknown> | undefined;
@@ -89,7 +98,23 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
     if (event.type === "continue_conversation") {
       const text = press.text;
       press.text = undefined;
-      if (text !== undefined) latest.current.onAction?.(text);
+      if (text !== undefined && latest.current.onAction !== undefined) {
+        // One send per press: later presses wait until the turn changes. A host whose send comes back refused (it returns
+        // `false`, or a promise that settles `false` or rejects) lets the person press again.
+        sentRef.current = true;
+        setSent(true);
+        const release = () => {
+          sentRef.current = false;
+          setSent(false);
+        };
+        try {
+          const out = latest.current.onAction(text) as unknown;
+          if (out === false) release();
+          else if (out !== null && typeof out === "object" && typeof (out as Promise<unknown>).then === "function") (out as Promise<unknown>).then((ok) => ok === false && release(), release);
+        } catch {
+          release();
+        }
+      }
     } else if (event.type === "open_url" && press.open) {
       const url = safeLink(typeof event.params?.url === "string" ? event.params.url : undefined);
       if (url !== undefined && latest.current.onOpenLink !== undefined) {
@@ -101,9 +126,9 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   if (!ok) return <>{fallback}</>;
   return (
     <Boundary code={code} fallback={fallback}>
-      <section className="cl-conv-ui" aria-label={UI.region} data-live={live || undefined}>
+      <section className="cl-conv-ui" aria-label={UI.region} data-live={streaming || undefined}>
         <BlockContext.Provider value={api}>
-          <Renderer.Root response={code} library={library} isStreaming={live} onAction={handle} onError={quiet} publishObservability={false}>
+          <Renderer.Root response={code} library={library} isStreaming={streaming} onAction={handle} onError={quiet} publishObservability={false}>
             <Renderer.Content className="cl-conv-ui__content" />
           </Renderer.Root>
         </BlockContext.Provider>

@@ -156,9 +156,9 @@ const ListItem: Renderer = ({ props }) => {
     </>
   );
   if (props.action === undefined || props.action === null) return <li className="cl-conv-ui__row">{body}</li>;
-  const allowed = sends(props.action) ? block.canSend : opens(props.action) ? block.canOpen : true;
-  const disabled = block.live || title === "" || !allowed;
   const to = destination(props.action, title);
+  const allowed = sends(props.action) ? block.canSend : opens(props.action) ? block.canOpen && to !== undefined : true;
+  const disabled = block.live || title === "" || !allowed;
   return (
     <li className="cl-conv-ui__row">
       <button type="button" className="cl-conv-ui__row-button" disabled={disabled} {...(to ? { title: to.url } : {})} onClick={(e) => block.press(e, title, () => trigger(title, formName, props.action))}>
@@ -224,9 +224,10 @@ const Button: Renderer = ({ props }) => {
   const formName = useFormName();
   const label = words(props.label);
   const action = props.action;
-  const allowed = sends(action) ? block.canSend : opens(action) ? block.canOpen : true;
-  const variant = props.variant === "primary" || props.variant === "secondary" ? props.variant : form ? "primary" : "secondary";
   const to = destination(action, label);
+  // A button whose only action is a link the app won't open does nothing: it is off.
+  const allowed = sends(action) ? block.canSend : opens(action) ? block.canOpen && to !== undefined : true;
+  const variant = props.variant === "primary" || props.variant === "secondary" ? props.variant : form ? "primary" : "secondary";
   return (
     <button
       type="button"

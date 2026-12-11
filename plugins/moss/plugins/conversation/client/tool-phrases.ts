@@ -68,10 +68,11 @@ export function toolWords(name: string): string {
   return (plugin ? plugin.tool : name).replace(/[_-]+/g, " ");
 }
 
-/** A long absolute path inside a tool's name (an agent that names its call "Read /a/b/c/d.ts") as the last two parts:
- *  `…/c/d.ts`, the way a result's path line reads. A name without such a path is returned as it is. */
+/** A long ABSOLUTE file path inside a tool's name (an agent that names its call "Read /a/b/c/d.ts") as the last two parts:
+ *  `…/c/d.ts`, the way a result's path line reads. A relative path (`src/a/b/c.ts`, `./a/b/c`, `~/a/b/c`) and a URL
+ *  (`https://host/a/b`) are left as they are, as is a name without a path. */
 export function shortenPaths(text: string): string {
-  return text.replace(/(?:[A-Za-z]:)?[\\/](?:[^\s\\/]+[\\/])+[^\s\\/]+/g, (path) => {
+  return text.replace(/(?<![\w:/.~\\-])(?:[A-Za-z]:)?[\\/](?:[^\s\\/]+[\\/])+[^\s\\/]+/g, (path) => {
     const parts = path.split(/[\\/]/).filter(Boolean);
     return parts.length <= 2 ? path : `…/${parts.slice(-2).join("/")}`;
   });
