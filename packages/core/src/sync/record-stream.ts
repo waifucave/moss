@@ -8,10 +8,15 @@
 // * **Versions.** Each record has a version vector, one counter per computer that wrote it, a time on the shared clock
 //   (`now`), its writer, a deleted flag, and the writer's signature with its link key over the statement
 //   `moss-record-v1 / stream / id / vector / time / writer / SHA-256 of the value's text (or "-" for a deletion)`.
-//   A version whose vector dominates replaces the record. Two concurrent versions: an edit beats a deletion, then the
-//   later time wins, then the larger writer id. The loser is DROPPED (no conflict copy) and `onConflict(id, kept,
-//   dropped)` says so on every computer that sees both (not when both carry the same value). Deletions stay as signed
-//   tombstones, so a removal crosses computers like an edit.
+//   Every computer keeps, as a record's current version, the HIGHEST of every version it has seen, in one total order
+//   (`recordWinner`): the later time, then (at the same time) an edit before a deletion, then the larger writer id. A
+//   new version here is always timed after the one it follows (the shared clock, or one past that version's time), so
+//   a later change always wins over what it changed, and computers that saw the same versions hold the same one,
+//   whatever order they came in. Version vectors say what a computer has seen (heads, pulls) and whether two versions
+//   were made apart: when they were, and their values differ, `onConflict(id, kept, dropped)` says so on every computer
+//   that sees both. The loser is DROPPED (no conflict copy): a removal and an edit made apart, the later one wins, and
+//   the person is told. Deletions stay as signed tombstones, so a removal crosses computers like an edit; a stale edit
+//   that comes after one is refused.
 // * **Metadata only on disk.** The state file `<home>/sync/<fileName>.json` keeps, per record, the vector, writer,
 //   time, deleted flag and signature, and a keyed digest of the value (HMAC-SHA256 under a key derived from the device
 //   item `device:record-sync-key` in the contract secret store, never synced) so a local change is noticed without
@@ -33,12 +38,16 @@
 // * **A store that can't be written.** When `apply` throws (a locked store), the entry is not taken and nothing of it
 //   is kept: the next pull brings it again. `catchUp()` pulls from every linked computer now (call it on unlock).
 //   `list` and `read` must THROW while the source can't be read, never answer "nothing", or a scan would take every
-//   item for removed.
+//   item for removed. A change told while the stream's own key can't be read is found by the full scan that runs as
+//   soon as it can.
+// * **The queue.** `list`, `read` and `apply` run inside the stream's one queue: a source must never AWAIT `changed`,
+//   `scan`, `catchUp` or `forget` from them (that waits on itself); call them without waiting instead.
 // * **Caps, at the receiver:** entries per push, bytes per value, records per stream. A push over any is refused whole.
 //
 // Exported API: `RecordStream.start(options)`, `changed(id)`, `scan()`, `catchUp()`, `catchUpFrom(peer)`,
 // `meta(id)`, `ids()`, `watch(fn)`, `forget(ids)`, `close()`; the types `RecordSource`, `RecordFrom`, `RecordMeta`,
-// `RecordStreamOptions`, `RecordLimits`, `RecordEntry`, `RecordPushResult`, `RecordSkip`; `isSyncComputer`.
+// `RecordStreamOptions`, `RecordLimits`, `RecordEntry`, `RecordPushResult`, `RecordSkip`; `isSyncComputer`,
+// `recordStatement` (what a writer signs) and `recordWinner` (the order above).
 import { createHash, createHmac, hkdfSync } from "node:crypto";
 import { join } from "node:path";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -87,8 +96,8 @@ export interface RecordSource<V> {
   apply(id: string, value: V | undefined, from: RecordFrom): void | Promise<void>;
   /** The value's canonical text: `encode(decode(t)) === t` for every text a computer sends. */
   encode(value: V): string;
-  /** A received text's value, or undefined when it isn't one this source takes. */
-  decode(text: string): V | undefined;
+  /** A received text's value for `id`, or undefined when it isn't one this source takes. */
+  decode(text: string, id: string): V | undefined;
   /** Whether this id syncs at all; checked on every read, write and receipt. */
   accepts(id: string): boolean;
 }
@@ -165,6 +174,9 @@ interface Tracked {
   ctx: Vv;
   /** The keyed digest of the current value (absent for a deletion). */
   mac?: string;
+  /** `forget` cleared it here: its versions are kept (so a peer's copy isn't taken back and a new write here goes
+   *  past them), but it is neither offered nor sent, and has no value here. */
+  quiet?: true;
 }
 
 /** A computer of the user's in `registry` that runs the core and isn't revoked: never a phone or a browser. */
@@ -186,6 +198,8 @@ export class RecordStream<V> {
   readonly #warned = new Set<string>();
   #macKey: Buffer | undefined;
   #loaded = false;
+  /** The scan `start` runs is under way: no second one is queued when it makes the stream ready. */
+  #startScan = false;
   #queue: Promise<unknown> = Promise.resolve();
   #flushing = false;
   #timer: ReturnType<typeof setInterval> | undefined;
@@ -203,7 +217,9 @@ export class RecordStream<V> {
   static async start<V>(o: RecordStreamOptions<V>): Promise<RecordStream<V>> {
     const s = new RecordStream(o);
     s.#mount();
+    s.#startScan = true;
     await s.scan();
+    s.#startScan = false;
     if (o.scanEveryMs !== undefined && o.scanEveryMs > 0) {
       s.#timer = setInterval(() => void s.scan(), o.scanEveryMs);
       (s.#timer as { unref?: () => void }).unref?.();
@@ -230,13 +246,14 @@ export class RecordStream<V> {
         return;
       }
       const all = new Set(ids);
-      for (const [id, t] of this.#records) if (!t.cur.deleted) all.add(id);
+      for (const [id, t] of this.#records) if (!t.cur.deleted && !t.quiet) all.add(id);
       await this.#look([...all].sort());
     }).catch((e: unknown) => this.#log(`scanning: ${errCode(e)}`));
   }
 
   /** Pulls from every linked computer what it holds beyond this one's records; the versions taken. */
   async catchUp(): Promise<number> {
+    await this.scan();
     const peers = this.#o.transport.links().filter((l) => l.up && this.#isComputer(l.peer)).map((l) => l.peer);
     const counts = await Promise.all(peers.map((p) => this.catchUpFrom(p).catch((e: unknown) => {
       this.#log(`catching up from ${p}: ${errCode(e)}`);
@@ -275,12 +292,12 @@ export class RecordStream<V> {
   /** A record's current version, without its value; undefined when there is none. */
   meta(id: string): RecordMeta | undefined {
     const t = this.#records.get(id);
-    return t ? { by: t.cur.by, ts: t.cur.ts, deleted: t.cur.deleted } : undefined;
+    return t && !t.quiet ? { by: t.cur.by, ts: t.cur.ts, deleted: t.cur.deleted } : undefined;
   }
 
   /** Every record's id, tombstones too. */
   ids(): string[] {
-    return [...this.#records.keys()].sort();
+    return [...this.#records].filter(([, t]) => !t.quiet).map(([id]) => id).sort();
   }
 
   /** Called with the ids whose current version changed (here or from another computer). */
@@ -289,16 +306,23 @@ export class RecordStream<V> {
     return () => this.#watchers.delete(fn);
   }
 
-  /** Drops what this computer keeps about `ids` (their versions; never a value). */
+  /** Clears `ids` here without telling anyone: their versions are kept (so another computer's copy isn't taken back,
+   *  and a write here later goes past them), but they are neither offered nor sent, and `meta` and `ids` leave them out
+   *  until a newer version comes. The caller removes the values. */
   forget(ids: Iterable<string>): Promise<void> {
     const list = [...ids];
     return this.#serial(async () => {
       if (!(await this.#ready())) return;
-      let any = false;
-      for (const id of list) any = this.#records.delete(id) || any;
-      if (any) {
+      const done: string[] = [];
+      for (const id of list) {
+        const t = this.#records.get(id);
+        if (!t || t.quiet) continue;
+        this.#records.set(id, { cur: t.cur, ctx: t.ctx, quiet: true });
+        done.push(id);
+      }
+      if (done.length > 0) {
         this.#save();
-        this.#emit(list);
+        this.#emit(done);
       }
     });
   }
@@ -349,7 +373,7 @@ export class RecordStream<V> {
     const after = typeof raw.after === "string" ? raw.after : "";
     const limit = Math.min(Math.max(1, Math.floor(typeof raw.limit === "number" ? raw.limit : this.#limits.pushEntries)), this.#limits.pushEntries);
     const have = (raw.have && typeof raw.have === "object" ? raw.have : {}) as Record<string, unknown>;
-    const want = [...this.#records].filter(([id, t]) => id > after && this.#o.source.accepts(id) && !(isVv(have[id]) && leq(t.cur.vv, have[id] as Vv)))
+    const want = [...this.#records].filter(([id, t]) => id > after && !t.quiet && this.#o.source.accepts(id) && !(isVv(have[id]) && leq(t.cur.vv, have[id] as Vv)))
       .map(([id]) => id).sort();
     const entries: RecordEntry[] = [];
     let bytes = 0;
@@ -440,7 +464,7 @@ export class RecordStream<V> {
     }
     if (e.ts > this.#o.now() + MAX_AHEAD_MS) return { skip: "ahead" };
     if (e.value === undefined) return { v, id: e.id };
-    const value = this.#o.source.decode(e.value);
+    const value = this.#o.source.decode(e.value, e.id);
     if (value === undefined || this.#o.source.encode(value) !== e.value) return { skip: "bad_value" };
     return { v, id: e.id, value, text: e.value };
   }
@@ -458,26 +482,28 @@ export class RecordStream<V> {
         return isLocked(e) ? "locked" : "failed";
       }
     };
-    if (!t || leq(t.cur.vv, c.v.vv)) {
+    if (!t) {
       // Nothing here to remove when this computer never had the record.
-      if (t || !c.v.deleted) {
+      if (!c.v.deleted) {
         const bad = await put();
         if (bad) return bad;
       }
-      this.#records.set(c.id, { cur: c.v, ctx: t ? merge(t.ctx, c.v.vv) : { ...c.v.vv }, ...(mac !== undefined ? { mac } : {}) });
+      this.#records.set(c.id, { cur: c.v, ctx: { ...c.v.vv }, ...(mac !== undefined ? { mac } : {}) });
       return "new";
     }
-    // Concurrent.
+    // The current version is the highest of every version seen (`recordWinner`, a total order), so every computer that
+    // has seen the same versions holds the same one, whatever order they came in.
     const ctx = merge(t.ctx, c.v.vv);
     const winner = winnerOf(t.cur, c.v);
-    const same = t.cur.deleted === c.v.deleted && t.mac === mac;
-    if (winner === c.v && !same) {
+    const same = !t.quiet && t.cur.deleted === c.v.deleted && t.mac === mac;
+    if (winner === c.v && !same && (!c.v.deleted || !t.quiet)) {
       const bad = await put();
       if (bad) return bad;
     }
-    const keepMac = winner === c.v ? mac : t.mac;
-    this.#records.set(c.id, { cur: winner, ctx, ...(keepMac !== undefined ? { mac: keepMac } : {}) });
-    if (same) return "same";
+    if (winner === c.v) this.#records.set(c.id, { cur: c.v, ctx, ...(mac !== undefined ? { mac } : {}) });
+    else this.#records.set(c.id, { ...t, ctx });
+    const concurrent = !leq(t.cur.vv, c.v.vv) && !leq(c.v.vv, t.cur.vv);
+    if (!concurrent || same || t.quiet) return same ? "same" : "new";
     const loser = winner === c.v ? t.cur : c.v;
     try {
       this.#o.onConflict?.(c.id, winner.by, loser.by);
@@ -508,7 +534,7 @@ export class RecordStream<V> {
         const value = await this.#o.source.read(id);
         const t = this.#records.get(id);
         if (value === undefined) {
-          if (t && !t.cur.deleted) {
+          if (t && !t.cur.deleted && !t.quiet) {
             this.#version(id, undefined);
             made.push(id);
           }
@@ -520,7 +546,7 @@ export class RecordStream<V> {
           continue;
         }
         const mac = this.#mac(text);
-        if (t && !t.cur.deleted && t.mac === mac) continue;
+        if (t && !t.cur.deleted && !t.quiet && t.mac === mac) continue;
         if (!t && this.#records.size >= this.#limits.records) {
           this.#warn("records", `more than ${this.#limits.records} records; the rest don't sync`);
           continue;
@@ -545,7 +571,9 @@ export class RecordStream<V> {
     const t = this.#records.get(id);
     const ctx = t?.ctx ?? {};
     const vv = { ...ctx, [this.#o.self]: (ctx[this.#o.self] ?? 0) + 1 };
-    const unsigned: Version = { vv, ts: this.#o.now(), by: this.#o.self, deleted: text === undefined, sig: "" };
+    // Always after the version it follows, whatever the clock says.
+    const ts = Math.max(this.#o.now(), (t?.cur.ts ?? 0) + 1);
+    const unsigned: Version = { vv, ts, by: this.#o.self, deleted: text === undefined, sig: "" };
     const v: Version = { ...unsigned, sig: toBase64(this.#o.key.sign(statement(this.stream, id, unsigned, text))) };
     this.#records.set(id, { cur: v, ctx: vv, ...(text !== undefined ? { mac: this.#mac(text) } : {}) });
     this.#noteSigned(v);
@@ -598,7 +626,7 @@ export class RecordStream<V> {
    *  local change, which the next look finds) or can't be read now. */
   async #entry(id: string): Promise<RecordEntry | undefined> {
     const t = this.#records.get(id);
-    if (!t || !this.#o.source.accepts(id)) return undefined;
+    if (!t || t.quiet || !this.#o.source.accepts(id)) return undefined;
     const base: RecordEntry = { id, vv: { ...t.cur.vv }, ts: t.cur.ts, by: t.cur.by, deleted: t.cur.deleted, sig: t.cur.sig };
     if (t.cur.deleted) return base;
     let value: V | undefined;
@@ -630,19 +658,22 @@ export class RecordStream<V> {
     const saved = readJson(this.#file()) as { records?: unknown; signed?: unknown } | undefined;
     if (isVv(saved?.signed)) Object.assign(this.#signed, saved.signed);
     if (saved && Array.isArray(saved.records)) {
-      for (const r of saved.records as { id?: unknown; vv?: unknown; ts?: unknown; by?: unknown; deleted?: unknown; sig?: unknown; mac?: unknown; ctx?: unknown }[]) {
+      for (const r of saved.records as { id?: unknown; vv?: unknown; ts?: unknown; by?: unknown; deleted?: unknown; sig?: unknown; mac?: unknown; ctx?: unknown; quiet?: unknown }[]) {
         if (!validId(r.id) || !isVv(r.vv) || !isVv(r.ctx) || typeof r.ts !== "number" || typeof r.by !== "string" || typeof r.deleted !== "boolean" || typeof r.sig !== "string") continue;
         const cur: Version = { vv: r.vv, ts: r.ts, by: r.by, deleted: r.deleted, sig: r.sig };
-        this.#records.set(r.id, { cur, ctx: r.ctx, ...(typeof r.mac === "string" ? { mac: r.mac } : {}) });
+        this.#records.set(r.id, { cur, ctx: r.ctx, ...(typeof r.mac === "string" && r.quiet !== true ? { mac: r.mac } : {}), ...(r.quiet === true ? { quiet: true as const } : {}) });
         this.#noteSigned(cur);
       }
     }
     this.#loaded = true;
+    // A change told while the stream couldn't start (its key's store locked) is found by a full look now.
+    if (!this.#startScan) queueMicrotask(() => void this.scan());
     return true;
   }
 
   #save(): void {
-    const records = [...this.#records].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => ({ id, ...t.cur, ctx: t.ctx, ...(t.mac !== undefined ? { mac: t.mac } : {}) }));
+    // The signatures stay as they are: this file is in the person's own home on his own computer.
+    const records = [...this.#records].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => ({ id, ...t.cur, ctx: t.ctx, ...(t.mac !== undefined ? { mac: t.mac } : {}), ...(t.quiet ? { quiet: true } : {}) }));
     writeJsonAtomic(this.#file(), { v: 1, stream: this.stream, records, signed: this.#signed }, { mode: 0o600 });
   }
 
@@ -715,11 +746,11 @@ function statement(stream: string, id: string, v: { vv: Vv; ts: number; by: stri
   return utf8(["moss-record-v1", stream, id, vvText(v.vv), String(v.ts), v.by, v.deleted ? "deleted" : "value", hash].join("\n"));
 }
 
-/** Of two concurrent versions, the one that stays: an edit before a deletion, then the later by the shared clock, then
- *  the larger writer id. Every computer picks alike. */
+/** Of two versions, the one that stays: the later by its time, then (at the same time) an edit before a deletion, then
+ *  the larger writer id. A total order, so the current version is the highest of all seen, alike on every computer. */
 export function recordWinner<T extends { vv: Vv; ts: number; by: string; deleted: boolean }>(a: T, b: T): T {
-  if (a.deleted !== b.deleted) return a.deleted ? b : a;
   if (a.ts !== b.ts) return a.ts > b.ts ? a : b;
+  if (a.deleted !== b.deleted) return a.deleted ? b : a;
   if (a.by !== b.by) return a.by > b.by ? a : b;
   return vvText(a.vv) >= vvText(b.vv) ? a : b;
 }

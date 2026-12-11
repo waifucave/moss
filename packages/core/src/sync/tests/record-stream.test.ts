@@ -203,32 +203,72 @@ describe("the signed record stream", () => {
     expect(w.at("Laptop").conflicts.length).toBe(before);
   });
 
-  test("an edit beats a deletion made later, both ways; the same value written apart is no conflict", async () => {
+  test("an edit and a removal made apart: the later wins, both ways, and is told; at the same time the edit wins; the same value is no conflict", async () => {
     const l = await lone([{ name: "Laptop", kind: "desktop" }]);
     await l.set("k:x", DUMMY[0]!);
-    // The laptop deleted it later, apart from this edit: the edit stays, and the conflict is told.
-    const del = sign(l.key("Laptop"), l.id("Laptop"), "k:x", undefined, { ts: DAY + 120_000 });
-    expect(await l.call("sync.push", { stream: STREAM, entries: [del] }, "Laptop")).toEqual({ ok: true, took: 1, conflicts: 1 });
-    expect(l.source.items.get("k:x")).toBe(DUMMY[0]!);
-    expect(l.conflicts).toEqual([`k:x kept ${l.self} dropped ${l.id("Laptop")}`]);
-    // This computer deleted one; the laptop's earlier edit, made apart, comes back.
+    // The laptop removed it later, apart from this edit: the removal wins here, and the conflict is told.
+    const del = l.signed("Laptop", "k:x", undefined, { ts: DAY + 120_000 });
+    expect(await l.push("Laptop", [del])).toEqual({ ok: true, took: 1, conflicts: 1 });
+    expect(l.source.items.has("k:x")).toBe(false);
+    expect(l.conflicts).toEqual([`k:x kept ${l.id("Laptop")} dropped ${l.self}`]);
+    // This computer removed one; the laptop's EARLIER edit, made apart, doesn't bring it back (told all the same).
     await l.set("k:y", DUMMY[1]!);
     l.source.items.delete("k:y");
     await l.stream.changed("k:y");
-    expect(l.stream.meta("k:y")?.deleted).toBe(true);
-    const edit = sign(l.key("Laptop"), l.id("Laptop"), "k:y", DUMMY[2]!, { ts: DAY });
-    expect(await l.call("sync.push", { stream: STREAM, entries: [edit] }, "Laptop")).toEqual({ ok: true, took: 1, conflicts: 1 });
-    expect(l.source.items.get("k:y")).toBe(DUMMY[2]!);
-    expect(l.stream.meta("k:y")).toMatchObject({ by: l.id("Laptop"), deleted: false });
+    expect(await l.push("Laptop", [l.signed("Laptop", "k:y", DUMMY[2]!, { ts: DAY })])).toEqual({ ok: true, took: 1, conflicts: 1 });
+    expect(l.source.items.has("k:y")).toBe(false);
+    expect(l.stream.meta("k:y")).toMatchObject({ by: l.self, deleted: true });
+    // At exactly the same time, the edit wins over the removal.
+    await l.set("k:z", DUMMY[1]!);
+    const zts = l.stream.meta("k:z")!.ts;
+    expect(await l.push("Laptop", [l.signed("Laptop", "k:z", undefined, { ts: zts })])).toEqual({ ok: true, took: 1, conflicts: 1 });
+    expect(l.source.items.get("k:z")).toBe(DUMMY[1]!);
     // The same value set on both while apart: taken, no conflict.
     await l.set("k:same", DUMMY[3]!);
-    const same = sign(l.key("Laptop"), l.id("Laptop"), "k:same", DUMMY[3]!, { ts: DAY + 120_000 });
-    expect(await l.call("sync.push", { stream: STREAM, entries: [same] }, "Laptop")).toEqual({ ok: true, took: 1, conflicts: 0 });
-    expect(l.conflicts.length).toBe(2);
-    // A version whose vector dominates replaces with no conflict.
-    const next = sign(l.key("Laptop"), l.id("Laptop"), "k:same", DUMMY[0]!, { ts: DAY, vv: { [l.self]: 1, [l.id("Laptop")]: 2 } });
-    expect(await l.call("sync.push", { stream: STREAM, entries: [next] }, "Laptop")).toEqual({ ok: true, took: 1, conflicts: 0 });
+    expect(await l.push("Laptop", [l.signed("Laptop", "k:same", DUMMY[3]!, { ts: DAY + 120_000 })])).toEqual({ ok: true, took: 1, conflicts: 0 });
+    expect(l.conflicts.length).toBe(3);
+    // A version made after both replaces with no conflict.
+    const next = l.signed("Laptop", "k:same", DUMMY[0]!, { ts: DAY + 180_000, vv: { [l.self]: 1, [l.id("Laptop")]: 2 } });
+    expect(await l.push("Laptop", [next])).toEqual({ ok: true, took: 1, conflicts: 0 });
     expect(l.source.items.get("k:same")).toBe(DUMMY[0]!);
+  });
+
+  test("a stale edit that comes after a removal is refused: nothing comes back", async () => {
+    const l = await lone([{ name: "Laptop", kind: "desktop" }]);
+    const edit = l.signed("Laptop", "k:x", DUMMY[0]!, { ts: DAY });
+    const del = l.signed("Laptop", "k:x", undefined, { ts: DAY + 1_000, vv: { [l.id("Laptop")]: 2 } });
+    expect(await l.push("Laptop", [edit, del])).toEqual({ ok: true, took: 2, conflicts: 0 });
+    expect(l.source.items.has("k:x")).toBe(false);
+    expect(await l.push("Laptop", [edit])).toEqual({ ok: true, took: 0, conflicts: 0 });
+    expect(l.source.items.has("k:x")).toBe(false);
+    expect(l.stream.meta("k:x")).toMatchObject({ deleted: true });
+  });
+
+  test("computers that get the same versions in any order end with the same record and value (an edit, a removal and an edit made apart; edits only)", async () => {
+    const writers = new Map<string, DeviceKey>([["A", await makeDeviceKey()], ["B", await makeDeviceKey()]]);
+    const a = writers.get("A")!;
+    const b = writers.get("B")!;
+    // A edits (E), then removes (T); B, apart, edits earlier than E (L).
+    const E = sign(a, a.id, "k:x", DUMMY[0]!, { ts: DAY + 2_000, vv: { [a.id]: 1 } });
+    const T = sign(a, a.id, "k:x", undefined, { ts: DAY + 3_000, vv: { [a.id]: 2 } });
+    const L = sign(b, b.id, "k:x", DUMMY[1]!, { ts: DAY + 1_000, vv: { [b.id]: 1 } });
+    // Edits only: A edits twice (E1, E2), B edits apart, between them (M).
+    const E1 = sign(a, a.id, "k:y", DUMMY[0]!, { ts: DAY + 1_000, vv: { [a.id]: 1 } });
+    const E2 = sign(a, a.id, "k:y", DUMMY[2]!, { ts: DAY + 3_000, vv: { [a.id]: 2 } });
+    const M = sign(b, b.id, "k:y", DUMMY[1]!, { ts: DAY + 2_000, vv: { [b.id]: 1 } });
+    const orders = <X,>(xs: X[]): X[][] => (xs.length <= 1 ? [xs] : xs.flatMap((x, i) => orders([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest])));
+    const ends: string[] = [];
+    const one = orders([E, T, L]);
+    const two = orders([E1, E2, M]);
+    for (let i = 0; i < one.length; i++) {
+      const c = await lone([{ name: "A", kind: "desktop" }, { name: "B", kind: "desktop" }], { keys: writers });
+      for (const e of one[i]!) await c.push("A", [e]);
+      for (const e of two[i]!) await c.push("B", [e]);
+      ends.push(JSON.stringify([c.stream.meta("k:x"), c.source.items.get("k:x") ?? null, c.stream.meta("k:y"), c.source.items.get("k:y") ?? null]));
+    }
+    expect(ends.length).toBe(6);
+    expect(new Set(ends).size).toBe(1);
+    expect(JSON.parse(ends[0]!)).toEqual([{ by: a.id, ts: DAY + 3_000, deleted: true }, null, { by: a.id, ts: DAY + 3_000, deleted: false }, DUMMY[2]!]);
   });
 
   test("a store that can't be written refuses the entry and takes it on the pull after it unlocks", async () => {
@@ -328,6 +368,52 @@ describe("only the user's computers take part", () => {
       ok: true, took: 0, conflicts: 0, skipped: [{ id: "other:1", reason: "not_accepted" }, { id: "k:2", reason: "bad_value" }],
     });
   });
+
+  test("a computer revoked after the first change is sent nothing for the next", async () => {
+    const l = await lone([{ name: "Laptop", kind: "desktop" }, { name: "Old", kind: "desktop" }]);
+    await l.set("k:a", DUMMY[0]!);
+    expect(l.sent.filter((s) => s.method === "sync.push").map((s) => s.peer).sort()).toEqual([l.id("Laptop"), l.id("Old")].sort());
+    l.sent.length = 0;
+    await l.registry.revoke(l.id("Old"));
+    await l.set("k:a", DUMMY[1]!);
+    expect(l.sent.filter((s) => s.method === "sync.push").map((s) => s.peer)).toEqual([l.id("Laptop")]);
+  });
+
+  test("a push that would pass the records cap is refused whole", async () => {
+    const l = await lone([{ name: "Laptop", kind: "desktop" }], { limits: { records: 2 } });
+    await l.set("k:mine", DUMMY[0]!);
+    const two = [l.signed("Laptop", "k:1", DUMMY[1]!), l.signed("Laptop", "k:2", DUMMY[2]!)];
+    expect(await l.push("Laptop", two)).toMatchObject({ ok: false, reason: "over_quota" });
+    expect([...l.source.items.keys()]).toEqual(["k:mine"]);
+  });
+
+  test("a restart keeps the vectors and the digest key: nothing changed reads as nothing changed, and old versions stay old", async () => {
+    const l = await lone([{ name: "Laptop", kind: "desktop" }]);
+    await l.set("k:a", DUMMY[0]!);
+    const first = l.signed("Laptop", "k:b", DUMMY[1]!);
+    expect(await l.push("Laptop", [first])).toMatchObject({ ok: true, took: 1 });
+    const before = [l.stream.meta("k:a"), l.stream.meta("k:b")];
+    await l.restart();
+    await l.stream.scan();
+    expect([l.stream.meta("k:a"), l.stream.meta("k:b")]).toEqual(before);
+    expect(await l.push("Laptop", [first])).toEqual({ ok: true, took: 0, conflicts: 0 });
+  });
+
+  test("forget clears a record quietly: a peer's copy isn't taken back, and a later write here goes past it", async () => {
+    const l = await lone([{ name: "Laptop", kind: "desktop" }]);
+    const theirs = l.signed("Laptop", "k:a", DUMMY[0]!);
+    await l.push("Laptop", [theirs]);
+    await l.stream.forget(["k:a"]);
+    l.source.items.delete("k:a");
+    await l.stream.scan();
+    expect(l.stream.meta("k:a")).toBeUndefined();
+    expect(await l.push("Laptop", [theirs])).toEqual({ ok: true, took: 0, conflicts: 0 });
+    expect(l.source.items.has("k:a")).toBe(false);
+    l.sent.length = 0;
+    await l.set("k:a", DUMMY[1]!);
+    const sent = l.sent.find((s) => s.method === "sync.push")?.params as { entries: RecordEntry[] };
+    expect(sent.entries[0]!.vv).toEqual({ [l.id("Laptop")]: 1, [l.self]: 1 });
+  });
 });
 
 // ---- helpers ----
@@ -339,14 +425,14 @@ function sign(key: DeviceKey, by: string, id: string, value: string | undefined,
 
 /** One computer with a real registry and a fake transport whose handlers a test calls with any sender; every paired
  *  device counts as linked, so what is sent to whom shows. */
-async function lone(peers: { name: string; kind: DeviceKind }[], o: { limits?: { pushEntries?: number; valueBytes?: number } } = {}) {
+async function lone(peers: { name: string; kind: DeviceKind }[], o: { limits?: { pushEntries?: number; valueBytes?: number; records?: number }; keys?: Map<string, DeviceKey> } = {}) {
   const home = mkdtempSync(join(tmpdir(), "moss-ks1-lone-"));
   stops.push(() => rmSync(home, { recursive: true, force: true }));
   const key = await makeDeviceKey();
   const registry = await FileDeviceRegistry.open({ home, key, clock, self: { name: "Studio" } });
   const keys = new Map<string, DeviceKey>();
   for (const p of peers) {
-    const k = await makeDeviceKey();
+    const k = o.keys?.get(p.name) ?? (await makeDeviceKey());
     const runsCore = p.kind === "desktop" || p.kind === "server" || p.kind === "cloud";
     const rec = recordFor(k, p.name);
     await registry.add({ ...rec, kind: p.kind, runsCore, ...(runsCore ? {} : { computer: undefined }) }, { via: "terminal" });
@@ -370,22 +456,35 @@ async function lone(peers: { name: string; kind: DeviceKind }[], o: { limits?: {
   };
   const source = new MapSource();
   const conflicts: string[] = [];
-  const stream = await RecordStream.start<string>({
-    home, prefix: "test:", fileName: "test-records", self: key.id, key, store: new MemorySecretStore(), transport, registry,
-    now: () => DAY + 60_000, source, ...(o.limits ? { limits: o.limits } : {}),
-    onConflict: (cid, kept, dropped) => conflicts.push(`${cid} kept ${kept} dropped ${dropped}`),
-  });
-  source.stream = stream;
-  stops.push(() => stream.close());
+  const store = new MemorySecretStore();
+  const open = async () => {
+    const s = await RecordStream.start<string>({
+      home, prefix: "test:", fileName: "test-records", self: key.id, key, store, transport, registry,
+      now: () => DAY + 60_000, source, ...(o.limits ? { limits: o.limits } : {}),
+      onConflict: (cid, kept, dropped) => conflicts.push(`${cid} kept ${kept} dropped ${dropped}`),
+    });
+    source.stream = s;
+    stops.push(() => s.close());
+    return s;
+  };
+  let stream = await open();
   const id = (n: string) => keys.get(n)!.id;
   return {
-    registry, source, stream, sent, id, conflicts, self: key.id, key: (n: string) => keys.get(n)!,
+    registry, source, sent, id, conflicts, self: key.id, key: (n: string) => keys.get(n)!, home,
+    get stream() {
+      return stream;
+    },
+    async restart() {
+      stream.close();
+      stream = await open();
+    },
     async set(rid: string, v: string) {
       source.items.set(rid, v);
       await stream.changed(rid);
       await Bun.sleep(20);
     },
     call: async (method: string, params: unknown, from: string) => handlers.get(method)!(params, id(from)),
-    signed: (n: string, rid: string, v: string | undefined) => sign(keys.get(n)!, keys.get(n)!.id, rid, v),
+    signed: (n: string, rid: string, v: string | undefined, so: { vv?: Record<string, number>; ts?: number } = {}) => sign(keys.get(n)!, keys.get(n)!.id, rid, v, so),
+    push: (from: string, entries: RecordEntry[]) => handlers.get("sync.push")!({ stream: STREAM, entries }, id(from)),
   };
 }
