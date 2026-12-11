@@ -212,6 +212,7 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
     },
     {
       name: "AgentModels",
+      readOnly: true,
       description: "The lines Agent's `worker` takes for one agent: \"<agent>\" (its default model) and \"<agent>/<model>\" for each model it offers, with each model's efforts, and a model's faster modes as lines of their own. Copy a line exactly. It starts no session and calls no model provider, but the first look at an agent may run that agent's own list command as a local child process; an agent whose models aren't known until it runs says so, and then only \"<agent>\" starts it.",
       inputSchema: {
         type: "object",

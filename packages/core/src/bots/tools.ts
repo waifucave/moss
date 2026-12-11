@@ -253,6 +253,7 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
     },
     {
       name: "ListAgents",
+      readOnly: true,
       description: [
         "List every running session, with its status: each bot's main conversation, side threads (routine runs),",
         "background agents and the user's own coding sessions. Your own background agents and side threads come",

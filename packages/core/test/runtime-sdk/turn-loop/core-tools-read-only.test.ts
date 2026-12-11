@@ -3,6 +3,8 @@
 import { describe, expect, test } from "bun:test";
 import { coreToolsServer, type CoreToolDef } from "../../../src/runtime-sdk/turn-loop/servers";
 import { workshopToolDefs } from "../../../src/registry/workshop";
+import { agentToolDefs } from "../../../src/agents/tools";
+import { botToolDefs, type BotToolsDeps } from "../../../src/bots/tools";
 import type { PluginWorkshop, WorkshopCaller } from "../../../src/registry/workshop";
 
 const def = (name: string, readOnly?: boolean): CoreToolDef => ({
@@ -23,5 +25,12 @@ describe("core tools: the read-only hint", () => {
   test("the plugin workshop marks PluginValidate and PluginStatus, not PluginInstall", () => {
     const tools = workshopToolDefs({} as PluginWorkshop, {} as WorkshopCaller);
     expect(listed(tools)).toEqual({ PluginValidate: true, PluginInstall: undefined, PluginStatus: true });
+  });
+
+  test("ListAgents and AgentModels are marked; SendMessage, Agent and TaskStop are not", () => {
+    const bot = botToolDefs({ host: {}, bots: { list: () => [] } } as unknown as BotToolsDeps, "s_1");
+    expect(listed(bot)).toEqual({ SendMessage: undefined, ListAgents: true });
+    const agents = agentToolDefs({} as never, {} as never);
+    expect(listed(agents)).toEqual({ Agent: undefined, AgentModels: true, TaskStop: undefined });
   });
 });
