@@ -216,6 +216,9 @@ impl Kept {
     pub fn seed(&self, gen: u64, at: Instant, sid: &str, dir: &str, entries: &[(String, J, Option<Vec<u8>>)]) {
         for (name, attr, data) in entries {
             let path = if dir.is_empty() { name.clone() } else { format!("{dir}/{name}") };
+            if attr.get("type").and_then(|t| t.str()) == Some("dir") {
+                note_folder(sid, &path);
+            }
             self.put_attr(gen, at, sid, &path, attr);
             if let Some(bytes) = data {
                 self.put_data(gen, at, sid, &path, attr, bytes.clone());
@@ -318,6 +321,25 @@ impl Kept {
     fn first_held(&self) -> usize {
         self.first_bytes.load(Ordering::SeqCst)
     }
+}
+
+/// Paths seen as folders (by lease): a HINT for which request an open sends (a folder's open asks `mount.getattr`, never
+/// `mount.open`, which a folder refuses), never an answer: nothing is served from it, so it outlives the lifetimes and
+/// drops. At most `FOLDERS_MAX`, all forgotten past it.
+static FOLDERS: Mutex<Option<std::collections::HashSet<Key>>> = Mutex::new(None);
+pub const FOLDERS_MAX: usize = 65_536;
+
+pub fn note_folder(sid: &str, path: &str) {
+    let mut f = FOLDERS.lock().unwrap();
+    let f = f.get_or_insert_with(Default::default);
+    if f.len() >= FOLDERS_MAX {
+        f.clear();
+    }
+    f.insert((sid.to_string(), path.to_string()));
+}
+
+pub fn folder_hint(sid: &str, path: &str) -> bool {
+    FOLDERS.lock().unwrap().as_ref().is_some_and(|f| f.contains(&(sid.to_string(), path.to_string())))
 }
 
 /// Whether a page of a folder's listing is answered from what the handle already read: a later page (the kernel names
@@ -490,6 +512,20 @@ mod tests {
         assert_eq!(page_start(names.iter().copied(), Some("a")), 1);
         assert_eq!(page_start(names.iter().copied(), Some("c")), 3, "after the last: an empty page");
         assert_eq!(page_start(names.iter().copied(), Some("B")), usize::MAX, "a marker not held: nothing more");
+    }
+
+    #[test]
+    fn a_folder_seen_is_a_hint_for_the_lease_that_saw_it() {
+        let k = Kept::new(1000);
+        assert!(!folder_hint("S-A", "hint/sub"));
+        k.seed(k.gen(), Instant::now(), "S-A", "hint", &[("sub".to_string(), dir(41), None), ("f".to_string(), file(42, 1, 1), None)]);
+        assert!(folder_hint("S-A", "hint/sub"), "a listing's folder");
+        assert!(!folder_hint("S-A", "hint/f"), "not a file");
+        assert!(!folder_hint("S-B", "hint/sub"), "not for another lease");
+        k.forget();
+        assert!(folder_hint("S-A", "hint/sub"), "a hint, not an answer: it outlives a drop");
+        note_folder("S-B", "hint/other");
+        assert!(folder_hint("S-B", "hint/other"));
     }
 
     #[test]

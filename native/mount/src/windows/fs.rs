@@ -592,7 +592,11 @@ fn getattr(path: &str, sid: &str) -> Result<J, NTSTATUS> {
         let at = std::time::Instant::now();
         let r = call("mount.getattr", obj(vec![("path", s(path))]), sid);
         iotrace::add_mount("getattr", at.elapsed());
-        Ok(r?.get("attr").filter(|a| !a.is_null()).cloned())
+        let a = r?.get("attr").filter(|a| !a.is_null()).cloned();
+        if a.as_ref().is_some_and(|a| a.get("type").and_then(|t| t.str()) == Some("dir")) {
+            kept::note_folder(sid, path);
+        }
+        Ok(a)
     })?;
     // "Not there" is never kept (the contract's negativeTtlMs is 0).
     r.ok_or(STATUS_OBJECT_NAME_NOT_FOUND)
@@ -638,8 +642,8 @@ fn opens_to_read() -> bool {
 /// folder, a read refused, an engine without it): the caller asks `mount.getattr` as before (or has it kept).
 fn look_ahead(path: &str, sid: &str) -> Option<Result<J, NTSTATUS>> {
     // Kept attributes answer the lookup with no call at all (the open then takes kept bytes, or its first read fetches
-    // them): `mount.open` only stands in for the getattr an open would send anyway.
-    if kept().keep().is_zero() || kept().attr(sid, path).is_some() || !opens_to_read() {
+    // them): `mount.open` only stands in for the getattr an open would send anyway; never for a path seen as a folder.
+    if kept().keep().is_zero() || kept().attr(sid, path).is_some() || !opens_to_read() || kept::folder_hint(sid, path) {
         return None;
     }
     let gen = kept().gen();
@@ -650,7 +654,13 @@ fn look_ahead(path: &str, sid: &str) -> Option<Result<J, NTSTATUS>> {
         Ok(r) => r,
         // What a getattr would have answered too, or a wait it would only repeat.
         Err(e) if e == STATUS_OBJECT_NAME_NOT_FOUND || e == STATUS_IO_TIMEOUT || e == STATUS_NETWORK_BUSY => return Some(Err(e)),
-        Err(_) => return None,
+        Err(e) => {
+            if e == STATUS_FILE_IS_A_DIRECTORY {
+                kept::note_folder(sid, path);
+                iotrace::add_mount("openDir", std::time::Duration::ZERO);
+            }
+            return None;
+        }
     };
     let attr = r.get("attr").filter(|a| !a.is_null())?.clone();
     kept().put_attr(gen, at, sid, path, &attr);
