@@ -8,15 +8,16 @@
 // `resources/plugins`; registers lane C's login start for it (`loginEnable`: the same LaunchAgent on macOS, systemd user unit on
 // Linux and per-user Task Scheduler task at logon on Windows that `moss-core autostart` writes, each running
 // `moss-core supervise`), on Linux turns lingering on (`loginctl enable-linger`) so the unit runs with no one logged
-// in, and writes `<home>/install.json` `{ kind: "server" }`, the marker that lets the daemon update itself. A binary
+// in, and writes `<home>/install.json` `{ kind: "server" }`, the marker that lets the daemon update itself, and
+// `<home>/server-install.json`, the record no app writes over, by which the login start knows a server's item. A binary
 // inside an app (`…/resources/daemon/`) is refused: the app updates that one.
 //
 // `uninstall` stops the daemon cleanly, removes the login start, turns lingering off again if install turned it on,
 // and removes the marker, the binaries and the bundled plugins. A home with the earlier layout (`<home>/bin/moss-core`
 // and plugin Bun beside it) has those removed at install and uninstall. On Windows the binary running the uninstall can't delete itself, and says so.
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { schtasksFallbackProblem, type InstallChannel, type InstallMarker, type LoginOsDeps, type LoginSpec, type Runner } from "@waifucave/moss-core";
+import { schtasksFallbackProblem, SERVER_RECORD, type InstallChannel, type InstallMarker, type LoginOsDeps, type LoginSpec, type Runner } from "@waifucave/moss-core";
 import { homedir } from "node:os";
 import { syncDir, syncFile } from "./durable";
 import { serverPluginBun, type PluginBunResult } from "./plugin-bun-install";
@@ -92,6 +93,15 @@ const same = (a: string, b: string): boolean => {
   return real(a) === real(b);
 };
 
+/** `<home>/server-install.json`: this home is a server install's (whole, through a rename). */
+export function writeServerRecord(home: string): void {
+  const path = join(home, SERVER_RECORD);
+  mkdirSync(home, { recursive: true });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify({ kind: "server" })}\n`, { mode: 0o600 });
+  renameSync(tmp, path);
+}
+
 export async function serverInstall(d: ServerDeps, channel: InstallChannel): Promise<number> {
   const { spec } = d;
   if (insideApp(spec.bin)) {
@@ -152,6 +162,9 @@ export async function serverInstall(d: ServerDeps, channel: InstallChannel): Pro
     }
   }
   d.writeMarker(spec.home, { kind: "server", channel, ...(linger ? { linger: true } : {}) });
+  // The server's own record, which no app writes over (an app rewrites install.json at each start): the engine's login start reads it
+  // and never takes a server's login item for an app's (packages/core/src/platform/login/app-presence.ts).
+  writeServerRecord(spec.home);
   const st = await d.loginEnable(served, d.os);
   if (!st.registered) {
     d.log(`server install: the login start was written but the OS did not register it (${st.label})`);
@@ -177,6 +190,7 @@ export async function serverUninstall(d: ServerDeps): Promise<number> {
     if (!off.ok) d.log(`server uninstall: loginctl disable-linger failed: ${off.out.trim().slice(0, 200)}`);
   }
   d.removeMarker(spec.home);
+  rmSync(join(spec.home, SERVER_RECORD), { force: true });
   let kept: string | undefined;
   const bun = serverPluginBun(spec.home, spec.os);
   const plugins = serverPluginsDir(spec.home);
