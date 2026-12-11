@@ -31,6 +31,8 @@ import { type ClusterDevice, makeDeviceKey, makeLinkCluster, recordFor } from ".
 import { credentialStoreOverSecretStore } from "../../providers/credential-store";
 import { createInternalProviderView } from "../../providers/internal-view";
 import { createInternalRouter, isInternalRefusal } from "../../providers/internal-router";
+import { NO_RENEWAL_HERE } from "../../providers/manager";
+import { createCodexOauthRuntimeProvider } from "../../providers/runtime-provider";
 import { Settings } from "../../settings";
 import { TokenExchangeError } from "../../providers/pkce";
 import { createHostCredentialBroker } from "../../runtime-sdk/host-credentials";
@@ -575,6 +577,33 @@ describe("every renewal seam goes through the refresher", () => {
     ev("requests B's in-process refresh sent", fetched);
     ev("grants by A", w.ep.grantsBy("Studio"));
     ev("posts by B", w.ep.postsBy("Laptop"));
+  });
+
+  test("a provider built outside the daemon (the CLI's provider-smoke, through createProvider's renewal) never renews: its 401 posts no grant", async () => {
+    const fake = await codexFake.startCodexFake({ scenarios: { "gpt-6-luna": [openaiResponsesFake.responsesStream({ text: ["Codex Title"] })] }, requireRefreshFor: ["gpt-6-luna"] });
+    stops.push(() => fake.close());
+    const secrets = new NamedStore();
+    const t = new FakeTokenEndpoint().mint();
+    await secrets.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt }));
+    // The same builder and renewal `createProvider` uses; the test seam points its token route at the fake too.
+    const provider = createCodexOauthRuntimeProvider(secrets, fake.url, undefined, NO_RENEWAL_HERE);
+    let failed = false;
+    let text = "";
+    try {
+      for await (const e of provider.streamTurn({ model: "gpt-6-luna", instructions: "t", input: [{ type: "message", role: "user", content: "hi" }], tools: [] })) {
+        if (e.type === "text_delta") text += e.delta;
+        if (e.type === "error") failed = true;
+      }
+    } catch {
+      failed = true;
+    }
+    const tokenPosts = fake.requests.filter((r) => r.path === "/oauth/token").length;
+    expect(failed).toBe(true);
+    expect(text).toBe("");
+    expect(tokenPosts).toBe(0);
+    expect(JSON.parse((await secrets.get(CODEX))!).refreshToken === t.refreshToken).toBe(true);
+    ev("the turn failed instead of renewing", failed);
+    ev("grants posted to the token route", tokenPosts);
   });
 
   test("xAI's sign-in syncs with A as its refresher; with no grant registered no computer renews it", async () => {
