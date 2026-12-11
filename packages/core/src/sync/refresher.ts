@@ -93,7 +93,7 @@ export function oauthMaterialGrant(o: { store: CredentialStore; tokenUrl: string
 
 export interface SignInRouterOptions {
   self: string;
-  stream: Pick<RecordStream<SignInValue>, "changed" | "catchUp" | "catchUpFrom" | "meta" | "watch">;
+  stream: Pick<RecordStream<SignInValue>, "changed" | "catchUpFrom" | "meta" | "watch">;
   source: SignInSource;
   transport: Pick<LinkTransport, "connect" | "handle" | "links" | "watch">;
   registry: { get(id: string): DeviceRecord | undefined };
@@ -257,7 +257,7 @@ export class SignInRouter {
    *  renewal began. */
   async adoptNewer(id: string): Promise<boolean> {
     const before = this.#before.has(id) ? this.#before.get(id) : textOf(await this.#o.source.peek(id).catch(() => undefined));
-    await this.#bounded(this.#o.stream.catchUp(), this.#o.catchUpMs ?? 5_000);
+    await this.#bounded(this.#pullAll(), this.#o.catchUpMs ?? 5_000);
     const after = textOf(await this.#o.source.peek(id).catch(() => undefined));
     const adopted = after !== undefined && after !== before;
     if (adopted) this.#log(`${id}: a newer sign-in from another computer was adopted`);
@@ -394,7 +394,7 @@ export class SignInRouter {
     const ref = signInRefOf(id)!;
     // A refresher that was away first takes what its links hold: a newer token family elsewhere wins.
     if (this.#o.transport.links().some((l) => l.up && this.#isComputer(l.peer))) {
-      await this.#bounded(this.#o.stream.catchUp(), this.#o.catchUpMs ?? 5_000);
+      await this.#bounded(this.#pullAll(), this.#o.catchUpMs ?? 5_000);
       if (this.#o.source.refresherOf(id) !== this.#o.self) return "moved";
     }
     const parts = await this.#o.source.peek(id);
@@ -598,6 +598,14 @@ export class SignInRouter {
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  /** Pulls from every linked computer what it holds beyond this one (never a scan first: a role being tried out
+   *  here, a takeover, must not become a version of this computer's before its grant gives a new token). */
+  async #pullAll(): Promise<number> {
+    const peers = this.#o.transport.links().filter((l) => l.up && this.#isComputer(l.peer)).map((l) => l.peer);
+    const counts = await Promise.all(peers.map((p) => this.#o.stream.catchUpFrom(p).catch(() => 0)));
+    return counts.reduce((a, b) => a + b, 0);
   }
 
   /** Waits for every renewal of `id` running on this computer. */

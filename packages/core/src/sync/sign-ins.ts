@@ -9,8 +9,8 @@
 //   `plugin-oauth:<slug>:<secret>`, one record: on another computer the renewal material stays a device item). Never
 //   `anthropic:console` (each computer's own `ant` renews it), a device key, a pairing or app token, anything else.
 //   The record ids are the keys stream's (`named:<name>`, `plugin:<pluginId>:<name>`): an MCP sign-in is
-//   `named:mcp-oauth:<id>`. This classification is local until lane KS1's `key-items.ts` lands (its list lacks the
-//   xAI slot; the two must name the same items).
+//   `named:mcp-oauth:<id>`. Which items are sign-ins is `key-items.ts`'s one allow list (`keyItemKind`), shared with
+//   the keys stream, so no item is in both.
 // * **Who renews it** is kept per sign-in on this computer in `<home>/sync/sign-in-roles.json`: the refresher's device
 //   id and a keyed digest of the material it holds (HMAC under a key derived from the device item
 //   `device:record-sync-key`; never a value, never a plain hash). A version taken from another computer sets both. A
@@ -22,22 +22,22 @@
 // `signInRecordId`, `NAMED_SIGN_INS`, `SIGN_IN_PREFIX`.
 import { createHmac, hkdfSync } from "node:crypto";
 import { join } from "node:path";
-import { isAnyPluginId } from "@waifucave/moss-protocol";
 import { isMcpOAuthTokenAccount, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
 import { ContractError } from "../contracts/common";
 import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
-import { getOrCreateSecret, SECRET_NAME_RE, type SecretRef, type SecretStore as ContractSecretStore } from "../contracts/secret-store";
+import { getOrCreateSecret, type SecretRef, type SecretStore as ContractSecretStore } from "../contracts/secret-store";
 import { fromBase64, toBase64, utf8 } from "../identity/bytes";
 import { oauthEndedRef, oauthKeptRef } from "../runtime-sdk/model-plugins/oauth-renewal";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import type { KeyItemId } from "./key-origin";
+import { keyItemKind, keyItemOf, NAMED_SIGN_IN_NAMES, signInRecordIdOf } from "./key-items";
 import { RECORD_KEY_ITEM, type RecordFrom, type RecordSource } from "./record-stream";
 
 export const SIGN_IN_PREFIX = "signins:";
 export const SIGN_IN_FILE = "sign-ins";
 const ROLES_FILE = "sign-in-roles.json";
 /** The OAuth slots in the named store that sync as sign-ins. Never `anthropic:console`. */
-export const NAMED_SIGN_INS: readonly string[] = ["codex-oauth:default", "xai-oauth:default"];
+export const NAMED_SIGN_INS: readonly string[] = NAMED_SIGN_IN_NAMES;
 const MCP_TOKEN = "mcp-oauth:";
 const MCP_CLIENT = "mcp-oauth-client:";
 const MCP_SECRET = "mcp-oauth-client-secret:";
@@ -62,20 +62,13 @@ export interface SignInValue {
 
 /** The sign-in a record id names, or undefined when it names none. */
 export function signInRefOf(id: string): SignInRef | undefined {
-  if (id.startsWith("named:")) {
-    const name = id.slice(6);
-    if (NAMED_SIGN_INS.includes(name)) return { kind: "named", account: name };
-    if (isMcpOAuthTokenAccount(name)) return { kind: "mcp", account: name };
-    return undefined;
-  }
-  if (id.startsWith("plugin:")) {
-    const rest = id.slice(7);
-    const at = rest.indexOf(":");
-    if (at <= 0) return undefined;
-    const pluginId = rest.slice(0, at);
-    const secret = rest.slice(at + 1);
-    return isAnyPluginId(pluginId) && SECRET_NAME_RE.test(secret) ? { kind: "plugin", pluginId, secret } : undefined;
-  }
+  const item = keyItemOf(id);
+  // A plugin item here is judged by its id alone: the plugin's own list may not be loaded on this computer yet.
+  if (item === undefined || keyItemKind(item) !== "sign-in") return undefined;
+  if (item.store === "plugin") return { kind: "plugin", pluginId: item.pluginId, secret: item.name };
+  if (NAMED_SIGN_IN_NAMES.includes(item.name)) return { kind: "named", account: item.name };
+  // An MCP sign-in's record is its token's; its registration and secret ride in it.
+  if (isMcpOAuthTokenAccount(item.name)) return { kind: "mcp", account: item.name };
   return undefined;
 }
 
@@ -87,19 +80,8 @@ export function signInIdOf(ref: SignInRef): string {
 /** The record an item belongs to (an MCP client registration or secret: its sign-in's), or undefined when the item
  *  isn't part of a sign-in. A plugin item counts only when `isPluginSignIn` says so. */
 export function signInRecordId(item: KeyItemId, isPluginSignIn?: (pluginId: string, name: string) => boolean): string | undefined {
-  if (item.store === "plugin") {
-    if (isPluginSignIn !== undefined && !isPluginSignIn(item.pluginId, item.name)) return undefined;
-    const id = `plugin:${item.pluginId}:${item.name}`;
-    return signInRefOf(id) ? id : undefined;
-  }
-  for (const p of [MCP_CLIENT, MCP_SECRET]) {
-    if (item.name.startsWith(p)) {
-      const account = `${MCP_TOKEN}${item.name.slice(p.length)}`;
-      return isMcpOAuthTokenAccount(account) ? `named:${account}` : undefined;
-    }
-  }
-  const id = `named:${item.name}`;
-  return signInRefOf(id) ? id : undefined;
+  const id = signInRecordIdOf(item, isPluginSignIn ? { isPluginSignIn } : {});
+  return id !== undefined && signInRefOf(id) ? id : undefined;
 }
 
 /** The stores a sign-in's items live in: the named store (the provider slots; on macOS the login keychain), the
