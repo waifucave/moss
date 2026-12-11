@@ -103,8 +103,9 @@ describe("ci-changes", () => {
     expect((jobs.machine!.strategy!.matrix!.include as Array<{ runner: string }>).map((r) => r.runner)).toContain("macos-latest");
     expect(jobs.machine!.if).toStartWith("github.event_name != 'pull_request' && ");
     expect(macJobs(["packages/core/src/daemon.ts"])).toEqual(["machine", "sealed-core", "macos"]);
-    expect(macJobs(["bun.lock"])).toEqual(["machine", "sealed-core", "macos"]);
-    expect(macJobs([".github/workflows/ci.yml"])).toEqual(["machine", "sealed-core", "macos"]);
+    // (a change to CI itself or the lockfile also starts the mount helper's `go test` leg, the one macOS runner of its own)
+    expect(macJobs(["bun.lock"])).toEqual(["machine", "sealed-core", "macos", "mount-tests"]);
+    expect(macJobs([".github/workflows/ci.yml"])).toEqual(["machine", "sealed-core", "macos", "mount-tests"]);
     expect(macJobs(["packages/cli/src/main.ts"])).toEqual(["machine", "sealed-core", "macos"]);
     // An apple/ change: the Swift kits on demand only; the core's tests read apple/ (the guest's sources, the Computer Use core, the plist pins), so its macos job runs.
     expect(macJobs(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"])).toEqual(["macos"]);
@@ -168,7 +169,7 @@ describe("ci-changes", () => {
     const gate = jobs.gate!;
     expect(gate.if).toBe("always()");
     const needs = new Set(Array.isArray(gate.needs) ? gate.needs : [gate.needs]);
-    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["swift-cowork-launcher", "libkrun-queue", ...LANE_ONLY].includes(id)));
+    const ran = new Set([...on("pull_request"), ...on("merge_group"), ...on("workflow_dispatch")].filter((id) => !["swift-cowork-launcher", "libkrun-queue", "cli-linux", "cli-windows", "mount-tests", ...LANE_ONLY].includes(id)));
     expect([...ran].filter((id) => !needs.has(id))).toEqual([]);
     // The PR's workspaces job is the machine job's step, on linux-x64.
     expect(JSON.stringify(jobs["workspaces-pr"])).toContain("scripts/with-private-secret-service.sh bun scripts/workspaces.ts run test");
@@ -537,7 +538,7 @@ describe("the path-to-area map", () => {
     // the harness's stub, which the `core` area names itself: ci-changes.ts.)
     const OWN: Record<string, string[]> = {
       "packages/core": ["tree", "link", "adapters", "windows-fence"],
-      "packages/test-harness": ["core", "daemon", "verify", "cli", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
+      "packages/test-harness": ["core", "daemon", "verify", "cli", "cli-linux", "cli-windows", "macos", "sealed-core", "sealed-core-windows", "core-linux", "machine", "machine-windows", "packages", "stock-ubuntu-26", "windows-fence", "agent-adapters", "link", "tree", "link-windows", "tree-windows", "scripts", "acceptance", "gallery", "installers", "installers-windows", "linux-repo-signatures", "test-extension", "lockfiles", "codegen"],
     };
     const missing: string[] = [];
     for (const [name, p] of pkgs) {
@@ -607,14 +608,14 @@ describe("the scope a run states", () => {
 
   test("a scoped run says SCOPED RUN, how many areas ran and were skipped, and the acceptance units; a full one says FULL RUN", () => {
     const s = all(["apps/ios/project.yml"]);
-    expect(s.scope).toBe("SCOPED RUN: 1 of 25 areas ran, 24 skipped as untouched; 0 of 27 acceptance units (1 file(s) changed since 8ce5aef0b; a manual scoped run)");
+    expect(s.scope).toBe("SCOPED RUN: 1 of 26 areas ran, 25 skipped as untouched; 0 of 27 acceptance units (1 file(s) changed since 8ce5aef0b; a manual scoped run)");
     expect(s.ran).toEqual(["scripts"]);
     expect(s.skipped).toContain("acceptance");
     expect(all(undefined).scope).toStartWith("FULL RUN: every area, 27 of 27 acceptance units");
     // ... and it says the parked areas stayed out, and how to run them.
     expect(all(undefined).scope).toContain("parked, not run (none of their own sources changed): swift cowork; lane start --parked runs them");
     // CI's own definition runs every area but the installers and the parked ones: still a scoped run, which says so.
-    expect(all([".github/workflows/ci.yml"]).scope).toStartWith("SCOPED RUN: 22 of 25 areas ran, 3 skipped as untouched; 27 of 27 acceptance units");
+    expect(all([".github/workflows/ci.yml"]).scope).toStartWith("SCOPED RUN: 23 of 26 areas ran, 3 skipped as untouched; 27 of 27 acceptance units");
     expect(all([".github/workflows/ci.yml", "packaging/linux/after-install.sh"]).scope).toStartWith("FULL RUN: every area, 27 of 27 acceptance units, as the 2 file(s) changed since 8ce5aef0b touched them all");
     // A change to a parked area's own sources runs it, and the full run then has nothing left out but the installers' kind of skips.
     expect(all(["apple/ComputerUse/WinterBrowserHost/Sources/Host.swift"]).ran).toContain("swift");

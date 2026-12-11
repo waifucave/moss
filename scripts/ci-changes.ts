@@ -136,8 +136,6 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   fenceguard: ["packages/core/src/fence/", "packages/core/src/approvals/", "packages/core/test/fence/win-fenced.e2e.test.ts", ".github/workflows/windows-fence.yml", "scripts/build-srt-win.ps1", "vendor/srt-win/patches/",
     "scripts/ci/windows-fence/build-launcher.ps1"],
   cli: [...CORE, "packages/cli/"],
-  // the cross-computer mount helper's own unit tests: `cargo test` for the Linux launcher and `go test` for the macOS helper (the `mount` job); what both read is native/mount/ itself
-  mount: ["native/mount/"],
   // the repo scripts' tests read the core, the CLI, the app, the release inputs and the workflows; its job also runs the
   // repo-wide source scans (the native channel's anti-wiring test reads every package's src/ and scripts/), so any
   // package's source runs it: a CLI-only change that imports from the core once got past the core's skipped shards
@@ -183,6 +181,8 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // PARKED: the Cowork Swift launcher's tests (a macOS job) and the libkrun patch queue's guards: Cowork's own sources only (the Swift
   // packages and the engine's cowork folder), on a manual run. Cowork is paused (spec §12).
   cowork: ["apple/Cowork/", "packages/core/src/cowork/"],
+  // the cross-computer mount helper's own unit tests: `cargo test` for the Linux launcher and `go test` for the macOS helper (the `mount` job); what both read is native/mount/ itself
+  mount: ["native/mount/"],
 };
 
 /** Areas that build parts the first release does not ship, on a macOS runner (the old Chrome extension's native host, Cowork's launcher):
