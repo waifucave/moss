@@ -479,7 +479,9 @@ fn run() -> Result<i32, String> {
     // the helper's own changes and the engine's invalidations drop what they touch.
     let keep_ms = {
         let ttl = |k: &str| hello.get("cache").and_then(|c| c.get(k)).and_then(|m| m.num()).unwrap_or(0.0);
-        ttl("attrTtlMs").min(ttl("entryTtlMs")).clamp(0.0, 5_000.0) as u32
+        // At most a minute whatever the hello says (it says 1 s where nothing is watched; the rows' stand-in says 30 s for
+        // the rows that must see only an invalidation change what is served).
+        ttl("attrTtlMs").min(ttl("entryTtlMs")).clamp(0.0, 60_000.0) as u32
     };
     params.u32(VP_FILE_INFO_TIMEOUT, keep_ms);
     fs::set_keep(keep_ms as u64);
