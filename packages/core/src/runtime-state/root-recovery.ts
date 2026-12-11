@@ -43,7 +43,7 @@
 import { insideFolded } from "../fence/spelling";
 import { lstatSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix, win32 } from "node:path";
 import type { RuntimeStateDb } from "./db";
 import { RuntimeSessionRecords } from "./records";
 import {
@@ -112,6 +112,17 @@ const isRealDir = (p: string): boolean => {
   try { return lstatSync(p).isDirectory(); } catch { return false; }
 };
 
+/**
+ * Whether `p` is a direct child of `parent` (whose name starts with `namePrefix`, when given), in the spelling of
+ * `platform`'s paths: `\` and `/` both separate on Windows, and its names are compared without case.
+ */
+export function isDirectChild(parent: string, p: string, platform: NodeJS.Platform = process.platform, namePrefix = ""): boolean {
+  const path = platform === "win32" ? win32 : posix;
+  const rel = path.relative(parent, p);
+  if (rel === "" || rel === ".." || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel) || rel.includes(path.sep)) return false;
+  return platform === "win32" ? rel.toLowerCase().startsWith(namePrefix.toLowerCase()) : rel.startsWith(namePrefix);
+}
+
 export async function recoverRunRoots(deps: RootRecoveryDeps): Promise<RootRecoveryReport> {
   const log = deps.log ?? (() => {});
   const now = deps.now ?? (() => new Date().toISOString());
@@ -126,10 +137,10 @@ export async function recoverRunRoots(deps: RootRecoveryDeps): Promise<RootRecov
   const known = new Set(quarantinedRunRoots(deps.rs).map((q) => q.root));
   const handled = new Set<string>();
   const runsDir = join(deps.home, "cache", "runs");
-  const isRunFolder = (p: string): boolean => p.startsWith(`${runsDir}/`) && !p.slice(runsDir.length + 1).includes("/");
+  const isRunFolder = (p: string): boolean => isDirectChild(runsDir, p);
   const scanRoot = deps.claudeResumeScanRoot ?? tmpdir();
   const scanRootNorm = scanRoot.replace(/\/+$/, "") || "/";
-  const isStagingRoot = (p: string): boolean => p.startsWith(`${scanRoot.replace(/\/+$/, "")}/${CLAUDE_RESUME_PREFIX}`) && !p.slice(scanRoot.replace(/\/+$/, "").length + 1).includes("/");
+  const isStagingRoot = (p: string): boolean => isDirectChild(scanRoot, p, process.platform, CLAUDE_RESUME_PREFIX);
 
   const records = new RuntimeSessionRecords(deps.rs);
   // Review I6: every reconcile answer is normalized, and each session whose transcript (main or subagent)
