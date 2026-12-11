@@ -191,6 +191,7 @@ export class Probe {
   base?: string;
   error?: string;
   #stage: () => HTMLElement | null;
+  #mark = 0;
 
   constructor(readonly cfg: AppCfg, readonly api: Api, stage: () => HTMLElement | null) {
     this.#stage = stage;
@@ -248,7 +249,6 @@ export class Probe {
   async run(o: RunOptions): Promise<void> {
     if (this.state === "running") return;
     const rec = docRecord();
-    this.lines = [];
     this.done = false;
     this.result = {};
     this.state = "running";
@@ -386,7 +386,8 @@ export class Probe {
       } else this.fact("control.replaceState", `not done (this pass is without ?control) query_keys=[${before}]`);
     }
 
-    // Canvas and start-up.
+    // Canvas and start-up. What the browser's resource timing holds from here on is the editor's own doing (the checks above are ours).
+    this.#mark = performance.now();
     const stage = this.#stage();
     if (stage === null) throw new Error("the panel's stage isn't there");
     let canvas = doc.createElement("canvas");
@@ -480,16 +481,24 @@ export class Probe {
 
     // Open: the document the step generated, through `<app>:open` on the canvas found by its id.
     const beforeState = await this.guard("open.before", stateJson);
+    await sleep(300);
+    // A state that changes by itself (a clock, a frame count) says nothing about the document: then only its name counts.
+    const noisy = (await this.guard("open.before2", stateJson)) !== beforeState;
     const bytes = b64ToBytes(o.open.b64);
     const live = doc.getElementById(cfg.canvasId);
     this.fact("open.canvas", live === null ? "NO CANVAS BY ID" : live === firstCanvas ? "the first canvas (not replaced)" : "a REPLACEMENT canvas (the editor cloned it)");
     if (live !== null) canvas = live as HTMLCanvasElement;
     canvas.dispatchEvent(new CustomEvent(`${id}:open`, { detail: { name: o.open.name, bytes } }));
-    await sleep(2500);
-    const afterState = await this.guard("open.after", stateJson);
+    // The editor takes the document on its next frames: its state is read again until it names it or changes, up to 20 s.
+    let afterState: string | undefined;
+    const openEnd = performance.now() + 20_000;
+    do {
+      await sleep(1000);
+      afterState = await this.guard("open.after", stateJson);
+    } while (performance.now() < openEnd && !/probe/i.test(afterState ?? "") && afterState === beforeState);
     const mark = /probe/i.test(afterState ?? "");
-    r.docShown = mark || (afterState !== undefined && afterState !== beforeState);
-    this.fact("open.shown", `name_or_mark_in_state=${mark} state_changed=${afterState !== beforeState} dirty_events=[${seen.dirty.join(",")}]`);
+    r.docShown = mark || (!noisy && afterState !== undefined && afterState !== beforeState);
+    this.fact("open.shown", `name_or_mark_in_state=${mark} state_changed=${afterState !== beforeState} state_noisy_without_us=${noisy} dirty_events=[${seen.dirty.join(",")}]`);
     this.fact("open.state_after", (afterState ?? "").slice(0, 700));
 
     // Edit: one command picked at run time from the editor's own list.
@@ -600,7 +609,7 @@ export class Probe {
     this.fact("urls.fetches", `total=${net.fetches.length} relative=${relative.length} failed=${failed.length} shimmed=${net.shimmed}`);
     this.fact("urls.relative_fetches", relative.slice(0, 8).map((f) => `${f.url}${f.to ? ` -> ${f.to}` : ""}:${f.status ?? f.error ?? "pending"}`).join(" | ") || "none");
     this.fact("urls.failed_fetches", failed.slice(0, 6).map((f) => `${clip(f.url, 120)}:${f.status ?? f.error}`).join(" | ") || "none");
-    const res = performance.getEntriesByType("resource") as any[];
+    const res = (performance.getEntriesByType("resource") as any[]).filter((e) => e.startTime >= this.#mark);
     const interesting = res.filter((e) => /worker|\/fonts\/|\/models\/|\.onnx|\.ttf|\.otf|\.woff/i.test(e.name));
     this.fact("urls.resource_timing", interesting.slice(0, 10).map((e) => `${clip(String(e.name).replace(location.origin, ""), 120)}:${e.responseStatus ?? "?"}/${e.initiatorType}`).join(" | ") || "none requested (no worker, font or model entry)");
     const badEntries = res.filter((e) => typeof e.responseStatus === "number" && e.responseStatus >= 400);

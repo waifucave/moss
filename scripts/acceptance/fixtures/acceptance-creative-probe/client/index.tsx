@@ -17,14 +17,14 @@ function ProbePanel({ kind, title }: { kind: "vector" | "pdf"; title: string }) 
   useEffect(() => {
     void probe.refresh().catch(() => undefined);
     const timer = setInterval(() => {
-      if (probe.state === "fetching") void probe.refresh().catch(() => undefined);
+      if (probe.state === "fetching" || probe.state === "idle") void probe.refresh().catch((e: unknown) => { probe.error = String((e as Error)?.message ?? e).slice(0, 200); });
       tick((n) => n + 1);
     }, 500);
     return () => clearInterval(timer);
   }, [probe]);
   const canGet = probe.state === "absent" || probe.state === "failed";
   return (
-    <div data-probe-panel={kind} data-probe-state={probe.state} style={{ height: "100%", display: "flex", flexDirection: "column", font: "12px system-ui" }}>
+    <div data-probe-panel={kind} data-probe-state={probe.state} style={{ position: "fixed", inset: 0, display: "flex", flexDirection: "column", font: "12px system-ui" }}>
       <div style={{ padding: 8, flex: "none" }}>
         <b>{title}</b> <span data-probe-status="">{probe.state}</span>{" "}
         {canGet ? <button type="button" data-probe-get="" onClick={() => void probe.get()}>Get the editor</button> : null}

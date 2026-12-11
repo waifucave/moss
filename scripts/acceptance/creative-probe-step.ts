@@ -304,7 +304,7 @@ const probeExpr = (kind: Kind, call: string): string => `(() => { const a = wind
  *  weren't there are logged by the network layer with their address). */
 function consoleFacts(ctx: ExampleCtx, from: number): string[] {
   const mine = ctx.cdp.console.slice(from).filter((e) => e.url.startsWith(`moss-plugin://${PLUGIN_ID}/`) && /error|exception|warn/i.test(e.level));
-  const out = [`console.errors_and_warnings=${mine.length}`];
+  const out = [`console.errors_and_warnings=${mine.length} (the whole pass, our own index.html and file checks included: a refused index.html or an absent font file there is ours, not the editor's)`];
   for (const e of mine.slice(0, 8)) out.push(`console.${e.level}=${e.text.replace(/\s+/g, " ").slice(0, 260)}`);
   return out;
 }
@@ -392,7 +392,7 @@ async function drive(ctx: ExampleCtx, kind: Kind, pass: Pass): Promise<ProbeResu
   for (;;) {
     const got = await inLayer<string>(ctx, probeExpr(kind, `a.snapshot(${from})`));
     if (got === undefined) {
-      if (++missed > 10) { emit(kind, `${label}.pass=the panel's document went away (no answer for 20 s)`); break; }
+      if (++missed > 60) { emit(kind, `${label}.pass=the panel's document went away (no answer for about 2 minutes)`); break; }
       await sleep(2000);
       continue;
     }
