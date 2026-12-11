@@ -80,15 +80,15 @@ jobs:
             echo "no Package.resolved committed yet: the project resolves on its own"
           fi
       - name: Build MOSS
-        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSS -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSS -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO build
       - name: Build MOSS Code
-        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSSCode -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO build
+        run: xcodebuild -project MOSSPhone.xcodeproj -scheme MOSSCode -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO build
       - name: The project's resolved packages
         run: find MOSSPhone.xcodeproj -name Package.resolved | while read -r f; do echo "== $f"; cat "$f"; done
       - name: Release builds carry no launch-argument door
         run: |
           for S in MOSS MOSSCode; do
-            xcodebuild -project MOSSPhone.xcodeproj -scheme $S -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-rel" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO build
+            xcodebuild -project MOSSPhone.xcodeproj -scheme $S -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-rel" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" CODE_SIGNING_ALLOWED=NO build
           done
           FOUND=0
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do

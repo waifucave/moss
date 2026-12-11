@@ -13,7 +13,7 @@ if [ -f Packages/MossPhoneKit/Package.resolved ]; then
   cp Packages/MossPhoneKit/Package.resolved MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 fi
 for S in MOSS MOSSCode; do
-  xcodebuild -project MOSSPhone.xcodeproj -scheme "$S" -sdk iphonesimulator -destination "id=$SIM" -derivedDataPath "$DD" -skipMacroValidation -clonedSourcePackagesDirPath "$DD-spm" CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+  xcodebuild -project MOSSPhone.xcodeproj -scheme "$S" -destination "id=$SIM" -derivedDataPath "$DD" -skipMacroValidation -clonedSourcePackagesDirPath "$DD-spm" CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
   [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 done
 xcrun simctl boot "$SIM" 2>/dev/null || true

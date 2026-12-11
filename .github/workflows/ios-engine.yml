@@ -131,7 +131,7 @@ jobs:
           FOUND=0
           # The core's simulator slice is arm64 only (aarch64-apple-ios-sim), as the runner is.
           for S in MOSS MOSSCode; do
-            xcodebuild -project MOSSPhone.xcodeproj -scheme $S -configuration Release -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-rel" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation ARCHS=arm64 build 2>&1 | grep -E "error:|Undefined symbol|ld: |BUILD (SUCCEEDED|FAILED)" | head -40
+            xcodebuild -project MOSSPhone.xcodeproj -scheme $S -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd-rel" -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation ARCHS=arm64 build 2>&1 | grep -E "error:|Undefined symbol|ld: |BUILD (SUCCEEDED|FAILED)" | head -40
             test ${PIPESTATUS[0]} -eq 0 || FOUND=1
           done
           for APP in "$RUNNER_TEMP"/dd-rel/Build/Products/Release-iphonesimulator/*.app; do
