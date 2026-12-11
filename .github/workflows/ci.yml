@@ -189,7 +189,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -256,7 +257,8 @@ jobs:
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth weston
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -475,7 +477,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -524,7 +527,8 @@ jobs:
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -550,7 +554,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -608,7 +613,8 @@ jobs:
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends rpm
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -855,7 +861,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -932,7 +939,8 @@ jobs:
             native/conpty -> target
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1040,7 +1048,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1171,7 +1180,8 @@ jobs:
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1231,7 +1241,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1264,7 +1275,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1293,7 +1305,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1316,7 +1329,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: bun.lock
-        run: bun install --frozen-lockfile --ignore-scripts
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1342,7 +1356,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1426,7 +1441,8 @@ jobs:
         run: cargo build --release --locked --manifest-path native/link/Cargo.toml
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1618,7 +1634,8 @@ jobs:
           echo "MOSS_TEST_MOUNT_LAUNCHER=$mm" >> "$GITHUB_ENV"
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1684,7 +1701,8 @@ jobs:
           /usr/bin/bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-net /bin/true && echo "it starts a sandbox here"
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1715,7 +1733,8 @@ jobs:
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends libxml2-utils libarchive-tools
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1744,7 +1763,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1822,7 +1842,8 @@ jobs:
           restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -1921,7 +1942,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -2027,7 +2049,8 @@ jobs:
           restore-keys: electron-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -2107,7 +2130,8 @@ jobs:
         run: bash scripts/ci/apt-retry.sh update -qq && bash scripts/ci/apt-retry.sh install -y -qq --no-install-recommends dbus gnome-keyring libsecret-1-0 xvfb xauth x11-utils bubblewrap socat
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -2213,7 +2237,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -2279,7 +2304,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -2380,7 +2406,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -2487,7 +2514,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

@@ -53,7 +53,7 @@ jobs:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -e
-          bun install --frozen-lockfile
+          bash scripts/ci/bun-install-retry.sh --frozen-lockfile
           bun scripts/build-packages.ts --arch x64 --formats deb
           ls -la apps/desktop/out/dist/*.deb
           # The newest glibc symbol version the launcher asks of the system it runs on (an older system than this runner's
@@ -114,7 +114,8 @@ jobs:
           bun-version-file: .bun-version
       - name: Dependencies for the local-ports row
         if: matrix.runner == 'ubuntu-24.04'
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - name: The row, as the engine's unit would run it
