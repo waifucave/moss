@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { PHONE_BROWSER_ASLEEP as PROTOCOL_ASLEEP, PHONE_BROWSER_LIMITS as PROTOCOL_LIMITS } from "../../../../../packages/protocol/src/browser";
 import { DESCRIPTION, INPUT_SCHEMA, parseArgs } from "../src/schema";
 import { PHONE_BROWSER_ASLEEP, PHONE_BROWSER_LIMITS } from "../src/types";
+import { HELD_PHONE_SENTENCE, HELD_SENTENCE } from "../src/errors";
 import { ALPHA, apiError, harness, tabView } from "./fakes";
 
 const PHONE = "Sam-s-iPhone";
@@ -56,5 +57,38 @@ describe("the Browser tool's tabs on the person's phone", () => {
   test("another bot's tab on the phone is not this bot's", async () => {
     const h = await harness([tabView("t9", { kind: "bot", bot: "luna" }, { computer: PHONE })]);
     expect(await h.text({ verb: "tabs" })).toBe("You have no tabs open. Use open to start one.");
+  });
+});
+
+describe("a tab on the phone: what the tool says when it is held or the phone sleeps", () => {
+  test("a tab the person holds on the phone is theirs: the tool says it is on their phone, not in the browser view", async () => {
+    const h = await harness([tabView("t1", ALPHA, { computer: PHONE, heldByUser: true })]);
+    const r = await h.call({ verb: "navigate", tab: "t1", url: "https://example.org/" });
+    expect(r.isError).toBe(true);
+    expect(r.content[0]!.text).toBe(HELD_PHONE_SENTENCE);
+    expect(HELD_PHONE_SENTENCE).toContain("on their phone");
+    expect(HELD_PHONE_SENTENCE).not.toContain("browser view");
+    // The core's own refusal for a phone tab (the person took it just now) is worded the same; for a tab here it keeps the old words.
+    const g = await harness([tabView("t2", ALPHA, { computer: PHONE })]);
+    g.browser.failures.set("navigate", apiError("held", "the person is using this tab on their phone; try again once they let go of it"));
+    expect((await g.call({ verb: "navigate", tab: "t2", url: "https://example.org/" })).content[0]!.text).toBe(HELD_PHONE_SENTENCE);
+    g.browser.failures.set("navigate", apiError("held", "the person is using this tab in the browser view; try again once they let go of it"));
+    expect((await g.call({ verb: "navigate", tab: "t2", url: "https://example.org/" })).content[0]!.text).toBe(HELD_SENTENCE);
+  });
+
+  test("the asleep sentence says the phone's tab is closed and sends the bot to something that works: a tab on this computer", async () => {
+    const h = await harness();
+    h.browser.failures.set("open", apiError("no_app", PHONE_BROWSER_ASLEEP));
+    const text = (await h.call({ verb: "open", computer: PHONE })).content[0]!.text!;
+    expect(text).toContain("the tab you had there is closed");
+    expect(text).toContain("Open a new tab on this computer");
+    h.browser.failures.delete("open");
+    expect(await h.text({ verb: "open" })).toStartWith("Opened a blank tab");
+  });
+
+  test("a phone no longer paired says so in words the bot can act on", async () => {
+    const h = await harness();
+    h.browser.failures.set("open", apiError("no_computer", "that phone isn't paired with this computer any more"));
+    expect((await h.call({ verb: "open", computer: PHONE })).content[0]!.text).toContain("isn't paired with this computer any more, so its tabs are closed");
   });
 });

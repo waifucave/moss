@@ -8,7 +8,7 @@
 //
 // Every refusal and every API error comes back as a tool error in plain words (`ToolResult.isError`); nothing throws.
 import { actingFor, type Acting } from "./caller";
-import { describeError, HELD_SENTENCE, ToolFailure } from "./errors";
+import { describeError, HELD_PHONE_SENTENCE, HELD_SENTENCE, ToolFailure } from "./errors";
 import {
   classifyTarget, dangerousDomainOf, dangerousSentence, FRAME_FOCUS_SENTENCE, type ElementFacts, type FocusReport,
   nativePicker, NO_FOCUS_SENTENCE, normalizeUrl, pickerValueHint, SECURE_FIELD_SENTENCE, shortUrl, cssSelectorRefusal,
@@ -235,7 +235,7 @@ export class BrowserTool {
     const tab = await this.resolveTab(a, who);
     return await this.locked(tab.id, async () => {
       // Looking stays open while the person holds the tab; everything else waits for them (the core refuses it too).
-      if (tab.heldByUser && a.verb !== "screenshot") throw new ToolFailure(HELD_SENTENCE);
+      if (tab.heldByUser && a.verb !== "screenshot") throw new ToolFailure(this.computer !== undefined && tab.computer !== this.computer ? HELD_PHONE_SENTENCE : HELD_SENTENCE);
       // The approval was for the site the tab was on when it was checked: a page can move itself before the act runs.
       if (checkedHost !== undefined && ACTING_VERBS.has(a.verb)) {
         const now = (await this.tabsOf(who)).find((t) => t.id === tab.id);
