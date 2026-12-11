@@ -8,7 +8,7 @@ data class MessagePage(val session: String, val messages: List<ChatMessage>, val
 
 /**
  * What the phone's screens need from the engine: the same calls, names and labels as the iPhone's `EngineClient` protocol, so
- * the shared core's binding fits both. The screens run on [FakeEngineClient] until the core exists. Every call maps to a call
+ * the shared core's binding fits both. The real build's screens run on the shared phone core (`:engine`); the fake build's, the pictures' and the JVM tests' run on [FakeEngineClient]. Every call maps to a call
  * of the `remote` allowlist (`packages/protocol/generated/moss/allowlists.json`), except pairing, which is the core's own
  * ceremony.
  *

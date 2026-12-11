@@ -26,7 +26,13 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+            // Each test's name and result in the job's log, so a run shows which rows passed.
+            all { it.testLogging { events("passed", "failed", "skipped") } }
+        }
+    }
 }
 
 kotlin {
@@ -40,5 +46,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
+    // The pairing screen's QR decoder is :shared's; its test makes a code with ZXing's writer.
+    testImplementation(libs.zxing.core)
     testImplementation(libs.kotlinx.coroutines.test)
 }
