@@ -39,6 +39,7 @@ import {
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
+import { oauthKeptRef } from "../runtime-sdk/model-plugins/oauth-renewal";
 import type { KeyItemId, KeyRenewsOn } from "./key-origin";
 import { isSyncComputer, RecordStream, type RecordLimits, type RecordStreamOptions } from "./record-stream";
 import { NAMED_SIGN_INS, SIGN_IN_FILE, SIGN_IN_PREFIX, SignInRoles, SignInSource, signInIdOf, signInRecordId, signInRefOf, type SignInRef, type SignInStores, type SignInValue } from "./sign-ins";
@@ -771,6 +772,30 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
     ...deps.timeouts,
     ...(deps.log ? { log: deps.log } : {}),
   });
+  // What is signed in or out here reaches the stream at once (a scan every so often catches anything else).
+  const offs: Unsubscribe[] = [];
+  const look = (id: string | undefined) => {
+    if (id !== undefined) void stream.changed(id);
+  };
+  if (deps.stores.named.onChange) offs.push(deps.stores.named.onChange((name) => look(signInRecordId({ store: "named", name }))));
+  if (deps.stores.mcp?.onChange) offs.push(deps.stores.mcp.onChange((account) => look(signInRecordId({ store: "named", name: account }))));
+  if (deps.stores.contract.watch) {
+    offs.push(deps.stores.contract.watch((c) => {
+      if ("status" in c) {
+        if (c.status.state !== "locked") void stream.scan();
+        return;
+      }
+      const ref = c.meta.ref;
+      if (ref.owner.kind === "plugin") look(signInRecordId({ store: "plugin", pluginId: ref.owner.pluginId, name: ref.name }, deps.isPluginSignIn));
+      else if (ref.owner.kind === "device" && ref.name.startsWith("plugin-oauth:")) {
+        // A plugin sign-in's renewal material: its record, among the plugin sign-ins held here.
+        for (const id of source.ids()) {
+          const s = signInRefOf(id);
+          if (s?.kind === "plugin" && oauthKeptRef(s.pluginId, s.secret).name === ref.name) look(id);
+        }
+      }
+    }));
+  }
   const r = router;
   const s = stream;
   return {
@@ -787,6 +812,7 @@ export async function startSignInSync(deps: SignInSyncDeps): Promise<SignInSync>
       };
     },
     close() {
+      for (const off of offs.splice(0)) off();
       r.close();
       s.close();
       roleWatchers.clear();

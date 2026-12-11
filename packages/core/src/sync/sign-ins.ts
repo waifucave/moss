@@ -23,7 +23,7 @@
 import { createHmac, hkdfSync } from "node:crypto";
 import { join } from "node:path";
 import { isMcpOAuthTokenAccount, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
-import { ContractError } from "../contracts/common";
+import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
 import { getOrCreateSecret, type SecretRef, type SecretStore as ContractSecretStore } from "../contracts/secret-store";
 import { fromBase64, toBase64, utf8 } from "../identity/bytes";
@@ -87,9 +87,42 @@ export function signInRecordId(item: KeyItemId, isPluginSignIn?: (pluginId: stri
 /** The stores a sign-in's items live in: the named store (the provider slots; on macOS the login keychain), the
  *  contract store (a plugin's own items and the device items) and the daemon's ONE MCP OAuth store. */
 export interface SignInStores {
-  named: Pick<NamedSecretStore, "get" | "set" | "delete">;
-  contract: Pick<ContractSecretStore, "get" | "set" | "delete">;
-  mcp?: McpOAuthStore;
+  /** With `onChange` (`sync/keys.ts`'s `notifyingSecretStore`), a sign-in made here reaches the stream at once. */
+  named: Pick<NamedSecretStore, "get" | "set" | "delete"> & { onChange?(fn: (name: string) => void): Unsubscribe };
+  /** With `watch`, a plugin's sign-in made here reaches the stream at once, and an unlock starts a scan. */
+  contract: Pick<ContractSecretStore, "get" | "set" | "delete"> & Partial<Pick<ContractSecretStore, "watch">>;
+  /** With `onChange` (`notifyingMcpStore`), an MCP sign-in made here reaches the stream at once. */
+  mcp?: McpOAuthStore & { onChange?(fn: (account: string) => void): Unsubscribe };
+}
+
+/** The daemon's MCP OAuth store, telling `onChange` of each write and removal (the sign-in doors write through it).
+ *  One instance per store: the agent runtime's refresh single-flight is keyed on the store object. */
+export function notifyingMcpStore(inner: McpOAuthStore): McpOAuthStore & { onChange(fn: (account: string) => void): Unsubscribe } {
+  const fns = new Set<(account: string) => void>();
+  const tell = (account: string) => {
+    for (const fn of fns) {
+      try {
+        fn(account);
+      } catch {
+        // A listener's failure never fails the write.
+      }
+    }
+  };
+  return {
+    read: (account) => inner.read(account),
+    async write(account, value) {
+      await inner.write(account, value);
+      tell(account);
+    },
+    async remove(account) {
+      await inner.remove(account);
+      tell(account);
+    },
+    onChange(fn) {
+      fns.add(fn);
+      return () => fns.delete(fn);
+    },
+  };
 }
 
 const pluginOwn = (pluginId: string, secret: string): SecretRef => ({ owner: { kind: "plugin", pluginId }, name: secret });

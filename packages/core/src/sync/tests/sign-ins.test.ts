@@ -38,6 +38,8 @@ import { TokenExchangeError } from "../../providers/pkce";
 import { createHostCredentialBroker } from "../../runtime-sdk/host-credentials";
 import { createOAuthRenewal, oauthKeptRef, type OAuthRenewal } from "../../runtime-sdk/model-plugins/oauth-renewal";
 import { SIGNIN_LINK, startSignInSync, type SignInSync } from "../refresher";
+import { notifyingSecretStore } from "../keys";
+import { notifyingMcpStore } from "../sign-ins";
 
 const clock = new SystemClock();
 setDefaultTimeout(30_000);
@@ -141,9 +143,9 @@ interface Box {
   name: string;
   d: ClusterDevice;
   home: string;
-  named: NamedStore;
+  named: NamedSecretStore;
   contract: MemorySecretStore;
-  mcp: ReturnType<typeof createMemoryMcpOAuthStore>;
+  mcp: ReturnType<typeof notifyingMcpStore>;
   sync: SignInSync;
   renewal: OAuthRenewal;
   logs: string[];
@@ -165,9 +167,10 @@ async function world(names: string[]) {
     const d = c.devices.get(name)!;
     const home = mkdtempSync(join(tmpdir(), "moss-ks2-signins-"));
     stops.push(() => rmSync(home, { recursive: true, force: true }));
-    const named = new NamedStore();
+    // Wrapped as the daemon wraps them, so a write made here reaches the stream with no `changed` call.
+    const named = notifyingSecretStore(new NamedStore());
     const contract = new MemorySecretStore();
-    const mcp = createMemoryMcpOAuthStore();
+    const mcp = notifyingMcpStore(createMemoryMcpOAuthStore());
     const logs: string[] = [];
     const signedOut: string[] = [];
     const hooks: Box["hooks"] = {};
@@ -725,6 +728,29 @@ describe("a renewal in the air", () => {
     ev("token endpoint posts", w.ep.posts.length);
     ev("B kept the sign-in", (await w.codexOf("Laptop")) !== null);
     ev("B adopted the newer sign-in", (await w.codexOf("Laptop"))?.accessToken === again.accessToken);
+  });
+});
+
+describe("the stores tell the stream", () => {
+  test("sign-ins made through the stores' own doors (no changed call) reach the other computer: Codex, a plugin's, an MCP server's", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const studio = w.at("Studio");
+    const t1 = w.ep.mint();
+    await studio.named.set(CODEX, JSON.stringify({ kind: "oauth", accessToken: t1.accessToken, refreshToken: t1.refreshToken, expiresAt: t1.expiresAt }));
+    const t2 = w.ep.mint();
+    await studio.contract.set({ owner: { kind: "plugin", pluginId: PLUGIN }, name: PLUGIN_SECRET }, t2.accessToken);
+    await studio.renewal.remember(PLUGIN, PLUGIN_SECRET, { accessToken: t2.accessToken, refreshToken: t2.refreshToken, idToken: null, accountId: null, expiresAt: t2.expiresAt });
+    const t3 = w.ep.mint();
+    await studio.mcp.write(MCP, encodeMcpOAuthTokenRecord({ v: 1, kind: "mcp-oauth", serverUrl: "https://mcp.example/mcp", issuer: "https://auth.example", accessToken: t3.accessToken, refreshToken: t3.refreshToken, expiresAt: t3.expiresAt, generation: 1 }));
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === t1.accessToken && (await w.pluginOf("Laptop")).kept?.refreshToken === t2.refreshToken && (await w.mcpOf("Laptop"))?.accessToken === t3.accessToken);
+    const laptopRefresher = [CODEX_ID, PLUGIN_ID, MCP_ID].every((id) => w.at("Laptop").sync.source.refresherOf(id) === studio.d.id);
+    expect(laptopRefresher).toBe(true);
+    // A sign-out through a door reaches it too.
+    await studio.named.delete(CODEX);
+    await waitFor(async () => (await w.codexOf("Laptop")) === null);
+    ev("B got all three sign-ins with A renewing them", laptopRefresher);
+    ev("B's Codex sign-in removed with A's", (await w.codexOf("Laptop")) === null);
   });
 });
 
