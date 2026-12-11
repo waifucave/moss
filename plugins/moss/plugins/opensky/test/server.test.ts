@@ -1,8 +1,9 @@
 // The stdio server as the engine starts it: the manifest's command, args and env with `${plugin}`, `${data}` and
 // `${helperSocket}` filled (the SDK's `interpolate`, as the engine's `resolvedPluginStdioMcpServer` does), in its data
 // folder, with a fake helper listening on the socket that answers OpenSky's line protocol (one JSON request per line,
-// `{ id, cmd, ... }`, answered `{ id, ok, result }`). It needs the runtime (scripts/fetch-runtime.ts --from <checkout>):
-// without it every row prints "SKIPPED: runtime not fetched". CI has no runtime until OpenSky is public.
+// `{ id, cmd, ... }`, answered `{ id, ok, result }`). It needs the runtime (scripts/fetch-runtime.ts, or `--from
+// <checkout>`): without it every row prints "SKIPPED: runtime not fetched". CI fetches it (ci.yml's step before the
+// workspace tests), so there a missing runtime is a failing row, not a skip.
 import { afterAll, describe, expect, test } from "bun:test";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -16,7 +17,13 @@ const root = join(import.meta.dir, "..");
 const manifest = JSON.parse(readFileSync(join(root, "moss.json"), "utf8"));
 const entry = manifest.contributes.mcpServers.opensky as { command: string; args?: string[]; env: Record<string, string> };
 const present = existsSync(join(RUNTIME_DIR, "src", "cli.mjs"));
-if (!present) console.log("SKIPPED: runtime not fetched (run scripts/fetch-runtime.ts --from <an OpenSky checkout>); CI has none until OpenSky is public");
+const onCi = process.env.GITHUB_ACTIONS === "true";
+if (!present && !onCi) console.log("SKIPPED: runtime not fetched (run scripts/fetch-runtime.ts, or with --from <an OpenSky checkout>)");
+if (!present && onCi) {
+  test("OpenSky's runtime was fetched before the workspace tests (ci.yml's step)", () => {
+    expect(existsSync(join(RUNTIME_DIR, "src", "cli.mjs"))).toBe(true);
+  });
+}
 const row = present ? test : test.skip;
 // The engine puts its plugin Bun first on the PATH, so the launcher's `bun` is it; here, the Bun running this test.
 const PATH = [dirname(process.execPath), process.env.PATH ?? ""].join(":");

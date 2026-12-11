@@ -577,7 +577,7 @@ export class PluginHelpers {
     if (pid === undefined) {
       // Stopped meanwhile: whatever came up of its launch is ended, not left.
       if (!h.wanted || this.#closed) for (const p of this.#instances(h)) this.#terminate(h, p);
-      this.#exited(h, `it didn't start: no running ${h.name} wrote its pid within ${Math.round(wait / 1000)} s`);
+      this.#exited(h, `it didn't start: no running ${h.name} wrote its pid within ${Math.round(wait / 1000)} s (a helper must write its pid to helper.pid beside its socket once it is listening)`);
       return false;
     }
     if (!h.wanted || this.#closed) {
