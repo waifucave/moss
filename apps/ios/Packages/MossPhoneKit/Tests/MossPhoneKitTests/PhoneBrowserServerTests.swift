@@ -96,7 +96,7 @@ final class PhoneBrowserServerTests: XCTestCase {
         XCTAssertEqual(wire.raw.count, before)
         // An answer over the frame size goes out in pieces that put the text back.
         let big = #"{"id":1,"ok":true,"value":""# + String(repeating: "é", count: 400_000) + #""}"#
-        let out = PhoneBrowserServer.pieces(of: big)
+        let out = try XCTUnwrap(PhoneBrowserServer.pieces(of: big))
         XCTAssertGreaterThan(out.count, 1)
         XCTAssertTrue(out.allSatisfy { $0.utf8.count <= PhoneBrowserServer.frameBytes })
         var joined = ""
@@ -108,6 +108,78 @@ final class PhoneBrowserServerTests: XCTestCase {
         }
         XCTAssertEqual(joined, big)
         XCTAssertEqual(PhoneBrowserServer.pieces(of: "{}"), ["{}"])
+    }
+
+    /// Every piece as written is within the frame size, in order, and they put the text back.
+    private func assertCutWell(_ text: String, file: StaticString = #filePath, line: UInt = #line) throws {
+        let out = try XCTUnwrap(PhoneBrowserServer.pieces(of: text), file: file, line: line)
+        XCTAssertGreaterThan(out.count, 1, file: file, line: line)
+        XCTAssertTrue(out.allSatisfy { $0.utf8.count <= PhoneBrowserServer.frameBytes }, "a piece is over the engine's frame size", file: file, line: line)
+        var joined = ""
+        for (k, o) in out.enumerated() {
+            let m = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(o.utf8)) as? [String: Any], file: file, line: line)
+            XCTAssertEqual(m["part"] as? Int, k, file: file, line: line)
+            joined += m["data"] as? String ?? ""
+        }
+        XCTAssertEqual(joined, text, file: file, line: line)
+    }
+
+    func testPiecesAreCutByTheBytesTheyTakeNotByCharacters() throws {
+        // Clusters of many scalars and bytes: Hindi conjuncts, Thai with marks, a ZWJ family (25 bytes a Character).
+        try assertCutWell(String(repeating: "\u{915}\u{94D}\u{937}\u{93F}", count: 150_000))
+        try assertCutWell(String(repeating: "\u{E01}\u{E49}\u{E33}", count: 150_000))
+        try assertCutWell(String(repeating: "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}", count: 50_000))
+        // Text that grows when escaped: quotes, backslashes and control characters.
+        try assertCutWell(String(repeating: "\"\\\u{1}", count: 150_000))
+        try assertCutWell(String(repeating: "\u{2028}", count: 120_000))
+    }
+
+    func testAnAnswerTooLargeToSendIsAnErrorAnswerAndAFailedPieceEndsTheAnswerWithAnError() async throws {
+        let wire = Wire()
+        let s = server(FakePhoneBrowserBackend(), wire)
+        // Over 8 MiB: no pieces, a plain error for that ask.
+        await s.reply(["id": 5, "ok": true, "value": String(repeating: "a", count: (8 << 20) + 10)], id: 5)
+        let r = try XCTUnwrap(wire.messages.first)
+        XCTAssertEqual((r["id"] as? Int, r["ok"] as? Bool, (r["error"] as? [String: Any])?["code"] as? String), (5, false, "app_failed"))
+        XCTAssertEqual(wire.raw.count, 1)
+        XCTAssertNil(PhoneBrowserServer.pieces(of: String(repeating: "a", count: (8 << 20) + 1)))
+
+        // A middle piece fails to go: the answer ends with an error instead of being left half sent.
+        final class Flaky: @unchecked Sendable {
+            let lock = NSLock(); var calls = 0; var sent: [String] = []
+            func write(_ s: String) throws {
+                try lock.withLock { calls += 1; if calls == 2 { throw PhoneBrowserError("x", "link") }; sent.append(s) }
+            }
+        }
+        let flaky = Flaky()
+        let s2 = PhoneBrowserServer(backend: FakePhoneBrowserBackend(), computer: "phone") { try flaky.write($0) }
+        await s2.reply(["id": 6, "ok": true, "value": String(repeating: "b", count: 1_300_000)], id: 6)
+        let sent = flaky.lock.withLock { flaky.sent }
+        XCTAssertEqual(sent.count, 2, "the first piece, then the error")
+        let last = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(sent[1].utf8)) as? [String: Any])
+        XCTAssertEqual((last["id"] as? Int, last["ok"] as? Bool), (6, false))
+    }
+
+    func testADuplicateTabIdFailsAndLeavesTheTabsOwnerAndAHeldTabIsNotClosed() async throws {
+        let wire = Wire()
+        let backend = FakePhoneBrowserBackend()
+        let s = server(backend, wire)
+        await s.receive(#"{"id":1,"method":"tab.open","params":{"id":"t","owner":{"kind":"bot","bot":"alpha"}}}"#)
+        await s.receive(#"{"id":2,"method":"tab.open","params":{"id":"t","owner":{"kind":"session","session":"s1"}}}"#)
+        func reply(_ id: Int) -> [String: Any]? { wire.messages.first { ($0["id"] as? Int) == id } }
+        XCTAssertEqual(reply(2)?["ok"] as? Bool, false)
+        await s.receive(#"{"id":3,"method":"tab.list","params":{}}"#)
+        let tabs = try XCTUnwrap((reply(3)?["value"] as? [String: Any])?["tabs"] as? [[String: Any]])
+        XCTAssertEqual((tabs.first?["owner"] as? [String: Any])?["bot"] as? String, "alpha", "the failed open left the tab's owner as it was")
+        // The person holds it: the engine's close is refused as held, and the tab is still there.
+        await backend.setHeld(true, tab: "t")
+        await s.receive(#"{"id":4,"method":"tab.command","params":{"id":"t","command":{"kind":"close"}}}"#)
+        XCTAssertEqual((reply(4)?["error"] as? [String: Any])?["code"] as? String, "held")
+        let still = await backend.listTabs()
+        XCTAssertEqual(still.map(\.id), ["t"])
+        await backend.setHeld(false, tab: "t")
+        await s.receive(#"{"id":5,"method":"tab.command","params":{"id":"t","command":{"kind":"close"}}}"#)
+        XCTAssertEqual(reply(5)?["ok"] as? Bool, true)
     }
 
     func testTheTabsComputerNameIsOneTheEngineTakes() {

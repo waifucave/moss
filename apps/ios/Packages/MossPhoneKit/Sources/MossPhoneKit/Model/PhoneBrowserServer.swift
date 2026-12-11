@@ -56,11 +56,11 @@ public actor PhoneBrowserServer {
         let params = msg["params"] as? [String: Any] ?? [:]
         do {
             let value = try await serve(method, params)
-            reply(["id": id, "ok": true, "value": value])
+            reply(["id": id, "ok": true, "value": value], id: id)
         } catch let e as PhoneBrowserError {
-            reply(["id": id, "ok": false, "error": ["code": Self.wireCode(e.code), "message": e.message]])
+            reply(["id": id, "ok": false, "error": ["code": Self.wireCode(e.code), "message": e.message]], id: id)
         } catch {
-            reply(["id": id, "ok": false, "error": ["code": "app_failed", "message": "\(error.localizedDescription)"]])
+            reply(["id": id, "ok": false, "error": ["code": "app_failed", "message": "\(error.localizedDescription)"]], id: id)
         }
     }
 
@@ -93,11 +93,13 @@ public actor PhoneBrowserServer {
             return ["tabs": tabs]
         case "tab.open":
             guard let id = p["id"] as? String, !id.isEmpty else { throw PhoneBrowserError("bad_args", "tab.open needs an id.") }
+            // A failed open (a duplicate id among them) leaves what was there as it was.
+            let previous = owners[id]
             owners[id] = p["owner"] ?? ["kind": "user"]
             do {
                 let t = try await backend.openTab(id: id, url: p["url"] as? String)
                 return await view(t)
-            } catch { owners[id] = nil; throw error }
+            } catch { owners[id] = previous; throw error }
         case "tab.command":
             guard let id = p["id"] as? String, let c = p["command"] as? [String: Any], let kind = c["kind"] as? String else { throw PhoneBrowserError("bad_args", "tab.command needs an id and a command.") }
             return try await command(id, kind, c)
@@ -155,22 +157,57 @@ public actor PhoneBrowserServer {
         }
     }
 
-    private func reply(_ object: [String: Any]) {
+    /// Sends a message, in pieces when it is over the frame size. `id` names the request it answers: an answer that is too
+    /// large to send, or whose pieces didn't all go, is replaced by a plain error answer, so the bot doesn't wait out its ask.
+    func reply(_ object: [String: Any], id: Int? = nil) {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.withoutEscapingSlashes]), let text = String(data: data, encoding: .utf8) else { return }
-        for piece in Self.pieces(of: text) { try? send(piece) }
+        guard let pieces = Self.pieces(of: text) else {
+            if let id { try? send(Self.errorAnswer(id: id, "The answer was too large for the phone to send.")) }
+            return
+        }
+        for piece in pieces {
+            do { try send(piece) } catch {
+                // Parts go one after another, never mixed with another message: a failed one ends the answer with an error.
+                if pieces.count > 1, let id { try? send(Self.errorAnswer(id: id, "The phone couldn't send the whole answer.")) }
+                return
+            }
+        }
     }
 
-    /// One write, or the pieces of a message over the frame size, cut on character boundaries.
-    static func pieces(of text: String) -> [String] {
-        guard text.utf8.count > frameBytes else { return [text] }
-        let step = frameBytes / 4 - 64
-        var chunks: [String] = []
-        var from = text.startIndex
-        while from < text.endIndex {
-            let to = text.index(from, offsetBy: step, limitedBy: text.endIndex) ?? text.endIndex
-            chunks.append(String(text[from..<to]))
-            from = to
+    static func errorAnswer(id: Int, _ message: String) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: ["id": id, "ok": false, "error": ["code": "app_failed", "message": message]] as [String: Any], options: [.withoutEscapingSlashes])) ?? Data()
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// What one scalar costs inside a JSON string: its UTF-8 bytes, or its escape.
+    private static func jsonCost(_ s: Unicode.Scalar) -> Int {
+        switch s.value {
+        case 0x22, 0x5C: return 2
+        case 0..<0x20, 0x2028, 0x2029: return 6
+        default: return s.utf8.count
         }
+    }
+
+    /// One write, or the pieces of a message over the frame size: each piece at most `frameBytes` as written, cut at Unicode
+    /// scalars by the bytes they take (never by Characters: a cluster can be many bytes). Nil when the message is over
+    /// `messageBytes`, or would need more than 64 pieces.
+    static func pieces(of text: String) -> [String]? {
+        let size = text.utf8.count
+        if size <= frameBytes { return [text] }
+        if size > messageBytes { return nil }
+        // The envelope `{"part":63,"of":64,"data":""}` is well under this.
+        let limit = frameBytes - 128
+        var chunks: [String] = []
+        var current = String.UnicodeScalarView()
+        var cost = 0
+        for scalar in text.unicodeScalars {
+            let c = jsonCost(scalar)
+            if cost + c > limit { chunks.append(String(current)); current = String.UnicodeScalarView(); cost = 0 }
+            current.append(scalar)
+            cost += c
+        }
+        if !current.isEmpty { chunks.append(String(current)) }
+        guard chunks.count <= 64 else { return nil }
         return chunks.enumerated().map { i, data in
             String(decoding: (try? JSONSerialization.data(withJSONObject: ["part": i, "of": chunks.count, "data": data], options: [.withoutEscapingSlashes])) ?? Data(), as: UTF8.self)
         }

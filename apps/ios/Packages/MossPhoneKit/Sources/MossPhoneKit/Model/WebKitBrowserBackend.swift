@@ -94,7 +94,10 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
     public func listTabs() async -> [PhoneTab] { order.compactMap { tabs[$0]?.view } }
 
     public func closeTab(id: String) async throws {
-        guard let tab = tabs.removeValue(forKey: id) else { throw PhoneBrowserError.noTab(id) }
+        guard let tab = tabs[id] else { throw PhoneBrowserError.noTab(id) }
+        // The person is using it: it isn't closed under them (they give it back first, or leave the sheet).
+        if tab.held { throw PhoneBrowserError.held }
+        tabs[id] = nil
         order.removeAll { $0 == id }
         tab.settle(CancellationError())
         tab.web.stopLoading()

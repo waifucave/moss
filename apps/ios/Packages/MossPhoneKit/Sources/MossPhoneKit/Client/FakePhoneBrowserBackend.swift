@@ -17,6 +17,7 @@ public actor FakePhoneBrowserBackend: PhoneBrowserBackend {
     public func openTab(id: String?, url: String?) async throws -> PhoneTab {
         if let url, !PhoneBrowserRules.allowed(url: url) { throw PhoneBrowserError("bad_url", "Only http and https pages can be opened.") }
         counter += 1
+        if let id, tabs[id] != nil { throw PhoneBrowserError("bad_args", "A tab \(id) is already open.") }
         let t = PhoneTab(id: id ?? "pt_\(counter)", url: url ?? "")
         tabs[t.id] = t
         emit(.changed(t))
@@ -24,7 +25,9 @@ public actor FakePhoneBrowserBackend: PhoneBrowserBackend {
     }
     public func listTabs() async -> [PhoneTab] { tabs.values.sorted { $0.id < $1.id } }
     public func closeTab(id: String) async throws {
-        guard tabs.removeValue(forKey: id) != nil else { throw PhoneBrowserError.noTab(id) }
+        guard tabs[id] != nil else { throw PhoneBrowserError.noTab(id) }
+        if heldTabs.contains(id) { throw PhoneBrowserError.held }
+        tabs[id] = nil
         emit(.closed(id: id))
     }
     public func run(_ command: PhoneTabCommand, in id: String) async throws -> PhoneTabResult {
