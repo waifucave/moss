@@ -46,6 +46,8 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
           brew tap-new waifucave/checks
+          # Homebrew 6 loads nothing from an untrusted tap; this is the job's own throwaway tap. Older Homebrew has no `brew trust`.
+          if brew commands --quiet | grep -qx trust; then brew trust waifucave/checks; fi
           tap_dir="$(brew --repository waifucave/checks)"
           mkdir -p "$tap_dir/Casks"
           cp "$RUNNER_TEMP/rendered/tap/Casks/"*.rb "$tap_dir/Casks/"
