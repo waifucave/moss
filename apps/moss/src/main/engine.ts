@@ -11,7 +11,7 @@
 import { orderProviders } from "@waifucave/moss-protocol/provider-order";
 import {
   ACTIVITY_STATES, CardPlacement, CORE_EVENT_NOTIFICATION, PICTURE_FRAME_NOTIFICATION,
-  type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDeliveryEvent, type MessageDisposition, type PictureView, type RoutineView,
+  type ActivityState, type ActivityView, type BotRecordView, type BotSummary, type MessageDisposition, type MossSessionEvent, type PictureView, type RoutineView,
 } from "@waifucave/moss-protocol";
 import { CLIENT_ERR, RpcCallError } from "./client";
 import { MAIN_WINDOW_ID } from "./identity";
@@ -131,7 +131,7 @@ export class DeliveryLog {
   /** An event that may change how messages stand; the messages already shown whose mark changed, as they now read. */
   change(e: Record<string, unknown>): Message[] {
     const at = typeof e.seq === "number" ? e.seq : 0;
-    const state = e.state as MessageDeliveryEvent["state"] | undefined;
+    const state = e.state as Extract<MossSessionEvent, { type: "message_delivery" }>["state"] | undefined;
     let delivery: MessageDelivery | null;
     if (e.type === "turn_started") delivery = null;
     else if (e.type === "message_delivery" && state === "taken") delivery = null;
