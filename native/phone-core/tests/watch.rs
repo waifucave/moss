@@ -69,6 +69,8 @@ struct Computer {
     silent: Arc<std::sync::atomic::AtomicBool>,
     /// The `browser.input` streams the phone opened: each one's meta stream id, and the lines it wrote.
     inputs: Arc<Mutex<Vec<(String, Vec<String>)>>>,
+    /// The computer's halves of the input streams, to write replies on.
+    reply_ends: Arc<tokio::sync::Mutex<Vec<SendStream>>>,
 }
 
 fn meta(stream: &str, tab: &str) -> Cbor {
@@ -109,19 +111,20 @@ impl Computer {
             conn: Arc::default(),
             silent: Arc::default(),
             inputs: Arc::default(),
+            reply_ends: Arc::default(),
             _ep: ep.clone(),
         };
-        let (id, calls, slot, silent, inputs) = (c.id.clone(), c.calls.clone(), c.conn.clone(), c.silent.clone(), c.inputs.clone());
+        let (id, calls, slot, silent, inputs, reply_ends) = (c.id.clone(), c.calls.clone(), c.conn.clone(), c.silent.clone(), c.inputs.clone(), c.reply_ends.clone());
         tokio::spawn(async move {
             let next = Arc::new(Mutex::new(0u32));
             while let Some(inc) = ep.accept().await {
                 let Ok(conn) = inc.accept().unwrap().await else { continue };
                 *slot.lock().unwrap() = Some(conn.clone());
-                let (id, calls, tx, next, silent, inputs) = (id.clone(), calls.clone(), tx.clone(), next.clone(), silent.clone(), inputs.clone());
+                let (id, calls, tx, next, silent, inputs, reply_ends) = (id.clone(), calls.clone(), tx.clone(), next.clone(), silent.clone(), inputs.clone(), reply_ends.clone());
                 tokio::spawn(async move {
                     let lanes: Arc<tokio::sync::Mutex<Vec<SendStream>>> = Arc::default();
                     while let Ok((send, recv)) = conn.accept_bi().await {
-                        tokio::spawn(serve_stream(conn.clone(), send, recv, id.clone(), calls.clone(), lanes.clone(), tx.clone(), next.clone(), silent.clone(), inputs.clone()));
+                        tokio::spawn(serve_stream(conn.clone(), send, recv, id.clone(), calls.clone(), lanes.clone(), tx.clone(), next.clone(), silent.clone(), inputs.clone(), reply_ends.clone()));
                     }
                 });
             }
@@ -176,6 +179,7 @@ async fn serve_stream(
     next: Arc<Mutex<u32>>,
     silent: Arc<std::sync::atomic::AtomicBool>,
     inputs: Arc<Mutex<Vec<(String, Vec<String>)>>>,
+    reply_ends: Arc<tokio::sync::Mutex<Vec<SendStream>>>,
 ) {
     let Ok(Some(first)) = read_frame(&mut recv, 1 << 24).await else { return };
     let head = decode_with(&first, LOOSE).unwrap();
@@ -203,10 +207,10 @@ async fn serve_stream(
                 g.push((stream, vec![]));
                 g.len() - 1
             };
+            reply_ends.lock().await.push(send);
             while let Ok(Some(f)) = read_frame(&mut recv, 1 << 20).await {
                 inputs.lock().unwrap()[at].1.push(String::from_utf8(f).unwrap());
             }
-            drop(send);
         }
         Some("S") => {
             while let Ok(Some(f)) = read_frame(&mut recv, 1 << 24).await {
@@ -591,4 +595,53 @@ async fn the_computers_browser_stream_is_served_and_what_is_not_a_request_ends_o
     assert!(conn.send_phone_message(r#"{"id":3,"ok":true}"#.into()).is_err(), "the broken stream was let go");
     assert_eq!(conn.state(), LinkState::Up);
     assert!(conn.watchable().await.is_ok(), "the link still carries calls");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_input_error_line_from_the_computer_reaches_the_app_and_a_too_long_reply_is_refused() {
+    if !on_github() {
+        return;
+    }
+    use moss_phone_core::{MouseAction, MouseButton, TabInput};
+    let c = Computer::start().await;
+    let (_core, conn) = connect(&c).await;
+    let w = conn.watch_tab("tab1".into(), None).await.unwrap();
+    let mut o = c.next_opened().await;
+    write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
+    assert!(matches!(next(&w).await, Some(TabFrame::Config { .. })));
+    w.take().await.unwrap();
+    // The computer's half of the input stream, once it has seen the phone's header.
+    let mut reply = None;
+    for _ in 0..100 {
+        if let Some(r) = c.reply_ends.lock().await.pop() {
+            reply = Some(r);
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let mut reply = reply.expect("the phone opened its input stream");
+    // The page isn't taking the input: one line back, which reaches the app, and the tab stays held.
+    write_frame(&mut reply, br#"{"error":"The page isn't taking your input right now.","code":"input_failed"}"#).await.unwrap();
+    assert_eq!(next(&w).await, Some(TabFrame::InputFailed { computers_message: "The page isn't taking your input right now.".into(), code: "input_failed".into() }));
+    assert!(w.is_held());
+    // An unknown code still shows its sentence.
+    write_frame(&mut reply, b"{\"error\":\"Try again in a moment.\",\"code\":\"something_new\"}\n").await.unwrap();
+    assert_eq!(next(&w).await, Some(TabFrame::InputFailed { computers_message: "Try again in a moment.".into(), code: "something_new".into() }));
+    // A reply longer than a line may be is refused: nothing reaches the app, nothing more is read from that stream, the
+    // input still goes on, and the link stays.
+    let long = format!("{{\"error\":\"{}\",\"code\":\"input_failed\"}}", "x".repeat(5000));
+    write_frame(&mut reply, long.as_bytes()).await.unwrap();
+    let after = tokio::time::timeout(Duration::from_millis(800), w.next_frame()).await;
+    assert!(after.is_err(), "an over-long reply is not shown");
+    let click = TabInput::Mouse { action: MouseAction::Down, x: 1.0, y: 2.0, button: Some(MouseButton::Left), clicks: Some(1), modifiers: vec![] };
+    w.send_input(click).unwrap();
+    for _ in 0..100 {
+        if c.inputs.lock().unwrap().first().is_some_and(|(_, l)| l.len() == 1) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(c.inputs.lock().unwrap()[0].1.len(), 1, "the person's input still reaches the computer");
+    assert_eq!(conn.state(), LinkState::Up);
+    w.stop();
 }

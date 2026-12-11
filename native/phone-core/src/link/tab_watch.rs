@@ -33,7 +33,7 @@ use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot, watch, Notify, OwnedSemaphorePermit, Semaphore};
 
 use super::{tab_input, Inner, Session, DIAL_TIMEOUT, HELLO_TIMEOUT};
-use super::tab_input::{InputQueue, TabInput};
+use super::tab_input::{parse_replies, InputQueue, TabInput, LINE_MAX};
 use crate::{
     cbor::Cbor,
     error::CoreError,
@@ -106,6 +106,9 @@ pub enum TabEnd {
 pub enum TabFrame {
     /// The encoder's settings. For `Jpeg` the width and height are the tab's viewport; the picture's own size is the one to draw at.
     Config { codec: TabCodec, width: u32, height: u32, codec_string: String },
+    /// The computer says the page isn't taking the person's input right now (a line it wrote back on the input stream, once
+    /// for a run of failures): show its sentence. The tab stays taken; the person can try again or give it back.
+    InputFailed { computers_message: String, code: String },
     /// One encoded frame; acknowledge it with `ack(timestamp_us)` once it is decoded or dropped.
     Frame { key: bool, timestamp_us: i64, data: Vec<u8> },
     /// The last thing a watch brings; `next_frame` returns None after it.
@@ -609,6 +612,32 @@ async fn pump(s: &Session, w: &WatchShared, recv: &mut RecvStream) -> (Option<Ta
     }
 }
 
+/// Reads what the computer writes back on the input stream until it ends or the watch stops: one link frame of at most
+/// `LINE_MAX` bytes at a time, each reply handed to the app. A frame longer than that is refused, and nothing more is read
+/// from this stream (the input itself goes on being written).
+async fn input_replies(w: Arc<WatchShared>, mut recv: RecvStream) {
+    let mut stop = w.stop_rx.clone();
+    loop {
+        let read = tokio::select! {
+            r = net::read_frame(&mut recv, LINE_MAX) => r,
+            _ = stop.changed() => return,
+        };
+        match read {
+            Ok(Some(f)) => {
+                let Some(replies) = parse_replies(&f) else { break };
+                for r in replies {
+                    if !w.deliver(TabFrame::InputFailed { computers_message: r.computers_message, code: r.code }).await {
+                        return;
+                    }
+                }
+            }
+            Ok(None) | Err(CoreError::Offline { .. }) => return,
+            Err(_) => break,
+        }
+    }
+    let _ = recv.stop(VarInt::from_u32(RESET_ABORTED));
+}
+
 /// What a stream the computer broke ends with.
 fn broken() -> (Option<TabFrame>, bool) {
     (Some(TabFrame::Ended { reason: TabEnd::Broken, computers_message: None }), true)
@@ -728,7 +757,8 @@ impl TabWatch {
                 return Err(e);
             }
             match tab_input::open(&session, &shared.stream).await {
-                Ok(q) => {
+                Ok((q, recv)) => {
+                    tokio::spawn(input_replies(shared.clone(), recv));
                     *shared.input.lock().unwrap_or_else(PoisonError::into_inner) = Some(q);
                     // Given back, or the watch ended, while the stream opened.
                     if !shared.held.load(Ordering::Acquire) || shared.stopped() {

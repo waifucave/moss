@@ -7,6 +7,10 @@
 //! Back-pressure: the events wait in a bounded queue the writer drains. Moves, wheel steps, enters and leaves may be
 //! dropped when it is backed up (the newest move replaces the one behind it); clicks and keys never are, down to the
 //! hard cap, past which `send_input` refuses in plain words.
+//!
+//! The computer may write one line back on the same stream (`{"error": "<a sentence>", "code": "input_failed"}`) when the
+//! page isn't taking the input. It is read here, bounded: one link frame of at most `LINE_MAX` bytes (a longer one is
+//! refused, and nothing more is read from that stream), and handed to the app as a `TabFrame::InputFailed`.
 
 use std::{
     collections::VecDeque,
@@ -22,6 +26,7 @@ use super::Session;
 use crate::{
     cbor::{encode, Cbor},
     error::CoreError,
+    names::computers_words,
     net,
 };
 
@@ -258,7 +263,7 @@ impl InputQueue {
 }
 
 /// Opens the input stream to the computer for the watch `stream` and starts its writer.
-pub(super) async fn open(s: &Arc<Session>, stream: &str) -> Result<Arc<InputQueue>, CoreError> {
+pub(super) async fn open(s: &Arc<Session>, stream: &str) -> Result<(Arc<InputQueue>, RecvStream), CoreError> {
     let (mut send, recv) = s.conn.open_bi().await.map_err(|e| CoreError::offline(format!("no input stream: {e}")))?;
     let _ = send.set_priority(3);
     let head = Cbor::Array(vec![Cbor::text("S"), Cbor::text(INPUT_LABEL), Cbor::text("control"), Cbor::map(vec![("stream", Cbor::text(stream))])]);
@@ -266,13 +271,11 @@ pub(super) async fn open(s: &Arc<Session>, stream: &str) -> Result<Arc<InputQueu
     let q = Arc::new(InputQueue::default());
     let (tx, rx) = oneshot::channel();
     *q.done.lock().unwrap_or_else(PoisonError::into_inner) = Some(rx);
-    tokio::spawn(writer(q.clone(), send, recv, tx));
-    Ok(q)
+    tokio::spawn(writer(q.clone(), send, tx));
+    Ok((q, recv))
 }
 
-async fn writer(q: Arc<InputQueue>, mut send: SendStream, recv: RecvStream, done: oneshot::Sender<()>) {
-    // The computer's half is held open until this one finishes.
-    let _recv = recv;
+async fn writer(q: Arc<InputQueue>, mut send: SendStream, done: oneshot::Sender<()>) {
     while let Some(line) = q.next().await {
         if net::write_frame(&mut send, &line).await.is_err() {
             // The stream is gone: nothing more is taken, and a sender hears that.
@@ -284,10 +287,61 @@ async fn writer(q: Arc<InputQueue>, mut send: SendStream, recv: RecvStream, done
     let _ = done.send(());
 }
 
+/// What the computer says back on the input stream: the page isn't taking the input.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InputReply {
+    /// The computer's sentence, cleaned (`names::computers_words`): show it as the computer's.
+    pub computers_message: String,
+    /// The computer's code for it (`input_failed`), cleaned; an unknown one is kept and its sentence still shown.
+    pub code: String,
+}
+
+/// The replies in one link frame: JSON lines, each an object with an `error` sentence. None when the frame is longer than
+/// a line may be (refused); anything in it that isn't such a line is ignored.
+pub fn parse_replies(frame: &[u8]) -> Option<Vec<InputReply>> {
+    if frame.len() > LINE_MAX {
+        return None;
+    }
+    let mut out = vec![];
+    for line in frame.split(|b| *b == b'\n') {
+        let Ok(v) = serde_json::from_slice::<serde_json::Value>(line) else { continue };
+        let Some(error) = v.get("error").and_then(serde_json::Value::as_str).filter(|e| !e.trim().is_empty()) else { continue };
+        let code = v.get("code").and_then(serde_json::Value::as_str).unwrap_or("");
+        out.push(InputReply { computers_message: computers_words(error, 200), code: computers_words(code, 32) });
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn an_error_line_from_the_computer_is_read_and_a_too_long_reply_is_refused() {
+        let line = br#"{"error":"The page isn't taking your input right now.","code":"input_failed"}"#;
+        let mut with_newline = line.to_vec();
+        with_newline.push(b'\n');
+        let want = InputReply { computers_message: "The page isn't taking your input right now.".into(), code: "input_failed".into() };
+        assert_eq!(parse_replies(line), Some(vec![want.clone()]));
+        assert_eq!(parse_replies(&with_newline), Some(vec![want.clone()]));
+        // An unknown code is kept, and its sentence is still shown; a hidden character in it is shown as an escape.
+        let odd = parse_replies(br#"{"error":"Try again\u202e","code":"something_new"}"#).unwrap();
+        assert_eq!(odd.len(), 1);
+        assert_eq!(odd[0].code, "something_new");
+        assert!(odd[0].computers_message.starts_with("Try again") && !odd[0].computers_message.contains('\u{202e}'));
+        // Not a reply: ignored. Several lines in one frame are each read.
+        assert_eq!(parse_replies(b"not json\n{\"other\":1}\n{\"error\":\"\"}\n"), Some(vec![]));
+        let two = [line.as_slice(), b"\n", line.as_slice()].concat();
+        assert_eq!(parse_replies(&two).map(|v| v.len()), Some(2));
+        // Longer than a line may be: refused.
+        let long = format!("{{\"error\":\"{}\",\"code\":\"input_failed\"}}", "x".repeat(LINE_MAX));
+        assert_eq!(parse_replies(long.as_bytes()), None);
+        assert_eq!(parse_replies(&vec![b' '; LINE_MAX + 1]), None);
+        // A sentence is cut to 200 characters.
+        let cut = parse_replies(format!("{{\"error\":\"{}\"}}", "y".repeat(3000)).as_bytes()).unwrap();
+        assert_eq!(cut[0].computers_message.chars().count(), 200);
+    }
 
     fn mv(x: f64) -> TabInput {
         TabInput::Mouse { action: MouseAction::Move, x, y: 1.0, button: None, clicks: None, modifiers: vec![] }
