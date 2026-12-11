@@ -1878,6 +1878,8 @@ jobs:
           go version
           go test -count=1 -v ./...
           go test -count=1 -tags testhooks ./...
+          # the patched go-nfs caching handler's rows (helpers/, never imported by the helper: tested in go-nfs's own module)
+          ( cd third_party/go-nfs && go test -count=1 ./helpers )
 
   # The repo scripts' tests (`scripts/**/*.test.ts`) on Linux: the layout's conventions, the build, dev and release
   # tools' pure halves, the held scripts, the limiter, the rename's codemod. The few that need macOS are named
