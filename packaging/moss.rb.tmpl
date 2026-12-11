@@ -14,26 +14,35 @@ cask "moss" do
 
   # The app updates itself (the app and its background engine together).
   auto_updates true
-
   depends_on arch: :arm64
-  depends_on macos: ">= :tahoe"
+  depends_on macos: :tahoe
 
+  # The `moss` command is linked by the moss-code cask (two casks cannot link the same name); MOSS starts its
+  # engine by itself.
   app "MOSS.app"
-  # The `moss` command is linked by the moss-code cask (two casks cannot link the same name); MOSS starts its engine by itself.
 
-  # Login start and the engine are shared with MOSS Code. Uninstalling stops the engine and removes its login item, but only when
-  # MOSS Code is not installed (in the app folder, /Applications or ~/Applications); otherwise its bots keep running. The script
-  # exits quietly when the app's engine is already gone, and a failure never stops the uninstall.
+  # Login start and the engine are shared with MOSS Code. Uninstalling stops the engine and removes its login
+  # item, but only when MOSS Code is not installed (in the app folder, /Applications or ~/Applications); otherwise
+  # its bots keep running. The script exits quietly when the app's engine is already gone, and a failure never
+  # stops the uninstall.
   uninstall quit:   "com.waifucave.moss",
             script: {
               executable:   "/bin/sh",
-              args:         ["-c", '[ -x "$1" ] || exit 0; for d in "$2" "$3" "$HOME/Applications/MOSS Code.app"; do [ -d "$d" ] && exit 0; done; exec "$1" autostart remove', "sh", "#{appdir}/MOSS.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS Code.app", "/Applications/MOSS Code.app"],
+              args:         [
+                "-c",
+                '[ -x "$1" ] || exit 0; for d in "$2" "$3" "$HOME/Applications/MOSS ' \
+                'Code.app"; do [ -d "$d" ] && exit 0; done; exec "$1" autostart remove',
+                "sh",
+                "#{appdir}/MOSS.app/Contents/Resources/daemon/moss-core",
+                "#{appdir}/MOSS Code.app",
+                "/Applications/MOSS Code.app",
+              ],
               sudo:         false,
               must_succeed: false,
             }
 
-  # Zap removes the caches, the preferences and the logs, and nothing else. ~/.moss (your bots, their history and their keys) and
-  # the login item stay.
+  # Zap removes the caches, the preferences and the logs, and nothing else. ~/.moss (your bots, their history and
+  # their keys) and the login item stay.
   zap trash: [
     "~/Library/Caches/@waifucavemoss-moss-updater",
     "~/Library/Caches/com.waifucave.moss",

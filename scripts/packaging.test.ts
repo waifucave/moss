@@ -35,10 +35,29 @@ function renderLinux(rel: string): string {
   });
 }
 
+/** The shell text of a cask's `script:` args: the single-quoted pieces after `"-c",`, joined as Ruby joins adjacent literals. */
+function shellScript(code: string): string | undefined {
+  const at = code.indexOf('"-c",');
+  if (at < 0) return undefined;
+  const pieces: string[] = [];
+  for (const line of code.slice(at + '"-c",'.length).split("\n").map((l) => l.trim()).filter((l) => l !== "")) {
+    const m = /^'(.*)'(?: \\|,)$/.exec(line);
+    if (m === null) break;
+    pieces.push(m[1]!);
+  }
+  return pieces.join("");
+}
+
+/** The arguments after the script (`"sh"`, the engine, the other app's two places), as the cask lists them. */
+function shellArgs(code: string): string[] {
+  const at = code.indexOf('"sh",');
+  return [...code.slice(at, code.indexOf("]", at)).matchAll(/"([^"]+)"/g)].map((m) => m[1]!);
+}
+
 /** The script a cask's `uninstall script:` runs through /bin/sh, run here against fake engines in a throwaway HOME and
  *  throwaway app folders (the candidate paths are the cask's own arguments, rebuilt under the temp dir). `other` is the other app's name. */
 function caskGuardRows(code: string, other: string): void {
-  const script = /args:\s+\["-c", '([^']+)'/.exec(code)?.[1];
+  const script = shellScript(code);
   expect(script).toBeDefined();
   const root = mkdtempSync(join(tmpdir(), "moss-cask-guard-"));
   const run = (where: "appdir" | "applications" | "home" | "none", binary = true): { status: number | null; stdout: string } => {
@@ -79,8 +98,9 @@ describe("the installers' hooks", () => {
     const code = codeLines(read("packaging/moss-code.rb.tmpl"), "#").join("\n");
     // Through /bin/sh, so a binary already gone (the app in the Trash) exits 0: Homebrew refuses a missing executable.
     expect(code).toContain('executable:   "/bin/sh"');
-    expect(code).toContain(`${autostartArgs("remove").join(" ")}'`);
-    expect(code).toContain('"sh", "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS.app", "/Applications/MOSS.app"]');
+    // The wrapped lines join to the same shell text as before (Ruby joins adjacent string literals).
+    expect(shellScript(code)).toBe(`[ -x "$1" ] || exit 0; for d in "$2" "$3" "$HOME/Applications/MOSS.app"; do [ -d "$d" ] && exit 0; done; exec "$1" ${autostartArgs("remove").join(" ")}`);
+    expect(shellArgs(code)).toEqual(["sh", "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS.app", "/Applications/MOSS.app"]);
     expect(code).toContain("sudo:         false");
     // Homebrew fails an uninstall whose script fails unless told otherwise; the app may already be gone.
     expect(code).toContain("must_succeed: false");
@@ -94,7 +114,7 @@ describe("the installers' hooks", () => {
     const code = codeLines(read("packaging/moss-code.rb.tmpl"), "#").join("\n");
     const zapAt = code.indexOf("zap script: {"), trashAt = code.indexOf("trash:  [", zapAt);
     expect(zapAt).toBeGreaterThan(code.indexOf("uninstall quit:"));
-    expect(code.slice(zapAt, trashAt)).toContain(`'for b in "$1" "$HOME/.moss/bin/daemon/moss-core"; do [ -x "$b" ] && { for d in "$2" "$3" "$HOME/Applications/MOSS.app"; do [ -d "$d" ] && exit 0; done; exec "$b" ${autostartArgs("remove").join(" ")}; }; done; exit 0'`);
+    expect(shellScript(code.slice(zapAt, trashAt))).toBe(`for b in "$1" "$HOME/.moss/bin/daemon/moss-core"; do [ -x "$b" ] && { for d in "$2" "$3" "$HOME/Applications/MOSS.app"; do [ -d "$d" ] && exit 0; done; exec "$b" ${autostartArgs("remove").join(" ")}; }; done; exit 0`);
     const zap = code.slice(trashAt, code.indexOf("]", trashAt));
     const paths = [...zap.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
     expect(paths).toEqual(["~/Library/Caches/@waifucavemoss-desktop-updater", "~/Library/Caches/com.waifucave.moss.code", "~/Library/Caches/com.waifucave.moss.code.ShipIt",
@@ -105,7 +125,7 @@ describe("the installers' hooks", () => {
     if (process.platform === "win32") return;
     const code = codeLines(read("packaging/moss-code.rb.tmpl"), "#").join("\n");
     const zapAt = code.indexOf("zap script: {");
-    const script = /args:\s+\["-c", '([^']+)'/.exec(code.slice(zapAt))?.[1];
+    const script = shellScript(code.slice(zapAt));
     expect(script).toBeDefined();
     const run = (otherIn: "none" | "applications" | "home") => {
       const base = mkdtempSync(join(tmpdir(), "moss-zap-guard-"));
@@ -459,11 +479,13 @@ describe("the Homebrew casks", () => {
     for (const rel of ["packaging/moss-code.rb.tmpl", "packaging/moss.rb.tmpl"]) {
       const text = read(rel);
       expect(text, rel).toContain('depends_on arch: :arm64');
-      expect(text, rel).toContain('depends_on macos: ">= :tahoe"');
+      expect(text, rel).toContain("depends_on macos: :tahoe");
       expect(text.startsWith("cask "), rel).toBe(true);
       // Homebrew's stanza order: auto_updates, then depends_on, then the app.
       expect(text.indexOf("auto_updates true"), rel).toBeLessThan(text.indexOf("depends_on arch"));
       expect(text.indexOf("depends_on macos"), rel).toBeLessThan(text.indexOf("\n  app \""));
+      // brew style's line length.
+      expect(text.split("\n").filter((l) => l.length > 118), rel).toEqual([]);
       const comments = text.split("\n").filter((l) => l.trim().startsWith("#")).join("\n");
       expect(comments, rel).not.toMatch(/\blane\b|spec §|§|\.tmpl|scripts\/|release-lib|caskFrom|electron-updater|owner's/i);
     }
@@ -724,7 +746,8 @@ describe("MOSS's Windows installer and Homebrew cask: removing one app leaves th
     expect(code).toContain("must_succeed: false");
     expect(code).toContain("sudo:         false");
     expect(code).toContain('quit:   "com.waifucave.moss"');
-    expect(code).toContain('"sh", "#{appdir}/MOSS.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS Code.app", "/Applications/MOSS Code.app"]');
+    expect(shellArgs(code)).toEqual(["sh", "#{appdir}/MOSS.app/Contents/Resources/daemon/moss-core", "#{appdir}/MOSS Code.app", "/Applications/MOSS Code.app"]);
+    expect(shellScript(code)).toBe(`[ -x "$1" ] || exit 0; for d in "$2" "$3" "$HOME/Applications/MOSS Code.app"; do [ -d "$d" ] && exit 0; done; exec "$1" ${autostartArgs("remove").join(" ")}`);
     if (process.platform !== "win32") caskGuardRows(code, "MOSS Code");
   });
 

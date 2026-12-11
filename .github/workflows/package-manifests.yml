@@ -86,12 +86,26 @@ jobs:
         run: |
           if ! command -v winget >/dev/null 2>&1; then echo "winget is not on this runner: the schema check below runs instead"; echo "have=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           winget --version
+          failed=0
           for app in MOSS MOSSCode; do
-            winget validate --manifest "$(cygpath -w "$RUNNER_TEMP/rendered/winget-pkgs/manifests/w/waifucave/$app/0.001.0")"
+            echo "== $app"
+            set +e
+            out="$(winget validate --manifest "$(cygpath -w "$RUNNER_TEMP/rendered/winget-pkgs/manifests/w/waifucave/$app/0.001.0")" 2>&1)"
+            code=$?
+            set -e
+            echo "$out"
+            if [ "$code" -eq 0 ]; then continue; fi
+            # An older winget client does not know the newest schema's header and warns about it (exit 40). That one warning is
+            # accepted; any other warning or error fails. The JSON-schema check below is the second gate.
+            others="$(printf '%s\n' "$out" | grep -E 'Manifest (Warning|Error)' | grep -v 'The schema header URL does not match the expected pattern' || true)"
+            if [ "$code" -eq 40 ] && [ -z "$others" ]; then echo "$app: only the schema-header warning: accepted"; continue; fi
+            echo "::error::winget validate failed for $app (exit $code)"
+            failed=1
           done
-          echo "have=true" >> "$GITHUB_OUTPUT"
+          echo "have=false" >> "$GITHUB_OUTPUT"
+          exit "$failed"
       - name: Check each file against winget's published JSON schema
-        if: steps.winget.outputs.have != 'true'
+        if: always()
         run: |
           python -m pip install --quiet jsonschema pyyaml requests
           python - "$RUNNER_TEMP/rendered/winget-pkgs/manifests" <<'PY'
