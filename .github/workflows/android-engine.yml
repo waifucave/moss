@@ -91,12 +91,25 @@ jobs:
           retention-days: 7
       - name: Build both apps in both variants, the instrumented tests, and the engine client's JVM tests
         working-directory: apps/android
-        run: >
-          gradle --no-daemon --stacktrace --continue $VERIFY_ARGS
-          :engine:testDebugUnitTest
-          :moss:assembleFakeDebug :code:assembleFakeDebug
-          :moss:assembleRealDebug :code:assembleRealDebug
-          :moss:assembleRealDebugAndroidTest :code:assembleRealDebugAndroidTest
+        # When a build stops at a plugin lookup ("could not resolve plugin artifact") before any task ran, the same command
+        # runs once more with --info, only to print why: the lines about the plugin, repositories and HTTP answers. The step
+        # still fails with the first attempt's code, whatever the second gives; a failed step never turns green here.
+        run: |
+          set -uo pipefail
+          tasks=(:engine:testDebugUnitTest
+                 :moss:assembleFakeDebug :code:assembleFakeDebug
+                 :moss:assembleRealDebug :code:assembleRealDebug
+                 :moss:assembleRealDebugAndroidTest :code:assembleRealDebugAndroidTest)
+          log="$RUNNER_TEMP/gradle-build.log"
+          gradle --no-daemon --stacktrace --continue $VERIFY_ARGS "${tasks[@]}" 2>&1 | tee "$log"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ] && grep -Fq 'could not resolve plugin artifact' "$log" && ! grep -q '^> Task ' "$log"; then
+            echo "::group::Plugin lookup failed before any task: the same command once more with --info (diagnosis only)"
+            gradle --no-daemon --info --continue $VERIFY_ARGS "${tasks[@]}" > "$RUNNER_TEMP/gradle-info.log" 2>&1 || true
+            grep -n -i -E -C 3 'roborazzi|plugin|HTTP|status code|Could not|verification' "$RUNNER_TEMP/gradle-info.log" | head -n 400 || true
+            echo "::endgroup::"
+          fi
+          exit "$status"
       # The real-flavour debug APKs of both apps, for installing on a phone. They are debug-signed with this runner's own
       # debug key, which differs from run to run: an APK from one run cannot be installed over one from another run (or over
       # an earlier install of either app); uninstall the older one first.
