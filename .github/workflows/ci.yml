@@ -260,6 +260,13 @@ jobs:
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      # OpenSky's runtime at the opensky plugin's pin, checked against the pin's SHA-256 before it is unpacked, so that
+      # plugin's server rows run here instead of skipping (a missing runtime fails them on CI). Not on Windows, where
+      # the plugin's tests don't run.
+      - name: OpenSky's runtime, for the opensky plugin's server rows
+        if: env.WORKSPACES == 'true' && runner.os != 'Windows'
+        run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
+
       - name: Workspaces · test
         if: env.WORKSPACES == 'true' && runner.os != 'Linux'
         run: bun scripts/workspaces.ts run test
@@ -527,6 +534,9 @@ jobs:
         run: bun install --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: OpenSky's runtime, for the opensky plugin's server rows
+        run: bun plugins/moss/plugins/opensky/scripts/fetch-runtime.ts
 
       - name: Workspaces · test (on a private Secret Service)
         run: scripts/with-private-secret-service.sh bun scripts/workspaces.ts run test
