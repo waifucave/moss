@@ -21,7 +21,8 @@ export const OFFICE_EXPORT_STEP = "office: a PDF export the bot asks of the edit
 export const OFFICE_PANEL_SAVE_STEP = "office: a bot's second edit (OfficeExecute) saved with the panel's own Save: on disk the cell holds it";
 export const OFFICE_DOCS_STEP = "office: the Documents panel's editor fetched and started; a .docx opened by the bot (OfficeOpen), edited (OfficeExecute text.insert) and saved (OfficeSave) through MOSS's files: word/document.xml on disk holds the text; a copy saved to a path of its own (WordCraft's copy) holds it too";
 export const OFFICE_BIG_SAVE_STEP = "office: a document over 16 MB saves through MOSS's files: a .docx with a large picture of random noise, opened by the bot and saved by OfficeSave in pieces, is on disk over 16 MB and still a package with its main part";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP] as const;
+export const OFFICE_PICTURES_STEP = "office: a picture in a .docx, an .xlsx and a .pptx is kept when its editor saves the file: the media part is on disk after OfficeSave with the same bytes";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -105,12 +106,13 @@ export function minimalDocx(): Uint8Array {
   });
 }
 
-/** A PNG (8-bit grey, `width` x `height`) whose pixels are random noise, so it neither compresses nor shrinks: its IDAT
+/** A PNG (8-bit grey, or RGB with `colorType` 2; `width` x `height`) whose pixels are random noise, so it neither compresses nor shrinks: its IDAT
  *  is a zlib stream of stored blocks, `height * (width + 1)` bytes of data and a little more. */
-export function noisePng(width: number, height: number): Uint8Array {
-  const raw = new Uint8Array(height * (width + 1));
+export function noisePng(width: number, height: number, colorType: 0 | 2 = 0): Uint8Array {
+  const stride = width * (colorType === 2 ? 3 : 1) + 1;
+  const raw = new Uint8Array(height * stride);
   for (let at = 0; at < raw.length; at += 65_536) crypto.getRandomValues(raw.subarray(at, Math.min(at + 65_536, raw.length)));
-  for (let row = 0; row < height; row++) raw[row * (width + 1)] = 0; // each row's filter byte: none
+  for (let row = 0; row < height; row++) raw[row * stride] = 0; // each row's filter byte: none
   let a = 1, b = 0;
   for (let i = 0; i < raw.length; i += 3800) {
     const to = Math.min(i + 3800, raw.length);
@@ -140,7 +142,7 @@ export function noisePng(width: number, height: number): Uint8Array {
   };
   const ihdr = new Uint8Array(13);
   const hv = new DataView(ihdr.buffer);
-  hv.setUint32(0, width, false); hv.setUint32(4, height, false); ihdr[8] = 8; ihdr[9] = 0;
+  hv.setUint32(0, width, false); hv.setUint32(4, height, false); ihdr[8] = 8; ihdr[9] = colorType;
   const parts = [new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", z), chunk("IEND", new Uint8Array(0))];
   const png = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
   let o = 0;
@@ -562,4 +564,199 @@ export async function officeBigSaveStep(ctx: ExampleCtx): Promise<string> {
   out(`big_document bytes=${bigAfter.length} before=${bigBefore.length} media=${media.join(",") || "none"}`);
   if (bigAfter.length <= 16 * 1024 * 1024) fail(`the saved document is ${bigAfter.length} bytes, not over 16 MB (media kept: ${media.join(", ") || "none"})`);
   return `office ${osName()}: a ${Math.round(bigBefore.length / 1048576)} MB document (${media.join(", ")}) opened by OfficeOpen, edited and saved by OfficeSave said "${bigSaved.text.slice(0, 60)}"; on disk ${bigLine} (over 16 MB)`;
+}
+
+// ---- Row 7: a picture in a document, a workbook and a presentation is kept when the editor saves it ----
+
+const A_NS = `${NS}/drawingml/2006/main`;
+const R_NS = `${NS}/officeDocument/2006/relationships`;
+const DECKS = panelOf("Slides", "slides", "deckcraft");
+const XML = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
+const CT = (extra: string) => `${XML}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>${extra}</Types>`;
+const RELS = (items: [id: string, type: string, target: string][]) => `${XML}<Relationships xmlns="${NS}/package/2006/relationships">${items.map(([id, type, target]) => `<Relationship Id="${id}" Type="${R_NS}/${type}" Target="${target}"/>`).join("")}</Relationships>`;
+
+/** A .docx whose body holds `pictures` as Word writes them (inline, with the frame locks and the stretch). */
+export function docxWithPictures(pictures: { name: string; bytes: Uint8Array }[]): Uint8Array {
+  const body = pictures.map((p, i) => `<w:p><w:r><w:rPr><w:noProof/></w:rPr><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="1828800" cy="1828800"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:docPr id="${i + 1}" name="Picture ${i + 1}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${A_NS}" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="${A_NS}"><a:graphicData uri="${NS}/drawingml/2006/picture"><pic:pic xmlns:pic="${NS}/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${i + 1}" name="${p.name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId${i + 1}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1828800" cy="1828800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`).join("");
+  const files: Record<string, string | Uint8Array> = {
+    "[Content_Types].xml": CT(`<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>`),
+    "_rels/.rels": RELS([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/_rels/document.xml.rels": RELS(pictures.map((p, i) => [`rId${i + 1}`, "image", `media/${p.name}`] as [string, string, string])),
+    "word/document.xml": `${XML}<w:document xmlns:w="${NS}/wordprocessingml/2006/main" xmlns:r="${R_NS}" xmlns:wp="${NS}/drawingml/2006/wordprocessingDrawing" xmlns:a="${A_NS}" xmlns:pic="${NS}/drawingml/2006/picture"><w:body><w:p><w:r><w:t>Picture report.</w:t></w:r></w:p>${body}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr></w:body></w:document>`,
+  };
+  for (const p of pictures) files[`word/media/${p.name}`] = p.bytes;
+  return storedZip(files);
+}
+
+/** A one-sheet .xlsx with a picture on it (a drawing part that points at xl/media/image1.png). */
+export function xlsxWithPicture(png: Uint8Array): Uint8Array {
+  const xdr = `${NS}/drawingml/2006/spreadsheetDrawing`;
+  return storedZip({
+    "[Content_Types].xml": CT(`<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`),
+    "_rels/.rels": RELS([["rId1", "officeDocument", "xl/workbook.xml"]]),
+    "xl/workbook.xml": `${XML}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${R_NS}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": RELS([["rId1", "worksheet", "worksheets/sheet1.xml"]]),
+    "xl/worksheets/sheet1.xml": `${XML}<worksheet xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${R_NS}"><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><drawing r:id="rId1"/></worksheet>`,
+    "xl/worksheets/_rels/sheet1.xml.rels": RELS([["rId1", "drawing", "../drawings/drawing1.xml"]]),
+    "xl/drawings/drawing1.xml": `${XML}<xdr:wsDr xmlns:xdr="${xdr}" xmlns:a="${A_NS}" xmlns:r="${R_NS}"><xdr:twoCellAnchor><xdr:from><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>6</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>10</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Picture 1"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1828800" cy="1828800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor></xdr:wsDr>`,
+    "xl/drawings/_rels/drawing1.xml.rels": RELS([["rId1", "image", "../media/image1.png"]]),
+    "xl/media/image1.png": png,
+  });
+}
+
+/** A one-slide .pptx with a picture on the slide (ppt/media/image1.png). */
+export function pptxWithPicture(png: Uint8Array): Uint8Array {
+  const P = `${NS}/presentationml/2006/main`;
+  const ns = `xmlns:a="${A_NS}" xmlns:r="${R_NS}" xmlns:p="${P}"`;
+  const tree = (inner: string) => `<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/><a:chOff x="0" y="0"/><a:chExt cx="0" cy="0"/></a:xfrm></p:grpSpPr>${inner}</p:spTree></p:cSld>`;
+  const clr = (n: string, v: string) => `<a:${n}><a:srgbClr val="${v}"/></a:${n}>`;
+  const fills = `<a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:fillStyleLst><a:lnStyleLst><a:ln w="6350"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="12700"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="19050"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst><a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle></a:effectStyleLst><a:bgFillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:bgFillStyleLst>`;
+  const theme = `${XML}<a:theme xmlns:a="${A_NS}" name="Office"><a:themeElements><a:clrScheme name="Office"><a:dk1><a:sysClr val="windowText" lastClr="000000"/></a:dk1><a:lt1><a:sysClr val="window" lastClr="FFFFFF"/></a:lt1>${clr("dk2", "44546A")}${clr("lt2", "E7E6E6")}${clr("accent1", "4472C4")}${clr("accent2", "ED7D31")}${clr("accent3", "A5A5A5")}${clr("accent4", "FFC000")}${clr("accent5", "5B9BD5")}${clr("accent6", "70AD47")}${clr("hlink", "0563C1")}${clr("folHlink", "954F72")}</a:clrScheme><a:fontScheme name="Office"><a:majorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:majorFont><a:minorFont><a:latin typeface="Calibri"/><a:ea typeface=""/><a:cs typeface=""/></a:minorFont></a:fontScheme><a:fmtScheme name="Office">${fills}</a:fmtScheme></a:themeElements></a:theme>`;
+  return storedZip({
+    "[Content_Types].xml": CT(`<Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/theme/theme1.xml" ContentType="application/vnd.openxmlformats-officedocument.theme+xml"/>`),
+    "_rels/.rels": RELS([["rId1", "officeDocument", "ppt/presentation.xml"]]),
+    "ppt/presentation.xml": `${XML}<p:presentation ${ns}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>`,
+    "ppt/_rels/presentation.xml.rels": RELS([["rId1", "slideMaster", "slideMasters/slideMaster1.xml"], ["rId2", "slide", "slides/slide1.xml"], ["rId3", "theme", "theme/theme1.xml"]]),
+    "ppt/slideMasters/slideMaster1.xml": `${XML}<p:sldMaster ${ns}>${tree("")}<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>`,
+    "ppt/slideMasters/_rels/slideMaster1.xml.rels": RELS([["rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"], ["rId2", "theme", "../theme/theme1.xml"]]),
+    "ppt/slideLayouts/slideLayout1.xml": `${XML}<p:sldLayout ${ns} type="blank">${tree("")}</p:sldLayout>`,
+    "ppt/slideLayouts/_rels/slideLayout1.xml.rels": RELS([["rId1", "slideMaster", "../slideMasters/slideMaster1.xml"]]),
+    "ppt/slides/slide1.xml": `${XML}<p:sld ${ns}>${tree(`<p:pic><p:nvPicPr><p:cNvPr id="2" name="Picture 1"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="2743200" cy="2743200"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`)}</p:sld>`,
+    "ppt/slides/_rels/slide1.xml.rels": RELS([["rId1", "slideLayout", "../slideLayouts/slideLayout1.xml"], ["rId2", "image", "../media/image1.png"]]),
+    "ppt/theme/theme1.xml": theme,
+    "ppt/media/image1.png": png,
+  });
+}
+
+
+/** The media parts of a package: name and a hash of their bytes. */
+export function mediaOf(bytes: Uint8Array): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const e of listEntries(bytes)) {
+    if (e.isDir || !/(^|\/)media\//.test(e.name)) continue;
+    out.set(e.name, createHash("sha256").update(entryData(bytes, e, (d) => Bun.hash.crc32(d), e.size)).digest("hex").slice(0, 12));
+  }
+  return out;
+}
+
+const fmtMedia = (m: Map<string, string>) => [...m].map(([n, h]) => `${n}:${h}`).join(",") || "none";
+
+/** What the editor keeps, by the hashes of the bytes (the names may change: a part is kept when its hash is still there). */
+export function lostMedia(before: Map<string, string>, after: Map<string, string>): string[] {
+  const have = new Set(after.values());
+  return [...before].filter(([, h]) => !have.has(h)).map(([n]) => n);
+}
+
+/** Row 7: each editor opens a file with a picture in it (a Word-style .docx small and big, an .xlsx, a .pptx) and saves it; the
+ *  picture's bytes must still be in the file on disk. A .docx the editor inserted a picture into itself is saved, opened again
+ *  and saved again. Every variant prints what it found; the row fails at the end if any lost a picture. */
+export async function officePicturesStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  const lost: string[] = [];
+  const found: string[] = [];
+  const attempt = async (label: string, body: () => Promise<string>) => {
+    try {
+      const line = await body();
+      found.push(`${label}: ${line}`);
+    } catch (e) {
+      lost.push(`${label}: ${(e as Error).message.slice(0, 200)}`);
+      out(`picture_probe ${label} ERROR ${(e as Error).message.slice(0, 300)}`);
+    }
+  };
+  const nameShown = (p: PanelSel, name: string) => until(`${name} in the ${p.title} panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${p.root} .office__name') || {}).textContent === ${JSON.stringify(name)}`))?.value === true ? true : undefined));
+  /** Opens `file` (just written with `bytes`), counts what the editor reports, saves, and compares the media on disk. */
+  const probe = async (label: string, p: PanelSel, app: string, file: string, bytes: Uint8Array, opts: { reopen?: boolean } = {}) => {
+    await attempt(label, async () => {
+      const path = join(run.folder!, file);
+      writeFileSync(path, bytes);
+      const want = mediaOf(bytes);
+      const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app, discard: true });
+      if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 160)}`);
+      await nameShown(p, file);
+      const inspect = (await tool(ctx, "OfficeInspect", { app })).text;
+      const hits = (inspect.match(/image|picture|drawing|media|blip/gi) ?? []).length;
+      out(`picture_probe ${label} fixture_media=${fmtMedia(want)} bytes=${bytes.length} inspect_hits=${hits} inspect=${inspect.replace(/\s+/g, " ").slice(0, 500)}`);
+      if (app === "documents") {
+        // WordCraft's own record of the pictures an open left out (#6005): file.strictReport's missing_pictures.
+        const report = await tool(ctx, "OfficeExecute", { app, command: "file.strictReport", params: {} }).then((r) => r.text, (e: Error) => `error ${e.message}`);
+        out(`picture_probe ${label} strict_report=${report.replace(/\s+/g, " ").slice(0, 500)}`);
+      }
+      const saved = await tool(ctx, "OfficeSave", { app });
+      if (!saved.text.startsWith("Saved")) fail(`OfficeSave: ${saved.text.slice(0, 160)}`);
+      let after = new Uint8Array(readFileSync(path));
+      let got = mediaOf(after);
+      out(`picture_probe ${label} saved bytes=${after.length} media=${fmtMedia(got)} parts=${listEntries(after).map((e) => e.name).join("|")}`);
+      let missing = lostMedia(want, got);
+      if (opts.reopen === true) {
+        const again = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app, discard: true });
+        if (!again.text.startsWith("Opened")) fail(`OfficeOpen again: ${again.text.slice(0, 160)}`);
+        await sleep(1500);
+        const saved2 = await tool(ctx, "OfficeSave", { app });
+        if (!saved2.text.startsWith("Saved")) fail(`OfficeSave again: ${saved2.text.slice(0, 160)}`);
+        after = new Uint8Array(readFileSync(path));
+        got = mediaOf(after);
+        out(`picture_probe ${label} saved_again bytes=${after.length} media=${fmtMedia(got)}`);
+        missing = missing.concat(lostMedia(want, got));
+      }
+      if (want.size === 0) fail("the fixture holds no media");
+      if (missing.length > 0) fail(`lost ${missing.join(", ")}`);
+      return `kept ${fmtMedia(got)} (${after.length} bytes)`;
+    });
+  };
+  const small = (type: 0 | 2) => noisePng(64, 64, type);
+  // Documents.
+  await probe("docx_rgb_small", DOCS, "documents", "Pic-rgb.docx", docxWithPictures([{ name: "p1.png", bytes: small(2) }]));
+  await probe("docx_grey_small", DOCS, "documents", "Pic-grey.docx", docxWithPictures([{ name: "p1.png", bytes: small(0) }]));
+  await probe("docx_rgb_big", DOCS, "documents", "Pic-big.docx", docxWithPictures([{ name: "big.png", bytes: noisePng(2048, 3400, 2) }]));
+  // The editor's own picture: inserted by its command, saved, opened again, saved again.
+  await attempt("docx_own_insert", async () => {
+    const file = "Pic-own.docx";
+    const path = join(run.folder!, file);
+    writeFileSync(path, minimalDocx());
+    await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app: "documents", discard: true });
+    await nameShown(DOCS, file);
+    const cmds = (await tool(ctx, "OfficeCommands", { app: "documents", search: "picture" })).text;
+    out(`picture_probe docx_own_insert commands=${cmds.replace(/\s+/g, " ").slice(0, 600)}`);
+    const names = [...cmds.matchAll(/"((?:[\w-]+\.)*[\w-]*[pP]icture[\w.-]*)"/g)].map((m) => m[1]!);
+    const command = names.find((n) => /insert/i.test(n)) ?? names[0] ?? fail("no picture command listed");
+    const png = noisePng(64, 64, 2);
+    const done = await tool(ctx, "OfficeExecute", { app: "documents", command, params: { data: Buffer.from(png).toString("base64"), alt: "probe" } });
+    out(`picture_probe docx_own_insert command=${command} answer=${done.text.slice(0, 200)}`);
+    const ins = (await tool(ctx, "OfficeInspect", { app: "documents" })).text;
+    out(`picture_probe docx_own_insert inspect_hits=${(ins.match(/image|picture|drawing|media|blip/gi) ?? []).length}`);
+    out(`picture_probe docx_own_insert strict_report=${(await tool(ctx, "OfficeExecute", { app: "documents", command: "file.strictReport", params: {} }).then((r) => r.text, (e: Error) => `error ${e.message}`)).replace(/\s+/g, " ").slice(0, 400)}`);
+    await tool(ctx, "OfficeSave", { app: "documents" });
+    const first = mediaOf(new Uint8Array(readFileSync(path)));
+    out(`picture_probe docx_own_insert saved media=${fmtMedia(first)}`);
+    await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app: "documents", discard: true });
+    await sleep(1500);
+    await tool(ctx, "OfficeSave", { app: "documents" });
+    const second = mediaOf(new Uint8Array(readFileSync(path)));
+    out(`picture_probe docx_own_insert saved_again media=${fmtMedia(second)}`);
+    if (first.size === 0) fail("its own picture isn't in the first save");
+    if (second.size === 0) fail("its own picture isn't in the save after it was opened again");
+    return `kept ${fmtMedia(second)}`;
+  });
+  // Sheets.
+  await closePanel(ctx, DOCS);
+  await attempt("xlsx_editor", async () => { await editorUp(ctx, SHEETS); return "up"; });
+  await probe("xlsx_rgb_small", SHEETS, "sheets", "Pic.xlsx", xlsxWithPicture(small(2)));
+  await attempt("xlsx_commands", async () => {
+    const c = (await tool(ctx, "OfficeCommands", { app: "sheets", search: "image" })).text + (await tool(ctx, "OfficeCommands", { app: "sheets", search: "picture" })).text;
+    out(`picture_probe xlsx_commands ${c.replace(/\s+/g, " ").slice(0, 500)}`);
+    return "listed";
+  });
+  // Slides.
+  await closePanel(ctx, SHEETS);
+  await attempt("pptx_editor", async () => { await editorUp(ctx, DECKS); return "up"; });
+  await probe("pptx_rgb_small", DECKS, "slides", "Pic.pptx", pptxWithPicture(small(2)));
+  await attempt("pptx_commands", async () => {
+    const c = (await tool(ctx, "OfficeCommands", { app: "slides", search: "image" })).text + (await tool(ctx, "OfficeCommands", { app: "slides", search: "picture" })).text;
+    out(`picture_probe pptx_commands ${c.replace(/\s+/g, " ").slice(0, 500)}`);
+    return "listed";
+  });
+  out(`picture_probe summary ok=[${found.map((f) => f.split(":")[0]).join(",")}] failed=[${lost.map((f) => f.split(":")[0]).join(",")}]`);
+  if (lost.length > 0) fail(`pictures not kept or a variant failed: ${lost.join(" | ")}`);
+  return `office ${osName()}: ${found.join("; ")}`;
 }

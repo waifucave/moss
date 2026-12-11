@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
-import { bigDocx, CELL_PARTS, DOC_PARTS, minimalDocx, noisePng, minimalXlsx, OFFICE_STEPS, onRunner, osName, pictureOf, storedZip, xlsxFacts, zipFacts } from "./office-step";
+import { bigDocx, docxWithPictures, lostMedia, mediaOf, pptxWithPicture, xlsxWithPicture, CELL_PARTS, DOC_PARTS, minimalDocx, noisePng, minimalXlsx, OFFICE_STEPS, onRunner, osName, pictureOf, storedZip, xlsxFacts, zipFacts } from "./office-step";
 
 describe("the office rows' helpers", () => {
   test("the workbook the run writes is a zip the repo's reader lists, with xl/workbook.xml", () => {
@@ -37,6 +37,18 @@ describe("the office rows' helpers", () => {
     expect(zipFacts(d, "Big report.", "word/document.xml", DOC_PARTS)).toMatchObject({ zip: true, main: true, has: true, parts: 6 });
   });
 
+  test("the picture fixtures are zips with their media part, and the media's hashes say what an editor kept", () => {
+    const png = noisePng(8, 8, 2);
+    const names = (b: Uint8Array) => listEntries(b).map((e) => e.name);
+    expect(names(docxWithPictures([{ name: "p1.png", bytes: png }]))).toContain("word/media/p1.png");
+    expect(names(xlsxWithPicture(png))).toEqual(expect.arrayContaining(["xl/drawings/drawing1.xml", "xl/media/image1.png"]));
+    expect(names(pptxWithPicture(png))).toEqual(expect.arrayContaining(["ppt/slides/slide1.xml", "ppt/media/image1.png"]));
+    const before = mediaOf(pptxWithPicture(png));
+    expect([...before.keys()]).toEqual(["ppt/media/image1.png"]);
+    expect(lostMedia(before, new Map([["ppt/media/renamed.png", [...before.values()][0]!]]))).toEqual([]);
+    expect(lostMedia(before, new Map())).toEqual(["ppt/media/image1.png"]);
+  });
+
   test("a file that isn't a zip, or a value outside the cell parts, says so", () => {
     expect(xlsxFacts(new TextEncoder().encode("%PDF-1.7"), "x")).toEqual({ zip: false, workbook: false, has: false, parts: 0 });
     expect(xlsxFacts(storedZip({ "a.xml": "<a>OFFICE-ROW-42</a>" }), "OFFICE-ROW-42")).toEqual({ zip: true, workbook: false, has: false, parts: 1 });
@@ -49,7 +61,7 @@ describe("the office rows' helpers", () => {
     expect(onRunner({ GITHUB_ACTIONS: "true" })).toBe(true);
     expect(onRunner({})).toBe(false);
     expect([osName("darwin"), osName("linux"), osName("win32")]).toEqual(["macos", "linux", "windows"]);
-    expect(OFFICE_STEPS.length).toBe(6);
+    expect(OFFICE_STEPS.length).toBe(7);
   });
 
   test("a tool's picture is found inline, or as the PNG file a coding session's bridge saved and named", () => {
