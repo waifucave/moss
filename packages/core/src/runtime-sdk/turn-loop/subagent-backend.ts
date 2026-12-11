@@ -33,10 +33,11 @@ import { mergedHooks } from "./hook-merge";
 import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import type { HookSession, HookSource } from "./hooks";
 import { botSandbox, isUnknownTask } from "./driver";
-import { MISPLACED_SANDBOX_FLAG_REFUSAL, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, runLaterFileRefusal } from "../../approvals/bot-check";
+import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, runLaterFileRefusal } from "../../approvals/bot-check";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { inProcessSandboxReady, notAvailableHere } from "../../agents/sandbox/in-process";
 import { TASK_NOTIFICATION_FRAME } from "./input";
+import { coreToolsServer, type CoreToolDef } from "./servers";
 import { createHostPromptQueue, type HostPromptQueue } from "../prompt-queue";
 import { mossSessions } from "../sessions";
 import { subagentOf } from "../../agents/subagents";
@@ -89,6 +90,14 @@ export interface InProcessBackendDeps extends EmbeddedSessionDeps {
   /** Whether the embedded runtime's sandbox can run here (lane K's `inProcessSandboxReady`: macOS with Seatbelt); a
    *  test seam. Where it can't, the backend says it isn't available, with the reason (`detect`). */
   sandboxReady?: () => boolean;
+  /** Lane W8, Windows: MOSS's fenced Bash and PowerShell for a session (the daemon's `agentShellTools`, the one MOSS's coding
+   *  agent has), served under their plain names in place of the runtime's own, which has no Windows sandbox. Given, the
+   *  runtime's `Bash` and `PowerShell` are left out of the session's tools and the backend is available when `sandboxReady`
+   *  says the fence is set up, with the reason that names the setup where it isn't. */
+  windowsShell?: (o: { sessionId: string; root: string; sandbox: () => NonNullable<Options["sandbox"]>; served: boolean; bot?: string }) => readonly CoreToolDef[];
+  /** Windows: answers the runtime's `TaskStop` and `TaskOutput` for a background command of the session's own shell (the
+   *  runtime never saw it start), and is null for anything else, which goes on to the runtime untouched. */
+  windowsTask?: (session: string, tool: string, input: unknown) => Promise<{ text: string; isError: boolean } | null>;
   /** Test seam. */
   query?: typeof sdkQuery;
   pluginId?: string;
@@ -336,6 +345,22 @@ class InProcessSession implements AgentSession {
     };
   }
 
+  /** Windows (lane W8): the core's background commands answer the runtime's task tools (`windowsTask`); none elsewhere. */
+  #windowsTaskHook(): HookCallbackMatcher[] {
+    const answerTask = this.deps.windowsTask;
+    if (answerTask === undefined) return [];
+    return [{
+      matcher: "TaskStop|TaskOutput",
+      hooks: [async (input) => {
+        const call = input as { tool_name?: unknown; tool_input?: unknown };
+        if (typeof call.tool_name !== "string") return {};
+        let answer: { text: string; isError: boolean } | null = null;
+        try { answer = await answerTask(this.spec.sessionId, call.tool_name, call.tool_input); } catch { answer = null; }
+        return answer === null ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", toolResult: { content: answer.text, ...(answer.isError ? { isError: true } : {}) } } };
+      }],
+    }];
+  }
+
   /** The plugins' tool.after hooks on a finished call: they may change its result, as a bot's. */
   #pluginsAfter(): HookCallbackMatcher {
     return {
@@ -369,7 +394,11 @@ class InProcessSession implements AgentSession {
     if (outsideSandboxFlagOf(toolName, input) !== "off") {
       return { behavior: "deny", message: `${toolName} was refused: an agent's commands always run in the sandbox; a command can't run outside it here. Run the command in the sandbox instead.` };
     }
-    const answer = await this.#ask(toolName, input, opts);
+    // Windows (lane W8): a read-only command of MOSS's fenced Bash runs with no card, as the runtime's own Bash does on macOS
+    // and Linux, while the fence is set up and by the runtime's own rule (`fencedReadOnlyCommand`); PowerShell keeps asking.
+    const answer: Awaited<ReturnType<CanUseTool>> = this.deps.windowsShell !== undefined && this.deps.sandboxReady?.() === true && fencedReadOnlyCommand(toolName, input)
+      ? { behavior: "allow", updatedInput: input as Record<string, unknown> }
+      : await this.#ask(toolName, input, opts);
     // The pause may have come on while the card was open: an allow given then waits for the user's resume (review B2).
     if (answer !== null && answer.behavior === "allow" && !(await this.#holdWhilePaused(opts.signal))) return { behavior: "deny", message: PAUSED };
     // So may a cancel: its turn's calls never run.
@@ -431,18 +460,22 @@ class InProcessSession implements AgentSession {
     this.#rulesSignature = person?.signature;
     const base = embeddedSessionOptions({ ...deps, readRules: () => person }, { model, ...(spec.effort === undefined ? {} : { effort: spec.effort }), cwd: spec.root });
     const rulesBlock = person === undefined ? "" : person.unreadable !== undefined ? `\n\n${readRulesBlock(true)}` : person.held.length === 0 ? "" : `\n\n${readRulesBlock()}`;
+    // Windows (lane W8): the core's fenced Bash and PowerShell in place of the runtime's, on the session's sandbox as drawn below.
+    let sessionSandbox: NonNullable<Options["sandbox"]> | undefined;
+    const shellTools = deps.windowsShell?.({ sessionId: spec.sessionId, root: spec.root, sandbox: () => sessionSandbox!, served: false, ...(spec.bot === undefined ? {} : { bot: spec.bot }) });
+    const shellServer = shellTools === undefined ? undefined : coreToolsServer(() => shellTools);
     const options: Options = {
       ...base,
       systemPrompt: `${spec.instructions === undefined || spec.instructions.trim() === "" ? SYSTEM_PROMPT : `${SYSTEM_PROMPT}\n\n<bridge>\n${spec.instructions.trim()}\n</bridge>`}${rulesBlock}`,
-      tools: [...SUBAGENT_TOOLS],
+      tools: shellTools === undefined ? [...SUBAGENT_TOOLS] : SUBAGENT_TOOLS.filter((t) => t !== "Bash" && t !== "PowerShell"),
       // Lane K's bridge: in process when the manager hands one (`inProcessBridge`, for a backend that says `inProcess`:
       // a session with no pid can't pass the stdio bridge's pid binding), else the stdio server.
-      mcpServers: { [spec.bridge.name]: inProcessBridgeOf(spec) ?? { type: "stdio", command: spec.bridge.command, args: [...spec.bridge.args], env: { ...spec.bridge.env } } },
+      mcpServers: { [spec.bridge.name]: inProcessBridgeOf(spec) ?? { type: "stdio", command: spec.bridge.command, args: [...spec.bridge.args], env: { ...spec.bridge.env } }, ...(shellServer === undefined ? {} : { [shellServer.name]: shellServer }) },
       canUseTool: this.#canUseTool,
       // The pause hooks first, the base's kept but never allowing (a hook the seam adds later is never dropped), and the
       // pause again last, behind any hook the runtime ranks first (hook-merge.ts).
       // The person's read rules in front of its file tools (fence/person-hook.ts), first and again last, so the runtime's own matcher is never the only check.
-      hooks: mergedHooks(base.hooks, { ...this.#hooks, PostToolUse: [...personSearchHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), deps.home, spec.root), ...(this.#hooks.PostToolUse ?? [])], PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? [])] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), this.#pauseBefore()] } }),
+      hooks: mergedHooks(base.hooks, { ...this.#hooks, PostToolUse: [...personSearchHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), deps.home, spec.root), ...(this.#hooks.PostToolUse ?? [])], PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? []), ...this.#windowsTaskHook()] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), this.#pauseBefore()] } }),
       permissionMode: "default",
       abortController: this.#abort,
       // An empty allow list is the runtime's "anywhere": the fence always names at least the root.
@@ -459,6 +492,7 @@ class InProcessSession implements AgentSession {
       ...(privateFolders.length === 0 ? {} : { permissions: { deny: privateFolders.flatMap((p) => ["Read", "Edit", "Write", "Glob", "Grep"].flatMap((t) => [`${t}(/${p})`, `${t}(/${p}/**)`])) } }),
       ...(resume ? { resume: resumeId } : { sessionId: this.agentSessionId }),
     };
+    sessionSandbox = options.sandbox;
     await fillProvider(deps, options);
     this.#queue = queue;
     const gen = ++this.#gen;
@@ -725,7 +759,7 @@ export function inProcessAgentBackend(deps: InProcessBackendDeps): AgentBackend 
     // Its commands run in the embedded runtime's sandbox, which is macOS's Seatbelt for now: elsewhere it isn't available,
     // with lane K's reason, whoever asks (lane K's manager or a direct caller).
     async detect(): Promise<AgentDetection> {
-      if (!(deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(IN_PROCESS_BACKEND_ID);
+      if (!(deps.sandboxReady ?? inProcessSandboxReady)()) return notAvailableHere(IN_PROCESS_BACKEND_ID, undefined, undefined, deps.windowsShell === undefined ? undefined : "win32");
       return { installed: true, identityOk: true, versionOk: true, sandboxed: true };
     },
     async start(spec: AgentStartSpec): Promise<AgentSession> {

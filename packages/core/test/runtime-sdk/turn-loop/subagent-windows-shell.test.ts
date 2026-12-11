@@ -45,12 +45,13 @@ type ShellCall = { sessionId: string; root: string; sandbox: () => unknown; serv
 const shellTool = (name: string, ran: unknown[]): CoreToolDef => ({ name, description: name, inputSchema: { type: "object" }, run: async (i: unknown) => { ran.push(i); return { text: `${name}: fenced`, isError: false }; } });
 
 /** The backend with the Windows deps (they are not in the type until the backend takes them). */
-function windowsBackend(o: { home: string; seen: Seen; ready: () => boolean; asked: ShellCall[]; ran: unknown[] }) {
+function windowsBackend(o: { home: string; seen: Seen; ready: () => boolean; asked: ShellCall[]; ran: unknown[]; windowsTask?: (session: string, tool: string, input: unknown) => Promise<{ text: string; isError: boolean } | null> }) {
   const deps = {
     home: o.home, spawn: (() => { throw new Error("not spawned"); }) as never, defaultModel: () => MODEL, pauseGateFor: () => OPEN,
     botChild: botChildFor({ mossHome: o.home, userHome: o.home, pathFolders: () => [] }),
     query: fakeQuery(o.seen), sandboxReady: o.ready,
     windowsShell: (s: ShellCall) => { o.asked.push(s); return [shellTool("Bash", o.ran), shellTool("PowerShell", o.ran)]; },
+    ...(o.windowsTask === undefined ? {} : { windowsTask: o.windowsTask }),
   };
   return inProcessAgentBackend(deps as unknown as InProcessBackendDeps);
 }
@@ -111,6 +112,28 @@ describe("the moss subagent where the core serves the shell (Windows, the fence 
       // The fence removed meanwhile: nothing is waved through, it asks.
       ready = false;
       expect((await call("Bash", { command: "ls -la" })).asked).toBe(true);
+    } finally {
+      await session.stop();
+    }
+  });
+
+  test("on Windows the runtime's task tools are answered for the session's own background commands, and go on untouched for anything else", async () => {
+    const home = temp("moss-w8-home-");
+    const root = temp("moss-w8-root-");
+    const seen: Seen = {};
+    const told: string[] = [];
+    const windowsTask = async (session: string, tool: string, input: unknown) => {
+      told.push(`${session}:${tool}`);
+      return (input as { task_id?: string }).task_id === "win_bg_0badcafe" ? { text: "Stopped win_bg_0badcafe.", isError: false } : null;
+    };
+    const backend = windowsBackend({ home, seen, ready: () => true, asked: [], ran: [], windowsTask });
+    const session = await backend.start(specOf(root, "alpha"));
+    try {
+      const matcher = (seen.options!.hooks!.PreToolUse ?? []).find((m) => m.matcher === "TaskStop|TaskOutput")!;
+      const run = (input: unknown) => matcher.hooks[0]!(input as never, undefined, { signal: new AbortController().signal });
+      expect(JSON.stringify(await run({ tool_name: "TaskStop", tool_input: { task_id: "win_bg_0badcafe" } }))).toContain("Stopped win_bg_0badcafe.");
+      expect(await run({ tool_name: "TaskStop", tool_input: { task_id: "bg_other" } })).toEqual({});
+      expect(told).toEqual(["s_agent:TaskStop", "s_agent:TaskStop"]);
     } finally {
       await session.stop();
     }

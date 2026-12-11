@@ -617,6 +617,41 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
           ...(agentFence ? { fence: agentFence } : {}),
         };
         agentsFactory = (d) => {
+          // Windows (lane WS8, lane W8): MOSS's coding agent's Bash and PowerShell and the `moss` subagent's are MOSS's, under the fence's
+          // Windows leg, on the agent's own sandbox and as its own caller, served by one fenced spawner; they run there once the fence is set
+          // up (`moss-core sandbox setup`), a bot's child as its bot's (its caller carries the bot, whose Read rules bind it).
+          const windowsAgent = process.platform === "win32" ? (() => {
+            const spawner = fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
+            return {
+              sandboxReady: () => spawner.available,
+              windowsShell: (s: { sessionId: string; root: string; sandbox: () => SandboxSettingsConfig; served: boolean; bot?: string }) => agentShellTools({
+                // A bot-child agent's commands carry its bot, so "its bot was removed" ends them directly.
+                spawner, caller: { kind: "session", sessionId: s.sessionId, sessionKind: "agent", ...(s.bot === undefined ? {} : { bot: s.bot }) } as Extract<Caller, { kind: "session" }>,
+                cwd: () => s.root, sandbox: s.sandbox, userHome: input.userHome, temp: fence.temp, mossHome: input.mossHome,
+                // A coding session (no bot) holds the person's Read deny rules in its shell, as the runtime's own sandbox does on macOS and
+                // Linux (`win-read-rules.ts`); read at each command, told once. A bot's child is a bot's: its source comes with the bots'.
+                ...(s.bot !== undefined ? {} : {
+                  personReadRules: () => {
+                    const user = personReadRulesFromRules(sdkDenyRules(input.mossHome), { cwd: s.root, home: input.userHome, sourceHome: sdkHomeFor(input.mossHome) });
+                    // A trusted project's own deny rules hold as they do on macOS and Linux (`win-project-rules.ts`), their paths anchored at the project.
+                    const project = a.projectDenyRules?.(s.root);
+                    return project === undefined || project.rules.length === 0 ? user : mergePersonReadRules(user, personReadRulesFromRules(project.rules, { cwd: s.root, home: input.userHome, sourceHome: project.root }));
+                  },
+                  ...(input.notices === undefined ? {} : { onPersonReadRules: (n: { kind: string; text: string }) => { input.notices!.add({ kind: n.kind, text: n.text, where: { file: sdkSettingsPath(input.mossHome) } }); } }),
+                }),
+                // A background command: its end comes back as a note in the agent's session (it wakes it), and the
+                // host's graph hears it start and end as it does the runtime's own tasks (the runtime never sees a
+                // host tool's command, so it sends no task frames for it).
+                level: () => d.levelOf(here),
+                // A served session (the backend's one-off `served-…` query) has no session to wake and no end event: its
+                // commands run in the foreground only (no wake: the tool says it can't be told when one ends).
+                ...(s.served ? {} : {
+                  wake: ({ text }: { text: string }) => d.host.deliver(s.sessionId, { from: "note", label: "Background command", text, by: { kind: "core" } }),
+                  tasks: { started: (id: string) => d.host.taskStarted(s.sessionId, id), ended: (id: string) => d.host.taskEnded(s.sessionId, id) },
+                }),
+              }),
+            };
+          })() : undefined;
           const made = createAgents({
             home: input.mossHome, computer: here, socketPath: a.socketPath, host: d.host, approvals, tree: n.tree, fence, clock: input.clock,
             // The person's read rules: their plain places go to a fenced agent's sandbox, and an agent that starts outside
@@ -637,45 +672,15 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
               // Its background tasks that will wake a session (§9.5 "Waiting"): the host's graph.
               ...(process.platform === "win32" ? { windowsTask: answerWindowsTask } : {}),
               tasks: { started: (s, t) => d.host.taskStarted(s, t), ended: (s, t) => d.host.taskEnded(s, t), gone: (s) => d.host.tasksGone(s) },
-              // Windows (lane WS8): its Bash and PowerShell are MOSS's, under the fence's Windows leg, on the agent's own
-              // sandbox and as its own caller; it runs there once the fence is set up (`moss-core sandbox setup`).
-              ...(process.platform === "win32" ? (() => {
-                const spawner = fencedSpawner({ fence, ...(input.notices === undefined ? {} : { onPutAway: (e) => input.notices!.add(putAwayNotice(e)), onHeldChange: (e) => input.notices!.add(heldChangeNotice(e)) }) });
-                return {
-                  sandboxReady: () => spawner.available,
-                  windowsShell: (s: { sessionId: string; root: string; sandbox: () => SandboxSettingsConfig; served: boolean; bot?: string }) => agentShellTools({
-                    // A bot-child agent's commands carry its bot, so "its bot was removed" ends them directly.
-                    spawner, caller: { kind: "session", sessionId: s.sessionId, sessionKind: "agent", ...(s.bot === undefined ? {} : { bot: s.bot }) } as Extract<Caller, { kind: "session" }>,
-                    cwd: () => s.root, sandbox: s.sandbox, userHome: input.userHome, temp: fence.temp, mossHome: input.mossHome,
-                    // A coding session (no bot) holds the person's Read deny rules in its shell, as the runtime's own sandbox does on macOS and
-                    // Linux (`win-read-rules.ts`); read at each command, told once. A bot's child is a bot's: its source comes with the bots'.
-                    ...(s.bot !== undefined ? {} : {
-                      personReadRules: () => {
-                        const user = personReadRulesFromRules(sdkDenyRules(input.mossHome), { cwd: s.root, home: input.userHome, sourceHome: sdkHomeFor(input.mossHome) });
-                        // A trusted project's own deny rules hold as they do on macOS and Linux (`win-project-rules.ts`), their paths anchored at the project.
-                        const project = a.projectDenyRules?.(s.root);
-                        return project === undefined || project.rules.length === 0 ? user : mergePersonReadRules(user, personReadRulesFromRules(project.rules, { cwd: s.root, home: input.userHome, sourceHome: project.root }));
-                      },
-                      ...(input.notices === undefined ? {} : { onPersonReadRules: (n: { kind: string; text: string }) => { input.notices!.add({ kind: n.kind, text: n.text, where: { file: sdkSettingsPath(input.mossHome) } }); } }),
-                    }),
-                    // A background command: its end comes back as a note in the agent's session (it wakes it), and the
-                    // host's graph hears it start and end as it does the runtime's own tasks (the runtime never sees a
-                    // host tool's command, so it sends no task frames for it).
-                    level: () => d.levelOf(here),
-                    // A served session (the backend's one-off `served-…` query) has no session to wake and no end event: its
-                    // commands run in the foreground only (no wake: the tool says it can't be told when one ends).
-                    ...(s.served ? {} : {
-                      wake: ({ text }: { text: string }) => d.host.deliver(s.sessionId, { from: "note", label: "Background command", text, by: { kind: "core" } }),
-                      tasks: { started: (id: string) => d.host.taskStarted(s.sessionId, id), ended: (id: string) => d.host.taskEnded(s.sessionId, id) },
-                    }),
-                  }),
-                };
-              })() : {}),
+              // Windows: the daemon's one fenced shell for the in-process agents (`windowsAgent`, above).
+              ...(windowsAgent ?? {}),
             },
             inProcess: {
               home: input.mossHome, spawn: a.spawn, readRules, defaultModel: a.defaultModel, ...(a.fillProvider ? { provider: a.fillProvider } : {}),
               // The plugins' tool hooks cover a delegation's calls as a bot's: a guard a bot holds covers the agents it starts.
               ...(a.hooks ? { hooks: a.hooks } : {}), computer: () => here,
+              // Windows: its Bash and PowerShell are MOSS's, on the fence MOSS's coding agent runs under (the one spawner).
+              ...(windowsAgent === undefined ? {} : { ...windowsAgent, windowsTask: answerWindowsTask }),
             },
             ...(a.backends ? { backends: a.backends } : {}),
             ...(a.adapterDownload ? { adapterDownload: a.adapterDownload } : {}),

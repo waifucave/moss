@@ -2,8 +2,8 @@
 // runtime with its sandbox required: Seatbelt's on macOS, bubblewrap's on Linux (the runtime names bwrap when it is
 // missing, so a Linux machine with it works). Elsewhere (Windows) the runtime refuses every sandboxed tool call
 // ("refusing to silently run unsandboxed"); the backends say so at detection instead, so a delegation there, on this
-// computer or for another one, is refused up front with the reason, not left to fail call by call. MOSS's coding agent
-// on Windows is the exception (lane WS8): its Bash and PowerShell are MOSS's, under the fence's Windows leg.
+// computer or for another one, is refused up front with the reason, not left to fail call by call. The in-process agents
+// on Windows are the exception (lane WS8, lane W8): their Bash and PowerShell are MOSS's, under the fence's Windows leg.
 import { existsSync } from "node:fs";
 import type { AgentDetection } from "../../contracts/agent-backend";
 import { BwrapCheck, type BwrapState } from "../../fence/linux-host-checks";
@@ -34,14 +34,15 @@ export function linuxSandboxReason(id: string, state: BwrapState): string {
   return `${id} runs its commands in a sandbox (bubblewrap) that can't start here. ${usernsRefusal({ said: state.said, mossHome: mossHome ?? "", appImage })}`;
 }
 
-/** An in-process backend's detection where its sandbox can't run: not available, with the reason. */
-export function notAvailableHere(id: string, version?: string, linux?: BwrapState): AgentDetection {
-  const where = process.platform === "linux" ? "on Linux" : process.platform === "win32" ? "on Windows" : process.platform === "darwin" ? "on this Mac (its sandbox-exec is missing)" : `on ${process.platform}`;
-  // Windows (lane WS8): MOSS's coding agent runs its commands under MOSS's own fence there (the daemon's `windowsShell`
-  // and `sandboxReady`), which needs `moss-core sandbox setup`; lane A's in-process agents don't run there yet.
-  const reason = process.platform === "win32" && id === "moss-code"
+/** An in-process backend's detection where its sandbox can't run: not available, with the reason. `os` is where it is (the
+ *  machine's, unless a caller says otherwise). */
+export function notAvailableHere(id: string, version?: string, linux?: BwrapState, os: NodeJS.Platform = process.platform): AgentDetection {
+  const where = os === "linux" ? "on Linux" : os === "win32" ? "on Windows" : os === "darwin" ? "on this Mac (its sandbox-exec is missing)" : `on ${os}`;
+  // Windows (lane WS8): MOSS's coding agent and the `moss` subagent (lane W8) run their commands under MOSS's own fence there
+  // (the daemon's `windowsShell` and `sandboxReady`), which needs `moss-core sandbox setup`.
+  const reason = os === "win32" && (id === "moss-code" || id === "moss")
     ? `${id} runs its commands under MOSS's sandbox, which isn't set up on this computer yet: open MOSS's Settings and press the setup button under Bash for bots`
-    : process.platform === "linux"
+    : os === "linux"
       ? linuxSandboxReason(id, linux ?? bwrapCheck.state())
       : `${id} runs in the embedded runtime's sandbox, which is macOS-only for now: it isn't available ${where} yet`;
   return {
