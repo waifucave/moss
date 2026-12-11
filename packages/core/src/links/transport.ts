@@ -182,7 +182,7 @@ export class MossLinkTransport implements LinkTransport {
     if (opts.signal?.aborted) throw new ContractError("cancelled", "the dial was cancelled");
     if (peer === this.self) throw new ContractError("invalid", "a device has no link to itself");
     const d = this.#o.registry.get(peer);
-    if (!d || d.revokedAt !== undefined) throw new ContractError("refused", `${peer} isn't a paired device`, { peer });
+    if (!d || d.revokedAt !== undefined) throw new ContractError("refused", `${peer} isn't a paired device`, { peer, revoked: true });
     const link = this.#link(peer);
     // A peer that told this device it was revoked is not wanted again by anything but a new pairing: `ready` below answers so.
     if (!link.revokedByPeer) link.wanted = true;
@@ -450,7 +450,7 @@ class PeerLink implements Link {
 
   /** A ready session, dialling one if needed; `offline` when none comes. */
   async ready(signal?: AbortSignal): Promise<Session> {
-    if (this.revoked) throw new ContractError("refused", `${this.peer} was revoked`, { peer: this.peer });
+    if (this.revoked) throw new ContractError("refused", `${this.peer} was revoked`, { peer: this.peer, revoked: true });
     if (this.revokedByPeer) throw new ContractError("refused", `${this.peer} revoked this device`, { peer: this.peer, revoked: true });
     if (this.#best) return this.#best;
     if (!this.#dialing && this.#t.opts.clock.monotonic() - this.#lastDialFailedAt < this.#t.opts.failFastMs) throw offline(this.peer);
@@ -1009,7 +1009,7 @@ class Session {
   close(code: number, reason: string): void {
     if (this.#ended) return;
     this.conn.close(code, reason);
-    this.#end(code === CLOSE_REVOKED ? new ContractError("refused", `${this.#link.peer} was revoked`) : this.#lostInFlight ? lostInFlight(this.#link.peer) : offline(this.#link.peer));
+    this.#end(code === CLOSE_REVOKED ? new ContractError("refused", `${this.#link.peer} was revoked`, { peer: this.#link.peer, revoked: true }) : this.#lostInFlight ? lostInFlight(this.#link.peer) : offline(this.#link.peer));
   }
 
   #end(err: Error): void {

@@ -1,6 +1,8 @@
 // The outbox for deliveries to sessions other computers run (../outbox.ts) and the link's doors it drives
 // (../bot-relay.ts): written before it is sent, retried until the other computer answers, taken there once by its id, in
-// order; the sender told the truth. On the in-memory network, temp folders only.
+// order; the sender told the truth. A message or a stop for a computer that is off is refused once the offline window
+// runs out, with nothing left behind; only a report (an agent's, a routine's result) is held for it. On the in-memory
+// network, temp folders only.
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,7 +11,7 @@ import { SystemClock } from "../../clock/system-clock";
 import { ContractError, isContractError } from "../../contracts/common";
 import type { DeliveredInput, Disposition } from "../../contracts/session-host";
 import { linkDeliverySender, mountSessionDelivery, mountSessionStop, sessionStopCheck } from "../bot-relay";
-import { LinkOutbox, type DeliverySender } from "../outbox";
+import { AGENT_REPORT_LABEL, heldDelivery, LinkOutbox, type DeliverySender } from "../outbox";
 import { makeLinkCluster } from "../testing";
 
 const clock = new SystemClock();
@@ -28,6 +30,10 @@ function tempDir(): string {
 }
 
 const msg = (text: string): DeliveredInput => ({ from: "session", session: "c_laptop1", text });
+/** An agent's report: held for a computer that is off, however long. */
+const report = (text: string): DeliveredInput => ({ from: "task-notification", agent: "agent_abcdef", backend: "fake", stopReason: "end_turn", text, transcript: "t" } as DeliveredInput);
+/** A routine's result (or a run's own input, by where it goes): held only for its bot's conversation. */
+const routine = (text: string): DeliveredInput => ({ from: "routine", routine: "r_nightly", name: "Nightly", sideThread: "t_side000001", text });
 const entries = (dir: string) => readdirSync(dir).filter((n) => n.endsWith(".json") && n !== "wrote.json");
 async function until(what: string, f: () => boolean, ms = 5_000): Promise<void> {
   const end = Date.now() + ms;
@@ -69,7 +75,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(outbox.waiting).toBe(0);
   });
 
-  test("a message sent while the other computer is offline arrives once when it comes back, in order", async () => {
+  test("a routine's result sent while the other computer is off is held, and arrives once when it comes back, in order", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
@@ -78,12 +84,15 @@ describe("the outbox for other computers' sessions", () => {
     stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take));
     c.net.partition(studio.key.publicKey);
     const dir = tempDir();
-    const outbox = new LinkOutbox({ dir, now: () => clock.now(), retryFirstMs: 50, retryMaxMs: 100, answerWaitMs: 2_000, send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }) });
+    const outbox = new LinkOutbox({ dir, now: () => clock.now(), retryFirstMs: 50, retryMaxMs: 100, answerWaitMs: 2_000, offlineWindowMs: 100, send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }) });
     stops.push(() => outbox.close());
     // Each send is told it waits for Studio, never "not sent": it is kept, on the drive, owner-only.
     for (const text of ["one", "two", "three"]) {
-      expect(await outbox.deliver("Studio", "c_studio1", msg(text))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
+      expect(await outbox.deliver("Studio", "b_alpha", routine(text))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
     }
+    // Long past the offline window: still held.
+    await Bun.sleep(400);
+    expect(outbox.waiting).toBe(3);
     expect(entries(dir)).toHaveLength(3);
     if (process.platform !== "win32") {
       expect(statSync(dir).mode & 0o777).toBe(0o700);
@@ -98,7 +107,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(entries(dir)).toEqual([]);
   });
 
-  test("a message to a computer whose doors aren't up (it is starting or stopping for an update) waits and lands once they are", async () => {
+  test("a message to a computer whose doors aren't up yet (it is starting) lands once they are, within the window", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock });
     stops.push(() => c.close());
     const studio = c.devices.get("Studio")!;
@@ -107,11 +116,13 @@ describe("the outbox for other computers' sessions", () => {
     const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), retryFirstMs: 20, retryMaxMs: 40, answerWaitMs: 2_000, send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }) });
     stops.push(() => outbox.close());
     outbox.attach({ onUndeliverable: (_e, why) => told.push(why) });
-    // Studio's link is up but serves no `link.session.deliver` yet: never "the session has ended".
-    expect(await outbox.deliver("Studio", "c_studio1", msg("during the restart"))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
+    // Studio's link is up but serves no `link.session.deliver` yet: never "the session has ended". Its sender waits.
+    const sent = outbox.deliver("Studio", "c_studio1", msg("during the restart"));
+    await Bun.sleep(100);
     const r = onceById();
     stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take));
-    await until("delivered once the doors are up", () => outbox.waiting === 0);
+    expect(await sent).toEqual({ disposition: "turn", seq: 1 });
+    expect(outbox.waiting).toBe(0);
     expect(r.taken.map((t) => t.text)).toEqual(["during the restart"]);
     expect(told).toEqual([]);
   });
@@ -132,8 +143,9 @@ describe("the outbox for other computers' sessions", () => {
     };
     const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20, answerWaitMs: 2_000 });
     stops.push(() => outbox.close());
-    expect(await outbox.deliver("Studio", "c_studio1", msg("once"))).toMatchObject({ waitingFor: "Studio" });
-    await until("the second try", () => ids.length === 2 && outbox.waiting === 0);
+    // Its sender waits through the second try, and hears the receiver's first answer.
+    expect(await outbox.deliver("Studio", "c_studio1", msg("once"))).toEqual({ disposition: "turn", seq: 1 });
+    expect(outbox.waiting).toBe(0);
     expect(ids[0]).toBe(ids[1]!);
     expect(r.taken.map((t) => t.text)).toEqual(["once"]);
   });
@@ -151,7 +163,7 @@ describe("the outbox for other computers' sessions", () => {
     };
     const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20, answerWaitMs: 500 });
     stops.push(() => outbox.close());
-    const input = { ...msg("same"), deliveryId: "d_fixed0123456789" } as DeliveredInput;
+    const input = { ...report("same"), deliveryId: "d_fixed0123456789" } as DeliveredInput;
     await outbox.deliver("Studio", "c_studio1", input);
     await outbox.deliver("Studio", "c_studio1", input);
     expect(outbox.waiting).toBe(1);
@@ -160,14 +172,16 @@ describe("the outbox for other computers' sessions", () => {
     expect(sent).toEqual(["d_fixed0123456789"]);
   });
 
-  test("what waits is kept across a restart and goes when the computer is back", async () => {
+  test("a held report is kept across a restart and goes when the computer is back; a stop is never kept", async () => {
     const dir = tempDir();
     const away: DeliverySender = { deliver: async () => { throw new ContractError("offline", "away"); }, stop: async () => { throw new ContractError("offline", "away"); } };
-    const first = new LinkOutbox({ dir, now: () => clock.now(), send: away, answerWaitMs: 500 });
-    await first.deliver("Studio", "c_studio1", msg("before the restart"));
-    expect(await first.stop("Studio", "agent_abcdef", "stopped")).toEqual({ stopped: false, waitingFor: "Studio" });
+    const first = new LinkOutbox({ dir, now: () => clock.now(), send: away, answerWaitMs: 500, offlineWindowMs: 50, retryFirstMs: 20 });
+    await first.deliver("Studio", "c_studio1", report("before the restart"));
+    const refused = await first.stop("Studio", "agent_abcdef", "stopped").catch((e: unknown) => e);
+    expect(isContractError(refused, "computer_offline")).toBe(true);
+    expect((refused as Error).message).toBe("Not delivered: Studio is off, so agent_abcdef wasn't stopped and may still be running there");
     first.close();
-    expect(entries(dir)).toHaveLength(2);
+    expect(entries(dir)).toHaveLength(1);
 
     const got: string[] = [];
     const back: DeliverySender = {
@@ -176,10 +190,10 @@ describe("the outbox for other computers' sessions", () => {
     };
     const again = new LinkOutbox({ dir, now: () => clock.now(), send: back });
     stops.push(() => again.close());
-    expect(again.waiting).toBe(2);
+    expect(again.waiting).toBe(1);
     again.attach({});
-    await until("both", () => again.waiting === 0);
-    expect(got).toEqual(["c_studio1:before the restart", "stop agent_abcdef"]);
+    await until("the report", () => again.waiting === 0);
+    expect(got).toEqual(["c_studio1:before the restart"]);
     expect(entries(dir)).toEqual([]);
   });
 
@@ -193,7 +207,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(entries(dir)).toEqual([]);
   });
 
-  test("an ended session's answer that comes after the sender was told it waits is said to the sending session", async () => {
+  test("an ended session's answer that comes after a report's sender was told it waits is said to the sending session", async () => {
     let open = false;
     const send: DeliverySender = {
       deliver: async () => { throw open ? new ContractError("closed", "session c_studio1 has ended") : new ContractError("offline", "away"); },
@@ -203,7 +217,7 @@ describe("the outbox for other computers' sessions", () => {
     const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20, answerWaitMs: 500 });
     stops.push(() => outbox.close());
     outbox.attach({ onUndeliverable: (e, reason) => told.push({ session: e.session, reason }) });
-    expect(await outbox.deliver("Studio", "c_studio1", msg("x"))).toMatchObject({ waitingFor: "Studio" });
+    expect(await outbox.deliver("Studio", "c_studio1", report("x"))).toMatchObject({ waitingFor: "Studio" });
     open = true;
     await until("the refusal", () => told.length === 1);
     expect(told).toEqual([{ session: "c_studio1", reason: "c_studio1 has ended" }]);
@@ -290,8 +304,7 @@ describe("the outbox for other computers' sessions", () => {
     expect(ids[0]).toMatch(/^h_[A-Za-z0-9_-]{43}$/);
   });
 
-  test("a stop that waited past its limit is dropped and said so; a stop carries the copy's length", async () => {
-    let now = clock.now();
+  test("a stop to a computer that stays off is refused at the window's end, saying the session may still be running there; a stop carries the copy's length", async () => {
     const seen: (number | undefined)[] = [];
     let open = false;
     const send: DeliverySender = {
@@ -299,15 +312,22 @@ describe("the outbox for other computers' sessions", () => {
       stop: async (_c, _s, _r, o) => { if (!open) throw new ContractError("offline", "away"); seen.push(o.seenSeq); return { stopped: true }; },
     };
     const told: string[] = [];
-    const outbox = new LinkOutbox({ dir: tempDir(), now: () => now, send, answerWaitMs: 200, stopMaxAgeMs: 60_000 });
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, answerWaitMs: 50, retryFirstMs: 20, offlineWindowMs: 200 });
     stops.push(() => outbox.close());
     outbox.attach({ onUndeliverable: (e, why) => told.push(`${e.kind} ${why}`) });
-    expect(await outbox.stop("Studio", "a_old", "stopped", { seenSeq: 4 })).toEqual({ stopped: false, waitingFor: "Studio" });
-    now += 61_000;
+    const at = Date.now();
+    const err = await outbox.stop("Studio", "a_old", "stopped", { seenSeq: 4 }).catch((e: unknown) => e);
+    expect(isContractError(err, "computer_offline")).toBe(true);
+    expect((err as Error).message).toBe("Not delivered: Studio is off, so a_old wasn't stopped and may still be running there");
+    expect(Date.now() - at).toBeLessThan(2_000);
+    expect(outbox.waiting).toBe(0);
+    // Its sender heard it: nothing said again.
+    expect(told).toEqual([]);
     open = true;
+    // Studio is back: the next stop goes, the old one never.
+    await Bun.sleep(50);
     expect(await outbox.stop("Studio", "a_new", "stopped", { seenSeq: 9 })).toEqual({ stopped: true });
     expect(seen).toEqual([9]);
-    expect(told).toEqual(["stop Studio wasn't back within 1 minutes of the stop, so a_old wasn't stopped and goes on there"]);
   });
 
   test("a full outbox answers a new message busy at once (its sender tries again later) and writes nothing", async () => {
@@ -315,7 +335,7 @@ describe("the outbox for other computers' sessions", () => {
     const send: DeliverySender = { deliver: async () => { throw new ContractError("offline", "away"); }, stop: async () => ({ stopped: false }) };
     const outbox = new LinkOutbox({ dir, now: () => clock.now(), send, maxEntries: 1, answerWaitMs: 300 });
     stops.push(() => outbox.close());
-    await outbox.deliver("Studio", "c_studio1", msg("first"));
+    await outbox.deliver("Studio", "c_studio1", report("first"));
     const err = await outbox.deliver("Studio", "c_studio1", msg("second")).catch((e: unknown) => e);
     expect(isContractError(err, "busy")).toBe(true);
     expect((err as Error).message).toContain("not sent");
@@ -332,9 +352,11 @@ describe("the outbox for other computers' sessions", () => {
       route: () => (here ? { here: true } : undefined),
       local: { deliver: async (s) => (local.push(s), { disposition: "folded", seq: 9 }), stop: async () => {} },
     });
-    await outbox.deliver("Studio", "b_alpha", msg("for alpha"));
+    const sent = outbox.deliver("Studio", "b_alpha", msg("for alpha"));
+    await Bun.sleep(30);
     here = true;
-    await until("taken here", () => local.length === 1 && outbox.waiting === 0);
+    expect(await sent).toEqual({ disposition: "folded", seq: 9 });
+    expect(outbox.waiting).toBe(0);
     expect(local).toEqual(["b_alpha"]);
   });
 
@@ -358,6 +380,233 @@ describe("the outbox for other computers' sessions", () => {
       expect(isContractError(await outbox.stop("Studio", target).catch((e: unknown) => e), "refused")).toBe(true);
     }
     expect(stopped).toEqual(["agent_onstudio"]);
+  });
+});
+
+describe("a computer that is off: a message fails, a report is held", () => {
+  /** Studio and Laptop on the in-memory network, Studio's door taking each delivery once by its id, and Laptop's outbox. */
+  async function pair(o: { windowMs: number }) {
+    const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
+    stops.push(() => c.close());
+    const studio = c.devices.get("Studio")!;
+    const laptop = c.devices.get("Laptop")!;
+    const r = onceById();
+    stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take));
+    const dir = tempDir();
+    const outbox = new LinkOutbox({
+      dir, now: () => clock.now(), retryFirstMs: 30, retryMaxMs: 60, answerWaitMs: 2_000, offlineWindowMs: o.windowMs,
+      send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }),
+      watchLinks: (fn) => laptop.transport.watch((v) => { if (v.up) { const n = laptop.registry.get(v.peer)?.computer; if (n) fn(n); } }),
+    });
+    stops.push(() => outbox.close());
+    const told: string[] = [];
+    outbox.attach({ onUndeliverable: (_e, why) => void told.push(why) });
+    return { c, studio, r, dir, outbox, told };
+  }
+
+  test("a message to a session on a computer that is off comes back Not delivered within the window and nothing is left in the outbox", async () => {
+    const p = await pair({ windowMs: 2_000 });
+    p.c.net.partition(p.studio.key.publicKey);
+    const at = Date.now();
+    const err = await p.outbox.deliver("Studio", "c_studio1", msg("are you there")).catch((e: unknown) => e);
+    const took = Date.now() - at;
+    expect(isContractError(err, "computer_offline")).toBe(true);
+    expect((err as Error).message).toBe("Not delivered: Studio is off");
+    expect(took).toBeGreaterThanOrEqual(1_900);
+    expect(took).toBeLessThan(6_000);
+    expect(p.outbox.waiting).toBe(0);
+    expect(entries(p.dir)).toEqual([]);
+    // Studio has been off longer than the window: the next message is refused at its first try.
+    const again = Date.now();
+    expect(((await p.outbox.deliver("Studio", "c_studio1", msg("still?")).catch((e: unknown) => e)) as Error).message).toBe("Not delivered: Studio is off");
+    expect(Date.now() - again).toBeLessThan(1_500);
+    // Studio comes back: neither lands later, and the sender was answered, so nothing is said again.
+    p.c.net.heal(p.studio.key.publicKey);
+    await Bun.sleep(400);
+    expect(p.r.taken).toEqual([]);
+    expect(p.told).toEqual([]);
+    expect(p.outbox.waiting).toBe(0);
+  });
+
+  test("a message to a computer that comes back within the window lands once", async () => {
+    const p = await pair({ windowMs: 5_000 });
+    p.c.net.partition(p.studio.key.publicKey);
+    const sent = p.outbox.deliver("Studio", "c_studio1", msg("hello again"));
+    await Bun.sleep(300);
+    expect(p.r.taken).toEqual([]);
+    p.c.net.heal(p.studio.key.publicKey);
+    expect(await sent).toEqual({ disposition: "turn", seq: 1 });
+    await Bun.sleep(200);
+    expect(p.r.taken.map((t) => t.text)).toEqual(["hello again"]);
+    expect(p.outbox.waiting).toBe(0);
+    expect(entries(p.dir)).toEqual([]);
+  });
+
+  test("a routine's result to an off computer is held past the window and delivered once when it returns", async () => {
+    const p = await pair({ windowMs: 100 });
+    p.c.net.partition(p.studio.key.publicKey);
+    expect(await p.outbox.deliver("Studio", "b_alpha", routine("3 issues found"))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
+    // A message sent behind it is refused at the window's end; the result stays.
+    const err = await p.outbox.deliver("Studio", "c_studio1", msg("behind it")).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio is off");
+    await Bun.sleep(500);
+    expect(p.outbox.waiting).toBe(1);
+    expect(entries(p.dir)).toHaveLength(1);
+    p.c.net.heal(p.studio.key.publicKey);
+    await until("the result", () => p.outbox.waiting === 0);
+    await Bun.sleep(200);
+    expect(p.r.taken.map((t) => t.text)).toEqual(["3 issues found"]);
+    expect(p.told).toEqual([]);
+  });
+
+  test("a finished agent's report to an off computer is held past the window and delivered once when it returns", async () => {
+    const p = await pair({ windowMs: 100 });
+    p.c.net.partition(p.studio.key.publicKey);
+    const agentReport = { from: "task-notification", agent: "agent_abcdef", backend: "fake", stopReason: "end_turn", text: "The build passed.", transcript: "t", deliveryId: "engine:report:agent_abcdef:7" } as DeliveredInput;
+    // The engine's notice form of a report (an agent another computer ran) is held the same way.
+    const asNotice = { from: "notice", label: AGENT_REPORT_LABEL, text: "The report of your agent.", deliveryId: "engine:report:agent_placed:2" } as DeliveredInput;
+    expect(await p.outbox.deliver("Studio", "b_alpha", agentReport)).toMatchObject({ disposition: "queued", waitingFor: "Studio" });
+    expect(await p.outbox.deliver("Studio", "b_alpha", asNotice)).toMatchObject({ disposition: "queued", waitingFor: "Studio" });
+    await Bun.sleep(500);
+    expect(p.outbox.waiting).toBe(2);
+    p.c.net.heal(p.studio.key.publicKey);
+    await until("both reports", () => p.outbox.waiting === 0);
+    await Bun.sleep(200);
+    expect(p.r.taken.map((t) => t.text)).toEqual(["The build passed.", "The report of your agent."]);
+  });
+
+  test("a message found on the drive at a start is refused only if its computer is off past the window; one for a computer that is on goes, and a report is held", async () => {
+    const dir = tempDir();
+    // Its engine stopped while its tries were out (a crash leaves them on the drive).
+    const hang: DeliverySender = { deliver: () => new Promise<never>(() => {}), stop: () => new Promise<never>(() => {}) };
+    const a = new LinkOutbox({ dir, now: () => clock.now(), send: hang, answerWaitMs: 60_000, retryFirstMs: 60_000 });
+    stops.push(() => a.close());
+    void a.deliver("Studio", "c_studio1", msg("to studio")).catch(() => {});
+    void a.deliver("Desk", "c_desk1", msg("to desk")).catch(() => {});
+    void a.deliver("Desk", "b_alpha", report("a result")).catch(() => {});
+    await until("written", () => entries(dir).length === 3);
+    // After the start Studio is on; Desk is off.
+    const got: string[] = [];
+    const after: DeliverySender = {
+      deliver: async (c, s, i) => {
+        if (c === "Desk") throw new ContractError("offline", "away");
+        got.push(`${s}:${(i as { text: string }).text}`);
+        return { disposition: "turn", seq: 1 };
+      },
+      stop: async () => ({ stopped: true }),
+    };
+    const b = new LinkOutbox({ dir, now: () => clock.now(), send: after, retryFirstMs: 20, retryMaxMs: 40, offlineWindowMs: 150 });
+    stops.push(() => b.close());
+    const told: { session: string; why: string }[] = [];
+    b.attach({ onUndeliverable: (e, why) => void told.push({ session: e.session, why }) });
+    await until("the message for Desk refused", () => told.length === 1);
+    expect(got).toEqual(["c_studio1:to studio"]);
+    // Its try may have been out when the engine stopped: never "not delivered".
+    expect(told).toEqual([{ session: "c_desk1", why: "Desk went off while it was sent; it may or may not have arrived" }]);
+    // The result for Desk is held.
+    await Bun.sleep(200);
+    expect(b.list().map((e) => e.session)).toEqual(["b_alpha"]);
+  });
+
+  test("a message found on the drive at a start that waits on a busy lane for a computer that is on stays queued", async () => {
+    const dir = tempDir();
+    const busy: DeliverySender = { deliver: async () => { throw new ContractError("busy", "the copy hasn't arrived yet"); }, stop: async () => ({ stopped: true }) };
+    const a = new LinkOutbox({ dir, now: () => clock.now(), send: busy, answerWaitMs: 50, retryFirstMs: 60_000 });
+    expect(await a.deliver("Studio", "c_studio1", msg("waits"))).toMatchObject({ waitingFor: "Studio" });
+    a.close();
+    expect(entries(dir)).toHaveLength(1);
+    const b = new LinkOutbox({ dir, now: () => clock.now(), send: busy, retryFirstMs: 20, retryMaxMs: 40, offlineWindowMs: 50 });
+    stops.push(() => b.close());
+    const told: string[] = [];
+    b.attach({ onUndeliverable: (_e, why) => void told.push(why) });
+    await Bun.sleep(300);
+    expect(b.waiting).toBe(1);
+    expect(told).toEqual([]);
+  });
+
+  test("an answer lost in flight, then the computer off past the window: Not confirmed, never Not delivered, and nothing is sent again when it returns", async () => {
+    const r = onceById();
+    let calls = 0;
+    let back = false;
+    const send: DeliverySender = {
+      async deliver(_c, session, input, o) {
+        calls++;
+        if (back) return r.take(session, input, "studio-device", { deliveryId: o.deliveryId });
+        // The first try lands there as the lid closes, and its answer is lost with the link; then it is off.
+        if (calls === 1) {
+          await r.take(session, input, "studio-device", { deliveryId: o.deliveryId });
+          throw new ContractError("offline", "the link to Studio was lost while a call was in flight", { lostInFlight: true });
+        }
+        throw new ContractError("offline", "Studio can't be reached");
+      },
+      stop: async () => ({ stopped: true }),
+    };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20, retryMaxMs: 40, offlineWindowMs: 200 });
+    stops.push(() => outbox.close());
+    const err = await outbox.deliver("Studio", "c_studio1", msg("as the lid closed")).catch((e: unknown) => e);
+    expect(isContractError(err, "computer_offline")).toBe(true);
+    expect((err as Error).message).toBe("Not confirmed: Studio went off while it was sent; it may or may not have arrived");
+    expect(calls).toBeGreaterThan(1);
+    // It returns: nothing goes again, and the one copy that landed is all there is.
+    back = true;
+    outbox.flush();
+    await Bun.sleep(200);
+    expect(r.taken.map((t) => t.text)).toEqual(["as the lid closed"]);
+    expect(outbox.waiting).toBe(0);
+    // A message whose tries never got out is still "Not delivered".
+    back = false;
+    calls = 1;
+    expect(((await outbox.deliver("Studio", "c_studio1", msg("never out")).catch((e: unknown) => e)) as Error).message).toBe("Not delivered: Studio is off");
+  });
+
+  test("a message's refusal comes at its window's end, even when a report held for long has pushed the backoff far out", async () => {
+    const away: DeliverySender = { deliver: async () => { throw new ContractError("offline", "away"); }, stop: async () => ({ stopped: false }) };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send: away, retryFirstMs: 5_000, retryMaxMs: 60_000, answerWaitMs: 100, offlineWindowMs: 300 });
+    stops.push(() => outbox.close());
+    await outbox.deliver("Studio", "b_alpha", report("held"));
+    // The next try of the report is seconds away; the message's window ends long before it.
+    const at = Date.now();
+    const err = await outbox.deliver("Studio", "c_studio1", msg("x")).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio is off");
+    expect(Date.now() - at).toBeLessThan(2_000);
+    expect(outbox.waiting).toBe(1);
+  });
+
+  test("a message with a try out when MOSS stops is Not confirmed, never Not delivered", async () => {
+    let calls = 0;
+    const send: DeliverySender = {
+      deliver: (): Promise<never> => {
+        calls++;
+        // Off first, then a try that is out when MOSS stops.
+        return calls === 1 ? Promise.reject(new ContractError("offline", "away")) : new Promise<never>(() => {});
+      },
+      stop: async () => ({ stopped: true }),
+    };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20 });
+    const sent = outbox.deliver("Studio", "c_studio1", msg("out")).catch((e: unknown) => e);
+    await until("the second try out", () => calls === 2);
+    outbox.close();
+    expect(((await sent) as Error).message).toBe("Not confirmed: MOSS stopped while it was being sent to Studio; it may or may not have arrived");
+  });
+
+  test("only a routine's result for its bot's conversation is held; a run's own input to a side thread is not", () => {
+    const run = routine("go");
+    expect(heldDelivery(run, "b_alpha")).toBe(true);
+    expect(heldDelivery(run, "t_side000001")).toBe(false);
+    expect(heldDelivery(msg("hi"), "b_alpha")).toBe(false);
+  });
+
+  test("a message whose sender waits when MOSS stops is refused, never left for the next start", async () => {
+    const dir = tempDir();
+    const away: DeliverySender = { deliver: async () => { throw new ContractError("offline", "away"); }, stop: async () => ({ stopped: false }) };
+    const outbox = new LinkOutbox({ dir, now: () => clock.now(), send: away, retryFirstMs: 20 });
+    const sent = outbox.deliver("Studio", "c_studio1", msg("last words")).catch((e: unknown) => e);
+    await Bun.sleep(50);
+    outbox.close();
+    const err = await sent;
+    expect(isContractError(err, "closed")).toBe(true);
+    expect((err as Error).message).toBe("Not delivered: MOSS stopped before Studio answered");
+    expect(entries(dir)).toEqual([]);
   });
 });
 
@@ -408,7 +657,7 @@ describe("the link's doors take only a paired computer's own requests", () => {
   });
 });
 
-describe("the sending session's record of a message held for a computer", () => {
+describe("the sending session's record of a report held for a computer", () => {
   const sender = (o: { down: () => boolean; hang?: boolean }): DeliverySender => ({
     async deliver() {
       if (o.hang === true) return new Promise<never>(() => {});
@@ -417,7 +666,7 @@ describe("the sending session's record of a message held for a computer", () => 
     },
     async stop() { return { stopped: true }; },
   });
-  const held = (text: string): DeliveredInput => ({ ...msg(text), deliveryId: "m_held_0001" } as DeliveredInput);
+  const held = (text: string): DeliveredInput => ({ ...report(text), deliveryId: "m_held_0001" } as DeliveredInput);
 
   test("its end is recorded after a restart, also when it is sent again meanwhile, and only once it was said to wait", async () => {
     const dir = tempDir();
@@ -458,7 +707,7 @@ describe("the sending session's record of a message held for a computer", () => 
   });
 });
 
-describe("a message for a computer the person removed", () => {
+describe("a report held for a computer the person removed", () => {
   test("is refused at its next try and the sender told; while the computer was only off, it waited", async () => {
     const c = await makeLinkCluster(["Studio", "Laptop"], { clock, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
     stops.push(() => c.close());
@@ -468,11 +717,11 @@ describe("a message for a computer the person removed", () => {
     stops.push(mountSessionDelivery(studio.transport, studio.registry, r.take));
     c.net.partition(studio.key.publicKey);
     const dir = tempDir();
-    const outbox = new LinkOutbox({ dir, now: () => clock.now(), send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }), answerWaitMs: 300, retryFirstMs: 30, retryMaxMs: 60 });
+    const outbox = new LinkOutbox({ dir, now: () => clock.now(), send: linkDeliverySender({ transport: laptop.transport, registry: laptop.registry, self: () => "Laptop" }), answerWaitMs: 300, retryFirstMs: 30, retryMaxMs: 60, offlineWindowMs: 50 });
     stops.push(() => outbox.close());
     const told: string[] = [];
     outbox.attach({ onUndeliverable: (_e, why) => void told.push(why) });
-    expect(await outbox.deliver("Studio", "c_studio1", msg("held"))).toMatchObject({ disposition: "queued", waitingFor: "Studio" });
+    expect(await outbox.deliver("Studio", "c_studio1", report("held"))).toMatchObject({ disposition: "queued", waitingFor: "Studio" });
     await Bun.sleep(200);
     expect(outbox.waiting).toBe(1);
     await laptop.registry.revoke(studio.id);
@@ -550,7 +799,7 @@ describe("what an outbox entry waits through", () => {
     const dir = tempDir();
     const away: DeliverySender = { deliver: async () => { throw new ContractError("offline", "away"); }, stop: async () => ({ stopped: false }) };
     const first = new LinkOutbox({ dir, now: () => clock.now(), send: away, answerWaitMs: 20, retryFirstMs: 60_000 });
-    await first.deliver("Studio", "c_studio1", msg("kept"));
+    await first.deliver("Studio", "c_studio1", report("kept"));
     first.close();
     const [name] = entries(dir);
     writeFileSync(join(dir, "0000000000000099-d_notAnEntry000000000000.json"), "{ not json");

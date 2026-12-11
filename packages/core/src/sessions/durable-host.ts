@@ -85,7 +85,7 @@ import { mainSessionIdFor, mintSessionId, SESSION_ID_PREFIX, sessionLogPath, ses
 import { ExchangeDepths } from "./exchange-depth";
 import { EngineSessionGraph, derivedStarter } from "./session-graph";
 import { EngineSessionTitles, titleText, type TitleStore, type Titler } from "./session-titles";
-import { wireDeliveryId } from "../links/outbox";
+import { isNotDeliveredOff, wireDeliveryId } from "../links/outbox";
 
 /** After the user's interrupt, how long a driver that said it stopped has to end its turn before the host ends it. */
 export const INTERRUPT_GRACE_MS = 5_000;
@@ -2381,10 +2381,11 @@ export class DurableSessionHost implements SessionHost {
           await this.deliver(target, structuredClone(owed.input), { engine: true });
           this.#owedDone(s, id);
         } catch (err) {
-          // A refusal that won't pass by trying again is final: given up, logged. Anything else (the computer is off or
-          // asleep, busy, the disk) is tried again.
+          // A refusal that won't pass by trying again is final: given up, logged. So is the outbox's "Not delivered: <computer>
+          // is off", which only a delivery it doesn't hold gets (the engine's notice to a sender there, never a report): it
+          // never waits for that computer. Anything else (asleep, busy, the disk, no way to that computer yet) is tried again.
           const code = err instanceof ContractError ? err.code : undefined;
-          if (code !== undefined && FINAL_REFUSALS.has(code)) {
+          if ((code !== undefined && FINAL_REFUSALS.has(code)) || isNotDeliveredOff(err)) {
             this.#warn(`session ${s.meta.id}: its delivery ${id} to ${target} was refused (${errorText(err)}); given up`);
             this.#owedDone(s, id, `refused: ${errorText(err).slice(0, 300)}`);
             continue;

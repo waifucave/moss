@@ -28,6 +28,7 @@ import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import type { DurableSessionHost } from "../sessions/durable-host";
 import { EXCHANGE_DEPTH_LIMIT, brakeRefusal } from "../sessions/exchange-depth";
 import { AGENT_PROGRAM_MISSING, deliveredAs, deliveryOutcome, programMissingRefusal } from "../agents/bridge/messenger";
+import { isNotDeliveredOff } from "../links/outbox";
 import { plainText, type BotService } from "./service";
 
 /** A core tool in the neutral shape the runtime registers (lane K's `CoreToolDef`). */
@@ -78,6 +79,8 @@ export interface AgentRows {
   waitingForBackend?(id: string): string | undefined;
   /** The program of an idle agent whose backend is registered but not installed here (`AgentManager.missingProgram`). */
   missingProgram?(id: string): Promise<string | undefined>;
+  /** Why an agent placed on another computer can't be reached ("Laptop is off", or removed; `AgentManager.placedOff`). */
+  placedOff?(id: string): Promise<string | undefined>;
 }
 
 export interface BotToolsDeps {
@@ -251,12 +254,16 @@ export function botToolDefs(deps: BotToolsDeps, sessionId: string): CoreToolDef[
           const client = host.drivenFrom?.(target);
           if (client !== undefined) return fail(`This session is driven from ${client}: message it there.`);
           if (sentAt > EXCHANGE_DEPTH_LIMIT) return fail(brakeRefusal(sentAt - 1));
+          // An agent placed on a computer that is off would take it and then fail its turn: refused now, as the outbox does.
+          const off = await deps.agents?.placedOff?.(target);
+          if (off !== undefined) return fail(`Not delivered: ${off}.`);
           const noProgram = await deps.agents?.missingProgram?.(target);
           if (noProgram !== undefined) return fail(programMissingRefusal(target, noProgram));
           const sent = await host.deliver(target, deliveredAs({ id: sessionId, kind: caller.sessionKind, bot: caller.bot }, view, message, sentAt));
           return { text: `Sent to ${target} (${view.kind}${view.bot === undefined ? "" : ` of ${names.get(view.bot) ?? view.bot}`}): ${what(sent.disposition, sent.waitingFor, deps.agents?.waitingForBackend?.(target))}.`, isError: false };
         } catch (err) {
-          return fail(`The message wasn't sent: ${errorText(err)}`);
+          // A computer that is off: "Not delivered: Studio is off", its whole answer.
+          return fail(isNotDeliveredOff(err) ? `${err.message}.` : `The message wasn't sent: ${errorText(err)}`);
         }
       },
     },

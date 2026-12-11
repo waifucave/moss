@@ -30,7 +30,7 @@
 // `agent.event`, `agent.transcript`, `agent.turnEnded`, `agent.truncated`, `agent.late` (notices) and `agent.message` (a
 // request). A turn's notices carry the run (the opener's daemon) that sent it.
 import { randomBytes } from "node:crypto";
-import { closeSync, constants, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeSync } from "node:fs";
+import { closeSync, constants, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { BotId, FencingToken, Level, levelAbove, SessionFailure as SessionFailureSchema, SessionId, TreePath, TurnOrigin, type SessionFailure } from "@waifucave/moss-protocol";
@@ -40,6 +40,7 @@ import type { LinkTransport } from "../contracts/link-transport";
 import type { SessionDriver, TurnControl, TurnEnd, TurnInput } from "../contracts/session-host";
 import type { AgentManager, AgentPauseGate, PeerHostedAgent, RemoteAgentEntry } from "./manager";
 import { checkActFence, fenceParam, type ActFence } from "../tree/fencing";
+import { OUTBOX_OFFLINE_WINDOW_MS } from "../links/outbox";
 
 
 // -------------------------------------------------------------------------------------------------
@@ -170,6 +171,9 @@ export interface AgentPeersOptions {
   resyncBaseMs?: number;
   /** What the outbox keeps for one device (`OUTBOX_BYTES`); tests shrink it. */
   outboxBytes?: number;
+  /** How long a stop or an interrupt is tried for a computer out of reach before it is given up
+   *  (`OUTBOX_OFFLINE_WINDOW_MS`); tests shorten it. */
+  offlineWindowMs?: number;
   log?: (line: string) => void;
 }
 
@@ -230,13 +234,24 @@ export class AgentPeers {
   readonly #outbox = new Map<string, { items: { method: string; params: Record<string, unknown>; size: number }[]; bytes: number; sending: boolean }>();
   /** B: a device whose link is down past the grace has its agents' turns ended. */
   readonly #downTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  /** A: stops of agents placed on a computer that couldn't be reached, owed until that computer takes them; kept in the
-   *  run folder, so a restart still sends them. While one is owed, that computer holds this side's agents (paused). */
+  /** A: stops of agents placed on another computer that are being tried now, through the offline window
+   *  (`stopAgent`); in memory only: one that computer doesn't take within it is given up, never kept for later. While
+   *  one is tried, that computer holds this side's agents (paused). */
   readonly #stops = new Map<string, { device: string; computer: string }>();
   readonly #sendingStops = new Map<string, Promise<boolean>>();
-  /** A: why each owed stop's last try failed: the computer couldn't be reached, or it didn't confirm (a timeout, a lease
+  /** A: why each stop's last try failed: the computer couldn't be reached, or it didn't confirm (a timeout, a lease
    *  briefly behind). */
   readonly #stopFail = new Map<string, "unreachable" | "unconfirmed">();
+  /** A: each stop being tried, and the stops given up (until a TaskStop tries again): where it went, and why. */
+  readonly #stopping = new Map<string, Promise<boolean>>();
+  readonly #stopGivenUp = new Map<string, { device: string; computer: string; why: "unreachable" | "unconfirmed" }>();
+  /** When each device's link went down, and who waits for it to come back. */
+  readonly #downAt = new Map<string, number>();
+  /** A device with no link up and no drop seen this run (off when MOSS started): when a dial to it first failed. */
+  readonly #unreachedAt = new Map<string, number>();
+  /** Devices with a dial going in the background (one off past its window), so its link coming up is heard. */
+  readonly #dialing = new Set<string>();
+  readonly #upWaiters = new Map<string, Set<() => void>>();
   /** A: devices whose owed stops and interrupts are tried again while the link is up, and the wake for each wait. */
   readonly #owedLoops = new Set<string>();
   readonly #owedKick = new Map<string, () => void>();
@@ -247,7 +262,7 @@ export class AgentPeers {
     this.#manager = manager;
     // This daemon's base, from the boot counter in its home, before any link comes up.
     this.#epochBase = nextBootBase(o.home);
-    for (const s of readPendingStops(o.home)) this.#stops.set(s.id, { device: s.device, computer: s.computer });
+    dropPendingStops(o.home, o.log);
     const t = o.transport;
     const guard = (from: string) => {
       if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
@@ -444,13 +459,16 @@ export class AgentPeers {
     // ---- Both: the link to a device went down or came back ----
     this.#offs.push(t.watch((view) => {
       if (view.up) {
+        this.#unreachedAt.delete(view.peer);
+        this.#wakeUpWaiters(view.peer);
         this.#up(view.peer);
-        // A stop owed since before this daemon started (no drop seen here first) goes too.
+        // A stop being tried when no drop was seen here first goes now too.
         this.#retryStops(view.peer);
         return;
       }
       if (this.#down.has(view.peer)) return;
       this.#down.add(view.peer);
+      this.#downAt.set(view.peer, Date.now());
       this.#linkGen.set(view.peer, (this.#linkGen.get(view.peer) ?? 0) + 1);
       // B: the epoch in force now is the old link's; nothing carrying it counts after this, and its state is asked for
       // again at the next link-up.
@@ -480,13 +498,13 @@ export class AgentPeers {
     });
     if (off) this.#offs.push(off);
     manager.attachPeers(this);
-    // Stops a former daemon owed: they go as soon as their computer can be reached.
-    for (const device of new Set([...this.#stops.values()].map((s) => s.device))) queueMicrotask(() => this.#retryStops(device));
   }
 
   /** The link to `device` is back: by the transport's word, or by an authenticated message from it that came first. */
   #up(device: string): void {
     if (!this.#down.delete(device)) return;
+    this.#downAt.delete(device);
+    this.#wakeUpWaiters(device);
     const timer = this.#downTimers.get(device);
     if (timer !== undefined) clearTimeout(timer);
     this.#downTimers.delete(device);
@@ -613,6 +631,8 @@ export class AgentPeers {
     this.#running.clear();
     for (const t of this.#downTimers.values()) clearTimeout(t);
     this.#downTimers.clear();
+    for (const set of this.#upWaiters.values()) for (const fn of set) fn();
+    this.#upWaiters.clear();
   }
 
   // ---- B ----
@@ -738,35 +758,140 @@ export class AgentPeers {
     return this.#o.computer(computer)?.device;
   }
 
-  /** A: stops an agent on another computer. The stop is owed (kept in the run folder) until that computer takes it; true
-   *  when it did now. */
-  async stopAgent(id: string, device: string, computer: string): Promise<boolean> {
-    this.#stops.set(id, { device, computer });
-    this.#saveStops();
-    // A send already under way to that computer began before this stop was owed: this one goes in the next.
-    await this.#sendingStops.get(device)?.catch(() => false);
-    const ok = await this.#sendStops(device);
-    if (ok) this.sendState(device);
-    else this.#retryOwed(device);
-    return !this.#stops.has(id);
+  /** A: stops an agent on another computer: tried until that computer takes it, through the offline window
+   *  (`offlineWindowMs`: tried again when its link comes up, and on a backoff); true when it did. One it doesn't take
+   *  within the window is given up, kept nowhere: the agent may still be running there (`stopSettled` says so). */
+  stopAgent(id: string, device: string, computer: string): Promise<boolean> {
+    const going = this.#stopping.get(id);
+    if (going) return going;
+    this.#stopGivenUp.delete(id);
+    const run = this.#tryStop(id, device, computer).finally(() => {
+      if (this.#stopping.get(id) === run) this.#stopping.delete(id);
+    });
+    this.#stopping.set(id, run);
+    return run;
   }
 
-  /** The computer a stop of `id` waits for, while one is owed, and whether it couldn't be reached (else it hasn't
-   *  confirmed yet). */
-  stopOwed(id: string): { computer: string; unreachable: boolean } | undefined {
-    const s = this.#stops.get(id);
-    if (!s) return undefined;
-    return { computer: s.computer, unreachable: this.#down.has(s.device) || this.#stopFail.get(id) !== "unconfirmed" };
+  async #tryStop(id: string, device: string, computer: string): Promise<boolean> {
+    const s = { device, computer };
+    this.#stops.set(id, s);
+    const deadline = Date.now() + this.offlineWindowMs;
+    let delay = this.resyncBaseMs;
+    for (;;) {
+      // A send already under way to that computer began before this stop was asked: this one goes in the next.
+      await this.#sendingStops.get(device)?.catch(() => false);
+      const ok = await this.#sendStops(device);
+      if (this.#stops.get(id) !== s) {
+        if (ok) this.sendState(device);
+        return true;
+      }
+      if (this.#closed || Date.now() >= deadline) break;
+      // The link coming up ends the wait early (and sends it, `#retryStops`).
+      await this.#untilUp(device, Math.min(delay, deadline - Date.now()));
+      delay = Math.min(delay * 2, RESYNC_MAX_MS);
+    }
+    // Not taken within the window: given up, nothing kept. That computer's hold on this side's agents lifts with the
+    // next state this side sends it.
+    const why = this.#down.has(device) || this.#stopFail.get(id) !== "unconfirmed" ? "unreachable" : "unconfirmed";
+    if (this.#stops.get(id) === s) this.#stops.delete(id);
+    this.#stopFail.delete(id);
+    this.#stopGivenUp.set(id, { device, computer, why });
+    this.#o.log?.(`agents: the stop of ${id} on ${computer} was given up: ${computer} ${why === "unreachable" ? "is off" : "didn't confirm it"} (it may still be running there)`);
+    if (!this.#down.has(device) && !this.#owes(device)) this.sendState(device);
+    return false;
+  }
+
+  /** A: how the stop of `id` ended, once it has: undefined when that computer took it (or none was asked), else where it
+   *  went and why it was given up. `again`: a stop given up earlier is tried once more, through a new window. */
+  async stopSettled(id: string, o: { again?: boolean } = {}): Promise<{ computer: string; why: "unreachable" | "unconfirmed" } | undefined> {
+    const failed = this.#stopGivenUp.get(id);
+    if (o.again === true && failed !== undefined && !this.#stopping.has(id)) await this.stopAgent(id, failed.device, failed.computer);
+    else await this.#stopping.get(id);
+    const now = this.#stopGivenUp.get(id);
+    return now === undefined ? undefined : { computer: now.computer, why: now.why };
+  }
+
+  /** A: whether `device` can be reached, waiting for its link through what is left of its offline window: false once its
+   *  link has been down that long, at once. A device the person removed (the transport refuses it as not paired here,
+   *  or revoked by the other side) is refused at once, "Not delivered: <computer> was removed from your computers". */
+  async reachable(device: string, computer: string = device): Promise<boolean> {
+    if (this.#down.has(device)) {
+      const deadline = (this.#downAt.get(device) ?? Date.now()) + this.offlineWindowMs;
+      if (Date.now() < deadline) await this.#untilUp(device, deadline - Date.now());
+      return !this.#down.has(device);
+    }
+    if (this.#o.transport.links().some((l) => l.peer === device && l.up)) return true;
+    // No link up and no drop seen this run (it was off when MOSS started, or isn't dialled yet): a dial says. One that
+    // fails starts the same window, from the first failed dial, and is tried again until it ends.
+    let delay = this.resyncBaseMs;
+    for (;;) {
+      const since = this.#unreachedAt.get(device);
+      if (since !== undefined && Date.now() >= since + this.offlineWindowMs) {
+        // Off past the window: off now. A dial goes on in the background only, so its link coming up is heard.
+        this.#dialLater(device);
+        return false;
+      }
+      try {
+        await this.#o.transport.connect(device);
+        this.#unreachedAt.delete(device);
+        return true;
+      } catch (err) {
+        // Removed: this side no longer has it paired, or the other side revoked this one (`detail.revoked`). A computer that
+        // doesn't know this device yet (`detail.unpaired`, as one that just restarted can say) is tried through the window.
+        if (isContractError(err, "refused") && err.detail?.revoked === true) {
+          throw new ContractError("refused", `Not delivered: ${computer} was removed from your computers`, { computer, notDelivered: true, why: `${computer} was removed from your computers` });
+        }
+        // Not reached: the window decides.
+      }
+      if (this.#closed) return false;
+      if (!this.#unreachedAt.has(device)) this.#unreachedAt.set(device, Date.now());
+      const left = this.#unreachedAt.get(device)! + this.offlineWindowMs - Date.now();
+      if (left <= 0) return false;
+      await this.#untilUp(device, Math.min(left, delay));
+      delay = Math.min(delay * 2, RESYNC_MAX_MS);
+    }
+  }
+
+  #dialLater(device: string): void {
+    if (this.#dialing.has(device) || this.#closed) return;
+    this.#dialing.add(device);
+    void this.#o.transport.connect(device).then(() => void this.#unreachedAt.delete(device), () => {}).finally(() => this.#dialing.delete(device));
+  }
+
+  #wakeUpWaiters(device: string): void {
+    const waiters = this.#upWaiters.get(device);
+    this.#upWaiters.delete(device);
+    for (const fn of waiters ?? []) fn();
+  }
+
+  get offlineWindowMs(): number {
+    return this.#o.offlineWindowMs ?? OUTBOX_OFFLINE_WINDOW_MS;
+  }
+
+  /** Waits until `device`'s link comes up, or `ms` passed (or this side closed). */
+  #untilUp(device: string, ms: number): Promise<void> {
+    if (this.#closed) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      let set = this.#upWaiters.get(device);
+      if (set === undefined) this.#upWaiters.set(device, (set = new Set()));
+      const done = () => {
+        clearTimeout(t);
+        set!.delete(done);
+        resolve();
+      };
+      const t = setTimeout(done, Math.max(0, ms));
+      set.add(done);
+    });
+  }
+
+  /** A: waits for `device`'s link up to `ms` (an interrupt tried through its window). */
+  untilUp(device: string, ms: number): Promise<void> {
+    return this.#untilUp(device, ms);
   }
 
   /** B → A: an agent run here for `device` answered on its own after its last turn; in order with its other notices. */
   sendLate(device: string, id: string): void {
     this.#notify(device, "agent.late", { id });
-  }
-
-  /** A: something is owed to `device` (a stop, an interrupt): tried again while its link is up (`#retryOwed`). */
-  owedChanged(device: string): void {
-    this.#retryOwed(device);
   }
 
   #owes(device: string): boolean {
@@ -829,14 +954,13 @@ export class AgentPeers {
           if (!isContractError(err, "refused")) {
             ok = false;
             this.#stopFail.set(id, isContractError(err, "offline") || isContractError(err, "computer_offline") || isContractError(err, "closed") ? "unreachable" : "unconfirmed");
-            this.#o.log?.(`agents: the stop of ${id} on ${s.computer} waits for it: ${err instanceof Error ? err.message : String(err)}`);
+            this.#o.log?.(`agents: the stop of ${id} on ${s.computer} isn't taken yet: ${err instanceof Error ? err.message : String(err)}`);
             continue;
           }
         }
         if (this.#stops.get(id) === s) {
           this.#stops.delete(id);
           this.#stopFail.delete(id);
-          this.#saveStops();
         }
       }
       return ok;
@@ -849,14 +973,6 @@ export class AgentPeers {
   #retryStops(device: string): void {
     if (!this.#stopsFor(device) || this.#down.has(device)) return;
     void this.#sendStops(device).then((ok) => { if (ok) this.sendState(device); else this.#retryOwed(device); });
-  }
-
-  #saveStops(): void {
-    try {
-      writePendingStops(this.#o.home, [...this.#stops].map(([id, s]) => ({ id, ...s })));
-    } catch (err) {
-      this.#o.log?.(`agents: the owed stops couldn't be written: ${err instanceof Error ? err.message : String(err)}`);
-    }
   }
 
   /** The device a computer is on, or offline. */
@@ -1149,23 +1265,22 @@ export class RemoteAgentDriver implements SessionDriver {
     return this.#closeEndedTurn();
   }
 
-  /** What this driver still owes its computer (an interrupt, a closing interrupt), tried again; true when nothing is. */
+  /** What this driver still owes its computer (the closing interrupt of a turn it ended), tried again; true when nothing is. */
   settleOwed(): Promise<boolean> {
     return this.#closeEndedTurn();
   }
 
-  /** A turn this side ended at the grace still has to be interrupted there. */
+  /** A turn this side ended at the grace still has to be interrupted there, or an interrupt is being tried. */
   get interruptOutstanding(): boolean {
-    return this.#endedAtGrace !== undefined || this.#interruptOwed !== undefined;
+    return this.#endedAtGrace !== undefined || this.#interrupting !== undefined;
   }
 
-  /** Interrupts, closed, the turn this side ended at the grace; it stays owed until the other computer took it. */
+  /** Interrupts, closed, the turn this side ended at the grace (or lost with the link): the link's own step before anything
+   *  more goes to that computer, never a sender's interrupt; it stays owed until the other computer took it. */
   async #closeEndedTurn(): Promise<boolean> {
-    const owed = this.#interruptOwed;
-    if (owed !== undefined) {
-      await this.#sendInterrupt(owed);
-      if (this.#interruptOwed === owed) return false;
-    }
+    // An interrupt being tried goes first (it is given up at its window's end, `#sendInterrupt`).
+    const interrupting = this.#interrupting;
+    if (interrupting !== undefined && (await this.#interruptOnce(interrupting)) !== true) return false;
     const turn = this.#endedAtGrace;
     if (turn === undefined) return true;
     try {
@@ -1189,8 +1304,8 @@ export class RemoteAgentDriver implements SessionDriver {
     if (!a || a.turn !== turn) return;
     this.#active = undefined;
     this.#clearGrace();
-    // An interrupt still owed for it is moot once it ended (by the other computer's word, or closed at the grace).
-    if (this.#interruptOwed === turn) this.#interruptOwed = undefined;
+    // An interrupt still being tried for it is moot once it ended.
+    if (this.#interrupting === turn) this.#interrupting = undefined;
     a.resolve(end);
   }
 
@@ -1200,30 +1315,51 @@ export class RemoteAgentDriver implements SessionDriver {
     await this.#sendInterrupt(a.turn);
   }
 
-  /** An interrupt of the turn this side waits on; it stays owed (sent at the next link-up, before this side's state
-   *  lets that computer's agents go on) until that computer took it. */
-  #interruptOwed: number | undefined;
+  /** The turn whose interrupt is being tried now, through the offline window: while it is, that computer holds this
+   *  side's agents (as for a closing interrupt), and the link coming up sends it before this side's state. */
+  #interrupting: number | undefined;
 
+  /** An interrupt of the turn this side waits on: tried until that computer takes it, through the offline window (again
+   *  when its link comes up, and on a backoff), while the turn is still the one this side waits on. One it doesn't take
+   *  within the window is given up, kept nowhere: the agent may still be running there. */
   async #sendInterrupt(turn: number): Promise<void> {
+    if (this.#interrupting === turn) return;
+    this.#interrupting = turn;
+    const deadline = Date.now() + this.#peers.offlineWindowMs;
+    let delay = this.#peers.resyncBaseMs;
+    let last: unknown;
+    for (;;) {
+      if (this.#interrupting !== turn) return;
+      const r = await this.#interruptOnce(turn);
+      if (r === true) {
+        // Taken after a failed try: that computer may have been told to hold meanwhile; this side's state lifts it.
+        if (last !== undefined && !this.#peers.isDown(this.device)) this.#peers.sendState(this.device);
+        return;
+      }
+      last = r.failed;
+      if (this.#active?.turn !== turn || this.#stopped || Date.now() >= deadline) break;
+      await this.#peers.untilUp(this.device, Math.min(delay, deadline - Date.now()));
+      delay = Math.min(delay * 2, RESYNC_MAX_MS);
+    }
+    if (this.#interrupting !== turn) return;
+    this.#interrupting = undefined;
+    if (this.#active?.turn === turn) this.#peers.log(`agents: the interrupt of ${this.#e.id} didn't reach ${this.#e.computer} (${last instanceof Error ? last.message : String(last)}); it may still be running there`);
+    // Nothing more is tried for it: that computer's hold lifts with this side's state.
+    if (!this.#peers.isDown(this.device)) this.#peers.sendState(this.device);
+  }
+
+  /** One try of an interrupt: true when nothing more is to be done for it. */
+  async #interruptOnce(turn: number): Promise<true | { failed: unknown }> {
     try {
       await this.#peers.request(this.device, "agent.interrupt", { id: this.#e.id, turn }, undefined, STATE_TIMEOUT_MS);
-      if (this.#interruptOwed === turn) this.#interruptOwed = undefined;
     } catch (err) {
-      // Another device took the agent there: its open ended this turn, and that device's fence decides.
-      if (isContractError(err, "refused")) {
-        if (this.#interruptOwed === turn) this.#interruptOwed = undefined;
-        return;
-      }
       // That computer no longer has the agent: the turn there is gone with it.
-      if (isContractError(err, "not_found")) {
-        this.#finish(turn, { reason: "cancelled", text: cutOffText(this.#e.computer) });
-        return;
-      }
-      if (this.#active?.turn === turn) {
-        this.#interruptOwed = turn;
-        this.#peers.owedChanged(this.device);
-      }
+      if (isContractError(err, "not_found")) this.#finish(turn, { reason: "cancelled", text: cutOffText(this.#e.computer) });
+      // Another device took the agent there: its open ended this turn, and that device's fence decides.
+      else if (!isContractError(err, "refused")) return { failed: err };
     }
+    if (this.#interrupting === turn) this.#interrupting = undefined;
+    return true;
   }
 
   /** Asks the other computer where the turn this side waits on stands, after the link came back (a restart there, or
@@ -1273,10 +1409,11 @@ export class RemoteAgentDriver implements SessionDriver {
     this.#stopped = true;
     const a = this.#active;
     if (a) this.#finish(a.turn, { reason: "stopped" });
-    this.#interruptOwed = undefined;
+    this.#interrupting = undefined;
     this.#endedAtGrace = undefined;
     this.#peers.forget(this.#e.id);
-    // Owed until that computer takes it (`AgentPeers.stopAgent`): its held turn never goes on meanwhile.
+    // Tried until that computer takes it, through the offline window (`AgentPeers.stopAgent`): its held turn never goes on
+    // meanwhile. Given up past it, never kept.
     const device = this.device || this.#peers.knownDevice(this.#e.computer);
     if (device === undefined) this.#peers.log(`agents: ${this.#e.id} on ${this.#e.computer} wasn't told to stop: no such computer`);
     else await this.#peers.stopAgent(this.#e.id, device, this.#e.computer);
@@ -1354,31 +1491,21 @@ function writeAtomic(path: string, text: string): void {
   }
 }
 
-/** The stops a daemon owes to computers that couldn't be reached, in the fenced run folder. */
+/** Where an earlier build kept the stops it owed to computers that couldn't be reached (the fenced run folder). */
 export function pendingStopsFile(home: string): string {
   return join(home, "run", "agents", "pending-stops");
 }
 
-/** The most owed stops kept, and the file's size read. */
-const MAX_PENDING_STOPS = 1024;
-const MAX_PENDING_STOPS_BYTES = 1024 * 1024;
-const PendingStops = z.array(z.object({ id: AgentId, device: z.string().min(1).max(256), computer: z.string().min(1).max(256) })).max(MAX_PENDING_STOPS);
-
-/** The owed stops as written; none when the file is missing, too large or malformed. */
-export function readPendingStops(home: string): z.infer<typeof PendingStops> {
+/** An earlier build's owed stops are dropped at the start: a stop never waits for a computer that is off. */
+function dropPendingStops(home: string, log?: (line: string) => void): void {
+  const path = pendingStopsFile(home);
+  if (!existsSync(path)) return;
   try {
-    const text = readFileSync(pendingStopsFile(home), "utf8");
-    if (text.length > MAX_PENDING_STOPS_BYTES) return [];
-    const p = PendingStops.safeParse(JSON.parse(text));
-    return p.success ? p.data : [];
-  } catch {
-    return [];
+    rmSync(path, { force: true });
+    log?.("agents: stops an earlier MOSS kept for computers that were off were dropped (a stop is not kept for later)");
+  } catch (err) {
+    log?.(`agents: the earlier owed stops weren't removed: ${err instanceof Error ? err.message : String(err)}`);
   }
-}
-
-function writePendingStops(home: string, stops: z.infer<typeof PendingStops>): void {
-  mkdirSync(join(home, "run", "agents"), { recursive: true, mode: 0o700 });
-  writeAtomic(pendingStopsFile(home), JSON.stringify(stops.slice(-MAX_PENDING_STOPS)));
 }
 
 /** A daemon's base (the controller's ruling on #240): the home's boot counter, one up at every start, with 64 random

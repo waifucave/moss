@@ -39,6 +39,7 @@ import { BRIDGE_TOOLS_CHANGED_NOTIFICATION, type Level, type Os, type SealedValu
 import type { AgentBackend, AgentDetection, AgentPermissionAnswer, AgentPermissionAsk, AgentSession } from "../contracts/agent-backend";
 import { type ActionEffect, type ApprovalBroker, type ApprovalRequest, acpOutcomeFor } from "../contracts/approval-broker";
 import type { Clock } from "../contracts/clock";
+import { isNotDeliveredOff } from "../links/outbox";
 import { ContractError, isContractError } from "../contracts/common";
 import { secretReadPlaces, type Fence, type SandboxPolicy } from "../contracts/fence";
 import type { SessionDriver, SessionHost, TurnInput } from "../contracts/session-host";
@@ -178,7 +179,7 @@ const PAUSE_POLL_MS = 1_000;
 /** Lane K's side of lane D's hooks, in #176's shapes: `BotToolsDeps.agents`, `SessionsMethodsDeps.setAgentModel` and
  *  `BotServiceOptions.reattach`. */
 export interface AgentSessionHooks {
-  agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined; missingProgram?(id: string): Promise<string | undefined> };
+  agents: { list(): SessionView[]; waitingForBackend?(id: string): string | undefined; missingProgram?(id: string): Promise<string | undefined>; placedOff?(id: string): Promise<string | undefined> };
   setAgentModel(id: string, model: string, effort?: string): Promise<void>;
   setAgentOption(id: string, option: string, value: string): Promise<void>;
   reattach(views: SessionView[]): void;
@@ -362,6 +363,7 @@ export class AgentManager {
       drivenFrom: (session) => (opts.host as { drivenFrom?(id: string): string | undefined }).drivenFrom?.(session),
       waitingForBackend: (session) => this.waitingForBackend(session),
       missingProgram: (session) => this.missingProgram(session),
+      placedOff: (session) => this.placedOff(session),
       // The session graph hears a delivery through the host (lane CG's `session_link`); nothing to tell it here.
       now: () => opts.clock.now(),
     }, opts.sendSlots ?? sendSlots(() => opts.clock.now()), opts.depths);
@@ -1640,17 +1642,42 @@ export class AgentManager {
   // The bot's tools
   // ---------------------------------------------------------------------------------------------
 
+  /** Why an agent this computer placed elsewhere can't be reached: its computer is off (its link down through the offline
+   *  window, waiting out what is left of it, as the outbox does), or was removed from the person's computers. Undefined
+   *  for any other session, or one whose computer can be reached. A message to it is then refused at once, "Not
+   *  delivered: <why>". */
+  async placedOff(sessionId: string): Promise<string | undefined> {
+    const placed = this.#remote.get(sessionId);
+    if (placed === undefined || this.#peers === undefined) return undefined;
+    const device = placed.device || this.#peers.knownDevice(placed.computer);
+    if (device === undefined) return undefined;
+    try {
+      return (await this.#peers.reachable(device, placed.computer)) ? undefined : `${placed.computer} is off`;
+    } catch (err) {
+      if (isNotDeliveredOff(err)) return String(err.detail?.["why"]);
+      throw err;
+    }
+  }
+
   /** `TaskStop`: a bot stops one of its own agents (the user may stop any). */
   async stop(sessionId: string, by: { bot?: string } = {}): Promise<void> {
     const view = this.#o.host.get(sessionId);
     if (!view || (view.kind !== "agent" && view.kind !== "coding")) throw new ContractError("not_found", `no agent ${sessionId}`);
     if (by.bot !== undefined && view.bot !== by.bot) throw new ContractError("refused", "a bot may stop only its own agents");
+    // An agent on a computer that is off (its link down through the offline window): refused, and it isn't stopped here
+    // either; nothing waits to stop it later, and a later TaskStop tries again.
+    const placed = this.#remote.get(sessionId);
+    const device = placed === undefined ? undefined : placed.device || this.#peers?.knownDevice(placed.computer);
+    if (placed !== undefined && device !== undefined && this.#peers !== undefined && !(await this.#peers.reachable(device, placed.computer))) {
+      throw new ContractError("computer_offline", `Not delivered: ${placed.computer} is off, so ${sessionId} wasn't stopped and may still be running there`, { computer: placed.computer, notDelivered: true });
+    }
+    const ended = view.status === "stopped" || view.status === "failed";
     await this.#o.host.stop(sessionId, "stopped");
-    // An agent on a computer that couldn't be reached: its stop is owed and goes when that computer is back, so the
-    // bot is never told "Stopped" before it is.
-    const owed = this.#peers?.stopOwed(sessionId);
-    if (owed?.unreachable === true) throw new ContractError("computer_offline", `stopping; ${owed.computer} is unreachable, the stop goes when it is back`, { computer: owed.computer });
-    if (owed !== undefined) throw new ContractError("timeout", `stopping; ${owed.computer} hasn't confirmed yet, the stop is sent again until it does`, { computer: owed.computer });
+    // The stop that computer didn't take within the window (its link dropped meanwhile) is given up, never kept: the bot
+    // is never told "Stopped" before it is. A TaskStop of the ended session tries it again.
+    const failed = await this.#peers?.stopSettled(sessionId, { again: ended });
+    if (failed?.why === "unreachable") throw new ContractError("computer_offline", `Not delivered: ${failed.computer} is off, so the stop didn't reach it; ${sessionId} may still be running there`, { computer: failed.computer, notDelivered: true });
+    if (failed !== undefined) throw new ContractError("timeout", `Not confirmed: ${failed.computer} didn't confirm the stop, so ${sessionId} may still be running there`, { computer: failed.computer, notDelivered: true });
   }
 
   /** Whether a bot's agent's commands run without a card (`childCommandsHeld`): only a backend that draws the child by
@@ -1720,7 +1747,7 @@ export class AgentManager {
    *  `sessionsMethods`' `session.setModel`, and `reattach` for `BotService`'s dormant agent sessions. */
   sessionHooks(): AgentSessionHooks {
     return {
-      agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id), missingProgram: (id) => this.missingProgram(id) },
+      agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id), missingProgram: (id) => this.missingProgram(id), placedOff: (id) => this.placedOff(id) },
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       reattach: (views) => this.reattachAll(views),

@@ -878,8 +878,9 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
 /** Lane D's bot-side options: what `createBotSide` takes from the daemon beyond the bots themselves.
  *
  * * **The relay** (§6.4): a message for a session another computer runs goes there over the link through the outbox
- *   (links/outbox.ts, stamped with this computer's lease token as it is written): kept until that computer answers,
- *   tried again when it is back, taken there once by its id. The user's own message goes at once (`linkBotRelay`), or
+ *   (links/outbox.ts, stamped with this computer's lease token at each try): an agent's report or a routine's result is
+ *   held until that computer answers, however long it is off; another message or a stop is tried through a short
+ *   window and then refused, "Not delivered: <computer> is off". Each is taken there once by its id. The user's own message goes at once (`linkBotRelay`), or
  *   is kept as a draft.
  * * **Routines** (§7) run on this computer's engine: their secrets and the user's time zone from the daemon, the
  *   computers a routine may go to and their levels from the computer node, a routine made for another computer written
@@ -917,7 +918,7 @@ export function botSideOptions(o: { b: DaemonBotsInput; links: DeviceLinks | nul
 }
 
 /** This computer's outbox (`<MOSS home>/run/outbox`): it sends over the link, stamps the lease's fence, and tries again
- *  as soon as a computer's link comes up. */
+ *  as soon as a computer's link comes up (links/outbox.ts: which deliveries it holds, and which it refuses). */
 function deliveryOutbox(links: DeviceLinks, mossHome: string, computer: string, log: (line: string) => void): LinkOutbox {
   return new LinkOutbox({
     dir: join(mossHome, "run", "outbox"),

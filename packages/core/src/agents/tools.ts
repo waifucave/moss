@@ -7,6 +7,7 @@ import { RESERVED_BACKEND_IDS } from "./plugin-backends";
 import { ContractError, isContractError } from "../contracts/common";
 import type { AgentBackendOptions, BackendModelOption, Level, TurnOrigin } from "@waifucave/moss-protocol";
 import type { AgentManager } from "./manager";
+import { isNotDeliveredOff } from "../links/outbox";
 
 export interface CoreToolDef {
   name: string;
@@ -262,6 +263,8 @@ export function agentToolDefs(manager: AgentManager, caller: AgentToolCaller, op
         } catch (err) {
           // Not one of MOSS's agents at all: the runtime's own task (a background command, a monitor), if it has one.
           if (opts.stopRuntimeTask && isContractError(err) && err.code === "not_found") return opts.stopRuntimeTask(id);
+          // A computer that is off: "Not delivered: Laptop is off, so … may still be running there", its whole answer.
+          if (isNotDeliveredOff(err)) return { text: `${err.message}.`, isError: true };
           return fail(err);
         }
       },

@@ -14,6 +14,7 @@ import { Drivers } from "../../bots/tests/fixtures";
 import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
 import { isContractError } from "../../contracts/common";
 import { FakeSessionDriver } from "../../contracts/fakes/session-host";
+import type { DeliveredInput } from "../../contracts/session-host";
 import { startDaemon, type RunningDaemon } from "../../daemon";
 import { KeychainValues, memoryVault, MossSecretStore } from "../../secrets/moss-secret-store";
 
@@ -201,7 +202,7 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     }
   });
 
-  test("a message to a session on an engine that is off waits through the sender's restart: once that engine starts, one turn lands there and its reply comes back; one to an ended session is refused to its sender (lead L10)", async () => {
+  test("a message to a session on an engine that is off is refused Not delivered within the window and never lands; a report held for it waits through the sender's restart and lands once when it starts; its reply comes back; one to an ended session is refused to its sender (lead L10)", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-l10-restart-")));
     const [portA, portB] = [await freePort(), await freePort()];
     const keysA = keptSecrets(join(root, "Alpha"));
@@ -229,11 +230,19 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       // A message to the ended session: refused to its sender, never taken.
       const ended = await sideA.host.deliver("c_ended0001", { from: "session", session: "c_onalpha01", text: "too late" }).catch((e: unknown) => e);
       expect(isContractError(ended, "closed")).toBe(true);
-      // Beta stops; Alpha's message waits for it.
+      // Beta stops. Alpha's message is refused once the window (30 s) runs out, and nothing of it is kept.
       await stopEngine(b);
-      const held = await sideA.host.deliver("c_onbeta001", { from: "session", session: "c_onalpha01", text: "while you were off" });
-      expect(held).toMatchObject({ disposition: "queued", waitingFor: "Beta" });
-      // Alpha restarts with the message still waiting, then Beta starts again.
+      const at = Date.now();
+      const refused = await sideA.host.deliver("c_onbeta001", { from: "session", session: "c_onalpha01", text: "while you were off" }).catch((e: unknown) => e);
+      console.log(`the refusal after ${Date.now() - at} ms: ${(refused as Error).message}`);
+      expect(isContractError(refused, "computer_offline")).toBe(true);
+      // "Not confirmed" only if a try was out as Beta stopped.
+      expect((refused as Error).message).toMatch(/^Not (delivered|confirmed): Beta /);
+      expect(Date.now() - at).toBeLessThan(100_000);
+      // A report owed to it (the engine's own, as an agent's turn-end report) is held for it.
+      const report = { from: "task-notification", agent: "c_onalpha01", backend: "fake", stopReason: "end_turn", text: "report while you were off", transcript: "t", deliveryId: "engine:report:c_onalpha01:1" } as DeliveredInput;
+      expect(await sideA.host.deliver("c_onbeta001", report, { engine: true })).toMatchObject({ disposition: "queued", waitingFor: "Beta" });
+      // Alpha restarts with the report still held, then Beta starts again.
       await stopEngine(a);
       a = await engine(root, "Alpha", portA, keysA);
       b = await engine(root, "Beta", portB, keysB);
@@ -244,9 +253,12 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       const onAlpha = new FakeSessionDriver();
       sideB.host.open(onBetaSpec, onBeta);
       sideA.host.open(onAlphaSpec, onAlpha);
-      await until("the held message's turn on Beta", () => (onBeta.turns.length > 0 ? true : undefined), 90_000);
+      const reports = () => sideB.host.history("c_onbeta001").filter((x) => x.type === "input" && x.input.from === "task-notification");
+      await until("the held report on Beta", () => (reports().length > 0 ? true : undefined), 90_000);
       await Bun.sleep(1_000);
-      expect(onBeta.turns.map((t) => (t.input as { text?: string }).text)).toEqual(["while you were off"]);
+      expect(reports()).toHaveLength(1);
+      // The refused message never landed.
+      expect(sideB.host.history("c_onbeta001").some((x) => x.type === "input" && (x.input as { text?: string }).text === "while you were off")).toBe(false);
       // Its reply reaches Alpha.
       await until("the reply", async () => {
         try { return await sideB.host.deliver("c_onalpha01", { from: "session", session: "c_onbeta001", text: "back now" }); } catch (e) { lastSeenText = String(e); return undefined; }
@@ -256,5 +268,6 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
     } finally {
       for (const e of [a, b]) { e.app.close(); e.terminal.close(); }
     }
-  });
+    // The offline window (30 s) is waited out once, on top of two engines started twice.
+  }, 300_000);
 });

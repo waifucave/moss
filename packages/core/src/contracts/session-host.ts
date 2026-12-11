@@ -250,8 +250,9 @@ export interface SessionHost {
   /** Another session's, a routine's or a plugin's input. A `deliveryId` the session has already recorded answers the first
    *  answer and records nothing. A session another computer runs (a synced copy, no driver here) is never written into: the
    *  input goes to that computer, or is refused when it can't be reached. */
-  deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition; /** Set when the delivery waits for that
-   *  computer, which runs the session and is off now, to come back before it lands (the link's outbox). */ waitingFor?: string }>;
+  deliver(id: string, input: DeliveredInput): Promise<{ disposition: Disposition; /** Set when an agent's report or a routine's
+   *  result is held for that computer, which runs the session and is off now, until it is back (the link's outbox), or when
+   *  that computer answers but hasn't taken a message yet. */ waitingFor?: string }>;
   /** The bots whose own conversation or side thread has delivered a message to this session (the engine's own record, made as the
    *  delivery is accepted, never from anything a model wrote), for the session's life: what the reach rule reads as "that bot has
    *  messaged it first" (§9.5). A session that is not known, or has none, answers none. */

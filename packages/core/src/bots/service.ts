@@ -154,10 +154,13 @@ export interface BotRelay {
   /** `peer.session.send`: the message as its device sent it (its signature too, which the runner checks), the device,
    *  and this computer's stamp. */
   sendUser(computer: string, session: string, p: { message: UserMessageInput; device: string; sentAt: number }): Promise<{ seq: number }>;
-  /** Another session's message. `waitingFor`: it waits in the outbox for that computer to come back (`seq` is then 0:
-   *  recorded nowhere yet), and arrives once when it does. */
+  /** Another session's message. `waitingFor` (`seq` is then 0: recorded nowhere yet): an agent's report or a routine's
+   *  result held in the outbox for that computer, which arrives once when it is back, or a message that computer answers
+   *  but hasn't taken yet. A message for a computer that stays off through the outbox's window is refused, "Not
+   *  delivered: <computer> is off". */
   deliver(computer: string, session: string, input: DeliveredInput): Promise<{ disposition: Disposition; seq: number; waitingFor?: string }>;
-  /** Stops a session that runs on `computer` (`TaskStop` on a copy here): `stopped` once it did, else `waitingFor`. */
+  /** Stops a session that runs on `computer` (`TaskStop` on a copy here): `stopped` once it did; refused when that
+   *  computer stays off through the outbox's window (the session may still be running there). */
   stop?(computer: string, session: string, reason?: string, o?: { seenSeq?: number }): Promise<{ stopped: boolean; waitingFor?: string }>;
   /** The outbox's hooks into this side's host (links/outbox.ts `LinkOutbox.attach`), set once the host exists. */
   attach?(hooks: OutboxHooks): void;
