@@ -268,8 +268,8 @@
     },
     {
       "name": "network:public",
-      "lets": "Reach any public host through the core's fetch, with its web floors: public addresses only (a private address is refused, with no card to allow it), the dangerous-domain list, size and time caps, no key, and the audit log; its components reach no host from it",
-      "ok": "connects to any public website, through MOSS's web safeguards, so what you or your bots give it can leave your computer",
+      "lets": "Reach any public host, from its code through the core's fetch and from its programs through its proxy, with the web floors: ports 443 and 80, public addresses only (a private address is refused, with no card to allow it), the dangerous-domain list, no key, and the audit log",
+      "ok": "connects to any public website, from its code and from the programs it runs, through MOSS's web safeguards, so what you or your bots give it can leave your computer",
       "warns": true
     },
     {

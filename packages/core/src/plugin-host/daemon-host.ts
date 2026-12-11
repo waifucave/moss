@@ -64,7 +64,8 @@ const HOST_ENV_KEYS = ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "
  *  (`hostRules`/`hostAllowed`, net-proxy.ts: no port means 443 and 80), or, when the granted set holds `network:public`
  *  (any plugin's, after its OK card's warning line), any host on 443 or 80 (that fetch is keyless, through MOSS's web safeguards:
  *  runtime-sdk/model-plugins/public-fetch.ts, which takes https on the default port only). `port` is the URL's, or its
- *  scheme's (the router's `targetOf`). */
+ *  scheme's (the router's `targetOf`). The tree's proxy (net-proxy.ts) gives a `network:public` tree's programs the same
+ *  reach with the same floors, by method: a CONNECT on 443 or a plain request on 80. */
 export function pluginNetworkAllowed(caps: readonly string[], host: string, port?: number): boolean {
   if (port === undefined) return false;
   return hostAllowed(hostRules(caps), host, port) || (reachesPublicNetwork(caps) && (port === 443 || port === 80));
@@ -79,6 +80,30 @@ export function hostProcessKey(process: HostProcess, pluginId: string): string {
  *  runs fenced (what a plugin's `os.tmpdir()` answers, and where a tool's file handed back by path must be). */
 export function pluginTempFolder(home: string, key: string): string {
   return join(home, "run", "plugin-tmp", key.replace(/[^a-z0-9-]/g, "_"));
+}
+
+/** What one host process's fence holds (2f): its plugin tree's folder, its data and temp folders, what every host process
+ *  reads, and its network. A process of one plugin's own that runs programs (`host.programs`, a top-level plugin's or a
+ *  child of MOSS's own `moss` tree) gets any program and forks, the package managers' installs read-only, and the
+ *  files the user picked for it, within the same walls; every other host runs only its Bun and starts no process. */
+export function hostProcessFence(o: {
+  mossHome: string; userHome: string; tree: string; tmp: string; data: string; key: string;
+  reads: readonly string[]; outsideReads: readonly string[]; helperReads: readonly string[]; helperSocket?: string;
+  network: PluginFenceInput["network"]; execBun: string; programs?: { read: readonly string[]; write: readonly string[] };
+}): PluginFenceInput {
+  const helperSockets = o.helperSocket !== undefined ? { sockets: [o.helperSocket] } : {};
+  const read = [o.tree, ...o.reads, ...o.outsideReads, ...o.helperReads];
+  return o.programs !== undefined
+    ? {
+      mossHome: o.mossHome, userHome: o.userHome,
+      read, write: [o.data, o.tmp, ...o.programs.write], exec: "any", tools: true, network: o.network,
+      ...(o.programs.read.length > 0 ? { picked: o.programs.read } : {}), ...helperSockets,
+    }
+    : {
+      mossHome: o.mossHome, userHome: o.userHome,
+      read, write: [o.data, o.tmp], exec: "plugin", execs: [o.execBun], fork: false, network: o.network,
+      ...(o.key === "moss" ? { noNativeCode: true } : {}), ...helperSockets,
+    };
 }
 
 export interface DaemonPluginHost {
@@ -196,6 +221,11 @@ export interface StartPluginHostOptions {
   netConnect?: typeof Bun.connect;
   /** Test seam: how the proxies resolve a listed name (default: the system's resolver). */
   netResolve?: (host: string) => Promise<string[]>;
+  /** The user's additions to the dangerous-domain list, read at each connection: a `network:public` host the proxies
+   *  open is checked against it with the shipped list. */
+  dangerousAdded?: () => readonly string[];
+  /** The audit sink: one line for each public host a proxy opens or refuses. */
+  audit?: (line: Record<string, unknown>) => void;
   /** The activity feed and the live pictures (spec revision 19, §3.6): served on the plugin API (`activity.*`, `pictures.*`)
    *  when given; `pictureSessions` says a session's kind and bot for the picture a tool call publishes. */
   activity?: EngineActivityFeed;
@@ -415,7 +445,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     s.live.kill();
   };
   // Each plugin tree's network proxy (2g): what its host process, hooks and MCP servers reach the network through, only
-  // to the hosts the tree's OKs granted (`network:`), read at each connection. The moss tree's is the union of its
+  // to the hosts the tree's OKs granted (`network:`), and to any public website when a plugin of it holds `network:public`
+  // (net-proxy.ts's floors), read at each connection. The moss tree's is the union of its
   // plugins' lists, as they share a process.
   const proxies = new Map<string, PluginProxy>();
   const proxyFor = (pluginId: string): PluginProxy | undefined => {
@@ -429,6 +460,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
         log,
         ...(o.netConnect !== undefined ? { connect: o.netConnect } : {}),
         ...(o.netResolve !== undefined ? { resolve: o.netResolve } : {}),
+        ...(o.dangerousAdded !== undefined ? { dangerousAdded: o.dangerousAdded } : {}),
+        ...(o.audit !== undefined ? { audit: o.audit } : {}),
       });
       proxies.set(top, p);
     }
@@ -472,18 +505,10 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     const userHome = o.userHome ?? noUserHome();
     const outsideReads = key.startsWith("own:") ? outsideReadsNow(dataOf) : [];
     const helperReads = helper !== undefined ? [helper.data] : [];
-    const helperSockets = helper !== undefined ? { sockets: [helper.socket] } : {};
-    const fence: PluginFenceInput = programs !== undefined
-      ? {
-        mossHome: o.home, userHome,
-        read: [tree, ...(l.reads ?? []), ...outsideReads, ...helperReads], write: [data, tmp, ...programs.write], exec: "any", tools: true, network,
-        ...(programs.read.length > 0 ? { picked: programs.read } : {}), ...helperSockets,
-      }
-      : {
-        mossHome: o.home, userHome,
-        read: [tree, ...(l.reads ?? []), ...outsideReads, ...helperReads], write: [data, tmp], exec: "plugin", execs: [l.cmd[0]!], fork: false, network,
-        ...(key === "moss" ? { noNativeCode: true } : {}), ...helperSockets,
-      };
+    const fence = hostProcessFence({
+      mossHome: o.home, userHome, tree, tmp, data, key, reads: l.reads ?? [], outsideReads, helperReads, ...(helper !== undefined ? { helperSocket: helper.socket } : {}),
+      network, execBun: l.cmd[0]!, ...(programs !== undefined ? { programs } : {}),
+    });
     // A process of its own that reads the user's folders (`host.outside`) is told the one home the door and the fence use.
     const env = { ...l.env, ...(key.startsWith("own:") ? { HOME: userHome } : {}), ...(proxy?.env ?? {}), ...(programs !== undefined ? toolCacheEnv(tmp) : {}), TMPDIR: tmp, TMP: tmp, TEMP: tmp };
     // Through the spawn trampoline, keeping its link (descriptor 3): its own TCC-responsible process (the controller's

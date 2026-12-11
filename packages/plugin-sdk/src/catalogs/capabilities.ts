@@ -113,7 +113,7 @@ export const CAPABILITIES: readonly CapabilityInfo[] = [
   /** Lane A's web plugin (WebFetch): any public host, through the core's fetch with the web floors (public addresses
    *  only, the dangerous-domain list, a private address refused with no card, the audit log). Its components get no host from
    *  it. */
-  { name: "network:public", lets: "Reach any public host through the core's fetch, with its web floors: public addresses only (a private address is refused, with no card to allow it), the dangerous-domain list, size and time caps, no key, and the audit log; its components reach no host from it", ok: "connects to any public website, through MOSS's web safeguards, so what you or your bots give it can leave your computer", warns: true },
+  { name: "network:public", lets: "Reach any public host, from its code through the core's fetch and from its programs through its proxy, with the web floors: ports 443 and 80, public addresses only (a private address is refused, with no card to allow it), the dangerous-domain list, no key, and the audit log", ok: "connects to any public website, from its code and from the programs it runs, through MOSS's web safeguards, so what you or your bots give it can leave your computer", warns: true },
   { name: "network:<host>", lets: "Reach that host through the core's fetch, which adds the plugin's own keys and tokens, and from the plugin's components, which reach no other host", ok: "connects to {host}", warns: false },
 ];
 

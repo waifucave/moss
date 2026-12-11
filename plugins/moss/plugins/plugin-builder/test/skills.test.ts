@@ -197,8 +197,8 @@ describe("what the skills say about programs, skill names and the bundle", () =>
   test("a host half runs programs only with host.programs; the fence, the rules and the OK line are the build's", () => {
     const daemonHost = readFileSync(join(ROOT, "packages/core/src/plugin-host/daemon-host.ts"), "utf8");
     const validate = readFileSync(join(ROOT, "packages/plugin-sdk/src/manifest/validate.ts"), "utf8");
-    expect(daemonHost).toContain("write: [data, tmp, ...programs.write], exec: \"any\", tools: true, network,");
-    expect(daemonHost).toContain("write: [data, tmp], exec: \"plugin\", execs: [l.cmd[0]!], fork: false, network,");
+    expect(daemonHost).toContain("write: [o.data, o.tmp, ...o.programs.write], exec: \"any\", tools: true, network: o.network,");
+    expect(daemonHost).toContain("write: [o.data, o.tmp], exec: \"plugin\", execs: [o.execBun], fork: false, network: o.network,");
     expect(daemonHost).toContain("return host?.process === \"own\" && host.programs === true;");
     for (const key of ["host_programs_own_process", "host_programs_top_only"]) expect({ key, refused: validate.includes(`"${key}"`) }).toEqual({ key, refused: true });
     const line = /export const HOST_PROGRAMS_OK_LINE = "([^"]+)";/.exec(validate)?.[1];

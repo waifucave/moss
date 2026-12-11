@@ -236,7 +236,7 @@ converter) with
 "host": { "entry": "host/index.ts", "process": "own", "programs": true }
 ```
 
-(a child plugin's `programs` is refused, and so is one without `process: "own"`). Its OK card says "It runs programs on
+(a child plugin's `programs` is refused unless the child belongs to MOSS's own plugins, and so is one without `process: "own"`). Its OK card says "It runs programs on
 this computer, limited to its own folder and the files you pick."; adding `programs` to a plugin already OK'd pauses
 it until the user OKs that. The host half then starts the program itself, on the real paths of the user's picks:
 

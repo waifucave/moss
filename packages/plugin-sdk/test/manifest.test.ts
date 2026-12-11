@@ -860,9 +860,15 @@ describe("a host of its own that runs programs (`host.programs`, the owner's vid
     const bare = describeOk(own, { os: "linux", sandboxed: false });
     expect(bare).toContain("It runs programs on this computer.");
     expect(bare.indexOf("It runs programs on this computer.")).toBeLessThan(bare.indexOf("Its programs run without MOSS's sandbox on this computer."));
-    // A child's host can't: the OK card that would say so is the top plugin's.
+    // A third-party child's host can't: the OK card that would say so is the top plugin's.
     const child = validateManifest({ manifest: 1, name: "Cut", host: { entry: "host/index.ts", process: "own", programs: true } }, { folderName: "cut", parent: { id: "tarot", namespace: "tarot" } });
     expect([child.ok, has(child, "host_programs_top_only", "plugin"), child.hostPrograms]).toEqual([false, true, false]);
+    // A child of MOSS's own plugins can: it has no card of its own, and the report says it runs programs.
+    const bundledChild = validateManifest({ manifest: 1, name: "Web", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", process: "own", programs: true } }, { folderName: "web", parent: { id: "moss", namespace: "moss" }, bundled: true });
+    expect([bundledChild.ok, has(bundledChild, "host_programs_top_only", "plugin"), bundledChild.hostPrograms]).toEqual([true, false, true]);
+    // Still not without a process of its own.
+    const shared = validateManifest({ manifest: 1, name: "Web", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", programs: true } }, { folderName: "web", parent: { id: "moss", namespace: "moss" }, bundled: true });
+    expect([shared.ok, has(shared, "host_programs_own_process", "plugin")]).toEqual([false, true]);
     // Without the declaration, an own host's OK says nothing of programs.
     const plain = validateManifest({ ...base, host: { entry: "host/index.ts", process: "own" } });
     expect([plain.hostPrograms, describeOk(plain).some((l) => l.startsWith("It runs programs"))]).toEqual([false, false]);
