@@ -162,7 +162,7 @@ export interface BrowserServiceOptions {
   /** Lane H's devices: a device revoked loses its streams at once, whether or not its link has gone down yet. */
   devices?: Pick<DeviceRegistry, "watch">;
   /** The person's phones as places for tabs (`phone.ts`). Also given later with `servePhones`, once the links are up. */
-  phones?: Omit<PhoneBrowsersOptions, "sink" | "computerNamed">;
+  phones?: Omit<PhoneBrowsersOptions, "sink" | "computerNamed"> & { devices?: Pick<DeviceRegistry, "watch"> };
   /** The network settings to start with: the proxy setting (Settings' `browser.proxy`) and the bots whose LAN
    *  setting is on (lane D's bot settings). `configure` changes them. */
   network?: BrowserNetworkConfig;
@@ -170,6 +170,9 @@ export interface BrowserServiceOptions {
   newId?: () => string;
   now?: () => number;
 }
+
+/** What a phone's answer means for a tab on it: the tab is not there any more. */
+const PHONE_TAB_GONE: ReadonlySet<string> = new Set(["no_app", "no_tab", "tab_closed", "no_computer"]);
 
 const NO_APP = "the MOSS app isn't running on this computer, so neither is its browser; it starts again by itself";
 
@@ -198,20 +201,24 @@ export class BrowserService {
   }
 
   private phones: PhoneBrowsers | undefined;
+  private offPhoneDevices: (() => void) | undefined;
 
   /** Makes the person's paired phones places for tabs. Once: a service that already has them keeps them. */
-  servePhones(o: Omit<PhoneBrowsersOptions, "sink" | "computerNamed">): boolean {
+  servePhones(o: Omit<PhoneBrowsersOptions, "sink" | "computerNamed"> & { devices?: Pick<DeviceRegistry, "watch"> }): boolean {
     if (this.phones !== undefined) return false;
+    const { devices, ...rest } = o;
     this.phones = new PhoneBrowsers({
-      ...o,
+      ...rest,
       computerNamed: (name) => name === this.opts.computer || this.opts.peers?.computer(name) !== undefined,
       sink: {
         changed: (device, tab) => { if (this.entries.get(tab.id)?.phone?.device === device) this.report([{ kind: "changed", tab }]); },
         closed: (device, id, by) => { if (this.entries.get(id)?.phone?.device === device) this.report([{ kind: "closed", id, by }]); },
         held: (device, id, held) => { if (this.entries.get(id)?.phone?.device === device) this.hold(id, held); },
         stalled: (device, id, sinceMs) => { if (this.entries.get(id)?.phone?.device === device) this.report([{ kind: "stalled", id, sinceMs }]); },
+        gone: (device) => this.phoneGone(device),
       },
     });
+    if (devices !== undefined) this.offPhoneDevices = devices.watch((change) => { if (change.type === "revoked") this.deviceRevoked(change.id); });
     return true;
   }
 
@@ -259,6 +266,15 @@ export class BrowserService {
   /** A device was revoked: every stream to it ends now (its link is cut too, but not necessarily first). */
   deviceRevoked(device: string): void {
     this.streams?.deviceGone(device);
+    // A revoked phone's browser.phone stream closes at once and its tabs are gone.
+    this.phones?.deviceGone(device);
+    this.phoneGone(device);
+  }
+
+  /** A phone's tabs are no longer there (it slept, was unpaired, or MOSS closed on it): the engine forgets them, so a bot
+   *  is never held to a tab it can't reach. */
+  private phoneGone(device: string): void {
+    for (const e of [...this.entries.values()]) if (e.phone?.device === device) this.forget(e.view.id);
   }
 
   /** `browser.stream`: this computer's tab as video to another device (`device`, the caller's own, from its link), or
@@ -306,6 +322,7 @@ export class BrowserService {
     this.streams?.close();
     this.remote?.dispose();
     this.phones?.dispose();
+    this.offPhoneDevices?.();
     this.listeners.clear();
   }
 
@@ -398,7 +415,17 @@ export class BrowserService {
   async close(caller: BrowserCaller, id: string): Promise<void> {
     if (this.isRemote(id)) return this.remote!.close(caller, id);
     const entry = this.entry(caller, id, { lookOnly: false });
-    await this.command(id, { kind: "close" });
+    try {
+      await this.command(id, { kind: "close" });
+    } catch (e) {
+      // A tab on a phone that sleeps, was unpaired or no longer has it is closed as far as the engine goes: it is
+      // forgotten, so the bot can open another.
+      if (entry.phone !== undefined && e instanceof BrowserError && PHONE_TAB_GONE.has(e.code)) {
+        this.forget(entry.view.id);
+        return;
+      }
+      throw e;
+    }
     this.forget(entry.view.id);
   }
 
@@ -591,10 +618,17 @@ export class BrowserService {
   }
 
   private async command(id: string, command: AppTabCommand): Promise<unknown> {
+    const phone = this.entries.get(id)?.phone;
     try {
-      return await (this.entries.get(id)?.phone?.port ?? this.app()).command(id, command);
+      return await (phone?.port ?? this.app()).command(id, command);
     } catch (e) {
-      throw appFailed(e);
+      const err = appFailed(e);
+      // A phone that lost the tab, slept or was unpaired: what the engine kept of it goes.
+      if (phone !== undefined) {
+        if (err.code === "no_tab" || err.code === "tab_closed") this.forget(id);
+        else if (err.code === "no_app" || err.code === "no_computer") this.phoneGone(phone.device);
+      }
+      throw err;
     }
   }
 
@@ -605,7 +639,7 @@ export class BrowserService {
     // their input, like the browser view's back button; B-M1's contract review S1). An agent, a plugin's own code and
     // the core may still look at it.
     if (entry.view.heldByUser && caller.kind !== "user" && !opts.lookOnly) {
-      throw new BrowserError("held", "the person is using this tab in the browser view; try again once they let go of it");
+      throw new BrowserError("held", entry.phone !== undefined ? "the person is using this tab on their phone; try again once they let go of it" : "the person is using this tab in the browser view; try again once they let go of it");
     }
     return entry;
   }

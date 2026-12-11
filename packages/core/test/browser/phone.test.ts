@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 import type { Caller, LinkView } from "@waifucave/moss-protocol";
 import { PHONE_BROWSER_ASLEEP, PHONE_BROWSER_FRAME_BYTES, PHONE_BROWSER_LABEL, PHONE_BROWSER_LIMITS } from "@waifucave/moss-protocol";
 import type { Link, LinkPriority, LinkStream, LinkTransport } from "../../src/contracts/link-transport";
-import { BrowserService, phonePlaceName } from "../../src/browser";
+import { BrowserService, PhoneBrowsers, phonePlaceName, type PhoneSink } from "../../src/browser";
 import type { AppTabCommand, TabView } from "../../src/browser/contract";
 import { browserApiHandlers } from "../../src/browser/api-handlers";
 import type { ApiCallContext, ApiHandler } from "../../src/plugin-host/api/router";
@@ -30,6 +30,10 @@ class FakePhone {
   /** What `Runtime.evaluate` answers. */
   pageText = "Hello from the phone's page";
   bigScreenshot = false;
+  /** The phone reads but answers nothing: a test says what it sends. */
+  silent = false;
+  /** Messages the phone sends before it says ready. */
+  preReady: unknown[] = [];
   private engine: { onData: Set<(b: Uint8Array) => void>; onEnd: Set<(e?: Error) => void> } | undefined;
   private partsIn: string[] = [];
 
@@ -37,7 +41,7 @@ class FakePhone {
   attach(stream: PhoneEngineStream): void {
     this.engine = { onData: stream.dataFns, onEnd: stream.endFns };
     stream.toPhone = (bytes) => this.fromEngine(bytes);
-    if (this.serving) queueMicrotask(() => this.say({ ev: "ready", v: 1 }));
+    if (this.serving) queueMicrotask(() => { for (const m of this.preReady) this.say(m); this.say({ ev: "ready", v: 1 }); });
   }
 
   say(msg: unknown): void {
@@ -48,6 +52,11 @@ class FakePhone {
     const pieces: string[] = [];
     for (let i = 0; i < text.length; i += size) pieces.push(text.slice(i, i + size));
     pieces.forEach((data, part) => this.push(enc.encode(JSON.stringify({ part, of: pieces.length, data }))));
+  }
+
+  /** Bytes as they are, whatever they are. */
+  raw(bytes: Uint8Array): void {
+    this.push(bytes);
   }
 
   private push(bytes: Uint8Array): void {
@@ -66,6 +75,7 @@ class FakePhone {
       msg = JSON.parse(this.partsIn.join(""));
       this.partsIn = [];
     }
+    if (this.silent) return;
     const id = msg.id!;
     const p = msg.params ?? {};
     const ok = (value: unknown) => this.say({ id, ok: true, value });
@@ -108,8 +118,11 @@ class PhoneEngineStream implements LinkStream {
   toPhone: (bytes: Uint8Array) => void = () => {};
   ended = false;
   constructor(readonly label: string, readonly meta: unknown) {}
+  private last = new Uint8Array(0);
+  lastWritten(): Uint8Array { return this.last; }
   write(chunk: Uint8Array): Promise<void> {
     const copy = chunk.slice();
+    this.last = copy;
     queueMicrotask(() => this.toPhone(copy));
     return Promise.resolve();
   }
@@ -144,18 +157,23 @@ class Wire implements Pick<LinkTransport, "connect" | "watch"> {
 function setup(opts: { readyMs?: number } = {}) {
   const app = new FakeApp();
   const wire = new Wire();
+  /** The phones the registry has paired, and its revocations. */
+  const paired = [{ device: PHONE, name: "Sam's iPhone" }];
+  const revokedWatchers = new Set<(c: { type: "revoked"; id: string }) => void>();
+  const devices = { watch: (fn: (c: { type: "revoked"; id: string }) => void) => { revokedWatchers.add(fn); return () => void revokedWatchers.delete(fn); } };
+  const revoke = (id: string) => { const at = paired.findIndex((p) => p.device === id); if (at >= 0) paired.splice(at, 1); for (const fn of revokedWatchers) fn({ type: "revoked", id }); };
   let n = 0;
   const events: { type: string; id?: string; tab?: TabView; computer?: string }[] = [];
   const service = new BrowserService({
     computer: "Studio", app: () => app, newId: () => `tab_${++n}`, emit: (e) => events.push(e as never),
-    phones: { transport: wire, list: () => [{ device: PHONE, name: "Sam's iPhone" }], readyMs: opts.readyMs ?? 200, askMs: 2000 },
+    phones: { transport: wire, list: () => paired, devices: devices as never, readyMs: opts.readyMs ?? 200, askMs: 2000 },
   });
   const h = browserApiHandlers(() => service);
   const call = (path: keyof typeof h, caller: Caller, ...args: unknown[]) => {
     const ctx = { pluginId: "moss/browser", process: "moss", caller, record: { source: "bundled" }, path } as unknown as ApiCallContext;
     return Promise.resolve().then(() => (h[path] as ApiHandler)(ctx, args)) as Promise<any>;
   };
-  return { app, wire, phone: wire.phone, service, call, events };
+  return { app, wire, phone: wire.phone, service, call, events, paired, revoke };
 }
 
 const PLACE = "Sam-s-iPhone";
@@ -221,15 +239,85 @@ describe("the person's phone as a place for the Browser tool", () => {
     expect(PHONE_BROWSER_LIMITS).toMatch(/JavaScript events/);
   });
 
-  test("the phone going to sleep after it served: the next call says so, and it is served again once it is back", async () => {
-    const { call, phone, wire } = setup({ readyMs: 50 });
+  test("the phone going to sleep after it served: its tab is closed for the engine, and it is served again once it is back", async () => {
+    const { call, phone, wire, service, events } = setup({ readyMs: 50 });
     const tab = await call("browser.open", alpha, { computer: PLACE });
     phone.closeStream();
     phone.serving = false;
-    await expect(call("browser.screenshot", alpha, tab.id, {})).rejects.toThrow(PHONE_BROWSER_ASLEEP);
+    expect(service.tabs({ kind: "user" })).toEqual([]);
+    expect(events.at(-1)).toEqual({ type: "tab_closed", id: tab.id, computer: PLACE });
+    await expect(call("browser.screenshot", alpha, tab.id, {})).rejects.toThrow(/no tab|that this caller can use/);
+    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(PHONE_BROWSER_ASLEEP);
     phone.serving = true;
-    expect((await call("browser.screenshot", alpha, tab.id, {})).format).toBe("jpeg");
+    const again = await call("browser.open", alpha, { computer: PLACE });
+    expect(again.id).not.toBe(tab.id);
     expect(wire.streams.length).toBe(3);
+  });
+
+  test("a tab on a phone that sleeps can be closed, and a tab here opened: the bot is never held to a tab it can't reach", async () => {
+    const { call, phone, service } = setup();
+    const tab = await call("browser.open", alpha, { computer: PLACE });
+    phone.offline = true; // the link is down: no stream ended, the entry is still there
+    expect(service.tabs({ kind: "user" })).toHaveLength(1);
+    await expect(call("browser.open", alpha, {})).rejects.toThrow(/tab open already/);
+    await call("browser.close", alpha, tab.id); // answers asleep inside, and is done
+    expect(service.tabs({ kind: "user" })).toEqual([]);
+    const here = await call("browser.open", alpha, {});
+    expect(here.computer).toBe("Studio");
+    // A navigate that finds the phone asleep says so, and the tab is gone after it.
+    phone.offline = false;
+    const other = await call("browser.open", { kind: "session", sessionId: "s-luna", sessionKind: "bot", bot: "luna" } as Caller, { computer: PLACE });
+    phone.offline = true;
+    await expect(call("browser.navigate", { kind: "session", sessionId: "s-luna", sessionKind: "bot", bot: "luna" } as Caller, other.id, "https://example.org/")).rejects.toThrow(PHONE_BROWSER_ASLEEP);
+    expect(service.tabs({ kind: "user" }).map((t) => t.id)).toEqual([here.id]);
+  });
+
+  test("a phone that lost the tab answers no_tab, and the entry is gone", async () => {
+    const { call, phone, service } = setup();
+    const tab = await call("browser.open", alpha, { computer: PLACE });
+    phone.tabs.delete(tab.id);
+    await expect(call("browser.navigate", alpha, tab.id, "https://example.org/")).rejects.toThrow(/the phone has no such tab/);
+    expect(service.tabs({ kind: "user" })).toEqual([]);
+    // And closing a tab the phone lost is a close, not a failure.
+    const second = await call("browser.open", alpha, { computer: PLACE });
+    phone.tabs.delete(second.id);
+    await call("browser.close", alpha, second.id);
+    expect(service.tabs({ kind: "user" })).toEqual([]);
+  });
+
+  test("a revoked phone's tabs are gone, its held mark with them, and its place is no place", async () => {
+    const { call, phone, service, revoke, events } = setup();
+    const tab = await call("browser.open", alpha, { computer: PLACE });
+    phone.say({ ev: "tab.held", id: tab.id, held: true });
+    await flush();
+    revoke(PHONE);
+    expect(service.tabs({ kind: "user" })).toEqual([]);
+    expect(events.at(-1)).toEqual({ type: "tab_closed", id: tab.id, computer: PLACE });
+    expect(service.phonePlaces()).toEqual([]);
+    await expect(call("browser.open", alpha, { computer: PLACE })).rejects.toThrow(/on this computer or on the person's phone/);
+    expect((await call("browser.open", alpha, {})).computer).toBe("Studio");
+  });
+
+  test("a revoked phone's open stream is closed and gets no more commands, and a stream is not reused for a phone no longer paired", async () => {
+    const { phone, wire, paired } = setup();
+    const sink: PhoneSink = { changed: () => {}, closed: () => {}, held: () => {}, stalled: () => {}, gone: () => {} };
+    const phones = new PhoneBrowsers({ transport: wire, list: () => paired, sink, readyMs: 100, askMs: 1000 });
+    await phones.port(PHONE).list();
+    expect(wire.streams).toHaveLength(1);
+    const seen = phone.commands.length;
+    paired.splice(0, 1); // unpaired without an event: the stream still stands, but is not reused
+    await expect(phones.port(PHONE).list()).rejects.toMatchObject({ code: "no_computer" });
+    expect(wire.streams[0]!.ended).toBe(true);
+    expect(phone.commands.length).toBe(seen);
+    // Through the service: the revocation closes the stream at once.
+    const s2 = setup();
+    const tab = await s2.call("browser.open", alpha, { computer: PLACE });
+    s2.revoke(PHONE);
+    expect(s2.wire.streams[0]!.ended).toBe(true);
+    const before = s2.phone.commands.length;
+    await expect(s2.service.close({ kind: "user" }, tab.id)).rejects.toThrow();
+    expect(s2.phone.commands.length).toBe(before);
+    phones.dispose();
   });
 
   test("a tab the person holds on the phone refuses the bot, and the hold ends when they leave it", async () => {
@@ -237,7 +325,7 @@ describe("the person's phone as a place for the Browser tool", () => {
     const tab = await call("browser.open", alpha, { computer: PLACE });
     phone.say({ ev: "tab.held", id: tab.id, held: true });
     await flush();
-    await expect(call("browser.navigate", alpha, tab.id, "https://example.org/")).rejects.toThrow(/using this tab/);
+    await expect(call("browser.navigate", alpha, tab.id, "https://example.org/")).rejects.toThrow(/using this tab on their phone/);
     await expect(call("browser.cdp", alpha, tab.id, "Runtime.evaluate", { expression: "1" })).rejects.toThrow(/using this tab/);
     expect(events.filter((e) => e.type === "tab_changed").at(-1)!.tab).toMatchObject({ id: tab.id, heldByUser: true, computer: PLACE });
     // A bot may still look.
@@ -281,5 +369,91 @@ describe("the person's phone as a place for the Browser tool", () => {
     // The app coming back never reopens the phone's tab on the app.
     await service.reconnect();
     expect(app.tabs.has(tab.id)).toBe(false);
+  });
+});
+
+describe("what the phone may send, and what the engine does with each wrong thing", () => {
+  const sink = (log: string[] = []): PhoneSink => ({
+    changed: (_d, t) => void log.push(`changed ${t.id}`), closed: (_d, id) => void log.push(`closed ${id}`), held: (_d, id, h) => void log.push(`held ${id} ${h}`),
+    stalled: (_d, id) => void log.push(`stalled ${id}`), gone: () => void log.push("gone"),
+  });
+  function rig(log: string[] = []) {
+    const wire = new Wire();
+    const phones = new PhoneBrowsers({ transport: wire, list: () => [{ device: PHONE, name: "Sam's iPhone" }], sink: sink(log), readyMs: 100, askMs: 1000 });
+    return { wire, phones, phone: wire.phone, log, port: () => phones.port(PHONE) };
+  }
+  const text = (v: unknown) => enc.encode(JSON.stringify(v));
+  const open = async (r: ReturnType<typeof rig>) => { await r.port().list(); return r.wire.streams[0]!; };
+
+  test("a frame over 512 KiB ends the stream cleanly; a request that waits on it fails, and the next one opens a new stream", async () => {
+    const r = rig();
+    const s = await open(r);
+    r.phone.silent = true;
+    const waiting = r.port().list();
+    await flush();
+    r.phone.raw(new Uint8Array(PHONE_BROWSER_FRAME_BYTES + 2048).fill(32));
+    await expect(waiting).rejects.toMatchObject({ code: "app_failed" });
+    expect(s.ended).toBe(true);
+    expect(r.log.at(-1)).toBe("gone");
+    await r.port().list();
+    expect(r.wire.streams).toHaveLength(2);
+  });
+
+  test("a message over 8 MiB, parts out of order, an interleaved message and JSON that doesn't parse each end the stream; a waiting request fails", async () => {
+    const breaks: [string, (r: ReturnType<typeof rig>) => void][] = [
+      ["over 8 MiB in parts", (r) => { for (let i = 0; i < 17; i++) r.phone.raw(text({ part: i, of: 17, data: "x".repeat(500_000) })); }],
+      ["parts out of order", (r) => { r.phone.raw(text({ part: 0, of: 3, data: "{" })); r.phone.raw(text({ part: 2, of: 3, data: "}" })); }],
+      ["a message inside another", (r) => { r.phone.raw(text({ part: 0, of: 2, data: "{" })); r.phone.raw(text({ ev: "tab.held", id: "t", held: true })); }],
+      ["parts that join to no JSON", (r) => { r.phone.raw(text({ part: 0, of: 2, data: "{not" })); r.phone.raw(text({ part: 1, of: 2, data: " json" })); }],
+      ["not JSON at all", (r) => r.phone.raw(enc.encode("not json"))],
+    ];
+    for (const [what, send] of breaks) {
+      const r = rig();
+      const s = await open(r);
+      r.phone.silent = true;
+      const waiting = r.port().list();
+      await flush();
+      send(r);
+      await expect(waiting).rejects.toMatchObject({ code: "app_failed" });
+      expect([what, s.ended]).toEqual([what, true]);
+    }
+  });
+
+  test("parts that claim more than 64, an unknown message and a reply to nothing are ignored: the stream stays and works", async () => {
+    const r = rig();
+    const s = await open(r);
+    r.phone.raw(text({ part: 0, of: 65, data: "x" }));
+    r.phone.raw(text({ hello: "there" }));
+    r.phone.raw(text({ id: 999, ok: true, value: 1 }));
+    r.phone.raw(text({ ev: "something.new" }));
+    expect(s.ended).toBe(false);
+    expect(await r.port().list()).toEqual([]);
+    expect(r.wire.streams).toHaveLength(1);
+  });
+
+  test("a reply with an error code the engine doesn't know is app_failed with the phone's words; a known one keeps its code", async () => {
+    const r = rig();
+    const s = await open(r);
+    r.phone.silent = true;
+    const ask = async (code: string) => {
+      const p = r.port().list();
+      p.catch(() => undefined);
+      await flush();
+      const sent = JSON.parse(dec.decode(s.lastWritten())) as { id: number };
+      r.phone.say({ id: sent.id, ok: false, error: { code, message: `the phone said ${code}` } });
+      return p;
+    };
+    await expect(ask("quantum_flux")).rejects.toMatchObject({ code: "app_failed", message: "the phone said quantum_flux" });
+    await expect(ask("no_tab")).rejects.toMatchObject({ code: "no_tab" });
+  });
+
+  test("ready comes first: events before it are nothing, the same events after it count", async () => {
+    const log: string[] = [];
+    const r = rig(log);
+    r.phone.preReady = [{ ev: "tab.held", id: "tab_1", held: true }, { ev: "tab.closed", id: "tab_1", by: "user" }, { id: 1, ok: true, value: { tabs: [] } }];
+    await r.port().list();
+    expect(log).toEqual([]);
+    r.phone.say({ ev: "tab.held", id: "tab_1", held: true });
+    expect(log).toEqual(["held tab_1 true"]);
   });
 });

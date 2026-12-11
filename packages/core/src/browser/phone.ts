@@ -38,6 +38,9 @@ export interface PhoneSink {
   closed(device: string, id: string, by: "user" | "page" | "crash"): void;
   held(device: string, id: string, held: boolean): void;
   stalled(device: string, id: string, sinceMs: number): void;
+  /** The phone's stream ended (it slept, MOSS closed on it, the link went, it broke the format) or the phone was
+   *  unpaired: the tabs it held are gone from the engine's side. */
+  gone(device: string): void;
 }
 
 export interface PhoneBrowsersOptions {
@@ -72,6 +75,8 @@ class PhoneStream {
   private partsOf = 0;
   private partBytes = 0;
   private done = false;
+  /** The phone's `ready` came: nothing before it counts. */
+  private readySeen = false;
   readonly ready: Promise<void>;
   private readyResolve!: () => void;
   private readyReject!: (e: unknown) => void;
@@ -85,7 +90,7 @@ class PhoneStream {
     this.ready.catch(() => undefined);
     this.readyTimer = setTimeout(() => this.fail(new BrowserError("no_app", PHONE_BROWSER_ASLEEP)), o.readyMs);
     stream.onData((bytes) => this.onBytes(bytes));
-    stream.onEnd(() => this.fail(new BrowserError("no_app", PHONE_BROWSER_ASLEEP)));
+    stream.onEnd(() => this.fail(new BrowserError("no_app", PHONE_BROWSER_ASLEEP), false));
   }
 
   get live(): boolean {
@@ -107,7 +112,7 @@ class PhoneStream {
   }
 
   close(): void {
-    this.fail(new BrowserError("no_app", PHONE_BROWSER_ASLEEP), true);
+    this.fail(new BrowserError("no_app", PHONE_BROWSER_ASLEEP));
   }
 
   private send(msg: unknown): void {
@@ -138,6 +143,8 @@ class PhoneStream {
       return this.fail(new BrowserError("app_failed", "the phone sent something that isn't a message"));
     }
     const part = PhoneBrowserPart.safeParse(msg);
+    // Parts of one message are never interleaved with another message.
+    if (!part.success && this.parts.length > 0) return this.fail(new BrowserError("app_failed", "the phone sent a message in the middle of another"));
     if (part.success) {
       const p = part.data;
       if (p.part === 0) {
@@ -162,6 +169,17 @@ class PhoneStream {
   }
 
   private onMessage(msg: unknown): void {
+    if (!this.readySeen) {
+      // The phone speaks first with `ready`; a reply or an event before it is nothing (it never answered a request, and
+      // no tab of the engine's is the phone's yet).
+      const first = PhoneBrowserEvent.safeParse(msg);
+      if (first.success && first.data.ev === "ready") {
+        this.readySeen = true;
+        clearTimeout(this.readyTimer);
+        this.readyResolve();
+      }
+      return;
+    }
     const reply = PhoneBrowserReply.safeParse(msg);
     if (reply.success) {
       const r = reply.data;
@@ -175,15 +193,11 @@ class PhoneStream {
     }
     const ev = PhoneBrowserEvent.safeParse(msg);
     if (!ev.success) return;
-    if (ev.data.ev === "ready") {
-      clearTimeout(this.readyTimer);
-      this.readyResolve();
-      return;
-    }
+    if (ev.data.ev === "ready") return;
     this.o.event(ev.data);
   }
 
-  private fail(e: unknown, endStream = false): void {
+  private fail(e: unknown, endStream = true): void {
     if (this.done) return;
     this.done = true;
     clearTimeout(this.readyTimer);
@@ -253,6 +267,12 @@ export class PhoneBrowsers {
     };
   }
 
+  /** The phone was unpaired or revoked: its `browser.phone` stream is closed at once and gets no more commands. */
+  deviceGone(device: string): void {
+    this.streams.get(device)?.close();
+    this.streams.delete(device);
+  }
+
   dispose(): void {
     this.offWatch();
     for (const s of [...this.streams.values()]) s.close();
@@ -260,6 +280,12 @@ export class PhoneBrowsers {
   }
 
   private async stream(device: string): Promise<PhoneStream> {
+    // A phone still paired, unrevoked and a phone is the only one reached: a stream already open to one that no longer
+    // is, is closed, never reused.
+    if (!this.opts.list().some((p) => p.device === device)) {
+      this.deviceGone(device);
+      throw new BrowserError("no_computer", "that phone isn't paired with this computer any more");
+    }
     const live = this.streams.get(device);
     if (live?.live) return live;
     let pending = this.opening.get(device);
@@ -283,7 +309,10 @@ export class PhoneBrowsers {
       askMs: this.opts.askMs ?? PHONE_ASK_MS,
       log: (line) => this.opts.log?.(`[browser] phone: ${line}`),
       event: (e) => this.onEvent(device, e),
-      ended: () => { if (this.streams.get(device) === s) this.streams.delete(device); },
+      ended: () => {
+        if (this.streams.get(device) === s) this.streams.delete(device);
+        this.opts.sink.gone(device);
+      },
     });
     this.streams.set(device, s);
     try {
