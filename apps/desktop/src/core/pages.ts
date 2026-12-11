@@ -3,6 +3,7 @@
 // (the root's CSP), and the daemon only through the main process's checked calls (`mossRoot.call`). A key the user
 // pastes goes from its field to that call and nowhere else: never stored here, never shown again, never logged.
 
+import { relativeTime, renewsKind } from "./key-origin-text";
 import { orderProviders, SEARCH_FROM } from "@waifucave/moss-protocol/provider-order";
 
 export type Translate = (key: string, params?: Record<string, string | number>) => string;
@@ -12,7 +13,7 @@ interface ProviderView {
   id: string;
   name: string;
   terms?: { url: string } | { text: string };
-  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom"; state: string; account?: string; help?: string }[];
+  auth: { index: number; method: "api-key" | "oauth-pkce" | "custom"; state: string; account?: string; help?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off" } }[];
   /** The catalog providers it serves: added when the engine's setup counts one (a local server that answers). */
   providers?: string[];
   /** A local server's plugin: whether it answers now. */
@@ -280,6 +281,23 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
           }, { "data-needs-terms": "", "data-moss-signin": `${p.id}#${a.index}` });
           go.disabled = !accepted;
           row.append(go);
+        }
+        // Where this key came from, and which computer renews the sign-in (key sync): quiet lines under the row.
+        if (a.from !== undefined) row.append(el("p", { class: "moss-page__note", "data-moss-key-from": `${p.id}#${a.index}` }, t("welcome.added-on", { computer: a.from.computer, when: relativeTime(a.from.at, Date.now()) })));
+        const renews = renewsKind(a.renewsOn);
+        if (renews === "other") row.append(el("p", { class: "moss-page__note", "data-moss-key-renews": `${p.id}#${a.index}` }, t("welcome.renews-on", { computer: a.renewsOn!.computer })));
+        if (renews === "off") {
+          // The row's own sign-in action (the same call the Sign in button makes), offered where the renewing computer is off.
+          const here = button(t("welcome.sign-in-here"), async () => {
+            try {
+              const r = (await call("welcome.signIn", { id: p.id, index: a.index })) as { state: string; opened: boolean };
+              page.status.textContent = r.opened ? t("welcome.waiting") : "";
+              await draw();
+            } catch (err) {
+              page.status.textContent = t("welcome.failed", { error: message(err) });
+            }
+          }, { "data-moss-sign-in-here": `${p.id}#${a.index}` });
+          row.append(el("p", { class: "moss-page__note", "data-moss-key-renews": `${p.id}#${a.index}` }, t("welcome.renews-off", { computer: a.renewsOn!.computer }), here));
         }
         box.append(row);
       }
