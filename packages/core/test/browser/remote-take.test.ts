@@ -251,7 +251,7 @@ describe("what is refused", () => {
     await expect(s.server.handle(conn, "browser.take", { id: tab, stream: "bs_none" })).rejects.toMatchObject({ data: { code: "not_yours" } });
     expect(s.service.tabs({ kind: "user" }).every((t) => !t.heldByUser)).toBe(true);
     // A session of the other computer can't take (noSessions), nor can a plugin or the core there.
-    for (const as of [{ kind: "session", sessionId: "s_remote", sessionKind: "coding" }, { kind: "plugin", pluginId: "p" }, { kind: "core" }] as Caller[]) {
+    for (const as of [{ kind: "session", sessionId: "s_remote", sessionKind: "coding" }, { kind: "plugin", pluginId: "moss/browser-view" }, { kind: "core" }] as Caller[]) {
       await expect(s.fromPeer("browser.take", { id: tab, stream }, as)).rejects.toMatchObject({ code: "refused" });
     }
     // A tab the person holds at the computer it is on is not taken from them; the other device's hold isn't either.
@@ -283,13 +283,20 @@ describe("what is refused", () => {
     await flush(); await flush();
     expect(cdps(s).map((c) => c.params.text)).toEqual(["ok", "split"]);
     expect(input.aborted).toBeUndefined();
-    // Several lines in one chunk, and a line cut after its last byte but the newline: 4096 bytes with the newline is the most.
-    const ok = JSON.stringify({ kind: "ime", text: "x".repeat(4096 - 1 - JSON.stringify({ kind: "ime", text: "" }).length) });
-    expect(new TextEncoder().encode(ok).byteLength + 1).toBe(4096);
-    input.send(ok, { kind: "ime", text: "after" });
+    // The limit is 4096 bytes with the newline. A valid event padded with trailing blanks to exactly that is taken; one byte more is dropped
+    // (its newline came, so the stream goes on); several lines in one chunk all go.
+    const padded = (bytes: number) => {
+      const base = JSON.stringify({ kind: "ime", text: "pad" });
+      return base + " ".repeat(bytes - base.length);
+    };
+    const atLimit = padded(4096 - 1);
+    const overLimit = padded(4096);
+    expect(new TextEncoder().encode(atLimit).byteLength + 1).toBe(4096);
+    expect(new TextEncoder().encode(overLimit).byteLength + 1).toBe(4097);
+    input.send(atLimit, overLimit, { kind: "ime", text: "after" });
     await flush(); await flush();
-    expect(cdps(s).length).toBe(4);
-    expect(cdps(s).at(-1)!.params.text).toBe("after");
+    expect(cdps(s).map((c) => c.params.text)).toEqual(["ok", "split", "pad", "after"]);
+    expect(input.aborted).toBeUndefined();
     input.raw(new Uint8Array(5000).fill(65));
     expect(input.aborted).toBeTruthy();
   });
