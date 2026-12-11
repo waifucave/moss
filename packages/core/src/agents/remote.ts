@@ -62,6 +62,9 @@ const RESYNC_MAX_MS = 30_000;
 export const STATE_TIMEOUT_MS = 10_000;
 
 const Fence = { fence: FencingToken.optional() };
+/** The daemon on the opener's side that sent a turn (its link epoch's base): B echoes it on the turn's notices, so a
+ *  restarted opener, whose turns count from 1 again, never takes an earlier daemon's turn for its own. */
+const Run = { run: z.string().min(1).max(64).optional() };
 /** An agent's session id, as the manager makes them (`agent_` and base64url). */
 const AgentId = SessionId.regex(/^agent_[A-Za-z0-9_-]{6,64}$/);
 const Model = z.string().min(1).max(256);
@@ -91,9 +94,6 @@ const TurnStateParams = z.object({ id: AgentId, turn: z.number().int().positive(
 const ModelParams = z.object({ id: AgentId, model: Model, effort: Model.optional(), ...Fence });
 const PauseParams = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64), ...Fence });
 const StateReply = z.object({ paused: z.boolean(), epoch: z.string().min(1).max(64) });
-/** The daemon on the opener's side that sent a turn (its link epoch's base): B echoes it on the turn's notices, so a
- *  restarted opener, whose turns count from 1 again, never takes an earlier daemon's turn for its own. */
-const Run = { run: z.string().min(1).max(64).optional() };
 const EventParams = z.object({ id: AgentId, turn: z.number().int().positive(), event: z.record(z.string(), z.unknown()), ...Run, ...Fence });
 const TranscriptParams = z.object({ id: AgentId, turn: z.number().int().positive(), file: z.string().min(1).max(64), text: z.string(), ...Run, ...Fence });
 const TurnEndSchema = z.object({

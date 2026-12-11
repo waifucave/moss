@@ -13,6 +13,7 @@ import { BridgeTokens } from "../bridge/tokens";
 import { bridgeCommand } from "../bridge/main";
 import { StallWatchdog } from "../watchdog";
 import { AgentPeers, cutOffText, pendingStopsFile, readPendingStops } from "../remote";
+import type { FakeAcpStep } from "../testing/fake-acp-agent";
 import { waitFor } from "./world";
 import { blockedOn, closePair, delegate, LAPTOP, make, notification, proceed, STUDIO, type Pair } from "./pair";
 
@@ -116,7 +117,7 @@ describe("a turn on another computer always ends", () => {
 });
 
 describe("a stop or an interrupt the other computer couldn't be told is owed until it is back", () => {
-  const script = [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }]];
+  const script: FakeAcpStep[][] = [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }]];
 
   test("TaskStop while the agent's computer is unreachable: the bot is told it is stopping, the agent there stays held, and the stop goes when the link is back", async () => {
     const p = make({ b: { script } });
