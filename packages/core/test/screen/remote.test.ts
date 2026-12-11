@@ -68,7 +68,7 @@ describe("the app's view watches another computer's display through its own engi
   test("it gets B's config, keyframe and frames byte for byte, its acks reach B's helper, and stop cleans up both sides", async () => {
     const s = setup();
     const { answer, app } = await watched(s, 1, { window: 3 });
-    expect(answer).toEqual({ session: "sr_1", computer: "Studio", display: 1, window: 3 });
+    expect(answer).toEqual({ session: "sr_1", viewer: expect.any(String), computer: "Studio", display: 1, window: 3 });
     expect(s.helper.ops("start")).toHaveLength(1);
     const config = configFrame();
     const key = frameBytes(true, 1000);
@@ -138,7 +138,7 @@ describe("the app's view watches another computer's display through its own engi
     const s = setup();
     s.net.setPath("A", "B", "relay");
     const { answer, app } = await watched(s);
-    expect(answer).toEqual({ session: "sr_1", computer: "Studio", display: 1, window: 1, relayed: true, mode: "stills" });
+    expect(answer).toEqual({ session: "sr_1", viewer: expect.any(String), computer: "Studio", display: 1, window: 1, relayed: true, mode: "stills" });
     expect(s.helper.ops("start")[0]).toMatchObject({ codec: "jpeg", scale: 0.5, fps: 1 });
     const jpegConfig = encodeStreamFrame({ kind: "config", codec: "jpeg", width: 1440, height: 900, codecString: "jpeg" });
     const picture = frameBytes(true, 5, [0xff, 0xd8, 0xff, 0xd9]);

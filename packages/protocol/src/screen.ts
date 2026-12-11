@@ -82,7 +82,7 @@
 // A downlink that backs up has its deltas dropped until the next keyframe, with B asked for one (an ack with bit 0); the
 // dropped frames are acknowledged to B by the engine so its window moves.
 import { z } from "zod";
-import { ComputerName, Ok } from "./common";
+import { AnyPluginId, ComputerName, Ok } from "./common";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
 import { utf16 } from "./strings";
 
@@ -207,8 +207,14 @@ export const SCREEN_REMOTE_METHODS = {
       display: ScreenDisplayId,
       maxKbps: z.number().int().min(50).max(50_000).optional(),
       window: z.number().int().min(1).max(SCREEN_WINDOW_MAX).optional(),
+      /** A plugin component of this window that will show the session: only that plugin may open it, and only with the answer's `viewer`. */
+      viewerPlugin: AnyPluginId.optional(),
     }),
     result: z.object({
+      /** What a plugin component of the window that started the session needs to open its streams: the stream names
+       *  `screen.remote/<session>/<viewer>`. The window hands it to its own component; no other window or plugin has it. The window
+       *  itself opens `screen.remote/<session>` through its own door and needs none. */
+      viewer: utf16(128, 1),
       /** This engine's own id for the session: what the app's view attaches its streams to, and stops. */
       session: RemoteSession,
       computer: RemoteComputer,

@@ -261,7 +261,7 @@ describe("the checks the hub already makes hold on both doors", () => {
   test("a plugin can't take over the other half of a session another viewer opened, and a half is opened once", async () => {
     const e = viewerEngines();
     const answer = await e.remote.watch(7, { computer: "Studio", display: 1 });
-    const name = `screen.remote/${answer.session}`;
+    const name = `screen.remote/${answer.session}/${answer.viewer}`;
     e.api["streams.fromEngine"]!(ctxOf(["screen.remote"], "viewer-a"), [name, {}, () => {}]);
     expect(() => e.api["streams.intoEngine"]!(ctxOf(["screen.remote"], "viewer-b"), [name, {}, () => {}])).toThrow(/another viewer/);
     expect(() => e.api["streams.fromEngine"]!(ctxOf(["screen.remote"], "viewer-a"), [name, {}, () => {}])).toThrow(/already open/);
@@ -407,5 +407,62 @@ describe("a window that stops reading never stalls B", () => {
     const frames = readFrames(w.sent).filter((f) => f.kind === 2);
     expect(frames.at(-1)).toEqual({ kind: 2, key: true, ts: 500 }); // the next picture it reads is the current one
     expect(frames.length).toBeLessThan(30); // it missed pictures; it didn't get a backlog
+  });
+});
+
+describe("a plugin component opens only the session its own window started", () => {
+  test("another window's plugin, a guessed id and a wrong token are refused alike; the window's own panel, named or not, opens it", async () => {
+    const e = viewerEngines();
+    const answer = await e.remote.watch(7, { computer: "Studio", display: 1, viewerPlugin: "moss-view" });
+    const open = (plugin: string, name: string) => () => e.api["streams.fromEngine"]!(ctxOf(["screen.remote"], plugin), [name, {}, () => {}]);
+    const base = `screen.remote/${answer.session}`;
+    // A guessed id: no token. Another window's plugin: it never saw the token. Either way, as if the session didn't exist.
+    expect(open("moss-view", base)).toThrow(/no such screen session/);
+    expect(open("moss-view", `${base}/not-the-token`)).toThrow(/no such screen session/);
+    expect(open("moss-view", "screen.remote/sr_guess/also-guess")).toThrow(/no such screen session/);
+    // The token alone doesn't make another plugin the window's panel: the window named its plugin.
+    expect(open("other-plugin", `${base}/${answer.viewer}`)).toThrow(/no such screen session/);
+    expect(e.hub.size).toBe(0);
+    // Its own panel: the plugin the window named, with the token the window was given.
+    const stop = open("moss-view", `${base}/${answer.viewer}`)();
+    expect(typeof stop).toBe("function");
+    // A session with no plugin named takes any plugin that has the token (the window handed it to its own component).
+    const f = viewerEngines();
+    const open2 = await f.remote.watch(7, { computer: "Studio", display: 1 });
+    expect(() => f.api["streams.fromEngine"]!(ctxOf(["screen.remote"], "any-panel"), [`screen.remote/${open2.session}/${open2.viewer}`, {}, () => {}])).not.toThrow();
+  });
+});
+
+describe("what a window hears, and when", () => {
+  test("a window hears no stream.event before the stream.open reply that names its stream, even when frames were waiting", async () => {
+    const e = viewerEngines();
+    const answer = await e.remote.watch(7, { computer: "Studio", display: 1 });
+    e.helper.video(configFrame());
+    e.helper.video(frameBytes(true, 1));
+    await flush();
+    await flush();
+    const w = e.window(7);
+    const order: string[] = [];
+    const orig = (w.c as unknown as { notify: (m: string, p: Record<string, unknown>) => void }).notify.bind(w.c);
+    (w.c as unknown as { notify: (m: string, p: Record<string, unknown>) => void }).notify = (m: string, p: Record<string, unknown>) => { order.push(`event:${String(p.type)}`); orig(m, p); };
+    // The uplink first, so that opening the downlink attaches the session and the held frames are written inside that very call.
+    await e.door["stream.open"]!(w.c, { name: `screen.remote/${answer.session}`, dir: "into" });
+    const reply = Promise.resolve(e.door["stream.open"]!(w.c, { name: `screen.remote/${answer.session}`, dir: "from" })).then(() => order.push("reply"));
+    await reply;
+    await until(() => order.some((x) => x.startsWith("event:")));
+    expect(order[0]).toBe("reply");
+  });
+
+  test("a closed window's session ends at once (closeOwner), the window's view told with an ended frame and B stopped", async () => {
+    const e = viewerEngines();
+    const answer = await e.remote.watch(7, { computer: "Studio", display: 1 });
+    const w = e.window(7);
+    await e.door["stream.open"]!(w.c, { name: `screen.remote/${answer.session}`, dir: "from" });
+    await e.door["stream.open"]!(w.c, { name: `screen.remote/${answer.session}`, dir: "into" });
+    expect(e.remote.list()[0]!.attached).toBe(true);
+    e.remote.closeOwner(7); // what the daemon's close hook does for a connection that closed
+    expect(e.remote.list()).toEqual([]);
+    await until(() => e.helper.ops("stop").length === 1);
+    await until(() => w.sent.some((m) => m.params.type === "end" || m.params.type === "aborted"));
   });
 });

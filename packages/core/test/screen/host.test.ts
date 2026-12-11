@@ -672,6 +672,42 @@ describe("a relayed link means stills, never video", () => {
     expect(s.host.sessions()).toEqual([]);
   });
 
+  test("a relayed viewer joining a running video capture whose restart fails: every viewer is told (screen_ended), the join is refused", async () => {
+    const s = setup();
+    await begin(s, A, 1, { maxKbps: 6000 });
+    const a = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    s.transport.paths.set(B, "relay");
+    s.helper.failStart = "the jpeg encoder couldn't start";
+    const refused = await s.host.watch({ device: B, display: 1 }).catch((e: unknown) => e);
+    expect((refused as ScreenError).code).toBe("failed");
+    expect(a.lastEnded()?.reason).toBe("failed");
+    expect(s.events.filter((x) => x.device === A).map((x) => x.event.type)).toEqual(["screen_ended"]);
+    expect(s.host.sessions()).toEqual([]);
+  });
+
+  test("a config of the old mode still in the pipe at a restart is dropped: the viewers wait for the new stream's own", async () => {
+    const s = setup();
+    await begin(s, A, 1, { maxKbps: 6000 });
+    const a = lastViewerStream(s);
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    s.transport.linkPath(A, "relay");
+    await flush();
+    const before = a.kinds().length;
+    s.helper.video(configFrame()); // an h264 config of the stream that was replaced
+    s.helper.video(frameBytes(true, 2));
+    await flush();
+    expect(a.kinds().length).toBe(before);
+    s.helper.video(jpegConfig());
+    s.helper.video(frameBytes(true, 3, [0xff, 0xd8, 0xff, 0xd9]));
+    await flush();
+    expect(a.kinds().slice(before)).toEqual(["config", "key"]);
+  });
+
   test("a relayed viewer joining a running video capture turns it to stills for both, and the direct one's pictures say so in the config", async () => {
     const s = setup();
     await begin(s, A, 1, { maxKbps: 6000 });

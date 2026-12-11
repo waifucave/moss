@@ -33,7 +33,7 @@ test("frames reach a view on the core streams byte for byte, its acks and inputs
   const got: Uint8Array[] = [];
   let down: string | undefined;
   let ended = false;
-  ports.downlink(who, answer.session, (e: StreamEvent) => {
+  ports.downlink(who, `${answer.session}/${answer.viewer}`, (e: StreamEvent) => {
     if (e.type === "opened") down = e.id;
     if (e.type === "chunk") {
       got.push(e.data);
@@ -42,7 +42,7 @@ test("frames reach a view on the core streams byte for byte, its acks and inputs
     if (e.type === "end" || e.type === "aborted") ended = true;
   });
   let up: string | undefined;
-  ports.uplink(who, answer.session, (e: StreamEvent) => {
+  ports.uplink(who, `${answer.session}/${answer.viewer}`, (e: StreamEvent) => {
     if (e.type === "open") up = e.id;
   });
   await until(() => up !== undefined);
@@ -90,9 +90,10 @@ test("a second downlink for one session is refused, and the view's streams endin
   stops.push(() => { remote.close(); b.close(); hub.close(); });
   const answer = await remote.watch(1, { computer: "Studio", display: 1 });
   const who = { pluginId: "moss-view", side: "ui" as const };
-  const stopDown = ports.downlink(who, answer.session, () => {});
-  expect(() => ports.downlink(who, answer.session, () => {})).toThrow(/already open/);
-  ports.uplink(who, answer.session, () => {});
+  const name = `${answer.session}/${answer.viewer}`;
+  const stopDown = ports.downlink(who, name, () => {});
+  expect(() => ports.downlink(who, name, () => {})).toThrow(/already open/);
+  ports.uplink(who, name, () => {});
   expect(remote.list()[0]!.attached).toBe(true);
   stopDown();
   await until(() => remote.list().length === 0);

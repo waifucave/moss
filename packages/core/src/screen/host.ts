@@ -495,7 +495,8 @@ export class ScreenHost {
     }
     this.opts.log?.(fromFallback ? "a link fell back to a relay: the capture goes to stills" : "a relayed viewer joined: the capture goes to stills");
     cap.started = this.startCapture(helper, cap, cap.kbps);
-    if (fromFallback) void cap.started.then((ok) => { if (!ok && this.capture === cap) this.failCapture(cap, cap.startError ?? "the screen helper couldn't start stills", "failed"); });
+    // A restart the helper can't make ends every viewer on it, told (the same path either way a capture is restarted).
+    void cap.started.then((ok) => { if (!ok && this.capture === cap) this.failCapture(cap, cap.startError ?? "the screen helper couldn't start stills", "failed"); });
   }
 
   // -----------------------------------------------------------------------------------------------
@@ -598,13 +599,17 @@ export class ScreenHost {
     }
     if (cap === undefined) return;
     switch (head.kind) {
-      case FRAME_KIND.config:
+      case FRAME_KIND.config: {
+        // The config of the stream the capture is now in: one of the old mode still in the pipe at a restart is dropped.
+        const codec = configCodec(frame);
+        if (codec !== undefined && (codec === "jpeg") !== (cap.mode === "stills")) return;
         cap.config = frame;
         for (const v of cap.viewers) {
           this.send(v, frame, head);
           v.needKey = true; // a config is followed by a keyframe
         }
         return;
+      }
       case FRAME_KIND.ended: {
         // The helper ended the stream on its own: its viewers are told (the helper's own frame) and go.
         const ended = endedInfo(frame);
@@ -985,6 +990,16 @@ export class ScreenHost {
       helper?.shutdown();
     }, this.tuning.idleMs);
     (this.idleTimer as { unref?: () => void }).unref?.();
+  }
+}
+
+/** A config frame's codec ("h264", "vp8" or "jpeg"), or undefined when it can't be read. */
+function configCodec(frame: Uint8Array): string | undefined {
+  try {
+    const c = decodeStreamFrame(frame);
+    return c.kind === "config" ? c.codec : undefined;
+  } catch {
+    return undefined;
   }
 }
 

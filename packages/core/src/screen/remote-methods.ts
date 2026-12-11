@@ -1,5 +1,6 @@
 // The app-facing calls of the person's own engine for watching another computer (`screen.remote.*`, protocol `screen.ts`):
-// role `app`, the person's own (`userOnly`). A connection's sessions end with it (`closeOwner`, from the server's close hook).
+// role `app`, the person's own (`userOnly`). A connection's sessions end with it: the daemon calls `ScreenRemote.closeOwner` from the
+// MOSS server's close hook (`daemon.ts`, where the viewer doors are wired).
 import { ERR, MOSS_ERR, SCREEN_REMOTE_METHODS } from "@waifucave/moss-protocol";
 import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
 import { ScreenRemoteError, type ScreenRemote } from "./remote";
@@ -28,7 +29,7 @@ export function screenRemoteHandlers(remote: ScreenRemote): Record<string, MossH
       return run(() => remote.displays(p.computer));
     },
     [M.screenRemoteWatch.name]: async (conn: MossConn, raw: unknown) => {
-      const p = parse(M.screenRemoteWatch, raw) as { computer: string; display: number; maxKbps?: number; window?: number };
+      const p = parse(M.screenRemoteWatch, raw) as { computer: string; display: number; maxKbps?: number; window?: number; viewerPlugin?: string };
       return run(() => remote.watch(conn.connId, p));
     },
     [M.screenRemoteStop.name]: async (conn: MossConn, raw: unknown) => {

@@ -5823,11 +5823,15 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       {
         const hub = pluginHost?.streams;
         const remote = daemonParts.screen?.remote;
+        // A closed window's remote screen sessions end at once, not after the attach wait.
+        const offClosed = remote === undefined ? undefined : mossServer?.onClosed((conn) => remote.closeOwner(conn.connId));
+        if (offClosed !== undefined) offScreenDoors = offClosed;
         if (hub !== undefined && remote !== undefined) {
           const offerOff = hub.offer(screenStreamOffer(new RemoteHubPorts({ hub, remote })));
           const doors = streamWindowHandlers({ hub });
           Object.assign(mossLaneHandlers, doors);
           offScreenDoors = () => {
+            offClosed?.();
             offerOff();
             for (const name of Object.keys(doors)) delete mossLaneHandlers[name];
           };

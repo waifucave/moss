@@ -34,7 +34,20 @@ export function streamWindowHandlers(o: { hub: StreamHub }): Record<string, Moss
       const open = p.dir === "from" ? found.offer.from : found.offer.into;
       if (open === undefined) throw new ContractError("not_found", `the stream "${p.name}" isn't offered ${p.dir === "from" ? "to read" : "to write"}`);
       let id: string | undefined;
+      // Events wait until the reply that names the stream has gone out (a later turn of the event loop), so a window never hears a
+      // `stream.event` for an id it hasn't been given.
+      let ready = false;
+      const held: StreamEvent[] = [];
+      setImmediate(() => {
+        ready = true;
+        for (const e of held.splice(0)) listener(e);
+      });
       const listener = (e: StreamEvent): void => {
+        if (!ready) {
+          if (e.type === "chunk" || e.type === "end" || e.type === "aborted") held.push(e);
+          else if (id === undefined && (e.type === "opened" || e.type === "open")) id = e.id;
+          return;
+        }
         if ((e.type === "opened" || e.type === "open") && id === undefined) id = e.id;
         if (id === undefined) return;
         if (e.type === "chunk") conn.notify(STREAM_EVENT_NOTIFICATION, { stream: id, type: "chunk", data: b64(e.data) });

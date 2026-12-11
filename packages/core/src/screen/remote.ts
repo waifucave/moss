@@ -90,6 +90,9 @@ export interface ScreenRemoteOptions {
 interface Session {
   id: string;
   owner: string | number;
+  /** What a plugin component of the owner's window must name to open the session's streams, and the one plugin that may. */
+  viewer: string;
+  viewerPlugin: string | undefined;
   computer: string;
   device: string;
   /** B's own id for it (what its `screen.stop` takes). */
@@ -147,7 +150,7 @@ export class ScreenRemote {
   }
 
   /** Starts watching `computer`'s `display`: B's answer, its stream taken, its control stream opened. The app view then `attach`es. */
-  async watch(owner: string | number, a: { computer: string; display: number; maxKbps?: number; window?: number }): Promise<{ session: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
+  async watch(owner: string | number, a: { computer: string; display: number; maxKbps?: number; window?: number; viewerPlugin?: string }): Promise<{ session: string; viewer: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
     if (this.closed) throw new ScreenRemoteError("closed", "this computer's screen control is closing");
     const device = this.o.deviceOf(a.computer);
     if (device === undefined) throw new ScreenRemoteError("not_found", `no computer named ${a.computer}`);
@@ -173,7 +176,7 @@ export class ScreenRemote {
     }
     const id = this.newId();
     const s: Session = {
-      id, owner, computer: a.computer, device, remote, display: answer.data.display, video, control, port: undefined, held: [], heldBytes: 0, config: undefined, backlog: 0, needKey: false, asked: false,
+      id, owner, viewer: randomBytes(16).toString("base64url"), viewerPlugin: a.viewerPlugin, computer: a.computer, device, remote, display: answer.data.display, video, control, port: undefined, held: [], heldBytes: 0, config: undefined, backlog: 0, needKey: false, asked: false,
       attachTimer: undefined, offs: [], done: false, lines: new LineReader(SCREEN_CONTROL_LINE_MAX), uplink: new FrameSplitter(UPLINK_PAYLOAD_MAX), split: new FrameSplitter(),
     };
     this.sessions.set(id, s);
@@ -186,7 +189,7 @@ export class ScreenRemote {
     s.attachTimer = setTimeout(() => this.finish(s, "the app's view didn't attach in time", true, "failed"), this.o.attachMs ?? SCREEN_REMOTE_ATTACH_MS);
     (s.attachTimer as { unref?: () => void }).unref?.();
     return {
-      session: id, computer: a.computer, display: answer.data.display, window: answer.data.window,
+      session: id, viewer: s.viewer, computer: a.computer, display: answer.data.display, window: answer.data.window,
       ...(answer.data.relayed ? { relayed: true as const } : {}), ...(answer.data.mode ? { mode: "stills" as const } : {}),
     };
   }
@@ -228,6 +231,12 @@ export class ScreenRemote {
   /** The owner of a session (the app connection that started it), for a door that attaches its streams. */
   ownerOf(session: string): string | number | undefined {
     return this.sessions.get(session)?.owner;
+  }
+
+  /** What a plugin component must show to open a session's streams (`watch`'s `viewer`), and the one plugin that may. */
+  viewerOf(session: string): { token: string; plugin: string | undefined } | undefined {
+    const s = this.sessions.get(session);
+    return s === undefined ? undefined : { token: s.viewer, plugin: s.viewerPlugin };
   }
 
   list(): { session: string; computer: string; attached: boolean; backlog: number }[] {
