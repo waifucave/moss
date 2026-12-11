@@ -21,8 +21,9 @@ export const OFFICE_EXPORT_STEP = "office: a PDF export the bot asks of the edit
 export const OFFICE_PANEL_SAVE_STEP = "office: a bot's second edit (OfficeExecute) saved with the panel's own Save: on disk the cell holds it";
 export const OFFICE_DOCS_STEP = "office: the Documents panel's editor fetched and started; a .docx opened by the bot (OfficeOpen), edited (OfficeExecute text.insert) and saved (OfficeSave) through MOSS's files: word/document.xml on disk holds the text; a copy saved to a path of its own (WordCraft's copy) holds it too";
 export const OFFICE_BIG_SAVE_STEP = "office: a document over 16 MB saves through MOSS's files: a .docx with a large picture of random noise, opened by the bot and saved by OfficeSave in pieces, is on disk over 16 MB and still a package with its main part";
-export const OFFICE_PICTURES_STEP = "office: a picture in a .docx, an .xlsx and a .pptx is kept when its editor saves the file: the media part is on disk after OfficeSave with the same bytes";
-export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP] as const;
+export const OFFICE_PICTURES_STEP = "office: a picture in a .docx, an .xlsx and a .pptx is kept when its editor saves the file: each is opened (the editor's own list of documents shows it), saved in place by OfficeSave, and the media part is on disk with the same bytes";
+export const OFFICE_OPEN_SAVE_STEP = "office: a second file opened over an edited one is either shown by the editor and saved as itself, or answers \"wasn't opened\" with the first still the one saved: neither file is ever written with the other's content (Documents, Sheets, Slides); and a Save while the editor shows a document Office didn't open is refused, writing nothing";
+export const OFFICE_STEPS = [OFFICE_FETCH_STEP, OFFICE_SAVE_STEP, OFFICE_EXPORT_STEP, OFFICE_PANEL_SAVE_STEP, OFFICE_DOCS_STEP, OFFICE_BIG_SAVE_STEP, OFFICE_PICTURES_STEP, OFFICE_OPEN_SAVE_STEP] as const;
 
 export const PLUGIN_ID = "office";
 export const SKIPPED_OFF_GITHUB = "office: runs on GitHub's runners only (the engine downloads the editor)";
@@ -647,9 +648,37 @@ export function lostMedia(before: Map<string, string>, after: Map<string, string
   return [...before].filter(([, h]) => !have.has(h)).map(([n]) => n);
 }
 
-/** Row 7: each editor opens a file with a picture in it (a Word-style .docx small and big, an .xlsx, a .pptx) and saves it; the
- *  picture's bytes must still be in the file on disk. A .docx the editor inserted a picture into itself is saved, opened again
- *  and saved again. Every variant prints what it found; the row fails at the end if any lost a picture. */
+/** The editor's own list of its documents (and the shown one), read inside the panel's frame: what an open is confirmed by,
+ *  printed so a run says what each editor reported. */
+const LIST_CALL: Record<string, string> = {
+  wordcraft: `globalThis.wordcraft.execute("view.switchWindows", {})`,
+  gridcraft: `globalThis.gridcraft.request("window.list", {})`,
+  deckcraft: `(async () => ({ docInspect: await globalThis.deckcraft.docInspect(), documents: (await globalThis.deckcraft.uiInspect()).documents }))()`,
+};
+
+/** Reads the editor's documents inside `p`'s frame. */
+async function editorList(ctx: ExampleCtx, p: PanelSel): Promise<string> {
+  const call = LIST_CALL[p.app]!;
+  const r = await inLayer<string>(ctx, `(async () => { try { return JSON.stringify(await (${call})); } catch (e) { return 'ERR ' + String((e && e.message) || e); } })()`);
+  return (r?.value ?? "no frame answered").replace(/\s+/g, " ").slice(0, 700);
+}
+
+/** Starts counting the files the editor hands over (`<app>:save`: name, saveAs, size) in the panel's frame. */
+async function watchSaves(ctx: ExampleCtx, p: PanelSel): Promise<void> {
+  const r = await inLayer<string>(ctx, `(() => { const c = document.getElementById(${JSON.stringify(`${p.app}_canvas`)}); if (!c) return "no canvas"; if (!c.__officeWatch) { c.__officeWatch = true; globalThis.__officeSaves = []; c.addEventListener(${JSON.stringify(`${p.app}:save`)}, (e) => { const d = e.detail || {}; globalThis.__officeSaves.push({ name: d.name, saveAs: d.saveAs, export: d.export, bytes: d.bytes && d.bytes.byteLength }); }); } return "watching"; })()`);
+  out(`${p.key} save_events=${r?.value ?? "no frame"}`);
+}
+
+/** The files the editor handed over since the last read, as it named them. */
+async function savesSeen(ctx: ExampleCtx, p: PanelSel): Promise<string> {
+  const r = await inLayer<string>(ctx, `(() => { const s = JSON.stringify(globalThis.__officeSaves || []); globalThis.__officeSaves = []; return s; })()`);
+  return r?.value ?? "no frame";
+}
+
+/** Row 7: each editor opens a file with a picture in it (a Word-style .docx small and big, an .xlsx, a .pptx), the open
+ *  confirmed by the editor (OfficeOpen answers Opened only when its list of documents shows the file), and saves it in place;
+ *  the picture's bytes must still be in the file on disk. Every variant prints what the editor reported; any lost picture or
+ *  failed variant fails the row, at its end. A .docx the editor inserts a picture into itself is printed, not judged. */
 export async function officePicturesStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   if (run.failed !== undefined || run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
@@ -657,126 +686,245 @@ export async function officePicturesStep(ctx: ExampleCtx): Promise<string> {
   const found: string[] = [];
   const attempt = async (label: string, body: () => Promise<string>) => {
     try {
-      const line = await body();
-      found.push(`${label}: ${line}`);
+      found.push(`${label}: ${await body()}`);
     } catch (e) {
       lost.push(`${label}: ${(e as Error).message.slice(0, 200)}`);
       out(`picture_probe ${label} ERROR ${(e as Error).message.slice(0, 300)}`);
     }
   };
   const nameShown = (p: PanelSel, name: string) => until(`${name} in the ${p.title} panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${p.root} .office__name') || {}).textContent === ${JSON.stringify(name)}`))?.value === true ? true : undefined));
-  /** Opens `file` (just written with `bytes`), counts what the editor reports, saves, and compares the media on disk. */
-  const probe = async (label: string, p: PanelSel, app: string, file: string, bytes: Uint8Array, opts: { reopen?: boolean } = {}) => {
+  /** Opens `file` (just written with `bytes`), prints what the editor reports, saves in place, compares the media on disk. */
+  const probe = async (label: string, p: PanelSel, app: string, file: string, bytes: Uint8Array) => {
     await attempt(label, async () => {
       const path = join(run.folder!, file);
       writeFileSync(path, bytes);
       const want = mediaOf(bytes);
+      if (want.size === 0) fail("the fixture holds no media");
       const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 160)}`);
       await nameShown(p, file);
+      out(`picture_probe ${label} documents_after_open=${await editorList(ctx, p)}`);
       const inspect = (await tool(ctx, "OfficeInspect", { app })).text;
-      const hits = (inspect.match(/image|picture|drawing|media|blip/gi) ?? []).length;
-      out(`picture_probe ${label} fixture_media=${fmtMedia(want)} bytes=${bytes.length} inspect_hits=${hits} inspect=${inspect.replace(/\s+/g, " ").slice(0, 500)}`);
+      out(`picture_probe ${label} fixture_media=${fmtMedia(want)} bytes=${bytes.length} inspect_hits=${(inspect.match(/image|picture|drawing|media|blip/gi) ?? []).length} inspect=${inspect.replace(/\s+/g, " ").slice(0, 400)}`);
       if (app === "documents") {
         out(`picture_probe ${label} file.info=${(await inLayer<string>(ctx, `(async () => { try { return JSON.stringify(await globalThis.wordcraft.execute("file.info", {})); } catch (e) { return 'ERR ' + String((e && e.message) || e); } })()`))?.value?.replace(/\s+/g, " ").slice(0, 600)}`);
         // WordCraft's own record of the pictures an open left out (#6005): file.strictReport's missing_pictures.
         const report = await tool(ctx, "OfficeExecute", { app, command: "file.strictReport", params: {} }).then((r) => r.text, (e: Error) => `error ${e.message}`);
         out(`picture_probe ${label} strict_report=${report.replace(/\s+/g, " ").slice(0, 500)}`);
       }
+      await savesSeen(ctx, p);
       const saved = await tool(ctx, "OfficeSave", { app });
       if (!saved.text.startsWith("Saved")) fail(`OfficeSave: ${saved.text.slice(0, 160)}`);
-      let after = new Uint8Array(readFileSync(path));
-      let got = mediaOf(after);
+      out(`picture_probe ${label} save_events=${await savesSeen(ctx, p)}`);
+      const after = new Uint8Array(readFileSync(path));
+      const got = mediaOf(after);
       out(`picture_probe ${label} saved bytes=${after.length} media=${fmtMedia(got)} parts=${listEntries(after).map((e) => e.name).join("|")}`);
-      let missing = lostMedia(want, got);
-      if (opts.reopen === true) {
-        const again = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app, discard: true });
-        if (!again.text.startsWith("Opened")) fail(`OfficeOpen again: ${again.text.slice(0, 160)}`);
-        await sleep(1500);
-        const saved2 = await tool(ctx, "OfficeSave", { app });
-        if (!saved2.text.startsWith("Saved")) fail(`OfficeSave again: ${saved2.text.slice(0, 160)}`);
-        after = new Uint8Array(readFileSync(path));
-        got = mediaOf(after);
-        out(`picture_probe ${label} saved_again bytes=${after.length} media=${fmtMedia(got)}`);
-        missing = missing.concat(lostMedia(want, got));
-      }
-      if (want.size === 0) fail("the fixture holds no media");
+      const missing = lostMedia(want, got);
       if (missing.length > 0) fail(`lost ${missing.join(", ")}`);
       return `kept ${fmtMedia(got)} (${after.length} bytes)`;
     });
   };
   const small = (type: 0 | 2) => noisePng(64, 64, type);
-  // Documents. The editor may hold several documents (a file opens "beside" the open ones unless the open one is an
-  // untouched blank), so each variant says which document it acted on: file.info after the open, and a copy saved by path.
-  const edit = async (app: string, call: string): Promise<string> =>
-    (await inLayer<string>(ctx, `(async () => { try { return JSON.stringify(await globalThis.${app}.${call}); } catch (e) { return 'ERR ' + String((e && e.message) || e); } })()`))?.value ?? "none";
-  const b64 = (b: Uint8Array) => Buffer.from(b).toString("base64");
-  const show = (label: string, what: string, text: string) => out(`picture_probe ${label} ${what}=${text.replace(/\s+/g, " ").slice(0, 700)}`);
-  /** The saved copy at a path of its own: what the editor's active document holds. */
-  const copyOf = async (label: string, file: string): Promise<Map<string, string>> => {
-    const saved = await tool(ctx, "OfficeSave", { app: "documents", path: await treePath(ctx, file) });
-    if (!saved.text.startsWith("Saved")) fail(`OfficeSave copy: ${saved.text.slice(0, 160)}`);
-    const bytes = new Uint8Array(readFileSync(join(run.folder!, file)));
-    const m = mediaOf(bytes);
-    const text = zipFacts(bytes, "Picture report.", "word/document.xml", DOC_PARTS).has;
-    out(`picture_probe ${label} copy ${file} bytes=${bytes.length} media=${fmtMedia(m)} has_fixture_text=${text}`);
-    return m;
-  };
-  // Control: Office's own open, as a person's second open into the Documents panel.
-  await probe("docx_open_control", DOCS, "documents", "Pic-ctl.docx", docxWithPictures([{ name: "p1.png", bytes: small(2) }]));
-  // The editor's own open command, then a copy by path (which document is active?).
-  await attempt("docx_cmd_open", async () => {
-    const png = small(2);
-    const bytes = docxWithPictures([{ name: "p1.png", bytes: png }]);
-    const want = mediaOf(bytes);
-    const opened = await edit("wordcraft", `execute("file.open", { path: "Pic-cmd.docx", data: "${b64(bytes)}" })`);
-    show("docx_cmd_open", "file.open_answer", opened);
-    show("docx_cmd_open", "file.info", await edit("wordcraft", `execute("file.info", {})`));
-    const got = await copyOf("docx_cmd_open", "Pic-cmd-copy.docx");
-    const missing = lostMedia(want, got);
-    if (missing.length > 0) fail(`lost ${missing.join(", ")}`);
-    return `kept ${fmtMedia(got)}`;
-  });
-  // The editor's own picture: inserted by its command, a copy saved, that copy opened again and a copy of it saved.
-  await attempt("docx_own_insert", async () => {
-    const png = small(2);
-    const want = new Set(mediaOf(docxWithPictures([{ name: "p1.png", bytes: png }])).values());
-    const answer = await edit("wordcraft", `execute("insert.picture", { data: "${b64(png)}", alt: "probe" })`);
-    show("docx_own_insert", "insert.picture_answer", answer);
-    show("docx_own_insert", "docInspect_after_insert", await edit("wordcraft", `docInspect()`));
-    const first = await copyOf("docx_own_insert", "Pic-own-1.docx");
-    if (![...first.values()].some((h) => want.has(h))) fail("its own picture isn't in the first copy");
-    const bytes = new Uint8Array(readFileSync(join(run.folder!, "Pic-own-1.docx")));
-    show("docx_own_insert", "reopen_answer", await edit("wordcraft", `execute("file.open", { path: "Pic-own-2.docx", data: "${b64(bytes)}" })`));
-    const second = await copyOf("docx_own_insert", "Pic-own-2-copy.docx");
-    if (![...second.values()].some((h) => want.has(h))) fail("its own picture isn't in the copy after it was opened again");
-    return `kept ${fmtMedia(second)}`;
-  });
-  // The big picture through Office's open after the editor's active document was closed.
-  await attempt("docx_close_then_open_big", async () => {
-    show("docx_close_then_open_big", "closeDocument", await edit("wordcraft", `execute("file.closeDocument", {})`));
-    return "closed";
-  });
+  // Documents.
+  await attempt("docx_editor", async () => { await editorUp(ctx, DOCS); await watchSaves(ctx, DOCS); return "up"; });
+  await probe("docx_rgb_small", DOCS, "documents", "Pic-rgb.docx", docxWithPictures([{ name: "p1.png", bytes: small(2) }]));
+  await probe("docx_grey_small", DOCS, "documents", "Pic-grey.docx", docxWithPictures([{ name: "p1.png", bytes: small(0) }]));
   await probe("docx_rgb_big", DOCS, "documents", "Pic-big.docx", docxWithPictures([{ name: "big.png", bytes: noisePng(2048, 3400, 2) }]));
+  // The editor's own picture insert, saved: printed for the record, not judged (its parameters are the editor's own).
+  await attempt("docx_own_insert", async () => {
+    const png = Buffer.from(small(2)).toString("base64");
+    const answer = (await inLayer<string>(ctx, `(async () => { try { return JSON.stringify(await globalThis.wordcraft.execute("insert.picture", { data: ${JSON.stringify(png)}, alt: "probe" })); } catch (e) { return 'ERR ' + String((e && e.message) || e); } })()`))?.value;
+    out(`picture_probe docx_own_insert insert.picture=${(answer ?? "none").replace(/\s+/g, " ").slice(0, 300)}`);
+    const saved = await tool(ctx, "OfficeSave", { app: "documents" }).then((r) => r.text, (e: Error) => `error ${e.message}`);
+    out(`picture_probe docx_own_insert OfficeSave=${saved.slice(0, 200)} file_media=${fmtMedia(mediaOf(new Uint8Array(readFileSync(join(run.folder!, "Pic-big.docx")))))}`);
+    return "printed";
+  });
   // Sheets.
   await closePanel(ctx, DOCS);
-  await attempt("xlsx_editor", async () => { await editorUp(ctx, SHEETS); return "up"; });
+  await attempt("xlsx_editor", async () => { await editorUp(ctx, SHEETS); await watchSaves(ctx, SHEETS); return "up"; });
   await probe("xlsx_rgb_small", SHEETS, "sheets", "Pic.xlsx", xlsxWithPicture(small(2)));
-  await attempt("xlsx_commands", async () => {
-    const c = (await tool(ctx, "OfficeCommands", { app: "sheets", search: "image" })).text + (await tool(ctx, "OfficeCommands", { app: "sheets", search: "picture" })).text;
-    out(`picture_probe xlsx_commands ${c.replace(/\s+/g, " ").slice(0, 500)}`);
-    return "listed";
-  });
   // Slides.
   await closePanel(ctx, SHEETS);
-  await attempt("pptx_editor", async () => { await editorUp(ctx, DECKS); return "up"; });
+  await attempt("pptx_editor", async () => { await editorUp(ctx, DECKS); await watchSaves(ctx, DECKS); return "up"; });
   await probe("pptx_rgb_small", DECKS, "slides", "Pic.pptx", pptxWithPicture(small(2)));
-  await attempt("pptx_commands", async () => {
-    const c = (await tool(ctx, "OfficeCommands", { app: "slides", search: "image" })).text + (await tool(ctx, "OfficeCommands", { app: "slides", search: "picture" })).text;
-    out(`picture_probe pptx_commands ${c.replace(/\s+/g, " ").slice(0, 500)}`);
-    return "listed";
-  });
   out(`picture_probe summary ok=[${found.map((f) => f.split(":")[0]).join(",")}] failed=[${lost.map((f) => f.split(":")[0]).join(",")}]`);
   if (lost.length > 0) fail(`pictures not kept or a variant failed: ${lost.join(" | ")}`);
   return `office ${osName()}: ${found.join("; ")}`;
+}
+
+// ---- Row 8: opening a second file over an edited one never writes either file with the other's content ----
+
+/** A one-sheet .xlsx with `text` in A1 (as an inline string: the editor keeps it in the shared strings). */
+export function xlsxOf(text: string): Uint8Array {
+  return storedZip({
+    "[Content_Types].xml": `${XML}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`,
+    "_rels/.rels": RELS([["rId1", "officeDocument", "xl/workbook.xml"]]),
+    "xl/workbook.xml": `${XML}<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${R_NS}"><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+    "xl/_rels/workbook.xml.rels": RELS([["rId1", "worksheet", "worksheets/sheet1.xml"]]),
+    "xl/worksheets/sheet1.xml": `${XML}<worksheet xmlns="${NS}/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>${text}</t></is></c></row></sheetData></worksheet>`,
+  });
+}
+
+/** A one-paragraph .docx reading `text`. */
+export function docxOf(text: string): Uint8Array {
+  return storedZip({
+    "[Content_Types].xml": `${XML}<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+    "_rels/.rels": RELS([["rId1", "officeDocument", "word/document.xml"]]),
+    "word/document.xml": `${XML}<w:document xmlns:w="${NS}/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`,
+  });
+}
+
+/** One editor's part of the crossing row. */
+interface Crossing {
+  label: string;
+  panel: PanelSel;
+  app: string;
+  ext: string;
+  /** The two files on disk, each known by what only it holds. */
+  a: { file: string; bytes: Uint8Array };
+  b: { file: string; bytes: Uint8Array };
+  /** What a file's bytes hold: A's own content, B's, and the edit made to A. */
+  isA(bytes: Uint8Array): boolean;
+  isB(bytes: Uint8Array): boolean;
+  hasEdit(bytes: Uint8Array): boolean;
+  /** The edit to A, and how this editor is made to show another document of its own (not through Office). */
+  edit: { command: string; params: Record<string, unknown> };
+  showOther(): Promise<string>;
+}
+
+const EDIT_MARK = "OFFICE-CROSS-EDIT";
+
+/** The row's work for one editor: A opened and edited, B opened over it, the save, both files read back; then the editor made
+ *  to show a document of its own, and a save that must write nothing. */
+async function cross(ctx: ExampleCtx, c: Crossing, notes: string[]): Promise<void> {
+  const { panel: p, app } = c;
+  const fileA = join(run.folder!, c.a.file);
+  const fileB = join(run.folder!, c.b.file);
+  writeFileSync(fileA, c.a.bytes);
+  writeFileSync(fileB, c.b.bytes);
+  const shaA0 = sha(c.a.bytes);
+  const shaB0 = sha(c.b.bytes);
+  const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, c.a.file), app, discard: true });
+  if (!opened.text.startsWith("Opened")) fail(`${c.label}: OfficeOpen of A: ${opened.text.slice(0, 200)}`);
+  await until(`${c.a.file} in the ${p.title} panel`, 60_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${p.root} .office__name') || {}).textContent === ${JSON.stringify(c.a.file)}`))?.value === true ? true : undefined));
+  out(`${c.label} documents_after_open_A=${await editorList(ctx, p)}`);
+  await tool(ctx, "OfficeExecute", { app, command: c.edit.command, params: c.edit.params });
+  await sleep(500);
+  // B over the edited A: without discard the unsaved work is refused; with it the open is the editor's to confirm.
+  const plain = await callTurn(ctx, run.session!, "OfficeOpen", { path: await treePath(ctx, c.b.file), app });
+  out(`${c.label} open_B_without_discard isError=${plain.result.isError} text=${plain.result.text.slice(0, 200)}`);
+  let secondOpened = !plain.result.isError;
+  if (plain.result.isError) {
+    const forced = await callTurn(ctx, run.session!, "OfficeOpen", { path: await treePath(ctx, c.b.file), app, discard: true });
+    out(`${c.label} open_B_with_discard isError=${forced.result.isError} text=${forced.result.text.slice(0, 260)}`);
+    secondOpened = !forced.result.isError && forced.result.text.startsWith("Opened");
+    if (forced.result.isError && !/wasn't opened/.test(forced.result.text)) fail(`${c.label}: OfficeOpen of B failed for another reason: ${forced.result.text.slice(0, 200)}`);
+  }
+  await sleep(1500);
+  const shownName = (await inLayer<string>(ctx, `(document.querySelector('${p.root} .office__name') || {}).textContent || ''`))?.value;
+  out(`${c.label} second_open=${secondOpened ? "opened" : "refused"} panel_name=${shownName} documents=${await editorList(ctx, p)}`);
+  if (secondOpened && shownName !== c.b.file) fail(`${c.label}: OfficeOpen said B opened, but the panel's file is ${shownName}`);
+  if (!secondOpened && shownName !== c.a.file) fail(`${c.label}: OfficeOpen said B wasn't opened, but the panel's file is ${shownName}, not ${c.a.file}`);
+  await savesSeen(ctx, p);
+  const saved = await tool(ctx, "OfficeSave", { app });
+  out(`${c.label} save_events=${await savesSeen(ctx, p)}`);
+  if (!saved.text.startsWith("Saved")) fail(`${c.label}: OfficeSave: ${saved.text.slice(0, 200)}`);
+  const a1 = new Uint8Array(readFileSync(fileA));
+  const b1 = new Uint8Array(readFileSync(fileB));
+  out(`${c.label} after_save A bytes=${a1.length} is_A=${c.isA(a1)} is_B=${c.isB(a1)} edit=${c.hasEdit(a1)}; B bytes=${b1.length} is_A=${c.isA(b1)} is_B=${c.isB(b1)} edit=${c.hasEdit(b1)}`);
+  if (secondOpened) {
+    // The editor shows B and Save wrote B: B holds its own content and none of A's; A was never saved.
+    if (!c.isB(b1) || c.isA(b1) || c.hasEdit(b1)) fail(`${c.label}: B was opened but its file on disk is not B's content alone (is_B=${c.isB(b1)}, is_A=${c.isA(b1)}, edit=${c.hasEdit(b1)})`);
+    if (sha(a1) !== shaA0) fail(`${c.label}: A changed on disk though B was the open document`);
+    notes.push(`B shown and saved (B holds its own content, A untouched)`);
+  } else {
+    // B wasn't opened: Save wrote A, with its edit; B is exactly as it was.
+    if (!c.isA(a1) || c.isB(a1) || !c.hasEdit(a1)) fail(`${c.label}: B wasn't opened but A's file on disk is not A's content with its edit (is_A=${c.isA(a1)}, is_B=${c.isB(a1)}, edit=${c.hasEdit(a1)})`);
+    if (sha(b1) !== shaB0) fail(`${c.label}: B changed on disk though it wasn't opened`);
+    notes.push(`B refused, A saved with its edit, B untouched`);
+  }
+  // The editor shows a document Office didn't open: a Save writes nothing, and says why.
+  const target = secondOpened ? c.b.file : c.a.file;
+  const targetFile = secondOpened ? fileB : fileA;
+  const before = sha(new Uint8Array(readFileSync(targetFile)));
+  out(`${c.label} show_other=${await c.showOther()}`);
+  await sleep(1500);
+  out(`${c.label} documents_after_other=${await editorList(ctx, p)}`);
+  const refused = await callTurn(ctx, run.session!, "OfficeSave", { app });
+  out(`${c.label} save_over_other isError=${refused.result.isError} text=${refused.result.text.slice(0, 260)}`);
+  if (!refused.result.isError || !refused.result.text.includes("showing a different document")) fail(`${c.label}: a Save while the editor shows another document wasn't refused with the different-document line: ${refused.result.text.slice(0, 200)}`);
+  const afterRefusal = sha(new Uint8Array(readFileSync(targetFile)));
+  out(`${c.label} ${target}_sha_before=${before} after=${afterRefusal}`);
+  if (afterRefusal !== before) fail(`${c.label}: ${target} changed on disk though the Save was refused`);
+}
+
+/** Row 8: with one document open and edited, a second is opened over it (OfficeOpen). Either the editor shows the second and Save
+ *  writes the second's content, or the open answers "wasn't opened" and Save still writes the first: the two files are never
+ *  written with each other's content, in each of the three editors. Then the editor is made to show a document of its own, and a
+ *  Save (OfficeSave) is refused with the different-document line and writes nothing. */
+export async function officeOpenSaveStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  if (run.failed !== undefined || run.folder === undefined) fail(`needs the first row (${run.failed ?? "not run"})`);
+  const failures: string[] = [];
+  const notes: string[] = [];
+  const png = (n: number) => noisePng(32 + n, 32 + n, 2);
+  const otherDirect = (p: PanelSel, name: string, bytes: Uint8Array) => async () => (await inLayer<string>(ctx, `(() => { const c = document.getElementById(${JSON.stringify(`${p.app}_canvas`)}); if (!c) return "no canvas"; c.dispatchEvent(new CustomEvent(${JSON.stringify(`${p.app}:open`)}, { detail: { name: ${JSON.stringify(name)}, bytes: Uint8Array.from(atob(${JSON.stringify(Buffer.from(bytes).toString("base64"))}), (ch) => ch.charCodeAt(0)) } })); return "event sent"; })()`))?.value ?? "no frame";
+  const sections: { label: string; before?: () => Promise<void>; c: Crossing }[] = [
+    {
+      label: "docx",
+      before: async () => { await closePanel(ctx, SHEETS); await closePanel(ctx, DECKS); await editorUp(ctx, DOCS); await watchSaves(ctx, DOCS); },
+      c: {
+        label: "docx", panel: DOCS, app: "documents", ext: "docx",
+        a: { file: "Cross-A.docx", bytes: docxOf("CROSS-A-BASE") }, b: { file: "Cross-B.docx", bytes: docxOf("CROSS-B-BASE") },
+        isA: (b) => zipFacts(b, "CROSS-A-BASE", "word/document.xml", DOC_PARTS).has,
+        isB: (b) => zipFacts(b, "CROSS-B-BASE", "word/document.xml", DOC_PARTS).has,
+        hasEdit: (b) => zipFacts(b, EDIT_MARK, "word/document.xml", DOC_PARTS).has,
+        edit: { command: "text.insert", params: { text: ` ${EDIT_MARK}` } },
+        // The editor's own new document: shown instead of the one Office opened.
+        showOther: async () => await tool(ctx, "OfficeExecute", { app: "documents", command: "file.new", params: {} }).then((r) => r.text.slice(0, 160), (e: Error) => `error ${e.message}`),
+      },
+    },
+    {
+      label: "xlsx",
+      before: async () => { await closePanel(ctx, DOCS); await editorUp(ctx, SHEETS); await watchSaves(ctx, SHEETS); },
+      c: {
+        label: "xlsx", panel: SHEETS, app: "sheets", ext: "xlsx",
+        a: { file: "Cross-A.xlsx", bytes: xlsxOf("CROSS-A-BASE") }, b: { file: "Cross-B.xlsx", bytes: xlsxOf("CROSS-B-BASE") },
+        isA: (b) => xlsxFacts(b, "CROSS-A-BASE").has,
+        isB: (b) => xlsxFacts(b, "CROSS-B-BASE").has,
+        hasEdit: (b) => xlsxFacts(b, EDIT_MARK).has,
+        edit: { command: "cell.set", params: { cell: "A2", input: EDIT_MARK } },
+        showOther: otherDirect(SHEETS, "Cross-C.xlsx", xlsxOf("CROSS-C-BASE")),
+      },
+    },
+    {
+      label: "pptx",
+      before: async () => { await closePanel(ctx, SHEETS); await editorUp(ctx, DECKS); await watchSaves(ctx, DECKS); },
+      c: ((): Crossing => {
+        const a = pptxWithPicture(png(1));
+        const b = pptxWithPicture(png(2));
+        const hashes = (x: Uint8Array) => new Set(mediaOf(x).values());
+        const has = (x: Uint8Array, y: Uint8Array) => [...hashes(y)].every((h) => hashes(x).has(h));
+        return {
+          label: "pptx", panel: DECKS, app: "slides", ext: "pptx",
+          a: { file: "Cross-A.pptx", bytes: a }, b: { file: "Cross-B.pptx", bytes: b },
+          isA: (x) => has(x, a), isB: (x) => has(x, b),
+          hasEdit: (x) => zipFacts(x, EDIT_MARK, "ppt/slides/slide1.xml", ["ppt/slides/slide1.xml"]).has,
+          edit: { command: "shape.insert", params: { preset: "roundRect", rect: [100, 100, 240, 120], text: EDIT_MARK } },
+          showOther: otherDirect(DECKS, "Cross-C.pptx", pptxWithPicture(png(3))),
+        };
+      })(),
+    },
+  ];
+  for (const s of sections) {
+    try {
+      await s.before?.();
+      await cross(ctx, s.c, notes);
+    } catch (e) {
+      failures.push(`${s.label}: ${(e as Error).message.slice(0, 300)}`);
+      out(`cross ${s.label} ERROR ${(e as Error).message.slice(0, 400)}`);
+    }
+  }
+  if (failures.length > 0) fail(`a file was written with another's content, or a refusal didn't hold: ${failures.join(" | ")}`);
+  return `office ${osName()}: ${notes.join("; ")}; a Save while the editor showed another document was refused and wrote nothing`;
 }

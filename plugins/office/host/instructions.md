@@ -5,9 +5,11 @@ The Documents, Sheets and Slides panels beside a session run real editors (.docx
 - Start with `OfficeStatus`: which panels are open and showing, and which file each holds.
 - Open a file with `OfficeOpen {path}`. If its panel isn't open, ask the person to open it (its button in the session's bar); the file waits there.
 - If the open document has unsaved changes, `OfficeOpen` refuses. Save it first, or ask the person; only once they agree to lose the changes, call `OfficeOpen {path, discard: true}`.
+- `OfficeOpen` answers Opened only once the editor itself shows the file as a document of its own. If it says the file wasn't opened, the panel's open document and where it saves are unchanged: nothing was written, so look (`OfficeStatus`, `OfficeInspect`) before you edit or save.
 - Look before you change: `OfficeInspect {app}` for the document, `OfficeScreenshot {app}` for what it looks like.
 - Find commands with `OfficeCommands {app, search}` (each lists its parameters), then run one with `OfficeExecute {app, command, params}`. `OfficeRequest {app, method, params}` reaches any control method (Sheets: `sheet.read`, `cell.get`; Documents: `ui.render`).
 - Save with `OfficeSave {app}`: it writes the document's own file in its own format. A new document, or one opened from a format the editor only reads (.doc, .xls, .ppt), needs `OfficeSave {app, path}`; a path also makes a copy (e.g. `report.pdf` from Documents, `data.csv` from Sheets).
+- A save is written only when the editor shows the document Office opened. If the editor shows another document (one made or opened in the editor itself), `OfficeSave` writes nothing and says so.
 - Don't use the editor's own save or export commands to save: what they hand over waits for the person's Save as…, and never replaces the open file.
 - The editors answer only while their panel shows. A call that timed out may still apply later: inspect before you repeat it.
 - `app` is `documents`, `sheets` or `slides`.
