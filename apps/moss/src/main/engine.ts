@@ -38,7 +38,7 @@ export function notServed(err: unknown): boolean {
 
 /** One bot conversation event as a message, or undefined for what the window doesn't show as a bubble. The text stays
  *  text: it is drawn as a text node, never as markup. */
-export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string } | undefined, botName?: (id: string) => string | undefined): Message | undefined {
+export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<string, unknown>) => { text: string; quoted?: string; call?: string } | undefined, botName?: (id: string) => string | undefined): Message | undefined {
   const seq = typeof e.seq === "number" ? e.seq : undefined;
   const at = typeof e.ts === "number" ? e.ts : 0;
   const id = `${String(e.sessionId ?? "s")}:${seq ?? at}`;
@@ -48,7 +48,7 @@ export function messageOf(e: Record<string, unknown>, bubbleOf?: (e: Record<stri
     const all = [...files, ...images];
     // The person's answer or skip of a bot's question: the bubble is drawn from the question's own record (the engine marks the message).
     const said = typeof e.answersQuestion === "string" ? bubbleOf?.(e) : undefined;
-    if (said !== undefined) return { id, from: "user", text: said.text, ...(said.quoted !== undefined ? { quoted: said.quoted } : {}), at };
+    if (said !== undefined) return { id, from: "user", text: said.text, ...(said.quoted !== undefined ? { quoted: said.quoted } : {}), ...(said.call !== undefined ? { answers: said.call } : {}), at };
     return { id, from: "user", text: stripTokens(e.text), at, ...(all.length > 0 ? { files: all } : {}) };
   }
   if (e.type === "assistant_message" && typeof e.text === "string" && e.text.trim() !== "") return { id, from: "bot", text: e.text, at };

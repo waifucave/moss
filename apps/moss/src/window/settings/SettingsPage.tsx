@@ -317,7 +317,7 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
     props.onChanged();
   };
   const signOut = async (): Promise<void> => {
-    setNote((await bridge().signOut(r.pluginId, r.index)) ? "Look for the card to confirm signing out." : "The engine didn't take it.");
+    setNote((await bridge().signOut(r.pluginId, r.index)) ? `Look for the card to confirm ${r.method === "api-key" ? "removing the key" : "signing out"}.` : "The engine didn't take it.");
   };
   const askKey = r.method === "api-key" && (!signedIn || editing);
   return (
