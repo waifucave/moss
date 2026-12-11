@@ -6,7 +6,7 @@
 // below it, and nothing here is positioned out of the flow. Inside the frame there is only the placeholder, or the
 // paused tab's last picture, and only while the browser's view is not on screen (no tab, the tab not shown yet, or
 // the live view in another panel; the paused mark is a line above the frame).
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { BEZEL, KINDS } from "./device";
 import { IconAlert, IconBack, IconBox, IconDevice, IconForward, IconGlobe, IconPause, IconPen, IconPointer, IconReload, IconRotate, IconStop, IconText } from "./icons";
 import { S } from "./strings";
@@ -21,6 +21,12 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
   // The device menu is a line of the flow under the bar, open only while it is wanted: the live view covers anything
   // drawn over the frame, so the menu never floats.
   const [open, setOpen] = useState(false);
+  const deviceButton = useRef<HTMLButtonElement>(null);
+  /** Closes the menu and hands the keyboard back to the button that opened it. */
+  const closeMenu = () => {
+    setOpen(false);
+    deviceButton.current?.focus();
+  };
   const [draft, setDraft] = useState<{ tab: string; text: string } | null>(null);
   const typed = draft !== null && draft.tab === tab?.id ? draft.text : undefined;
   const address = typed ?? tab?.url ?? "";
@@ -99,13 +105,13 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
             </button>
           )}
           {device && tab && (
-            <button type="button" className="cl-browser__button" aria-label={S.device.label} title={S.device.label} aria-expanded={open} aria-pressed={device.choice.kind !== "fit"} onClick={() => setOpen((o) => !o)}>
+            <button ref={deviceButton} type="button" className="cl-browser__button" aria-label={S.device.label} title={S.device.label} aria-expanded={open} onClick={() => setOpen((o) => !o)}>
               <IconDevice />
             </button>
           )}
         </div>
         {device && tab && open && (
-          <div className="cl-browser__device" role="toolbar" aria-label={S.device.label}>
+          <div className="cl-browser__device" role="group" aria-label={S.device.label} onKeyDown={(e) => e.key === "Escape" && closeMenu()}>
             {KINDS.map((kind) => (
               <button
                 key={kind}
@@ -114,7 +120,7 @@ export function BrowserChrome({ tab, live, onBack, onForward, onReload, onNaviga
                 aria-pressed={device.choice.kind === kind}
                 onClick={() => {
                   device.onKind(kind);
-                  setOpen(false);
+                  closeMenu();
                 }}
               >
                 {S.device[kind]}

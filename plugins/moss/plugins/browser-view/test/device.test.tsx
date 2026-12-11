@@ -31,7 +31,7 @@ async function mount(api: FakeBrowser) {
 const kind = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
 /** Opens the device menu if it is closed. */
 const menu = async () => {
-  if (screen.queryByRole("toolbar", { name: "Device" }) === null) await act(async () => void fireEvent.click(kind("Device")));
+  if (screen.queryByRole("group", { name: "Device" }) === null) await act(async () => void fireEvent.click(kind("Device")));
 };
 const pressed = (name: string) => kind(name).getAttribute("aria-pressed");
 const frame = () => document.querySelector(".cl-browser__frame") as HTMLElement;
@@ -70,8 +70,8 @@ describe("the device control", () => {
   test("Fit is the default: the page fills the panel, no bezel, rotate off", async () => {
     const api = fakeBrowser([A]);
     await mount(api);
-    expect(screen.queryByRole("toolbar", { name: "Device" })).toBeNull();
-    expect(kind("Device").getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByRole("group", { name: "Device" })).toBeNull();
+    expect(kind("Device").getAttribute("aria-expanded")).toBe("false");
     await menu();
     expect(pressed("Fit")).toBe("true");
     expect(pressed("Phone")).toBe("false");
@@ -94,7 +94,7 @@ describe("the device control", () => {
     expect(screen.queryByRole("button", { name: "Device" })).toBeNull();
     cleanup();
     await mount(fakeBrowser([A]));
-    expect(screen.queryByRole("toolbar")).toBeNull();
+    expect(screen.queryByRole("group")).toBeNull();
   });
 
   test("Phone lays the page out at the phone's size inside a bezel around the frame, centred, with its true size said", async () => {
@@ -103,7 +103,6 @@ describe("the device control", () => {
     await pick("Phone");
     await resize(900, 1000);
     await flush();
-    expect(kind("Device").getAttribute("aria-pressed")).toBe("true");
     expect(api.of("show").at(-1)).toEqual(["a", "browser", { width: 390, height: 844 }]);
     const bezel = document.querySelector(".cl-browser__bezel") as HTMLElement;
     expect(bezel.contains(frame())).toBe(true);
@@ -130,12 +129,15 @@ describe("the device control", () => {
     await resize(1400, 1400);
     await flush();
     expect(api.of("show").at(-1)).toEqual(["a", "browser", { width: 820, height: 1180 }]);
+    // Picking a kind closes the menu: a person opens it again to rotate.
+    expect(screen.queryByRole("group", { name: "Device" })).toBeNull();
+    await menu();
     expect(kind("Rotate").disabled).toBe(false);
-    await pick("Rotate");
+    await act(async () => void fireEvent.click(kind("Rotate")));
     await settle();
     expect(api.of("show").at(-1)).toEqual(["a", "browser", { width: 1180, height: 820 }]);
     expect(kind("Rotate").getAttribute("aria-pressed")).toBe("true");
-    await pick("Rotate");
+    await act(async () => void fireEvent.click(kind("Rotate")));
     await settle();
     expect(api.of("show").at(-1)).toEqual(["a", "browser", { width: 820, height: 1180 }]);
   });
@@ -149,7 +151,7 @@ describe("the device control", () => {
     await resize(900, 700);
     await flush();
     await pick("Fit");
-    expect(screen.queryByRole("toolbar", { name: "Device" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "Device" })).toBeNull();
     await resize(900, 640);
     await settle();
     expect(document.querySelector(".cl-browser__bezel")).toBeNull();
@@ -167,12 +169,12 @@ describe("the device control", () => {
     await act(async () => void fireEvent.click(screen.getByRole("tab", { name: "Plugin index" })));
     await resize(900, 1000);
     await flush();
-    expect(kind("Device").getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector(".cl-browser__bezel")).toBeNull();
     expect(api.of("show").at(-1)).toEqual(["b", "browser", { width: 900, height: 1000 }]);
     await act(async () => void fireEvent.click(screen.getByRole("tab", { name: "Docs preview" })));
     await resize(900, 1000);
     await flush();
-    expect(kind("Device").getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector(".cl-browser__bezel")?.getAttribute("data-device")).toBe("phone");
     expect(api.of("show").at(-1)).toEqual(["a", "browser", { width: 390, height: 844 }]);
   });
 
@@ -185,5 +187,35 @@ describe("the device control", () => {
     view.unmount();
     await flush();
     expect(api.of("hide")).toEqual([["a"]]);
+  });
+});
+
+describe("the menu's keyboard and the tabs' memory", () => {
+  test("picking a kind gives the keyboard back to the Device button, and Escape closes the menu the same way", async () => {
+    await mount(fakeBrowser([A]));
+    await menu();
+    await act(async () => void fireEvent.click(kind("Phone")));
+    expect(document.activeElement).toBe(kind("Device"));
+    expect(screen.queryByRole("group", { name: "Device" })).toBeNull();
+    await menu();
+    await act(async () => void fireEvent.keyDown(kind("Rotate"), { key: "Escape" }));
+    expect(screen.queryByRole("group", { name: "Device" })).toBeNull();
+    expect(document.activeElement).toBe(kind("Device"));
+  });
+
+  test("a tab that goes away takes its device with it: the same id back is in Fit", async () => {
+    const api = fakeBrowser([A, B]);
+    await mount(api);
+    await resize(900, 1000);
+    await flush();
+    await pick("Phone");
+    await resize(900, 1000);
+    await flush();
+    expect(document.querySelector(".cl-browser__bezel")).not.toBeNull();
+    await act(async () => void api.emitClosed("a"));
+    await act(async () => void api.emit(A));
+    await act(async () => void fireEvent.click(screen.getByRole("tab", { name: "Docs preview" })));
+    await flush();
+    expect(document.querySelector(".cl-browser__bezel")).toBeNull();
   });
 });

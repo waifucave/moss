@@ -44,6 +44,13 @@ const sameOwner = (a: TabOwner, b: TabOwner): boolean =>
 /** The list with `tab` in it: replaced where it is, or added at the end. */
 const upsert = (list: TabView[], tab: TabView): TabView[] => (list.some((t) => t.id === tab.id) ? list.map((t) => (t.id === tab.id ? tab : t)) : [...list, tab]);
 
+/** The record without one key. */
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  const rest = { ...record };
+  delete rest[key];
+  return rest;
+}
+
 /** One sentence for a failure: what it was doing, then the browser's own reason when it gave one. */
 function describe(lead: string, error: unknown): string {
   const reason = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
@@ -109,12 +116,14 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
   useEffect(() => {
     if (!api) return;
     setTabs([]);
+    setDevices({});
     setPicked(undefined);
     closed.current.clear();
     const unwatch = api.watch((change) => {
       if (change.type === "closed") {
         // A tab gone (closed here, by the page or by its bot): out of the row.
         setTabs((cur) => cur.filter((t) => t.id !== change.id));
+        setDevices((cur) => withoutKey(cur, change.id));
         return;
       }
       const tab = change.tab;
@@ -256,7 +265,7 @@ export function BrowserPanel({ props }: BrowserEntryProps) {
       setPicked((tabs[at + 1] ?? tabs[at - 1])?.id);
     }
     closed.current.add(id);
-    setDevices(({ [id]: _gone, ...rest }) => rest);
+    setDevices((cur) => withoutKey(cur, id));
     setTabs((cur) => cur.filter((t) => t.id !== id));
     try {
       await api.close(id);
