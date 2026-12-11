@@ -3,14 +3,15 @@
 // a tree path of this computer, another computer's over the link, and a picked save file.
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { filesApiRoutes } from "../../src/computers/api";
 import { isContractError } from "../../src/contracts/common";
 import { MossFence } from "../../src/fence/fence";
 import { grantFiles, PluginGrants } from "../../src/fence/plugin-grants";
-import { PiecedWrites, type PiecedBackend } from "../../src/files-pieced/pieced";
+import { closeAllPiecedWrites, dropPluginPiecedWrites, PiecedWrites, usePiecedRecord, type PiecedBackend } from "../../src/files-pieced/pieced";
+import { treePiecedBackend } from "../../src/files-pieced/tree-backend";
 import type { CoreTree } from "../../src/tree/tree";
 import { Cluster } from "../tree/cluster-support";
 
@@ -139,6 +140,65 @@ describe("a pieced write to a tree path", () => {
     expect(existsSync(join(studio.home, "Decks/left.bin"))).toBe(false);
   }, 60_000);
 
+  test("the engine's stop ends every pieced write, and a plugin stopped or removed loses its own: their temps go", async () => {
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio");
+    await cluster.join();
+    mkdirSync(join(studio.home, "Decks"), { recursive: true });
+    const files = filesApiRoutes(studio.node.tree, undefined, new PiecedWrites({ timer: false }));
+    const begin = async (name: string, who = ctx()) => ((await files["files.writeBegin"]!([`home/Studio/Decks/${name}`], who)) as { handle: string }).handle;
+    const mine = await begin("a.bin");
+    const theirs = await begin("b.bin", ctx("other"));
+    await files["files.writePiece"]!([mine, new Uint8Array(4096), 0], ctx());
+    expect(temps(join(studio.home, "Decks")).length).toBe(2);
+    expect(await dropPluginPiecedWrites("office")).toBe(1);
+    const dropped = await rejection(files["files.writePiece"]!([mine, new Uint8Array(1), 4096], ctx()));
+    console.log(`a plugin removed: its handle not_found ${isContractError(dropped, "not_found")}, temps left ${temps(join(studio.home, "Decks")).length} (the other plugin's)`);
+    expect(isContractError(dropped, "not_found")).toBe(true);
+    expect(temps(join(studio.home, "Decks")).length).toBe(1);
+    await files["files.writePiece"]!([theirs, new Uint8Array(10), 0], ctx("other"));
+    await closeAllPiecedWrites();
+    console.log(`the engine's stop: temps left ${temps(join(studio.home, "Decks")).length}`);
+    expect(temps(join(studio.home, "Decks"))).toEqual([]);
+    expect(isContractError(await rejection(files["files.writePiece"]!([theirs, new Uint8Array(1), 10], ctx("other"))), "not_found")).toBe(true);
+  }, 60_000);
+
+  test("a piece that fails after part of it landed, then a shorter retry: the commit cuts the file to the length written", async () => {
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio");
+    await cluster.join();
+    mkdirSync(join(studio.home, "Decks"), { recursive: true });
+    const store = new PiecedWrites({ timer: false });
+    let failNext = false;
+    const h = await store.begin("office", async () => {
+      const b = await treePiecedBackend(studio.node.tree, "home/Studio/Decks/cut.bin", { kind: "plugin", pluginId: "office" });
+      return { ...b, piece: async (offset: number, bytes: Uint8Array) => { await b.piece(offset, bytes); if (failNext) { failNext = false; throw new Error("the link dropped"); } } };
+    });
+    await store.piece("office", h, 0, new Uint8Array(1000).fill(1));
+    failNext = true;
+    expect(((await rejection(store.piece("office", h, 1000, new Uint8Array(5000).fill(2)))) as Error).message).toBe("the link dropped");
+    await store.piece("office", h, 1000, new Uint8Array(100).fill(3));
+    await store.end("office", h, true);
+    const back = readFileSync(join(studio.home, "Decks/cut.bin"));
+    console.log(`after a failed piece and a shorter retry: the file is ${back.length} bytes (1100 written)`);
+    expect(back.length).toBe(1100);
+    expect(back.subarray(1000).every((b) => b === 3)).toBe(true);
+  }, 60_000);
+
+  test("a file with other names (a hard link) is refused at begin", async () => {
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio");
+    await cluster.join();
+    mkdirSync(join(studio.home, "Decks"), { recursive: true });
+    writeFileSync(join(studio.home, "Decks/one.bin"), "ONE");
+    linkSync(join(studio.home, "Decks/one.bin"), join(studio.home, "Decks/two.bin"));
+    const files = filesApiRoutes(studio.node.tree, undefined, new PiecedWrites({ timer: false }));
+    const linked = await rejection(files["files.writeBegin"]!(["home/Studio/Decks/one.bin"], ctx()));
+    console.log(`a hard-linked file at begin: refused ${isContractError(linked, "refused")}, temps ${temps(join(studio.home, "Decks")).length}`);
+    expect(isContractError(linked, "refused")).toBe(true);
+    expect(temps(join(studio.home, "Decks"))).toEqual([]);
+  }, 60_000);
+
   test("another computer's file over the link: 40 MB in pieces, the bytes match and no temp is left", async () => {
     cluster = new Cluster();
     const studio = await cluster.add("Studio");
@@ -206,6 +266,70 @@ describe("a pieced write to a picked save file (grant:)", () => {
     console.log(`picked file refusals: open pick refused ${isContractError(open, "refused")}, original ${JSON.stringify(readFileSync(join(home, "Documents/talk.pptx"), "utf8"))}, temps left ${temps(join(home, "Documents")).length}`);
     expect(readFileSync(join(home, "Documents/talk.pptx"), "utf8")).toBe("OLD DECK");
     expect(temps(join(home, "Documents"))).toEqual([]);
+  });
+});
+
+describe("a pieced write to a picked save file (grant:): the rest", () => {
+  test("a hard-linked save file is refused at begin; a read-only (0444) one is written and keeps its mode; a failed piece's tail is cut", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "pieced-grants-")));
+    dirs.push(home);
+    const moss = join(home, ".moss");
+    for (const d of ["Documents", ".moss/plugins-state"]) mkdirSync(join(home, d), { recursive: true });
+    writeFileSync(join(home, "Documents/ro.pptx"), "OLD");
+    chmodSync(join(home, "Documents/ro.pptx"), 0o444);
+    writeFileSync(join(home, "Documents/one.pptx"), "ONE");
+    linkSync(join(home, "Documents/one.pptx"), join(home, "Documents/two.pptx"));
+    const grants = new PluginGrants({ mossHome: moss, userHome: home, fenced: () => new MossFence({ home, mossHome: moss }).fencedSet(), installed: () => true, now: () => 1000 });
+    const RO = "grant:33333333-3333-4333-8333-333333333333", LINKED = "grant:44444444-4444-4444-8444-444444444444";
+    grants.add({ pluginId: "office", token: RO, path: join(home, "Documents/ro.pptx"), kind: "file", access: "write" });
+    grants.add({ pluginId: "office", token: LINKED, path: join(home, "Documents/one.pptx"), kind: "file", access: "write" });
+    const picked = grantFiles(grants);
+    const tree = new Proxy({}, { get: () => () => { throw new Error("the tree was asked"); } }) as unknown as CoreTree;
+    const files = filesApiRoutes(tree, () => picked, new PiecedWrites({ timer: false }));
+    expect(isContractError(await rejection(files["files.writeBegin"]!([LINKED], ctx())), "refused")).toBe(true);
+    const store = new PiecedWrites({ timer: false });
+    let failNext = false;
+    const h = await store.begin("office", async () => {
+      const b = picked.pieced("office", RO);
+      return { ...b, piece: async (offset: number, bytes: Uint8Array) => { await b.piece(offset, bytes); if (failNext) { failNext = false; throw new Error("disk hiccup"); } } };
+    });
+    await store.piece("office", h, 0, new Uint8Array(1000).fill(1));
+    failNext = true;
+    await rejection(store.piece("office", h, 1000, new Uint8Array(5000).fill(2)));
+    await store.piece("office", h, 1000, new Uint8Array(100).fill(3));
+    await store.end("office", h, true);
+    const back = readFileSync(join(home, "Documents/ro.pptx"));
+    const mode = statSync(join(home, "Documents/ro.pptx")).mode & 0o777;
+    console.log(`picked read-only file: ${back.length} bytes (1100 written), mode ${mode.toString(8)}, temps ${temps(join(home, "Documents")).length}`);
+    expect([back.length, mode]).toEqual([1100, 0o444]);
+    expect(temps(join(home, "Documents"))).toEqual([]);
+    expect(readFileSync(join(home, "Documents/two.pptx"), "utf8")).toBe("ONE");
+  });
+
+  test("a crash's leftover temp on this disk is removed at the next start, from the record in the run folder", async () => {
+    const home = realpathSync(mkdtempSync(join(tmpdir(), "pieced-record-")));
+    dirs.push(home);
+    const moss = join(home, ".moss"), run = join(moss, "run");
+    for (const d of ["Documents", ".moss/plugins-state"]) mkdirSync(join(home, d), { recursive: true });
+    writeFileSync(join(home, "Documents/talk.pptx"), "OLD");
+    writeFileSync(join(home, "Documents/.keep.moss-write-0123456789abcdef.txt"), "not a temp's name");
+    const grants = new PluginGrants({ mossHome: moss, userHome: home, fenced: () => new MossFence({ home, mossHome: moss }).fencedSet(), installed: () => true, now: () => 1000 });
+    const SAVE = "grant:55555555-5555-4555-8555-555555555555";
+    grants.add({ pluginId: "office", token: SAVE, path: join(home, "Documents/talk.pptx"), kind: "file", access: "write" });
+    expect(usePiecedRecord(run)).toBe(0);
+    const store = new PiecedWrites({ timer: false });
+    const picked = grantFiles(grants);
+    const h = await store.begin("office", async () => picked.pieced("office", SAVE));
+    await store.piece("office", h, 0, new Uint8Array(2048));
+    const recorded = (JSON.parse(readFileSync(join(run, "pieced-writes.json"), "utf8")) as { temps: string[] }).temps;
+    expect(recorded.map((t) => t.startsWith(join(home, "Documents", ".talk.pptx.moss-write-")))).toEqual([true]);
+    // The engine dies here; the next start reads the record.
+    const removed = usePiecedRecord(run);
+    console.log(`the next start: removed ${removed}, temps left ${temps(join(home, "Documents")).length - 1} (besides a file that only looks like one), original ${readFileSync(join(home, "Documents/talk.pptx"), "utf8")}`);
+    expect(removed).toBe(1);
+    expect(temps(join(home, "Documents"))).toEqual([".keep.moss-write-0123456789abcdef.txt"]);
+    expect(readFileSync(join(home, "Documents/talk.pptx"), "utf8")).toBe("OLD");
+    await store.close();
   });
 });
 
