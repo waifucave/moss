@@ -12,15 +12,18 @@
 //   go now because the computer is out of reach holds back everything for that computer; one the receiver asks to send
 //   again (`busy`) holds back only its lane, that sender's later messages to that session (`laneOf`).
 // * **Held, or failed fast.** A message for a computer that is off fails; it never waits for it to come back. Only what
-//   a session owes a bot is held for a computer that is off: an agent's report (its turn's end or its final one,
-//   `heldDelivery`) and a routine's result. It waits however long that computer is off while it is paired. Everything else (a bot's, a session's or an agent's message, the engine's other
-//   notices, every stop) gets a short window for a computer that is waking or reconnecting (`OUTBOX_OFFLINE_WINDOW_MS`,
-//   counted from when that computer was first found out of reach): tried on the backoff and when its link comes up, and
-//   past the window refused, "Not delivered: <computer> is off" (`notDeliveredOff`), with nothing left behind. A stop's
-//   refusal says the session may still be running there. Such a message found on the drive at a start (a crash in its
-//   window, or one an earlier build kept) goes on as any other: tried, refused only if its computer is off past the
-//   window (its sender told then, once the bot side is in), and one held on a busy or lease lane for a computer that is
-//   on stays queued.
+//   a session owes a bot is held for a computer that is off: an agent's report (its turn's end or its final one) and a
+//   routine's result for its bot's conversation (`heldDelivery`). It waits however long that computer is off while it is
+//   paired. Everything else (a bot's, a session's or an agent's message, the engine's other notices, every stop) gets a
+//   short window for a computer that is waking or reconnecting (`OUTBOX_OFFLINE_WINDOW_MS`), counted from when this
+//   computer first found it out of reach since it last answered: tried on the backoff and when its link comes up, and
+//   past the window refused, "Not delivered: <computer> is off" (`notDeliveredOff`), with nothing left behind. The first
+//   message after a quiet spell finds a computer off only by trying, so it waits the whole window; a message after it is
+//   refused at its first try. A try that may have landed (its answer lost, the link cut while it was out) is never said
+//   "not delivered": past the window it is "Not confirmed: <computer> went off while it was sent; it may or may not have
+//   arrived". A stop's refusal says the session may still be running there. Such a message found on the drive at a start
+//   goes on as any other (one that may have landed then), refused only if its computer is off past the window, its
+//   sender told once the bot side is in; one held on a busy or lease lane for a computer that is on stays queued.
 // * **Retried.** An entry that couldn't go (the computer is off or still starting, the link dropped, the answer never
 //   came, the receiver doesn't have the sending session's copy yet) is tried again when that computer's link comes back,
 //   and on a backoff (1 s doubling to a minute) while anything waits. No timer runs while the outbox is empty. The
@@ -51,6 +54,7 @@ import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { DeliveredInput, Disposition } from "../contracts/session-host";
 import { removeFileDurably, writeJsonAtomic } from "../sessions/atomic-file";
 import type { CallFence } from "./peer-call";
+import { SESSION_ID_PREFIX } from "../sessions/ids";
 
 /** A delivery id as the protocol carries it (`DeliveryId`). */
 const DELIVERY_ID = /^[A-Za-z0-9_-]{8,128}$/;
@@ -119,18 +123,31 @@ export function failureOf(err: unknown): "computer" | "lane" | "final" {
 /** Whether the outbox holds `input` for a computer that is off, however long that takes: what a session owes a bot, an
  *  agent's report (as itself, or as the engine's notice, `AGENT_REPORT_LABEL`) and a routine's result. Anything else is
  *  refused once the offline window runs out. */
-export function heldDelivery(input: DeliveredInput): boolean {
-  return input.from === "task-notification" || input.from === "routine" || (input.from === "notice" && input.label === AGENT_REPORT_LABEL);
+export function heldDelivery(input: DeliveredInput, session: string): boolean {
+  // A routine's result goes to its bot's main conversation (`b_…`); the run's own input to its side thread never waits.
+  if (input.from === "routine") return session.startsWith(SESSION_ID_PREFIX.bot);
+  return input.from === "task-notification" || (input.from === "notice" && input.label === AGENT_REPORT_LABEL);
+}
+
+/** Whether a failed try may still have landed: its answer never came (`timeout`, `cancelled`), the link was cut while it
+ *  was out (`lostInFlight`), or something other than the link's own answer broke it. */
+export function mayHaveLanded(err: unknown): boolean {
+  if (!(err instanceof ContractError)) return true;
+  if (err.code === "timeout" || err.code === "cancelled") return true;
+  return (err.code === "offline" || err.code === "computer_offline") && err.detail?.["lostInFlight"] === true;
 }
 
 /** The refusal of a message or a stop whose computer stayed out of reach through the window: code `computer_offline`,
  *  `detail.notDelivered`, and the sender's words ("Not delivered: Studio is off"). A stop's says the session may still be
- *  running there. */
-export function notDeliveredOff(computer: string, err: unknown, stop?: { session: string }): ContractError {
+ *  running there. One whose try may have landed (`mayHaveLanded`, on this try or an earlier one) is "Not confirmed". */
+export function notDeliveredOff(computer: string, err: unknown, o: { stop?: { session: string }; mayHaveLanded?: boolean } = {}): ContractError {
+  if (o.mayHaveLanded === true || mayHaveLanded(err)) {
+    const why = o.stop === undefined ? `${computer} went off while it was sent; it may or may not have arrived` : `${computer} went off while the stop was sent`;
+    const text = o.stop === undefined ? `Not confirmed: ${why}` : `Not confirmed: ${why}; ${o.stop.session} may or may not have been stopped and may still be running there`;
+    return new ContractError("computer_offline", text, { computer, why, notDelivered: true, mayHaveLanded: true });
+  }
   const why = offReason(computer, err);
-  // A try that got no answer may have landed: never said "not delivered".
-  const lead = err instanceof ContractError && err.code === "timeout" ? "Not confirmed" : "Not delivered";
-  const text = stop === undefined ? `${lead}: ${why}` : `${lead}: ${why}, so ${stop.session} ${lead === "Not delivered" ? "wasn't stopped" : "may not have been stopped"} and may still be running there`;
+  const text = o.stop === undefined ? `Not delivered: ${why}` : `Not delivered: ${why}, so ${o.stop.session} wasn't stopped and may still be running there`;
   return new ContractError("computer_offline", text, { computer, why, notDelivered: true });
 }
 
@@ -139,13 +156,11 @@ export function isNotDeliveredOff(err: unknown): err is ContractError {
   return err instanceof ContractError && err.detail?.["notDelivered"] === true;
 }
 
-/** Why a computer couldn't be reached, as its last try said: off, its doors not up yet, or no answer (a try that may have
- *  landed, so never "off"). */
+/** Why a computer couldn't be reached, as its last try said (one that can't have landed): off, or its doors not up yet. */
 function offReason(computer: string, err: unknown): string {
   if (err instanceof ContractError) {
     if (err.code === "offline" || err.code === "computer_offline") return `${computer} is off`;
     if (err.code === "busy" || err.code === "not_found") return `${computer} is starting or stopping`;
-    if (err.code === "timeout") return `${computer} didn't answer, so it may or may not have arrived`;
   }
   return `${computer} couldn't be reached`;
 }
@@ -222,7 +237,8 @@ type Unstamped = OutboxEntryView extends infer V ? (V extends OutboxEntryView ? 
  *  its run of counted answers began. */
 /** `hold`: a report held for a computer that is off however long that takes (`heldDelivery`); without it, the entry is
  *  refused once the offline window runs out. */
-type Entry = OutboxEntryView & { v: 1; seq: number; fence?: CallFence; tries: number; busy?: number; busySince?: number; told?: true; hold?: true };
+/** `maybe`: a try of it may have landed (`mayHaveLanded`), so it is never said "not delivered". */
+type Entry = OutboxEntryView & { v: 1; seq: number; fence?: CallFence; tries: number; busy?: number; busySince?: number; told?: true; hold?: true; maybe?: true };
 
 type Answer = { ok: { disposition: Disposition; seq: number } | { stopped: boolean } } | { refused: unknown } | { waiting: string };
 
@@ -277,6 +293,11 @@ export class LinkOutbox {
   readonly #fromBefore = new Set<Entry>();
   /** The bot side's hooks are in: a refusal from before the start can be said to its sender. */
   #attached = false;
+  /** Each entry's last failed try's error (it says why that entry is refused), and the entries with a try out now. */
+  readonly #lastErr = new Map<Entry, unknown>();
+  readonly #trying = new Set<Entry>();
+  /** When the backoff's timer fires. */
+  #timerAt = 0;
 
   constructor(o: LinkOutboxOptions) {
     this.#o = o;
@@ -352,8 +373,11 @@ export class LinkOutbox {
       // A message or a stop whose sender waits on a computer out of reach is refused, never left for the next start; a held
       // report, and one the computer is on for (a try out, a busy lane), waits on the drive.
       if (e !== undefined && e.hold !== true && this.#offSince.has(this.#routeKey(e))) {
+        // A try out now, or one before that may have landed: never "not delivered".
+        const maybe = e.maybe === true || this.#trying.has(e);
         this.#drop(e);
-        w({ refused: new ContractError("closed", `Not delivered: MOSS stopped before ${e.computer} answered`) });
+        const why = maybe ? `MOSS stopped while it was being sent to ${e.computer}; it may or may not have arrived` : `MOSS stopped before ${e.computer} answered`;
+        w({ refused: new ContractError("closed", `${maybe ? "Not confirmed" : "Not delivered"}: ${why}`, { computer: e.computer, why, notDelivered: true }) });
       } else w({ waiting: e?.computer ?? "the other computer" });
     }
     this.#waiters.clear();
@@ -366,7 +390,7 @@ export class LinkOutbox {
     // The same delivery again (its id): it is the one already waiting, never a second copy.
     const held = this.#queue.find((q) => q.id === e.id);
     if (held !== undefined) return this.#wait(held);
-    const entry = { ...e, v: 1, seq: this.#nextSeq++, at: this.#o.now(), tries: 0, ...(e.kind === "deliver" && heldDelivery(e.input) ? { hold: true } : {}) } as Entry;
+    const entry = { ...e, v: 1, seq: this.#nextSeq++, at: this.#o.now(), tries: 0, ...(e.kind === "deliver" && heldDelivery(e.input, e.session) ? { hold: true } : {}) } as Entry;
     const size = Buffer.byteLength(JSON.stringify(entry, null, 2)) + 1;
     const maxEntries = this.#o.maxEntries ?? OUTBOX_MAX_ENTRIES;
     const maxBytes = this.#o.maxBytes ?? OUTBOX_MAX_BYTES;
@@ -460,8 +484,9 @@ export class LinkOutbox {
         }
         if (this.#queue.some((q) => q.id === e.id)) continue;
         // A report an earlier build wrote is held as one now; anything else goes on as a message (`#fromBefore`).
-        const hold = e.hold === true || (e.kind === "deliver" && heldDelivery(e.input));
-        const entry: Entry = { ...e, tries: typeof e.tries === "number" ? e.tries : 0, ...(hold ? { hold: true } : {}) };
+        const hold = e.hold === true || (e.kind === "deliver" && heldDelivery(e.input, e.session));
+        // One from before the start may have been out when its engine stopped: never said "not delivered".
+        const entry: Entry = { ...e, tries: typeof e.tries === "number" ? e.tries : 0, ...(hold ? { hold: true } : { maybe: true }) };
         if (!hold) delete entry.hold;
         this.#queue.push(entry);
         if (!hold) this.#fromBefore.add(entry);
@@ -499,6 +524,19 @@ export class LinkOutbox {
     if (this.#unread.length > 0) this.#schedule();
   }
 
+  /** A try of `e` may have landed: kept with it on the drive, so a restart says so too. */
+  #markMaybe(e: Entry): void {
+    if (e.maybe === true) return;
+    e.maybe = true;
+    if (!this.#queue.includes(e)) return;
+    try {
+      writeJsonAtomic(this.#path(e), e, { mode: 0o600 });
+      this.#bytes.set(e.id, Buffer.byteLength(JSON.stringify(e, null, 2)) + 1);
+    } catch (err) {
+      this.#o.log?.(`[outbox] that ${e.id} may have landed wasn't kept: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   #window(): number {
     return this.#o.offlineWindowMs ?? OUTBOX_OFFLINE_WINDOW_MS;
   }
@@ -515,6 +553,7 @@ export class LinkOutbox {
     if (i >= 0) this.#queue.splice(i, 1);
     this.#bytes.delete(e.id);
     this.#fromBefore.delete(e);
+    this.#lastErr.delete(e);
     try {
       removeFileDurably(this.#path(e));
     } catch (err) {
@@ -561,10 +600,13 @@ export class LinkOutbox {
       }
       let answer: Answer;
       try {
+        this.#trying.add(e);
         answer = { ok: await this.#try(e, route) };
         this.#offSince.delete(key);
       } catch (err) {
         e.tries++;
+        this.#lastErr.set(e, err);
+        if (mayHaveLanded(err)) this.#markMaybe(e);
         const kind = failureOf(err);
         const now = this.#o.now();
         if (kind === "computer") {
@@ -594,6 +636,8 @@ export class LinkOutbox {
           continue;
         }
         answer = { refused: err };
+      } finally {
+        this.#trying.delete(e);
       }
       this.#settle(e, answer);
     }
@@ -619,7 +663,8 @@ export class LinkOutbox {
       if (e.hold === true || (this.#fromBefore.has(e) && !this.#attached) || this.#routeKey(e) !== key) continue;
       const route = this.#route(e);
       const computer = "here" in route ? e.computer : route.computer;
-      this.#settle(e, { refused: notDeliveredOff(computer, err, e.kind === "stop" ? { session: e.session } : undefined) });
+      // Each with its own last try's error (one never tried, the one this pass just got), and whether a try may have landed.
+      this.#settle(e, { refused: notDeliveredOff(computer, this.#lastErr.get(e) ?? err, { ...(e.kind === "stop" ? { stop: { session: e.session } } : {}), mayHaveLanded: e.maybe === true }) });
     }
   }
 
@@ -679,9 +724,10 @@ export class LinkOutbox {
     try { this.#hooks.onState(viewOf(e), state); } catch (err) { this.#o.log?.(`[outbox] the state of ${e.id} wasn't recorded: ${err instanceof Error ? err.message : String(err)}`); }
   }
 
-  /** While anything waits and nothing is going: the next try after the backoff. */
+  /** While anything waits: the next try after the backoff, or at the first window that ends sooner. */
   #schedule(): void {
-    if (this.#closed || this.#timer !== undefined || (this.#queue.length === 0 && this.#unread.length === 0) || this.#pumping.size > 0) return;
+    // (A computer whose pass is going is skipped when the timer fires; the others' windows still end on time.)
+    if (this.#closed || (this.#queue.length === 0 && this.#unread.length === 0)) return;
     const first = this.#o.retryFirstMs ?? OUTBOX_RETRY_FIRST_MS;
     const max = this.#o.retryMaxMs ?? OUTBOX_RETRY_MAX_MS;
     let delay = Math.min(max, first * 2 ** Math.min(16, Math.max(0, this.#failedPasses - 1)));
@@ -694,6 +740,12 @@ export class LinkOutbox {
         if (deadline !== undefined && deadline > now) delay = Math.min(delay, deadline - now + 5);
       }
     }
+    // A timer already set goes on, unless this one is due sooner (a new message's window ends before the backoff).
+    if (this.#timer !== undefined) {
+      if (now + delay >= this.#timerAt) return;
+      clearTimeout(this.#timer);
+    }
+    this.#timerAt = now + delay;
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       this.#kickAll();

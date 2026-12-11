@@ -247,6 +247,8 @@ export class AgentPeers {
   readonly #stopGivenUp = new Map<string, { device: string; computer: string; why: "unreachable" | "unconfirmed" }>();
   /** When each device's link went down, and who waits for it to come back. */
   readonly #downAt = new Map<string, number>();
+  /** A device with no link up and no drop seen this run (off when MOSS started): when a dial to it first failed. */
+  readonly #unreachedAt = new Map<string, number>();
   readonly #upWaiters = new Map<string, Set<() => void>>();
   /** A: devices whose owed stops and interrupts are tried again while the link is up, and the wake for each wait. */
   readonly #owedLoops = new Set<string>();
@@ -455,6 +457,8 @@ export class AgentPeers {
     // ---- Both: the link to a device went down or came back ----
     this.#offs.push(t.watch((view) => {
       if (view.up) {
+        this.#unreachedAt.delete(view.peer);
+        this.#wakeUpWaiters(view.peer);
         this.#up(view.peer);
         // A stop being tried when no drop was seen here first goes now too.
         this.#retryStops(view.peer);
@@ -498,9 +502,7 @@ export class AgentPeers {
   #up(device: string): void {
     if (!this.#down.delete(device)) return;
     this.#downAt.delete(device);
-    const waiters = this.#upWaiters.get(device);
-    this.#upWaiters.delete(device);
-    for (const fn of waiters ?? []) fn();
+    this.#wakeUpWaiters(device);
     const timer = this.#downTimers.get(device);
     if (timer !== undefined) clearTimeout(timer);
     this.#downTimers.delete(device);
@@ -810,10 +812,36 @@ export class AgentPeers {
   /** A: whether `device` can be reached, waiting for its link through what is left of its offline window: false once its
    *  link has been down that long. */
   async reachable(device: string): Promise<boolean> {
-    if (!this.#down.has(device)) return true;
-    const deadline = (this.#downAt.get(device) ?? Date.now()) + this.offlineWindowMs;
-    if (Date.now() < deadline) await this.#untilUp(device, deadline - Date.now());
-    return !this.#down.has(device);
+    if (this.#down.has(device)) {
+      const deadline = (this.#downAt.get(device) ?? Date.now()) + this.offlineWindowMs;
+      if (Date.now() < deadline) await this.#untilUp(device, deadline - Date.now());
+      return !this.#down.has(device);
+    }
+    if (this.#o.transport.links().some((l) => l.peer === device && l.up)) return true;
+    // No link up and no drop seen this run (it was off when MOSS started, or isn't dialled yet): a dial says. One that
+    // fails starts the same window, from the first failed dial, and is tried again until it ends.
+    let delay = this.resyncBaseMs;
+    for (;;) {
+      try {
+        await this.#o.transport.connect(device);
+        this.#unreachedAt.delete(device);
+        return true;
+      } catch {
+        // Not reached: the window decides.
+      }
+      if (this.#closed) return false;
+      if (!this.#unreachedAt.has(device)) this.#unreachedAt.set(device, Date.now());
+      const left = this.#unreachedAt.get(device)! + this.offlineWindowMs - Date.now();
+      if (left <= 0) return false;
+      await this.#untilUp(device, Math.min(left, delay));
+      delay = Math.min(delay * 2, RESYNC_MAX_MS);
+    }
+  }
+
+  #wakeUpWaiters(device: string): void {
+    const waiters = this.#upWaiters.get(device);
+    this.#upWaiters.delete(device);
+    for (const fn of waiters ?? []) fn();
   }
 
   get offlineWindowMs(): number {

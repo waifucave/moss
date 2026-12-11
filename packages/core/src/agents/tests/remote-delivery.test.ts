@@ -16,6 +16,7 @@ import { bridgeCommand } from "../bridge/main";
 import { StallWatchdog } from "../watchdog";
 import { AgentPeers, cutOffText, pendingStopsFile } from "../remote";
 import type { FakeAcpStep } from "../testing/fake-acp-agent";
+import type { LinkTransport } from "../../contracts/link-transport";
 import { waitFor, World } from "./world";
 import { blockedOn, closePair, delegate, HeldWatch, LAPTOP, make, notification, proceed, STUDIO, type Pair } from "./pair";
 
@@ -168,6 +169,37 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     expect(await p.a.manager.placedOff(r.sessionId)).toBeUndefined();
   });
 
+  test("the agent's computer off since this computer's MOSS started: a message to it and a TaskStop are refused within the window, and the session stays as it was", async () => {
+    const p = make({ b: { script } });
+    const r = await delegate(p);
+    await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
+    const view = p.a.host.get(r.sessionId)!;
+    // Laptop goes off, and Studio's MOSS starts again meanwhile: the new one never saw a link to Laptop, nor its drop.
+    p.net.partition(STUDIO, LAPTOP);
+    p.peersA.close();
+    await p.a.manager.close();
+    const host = new FakeSessionHost({ clock: p.a.clock, approvals: p.a.approvals });
+    host.open({ id: "s_alpha", kind: "bot", bot: "alpha", computer: "Studio" }, new FakeSessionDriver());
+    const manager = new AgentManager({
+      home: p.a.mossHome, computer: "Studio", host, approvals: p.a.approvals, tree: p.a.tree, fence: p.a.fence, backends: () => [],
+      tokens: new BridgeTokens(), bridge: { ...bridgeCommand(), socketPath: join(p.a.root, "unused.sock") }, watchdog: new StallWatchdog({ clock: p.a.clock }), clock: p.a.clock,
+    });
+    const peers = new AgentPeers(manager, { transport: p.net.endpoint(STUDIO), computer: (n) => (n === "Laptop" ? { device: LAPTOP, online: false } : undefined), mayCall: () => true, fence: p.fenceA, clock: p.a.clock, home: p.a.mossHome, offlineWindowMs: 600 });
+    opened.push({ peers, manager });
+    expect(manager.reattach(view)).toBe(true);
+    expect(peers.isDown(LAPTOP)).toBe(false);
+    const at = Date.now();
+    expect(await manager.placedOff(r.sessionId)).toBe("Laptop");
+    const took = Date.now() - at;
+    expect(took).toBeGreaterThanOrEqual(500);
+    expect(took).toBeLessThan(3_000);
+    // The window has run out: the TaskStop is refused at once, and the session is as it was.
+    const before = host.get(r.sessionId)!.status;
+    const err = await manager.stop(r.sessionId, { bot: "alpha" }).then(() => undefined, (e: unknown) => e);
+    expect((err as Error).message).toBe(`Not delivered: Laptop is off, so ${r.sessionId} wasn't stopped and may still be running there`);
+    expect(host.get(r.sessionId)!.status).toBe(before);
+  });
+
   test("a TaskStop while the link just dropped waits through the window: the computer back within it stops the agent once", async () => {
     const p = make({ windowMs: 5_000, b: { script } });
     const r = await delegate(p);
@@ -183,9 +215,17 @@ describe("a stop or an interrupt to a computer that is off is given up after the
   });
 
   test("a stop the link loses on its way is given up at the window's end and said so; nothing is kept, and a later TaskStop tries again", async () => {
-    // Studio hasn't heard the link is down yet when the stop goes (its watch is held back).
+    // Studio hasn't heard the link is down yet when the stop goes: its watch is held back, and its list of links still
+    // says the link is up.
     const heldA = new HeldWatch();
-    const p = make({ heldWatchA: heldA, windowMs: 400, b: { script } });
+    const staleLinks = (t: LinkTransport): LinkTransport => new Proxy(t, {
+      get: (target, prop, recv) => {
+        if (prop === "links") return () => (heldA.held ? target.links().map((l) => ({ ...l, up: true })) : target.links());
+        const v = Reflect.get(target, prop, recv) as unknown;
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    const p = make({ heldWatchA: heldA, wrapA: staleLinks, windowMs: 400, b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
     heldA.held = true;

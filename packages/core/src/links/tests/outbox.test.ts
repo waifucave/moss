@@ -11,7 +11,7 @@ import { SystemClock } from "../../clock/system-clock";
 import { ContractError, isContractError } from "../../contracts/common";
 import type { DeliveredInput, Disposition } from "../../contracts/session-host";
 import { linkDeliverySender, mountSessionDelivery, mountSessionStop, sessionStopCheck } from "../bot-relay";
-import { AGENT_REPORT_LABEL, LinkOutbox, type DeliverySender } from "../outbox";
+import { AGENT_REPORT_LABEL, heldDelivery, LinkOutbox, type DeliverySender } from "../outbox";
 import { makeLinkCluster } from "../testing";
 
 const clock = new SystemClock();
@@ -30,8 +30,10 @@ function tempDir(): string {
 }
 
 const msg = (text: string): DeliveredInput => ({ from: "session", session: "c_laptop1", text });
-/** A routine's result for its bot's conversation: held for a computer that is off, however long. */
-const report = (text: string): DeliveredInput => ({ from: "routine", routine: "r_nightly", name: "Nightly", sideThread: "s_side1", text });
+/** An agent's report: held for a computer that is off, however long. */
+const report = (text: string): DeliveredInput => ({ from: "task-notification", agent: "agent_abcdef", backend: "fake", stopReason: "end_turn", text, transcript: "t" } as DeliveredInput);
+/** A routine's result (or a run's own input, by where it goes): held only for its bot's conversation. */
+const routine = (text: string): DeliveredInput => ({ from: "routine", routine: "r_nightly", name: "Nightly", sideThread: "t_side000001", text });
 const entries = (dir: string) => readdirSync(dir).filter((n) => n.endsWith(".json") && n !== "wrote.json");
 async function until(what: string, f: () => boolean, ms = 5_000): Promise<void> {
   const end = Date.now() + ms;
@@ -86,7 +88,7 @@ describe("the outbox for other computers' sessions", () => {
     stops.push(() => outbox.close());
     // Each send is told it waits for Studio, never "not sent": it is kept, on the drive, owner-only.
     for (const text of ["one", "two", "three"]) {
-      expect(await outbox.deliver("Studio", "c_studio1", report(text))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
+      expect(await outbox.deliver("Studio", "b_alpha", routine(text))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
     }
     // Long past the offline window: still held.
     await Bun.sleep(400);
@@ -443,7 +445,7 @@ describe("a computer that is off: a message fails, a report is held", () => {
   test("a routine's result to an off computer is held past the window and delivered once when it returns", async () => {
     const p = await pair({ windowMs: 100 });
     p.c.net.partition(p.studio.key.publicKey);
-    expect(await p.outbox.deliver("Studio", "b_alpha", report("3 issues found"))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
+    expect(await p.outbox.deliver("Studio", "b_alpha", routine("3 issues found"))).toEqual({ disposition: "queued", seq: 0, waitingFor: "Studio" });
     // A message sent behind it is refused at the window's end; the result stays.
     const err = await p.outbox.deliver("Studio", "c_studio1", msg("behind it")).catch((e: unknown) => e);
     expect((err as Error).message).toBe("Not delivered: Studio is off");
@@ -499,7 +501,8 @@ describe("a computer that is off: a message fails, a report is held", () => {
     b.attach({ onUndeliverable: (e, why) => void told.push({ session: e.session, why }) });
     await until("the message for Desk refused", () => told.length === 1);
     expect(got).toEqual(["c_studio1:to studio"]);
-    expect(told).toEqual([{ session: "c_desk1", why: "Desk is off" }]);
+    // Its try may have been out when the engine stopped: never "not delivered".
+    expect(told).toEqual([{ session: "c_desk1", why: "Desk went off while it was sent; it may or may not have arrived" }]);
     // The result for Desk is held.
     await Bun.sleep(200);
     expect(b.list().map((e) => e.session)).toEqual(["b_alpha"]);
@@ -519,6 +522,78 @@ describe("a computer that is off: a message fails, a report is held", () => {
     await Bun.sleep(300);
     expect(b.waiting).toBe(1);
     expect(told).toEqual([]);
+  });
+
+  test("an answer lost in flight, then the computer off past the window: Not confirmed, never Not delivered, and nothing is sent again when it returns", async () => {
+    const r = onceById();
+    let calls = 0;
+    let back = false;
+    const send: DeliverySender = {
+      async deliver(_c, session, input, o) {
+        calls++;
+        if (back) return r.take(session, input, "studio-device", { deliveryId: o.deliveryId });
+        // The first try lands there as the lid closes, and its answer is lost with the link; then it is off.
+        if (calls === 1) {
+          await r.take(session, input, "studio-device", { deliveryId: o.deliveryId });
+          throw new ContractError("offline", "the link to Studio was lost while a call was in flight", { lostInFlight: true });
+        }
+        throw new ContractError("offline", "Studio can't be reached");
+      },
+      stop: async () => ({ stopped: true }),
+    };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20, retryMaxMs: 40, offlineWindowMs: 200 });
+    stops.push(() => outbox.close());
+    const err = await outbox.deliver("Studio", "c_studio1", msg("as the lid closed")).catch((e: unknown) => e);
+    expect(isContractError(err, "computer_offline")).toBe(true);
+    expect((err as Error).message).toBe("Not confirmed: Studio went off while it was sent; it may or may not have arrived");
+    expect(calls).toBeGreaterThan(1);
+    // It returns: nothing goes again, and the one copy that landed is all there is.
+    back = true;
+    outbox.flush();
+    await Bun.sleep(200);
+    expect(r.taken.map((t) => t.text)).toEqual(["as the lid closed"]);
+    expect(outbox.waiting).toBe(0);
+    // A message whose tries never got out is still "Not delivered".
+    back = false;
+    calls = 1;
+    expect(((await outbox.deliver("Studio", "c_studio1", msg("never out")).catch((e: unknown) => e)) as Error).message).toBe("Not delivered: Studio is off");
+  });
+
+  test("a message's refusal comes at its window's end, even when a report held for long has pushed the backoff far out", async () => {
+    const away: DeliverySender = { deliver: async () => { throw new ContractError("offline", "away"); }, stop: async () => ({ stopped: false }) };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send: away, retryFirstMs: 5_000, retryMaxMs: 60_000, answerWaitMs: 100, offlineWindowMs: 300 });
+    stops.push(() => outbox.close());
+    await outbox.deliver("Studio", "b_alpha", report("held"));
+    // The next try of the report is seconds away; the message's window ends long before it.
+    const at = Date.now();
+    const err = await outbox.deliver("Studio", "c_studio1", msg("x")).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Studio is off");
+    expect(Date.now() - at).toBeLessThan(2_000);
+    expect(outbox.waiting).toBe(1);
+  });
+
+  test("a message with a try out when MOSS stops is Not confirmed, never Not delivered", async () => {
+    let calls = 0;
+    const send: DeliverySender = {
+      deliver: (): Promise<never> => {
+        calls++;
+        // Off first, then a try that is out when MOSS stops.
+        return calls === 1 ? Promise.reject(new ContractError("offline", "away")) : new Promise<never>(() => {});
+      },
+      stop: async () => ({ stopped: true }),
+    };
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), send, retryFirstMs: 20 });
+    const sent = outbox.deliver("Studio", "c_studio1", msg("out")).catch((e: unknown) => e);
+    await until("the second try out", () => calls === 2);
+    outbox.close();
+    expect(((await sent) as Error).message).toBe("Not confirmed: MOSS stopped while it was being sent to Studio; it may or may not have arrived");
+  });
+
+  test("only a routine's result for its bot's conversation is held; a run's own input to a side thread is not", () => {
+    const run = routine("go");
+    expect(heldDelivery(run, "b_alpha")).toBe(true);
+    expect(heldDelivery(run, "t_side000001")).toBe(false);
+    expect(heldDelivery(msg("hi"), "b_alpha")).toBe(false);
   });
 
   test("a message whose sender waits when MOSS stops is refused, never left for the next start", async () => {
