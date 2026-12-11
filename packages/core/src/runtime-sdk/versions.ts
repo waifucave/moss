@@ -5,7 +5,7 @@ declare const __MOSS_TEST_BUILD__: boolean | string | undefined;
 
 /** The exact peer versions this daemon was written against (P8b-3). The ^ ranges in package.json
  *  are what INSTALLS; these are what the tests PROVE installed. Bump together with the pins. */
-export const REQUIRED_WINTER_AGENT_SDK = "0.0.110";
+export const REQUIRED_WINTER_AGENT_SDK = "0.0.112";
 /** The first agent runtime whose Linux sandbox CAN run a session's commands in one network namespace the host holds (`launcher.networkNamespace: "joined"`,
  *  0.0.104). The real-sandbox rows that drive the feature need only this: they build the session's namespace themselves, so they run on the pin. */
 export const NETWORK_NAMESPACE_RUNTIME_MIN = "0.0.104";
@@ -47,7 +47,12 @@ export function runtimeAtLeast(version: string, min: string): boolean {
  * builds its own.
  */
 export const CODING_AGENT_BINARY_VERSION = "0.0.55";
-/** Bumped to 0.0.110 (2026-12-10): on a provider's own catalog endpoint, openai and xai keep one Responses WebSocket per conversation and
+/** Bumped to 0.0.112 (2026-12-11): a sandboxed command starts at any deny-list size (macOS: the Seatbelt profile goes to `sandbox-exec` as a
+ *  file in a checked folder under `/private/tmp`; Linux: bubblewrap's argument limit), and the roots left out so it fits are named
+ *  `too-many-mounts` ("too many protected paths for one command's sandbox" in Bash's note; `writeRootsLeftOut` here reads it); the plan is
+ *  drawn faster; `Query.runCommand` lets a host start an approved Bash or PowerShell command as a background task (not used by MOSS yet).
+ *  0.0.111 and 0.0.112 change no provider catalog row. */
+/** Earlier: bumped to 0.0.110 (2026-12-10): on a provider's own catalog endpoint, openai and xai keep one Responses WebSocket per conversation and
  *  send only what is new (storing stays off; any miss falls back to the full request or plain HTTP), anthropic and console use Anthropic's
  *  message threads (a user's own base URL stays plain); fewer transcript fsyncs; a host's hook callbacks of one event travel in one round
  *  trip (`hook_batch`, negotiated by the SDK); the catalog rows carry `websocket` and `continuity`. */

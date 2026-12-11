@@ -13,8 +13,8 @@
     "typecheck": "tsc --noEmit -p ."
   },
   "dependencies": {
-    "@waifucave/clover-provider-catalog": "0.0.110",
-    "@waifucave/clover-provider-runtime": "0.0.110"
+    "@waifucave/clover-provider-catalog": "0.0.112",
+    "@waifucave/clover-provider-runtime": "0.0.112"
   },
   "devDependencies": {
     "@types/bun": "1.4.4",

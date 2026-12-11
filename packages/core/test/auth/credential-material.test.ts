@@ -275,7 +275,9 @@ describe("child-parser contract (clover-sdk coerceMaterial)", () => {
     // packages/runtime/src/provider/keychain-store.ts` EMPTY; the mirror stands.
     // 0.0.108 → 0.0.110 (Responses WebSocket, Anthropic threads, fewer fsyncs, hook_batch): the keychain store file is unchanged in
     // those releases (checked 2026-12-10: `git diff v0.0.108 v0.0.110 -- packages/runtime/src/provider/keychain-store.ts` EMPTY); the mirror stands.
-    expect(pkg.version).toBe("0.0.110");
+    // 0.0.110 → 0.0.112 (sandbox profile as a file, too-many-mounts, Query.runCommand): the keychain store file is unchanged
+    // (checked 2026-12-11: `git diff v0.0.110 origin/main -- packages/runtime/src/provider/keychain-store.ts` EMPTY); the mirror stands.
+    expect(pkg.version).toBe("0.0.112");
   });
 
 
