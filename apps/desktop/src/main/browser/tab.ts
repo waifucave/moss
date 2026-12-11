@@ -68,6 +68,13 @@ export abstract class BrowserTab {
    *  tab leaves that view, so a bot's next use sees a desktop's page. */
   private readonly presented = new Set<string>();
   private presentedIn: string | undefined;
+  private touchFromMouse = false;
+
+  /** Whether the person's mouse reaches the page as touch (the device preview's `Emulation.setEmitTouchEventsForMouse`):
+   *  the viewport then sends it as touch events itself (`viewport.ts`). */
+  get mouseAsTouch(): boolean {
+    return this.touchFromMouse;
+  }
 
   protected constructor(readonly id: string, readonly owner: TabOwner, readonly kind: "offscreen" | "host", readonly contents: WebContents, protected readonly env: TabEnv) {
     this.partition = partitionFor(owner);
@@ -97,6 +104,7 @@ export abstract class BrowserTab {
     this.debugger.onDetach = () => {
       // What was set through DevTools went with the debugger: nothing is left to undo.
       this.presented.clear();
+      this.touchFromMouse = false;
       this.forgetPin();
     };
     this.debugger.attach();
@@ -143,6 +151,7 @@ export abstract class BrowserTab {
     if (PRESENTING_RESETS[method] !== undefined) {
       this.presented.add(method);
       this.presentedIn = this.view;
+      if (method === "Emulation.setEmitTouchEventsForMouse") this.touchFromMouse = params?.enabled === true;
     }
     return result;
   }
@@ -154,6 +163,7 @@ export abstract class BrowserTab {
     const undo = [...this.presented];
     this.presented.clear();
     this.presentedIn = undefined;
+    this.touchFromMouse = false;
     if (this.contents.isDestroyed()) return;
     for (const method of undo) void this.debugger.internal(method, { ...PRESENTING_RESETS[method] }).catch(() => undefined);
   }

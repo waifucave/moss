@@ -314,8 +314,11 @@ async function main(): Promise<void> {
     vin({ type: "mouseDown", x: 450, y: 420, button: "left", clickCount: 1 });
     await sleep(60);
     vin({ type: "mouseUp", x: 450, y: 420, button: "left", clickCount: 1 });
-    const events = await until(async () => { const e = (await evalIn(host, tab.id, "window.__ev")) as string[]; return e.includes("touchend") || e.includes("mouseup") ? e : undefined; }, 3000);
-    return { ok: events !== undefined && events.includes("touchstart") && events.includes("touchend"), detail: { events: events ?? null } };
+    await until(async () => { const e = (await evalIn(host, tab.id, "window.__ev")) as string[]; return e.includes("touchend") || e.includes("mouseup") ? e : undefined; }, 3000);
+    await sleep(400); // a tap's own click (and the compatibility mouse events a page gets after a tap) come a moment later
+    const events = (await evalIn(host, tab.id, "window.__ev")) as string[];
+    // A touch first: a page sees the press as a touch, and whatever mouse events follow are the tap's own.
+    return { ok: events[0] === "touchstart" && events.includes("touchend"), detail: { events, tapClicked: events.includes("click") } };
   });
 
   await step("the browser's webContents are its own from their making on, with its WebRTC policy, the network filter as their proxy and no spellchecker; the app's window's aren't", async () => {
