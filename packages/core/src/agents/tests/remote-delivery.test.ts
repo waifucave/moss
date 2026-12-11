@@ -93,7 +93,7 @@ describe("a turn on another computer always ends", () => {
     await Bun.sleep(100);
     p.net.heal(STUDIO, LAPTOP);
     const n = await waitFor(() => notification(p.a), "the turn's end, asked for");
-    expect(n).toMatchObject({ stopReason: "end_turn", text: "Done." });
+    expect(n).toMatchObject({ stopReason: "end_turn", text: "Working.Done." });
     await Bun.sleep(300);
     expect(notifications(p)).toHaveLength(1);
   });
@@ -110,7 +110,7 @@ describe("a turn on another computer always ends", () => {
     // The same with this daemon's own run is taken.
     proceed(p.b);
     const n = await waitFor(() => notification(p.a), "the turn's end");
-    expect(n).toMatchObject({ stopReason: "end_turn", text: "Done." });
+    expect(n).toMatchObject({ stopReason: "end_turn", text: "Working.Done." });
     expect(notifications(p)).toHaveLength(1);
     expect(p.peersA.run).toMatch(/^\d+-[0-9a-f]{16}$/);
   });
@@ -176,11 +176,11 @@ describe("a stop or an interrupt the other computer couldn't be told is owed unt
     proceed(p.b);
     await waitFor(() => blockedOn(p.b, "permission"), "the agent's call, held");
     p.net.heal(STUDIO, LAPTOP);
-    const n = await waitFor(() => notification(p.a), "the interrupted turn's end");
-    expect(n.stopReason).not.toBe("end_turn");
-    // Its own end, from there: never taken for a restart.
-    expect(n.text).not.toBe(cutOffText("Laptop"));
+    // The turn there ends interrupted, and so does the session's turn here (an interrupted turn sends the bot no report).
     await waitFor(() => p.b.report("answer").length === 1, "the held call answered");
+    await waitFor(() => !["prompting", "cancelling"].includes(p.a.host.get(r.sessionId)!.status), "the session's turn ended");
+    // Its own end, from there: never taken for a restart.
+    expect(notifications(p).filter((x) => x.text === cutOffText("Laptop"))).toEqual([]);
     expect(p.b.report("answer")[0]).toMatchObject({ answer: { outcome: "cancelled" } });
     expect(JSON.stringify(p.a.host.history(r.sessionId))).not.toContain("npm test");
   });
