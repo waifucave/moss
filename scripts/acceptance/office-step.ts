@@ -180,7 +180,22 @@ const panelOf = (title: string, key: string, app: string): PanelSel => ({ title,
 const SHEETS = panelOf("Sheets", "sheets", "gridcraft");
 const DOCS = panelOf("Documents", "documents", "wordcraft");
 const stateOf = (ctx: ExampleCtx, p: PanelSel) => inLayer<string>(ctx, `(document.querySelector(${JSON.stringify(p.root)}) || {}).getAttribute?.('data-office-state') || ''`);
-const isOpen = async (ctx: ExampleCtx, p: PanelSel) => (await inTreeHas(ctx, `${p.button}[aria-pressed="true"]`)) && (await inTreeHas(ctx, p.view));
+/** Open: the panel's view is in the window (its button may be on the bar or in the "Other panels" menu). */
+const isOpen = (ctx: ExampleCtx, p: PanelSel) => inTreeHas(ctx, p.view);
+
+/** Presses a panel's toggle: its button on the bar, or, past the bar's three added panels, its item in the "Other panels"
+ *  menu (opened first). Says which. */
+async function togglePanel(ctx: ExampleCtx, p: PanelSel, ms: number): Promise<string> {
+  const onBar = `.cl-panel-toggles--own > button${p.button}`;
+  const found = await until(`the ${p.title} panel's button or the Other panels menu`, ms, async () => ((await inTreeHas(ctx, onBar)) ? "bar" : (await inTreeHas(ctx, "[data-own-menu]")) ? "menu" : undefined));
+  if (found === "bar") {
+    await pressInTree(ctx, `the ${p.title} panel's button`, onBar, undefined, 10_000);
+    return "bar";
+  }
+  await pressInTree(ctx, "the Other panels menu", "[data-own-menu]", undefined, 10_000);
+  await pressInTree(ctx, `${p.title} in the Other panels menu`, `[role=menuitemcheckbox]${p.button}`, undefined, 10_000);
+  return "menu";
+}
 
 /** An Office panel open on the coding session's tab, its frame drawn (the window may load again when the layer is first
  *  served, which closes the panel: it is opened again until it stands). */
@@ -188,11 +203,7 @@ async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
   let why = "";
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      const pressed = await inTreeHas(ctx, `${p.button}[aria-pressed="true"]`);
-      if (!pressed || !(await inTreeHas(ctx, p.view))) {
-        if (pressed) await pressInTree(ctx, `the ${p.title} button (close, to open again)`, p.button, undefined, 10_000);
-        await pressInTree(ctx, `the ${p.title} panel's button`, p.button, undefined, attempt === 0 ? 45_000 : 15_000);
-      }
+      if (!(await isOpen(ctx, p))) out(`${p.key} toggled_from=${await togglePanel(ctx, p, attempt === 0 ? 45_000 : 15_000)}`);
       return await until(`the ${p.title} panel's frame`, 20_000, async () => (await stateOf(ctx, p))?.value);
     } catch (e) {
       why = String((e as Error).message ?? e).slice(0, 200);
@@ -202,7 +213,10 @@ async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
 }
 
 async function closePanel(ctx: ExampleCtx, p: PanelSel): Promise<void> {
-  for (let attempt = 0; attempt < 3 && (await inTreeHas(ctx, `${p.button}[aria-pressed="true"]`)); attempt++) await pressInTree(ctx, `the ${p.title} button (close)`, p.button, undefined, 10_000).catch(() => undefined);
+  for (let attempt = 0; attempt < 3 && (await isOpen(ctx, p)); attempt++) {
+    await togglePanel(ctx, p, 10_000).catch(() => undefined);
+    await sleep(500);
+  }
 }
 
 /** The editor of a panel fetched (on "Get the editor", if it isn't there) and started. */
@@ -341,7 +355,7 @@ export async function officeSaveStep(ctx: ExampleCtx): Promise<string> {
   const before = new Uint8Array(readFileSync(run.workbook!));
   out(`workbook_before sha=${sha(before)} bytes=${before.length}`);
   await closePanel(ctx, SHEETS);
-  const closed = !(await inTreeHas(ctx, `${SHEETS.button}[aria-pressed="true"]`));
+  const closed = !(await isOpen(ctx, SHEETS));
   out(`sheets_closed_before_preview=${closed}`);
   if (!closed) fail("the Sheets panel wouldn't close before the preview's press");
   await openFromPreview(ctx);
