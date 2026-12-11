@@ -65,6 +65,8 @@ struct Computer {
     opened: tokio::sync::Mutex<mpsc::UnboundedReceiver<Opened>>,
     /// The connection to the phone once its hello is answered, to open streams of the test's own.
     conn: Arc<Mutex<Option<Connection>>>,
+    /// While set, the computer answers `browser.stream` without opening the stream (the phone's call waits for it).
+    silent: Arc<std::sync::atomic::AtomicBool>,
 }
 
 fn meta(stream: &str, tab: &str) -> Cbor {
@@ -103,19 +105,20 @@ impl Computer {
             calls: Arc::default(),
             opened: tokio::sync::Mutex::new(rx),
             conn: Arc::default(),
+            silent: Arc::default(),
             _ep: ep.clone(),
         };
-        let (id, calls, slot) = (c.id.clone(), c.calls.clone(), c.conn.clone());
+        let (id, calls, slot, silent) = (c.id.clone(), c.calls.clone(), c.conn.clone(), c.silent.clone());
         tokio::spawn(async move {
             let next = Arc::new(Mutex::new(0u32));
             while let Some(inc) = ep.accept().await {
                 let Ok(conn) = inc.accept().unwrap().await else { continue };
                 *slot.lock().unwrap() = Some(conn.clone());
-                let (id, calls, tx, next) = (id.clone(), calls.clone(), tx.clone(), next.clone());
+                let (id, calls, tx, next, silent) = (id.clone(), calls.clone(), tx.clone(), next.clone(), silent.clone());
                 tokio::spawn(async move {
                     let lanes: Arc<tokio::sync::Mutex<Vec<SendStream>>> = Arc::default();
                     while let Ok((send, recv)) = conn.accept_bi().await {
-                        tokio::spawn(serve_stream(conn.clone(), send, recv, id.clone(), calls.clone(), lanes.clone(), tx.clone(), next.clone()));
+                        tokio::spawn(serve_stream(conn.clone(), send, recv, id.clone(), calls.clone(), lanes.clone(), tx.clone(), next.clone(), silent.clone()));
                     }
                 });
             }
@@ -168,6 +171,7 @@ async fn serve_stream(
     lanes: Arc<tokio::sync::Mutex<Vec<SendStream>>>,
     opened: mpsc::UnboundedSender<Opened>,
     next: Arc<Mutex<u32>>,
+    silent: Arc<std::sync::atomic::AtomicBool>,
 ) {
     let Ok(Some(first)) = read_frame(&mut recv, 1 << 24).await else { return };
     let head = decode_with(&first, LOOSE).unwrap();
@@ -202,9 +206,11 @@ async fn serve_stream(
                             *g
                         };
                         let stream = format!("bs_{n}");
-                        let (mut tx, rx) = conn.open_bi().await.unwrap();
-                        write_frame(&mut tx, &header("browser.stream", meta(&stream, params["id"].as_str().unwrap()))).await.unwrap();
-                        let _ = opened.send(Opened { stream: stream.clone(), send: tx, recv: rx });
+                        if !silent.load(std::sync::atomic::Ordering::SeqCst) {
+                            let (mut tx, rx) = conn.open_bi().await.unwrap();
+                            write_frame(&mut tx, &header("browser.stream", meta(&stream, params["id"].as_str().unwrap()))).await.unwrap();
+                            let _ = opened.send(Opened { stream: stream.clone(), send: tx, recv: rx });
+                        }
                         if params["id"] == json!("tab_relayed") {
                             json!({ "stream": stream, "window": params["window"], "relayed": true, "mode": "stills" })
                         } else {
@@ -440,4 +446,25 @@ async fn ended_closes_the_watch_and_the_tab_can_be_watched_again() {
     w2.stop();
     assert_eq!(next(&w2).await, None);
     c.wait_call("browser.stream", |p| p["on"] == json!(false) && p["id"] == json!("tab1")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_watch_call_frees_the_tab_and_tells_the_computer_to_stop() {
+    if !on_github() {
+        return;
+    }
+    let c = Computer::start().await;
+    let (_core, conn) = connect(&c).await;
+    // The computer answers but never opens the stream; the app gives up (a cancelled coroutine aborts the call).
+    c.silent.store(true, std::sync::atomic::Ordering::SeqCst);
+    let gave_up = tokio::time::timeout(Duration::from_millis(600), conn.watch_tab("tab1".into(), None)).await;
+    assert!(gave_up.is_err(), "the call was still waiting for the stream when it was cancelled");
+    // The computer was told to stop that stream, and the tab can be watched again (it is not "already being watched").
+    c.wait_call("browser.stream", |p| p["on"] == json!(false) && p["id"] == json!("tab1")).await;
+    c.silent.store(false, std::sync::atomic::Ordering::SeqCst);
+    let w = conn.watch_tab("tab1".into(), None).await.expect("the tab is free again");
+    let mut o = c.next_opened().await;
+    write_frame(&mut o.send, &config_frame("jpeg")).await.unwrap();
+    assert!(matches!(next(&w).await, Some(TabFrame::Config { .. })));
+    w.stop();
 }

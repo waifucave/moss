@@ -10,7 +10,7 @@
 //!   other stream is reset as before. The computer opens the stream before its answer reaches the phone, so a
 //!   `browser.stream` stream that arrives while a `watch_tab` call is in flight waits for that answer (a few seconds, a
 //!   few streams at most); with no call in flight it is reset at once.
-//! * What the computer sends is bounded and never trusted: a link frame is at most `net::MAX_FRAME`, a stream frame's
+//! * What the computer sends is bounded and never trusted: a link frame is at most a stream frame's header and `MAX_PAYLOAD`, a stream frame's
 //!   own length is checked against it and against `MAX_PAYLOAD`, a config and an end are at most `SMALL_PAYLOAD`, and
 //!   what is read but not yet taken by the app is at most `QUEUE_FRAMES` frames and `QUEUE_BYTES` bytes (the reader
 //!   stops reading, and the stream's own flow control stops the computer). A frame that isn't one ends that watch and
@@ -47,6 +47,8 @@ const FRAME_VERSION: u8 = 1;
 const HEADER: usize = 16;
 /// The most a stream frame's payload may be (`STREAM_MAX_PAYLOAD`: 16 MiB).
 pub const MAX_PAYLOAD: usize = 16 * 1024 * 1024;
+/// The most one link frame holding a stream frame may be: its header and the largest payload.
+const FRAME_MAX: usize = HEADER + MAX_PAYLOAD;
 /// A config's or an ended frame's JSON is small; anything longer than this is not one.
 const SMALL_PAYLOAD: usize = 64 * 1024;
 /// A picture's sides and area (`MAX_VIEWPORT_PIXELS`, 7680x4320), as the engine holds them.
@@ -449,15 +451,25 @@ impl Drop for CallGuard {
 struct StopOnDrop {
     s: Arc<Session>,
     tab: String,
+    shared: Arc<WatchShared>,
     armed: bool,
 }
 
 impl Drop for StopOnDrop {
     fn drop(&mut self) {
         if self.armed {
+            // The watch never came to be held: its entry goes too, so the tab can be watched again and a late stream
+            // finds nobody to claim it.
+            release_watch(&self.s.watches, &self.shared);
             stop_call(self.s.clone(), std::mem::take(&mut self.tab));
         }
     }
+}
+
+/// A watch that is given up before the app holds it: unregistered, and every task of it told to stop.
+fn release_watch(book: &WatchBook, shared: &WatchShared) {
+    book.remove(&shared.stream);
+    shared.stop();
 }
 
 /// `browser.stream` with `on: false`, best effort, on the core's runtime.
@@ -492,11 +504,10 @@ impl Inner {
         // second call for the same tab and device with the same stream).
         s.watches.register(&shared)?;
         drop(call);
-        let mut guard = StopOnDrop { s: s.clone(), tab: tab.to_string(), armed: true };
+        let mut guard = StopOnDrop { s: s.clone(), tab: tab.to_string(), shared: shared.clone(), armed: true };
         let arrived = tokio::time::timeout(ARRIVE_MAX, arrived).await;
         if !matches!(arrived, Ok(Ok(()))) {
-            s.watches.remove(&stream);
-            shared.stop();
+            // The guard, dropped here, unregisters it and tells the computer to stop.
             return Err(CoreError::offline("the computer didn't open the stream"));
         }
         guard.armed = false;
@@ -553,7 +564,7 @@ async fn pump(s: &Session, w: &WatchShared, recv: &mut RecvStream) -> (Option<Ta
             return (None, false);
         }
         let read = tokio::select! {
-            r = net::read_frame(recv, net::MAX_FRAME) => r,
+            r = net::read_frame(recv, FRAME_MAX) => r,
             _ = stop.changed() => return (None, false),
         };
         let f = match read {
@@ -723,6 +734,14 @@ mod tests {
     }
 
     #[test]
+    fn the_largest_legal_frame_parses_and_the_read_cap_holds_it() {
+        let biggest = frame(2, 1, 9, &vec![7u8; MAX_PAYLOAD]);
+        assert!(biggest.len() <= FRAME_MAX, "the cap on a link frame leaves room for the header");
+        assert_eq!(FRAME_MAX, MAX_PAYLOAD + 16);
+        assert!(matches!(parse_frame(&biggest, true), Ok(Some(TabFrame::Frame { key: true, timestamp_us: 9, .. }))));
+    }
+
+    #[test]
     fn what_is_not_a_frame_is_refused_and_an_unknown_kind_skipped() {
         assert!(parse_frame(&[1, 2, 3], false).is_err());
         let mut bad_version = frame(2, 1, 1, &[1]);
@@ -829,6 +848,17 @@ mod tests {
         let (w2, _a) = WatchShared::new("bs_2".into(), "tab1".into());
         assert!(book.register(&w2).is_err());
         drop(w);
+    }
+
+    #[tokio::test]
+    async fn a_watch_given_up_before_it_is_held_is_unregistered_and_its_stream_goes_unclaimed() {
+        let (w, book, _out) = watch_for_test();
+        release_watch(&book, &w);
+        assert!(w.stopped());
+        // Nobody claims its stream any more, and the tab can be watched again.
+        assert!(book.claim("bs_1", "tab1").await.is_none());
+        let (w2, _a) = WatchShared::new("bs_2".into(), "tab1".into());
+        assert!(book.register(&w2).is_ok());
     }
 
     #[tokio::test]
