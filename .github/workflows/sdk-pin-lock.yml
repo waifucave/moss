@@ -38,6 +38,13 @@ jobs:
         run: |
           git status --short
           for f in bun.lock pnpm-lock.yaml; do
-            body=$(git diff --binary -- "$f" | sed -e 's/%/%25/g' | awk 'BEGIN{ORS="%0A"} {print}')
-            echo "::notice title=lock patch $f::$body"
+            git diff --binary -- "$f" | base64 | tr -d '\n' | fold -w 3500 > "/tmp/$f.b64"
+            n=$(wc -l < "/tmp/$f.b64")
+            echo "$f: $((n + 1)) chunks"
+            i=0
+            while IFS= read -r line; do
+              i=$((i + 1))
+              echo "::notice title=lock patch $f part $i::$line"
+            done < "/tmp/$f.b64"
+            [ -n "$(tail -c1 "/tmp/$f.b64")" ] && true
           done
