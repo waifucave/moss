@@ -32,7 +32,7 @@ export interface DownloadApp {
 }
 
 const SYSTEMS: readonly { key: ReleaseOs; name: string; detail: string }[] = [
-  { key: "mac", name: "macOS", detail: "macOS 27 or later, Apple silicon" },
+  { key: "mac", name: "macOS", detail: "macOS 26 or later, Apple silicon" },
   { key: "win", name: "Windows", detail: "Windows 11, x64" },
   { key: "linux-x64", name: "Linux, x64", detail: "Ubuntu 26.04 LTS, current Fedora" },
   { key: "linux-arm64", name: "Linux, arm64", detail: "Ubuntu 26.04 LTS, current Fedora" },
