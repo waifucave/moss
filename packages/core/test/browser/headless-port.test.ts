@@ -554,6 +554,14 @@ describe("HeadlessBrowser as the core's AppTabPort", () => {
     expect(events.some((e) => e.kind === "cdp" && e.method.startsWith("Page.screencast"))).toBe(false);
   });
 
+  test("stills for a relayed link: the screencast is scaled to the width asked, and the config says the scaled size", async () => {
+    const { headless, browsers, chunks } = setup();
+    await headless.open({ id: "t1", owner: alpha, place: "headless" });
+    await headless.command("t1", { kind: "stream", stream: "s1", on: true, maxKbps: 120, codecs: ["jpeg"], maxWidth: 960 });
+    expect(chunks[0]).toEqual({ stream: "s1", chunk: { kind: "config", codec: "jpeg", width: 960, height: 600, codecString: "jpeg" } });
+    expect(browsers[0]!.sent("Page.startScreencast")[0]!).toMatchObject({ params: { format: "jpeg", maxWidth: 960, maxHeight: 600 } });
+  });
+
   test("refreshPolicies: a profile whose policy changed starts again with the new proxy, its tabs reopened at their addresses", async () => {
     let lan = false;
     const { headless, browsers, events, flush } = setup({ policyFor: (o) => ({ loopback: false, privateNetworks: o.kind === "bot" && o.bot === "alpha" && lan, linkLocal: false }) });

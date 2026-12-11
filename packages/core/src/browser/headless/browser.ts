@@ -604,7 +604,10 @@ export class HeadlessBrowser implements AppTabPort {
     }
     const stream: Stream = { name, ...(maxKbps !== undefined ? { kbps: maxKbps } : {}), ...(maxWidth !== undefined ? { maxWidth } : {}) };
     tab.stream = stream;
-    this.emitChunk(name, { kind: "config", codec: "jpeg", width: tab.viewport.width, height: tab.viewport.height, codecString: "jpeg" });
+    // Stills for a relayed link are scaled down: the config says the picture's own size, as the desktop app's does.
+    const w = maxWidth !== undefined ? Math.min(maxWidth, tab.viewport.width) : tab.viewport.width;
+    const h = maxWidth !== undefined ? Math.max(1, Math.round((tab.viewport.height * w) / tab.viewport.width)) : tab.viewport.height;
+    this.emitChunk(name, { kind: "config", codec: "jpeg", width: w, height: h, codecString: "jpeg" });
     try {
       await this.screencast(tab, stream);
     } catch (e) {

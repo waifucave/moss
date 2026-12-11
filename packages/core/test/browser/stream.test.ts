@@ -615,7 +615,7 @@ describe("a relayed link: stills, no video", () => {
     const link = transport.streams[0]!;
     streams.data(appStream(), jpegConfig);
     streams.data(appStream(), still(0, 2000)); // the first goes at once
-    streams.data(appStream(), still(1, 2100)); // changed, but looked at less than a second after the last look: dropped
+    streams.data(appStream(), still(1, 2100)); // changed, but looked at less than a second after the last look: dropped for now
     await flush();
     expect(link.kinds()).toEqual(["config", "key"]);
     tick(1000);
@@ -634,6 +634,35 @@ describe("a relayed link: stills, no video", () => {
     streams.data(appStream(), still(5, 2300)); // unchanged, 5 s after the last send: sent anyway
     await flush();
     expect(link.kinds()).toHaveLength(4);
+  });
+
+  test("a change inside the gap is shown at the end of the gap: the app is asked for its newest picture then, and only then", async () => {
+    const { transport, app, streams, appStream, tick } = setup();
+    transport.path = "relay";
+    await streams.start({ tab: "tab_1", device: "phone" });
+    const link = transport.streams[0]!;
+    const asks = () => app.of("stream-control").filter((c) => (c as { keyframe?: boolean }).keyframe === true).length;
+    streams.data(appStream(), jpegConfig);
+    streams.data(appStream(), still(0, 2000));
+    tick(300);
+    streams.data(appStream(), still(1, 2100)); // changed, inside the second: passed over
+    await flush();
+    const before = asks();
+    streams.refreshStills();
+    expect(asks()).toBe(before); // the gap hasn't ended
+    tick(700);
+    streams.refreshStills();
+    expect(asks()).toBe(before + 1); // it has: the app is asked
+    streams.refreshStills();
+    expect(asks()).toBe(before + 1); // once
+    streams.data(appStream(), still(1, 2100)); // the app's newest picture comes, and is shown
+    await flush();
+    expect(link.kinds()).toEqual(["config", "key", "key"]);
+    // A page that sent nothing inside the gap asks for nothing.
+    tick(1000);
+    streams.refreshStills();
+    expect(asks()).toBe(before + 1);
+    streams.close();
   });
 
   test("a page that draws nothing: after 5 s the app is asked for its newest picture", async () => {
