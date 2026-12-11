@@ -284,7 +284,7 @@ describe("the plume on a canvas", () => {
   test("glows first, then every puff, sparks over them, then the thrown tools in white", () => {
     const ctx = recorder();
     const animation = plumeStill(1.75, THROWS);
-    drawPlume(ctx as unknown as PlumeCanvas, animation.plume, { width: 316, height: 44, emitterInset: 22 }, PALETTES.blue);
+    drawPlume(ctx as unknown as PlumeCanvas, animation.plume, { width: 316, height: 44, emitterInset: 22 }, PALETTES.neutral);
     const fills = ctx.calls.filter((c) => c.startsWith("fill"));
     const lastGlow = fills.map((c) => c.includes("gradient")).lastIndexOf(true);
     const firstDisc = fills.findIndex((c) => !c.includes("gradient"));

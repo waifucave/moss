@@ -107,6 +107,7 @@ describe("contrast", () => {
     ["island.muted", "island.surface", 4.5],
     ["island.attention", "island.surface", 4.5],
     ["island.accept.text", "island.accept", 3],
+    ["island.refuse.text", "island.refuse", 4.5],
     ["pill.muted", "pill.surface", 4.5],
   ];
   for (const [appearance, tokens] of [["light", light], ["dark", dark]] as const) {
@@ -291,6 +292,13 @@ describe("the OS accent colour (lane B's rule)", () => {
     const withOs = resolveTokens("light", [tokensFor(BASE_THEME, "light")], { systemAccent: "#007AFF" });
     expect(withOs["color.accent"]).toBe("#0A0A0A");
     expect(withOs["color.focus"]).toBe("#0A0A0A");
+  });
+
+  test("on the island an accept and a refuse read apart: light against dark, neither a hue", () => {
+    for (const tokens of [light, dark]) {
+      expect(contrast(hex(tokens, "island.accept"), hex(tokens, "island.refuse"))).toBeGreaterThanOrEqual(4);
+      for (const name of ["island.refuse", "island.refuse.text", "pill.plume.tail", "pill.plume.body", "pill.plume.hot"]) expect(hex(tokens, name), name).toMatch(/^#([0-9A-F]{2})\1\1$/);
+    }
   });
 
   test("a theme above the base that says \"system\": with no reading the base's value stands; with one, the OS accent", () => {

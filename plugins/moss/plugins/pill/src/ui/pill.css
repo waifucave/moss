@@ -458,8 +458,9 @@
   align-items: center;
   justify-content: center;
   font-size: var(--moss-font-size-label, 13px);
-  color: var(--moss-pill-send-glyph, #000000);
-  background: var(--moss-pill-send, #FFFFFF);
+  /* A refusal is the dark circle (the accessory fill, white glyph), so it reads apart from the light accept at a glance. */
+  color: var(--moss-pill-text, #FFFFFF);
+  background: var(--moss-pill-accessory, #FFFFFF1F);
   transition: box-shadow 150ms ease-out, transform 120ms ease-out;
 }
 
@@ -486,8 +487,8 @@
   height: 30px;
   border-radius: 50%;
   display: inline-flex;
-  color: var(--moss-pill-send-glyph, #000000);
-  background: var(--moss-pill-send, #FFFFFF);
+  color: var(--moss-pill-text, #FFFFFF);
+  background: var(--moss-pill-accessory, #FFFFFF1F);
 }
 
 /* The glow under the pointer, in the circle's own colour: two rings drawn BENEATH the card's content (the card is
