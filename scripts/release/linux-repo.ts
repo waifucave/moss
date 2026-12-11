@@ -254,7 +254,7 @@ function packageVersions(text: string): string[] {
  * its Release is rewritten (Suite, Codename) and given a new Date and Valid-Until (refreshRelease; every hash in it still holds: the
  * files are the same bytes), and `rpm/beta/<arch>/{packages,repodata}` go to `rpm/stable/<arch>` (repodata's hrefs are relative to
  * the repository, so they hold at the new place). The apt pool is copied beside it. Refuses unless every package of the beta tree is
- * `version`. Pure TypeScript; unsigned: the owner signs `out` next. Returns what it wrote.
+ * `version` (a Debian revision after it, `1.2.3-1`, is the same version), and does every check before the first write. Pure TypeScript; unsigned: the owner signs `out` next. Returns what it wrote.
  */
 export function promoteSuite(betaTree: string, out: string, version: string, now: Date = new Date()): { debs: number; rpms: number } {
   betaTree = resolve(betaTree);
@@ -271,7 +271,7 @@ export function promoteSuite(betaTree: string, out: string, version: string, now
     const gz = join(betaDists, "main", bin, "Packages.gz");
     if (!existsSync(gz)) problems.push(`${bin}/Packages.gz is missing`);
     else if (new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(readFileSync(gz)))) !== text) problems.push(`${bin}/Packages.gz is not Packages`);
-    for (const v of packageVersions(text)) { debs++; if (v !== version) problems.push(`a package in ${bin}/Packages is ${v}, not ${version}`); }
+    for (const v of packageVersions(text)) { debs++; if (v !== version && !v.startsWith(`${version}-`)) problems.push(`a package in ${bin}/Packages is ${v}, not ${version}`); }
   }
   const rpmRoot = join(betaTree, "rpm", "beta");
   const rpmArchs = existsSync(rpmRoot) ? readdirSync(rpmRoot).sort() : [];
@@ -291,7 +291,11 @@ export function promoteSuite(betaTree: string, out: string, version: string, now
     }
   }
   if (debs + rpms === 0) problems.push("the beta tree holds no package");
+  const release = readFileSync(join(betaDists, "Release"), "utf8");
+  if (!/^Suite:.*$/m.test(release) || !/^Codename:.*$/m.test(release)) problems.push("the beta Release has no Suite and Codename to rewrite");
   if (problems.length > 0) throw new Error(`not promoting ${betaTree}: ${problems.join("; ")}`);
+  // The new Release is made (it can still throw on its dates) before anything is written.
+  const stableRelease = refreshRelease(release.replace(/^Suite:.*$/m, "Suite: stable").replace(/^Codename:.*$/m, "Codename: stable"), now);
   if (out !== betaTree) {
     cpSync(join(betaTree, "apt", "pool"), join(out, "apt", "pool"), { recursive: true });
   }
@@ -300,10 +304,7 @@ export function promoteSuite(betaTree: string, out: string, version: string, now
     mkdirSync(join(stable, "main", bin), { recursive: true });
     for (const f of ["Packages", "Packages.gz"]) copyFileSync(join(betaDists, "main", bin, f), join(stable, "main", bin, f));
   }
-  const release = readFileSync(join(betaDists, "Release"), "utf8");
-  const retitled = release.replace(/^Suite:.*$/m, "Suite: stable").replace(/^Codename:.*$/m, "Codename: stable");
-  if (!/^Suite: stable$/m.test(retitled) || !/^Codename: stable$/m.test(retitled)) throw new Error("the beta Release has no Suite and Codename to rewrite");
-  writeFileSync(join(stable, "Release"), refreshRelease(retitled, now));
+  writeFileSync(join(stable, "Release"), stableRelease);
   for (const arch of rpmArchs) {
     for (const part of ["packages", "repodata"]) {
       if (existsSync(join(rpmRoot, arch, part))) cpSync(join(rpmRoot, arch, part), join(out, "rpm", "stable", arch, part), { recursive: true });

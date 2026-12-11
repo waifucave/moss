@@ -151,7 +151,7 @@ export function readUpdateChannel(home: string, baked: string = "latest"): "late
     // no readable settings: the sticky file
   }
   try {
-    const kept = readFileSync(join(home, UPDATE_CHANNEL_FILE), "utf8").trim();
+    const kept = readFileSync(join(home, UPDATE_CHANNEL_FILE), "utf8").trim().toLowerCase();
     if (kept === "beta" || kept === "latest") return kept;
   } catch {
     // none yet, or unreadable: seed from the bake

@@ -76,6 +76,22 @@ describe("promoting a beta's repository tree to the stable suite", () => {
     expect(() => promoteSuite(tmp(), out, "1.2.3", AT)).toThrow(/not a beta repository tree/);
   });
 
+  test("a deb version with a Debian revision is the version", () => {
+    const out = tmp();
+    expect(promoteSuite(betaTree({ deb: "1.2.3-1", rpm: "1.2.3" }), out, "1.2.3", AT)).toEqual({ debs: 4, rpms: 1 });
+    expect(() => promoteSuite(betaTree({ deb: "1.2.30-1", rpm: "1.2.3" }), tmp(), "1.2.3", AT)).toThrow(/not 1\.2\.3/);
+  });
+
+  test("a Release without Suite refuses and writes nothing", () => {
+    const beta = betaTree();
+    const rel = join(beta, "apt", "dists", "beta", "Release");
+    writeFileSync(rel, readFileSync(rel, "utf8").replace(/^Suite:.*\n/m, ""));
+    const out = tmp();
+    expect(() => promoteSuite(beta, out, "1.2.3", AT)).toThrow(/no Suite and Codename/);
+    expect(existsSync(join(out, "apt"))).toBe(false);
+    expect(existsSync(join(out, "rpm"))).toBe(false);
+  });
+
   test("the rpm repodata's package locations are relative to the repository", () => {
     const beta = betaTree();
     const out = tmp();
