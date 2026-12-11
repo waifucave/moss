@@ -61,7 +61,8 @@ before="$( { find /opt /usr/bin /usr/share /etc -xdev -iname '*moss*' 2>/dev/nul
 if [ "$kind" = deb ]; then
   # GitHub's runner leaves /opt writable by everyone (777), which no packaged system has: the launcher's path check refuses it.
   [ "$(stat -c '%a' /opt)" = 777 ] && as_root chmod 755 /opt
-  as_root apt-get update -qq >/dev/null 2>&1
+  # On the hosted runner the update reads only the Ubuntu archive (the helper asks for sudo itself and leaves a container as it is).
+  bash "$(cd "$(dirname "$0")" && pwd)/../ci/apt-retry.sh" update -qq >/dev/null 2>&1
   # The dependencies are fetched with a retry, then the packages are installed exactly once (a postinst that fails once and passes on a second try is the defect this exists to catch).
   for try in 1 2 3; do as_root apt-get install -y -qq --download-only "$code" "$moss" >/tmp/smoke-fetch.log 2>&1 && break; sleep 5; done
   as_root apt-get install -y -qq "$code" "$moss" >/tmp/smoke-install.log 2>&1; rc=$?
