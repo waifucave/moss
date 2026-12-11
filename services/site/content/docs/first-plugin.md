@@ -128,8 +128,8 @@ The keys are level names, and `*` stands for every level without a text of its o
 
 - A key that isn't a level name, a text that isn't a plain non-empty string, or a text longer than 8192 characters (the size a description is held to) refuses the field for that tool. The plain `description` is served and your plugin's log gets one line naming the problem.
 - MOSS reads `tools/list` once for each server, and every session shares it, so the texts are chosen when a session is given its tools. When a session's level changes, the new text reaches it at its next turn.
-- Each `tools/call` carries the session's level in `_meta` as `"moss/level": "<level>"`, so the server can follow the same choice in its replies. The level is a hint for words, never a permission: MOSS applies the level itself. A call with no level known leaves `_meta` out, and nothing else in `_meta` is changed.
-- A server that runs on another computer is served its plain `description` alone, and its calls carry the level the other computer judges them at.
+- Each `tools/call` from a bot's session carries the session's level in `_meta` as `"moss/level": "<level>"`, so the server can follow the same choice in its replies. The level is a hint for words, never a permission: MOSS applies the level itself. A call with no level known leaves `_meta` out (a coding agent's or another computer's call, for one), and nothing else in `_meta` is changed.
+- Coding agents are served the `*` text, or the plain `description` when there is none. A server that runs on another computer is served its plain `description`.
 
 ## Check it
 

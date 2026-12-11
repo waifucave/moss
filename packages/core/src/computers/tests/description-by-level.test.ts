@@ -18,7 +18,7 @@ import { FakeClock } from "../../contracts/fakes/clock";
 import { MemorySecretStore } from "../../contracts/fakes/secret-store";
 import { openPluginRegistry } from "../../registry/open";
 import { PluginMcp, localMcpRunner } from "../../runtime-sdk/turn-loop/plugin-mcp";
-import { serversSignature } from "../../runtime-sdk/turn-loop/driver";
+import { mergedServers, serversSignature } from "../../runtime-sdk/turn-loop/driver";
 import { routedMcpServer } from "../../runtime-sdk/turn-loop/servers";
 import { MCP_LIST_DESCRIPTION_MAX } from "../mcp-listing";
 
@@ -47,7 +47,7 @@ function listed(extra: Record<string, unknown> = {}) {
   ];
 }
 
-async function world() {
+async function world(computers: string[] = ["Studio"]) {
   const home = mkdtempSync(join(tmpdir(), "moss-by-level-"));
   temps.push(home);
   const files: Record<string, unknown> = {
@@ -89,7 +89,7 @@ async function world() {
   const log: string[] = [];
   const pluginLog: string[] = [];
   const mcp = new PluginMcp({
-    registry: opened.registry, host: {} as never, stdio: stdio as never, self: () => "Studio", computers: () => ["Studio"],
+    registry: opened.registry, host: {} as never, stdio: stdio as never, self: () => "Studio", computers: () => computers,
     log: (l) => log.push(l), pluginLog: (_id, l) => pluginLog.push(l),
   });
   await mcp.refresh();
@@ -100,11 +100,31 @@ const descriptionOf = (w: Awaited<ReturnType<typeof world>>, tool: string, level
   w.mcp.servers("bot", undefined, "alpha", level === undefined ? {} : { level }).find((s) => s.server === SERVER)?.tools.find((t) => t.name === tool)?.description;
 
 describe("a plugin tool's description by level", () => {
-  test("every level is served its own text, and the server's tools are listed once", async () => {
+  for (const level of LEVELS) {
+    test(`at ${level} a tool with texts is served the ${level} text`, async () => {
+      const w = await world();
+      try {
+        expect(descriptionOf(w, "all5", level)).toBe(`Text for ${level}.`);
+      } finally { w.close(); }
+    });
+  }
+
+  test("the server's tools are listed once, however many levels ask", async () => {
     const w = await world();
     try {
-      for (const level of LEVELS) expect(descriptionOf(w, "all5", level)).toBe(`Text for ${level}.`);
+      for (const level of LEVELS) descriptionOf(w, "all5", level);
       expect(w.seen.filter((m) => m.method === "tools/list").length).toBe(1);
+    } finally { w.close(); }
+  });
+
+  test("a server on two computers serves the same texts, with the computer field added", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    try {
+      const tools = w.mcp.servers("bot", undefined, "alpha", { level: "automatic" }).find((s) => s.server === SERVER)!.tools;
+      expect(tools.find((t) => t.name === "shortstar")!.description).toBe("The short list.");
+      expect(Object.keys((tools.find((t) => t.name === "shortstar")!.inputSchema.properties ?? {}) as object)).toContain("computer");
+      expect(descriptionOf(w, "shortstar", "ask")).toBe("The full list.");
+      expect(tools.find((t) => t.name === "plain")!.description).toBe("Plain plain.");
     } finally { w.close(); }
   });
 
@@ -134,7 +154,7 @@ describe("a plugin tool's description by level", () => {
       expect(tools.find((t) => t.name === "otherMeta")!.byLevel).toBeUndefined();
       expect(tools.find((t) => t.name === "all5")!.byLevel).toBe(true);
       // The signature the driver compares: a level change moves a tool that has texts, never one that has none.
-      const at = (level: (typeof LEVELS)[number], names: string[]) => serversSignature(w.mcp.servers("bot", undefined, "alpha", { level }).map((s) => ({ ...s, tools: s.tools.filter((t) => names.includes(t.name)) })));
+      const at = (level: (typeof LEVELS)[number], names: string[]) => serversSignature(mergedServers(w.mcp.servers("bot", undefined, "alpha", { level }).map((s) => ({ ...s, tools: s.tools.filter((t) => names.includes(t.name)) }))));
       expect(at("ask", ["all5"])).not.toBe(at("automatic", ["all5"]));
       expect(at("ask", ["plain", "otherMeta"])).toBe(at("automatic", ["plain", "otherMeta"]));
     } finally { w.close(); }

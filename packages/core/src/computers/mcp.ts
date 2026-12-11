@@ -494,7 +494,7 @@ export class McpRouter {
 
   /** The holder's side of another computer's MCP call (`tool.run` with an `mcp__` tool, already judged): runs it on
    *  this computer's host and saves its files here, in `saveTo` or the session's scratch folder. */
-  async serveHere(p: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal; level?: Level }): Promise<{ output: McpResult; isError: boolean }> {
+  async serveHere(p: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal }): Promise<{ output: McpResult; isError: boolean }> {
     const name = parseMcpToolName(p.tool);
     if (!name) throw new ContractError("not_installed", `${p.tool} isn't an MCP tool`);
     const placement = this.#o.placement(name.server, name.tool);
@@ -506,7 +506,7 @@ export class McpRouter {
     const saveTo = field !== undefined && typeof input[field] === "string" ? input[field] : undefined;
     if (field !== undefined) delete input[field];
     if (saveTo && this.#o.tree.resolve(saveTo).computer !== self) throw new ContractError("invalid", `${saveTo} isn't on ${self}`);
-    const result = await this.#o.call({ server: name.server, tool: name.tool, input, as: p.as, session: p.session, signal: p.signal, ...(p.level === undefined ? {} : { sessionLevel: p.level }) });
+    const result = await this.#o.call({ server: name.server, tool: name.tool, input, as: p.as, session: p.session, signal: p.signal });
     // With no `saveTo`: the peer's own folder here, from its device (the session id in its frame is the PEER's claim and never
     // names a local session's folder), written by the engine and by no one else.
     let own: ReturnType<NonNullable<McpRouterOptions["peerFiles"]>> | undefined;
