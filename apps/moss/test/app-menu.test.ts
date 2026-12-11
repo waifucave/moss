@@ -1,7 +1,7 @@
 // MOSS's application menu (src/main/app-menu.ts): none on Windows and Linux; on macOS Quit and Settings, no reload or dev tools.
 import { expect, test } from "bun:test";
 import type { MenuItemConstructorOptions } from "electron";
-import { appMenuTemplate } from "../src/main/app-menu";
+import { appMenuTemplate, appShortcut, runAppShortcut } from "../src/main/app-menu";
 
 const calls: string[] = [];
 const make = (platform: NodeJS.Platform) => appMenuTemplate({ platform, productName: "MOSS", openSettings: () => calls.push("settings"), quit: () => calls.push("quit") });
