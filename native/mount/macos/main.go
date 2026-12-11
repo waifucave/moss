@@ -400,6 +400,7 @@ func run() int {
 	if testHook != nil {
 		testHook(g)
 	}
+	statsStart()
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
@@ -415,10 +416,9 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "moss-mount: %s: the live folder ended\n", why)
 		code = 1
 	}
-	if os.Getenv("MOSS_MOUNT_STATS") == "1" {
-		// CI's cost rows only: what the kernel asked for that wasn't there.
-		fmt.Fprintf(os.Stderr, "moss-mount stats: misses=%d appleDouble=%d\n", fs.misses.Load(), fs.missesAD.Load())
-	}
+	// CI's cost rows only (MOSS_MOUNT_STATS=1): what the kernel asked for that wasn't there, the link's calls and the
+	// file system's own counters (stats.go).
+	statsPrint(os.Stderr, fs.statsLine())
 	if err := unmountByHome(home, mntfrom, fsid); err != nil && err != syscall.ESRCH {
 		fmt.Fprintf(os.Stderr, "moss-mount: the unmount: %v\n", err)
 		return 1

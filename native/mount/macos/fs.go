@@ -9,6 +9,7 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"hash/fnv"
 	"io"
 	"os"
@@ -107,6 +108,45 @@ type linkFS struct {
 	logFloor uint64
 	// Names answered "not there", all and AppleDouble (`._*`): printed at the end with MOSS_MOUNT_STATS=1.
 	misses, missesAD atomic.Int64
+	n                fsCounts
+}
+
+// fsCounts: print-only counters for CI's cost rows (MOSS_MOUNT_STATS=1, stats.go); they change nothing served.
+type fsCounts struct {
+	walks, walkPages, walkFirstNs, walkFirstMaxNs, walkNs, walkMaxNs atomic.Int64
+	keptServed, verifierHits, verifierMisses, rewalks, folderChanged atomic.Int64
+	siblingPages, siblingBusy, lockWaits, lockWaitNs                 atomic.Int64
+}
+
+func maxTo(a *atomic.Int64, v int64) {
+	for o := a.Load(); v > o && !a.CompareAndSwap(o, v); o = a.Load() {
+	}
+}
+
+// lock takes f.mu, counting the waits (MOSS_MOUNT_STATS=1).
+func (f *linkFS) lock() {
+	if !statsOn {
+		f.mu.Lock()
+		return
+	}
+	if f.mu.TryLock() {
+		return
+	}
+	t := time.Now()
+	f.mu.Lock()
+	f.n.lockWaits.Add(1)
+	f.n.lockWaitNs.Add(int64(time.Since(t)))
+}
+
+// statsLine: the counters, for stats.go's print at the helper's end.
+func (f *linkFS) statsLine() string {
+	ms := func(a *atomic.Int64) int64 { return a.Load() / int64(time.Millisecond) }
+	n := &f.n
+	return fmt.Sprintf("misses=%d appleDouble=%d walks=%d pages=%d firstPageMs=%d/max%d walkMs=%d/max%d keptServed=%d "+
+		"verifierHits=%d verifierMisses=%d rewalks=%d folderChanged=%d siblingPages=%d siblingBusy=%d lockWaits=%d lockWaitMs=%d",
+		f.misses.Load(), f.missesAD.Load(), n.walks.Load(), n.walkPages.Load(), ms(&n.walkFirstNs), ms(&n.walkFirstMaxNs),
+		ms(&n.walkNs), ms(&n.walkMaxNs), n.keptServed.Load(), n.verifierHits.Load(), n.verifierMisses.Load(),
+		n.rewalks.Load(), n.folderChanged.Load(), n.siblingPages.Load(), n.siblingBusy.Load(), n.lockWaits.Load(), ms(&n.lockWaitNs))
 }
 
 type dropRec struct {
@@ -122,7 +162,7 @@ const dropsKept = 4096
 
 // epochNow: where the drops stand, taken before a request; its answer is kept only if staleLocked says no.
 func (f *linkFS) epochNow() uint64 {
-	f.mu.Lock()
+	f.lock()
 	defer f.mu.Unlock()
 	return f.ep
 }
@@ -177,7 +217,7 @@ func (f *linkFS) ttlLocked() time.Duration {
 }
 
 func (f *linkFS) ttlNow() time.Duration {
-	f.mu.Lock()
+	f.lock()
 	defer f.mu.Unlock()
 	return f.ttlLocked()
 }
@@ -207,7 +247,7 @@ func pathErr(op, p string, err error) error {
 
 // put keeps an answer's attributes for p, unless a drop since its ask (`since`) covers p.
 func (f *linkFS) put(p string, a mattr, since uint64) {
-	f.mu.Lock()
+	f.lock()
 	defer f.mu.Unlock()
 	if f.ttlLocked() <= 0 || f.staleLocked(p, since, true) {
 		return
@@ -221,7 +261,7 @@ func (f *linkFS) put(p string, a mattr, since uint64) {
 // small file goes. Writes answer out of order (four at a time): an answer older than the one kept (a smaller size, no
 // newer time) never replaces it.
 func (f *linkFS) wrote(p string, a mattr, since uint64) {
-	f.mu.Lock()
+	f.lock()
 	defer f.mu.Unlock()
 	stale := f.staleLocked(p, since, false)
 	f.logDropLocked(p, true)
@@ -240,7 +280,7 @@ func (f *linkFS) wrote(p string, a mattr, since uint64) {
 }
 
 func (f *linkFS) drop(p string) {
-	f.mu.Lock()
+	f.lock()
 	f.logDropLocked(p, false)
 	delete(f.attrs, p)
 	f.dropDataLocked(p)
@@ -257,7 +297,7 @@ func (f *linkFS) drop(p string) {
 }
 
 func (f *linkFS) dropUnder(p string) {
-	f.mu.Lock()
+	f.lock()
 	f.logDropLocked(p, false)
 	for k := range f.attrs {
 		if p == "" || k == p || strings.HasPrefix(k, p+"/") {
@@ -319,7 +359,7 @@ func (f *linkFS) dropDataLocked(p string) {
 
 // attrKept: the attributes kept for p while they are good, without asking the engine.
 func (f *linkFS) attrKept(p string) (mattr, bool) {
-	f.mu.Lock()
+	f.lock()
 	defer f.mu.Unlock()
 	c, ok := f.attrs[p]
 	if ok && time.Since(c.at) < f.ttlLocked() {
@@ -340,7 +380,7 @@ func (f *linkFS) mustWrite(op, p string) error {
 }
 
 func (f *linkFS) attr(p string) (mattr, error) {
-	f.mu.Lock()
+	f.lock()
 	c, ok := f.attrs[p]
 	ttl := f.ttlLocked()
 	f.mu.Unlock()
@@ -496,8 +536,18 @@ func (f *linkFS) ReadDir(name string) ([]os.FileInfo, error) {
 	}
 	// A listing kept within the entry lifetime (a walk, or a whole folder in one page asked for by a stat or a read)
 	// serves a new listing too: go-nfs asks for the walk again at every listing's first page. A copy: go-nfs sorts it.
+	had := false
+	if statsOn {
+		f.lock()
+		_, had = f.dirs[p]
+		f.mu.Unlock()
+	}
 	if l := f.freshListing(p); l != nil {
+		f.n.keptServed.Add(1)
 		return l, nil
+	}
+	if had {
+		f.n.rewalks.Add(1)
 	}
 	// The folder's attributes as of now, before the walk: kept with the listing, which is served only while they are
 	// still the folder's (the NFS client files a listing under the folder's attributes sent beside it). go-nfs asks
@@ -515,6 +565,11 @@ func (f *linkFS) ReadDir(name string) ([]os.FileInfo, error) {
 		if err != nil {
 			return nil, pathErr("readdir", name, err)
 		}
+		if f.n.walkPages.Add(1); cookie == "" {
+			d := int64(time.Since(start))
+			f.n.walkFirstNs.Add(d)
+			maxTo(&f.n.walkFirstMaxNs, d)
+		}
 		out = append(out, page.infos...)
 		if next == "" || len(out) > 1_000_000 {
 			break
@@ -525,6 +580,10 @@ func (f *linkFS) ReadDir(name string) ([]os.FileInfo, error) {
 	// same cookies and the same verifier.
 	sort.Slice(out, func(i, j int) bool { return out[i].Name() < out[j].Name() })
 	f.keepDir(p, w, start, out, dirA, dirErr == nil)
+	d := int64(time.Since(start))
+	f.n.walks.Add(1)
+	f.n.walkNs.Add(d)
+	maxTo(&f.n.walkMaxNs, d)
 	return out, nil
 }
 
@@ -559,14 +618,14 @@ type walkMark struct {
 
 func (f *linkFS) startWalk(p string) *walkMark {
 	w := &walkMark{p: p}
-	f.mu.Lock()
+	f.lock()
 	f.walks[w] = struct{}{}
 	f.mu.Unlock()
 	return w
 }
 
 func (f *linkFS) endWalk(w *walkMark) {
-	f.mu.Lock()
+	f.lock()
 	delete(f.walks, w)
 	f.mu.Unlock()
 }
@@ -583,7 +642,7 @@ func (f *linkFS) freshListing(p string) []os.FileInfo {
 
 // listingFor: p's kept listing, checked against the folder's attributes now (dropped when they changed).
 func (f *linkFS) listingFor(p string) (keptDir, bool) {
-	f.mu.Lock()
+	f.lock()
 	d, ok := f.dirs[p]
 	fresh := ok && time.Since(d.at) < f.entryTTL
 	f.mu.Unlock()
@@ -591,7 +650,8 @@ func (f *linkFS) listingFor(p string) (keptDir, bool) {
 		return keptDir{}, false
 	}
 	if !f.sameFolder(p, d.dirA) {
-		f.mu.Lock()
+		f.n.folderChanged.Add(1)
+		f.lock()
 		if cur, ok := f.dirs[p]; ok && cur.v == d.v && cur.at.Equal(d.at) {
 			f.dropDirLocked(p)
 		}
@@ -616,7 +676,7 @@ func (f *linkFS) keepDir(p string, w *walkMark, start time.Time, list []os.FileI
 	for _, c := range kept {
 		names[foldKey(c.Name())] = struct{}{}
 	}
-	f.mu.Lock()
+	f.lock()
 	defer f.mu.Unlock()
 	if w.stale {
 		return
@@ -644,8 +704,10 @@ func (f *linkFS) keepDir(p string, w *walkMark, start time.Time, list []os.FileI
 func (f *linkFS) keptListing(p string, v uint64) []os.FileInfo {
 	d, ok := f.listingFor(p)
 	if !ok || d.v != v {
+		f.n.verifierMisses.Add(1)
 		return nil
 	}
+	f.n.verifierHits.Add(1)
 	return d.list
 }
 
@@ -721,7 +783,7 @@ func (f *linkFS) readdirPage(p, cookie string) (dirPage, string, error) {
 	}
 	// The whole folder in one page: which names it has, as of now (a miss within the attribute lifetime needs no call).
 	if cookie == "" && r.Cookie == "" && f.ttlNow() > 0 {
-		f.mu.Lock()
+		f.lock()
 		if len(f.listed) >= 4096 {
 			f.listed = map[string]listed{}
 		}
@@ -788,7 +850,7 @@ func (f *linkFS) absent(p string) bool {
 	if d, ok := f.listingFor(parent); ok {
 		return !mayBeThere(name, d.names)
 	}
-	f.mu.Lock()
+	f.lock()
 	l, ok := f.listed[parent]
 	ok = ok && f.watched && time.Since(l.at) < f.ttlLocked()
 	f.mu.Unlock()
@@ -829,7 +891,7 @@ func stampOf(a mattr) string {
 }
 
 func (f *linkFS) putData(p string, a mattr, b []byte, since uint64) {
-	f.mu.Lock()
+	f.lock()
 	defer f.mu.Unlock()
 	if f.staleLocked(p, since, true) {
 		return
@@ -846,7 +908,7 @@ func (f *linkFS) putData(p string, a mattr, b []byte, since uint64) {
 }
 
 func (f *linkFS) dataOf(p string, a mattr) []byte {
-	f.mu.Lock()
+	f.lock()
 	defer f.mu.Unlock()
 	if d, ok := f.data[p]; ok && d.stamp == stampOf(a) && time.Since(d.at) < dataMaxAge {
 		return d.b
@@ -875,7 +937,7 @@ func (f *linkFS) siblingsWindow() time.Duration {
 func (f *linkFS) siblings(p string) bool {
 	parent, name := parentOf(p), path.Base("/"+p)
 	window := f.siblingsWindow()
-	f.mu.Lock()
+	f.lock()
 	pw, ok := f.pageWalks[parent]
 	if !ok || time.Since(pw.at) >= window {
 		if len(f.pageWalks) >= 4096 {
@@ -895,6 +957,9 @@ func (f *linkFS) siblings(p string) bool {
 	}
 	_, seen := pw.names[name]
 	if seen || pw.done || pw.busy {
+		if pw.busy && !seen {
+			f.n.siblingBusy.Add(1)
+		}
 		f.mu.Unlock()
 		return false
 	}
@@ -904,10 +969,11 @@ func (f *linkFS) siblings(p string) bool {
 	asked := false
 	// One page per ask: a program going through a folder in order reaches each page in turn; a late name asked for
 	// first costs that one page and then its own call, never a walk of the whole folder.
+	f.n.siblingPages.Add(1)
 	page, next, err := f.readdirPage(parent, cookie)
 	if err == nil {
 		asked = true
-		f.mu.Lock()
+		f.lock()
 		for n := range page.names {
 			pw.names[n] = struct{}{}
 		}
@@ -925,7 +991,7 @@ func (f *linkFS) siblings(p string) bool {
 			f.keepDir(parent, mark, start, whole, dirA, haveA)
 		}
 	}
-	f.mu.Lock()
+	f.lock()
 	pw.busy = false
 	f.mu.Unlock()
 	return asked
@@ -1065,7 +1131,7 @@ func (f *linkFS) note(n note) {
 		// Somewhere is no longer watched: from now on the short lifetimes everywhere (what was kept is good only as
 		// long as they allow) and no miss kept, until the engine says the whole mount is watched again; what was kept
 		// under the path goes now (the contract's mount.unwatched).
-		f.mu.Lock()
+		f.lock()
 		f.watched = false
 		f.mu.Unlock()
 		if json.Unmarshal(n.params, &v) == nil {
@@ -1077,7 +1143,7 @@ func (f *linkFS) note(n note) {
 		// The whole mount is watched again: the long lifetimes apply from now, to what is asked for from now. What was
 		// kept while unwatched may already be stale (a change no note reported), and a lifetime is checked when read,
 		// so it all goes (a numbered drop: an answer on its way is not kept either).
-		f.mu.Lock()
+		f.lock()
 		f.watched = f.long > 0
 		f.mu.Unlock()
 		f.dropUnder("")
