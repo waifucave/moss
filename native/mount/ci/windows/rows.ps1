@@ -792,6 +792,9 @@ function Cost([int]$delay, [int]$cap, [switch]$ListOnly) {
   $far = $C.far
   New-Item -ItemType Directory -Force -Path "$far\big2000" | Out-Null
   foreach ($i in 1..2000) { [IO.File]::WriteAllText(("$far\big2000\f{0:d4}.txt" -f $i), 'x') }
+  # The control for the listing: the same 2,000 entries in a plain local folder the pool account can read.
+  $local = Join-Path $Shared "cost${delay}-local"
+  if ($ListOnly) { New-Item -ItemType Directory -Force -Path "$local\big2000" | Out-Null; foreach ($i in 1..2000) { [IO.File]::WriteAllText(("$local\big2000\f{0:d4}.txt" -f $i), 'x') } }
   if (-not $ListOnly) {
   foreach ($d in 1..40) { New-Item -ItemType Directory -Force -Path "$far\repo\p$d" | Out-Null; foreach ($i in 1..50) { [IO.File]::WriteAllText("$far\repo\p$d\f$i.txt", "$d $i`n") } }
   foreach ($d in 1..20) { New-Item -ItemType Directory -Force -Path "$far\small\d$d" | Out-Null; foreach ($i in 1..100) { [IO.File]::WriteAllText("$far\small\d$d\f$i.txt", "line $i`nneedle $d`n") } }
@@ -829,6 +832,10 @@ if ('@MODE@' -eq 'list') {
   Run 'listAgain' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
   Start-Sleep -Seconds 2
   Run 'listAfter2s' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
+  # The controls: the same command on a plain local folder, and the live folder listed in this process (.NET).
+  Run 'listLocal' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', '@LOCAL@\big2000')
+  $t0 = Now; $sw = [Diagnostics.Stopwatch]::StartNew(); $n = try { [IO.Directory]::GetFiles("$pt\big2000").Count } catch { -1 }; $ms = $sw.ElapsedMilliseconds
+  "phase=listDotNet from=$t0 to=$(Now) ms=$ms rc=0 lines=$n err="
   return
 }
 Run 'listCold' "$env:SystemRoot\System32\cmd.exe" @('/d', '/c', 'dir', '/b', 'big2000')
@@ -846,7 +853,7 @@ foreach ($i in 1..3) {
 }
 '@
   $tag = "cost$delay" + $(if ($ListOnly) { 'L' } else { '' })
-  $b = $b.Replace('@PT@', $pt).Replace('@CAP@', "$cap").Replace('@OUT@', (Join-Path $Shared $tag)).Replace('@MODE@', $(if ($ListOnly) { 'list' } else { 'all' }))
+  $b = $b.Replace('@PT@', $pt).Replace('@CAP@', "$cap").Replace('@OUT@', (Join-Path $Shared $tag)).Replace('@MODE@', $(if ($ListOnly) { 'list' } else { 'all' })).Replace('@LOCAL@', $local)
   $j = Start-Pool $pool1.cred $tag "'ready'" $b
   if (-not $j.logon) { Fact "$k.noLogon" "the runner's pool gave no logon in 90 s"; Stop-Job2 $j; End-Engine $C $e; return }
   Fact "$k.lease" @{ mounted = $e.mounted; appliedMs = (Callers $C 1 @(Lease $pool1.sid $j.logon)) }
