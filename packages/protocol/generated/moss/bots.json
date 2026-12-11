@@ -630,13 +630,9 @@
                 ]
               },
               "visualAnswers": {
-                "anyOf": [
-                  {
-                    "type": "boolean"
-                  },
-                  {
-                    "type": "null"
-                  }
+                "type": [
+                  "boolean",
+                  "null"
                 ]
               },
               "greeting": {
