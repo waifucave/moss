@@ -136,7 +136,8 @@ test("file path and stdin failures stay closed before RPC, with no underlying pr
   for (const path of ["", join(directory, "missing"), join(directory, "not-file"), `${file("content")}/`, "bad\0path"])
     await expect(resolveCoworkArgs("workspace", [...metadata, `--content-file=${path}`])).rejects.toThrow();
   // An unreadable path reports its errno code and nothing else: never the path, never content.
-  for (const [path, code] of [[join(directory, "missing"), "ENOENT"], [`${file("content")}/child`, "ENOTDIR"]] as const) {
+  // (a file used as a folder is ENOTDIR on POSIX and ENOENT on Windows)
+  for (const [path, code] of [[join(directory, "missing"), "ENOENT"], [`${file("content")}/child`, process.platform === "win32" ? "ENOENT" : "ENOTDIR"]] as const) {
     let error: unknown; try { await resolveCoworkArgs("workspace", [...metadata, `--content-file=${path}`]); } catch (value) { error = value; }
     expect(error).toBeInstanceOf(Error); expect((error as Error).message).toBe(`Could not read shared guidance content file (${code})`);
   }
@@ -146,7 +147,10 @@ test("file path and stdin failures stay closed before RPC, with no underlying pr
   await expect(resolveCoworkArgs("workspace", [...metadata, "--stdin"], { stdin: strings })).rejects.toThrow("raw bytes");
 });
 
-test("symlinks resolve like paths: a link to a regular file reads, a link to a directory or a device refuses", async () => {
+// (devices, FIFOs and `/dev/zero` are POSIX: a Windows runner has none of them, and a symlink there needs a privilege)
+const posixTest = process.platform === "win32" ? test.skip : test;
+
+posixTest("symlinks resolve like paths: a link to a regular file reads, a link to a directory or a device refuses", async () => {
   const directory = mkdtempSync(join(tmpdir(), "cowork-cli-links-")); directories.push(directory); mkdirSync(join(directory, "folder"));
   const target = join(directory, "real.txt"), content = "linked guidance\r\n"; writeFileSync(target, content);
   symlinkSync(target, join(directory, "to-file")); symlinkSync(join(directory, "folder"), join(directory, "to-folder")); symlinkSync("/dev/zero", join(directory, "to-device"));
@@ -155,11 +159,11 @@ test("symlinks resolve like paths: a link to a regular file reads, a link to a d
     await expect(resolveCoworkArgs("workspace", [...metadata, "--content-file", path])).rejects.toThrow(NOT_REGULAR);
 });
 
-test("a device node refuses instead of reading an endless stream", async () => {
+posixTest("a device node refuses instead of reading an endless stream", async () => {
   await expect(resolveCoworkArgs("workspace", [...metadata, "--content-file", "/dev/zero"])).rejects.toThrow(NOT_REGULAR);
 });
 
-test("the real CLI refuses a FIFO promptly instead of blocking on a writer", () => {
+posixTest("the real CLI refuses a FIFO promptly instead of blocking on a writer", () => {
   const directory = home(), fifo = join(directory, "guidance.fifo"), made = Bun.spawnSync(["mkfifo", fifo]); expect(made.exitCode).toBe(0);
   const started = Date.now(), run = cli(directory, [...metadata, "--content-file", fifo], "ignore");
   expect(run.exitedDueToTimeout).toBe(false); expect(run.exitCode).toBe(1); expect(Date.now() - started).toBeLessThan(15_000);

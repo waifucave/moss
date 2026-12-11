@@ -197,7 +197,7 @@ describe("MossClient", () => {
     // session's runtime child yet) — and it must pass the VALIDATED path, which is this test's point.
     // + the weak-model computer-use skill every boot seeds as a managed copy into sdk/skills (a user-scope skill).
     expect(skills).toEqual([
-      { name: "computer-use", description: expect.any(String), source: "user", path: expect.stringMatching(/sdk\/skills\/computer-use\/SKILL\.md$/), loadsInSessions: true },
+      { name: "computer-use", description: expect.any(String), source: "user", path: expect.stringMatching(/sdk[\\/]skills[\\/]computer-use[\\/]SKILL\.md$/), loadsInSessions: true },
       { name: "writing-skills", description: expect.any(String), source: "builtin", path: expect.any(String), loadsInSessions: false, sessionNote: expect.any(String) },
     ]);
     client.close();

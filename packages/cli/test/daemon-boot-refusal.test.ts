@@ -54,7 +54,7 @@ describe("moss daemon run on another install's home", () => {
       const home = join(user, o.dir);
       mkdirSync(home);
       const r = spawnSync("bun", [join(import.meta.dir, "..", "src", "main.ts"), "daemon", "run"], {
-        env: { ...process.env, HOME: user, MOSS_HOME: home },
+        env: { ...process.env, HOME: user, USERPROFILE: user, MOSS_HOME: home },
         encoding: "utf8",
         timeout: 60_000,
       });
@@ -72,7 +72,7 @@ describe("moss daemon run on another install's home", () => {
     const home = join(user, o.dir);
     mkdirSync(home);
     const r = spawnSync("bun", [join(import.meta.dir, "..", "src", "main.ts"), "mcp", "add", "-s", "user", "probe", "echo"], {
-      env: { ...process.env, HOME: user, MOSS_HOME: home },
+      env: { ...process.env, HOME: user, USERPROFILE: user, MOSS_HOME: home },
       encoding: "utf8",
       timeout: 60_000,
     });
