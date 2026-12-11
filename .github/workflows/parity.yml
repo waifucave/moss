@@ -67,6 +67,17 @@ jobs:
         working-directory: packages/core
         run: bun test --timeout 120000 ./test/parity/windows/
 
+  # The fence's own end-to-end rows (the bot's Bash for real under the sandbox: .github/workflows/windows-fence.yml's `e2e` job, both parts),
+  # on a push to a rows branch only, so a fix lane shows those rows red on today's code. In a called workflow `github.ref` and
+  # `github.event_name` are the CALLER's: a push to a rows branch runs this file itself; ci.yml calls it too, and ci.yml runs `windows fence` and
+  # `windows fence guard` itself, so a ci.yml run (a push to another branch, or a dispatch, which is not a push) skips this job.
+  fence-e2e:
+    name: parity · windows fence e2e (rows branches)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/l13-rows-')
+    uses: ./.github/workflows/windows-fence.yml
+    with:
+      only: e2e
+
   windows-user:
     name: parity · windows (standard user)
     runs-on: windows-latest
