@@ -142,21 +142,32 @@ const buttonFor = (text, names) => {
 const displayOf = (text) => text.split("\\n").map((line) => line.match(/^\\s*\\d+ text\\b(.*)$/)).filter(Boolean).map((m) => m[1].replace(/[\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]/g, "").trim());
 const listed = (await cua.listApps()).find((a) => a.id === "com.apple.calculator");
 const calc = await cua.getApp("Calculator");
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const hasWindow = (text) => /^\\s*\\d+ standard window\\b/m.test(text);
 let first = null;
 let attempts = 0;
 let lastError = "";
-while (first === null && attempts < 12) {
+while (attempts < 10 && !(first && hasWindow(first.state))) {
+  if (attempts > 0) await pause(1000);
   attempts += 1;
   try { first = await calc.getAXStateAndScreenshot({ disableDiffing: true, emit: false }); }
-  catch (error) { lastError = String(error && error.message ? error.message : error); await cua.listApps(); await calc.getAXState({ disableDiffing: true, emit: false }).catch(() => {}); }
+  catch (error) { lastError = String(error && error.message ? error.message : error); }
 }
-if (first === null) throw new Error("Calculator's window was not readable after " + attempts + " reads: " + lastError);
+if (first === null || !hasWindow(first.state)) throw new Error("Calculator's window was not in the element list after " + attempts + " reads (one per second): " + lastError);
 let st = first.state;
 const out = { readAttempts: attempts, firstReadError: lastError, runningBefore: listed ? listed.isRunning : "unlisted", shotBytes: first.screenshot ? first.screenshot.length : 0, treeChars: st.length, buttons: (st.match(/^\\s*\\d+ button\\b/gm) || []).length, displayBefore: displayOf(st), steps: [] };
 const press = async (label, names) => {
   const index = buttonFor(st, names);
   if (index === null) { out.steps.push(label + ": no such button in the list"); return false; }
-  await calc.click(index);
+  try { await calc.click(index); }
+  catch (error) {
+    out.steps.push(label + ": click refused (" + String(error && error.message ? error.message : error) + "), reading the window again");
+    await pause(1000);
+    st = await calc.getAXState({ disableDiffing: true, emit: false });
+    const again = buttonFor(st, names);
+    if (again === null) return false;
+    await calc.click(again);
+  }
   st = await calc.getAXState({ disableDiffing: true, emit: false });
   out.steps.push(label + ": clicked element " + index);
   return true;
