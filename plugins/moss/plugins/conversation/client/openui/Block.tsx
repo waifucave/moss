@@ -11,7 +11,7 @@
 //   label, or a form's "Label: value" lines). `@OpenUrl` opens only what `links.ts` allows, through `onOpenLink`.
 import "./no-devtools";
 import { createParser, Renderer, type ActionEvent } from "@openuidev/react-lang";
-import { Component, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { safeLink } from "../links";
 import type { FenceBlock } from "../Markdown";
 import { BlockContext, type BlockApi } from "./block-context";
@@ -58,8 +58,12 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   // Buttons and fields wait while the reply arrives AND while the turn runs (a message that has ended is not a turn that has),
   // and after a press has sent, until the turn changes: one send per press, so a double click sends once.
   const turnLive = useContext(TurnLiveContext);
-  const [sent, setSent] = useState(false);
-  useEffect(() => setSent(false), [turnLive]);
+  // `sentIn` is the turn change the send was made in: it holds until the turn changes again (`turns` counts the changes).
+  const turnsSeen = useRef({ live: turnLive, turns: 0 });
+  if (turnsSeen.current.live !== turnLive) turnsSeen.current = { live: turnLive, turns: turnsSeen.current.turns + 1 };
+  const turns = turnsSeen.current.turns;
+  const [sentIn, setSentIn] = useState<number | undefined>(undefined);
+  const sent = sentIn === turns;
   const live = streaming || turnLive || sent;
   const arriving = streaming && !closed;
   const tooBig = code.length > MAX_BLOCK;
@@ -69,6 +73,8 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
   const pending = useRef<{ text?: string; open: boolean } | undefined>(undefined);
   const sentRef = useRef(false);
   sentRef.current = sent;
+  const turnsRef = useRef(turns);
+  turnsRef.current = turns;
   const latest = useRef({ onAction, onOpenLink });
   latest.current = { onAction, onOpenLink };
   const canSend = onAction !== undefined;
@@ -102,10 +108,10 @@ export function OpenUIBlock({ code, closed, streaming, onAction, onOpenLink, fal
         // One send per press: later presses wait until the turn changes. A host whose send comes back refused (it returns
         // `false`, or a promise that settles `false` or rejects) lets the person press again.
         sentRef.current = true;
-        setSent(true);
+        setSentIn(turnsRef.current);
         const release = () => {
           sentRef.current = false;
-          setSent(false);
+          setSentIn(undefined);
         };
         try {
           const out = latest.current.onAction(text) as unknown;
