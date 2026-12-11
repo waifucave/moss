@@ -1,25 +1,27 @@
 //! What the Windows helper keeps of the other computer's files between requests, and for how long: the bulk answers
 //! of the contract (packages/protocol/src/mount.ts, CACHING and CONCURRENCY) put to use, so a program that lists a
-//! folder and then opens and reads its small files costs a call per folder, not two or three per file.
+//! folder and then opens and reads its small files costs a call per folder, or one per file, not three or four.
 //!
 //!   * ATTRIBUTES, by lease and path, for the hello's short lifetime (`attrTtlMs`, 1 s where nothing is watched): from
-//!     `mount.getattr`, from `mount.open`, and from every entry of a `mount.readdir` page (its attributes come with it).
-//!     Only what is there is kept ("not there" never is: `negativeTtlMs` 0), under the exact spelling the answer gave:
-//!     a lookup in any other spelling (another case, another normalization) is a miss and is asked for, so a kept
-//!     listing never answers for a name it doesn't hold exactly (a case-insensitive holder decides those itself).
+//!     `mount.getattr`, from a read's answer, and from every entry of a `mount.readdir` page (its attributes come with
+//!     it). An open they answer asks nothing. Only what is there is kept ("not there" never is: `negativeTtlMs` 0), under
+//!     the exact spelling the answer gave: a lookup in any other spelling (another case, another normalization) is a
+//!     miss and is asked for, so a kept listing never answers for a name it doesn't hold exactly (a case-insensitive
+//!     holder decides those itself).
 //!   * SMALL FILES' DATA, by lease and path and the file's stamp (id, size, mtime), for the same lifetime: the whole of
 //!     a file a `mount.readdir` page brought inline (only in DATA MODE: after `DATA_MODE_READS` small-file reads through
-//!     the mount within `DATA_MODE_WINDOW`), served to an open whose attributes carry the same stamp.
-//!   * A HANDLE'S FIRST BYTES (`First`): what an open was given (that listing's data, or the bytes of the `mount.open`
-//!     the open itself was answered by), served to that handle's reads for the same lifetime from when they were asked
-//!     for, then dropped. Whole files only, or the leading bytes of a larger file for the reads inside them.
+//!     the mount within `DATA_MODE_WINDOW`), or that a small file's first read brought (fs.rs asks it whole), served to
+//!     an open whose attributes carry the same stamp.
+//!   * A HANDLE'S FIRST BYTES (`First`): what an open or its first read was given, served to that handle's reads (the
+//!     read of the end included) for the same lifetime from when they were asked for, then dropped. Whole files only,
+//!     or the leading bytes of a larger file for the reads inside them.
 //!
 //! What drops it: any change this mount sends and the engine's `mount.invalidate` and `mount.unwatched` drop every kept
-//! attribute and listing's data (`forget`, which also bumps a generation, so an answer asked for before is not kept
-//! after); the handles' first bytes go with their path's read-ahead (fs.rs's `forget_data`) and with a lease dropped.
-//! The lease is checked before every copy out (`alive`), as before a read. Nothing kept for one lease is served to
-//! another: every key carries it. Bytes are bounded: `DATA_BYTES_MAX` in the table, `FIRST_BYTES_MAX` across handles.
-//! Lifetimes of 0 keep nothing.
+//! attribute and file's data (`forget`, which also bumps a generation, so an answer asked for before is not kept
+//! after: the engine sends its notes at once and its answers when they are done); the handles' first bytes go with
+//! their path's read-ahead (fs.rs's `forget_data`) and with a lease dropped. The lease is checked before every copy out
+//! (`alive`), as before a read. Nothing kept for one lease is served to another: every key carries it. Bytes are
+//! bounded: `DATA_BYTES_MAX` in the table, `FIRST_BYTES_MAX` across handles. Lifetimes of 0 keep nothing.
 use crate::json::{Get, J};
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -31,8 +33,6 @@ const STATUS_ACCESS_DENIED: Status = 0xC000_0022u32 as i32;
 
 /// A small file: its whole data may come inline in a listing (the contract's `MOUNT_READDIR_INLINE_MAX`).
 pub const SMALL: u64 = 64 * 1024;
-/// The most bytes `mount.open` brings (`MOUNT_OPEN_INLINE`).
-pub const OPEN_INLINE: u64 = 128 * 1024;
 /// Data mode: listings bring small files' data once this many small-file reads went through the mount ...
 pub const DATA_MODE_READS: usize = 16;
 /// ... within this long.
@@ -265,8 +265,9 @@ impl Kept {
         self.first(bytes, st.size, true, at)
     }
 
-    /// The first bytes of a `mount.open` answer (asked for at `at` under `gen`): its attributes, its data, its `eof`.
-    pub fn first_of_open(&self, gen: u64, at: Instant, attr: &J, bytes: Vec<u8>, eof: bool) -> Option<First> {
+    /// The first bytes of a read's answer from offset 0 (asked for at `at` under `gen`): its attributes, its data, its
+    /// `eof`.
+    pub fn first_of_read(&self, gen: u64, at: Instant, attr: &J, bytes: Vec<u8>, eof: bool) -> Option<First> {
         let st = stamp(attr)?;
         if self.keep().is_zero() || self.gen() != gen || bytes.len() as u64 > st.size {
             return None;
@@ -398,21 +399,21 @@ mod tests {
     }
 
     #[test]
-    fn the_bytes_of_mount_open_serve_the_first_read() {
+    fn the_bytes_of_a_first_read_serve_the_reads_after_it() {
         let k = Kept::new(1000);
-        let f = k.first_of_open(k.gen(), Instant::now(), &file(7, 5, 9), b"hello".to_vec(), true).unwrap();
+        let f = k.first_of_read(k.gen(), Instant::now(), &file(7, 5, 9), b"hello".to_vec(), true).unwrap();
         assert_eq!(read(&f, 0, 4096, KEEP, true), Some(Ok(b"hello".to_vec())));
         assert_eq!(read(&f, 2, 2, KEEP, true), Some(Ok(b"ll".to_vec())));
         assert_eq!(read(&f, 5, 4096, KEEP, true), Some(Ok(vec![])), "the end of the file");
         // A larger file's leading bytes: the reads inside them only.
-        let big = k.first_of_open(k.gen(), Instant::now(), &file(8, 1000, 9), vec![3u8; 100], false).unwrap();
+        let big = k.first_of_read(k.gen(), Instant::now(), &file(8, 1000, 9), vec![3u8; 100], false).unwrap();
         assert_eq!(read(&big, 0, 64, KEEP, true), Some(Ok(vec![3u8; 64])));
         assert_eq!(read(&big, 64, 64, KEEP, true), None, "past the leading bytes: asked for as before");
         // Out of date: not served.
         assert_eq!(read(&f, 0, 10, Duration::from_millis(0), true), None);
         // A folder or a bad answer gives none.
-        assert!(k.first_of_open(k.gen(), Instant::now(), &dir(1), vec![], true).is_none());
-        assert!(k.first_of_open(k.gen(), Instant::now(), &file(9, 2, 9), b"toolong".to_vec(), true).is_none());
+        assert!(k.first_of_read(k.gen(), Instant::now(), &dir(1), vec![], true).is_none());
+        assert!(k.first_of_read(k.gen(), Instant::now(), &file(9, 2, 9), b"toolong".to_vec(), true).is_none());
     }
 
     #[test]
@@ -439,7 +440,7 @@ mod tests {
         k.seed(before, Instant::now(), "S-A", "d", &page);
         assert!(k.attr("S-A", "d/x.txt").is_none());
         assert!(k.first_for("S-A", "d/x.txt", &a).is_none());
-        assert!(k.first_of_open(before, Instant::now(), &a, b"hi".to_vec(), true).is_none());
+        assert!(k.first_of_read(before, Instant::now(), &a, b"hi".to_vec(), true).is_none());
     }
 
     #[test]
@@ -456,7 +457,7 @@ mod tests {
         });
         assert_eq!(got.unwrap(), Some(a.clone()), "the answer is still the answer to the request");
         assert!(k.attr("S-A", "f").is_none(), "but it isn't kept");
-        // A listing page and its inline data, a `mount.open`'s bytes: asked under the old generation, none kept.
+        // A listing page and its inline data, a first read's bytes: asked under the old generation, none kept.
         let asked = k.gen();
         let at = Instant::now();
         k.forget();
@@ -467,7 +468,7 @@ mod tests {
         k.put_data(asked, at, "S-A", "f", &a, b"hi".to_vec());
         assert!(k.attr("S-A", "f").is_none());
         assert!(k.first_for("S-A", "f", &a).is_none());
-        assert!(k.first_of_open(asked, at, &a, b"hi".to_vec(), true).is_none());
+        assert!(k.first_of_read(asked, at, &a, b"hi".to_vec(), true).is_none());
         // Asked after the note: kept as ever.
         k.seed(k.gen(), Instant::now(), "S-A", "", &[("f".to_string(), a.clone(), Some(b"hi".to_vec()))]);
         assert!(k.attr("S-A", "f").is_some());

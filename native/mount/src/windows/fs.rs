@@ -899,7 +899,7 @@ fn read_whole(io: &Arc<Io>, first: &Arc<Mutex<Option<First>>>, size0: u64, path:
     if whole {
         kept().put_data(gen, at, sid, path, &attr, data.clone());
         kept().put_attr(gen, at, sid, path, &attr);
-        if let Some(f) = kept().first_of_open(gen, at, &attr, data.clone(), true) {
+        if let Some(f) = kept().first_of_read(gen, at, &attr, data.clone(), true) {
             let mut g = first.lock().unwrap();
             // Checked under the handle's lock: a drop bumps the generation before it clears the handles' bytes.
             *g = (kept().gen() == gen).then_some(f);
