@@ -85,14 +85,25 @@ export function runStoppable(cfg: Pick<LauncherConfig, "binary" | "home" | "prof
   return new Promise((resolve) => {
     const env: NodeJS.ProcessEnv = { ...process.env, ...cfg.env, MOSS_HOME: cfg.home, MOSS_PROFILE: cfg.profile };
     delete env.ELECTRON_RUN_AS_NODE;
-    let timedOut = false;
-    const child = execFile(cfg.binary, args, { env, windowsHide: true, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+    let done = false;
+    const finish = (r: LoginResult): void => {
+      if (done) return;
+      done = true;
       clearTimeout(timer);
       signal?.removeEventListener("abort", quit);
+      resolve(r);
+    };
+    const child = execFile(cfg.binary, args, { env, windowsHide: true, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
       const code = err === null ? 0 : typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === "number" ? ((err as unknown as { code: number }).code) : null;
-      resolve({ ok: err === null && !timedOut, code, out: `${stdout ?? ""}${stderr ?? ""}`.trim().slice(0, 2000) });
+      finish({ ok: err === null, code, out: `${stdout ?? ""}${stderr ?? ""}`.trim().slice(0, 2000) });
     });
-    const timer = setTimeout(() => { timedOut = true; child.kill("SIGKILL"); }, timeoutMs);
+    // Cut at once: the answer is given now, not when the pipes close (a process the command left behind could hold them open).
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      finish({ ok: false, code: null, out: `killed after ${timeoutMs} ms` });
+    }, timeoutMs);
     const quit = (): void => { child.kill("SIGTERM"); };
     signal?.addEventListener("abort", quit, { once: true });
   });

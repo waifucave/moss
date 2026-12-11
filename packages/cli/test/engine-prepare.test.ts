@@ -134,7 +134,7 @@ describe("engine prepare", () => {
   test("an OS command that hangs inside prepare is cut at its bound, and prepare ends", async () => {
     if (process.platform === "win32") return;
     const began = Date.now();
-    const r = await boundedRunner(300)(["/bin/sh", "-c", "trap '' TERM; sleep 30"]);
+    const r = await boundedRunner(300)(["/bin/sh", "-c", "trap '' TERM; exec sleep 30"]);
     expect(r.ok).toBe(false);
     expect(Date.now() - began).toBeLessThan(10_000);
     expect((await boundedRunner(5_000)(["/bin/sh", "-c", "echo fine"])).ok).toBe(true);

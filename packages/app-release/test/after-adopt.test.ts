@@ -115,7 +115,7 @@ describe("the dev profile and a quit", () => {
     const dir = mkdtempSync(join(tmpdir(), "moss-prep-"));
     try {
       const bin = join(dir, "moss-core");
-      writeFileSync(bin, "#!/bin/sh\ntrap '' TERM\nsleep 30\n");
+      writeFileSync(bin, "#!/bin/sh\ntrap '' TERM\nexec sleep 30\n");
       chmodSync(bin, 0o755);
       const began = Date.now();
       // undefined: the app's `.then` then runs `adoptHomeEngine`, the older steps, which start the engine.

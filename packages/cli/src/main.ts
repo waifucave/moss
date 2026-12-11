@@ -1681,9 +1681,13 @@ export function boundedRunner(ms: number): Runner {
   return async (argv) => {
     try {
       const proc = Bun.spawn([...argv], { stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsHide: true, timeout: ms, killSignal: "SIGKILL" });
-      const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
+      // Read while it runs (a long answer must not fill the pipe), but never wait on the pipe once it was killed: a process it left
+      // behind could hold the pipe open for as long as it likes.
+      const texts = Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
       const code = await proc.exited;
-      return { ok: code === 0 && proc.signalCode === null, out: out + err };
+      if (proc.signalCode !== null) { texts.catch(() => undefined); return { ok: false, out: `killed after ${ms} ms` }; }
+      const [out, err] = await texts;
+      return { ok: code === 0, out: out + err };
     } catch (e) {
       return { ok: false, out: (e as Error).message };
     }
