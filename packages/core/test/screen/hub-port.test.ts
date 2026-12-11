@@ -141,3 +141,19 @@ test("a session whose view opened only one half and never the other ends with an
   expect(() => ports.uplink(who, name, () => {})).toThrow(/no such screen session/);
   await until(() => b.host.sessions().length === 0);
 });
+
+test("a disposed port set no longer hears sessions end", async () => {
+  const net = new FakeLinkNetwork();
+  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: () => undefined, streamWaitMs: 100 });
+  const hub = new StreamHub();
+  const ports = new RemoteHubPorts({ hub, remote });
+  stops.push(() => { remote.close(); hub.close(); });
+  let heard = 0;
+  const off = remote.onEnded(() => { heard++; });
+  ports.dispose();
+  // Only the listener of the test is left on the remote: the ports' own is gone.
+  expect((remote as unknown as { endedFns: Set<unknown> }).endedFns.size).toBe(1);
+  off();
+  expect((remote as unknown as { endedFns: Set<unknown> }).endedFns.size).toBe(0);
+  expect(heard).toBe(0);
+});

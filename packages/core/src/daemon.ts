@@ -5830,12 +5830,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
         const offClosed = remote === undefined || server === undefined ? undefined : server.onClosed((conn) => remote.closeOwner(conn.connId));
         if (offClosed !== undefined) offScreenDoors = offClosed;
         if (hub !== undefined && remote !== undefined) {
-          const offerOff = hub.offer(screenStreamOffer(new RemoteHubPorts({ hub, remote })));
+          const ports = new RemoteHubPorts({ hub, remote });
+          const offerOff = hub.offer(screenStreamOffer(ports));
           const doors = streamWindowHandlers({ hub });
           Object.assign(mossLaneHandlers, doors);
           offScreenDoors = () => {
             offClosed?.();
             offerOff();
+            ports.dispose();
             for (const name of Object.keys(doors)) delete mossLaneHandlers[name];
           };
         }

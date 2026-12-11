@@ -41,7 +41,14 @@ export class RemoteHubPorts {
   constructor(private readonly o: { hub: StreamHub; remote: ScreenRemote }) {
     // A session that ends before its view attached both halves (its attach wait ran out, B stopped it) ends the half that is open,
     // told with an `ended` frame, and leaves nothing of its own behind.
-    o.remote.onEnded((session) => this.sessionEnded(session));
+    this.offEnded = o.remote.onEnded((session) => this.sessionEnded(session));
+  }
+
+  private readonly offEnded: Unsubscribe;
+
+  /** The ports are torn down (the offer withdrawn): they stop hearing the sessions end. */
+  dispose(): void {
+    this.offEnded();
   }
 
   private sessionEnded(session: string): void {

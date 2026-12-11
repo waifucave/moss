@@ -362,6 +362,9 @@ final class Helper: @unchecked Sendable {
         t.resume()
     }
 
+    /// SIGTERM or SIGINT: the same as `shutdown` (what a viewer held down is let go first).
+    func terminate() { shutdown() }
+
     private func shutdown() {
         // The engine is gone or going (stdin closed, or `shutdown`): whatever it held down for a viewer is let go first.
         injector.releaseAll()

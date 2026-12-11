@@ -13,6 +13,9 @@ public final class InputInjector {
     private var heldKeys: [Int: CGEventFlags] = [:]
     private var lastPoint = CGPoint.zero
 
+    /// Where a made event goes. Left nil, it is posted to the system; a test sets it to see what would have been posted.
+    public var sink: ((CGEvent) -> Void)?
+
     public init() {}
 
     /// Nil when it worked, otherwise the reason it did not.
@@ -97,7 +100,7 @@ public final class InputInjector {
 
     private func post(_ e: CGEvent?) -> String? {
         guard let e = e else { return "could not make the event" }
-        e.post(tap: .cghidEventTap)
+        if let sink = sink { sink(e) } else { e.post(tap: .cghidEventTap) }
         return nil
     }
 
