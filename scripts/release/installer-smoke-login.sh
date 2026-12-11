@@ -28,12 +28,17 @@ bad() { echo "installer-smoke: login: FAILED: $1"; fails=$((fails+1)); }
 check() { if eval "$2"; then ok "$1"; else bad "$1"; fi; }
 
 # ---- the user: its own manager, kept by lingering, its default home
+# The user's session bus (a person's desktop has one; the runner's image may not carry the package).
+sudo apt-get update -qq >/dev/null 2>&1
+sudo apt-get install -y -qq --no-install-recommends dbus-user-session >/dev/null 2>&1
 U=mosslogin
 sudo useradd -m -s /bin/bash "$U"
 UIDN="$(id -u "$U")"; UH="$(getent passwd "$U" | cut -d: -f6)"
 sudo loginctl enable-linger "$U"
-for _ in $(seq 1 60); do [ -S "/run/user/$UIDN/bus" ] && break; sleep 0.5; done
-check "the user's systemd manager runs (lingering)" '[ -S "/run/user/$UIDN/bus" ]'
+sudo systemctl start "user@$UIDN.service" >/dev/null 2>&1
+for _ in $(seq 1 120); do sudo test -S "/run/user/$UIDN/systemd/private" && sudo test -S "/run/user/$UIDN/bus" && break; sleep 0.5; done
+echo "installer-smoke: login: the user's runtime folder holds: $(sudo ls "/run/user/$UIDN" 2>/dev/null | tr '\n' ' ')"
+check "the user's systemd manager runs (lingering), with its session bus" 'sudo test -S "/run/user/$UIDN/systemd/private" && sudo test -S "/run/user/$UIDN/bus"'
 asu() { sudo -u "$U" env HOME="$UH" XDG_RUNTIME_DIR="/run/user/$UIDN" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UIDN/bus" "$@"; }
 unitdir="$UH/.config/systemd/user"
 sock="$UH/.moss/run/core.sock"
@@ -50,12 +55,16 @@ active() { asu systemctl --user is-active moss-core.service 2>/dev/null; }
 retire_lines() { sudo journalctl --no-pager -o cat _UID="$UIDN" 2>/dev/null | grep -c 'no MOSS app is installed any more'; }
 login() { # a simulated login: the user's manager started again, which starts what is enabled at login
   sudo systemctl restart "user@$UIDN.service"
-  for _ in $(seq 1 60); do [ -S "/run/user/$UIDN/bus" ] && asu systemctl --user show-environment >/dev/null 2>&1 && break; sleep 0.5; done
+  for _ in $(seq 1 120); do sudo test -S "/run/user/$UIDN/bus" && asu systemctl --user show-environment >/dev/null 2>&1 && break; sleep 0.5; done
+}
+# What the user's manager says about the engine's unit, and the user's last journal lines: printed when a row about the engine fails.
+diag() {
+  echo "installer-smoke: login: systemctl --user status moss-core.service:"; asu systemctl --user status moss-core.service --no-pager 2>&1 | head -15 | sed 's/^/    /'
+  echo "installer-smoke: login: the user's journal, last lines:"; sudo journalctl --no-pager -o cat _UID="$UIDN" 2>/dev/null | tail -25 | sed 's/^/    /'
 }
 
 # ---- both debs, a virtual display the user's manager knows
 [ "$(stat -c '%a' /opt)" = 777 ] && sudo chmod 755 /opt
-sudo apt-get update -qq >/dev/null 2>&1
 for try in 1 2 3; do sudo apt-get install -y -qq --download-only "$code" "$moss" >/tmp/login-fetch.log 2>&1 && break; sleep 5; done
 sudo apt-get install -y -qq "$code" "$moss" >/tmp/login-install.log 2>&1; rc=$?
 check "both debs install" '[ "$rc" = 0 ]'
@@ -81,7 +90,7 @@ run_app() { # exe
 }
 
 run_app /opt/moss-code/moss-code; up=$?
-[ "$up" = 0 ] || { echo "installer-smoke: login: MOSS Code's output:"; tail -30 /tmp/login-moss-code.out; }
+[ "$up" = 0 ] || { echo "installer-smoke: login: MOSS Code's output:"; tail -30 /tmp/login-moss-code.out; diag; }
 check "MOSS Code started on the default home: the engine answers through its login item" '[ "$up" = 0 ]'
 run_app /opt/moss/moss-app; up=$?
 check "MOSS started: the engine answers" '[ "$up" = 0 ]'
@@ -95,6 +104,7 @@ sudo apt-get remove -y -qq moss-code >/dev/null 2>&1
 check "moss-code is removed" '[ ! -e /opt/moss-code/moss-code ]'
 login
 wait_answers 90; up=$?
+[ "$up" = 0 ] || diag
 check "the next login starts the engine (MOSS is still installed)" '[ "$up" = 0 ]'
 check "the host's unit now names MOSS's host" 'sudo grep -q "^ExecStart=\"/opt/moss/resources/host/moss-host\" --moss-program=host" "$unitdir/moss-host.service"'
 echo "installer-smoke: login: the host's unit runs: $(sudo sed -n 's/^ExecStart=//p' "$unitdir/moss-host.service" 2>/dev/null)"
@@ -121,6 +131,7 @@ check "a later login starts nothing (unit $(active)), and nothing answers" '[ "$
 # ---- 3. MOSS Code installed again: its start registers the login item again
 sudo apt-get install -y -qq "$code" >/tmp/login-reinstall.log 2>&1
 run_app /opt/moss-code/moss-code; up=$?
+[ "$up" = 0 ] || diag
 check "MOSS Code installed again starts the engine again" '[ "$up" = 0 ]'
 check "the login item is enabled again" '[ "$(asu systemctl --user is-enabled moss-core.service 2>/dev/null)" = enabled ]'
 
