@@ -41,7 +41,7 @@
 // reconciled (the router would scan `<target>/projects/*.jsonl` and could append a planted transcript to
 // the canonical store) and never followed by the delete. Diagnostics carry counts and paths only.
 import { insideFolded } from "../fence/spelling";
-import { lstatSync, readdirSync, rmSync, statSync } from "node:fs";
+import { lstatSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { RuntimeStateDb } from "./db";
@@ -56,6 +56,7 @@ import {
   type ClaudeResumeLister,
 } from "./claude-resume-scan";
 import type { RecoveryReport } from "../runtime-sdk/host";
+import { isLinkEntrySync, removeRunTree } from "../runtime-sdk/host/run-home/links";
 import { normalizeRecoveryReport, quarantinedBackendSessions } from "../runtime-sdk/run-home-support";
 
 /** The router's `reconcileRootForRecovery`: a per-transcript `RecoveryReport` (review I6), or — from an
@@ -105,9 +106,7 @@ export function quarantinedRunRoots(rs: RuntimeStateDb): { root: string; recorde
 
 /** Review M1: a MOSS-leg run folder's `projects/` is a LINK to the store itself — there is no working
  *  copy to reconcile (the router would compare the store with itself). Such a folder is just removed. */
-const hasNoWorkingCopy = (dir: string): boolean => {
-  try { return lstatSync(join(dir, "projects")).isSymbolicLink(); } catch { return false; }
-};
+const hasNoWorkingCopy = (dir: string): boolean => isLinkEntrySync(join(dir, "projects")); // a symlink, or a junction on Windows
 
 const isRealDir = (p: string): boolean => {
   try { return lstatSync(p).isDirectory(); } catch { return false; }
@@ -157,8 +156,10 @@ export async function recoverRunRoots(deps: RootRecoveryDeps): Promise<RootRecov
     } catch { /* bounded: the audit row is evidence, never a dependency */ }
     log(`run-root recovery: quarantined and kept ${root}`);
   };
-  const remove = (root: string): boolean => {
-    try { rmSync(root, { recursive: true, force: true }); return true; } catch { return false; }
+  // Never through a link: a run folder's `projects/` and skills may be junctions into `sdk/` (Windows), which the
+  // run-home removal takes out as themselves (`removeRunTree`).
+  const remove = async (root: string): Promise<boolean> => {
+    try { await removeRunTree(root); return true; } catch { return false; }
   };
 
   const cacheDir = join(deps.home, "cache");
@@ -185,7 +186,7 @@ export async function recoverRunRoots(deps: RootRecoveryDeps): Promise<RootRecov
       continue;
     }
     if (isRunFolder(row.root) && hasNoWorkingCopy(row.root)) {
-      if (remove(row.root)) {
+      if (await remove(row.root)) {
         report.recorded.clean++;
         try { deps.rs.db.run("UPDATE runtime_sessions SET active_local_write_root = NULL, active_local_write_root_kind = NULL WHERE winter_session_id = ?", [row.id]); } catch { /* bounded */ }
       } else report.recorded.failed++;
@@ -202,7 +203,7 @@ export async function recoverRunRoots(deps: RootRecoveryDeps): Promise<RootRecov
       report.recorded[outcome]++;
       // Only a run folder or a staging root is MOSS's to delete; any other recorded root (the pre-WS-21
       // official spool) stays where it is — reconciled, not removed.
-      if ((isRunFolder(row.root) || isStagingRoot(row.root)) && remove(row.root)) {
+      if ((isRunFolder(row.root) || isStagingRoot(row.root)) && (await remove(row.root))) {
         try { deps.rs.db.run("UPDATE runtime_sessions SET active_local_write_root = NULL, active_local_write_root_kind = NULL WHERE winter_session_id = ?", [row.id]); } catch { /* bounded */ }
       } else {
         report.recorded.kept++;
@@ -224,14 +225,14 @@ export async function recoverRunRoots(deps: RootRecoveryDeps): Promise<RootRecov
       if (handled.has(dir)) continue;
       if (!e.dir || !isRealDir(dir) || known.has(dir) || deps.isLive?.(dir) === true) { report.runFolders.skipped++; continue; }
       if (hasNoWorkingCopy(dir)) {
-        if (remove(dir)) report.runFolders.noWorkingCopy++; else report.runFolders.failed++;
+        if (await remove(dir)) report.runFolders.noWorkingCopy++; else report.runFolders.failed++;
         continue;
       }
       try {
         const outcome = await reconcileRoot(dir);
         if (outcome === "quarantined") { report.runFolders.quarantined++; quarantine(dir); continue; }
         report.runFolders[outcome]++;
-        remove(dir);
+        await remove(dir);
       } catch {
         report.runFolders.failed++;
       }
@@ -294,7 +295,7 @@ export async function recoverRunRoots(deps: RootRecoveryDeps): Promise<RootRecov
     try {
       const outcome = await reconcileRoot(dir);
       if (outcome === "quarantined") { report.staging.quarantined++; quarantine(dir); continue; }
-      if (remove(dir)) report.staging.removed++; else stillPending.push(dir);
+      if (await remove(dir)) report.staging.removed++; else stillPending.push(dir);
     } catch {
       report.staging.failed++;
       stillPending.push(dir);
