@@ -41,6 +41,28 @@ final class TabWatchTests: XCTestCase {
         XCTAssertNil(quiet.browserTab, "nothing to watch, no button")
     }
 
+    func testOnlyATurnStartingOrEndingLooksAtTheTabsAgain() async throws {
+        let c = fake()
+        let bot = SampleData.bots[0]
+        let m = ConversationModel(source: .bot(bot), client: c)
+        let before = await c.watchableCalls
+        // A turn starts: one look. Many status lines while it runs: none. It ends: one.
+        m.apply(.statusLine(subject: bot.mainSession, line: "Alpha is working"))
+        for i in 0..<20 { m.apply(.statusLine(subject: bot.mainSession, line: "Step \(i)")) }
+        try await Task.sleep(for: .milliseconds(300))
+        let during = await c.watchableCalls
+        XCTAssertEqual(during - before, 1)
+        m.apply(.statusLine(subject: bot.mainSession, line: nil))
+        try await Task.sleep(for: .milliseconds(300))
+        let after = await c.watchableCalls
+        XCTAssertEqual(after - before, 2)
+        // A status line with no turn running, repeated, is not a start.
+        m.apply(.statusLine(subject: bot.mainSession, line: nil))
+        try await Task.sleep(for: .milliseconds(200))
+        let still = await c.watchableCalls
+        XCTAssertEqual(still, after)
+    }
+
     func testAnEngineWithoutTheDoorShowsNoButton() async {
         let c = fake()
         await c.setOffersWatching(false)
@@ -233,6 +255,38 @@ final class TabWatchTests: XCTestCase {
         XCTAssertNotNil(next)
         // A picture of the decoded frame can be put on the display layer's queue.
         if let image = next { XCTAssertNotNil(TabPictureSample.make(image, timestampUs: frames[1].timestamp)) }
+    }
+
+    func testASessionTheSystemInvalidatedIsDroppedAndTheNextKeyframeBuildsANewOne() async throws {
+        let frames = try encodeSamples(frames: 3)
+        let decoder = H264TabDecoder()
+        let first = await decoder.decode(annexB: frames[0].data, key: true, timestampUs: frames[0].timestamp)
+        XCTAssertNotNil(first)
+        // The system invalidates the session in the background: the next frame fails, and the decoder waits for a keyframe.
+        decoder.invalidateSessionForTest()
+        let lost = await decoder.decode(annexB: frames[1].data, key: false, timestampUs: frames[1].timestamp)
+        XCTAssertNil(lost)
+        XCTAssertTrue(decoder.needsKey)
+        // The keyframe carries the same parameter sets as before, and still builds a new session: the video goes on.
+        let again = await decoder.decode(annexB: frames[0].data, key: true, timestampUs: frames[0].timestamp + 1_000_000)
+        XCTAssertNotNil(again)
+        XCTAssertFalse(decoder.needsKey)
+        // Coming back to the front drops the session the same way.
+        decoder.reset()
+        XCTAssertTrue(decoder.needsKey)
+        let resumed = await decoder.decode(annexB: frames[0].data, key: true, timestampUs: frames[0].timestamp + 2_000_000)
+        XCTAssertNotNil(resumed)
+    }
+
+    func testComingBackToTheFrontAsksForAKeyframe() async {
+        let c = fake()
+        let m = TabWatchModel(tab: SampleData.alphaTab, client: c)
+        m.start()
+        await until("pictures shown") { m.framesShown == 3 }
+        let w = await c.watches
+        m.resume()
+        XCTAssertEqual(w[0].keyframeRequests, 1)
+        m.stop()
     }
 
     func testTheModelShowsH264VideoAndAcknowledgesEveryFrame() async throws {

@@ -9,6 +9,7 @@ extension TabWatchModel: Identifiable {
 public struct TabWatchScreen: View {
     @Bindable var model: TabWatchModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(model: TabWatchModel) { self.model = model }
 
@@ -47,6 +48,7 @@ public struct TabWatchScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
         .task { model.start() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { model.resume() } }
         .onDisappear { model.stop() }
     }
 

@@ -37,6 +37,8 @@ public final class ConversationModel {
     @ObservationIgnored private var listener: Task<Void, Never>?
     @ObservationIgnored private let makeID: () -> String
     @ObservationIgnored private let autoSend: String?
+    /// Whether the status line last said a turn was running (the tabs are looked at again only when this changes).
+    @ObservationIgnored private var turnRunning = false
 
     public init(source: Source, client: EngineClient, makeID: @escaping () -> String = { UUID().uuidString }, autoSend: String? = nil) {
         self.autoSend = autoSend
@@ -120,8 +122,11 @@ public final class ConversationModel {
             if !messages.contains(where: { $0.id == m.id }) { messages.append(m); messages = AgentReport.named(messages) }
         case .statusLine(let subject, let line) where subject == sessionID:
             statusLine = line
-            // A turn starting or ending is when a tab opens or closes.
-            Task { await self.refreshBrowser() }
+            // A turn starting or ending is when a tab opens or closes: every other status line leaves the tabs alone.
+            if (line != nil) != turnRunning {
+                turnRunning = line != nil
+                Task { await self.refreshBrowser() }
+            }
         case .questionChanged(let subject) where subject == sessionID:
             Task { await self.refreshQuestion() }
         case .questionResolved(let subject, let callId, let state) where subject == sessionID:

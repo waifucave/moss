@@ -317,7 +317,10 @@ public actor FakeEngineClient: EngineClient {
     public private(set) var offersWatching = true
     public func setOffersWatching(_ on: Bool) { offersWatching = on }
 
+    /// How many times the tabs were listed.
+    public private(set) var watchableCalls = 0
     public func watchableTabs() async throws -> [ViewableTab] {
+        watchableCalls += 1
         // Not through `maybeFail`: a screen asks this on its own and must not spend a failure meant for another call.
         guard offersWatching else { throw Failure("no such door") }
         if case .unreachable = connection { throw Failure("unreachable") }

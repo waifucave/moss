@@ -67,6 +67,13 @@ public final class TabWatchModel {
         start()
     }
 
+    /// The app came back to the front: the decoder's session may be gone, so it is dropped, and the computer is asked for a
+    /// keyframe to start again from.
+    public func resume() {
+        decoder.reset()
+        watch?.requestKeyframe()
+    }
+
     private func run(_ g: Int) async {
         let w: TabWatching
         do { w = try await client.watchTab(id: tab.id) } catch {
