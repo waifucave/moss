@@ -1497,7 +1497,7 @@ function currentLoginSpec(app?: string): LoginSpec {
   };
 }
 
-const AUTOSTART_USAGE = "usage: moss autostart enable|disable [--stop]|stop|remove|start|status [--json] [--app <path to the app>]";
+const AUTOSTART_USAGE = "usage: moss autostart enable|disable [--stop]|stop|remove|refresh [--leaving <install folder>]|start|status [--json] [--app <path to the app>]";
 
 /** Whether a process's executable is the daemon's binary (`bin`, or this CLI's own when they're one binary). */
 function isDaemonImage(image: string | null, bin: string): boolean {
@@ -1651,6 +1651,8 @@ async function runAutostartCommand(sub: string | undefined, rest: readonly strin
       // An upgrade (lane M, #174): the running pair stopped cleanly, the login entry kept as it is, so the new
       // version starts at the next login or `autostart start`. Succeeds when nothing is running.
       const stopped = await stopRunningDaemon(spec);
+      // Windows: a host the engine started through its task ends with it (an uninstall or an upgrade replaces the files it runs from).
+      await endHostTask(spec, bunRunner);
       console.log(`the daemon: ${stopped}; autostart unchanged (${spec.profile})`);
       if (stopped === "still running") process.exitCode = 1;
       break;
@@ -3295,7 +3297,7 @@ if (import.meta.main) {
     break;
   }
   case "autostart": {
-    // `moss-core autostart enable|disable|remove|start|status` — login start on this OS (spec §3.1).
+    // `moss-core autostart enable|disable|stop|remove|refresh|start|status` — login start on this OS (spec §3.1).
     // Lane M's install hooks run `enable` and `disable`, the app runs `status --json` and `start`;
     // `enable` writes the launchd agent, systemd user unit or Task Scheduler task that runs
     // `moss-core supervise`, and with `--app` the app's own unit, task or XDG entry. The exit code
@@ -5279,7 +5281,7 @@ if (import.meta.main) {
     const unknown = cmdKey !== "" && cmdKey !== "help" && cmdKey !== "--help" && cmdKey !== "-h" && cmdKey !== "--auto" && cmdKey !== "--plan";
     if (unknown) console.error(`moss: unknown command "${cmdKey}"`);
     (unknown ? console.error : console.log)(`moss ${CORE_VERSION} — commands:
-  daemon run | daemon start | daemon stop | daemon check-server --image <path> [--json] | autostart enable|disable [--stop]|stop|remove|start|status [--json] [--app <path>] (daemon install|uninstall|status are aliases) | supervise
+  daemon run | daemon start | daemon stop | daemon check-server --image <path> [--json] | autostart enable|disable [--stop]|stop|remove|refresh [--leaving <folder>]|start|status [--json] [--app <path>] (daemon install|uninstall|status are aliases) | supervise
   ping | sessions | status | quota | send <sessionId|new> <text> | watch <sessionId> | add-dir <sessionId> <path> [--persist] | cd <sessionId> <path>
   steer <sessionId> <text> | interrupt <sessionId> | compact <sessionId>
   doctor [--repair <op> [--session <id>] [--backend <uuid>] [--backup <path>]]   runtime-state diagnostics and repair (runs without a daemon)
