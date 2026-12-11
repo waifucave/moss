@@ -8,12 +8,23 @@ import { fileRuleStore, savedRulesPath } from "../../../src/approvals/rule-store
 import { readJson, writeJsonAtomic } from "../../../src/sessions/atomic-file";
 
 const dir = mkdtempSync(join(tmpdir(), "moss-parity-held-"));
-afterAll(() => rmSync(dir, { recursive: true, force: true }));
+const holders: ReturnType<typeof Bun.spawn>[] = [];
+// Every PowerShell holder must be gone before the folder is removed: wait for its exit (it ends after its hold), kill
+// it by its own pid if it outlives that, then remove the folder, retrying over a sharing error.
+afterAll(async () => {
+  for (const p of holders) {
+    const timer = setTimeout(() => p.kill(), 5_000);
+    await p.exited;
+    clearTimeout(timer);
+  }
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
 
 /** PowerShell opens `file` for reading with FileShare.Read (so nobody can rename or delete it) for `ms`; resolves once held. */
 async function holdOpen(file: string, ms: number): Promise<{ done: Promise<number> }> {
   const script = `$f = [IO.File]::Open('${file}', 'Open', 'Read', 'Read'); [Console]::Out.WriteLine('held'); [Console]::Out.Flush(); Start-Sleep -Milliseconds ${ms}; $f.Close()`;
   const p = Bun.spawn(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], { stdout: "pipe", stderr: "ignore", windowsHide: true });
+  holders.push(p);
   const reader = p.stdout.getReader();
   let seen = "";
   while (!seen.includes("held")) {
