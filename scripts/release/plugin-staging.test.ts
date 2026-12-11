@@ -39,6 +39,15 @@ function flatArchive(files: Record<string, [string, number]>): Uint8Array {
   if (r.status !== 0) throw new Error(String(r.stderr));
   return new Uint8Array(r.stdout);
 }
+/** A zip of `files` with their modes (bsdtar writes one on macOS and Linux alike), under `top` when given. */
+function zipArchive(files: Record<string, [string, number]>, top?: string): Uint8Array {
+  const dir = temp("moss-zip-");
+  const root = top === undefined ? dir : join(dir, top);
+  for (const [f, [body, mode]] of Object.entries(files)) { write(root, { [f]: body }); chmodSync(join(root, f), mode); }
+  const r = spawnSync("bsdtar", ["--format", "zip", "-cf", "-", "-C", dir, ...(top === undefined ? Object.keys(files) : [top])], { maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(String(r.stderr));
+  return new Uint8Array(r.stdout);
+}
 const FFMPEG = { ffmpeg: ["binary\n", 0o755], ffprobe: ["binary\n", 0o755], "LICENSE.LGPL-2.1": ["text\n", 0o644], "SOURCE.txt": ["text\n", 0o644] } as Record<string, [string, number]>;
 const modeOf = (path: string) => statSync(path).mode & 0o777;
 
@@ -127,6 +136,22 @@ describe("a pinned fetch", () => {
     // The default (one top folder, dropped) refuses the same archive.
     const e = await fetchDeclared(temp("moss-unit-"), { url: "https://example.com/ffmpeg.tar.gz", sha256: sha(bytes), into: "bin/ffmpeg", format: "tar.gz" }, standIn(bytes)).then(() => new Error("no refusal"), (x: unknown) => x as Error);
     expect(e.message).toBe("the archive has 4 top entries, not one folder");
+  });
+
+  test("a zip unpacks as its own layout (strip 0) or its one top folder (strip 1), its programs still executable; a bundle in it is refused", async () => {
+    const files = { "yt-dlp": ["binary\n", 0o755], "lib/a.so": ["binary\n", 0o644], "LICENSE": ["text\n", 0o644] } as Record<string, [string, number]>;
+    const flat = zipArchive(files);
+    const flatDest = await fetchDeclared(temp("moss-unit-"), { url: "https://example.com/yt.zip", sha256: sha(flat), into: "bin/yt", format: "zip", strip: 0 }, standIn(flat));
+    expect(readdirSync(flatDest).sort()).toEqual([FETCH_STAMP, "LICENSE", "lib", "yt-dlp"]);
+    expect([modeOf(join(flatDest, "yt-dlp")), modeOf(join(flatDest, "lib", "a.so"))]).toEqual([0o755, 0o644]);
+    const topped = zipArchive(files, "yt-dlp-2026.12.01");
+    const toppedDest = await fetchDeclared(temp("moss-unit-"), { url: "https://example.com/yt.zip", sha256: sha(topped), into: "bin/yt", format: "zip" }, standIn(topped));
+    expect(readdirSync(toppedDest).sort()).toEqual([FETCH_STAMP, "LICENSE", "lib", "yt-dlp"]);
+    expect(modeOf(join(toppedDest, "yt-dlp"))).toBe(0o755);
+    const bundled = zipArchive({ ...files, "Python.framework/Python": ["binary\n", 0o755] });
+    const unit = temp("moss-unit-");
+    const e = await fetchDeclared(unit, { url: "https://example.com/yt.zip", sha256: sha(bundled), into: "bin/yt", format: "zip", strip: 0 }, standIn(bundled)).then(() => new Error("no refusal"), (x: unknown) => x as Error);
+    expect([e.message, existsSync(join(unit, "bin", "yt"))]).toEqual(["what it unpacks holds a bundle, Python.framework: a fetch brings loose files only (a helper app is built, and named in helper.bin), so it is refused, and nothing was unpacked", false]);
   });
 
   test("a single pinned file is saved under its name, a declared program executable", async () => {

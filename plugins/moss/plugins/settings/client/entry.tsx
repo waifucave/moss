@@ -9,7 +9,7 @@
 // Light, dark or system and the text size have no place in B's `UiSettings` yet, so they are this plugin's own
 // settings until B says where they live.
 import { type CoreClient, Spot, useCore, useOpenLink, usePluginApi, useSpotEntries } from "@waifucave/moss-plugin-sdk/ui";
-import { BOT_CODE_LINE, type PluginDetail, type PluginSummary, type UiPluginView, type UiSettings } from "@waifucave/moss-plugin-sdk";
+import type { PluginDetail, PluginSummary, UiPluginView, UiSettings } from "@waifucave/moss-plugin-sdk";
 import { deviceKind, fieldText, plain } from "./local";
 import { useEffect, useRef, useState } from "react";
 import { useAccount } from "./account";
@@ -65,6 +65,10 @@ const OK_WORDS: Record<string, string> = {
   "devices.relay": "Chooses the relay your devices connect through when you press its controls (a relay sees which devices are online, which talk and how much)",
 };
 
+/** The OK card's line for a plugin with `botCode`, word for word the SDK's `BOT_CODE_LINE` (a test pins it). Written
+ *  here, since a value from the SDK's root would bring its validator into the window's bundle. */
+export const BOT_CODE_WORDS = "Runs code the bot writes";
+
 export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHosts"> & Partial<Pick<PluginDetail, "manifest">>): string[] {
   const out: string[] = [];
   for (const c of detail.capabilities) {
@@ -75,7 +79,7 @@ export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHost
   for (const h of detail.networkHosts) out.push(`Reaches ${h}`);
   // A runtime that runs code the bot writes (the manifest's `botCode`), as its OK card says.
   const botCode = detail.manifest?.botCode;
-  if (Array.isArray(botCode) && botCode.length > 0) out.push(BOT_CODE_LINE);
+  if (Array.isArray(botCode) && botCode.length > 0) out.push(BOT_CODE_WORDS);
   return out;
 }
 

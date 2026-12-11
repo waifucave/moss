@@ -28,6 +28,10 @@ describe("JavaScript a plugin ships as it is", () => {
     expect(scan({ "bin/cli.mjs": "#!/usr/bin/env node\nimport pad from \"left-pad\";\nexport default pad;\n" })).toEqual(["bin/cli.mjs: imports left-pad, which nothing in the shipped tree provides"]);
   });
 
+  test("a #! line that holds the builder's home path is still refused", () => {
+    expect(scan({ "bin/cli.mjs": `#!${join(homedir(), "bin", "node")}\nexport {};\n` })).toEqual(["bin/cli.mjs: holds the home folder, a path of the computer that built it"]);
+  });
+
   test("in a botCode folder, import() of a computed specifier, createRequire() and a Worker from a path go through; elsewhere each is refused", () => {
     expect(scan({ "runtime/kernel.mjs": RUNTIME_LOADS }, ["runtime"])).toEqual([]);
     expect(scan({ "other/kernel.mjs": RUNTIME_LOADS }, ["runtime"])).toEqual([

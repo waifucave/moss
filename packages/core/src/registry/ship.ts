@@ -293,7 +293,9 @@ export function copiedScriptProblems(files: readonly string[], read: (rel: strin
   const problems: string[] = [];
   const allowed = (spec: string) => isRuntimeBuiltin(spec) || (CLIENT_BARE_IMPORTS as readonly string[]).includes(spec) || (o.nativePackages?.has(packageOfSpecifier(spec)) ?? false);
   for (const rel of files) {
-    const text = withoutHashbang(read(rel));
+    // The scanner reads no `#!` line; the home-path check reads the file as it ships, that line too.
+    const original = read(rel);
+    const text = withoutHashbang(original);
     let imports: ReturnType<Bun.Transpiler["scanImports"]>;
     try {
       imports = new Bun.Transpiler({ loader: "js", ...({ macro: false } as object) }).scanImports(text);
@@ -306,7 +308,7 @@ export function copiedScriptProblems(files: readonly string[], read: (rel: strin
       else if (!i.path.startsWith(".") && !i.path.startsWith("/") && !allowed(i.path)) problems.push(`${rel}: imports ${i.path}, which nothing in the shipped tree provides`);
       else if (i.path.startsWith("/")) problems.push(`${rel}: imports ${i.path}, an absolute path`);
     }
-    problems.push(...runtimeLoadProblems(text, rel, { client: false, allowed, botCode: inFolders(o.botCode ?? [], rel) }), ...forbiddenIn(text, rel, o.forbid ?? []));
+    problems.push(...runtimeLoadProblems(text, rel, { client: false, allowed, botCode: inFolders(o.botCode ?? [], rel) }), ...forbiddenIn(original, rel, o.forbid ?? []));
   }
   return problems;
 }
