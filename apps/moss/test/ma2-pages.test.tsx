@@ -75,7 +75,7 @@ async function setup(opts: { longTalk?: { bot: string; messages: number }; model
     closePicture: (id) => engine.closePicture(id), onPictureFrame: (fn) => engine.onPictureFrame(fn),
     cardFrame: async () => undefined, onCardHeight: none, onCardSaid: none, talk: () => {},
     plugins: () => engine.plugins(), setAvailability: (s, t, a) => engine.setAvailability(s, t, a),
-    addPlugin: (from) => engine.addPlugin("link" in from ? from : { folder: "/nowhere" }),
+    addPlugin: (from) => engine.addPlugin("link" in from ? from : "file" in from ? { file: "/nowhere.md" } : { folder: "/nowhere" }),
     settings: () => engine.settings(), botSettings: (b) => engine.botSettings(b), setBotSetting: (b, p, k, v) => engine.setBotSetting(b, p, k, v),
     botInstructions: (id) => engine.botInstructions(id),
     setLevel: (c, l) => engine.setLevel(c, l),
@@ -205,6 +205,19 @@ describe("the Plugins page", () => {
     r.unmount();
   });
 
+  test("the two pickers: From a folder… asks for a folder, From a file… for a file", async () => {
+    const { e } = await setup();
+    const r = render(h(PluginsPage, {}));
+    await settle();
+    const press = async (label: string) => { await act(async () => { fireEvent.click([...r.container.querySelectorAll("button")].find((b) => b.textContent === label)!); }); };
+    await press("From a folder…");
+    await until(() => callsOf(e, "plugin.install").length === 1);
+    await press("From a file…");
+    await until(() => callsOf(e, "plugin.install").length === 2);
+    expect(callsOf(e, "plugin.install")).toEqual([{ source: { from: "folder", path: "/nowhere" } }, { source: { from: "wrap", kind: "agent-file", value: "/nowhere.md" } }]);
+    r.unmount();
+  });
+
   test("From a file…: a picked folder installs as a folder, a picked file as an agent file, a zip is refused with words", async () => {
     const { e, engine } = await setup();
     expect(await engine.addPlugin({ folder: "/work/my-plugin" })).toEqual({ ok: true });
@@ -227,7 +240,9 @@ describe("the Plugins page", () => {
     await until(() => callsOf(e, "plugin.install").length === 1);
     expect(callsOf(e, "plugin.install")[0]).toEqual({ source: { from: "npm", name: "moss-weather" } });
     await until(() => (r.container.textContent ?? "").includes("Look for its card"));
-    expect([...r.container.querySelectorAll("button")].some((b) => b.textContent === "From a file…")).toBe(true);
+    const labels = [...r.container.querySelectorAll("button")].map((b) => b.textContent);
+    expect(labels).toContain("From a file…");
+    expect(labels).toContain("From a folder…");
     r.unmount();
   });
 });

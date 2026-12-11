@@ -179,3 +179,19 @@ describe("--quit", () => {
     expect(parseLaunchArgs(["moss-app", "--quiet", "--quit-now"]).quit).toBe(false);
   });
 });
+
+describe("a first launch that carries --quit", () => {
+  test("exits at the start, after the single-instance lock (so a running MOSS still hears it) and before anything opens", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const src = readFileSync(join(import.meta.dir, "../src/main/index.ts"), "utf8");
+    const lock = src.indexOf("if (!app.requestSingleInstanceLock())");
+    const first = src.indexOf("} else if (args.quit) {", lock);
+    const start = src.indexOf("gpuGuard.ownStart();", lock);
+    expect(lock).toBeGreaterThan(0);
+    expect(first).toBeGreaterThan(lock);
+    expect(start).toBeGreaterThan(first);
+    expect(src.slice(first, start)).toContain("app.exit(0)");
+    expect(src).toContain("if (parseLaunchArgs(argv).quit) app.quit();");
+  });
+});

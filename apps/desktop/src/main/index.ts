@@ -336,6 +336,9 @@ const installs = new InstallGate({
 
 if (!app.requestSingleInstanceLock()) {
   app.exit(0);
+} else if (args.quit) {
+  // A first launch that only says "quit": nothing is running to quit, and nothing is opened.
+  app.exit(0);
 } else {
   gpuGuard.ownStart();
   // lane HS: start. The host lock, an OS lock for this process's life: a second live host quits before its hello.
