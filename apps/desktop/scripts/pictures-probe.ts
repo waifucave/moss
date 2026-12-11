@@ -114,7 +114,7 @@ process.exit(failed === 0 ? 0 : 1);
 `;
 
 const STUDY_PHRASE = "Read through the docs site and write me study notes";
-const HELPER_PHRASE = "Read the docs folder and write short study notes for it";
+const HELD_PHRASE = "Draft the release notes for version 2.4 from the merged changes";
 
 function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
   const calls = (list: { tool: string; input: Record<string, unknown> }[]) => `ACCEPTANCE-CALLS ${J(list)}`;
@@ -172,9 +172,9 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
       reply: "Editing the notes.",
       afterTools: "Updated the notes: the river paragraph now reads in the right season.",
     },
-    // README only: a session that hands a folder to a helper session (a line on the canvas), the helper's turn held open (working).
-    { phrase: STUDY_PHRASE, title: "Docs site study notes", reply: "Handing the docs folder to a helper.", afterTools: "The helper is reading the docs folder and writing the notes; I will tell you when they are ready." },
-    { phrase: HELPER_PHRASE, title: "Notes on the docs folder", directive: "ACCEPTANCE-SLOW", reply: "Reading the docs folder." },
+    // README only: a session that messages another (a line on the canvas; its directive is set once the other's id is known), and one held open (working).
+    { phrase: STUDY_PHRASE, title: "Docs site study notes", reply: "Passing that on.", afterTools: "I told the changelog session where the docs notes will be, so it can link them from the 2.4 entry." },
+    { phrase: HELD_PHRASE, title: "Release notes draft", directive: "ACCEPTANCE-SLOW", reply: "Drafting the release notes." },
   ];
 }
 
@@ -555,8 +555,6 @@ export async function run(ctx: Ctx): Promise<void> {
     return;
   }
   const rootOf = (dir: string) => `home/${computer}/work/${dir.split("/").pop()}`;
-  const study = table.find((t) => t.phrase === STUDY_PHRASE);
-  if (study !== undefined) study.directive = `ACCEPTANCE-CALLS ${J([{ tool: "Agent", input: { agent: "alpha:study-buddy", worker: "moss-code", root: rootOf("docs-site"), description: "Study notes for the docs site", prompt: HELPER_PHRASE } }])}`;
 
   // 1. A fresh home, first open: the setup guide as the app shows it, then the empty start page.
   let signedIn = false;
@@ -640,15 +638,21 @@ export async function run(ctx: Ctx): Promise<void> {
     say(`the web-app Edit ${after.includes("session.clear();\n  redirect(res, \"/login\")") ? "applied" : "did NOT apply"} on disk`);
   });
   if (README) {
-    // A session that starts a helper session (the canvas draws the line), the helper's turn held open: one block working.
-    await scene(cdp, "02", "a session with a helper", 4 * 60_000, async () => {
+    // One session messages another (the canvas draws a line between them) and one more runs, its turn held open.
+    await scene(cdp, "02", "sessions that talk and work", 5 * 60_000, async () => {
+      const changelog = made.find((m) => m.what.includes("plain answer"))?.id;
+      const study = table.find((t) => t.phrase === STUDY_PHRASE);
+      if (changelog === undefined || study === undefined) throw new Error("no session to message");
+      study.directive = `ACCEPTANCE-CALLS ${J([{ tool: "SendMessage", input: { to: changelog, message: "The docs notes will be in docs-site/NOTES.md: please link them from the 2.4 entry." } }])}`;
       const id = await start(join(userHome, "work", "docs-site"), STUDY_PHRASE);
-      made.push({ id, what: "a session that starts a helper (docs-site)" });
+      made.push({ id, what: "a session that messages another (docs-site)" });
       await turnEnded(id, 1);
-      const helper = await until("the helper session", 90_000, async () => (await rpc.request<{ sessions: { id: string; parent?: string; status?: string }[] }>("session.list", { kinds: ["agent"] })).sessions.find((x) => x.parent === id), 700);
-      say(`the helper ${helper.id} of ${id} is ${helper.status ?? "?"}`);
-      await until("the helper's title", 60_000, async () => (await rpc.request<{ session: { title?: string } }>("session.get", { id: helper.id })).session.title).catch(() => say("02: the helper has no title"));
-    }).catch(() => undefined);
+      await turnEnded(changelog, 2).catch(() => say("02: the changelog session did not answer the message"));
+      const held = await start(api, HELD_PHRASE);
+      made.push({ id: held, what: "a session held open (api-server)" });
+      await until("the held session's title", 60_000, async () => (await rpc.request<{ session: { title?: string } }>("session.get", { id: held })).session.title).catch(() => say("02: the held session has no title"));
+      await sleep(3_000);
+    });
   }
   sweeper.stop();
 
