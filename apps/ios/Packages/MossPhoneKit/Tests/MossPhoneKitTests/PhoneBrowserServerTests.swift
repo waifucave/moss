@@ -216,6 +216,28 @@ final class PhoneBrowserServerTests: XCTestCase {
         await s.stop()
     }
 
+    func testACommandForATabTheComputerDoesNotOwnAnswersNoTab() async throws {
+        let wire = Wire()
+        let backend = FakePhoneBrowserBackend()
+        let s = server(backend, wire)
+        await s.start()
+        await s.receive(#"{"id":1,"method":"tab.open","params":{"id":"b","owner":{"kind":"bot","bot":"alpha"},"url":"https://example.com/b"}}"#)
+        try await Task.sleep(for: .milliseconds(100))
+        // The person is touching b when the computer's stream ends: b stays, theirs, and is hidden from the engine.
+        await backend.setHeld(true, tab: "b")
+        await s.streamEnded()
+        // They give it back; the next stream's bot still cannot reach it.
+        await backend.setHeld(false, tab: "b")
+        await s.receive(#"{"id":2,"method":"tab.command","params":{"id":"b","command":{"kind":"navigate","url":"https://example.com/"}}}"#)
+        await s.receive(#"{"id":3,"method":"tab.command","params":{"id":"b","command":{"kind":"close"}}}"#)
+        func code(_ id: Int) -> String? { (wire.messages.first { ($0["id"] as? Int) == id }?["error"] as? [String: Any])?["code"] as? String }
+        XCTAssertEqual(code(2), "no_tab")
+        XCTAssertEqual(code(3), "no_tab")
+        let still = await backend.listTabs()
+        XCTAssertEqual(still.map(\.id), ["b"], "the person's tab is untouched")
+        await s.stop()
+    }
+
     func testTheTabsComputerNameIsOneTheEngineTakes() {
         XCTAssertEqual(PhoneBrowserServer.computerName("iPhone test"), "iPhone-test")
         XCTAssertEqual(PhoneBrowserServer.computerName("Sam's iPhone"), "Sam-s-iPhone")

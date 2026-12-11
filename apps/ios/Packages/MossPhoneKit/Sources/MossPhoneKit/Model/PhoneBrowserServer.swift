@@ -118,6 +118,9 @@ public actor PhoneBrowserServer {
     }
 
     private func command(_ id: String, _ kind: String, _ c: [String: Any]) async throws -> Any {
+        // Only a tab this computer's bot opened on this stream: one the person adopted (or opened) is never reachable, even after
+        // they give it back.
+        guard owners[id] != nil else { throw PhoneBrowserError.noTab(id) }
         switch kind {
         case "close":
             try await backend.closeTab(id: id)

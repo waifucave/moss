@@ -97,6 +97,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         guard let tab = tabs[id] else { throw PhoneBrowserError.noTab(id) }
         // The person is using it: it isn't closed under them (they give it back first, or leave the sheet).
         if tab.held { throw PhoneBrowserError.held }
+        adopted.remove(id)
         tabs[id] = nil
         order.removeAll { $0 == id }
         tab.settle(CancellationError())
@@ -118,6 +119,7 @@ public final class WebKitBrowserBackend: PhoneBrowserBackend {
         for id in ids {
             guard let tab = tabs[id] else { continue }
             if tab.held { adopted.insert(id); continue }
+            adopted.remove(id)
             tabs[id] = nil
             order.removeAll { $0 == id }
             tab.settle(CancellationError())

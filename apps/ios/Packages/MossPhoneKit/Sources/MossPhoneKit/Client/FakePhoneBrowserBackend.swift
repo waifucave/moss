@@ -27,6 +27,7 @@ public actor FakePhoneBrowserBackend: PhoneBrowserBackend {
     public func closeTab(id: String) async throws {
         guard tabs[id] != nil else { throw PhoneBrowserError.noTab(id) }
         if heldTabs.contains(id) { throw PhoneBrowserError.held }
+        adopted.remove(id)
         tabs[id] = nil
         emit(.closed(id: id))
     }
@@ -47,6 +48,7 @@ public actor FakePhoneBrowserBackend: PhoneBrowserBackend {
     public func abandon(tabs ids: [String]) async {
         for id in ids where tabs[id] != nil {
             if heldTabs.contains(id) { adopted.insert(id); continue }
+            adopted.remove(id)
             tabs[id] = nil
             emit(.closed(id: id))
         }

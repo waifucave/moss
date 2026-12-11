@@ -148,15 +148,18 @@ impl PhoneBridge {
                     return Some(PhoneBrowserItem::StreamEnded);
                 }
             }
+            // Biased: an ending that is ready together with a request is handled first, so a late end of the old stream is never
+            // told after (and so never closes what) the new stream's first request opened.
             tokio::select! {
+                biased;
+                _ = endings.changed() => {}
+                _ = closed.changed() => return None,
                 r = rx.recv() => {
                     let (from, json) = r?;
                     if from == *self.generation.borrow() {
                         return Some(PhoneBrowserItem::Request { json });
                     }
                 }
-                _ = endings.changed() => {}
-                _ = closed.changed() => return None,
             }
         }
     }
@@ -259,6 +262,23 @@ mod tests {
         b.close();
         assert_eq!(waiting.await.unwrap(), None);
         assert_eq!(b.next().await, None);
+    }
+
+    #[tokio::test]
+    async fn an_ending_ready_with_a_new_request_is_handled_first() {
+        let b = Arc::new(PhoneBridge::default());
+        let (old_out, _old_rx) = mpsc::unbounded_channel();
+        let _old = b.begin(old_out);
+        // The reader is parked with nothing to serve; then a newer stream replaces the old one and its first request lands
+        // before the reader runs again, so the end and the request are ready together.
+        let waiting = { let b = b.clone(); tokio::spawn(async move { (b.next().await, b.next().await) }) };
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        let (new_out, _new_rx) = mpsc::unbounded_channel();
+        let new = b.begin(new_out);
+        assert!(b.offer(new, "{\"id\":1,\"method\":\"tab.open\"}".into()));
+        let (first, second) = waiting.await.unwrap();
+        assert_eq!(first, Some(PhoneBrowserItem::StreamEnded));
+        assert_eq!(second, Some(req("{\"id\":1,\"method\":\"tab.open\"}")));
     }
 
     #[tokio::test]
