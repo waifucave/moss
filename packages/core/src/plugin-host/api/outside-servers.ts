@@ -222,6 +222,15 @@ export class PluginServers {
     return this.#servers.get(keyOf(pluginId, name))?.child?.pid;
   }
 
+  /** The pids of the running servers of `pluginId` and of its children (a removal waits for them to end). */
+  pidsOf(pluginId: string): number[] {
+    const out: number[] = [];
+    for (const s of this.#servers.values()) {
+      if ((s.pluginId === pluginId || s.pluginId.startsWith(`${pluginId}/`)) && s.child !== undefined) out.push(s.child.pid);
+    }
+    return out;
+  }
+
   /** `outside.serve`: starts the declared server, or answers the one running under its name. */
   async serve(ctx: { pluginId: string; record: PluginRecord | undefined }, program: unknown, args: unknown, opts: unknown): Promise<ServeAnswer> {
     if (this.#closed) throw new ContractError("refused", "MOSS is stopping, so no server starts");

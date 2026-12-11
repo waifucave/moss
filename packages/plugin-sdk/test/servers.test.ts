@@ -49,7 +49,7 @@ test("the OK card says it runs a program as you outside MOSS's sandbox, and that
   expect(outsideServersOkLines([])).toEqual([]);
 });
 
-test("outside.serve and outside.stop are a host half's own process's calls, with no capability (not served until the plugin host composes them)", () => {
+test("outside.serve and outside.stop are a host half's own process's calls, with no capability", () => {
   expect(API_CALLS["outside.serve"]).toMatchObject({ where: "own" });
   expect(API_CALLS["outside.stop"]).toMatchObject({ where: "own" });
   expect("capability" in API_CALLS["outside.serve"]).toBe(false);

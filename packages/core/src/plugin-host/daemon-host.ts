@@ -46,7 +46,8 @@ import { confirmApi } from "./api/confirm";
 import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
 import { toolsApi } from "./api/tools";
-import { noUserHome, outsideApi, outsideReadFolders } from "./api/outside";
+import { noUserHome, outsideApi, outsideReadFolders, outsideServersApi } from "./api/outside";
+import { PluginServers } from "./api/outside-servers";
 import { pointChanges, pointsApi, type CoreLineEntry } from "./api/points";
 import { createApiRouter, handlerOf, type ApiHandlers } from "./api/router";
 import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings";
@@ -676,6 +677,14 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     if (c.type === "removed") void downloads.forget(c.id);
   });
   const syncedStores = new SyncedStores(fileSyncedStores(o.home), { changed: storeChanged });
+  // A plugin's own servers (`host.outside.servers`, `outside.serve`): started as the person and kept running by the engine. It
+  // follows the registry itself (a plugin removed, off or on a changed tree loses them); a restart reaches the plugin's
+  // components as a UI message, as a host half's `ui.send` does.
+  const servers = new PluginServers({
+    home: o.home, userHome: o.userHome ?? noUserHome(), registry: o.registry, downloads, log,
+    notify: (pluginId, event, value) => o.emit?.({ type: "plugin_ui_message", pluginId, event, value }),
+    writable: (id) => o.picked?.(id)?.write ?? [],
+  });
   const handlers: ApiHandlers[] = [
     pointsApi({ registry: o.registry, host, assetUrl: o.assetUrl ?? defaultAssetUrl, streams, ...(o.coreEntries === undefined ? {} : { coreEntries: o.coreEntries }) }),
     storageApi(syncedStores),
@@ -685,7 +694,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     toolsApi(),
     keysApi({ secrets: o.secrets }),
     // P5: the programs a plugin's manifest names, run by the daemon outside its sandbox with the user's own access.
-    outsideApi({ userHome: o.userHome ?? noUserHome(), mossHome: o.home, log, writable: (id) => o.picked?.(id)?.write ?? [] }),
+    outsideApi({ userHome: o.userHome ?? noUserHome(), mossHome: o.home, log, writable: (id) => o.picked?.(id)?.write ?? [], downloads }),
+    outsideServersApi(servers),
     ...(areas !== undefined ? [areas.handlers] : []),
     pointMessages.handlers(),
     turnsApi({ queues: turns, record: (id) => o.registry.get(id) }),
@@ -758,6 +768,8 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     if (s.state === "stopped") {
       void areas?.forget(s.pluginId);
       logs.forget(s.pluginId);
+      // The servers it started go with it (a restart or reload keeps them: its next `serve` answers the running one).
+      servers.stopPlugin(s.pluginId, `its host half stopped${s.reason !== undefined ? `: ${s.reason}` : ""}`);
     }
   });
   const changed = (c: { type: "plugin" | "removed"; id: string }) => {
@@ -902,7 +914,9 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     proxyFor,
     helperFor: (pluginId) => (closed ? undefined : helpers.access(pluginId)),
     stopOwn(pluginId) {
-      const ended: number[] = [];
+      // The servers it keeps running end with its processes (a removal moves its data folder); their pids are named too.
+      const ended: number[] = servers.pidsOf(pluginId);
+      servers.stopPlugin(pluginId, "its processes were stopped");
       for (const key of pluginId.includes("/") ? [`own:${pluginId}`] : [`own:${pluginId}`, `shared:${pluginId}`]) {
         const live = processes.get(key);
         if (live === undefined || live.peer.closed) continue;
@@ -1009,6 +1023,7 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
       offStreamsRegistry();
       offMessagesRegistry();
       offDownloadsRegistry();
+      servers.close();
       offStreamsHost();
       offCallEnded?.();
       streams.close();

@@ -68,8 +68,7 @@ The layer of a plugin that declares a server may frame `http://127.0.0.1:*` and 
 layer may. A component frames the `url` it got from its host half.
 
 Its page's own requests (scripts, `ws:` connections) and the frames it holds itself load too; nothing on another host
-does. Not yet in this build: `serve` is wired into the engine separately; until then it answers that this engine
-starts no plugin servers.
+does.
 
 ## Restarts
 
