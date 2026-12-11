@@ -39,7 +39,8 @@ async function twoComputers() {
   return computers(["Studio", "Laptop"]);
 }
 
-async function computers<N extends Name>(names: readonly N[], o: { runner?: Name; doors?: Partial<Record<N, Doors>>; peerAgents?: Partial<Record<N, Map<string, { device: string; bot?: string }>>> } = {}) {
+/** `windowMs`: how long a message or a stop is tried for a computer out of reach (short here; 30 s in MOSS). */
+async function computers<N extends Name>(names: readonly N[], o: { runner?: Name; doors?: Partial<Record<N, Doors>>; peerAgents?: Partial<Record<N, Map<string, { device: string; bot?: string }>>>; windowMs?: number } = {}) {
   const c = await makeLinkCluster(names, { clock: wall, transport: { failFastMs: 100, dialTimeoutMs: 200 } });
   stops.push(() => c.close());
   const clock = new FakeClock();
@@ -49,7 +50,7 @@ async function computers<N extends Name>(names: readonly N[], o: { runner?: Name
     const dev = c.devices.get(name)!;
     const home = tempDir();
     const outbox = new LinkOutbox({
-      dir: join(home, "run", "outbox"), now: () => wall.now(), retryFirstMs: 30, retryMaxMs: 100, answerWaitMs: 2_000,
+      dir: join(home, "run", "outbox"), now: () => wall.now(), retryFirstMs: 30, retryMaxMs: 100, answerWaitMs: 2_000, offlineWindowMs: o.windowMs ?? 300,
       send: linkDeliverySender({ transport: dev.transport, registry: dev.registry, self: () => name }),
       watchLinks: (fn) => dev.transport.watch((v) => { if (v.up) { const n = dev.registry.get(v.peer)?.computer; if (n) fn(n); } }),
     });
@@ -115,34 +116,36 @@ describe("a session's message to a session another computer runs", () => {
     expect(w.laptop.host.history("b_alpha").some((x) => x.type === "input" && (x.input as { text?: string }).text === "done")).toBe(true);
   });
 
-  test("a message sent while the other computer is offline arrives once when it comes back, in order", async () => {
-    const w = await twoComputers();
-    w.c.net.partition(w.studio.dev.key.publicKey);
-    for (const text of ["one", "two", "three"]) {
-      expect(await w.laptop.host.deliver("c_project1", fromAlpha(text))).toMatchObject({ disposition: "queued", waitingFor: "Studio" });
-    }
-    expect(w.driver.turns).toEqual([]);
-    w.c.net.heal(w.studio.dev.key.publicKey);
-    const end = Date.now() + 5_000;
-    while (w.laptop.outbox.waiting > 0 && Date.now() < end) await Bun.sleep(20);
-    expect(w.laptop.outbox.waiting).toBe(0);
-    const inputs = w.studio.host.history("c_project1").filter((x) => x.type === "input").map((x) => (x.input as { text: string }).text);
-    expect(inputs).toEqual(["one", "two", "three"]);
-  });
-
-  test("a message held for a computer that is off is recorded in the sending session, and so is its arrival", async () => {
+  test("a message to a session on a computer that is off comes back Not delivered within the window and nothing is left in the outbox", async () => {
     const w = await twoComputers();
     const states = () => w.laptop.host.history("b_alpha").flatMap((x) => (x.type === "driver" && x.event.type === OUTBOUND_DELIVERY_EVENT ? [x.event] : []));
     w.c.net.partition(w.studio.dev.key.publicKey);
-    expect(await w.laptop.host.deliver("c_project1", fromAlpha("held"))).toMatchObject({ disposition: "queued", waitingFor: "Studio" });
-    expect(states()).toMatchObject([{ state: "waiting", computer: "Studio", toSession: "c_project1" }]);
+    const at = Date.now();
+    const err = await w.laptop.host.deliver("c_project1", fromAlpha("are you there")).catch((e: unknown) => e);
+    expect(isContractError(err, "computer_offline")).toBe(true);
+    expect((err as Error).message).toBe("Not delivered: Studio is off");
+    expect(Date.now() - at).toBeLessThan(3_000);
+    expect(w.laptop.outbox.waiting).toBe(0);
+    // Nothing was said to wait, so the sending session records nothing.
+    expect(states()).toEqual([]);
+    // Studio comes back: it never lands.
     w.c.net.heal(w.studio.dev.key.publicKey);
-    await until(() => states().length > 1);
-    expect(states().map((e) => e["state"])).toEqual(["waiting", "taken"]);
-    expect(states()[0]!["delivery"]).toBe(states()[1]!["delivery"]);
-    // A message that lands at once records nothing.
-    await w.laptop.host.deliver("c_project1", fromAlpha("at once"));
-    expect(states()).toHaveLength(2);
+    await Bun.sleep(500);
+    expect(w.driver.turns).toEqual([]);
+    expect(w.studio.host.history("c_project1").filter((x) => x.type === "input")).toEqual([]);
+  });
+
+  test("a message to a computer that comes back within the window lands once", async () => {
+    const w = await computers(["Studio", "Laptop"], { windowMs: 5_000 });
+    w.c.net.partition(w.studio.dev.key.publicKey);
+    const sent = w.laptop.host.deliver("c_project1", fromAlpha("hello again"));
+    await Bun.sleep(300);
+    w.c.net.heal(w.studio.dev.key.publicKey);
+    expect((await sent).disposition).toBe("turn");
+    await Bun.sleep(300);
+    const inputs = w.studio.host.history("c_project1").filter((x) => x.type === "input").map((x) => (x.input as { text: string }).text);
+    expect(inputs).toEqual(["hello again"]);
+    expect(w.laptop.outbox.waiting).toBe(0);
   });
 
   test("the engine's Not delivered notice for a session the other computer runs reaches it there, as the engine's", async () => {
@@ -241,11 +244,44 @@ describe("a session's message to a session another computer runs", () => {
     expect((await w.laptop.host.deliver("c_project1", fromAlpha("go on"))).disposition).toBe("turn");
   });
 
-  test("a stop to a computer whose doors aren't up waits for it, as before", async () => {
+  test("a stop to a computer whose doors aren't up is refused at the window's end, saying the session may still be running there; nothing is left", async () => {
     const w = await computers(["Studio", "Laptop"], { doors: { Studio: "none" } });
     const err = await w.laptop.host.stop("c_project1", "stopped").catch((e: unknown) => e);
     expect(isContractError(err, "computer_offline")).toBe(true);
+    expect((err as Error).message).toBe("Not delivered: Studio is starting or stopping, so c_project1 wasn't stopped and may still be running there");
+    expect(w.laptop.outbox.waiting).toBe(0);
+  });
+
+  test("a TaskStop of a session on a computer that is off is refused within the window, saying it may still be running there", async () => {
+    const w = await twoComputers();
+    w.c.net.partition(w.studio.dev.key.publicKey);
+    const err = await w.laptop.host.stop("c_project1", "stopped").catch((e: unknown) => e);
+    expect(isContractError(err, "computer_offline")).toBe(true);
+    expect((err as Error).message).toBe("Not delivered: Studio is off, so c_project1 wasn't stopped and may still be running there");
+    expect(w.laptop.outbox.waiting).toBe(0);
+    w.c.net.heal(w.studio.dev.key.publicKey);
+    await Bun.sleep(500);
+    expect(w.studio.host.get("c_project1")?.status).not.toBe("stopped");
+  });
+
+  test("a finished agent's report to its bot on a computer that is off is held past the window and delivered once when it returns", async () => {
+    // Alpha runs on Desk, which is off; Laptop keeps her agent, which ran on Studio: its report goes as Laptop's notice.
+    const w = await computers(["Studio", "Laptop", "Desk"], { runner: "Desk" });
+    const desk = w.at("Desk");
+    w.c.net.partition(desk.dev.key.publicKey);
+    w.laptop.host.open({ id: "a_remote1", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", title: "remote", backend: "fake" }, new FakeSessionDriver());
+    await w.laptop.host.stop("a_remote1", "stopped");
+    const reports = () => desk.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "notice" && (x.input as { label: string }).label === AGENT_REPORT_LABEL);
+    await until(() => w.laptop.outbox.waiting === 1);
+    // Long past the window: still held, and never given up.
+    await Bun.sleep(800);
     expect(w.laptop.outbox.waiting).toBe(1);
+    expect(reports()).toEqual([]);
+    w.c.net.heal(desk.dev.key.publicKey);
+    await until(() => reports().length > 0);
+    await until(() => w.laptop.outbox.waiting === 0);
+    await Bun.sleep(300);
+    expect(reports()).toHaveLength(1);
   });
 });
 
