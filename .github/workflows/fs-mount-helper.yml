@@ -77,6 +77,18 @@ jobs:
           echo "shipped build settings: $(go version -m "$RUNNER_TEMP/moss-mount" | grep -E '^\s+build\s+-tags' || echo 'no -tags')"
           ! go version -m "$RUNNER_TEMP/moss-mount" | grep -qE '^\s+build\s+-tags' || { echo "::error::the shipped build carries build tags"; exit 1; }
           go version -m "$RUNNER_TEMP/moss-mount-hooks" | grep -qE '^\s+build\s+-tags=testhooks' || { echo "::error::the hooks build lacks its tag"; exit 1; }
+      # The helper's own rows (fs_test.go: listings, misses, small files' data, against an in-process fake engine; no
+      # mount, no socket) and the patched go-nfs caching handler's (helpers/, never imported by the helper, so tested in
+      # go-nfs's own module: its imports are in go-nfs's go.sum, not the helper's).
+      - name: Unit rows (go test)
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+        working-directory: native/mount/macos
+        run: |
+          set -e
+          go test -count=1 ./...
+          ( cd third_party/go-nfs && go test -count=1 ./helpers )
       # Signed as a release signs it (scripts/release/lib.ts: the hardened runtime, its own identifier, no
       # entitlements), ad hoc: the kernel and dyld apply the runtime flag to any signer, so the end to end below runs
       # the binary under the rules a Developer ID build has. What this can't show: notarization and the Developer ID

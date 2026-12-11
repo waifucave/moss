@@ -75,17 +75,18 @@ type cached struct {
 type linkFS struct {
 	l        *link
 	uid, gid uint32
-	ttl      time.Duration
-	writable func() bool
-	mu       sync.Mutex
-	attrs    map[string]cached
-	// Small files' data by path, valid only for the stamp it was read at (siblings with data).
+	// The attribute lifetimes: short where nothing is watched (the hello's attrTtlMs), long while the engine watches
+	// the whole mount (watchedMaxMs). Which one applies follows `watched`: mount.unwatched falls back to the short
+	// one at once, mount.watching brings the long one back (the contract's CACHING).
+	short, long time.Duration
+	writable    func() bool
+	mu          sync.Mutex
+	attrs       map[string]cached
+	// Small files' data by path, valid only for the stamp it was read at (every listing brings it).
 	data      map[string]cdata
 	dataBytes int
-	// Folders whose listing pages were asked for, attributes only (a name's stat), and with small files' data (a small
-	// file about to be read), in this window.
-	attrWalks map[string]*dataWalk
-	dataWalks map[string]*dataWalk
+	// Folders whose listing pages were asked for one at a time (a name's stat, a small file's read), in this window.
+	pageWalks map[string]*pageWalk
 	// Folders listed whole, with when (absent). Kept only where the engine watches (the hello's watch "mount"): a
 	// miss is never kept elsewhere (the contract), a new name there must be seen at once.
 	listed  map[string]listed
@@ -98,48 +99,59 @@ type linkFS struct {
 	dirs       map[string]keptDir
 	dirEntries int
 	walks      map[*walkMark]struct{}
-	// When small files were last being read through this mount (readsToTurnOn of them within readsRecentFor): while
-	// that is recent, listings ask for small files' data too (a program reading a tree goes on to the next folder's
-	// files); otherwise attributes only. A few reads (git's HEAD and config) don't turn it on.
-	readsAt   time.Time
-	readTimes []time.Time // when each of the last readsToTurnOn small files was read from its start
-	lastRead  string
+	// Every drop, numbered (the engine's notes and this mount's own changes): an answer asked for before a drop that
+	// covers its path is never kept. The engine answers asynchronously and sends a note at once
+	// (packages/core/src/mount/link.ts), so an answer made before a change can arrive after the note for it.
+	ep       uint64
+	dropLog  []dropRec
+	logFloor uint64
 	// Names answered "not there", all and AppleDouble (`._*`): printed at the end with MOSS_MOUNT_STATS=1.
 	misses, missesAD atomic.Int64
 }
 
-// readsRecentFor: how long after small files were being read listings keep asking for small files' data; and how many
-// small-file reads within it mean a program is reading a tree.
-const readsRecentFor = 2 * time.Second
-const readsToTurnOn = 16
-
-func (f *linkFS) readsRecent() bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return !f.readsAt.IsZero() && time.Since(f.readsAt) < readsRecentFor
+type dropRec struct {
+	ep uint64
+	p  string
+	// A write's own answer through this mount (wrote): it overtakes answers asked before it, never another write's,
+	// whose answers wrote orders itself.
+	write bool
 }
 
-// smallRead: a small file read from its start (NFSv3 has no opens: one count per file read through, the same file
-// read again at once counted once). On when the last readsToTurnOn of them all fall within readsRecentFor (a sliding
-// window).
-func (f *linkFS) smallRead(p string, off int64) {
-	if off != 0 {
-		return
-	}
+// dropsKept: the most drops remembered; an answer older than all of them is never kept.
+const dropsKept = 4096
+
+// epochNow: where the drops stand, taken before a request; its answer is kept only if staleLocked says no.
+func (f *linkFS) epochNow() uint64 {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if p == f.lastRead {
-		return
+	return f.ep
+}
+
+func (f *linkFS) logDropLocked(p string, write bool) {
+	f.ep++
+	f.dropLog = append(f.dropLog, dropRec{f.ep, p, write})
+	if len(f.dropLog) > dropsKept {
+		f.logFloor = f.dropLog[len(f.dropLog)-dropsKept-1].ep
+		f.dropLog = append([]dropRec(nil), f.dropLog[len(f.dropLog)-dropsKept:]...)
 	}
-	f.lastRead = p
-	now := time.Now()
-	f.readTimes = append(f.readTimes, now)
-	if len(f.readTimes) > readsToTurnOn {
-		f.readTimes = f.readTimes[len(f.readTimes)-readsToTurnOn:]
+}
+
+// staleLocked: whether a drop since `since` covers x (x itself, anything above it, or a name in it); `writes`: a
+// write's own drop counts too.
+func (f *linkFS) staleLocked(x string, since uint64, writes bool) bool {
+	if since < f.logFloor {
+		return true
 	}
-	if len(f.readTimes) == readsToTurnOn && now.Sub(f.readTimes[0]) < readsRecentFor {
-		f.readsAt = now
+	for i := len(f.dropLog) - 1; i >= 0 && f.dropLog[i].ep > since; i-- {
+		if f.dropLog[i].write && !writes {
+			continue
+		}
+		p := f.dropLog[i].p
+		if p == "" || x == p || strings.HasPrefix(x, p+"/") || x == parentOf(p) {
+			return true
+		}
 	}
+	return false
 }
 
 // miss counts a name answered "not there".
@@ -150,10 +162,24 @@ func (f *linkFS) miss(p string) {
 	}
 }
 
-func newLinkFS(l *link, ttl, entryTTL time.Duration, writable func() bool, watched bool) *linkFS {
-	return &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), ttl: ttl, writable: writable, attrs: map[string]cached{},
-		data: map[string]cdata{}, attrWalks: map[string]*dataWalk{}, dataWalks: map[string]*dataWalk{}, listed: map[string]listed{},
+func newLinkFS(l *link, short, long, entryTTL time.Duration, writable func() bool, watched bool) *linkFS {
+	return &linkFS{l: l, uid: uint32(os.Getuid()), gid: uint32(os.Getgid()), short: short, long: long, writable: writable, attrs: map[string]cached{},
+		data: map[string]cdata{}, pageWalks: map[string]*pageWalk{}, listed: map[string]listed{},
 		watched: watched, entryTTL: entryTTL, dirs: map[string]keptDir{}, walks: map[*walkMark]struct{}{}}
+}
+
+// ttlLocked: the attribute lifetime that applies now.
+func (f *linkFS) ttlLocked() time.Duration {
+	if f.watched && f.long > 0 {
+		return f.long
+	}
+	return f.short
+}
+
+func (f *linkFS) ttlNow() time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ttlLocked()
 }
 
 func parentOf(p string) string { return strings.Trim(path.Dir("/"+p), "/") }
@@ -179,13 +205,14 @@ func pathErr(op, p string, err error) error {
 	return &os.PathError{Op: op, Path: p, Err: err}
 }
 
-func (f *linkFS) put(p string, a mattr) {
-	if f.ttl <= 0 {
+// put keeps an answer's attributes for p, unless a drop since its ask (`since`) covers p.
+func (f *linkFS) put(p string, a mattr, since uint64) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ttlLocked() <= 0 || f.staleLocked(p, since, true) {
 		return
 	}
-	f.mu.Lock()
 	f.attrs[p] = cached{a, time.Now()}
-	f.mu.Unlock()
 }
 
 // wrote keeps the attributes a write answered with (its size and times as the far computer has them now), so the
@@ -193,13 +220,15 @@ func (f *linkFS) put(p string, a mattr) {
 // by a round trip each: a write changes the file, never its folder's names, so the listing is kept. The data kept for a
 // small file goes. Writes answer out of order (four at a time): an answer older than the one kept (a smaller size, no
 // newer time) never replaces it.
-func (f *linkFS) wrote(p string, a mattr) {
+func (f *linkFS) wrote(p string, a mattr, since uint64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	stale := f.staleLocked(p, since, false)
+	f.logDropLocked(p, true)
 	f.dropDataLocked(p)
 	// The folder's kept listing carries this file's size and times: it goes (its names don't change).
 	f.dropDirLocked(parentOf(p))
-	if f.ttl <= 0 {
+	if f.ttlLocked() <= 0 || stale {
 		delete(f.attrs, p)
 		return
 	}
@@ -212,6 +241,7 @@ func (f *linkFS) wrote(p string, a mattr) {
 
 func (f *linkFS) drop(p string) {
 	f.mu.Lock()
+	f.logDropLocked(p, false)
 	delete(f.attrs, p)
 	f.dropDataLocked(p)
 	// A name that changed changes its folder's listing (a new or gone name) and, for a folder, its own.
@@ -219,17 +249,16 @@ func (f *linkFS) drop(p string) {
 	delete(f.listed, parentOf(p))
 	f.dropDirLocked(p)
 	f.dropDirLocked(parentOf(p))
-	for _, m := range []map[string]*dataWalk{f.dataWalks, f.attrWalks} {
-		for _, k := range []string{p, parentOf(p)} {
-			f.forgetWalkLocked(m[k])
-			delete(m, k)
-		}
+	for _, k := range []string{p, parentOf(p)} {
+		f.forgetWalkLocked(f.pageWalks[k])
+		delete(f.pageWalks, k)
 	}
 	f.mu.Unlock()
 }
 
 func (f *linkFS) dropUnder(p string) {
 	f.mu.Lock()
+	f.logDropLocked(p, false)
 	for k := range f.attrs {
 		if p == "" || k == p || strings.HasPrefix(k, p+"/") {
 			delete(f.attrs, k)
@@ -256,16 +285,14 @@ func (f *linkFS) dropUnder(p string) {
 			w.stale = true
 		}
 	}
-	for _, m := range []map[string]*dataWalk{f.dataWalks, f.attrWalks} {
-		for k, dw := range m {
-			if p == "" || k == p || strings.HasPrefix(k, p+"/") {
-				f.forgetWalkLocked(dw)
-				delete(m, k)
-			}
+	for k, pw := range f.pageWalks {
+		if p == "" || k == p || strings.HasPrefix(k, p+"/") {
+			f.forgetWalkLocked(pw)
+			delete(f.pageWalks, k)
 		}
-		f.forgetWalkLocked(m[parentOf(p)])
-		delete(m, parentOf(p))
 	}
+	f.forgetWalkLocked(f.pageWalks[parentOf(p)])
+	delete(f.pageWalks, parentOf(p))
 	f.dropDirLocked(parentOf(p))
 	f.mu.Unlock()
 }
@@ -295,7 +322,7 @@ func (f *linkFS) attrKept(p string) (mattr, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	c, ok := f.attrs[p]
-	if ok && time.Since(c.at) < f.ttl {
+	if ok && time.Since(c.at) < f.ttlLocked() {
 		return c.a, true
 	}
 	return mattr{}, false
@@ -315,14 +342,15 @@ func (f *linkFS) mustWrite(op, p string) error {
 func (f *linkFS) attr(p string) (mattr, error) {
 	f.mu.Lock()
 	c, ok := f.attrs[p]
+	ttl := f.ttlLocked()
 	f.mu.Unlock()
-	if ok && time.Since(c.at) < f.ttl {
+	if ok && time.Since(c.at) < ttl {
 		return c.a, nil
 	}
 	// Not kept: the folder's first listing page brings this name's attributes and its neighbours' in one round trip
 	// (the kernel looks up a tree's names one by one; at most once per folder per 5 s). Attributes only: a stat never
 	// needs a file's data, and each small file inlined is one more open and read on the other computer.
-	if p != "" && f.ttl > 0 {
+	if p != "" && ttl > 0 {
 		if f.absent(p) {
 			f.miss(p)
 			return mattr{}, syscall.ENOENT
@@ -339,6 +367,7 @@ func (f *linkFS) attr(p string) (mattr, error) {
 	var r struct {
 		Attr *mattr `json:"attr"`
 	}
+	since := f.epochNow()
 	if err := f.l.call("mount.getattr", map[string]any{"path": p}, &r); err != nil {
 		return mattr{}, err
 	}
@@ -346,7 +375,7 @@ func (f *linkFS) attr(p string) (mattr, error) {
 		f.miss(p)
 		return mattr{}, syscall.ENOENT
 	}
-	f.put(p, *r.Attr)
+	f.put(p, *r.Attr, since)
 	return *r.Attr, nil
 }
 
@@ -467,20 +496,22 @@ func (f *linkFS) ReadDir(name string) ([]os.FileInfo, error) {
 	}
 	// A listing kept within the entry lifetime (a walk, or a whole folder in one page asked for by a stat or a read)
 	// serves a new listing too: go-nfs asks for the walk again at every listing's first page. A copy: go-nfs sorts it.
-	// While small files are being read through this mount, a listing lacking their data is walked again with it.
-	withData := f.readsRecent()
-	if l := f.freshListing(p); l != nil && !(withData && f.lacksData(p, l)) {
+	if l := f.freshListing(p); l != nil {
 		return l, nil
 	}
+	// The folder's attributes as of now, before the walk: kept with the listing, which is served only while they are
+	// still the folder's (the NFS client files a listing under the folder's attributes sent beside it). go-nfs asks
+	// for them in this same call anyway, so this costs no call of its own.
+	dirA, dirErr := f.attr(p)
 	start := time.Now()
 	w := f.startWalk(p)
 	defer f.endWalk(w)
 	var out []os.FileInfo
 	cookie := ""
 	for {
-		// A plain listing (ls, find, git's look for new files, an editor's tree) needs no file's data, unless small
-		// files are being read through this mount right now (grep -r goes on to this folder's files).
-		page, next, err := f.readdirPage(p, cookie, withData)
+		// Small files' data comes with every page: a program that lists a folder often reads its files next (grep -r),
+		// and a call made anyway costs no more with it.
+		page, next, err := f.readdirPage(p, cookie)
 		if err != nil {
 			return nil, pathErr("readdir", name, err)
 		}
@@ -493,7 +524,7 @@ func (f *linkFS) ReadDir(name string) ([]os.FileInfo, error) {
 	// In go-nfs's order (it sorts a listing by name), so a kept listing and a new walk of the same names carry the
 	// same cookies and the same verifier.
 	sort.Slice(out, func(i, j int) bool { return out[i].Name() < out[j].Name() })
-	f.keepDir(p, w, start, out)
+	f.keepDir(p, w, start, out, dirA, dirErr == nil)
 	return out, nil
 }
 
@@ -504,6 +535,21 @@ type keptDir struct {
 	names map[string]struct{} // by foldKey
 	v     uint64
 	at    time.Time
+	// The folder's attributes when the walk began: the listing answers (its pages, a new listing, a miss) only
+	// while the folder's attributes are still these (sameFolder).
+	dirA mattr
+}
+
+func sameAttr(a, b mattr) bool {
+	return a.ID == b.ID && a.Type == b.Type && a.Size == b.Size && a.MtimeMs == b.MtimeMs && a.CtimeMs == b.CtimeMs
+}
+
+// sameFolder: whether p's attributes now (kept while good, else asked for) are still `was`. A folder whose attributes
+// changed (a name made or removed there, by anyone) has a listing newer than the one kept, and the NFS client would
+// file the old listing under the new attributes, so a kept listing is served only after this says yes.
+func (f *linkFS) sameFolder(p string, was mattr) bool {
+	now, err := f.attr(p)
+	return err == nil && sameAttr(now, was)
 }
 
 type walkMark struct {
@@ -525,23 +571,43 @@ func (f *linkFS) endWalk(w *walkMark) {
 	f.mu.Unlock()
 }
 
-// freshListing: a copy of p's kept listing while it is younger than the entry lifetime; nil otherwise.
+// freshListing: a copy of p's kept listing while it is younger than the entry lifetime and the folder's attributes
+// are still those of its walk; nil otherwise.
 func (f *linkFS) freshListing(p string) []os.FileInfo {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	d, ok := f.dirs[p]
-	if !ok || time.Since(d.at) >= f.entryTTL {
+	d, ok := f.listingFor(p)
+	if !ok {
 		return nil
 	}
 	return append([]os.FileInfo(nil), d.list...)
+}
+
+// listingFor: p's kept listing, checked against the folder's attributes now (dropped when they changed).
+func (f *linkFS) listingFor(p string) (keptDir, bool) {
+	f.mu.Lock()
+	d, ok := f.dirs[p]
+	fresh := ok && time.Since(d.at) < f.entryTTL
+	f.mu.Unlock()
+	if !fresh {
+		return keptDir{}, false
+	}
+	if !f.sameFolder(p, d.dirA) {
+		f.mu.Lock()
+		if cur, ok := f.dirs[p]; ok && cur.v == d.v && cur.at.Equal(d.at) {
+			f.dropDirLocked(p)
+		}
+		f.mu.Unlock()
+		return keptDir{}, false
+	}
+	return d, true
 }
 
 // At most this many listings and entries kept (beyond them, the expired go first, then all).
 const keptDirsMax = 1024
 const keptEntriesMax = 200_000
 
-func (f *linkFS) keepDir(p string, w *walkMark, start time.Time, list []os.FileInfo) {
-	if f.entryTTL <= 0 || len(list) > keptEntriesMax {
+// keepDir keeps a whole listing of p (walked from `start`, its folder's attributes then `dirA`; not kept without them).
+func (f *linkFS) keepDir(p string, w *walkMark, start time.Time, list []os.FileInfo, dirA mattr, haveA bool) {
+	if f.entryTTL <= 0 || len(list) > keptEntriesMax || !haveA {
 		return
 	}
 	kept := append([]os.FileInfo(nil), list...)
@@ -569,17 +635,15 @@ func (f *linkFS) keepDir(p string, w *walkMark, start time.Time, list []os.FileI
 	if old, ok := f.dirs[p]; ok {
 		f.dirEntries -= len(old.list)
 	}
-	f.dirs[p] = keptDir{kept, names, v, start}
+	f.dirs[p] = keptDir{kept, names, v, start, dirA}
 	f.dirEntries += len(kept)
 }
 
 // keptListing: p's listing as the walk that made verifier v read it, while it is younger than the entry lifetime and
 // nothing has dropped it; nil otherwise (go-nfs then walks again).
 func (f *linkFS) keptListing(p string, v uint64) []os.FileInfo {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	d, ok := f.dirs[p]
-	if !ok || d.v != v || time.Since(d.at) >= f.entryTTL {
+	d, ok := f.listingFor(p)
+	if !ok || d.v != v {
 		return nil
 	}
 	return d.list
@@ -609,13 +673,10 @@ type dirPage struct {
 	names map[string]struct{}
 }
 
-// readdirPage: one page of a folder's listing (at most 1,024 entries), its attributes kept; with `withData`, small
-// files' data inline too, kept by stamp.
-func (f *linkFS) readdirPage(p, cookie string, withData bool) (dirPage, string, error) {
-	params := map[string]any{"path": p, "limit": 1024}
-	if withData {
-		params["inlineMax"] = inlineMax
-	}
+// readdirPage: one page of a folder's listing (at most 1,024 entries), its attributes kept, and small files' data
+// inline, kept by stamp.
+func (f *linkFS) readdirPage(p, cookie string) (dirPage, string, error) {
+	params := map[string]any{"path": p, "limit": 1024, "inlineMax": inlineMax}
 	if cookie != "" {
 		params["cookie"] = cookie
 	}
@@ -634,6 +695,9 @@ func (f *linkFS) readdirPage(p, cookie string, withData bool) (dirPage, string, 
 		w = f.startWalk(p)
 		defer f.endWalk(w)
 	}
+	since := f.epochNow()
+	// The folder's attributes as kept before the ask: a whole folder in one page is kept with them (never without).
+	dirA, haveA := f.attrKept(p)
 	if err := f.l.call("mount.readdir", params, &r); err != nil {
 		return dirPage{}, "", err
 	}
@@ -646,27 +710,30 @@ func (f *linkFS) readdirPage(p, cookie string, withData bool) (dirPage, string, 
 		if p != "" {
 			child = p + "/" + e.Name
 		}
-		f.put(child, e.Attr)
-		if withData && e.Data != nil && e.Attr.Type == "file" {
+		f.put(child, e.Attr, since)
+		if e.Data != nil && e.Attr.Type == "file" {
 			if d, err := base64.StdEncoding.DecodeString(*e.Data); err == nil && int64(len(d)) == e.Attr.Size {
-				f.putData(child, e.Attr, d)
+				f.putData(child, e.Attr, d, since)
 			}
 		}
 		out.infos = append(out.infos, &info{name: e.Name, a: e.Attr, uid: f.uid, gid: f.gid})
 		out.names[e.Name] = struct{}{}
 	}
 	// The whole folder in one page: which names it has, as of now (a miss within the attribute lifetime needs no call).
-	if cookie == "" && r.Cookie == "" && f.ttl > 0 {
+	if cookie == "" && r.Cookie == "" && f.ttlNow() > 0 {
 		f.mu.Lock()
 		if len(f.listed) >= 4096 {
 			f.listed = map[string]listed{}
 		}
-		f.listed[p] = listed{out.names, time.Now()}
+		// Only while the whole mount is watched: it answers misses, which the contract lets be kept only then.
+		if f.watched && haveA && !f.staleLocked(p, since, true) {
+			f.listed[p] = listed{out.names, time.Now(), dirA}
+		}
 		f.mu.Unlock()
 		if w != nil {
 			whole := append([]os.FileInfo(nil), out.infos...)
 			sort.Slice(whole, func(i, j int) bool { return whole[i].Name() < whole[j].Name() })
-			f.keepDir(p, w, start, whole)
+			f.keepDir(p, w, start, whole, dirA, haveA)
 		}
 	}
 	return out, r.Cookie, nil
@@ -675,6 +742,7 @@ func (f *linkFS) readdirPage(p, cookie string, withData bool) (dirPage, string, 
 type listed struct {
 	names map[string]struct{}
 	at    time.Time
+	dirA  mattr // the folder's attributes when it was asked for
 }
 
 // foldKey: a name with every letter at the smallest of its Unicode simple case folds, so two names that a
@@ -715,16 +783,16 @@ func mayBeThere(name string, folded map[string]struct{}) bool {
 func (f *linkFS) absent(p string) bool {
 	parent, name := path.Split("/" + p)
 	parent = strings.Trim(parent, "/")
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if d, ok := f.dirs[parent]; ok && time.Since(d.at) < f.entryTTL {
+	// A whole listing, while its folder's attributes are still those it was walked under (listingFor): never a miss
+	// from a listing older than the folder's attributes the client holds.
+	if d, ok := f.listingFor(parent); ok {
 		return !mayBeThere(name, d.names)
 	}
-	if !f.watched {
-		return false
-	}
+	f.mu.Lock()
 	l, ok := f.listed[parent]
-	if !ok || time.Since(l.at) >= f.ttl {
+	ok = ok && f.watched && time.Since(l.at) < f.ttlLocked()
+	f.mu.Unlock()
+	if !ok || !f.sameFolder(parent, l.dirA) {
 		return false
 	}
 	folded := make(map[string]struct{}, len(l.names))
@@ -732,20 +800,6 @@ func (f *linkFS) absent(p string) bool {
 		folded[foldKey(n)] = struct{}{}
 	}
 	return !mayBeThere(name, folded)
-}
-
-// lacksData: whether a listing lacks a small file's data that could have come with it.
-func (f *linkFS) lacksData(p string, list []os.FileInfo) bool {
-	for _, c := range list {
-		i, ok := c.(*info)
-		if !ok || i.a.Type != "file" || i.a.Size == 0 || i.a.Size > inlineMax {
-			continue
-		}
-		if f.dataOf(joinRel(p, c.Name()), i.a) == nil {
-			return true
-		}
-	}
-	return false
 }
 
 func joinRel(dir, name string) string {
@@ -774,9 +828,12 @@ func stampOf(a mattr) string {
 	return a.ID + ":" + strconv.FormatInt(a.Size, 10) + ":" + strconv.FormatFloat(a.MtimeMs, 'f', -1, 64)
 }
 
-func (f *linkFS) putData(p string, a mattr, b []byte) {
+func (f *linkFS) putData(p string, a mattr, b []byte, since uint64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.staleLocked(p, since, true) {
+		return
+	}
 	if old, ok := f.data[p]; ok {
 		f.dataBytes -= len(old.b)
 	}
@@ -801,131 +858,101 @@ func (f *linkFS) dataOf(p string, a mattr) []byte {
 // after that a miss lists the folder again (one call) instead of asking for each name.
 func (f *linkFS) siblingsWindow() time.Duration {
 	window := 5 * time.Second
-	if f.ttl > 0 && f.ttl < window {
-		window = f.ttl
+	if ttl := f.ttlNow(); ttl > 0 && ttl < window {
+		window = ttl
 	}
 	return window
 }
 
-// siblings: a name whose attributes aren't kept (the kernel looks up a tree's names one by one): its folder's next
-// listing page, attributes only (pagesUpTo), so its neighbours' are known too (`ls -la`
-// of a large folder costs a call per page, not one per name). A name the pages already brought this window, or the
-// pages with data did, is never asked for again here (its attributes expired or it isn't there: mount.getattr).
+// siblings: a name whose attributes aren't kept (the kernel looks up a tree's names one by one), or a small file about
+// to be read whose data isn't kept: its folder's next listing page not yet asked for in this window, with small
+// files' data inline, so the names beside it are known and the files beside it are read without a call each. A stat
+// and the read after it share that one call per folder: `ls -la` of a large folder costs a call per page, not one
+// per name, and a program reading every file of a tree (grep -r, a first `git status` re-hashing what the index's
+// stat data, taken on the other computer, can't vouch for) a call per folder (per page of a large folder), not per
+// file. A name the pages already brought this window (its data refused, too large or changed since; its attributes
+// expired; or not there) is never asked for again here: it is asked for by itself. Whether a page was asked for now.
 func (f *linkFS) siblings(p string) bool {
+	parent, name := parentOf(p), path.Base("/"+p)
+	window := f.siblingsWindow()
 	f.mu.Lock()
-	dw, ok := f.dataWalks[parentOf(p)]
-	if ok && time.Since(dw.at) < f.siblingsWindow() {
-		if _, seen := dw.names[path.Base("/"+p)]; seen {
-			f.mu.Unlock()
-			return false
+	pw, ok := f.pageWalks[parent]
+	if !ok || time.Since(pw.at) >= window {
+		if len(f.pageWalks) >= 4096 {
+			for k, old := range f.pageWalks {
+				f.forgetWalkLocked(old)
+				delete(f.pageWalks, k)
+			}
+		}
+		f.forgetWalkLocked(pw)
+		mark := &walkMark{p: parent}
+		f.walks[mark] = struct{}{}
+		pw = &pageWalk{at: time.Now(), names: map[string]struct{}{}, mark: mark}
+		if c, ok := f.attrs[parent]; ok && time.Since(c.at) < f.ttlLocked() {
+			pw.dirA, pw.haveA = c.a, true
+		}
+		f.pageWalks[parent] = pw
+	}
+	_, seen := pw.names[name]
+	if seen || pw.done || pw.busy {
+		f.mu.Unlock()
+		return false
+	}
+	pw.busy = true
+	cookie := pw.next
+	f.mu.Unlock()
+	asked := false
+	// One page per ask: a program going through a folder in order reaches each page in turn; a late name asked for
+	// first costs that one page and then its own call, never a walk of the whole folder.
+	page, next, err := f.readdirPage(parent, cookie)
+	if err == nil {
+		asked = true
+		f.mu.Lock()
+		for n := range page.names {
+			pw.names[n] = struct{}{}
+		}
+		pw.infos = append(pw.infos, page.infos...)
+		pw.next, pw.done = next, next == ""
+		var whole []os.FileInfo
+		if pw.done && cookie != "" && len(pw.infos) <= keptEntriesMax {
+			// The last page of several: the whole folder, kept as its listing from the first page's ask.
+			whole = append([]os.FileInfo(nil), pw.infos...)
+		}
+		mark, start, dirA, haveA := pw.mark, pw.at, pw.dirA, pw.haveA
+		f.mu.Unlock()
+		if whole != nil {
+			sort.Slice(whole, func(i, j int) bool { return whole[i].Name() < whole[j].Name() })
+			f.keepDir(parent, mark, start, whole, dirA, haveA)
 		}
 	}
+	f.mu.Lock()
+	pw.busy = false
 	f.mu.Unlock()
-	// Attributes only, unless small files are being read through this mount right now.
-	return f.pagesUpTo(p, f.readsRecent())
+	return asked
 }
 
-// dataWalk: a folder's listing pages asked for in one window (attributes only, or with small files' data): the next
-// page's cookie ("" with done: none left), the names those pages brought, and whether a fetch is under way.
-type dataWalk struct {
+// pageWalk: a folder's listing pages asked for one at a time in one window: the next page's cookie ("" with done:
+// none left), the names those pages brought, whether a fetch is under way, and every page's entries so far with the
+// walk's mark (once the last page is in, the whole folder is kept as its listing, unless a drop overtook the walk).
+type pageWalk struct {
 	at    time.Time
 	next  string
 	done  bool
 	busy  bool
 	names map[string]struct{}
-	// Every page's entries so far and the walk's mark: once the last page is in, the whole folder is kept as its
-	// listing (keepDir), unless a drop overtook the walk.
 	infos []os.FileInfo
 	mark  *walkMark
+	// The folder's attributes as kept when its first page was asked for (the whole folder is kept only with them).
+	dirA  mattr
+	haveA bool
 }
 
 // forgetWalkLocked: a page walk that is dropped or replaced is never kept as a listing.
-func (f *linkFS) forgetWalkLocked(dw *dataWalk) {
-	if dw != nil && dw.mark != nil {
-		dw.mark.stale = true
-		delete(f.walks, dw.mark)
+func (f *linkFS) forgetWalkLocked(pw *pageWalk) {
+	if pw != nil && pw.mark != nil {
+		pw.mark.stale = true
+		delete(f.walks, pw.mark)
 	}
-}
-
-// dataPagesMax: the most pages one name asks for: one, the next not yet asked for this window. A program going
-// through a folder in order reaches each page in turn; a late name asked for first costs that one page and then its
-// own call, never a walk of the whole folder.
-const dataPagesMax = 1
-
-// siblingsData: a small file about to be read whose data isn't kept: its folder's next listing page with small
-// files' data inline (pagesUpTo), so the files beside it are read without a call each. A
-// program reading every file of a tree (grep -r, a first `git status` re-hashing what the index's stat data, taken on
-// the other computer, can't vouch for) costs a call per folder (per page of a large folder), not per file.
-func (f *linkFS) siblingsData(p string) bool { return f.pagesUpTo(p, true) }
-
-// pagesUpTo: p's folder's next listing page not yet asked for this window (dataPagesMax), with small files' data or
-// not, from the first. A later ask in the same window (the attribute lifetime, at most 5 s) goes on from the page after the last one
-// asked for; a name already brought this window (its data refused, too large or changed since; its attributes
-// expired; or not there) is never asked for again: it is asked for by itself. Whether a page was asked for now.
-func (f *linkFS) pagesUpTo(p string, withData bool) bool {
-	parent, name := parentOf(p), path.Base("/"+p)
-	window := f.siblingsWindow()
-	f.mu.Lock()
-	walks := f.attrWalks
-	if withData {
-		walks = f.dataWalks
-	}
-	dw, ok := walks[parent]
-	if !ok || time.Since(dw.at) >= window {
-		if len(walks) >= 4096 {
-			for k, old := range walks {
-				f.forgetWalkLocked(old)
-				delete(walks, k)
-			}
-		}
-		f.forgetWalkLocked(dw)
-		mark := &walkMark{p: parent}
-		f.walks[mark] = struct{}{}
-		dw = &dataWalk{at: time.Now(), names: map[string]struct{}{}, mark: mark}
-		walks[parent] = dw
-	}
-	_, seen := dw.names[name]
-	if seen || dw.done || dw.busy {
-		f.mu.Unlock()
-		return false
-	}
-	dw.busy = true
-	cookie := dw.next
-	f.mu.Unlock()
-	asked := false
-	for i := 0; i < dataPagesMax; i++ {
-		page, next, err := f.readdirPage(parent, cookie, withData)
-		if err != nil {
-			break
-		}
-		asked = true
-		f.mu.Lock()
-		for n := range page.names {
-			dw.names[n] = struct{}{}
-		}
-		dw.infos = append(dw.infos, page.infos...)
-		dw.next, dw.done = next, next == ""
-		var whole []os.FileInfo
-		if dw.done && cookie != "" && len(dw.infos) <= keptEntriesMax {
-			// The last page of several: the whole folder, kept as its listing from the walk's start.
-			whole = append([]os.FileInfo(nil), dw.infos...)
-		}
-		mark, start := dw.mark, dw.at
-		f.mu.Unlock()
-		if whole != nil {
-			sort.Slice(whole, func(i, j int) bool { return whole[i].Name() < whole[j].Name() })
-			f.keepDir(parent, mark, start, whole)
-		}
-		_, found := page.names[name]
-		if found || next == "" {
-			break
-		}
-		cookie = next
-	}
-	f.mu.Lock()
-	dw.busy = false
-	f.mu.Unlock()
-	return asked
 }
 
 func (f *linkFS) MkdirAll(name string, perm os.FileMode) error {
@@ -1035,13 +1062,25 @@ func (f *linkFS) note(n note) {
 		var v struct {
 			Path string `json:"path"`
 		}
-		if json.Unmarshal(n.params, &v) == nil {
-			f.dropUnder(v.Path)
-		}
-		// Somewhere is no longer watched: misses are no longer kept anywhere, for the rest of this mount.
+		// Somewhere is no longer watched: from now on the short lifetimes everywhere (what was kept is good only as
+		// long as they allow) and no miss kept, until the engine says the whole mount is watched again; what was kept
+		// under the path goes now (the contract's mount.unwatched).
 		f.mu.Lock()
 		f.watched = false
 		f.mu.Unlock()
+		if json.Unmarshal(n.params, &v) == nil {
+			f.dropUnder(v.Path)
+		} else {
+			f.dropUnder("")
+		}
+	case "mount.watching":
+		// The whole mount is watched again: the long lifetimes apply from now, to what is asked for from now. What was
+		// kept while unwatched may already be stale (a change no note reported), and a lifetime is checked when read,
+		// so it all goes (a numbered drop: an answer on its way is not kept either).
+		f.mu.Lock()
+		f.watched = f.long > 0
+		f.mu.Unlock()
+		f.dropUnder("")
 	}
 }
 
@@ -1059,10 +1098,9 @@ func (h *file) Name() string { return h.name }
 func (h *file) ReadAt(b []byte, off int64) (int, error) {
 	// A small file: from the data kept with its folder's listing, when it is the file as its attributes are now.
 	if a, ok := h.fs.attrKept(h.p); ok && a.Type == "file" && a.Size > 0 && a.Size <= inlineMax {
-		h.fs.smallRead(h.p, off)
 		d := h.fs.dataOf(h.p, a)
 		if d == nil {
-			h.fs.siblingsData(h.p)
+			h.fs.siblings(h.p)
 			d = h.fs.dataOf(h.p, a)
 		}
 		if d != nil {
@@ -1087,6 +1125,7 @@ func (h *file) ReadAt(b []byte, off int64) (int, error) {
 			EOF  bool   `json:"eof"`
 			Attr *mattr `json:"attr"`
 		}
+		since := h.fs.epochNow()
 		if err := h.fs.l.call("mount.read", map[string]any{"path": h.p, "offset": off + int64(done), "length": n}, &r); err != nil {
 			return done, pathErr("read", h.name, err)
 		}
@@ -1095,7 +1134,7 @@ func (h *file) ReadAt(b []byte, off int64) (int, error) {
 			return done, pathErr("read", h.name, syscall.EIO)
 		}
 		if r.Attr != nil {
-			h.fs.put(h.p, *r.Attr)
+			h.fs.put(h.p, *r.Attr, since)
 		}
 		done += copy(b[done:], d)
 		if r.EOF || len(d) == 0 {
@@ -1121,9 +1160,10 @@ func (h *file) WriteAt(b []byte, off int64) (int, error) {
 		var r struct {
 			Attr *mattr `json:"attr"`
 		}
+		since := h.fs.epochNow()
 		err := h.fs.l.call("mount.write", map[string]any{"path": h.p, "offset": off + int64(done), "data": base64.StdEncoding.EncodeToString(b[done:end])}, &r)
 		if err == nil && r.Attr != nil {
-			h.fs.wrote(h.p, *r.Attr)
+			h.fs.wrote(h.p, *r.Attr, since)
 		} else {
 			h.fs.changed(h.p)
 		}

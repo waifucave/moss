@@ -317,15 +317,14 @@ func run() int {
 	if deadline < helperDeadline {
 		deadline = helperDeadline
 	}
-	ttl := time.Duration(hello.Cache.AttrTtlMs) * time.Millisecond
-	if hello.Watch == "mount" && hello.Cache.WatchedMaxMs > 0 {
-		ttl = time.Duration(hello.Cache.WatchedMaxMs) * time.Millisecond
-	}
 	l := startLink(conn, reader, deadline, hello.Inflight)
 	var writable atomic.Bool
 	writable.Store(hello.Writable)
 	// A folder's listing is kept for the NFS client's pages for the entry lifetime the hello names, watched or not.
-	fs := newLinkFS(l, ttl, time.Duration(hello.Cache.EntryTtlMs)*time.Millisecond, writable.Load, hello.Watch == "mount")
+	// Attributes: the short lifetime where nothing is watched, the long one while the whole mount is (it follows the
+	// engine's mount.unwatched and mount.watching from here on).
+	fs := newLinkFS(l, time.Duration(hello.Cache.AttrTtlMs)*time.Millisecond, time.Duration(hello.Cache.WatchedMaxMs)*time.Millisecond,
+		time.Duration(hello.Cache.EntryTtlMs)*time.Millisecond, writable.Load, hello.Watch == "mount")
 	ended := make(chan string, 1)
 	applyNote = func(n note) {
 		switch n.method {

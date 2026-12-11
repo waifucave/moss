@@ -44,6 +44,9 @@ type fakeEngine struct {
 	next   int
 	calls  []fcall
 	before func(method, path string) // run before a request is answered (outside the lock)
+	// run after a request's answer is made and before it is sent (outside the lock): an engine that sends a note
+	// while an answer made before the change is still on its way.
+	after func(method, path string)
 }
 
 func newFakeEngine() *fakeEngine {
@@ -92,6 +95,12 @@ func (e *fakeEngine) count(method, p string) (n, inline int) {
 		}
 	}
 	return
+}
+
+func (e *fakeEngine) total() int {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return len(e.calls)
 }
 
 func (e *fakeEngine) answer(method string, params map[string]any) (any, string) {
@@ -196,6 +205,10 @@ func (e *fakeEngine) serve(c net.Conn) {
 		}
 		go func() {
 			res, errno := e.answer(m.Method, m.Params)
+			if e.after != nil {
+				p, _ := m.Params["path"].(string)
+				e.after(m.Method, p)
+			}
 			var out []byte
 			if errno != "" {
 				out, _ = json.Marshal(map[string]any{"jsonrpc": "2.0", "id": m.ID, "error": map[string]any{"code": -32000, "message": errno, "data": map[string]any{"errno": errno, "message": errno}}})
@@ -238,14 +251,19 @@ type rig struct {
 }
 
 func newRig(t *testing.T, entryTTL time.Duration) *rig {
+	// Attributes kept 5 s (the window of a folder's listing asked for with data, too), so a slow runner's rows don't
+	// cross a lifetime; listings for the row's entry lifetime; nothing watched.
+	return newRigWith(t, 5*time.Second, 300*time.Second, entryTTL, false)
+}
+
+// newRigWith: attributes `short` where unwatched, `long` while the whole mount is watched; listings `entryTTL`.
+func newRigWith(t *testing.T, short, long, entryTTL time.Duration, watched bool) *rig {
 	t.Helper()
 	e := newFakeEngine()
 	a, b := net.Pipe()
 	go e.serve(b)
 	l := startLink(a, bufio.NewReader(a), 2*time.Second, 32)
-	// Attributes kept 5 s (the window of a folder's listing asked for with data, too), so a slow runner's rows don't
-	// cross a lifetime; listings for the row's entry lifetime.
-	f := newLinkFS(l, 5*time.Second, entryTTL, func() bool { return true }, false)
+	f := newLinkFS(l, short, long, entryTTL, func() bool { return true }, watched)
 	h := newHandler(f, "/test")
 	ln := &pipeListener{conns: make(chan net.Conn, 1), done: make(chan struct{})}
 	go func() { _ = nfs.Serve(ln, h) }()
@@ -399,21 +417,25 @@ func TestOneWalkServesEveryPageOfAListing(t *testing.T) {
 	if walks != 1 {
 		t.Fatalf("%d walks of the folder for one listing of %d pages, want 1", walks, pages)
 	}
-	if _, all := r.e.count("mount.readdir", "*"); all != 0 || inline != 0 {
-		t.Fatalf("a plain listing asked for files' data inline (%d calls)", all)
+	if inline != walks {
+		t.Fatalf("a walk's call without small files' data (%d of %d with it)", inline, walks)
 	}
 }
 
 func TestAWholeFolderListedForAStatServesTheNextListing(t *testing.T) {
 	r := newRig(t, time.Second)
 	r.folder("d", 60, 10)
+	// As the kernel does: the folder looked up before its names (a listing is kept with its folder's attributes).
+	if _, err := r.fs.Lstat("d"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.fs.Lstat("d/f0000"); err != nil {
 		t.Fatal(err)
 	}
 	r.list("d")
 	r.list("d")
-	if walks, inline := r.e.count("mount.readdir", "d"); walks != 1 || inline != 0 {
-		t.Fatalf("a stat, then two listings within the entry lifetime: %d calls (%d with data), want 1 (0)", walks, inline)
+	if walks, inline := r.e.count("mount.readdir", "d"); walks != 1 || inline != 1 {
+		t.Fatalf("a stat, then two listings within the entry lifetime: %d calls (%d with data), want 1 (1)", walks, inline)
 	}
 }
 
@@ -564,19 +586,62 @@ func TestAWalkDuringAChangeIsNotKept(t *testing.T) {
 	}
 }
 
-func TestAStatAsksForNoFilesData(t *testing.T) {
+// git status: every name stat'ed, then the files the index can't vouch for read. The stats' one listing call brings
+// the small files' data too, so the reads cost nothing more.
+// The engine's note for a change can arrive while an answer made before the change is on its way: that answer is
+// served, never kept, so the next stat and read see the change.
+func TestAnAnswerMadeBeforeANoteIsNotKept(t *testing.T) {
+	r := newRig(t, 5*time.Second)
+	r.folder("d", 3, 10)
+	once := sync.Once{}
+	r.e.after = func(method, p string) {
+		if method != "mount.readdir" || p != "d" {
+			return
+		}
+		once.Do(func() {
+			r.e.mu.Lock()
+			r.e.nodes["d/f0001"].data = []byte("yyyyyyyyyyyyyyyyyyyy")
+			r.e.nodes["d/f0001"].mt += 1000
+			r.e.mu.Unlock()
+			r.fs.note(note{"mount.invalidate", json.RawMessage(`{"paths":["d/f0001"]}`)})
+		})
+	}
+	if _, err := r.fs.ReadDir("d"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := r.fs.Lstat("d/f0001")
+	if err != nil || a.Size() != 20 {
+		t.Fatalf("after the note, the file's size: %v (%v), want 20 (the listing's 10 was made before the change)", a.Size(), err)
+	}
+	h, err := r.fs.Open("d/f0001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := make([]byte, 64)
+	n, _ := h.(*file).ReadAt(b, 0)
+	if string(b[:n]) != "yyyyyyyyyyyyyyyyyyyy" {
+		t.Fatalf("read %q after the note", b[:n])
+	}
+}
+
+func TestAStatAndTheReadsAfterItShareOneCall(t *testing.T) {
 	r := newRig(t, time.Second)
 	r.folder("d", 50, 10)
+	var paths []string
 	for i := 0; i < 50; i++ {
-		if _, err := r.fs.Lstat(fmt.Sprintf("d/f%04d", i)); err != nil {
+		p := fmt.Sprintf("d/f%04d", i)
+		paths = append(paths, p)
+		if _, err := r.fs.Lstat(p); err != nil {
 			t.Fatal(err)
 		}
 	}
+	readAll(t, r.fs, paths)
 	n, inline := r.e.count("mount.readdir", "d")
 	ga, _ := r.e.count("mount.getattr", "*")
-	t.Logf("50 stats: %d listing call(s) of the folder, %d with data; %d getattr", n, inline, ga)
-	if n != 1 || inline != 0 || ga != 0 {
-		t.Fatalf("50 stats: %d listing calls (%d with data), %d getattr; want 1, 0, 0", n, inline, ga)
+	reads, _ := r.e.count("mount.read", "*")
+	t.Logf("50 stats, then 50 reads: %d listing call(s) (%d with data), %d getattr, %d mount.read", n, inline, ga, reads)
+	if n != 1 || inline != 1 || ga != 0 || reads != 0 {
+		t.Fatalf("50 stats then 50 reads: %d listing calls (%d with data), %d getattr, %d reads; want 1 (1), 0, 0", n, inline, ga, reads)
 	}
 }
 
@@ -591,8 +656,8 @@ func TestStatsOfALargeFolderCostOneCallPerPage(t *testing.T) {
 	n, inline := r.e.count("mount.readdir", "big")
 	ga, _ := r.e.count("mount.getattr", "*")
 	t.Logf("2,500 stats in one folder: %d listing calls (%d with data), %d getattr", n, inline, ga)
-	if n != 3 || inline != 0 || ga != 0 {
-		t.Fatalf("2,500 stats: %d listing calls (%d with data), %d getattr; want 3, 0, 0", n, inline, ga)
+	if n != 3 || inline != 3 || ga != 0 {
+		t.Fatalf("2,500 stats: %d listing calls (%d with data), %d getattr; want 3 (3), 0", n, inline, ga)
 	}
 	// A name that isn't there: the pages already asked for this window aren't asked again.
 	if _, err := r.fs.Lstat("big/._f0001"); err == nil {
@@ -614,12 +679,13 @@ func TestALateNameAskedFirstCostsOnePageAndItsOwnCall(t *testing.T) {
 	if n != 1 || ga != 1 {
 		t.Fatalf("a late name's stat: %d listing pages and %d getattr, want 1 and 1", n, ga)
 	}
+	// The next late name: its stat asks the next page (not it: its own getattr), its read the page after (it).
 	readAll(t, r.fs, []string{"big/f2401"})
-	if _, inline := r.e.count("mount.readdir", "big"); inline != 1 {
-		t.Fatalf("a late small file's read: %d pages with data, want 1", inline)
+	if n, _ := r.e.count("mount.readdir", "big"); n != 3 {
+		t.Fatalf("a late small file's stat and read: %d listing pages in all, want 3 (one each ask)", n)
 	}
-	if reads, _ := r.e.count("mount.read", "big/f2401"); reads != 1 {
-		t.Fatalf("a late small file's read: %d reads of its own, want 1", reads)
+	if reads, _ := r.e.count("mount.read", "big/f2401"); reads != 0 {
+		t.Fatalf("a late small file's read: %d reads of its own, want 0 (its page brought it)", reads)
 	}
 }
 
@@ -658,7 +724,7 @@ func TestReadingSmallFilesCostsOneCallPerFolder(t *testing.T) {
 			paths = append(paths, fmt.Sprintf("%s/f%04d", dir, i))
 		}
 	}
-	// grep -r: the listings (no data), then every file read.
+	// grep -r: the listings (their data with them), then every file read.
 	for d := 0; d < 5; d++ {
 		if _, err := r.fs.ReadDir(fmt.Sprintf("s/d%d", d)); err != nil {
 			t.Fatal(err)
@@ -668,11 +734,11 @@ func TestReadingSmallFilesCostsOneCallPerFolder(t *testing.T) {
 	reads, _ := r.e.count("mount.read", "*")
 	for d := 0; d < 5; d++ {
 		n, inline := r.e.count("mount.readdir", fmt.Sprintf("s/d%d", d))
-		if n != 2 || inline != 1 {
-			t.Fatalf("folder %d: %d listing calls (%d with data), want 2 (1)", d, n, inline)
+		if n != 1 || inline != 1 {
+			t.Fatalf("folder %d: %d listing calls (%d with data), want 1 (1)", d, n, inline)
 		}
 	}
-	t.Logf("500 small files in 5 folders: %d mount.read, 2 listing calls a folder (1 with data)", reads)
+	t.Logf("500 small files in 5 folders: %d mount.read, 1 listing call a folder (with data)", reads)
 	if reads != 0 {
 		t.Fatalf("%d small files read one by one", reads)
 	}
@@ -684,10 +750,8 @@ func TestReadingSmallFilesOfALargeFolderCostsOneCallPerPage(t *testing.T) {
 	if _, err := r.fs.ReadDir("big"); err != nil {
 		t.Fatal(err)
 	}
-	// One file of the first page: that page alone.
-	readAll(t, r.fs, []string{"big/f0005"})
-	if _, inline := r.e.count("mount.readdir", "big"); inline != 1 {
-		t.Fatalf("one small file read: %d pages with data, want 1", inline)
+	if n, inline := r.e.count("mount.readdir", "big"); n != 3 || inline != 3 {
+		t.Fatalf("the listing: %d pages (%d with data), want 3 (3)", n, inline)
 	}
 	var paths []string
 	for i := 0; i < 2500; i++ {
@@ -697,14 +761,13 @@ func TestReadingSmallFilesOfALargeFolderCostsOneCallPerPage(t *testing.T) {
 	reads, _ := r.e.count("mount.read", "*")
 	n, inline := r.e.count("mount.readdir", "big")
 	t.Logf("2,500 small files in one folder: %d listing calls (%d with data), %d mount.read", n, inline, reads)
-	if inline != 3 || reads != 0 {
-		t.Fatalf("2,500 small files: %d pages with data (want 3), %d read one by one (want 0)", inline, reads)
+	if n != 3 || reads != 0 {
+		t.Fatalf("2,500 small files: %d pages (want 3, the listing's), %d read one by one (want 0)", n, reads)
 	}
 }
 
-// grep -r: each folder listed, then its files read. The first folder's listing asks for no data (nothing read yet)
-// and its files' data costs one more call; while files are being read, the next folders' listings bring it.
-func TestWhileSmallFilesAreReadListingsBringTheirData(t *testing.T) {
+// grep -r: each folder listed, then its files read: one listing call a folder, its small files' data with it.
+func TestGrepCostsOneListingCallPerFolder(t *testing.T) {
 	r := newRig(t, time.Second)
 	r.e.add("s", true, nil)
 	for d := 0; d < 5; d++ {
@@ -722,13 +785,9 @@ func TestWhileSmallFilesAreReadListingsBringTheirData(t *testing.T) {
 	total, inline := r.e.count("mount.readdir", "*")
 	reads, _ := r.e.count("mount.read", "*")
 	t.Logf("grep over 5 folders of 100 small files: %d listing calls (%d with data), %d mount.read", total, inline, reads)
-	first, firstInline := r.e.count("mount.readdir", "s/d0")
-	if first != 2 || firstInline != 1 {
-		t.Fatalf("the first folder: %d listing calls (%d with data), want 2 (1)", first, firstInline)
-	}
-	for d := 1; d < 5; d++ {
+	for d := 0; d < 5; d++ {
 		if n, in := r.e.count("mount.readdir", fmt.Sprintf("s/d%d", d)); n != 1 || in != 1 {
-			t.Fatalf("folder %d after small files were read: %d listing calls (%d with data), want 1 (1)", d, n, in)
+			t.Fatalf("folder %d: %d listing calls (%d with data), want 1 (1)", d, n, in)
 		}
 	}
 	if reads != 0 {
@@ -736,15 +795,29 @@ func TestWhileSmallFilesAreReadListingsBringTheirData(t *testing.T) {
 	}
 }
 
-// git reads a few small files (HEAD, config): that doesn't make every listing bring files' data.
-func TestAFewSmallReadsDontBringDataWithListings(t *testing.T) {
-	r := newRig(t, time.Second)
-	r.folder("g", 3, 10)
-	r.folder("d", 20, 10)
-	readAll(t, r.fs, []string{"g/f0000", "g/f0001", "g/f0002"})
-	r.list("d")
-	if _, inline := r.e.count("mount.readdir", "d"); inline != 0 {
-		t.Fatalf("after three small reads a listing asked for data (%d calls)", inline)
+// A kept listing is never served beside newer folder attributes: the NFS client files a listing under the folder's
+// attributes sent with it, so a name made on the other computer after the walk, once the folder's attributes are
+// asked for again (their own lifetime is shorter than the listing's), must be in the listing and must not be
+// answered "not there".
+func TestAKeptListingIsNeverOlderThanItsFolderAttributes(t *testing.T) {
+	// Attributes 2 s, listings 8 s: a runner that stalls up to about 5 s between the steps still sees the listing kept
+	// and the folder's attributes asked for again.
+	r := newRigWith(t, 2*time.Second, 300*time.Second, 8*time.Second, false)
+	r.folder("d", 5, 10)
+	r.list("d") // the listing, kept 8 s, with the folder's attributes as of its walk
+	// The other computer makes two names in d (its time changes); nothing is said.
+	r.e.add("d/out.o", false, []byte("o"))
+	r.e.add("d/late", false, []byte("l"))
+	r.e.mu.Lock()
+	r.e.nodes["d"].mt += 1000
+	r.e.mu.Unlock()
+	time.Sleep(2200 * time.Millisecond) // the folder's attributes are asked for again; the listing is still kept
+	if _, err := r.fs.Lstat("d/late"); err != nil {
+		t.Fatalf("a name made after the listing, the folder's attributes newer than it: %v (answered from the old listing)", err)
+	}
+	names, _, _ := r.list("d")
+	if !contains(names, "out.o") {
+		t.Fatalf("the folder's new attributes came with its old listing: %d names, no out.o", len(names))
 	}
 }
 
@@ -824,6 +897,10 @@ func TestAnInvalidateDropsTheListingAMissIsAnsweredFrom(t *testing.T) {
 func TestAWholeFolderStattedPageByPageAnswersMisses(t *testing.T) {
 	r := newRig(t, time.Second)
 	r.folder("big", 2500, 10)
+	// As the kernel does: the folder looked up before its names (a listing is kept with its folder's attributes).
+	if _, err := r.fs.Lstat("big"); err != nil {
+		t.Fatal(err)
+	}
 	for i := 0; i < 2500; i++ {
 		if _, err := r.fs.Lstat(fmt.Sprintf("big/f%04d", i)); err != nil {
 			t.Fatal(err)
@@ -838,6 +915,63 @@ func TestAWholeFolderStattedPageByPageAnswersMisses(t *testing.T) {
 	ga, _ := r.e.count("mount.getattr", "*")
 	if n != 3 || ga != 0 {
 		t.Fatalf("2,500 stats then 25 misses: %d listing pages, %d getattr; want 3, 0", n, ga)
+	}
+}
+
+// The engine's watch ends (the holder restarted, its watcher overflowed): from then on the short lifetimes, so a change
+// on the other computer that no note will report is seen once they run out, never after the long ones; a watch armed
+// again brings the long ones back.
+func TestUnwatchedFallsBackToTheShortLifetimes(t *testing.T) {
+	r := newRigWith(t, 150*time.Millisecond, time.Hour, time.Second, true)
+	r.folder("d", 3, 10)
+	if a, err := r.fs.Lstat("d/f0001"); err != nil || a.Size() != 10 {
+		t.Fatalf("watched: %v %v", a, err)
+	}
+	r.fs.note(note{"mount.unwatched", json.RawMessage(`{"path":""}`)})
+	if a, err := r.fs.Lstat("d/f0001"); err != nil || a.Size() != 10 {
+		t.Fatalf("after unwatched: %v %v", a, err)
+	}
+	// Changed on the other computer with no note (nothing watches it any more).
+	r.e.mu.Lock()
+	r.e.nodes["d/f0001"].data = []byte("yyyyyyyyyyyyyyyyyyyy")
+	r.e.nodes["d/f0001"].mt += 1000
+	r.e.mu.Unlock()
+	time.Sleep(400 * time.Millisecond)
+	if a, err := r.fs.Lstat("d/f0001"); err != nil || a.Size() != 20 {
+		t.Fatalf("a change after mount.unwatched, past the short lifetime: size %v (%v), want 20", a.Size(), err)
+	}
+	// Watched again: the long lifetimes, so what is kept now is answered without a call past the short one.
+	r.fs.note(note{"mount.watching", json.RawMessage(`{}`)})
+	if _, err := r.fs.Lstat("d/f0002"); err != nil {
+		t.Fatal(err)
+	}
+	before := r.e.total()
+	time.Sleep(400 * time.Millisecond)
+	if _, err := r.fs.Lstat("d/f0002"); err != nil {
+		t.Fatal(err)
+	}
+	if after := r.e.total(); after != before {
+		t.Fatalf("after mount.watching, a stat within the long lifetime asked the engine (%d calls)", after-before)
+	}
+}
+
+// mount.watching brings the long lifetimes back for what is asked for from then on, never for what was kept while
+// nothing watched (a change no note reported may already have made it stale).
+func TestWhatWasKeptUnwatchedIsNotServedUnderTheLongLifetime(t *testing.T) {
+	r := newRigWith(t, 150*time.Millisecond, time.Hour, time.Second, false)
+	r.folder("d", 3, 10)
+	if a, err := r.fs.Lstat("d/f0001"); err != nil || a.Size() != 10 {
+		t.Fatalf("unwatched: %v %v", a, err)
+	}
+	// Changed on the other computer with no note, then the engine arms a whole-mount watch.
+	r.e.mu.Lock()
+	r.e.nodes["d/f0001"].data = []byte("yyyyyyyyyyyyyyyyyyyy")
+	r.e.nodes["d/f0001"].mt += 1000
+	r.e.mu.Unlock()
+	r.fs.note(note{"mount.watching", json.RawMessage(`{}`)})
+	time.Sleep(300 * time.Millisecond)
+	if a, err := r.fs.Lstat("d/f0001"); err != nil || a.Size() != 20 {
+		t.Fatalf("after mount.watching, what was kept unwatched: size %v (%v), want 20", a.Size(), err)
 	}
 }
 
