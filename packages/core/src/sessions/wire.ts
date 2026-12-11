@@ -198,16 +198,6 @@ export function projectRecord(record: SessionRecord, opts: ProjectOptions): Wire
         const why = typeof record.event["why"] === "string" && record.event["why"] !== "" ? record.event["why"].slice(0, 500) : undefined;
         return { type: "message_delivery", ...envelope, messages, state: "not_delivered", ...(why === undefined ? {} : { why }) };
       }
-      // A message this session sent that waits for another computer: shown to a client as how that message stands, named by the
-      // seq of the record that first said it waits.
-      if (record.event.type === "outbound_delivery") {
-        const e = record.event;
-        const state = e["state"] === "waiting" || e["state"] === "taken" || e["state"] === "not_delivered" ? e["state"] : undefined;
-        if (state === undefined) return undefined;
-        const first = typeof e["waitingSeq"] === "number" && Number.isInteger(e["waitingSeq"]) && e["waitingSeq"] >= 0 ? e["waitingSeq"] : record.seq;
-        const why = state === "not_delivered" && typeof e["why"] === "string" && e["why"] !== "" ? e["why"].slice(0, 500) : undefined;
-        return { type: "message_delivery", ...envelope, messages: [first], state, ...(why === undefined ? {} : { why }) };
-      }
       const acp = opts.kind === "agent" || opts.kind === "coding" ? acpRecordEvent(record.event) : undefined;
       const event = acp ?? record.event;
       // Core-only records (a grant, a copied grant) never reach a client, whatever the wire's list says.

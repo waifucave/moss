@@ -243,8 +243,8 @@ function senderOfInput(input: DeliveredInput): string | undefined {
 }
 
 /** The core record in a sending session's own log of a message it sent that waits for another computer (the outbox's
- *  `onState`): `{ state: "waiting", computer, toSession, delivery }`, then `taken` or `not_delivered` with `why` (and
- *  `waitingSeq`, the waiting record's seq). Core-only: clients see it as a `message_delivery` (sessions/wire.ts). */
+ *  `onState`): `{ state: "waiting", computer, toSession, delivery }`, then `taken` or `not_delivered` with `why`. Core-only: never sent to clients
+ *  (the person's signal is the "Not delivered" notice and the SendMessage result). */
 export const OUTBOUND_DELIVERY_EVENT = "outbound_delivery";
 
 /** The label of an agent's report carried as the engine's notice (`placedAgentReport`): the outbox holds it as a report. */
@@ -285,8 +285,6 @@ export function placedAgentMessage(host: Pick<DurableSessionHost, "get" | "runsE
  *  delivery (for "that bot messaged it first"), and a note in the sending session when what it was told waits won't
  *  arrive. */
 export function outboxHooks(host: DurableSessionHost, main: MainComputer, computer: string, warn?: (line: string) => void): OutboxHooks {
-  // The seq of the record that first said each waiting message waits, so its later state names the same message.
-  const waitingSeqs = new Map<string, number>();
   return {
     route: (session) => {
       const v = host.get(session);
@@ -314,10 +312,7 @@ export function outboxHooks(host: DurableSessionHost, main: MainComputer, comput
       // Only in a sending session this computer runs, never in a copy of one another computer runs.
       if (sender === undefined || v === undefined || v.status === "stopped" || v.status === "failed") return;
       if (v.kind === "bot" ? !main.runsHere() : host.runsElsewhere(sender)) return;
-      const waitingSeq = state.state === "waiting" ? undefined : waitingSeqs.get(entry.id);
-      const record = host.recordCore(sender, { type: OUTBOUND_DELIVERY_EVENT, ...state, toSession: entry.session, delivery: entry.id, ...(waitingSeq === undefined ? {} : { waitingSeq }) });
-      if (state.state === "waiting") waitingSeqs.set(entry.id, record.seq);
-      else waitingSeqs.delete(entry.id);
+      host.recordCore(sender, { type: OUTBOUND_DELIVERY_EVENT, ...state, toSession: entry.session, delivery: entry.id });
     },
     onUndeliverable: (entry, reason) => {
       if (entry.kind !== "deliver") return;

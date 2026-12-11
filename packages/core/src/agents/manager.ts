@@ -364,7 +364,7 @@ export class AgentManager {
       waitingForBackend: (session) => this.waitingForBackend(session),
       missingProgram: (session) => this.missingProgram(session),
       placedOff: (session) => this.placedOff(session),
-      resumable: (session) => (opts.host as { canResume?(id: string): boolean }).canResume?.(session) === true,
+      resumable: (session) => this.canResume(session),
       // The session graph hears a delivery through the host (lane CG's `session_link`); nothing to tell it here.
       now: () => opts.clock.now(),
     }, opts.sendSlots ?? sendSlots(() => opts.clock.now()), opts.depths);
@@ -760,19 +760,30 @@ export class AgentManager {
     }, REATTACH_RETRY_MS);
   }
 
+  /** Whether a message would start this stopped agent again: stopped by a person or a bot, run on this computer, with the daemon's
+   *  record of its saved session still here. A placed agent (kept here, run elsewhere) and one stopped before records were kept
+   *  keep the old wording and refusal. */
+  canResume(id: string): boolean {
+    if ((this.#o.host as { canResume?(id: string): boolean }).canResume?.(id) !== true) return false;
+    const view = this.#o.host.get(id);
+    return view !== undefined && view.computer === this.#o.computer && !this.#remote.has(id) && readAgentRecordFully(this.#o.home, id, this.#o.readRecord).kind === "ok";
+  }
+
   /** The program of an agent that isn't running when its backend is registered but the program is not installed on this
    *  computer: a message would only run and fail its turn, so a send is refused saying which (undefined: nothing missing, or
    *  not an agent of this computer's that sits idle). */
   async missingProgram(id: string): Promise<string | undefined> {
     const e = this.#entries.get(id);
     const live = e?.driver.session?.state();
-    if (e === undefined || e.peer !== undefined || (live !== undefined && live !== "failed" && live !== "stopped")) return undefined;
+    // A stopped agent a message would start again is checked the same way.
+    const backend = e !== undefined ? e.backend : this.canResume(id) ? this.#o.backends().find((b) => b.id === this.#o.host.get(id)?.backend) : undefined;
+    if (backend === undefined || e?.peer !== undefined || (live !== undefined && live !== "failed" && live !== "stopped")) return undefined;
     // A detection that hangs never holds a send: past a few seconds the program counts as there and the send goes on.
     let timer: ReturnType<Clock["setTimeout"]> | undefined;
     const late = new Promise<undefined>((resolve) => { timer = this.#o.clock.setTimeout(() => resolve(undefined), MISSING_PROGRAM_CHECK_MS); });
-    const d = await Promise.race([Promise.resolve().then(() => e.backend.detect()).catch(() => undefined), late]);
+    const d = await Promise.race([Promise.resolve().then(() => backend.detect()).catch(() => undefined), late]);
     if (timer !== undefined) this.#o.clock.clearTimeout(timer);
-    return d !== undefined && !d.installed ? e.backend.id : undefined;
+    return d !== undefined && !d.installed ? backend.id : undefined;
   }
 
   /** The backend id a dormant agent waits for: its reattach found no plugin backend of that id on this computer and is
@@ -812,6 +823,8 @@ export class AgentManager {
       return false;
     };
     if (view.status === "failed" || (view.status === "stopped" && !resuming)) return refuse("it has ended");
+    // A resume is only for an agent run here whose saved session the daemon's record still names: nothing is opened, stopped or kept otherwise.
+    if (resuming && !this.canResume(view.id)) return refuse("it can't be started again here");
     // A synced copy of a session another computer runs is that computer's: never reopened or stopped here.
     if ((this.#o.host as { runsElsewhere?(id: string): boolean }).runsElsewhere?.(view.id) === true) return refuse(`${view.computer} runs it`);
     if (view.computer !== this.#o.computer) return this.#reattachRemote(view, refuse, refuseForGood);
@@ -1757,7 +1770,7 @@ export class AgentManager {
    *  `sessionsMethods`' `session.setModel`, and `reattach` for `BotService`'s dormant agent sessions. */
   sessionHooks(): AgentSessionHooks {
     return {
-      agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id), missingProgram: (id) => this.missingProgram(id), placedOff: (id) => this.placedOff(id), resumable: (id) => (this.#o.host as { canResume?(id: string): boolean }).canResume?.(id) === true },
+      agents: { list: () => this.list(), waitingForBackend: (id) => this.waitingForBackend(id), missingProgram: (id) => this.missingProgram(id), placedOff: (id) => this.placedOff(id), resumable: (id) => this.canResume(id) },
       setAgentModel: (id, model, effort) => this.setModel(id, model, effort),
       setAgentOption: (id, option, value) => this.setOption(id, option, value),
       reattach: (views) => this.reattachAll(views),

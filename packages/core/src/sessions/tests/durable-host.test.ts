@@ -1442,6 +1442,30 @@ describe("DurableSessionHost: an agent's report and a sender's message are never
     expect(text).toContain("The cut turn was not resumed; a message waiting for it starts its next turn.");
   });
 
+  test("stop, resume, stop again: its bot hears Stopped each time, and what was queued at a stop is told it was stopped", async () => {
+    const { host } = botAndAgent();
+    host.setResumer(async (view) => {
+      host.reopenStopped(view.id, new FakeSessionDriver({ canFold: false }));
+      return true;
+    });
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "first" });
+    await flush();
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "second" });
+    await host.stop("a_one", "stopped");
+    await flush();
+    const notices = () => host.history("b_alpha").filter((r) => r.type === "input" && r.input.from === "notice").map((r) => (r.type === "input" ? (r.input as { text: string }).text : ""));
+    expect(notices().filter((t) => t.includes("was stopped"))).toHaveLength(1);
+    const stopped = () => reports(host).filter((r) => r.text === "Stopped.");
+    expect(stopped()).toHaveLength(1);
+    // A message after the stop starts it again; stopping that run is heard too.
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "third" });
+    await flush();
+    expect(host.get("a_one")?.status).not.toBe("stopped");
+    await host.stop("a_one", "stopped");
+    await flush();
+    expect(stopped()).toHaveLength(2);
+  });
+
   test("a message queued to an agent that is stopped: its sender is told, and the stopped agent's refusal says why", async () => {
     const { host } = botAndAgent();
     await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "first" });

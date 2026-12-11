@@ -1169,7 +1169,35 @@ describe("K-M2 review", () => {
     await waitFor(() => w.host.get(r.sessionId)?.status === "idle" ? true : undefined, "idle again");
     expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
     expect(w.report("prompt").filter((x) => String(x["text"]).includes("Go on."))).toHaveLength(1);
-    // Messages queued at a stop are still told "was stopped".
+  });
+
+  test("a stopped agent with no daemon record, or one placed on another computer, is not resumable and keeps the old refusal", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    expect(w.manager.canResume(r.sessionId)).toBe(true);
+    // Stopped before records were kept: nothing names its saved session.
+    rmSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`));
+    expect(w.manager.canResume(r.sessionId)).toBe(false);
+    const err = await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Go on." }).catch((e: unknown) => e);
+    expect(isContractError(err, "closed")).toBe(true);
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+    // An agent this computer keeps but another runs.
+    w.host.open({ id: "a_far", kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Laptop", backend: "fake", root: "home/Laptop/app" }, new FakeSessionDriver());
+    await w.host.stop("a_far", "stopped");
+    expect(w.manager.canResume("a_far")).toBe(false);
+  });
+
+  test("a message to a stopped agent whose program is missing is refused at send time, naming it", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    expect(await w.manager.missingProgram(r.sessionId)).toBeUndefined();
+    const detect = w.backend.detect.bind(w.backend);
+    w.backend.detect = async () => ({ ...(await detect()), installed: false });
+    expect(await w.manager.missingProgram(r.sessionId)).toBe("fake");
   });
 
   test("a session outliving its bridge token is restarted under a new one at a turn boundary (minor 12)", async () => {

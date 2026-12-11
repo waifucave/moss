@@ -1273,7 +1273,7 @@ export class DurableSessionHost implements SessionHost {
     } else this.#dropWaiting(s, `${s.meta.title ?? id} was stopped (${reason})`);
     // A bot that let go of its conversation (archived or removed: its sessions are stopped after) is told nothing: nothing may
     // start a turn in a conversation that is leaving.
-    if (s.meta.kind === "agent" && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop`));
+    if (s.meta.kind === "agent" && !deleting && !this.#botLetGo(this.#botOf(s))) this.#owe(s, this.#report(s, "stopped", { text: reason === "stopped" ? "Stopped." : `Stopped: ${reason}.` }, `${ENGINE_DELIVERY_PREFIX}report:${id}:stop${(s.meta as { resumed?: boolean }).resumed === true ? `:${this.#logOf(s).length}` : ""}`));
     this.#setStatus(s, "stopped");
     this.#settleOwed(s);
   }
@@ -1287,7 +1287,8 @@ export class DurableSessionHost implements SessionHost {
     delete s.driver;
     s.driver = driver;
     const { ended: _ended, owes: _owes, ...rest } = s.meta;
-    s.meta = rest as SessionMeta;
+    // Marked, so a later stop's report has an id of its own (the first one's is already taken by its bot).
+    s.meta = { ...rest, resumed: true } as SessionMeta;
     try {
       writeJsonAtomic(sessionMetaPath(this.#home, s.meta.bot, id), s.meta);
     } catch (err) {
