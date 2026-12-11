@@ -12,11 +12,11 @@ cask "moss" do
     strategy :github_latest
   end
 
-  depends_on arch: :arm64
-  depends_on macos: ">= :tahoe"
-
   # The app updates itself (the app and its background engine together).
   auto_updates true
+
+  depends_on arch: :arm64
+  depends_on macos: ">= :tahoe"
 
   app "MOSS.app"
   # The `moss` command is linked by the moss-code cask (two casks cannot link the same name); MOSS starts its engine by itself.

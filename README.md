@@ -69,7 +69,7 @@ Want a different model? Skip `moss login`, open **Settings › Providers** and p
 Anthropic, OpenAI, DeepSeek, Google, OpenRouter or anyone else on the list.
 
 The fully qualified name above taps `waifucave/moss` for you. The short form, `brew install --cask moss-code`, only works after the
-tap is added (`brew tap waifucave/moss`), and newer Homebrew may also ask you to trust it once (`brew trust waifucave/moss`).
+tap is added (`brew tap waifucave/moss`), and Homebrew 6 and later may ask you to trust the tap (`brew trust waifucave/moss`).
 
 MOSS needs **macOS 26 or later on Apple silicon**. Rather not use Homebrew? Grab the `.dmg` from
 [Releases](https://github.com/waifucave/moss/releases/latest) and drag MOSS into Applications.

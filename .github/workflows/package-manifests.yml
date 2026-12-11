@@ -40,7 +40,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Render both casks with placeholder checksums
-        run: bun scripts/release/package-manifests.ts --version 0.0.1 --placeholder --out "$RUNNER_TEMP/rendered"
+        run: bun scripts/release/package-manifests.ts --version 0.001.0 --placeholder --out "$RUNNER_TEMP/rendered"
       - name: Put them in a throwaway local tap
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -80,14 +80,14 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Render both manifest folders with placeholder checksums
-        run: bun scripts/release/package-manifests.ts --version 0.0.1 --placeholder --out "$RUNNER_TEMP/rendered"
+        run: bun scripts/release/package-manifests.ts --version 0.001.0 --placeholder --out "$RUNNER_TEMP/rendered"
       - name: winget validate, when winget is on this runner
         id: winget
         run: |
           if ! command -v winget >/dev/null 2>&1; then echo "winget is not on this runner: the schema check below runs instead"; echo "have=false" >> "$GITHUB_OUTPUT"; exit 0; fi
           winget --version
           for app in MOSS MOSSCode; do
-            winget validate --manifest "$(cygpath -w "$RUNNER_TEMP/rendered/winget-pkgs/manifests/w/waifucave/$app/0.0.1")"
+            winget validate --manifest "$(cygpath -w "$RUNNER_TEMP/rendered/winget-pkgs/manifests/w/waifucave/$app/0.001.0")"
           done
           echo "have=true" >> "$GITHUB_OUTPUT"
       - name: Check each file against winget's published JSON schema

@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { installersOf } from "./artifacts";
-import { neededFiles, packageManifestFiles, parseSums, placeholderSha, run, shaFromFolders, shaFromSums, writePackageManifests } from "./package-manifests";
+import { inputProblems, neededFiles, packageManifestFiles, parseSums, placeholderSha, run, shaFromFolders, shaFromSums, writePackageManifests } from "./package-manifests";
 
 const ROOT = join(import.meta.dir, "..", "..");
 const VERSION = "1.111.1";
@@ -92,11 +92,30 @@ describe("the command line", () => {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
+  test("a bad version or a date that is not real is refused before anything is written", () => {
+    expect(inputProblems("1.111.1", "2026-12-12")).toEqual([]);
+    expect(inputProblems("1.11.1", undefined)[0]).toContain("--version");
+    expect(inputProblems("1.111.1", "2026-02-30")[0]).toContain("--release-date");
+    expect(inputProblems("1.111.1", "12/12/2026")[0]).toContain("--release-date");
+    const dir = mkdtempSync(join(tmpdir(), "pm-bad-"));
+    try {
+      const sums = join(dir, "SHA256SUMS");
+      writeFileSync(sums, fakeListing());
+      const badVersion = go(["--version", "1.2", "--release-date", "2026-12-12", "--sums", sums, "--out", join(dir, "a")]);
+      expect(badVersion.code).toBe(1);
+      expect(badVersion.err).toContain("--version");
+      const badDate = go(["--version", VERSION, "--release-date", "2026-13-01", "--sums", sums, "--out", join(dir, "b")]);
+      expect(badDate.code).toBe(1);
+      expect(badDate.err).toContain("--release-date");
+      expect(existsSync(join(dir, "a")) || existsSync(join(dir, "b"))).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
   test("--placeholder needs no files and no date: made-up, stable checksums for CI's format checks", () => {
     const dir = mkdtempSync(join(tmpdir(), "pm-ph-"));
     try {
-      expect(go(["--version", "0.0.1", "--placeholder", "--out", join(dir, "out")]).code).toBe(0);
-      expect(readFileSync(join(dir, "out", "tap", "Casks", "moss.rb"), "utf8")).toContain(`sha256 "${placeholderSha(installersOf("0.0.1", "mac", "moss")[0]!)}"`);
+      expect(go(["--version", "0.001.0", "--placeholder", "--out", join(dir, "out")]).code).toBe(0);
+      expect(readFileSync(join(dir, "out", "tap", "Casks", "moss.rb"), "utf8")).toContain(`sha256 "${placeholderSha(installersOf("0.001.0", "mac", "moss")[0]!)}"`);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 });

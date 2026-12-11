@@ -12,11 +12,11 @@ cask "moss-code" do
     strategy :github_latest
   end
 
-  depends_on arch: :arm64
-  depends_on macos: ">= :tahoe"
-
   # The app updates itself (the app and its background engine together).
   auto_updates true
+
+  depends_on arch: :arm64
+  depends_on macos: ">= :tahoe"
 
   app "MOSS Code.app"
   binary "#{appdir}/MOSS Code.app/Contents/Resources/daemon/moss-core", target: "moss"

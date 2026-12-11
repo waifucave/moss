@@ -2,9 +2,9 @@
 
 The Homebrew tap for [MOSS](https://github.com/waifucave/moss): two casks, `moss` (the app for bots) and `moss-code` (MOSS Code, the coding agent; it also puts the `moss` command on your PATH).
 
-The casks arrive with MOSS's first release. Until then this repository holds only this page.
+Casks are added here with each MOSS release. If the commands below say the cask is unknown, the first release is not out yet.
 
-Needs macOS 26 or later on Apple silicon. Once the casks are here:
+Needs macOS 26 or later on Apple silicon.
 
 ```sh
 brew install --cask waifucave/moss/moss

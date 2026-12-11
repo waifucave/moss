@@ -94,6 +94,18 @@ export function neededFiles(version: string): string[] {
 
 const USAGE = "usage: package-manifests.ts --version N.N.N --release-date YYYY-MM-DD (--from <folder>... | --sums <listing>) --out <dir>\n       package-manifests.ts --version N.N.N --placeholder --out <dir>";
 
+/** What is wrong with the release's version or date (an empty list when both are fine). The version is the repo's own format (`#.###.#`). */
+export function inputProblems(version: string, releaseDate: string | undefined): string[] {
+  const out: string[] = [];
+  if (!/^\d+\.\d{3}\.\d$/.test(version)) out.push(`--version ${JSON.stringify(version)} is not #.###.# (the repo's version format)`);
+  if (releaseDate !== undefined) {
+    const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(releaseDate);
+    const real = d !== null && new Date(Date.UTC(+d[1]!, +d[2]! - 1, +d[3]!)).toISOString().startsWith(releaseDate);
+    if (!real) out.push(`--release-date ${JSON.stringify(releaseDate)} is not a real YYYY-MM-DD date`);
+  }
+  return out;
+}
+
 /** The script's whole behaviour for an argv; returns the exit code. */
 export function run(argv: readonly string[], log: (line: string) => void, err: (line: string) => void, root = ROOT): number {
   const folders: string[] = [];
@@ -111,6 +123,8 @@ export function run(argv: readonly string[], log: (line: string) => void, err: (
   }
   const sources = (folders.length > 0 ? 1 : 0) + (sums !== undefined ? 1 : 0) + (placeholder ? 1 : 0);
   if (version === undefined || out === undefined || sources !== 1 || (!placeholder && date === undefined)) { err(USAGE); return 1; }
+  const problems = inputProblems(version, placeholder ? undefined : date);
+  if (problems.length > 0) { err(`package-manifests: ${problems.join("; ")}`); return 1; }
   try {
     const shaOf = placeholder ? placeholderSha : sums !== undefined ? shaFromSums(parseSums(readFileSync(sums, "utf8"))) : shaFromFolders(folders);
     const files = packageManifestFiles(root, version, date ?? "2026-01-01", shaOf);

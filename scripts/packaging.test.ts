@@ -461,6 +461,9 @@ describe("the Homebrew casks", () => {
       expect(text, rel).toContain('depends_on arch: :arm64');
       expect(text, rel).toContain('depends_on macos: ">= :tahoe"');
       expect(text.startsWith("cask "), rel).toBe(true);
+      // Homebrew's stanza order: auto_updates, then depends_on, then the app.
+      expect(text.indexOf("auto_updates true"), rel).toBeLessThan(text.indexOf("depends_on arch"));
+      expect(text.indexOf("depends_on macos"), rel).toBeLessThan(text.indexOf("\n  app \""));
       const comments = text.split("\n").filter((l) => l.trim().startsWith("#")).join("\n");
       expect(comments, rel).not.toMatch(/\blane\b|spec §|§|\.tmpl|scripts\/|release-lib|caskFrom|electron-updater|owner's/i);
     }
