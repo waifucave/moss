@@ -1,0 +1,42 @@
+# TEMPORARY (lane L4-C, the agent SDK 0.0.113 pin): regenerates the lockfiles for the new pins with this workflow's own
+# token and prints the change between two marker lines, for the lane to apply and commit itself. No upload, no commit,
+# no write permission. Removed by the next commit on this branch.
+name: sdk-pin-lock
+
+on:
+  push:
+    branches: [lane/l4-runtime-0113]
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: bun.lock
+        run: bun install --ignore-scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: pnpm-lock.yaml
+        run: npx --yes pnpm@10.33.0 install --lockfile-only
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: the lock change
+        run: |
+          git status --short
+          echo "=====LOCK-PATCH-BEGIN====="
+          git diff --binary -- bun.lock pnpm-lock.yaml
+          echo "=====LOCK-PATCH-END====="
