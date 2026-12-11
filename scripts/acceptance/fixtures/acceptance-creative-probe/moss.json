@@ -1,0 +1,55 @@
+{
+  "manifest": 1,
+  "id": "acceptance-creative-probe",
+  "name": "Acceptance creative probe",
+  "description": "The acceptance run's probe for two more ArtCraft web builds (a vector editor and a PDF editor) in a top-level plugin's own panel frame: each panel downloads its pinned release through the engine on the person's press, starts the editor in page host mode, and prints what it can do (its API, a picture, an open, an edit, a save, how its worker and font files resolve). Nothing here is a product.",
+  "version": "0.0.1",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "client": {
+    "entry": "client/index.tsx"
+  },
+  "downloads": {
+    "vectorcraft": {
+      "url": "https://github.com/storytold/vectorcraft/releases/download/v0.25.3/vectorcraft-web-0.25.3.zip",
+      "sha256": "5b51e4b63f54f1e624beba2a65ed7570eac5d14998849bddfdf9d2ca398e4e24",
+      "size": 74095340,
+      "unpack": "zip",
+      "root": "vectorcraft-web-0.25.3",
+      "title": "VectorCraft 0.25.3 (vector editor)"
+    },
+    "pdfcraft": {
+      "url": "https://github.com/storytold/pdfcraft/releases/download/v0.23.2/pdfcraft-web-0.23.2.zip",
+      "sha256": "b5e754838b000e4ad1633cfe9f73b268a3a1dc905ffcfbfdbadd530c9358dedb",
+      "size": 49477450,
+      "unpack": "zip",
+      "root": "pdfcraft-web-0.23.2",
+      "title": "PdfCraft 0.23.2 (PDF editor)"
+    }
+  },
+  "contributes": {
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "vector",
+        "key": "vector",
+        "title": "Vector probe",
+        "icon": "assets/vector.svg",
+        "component": "VectorPanel"
+      },
+      {
+        "spot": "panel",
+        "id": "pdf",
+        "key": "pdf",
+        "title": "PDF probe",
+        "icon": "assets/pdf.svg",
+        "component": "PdfPanel"
+      }
+    ]
+  }
+}
