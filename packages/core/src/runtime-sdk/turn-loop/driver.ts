@@ -95,9 +95,10 @@ export const BOT_BUILTIN_TOOLS: readonly string[] = [
 
 /** What the runtime was given of the plugins' servers: each server's name and each of its tools with how it loads. A tool turned
  *  off, preloaded or put behind `Glossary` by the user's tool setting (§6.7) changes it, so the next turn opens the runtime
- *  again with the list as it is now (the agent SDK takes `mcpServers` only when a runtime opens). */
-function serversSignature(servers: readonly BotMcpServer[]): string {
-  return ["moss_core", ...servers.filter((s) => s.server !== "moss_core").map((s) => `${s.server}\u0001${s.tools.map((t) => `${t.name}:${t.load ?? "on-demand"}`).sort().join("\u0002")}`)].sort().join("\u0000");
+ *  again with the list as it is now (the agent SDK takes `mcpServers` only when a runtime opens). A tool whose description
+ *  depends on the session's level (`BotMcpTool.byLevel`) adds the text it is served, so a change of level reopens it too. */
+export function serversSignature(servers: readonly BotMcpServer[]): string {
+  return ["moss_core", ...servers.filter((s) => s.server !== "moss_core").map((s) => `${s.server}\u0001${s.tools.map((t) => `${t.name}:${t.load ?? "on-demand"}${t.byLevel === true ? `:${t.description ?? ""}` : ""}`).sort().join("\u0002")}`)].sort().join("\u0000");
 }
 
 /** The built-ins that start on-demand (§6.7 [D]), with what `Glossary` says of them. */
@@ -342,7 +343,10 @@ export interface BotDriverDeps {
    *  (`ComputerNode.mcp`), which runs each call where its server is. */
   /** `settled`: waits (briefly) for the first listing of a server just installed or enabled, so the turn that starts
    *  right after sees its tools (`PluginMcp.settled`). */
-  mcp?: { servers(ctx: BotSessionContext): readonly BotMcpServer[]; runner: McpRunner; settled?(signal?: AbortSignal): Promise<void>;
+  mcp?: { servers(ctx: BotSessionContext): readonly BotMcpServer[]; runner: McpRunner;
+    /** The session's approval level now (a routine's, else its computer's): told to a plugin's server in each call's
+     *  `_meta` (`moss/level`). Left out: calls carry none. */
+    level?(ctx: BotSessionContext): Level | undefined; settled?(signal?: AbortSignal): Promise<void>;
     /** MCP Apps: every tool of a server with the page it names (even an app-only one), and `resources/read` of a page on the
      *  connection that serves the tool (`PluginMcp.uiTools`, `readUi`). */
     ui?: { tools(server: string, tool: string): { name: string; ui?: { resourceUri?: string; visibility: readonly ("model" | "app")[] } }[]; read(server: string, tool: string, uri: string, as: Caller, o?: { signal?: AbortSignal }): Promise<UiResourceContent[]> } };
@@ -1858,6 +1862,7 @@ export class BotSessionDriver implements SessionDriver {
           here: (command, signal) => this.#hereFor(ctx, origin, command, signal),
           apps: this.#appsFor(ctx, origin, server, apps),
           ...(this.#d.epoch === undefined ? {} : { epoch: () => this.#d.epoch!() }),
+          ...(this.#d.mcp.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }),
         });
       }
     }
@@ -2012,7 +2017,7 @@ export class BotSessionDriver implements SessionDriver {
           pluginId: server.plugin, server: server.server, tool: call.tool, resourceUri, input: call.input, result: call.result,
           listTools: async () => ui.tools(server.server, call.tool).map((t) => ({ name: t.name, ...(t.ui === undefined ? {} : { _meta: { ui: t.ui } }) })),
           readResource: (uri) => ui.read(server.server, call.tool, uri, ctx.caller),
-          ...botPageCalls({ ctx, server, runner, doors }),
+          ...botPageCalls({ ctx, server, runner, doors, ...(this.#d.mcp?.level === undefined ? {} : { level: () => this.#d.mcp?.level?.(ctx) }) }),
         };
         apps.put(callId, svc.bind(ctx.sessionId, callId, site));
       },

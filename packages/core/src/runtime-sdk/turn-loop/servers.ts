@@ -11,7 +11,7 @@
 //   A tool the manifest marks `preload` is loaded up front; the rest are on-demand, found through `Glossary`.
 // * The runtime's own copies of these names (`TaskStop`, `SendMessage`, `ListAgents`, `Agent`) are never offered to a
 //   bot's session (driver.ts leaves them out of `tools`), so the plain names never collide.
-import type { Caller } from "@waifucave/moss-protocol";
+import type { Caller, Level } from "@waifucave/moss-protocol";
 import type { McpSdkServerConfigWithInstance, WinterMcpServerInstance } from "@waifucave/clover-agent-sdk";
 import { isContractError } from "../../contracts/common";
 import type { ToolUi } from "../../computers/mcp";
@@ -60,6 +60,9 @@ export interface BotMcpTool {
   title?: string;
   /** MCP Apps: the page this tool names (its `_meta.ui`), when it has one. */
   ui?: ToolUi;
+  /** Its description depends on the session's level (`_meta["moss/descriptionByLevel"]`): a change of level changes what
+   *  the runtime is given, so the driver opens it again at the next turn. */
+  byLevel?: true;
 }
 
 /** A plugin's MCP server as the session sees it (lanes B and D's host, J's placement). */
@@ -77,7 +80,7 @@ export interface BotMcpServer {
 
 /** Lane J's MCP router (`ComputerNode.mcp`, `McpRouter.run`), as the driver calls it. */
 export interface McpRunner {
-  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
+  run(server: string, tool: string, input: Record<string, unknown>, ctx: { session: string; as: Caller; callId: string; epoch?: number; signal?: AbortSignal; here?: HereJudge; sessionLevel?: Level }): Promise<{ result: { content: unknown[]; isError?: boolean; structuredContent?: unknown }; computer: string }>;
 }
 
 function text(t: string, isError: boolean): { content: unknown[]; isError: boolean } {
@@ -139,6 +142,9 @@ export function routedMcpServer(o: {
   session: string;
   as: Caller;
   epoch?: () => number | undefined;
+  /** The session's approval level now, read at each call: a plugin server is told it in the call's `_meta`
+   *  (`moss/level`). Left out or undefined: the call carries none. */
+  level?: () => Level | undefined;
   /** Called once a routed call answers, with the computer that ran it. */
   onRan?(call: { server: string; tool: string; computer: string }): void;
   /** This computer's judgement for where the call saves files here (lane XC's C, the driver's). */
@@ -165,11 +171,13 @@ export function routedMcpServer(o: {
       // The runtime's own id for this very call (`_meta`, agent SDK 0.0.93): never inferred from arrival order.
       const callId = toolUseIdOf(extra) ?? `mcp-${crypto.randomUUID()}`;
       const epoch = o.epoch?.();
+      const sessionLevel = o.level?.();
       try {
         const here = o.here?.(`mcp__${server.server}__${name}`, extra?.signal);
         const { result, computer } = await o.runner.run(server.server, name, args, {
           session: o.session, as: o.as, callId, ...(epoch === undefined ? {} : { epoch }), ...(extra?.signal === undefined ? {} : { signal: extra.signal }),
           ...(here === undefined ? {} : { here }),
+          ...(sessionLevel === undefined ? {} : { sessionLevel }),
         });
         o.onRan?.({ server: server.server, tool: name, computer });
         // A call cancelled while it ran shows nothing: its result never reaches the conversation as a success.

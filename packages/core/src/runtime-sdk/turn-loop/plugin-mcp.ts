@@ -43,9 +43,10 @@ import { isBundledMoss } from "../model-plugins/load";
 import { toolDisplayTitle } from "../tool-display";
 import { toolVisibilityOf, uiResourceUriOf } from "../../mcp-apps/resource";
 import type { BotMcpServer, BotMcpTool, McpRunner } from "./servers";
-import type { ToolAvailability } from "@waifucave/moss-protocol";
+import type { Level, ToolAvailability } from "@waifucave/moss-protocol";
 import { toolOffMessage } from "../../approvals/tool-settings";
 import { scopeOf, servesBackend, servesScope, type PluginScope } from "./only-backends";
+import { LEVEL_META, descriptionAt, readDescriptionByLevel } from "./description-by-level";
 
 /** The MCP protocol version the core asks for (the host's servers speak it: the web plugin's `PROTOCOL_VERSIONS`). */
 export const PLUGIN_MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -545,6 +546,18 @@ export class PluginMcp {
     return { served, refused };
   }
 
+  /** The tools whose by-level texts were refused, as told already (a relist or a retry lists the same server again). */
+  readonly #levelTextsSaid = new Set<string>();
+
+  #sayLevelTexts(c: Contribution, tool: string, why: string): void {
+    const said = `${c.pluginId}\u0000${this.#nameOf(c)}\u0000${tool}\u0000${why}`;
+    if (this.#levelTextsSaid.has(said)) return;
+    this.#levelTextsSaid.add(said);
+    const line = `MCP server ${this.#nameOf(c)}: the tool ${tool.slice(0, 80)} is served with its plain description: ${why}`;
+    this.#o.log?.(`plugin MCP ${c.pluginId}/${this.#nameOf(c)}: ${line}`);
+    try { this.#o.pluginLog?.(c.pluginId, line); } catch { /* its log is best effort */ }
+  }
+
   async #list(key: string, c: Contribution): Promise<Listed> {
     const name = this.#nameOf(c);
     const timeoutMs = this.#o.listTimeoutMs ?? LIST_TIMEOUT_MS;
@@ -573,12 +586,17 @@ export class PluginMcp {
         const resourceUri = uiResourceUriOf(t);
         const visibility = toolVisibilityOf(t);
         const ui = resourceUri === undefined && visibility.length === 2 ? undefined : { ...(resourceUri === undefined ? {} : { resourceUri }), visibility };
+        // The texts a session at each level is offered (`_meta["moss/descriptionByLevel"]`): a field the engine refuses is
+        // ignored for this tool (its plain description is served) and said once in the plugin's log.
+        const byLevel = readDescriptionByLevel(t._meta);
+        if (byLevel.refused !== undefined) this.#sayLevelTexts(c, t.name as string, byLevel.refused);
         return {
           name: t.name as string,
           ...(typeof t.description === "string" ? { description: t.description } : {}),
           inputSchema: (isObject(t.inputSchema) ? { ...t.inputSchema, type: "object" } : { type: "object" }) as McpToolDef["inputSchema"],
           ...(title === undefined ? {} : { title }),
           ...(ui === undefined ? {} : { ui }),
+          ...(byLevel.texts === undefined ? {} : { descriptionByLevel: byLevel.texts }),
         };
       });
       const instructions = this.#instructions(c);
@@ -1069,7 +1087,7 @@ export class PluginMcp {
 
   /** The servers a session of `kind` gets, as the driver lists them (`BotDriverDeps.mcp.servers`); an agent's or a
    *  coding session's only from plugins whose `onlyBackends` name its `backend` (default MOSS's own). */
-  servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean }): BotMcpServer[] {
+  servers(kind: "bot" | "side-thread" | "agent" | "coding", backend?: string, bot?: string, opts?: { keepOff?: boolean; level?: Level | undefined }): BotMcpServer[] {
     const out: BotMcpServer[] = [];
     const { clashes } = this.#bundledTools();
     for (const [key, l] of this.#listed) {
@@ -1083,14 +1101,19 @@ export class PluginMcp {
       const modelTools = l.tools.filter((t) => t.ui === undefined || t.ui.visibility.includes("model"));
       const offered = shared ? modelTools.filter((t) => !clashes.has(t.name)) : modelTools;
       if (shared && offered.length === 0) continue;
-      const tools: BotMcpTool[] = this.#withSetting(server, placementFields(p, offered).tools.map((t) => ({
-        name: t.name,
-        ...(t.description === undefined ? {} : { description: t.description }),
-        inputSchema: t.inputSchema,
-        load: loads[t.name] ?? loads["*"] ?? "on-demand",
-        ...(t.title === undefined ? {} : { title: t.title }),
-        ...(t.ui === undefined ? {} : { ui: t.ui }),
-      })), opts?.keepOff === true);
+      const tools: BotMcpTool[] = this.#withSetting(server, placementFields(p, offered).tools.map((t) => {
+        // The text for the session's level (`_meta["moss/descriptionByLevel"]`), else `*`, else its own description.
+        const description = descriptionAt(t.description, t.descriptionByLevel, opts?.level);
+        return {
+          name: t.name,
+          ...(description === undefined ? {} : { description }),
+          inputSchema: t.inputSchema,
+          load: loads[t.name] ?? loads["*"] ?? "on-demand",
+          ...(t.title === undefined ? {} : { title: t.title }),
+          ...(t.ui === undefined ? {} : { ui: t.ui }),
+          ...(t.descriptionByLevel === undefined ? {} : { byLevel: true as const }),
+        };
+      }), opts?.keepOff === true);
       // Every tool of it turned off: the server is not offered at all (no empty block, no instructions about nothing).
       if (tools.length === 0 && offered.length > 0) continue;
       out.push({ server, plugin: l.plugin, tools, ...(l.instructions === undefined ? {} : { instructions: l.instructions }), ...(p.kind === "local" ? { computers: p.computers } : {}), reachable: true });
@@ -1223,7 +1246,8 @@ export class PluginMcp {
       const loads = l.entry.tools ?? {};
       out.push({
         server, plugin: l.plugin, name: l.name, exposed: this.#exposed(server, l.bundled),
-        tools: l.tools.map((t) => ({ ...t, load: loads[t.name] ?? loads["*"] ?? "on-demand" })),
+        // The by-level texts are this computer's own: the wire carries the plain description alone.
+        tools: l.tools.map(({ descriptionByLevel: _texts, ...t }) => ({ ...t, load: loads[t.name] ?? loads["*"] ?? "on-demand" })),
         ...(l.instructions === undefined ? {} : { instructions: l.instructions }),
         // Always stated: a remote listing with no scope serves no one (lane J's node).
         scope,
@@ -1233,7 +1257,7 @@ export class PluginMcp {
   }
 
   /** Runs one tool call on this computer (lane J's `McpCaller`), as the session's caller. */
-  readonly call: McpCaller = async ({ server: named, tool, input, as, signal }) => {
+  readonly call: McpCaller = async ({ server: named, tool, input, as, signal, sessionLevel }) => {
     const server = this.#resolve(named, tool);
     if (server === undefined && named === this.#o.bundledServer) throw new ContractError("not_found", `no tool ${mcpToolName(named, tool)}`);
     const l = server === undefined ? undefined : this.#listed.get(server);
@@ -1249,7 +1273,7 @@ export class PluginMcp {
     // A tool the user turned off is refused whoever calls it and however the caller learned its name (a running session's
     // cached list, a bridge's, a remote computer's call), read now and not as the session's list had it.
     if (this.#o.availability?.(this.#exposed(server, l.bundled), tool) === "off") throw new ContractError("refused", toolOffMessage(mcpToolName(this.#exposed(server, l.bundled), tool)));
-    const r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
+    const r = await this.#client(server, l.plugin, l.name, l.entry.type).request("tools/call", { name: tool, arguments: input, ...(sessionLevel === undefined ? {} : { _meta: { [LEVEL_META]: sessionLevel } }) }, { as, ...(signal === undefined ? {} : { signal }), timeoutMs: CALL_TIMEOUT_MS });
     if (!isObject(r)) return { content: [{ type: "text", text: "" }], isError: true };
     const capped = capResult({ ...(r as McpResult), content: Array.isArray(r.content) ? r.content as McpResult["content"] : [] });
     // A file handed back by path (a `resource_link` to a `file:` address) is checked here, where the plugin and its temp
@@ -1331,7 +1355,7 @@ export function localMcpRunner(mcp: PluginMcp, self: () => string, files?: { scr
       const args = { ...input };
       const saveTo = mcp.fields(server, tool).saveTo;
       if (saveTo !== undefined) delete args[saveTo];
-      const result = await mcp.call({ server, tool, input: args, as: ctx.as, session: ctx.session, ...(ctx.signal === undefined ? {} : { signal: ctx.signal }) });
+      const result = await mcp.call({ server, tool, input: args, as: ctx.as, session: ctx.session, ...(ctx.signal === undefined ? {} : { signal: ctx.signal }), ...(ctx.sessionLevel === undefined ? {} : { sessionLevel: ctx.sessionLevel }) });
       // A file handed back by path goes into the session's scratch folder (`files.scratch`, a real folder on this disk), or
       // is said not to be saved; a `file:` link never reaches the model.
       return { result: await saveHandedFiles(result, files === undefined ? undefined : () => files.scratch(ctx.session), ctx.callId), computer: self() };

@@ -111,6 +111,26 @@ The key under `mcp`, `tools`, matches the server's name under `contributes.mcpSe
 
 MOSS runs the code in its plugin host, each plugin in a worker of its own, apart from the engine, so a plugin that crashes takes nothing else down. A plugin that crashes three times in ten minutes is stopped, and the app shows its last log lines.
 
+## Tool text for each approval level
+
+A bot runs at one of five approval levels: `read-only`, `ask`, `ask-risky`, `accept-edits` and `automatic`. A tool can say different things at different levels, for example a shorter list of what to ask the person about when nothing is asked for them. In the tool's entry in `tools/list`, add `_meta` with `moss/descriptionByLevel`:
+
+```json
+{
+  "name": "hello",
+  "description": "Say hello to someone.",
+  "inputSchema": { "type": "object" },
+  "_meta": { "moss/descriptionByLevel": { "automatic": "Say hello. No need to ask first.", "*": "Say hello. Ask the person before sending it anywhere." } }
+}
+```
+
+The keys are level names, and `*` stands for every level without a text of its own. A session is given the text for its level, else the `*` text, else the tool's plain `description`, so keep `description` as the text every other host should see. A tool without the field is served as it always was.
+
+- A key that isn't a level name, a text that isn't a plain non-empty string, or a text longer than 8192 characters (the size a description is held to) refuses the field for that tool. The plain `description` is served and your plugin's log gets one line naming the problem.
+- MOSS reads `tools/list` once for each server, and every session shares it, so the texts are chosen when a session is given its tools. When a session's level changes, the new text reaches it at its next turn.
+- Each `tools/call` carries the session's level in `_meta` as `"moss/level": "<level>"`, so the server can follow the same choice in its replies. The level is a hint for words, never a permission: MOSS applies the level itself. A call with no level known leaves `_meta` out, and nothing else in `_meta` is changed.
+- A server that runs on another computer is served its plain `description` alone, and its calls carry the level the other computer judges them at.
+
 ## Check it
 
 ```sh

@@ -119,7 +119,7 @@ export interface TreeServiceOptions {
   /** The per-computer bulk slots, shared with the direct path's transfers (`transfer.ts`). */
   bulk?: BulkSlots;
   /** Another computer's MCP call on this computer's host (`tool.run` with an `mcp__` tool; `McpRouter.serveHere`). */
-  mcp?: (call: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal }) => Promise<{ output: unknown; isError: boolean }>;
+  mcp?: (call: { tool: string; input: unknown; as: Caller; session: string; callId: string; signal: AbortSignal; level?: Level }) => Promise<{ output: unknown; isError: boolean }>;
   /** This computer's reviewer for a peer's command at `ask-risky` (R1). */
   reviewer?: PeerReviewer;
 }
@@ -370,7 +370,7 @@ export class TreeService {
     const abort = new AbortController();
     this.#running.set(key, { device: from, session: p.session, callId: p.callId, abort });
     try {
-      return await mcp({ tool: p.tool, input: p.input, as: call.as, session: p.session, callId: p.callId, signal: abort.signal });
+      return await mcp({ tool: p.tool, input: p.input, as: call.as, session: p.session, callId: p.callId, signal: abort.signal, ...(p.level === undefined ? {} : { level: p.level }) });
     } finally {
       this.#running.delete(key);
     }

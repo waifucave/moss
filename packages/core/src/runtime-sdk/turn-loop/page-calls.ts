@@ -6,6 +6,7 @@
 // context is marked as a PAGE asking (`pageAsking`, read by `approvals/bot-check.ts`: the card says a page asks, a card every
 // time with no "always", no saved rule of the model's call covers it), and the wait is under the page's own signal.
 import type { CanUseTool } from "@waifucave/clover-agent-sdk";
+import type { Level } from "@waifucave/moss-protocol";
 import type { BotSessionContext } from "../../bots/service";
 import type { AppSite } from "../../mcp-apps/service";
 import type { McpRunner } from "./servers";
@@ -25,6 +26,8 @@ export interface PageCallDoors {
 
 export function botPageCalls(o: {
   ctx: BotSessionContext; server: { server: string; plugin: string }; runner: McpRunner; doors: PageCallDoors;
+  /** The session's approval level now (`BotDriverDeps.mcp.level`), told to the plugin's server in the call's `_meta`. */
+  level?: () => Level | undefined;
 }): Pick<AppSite, "approve" | "callTool"> {
   const { ctx, server, runner, doors } = o;
   // What `approve` hands back for a call it allowed: only a call it allowed runs (`callTool` takes nothing else).
@@ -58,7 +61,8 @@ export function botPageCalls(o: {
       const served = `mcp__${server.server}__${name}`;
       const callId = `mcp-app-${crypto.randomUUID()}`;
       const here = doors.here?.(served, signal);
-      const r = await runner.run(server.server, name, args, { session: ctx.sessionId, as: ctx.caller, callId, signal, ...(here === undefined ? {} : { here }) });
+      const sessionLevel = o.level?.();
+      const r = await runner.run(server.server, name, args, { session: ctx.sessionId, as: ctx.caller, callId, signal, ...(here === undefined ? {} : { here }), ...(sessionLevel === undefined ? {} : { sessionLevel }) });
       const out = { content: Array.isArray(r.result.content) ? r.result.content : [], ...(r.result.isError === true ? { isError: true } : {}) };
       const post = ((await doors.postTool({ tool_name: served, tool_input: args, tool_response: out, tool_use_id: callId }, callId, signal)) as HookOut).hookSpecificOutput;
       const changed = post?.updatedMCPToolOutput;
