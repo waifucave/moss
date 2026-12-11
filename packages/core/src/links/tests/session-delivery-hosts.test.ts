@@ -271,14 +271,16 @@ describe("the outbox's hooks into this computer's bot side", () => {
   });
 
   test("the outbox tries what waits as soon as the lease moves", async () => {
-    let moved: (() => void) | undefined;
+    // Every part that watches the lease hears it move, the outbox's kick among them.
+    const watchers = new Set<() => void>();
+    const moved = () => { for (const fn of watchers) fn(); };
     let flushed = 0;
-    const main: MainComputer = { ...alphaOn("Laptop")("Studio"), watch: (fn) => { moved = fn; return () => { moved = undefined; }; } };
+    const main: MainComputer = { ...alphaOn("Laptop")("Studio"), watch: (fn) => { watchers.add(fn); return () => void watchers.delete(fn); } };
     const relay = { sendUser: async () => ({ seq: 0 }), deliver: async () => ({ disposition: "queued" as const, seq: 0 }), flush: () => void flushed++ };
     const b = await boot({ home: tempDir(), clock: new FakeClock(), computer: "Studio", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, main, relay });
     stops.push(() => b.shutdown());
     const before = flushed;
-    moved?.();
+    moved();
     expect(flushed).toBe(before + 1);
   });
 });
