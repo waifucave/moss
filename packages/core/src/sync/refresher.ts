@@ -105,7 +105,8 @@ export interface SignInRouterOptions {
   main?(): string | null;
   /** Per named slot, its grant here (Codex: `oauthMaterialGrant`). A slot without one isn't renewed here. */
   grants?: Readonly<Record<string, (account: string) => Promise<void>>>;
-  /** The MCP refresh (default: the agent runtime's `refreshMcpOAuthToken`). */
+  /** The MCP grant on this computer (default: the agent runtime's `refreshMcpOAuthToken`). Never this router's own
+   *  `refreshMcp`: that one routes, and would call itself. */
   refreshMcp?: (opts: RefreshMcpOAuthTokenOptions) => Promise<RefreshMcpOAuthTokenResult>;
   /** The daemon's ONE MCP OAuth store. */
   mcpStore?: McpOAuthStore;
@@ -127,6 +128,11 @@ export class SignInRouter {
   readonly #renewedAt = new Map<string, number>();
   readonly #off = new Set<string>();
   readonly #before = new Map<string, string | undefined>();
+  /** Sign-ins this computer is taking over from an unreachable refresher, and from which one: kept only if the grant
+   *  gives a new token, else the role goes back (that computer may hold a newer sign-in). */
+  readonly #tentative = new Map<string, string>();
+  /** A takeover whose grant was refused, with the items it was refused for: not tried again until they change. */
+  readonly #failedTakeover = new Map<string, string | undefined>();
   readonly #watchers = new Set<() => void>();
   readonly #offs: Unsubscribe[] = [];
   /** MCP token accounts whose removal waits for the dead-token check (a routed refresh is in flight). */
@@ -180,7 +186,10 @@ export class SignInRouter {
 
   /** `OAuthRenewal`'s check before it signs a dead token out: a computer that holds a newer version wins. */
   async adoptNewerPlugin(pluginId: string, secret: string): Promise<boolean> {
-    return this.adoptNewer(signInIdOf({ kind: "plugin", pluginId, secret }));
+    const id = signInIdOf({ kind: "plugin", pluginId, secret });
+    if (await this.adoptNewer(id)) return true;
+    // Taking over, the unreachable refresher may hold a newer sign-in: keep this one (the takeover is undone).
+    return this.#tentative.has(id);
   }
 
   /** Seam (d): the host credential broker's MCP refresh (`HostCredentialDeps.refreshMcp`). */
@@ -268,7 +277,11 @@ export class SignInRouter {
     const to = main !== null && up.includes(main) ? main : up[0]!;
     const out: { id: string; to: string }[] = [];
     for (const id of mine) {
+      // A grant in the air finishes first, so the computer taking over gets the token it gave, never the one it spent.
+      await this.#settled(id);
       if (!(await this.#o.source.assign(id, to))) continue;
+      // One that started before the role moved finishes before the version naming the new refresher is made.
+      await this.#settled(id);
       await this.#o.stream.changed(id);
       out.push({ id, to });
     }
@@ -288,10 +301,12 @@ export class SignInRouter {
     const theirs = this.#o.source.ids().filter((id) => this.#o.source.refresherOf(id) === device);
     const out: string[] = [];
     for (const id of theirs) {
+      await this.#settled(id);
       if (!(await this.#o.source.assign(id, this.#o.self))) continue;
       await this.#o.stream.changed(id);
       out.push(id);
-      const r = await this.#here(id, { force: true });
+      // Through the single-flight, so a seam asking at the same moment joins this grant.
+      const r = await this.#route(id, { force: true });
       this.#log(`${id}: renewed here after its refresher was revoked (${r})`);
     }
     this.#emit();
@@ -305,7 +320,7 @@ export class SignInRouter {
     const r = this.#o.source.refresherOf(id);
     if (r === undefined) return undefined;
     if (r === this.#o.self) return { computer: this.#nameOf(r), self: true };
-    const off = !this.#linkUp(r) && !this.#o.holdsLease();
+    const off = !this.#linkUp(r) && (!this.#o.holdsLease() || this.#off.has(id));
     return { computer: this.#nameOf(r), self: false, ...(off ? { waiting: "off" as const } : {}) };
   }
 
@@ -323,8 +338,10 @@ export class SignInRouter {
 
   // ---- routing ----
 
+  /** One renewal per sign-in at a time on this computer, whoever asks (a step-up included: it posts no grant, and two
+   *  renewals of one sign-in must never post the same refresh token). */
   #route(id: string, opts: RenewOpts, here?: () => Promise<PluginResult>, depth = 0): Promise<RenewOutcome> {
-    const key = `${id}\u0000${opts.stepUpScope ?? ""}`;
+    const key = id;
     const running = this.#running.get(key);
     if (running) return running;
     const run = this.#routeOnce(id, opts, here, depth).finally(() => this.#running.delete(key));
@@ -348,20 +365,24 @@ export class SignInRouter {
     }
     const asked = await this.#ask(r, id, opts);
     if (asked === "unreachable") {
-      if (!this.#o.holdsLease()) {
-        if (!this.#off.has(id)) {
-          this.#off.add(id);
-          this.#log(`${id}: its refresher can't be reached and this computer doesn't hold the main lease; not renewed`);
-          this.#emit();
-        }
-        return "off";
+      if (!this.#o.holdsLease()) return this.#markOff(id);
+      // A revoked refresher's sign-ins are the revoking computer's to claim (`claimFrom`), never a takeover's.
+      if (!isSyncComputer(this.#o.registry.get(r))) {
+        this.#log(`${id}: its refresher was revoked; the computer that revoked it renews it`);
+        return "failed";
       }
+      const items = textOf(await this.#o.source.peek(id));
+      if (this.#failedTakeover.has(id) && this.#failedTakeover.get(id) === items) return this.#markOff(id);
       this.#log(`${id}: its refresher can't be reached; this computer holds the main lease and renews it from now on`);
       if (!(await this.#o.source.assign(id, this.#o.self))) return "none";
-      await this.#o.stream.changed(id);
-      this.#clearOff(id);
-      const o = await this.#here(id, { ...opts, force: true }, here);
-      return o === "moved" ? "failed" : o;
+      this.#tentative.set(id, r);
+      try {
+        const o = await this.#here(id, { ...opts, force: true }, here);
+        if (o !== "off") this.#clearOff(id);
+        return o === "moved" ? "failed" : o;
+      } finally {
+        this.#tentative.delete(id);
+      }
     }
     this.#clearOff(id);
     if (asked === "not_refresher") return depth < 1 ? this.#routeOnce(id, opts, here, depth + 1) : "failed";
@@ -393,6 +414,18 @@ export class SignInRouter {
       outcome = await this.#grant(ref, id, opts, given);
     } finally {
       this.#before.delete(id);
+    }
+    const from = this.#tentative.get(id);
+    if (from !== undefined) {
+      const after = textOf(await this.#o.source.peek(id).catch(() => undefined));
+      if (outcome !== "renewed" || after === before) {
+        // The takeover gave no new token: the role goes back unannounced (no version of this computer's), and this
+        // token isn't posted again until the items change.
+        await this.#o.source.assign(id, from);
+        this.#failedTakeover.set(id, after);
+        this.#log(`${id}: taking it over gave no new token; it waits for its refresher`);
+        outcome = this.#markOff(id);
+      } else this.#failedTakeover.delete(id);
     }
     await this.#o.stream.changed(id);
     if (outcome === "renewed") this.#renewedAt.set(id, this.#now());
@@ -439,6 +472,8 @@ export class SignInRouter {
     if (res.ok) return before !== undefined && res.generation <= before ? "current" : "renewed";
     if (dead) {
       if (await this.adoptNewer(id)) return "renewed";
+      // Taking over, the unreachable refresher may hold a newer sign-in: nothing is signed out.
+      if (this.#tentative.has(id)) return "failed";
       await base.remove(ref.account);
       return "refused";
     }
@@ -504,7 +539,7 @@ export class SignInRouter {
       ...(typeof q.generation === "number" && Number.isSafeInteger(q.generation) ? { generation: q.generation } : {}),
       ...(typeof q.stepUpScope === "string" && q.stepUpScope.length <= 1_000 ? { stepUpScope: q.stepUpScope } : {}),
     };
-    const key = `${id}\u0000${opts.stepUpScope ?? ""}`;
+    const key = id;
     let outcome: RenewOutcome | "moved";
     const running = this.#running.get(key);
     if (running) outcome = await running;
@@ -563,6 +598,24 @@ export class SignInRouter {
     } finally {
       if (timer) clearTimeout(timer);
     }
+  }
+
+  /** Waits for every renewal of `id` running on this computer. */
+  async #settled(id: string): Promise<void> {
+    for (;;) {
+      const running = this.#running.get(id);
+      if (running === undefined) return;
+      await running.catch(() => undefined);
+    }
+  }
+
+  #markOff(id: string): "off" {
+    if (!this.#off.has(id)) {
+      this.#off.add(id);
+      this.#log(`${id}: its refresher can't be reached and this computer may not renew it; not renewed`);
+      this.#emit();
+    }
+    return "off";
   }
 
   #clearOff(id: string): void {

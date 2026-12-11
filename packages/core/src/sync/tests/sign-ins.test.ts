@@ -147,12 +147,14 @@ interface Box {
   logs: string[];
   signedOut: string[];
   /** Called when this computer's plugin grant is refused, before the refusal is thrown. */
-  hooks: { onRefused?: () => void };
+  hooks: { onRefused?: () => void; hold?: Promise<void> };
 }
 
 async function world(names: string[]) {
   const ep = new FakeTokenEndpoint();
   endpoints.push(ep);
+  // Every row: no refresh token is ever posted twice.
+  stops.push(() => expect(ep.reused()).toEqual([]));
   const c = await makeLinkCluster(names, { clock });
   stops.push(() => c.close());
   const lease = { holder: null as string | null };
@@ -187,6 +189,7 @@ async function world(names: string[]) {
       holdsLease: () => lease.holder === d.id,
       grants: {
         [CODEX]: async (account) => {
+          if (hooks.hold) await hooks.hold;
           const m = JSON.parse((await named.get(account))!) as { refreshToken: string };
           const t = ep.grant(name, m.refreshToken);
           await named.set(account, JSON.stringify({ ...m, accessToken: t.accessToken, refreshToken: t.refreshToken, expiresAt: t.expiresAt }));
@@ -592,6 +595,110 @@ describe("every renewal seam goes through the refresher", () => {
   });
 });
 
+describe("a renewal in the air", () => {
+  /** A gate a computer's Codex grant waits at. */
+  const gate = () => {
+    let open!: () => void;
+    const p = new Promise<void>((r) => (open = r));
+    return { p, open };
+  };
+
+  test("hand-over waits for a grant in the air: the computer taking over never posts the token it spent", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop")) !== null);
+    const g = gate();
+    w.at("Studio").hooks.hold = g.p;
+    const renewing = w.at("Studio").sync.router.renewAccount(CODEX);
+    await Bun.sleep(20);
+    const handing = w.at("Studio").sync.router.handOver();
+    // Laptop renews as soon as it is the refresher; the held grant is let go a little later.
+    setTimeout(g.open, 150);
+    const laptopId = w.at("Laptop").d.id;
+    await waitFor(() => w.at("Laptop").sync.source.refresherOf(CODEX_ID) === laptopId);
+    await w.at("Laptop").sync.router.renewAccount(CODEX);
+    await Promise.all([renewing, handing]);
+    expect(w.ep.grantsBy("Studio")).toBe(1);
+    expect(w.ep.grantsBy("Laptop")).toBe(1);
+    expect(w.ep.reused()).toEqual([]);
+    ev("grants by A", w.ep.grantsBy("Studio"));
+    ev("grants by B", w.ep.grantsBy("Laptop"));
+    ev("refresh tokens posted twice", w.ep.reused().length);
+  });
+
+  test("a claim and an ask at the same moment make one grant", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop")) !== null);
+    const studio = w.at("Studio").d.id;
+    const laptop = w.at("Laptop");
+    await laptop.d.registry.revoke(studio);
+    const g = gate();
+    laptop.hooks.hold = g.p;
+    const claiming = laptop.sync.router.claimFrom(studio);
+    await waitFor(() => laptop.sync.source.refresherOf(CODEX_ID) === laptop.d.id);
+    const asking = laptop.sync.router.renewAccount(CODEX);
+    await Bun.sleep(30);
+    g.open();
+    await Promise.all([claiming, asking]);
+    expect(w.ep.posts.length).toBe(1);
+    ev("token endpoint posts", w.ep.posts.length);
+  });
+
+  test("a revoked refresher is never taken over by the lease holder: only the revoking computer renews", async () => {
+    const w = await world(["Studio", "Laptop", "Server"]);
+    await w.link("Studio", "Laptop");
+    await w.link("Studio", "Server");
+    await w.link("Laptop", "Server");
+    await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop")) !== null && (await w.codexOf("Server")) !== null);
+    const studio = w.at("Studio").d.id;
+    await w.at("Laptop").d.registry.revoke(studio);
+    await w.at("Server").d.registry.revoke(studio);
+    w.lease.holder = w.at("Server").d.id;
+    // The lease holder can't reach the revoked refresher: it doesn't take over (its ask fails, or joins the claim).
+    const [claimed] = await Promise.allSettled([w.at("Laptop").sync.router.claimFrom(studio), w.at("Server").sync.router.renewAccount(CODEX)]);
+    expect(claimed.status).toBe("fulfilled");
+    expect(w.ep.posts.length).toBe(1);
+    expect(w.ep.grantsBy("Laptop")).toBe(1);
+    const renewed = (await w.codexOf("Laptop"))!.accessToken;
+    await waitFor(async () => (await w.codexOf("Server"))?.accessToken === renewed);
+    expect(w.at("Server").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Laptop").d.id);
+    ev("token endpoint posts", w.ep.posts.length);
+    ev("grants by the lease holder", w.ep.grantsBy("Server"));
+  });
+
+  test("a takeover that meets a dead token signs nothing out, gives the role back, and adopts the newer sign-in when it shows up", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const first = await w.codexSignIn("Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === first.accessToken);
+    w.off("Studio");
+    await waitFor(() => !w.at("Laptop").d.transport.links().some((l) => l.peer === w.at("Studio").d.id && l.up));
+    // Cut off, Studio signs in again, and the provider ends the old token family.
+    const again = await w.codexSignIn("Studio");
+    w.ep.kill(first.refreshToken);
+    w.lease.holder = w.at("Laptop").d.id;
+    await expect(w.at("Laptop").sync.router.renewAccount(CODEX)).rejects.toThrow("which is off");
+    // Tried once: the same dead token is not posted again.
+    await expect(w.at("Laptop").sync.router.renewAccount(CODEX)).rejects.toThrow("which is off");
+    expect(w.ep.posts.length).toBe(1);
+    expect(w.ep.posts[0]!.ok).toBe(false);
+    expect((await w.codexOf("Laptop"))?.accessToken).toBe(first.accessToken);
+    expect(w.at("Laptop").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Studio").d.id);
+    expect(w.at("Laptop").sync.renewsOn({ store: "named", name: CODEX })?.waiting).toBe("off");
+    w.on("Studio");
+    await w.link("Laptop", "Studio");
+    await waitFor(async () => (await w.codexOf("Laptop"))?.accessToken === again.accessToken);
+    expect(w.at("Laptop").sync.source.refresherOf(CODEX_ID)).toBe(w.at("Studio").d.id);
+    ev("token endpoint posts", w.ep.posts.length);
+    ev("B kept the sign-in", (await w.codexOf("Laptop")) !== null);
+    ev("B adopted the newer sign-in", (await w.codexOf("Laptop"))?.accessToken === again.accessToken);
+  });
+});
+
 describe("the role moves", () => {
   test("hand-over passes the role", async () => {
     const w = await world(["Studio", "Laptop"]);
@@ -688,12 +795,30 @@ describe("only the person's computers, and only sign-ins", () => {
   });
 });
 
-// Runs last in the file: every endpoint the rows above made.
-test("across every row, never two grants with the same refresh token", () => {
-  expect(endpoints.length).toBeGreaterThan(10);
-  ev("rows with a token endpoint", endpoints.length);
-  ev("refresh tokens posted twice", endpoints.flatMap((e) => e.reused()).length);
-  expect(endpoints.flatMap((e) => e.reused())).toEqual([]);
+// Each row above checks its own endpoint when it ends; this one makes many renewals at once on its own.
+test("across every row, never two grants with the same refresh token", async () => {
+  const w = await world(["Studio", "Laptop", "Server"]);
+  await w.link("Studio", "Laptop");
+  await w.link("Studio", "Server");
+  await w.link("Laptop", "Server");
+  await w.codexSignIn("Studio");
+  await w.pluginSignIn("Studio");
+  await waitFor(async () => (await w.codexOf("Server")) !== null && (await w.pluginOf("Server")).token !== null);
+  const all: Promise<unknown>[] = [];
+  for (const n of ["Studio", "Laptop", "Server"]) {
+    for (let i = 0; i < 3; i++) {
+      all.push(w.at(n).sync.router.renewAccount(CODEX).catch(() => undefined));
+      all.push(w.at(n).renewal.renew(PLUGIN, PLUGIN_SECRET));
+    }
+  }
+  await Promise.all(all);
+  await w.at("Studio").sync.router.handOver();
+  await Promise.all(["Studio", "Laptop", "Server"].map((n) => w.at(n).sync.router.renewAccount(CODEX).catch(() => undefined)));
+  expect(w.ep.posts.length).toBeGreaterThan(0);
+  ev("posts across the three computers", w.ep.posts.length);
+  ev("refresh tokens posted twice", w.ep.reused().length);
+  ev("rows checked for reuse", endpoints.length);
+  expect(w.ep.reused()).toEqual([]);
 });
 
 /** One computer with a fake transport whose every peer is "up": what it sends, and its handlers called directly. */
