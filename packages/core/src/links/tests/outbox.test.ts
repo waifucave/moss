@@ -403,21 +403,21 @@ describe("a computer that is off: a message fails, a report is held", () => {
   }
 
   test("a message to a session on a computer that is off comes back Not delivered within the window and nothing is left in the outbox", async () => {
-    const p = await pair({ windowMs: 300 });
+    const p = await pair({ windowMs: 2_000 });
     p.c.net.partition(p.studio.key.publicKey);
     const at = Date.now();
     const err = await p.outbox.deliver("Studio", "c_studio1", msg("are you there")).catch((e: unknown) => e);
     const took = Date.now() - at;
     expect(isContractError(err, "computer_offline")).toBe(true);
     expect((err as Error).message).toBe("Not delivered: Studio is off");
-    expect(took).toBeGreaterThanOrEqual(250);
-    expect(took).toBeLessThan(3_000);
+    expect(took).toBeGreaterThanOrEqual(1_900);
+    expect(took).toBeLessThan(6_000);
     expect(p.outbox.waiting).toBe(0);
     expect(entries(p.dir)).toEqual([]);
     // Studio has been off longer than the window: the next message is refused at its first try.
     const again = Date.now();
     expect(((await p.outbox.deliver("Studio", "c_studio1", msg("still?")).catch((e: unknown) => e)) as Error).message).toBe("Not delivered: Studio is off");
-    expect(Date.now() - again).toBeLessThan(1_000);
+    expect(Date.now() - again).toBeLessThan(1_500);
     // Studio comes back: neither lands later, and the sender was answered, so nothing is said again.
     p.c.net.heal(p.studio.key.publicKey);
     await Bun.sleep(400);

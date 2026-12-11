@@ -121,16 +121,16 @@ describe("a stop or an interrupt to a computer that is off is given up after the
   const script: FakeAcpStep[][] = [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }]];
 
   test("a TaskStop to an agent on a computer that is off is refused at once, saying it may still be running there; a later TaskStop stops it", async () => {
-    const p = make({ windowMs: 300, b: { script } });
+    const p = make({ windowMs: 2_000, b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
     p.net.partition(STUDIO, LAPTOP);
     await waitFor(() => p.peersA.isDown(LAPTOP), "Studio seeing the link down");
-    // Off past the window: refused at once.
-    await Bun.sleep(400);
+    // Off past the window: refused at once, never after another window.
+    await Bun.sleep(2_100);
     const at = Date.now();
     const err = await p.a.manager.stop(r.sessionId, { bot: "alpha" }).then(() => undefined, (e: unknown) => e);
-    expect(Date.now() - at).toBeLessThan(200);
+    expect(Date.now() - at).toBeLessThan(1_500);
     expect(isContractError(err, "computer_offline")).toBe(true);
     expect((err as Error).message).toBe(`Not delivered: Laptop is off, so ${r.sessionId} wasn't stopped and may still be running there`);
     // Nothing stopped here, and nothing kept to stop it later.

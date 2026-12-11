@@ -1283,7 +1283,11 @@ export class RemoteAgentDriver implements SessionDriver {
     for (;;) {
       if (this.#interrupting !== turn) return;
       const r = await this.#interruptOnce(turn);
-      if (r === true) return;
+      if (r === true) {
+        // Taken after a failed try: that computer may have been told to hold meanwhile; this side's state lifts it.
+        if (last !== undefined && !this.#peers.isDown(this.device)) this.#peers.sendState(this.device);
+        return;
+      }
       last = r.failed;
       if (this.#active?.turn !== turn || this.#stopped || Date.now() >= deadline) break;
       await this.#peers.untilUp(this.device, Math.min(delay, deadline - Date.now()));
