@@ -1131,6 +1131,15 @@ jobs:
     with:
       only: e2e
 
+  # Lead L13's rows (Windows and Linux parity): the core's test/parity/<folder> files, each folder on its own runner
+  # (.github/workflows/parity.yml: windows as an administrator, windows as a standard user, linux). Like the other Windows jobs: not on a pull
+  # request, and not in the lane gate.
+  parity:
+    name: parity
+    needs: changes
+    if: github.event_name != 'pull_request' && (needs.changes.outputs.core == 'true' || needs.changes.outputs.cli == 'true' || needs.changes.outputs.windows == 'true' || needs.changes.outputs.workspaces == 'true' || needs.changes.outputs.daemon == 'true' || needs.changes.outputs.corelinux == 'true')
+    uses: ./.github/workflows/parity.yml
+
   # The link sidecar (native/link, lane H's moss-link, iroh) on Windows and Linux, x64 and arm64: it is built, and
   # the core's link tests run over it on loopback (src/links/tests/sidecar.test.ts: pairing, a request, a 3 MiB
   # stream, a revoke, a key the core didn't allow). Nothing leaves the runner: the relay is off and the endpoints bind
@@ -2670,7 +2679,7 @@ jobs:
   gate:
     name: gate
     if: always()
-    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard]
+    needs: [changes, names, machine, machine-windows, sealed-core, sealed-core-windows, workspaces-pr, packages, stock-ubuntu-26, installers, installers-windows, tree, tree-windows, link, link-windows, linux-repo-signatures, gallery, typecheck, lockfiles, test-extension, macos, core-linux, core-linux-old-bwrap, scripts, protocol-codegen, swift, windows-fence, agent-adapters, windows-fence-guard, parity]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
