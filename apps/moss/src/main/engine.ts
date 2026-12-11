@@ -319,6 +319,7 @@ export class MossEngine {
   /** The pairing the person started in Settings (the engine's steps fill it in), and how often the devices changed. */
   private pairingNow: { id: string; row: PairingRow } | undefined;
   private devicesRev = 0;
+  private authReadTimer: ReturnType<typeof setTimeout> | undefined;
   /** The engine's notices for the person (`notices.list`, then `notice_changed`), by id. */
   private notices = new Map<string, NoticeRow>();
   /** The voice plugin's talk command, from the plugins' declarations (voice.ts `talkCommandOf`). */
@@ -833,6 +834,11 @@ export class MossEngine {
       case "plugin_auth_changed":
         // A key or a sign-in added or removed, here or in MOSS Code: the setup may be done, or need a model again.
         void this.loadSetup().then(() => this.changed());
+        // Settings' key rows read again (as for a device), once after a quiet moment: a catch-up of synced keys sends one
+        // of these per sign-in, and a row's "Added on <Computer>" appears without reopening Settings.
+        if (this.authReadTimer !== undefined) clearTimeout(this.authReadTimer);
+        this.authReadTimer = setTimeout(() => { this.authReadTimer = undefined; this.devicesRev++; this.changed(); }, 250);
+        (this.authReadTimer as { unref?: () => void }).unref?.();
         return;
       case "card_placed": {
         const place = CardPlacement.safeParse(e.place);

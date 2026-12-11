@@ -120,6 +120,9 @@ export interface FakeEngine {
   say(bot: string, e: Record<string, unknown>): Record<string, unknown>;
   /** A core event of the `devices` area to every connection that follows it (`pairing_changed`, `device_changed`). */
   devicesEvent(e: Record<string, unknown>): void;
+  /** What `plugin.auth.list` adds to the Anthropic model plugin's one sign-in from now on (key sync's `from` and `renewsOn`);
+   *  `emit` also sends `plugin_auth_changed`, as the engine does after a quiet moment when an origin moved. */
+  setAuthOrigin(o: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off" } }, emit?: boolean): void;
   /** The account `account.status` answers from now on; `emit` also sends `account_changed`, as the engine does when the sign-in finishes. */
   setAccount(account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } }, emit?: boolean): void;
   /** What `account.signIn` answers next: the page to open (default an https address), or a refusal's sentence. */
@@ -144,6 +147,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
   const answered: { id: string; option: string; program: string }[] = [];
   let actingNow = false;
   let relay: { mode: "n0" | "off" | "custom"; url?: string } = { mode: "n0" };
+  let authOrigin: { from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off" } } = {};
   let account: { signedIn: boolean; provider?: string; user?: { id: string; name?: string; email?: string } } = { signedIn: true, provider: "email", user: { id: "u_1", name: "Sam", email: "sam@example.test" } };
   let signInAnswer: { url: string } | { refuse: string } = { url: "https://accounts.example.test/start" };
   let beforeList: (() => void) | undefined;
@@ -582,7 +586,7 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
       case "device.revoke":
         return { applied: false, card: "card_revoke" };
       case "plugin.auth.list":
-        if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in" }] };
+        if (params.id === "moss/model-anthropic") return { auth: [{ index: 0, method: "api-key", state: "signed-in", ...authOrigin }] };
         if (params.id === "fish-audio") return { auth: [{ index: 0, method: "api-key", state: "signed-out" }] };
         return { auth: [] };
       case "plugin.settings.get":
@@ -658,6 +662,10 @@ export async function startFakeEngine(o: FakeEngineOptions): Promise<FakeEngine>
     beforeCardList: (fn) => { beforeList = fn; },
     releaseChanged: (e) => event("release", { type: "release_changed", engine: o.release ?? "0.124.0", ...e }),
     devicesEvent: (e) => event("devices", e),
+    setAuthOrigin: (o, emit = false) => {
+      authOrigin = o;
+      if (emit) event("plugins", { type: "plugin_auth_changed", id: "moss/model-anthropic", auth: { index: 0, method: "api-key", state: "signed-in", ...o } });
+    },
     setAccount: (a, emit = false) => { account = a; if (emit) event("devices", { type: "account_changed", account }); },
     setSignIn: (a) => { signInAnswer = a; },
     serve: (p) => { drop.delete(p); },

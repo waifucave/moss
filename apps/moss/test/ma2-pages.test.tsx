@@ -405,6 +405,30 @@ describe("Settings", () => {
     r.unmount();
   });
 
+  test("a key written on another computer: the engine's plugin_auth_changed makes the open Settings row say Added on <Computer>, with no reopen (key sync)", async () => {
+    const { e, engine } = await setup();
+    const draw = () => h(SettingsPage, { bots: [], devicesRev: engine.view().devicesRev ?? 0 });
+    const r = render(draw());
+    const row = () => r.container.querySelector('[data-sign-in="moss/model-anthropic#0"]');
+    await until(() => row() !== null);
+    expect(row()!.querySelector("[data-key-from]")).toBeNull();
+    // The keys stream took a key from the Studio and the engine, after its quiet moment, announced the sign-in (one event, however many records came).
+    const before = engine.view().devicesRev ?? 0;
+    e.setAuthOrigin({ from: { computer: "Studio", at: Date.now() - 5 * 60_000 }, renewsOn: { computer: "Studio", self: false, waiting: "off" } }, true);
+    await until(() => (engine.view().devicesRev ?? 0) > before);
+    await act(async () => { r.rerender(draw()); });
+    await until(() => row()?.querySelector("[data-key-from]") !== null && row()?.querySelector("[data-key-from]") !== undefined);
+    expect(row()!.querySelector("[data-key-from]")!.textContent).toBe("Added on Studio · 5 minutes ago");
+    expect(row()!.querySelector("[data-key-renews]")!.textContent).toContain("Renews on Studio, which is off");
+    // A burst of announcements is one re-read.
+    const rev = engine.view().devicesRev ?? 0;
+    for (let i = 0; i < 20; i++) e.setAuthOrigin({ from: { computer: "Studio", at: Date.now() } }, true);
+    await until(() => (engine.view().devicesRev ?? 0) > rev);
+    await new Promise((res) => setTimeout(res, 400));
+    expect((engine.view().devicesRev ?? 0) - rev).toBe(1);
+    r.unmount();
+  });
+
   test("signed in, Sign out calls account.signOut and the card is the signed-out view", async () => {
     const { e } = await setup();
     const r = render(h(SettingsPage, { bots: [] }));

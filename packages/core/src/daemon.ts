@@ -328,7 +328,7 @@ import { NET_FETCH_CROSSES_PLUGIN_HOST, NET_FETCH_GAP } from "./contracts/plugin
 import { mappedNamesSeam, pinnedFetch, type PinnedFetchSeam } from "./plugin-host/pinned-fetch";
 import { HttpMcpOpener } from "./computers/http-mcp";
 import { DOWNLOAD_LIMITS, httpsFetch, INDEX_FETCH_TIMEOUT_MS } from "./registry/indexes/client";
-import { createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
+import { authEntriesOf, createPluginAuth, pluginAuthMethods, type PluginAuth } from "./runtime-sdk/plugin-auth";
 import { evictSessionsForCredential, evictSessionsForModelCatalog } from "./runtime-sdk/credentials";
 import { activeCatalog, installedModelPlugins, modelProviderKey, onModelCatalogChange } from "./runtime-sdk/model-plugins";
 import { isLocalServerProvider, localModelOffer, localRecommendation, localServerEndpoints, localServers, LocalServers, setLocalServers } from "./runtime-sdk/model-plugins/local-servers";
@@ -4032,6 +4032,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // once the links and the plugin host are both up, closed before the plugin host.
   let settingsSync: SettingsSync | undefined;
   let settingsSyncStarting = false;
+  /** Stops the announcing of origin changes to the sign-in rows (below, where the plugin sign-ins are made). */
+  let stopOriginAnnounce: (() => void) | undefined;
   /** Whether a paired computer is the one that runs a bot (its tree name, as the links' registry has it, against the bot
    *  side's placement): a call from it for that bot may run the bot's own commands (`registry/commands.ts`). */
   function peerRunsBot(device: string, bot: string): boolean {
@@ -4931,6 +4933,27 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       },
       log: (line) => console.error(line),
     }), { openCard: brokerCardOpener(pluginsBroker), nameOf: (id) => { const n = opened.registry.get(id)?.name; return typeof n === "string" ? n : undefined; }, bundled: (id) => { const r = opened.registry.get(id); return r !== undefined && isBundledMoss(r); }, emit: (event) => void mossServer?.coreEvent(event), log: (line) => console.error(line) })));
+    // Lead L12's key sync: where a key came from, or which computer renews a sign-in, moved. Each sign-in is announced as
+    // `plugin_auth_changed` (the event the apps' sign-in rows already read again on), once after a quiet moment, so a
+    // catch-up burst of hundreds of records sends one event per sign-in, not hundreds.
+    stopOriginAnnounce?.();
+    {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const off = keyOrigins.watch(() => {
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = undefined;
+          for (const r of opened.registry.list()) {
+            if (authEntriesOf(r).length === 0) continue;
+            void pluginAuth?.list(r.id).then(
+              (views) => { for (const auth of views) mossServer?.coreEvent({ type: "plugin_auth_changed", id: r.id, auth }); },
+              () => undefined,
+            );
+          }
+        }, 400);
+      });
+      stopOriginAnnounce = () => { off(); if (timer !== undefined) clearTimeout(timer); timer = undefined; };
+    }
     // The setup's providers read again now the plugins' sign-ins can be asked, and the default settled (a home with
     // one provider and an older build's written default gets that provider's recommended model).
     void setup.refresh();
@@ -5668,6 +5691,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopRegistryEvents = undefined;
     settingsSync?.stop();
     settingsSync = undefined;
+    stopOriginAnnounce?.();
+    stopOriginAnnounce = undefined;
     const host = pluginHost;
     pluginHost = undefined;
     if (host !== undefined) await tracked("the plugin host's close", host.close()).catch((err: unknown) => { console.error(`[plugin-host] closing failed: ${(err as Error).message}`); });

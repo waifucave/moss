@@ -61,3 +61,25 @@ describe("key origin on the setup guide's sign-in rows", () => {
     host.remove();
   });
 });
+
+describe("a key's origin moves while the guide is open", () => {
+  test("the guide reads its rows again on moss-keys-changed, and not while a key is typed", async () => {
+    let auth: unknown[] = [{ index: 0, method: "api-key", state: "signed-in" }];
+    const host = document.createElement("div");
+    host.id = "moss-page";
+    document.body.append(host);
+    const call = async (name: string): Promise<unknown> => {
+      if (name === "welcome.providers") return { providers: [{ id: "moss/model-x", name: "X", auth }] };
+      if (name === "welcome.setup") return { ready: false, missing: ["provider"], providers: [], dismissed: false };
+      return {};
+    };
+    await showWelcome(host, t as never, call as never, () => {});
+    await new Promise((r) => setTimeout(r, 20));
+    expect(host.querySelector("[data-moss-key-from]")).toBeNull();
+    auth = [{ index: 0, method: "api-key", state: "signed-in", from: { computer: "Studio", at: Date.now() - 60_000 } }];
+    host.dispatchEvent(new Event("moss-keys-changed"));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(host.querySelector("[data-moss-key-from]")?.textContent).toStartWith('welcome.added-on {"computer":"Studio"');
+    host.remove();
+  });
+});

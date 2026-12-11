@@ -303,6 +303,11 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       }
       return row;
     };
+    // A key's origin or a sign-in changed (key sync): the rows read again, unless a key is being typed (it would be lost).
+    host.addEventListener("moss-keys-changed", () => {
+      if ([...host.querySelectorAll<HTMLInputElement>("input")].some((i) => i.type === "password" && i.value !== "")) return;
+      void draw();
+    });
     await draw();
   };
 
