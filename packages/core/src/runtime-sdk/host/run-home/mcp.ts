@@ -17,10 +17,11 @@
 //
 // `strictMcpConfig` is `false` on both legs once a run home is applied (spec §3.4.5): these are the
 // servers the runtime loads from its config dir, beside the router's own `Options.mcpServers`.
-import { readFile, symlink, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import type { RunHomeBuildContext } from "./build";
+import { placeLink } from "./links";
 import { isHomeOrAbove } from "./walk";
 import { OLD_PROJECT_DIR, newThenOld } from "../../../old-names";
 
@@ -98,5 +99,5 @@ export async function buildMcpConfig(context: RunHomeBuildContext): Promise<void
   else delete config["mcpServers"];
 
   await writeFile(join(dir, fileName), `${JSON.stringify(config, null, 2)}\n`, { mode: PRIVATE_FILE, flag: "wx" });
-  await symlink(`./${fileName}`, join(dir, ".claude.json"));
+  await placeLink(`./${fileName}`, join(dir, ".claude.json"));
 }

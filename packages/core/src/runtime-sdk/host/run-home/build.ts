@@ -14,17 +14,19 @@
 // a user-tier item that is itself a link is linked as-is and reported, and a project-tier one that
 // leaves the project root is skipped and reported. The folder is 0700 and its files 0600.
 //
-// DISPOSAL IS `rm -rf`, which removes the links and never their targets (spec F3, measured under Bun
-// and Node): the persistent set lives on in `sdk/`. The DAEMON disposes, and only once the router
+// DISPOSAL IS `rm -rf` (`removeRunTree`), which removes the links and never their targets (spec F3, measured
+// under Bun and Node): the persistent set lives on in `sdk/`. On Windows, where an entry may be a junction, it is a
+// walk that removes a junction as itself (`links.ts`). The DAEMON disposes, and only once the router
 // reports the run home `safe` (spec §3.8).
 import { randomUUID } from "node:crypto";
-import { chmod, lstat, mkdir, rm, symlink } from "node:fs/promises";
+import { chmod, lstat, mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
 import { RunHomeError } from "./errors";
 import { buildInstructions } from "./instructions";
 import { buildItems } from "./items";
+import { placeLink, removeRunTree } from "./links";
 import { buildMcpConfig } from "./mcp";
 import { buildEffectiveSettings } from "./settings";
 import { RUN_HOME_PERSISTENT_ENTRIES, runHomeBrandOf, sdkHomeOf, type RunHome, type RunHomeBrand, type RunHomeInput, type RunHomeReport } from "./types";
@@ -95,7 +97,7 @@ export async function buildRunHome(input: RunHomeInput, internals: RunHomeBuildI
     await buildMcpConfig(context);
   } catch (error) {
     // A HALF-BUILT FOLDER IS NEVER HANDED OUT — and never left behind for a sweep to wonder about.
-    await rm(dir, { recursive: true, force: true });
+    await removeRunTree(dir);
     throw error;
   }
   const runHome: RunHome = {
@@ -107,7 +109,7 @@ export async function buildRunHome(input: RunHomeInput, internals: RunHomeBuildI
     report,
     dispose: async () => {
       BUILT_RUN_HOMES.delete(runHome);
-      await rm(dir, { recursive: true, force: true });
+      await removeRunTree(dir);
     },
   };
   BUILT_RUN_HOMES.add(runHome);
@@ -184,7 +186,7 @@ async function ensureSdkEntry(path: string): Promise<void> {
 /**
  * Spec §3.3's first two rows and its `backups/` rule.
  *
- *   * the persistent set: pre-created in `sdk/` when missing, then symlinked in (absolute targets);
+ *   * the persistent set: pre-created in `sdk/` when missing, then linked in (absolute targets; a junction on Windows);
  *   * `projects/`: a link to `sdk/projects` — the Winter child writes the canonical store directly.
  *     (WS-23: the official leg's empty working-copy directory went with that leg.)
  *   * `backups/`: never created. claude keeps `.claude.json` copies there, which are per-session.
@@ -198,9 +200,9 @@ async function buildCore(context: RunHomeBuildContext): Promise<void> {
   for (const entry of RUN_HOME_PERSISTENT_ENTRIES) {
     const target = join(sdkHome, entry);
     await ensureSdkEntry(target);
-    await symlink(target, join(dir, entry));
+    await placeLink(target, join(dir, entry), { persistent: true });
   }
   const target = join(sdkHome, "projects");
   await ensureSdkEntry(target);
-  await symlink(target, join(dir, "projects"));
+  await placeLink(target, join(dir, "projects"), { persistent: true });
 }
