@@ -15,6 +15,8 @@
 //   --config  the root's reviewed lists (packages/core/test/platform-ci.json), paths relative to --root:
 //               linuxKnownFailures   file → { owner, cause }: Linux product bugs, skipped by the Linux shards until fixed
 //               linuxSkips           file → reason: a Linux file whose tests may skip (an opt-in fixture, another OS…)
+//               linuxSkipFolders     folder/ → reason: every file under a folder (a path ending in `/`) may skip on Linux, so a lane adds
+//                                    files there without one entry each (test/parity/*: a CI home that runs each folder on its own OS)
 //               darwinGateAllowed    file → reason: a Linux file that names "darwin" near a test gate without gating
 //   --check-known-failures   runs each known failure alone and fails if one now passes (the list only shrinks)
 //   --timeout  bun's per-test timeout (`bun test --timeout`). CI passes 20 s: an overloaded runner (the merge queue's
@@ -87,6 +89,8 @@ export function shardOf(files: readonly string[], k: number, n: number): string[
 export interface PlatformCi {
   linuxKnownFailures: Record<string, { owner: string; cause: string }>;
   linuxSkips: Record<string, string>;
+  /** folder prefix (ends in `/`, relative to the root) → reason: files under it may skip on Linux, with no entry of their own. */
+  linuxSkipFolders: Record<string, string>;
   darwinGateAllowed: Record<string, string>;
 }
 
@@ -96,10 +100,11 @@ export function parseConfig(text: string): PlatformCi {
   for (const [f, e] of Object.entries(known)) {
     if (typeof e?.owner !== "string" || e.owner === "" || typeof e.cause !== "string" || e.cause === "") throw new Error(`linuxKnownFailures["${f}"] needs an owner and a cause`);
   }
-  for (const [k, v] of [["linuxSkips", c.linuxSkips ?? {}], ["darwinGateAllowed", c.darwinGateAllowed ?? {}]] as const) {
+  for (const [k, v] of [["linuxSkips", c.linuxSkips ?? {}], ["linuxSkipFolders", c.linuxSkipFolders ?? {}], ["darwinGateAllowed", c.darwinGateAllowed ?? {}]] as const) {
     for (const [f, why] of Object.entries(v)) if (typeof why !== "string" || why === "") throw new Error(`${k}["${f}"] needs a reason`);
   }
-  return { linuxKnownFailures: known, linuxSkips: c.linuxSkips ?? {}, darwinGateAllowed: c.darwinGateAllowed ?? {} };
+  for (const f of Object.keys(c.linuxSkipFolders ?? {})) if (!f.endsWith("/")) throw new Error(`linuxSkipFolders["${f}"] must be a folder path ending in /`);
+  return { linuxKnownFailures: known, linuxSkips: c.linuxSkips ?? {}, linuxSkipFolders: c.linuxSkipFolders ?? {}, darwinGateAllowed: c.darwinGateAllowed ?? {} };
 }
 
 /**
@@ -111,6 +116,9 @@ export function configProblems(cfg: PlatformCi, linuxFiles: readonly string[], r
   const linux = new Set(linuxFiles);
   for (const [k, list] of [["linuxKnownFailures", cfg.linuxKnownFailures], ["linuxSkips", cfg.linuxSkips], ["darwinGateAllowed", cfg.darwinGateAllowed]] as const) {
     for (const f of Object.keys(list)) if (!linux.has(f)) problems.push(`${k} lists ${f}, which is not a test file Linux runs (moved, renamed or marked .darwin?)`);
+  }
+  for (const dir of Object.keys(cfg.linuxSkipFolders)) {
+    if (!linuxFiles.some((f) => f.startsWith(dir))) problems.push(`linuxSkipFolders lists ${dir}, which holds no test file Linux runs: remove the entry`);
   }
   for (const f of linuxFiles) {
     const src = read(f);
@@ -150,11 +158,16 @@ export function skipProblems(selected: readonly string[], ran: Map<string, FileR
   for (const f of selected) {
     const r = ran.get(f);
     const skipped = r === undefined || r.tests === 0 ? "ran no tests" : r.skipped > 0 ? `skipped ${r.skipped} of ${r.tests} tests` : undefined;
-    const allowed = f in cfg.linuxSkips || usesDarwinOnly(read(f));
+    const allowed = f in cfg.linuxSkips || inSkipFolder(f, cfg) || usesDarwinOnly(read(f));
     if (skipped !== undefined && !allowed) problems.push(`${f} ${skipped} on Linux: mark its macOS tests (darwinTest/darwinDescribe or *.darwin.test.ts), or review the skip in linuxSkips`);
     if (skipped === undefined && f in cfg.linuxSkips) problems.push(`linuxSkips lists ${f}, which skipped nothing on Linux: remove the entry`);
   }
   return problems;
+}
+
+/** Whether a file lies under one of the config's reviewed skip folders. */
+export function inSkipFolder(file: string, cfg: PlatformCi): boolean {
+  return Object.keys(cfg.linuxSkipFolders).some((dir) => file.startsWith(dir));
 }
 
 export function parseSummary(output: string): { tests: number; files: number } | null {

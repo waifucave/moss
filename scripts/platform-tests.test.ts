@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  configProblems, endLine, gatesOnDarwin, isClearCrash, isDarwinTest, macosFiles, parseArgs, parseConfig, parseJunit, runProblems, select, shardOf, slowestTests,
+  configProblems, endLine, gatesOnDarwin, inSkipFolder, isClearCrash, isDarwinTest, macosFiles, parseArgs, parseConfig, parseJunit, runProblems, select, shardOf, slowestTests,
   skipProblems, testFiles, usesDarwinOnly,
 } from "./platform-tests";
 
@@ -191,6 +191,23 @@ describe("platform-tests", () => {
     expect(configProblems(cfg, linux, (f) => readFileSync(join(root, f), "utf8"))).toEqual([]);
     // Each Linux known failure names its owner lane and its cause.
     for (const e of Object.values(cfg.linuxKnownFailures)) expect(e.owner).toMatch(/^[A-M]$/);
+  });
+
+  test("a reviewed skip folder lets every file under it skip on Linux, with no entry of its own, and goes stale loudly", () => {
+    expect(() => parseConfig(JSON.stringify({ linuxSkipFolders: { "test/parity/windows": "r" } }))).toThrow(/ending in \//);
+    expect(() => parseConfig(JSON.stringify({ linuxSkipFolders: { "test/parity/windows/": "" } }))).toThrow(/reason/);
+    const cfg = parseConfig(JSON.stringify({ linuxSkipFolders: { "test/parity/windows/": "r", "test/parity/gone/": "r" } }));
+    expect(inSkipFolder("test/parity/windows/a.test.ts", cfg)).toBe(true);
+    expect(inSkipFolder("test/parity/windows-user/a.test.ts", cfg)).toBe(false);
+    // A file under the folder that skips all its tests (or runs none) is allowed, and not "stale" when it skips nothing.
+    const ran = new Map([["test/parity/windows/a.test.ts", { tests: 2, skipped: 2, failures: 0 }], ["test/parity/windows/b.test.ts", { tests: 1, skipped: 0, failures: 0 }], ["test/other.test.ts", { tests: 1, skipped: 1, failures: 0 }]]);
+    const files = [...ran.keys()];
+    expect(skipProblems(files, ran, cfg, () => "")).toEqual([
+      "test/other.test.ts skipped 1 of 1 tests on Linux: mark its macOS tests (darwinTest/darwinDescribe or *.darwin.test.ts), or review the skip in linuxSkips",
+    ]);
+    expect(configProblems(cfg, files, () => "")).toEqual([
+      "linuxSkipFolders lists test/parity/gone/, which holds no test file Linux runs: remove the entry",
+    ]);
   });
 
   test("the end line says how a shard ended: bun's exit and signal, the counts it parsed, and the checks that made the script fail", () => {
