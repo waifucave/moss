@@ -211,6 +211,44 @@ describe("the app's view watches another computer's display through its own engi
   });
 });
 
+describe("one view of a display at a time", () => {
+  test("a second watch of the same computer and display is refused cleanly, and the first view goes on", async () => {
+    const s = setup();
+    const { answer, app } = await watched(s);
+    await expect(s.a.watch(2, { computer: "Studio", display: 1 })).rejects.toMatchObject({ code: "refused", message: expect.stringContaining("already being watched") });
+    await expect(s.a.watch(1, { computer: "Studio", display: 1 })).rejects.toMatchObject({ code: "refused" });
+    // The first view is untouched: B's frames still reach it, and B was not stopped.
+    s.helper.video(configFrame());
+    s.helper.video(frameBytes(true, 1));
+    await flush();
+    await flush();
+    expect(app.kinds()).toEqual(["config", "key"]);
+    expect(s.helper.ops("stop")).toEqual([]);
+    expect(s.a.list().map((x) => x.session)).toEqual([answer.session]);
+  });
+
+  test("two watches asked together: one runs, the other is refused", async () => {
+    const s = setup();
+    const results = await Promise.allSettled([s.a.watch(1, { computer: "Studio", display: 1 }), s.a.watch(2, { computer: "Studio", display: 1 })]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(s.a.list()).toHaveLength(1);
+  });
+
+  test("a stream that arrives under a name already waiting replaces the older one, which is aborted", async () => {
+    const s = setup();
+    const link = await s.bT.connect("A");
+    const first = link.openStream("screen.stream", "screenshots", { stream: "dup" });
+    let firstEnded: Error | undefined;
+    first.onEnd((e) => { firstEnded = e ?? new Error("ended"); });
+    await flush();
+    const second = link.openStream("screen.stream", "screenshots", { stream: "dup" });
+    await flush();
+    await flush();
+    expect(firstEnded).toBeDefined();
+    second.abort("done");
+  });
+});
+
 describe("who may do what", () => {
   test("another connection can't stop the session; an unknown session or a second view is refused; a computer that isn't there is not found", async () => {
     const s = setup();

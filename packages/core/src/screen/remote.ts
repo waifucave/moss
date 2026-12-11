@@ -131,6 +131,9 @@ export class ScreenRemote {
   /** B's video streams that arrived before the answer that names them was read: by `<device>|<stream>`. */
   private readonly early = new Map<string, { stream: LinkStream; timer: ReturnType<typeof setTimeout> }>();
   private readonly waiting = new Map<string, (stream: LinkStream) => void>();
+  /** `<computer>|<display>` of a watch under way (its session isn't registered yet). */
+  private readonly watching = new Set<string>();
+  private readonly endedFns = new Set<(session: string) => void>();
   private readonly newId: () => string;
   private readonly offs: Unsubscribe[] = [];
   private closed = false;
@@ -154,6 +157,21 @@ export class ScreenRemote {
     if (this.closed) throw new ScreenRemoteError("closed", "this computer's screen control is closing");
     const device = this.o.deviceOf(a.computer);
     if (device === undefined) throw new ScreenRemoteError("not_found", `no computer named ${a.computer}`);
+    // One view of a display at a time from this computer: the other computer answers a second watch with the same session and opens
+    // no second stream, so asking again would break the first view. Refused cleanly, the first view untouched.
+    const key = `${a.computer}|${a.display}`;
+    if (this.watching.has(key) || [...this.sessions.values()].some((x) => x.computer === a.computer && x.display === a.display)) {
+      throw new ScreenRemoteError("refused", `${a.computer}'s display ${a.display} is already being watched from this computer: stop that view first`);
+    }
+    this.watching.add(key);
+    try {
+      return await this.watchOne(owner, a, device);
+    } finally {
+      this.watching.delete(key);
+    }
+  }
+
+  private async watchOne(owner: string | number, a: { computer: string; display: number; maxKbps?: number; window?: number; viewerPlugin?: string }, device: string): Promise<{ session: string; viewer: string; computer: string; display: number; window: number; relayed?: true; mode?: "stills" }> {
     const raw = await this.call(a.computer, "screen.watch", { display: a.display, ...(a.maxKbps !== undefined ? { maxKbps: a.maxKbps } : {}), ...(a.window !== undefined ? { window: a.window } : {}) });
     const answer = WatchAnswer.safeParse(raw);
     if (!answer.success) throw new ScreenRemoteError("failed", `${a.computer} answered the watch in a form this one doesn't read`);
@@ -226,6 +244,12 @@ export class ScreenRemote {
   /** The app connection `owner` closed: its sessions end. */
   closeOwner(owner: string | number): void {
     for (const s of [...this.sessions.values()]) if (s.owner === owner) this.finish(s, "the app's connection closed", true, undefined);
+  }
+
+  /** Hears each session that ends, once, by its id (the view's streams close with it: `RemoteHubPorts`). */
+  onEnded(fn: (session: string) => void): Unsubscribe {
+    this.endedFns.add(fn);
+    return () => this.endedFns.delete(fn);
   }
 
   /** The owner of a session (the app connection that started it), for a door that attaches its streams. */
@@ -311,7 +335,14 @@ export class ScreenRemote {
       waiter(stream);
       return;
     }
-    // Before the answer that names it was read: kept a moment, and one that nobody claims is let go.
+    // Before the answer that names it was read: kept a moment, and one that nobody claims is let go. A second one under the same name
+    // replaces the first, which is aborted and its timer cleared.
+    const older = this.early.get(key);
+    if (older !== undefined) {
+      clearTimeout(older.timer);
+      older.stream.abort("replaced by a newer stream of the same name");
+      this.early.delete(key);
+    }
     const timer = setTimeout(() => {
       this.early.delete(key);
       stream.abort("no screen watch of this computer's named it");
@@ -479,6 +510,13 @@ export class ScreenRemote {
     s.control?.end();
     s.video.end();
     if (tellB) void this.call(s.computer, "screen.stop", { stream: s.remote }).catch(() => undefined);
+    for (const fn of [...this.endedFns]) {
+      try {
+        fn(s.id);
+      } catch {
+        // a listener's own failure
+      }
+    }
     this.o.log?.(`remote screen ${s.id} of ${s.computer} ended: ${why}`);
   }
 }

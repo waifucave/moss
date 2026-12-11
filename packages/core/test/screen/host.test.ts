@@ -417,6 +417,21 @@ describe("input and the cursor on screen.control", () => {
     }
   });
 
+  test("a helper that dies with a button held can inject no release: the session ends as failed, the viewer is told, and nothing throws", async () => {
+    const s = setup();
+    await begin(s);
+    const c = s.transport.openFromViewer("screen.control", { stream: "sc_1" }, A);
+    c.send({ kind: "down", button: "left", x: 7, y: 8 });
+    s.helper.exit(139);
+    await flush();
+    await flush();
+    expect(s.host.sessions()).toEqual([]);
+    expect(s.events.map((x) => x.event.type)).toEqual(["screen_ended"]);
+    // No release was written to a dead helper (there is none to read it), and a new watch starts a new helper that holds nothing.
+    expect(s.helper.ops("input").filter((o) => o.kind === "up")).toEqual([]);
+    expect((await begin(s, A)).display).toBe(1);
+  });
+
   test("a control stream for a session another device started is refused, as are an unknown session and a second stream for one session", async () => {
     const s = setup();
     await begin(s, A);

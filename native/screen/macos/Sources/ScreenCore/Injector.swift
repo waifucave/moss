@@ -10,6 +10,7 @@ public final class InputInjector {
     private let source = CGEventSource(stateID: .hidSystemState)
     private let lock = NSLock()
     private var heldButtons = Set<String>()
+    private var heldKeys: [Int: CGEventFlags] = [:]
     private var lastPoint = CGPoint.zero
 
     public init() {}
@@ -52,6 +53,7 @@ public final class InputInjector {
             guard let code = num("code") else { return "key needs a code" }
             let e = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(code), keyDown: kind == "keyDown")
             e?.flags = flags(m["flags"])
+            if kind == "keyDown" { heldKeys[Int(code)] = flags(m["flags"]) } else { heldKeys[Int(code)] = nil }
             return post(e)
         case "text":
             guard let text = m["text"] as? String else { return "text needs text" }
@@ -69,6 +71,27 @@ public final class InputInjector {
             return nil
         default:
             return "unknown input kind \(kind)"
+        }
+    }
+
+    /// What is held down by what this injector posted: buttons (with where the pointer is) and keys (with their modifier flags).
+    public func held() -> (buttons: [String], keys: [Int]) {
+        lock.lock(); defer { lock.unlock() }
+        return (heldButtons.sorted(), heldKeys.keys.sorted())
+    }
+
+    /// Lets go of everything this injector holds down: the engine that held it is gone (its stream ended, or it died), and a button or
+    /// key held for a person who is no longer there would otherwise stay down on this computer.
+    public func releaseAll() {
+        let (buttons, keys, point, flagsOf): ([String], [Int], CGPoint, [Int: CGEventFlags]) = {
+            lock.lock(); defer { lock.unlock() }
+            return (heldButtons.sorted(), heldKeys.keys.sorted(), lastPoint, heldKeys)
+        }()
+        for b in buttons { _ = handle(["kind": "up", "button": b, "x": point.x, "y": point.y, "clicks": 1]) }
+        for k in keys {
+            let names = ["shift": CGEventFlags.maskShift, "control": .maskControl, "option": .maskAlternate, "command": .maskCommand]
+                .filter { flagsOf[k]?.contains($0.value) == true }.map { $0.key }
+            _ = handle(["kind": "keyUp", "code": k, "flags": names])
         }
     }
 

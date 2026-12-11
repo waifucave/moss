@@ -363,6 +363,8 @@ final class Helper: @unchecked Sendable {
     }
 
     private func shutdown() {
+        // The engine is gone or going (stdin closed, or `shutdown`): whatever it held down for a viewer is let go first.
+        injector.releaseAll()
         stopStream(reason: "shutdown")
         exit(0)
     }

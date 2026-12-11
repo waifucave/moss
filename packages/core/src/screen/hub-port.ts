@@ -7,6 +7,7 @@
 // `plugin.layer.watch` and its SDK catalog (`@waifucave/moss-plugin-sdk` API_CALLS), where `screen.downlink` and
 // `screen.uplink` would be two watch members served by `ports.downlink` and `ports.uplink`.
 import { STREAM_CHUNK_MAX } from "@waifucave/moss-plugin-sdk/streams";
+import { encodeStreamFrame } from "../browser/stream";
 import type { HostProcess } from "@waifucave/moss-protocol";
 import type { LinkStream } from "../contracts/link-transport";
 import { ContractError, type Unsubscribe } from "../contracts/common";
@@ -37,7 +38,37 @@ interface Pending {
 export class RemoteHubPorts {
   private readonly sessions = new Map<string, Pending>();
 
-  constructor(private readonly o: { hub: StreamHub; remote: ScreenRemote }) {}
+  constructor(private readonly o: { hub: StreamHub; remote: ScreenRemote }) {
+    // A session that ends before its view attached both halves (its attach wait ran out, B stopped it) ends the half that is open,
+    // told with an `ended` frame, and leaves nothing of its own behind.
+    o.remote.onEnded((session) => this.sessionEnded(session));
+  }
+
+  private sessionEnded(session: string): void {
+    const p = this.sessions.get(session);
+    if (p === undefined || p.finished) return;
+    p.finished = true;
+    this.sessions.delete(session);
+    const hub = this.o.hub;
+    if (p.down !== undefined) {
+      const id = p.down.id;
+      const ended = encodeStreamFrame({ kind: "ended", reason: "stopped", message: "the screen session ended" });
+      p.writes = p.writes.then(async () => {
+        try {
+          await hub.write(id, ENGINE, ended);
+          hub.end(id, ENGINE);
+        } catch {
+          // the stream is over already
+        }
+      });
+    }
+    if (p.up !== undefined) {
+      try { hub.cancel(p.up.id, ENGINE, "the screen session ended"); } catch { /* over */ }
+    }
+    p.ended = true;
+    for (const fn of [...p.endFns]) fn(undefined);
+    p.endFns.clear();
+  }
 
   /** Who may open a session's streams: the app window that started it (a window is `@window:<its connection>`), or a plugin component
    *  of that window that shows the session's `viewer` token (and is the plugin the window named, when it named one); and, once one half

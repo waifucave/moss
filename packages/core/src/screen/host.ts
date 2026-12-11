@@ -542,6 +542,10 @@ export class ScreenHost {
 
   private onHelperClosed(client: HelperClient | undefined, why: string): void {
     if (client === undefined || this.helper !== client) return;
+    // The helper is gone (it exited, or its wire broke and it is being killed): nothing can inject a release now, so a button or key a
+    // viewer held stays as the system has it. When the helper is alive (a stream that stopped, the engine closing, a viewer going) the
+    // release goes first, in `detachControl`; and a helper whose engine died lets go of what it holds itself, as it exits (the helper's
+    // own `shutdown`).
     this.helper = undefined;
     this.shapes.clear();
     this.lastCursor = undefined;

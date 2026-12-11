@@ -99,3 +99,45 @@ test("a second downlink for one session is refused, and the view's streams endin
   await until(() => remote.list().length === 0);
   await until(() => b.host.sessions().length === 0);
 });
+
+test("a session whose view opened only one half and never the other ends with an ended frame, and nothing is left of it", async () => {
+  const net = new FakeLinkNetwork();
+  const helper = new FakeHelper();
+  const b = mountScreen({ transport: net.endpoint("B"), helper: { spawn: helper.spawn }, tuning: { idleMs: 25 }, helperTimeouts: { readyMs: 300, displaysMs: 300, startMs: 300, stopMs: 300 } });
+  net.endpoint("B").handle("peer.call", (params, from) => peerCall({
+    computer: () => "Studio", devices: {} as never, ledger: {} as never, render: {} as never, clock: { now: () => 1_000 },
+    dispatch: async (method, p, caller) => b.handlers[method]!(p, { caller }),
+  }, params, from));
+  const remote = new ScreenRemote({ transport: net.endpoint("A"), deviceOf: (n) => (n === "Studio" ? "B" : undefined), streamWaitMs: 300, attachMs: 40 });
+  const hub = new StreamHub();
+  const ports = new RemoteHubPorts({ hub, remote });
+  stops.push(() => { remote.close(); b.close(); hub.close(); });
+  const answer = await remote.watch(1, { computer: "Studio", display: 1 });
+  const who = { pluginId: "moss-view", side: "ui" as const };
+  const got: Uint8Array[] = [];
+  let ended = false;
+  let id: string | undefined;
+  const name = `${answer.session}/${answer.viewer}`;
+  ports.downlink(who, name, (e: StreamEvent) => {
+    if (e.type === "opened") id = e.id;
+    if (e.type === "chunk") {
+      got.push(e.data);
+      hub.ack(e.id, who, e.data.length);
+    }
+    if (e.type === "end") ended = true;
+  });
+  // The uplink is never opened: the attach wait runs out.
+  await until(() => ended, 1000);
+  const all = new Uint8Array(got.reduce((n, c) => n + c.byteLength, 0));
+  let at = 0;
+  for (const c of got) {
+    all.set(c, at);
+    at += c.byteLength;
+  }
+  expect(all[1]).toBe(3); // an `ended` frame (kind 3)
+  await until(() => !hub.has(id!));
+  expect(remote.list()).toEqual([]);
+  // Nothing of it is left: the same name is an unknown session now.
+  expect(() => ports.uplink(who, name, () => {})).toThrow(/no such screen session/);
+  await until(() => b.host.sessions().length === 0);
+});
