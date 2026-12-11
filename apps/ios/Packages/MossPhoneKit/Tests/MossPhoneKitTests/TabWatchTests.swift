@@ -194,9 +194,12 @@ final class TabWatchTests: XCTestCase {
             .mouse(.move, x: 40, y: 60, clicks: nil),
             .mouse(.move, x: 60, y: 80, clicks: nil), .mouse(.up, x: 60, y: 80, clicks: 1),
         ])
-        // Fingers moving up by 10 points scroll the page down by 20 of the tab's pixels.
+        // The engine's sign (MOSS Code's view's): fingers dragged up by 10 points are dy -10, in the tab's pixels -20, and the
+        // engine scrolls the page DOWN for a negative dy. Dragged down is positive and scrolls the page up.
         m.handle(.scroll(at: CGPoint(x: 160, y: 100), dx: 0, dy: -10), in: surface)
-        XCTAssertEqual(w.inputs.last, .wheel(x: 320, y: 200, dx: -0, dy: 20))
+        XCTAssertEqual(w.inputs.last, .wheel(x: 320, y: 200, dx: 0, dy: -20))
+        m.handle(.scroll(at: CGPoint(x: 160, y: 100), dx: 5, dy: 10), in: surface)
+        XCTAssertEqual(w.inputs.last, .wheel(x: 320, y: 200, dx: 10, dy: 20))
         m.stop()
     }
 

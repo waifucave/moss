@@ -151,9 +151,9 @@ public final class TabWatchModel {
             send(.mouse(.up, x: t.x, y: t.y, clicks: 1))
         case .scroll(let p, let dx, let dy):
             guard let t = tabPoint(p, in: surface), let s = size else { return }
-            // Fingers moving down scroll the page up: the wheel's step is the opposite way, in the tab's own pixels.
+            // The engine's sign is the fingers' own: dragged up (negative) the page scrolls down. In the tab's own pixels.
             let k = surface.width > 0 ? Double(s.width) / Double(surface.width) : 1
-            send(.wheel(x: t.x, y: t.y, dx: -dx * k, dy: -dy * k))
+            send(.wheel(x: t.x, y: t.y, dx: dx * k, dy: dy * k))
         }
     }
 

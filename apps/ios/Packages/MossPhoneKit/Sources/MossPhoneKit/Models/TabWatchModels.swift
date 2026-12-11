@@ -83,7 +83,8 @@ public enum TabInput: Sendable, Equatable {
     public enum KeyAction: Sendable, Equatable { case down, up, char }
     /// A mouse event; `clicks` is 1 for a press (2 for a double click).
     case mouse(MouseAction, x: Double, y: Double, clicks: Int?)
-    /// A wheel step: `dy` positive scrolls down.
+    /// A wheel step in the engine's sign: NEGATIVE `dy` scrolls the page down (fingers dragged up the screen), as MOSS Code's
+    /// browser view sends it.
     case wheel(x: Double, y: Double, dx: Double, dy: Double)
     case key(KeyAction, key: String)
     /// Text from the system keyboard.

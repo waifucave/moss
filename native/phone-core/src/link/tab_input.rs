@@ -68,7 +68,8 @@ pub enum KeyAction {
 pub enum TabInput {
     /// A mouse event at (x, y) in the tab's own coordinates; `clicks` 0 to 3 (a double click is 2).
     Mouse { action: MouseAction, x: f64, y: f64, button: Option<MouseButton>, clicks: Option<u8>, modifiers: Vec<String> },
-    /// A wheel step at (x, y): `dy` positive scrolls down.
+    /// A wheel step at (x, y), in the sign the engine takes (MOSS Code's view's): NEGATIVE `dy` scrolls the page down, as
+    /// fingers dragged up the screen do (and `dx` the same way across).
     Wheel { x: f64, y: f64, dx: f64, dy: f64 },
     /// A key: `key` as the web names it (`Enter`, `Backspace`, a character), 1 to 32 characters.
     Key { action: KeyAction, key: String, code: Option<String>, modifiers: Vec<String> },
