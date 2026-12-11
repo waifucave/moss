@@ -169,16 +169,21 @@ export function alwaysSentence(card: { fields: Readonly<Record<string, unknown>>
   return rule === undefined ? undefined : ruleSentence(rule, card.bot === rule.bot ? botName : undefined, home);
 }
 
-/** The ONE thing a card without a line of the app's own is asking about, by the fields it holds: the files, else the site
- *  and the link, else the command (with its rows), else what it asks, else its rows. The title and the place are the card's head and the
- *  rest sits behind "Show everything this approves". */
+/** What a card without a line of the app's own asks about, by the fields it holds: the ONE thing it asks (the files, else
+ *  the site and the link, else the command (with its rows), else what it asks), then the warning when it has one: `risk` and
+ *  `reason` are never behind "Show everything this approves", on every kind of card, so a warning is seen at first look
+ *  ("Give shell commands write access" for a network share). The title and the place are the card's head and the rest
+ *  sits behind that control. */
 export function mainFieldNames(has: (name: string) => boolean): readonly string[] {
-  if (has("paths")) return ["paths"];
-  if (has("host") && has("command")) return ["host", "command"];
-  // A command with its rows (a bot making a bot: the new bot's instructions and who makes it): both are what is approved.
-  if (has("command") && has("detail")) return ["command", "detail"];
-  for (const name of ["host", "command", "what", "detail", "source", "reason", "risk"]) if (has(name)) return [name];
-  return [];
+  const main = ((): readonly string[] => {
+    if (has("paths")) return ["paths"];
+    if (has("host") && has("command")) return ["host", "command"];
+    // A command with its rows (a bot making a bot: the new bot's instructions and who makes it): both are what is approved.
+    if (has("command") && has("detail")) return ["command", "detail"];
+    for (const name of ["host", "command", "what", "detail", "source"]) if (has(name)) return [name];
+    return [];
+  })();
+  return [...main, ...["risk", "reason"].filter(has)];
 }
 
 /** A main item as the card shows it first, as a tool preview shows its own: the files shortened the way a preview shortens a
