@@ -8,6 +8,7 @@ import { baseName, extOf, OPEN_MAX, type OfficeApp } from "../shared/apps";
 import { looksLike, planSave, saveAsFormat, targetName, type Target } from "../shared/save";
 import { CHANNEL, WHO_EVENT, type OpenAnswer, type PanelState, type SaveAnswer, type ToPanel } from "../shared/wire";
 import { glueLoaderOf, type EditorLike, type HeldFile } from "./editor";
+import { DIFFERENT_DOCUMENT } from "./identity";
 
 export interface PanelView {
   fetched: PanelState["fetched"];
@@ -59,6 +60,9 @@ export class PanelController {
   #openedAt = 0;
   /** Opens in progress: the editor's own new document waits for them (it would take the place of the file's). */
   #opening = 0;
+  /** Opens, saves, copies and adopts run one after another: a Save reads the document's name and target only when the
+   *  open ahead of it is over, so it never writes the file an open is about to change. */
+  #queue: Promise<unknown> = Promise.resolve();
   readonly #undo: (() => void)[] = [];
 
   constructor(o: ControllerOptions) {
@@ -84,6 +88,12 @@ export class PanelController {
   subscribe(fn: () => void): () => void {
     this.#listeners.add(fn);
     return () => this.#listeners.delete(fn);
+  }
+
+  #serial<T>(job: () => Promise<T>): Promise<T> {
+    const run = this.#queue.then(job, job);
+    this.#queue = run.catch(() => undefined);
+    return run;
   }
 
   #update(patch: Partial<PanelView>): void {
@@ -207,23 +217,28 @@ export class PanelController {
     switch (m.op) {
       case "open": {
         if (bytes === undefined) throw new Error("no file came with the open");
-        // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it was asked for.
-        if (this.view.dirty && m.discard !== true) return reply({ opened: false, reason: `${this.view.name ?? "the open document"} has unsaved changes`, unsaved: true } satisfies OpenAnswer);
-        if (m.at !== undefined && this.#openedAt > m.at) return reply({ opened: false, reason: `${this.view.name ?? "another document"} was opened since` } satisfies OpenAnswer);
-        return reply(await this.openBytes(m.name, bytes, m.path !== undefined ? { kind: "path", path: m.path } : undefined));
+        const file = bytes;
+        return reply(await this.#serial(async (): Promise<OpenAnswer> => {
+          // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it was asked for.
+          if (this.view.dirty && m.discard !== true) return { opened: false, reason: `${this.view.name ?? "the open document"} has unsaved changes`, unsaved: true };
+          if (m.at !== undefined && this.#openedAt > m.at) return { opened: false, reason: `${this.view.name ?? "another document"} was opened since` };
+          return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined);
+        }));
       }
       case "call":
         return reply({ result: await e.call(m.method, m.args) });
       case "save":
         return reply(await this.save(false));
       case "copy": {
-        const r = await e.copy(m.format, m.name);
+        const r = await this.#serial(() => e.copy(m.format, m.name));
         return reply({ name: r.name }, r.bytes);
       }
       case "adopt":
-        this.#update({ target: { kind: "path", path: m.path }, name: baseName(m.path) });
-        this.#o.editor.saved(baseName(m.path));
-        await this.#o.editor.bindActive(baseName(m.path));
+        await this.#serial(async () => {
+          this.#update({ target: { kind: "path", path: m.path }, name: baseName(m.path) });
+          this.#o.editor.saved(baseName(m.path));
+          await this.#o.editor.bindActive(baseName(m.path));
+        });
         return reply({ ok: true });
     }
   }
@@ -231,7 +246,12 @@ export class PanelController {
   /** A document handed to the editor: from the host half (a path), or from the person's Open… (a read-only pick). It is the
    *  open document, and where Save writes, only once the editor has shown it (see `Editor.open`): until then, and if it
    *  never does, the name and the save target stay as they were. */
-  async openBytes(name: string, bytes: Uint8Array, target?: Target): Promise<OpenAnswer> {
+  openBytes(name: string, bytes: Uint8Array, target?: Target): Promise<OpenAnswer> {
+    return this.#serial(() => this.#openBytes(name, bytes, target));
+  }
+
+
+  async #openBytes(name: string, bytes: Uint8Array, target?: Target): Promise<OpenAnswer> {
     this.#opening++;
     try {
       const r = await this.#o.editor.open(name, bytes);
@@ -286,16 +306,25 @@ export class PanelController {
   /** Save: to the document's own file, in its own format; anything else goes to Save as… (from the person's press), or
    *  is refused with why (a bot's). Never reports a save that didn't happen. */
   async save(fromPress = true): Promise<SaveAnswer> {
+    const r = await this.#serial(() => this.#save(fromPress));
+    return "saveAs" in r ? this.saveAs(r.saveAs) : r;
+  }
+
+  /** The save itself, run after any open ahead of it: the plan (name, target, format) is read here, not when Save was pressed. */
+  async #save(fromPress: boolean): Promise<SaveAnswer | { saveAs: string }> {
     const a = this.#o.app;
     const plan = planSave(a, { name: this.view.name ?? "", ...(this.view.target !== undefined ? { target: this.view.target } : {}) });
     if (plan.action === "save-as") {
-      if (fromPress) return this.saveAs(plan.suggestedName);
+      if (fromPress) return { saveAs: plan.suggestedName };
       return { saved: false, reason: `${plan.reason}; save it with a path ending .${a.native}` };
     }
+    const planned = { name: this.view.name, target: this.view.target };
     try {
       this.#update({ busy: "Saving…" });
       const r = await this.#o.editor.save(plan.format);
       if (!looksLike(plan.format, r.bytes)) throw new Error(`the editor's file isn't a .${plan.format} file, so nothing was written`);
+      // The document the plan was made for must still be the open one: nothing else may have moved the name or the target.
+      if (this.view.name !== planned.name || this.view.target !== planned.target) throw new Error(DIFFERENT_DOCUMENT);
       await this.#write(plan.target, r.bytes);
       const to = plan.target.kind === "path" ? plan.target.path : plan.target.name;
       this.#o.editor.saved(targetName(plan.target));
@@ -326,6 +355,11 @@ export class PanelController {
     if (g === undefined) return no("nothing was picked", false);
     const f = saveAsFormat(a, g.name);
     if ("refused" in f) return no(f.refused);
+    return this.#serial(() => this.#saveAsTo(g, f.format, no));
+  }
+
+  async #saveAsTo(g: FileGrant, format: string, no: (reason: string, shown?: boolean) => SaveAnswer): Promise<SaveAnswer> {
+    const f = { format };
     try {
       this.#update({ busy: "Saving…" });
       const r = await this.#o.editor.copy(f.format, g.name);

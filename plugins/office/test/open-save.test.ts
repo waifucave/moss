@@ -30,6 +30,8 @@ class FakeCraft {
   mode: Mode = "shown";
   /** What the next `<app>:save` event is named, whatever document is shown (a stale or confused editor). */
   saveName?: string;
+  /** How long the editor takes to show a file it was handed (ms). */
+  openDelay = 2;
   saveEvents: { name: string; saveAs: boolean }[] = [];
   #next = 1;
   constructor(readonly app: OfficeApp, readonly canvas: HTMLCanvasElement) {
@@ -48,11 +50,15 @@ class FakeCraft {
     return d;
   }
   get shown(): Doc { return this.docs.find((d) => d.id === this.active)!; }
+  /** An open the editor has been handed and hasn't shown yet. */
+  pendingOpen = false;
   #opened({ name, bytes }: { name: string; bytes: Uint8Array }): void {
     if (this.mode === "ignore") return;
+    this.pendingOpen = true;
     const content = textOf(bytes)!;
     const blank = this.docs.length === 1 && this.docs[0]!.content === "blank" && !this.docs[0]!.dirty;
     setTimeout(() => {
+      this.pendingOpen = false;
       if (blank) {
         Object.assign(this.docs[0]!, { title: name, content });
         return;
@@ -60,7 +66,7 @@ class FakeCraft {
       const shown = this.active;
       this.add(name, content);
       if (this.mode === "beside") this.active = shown;
-    }, 2);
+    }, this.openDelay);
   }
   edit(text: string): void {
     const d = this.shown;
@@ -253,6 +259,48 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
       expect(panel).toEqual({ saved: false, reason: DIFFERENT_DOCUMENT });
       expect(w.fs.store.get(A)).toEqual(a0);
       expect(w.ctl.view.note).toEqual({ text: `Not saved: ${DIFFERENT_DOCUMENT}`, error: true });
+    });
+
+    test("OfficeSave with the open file's own path is its Save: while the editor shows another document it writes nothing, however the path is spelled", async () => {
+      const w = await world(appId, { [A]: a0, [B]: b0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      await w.craft.api().execute("file.new");
+      for (const spelled of [A, `home/S/./x/../A.${ext}`, A.toUpperCase().replace("HOME/S", "home/s")]) {
+        const refused = await w.tool("OfficeSave", { app: appId, path: spelled });
+        expect(refused).toEqual({ text: `Not saved: ${DIFFERENT_DOCUMENT}`, error: true });
+        expect(w.fs.store.get(A)).toEqual(a0);
+      }
+      // A copy under the document's own name in another folder is checked the same way.
+      const copy = await w.tool("OfficeSave", { app: appId, path: `home/S/sub/A.${ext}` });
+      expect(copy.error).toBe(true);
+      expect(copy.text).toContain("different document");
+      expect(w.fs.store.has(`home/S/sub/A.${ext}`)).toBe(false);
+      expect(w.fs.store.get(B)).toEqual(b0);
+    });
+
+    test("a Save pressed while an open is still in flight is made for the document the open leaves: A is never written with B's content", async () => {
+      const w = await world(appId, { [A]: a0, [B]: b0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.edit("+edit");
+      w.craft.openDelay = 120;
+      const opening = w.tool("OfficeOpen", { path: B, app: appId, discard: true });
+      // The open has reached the panel and the editor is still taking the file when Save is pressed.
+      for (let i = 0; i < 200 && w.craft.docs.length === 1 && !w.craft.pendingOpen; i++) await new Promise((r) => setTimeout(r, 2));
+      const saving = w.ctl.save(true);
+      const [opened, saved] = await Promise.all([opening, saving]);
+      expect(opened).toEqual({ text: `Opened B.${ext} in ${w.app.title}.`, error: false });
+      expect(saved).toEqual({ saved: true, name: `B.${ext}`, to: B });
+      expect(w.fs.store.get(A)).toEqual(a0);
+      expect(textOf(w.fs.store.get(B))).toBe("B-original");
+      // The same from a bot's OfficeSave.
+      const again = w.tool("OfficeOpen", { path: A, app: appId, discard: true });
+      for (let i = 0; i < 200 && !w.craft.pendingOpen; i++) await new Promise((r) => setTimeout(r, 2));
+      const bot = w.tool("OfficeSave", { app: appId });
+      await again;
+      expect((await bot).text).toStartWith(`Saved A.${ext}`);
+      expect(textOf(w.fs.store.get(A))).toBe("A-original");
+      expect(textOf(w.fs.store.get(B))).toBe("B-original");
     });
 
     test("a save the editor hands over under another document's name is never written, even when its list still names ours", async () => {

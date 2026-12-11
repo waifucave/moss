@@ -105,6 +105,21 @@ export function nameKey(name: string): string {
   return baseName(name.replace(/\\/g, "/")).trim().toLowerCase().replace(/:\d+$/, "");
 }
 
+/** Whether two tree paths name the same file: slashes, `.` and `..` resolved, case ignored (the disks here are
+ *  case-insensitive), so a path spelled another way is still the open document's own file. */
+export function samePath(a: string, b: string): boolean {
+  const canon = (p: string): string => {
+    const out: string[] = [];
+    for (const part of p.replace(/\\/g, "/").split("/")) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") out.pop();
+      else out.push(part.trim().toLowerCase());
+    }
+    return out.join("/");
+  };
+  return canon(a) !== "" && canon(a) === canon(b);
+}
+
 /** A name with its extension changed (or added). */
 export function withExt(name: string, ext: string): string {
   const base = baseName(name);

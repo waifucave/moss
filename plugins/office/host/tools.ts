@@ -2,7 +2,7 @@
 // that frame's channel, and answered with what the editor said, or plainly with why it couldn't be (no panel open, the
 // panel not showing, the editor not downloaded or not started). A save is reported only once it was written.
 import type { DownloadStatus } from "@waifucave/moss-plugin-sdk";
-import { APPS, appForFile, appNamed, baseName, extOf, type OfficeApp } from "../shared/apps";
+import { APPS, appForFile, appNamed, baseName, extOf, samePath, type OfficeApp } from "../shared/apps";
 import { copyFormat, looksLike } from "../shared/save";
 import type { SaveAnswer, ToPanel } from "../shared/wire";
 import { readWhole, writeDocument, type FileCalls } from "./files";
@@ -214,7 +214,9 @@ async function open(d: ToolDeps, args: Record<string, unknown>): Promise<string>
 async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string> {
   const app = appOf(args);
   const frame = await readyFrame(d, app);
-  if (typeof args.path === "string" && args.path !== "") {
+  // A path that is the open document's own file is its Save (checked against the document the editor shows), not a copy.
+  const own = typeof args.path === "string" && frame.state?.target !== undefined && samePath(args.path, frame.state.target);
+  if (typeof args.path === "string" && args.path !== "" && !own) {
     const path = args.path;
     const f = copyFormat(app, path);
     if ("refused" in f) return refuse(f.refused);

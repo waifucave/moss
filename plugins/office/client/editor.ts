@@ -353,7 +353,11 @@ export class Editor implements EditorLike {
   }
 
   copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }> {
-    return this.#inLine(() => this.#copy(format, name));
+    return this.#inLine(async () => {
+      // A copy under the open document's own name may be written over its file: the shown document must be that one.
+      if (this.#bound?.names.has(nameKey(name))) await this.#assertBound();
+      return this.#copy(format, name);
+    });
   }
 
   async #copy(format: string, name: string): Promise<{ name: string; bytes: Uint8Array }> {
