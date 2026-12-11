@@ -173,7 +173,10 @@ import { lateAgentDoors, lateApprovalBroker, pluginOkTicks, refuseUntilApprovals
 import { DeviceKey } from "./identity/device-key";
 import { getOrCreateSecret, type SecretStore as ContractSecretStore } from "./contracts/secret-store";
 import { createHash as createDeviceHash } from "node:crypto";
-import type { DeviceLinks } from "./links/node";
+import { startKeySync, type DeviceLinks } from "./links/node";
+import { lateKeyOrigins, notifyingSecretStore, type KeySync } from "./sync/keys";
+import type { KeyOrigins } from "./sync/key-origin";
+import { pluginSignInsOf } from "./sync/key-items";
 import type { ComputerNode } from "./computers/node";
 import type { BotSide } from "./bots/wiring";
 import { installStagingDir, sweepInstallStages } from "./registry/install-folder";
@@ -434,6 +437,8 @@ export interface RunningDaemon {
   /** What usage tracking reads (its roots, and the executables it would run): none outside the home for a daemon that
    *  isn't on its default home (J's audit). Undefined when usage tracking didn't start. */
   usageSources?: UsageSources;
+  /** Where each synced key's current value came from (lead L12's key sync), for the credential rows. */
+  keyOrigins: KeyOrigins;
   /** C-M1: the daemon's side of the always-on pair (`platform/pair`), when it runs one. */
   pair?: DaemonPairSide;
   /** C-M1: resolves when the pair stops on purpose (a Quit, an update, the app leaving for good): the
@@ -913,7 +918,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // On Windows and Linux the backend is this home's encrypted secrets file (`daemonSecretStore`; spec §9.1): `home` is
   // named, so a daemon on a home of its own never reads the file of the profile's default one.
   const secretsService = keychainService(profile, home);
-  const secrets = opts.secrets ?? daemonSecretStore({ home, service: secretsService });
+  // Wrapped so its writes and removals reach the key sync (lead L12, sync/keys.ts): a key typed here goes to the person's
+  // other computers at once (one the CLI writes from its own process is found by the sync's scan).
+  const secrets = notifyingSecretStore(opts.secrets ?? daemonSecretStore({ home, service: secretsService }));
 
   // WS-27: the credential items' access lists (`auth/credential-acl.ts`) — same guards as the app-token
   // slot below: real production boot, the profile's own default home, macOS, never fatal, skipped when the
@@ -3938,6 +3945,14 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // The daemon integration: links, then node and bot side, in the background (below); `pair.quit{handOver}` and the
   // stop reach them through these.
   let daemonLinks: DaemonLinks | undefined;
+  // The person's API keys on his paired computers (lead L12's key sync): started once the links are up, closed before
+  // them. `keyOrigins` is where each synced key's value came from, for the credential rows; it answers "here" until
+  // the sync is up. (Lane KS2's sign-in stream starts beside `keySync`, from `startKeySync`'s deps below.)
+  let keySync: KeySync | undefined;
+  /** Which plugin secrets are oauth-pkce sign-ins (the renewal's `handles`), once the plugins are up; until then every
+   *  plugin secret counts as one, so none is synced as a key. */
+  let pluginSignIns: ((pluginId: string, name: string) => boolean) | undefined;
+  const keyOrigins = lateKeyOrigins(() => keySync?.origins);
   /** Whether a paired computer is the one that runs a bot (its tree name, as the links' registry has it, against the bot
    *  side's placement): a call from it for that bot may run the bot's own commands (`registry/commands.ts`). */
   function peerRunsBot(device: string, bot: string): boolean {
@@ -4731,6 +4746,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       onSignedOut: async (id) => { await pluginAuth?.announceAll(id).catch(() => undefined); },
       log: (line) => console.error(line),
     });
+    // The key sync now knows which plugin secrets are sign-ins (never synced as keys): the rest join it.
+    // A plugin the registry doesn't know (removed, or its manifest not loaded) has its secrets counted as sign-ins.
+    pluginSignIns = pluginSignInsOf(opened.registry, (pluginId, name) => oauthRenewal.handles(pluginId, name));
+    void keySync?.scan().then(() => keySync?.catchUp()).catch(() => undefined);
     if (opts.modelPluginHost === undefined && modelPlugins === undefined) {
       // The model plugins' keyed fetch and secrets ride B's router as handlers (`addApiHandlers`), behind B's gate.
       void startModelPlugins({
@@ -5526,6 +5545,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     const registry = partsRegistry;
     partsRegistry = undefined;
     registry?.close();
+    keySync?.close();
+    keySync = undefined;
+    keyOrigins.changed();
     const links = daemonLinks;
     daemonLinks = undefined;
     if (links !== undefined) await tracked("the links' close", links.close());
@@ -5658,6 +5680,20 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     }
     const links = started.links;
     if (opts.cloudJoin !== undefined) startCloudJoin(links, opts.cloudJoin.dir);
+    // The keys: only to this computer's paired computers, over the live links; never fatal to the rest.
+    try {
+      keySync = await startKeySync(links, {
+        // Its first full look runs in the background: the plugins and the bot side don't wait on it.
+        home: dirs.home, contract: contractSecrets, named: secrets, notices: engineNotices, firstScanInBackground: true,
+        isPluginSignIn: (pluginId, name) => pluginSignIns?.(pluginId, name) ?? true,
+        pluginName: (id) => { const n = partsRegistry?.registry.get(id)?.name; return typeof n === "string" ? n : undefined; },
+        log: (line) => console.error(line),
+      });
+      keyOrigins.changed();
+    } catch (err) {
+      console.error(`[keys sync] not started (${err instanceof Error ? err.name : "error"})`);
+    }
+    if (partsStopping) return void (await closeStarted());
     const pluginRegistry = await pluginsStarted;
     console.error(`[parts] the plugin registry is ${pluginRegistry === undefined ? "absent" : "up"}; making the bot side`);
     if (partsStopping) return void (await closeStarted());
@@ -5870,6 +5906,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     socketPath: dirs.socketPath,
     localPorts: sessionNetworks !== undefined,
     ...(usage === undefined ? {} : { usageSources: usage.sources }),
+    keyOrigins,
     ...(pairSide ? { pair: pairSide } : {}),
     pairStopped,
     quitPair(reason = "quit") {

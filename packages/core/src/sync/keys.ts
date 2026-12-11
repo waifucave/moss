@@ -1,0 +1,525 @@
+// The person's API keys and plain secrets, copied to his paired computers (lead L12's key sync; the owner's decision of
+// 2026-12-10; spec §8.5 "Credentials", §8.1). A record stream (record-stream.ts, prefix `keys:`) over the `key` items of
+// the allow list (key-items.ts) in the two secret stores:
+//
+// * the named store (`auth/secret-store.ts`): provider API-key slots and tool keys, read by name (it can't list);
+// * the contract store (`contracts/secret-store.ts`): a plugin's own secrets that aren't a sign-in.
+//
+// Each computer keeps the values in its own secret store only: what another computer sent is written through the same
+// store a typed key goes to (so on a Mac the item is made by moss-core and trusted by it alone), never to a file of its
+// own. Only computers in this computer's registry that run the core and aren't revoked take part, values travel only
+// inside the live end-to-end encrypted link (never mail, never the outbox), and between the person's own computers
+// nothing asks him anything.
+//
+// * **Local changes:** the named store is wrapped in a notifying store (`notifyingSecretStore`) whose writes and
+//   removals tell this stream; the contract store is watched; and every `scanEveryMs` (5 minutes) the synced items are
+//   looked at again by keyed digest, which catches a key the CLI wrote from its own process (`moss login`). A write the
+//   stream applied comes back as a change with the same digest and makes no new version.
+// * **A locked store:** an incoming entry isn't taken (nor kept anywhere); after the contract store unlocks, and on
+//   every scan, the stream pulls again.
+// * **Conflicts:** two computers changing one key while apart keep the later; the person reads an engine notice naming
+//   the key and the two computers (never a value).
+// * **Revocation:** a computer that revoked this one tells it as the link closes (`revokedByPeer`). This computer then
+//   removes every synced key whose current value another computer wrote, keeps the ones it wrote itself, says which it
+//   removed, and syncs no more this run. A revoked computer that never connects again is never told, and keeps its
+//   copies until the person changes those keys (the rotation list the revocation keeps names them).
+// * **Where a key came from** (`KeyOrigins`, key-origin.ts): the computer that wrote the current value and when, for
+//   the credential rows; a sign-in stream's records and its renewing computer plug in (`signIns`, `renewsOn`,
+//   `combineKeyOrigins`).
+import { ContractError, type Unsubscribe } from "../contracts/common";
+import type { DeviceChange, DeviceRecord } from "../contracts/device-registry";
+import type { LinkTransport } from "../contracts/link-transport";
+import type { SecretStore as NamedSecretStore } from "../auth/secret-store";
+import type { SecretStore } from "../contracts/secret-store";
+import type { NoticeInput } from "../engine-notices/store";
+import type { KeyFrom, KeyItemId, KeyOrigins, KeyRenewsOn } from "./key-origin";
+import { isApiKeyMaterial, isProviderKeySlot, keyItemDisplayName, keyItemKind, keyItemOf, keyRecordId, namedKeyNames, type KeyItemDeps } from "./key-items";
+import { RecordStream, type RecordFrom, type RecordLimits, type RecordMeta, type RecordSource } from "./record-stream";
+
+/** How often the synced items are looked at again (and missing versions pulled). */
+export const KEY_SCAN_MS = 5 * 60_000;
+export const KEYS_PREFIX = "keys:";
+const PREFETCH_MS = 2_000;
+
+// ---- the named store, telling of its writes ----
+
+export interface NotifyingSecretStore extends NamedSecretStore {
+  /** Called with the name after each write or removal through this store. */
+  onChange(fn: (name: string) => void): Unsubscribe;
+}
+
+/** The named store, wrapped so its writes and removals are told (`onChange`); everything else as the inner store does,
+ *  `getOrCreate` included only where the inner store has it. */
+export function notifyingSecretStore(inner: NamedSecretStore): NotifyingSecretStore {
+  if (isNotifying(inner)) return inner;
+  const fns = new Set<(name: string) => void>();
+  const tell = (name: string) => {
+    for (const fn of fns) {
+      try {
+        fn(name);
+      } catch {
+        // A listener's failure never fails the write.
+      }
+    }
+  };
+  const store: NotifyingSecretStore = {
+    get: (name) => inner.get(name),
+    async set(name, value) {
+      await inner.set(name, value);
+      tell(name);
+    },
+    async delete(name) {
+      const r = await inner.delete(name);
+      tell(name);
+      return r;
+    },
+    onChange(fn) {
+      fns.add(fn);
+      return () => fns.delete(fn);
+    },
+  };
+  const getOrCreate = inner.getOrCreate;
+  if (typeof getOrCreate === "function") {
+    store.getOrCreate = async (name, make) => {
+      const r = await getOrCreate.call(inner, name, make);
+      if (r.made) tell(name);
+      return r;
+    };
+  }
+  return store;
+}
+
+function isNotifying(s: NamedSecretStore): s is NotifyingSecretStore {
+  return typeof (s as Partial<NotifyingSecretStore>).onChange === "function";
+}
+
+// ---- where a key came from ----
+
+/** A stream's records, for `fromOf`: what `RecordStream` gives. */
+export interface OriginSource {
+  meta(id: string): RecordMeta | undefined;
+  watch(fn: (ids: string[]) => void): Unsubscribe;
+}
+
+/** Which computer renews a sign-in: the sign-in stream's (lane KS2). */
+export interface RenewsOnSource {
+  renewsOn(item: KeyItemId): KeyRenewsOn | undefined;
+  watch(fn: () => void): Unsubscribe;
+}
+
+export interface KeyOriginsOptions {
+  self: string;
+  registry: { get(id: string): DeviceRecord | undefined; watch?(fn: (change: DeviceChange) => void): Unsubscribe };
+  /** The keys stream's records. */
+  keys?: OriginSource;
+  /** The sign-in stream's records. */
+  signIns?: OriginSource;
+  renewsOn?: RenewsOnSource;
+  deps?: KeyItemDeps;
+}
+
+/** `KeyOrigins` over the keys stream's records, and the sign-in stream's when given. */
+export function createKeyOrigins(o: KeyOriginsOptions): KeyOrigins {
+  const sourceOf = (item: KeyItemId): OriginSource | undefined => {
+    const kind = keyItemKind(item, o.deps);
+    return kind === "key" ? o.keys : kind === "sign-in" ? o.signIns : undefined;
+  };
+  return {
+    fromOf(item): KeyFrom | undefined {
+      const m = sourceOf(item)?.meta(keyRecordId(item));
+      if (!m || m.deleted || m.by === o.self) return undefined;
+      const d = o.registry.get(m.by);
+      return { computer: d?.computer ?? d?.name ?? m.by, at: m.ts };
+    },
+    renewsOn(item) {
+      return keyItemKind(item, o.deps) === "sign-in" ? o.renewsOn?.renewsOn(item) : undefined;
+    },
+    watch(fn) {
+      const offs: Unsubscribe[] = [];
+      const call = () => {
+        try {
+          fn();
+        } catch {
+          // A watcher's failure is its own.
+        }
+      };
+      if (o.keys) offs.push(o.keys.watch(call));
+      if (o.signIns) offs.push(o.signIns.watch(call));
+      if (o.renewsOn) offs.push(o.renewsOn.watch(call));
+      if (o.registry.watch) offs.push(o.registry.watch(call));
+      return () => {
+        for (const off of offs.splice(0)) off();
+      };
+    },
+  };
+}
+
+/** `base`, answering for sign-ins too: `fromOf` from the sign-in stream's records, `renewsOn` from its refresher. */
+export function combineKeyOrigins(base: KeyOrigins, more: { self: string; registry: KeyOriginsOptions["registry"]; signIns?: OriginSource; renewsOn?: RenewsOnSource; deps?: KeyItemDeps }): KeyOrigins {
+  const extra = createKeyOrigins({ self: more.self, registry: more.registry, ...(more.signIns ? { signIns: more.signIns } : {}), ...(more.renewsOn ? { renewsOn: more.renewsOn } : {}), ...(more.deps ? { deps: more.deps } : {}) });
+  return {
+    fromOf: (item) => base.fromOf(item) ?? extra.fromOf(item),
+    renewsOn: (item) => base.renewsOn(item) ?? extra.renewsOn(item),
+    watch(fn) {
+      const a = base.watch(fn);
+      const b = extra.watch(fn);
+      return () => {
+        a();
+        b();
+      };
+    },
+  };
+}
+
+/** A `KeyOrigins` that answers from whatever `current()` gives at each call (the keys stream starts after its readers
+ *  are made), `NO_KEY_ORIGINS`'s answers until then; `changed()` tells its watchers the source moved. */
+export function lateKeyOrigins(current: () => KeyOrigins | undefined): KeyOrigins & { changed(): void } {
+  const fns = new Set<() => void>();
+  let inner: { origins: KeyOrigins; off: Unsubscribe } | undefined;
+  const tell = () => {
+    for (const fn of fns) {
+      try {
+        fn();
+      } catch {
+        // A watcher's failure is its own.
+      }
+    }
+  };
+  const follow = () => {
+    const now = current();
+    if (inner?.origins === now) return;
+    inner?.off();
+    inner = now ? { origins: now, off: now.watch(tell) } : undefined;
+  };
+  return {
+    fromOf: (item) => current()?.fromOf(item),
+    renewsOn: (item) => current()?.renewsOn(item),
+    watch(fn) {
+      fns.add(fn);
+      follow();
+      return () => fns.delete(fn);
+    },
+    changed() {
+      follow();
+      tell();
+    },
+  };
+}
+
+// ---- the keys stream ----
+
+export interface KeySyncOptions {
+  /** The MOSS home: the stream's state file is `sync/keys.json` there. */
+  home: string;
+  self: string;
+  key: { sign(data: Uint8Array): Uint8Array };
+  /** The contract store: the plugins' secrets, and the device item the digest key comes from. */
+  contract: Pick<SecretStore, "get" | "set" | "delete" | "list" | "watch">;
+  /** The daemon's named store, wrapped (`notifyingSecretStore`). */
+  named: NamedSecretStore;
+  transport: Pick<LinkTransport, "connect" | "handle" | "links" | "watch">;
+  registry: {
+    get(id: string): DeviceRecord | undefined;
+    verify(id: string, data: Uint8Array, signature: Uint8Array): Promise<boolean>;
+    watch?(fn: (change: DeviceChange) => void): Unsubscribe;
+  };
+  /** The shared clock. */
+  now(): number;
+  /** Whether `peer` told this computer it was revoked there (the transport's `link(peer).revokedByPeer`). */
+  revokedByPeer?(peer: string): boolean;
+  /** Which plugin secrets are sign-ins (`OAuthRenewal.handles`); read at each call, so it can come late. */
+  isPluginSignIn?(pluginId: string, name: string): boolean;
+  /** A plugin's display name, for notices. */
+  pluginName?(pluginId: string): string | undefined;
+  notices?: { add(n: NoticeInput): unknown };
+  /** The sign-in stream's records and refresher, for `origins` (lane KS2). */
+  signIns?: OriginSource;
+  renewsOn?: RenewsOnSource;
+  scanEveryMs?: number;
+  /** `start` returns before its first scan is done (the daemon's: the plugins and the bot side don't wait on it). */
+  firstScanInBackground?: boolean;
+  limits?: Partial<RecordLimits>;
+  log?(line: string): void;
+}
+
+export class KeySync {
+  readonly stream: RecordStream<string>;
+  readonly origins: KeyOrigins;
+  readonly #o: KeySyncOptions;
+  readonly #source: KeySource;
+  readonly #offs: Unsubscribe[] = [];
+  #timer: ReturnType<typeof setInterval> | undefined;
+  #revoked = false;
+  #closed = false;
+
+  private constructor(o: KeySyncOptions, stream: RecordStream<string>, source: KeySource) {
+    this.#o = o;
+    this.stream = stream;
+    this.#source = source;
+    this.origins = createKeyOrigins({
+      self: o.self, registry: o.registry, keys: stream, deps: source.deps,
+      ...(o.signIns ? { signIns: o.signIns } : {}), ...(o.renewsOn ? { renewsOn: o.renewsOn } : {}),
+    });
+  }
+
+  static async start(o: KeySyncOptions): Promise<KeySync> {
+    const source = new KeySource(o);
+    let self: KeySync | undefined;
+    const stream = await RecordStream.start<string>({
+      home: o.home, prefix: KEYS_PREFIX, fileName: "keys", self: o.self, key: o.key, store: o.contract, transport: o.transport,
+      registry: o.registry, now: o.now, source, ...(o.firstScanInBackground ? { firstScanInBackground: true } : {}),
+      onConflict: (id, kept, dropped) => {
+        if (self) self.#conflict(id, kept, dropped);
+      },
+      ...(o.limits ? { limits: o.limits } : {}), ...(o.log ? { log: o.log } : {}),
+    });
+    self = new KeySync(o, stream, source);
+    self.#watch();
+    return self;
+  }
+
+  /** The items this computer holds through the stream (current, not removed), by name: for the rotation list, with no
+   *  store read. */
+  heldItems(): KeyItemId[] {
+    const out: KeyItemId[] = [];
+    for (const id of this.stream.ids()) {
+      const item = keyItemOf(id);
+      if (item && this.stream.meta(id)?.deleted === false) out.push(item);
+    }
+    return out;
+  }
+
+  /** Looks at every synced item now. */
+  scan(): Promise<void> {
+    return this.stream.scan();
+  }
+
+  /** Pulls from every linked computer now. */
+  catchUp(): Promise<number> {
+    return this.stream.catchUp();
+  }
+
+  close(): void {
+    this.#closed = true;
+    if (this.#timer) clearInterval(this.#timer);
+    for (const off of this.#offs.splice(0)) off();
+    this.stream.close();
+  }
+
+  #watch(): void {
+    const o = this.#o;
+    if (isNotifying(o.named)) {
+      this.#offs.push(o.named.onChange((name) => {
+        if (this.#source.accepts(`named:${name}`)) void this.stream.changed(`named:${name}`);
+      }));
+    }
+    this.#offs.push(o.contract.watch((c) => {
+      if ("status" in c) {
+        if (c.status.state !== "locked") void this.stream.scan().then(() => this.stream.catchUp()).catch(() => undefined);
+        return;
+      }
+      if (c.meta.ref.owner.kind !== "plugin") return;
+      const id = keyRecordId({ store: "plugin", pluginId: c.meta.ref.owner.pluginId, name: c.meta.ref.name });
+      this.#source.noteSynced(id, c.deleted || c.meta.synced);
+      if (this.#source.accepts(id)) void this.stream.changed(id);
+    }));
+    // Told it was revoked: as a link to the computer that revoked it closes, or found on the next look.
+    this.#offs.push(o.transport.watch((v) => {
+      if (!v.up) this.#checkRevoked(v.peer);
+    }));
+    const every = o.scanEveryMs ?? KEY_SCAN_MS;
+    if (every > 0) {
+      this.#timer = setInterval(() => {
+        for (const l of o.transport.links()) this.#checkRevoked(l.peer);
+        void this.stream.scan().then(() => this.stream.catchUp()).catch(() => undefined);
+      }, every);
+      (this.#timer as { unref?: () => void }).unref?.();
+    }
+  }
+
+  #checkRevoked(peer: string): void {
+    if (this.#revoked || this.#closed || !this.#o.revokedByPeer?.(peer)) return;
+    void this.revokedBy(peer);
+  }
+
+  /** `peer` revoked this computer: every synced key another computer wrote is removed here, the ones this computer wrote
+   *  are kept, the person is told which went, and nothing syncs any more this run. Returns the removed items. */
+  async revokedBy(peer: string): Promise<KeyItemId[]> {
+    if (this.#revoked) return [];
+    this.#revoked = true;
+    const gone: string[] = [];
+    for (const id of this.stream.ids()) {
+      const m = this.stream.meta(id);
+      if (!m || m.deleted || m.by === this.#o.self) continue;
+      gone.push(id);
+    }
+    // Its records go first, so the removals below make no versions of this computer's for others to take; then the
+    // stream stops.
+    await this.stream.forget(gone);
+    this.stream.close();
+    const removed: KeyItemId[] = [];
+    for (const id of gone) {
+      const item = keyItemOf(id);
+      if (!item) continue;
+      try {
+        await this.#source.remove(item);
+        removed.push(item);
+      } catch (e) {
+        this.#log(`removing ${id} after the revocation failed (${errCode(e)})`);
+      }
+    }
+    if (removed.length > 0) {
+      const by = this.#treeName(peer);
+      const names = removed.map((i) => keyItemDisplayName(i, this.#o.pluginName));
+      this.#o.notices?.add({
+        kind: "keys-removed-revoked",
+        text: `This computer was removed from your devices on ${by}, so the keys it had from your other computers were removed here: ${names.join(", ")}.`,
+      });
+    }
+    return removed;
+  }
+
+  #conflict(id: string, kept: string, dropped: string): void {
+    const item = keyItemOf(id);
+    if (!item) return;
+    const name = keyItemDisplayName(item, this.#o.pluginName);
+    const a = this.#treeName(kept);
+    const b = this.#treeName(dropped);
+    this.#o.notices?.add({ kind: "key-sync-conflict", text: `Your ${name} was changed on ${a} and ${b} at about the same time; the one from ${a} is kept.` });
+  }
+
+  #treeName(device: string): string {
+    const d = this.#o.registry.get(device);
+    return d?.computer ?? d?.name ?? device;
+  }
+
+  #log(line: string): void {
+    this.#o.log?.(`[keys sync] ${line}`);
+  }
+}
+
+/** The keys stream's source: the `key` items of both stores, values as their stored text. */
+class KeySource implements RecordSource<string> {
+  readonly #o: KeySyncOptions;
+  /** Values `list` just read, taken once by the `read` right after (a scan reads each item once). */
+  readonly #prefetch = new Map<string, string>();
+  /** The plugin secrets the contract store keeps to this computer alone (`synced: false`). */
+  readonly #unsynced = new Set<string>();
+  #prefetchAt = 0;
+
+  constructor(o: KeySyncOptions) {
+    this.#o = o;
+  }
+
+  get deps(): KeyItemDeps {
+    const f = this.#o.isPluginSignIn;
+    return f ? { isPluginSignIn: (p, n) => f(p, n) } : {};
+  }
+
+  accepts(id: string): boolean {
+    const item = keyItemOf(id);
+    if (!item || keyItemKind(item, this.deps) !== "key") return false;
+    // A plugin secret kept to this computer (`synced: false`) is never read, sent or written by the sync.
+    return item.store === "plugin" ? !this.#unsynced.has(id) : namedKeyNames().includes(item.name);
+  }
+
+  /** What the contract store says of a plugin secret's `synced` flag (a removed item forgets it). */
+  noteSynced(id: string, synced: boolean): void {
+    if (synced) this.#unsynced.delete(id);
+    else this.#unsynced.add(id);
+  }
+
+  async list(): Promise<string[]> {
+    this.#prefetch.clear();
+    this.#prefetchAt = Date.now();
+    const ids: string[] = [];
+    for (const name of namedKeyNames()) {
+      let text: string | null;
+      try {
+        text = await this.#o.named.get(name);
+      } catch (e) {
+        // Locked: the whole look waits. One item this computer can't read is left out (and left as it is).
+        if ((e as { code?: unknown } | undefined)?.code === "locked") throw e;
+        continue;
+      }
+      // A provider slot holding something other than an API key (a sign-in's material) is left out, and left as it is.
+      if (text && isProviderKeySlot(name) && !isApiKeyMaterial(text)) continue;
+      const v = text ? text : undefined;
+      if (v === undefined) continue;
+      ids.push(`named:${name}`);
+      this.#prefetch.set(`named:${name}`, v);
+    }
+    const metas = await this.#o.contract.list();
+    this.#unsynced.clear();
+    for (const m of metas) {
+      if (m.ref.owner.kind !== "plugin") continue;
+      const id = keyRecordId({ store: "plugin", pluginId: m.ref.owner.pluginId, name: m.ref.name });
+      this.noteSynced(id, m.synced);
+      if (this.accepts(id)) ids.push(id);
+    }
+    return ids;
+  }
+
+  async read(id: string): Promise<string | undefined> {
+    const pre = this.#prefetch.get(id);
+    this.#prefetch.delete(id);
+    // Only within the scan that read it: a value left over from a scan cut short is read again.
+    if (pre !== undefined && Date.now() - this.#prefetchAt < PREFETCH_MS) return pre;
+    const item = keyItemOf(id);
+    if (!item) return undefined;
+    if (item.store === "named") {
+      const text = await this.#o.named.get(item.name);
+      if (!text) return undefined;
+      // Read as unreadable, never as removed: the stream leaves the record as it is (no removal goes anywhere).
+      if (isProviderKeySlot(item.name) && !isApiKeyMaterial(text)) throw new ContractError("conflict", "this slot holds something other than an API key here");
+      return text;
+    }
+    const v = await this.#o.contract.get({ owner: { kind: "plugin", pluginId: item.pluginId }, name: item.name });
+    const text = v?.value.reveal();
+    return text ? text : undefined;
+  }
+
+  async apply(id: string, value: string | undefined, _from: RecordFrom): Promise<void> {
+    const item = keyItemOf(id);
+    if (!item) return;
+    // A provider slot that holds a sign-in's material here is neither overwritten nor removed by another computer's key.
+    if (await this.#holdsOther(item)) return;
+    if (value === undefined) return this.remove(item);
+    if (item.store === "named") await this.#o.named.set(item.name, value);
+    else await this.#o.contract.set({ owner: { kind: "plugin", pluginId: item.pluginId }, name: item.name }, value);
+  }
+
+  /** Removes a synced item here; never a provider slot that holds something other than an API key now. */
+  async remove(item: KeyItemId): Promise<void> {
+    if (await this.#holdsOther(item)) return;
+    if (item.store === "named") await this.#o.named.delete(item.name);
+    else await this.#o.contract.delete({ owner: { kind: "plugin", pluginId: item.pluginId }, name: item.name });
+  }
+
+  /** A provider slot holding something other than an API key here (a sign-in's material): left as it is, said once. */
+  async #holdsOther(item: KeyItemId): Promise<boolean> {
+    if (item.store !== "named" || !isProviderKeySlot(item.name)) return false;
+    const here = await this.#o.named.get(item.name);
+    if (!here || isApiKeyMaterial(here)) return false;
+    this.#o.log?.(`[keys sync] ${item.name} holds something other than an API key here: left as it is`);
+    return true;
+  }
+
+  encode(v: string): string {
+    return v;
+  }
+
+  decode(text: string, id: string): string | undefined {
+    const item = keyItemOf(id);
+    if (!item || text.length === 0) return undefined;
+    if (item.store === "named" && isProviderKeySlot(item.name) && !isApiKeyMaterial(text)) return undefined;
+    return text;
+  }
+
+}
+
+function errCode(e: unknown): string {
+  const code = (e as { code?: unknown } | undefined)?.code;
+  if (typeof code === "string" && code.length <= 64) return code;
+  return e instanceof Error ? e.name : "error";
+}
