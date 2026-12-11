@@ -253,8 +253,6 @@ function onMessage(m: LayerMessage): void {
     if (page !== null) void showPage(page);
   }
   if (m.type === "core-notices") void notices?.refresh();
-  // A key's origin or a sign-in changed: the setup guide's rows read again (key sync).
-  if (m.type === "core-keys") pageHost.dispatchEvent(new Event("moss-keys-changed"));
   if (m.type === "core-page") void showPage(m.page);
   // A card waits in this window: the page steps aside (kept, at its step) and is back once none waits.
   if (m.type === "core-page-aside") { stepAside(pageHost, m.aside); syncDrag(); }
