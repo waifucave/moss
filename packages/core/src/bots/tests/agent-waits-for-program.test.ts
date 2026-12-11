@@ -30,7 +30,7 @@ describe("an agent whose program isn't here", () => {
     expect(sent.text).toContain(AGENT_PROGRAM_MISSING);
     expect(sent.text).not.toContain("their next turn");
     const line = (await list!.run({ kind: "agent" })).text;
-    expect(line).toContain(`messages ${AGENT_PROGRAM_MISSING}`);
+    expect(line).toContain("a message waits: its agent program isn't available on this computer now");
     // The program is back: the same agent reads as any other.
     missing = undefined;
     expect((await list!.run({ kind: "agent" })).text).not.toContain(AGENT_PROGRAM_MISSING);

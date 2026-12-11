@@ -170,7 +170,7 @@ export function describeSession(v: SessionView, botName: (id: string) => string 
   const parts = [v.id, v.kind];
   if (v.bot !== undefined) parts.push(`bot ${botName(v.bot) ?? v.bot}${botName(v.bot) !== undefined && botName(v.bot) !== v.bot ? ` (${v.bot})` : ""}`);
   parts.push(v.status + (v.failure ? ` (${v.failure})` : ""));
-  if (waitingForBackend?.(v.id) !== undefined) parts.push(`messages ${AGENT_PROGRAM_MISSING}`);
+  if (waitingForBackend?.(v.id) !== undefined) parts.push(AGENT_PROGRAM_MISSING.replace(/^waits: /, "a message waits: "));
   parts.push(`on ${v.computer}`);
   if (v.backend) parts.push(`backend ${v.backend}`);
   if (v.model) parts.push(`model ${v.model}`);
