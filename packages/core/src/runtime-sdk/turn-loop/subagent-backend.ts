@@ -33,7 +33,7 @@ import { mergedHooks } from "./hook-merge";
 import { personReadHook, personSearchHook } from "../../fence/person-hook";
 import type { HookSession, HookSource } from "./hooks";
 import { botSandbox, isUnknownTask } from "./driver";
-import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, runLaterFileRefusal } from "../../approvals/bot-check";
+import { MISPLACED_SANDBOX_FLAG_REFUSAL, fencedReadOnlyCommand, misplacedSandboxFlag, outsideSandboxFlagOf, realFileWriteInput, runLaterFileRefusal, windowsFileToolInput } from "../../approvals/bot-check";
 import type { SandboxSettingsConfig } from "@waifucave/clover-agent-sdk";
 import { inProcessSandboxReady, notAvailableHere } from "../../agents/sandbox/in-process";
 import { TASK_NOTIFICATION_FRAME } from "./input";
@@ -98,6 +98,9 @@ export interface InProcessBackendDeps extends EmbeddedSessionDeps {
   /** Windows: answers the runtime's `TaskStop` and `TaskOutput` for a background command of the session's own shell (the
    *  runtime never saw it start), and is null for anything else, which goes on to the runtime untouched. */
   windowsTask?: (session: string, tool: string, input: unknown) => Promise<{ text: string; isError: boolean } | null>;
+  /** Lane W8, with `windowsShell`: a file tool's path in the disk's one spelling (`windowsFileToolInput`, the default), so the
+   *  runtime's read-before-edit check keys a Read and the Edit of one file alike; a test seam for the disk's spelling. */
+  windowsFileTool?: typeof windowsFileToolInput;
   /** Test seam. */
   query?: typeof sdkQuery;
   pluginId?: string;
@@ -345,6 +348,22 @@ class InProcessSession implements AgentSession {
     };
   }
 
+  /** Windows (lane W8, where the core serves the shell): a file tool's path in the disk's one spelling, handed to the runtime
+   *  in place of the written one (as MOSS's coding agent's), so a Read of `C:\\Users\\RUNNER~1\\…` counts for the Edit of the
+   *  long name. Nothing off Windows: `windowsFileToolInput` gives none there, and the hook isn't offered without `windowsShell`. */
+  #windowsFileHook(): HookCallbackMatcher[] {
+    if (this.deps.windowsShell === undefined) return [];
+    const respell = this.deps.windowsFileTool ?? windowsFileToolInput;
+    return [{
+      failClosed: true,
+      hooks: [async (raw) => {
+        const call = raw as { tool_name?: unknown; tool_input?: unknown };
+        const respelled = typeof call.tool_name === "string" ? respell(call.tool_name, call.tool_input, this.spec.root) : undefined;
+        return respelled === undefined ? {} : { hookSpecificOutput: { hookEventName: "PreToolUse", updatedInput: respelled } };
+      }],
+    }];
+  }
+
   /** Windows (lane W8): the core's background commands answer the runtime's task tools (`windowsTask`); none elsewhere. */
   #windowsTaskHook(): HookCallbackMatcher[] {
     const answerTask = this.deps.windowsTask;
@@ -475,7 +494,7 @@ class InProcessSession implements AgentSession {
       // The pause hooks first, the base's kept but never allowing (a hook the seam adds later is never dropped), and the
       // pause again last, behind any hook the runtime ranks first (hook-merge.ts).
       // The person's read rules in front of its file tools (fence/person-hook.ts), first and again last, so the runtime's own matcher is never the only check.
-      hooks: mergedHooks(base.hooks, { ...this.#hooks, PostToolUse: [...personSearchHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), deps.home, spec.root), ...(this.#hooks.PostToolUse ?? [])], PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? []), ...this.#windowsTaskHook()] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), this.#pauseBefore()] } }),
+      hooks: mergedHooks(base.hooks, { ...this.#hooks, PostToolUse: [...personSearchHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), deps.home, spec.root), ...(this.#hooks.PostToolUse ?? [])], PreToolUse: [...this.#windowsFileHook(), ...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), ...(this.#hooks.PreToolUse ?? []), ...this.#windowsTaskHook()] }, { last: { PreToolUse: [...personReadHook(this.deps.readRules === undefined ? undefined : () => this.deps.readRules?.(), spec.root), this.#pauseBefore()] } }),
       permissionMode: "default",
       abortController: this.#abort,
       // An empty allow list is the runtime's "anywhere": the fence always names at least the root.
