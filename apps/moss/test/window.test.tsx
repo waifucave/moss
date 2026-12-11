@@ -758,7 +758,7 @@ describe("an answered or skipped question is one message (2026-12-10)", () => {
     id, from: "question", text: "", at: Date.now(),
     question: { callId: id.split(":q")[1]!, state, questions: questions.map((question) => ({ question, header: "Pick", multiSelect: false, options: [{ label: "Use opus" }, { label: "Use fable" }] })) },
   });
-  const bubble = (text: string, quoted: string | undefined, id = "u1"): import("../src/shared/view").Message => ({ id, from: "user", text, at: Date.now(), ...(quoted !== undefined ? { quoted } : {}) });
+  const bubble = (text: string, quoted: string | undefined, id = "u1", answers?: string): import("../src/shared/view").Message => ({ id, from: "user", text, at: Date.now(), ...(quoted !== undefined ? { quoted } : {}), ...(answers !== undefined ? { answers } : {}) });
   const kite = async (messages: import("../src/shared/view").Message[]) => {
     pendingBot = { bot: "kite" };
     try { return await draw(view(), { bot: "kite", hasMore: false, messages }); } finally { pendingBot = undefined; }
@@ -766,7 +766,7 @@ describe("an answered or skipped question is one message (2026-12-10)", () => {
   const lines = (el: Element) => [...el.children].map((c) => [c.tagName, c.textContent]);
 
   test("an answered question is the person's own bubble, a small Q line over an A line, and its settled card is not drawn", async () => {
-    const r = await kite([card("answered"), bubble(`Q: ${Q1}\nA: Use opus`, Q1)]);
+    const r = await kite([card("answered"), bubble(`Q: ${Q1}\nA: Use opus`, Q1, "u1", "call_1")]);
     expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
     const b = r.container.querySelectorAll(".bubble--user");
     expect(b.length).toBe(1);
@@ -777,7 +777,7 @@ describe("an answered or skipped question is one message (2026-12-10)", () => {
   });
 
   test("a skipped question reads Q and A: Skipped, once, with no card", async () => {
-    const r = await kite([card("skipped"), bubble(`Q: ${Q1}\nA: Skipped`, Q1)]);
+    const r = await kite([card("skipped"), bubble(`Q: ${Q1}\nA: Skipped`, Q1, "u1", "call_1")]);
     expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
     expect(lines(r.container.querySelector(".bubble--user")!)).toEqual([["SMALL", `Q: ${Q1}`], ["SPAN", "A: Skipped"]]);
     expect(r.container.textContent).not.toContain("Skipped the question");
@@ -785,17 +785,17 @@ describe("an answered or skipped question is one message (2026-12-10)", () => {
   });
 
   test("several questions are one Q/A pair each, in one bubble", async () => {
-    const r = await kite([card("answered", [Q1, Q2]), bubble(`Q: ${Q1}\nA: Use opus\nQ: ${Q2}\nA: ~/notes`, Q1)]);
+    const r = await kite([card("answered", [Q1, Q2]), bubble(`Q: ${Q1}\nA: Use opus\nQ: ${Q2}\nA: ~/notes`, Q1, "u1", "call_1")]);
     expect(r.container.querySelectorAll("[data-kind=question]").length).toBe(0);
     expect(r.container.querySelectorAll(".bubble--user").length).toBe(1);
     expect(lines(r.container.querySelector(".bubble--user")!)).toEqual([["SMALL", `Q: ${Q1}`], ["SPAN", "A: Use opus"], ["SMALL", `Q: ${Q2}`], ["SPAN", "A: ~/notes"]]);
     r.unmount();
   });
 
-  test("an open card stays; a settled card with no answer bubble (answered elsewhere, run out, withdrawn) stays; a bubble answers only its own question", async () => {
-    const r = await kite([card("pending", [Q2], "s:qcall_2"), card("expired", [Q1], "s:qcall_3"), card("answered", [Q1], "s:qcall_4"), bubble(`Q: ${Q2}\nA: ~/notes`, Q2)]);
-    const states = [...r.container.querySelectorAll("[data-kind=question]")].map((q) => q.getAttribute("data-state"));
-    expect(states).toEqual(["pending", "expired", "answered"]);
+  test("an open card stays; a settled card with no answer bubble for its call stays; a bubble hides only the card of its own call, even when the same question was asked again", async () => {
+    const r = await kite([card("pending", [Q2], "s:qcall_2"), card("expired", [Q1], "s:qcall_3"), card("answered", [Q1], "s:qcall_4"), card("answered", [Q1], "s:qcall_5"), bubble(`Q: ${Q1}\nA: Use opus`, Q1, "u1", "call_4")]);
+    const cards = [...r.container.querySelectorAll("[data-kind=question]")].map((q) => [q.closest("[data-question]")?.getAttribute("data-question"), q.getAttribute("data-state")]);
+    expect(cards).toEqual([["call_2", "pending"], ["call_3", "expired"], ["call_5", "answered"]]);
     r.unmount();
   });
 
@@ -847,6 +847,21 @@ describe("OpenUI Lang in MOSS's conversation (2026-12-10)", () => {
     await act(async () => { for (const f of viewTo) f(IDLE()); });
     expect(button(r, "Monday").disabled).toBe(false);
     await realPress(button(r, "Monday"));
+    expect(sent).toEqual([{ bot: "juniper", text: "Monday" }]);
+    r.unmount();
+  });
+
+  test("two quick presses are one press: the message is sent once", async () => {
+    sent = [];
+    const r = await draw(IDLE(), reply());
+    await act(async () => {
+      for (const name of ["Monday", "Monday", "Tuesday"]) {
+        const e = new MouseEvent("click", { bubbles: true, cancelable: true });
+        Object.defineProperty(e, "isTrusted", { value: true });
+        button(r, name).dispatchEvent(e);
+      }
+      await new Promise((res) => setTimeout(res, 20));
+    });
     expect(sent).toEqual([{ bot: "juniper", text: "Monday" }]);
     r.unmount();
   });

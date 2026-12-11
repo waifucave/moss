@@ -197,6 +197,8 @@ export interface Message {
   files?: Attachment[];
   /** The question this bubble answers or skips (the person's answer to a bot's question), drawn small under the words. */
   quoted?: string;
+  /** The call id of the question this bubble answers or skips: that question's settled card is not drawn beside it. */
+  answers?: string;
   /** A note that a turn ended in an error: the conversation offers Try again while it is the last thing there. */
   failed?: true;
   /** A routine's run that failed: its note says why, marked as a failure. */

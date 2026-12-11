@@ -45,10 +45,18 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   const [pressWhy, setPressWhy] = useState<string | undefined>(undefined);
   /** A press in a bot's reply (OpenUI Lang) is the person's next message, through the same door as the composer's Send
    *  (`bridge().send`: main's press check judges it); the block calls it only for the person's own press. */
+  const pressing = useRef(false);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pressSend = useCallback((text: string): void => {
+    // One send per press: until the turn starts (or a moment passes, or the send fails) a second press is the same press.
+    if (pressing.current) return;
+    pressing.current = true;
     void bridge().send(id, text, [], [])
       .catch((): { ok: false; why: string } => ({ ok: false, why: "MOSS couldn't send just now." }))
-      .then((r) => setPressWhy(r.ok ? undefined : r.why));
+      .then((r) => {
+        setPressWhy(r.ok ? undefined : r.why);
+        if (r.ok) { clearTimeout(pressTimer.current); pressTimer.current = setTimeout(() => { pressing.current = false; }, 3_000); } else pressing.current = false;
+      });
   }, [id]);
   useEffect(() => {
     let live = true;
@@ -158,6 +166,8 @@ export function Conversation(props: { bot: BotRow; cards: CardRow[]; strip?: Rea
   // The settled card of a question is not drawn once the person's answer bubble (Q and A) is there.
   const shown = withoutAnsweredCards(messages);
   const turnLive = turnLiveOf(props.bot, props.cards.length > 0);
+  useEffect(() => { if (turnLive) { clearTimeout(pressTimer.current); pressing.current = false; } }, [turnLive]);
+  useEffect(() => () => clearTimeout(pressTimer.current), []);
   return (
     <main className="conversation" data-col="conversation" aria-label={`${props.bot.name}'s conversation`}>
       <header className="conversation__head">
@@ -200,15 +210,15 @@ export function turnLiveOf(bot: BotRow, waitsOnCard: boolean): boolean {
   return bot.mood === "thinking" || bot.mood === "working" || (bot.mood === "asking" && waitsOnCard);
 }
 
-/** A question card that is answered or skipped goes once the person's answer bubble ("Q: ..." over "A: ...") for it is among the
+/** A question card that is answered or skipped goes once the person's answer bubble for that very call (`answers`) is among the
  *  messages; an open card, and a settled one with no such bubble (timed out, withdrawn, answered elsewhere), stay as they are. */
 export function withoutAnsweredCards(messages: readonly Message[]): Message[] {
-  const said = messages.filter((b) => b.from === "user" && b.quoted !== undefined);
-  if (said.length === 0) return messages as Message[];
+  const said = new Set(messages.flatMap((b) => b.from === "user" && b.answers !== undefined ? [b.answers] : []));
+  if (said.size === 0) return messages as Message[];
   return messages.filter((m) => {
     const q = m.question;
     if (m.from !== "question" || q === undefined || (q.state !== "answered" && q.state !== "skipped") || q.questions.length === 0) return true;
-    return !said.some((b) => q.questions.every((x) => b.text.includes(`Q: ${x.question}`)));
+    return !said.has(q.callId);
   });
 }
 

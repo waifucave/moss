@@ -122,7 +122,7 @@ export class QuestionLog {
    *  record (what was chosen, or skipped), never by reading the message's words back. Its text is one "Q: <question>" line over one
    *  "A: <answer>" line for each question ("A: Skipped" for a skip); `quoted` (the first question) marks it as an answer for the window.
    *  Undefined when the log has no such outcome. What the bot reads is `answerText`, not this. */
-  bubbleOf(e: Record<string, unknown>): { text: string; quoted?: string } | undefined {
+  bubbleOf(e: Record<string, unknown>): { text: string; quoted?: string; call?: string } | undefined {
     const call = str(e.answersQuestion, 200);
     if (call === undefined) return undefined;
     const id = `${String(e.sessionId ?? "s")}:q${call}`;
@@ -135,7 +135,7 @@ export class QuestionLog {
     const lines = out.state === "skipped"
       ? (questions.length > 0 ? questions.flatMap((q) => [`Q: ${q}`, "A: Skipped"]) : ["A: Skipped"])
       : questions.length > 0 ? questions.flatMap((q) => [`Q: ${q}`, `A: ${answers[q] ?? "No answer"}`]) : Object.values(answers).map((v) => `A: ${v}`);
-    return { text: lines.join("\n"), ...(quoted !== undefined ? { quoted } : {}) };
+    return { text: lines.join("\n"), ...(quoted !== undefined ? { quoted } : {}), call };
   }
 
   /** Whether `callId` waits in `session` (the person may answer it now), and the texts it asks. */

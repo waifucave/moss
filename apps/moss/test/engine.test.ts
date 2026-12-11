@@ -558,6 +558,8 @@ describe("a bot's question (AskUserQuestion)", () => {
     const page = await engine.conversation("kite");
     const users = ("messages" in page ? page.messages : []).filter((m) => m.from === "user" && m.quoted !== undefined);
     expect(users.map((m) => [m.text, m.quoted])).toEqual([[`Q: ${ask}\nA: ${evil}`, ask], [`Q: ${ask}\nA: Skipped`, ask]]);
+    // The bubble says which call it answers, so only that call's settled card is left out.
+    expect(users.map((m) => m.answers)).toEqual(["h1", "h2"]);
     // A card whose record isn't the engine's own open-card answer (no `toBot`) never turns a message into an answer bubble: the typed words stay.
     e.say("kite", { type: "question_asked", callId: "h3", questions: [{ question: ask, header: "Pick", options: [{ label: "a" }, { label: "b" }], multiSelect: false }] });
     e.say("kite", { type: "question_resolved", callId: "h3", answers: { [ask]: "a" }, by: "user" });
