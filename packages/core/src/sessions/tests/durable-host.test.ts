@@ -1839,7 +1839,7 @@ describe("DurableSessionHost: an agent's report and the engine's notice are neve
     await host.release("a_one");
     host.open(spec, new FakeSessionDriver({ canFold: false }));
     const drops = host.history("a_one").filter((r) => r.type === "driver" && r.event.type === "inputs_dropped").map((r) => (r.type === "driver" ? r.event["why"] : ""));
-    expect(drops).toEqual(["its agent takes no notes"]);
+    expect(drops).toEqual(["this agent takes no notes while it works"]);
   });
 
   test("a stop that races the agent's own end of its turn still sends that turn's report, then the stop's", async () => {
