@@ -309,6 +309,24 @@ describe("the signed record stream", () => {
       }
     }
   });
+
+  test("a change made while the stream's key store is locked gets its version once the store unlocks", async () => {
+    const home = mkdtempSync(join(tmpdir(), "moss-ks1-locked-"));
+    stops.push(() => rmSync(home, { recursive: true, force: true }));
+    const key = await makeDeviceKey();
+    const registry = await FileDeviceRegistry.open({ home, key, clock, self: { name: "Studio" } });
+    const store = new MemorySecretStore({ locked: "locked at start" });
+    const source = new MapSource();
+    const transport = { handle: () => () => {}, links: () => [] as never, watch: () => () => {}, connect: async () => { throw new Error("no link"); } };
+    const stream = await RecordStream.start<string>({ home, prefix: "test:", fileName: "test-records", self: key.id, key, store, transport, registry, now: () => DAY, source });
+    stops.push(() => stream.close());
+    source.items.set("k:a", DUMMY[0]!);
+    await stream.changed("k:a");
+    expect(stream.meta("k:a")).toBeUndefined();
+    store.unlock();
+    await stream.catchUp();
+    expect(stream.meta("k:a")).toMatchObject({ by: key.id, deleted: false });
+  });
 });
 
 describe("only the user's computers take part", () => {

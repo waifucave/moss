@@ -411,7 +411,15 @@ class KeySource implements RecordSource<string> {
     this.#prefetchAt = Date.now();
     const ids: string[] = [];
     for (const name of namedKeyNames()) {
-      const v = this.#syncable(name, await this.#o.named.get(name));
+      let text: string | null;
+      try {
+        text = await this.#o.named.get(name);
+      } catch (e) {
+        // Locked: the whole look waits. One item this computer can't read is left out (and left as it is).
+        if ((e as { code?: unknown } | undefined)?.code === "locked") throw e;
+        continue;
+      }
+      const v = this.#syncable(name, text);
       if (v === undefined) continue;
       ids.push(`named:${name}`);
       this.#prefetch.set(`named:${name}`, v);

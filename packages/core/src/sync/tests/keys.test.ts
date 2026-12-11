@@ -5,7 +5,7 @@
 // say so; a locked store takes the key once it unlocks; the state file and the log hold no value; the rotation list a
 // revocation keeps names the provider keys and the sign-ins.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SecretStore as NamedSecretStore } from "../../auth/secret-store";
@@ -44,11 +44,14 @@ async function waitFor(cond: () => boolean, ms = 5_000): Promise<void> {
 class MapNamed implements NamedSecretStore {
   readonly items = new Map<string, string>();
   locked = false;
+  /** Names this computer can't read (an item another program made): their reads fail. */
+  readonly unreadable = new Set<string>();
   #check(): void {
     if (this.locked) throw new ContractError("locked", "locked by the test");
   }
   async get(name: string): Promise<string | null> {
     this.#check();
+    if (this.unreadable.has(name)) throw new Error("not readable here");
     return this.items.get(name) ?? null;
   }
   async set(name: string, value: string): Promise<void> {
@@ -72,7 +75,7 @@ interface Computer {
   logs: string[];
 }
 
-async function world(names: string[], o: { pairAll?: boolean } = {}) {
+async function world(names: string[], o: { pairAll?: boolean; scanEveryMs?: number } = {}) {
   const c = await makeLinkCluster(names, { clock, ...(o.pairAll === false ? { pairAll: false } : {}) });
   stops.push(() => c.close());
   let now = DAY;
@@ -88,7 +91,7 @@ async function world(names: string[], o: { pairAll?: boolean } = {}) {
     const notices: NoticeInput[] = [];
     const logs: string[] = [];
     const sync = await startKeySync({ key: d.key, transport: d.transport, registry: d.registry, clock: { now: () => now } as never }, {
-      home, contract, named, notices: { add: (n) => notices.push(n) }, scanEveryMs: 0,
+      home, contract, named, notices: { add: (n) => notices.push(n) }, scanEveryMs: o.scanEveryMs ?? 0,
       // In these tests `acme-mail`'s `token` is its oauth-pkce sign-in; its other secrets are keys.
       isPluginSignIn: (pluginId, name) => pluginId === PLUGIN && name === "token",
       pluginName: (id) => (id === PLUGIN ? "Acme Mail" : undefined),
@@ -235,10 +238,13 @@ describe("the person's keys across his computers", () => {
     const w = await world(["Studio", "Laptop"]);
     const studio = w.get("Studio");
     const laptop = w.get("Laptop");
+    // Each write's version is made before the clock moves on (the store tells the stream without waiting).
     w.tick();
     await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await studio.sync.stream.changed("named:openai:default");
     w.tick();
     await laptop.named.set("openai:default", apiKey(DUMMIES[1]!));
+    await laptop.sync.stream.changed("named:openai:default");
     await w.link("Studio", "Laptop");
     await waitFor(() => studio.inner.items.get("openai:default") === apiKey(DUMMIES[1]!));
     // Told where the value was replaced (the Studio); the laptop, whose value stayed, is told only if it saw both.
@@ -290,5 +296,48 @@ describe("the person's keys across his computers", () => {
       const text = [readFileSync(join(c.home, "sync", "keys.json"), "utf8"), c.logs.join("\n"), JSON.stringify(c.notices)].join("\n");
       for (const v of DUMMIES) expect(text.includes(v)).toBe(false);
     }
+  });
+
+  test("a computer that was off when it was revoked is told as it dials back: it removes the keys others wrote, with the notice", async () => {
+    const w = await world(["Studio", "Laptop"], { scanEveryMs: 100 });
+    await w.link("Studio", "Laptop");
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(() => laptop.inner.items.has("openai:default"));
+    w.c.net.partition(laptop.d.key.publicKey);
+    await waitFor(() => !laptop.d.transport.links().some((l) => l.up));
+    await studio.d.registry.revoke(laptop.d.id);
+    w.c.net.heal(laptop.d.key.publicKey);
+    laptop.d.transport.networkChanged();
+    await laptop.d.transport.connect(studio.d.id).catch(() => undefined);
+    await waitFor(() => !laptop.inner.items.has("openai:default"));
+    expect(laptop.notices.map((n) => n.kind)).toEqual(["keys-removed-revoked"]);
+  });
+
+  test("a change made while the other computer is off waits for the link: nothing is queued, mailed or staged in the home", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const studio = w.get("Studio");
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await studio.contract.set(pluginRef("imap-password"), DUMMIES[5]!);
+    await Bun.sleep(50);
+    expect(readdirSync(studio.home, { recursive: true }).map(String).sort()).toEqual(["sync", join("sync", "keys.json")]);
+    await w.link("Studio", "Laptop");
+    await waitFor(() => w.get("Laptop").inner.items.has("openai:default"));
+  });
+
+  test("an item this computer can't read is left as it is; the other keys still go", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    await w.link("Studio", "Laptop");
+    const studio = w.get("Studio");
+    const laptop = w.get("Laptop");
+    await studio.named.set("openai:default", apiKey(DUMMIES[0]!));
+    await waitFor(() => laptop.inner.items.has("openai:default"));
+    studio.inner.unreadable.add("openai:default");
+    studio.inner.items.set("anthropic:default", apiKey(DUMMIES[1]!));
+    await studio.sync.scan();
+    await waitFor(() => laptop.inner.items.has("anthropic:default"));
+    expect(studio.sync.stream.meta("named:openai:default")?.deleted).toBe(false);
+    expect(laptop.inner.items.get("openai:default")).toBe(apiKey(DUMMIES[0]!));
   });
 });

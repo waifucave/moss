@@ -521,7 +521,8 @@ export class RecordStream<V> {
   // ---- this computer's own changes ----
 
   /** Reads `ids` from the source and gives each that differs from its record a new version of this computer's. Runs in
-   *  the queue. A read that throws stops the look (`rethrow`: and is passed on), so nothing is taken for removed. */
+   *  the queue. A locked source stops the look (`rethrow`: and is passed on), and an item that can't be read is left as
+   *  it is, so nothing is ever taken for removed. */
   async #look(ids: string[], rethrow = false): Promise<void> {
     if (!(await this.#ready())) {
       if (rethrow) throw new ContractError("locked", "the records can't be read now");
@@ -531,7 +532,15 @@ export class RecordStream<V> {
     try {
       for (const id of ids) {
         if (!validId(id) || !this.#o.source.accepts(id)) continue;
-        const value = await this.#o.source.read(id);
+        let value: V | undefined;
+        try {
+          value = await this.#o.source.read(id);
+        } catch (e) {
+          // A locked source stops the look; one item that can't be read is left as it is (never taken for removed).
+          if (isLocked(e)) throw e;
+          this.#warn(`unread:${id}`, `${id} can't be read here (${errCode(e)}); it is left as it is`);
+          continue;
+        }
         const t = this.#records.get(id);
         if (value === undefined) {
           if (t && !t.cur.deleted && !t.quiet) {
