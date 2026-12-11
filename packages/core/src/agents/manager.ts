@@ -1637,12 +1637,20 @@ export class AgentManager {
     const view = this.#o.host.get(sessionId);
     if (!view || (view.kind !== "agent" && view.kind !== "coding")) throw new ContractError("not_found", `no agent ${sessionId}`);
     if (by.bot !== undefined && view.bot !== by.bot) throw new ContractError("refused", "a bot may stop only its own agents");
+    // An agent on a computer that is off (its link down through the offline window): refused, and it isn't stopped here
+    // either; nothing waits to stop it later, and a later TaskStop tries again.
+    const placed = this.#remote.get(sessionId);
+    const device = placed === undefined ? undefined : placed.device || this.#peers?.knownDevice(placed.computer);
+    if (placed !== undefined && device !== undefined && this.#peers !== undefined && !(await this.#peers.reachable(device))) {
+      throw new ContractError("computer_offline", `Not delivered: ${placed.computer} is off, so ${sessionId} wasn't stopped and may still be running there`, { computer: placed.computer, notDelivered: true });
+    }
+    const ended = view.status === "stopped" || view.status === "failed";
     await this.#o.host.stop(sessionId, "stopped");
-    // An agent on a computer that couldn't be reached: its stop is owed and goes when that computer is back, so the
-    // bot is never told "Stopped" before it is.
-    const owed = this.#peers?.stopOwed(sessionId);
-    if (owed?.unreachable === true) throw new ContractError("computer_offline", `stopping; ${owed.computer} is unreachable, the stop goes when it is back`, { computer: owed.computer });
-    if (owed !== undefined) throw new ContractError("timeout", `stopping; ${owed.computer} hasn't confirmed yet, the stop is sent again until it does`, { computer: owed.computer });
+    // The stop that computer didn't take within the window (its link dropped meanwhile) is given up, never kept: the bot
+    // is never told "Stopped" before it is. A TaskStop of the ended session tries it again.
+    const failed = await this.#peers?.stopSettled(sessionId, { again: ended });
+    if (failed?.why === "unreachable") throw new ContractError("computer_offline", `Not delivered: ${failed.computer} is off, so the stop didn't reach it; ${sessionId} may still be running there`, { computer: failed.computer, notDelivered: true });
+    if (failed !== undefined) throw new ContractError("timeout", `Not confirmed: ${failed.computer} didn't confirm the stop, so ${sessionId} may still be running there`, { computer: failed.computer, notDelivered: true });
   }
 
   /** Whether a bot's agent's commands run without a card (`childCommandsHeld`): only a backend that draws the child by

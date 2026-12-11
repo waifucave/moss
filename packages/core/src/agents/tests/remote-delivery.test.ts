@@ -1,10 +1,11 @@
 // Agents on other computers never lose a delivery (remote.ts): a turn whose computer restarted, or whose end was lost
 // with the link, ends once the link is back (taken from there, or cut off, said once); a turn notice of an earlier
-// daemon on the bot's computer is never taken for a new one; a stop or an interrupt the other computer couldn't be told
-// is owed until it is back, and the bot is never told "Stopped" before it is. Two computers on the fake link, which
-// really drops and restores the link, and a restart of one side.
+// daemon on the bot's computer is never taken for a new one; a stop or an interrupt to a computer that is off is tried
+// through a short window and then given up, never kept, and the bot is never told "Stopped" before it is. Two computers
+// on the fake link, which really drops and restores the link, and a restart of one side.
 import { afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { join } from "node:path";
 import { isContractError } from "../../contracts/common";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
@@ -12,10 +13,10 @@ import { AgentManager, REATTACH_RETRY_MS } from "../manager";
 import { BridgeTokens } from "../bridge/tokens";
 import { bridgeCommand } from "../bridge/main";
 import { StallWatchdog } from "../watchdog";
-import { AgentPeers, cutOffText, pendingStopsFile, readPendingStops } from "../remote";
+import { AgentPeers, cutOffText, pendingStopsFile } from "../remote";
 import type { FakeAcpStep } from "../testing/fake-acp-agent";
 import { waitFor, World } from "./world";
-import { blockedOn, closePair, delegate, LAPTOP, make, notification, proceed, STUDIO, type Pair } from "./pair";
+import { blockedOn, closePair, delegate, HeldWatch, LAPTOP, make, notification, proceed, STUDIO, type Pair } from "./pair";
 
 setDefaultTimeout(60_000);
 
@@ -116,59 +117,86 @@ describe("a turn on another computer always ends", () => {
   });
 });
 
-describe("a stop or an interrupt the other computer couldn't be told is owed until it is back", () => {
+describe("a stop or an interrupt to a computer that is off is given up after the window, never kept", () => {
   const script: FakeAcpStep[][] = [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }]];
 
-  test("TaskStop while the agent's computer is unreachable: the bot is told it is stopping, the agent there stays held, and the stop goes when the link is back", async () => {
-    const p = make({ b: { script } });
+  test("a TaskStop to an agent on a computer that is off is refused at once, saying it may still be running there; a later TaskStop stops it", async () => {
+    const p = make({ windowMs: 300, b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
+    p.net.partition(STUDIO, LAPTOP);
+    await waitFor(() => p.peersA.isDown(LAPTOP), "Studio seeing the link down");
+    // Off past the window: refused at once.
+    await Bun.sleep(400);
+    const at = Date.now();
+    const err = await p.a.manager.stop(r.sessionId, { bot: "alpha" }).then(() => undefined, (e: unknown) => e);
+    expect(Date.now() - at).toBeLessThan(200);
+    expect(isContractError(err, "computer_offline")).toBe(true);
+    expect((err as Error).message).toBe(`Not delivered: Laptop is off, so ${r.sessionId} wasn't stopped and may still be running there`);
+    // Nothing stopped here, and nothing kept to stop it later.
+    expect(p.a.host.get(r.sessionId)?.status).not.toBe("stopped");
+    expect(existsSync(pendingStopsFile(p.a.mossHome))).toBe(false);
+    p.net.heal(STUDIO, LAPTOP);
+    await waitFor(() => !p.peersA.isDown(LAPTOP), "the link back");
+    await Bun.sleep(300);
+    expect(p.b.manager.peerHosted(r.sessionId)).toBeDefined();
+    // Asked again now that it is back: stopped there.
+    await p.a.manager.stop(r.sessionId, { bot: "alpha" });
+    await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped there");
+    expect(p.a.host.get(r.sessionId)?.status).toBe("stopped");
+  });
+
+  test("a TaskStop while the link just dropped waits through the window: the computer back within it stops the agent once", async () => {
+    const p = make({ windowMs: 5_000, b: { script } });
+    const r = await delegate(p);
+    await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
+    p.net.partition(STUDIO, LAPTOP);
+    await waitFor(() => p.peersA.isDown(LAPTOP), "Studio seeing the link down");
+    const stopping = p.a.manager.stop(r.sessionId, { bot: "alpha" });
+    await Bun.sleep(300);
+    p.net.heal(STUDIO, LAPTOP);
+    await stopping;
+    await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped there");
+    expect(p.a.host.get(r.sessionId)?.status).toBe("stopped");
+  });
+
+  test("a stop the link loses on its way is given up at the window's end and said so; nothing is kept, and a later TaskStop tries again", async () => {
+    // Studio hasn't heard the link is down yet when the stop goes (its watch is held back).
+    const heldA = new HeldWatch();
+    const p = make({ heldWatchA: heldA, windowMs: 400, b: { script } });
+    const r = await delegate(p);
+    await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
+    heldA.held = true;
     p.net.partition(STUDIO, LAPTOP);
     const err = await p.a.manager.stop(r.sessionId, { bot: "alpha" }).then(() => undefined, (e: unknown) => e);
     expect(isContractError(err, "computer_offline")).toBe(true);
-    expect((err as Error).message).toBe("stopping; Laptop is unreachable, the stop goes when it is back");
-    expect(p.a.host.get(r.sessionId)?.status).toBe("stopped");
-    expect(readPendingStops(p.a.mossHome)).toEqual([{ id: r.sessionId, device: LAPTOP, computer: "Laptop" }]);
-    // The agent's next call there is held meanwhile.
-    proceed(p.b);
-    await waitFor(() => blockedOn(p.b, "permission"), "the agent's call");
-    // Asked again, the bot is told the same, truly.
-    expect(((await p.a.manager.stop(r.sessionId, { bot: "alpha" }).catch((e: unknown) => e)) as Error).message).toContain("stopping; Laptop is unreachable");
+    expect((err as Error).message).toBe(`Not delivered: Laptop is off, so the stop didn't reach it; ${r.sessionId} may still be running there`);
+    expect(existsSync(pendingStopsFile(p.a.mossHome))).toBe(false);
     p.net.heal(STUDIO, LAPTOP);
-    await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped there");
-    await waitFor(() => readPendingStops(p.a.mossHome).length === 0, "the stop no longer owed");
-    // Its held call never ran, and nothing of it reached the session after the stop.
-    expect(p.b.report("answer").map((a) => (a["answer"] as { outcome: string }).outcome).filter((o) => o !== "cancelled")).toEqual([]);
-    expect(JSON.stringify(p.a.host.history(r.sessionId))).not.toContain("npm test");
+    heldA.release();
+    await Bun.sleep(500);
+    // Nothing went by itself: the agent is still there.
+    expect(p.b.manager.peerHosted(r.sessionId)).toBeDefined();
     await p.a.manager.stop(r.sessionId, { bot: "alpha" });
+    await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped there");
   });
 
-  test("TaskStop while the computer is reachable says Stopped as before: nothing owed", async () => {
+  test("an earlier MOSS's owed stops are dropped at the start, never sent", async () => {
     const p = make({ b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
-    await p.a.manager.stop(r.sessionId, { bot: "alpha" });
-    await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped there");
-    expect(readPendingStops(p.a.mossHome)).toEqual([]);
-  });
-
-  test("an owed stop outlives a restart of the bot's computer: the new daemon sends it when the link is back", async () => {
-    const p = make({ b: { script } });
-    const r = await delegate(p);
-    await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
-    p.net.partition(STUDIO, LAPTOP);
-    await p.a.manager.stop(r.sessionId, { bot: "alpha" }).catch(() => {});
-    expect(existsSync(pendingStopsFile(p.a.mossHome))).toBe(true);
     p.peersA.close();
     await p.a.manager.close();
+    mkdirSync(dirname(pendingStopsFile(p.a.mossHome)), { recursive: true });
+    writeFileSync(pendingStopsFile(p.a.mossHome), JSON.stringify([{ id: r.sessionId, device: LAPTOP, computer: "Laptop" }]));
     restart(p, "a");
-    p.net.heal(STUDIO, LAPTOP);
-    await waitFor(() => p.b.manager.peerHosted(r.sessionId) === undefined, "the agent stopped there");
-    await waitFor(() => readPendingStops(p.a.mossHome).length === 0, "the stop no longer owed");
+    expect(existsSync(pendingStopsFile(p.a.mossHome))).toBe(false);
+    await Bun.sleep(500);
+    expect(p.b.manager.peerHosted(r.sessionId)).toBeDefined();
   });
 
-  test("an interrupt while the agent's computer is unreachable is owed: once back, the turn there is interrupted before anything goes on", async () => {
-    const p = make({ graceMsB: 60_000, b: { script } });
+  test("an interrupt while the agent's computer is unreachable goes when it is back within the window: the turn there is interrupted", async () => {
+    const p = make({ graceMsB: 60_000, windowMs: 10_000, b: { script } });
     const r = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the agent at work");
     p.net.partition(STUDIO, LAPTOP);
@@ -179,46 +207,32 @@ describe("a stop or an interrupt the other computer couldn't be told is owed unt
     // The turn there ends interrupted, and so does the session's turn here (an interrupted turn sends the bot no report).
     await waitFor(() => p.b.report("answer").length === 1, "the held call answered");
     await waitFor(() => !["prompting", "cancelling"].includes(p.a.host.get(r.sessionId)!.status), "the session's turn ended");
-    // Its own end, from there: never taken for a restart.
     expect(notifications(p).filter((x) => x.text === cutOffText("Laptop"))).toEqual([]);
     expect(p.b.report("answer")[0]).toMatchObject({ answer: { outcome: "cancelled" } });
-    // The call shows in the turn's log as it was: started, then failed, never completed; the turn ended interrupted.
     const log = p.a.host.history(r.sessionId) as { type: string; event?: { type: string; status?: string }; end?: { reason: string } }[];
     expect(log.filter((x) => x.type === "driver" && x.event?.type === "agent_tool_call_update").map((x) => x.event!.status)).not.toContain("completed");
     expect(log.some((x) => x.type === "turn_ended" && x.end?.reason === "interrupted")).toBe(true);
   });
-});
 
-describe("what is owed is sent again while the link is up", () => {
-  const script: FakeAcpStep[][] = [[{ say: "Working." }, { wait: true }, { tool: { kind: "execute", title: "npm test", rawInput: { command: "npm test" } } }, { say: "Done." }]];
-
-  test("a stop the other computer refused while its lease view was behind is sent again once it is current: no further drop, and another agent there takes its turn", async () => {
-    const p = make({ b: { script } });
+  test("a stop the other computer refused while its lease view was behind goes once it is current, within the window, and another agent there takes its turn", async () => {
+    const p = make({ windowMs: 10_000, b: { script } });
     const first = await delegate(p);
     await waitFor(() => blockedOn(p.b, "wait"), "the first agent at work");
     const second = await delegate(p);
     await waitFor(() => p.b.report("blocked").filter((x) => x["on"] === "wait").length === 2, "the second agent at work");
-    p.net.partition(STUDIO, LAPTOP);
-    expect(((await p.a.manager.stop(first.sessionId, { bot: "alpha" }).catch((e: unknown) => e)) as Error).message).toContain("is unreachable");
-    // Laptop wakes with its view of the lease behind: the link is back, and the stop sent then is refused there.
+    // Laptop's view of the lease is behind: the stop is refused there and tried again.
     p.fenceB.view = { scope: "acct_1", epoch: 2, holder: STUDIO };
-    p.net.heal(STUDIO, LAPTOP);
-    const said = await waitFor(async () => {
-      const m = ((await p.a.manager.stop(first.sessionId, { bot: "alpha" }).catch((e: unknown) => e)) as Error | undefined)?.message;
-      return m !== undefined && m.includes("hasn't confirmed yet") ? m : undefined;
-    }, "the stop refused there, the link up");
-    expect(said).toBe("stopping; Laptop hasn't confirmed yet, the stop is sent again until it does");
+    const stopping = p.a.manager.stop(first.sessionId, { bot: "alpha" });
+    await Bun.sleep(1_500);
     expect(p.b.manager.peerHosted(first.sessionId)).toBeDefined();
-    // The second agent's call is held meanwhile.
-    process.kill(Number(p.b.report("started")[1]!["pid"]), "SIGUSR2");
-    await waitFor(() => blockedOn(p.b, "permission"), "the second agent's call");
-    // The view is current again, with no drop: the stop goes, then Studio's state, and the second agent goes on.
+    // The view is current again: the stop goes, then Studio's state, and the second agent goes on.
     p.fenceB.view = { scope: "acct_1", epoch: 3, holder: STUDIO };
+    await stopping;
     await waitFor(() => p.b.manager.peerHosted(first.sessionId) === undefined, "the first agent stopped there");
+    process.kill(Number(p.b.report("started")[1]!["pid"]), "SIGUSR2");
     const done = await waitFor(() => notifications(p).find((n) => (n as unknown as { agent: string }).agent === second.sessionId), "the second agent's turn");
     expect(done).toMatchObject({ stopReason: "end_turn" });
     expect(done.text).toContain("Done.");
-    expect(readPendingStops(p.a.mossHome)).toEqual([]);
   });
 });
 
