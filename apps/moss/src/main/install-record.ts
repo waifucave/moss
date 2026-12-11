@@ -12,7 +12,8 @@ import { bundlePathOf as sharedBundlePathOf, hostHelperIn, writeOwnRecord as wri
 export function bundlePathOf(o: { packaged: boolean; platform: NodeJS.Platform; resourcesPath: string; execPath: string; appPath: string; env?: NodeJS.ProcessEnv }): string {
   if (!o.packaged) return normalize(o.appPath);
   if (o.platform === "darwin") return normalize(join(o.resourcesPath, "..", ".."));
-  return sharedBundlePathOf(o.execPath, o.platform, o.env ?? {});
+  // Normalized as before, so an install folder's record is what it was; an AppImage's path is a Linux path, which it leaves alone.
+  return normalize(sharedBundlePathOf(o.execPath, o.platform, o.env ?? {}));
 }
 
 /** The folder this copy runs from (an AppImage's mount, where `resources/` is): what the engine and host probes look in, whatever

@@ -39,7 +39,8 @@ test("the bundle is the .app on macOS, the install folder elsewhere, the source 
   expect(bundlePathOf({ ...base, packaged: false, platform: "darwin", resourcesPath: "/x" })).toBe(normalize("/src/apps/moss"));
 });
 
-test("an AppImage's record names the .AppImage file; without APPIMAGE the install folder; the probes stay on the running folder", () => {
+// Linux paths: a Windows host's own path rules would turn them into backslashed ones, which a real AppImage never sees.
+test.skipIf(process.platform === "win32")("an AppImage's record names the .AppImage file; without APPIMAGE the install folder; the probes stay on the running folder", () => {
   const o = { packaged: true, platform: "linux" as const, resourcesPath: "/tmp/.mount_MOSS/resources", execPath: "/tmp/.mount_MOSS/moss", appPath: "/x" };
   expect(bundlePathOf({ ...o, env: { APPIMAGE: "/home/me/MOSS.AppImage" } })).toBe("/home/me/MOSS.AppImage");
   expect(bundlePathOf({ ...o, env: {} })).toBe(normalize("/tmp/.mount_MOSS"));
