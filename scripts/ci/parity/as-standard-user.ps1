@@ -66,19 +66,31 @@ try {
     "whoami /groups",
     "cd /d `"$Dir`"",
     $Command,
-    "exit /b %ERRORLEVEL%"
+    "set rc=%ERRORLEVEL%",
+    "echo exit=%rc%",
+    "exit /b %rc%"
   )
   Set-Content -Path $cmd -Encoding ascii -Value $lines
   $cred = New-Object System.Management.Automation.PSCredential($name, $secure)
   $p = Start-Process -FilePath "cmd.exe" -ArgumentList "/d /c $cmd > $log 2>&1" -Credential $cred -LoadUserProfile -WindowStyle Hidden -PassThru
+  $null = $p.Handle  # cached right away: without it ExitCode can read $null once the process is gone
   if (-not $p.WaitForExit($Seconds * 1000)) {
     & taskkill.exe /T /F /PID $p.Id | Out-Null
     Write-Host "::error::the command was ended by its time limit after $Seconds s"
   } else {
     $p.WaitForExit()
-    $exit = $p.ExitCode
+    $procExit = $p.ExitCode
+    $logExit = $null
+    if (Test-Path $log) {
+      $m = [regex]::Matches((Get-Content $log -Raw), "(?m)^exit=(\d+)\s*$")
+      if ($m.Count -gt 0) { $logExit = [int]$m[$m.Count - 1].Groups[1].Value }
+    }
+    Write-Host "== as $name (standard user, unelevated): process exit code $(if ($null -eq $procExit) { '<none>' } else { $procExit }), exit= line in the log $(if ($null -eq $logExit) { '<none>' } else { $logExit })"
+    if ($null -eq $procExit) { Write-Host "::error::the process exit code is missing" }
+    elseif ($null -eq $logExit) { Write-Host "::error::the log has no exit= line (the command did not finish)" }
+    elseif ($procExit -eq 0 -and $logExit -eq 0) { $exit = 0 }
+    else { $exit = if ($procExit -ne 0) { $procExit } else { $logExit } }
   }
-  Write-Host "== as $name (standard user, unelevated), exit $exit"
   if (Test-Path $log) { Get-Content $log | Write-Host }
 } finally {
   Get-LocalUser -Name $name -ErrorAction SilentlyContinue | Remove-LocalUser -ErrorAction SilentlyContinue
