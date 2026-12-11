@@ -42,6 +42,17 @@ export async function treePiecedBackend(tree: CoreTree, target: string, as: Call
     }
   }
   const release = async () => { if (grant !== undefined) await (holder as RemoteHolder).ungrant(grant).catch(() => {}); };
+  // A call whose grant is gone (the link dropped and came back: that computer drops a link's grants) asks for another once.
+  const granted = async <T>(op: () => Promise<T>): Promise<T> => {
+    try {
+      return await op();
+    } catch (e) {
+      if (grant === undefined || !isContractError(e, "refused") || (e.detail as { reason?: unknown } | undefined)?.reason !== "grant_gone") throw e;
+      grant = (await (holder as RemoteHolder).grantFile(target, reach.call)).grant;
+      call = { ...call, grant };
+      return op();
+    }
+  };
   if (grant !== undefined) call = { ...call, grant };
   else if (o.createDirs === true) await holder.mkdir(dir, call);
   const temp = `${dir}/${piecedTempName(name)}`;
@@ -54,16 +65,16 @@ export async function treePiecedBackend(tree: CoreTree, target: string, as: Call
   return {
     ...(local ? { local: tree.resolve(temp, as).path } : {}),
     async piece(offset, bytes) {
-      await holder.writeAt(temp, offset, { encoding: "base64", data: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64") }, call);
+      await granted(() => holder.writeAt(temp, offset, { encoding: "base64", data: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64") }, call));
     },
     async commit(length) {
       // Cut to the length written: a piece that failed part way may have left bytes past it.
-      await holder.setattr(temp, { ...call, size: length });
-      await holder.move(temp, target, { ...call, replace: true });
+      await granted(() => holder.setattr(temp, { ...call, size: length }));
+      await granted(() => holder.move(temp, target, { ...call, replace: true }));
       await release();
     },
     async abort() {
-      try { await holder.remove(temp, { ...call, kind: "file" }); } finally { await release(); }
+      try { await granted(() => holder.remove(temp, { ...call, kind: "file" })); } finally { await release(); }
     },
   };
 }

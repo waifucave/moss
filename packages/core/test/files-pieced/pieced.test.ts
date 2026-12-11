@@ -14,7 +14,7 @@ import { closeAllPiecedWrites, dropPluginPiecedWrites, PiecedWrites, usePiecedRe
 import { treePiecedBackend } from "../../src/files-pieced/tree-backend";
 import type { CoreTree } from "../../src/tree/tree";
 import { answersFor, makePhone } from "../tree/answer-support";
-import { Cluster } from "../tree/cluster-support";
+import { Cluster, until } from "../tree/cluster-support";
 
 const MB = 1024 * 1024;
 const PIECE = 4 * MB;
@@ -476,5 +476,99 @@ describe("a pieced write to another computer: one grant for the whole write", ()
     expect(written).toBe("written");
     expect(isContractError(refused, "refused")).toBe(true);
     expect(temps(join(asks.laptop.home, "Decks"))).toEqual([]);
+  }, 60_000);
+});
+
+describe("a pieced write to another computer: the grant through a dropped link and a name's other spelling", () => {
+  test("the link drops between pieces at automatic: the next piece and the end go on, and no temp is left", async () => {
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio");
+    const laptop = await cluster.add("Laptop1");
+    await cluster.get("Laptop1").node.registry.setLevel("Laptop1", "automatic", { via: "terminal" });
+    await cluster.join();
+    mkdirSync(join(laptop.home, "Decks"), { recursive: true });
+    const files = filesApiRoutes(studio.node.tree, undefined, new PiecedWrites({ timer: false }));
+    const { handle } = (await files["files.writeBegin"]!(["home/Laptop1/Decks/drop.bin"], ctx())) as { handle: string };
+    await files["files.writePiece"]!([handle, new Uint8Array(1000).fill(1), 0], ctx());
+    cluster.net.partition(studio.device, laptop.device);
+    await until(() => laptop.node.holder.mountGrants.size === 0);
+    cluster.net.heal(studio.device, laptop.device);
+    await files["files.writePiece"]!([handle, new Uint8Array(1000).fill(2), 1000], ctx());
+    await files["files.writeEnd"]!([handle, { commit: true }], ctx());
+    const { handle: second } = (await files["files.writeBegin"]!(["home/Laptop1/Decks/drop2.bin"], ctx())) as { handle: string };
+    await files["files.writePiece"]!([second, new Uint8Array(10), 0], ctx());
+    cluster.net.partition(studio.device, laptop.device);
+    await until(() => laptop.node.holder.mountGrants.size === 0);
+    cluster.net.heal(studio.device, laptop.device);
+    await files["files.writeEnd"]!([second, { commit: false }], ctx());
+    console.log(`after a dropped link: the file is ${readFileSync(join(laptop.home, "Decks/drop.bin")).length} bytes (2000 written), the ended one left ${existsSync(join(laptop.home, "Decks/drop2.bin"))}, temps ${temps(join(laptop.home, "Decks")).length}, grants ${laptop.node.holder.mountGrants.size}`);
+    expect(readFileSync(join(laptop.home, "Decks/drop.bin")).length).toBe(2000);
+    expect(existsSync(join(laptop.home, "Decks/drop2.bin"))).toBe(false);
+    expect(temps(join(laptop.home, "Decks"))).toEqual([]);
+    expect(laptop.node.holder.mountGrants.size).toBe(0);
+  }, 60_000);
+
+  test("a file named in another case than its own (a volume that folds case): the write lands on it", async () => {
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio");
+    const laptop = await cluster.add("Laptop1");
+    await cluster.get("Laptop1").node.registry.setLevel("Laptop1", "automatic", { via: "terminal" });
+    await cluster.join();
+    mkdirSync(join(laptop.home, "Decks"), { recursive: true });
+    writeFileSync(join(laptop.home, "Decks/big.pptx"), "OLD");
+    if (!existsSync(join(laptop.home, "Decks/BIG.pptx"))) return; // a volume that keeps case apart: two files, nothing to show
+    const files = filesApiRoutes(studio.node.tree, undefined, new PiecedWrites({ timer: false }));
+    await piecedWrite(files, "home/Laptop1/Decks/BIG.pptx", new TextEncoder().encode("NEW"));
+    console.log(`another spelling: names ${JSON.stringify(readdirSync(join(laptop.home, "Decks")))}, text ${readFileSync(join(laptop.home, "Decks/big.pptx"), "utf8")}`);
+    expect(readFileSync(join(laptop.home, "Decks/big.pptx"), "utf8")).toBe("NEW");
+    expect(temps(join(laptop.home, "Decks"))).toEqual([]);
+  }, 60_000);
+});
+
+describe("a pieced write to another computer at each level", () => {
+  async function at(level: "ask-risky" | "accept-edits" | "read-only", verdict?: "safe" | "risky") {
+    const phone = await makePhone();
+    const reviewed: string[] = [];
+    cluster = new Cluster();
+    const studio = await cluster.add("Studio", { answers: () => answersFor(phone), askUser: () => phone.ask });
+    const laptop = await cluster.add("Laptop1", {
+      answers: () => answersFor(phone), askUser: () => phone.ask,
+      ...(verdict === undefined ? {} : { reviewer: () => async (c: { method: string; params: unknown }) => { reviewed.push(`${c.method} ${JSON.stringify(c.params)}`); return verdict; } }),
+    });
+    await cluster.get("Laptop1").node.registry.setLevel("Laptop1", level, { via: "terminal" });
+    await cluster.join();
+    mkdirSync(join(laptop.home, "Decks"), { recursive: true });
+    const files = filesApiRoutes(studio.node.tree, undefined, new PiecedWrites({ timer: false }));
+    const write = async () => {
+      const big = new Uint8Array(randomBytes(6 * MB));
+      return rejection(piecedWrite(files, "home/Laptop1/Decks/deck.pptx", big)).then((e) => ({ e, ok: e === undefined && sha(readFileSync(join(laptop.home, "Decks/deck.pptx"))) === sha(big) }));
+    };
+    return { write, cards: () => phone.shown.map((s) => s.method), reviewed, laptop };
+  }
+
+  test("ask for risky actions: the reviewer judges the write once (safe: no card; risky: one card, then it lands)", async () => {
+    const safe = await at("ask-risky", "safe");
+    const s = await safe.write();
+    const safeRow = { ok: s.ok, cards: safe.cards(), reviewed: safe.reviewed };
+    cluster?.close();
+    const risky = await at("ask-risky", "risky");
+    const r = await risky.write();
+    const riskyRow = { ok: r.ok, cards: risky.cards(), reviewed: risky.reviewed.length };
+    console.log(`ask-risky: safe ${JSON.stringify(safeRow)}, risky ${JSON.stringify(riskyRow)}`);
+    expect(safeRow).toEqual({ ok: true, cards: [], reviewed: ['tree.grant {"file":"home/Laptop1/Decks/deck.pptx"}'] });
+    expect(riskyRow).toEqual({ ok: true, cards: ["tree.grant"], reviewed: 1 });
+  }, 60_000);
+
+  test("accept edits: written with no card; read-only: refused at begin, with no card and nothing left", async () => {
+    const edits = await at("accept-edits");
+    const e = await edits.write();
+    const editsRow = { ok: e.ok, cards: edits.cards() };
+    cluster?.close();
+    const ro = await at("read-only");
+    const r = await ro.write();
+    const roRow = { refused: isContractError(r.e, "refused"), cards: ro.cards(), temps: temps(join(ro.laptop.home, "Decks")).length, grants: ro.laptop.node.holder.mountGrants.size };
+    console.log(`accept-edits ${JSON.stringify(editsRow)}, read-only ${JSON.stringify(roRow)}`);
+    expect(editsRow).toEqual({ ok: true, cards: [] });
+    expect(roRow).toEqual({ refused: true, cards: [], temps: 0, grants: 0 });
   }, 60_000);
 });

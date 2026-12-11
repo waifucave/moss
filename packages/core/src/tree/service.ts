@@ -13,7 +13,7 @@
 // Bulk calls (reads, writes, glob, grep, and the direct path's transfers) run at most `BULK_PER_DEVICE` at once per
 // calling computer, with a short queue behind them, so one computer's burst can't fill this one's memory or disk
 // (review minor 5, check 2's N3); one write carries at most `TREE_IO_MAX`. A running call is known by its device, session and call id (minor 7).
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import {
@@ -485,7 +485,7 @@ export class TreeService {
       try { await h.mkdir(dir, { ...call, grant: once.id }); } finally { h.mountGrants.drop(once.id, from); }
       real = await h.realFolder(dir, call);
     }
-    const g = h.mountGrants.add({ device: from, session: call.as.sessionId, real, folder: file, level: p.level, file: join(real, name) }, p.ttlMs);
+    const g = h.mountGrants.add({ device: from, session: call.as.sessionId, real, folder: file, level: p.level, file: await spellings(real, name) }, p.ttlMs);
     return { grants: [{ grant: g.id, folder: file, expiresAt: g.expiresAt }] };
   }
 
@@ -507,6 +507,24 @@ export class TreeService {
     if ("ask" in d) throw needsAnswer(holder, "tool.run", params, this.#o.answers?.render, d.ask);
     return d;
   }
+}
+
+/** The real paths a file's write grant covers for `name` in folder `real`: as asked, and where the volume folds names
+ *  (case, Unicode form) and the file is there under another spelling, as the disk spells it (the same file: its device
+ *  and inode), which is what the holder's own resolve gives the commit's move. */
+async function spellings(real: string, name: string): Promise<string[]> {
+  const asked = join(real, name);
+  const st = await lstat(asked).catch(() => undefined);
+  if (st === undefined) return [asked];
+  const entries = await readdir(real).catch(() => [] as string[]);
+  if (entries.includes(name)) return [asked];
+  const fold = (n: string) => n.normalize("NFC").toLowerCase();
+  for (const e of entries) {
+    if (fold(e) !== fold(name)) continue;
+    const other = await lstat(join(real, e)).catch(() => undefined);
+    if (other !== undefined && other.ino === st.ino && other.dev === st.dev) return [join(real, e), asked];
+  }
+  return [asked];
 }
 
 /** A running call's key: the calling device, its session and the call id (review minor 7). */

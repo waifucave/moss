@@ -27,7 +27,8 @@
 // (`files-pieced/tree-backend.ts`), judged once as a write of that file is (the card names the file). It covers that
 // file (`file`, its real path) and the temps beside it (`.<name>.moss-write-<16 hex>`, the name maybe cut, in the same
 // folder) and nothing else; it is bound to the calling device (and its session when the call named one: a plugin's
-// names none); it lives 15 minutes from its LAST use, and the write's end drops it (`tree.ungrant`).
+// names none); it lives 15 minutes from its LAST use, and the write's end drops it (`tree.ungrant`). A request after it
+// is gone is refused with `reason: "grant_gone"`, so the write can ask for another (its link dropped and came back).
 import { randomBytes } from "node:crypto";
 import type { Caller, Level, Os } from "@waifucave/moss-protocol";
 import { levelDecision, strictestLevel, type ActionEffect } from "../contracts/approval-broker";
@@ -45,6 +46,9 @@ export function exactlyWithin(path: string, root: string, os: Os): boolean {
 export const MOUNT_GRANT_MAX_MS = 15 * 60_000;
 /** The most grants one device holds here at once (one per running command, a few at a time). */
 export const MOUNT_GRANTS_PER_DEVICE = 16;
+/** The most file write grants one device holds here at once, counted apart from its commands' (a plugin holds at most
+ *  16 pieced writes open, and a computer runs several plugins). */
+export const MOUNT_FILE_GRANTS_PER_DEVICE = 64;
 
 export interface MountGrant {
   id: string;
@@ -57,9 +61,10 @@ export interface MountGrant {
   /** The level it was judged at (the stricter of this computer's and the caller's). */
   level: Level;
   expiresAt: number;
-  /** A file's write grant: the file's real path (`real` is its folder). Only it and its temps are covered, and each
-   *  use moves the expiry to `MOUNT_GRANT_MAX_MS` from then. */
-  file?: string;
+  /** A file's write grant: the file's real path, as asked and, where the volume folds names, as the disk spells it
+   *  (`real` is its folder). Only it and its temps are covered, and each use moves the expiry to `MOUNT_GRANT_MAX_MS`
+   *  from then. */
+  file?: readonly string[];
 }
 
 export class MountGrants {
@@ -68,8 +73,9 @@ export class MountGrants {
 
   add(g: Omit<MountGrant, "id" | "expiresAt">, ttlMs = MOUNT_GRANT_MAX_MS): MountGrant {
     this.#sweep();
-    const mine = [...this.#grants.values()].filter((x) => x.device === g.device);
-    if (mine.length >= MOUNT_GRANTS_PER_DEVICE) throw new ContractError("refused", "too many write grants from your computer at once");
+    const fileGrant = g.file !== undefined;
+    const mine = [...this.#grants.values()].filter((x) => x.device === g.device && (x.file !== undefined) === fileGrant);
+    if (mine.length >= (fileGrant ? MOUNT_FILE_GRANTS_PER_DEVICE : MOUNT_GRANTS_PER_DEVICE)) throw new ContractError("refused", "too many write grants from your computer at once");
     const grant: MountGrant = { ...g, id: `mg_${randomBytes(16).toString("hex")}`, expiresAt: this.o.now() + Math.min(Math.max(1, ttlMs), MOUNT_GRANT_MAX_MS) };
     this.#grants.set(grant.id, grant);
     return grant;
@@ -97,12 +103,14 @@ export class MountGrants {
     const refuse = (why: string): never => { throw new ContractError("refused", why, { errno: "EACCES" }); };
     if (g === undefined || this.o.now() >= g.expiresAt) {
       if (g !== undefined) this.#grants.delete(id);
-      return refuse("no write grant for this (it ended, or was never given)");
+      // Said with its reason: a write that outlived its grant (its link dropped and came back) asks for another.
+      throw new ContractError("refused", "no write grant for this (it ended, or was never given)", { errno: "EACCES", reason: "grant_gone" });
     }
     if (as.kind !== "peer" || as.device !== g.device || as.sessionId !== g.session) return refuse("that write grant is another's");
     if (reals.length === 0) return refuse("a change under a write grant names what it changes");
     if (g.file !== undefined) {
-      for (const r of reals) if (!this.#fileOrTemp(r, g.file)) return refuse(`${g.folder} is the file this write may change; this is another`);
+      const files = g.file;
+      for (const r of reals) if (!files.some((f) => this.#fileOrTemp(r, f))) return refuse(`${g.folder} is the file this write may change; this is another`);
     } else {
       for (const r of reals) if (!exactlyWithin(r, g.real, this.o.os)) return refuse(`${g.folder} is the folder this command may write; this is outside it`);
     }

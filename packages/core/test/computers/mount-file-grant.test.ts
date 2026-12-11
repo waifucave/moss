@@ -2,7 +2,7 @@
 // file on this computer, judged once; it covers that file and its temps beside it, from the calling device, and lives
 // 15 minutes from its last use.
 import { describe, expect, test } from "bun:test";
-import { MountGrants, MOUNT_GRANT_MAX_MS } from "../../src/tree/mount-grants";
+import { MountGrants, MOUNT_FILE_GRANTS_PER_DEVICE, MOUNT_GRANT_MAX_MS, MOUNT_GRANTS_PER_DEVICE } from "../../src/tree/mount-grants";
 
 const DEVICE = "a".repeat(16);
 const code = (fn: () => void): string => { try { fn(); return "ok"; } catch (e) { return (e as { code?: string }).code ?? "error"; } };
@@ -10,7 +10,7 @@ const code = (fn: () => void): string => { try { fn(); return "ok"; } catch (e) 
 function fileGrant() {
   let now = 1_000_000;
   const grants = new MountGrants({ os: "macos", now: () => now });
-  const g = grants.add({ device: DEVICE, session: undefined, real: "/Users/p/Decks", folder: "home/Studio/Decks/big.pptx", level: "ask", file: "/Users/p/Decks/big.pptx" });
+  const g = grants.add({ device: DEVICE, session: undefined, real: "/Users/p/Decks", folder: "home/Studio/Decks/big.pptx", level: "ask", file: ["/Users/p/Decks/big.pptx"] });
   const peer = { kind: "peer" as const, device: DEVICE };
   return { grants, g, peer, tick: (ms: number) => { now += ms; } };
 }
@@ -54,5 +54,16 @@ describe("a file's write grant", () => {
     const idle = use();
     console.log(`used just before 15 min: ${late}, again 15 min after that: ${stillUsed}, at read-only: ${readOnly}, idle 15 min: ${idle}, grants left ${grants.size}`);
     expect([late, stillUsed, readOnly, idle, grants.size]).toEqual(["ok", "ok", "refused", "refused", 0]);
+  });
+
+  test("file grants are counted apart from a device's command grants: open writes never use up a mount's commands", () => {
+    const grants = new MountGrants({ os: "macos", now: () => 1 });
+    const file = (i: number) => code(() => grants.add({ device: DEVICE, session: undefined, real: "/Users/p/Decks", folder: `home/Studio/Decks/f${i}`, level: "ask", file: [`/Users/p/Decks/f${i}`] }));
+    const command = () => code(() => grants.add({ device: DEVICE, session: "s_alpha", real: "/Users/p/App", folder: "home/Studio/App", level: "ask" }));
+    const files = Array.from({ length: MOUNT_FILE_GRANTS_PER_DEVICE }, (_, i) => file(i));
+    const oneMore = file(MOUNT_FILE_GRANTS_PER_DEVICE);
+    const commands = Array.from({ length: MOUNT_GRANTS_PER_DEVICE }, () => command());
+    console.log(`file grants ${files.filter((r) => r === "ok").length} then ${oneMore}; command grants beside them ${commands.filter((r) => r === "ok").length} then ${command()}`);
+    expect([files.every((r) => r === "ok"), oneMore, commands.every((r) => r === "ok"), command()]).toEqual([true, "refused", true, "refused"]);
   });
 });
