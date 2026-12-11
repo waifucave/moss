@@ -16,8 +16,10 @@ const { Conversation } = await import("../src/window/conversation/Conversation")
 afterEach(() => cleanup());
 
 function bridgeFor(page: ConversationPage, live: { fn?: (b: string, m: Message) => void }): MossBridge {
+  const fns = new Set<(b: string, m: Message) => void>();
+  live.fn = (b, m) => { for (const f of fns) f(b, m); };
   return {
-    conversation: async () => page, onMessage: (fn: (b: string, m: Message) => void) => { live.fn = fn; return () => {}; },
+    conversation: async () => page, onMessage: (fn: (b: string, m: Message) => void) => { fns.add(fn); return () => { fns.delete(fn); }; },
     markRead: () => {}, onCardHeight: () => () => {}, releaseAttachments: () => {}, openLink: async () => true, onCardSaid: () => () => {},
   } as unknown as MossBridge;
 }
