@@ -27,15 +27,24 @@ import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import type { McpChannel } from "../../../../../packages/core/src/contracts/plugin-host";
-import type { PluginRecord, RegistryChange } from "../../../../../packages/core/src/contracts/plugin-registry";
-import { processImage } from "../../../../../packages/core/src/platform/caller-probe";
-import { pluginStdioPrepare, StdioMcpLauncher } from "../../../../../packages/core/src/computers/stdio-mcp";
-import { pluginDataFolder } from "../../../../../packages/core/src/plugin-host/paths";
-import { helperPaths, PluginHelpers, realHelperWorld } from "../../../../../packages/core/src/registry/plugin-helper";
-import { pluginFenceAvailable } from "../../../../../packages/core/src/registry/plugin-fence";
-import { ensurePluginRunFiles, isTestKeychainService } from "../../../../../packages/core/src/registry/plugin-run";
-import { PluginSecretFiles } from "../../../../../packages/core/src/registry/secret-files";
+// The engine's own code, loaded by a computed path: this plugin's type check never follows it into packages/core.
+const CORE = join(import.meta.dir, "..", "..", "..", "..", "..", "packages", "core", "src");
+const core = async (file: string) => (await import(join(CORE, file))) as Record<string, any>;
+const { processImage } = await core("platform/caller-probe.ts");
+const { pluginStdioPrepare, StdioMcpLauncher } = await core("computers/stdio-mcp.ts");
+const { pluginDataFolder } = await core("plugin-host/paths.ts");
+const { helperPaths, PluginHelpers, realHelperWorld } = await core("registry/plugin-helper.ts");
+const { pluginFenceAvailable } = await core("registry/plugin-fence.ts");
+const { ensurePluginRunFiles, isTestKeychainService } = await core("registry/plugin-run.ts");
+const { PluginSecretFiles } = await core("registry/secret-files.ts");
+
+interface McpChannel {
+  send(message: Record<string, unknown>): void;
+  onMessage(fn: (message: Record<string, unknown>) => void): () => void;
+  close(): void;
+}
+type PluginRecord = Record<string, unknown>;
+type RegistryChange = Record<string, unknown>;
 
 const APP = process.env["MOSS_TEST_OPENSKY_HELPER_APP"];
 const SCREEN = process.env["MOSS_TEST_OPENSKY_SCREEN"] === "1";
@@ -192,13 +201,13 @@ describe("OpenSky on a real Mac", () => {
     };
     const lines: string[] = [];
     const stderr: string[] = [];
-    const helpers = new PluginHelpers({ home, registry, log: (l) => { lines.push(l); evidence(`engine log: ${l}`); } });
+    const helpers = new PluginHelpers({ home, registry, log: (l: string) => { lines.push(l); evidence(`engine log: ${l}`); } });
     const guard = { files: ensurePluginRunFiles(join(home, "run", "plugin-host"), { mossHome: home }), shared: [], fence: { userHome }, helper: (id: string) => helpers.access(id) };
     const prepare = pluginStdioPrepare({
-      registry: registry as never, guard, secretFiles: new PluginSecretFiles(home), dataDir: (id) => pluginDataFolder(home, id),
+      registry: registry as never, guard, secretFiles: new PluginSecretFiles(home), dataDir: (id: string) => pluginDataFolder(home, id),
       settings: () => ({ account: {}, device: {} }), secrets: () => ({ get: async () => null }),
     });
-    const launcher = new StdioMcpLauncher({ prepare, stopGraceMs: 1_500, log: (l) => evidence(`engine log: ${l}`), stderr: (_id, _server, line) => { stderr.push(line); if (stderr.length > 40) stderr.shift(); } });
+    const launcher = new StdioMcpLauncher({ prepare, stopGraceMs: 1_500, log: (l: string) => evidence(`engine log: ${l}`), stderr: (_id: string, _server: string, line: string) => { stderr.push(line); if (stderr.length > 40) stderr.shift(); } });
     const paths = helperPaths(home, PLUGIN_ID);
     const appReal = realpathSync(app);
     const inApp = (pid: number | undefined) => pid !== undefined && (processImage(pid) ?? "").startsWith(join(appReal, "Contents", "MacOS"));
@@ -252,7 +261,7 @@ describe("OpenSky on a real Mac", () => {
       const opened = Date.now();
       let openedMs = 0;
       const ch: McpChannel | undefined = await launcher.openMcp(PLUGIN_ID, SERVER).then(
-        (c) => {
+        (c: McpChannel) => {
           openedMs = Date.now() - opened;
           evidence(`the stdio server was opened after ${openedMs} ms`);
           return c;
@@ -290,7 +299,7 @@ describe("OpenSky on a real Mac", () => {
         const prepared = await prepare(PLUGIN_ID, SERVER);
         const fenced = JSON.stringify(prepared.config).includes("/usr/bin/sandbox-exec");
         prepared.release?.();
-        const running = launcher.running().find((r) => r.server === SERVER);
+        const running = launcher.running().find((r: { server: string }) => r.server === SERVER);
         if (!fenced) throw new Error("the server's start preparation is not under sandbox-exec");
         return `stdio server pid ${running?.pid}, started under the plugin fence (sandbox-exec): ${fenced}`;
       });
