@@ -67,10 +67,10 @@
     "test/runtime-sdk/worker-churn-soak.test.ts": "a soak, run on demand with its env, on every OS",
     "test/tree/person-reads-windows.test.ts": "two cases need a real Windows disk (stream suffixes, trailing dots, a realpath with backslashes): Windows only (the tree job's Windows leg runs them); the third case runs everywhere"
   },
-  "linuxSkipFolders": {
-    "test/parity/windows/": "lead L13's Windows rows on an administrator account: Windows only (runs in parity.yml | Parity rows); each file skips itself off its OS",
-    "test/parity/windows-user/": "lead L13's Windows rows as a standard (non-administrator) user: Windows only (runs in parity.yml | Parity rows as a standard user); each file skips itself off its OS",
-    "test/parity/linux/": "lead L13's Linux rows: each file skips itself off Linux (runs in parity.yml | Parity rows)"
+  "runElsewhereFolders": {
+    "test/parity/windows/": "lead L13's Windows rows on an administrator account: no Linux shard runs it: parity.yml's own Windows job does (runs in parity.yml | Parity rows)",
+    "test/parity/windows-user/": "lead L13's Windows rows as a standard (non-administrator) user: no Linux shard runs it: parity.yml's own Windows job does, as a standard user (runs in parity.yml | Parity rows as a standard user)",
+    "test/parity/linux/": "lead L13's Linux rows: no core · linux shard runs it (those shards lift the AppArmor restriction): parity.yml's own Linux job does (runs in parity.yml | Parity rows)"
   },
   "darwinGateAllowed": {
     "src/registry/tests/remove-busy.test.ts": "\"darwin\" is the platform argument of the retry and removal functions (which errno codes count as busy per OS), not a gate; its gates skip on win32 only",

@@ -2,8 +2,8 @@ name: parity
 
 # Lead L13's rows (Windows and Linux parity): the core's `test/parity/<folder>` files, each folder on its own runner. ci.yml calls this
 # workflow (`parity`); a push to a `lane/l13-rows-*` branch runs it alone, so a fix lane can show its rows red on today's code on the
-# Windows and Ubuntu runners without the whole CI. Every file skips itself off its own OS (the core's Linux shards and the Windows
-# jobs list the folders once: packages/core/test/platform-ci.json, linuxSkipFolders).
+# Windows and Ubuntu runners without the whole CI. Every file skips itself off its own OS (the core's Linux shards leave the folders out:
+# packages/core/test/platform-ci.json, runElsewhereFolders).
 on:
   workflow_call:
   workflow_dispatch:
@@ -32,7 +32,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -57,7 +58,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -79,7 +81,8 @@ jobs:
           bun-version-file: .bun-version
 
       - name: Install dependencies
-        run: bun install --frozen-lockfile
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
