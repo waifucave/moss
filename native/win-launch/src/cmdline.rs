@@ -77,11 +77,15 @@ pub fn quote(arg: &[u16]) -> Vec<u16> {
 }
 
 /// The program to start and the command line to give it, from the launcher's own command line: the program quoted as its first
-/// token and everything after it exactly as written. None when no program was named.
-pub fn child_command(own: &[u16]) -> Option<(Vec<u16>, Vec<u16>)> {
+/// token and everything after it exactly as written. None when no program was named. `expand` is applied to the PROGRAM token
+/// only (the caller passes ExpandEnvironmentStringsW, so `%SystemRoot%\System32\cmd.exe` names a file: CreateProcessW expands
+/// nothing); the arguments after it are never expanded here (the program, `cmd.exe /c`, reads its own).
+pub fn child_command(own: &[u16], expand: &dyn Fn(&[u16]) -> Vec<u16>) -> Option<(Vec<u16>, Vec<u16>)> {
     let start = after_own_name(own);
     if start >= own.len() { return None; }
     let (program, rest) = next_arg(own, start);
+    if program.is_empty() { return None; }
+    let program = expand(&program);
     if program.is_empty() { return None; }
     let mut line = quote(&program);
     if rest < own.len() {
@@ -96,6 +100,9 @@ mod tests {
     use super::*;
     fn w(s: &str) -> Vec<u16> { s.encode_utf16().collect() }
     fn s(v: &[u16]) -> String { String::from_utf16(v).unwrap() }
+    fn none(v: &[u16]) -> Vec<u16> { v.to_vec() }
+    /// A stand-in for ExpandEnvironmentStringsW: `%SystemRoot%` becomes `C:\Windows`.
+    fn fake(v: &[u16]) -> Vec<u16> { w(&s(v).replace("%SystemRoot%", r"C:\Windows")) }
 
     #[test]
     fn plain_arguments_stay_plain() {
@@ -122,26 +129,38 @@ mod tests {
     #[test]
     fn the_child_gets_the_rest_as_written() {
         let own = w(r#""C:\Program Files\MOSS\moss-win-launch.exe" "C:\Users\a b\moss-core.exe" supervise"#);
-        let (program, line) = child_command(&own).unwrap();
+        let (program, line) = child_command(&own, &none).unwrap();
         assert_eq!(s(&program), r"C:\Users\a b\moss-core.exe");
         assert_eq!(s(&line), r#""C:\Users\a b\moss-core.exe" supervise"#);
     }
     #[test]
     fn a_cmd_fallback_keeps_its_own_quotes() {
         let own = w(r#"C:\x\moss-win-launch.exe %SystemRoot%\System32\cmd.exe /d /v:off /s /c "if exist .\moss-core.exe (.\moss-core.exe supervise)""#);
-        let (program, line) = child_command(&own).unwrap();
+        let (program, line) = child_command(&own, &none).unwrap();
         assert_eq!(s(&program), r"%SystemRoot%\System32\cmd.exe");
         assert_eq!(s(&line), r#"%SystemRoot%\System32\cmd.exe /d /v:off /s /c "if exist .\moss-core.exe (.\moss-core.exe supervise)""#);
     }
     #[test]
+    fn only_the_program_token_is_expanded() {
+        let own = w(r#"l.exe %SystemRoot%\System32\cmd.exe /c "echo %SystemRoot%""#);
+        let (program, line) = child_command(&own, &fake).unwrap();
+        assert_eq!(s(&program), r"C:\Windows\System32\cmd.exe");
+        assert_eq!(s(&line), r#"C:\Windows\System32\cmd.exe /c "echo %SystemRoot%""#);
+    }
+    #[test]
+    fn an_expanded_program_with_a_space_is_quoted() {
+        let (_, line) = child_command(&w(r"l.exe %SystemRoot%\x.exe go"), &|v: &[u16]| w(&s(v).replace("%SystemRoot%", r"C:\Win dir"))).unwrap();
+        assert_eq!(s(&line), r#""C:\Win dir\x.exe" go"#);
+    }
+    #[test]
     fn a_program_alone_has_no_trailing_blank() {
-        let (_, line) = child_command(&w("launch.exe prog.exe")).unwrap();
+        let (_, line) = child_command(&w("launch.exe prog.exe"), &none).unwrap();
         assert_eq!(s(&line), "prog.exe");
     }
     #[test]
     fn no_program_is_refused() {
-        assert!(child_command(&w("launch.exe")).is_none());
-        assert!(child_command(&w(r#""C:\a b\launch.exe"   "#)).is_none());
-        assert!(child_command(&w(r#"launch.exe """#)).is_none());
+        assert!(child_command(&w("launch.exe"), &none).is_none());
+        assert!(child_command(&w(r#""C:\a b\launch.exe"   "#), &none).is_none());
+        assert!(child_command(&w(r#"launch.exe """#), &none).is_none());
     }
 }

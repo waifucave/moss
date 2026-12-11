@@ -99,7 +99,23 @@ extern "system" {
     fn TerminateProcess(hProcess: HANDLE, uExitCode: u32) -> BOOL;
     fn ResumeThread(hThread: HANDLE) -> u32;
     fn WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: u32) -> u32;
+    fn ExpandEnvironmentStringsW(lpSrc: *const u16, lpDst: *mut u16, nSize: u32) -> u32;
     fn GetExitCodeProcess(hProcess: HANDLE, lpExitCode: *mut u32) -> BOOL;
+}
+
+/// The program token with its `%NAME%` variables expanded (CreateProcessW expands none); unchanged if Windows cannot expand it.
+fn expand(token: &[u16]) -> Vec<u16> {
+    unsafe {
+        let mut src = token.to_vec();
+        src.push(0);
+        let need = ExpandEnvironmentStringsW(src.as_ptr(), null_mut(), 0);
+        if need == 0 { return token.to_vec(); }
+        let mut out = vec![0u16; need as usize];
+        let got = ExpandEnvironmentStringsW(src.as_ptr(), out.as_mut_ptr(), need);
+        if got == 0 || got > need { return token.to_vec(); }
+        out.truncate(got as usize - 1);
+        out
+    }
 }
 
 /// Starts the program named on this process's own command line and returns its exit code; 1 when it cannot be started.
@@ -109,7 +125,7 @@ pub fn run() -> i32 {
         let mut len = 0;
         while *p.add(len) != 0 { len += 1; }
         let own = std::slice::from_raw_parts(p, len);
-        let Some((_program, line)) = cmdline::child_command(own) else { return 1 };
+        let Some((_program, line)) = cmdline::child_command(own, &expand) else { return 1 };
         let mut line_w = line;
         line_w.push(0);
 
@@ -134,7 +150,12 @@ pub fn run() -> i32 {
             CloseHandle(pi.hProcess);
             return 1;
         }
-        ResumeThread(pi.hThread);
+        if ResumeThread(pi.hThread) == u32::MAX {
+            TerminateProcess(pi.hProcess, 1);
+            CloseHandle(pi.hThread);
+            CloseHandle(pi.hProcess);
+            return 1;
+        }
         CloseHandle(pi.hThread);
         WaitForSingleObject(pi.hProcess, INFINITE);
         let mut code: u32 = 1;

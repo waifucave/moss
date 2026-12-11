@@ -9,7 +9,7 @@ no output) that starts the program it is given with `CREATE_NO_WINDOW`, in a job
 
 The program is named explicitly, not found beside the launcher, so the task can also run `cmd.exe ...` for its fallback form. The
 arguments after the program reach it as written (its command line is the launcher's own with the launcher's name removed), so a
-quoted argument keeps the quotes `cmd.exe /c "..."` needs. A start failure exits 1 with nothing printed.
+quoted argument keeps the quotes `cmd.exe /c "..."` needs. The program token (only it) has its `%NAME%` variables expanded, as CreateProcessW expands none; the arguments are never expanded here. A start failure exits 1 with nothing printed.
 
 Linked with the C runtime in (`+crt-static`, `scripts/build-packages.ts`'s `linkBuildEnv`), no dependencies, built by `scripts/release/build.ts`.
 `cargo test --locked --manifest-path native/win-launch/Cargo.toml` runs on any system (the command-line logic is portable).
