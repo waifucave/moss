@@ -12,7 +12,7 @@ import { ContractError, isContractError } from "../../contracts/common";
 import type { DeliveredInput } from "../../contracts/session-host";
 import type { MainComputer } from "../../bots/main-computer";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../../bots/tests/fixtures";
-import { AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks } from "../../bots/wiring";
+import { AGENT_MESSAGE_LABEL, AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks, placedAgentMessage } from "../../bots/wiring";
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
 import { botToolDefs } from "../../bots/tools";
@@ -242,6 +242,32 @@ describe("a session's message to a session another computer runs", () => {
     await Bun.sleep(100);
     expect(reports()).toHaveLength(1);
     expect(desk.host.history("b_alpha").some((x) => x.type === "input" && x.input.from === "task-notification")).toBe(false);
+  });
+
+  test("a placed agent's message to its own bot, whose conversation runs on a third computer, is taken there once, as the engine's notice", async () => {
+    const w = await computers(["Studio", "Laptop", "Desk"], { runner: "Desk" });
+    const desk = w.at("Desk");
+    w.laptop.host.open({ id: "a_remote1", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", title: "remote", backend: "fake" }, new FakeSessionDriver());
+    const sent: DeliveredInput = { from: "agent", agent: "a_remote1", text: "half way there", depth: 1 };
+    await w.laptop.host.deliver("b_alpha", sent);
+    const notices = () => desk.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "notice" && (x.input as { label: string }).label === AGENT_MESSAGE_LABEL);
+    await until(() => notices().length > 0);
+    const first = notices()[0]!;
+    const text = first.type === "input" ? (first.input as { text: string }).text : "";
+    expect(text).toContain("a_remote1");
+    expect(text).toContain("half way there");
+    await until(() => w.laptop.outbox.waiting === 0);
+    await Bun.sleep(100);
+    expect(notices()).toHaveLength(1);
+    expect(desk.host.history("b_alpha").some((x) => x.type === "input" && x.input.from === "agent")).toBe(false);
+  });
+
+  test("a message from a session this computer runs goes on unchanged", () => {
+    const host = { get: () => ({ id: "c_here", kind: "coding", computer: "Laptop" }), runsElsewhere: () => false } as never;
+    const fromSession: DeliveredInput = { from: "session", session: "c_here", text: "hi", depth: 1 };
+    const fromAgent: DeliveredInput = { from: "agent", agent: "c_here", text: "hi", depth: 1 };
+    expect(placedAgentMessage(host, "Laptop", fromSession, undefined)).toBeUndefined();
+    expect(placedAgentMessage(host, "Laptop", fromAgent, undefined)).toBeUndefined();
   });
 
   test("TaskStop of a session that runs on the other computer stops it there", async () => {
