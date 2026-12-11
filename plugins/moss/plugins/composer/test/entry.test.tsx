@@ -198,7 +198,7 @@ describe("the composer entry", () => {
 
   test("the computer's level is a label, not a control: no menu, and computer.setLevel is never called", async () => {
     const { core } = await mount();
-    const label = screen.getByLabelText("Approval level on Studio: Ask when risky");
+    const label = screen.getByLabelText("Approval level on Studio: Ask before risky actions");
     expect(label.tagName).not.toBe("BUTTON");
     fireEvent.click(label);
     expect(screen.queryByRole("menuitemradio")).toBeNull();

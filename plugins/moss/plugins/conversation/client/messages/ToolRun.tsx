@@ -8,7 +8,7 @@ import { Link } from "../Link";
 import { safeAsset } from "../links";
 import { S } from "../strings";
 import { ToolResult, shortPath, writeVerb } from "../result";
-import { isOwnTool, runStatus, sharedComputer, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
+import { isOwnTool, runStatus, sharedComputer, shortenPaths, splitPluginTool, titleFor, toolSentence, toolWords } from "../tool-phrases";
 import type { ToolCall, ToolRunItem } from "../types";
 
 /** Bounds on what one output block DRAWS (the core already capped what it stores). */
@@ -149,14 +149,17 @@ function Output({ call }: { call: ToolCall }) {
 function CallDetail({ call, ctx }: { call: ToolCall; ctx: MessageContext }) {
   const detail = call.detail;
   const open = ctx.actions.onOpenFile;
-  if (detail && open && FILE_TOOLS.has(call.name)) {
+  // A file tool's header shows the path the way the result's path line does (`…/auth/session.ts`), the whole path in the tooltip.
+  const file = detail !== undefined && FILE_TOOLS.has(call.name);
+  if (detail && open && file) {
     return (
-      <button type="button" className="cl-conv-call__path" onClick={() => open(detail)} title={detail}>
-        <bdi>{detail}</bdi>
+      <button type="button" className="cl-conv-call__path" onClick={() => open(detail)} title={detail} aria-label={detail}>
+        <bdi>{shortPath(detail)}</bdi>
       </button>
     );
   }
-  return detail === undefined ? null : <span className="cl-conv-call__detail"><bdi>{detail}</bdi></span>;
+  if (detail === undefined) return null;
+  return file ? <span className="cl-conv-call__detail" title={detail}><bdi>{shortPath(detail)}</bdi></span> : <span className="cl-conv-call__detail"><bdi>{detail}</bdi></span>;
 }
 
 export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRunProps) {
@@ -233,7 +236,7 @@ export function ToolRun({ item, ctx, expanded, onToggle, renderResult }: ToolRun
               <li key={call.callId} className="cl-conv-call" data-tool={toolKind(call.name)} data-status={call.status}>
                 <div className="cl-conv-call__head">
                   <StatusGlyph status={call.status} />
-                  <span className="cl-conv-call__name">{callName(call, ctx.botId)}</span>
+                  <span className="cl-conv-call__name" title={callName(call, ctx.botId)}>{shortenPaths(callName(call, ctx.botId))}</span>
                   {titleFor(call, ctx.botId) ? <span className="cl-conv-call__detail"><bdi>{titleFor(call, ctx.botId)}</bdi></span> : null}
                   <CallDetail call={call} ctx={ctx} />
                   {call.computer && !computer && <span className="cl-conv-call__computer">{S.toolOnComputer(call.computer)}</span>}

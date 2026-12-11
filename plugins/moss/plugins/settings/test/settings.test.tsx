@@ -30,10 +30,10 @@ describe("the settings window", () => {
     const nav = screen.getByRole("navigation", { name: "Sections" });
     expect(within(nav).getAllByRole("button")).toHaveLength(SECTIONS.length);
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual([
-      "Account", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Levels",
+      "Account", "Devices", "Appearance", "Notifications", "Plugins", "Tools", "Approval level",
     ]);
     expect(within(nav).getByRole("button", { name: "Appearance" }).getAttribute("aria-current")).toBe("page");
-    fireEvent.click(within(nav).getByRole("button", { name: "Levels" }));
+    fireEvent.click(within(nav).getByRole("button", { name: "Approval level" }));
     expect(h.onSection).toHaveBeenCalledWith("levels");
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(h.onClose).toHaveBeenCalledTimes(1);
@@ -82,7 +82,7 @@ describe("the settings window", () => {
     expect(h.onRequestLevel).toHaveBeenCalledWith("Studio", "automatic");
     const laptop = screen.getByRole("combobox", { name: "Laptop's level" }) as HTMLSelectElement;
     expect(laptop.value).toBe("ask");
-    expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Accept edits asked for");
+    expect(screen.getByRole("group", { name: "Laptop" }).textContent).toContain("Ask before risky actions, edits allowed asked for");
   });
 
   test("nothing of the reference app's own features: no code page, no desktop page", () => {

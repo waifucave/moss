@@ -414,7 +414,7 @@ describe("settings on the runtime", () => {
       await reopen({ section: "devices", item: "d3" });
       expect(marked()).toEqual([["d3", "true"]]);
       await reopen({ section: "levels", item: "Laptop" });
-      expect(screen.getByRole("region", { name: "Levels" })).toBeTruthy();
+      expect(screen.getByRole("region", { name: "Approval level" })).toBeTruthy();
       expect(marked()).toEqual([["Laptop", "true"]]);
       expect(shown).toEqual(["d2", "d3", "Laptop"]);
       fireEvent.click(within(screen.getByRole("navigation", { name: "Sections" })).getByRole("button", { name: "Plugins" }));

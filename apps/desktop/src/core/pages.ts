@@ -330,7 +330,7 @@ export async function showWelcome(host: HTMLElement, t: Translate, call: Call, d
       next.disabled = true;
     } else if (current !== undefined) {
       const m = named(current);
-      const line = el("p", { class: "moss-page__ok", "data-moss-default": current }, t("welcome.model-chosen", { model: withEffort(m?.name ?? current, setup.default?.effort), provider: m?.providerName ?? current.slice(0, current.indexOf("/")) }));
+      const line = el("p", { "data-moss-default": current }, t("welcome.model-chosen", { model: withEffort(m?.name ?? current, setup.default?.effort), provider: m?.providerName ?? current.slice(0, current.indexOf("/")) }));
       pickerRow.hidden = true;
       const change = button(t("welcome.change"), () => {
         pickerRow.hidden = false;

@@ -29,6 +29,13 @@ const root = join(import.meta.dir, "..");
 const light = resolveTokens("light", [tokensFor(BASE_THEME, "light")]);
 const dark = resolveTokens("dark", [tokensFor(BASE_THEME, "dark")]);
 const hex = (tokens: Readonly<Record<string, string | number>>, name: string) => String(tokens[name]);
+// The base theme's accent is a fixed neutral (the owner's plain theme: no blue). A theme that WANTS the OS accent says
+// "system" itself; these layers are that theme on top of the base, so the engine's rule for it stays tested.
+const FOLLOW_OS: Record<string, string> = {
+  ...Object.fromEntries(SYSTEM_ACCENT_TOKENS.map((name) => [name, "system"])),
+  ...Object.fromEntries(Object.keys(AUTO_INKS).map((name) => [name, "auto"])),
+};
+const os = (appearance: "light" | "dark", ...above: Record<string, string>[]) => [tokensFor(BASE_THEME, appearance), FOLLOW_OS, ...above];
 
 describe("the base theme file", () => {
   test("is theme format 1 and holds only catalog tokens, each of its type", () => {
@@ -100,6 +107,7 @@ describe("contrast", () => {
     ["island.muted", "island.surface", 4.5],
     ["island.attention", "island.surface", 4.5],
     ["island.accept.text", "island.accept", 3],
+    ["island.refuse.text", "island.refuse", 4.5],
     ["pill.muted", "pill.surface", 4.5],
   ];
   for (const [appearance, tokens] of [["light", light], ["dark", dark]] as const) {
@@ -261,19 +269,50 @@ describe("the OS accent colour (lane B's rule)", () => {
     "#0078D4", "#4CC2FF", "#2F6FDF", "#4180E3", "#3570D8",
   ];
 
-  test("the base theme's controls follow it: every accent token is \"system\", every ink on one \"auto\" (decision 82: no fixed blue)", () => {
-    for (const name of SYSTEM_ACCENT_TOKENS) expect(BASE_THEME.tokens[name], name).toBe("system");
+  test("the base theme's accent is a plain neutral, the same as MOSS's: black in light, near-white in dark, never the OS accent", () => {
+    // The primary action is black in light and near-white in dark with its text inverted; a focus ring stays clearly visible.
+    const want = {
+      light: { "color.accent": "#0A0A0A", "color.accent.fill": "#0A0A0A", "color.focus": "#0A0A0A", "card.approve.background": "#0A0A0A", "island.accept": "#F2F2F2", "pill.accept": "#F2F2F2", "color.accent.contrast": "#FFFFFF", "card.approve.text": "#FFFFFF" },
+      dark: { "color.accent": "#F2F2F2", "color.accent.fill": "#F2F2F2", "color.focus": "#F2F2F2", "card.approve.background": "#F2F2F2", "island.accept": "#F2F2F2", "pill.accept": "#F2F2F2", "color.accent.contrast": "#111111", "card.approve.text": "#111111" },
+    };
+    for (const [appearance, tokens] of [["light", light], ["dark", dark]] as const) {
+      for (const [name, value] of Object.entries(want[appearance])) expect(tokens[name], `${appearance} ${name}`).toBe(value);
+      // Nothing the accent reaches carries a hue: links, the wash behind a chosen chip, the working bolt.
+      for (const name of [...SYSTEM_ACCENT_TOKENS, "color.accent.text", "color.accent.contrast", "color.accent.glyph", "card.approve.text", "island.accept.text", "pill.accept.text", "island.working"]) {
+        const value = hex(tokens, name);
+        expect(value, `${appearance} ${name}`).toMatch(/^#([0-9A-F]{2})\1\1(?:[0-9A-F]{2})?$/);
+      }
+      // The focus ring reaches 3:1 on the planes it is drawn on (WCAG 1.4.11).
+      for (const plane of ["color.surface", "color.canvas", "color.raised"]) expect(contrast(hex(tokens, "color.focus"), hex(tokens, plane)), `${appearance} focus on ${plane}`).toBeGreaterThanOrEqual(3);
+      // The two-tone ring (theme.css: the outline in `color.focus`, a halo in `color.surface`): on the black island, where
+      // the dark outline alone would vanish, the halo or the outline shows at 3:1 or more.
+      for (const ground of ["#000000", hex(tokens, "island.surface"), hex(tokens, "pill.surface")]) {
+        const ring = Math.max(contrast(hex(tokens, "color.focus"), ground), contrast(hex(tokens, "color.surface"), ground));
+        expect(ring, `${appearance} ring on ${ground}`).toBeGreaterThanOrEqual(3);
+      }
+
+    }
+    // The tokens an OS accent could follow are plain values here, so a mac's accent colour changes nothing.
+    for (const name of SYSTEM_ACCENT_TOKENS) expect(BASE_THEME.tokens[name], name).not.toBe("system");
+    for (const ink of Object.keys(AUTO_INKS)) expect(BASE_THEME.tokens[ink], ink).not.toBe("auto");
     expect(SYSTEM_ACCENT_TOKENS).toEqual(["color.accent", "color.accent.fill", "color.focus", "card.approve.background", "island.accept", "pill.accept"]);
-    for (const ink of Object.keys(AUTO_INKS)) expect(BASE_THEME.tokens[ink], ink).toBe("auto");
-    // Nothing in dark undoes it.
-    for (const name of [...SYSTEM_ACCENT_TOKENS, ...Object.keys(AUTO_INKS)]) expect(BASE_THEME.dark?.tokens[name], name).toBeUndefined();
+    const withOs = resolveTokens("light", [tokensFor(BASE_THEME, "light")], { systemAccent: "#007AFF" });
+    expect(withOs["color.accent"]).toBe("#0A0A0A");
+    expect(withOs["color.focus"]).toBe("#0A0A0A");
   });
 
-  test("with no reading the theme's accent stands; with one, the OS accent", () => {
-    expect(light["color.accent"]).toBe("#2F6FDF");
-    expect(dark["color.accent"]).toBe("#4180E3");
-    expect(dark["card.approve.background"]).toBe("#3570D8");
-    const blue = resolveTokens("light", [tokensFor(BASE_THEME, "light")], { systemAccent: "#007AFF" });
+  test("on the island an accept and a refuse read apart: light against dark, neither a hue", () => {
+    for (const tokens of [light, dark]) {
+      expect(contrast(hex(tokens, "island.accept"), hex(tokens, "island.refuse"))).toBeGreaterThanOrEqual(4);
+      for (const name of ["island.refuse", "island.refuse.text", "pill.plume.tail", "pill.plume.body", "pill.plume.hot"]) expect(hex(tokens, name), name).toMatch(/^#([0-9A-F]{2})\1\1$/);
+    }
+  });
+
+  test("a theme above the base that says \"system\": with no reading the base's value stands; with one, the OS accent", () => {
+    expect(resolveTokens("light", os("light"))["color.accent"]).toBe("#0A0A0A");
+    expect(resolveTokens("dark", os("dark"))["color.accent"]).toBe("#F2F2F2");
+    expect(resolveTokens("dark", os("dark"))["card.approve.background"]).toBe(labelFill("#F2F2F2"));
+    const blue = resolveTokens("light", os("light"), { systemAccent: "#007AFF" });
     expect(blue["color.accent"]).toBe("#007AFF");
     // The approve button and every filled control carry a text label: the OS accent, darkened in its own hue until
     // white reaches 4.5:1. The fill follows the accent as resolved.
@@ -286,17 +325,17 @@ describe("the OS accent colour (lane B's rule)", () => {
     expect(blue["card.approve.text"]).toBe("#FFFFFF");
     // A theme above that sets its own accent keeps it (Alpha's tab keeps its look); one that says "system" again
     // falls back to the value beneath it.
-    const own = resolveTokens("light", [tokensFor(BASE_THEME, "light"), { "color.accent": "#7651DD" }], { systemAccent: "#007AFF" });
+    const own = resolveTokens("light", os("light", { "color.accent": "#7651DD" }), { systemAccent: "#007AFF" });
     expect(own["color.accent"]).toBe("#7651DD");
     // …and its filled controls are that accent, darkened for their white labels.
     expect(own["color.accent.fill"]).toBe(labelFill("#7651DD"));
-    expect(resolveTokens("light", [tokensFor(BASE_THEME, "light"), { "color.accent": "#7651DD" }, { "color.accent": "system" }])["color.accent"]).toBe("#7651DD");
+    expect(resolveTokens("light", os("light", { "color.accent": "#7651DD" }, { "color.accent": "system" }))["color.accent"]).toBe("#7651DD");
   });
 
   test("a glyph-only control gets white when white reaches 3:1 on the accent, otherwise the theme's dark ink", () => {
     for (const appearance of ["light", "dark"] as const) {
       for (const accent of ACCENTS) {
-        const tokens = resolveTokens(appearance, [tokensFor(BASE_THEME, appearance)], { systemAccent: accent });
+        const tokens = resolveTokens(appearance, os(appearance), { systemAccent: accent });
         for (const [glyphToken, on] of [["color.accent.glyph", "color.accent"], ["island.accept.text", "island.accept"], ["pill.accept.text", "pill.accept"]] as const) {
           const glyph = hex(tokens, glyphToken);
           expect(glyph, `${appearance} ${accent} ${glyphToken}`).toBe(contrast("#FFFFFF", accent) >= 3 ? "#FFFFFF" : hex(tokens, "color.accent.ink"));
@@ -312,14 +351,14 @@ describe("the OS accent colour (lane B's rule)", () => {
     expect(resolveAutoInk("#FFC600", { background: "#FFFFFF", darkInk: "#111111", floor: 3 })).toBe("#111111");
     expect(resolveAutoInk("#0A3D91", { background: "#FFFFFF", darkInk: "#111111", floor: 3 })).toBe("#FFFFFF");
     // Through the stack: a theme whose dark ink is too light for a yellow OS accent.
-    const tokens = resolveTokens("light", [tokensFor(BASE_THEME, "light"), { "color.accent.ink": "#777777" }], { systemAccent: "#FFC600" });
+    const tokens = resolveTokens("light", os("light", { "color.accent.ink": "#777777" }), { systemAccent: "#FFC600" });
     expect(tokens["color.accent.glyph"]).toBe("#000000");
   });
 
   test("a control with a text label reaches 4.5:1 on every one of these accents, the approve button's included", () => {
     for (const appearance of ["light", "dark"] as const) {
       for (const accent of ACCENTS) {
-        const tokens = resolveTokens(appearance, [tokensFor(BASE_THEME, appearance)], { systemAccent: accent });
+        const tokens = resolveTokens(appearance, os(appearance), { systemAccent: accent });
         // A label sits on the fill, the accent darkened for it: always white, at 4.5:1 or more.
         expect(hex(tokens, "color.accent.contrast"), `${appearance} ${accent} label`).toBe("#FFFFFF");
         expect(contrast("#FFFFFF", hex(tokens, "color.accent.fill")), `${appearance} ${accent} label`).toBeGreaterThanOrEqual(4.5);
@@ -381,7 +420,7 @@ describe("every possible OS accent (the review's sweep: 52 steps a channel, 140,
     expect(darkened).toBeGreaterThan(1000);
     // Through the stack: macOS's default blue gets a white "Allow once", in both appearances.
     for (const appearance of ["light", "dark"] as const) {
-      const tokens = resolveTokens(appearance, [tokensFor(BASE_THEME, appearance)], { systemAccent: "#007AFF" });
+      const tokens = resolveTokens(appearance, os(appearance), { systemAccent: "#007AFF" });
       expect(hex(tokens, "card.approve.text")).toBe("#FFFFFF");
       expect(contrast("#FFFFFF", hex(tokens, "card.approve.background"))).toBeGreaterThanOrEqual(4.5);
       // Glyph-only controls keep the plain accent and the 3:1 white-bias rule.

@@ -209,12 +209,15 @@ describe("the plume (the Swift reference's PropulsionPlume and WorkingAnimationM
   });
 
   test("its colours: the tail cool, the nozzle white-hot; every agent a palette of its own", () => {
-    expect(plumeColor(0)).toEqual(PALETTES.blue.tail);
-    expect(plumeColor(1)).toEqual(PALETTES.blue.hot);
-    expect(plumeColor(0.55)).toEqual(PALETTES.blue.body);
+    expect(plumeColor(0)).toEqual(PALETTES.neutral.tail);
+    expect(plumeColor(1)).toEqual(PALETTES.neutral.hot);
+    expect(plumeColor(0.55)).toEqual(PALETTES.neutral.body);
     expect(cssRgb([1, 0.5, 0], 0.5)).toBe("rgba(255, 128, 0, 0.5)");
     expect(new Set(CHILD_PALETTES).size).toBe(7);
-    expect(CHILD_PALETTES).not.toContain(PALETTES.blue);
+    expect(CHILD_PALETTES).not.toContain(PALETTES.neutral);
+    // Dispatch's own plume carries no hue: every channel of each stop is equal.
+    for (const c of [...PALETTES.neutral.tail.slice(0, 1), ...PALETTES.neutral.body.slice(0, 1)]) expect(c).toBeGreaterThan(0);
+    for (const stop of Object.values(PALETTES.neutral)) expect(new Set(stop).size).toBe(1);
     expect(childPalette(7)).toBe(childPalette(0));
     expect(childPalette(-1)).toBe(childPalette(6));
   });

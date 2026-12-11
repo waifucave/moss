@@ -267,7 +267,7 @@ describe("Settings offers only the trust-changing controls the engine seals", ()
   test("levels are shown, not changed; a device can be removed or made the main from here (each card is the engine's)", async () => {
     const frame = root!.querySelector('[data-story="screen/settings-1024"]') as HTMLElement;
     expect(frame.querySelector(".cl-window__dialog .cl-settings")).toBeTruthy();
-    fireEvent.click(within(frame).getByRole("button", { name: "Levels" }));
+    fireEvent.click(within(frame).getByRole("button", { name: "Approval level" }));
     await until(() => within(frame).queryByRole("combobox", { name: "Studio's level" }) !== null, 2000);
     expect((within(frame).getByRole("combobox", { name: "Studio's level" }) as HTMLSelectElement).disabled).toBe(true);
     const wide = root!.querySelector('[data-story="screen/settings-1440"]') as HTMLElement;

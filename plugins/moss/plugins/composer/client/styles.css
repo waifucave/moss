@@ -513,7 +513,8 @@
   justify-content: center;
   border: 2px dashed var(--moss-color-accent);
   border-radius: var(--moss-composer-radius);
-  background: var(--moss-color-accent-soft);
+  /* The wash is a translucent neutral now, so the box's own fill goes under it: what the drop covers stays covered. */
+  background: linear-gradient(var(--moss-color-accent-soft), var(--moss-color-accent-soft)), var(--moss-composer-background);
   color: var(--moss-color-accent-text);
   font-size: var(--moss-font-size-control);
 }

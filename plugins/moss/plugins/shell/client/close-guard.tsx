@@ -4,20 +4,45 @@
 // frames (each panel's), and a panel's frame carries its mount id (`data-moss-mount`), which is how a panel's element is
 // matched to a hold.
 import { useLayerMessage } from "@waifucave/moss-plugin-sdk/ui";
-import { useEffect, useRef, useState } from "react";
+import { Component, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { S } from "./strings";
 
-/** The shell's frames that hold unsaved work now, from the core's notices. A frame reloading or gone holds nothing. */
-export function useHeldFrames(): { holdsUnder(el: Element | null | undefined): boolean } {
-  const held = useRef(new Set<string>());
+type Held = { current: Set<string> };
+
+/** Hears the core's hold notices into `held`. Draws nothing. */
+function HeldFeed({ held }: { held: Held }) {
   useLayerMessage((m) => {
     if (m.type === "child-hold") {
       if (m.held) held.current.add(m.child);
       else held.current.delete(m.child);
     } else if (m.type === "child-gone" || m.type === "child-reload") held.current.delete(m.child);
   });
+  return null;
+}
+
+/** With no UI runtime in the document (a part mounted alone) nothing can hold: the feed fails to start, and this keeps
+ *  that to itself, so a close goes ahead at once. Under a real runtime the feed never throws. */
+class NoRuntime extends Component<{ children: ReactNode }, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
+/** The shell's frames that hold unsaved work now, from the core's notices. A frame reloading or gone holds nothing.
+ *  `feed` is what to render once, beside the part that asks. */
+export function useHeldFrames(): { holdsUnder(el: Element | null | undefined): boolean; feed: ReactNode } {
+  const held = useRef(new Set<string>());
   return {
+    feed: (
+      <NoRuntime>
+        <HeldFeed held={held} />
+      </NoRuntime>
+    ),
     holdsUnder(el) {
       if (el === null || el === undefined || held.current.size === 0) return false;
       const frames = [...(el.hasAttribute("data-moss-mount") ? [el] : []), ...el.querySelectorAll("[data-moss-mount]")];
@@ -77,17 +102,22 @@ export function useCloseGuard(): {
       if (frames.holdsUnder(el)) setAsking({ title, leave: opts?.leave === true, proceed });
       else proceed();
     },
-    dialog: asking === undefined ? null : (
-      <CloseConfirm
-        title={asking.title}
-        leave={asking.leave}
-        onKeep={() => setAsking(undefined)}
-        onClose={() => {
-          const go = asking.proceed;
-          setAsking(undefined);
-          go();
-        }}
-      />
+    dialog: (
+      <>
+        {frames.feed}
+        {asking === undefined ? null : (
+          <CloseConfirm
+            title={asking.title}
+            leave={asking.leave}
+            onKeep={() => setAsking(undefined)}
+            onClose={() => {
+              const go = asking.proceed;
+              setAsking(undefined);
+              go();
+            }}
+          />
+        )}
+      </>
     ),
   };
 }
