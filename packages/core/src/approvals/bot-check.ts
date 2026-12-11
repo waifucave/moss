@@ -152,6 +152,46 @@ export function runsLaterPlace(path: string, denyWrite: readonly string[], o: { 
   return rootCovered(path, denyWrite, o.os) || runLaterByName(path, o) || classOf([path]) === "card";
 }
 
+/** One check's draws (`oneCheck`): each session's sandbox as drawn by each source, worked out once; none outside one. */
+interface CheckScope { drawn: Map<unknown, Map<object, unknown>>; endFence?: () => void }
+let checkScope: CheckScope | undefined;
+
+/** Opens the scope of ONE check: until it ends, the session's sandbox is drawn once (`drawnOnce`: the run-later places and
+ *  the shell's roots come from one draw) and the fence's fenced set is worked out once (`MossFence.beginOneFencedSet`,
+ *  when `fence` has it). The check ends it before it awaits anything (the broker's answer can wait on a person, and a
+ *  level, rule, root or grant changed meanwhile must be in the next draw), and on every return before that (`using`).
+ *  Ending it twice is ending it once; a scope opened inside an open one is that one. Nothing is kept from one check to
+ *  the next. */
+export function oneCheck(fence: unknown): { end(): void; [Symbol.dispose](): void } {
+  if (checkScope !== undefined) return { end() {}, [Symbol.dispose]() {} };
+  const f = fence as { beginOneFencedSet?: () => () => void } | undefined;
+  const mine: CheckScope = { drawn: new Map(), ...(f?.beginOneFencedSet === undefined ? {} : { endFence: f.beginOneFencedSet() }) };
+  checkScope = mine;
+  const end = () => {
+    if (checkScope !== mine) return;
+    checkScope = undefined;
+    mine.endFence?.();
+  };
+  return { end, [Symbol.dispose]: end };
+}
+
+/** `fn` (synchronous) as one check (`oneCheck`). */
+export function inOneCheck<T>(fence: unknown, fn: () => T): T {
+  using _scope = oneCheck(fence);
+  return fn();
+}
+
+/** `draw(ctx)` once per session and source inside one check; at each call outside one. A throw is never kept. */
+function drawnOnce<T>(ctx: object, draw: (ctx: never) => T): T {
+  if (checkScope === undefined) return draw(ctx as never);
+  let bySession = checkScope.drawn.get(draw);
+  if (bySession === undefined) checkScope.drawn.set(draw, (bySession = new Map()));
+  if (bySession.has(ctx)) return bySession.get(ctx) as T;
+  const d = draw(ctx as never);
+  bySession.set(ctx, d);
+  return d;
+}
+
 /** Why a bot's file write to a run-later place is refused (no card is raised for it). */
 /** Whether a shell call is a read-only command by the runtime's own rule (`isReadOnlyShellCommand`, agent SDK 0.0.86:
  *  the decision its default-mode pre-approval makes for its own Bash; a substitution, a redirection, a writer anywhere in
@@ -784,14 +824,19 @@ export function botApprovalCheck(
         if (cls !== undefined) return { behavior: "deny", message: secretReadRefusal(isBuiltinTool(tool, hostTools) ? tool : "The tool", pathsOf(input)[i] ?? path, cls) };
       }
     }
+    // One check's draw from here to the broker (`oneCheck`): the session's sandbox and the fence's fenced set worked out once
+    // for the run-later places, the fence's checks and the shell's roots below; ended before the broker is awaited, and on
+    // every return before it.
+    using scope = oneCheck(opts.fence);
     // A run-later place (the coordinator's ruling): a bot's file tools never write one. Refused here, before any card, the
     // reviewer or a rule: the runtime would refuse the write after a card's yes anyway (its sandbox write-denies it to
     // the file tools too). The bot is told what it can do instead.
     if (FILE_WRITE_TOOL_PATH_KEY.has(tool) && isBuiltinTool(tool, hostTools)) {
       if (!req.pathsUnresolved && opts.runsLater !== undefined) {
-        for (const path of [...pathsOf(input), ...(req.paths ?? [])]) {
-          if (opts.runsLater(ctx, path)) return { behavior: "deny", message: runLaterFileRefusal(tool, pathsOf(input)[0] ?? path) };
-        }
+        // Each path once (the given one is often the resolved one), in the same order.
+        const runsLater = opts.runsLater;
+        const later = [...new Set([...pathsOf(input), ...(req.paths ?? [])])].find((path) => runsLater(ctx, path));
+        if (later !== undefined) return { behavior: "deny", message: runLaterFileRefusal(tool, pathsOf(input)[0] ?? later) };
       } else if (req.pathsUnresolved && opts.runsLaterByName !== undefined) {
         // Paths not resolved here (a session on another computer): the name rule still holds, read off the path as
         // given; only what needs the real path (the sandbox's drawn denies, the path classes) is left out.
@@ -945,6 +990,8 @@ export function botApprovalCheck(
         if (offer !== undefined) req.folderOffer = offer;
       }
     }
+    // The broker can wait on a person: nothing drawn above is used past here.
+    scope.end();
     let decision: Awaited<ReturnType<typeof broker.request>> | undefined;
     if (deferred !== undefined) {
       const levelNow = ctx.level ?? opts.levelOf?.(ctx.computer);
@@ -1241,19 +1288,31 @@ export function fileToolCheckOptions(o: {
   fence: Pick<Fence, "check">;
   os: Os;
   levelOf: (computer: string) => Level | undefined;
-  /** The session's sandbox `denyWrite` now (`botSandboxSettings`); a throw refuses. */
-  denyWriteOf: (ctx: BotSessionContext) => readonly string[];
+  /** The session's sandbox `denyWrite` now (`botSandboxSettings`); a throw refuses. Unused when `sandboxOf` is given. */
+  denyWriteOf?: (ctx: BotSessionContext) => readonly string[];
+  /** The session's whole sandbox now (`botSandboxSettings`): its `denyWrite` for the run-later places (a throw refuses)
+   *  and its `allowWrite` as the shell's roots (`shellRoots`; a throw is no roots), from one draw inside one check. */
+  sandboxOf?: (ctx: BotSessionContext) => { filesystem?: { denyWrite?: readonly string[]; allowWrite?: readonly string[] } };
   /** The class of paths on the disk (`pathsClassOnDisk`). */
   folderClass: (paths: readonly string[]) => string;
-}): Pick<NonNullable<Parameters<typeof botApprovalCheck>[1]>, "home" | "localComputer" | "fence" | "mossHome" | "levelOf" | "runsLaterByName" | "runsLater"> {
+}): Pick<NonNullable<Parameters<typeof botApprovalCheck>[1]>, "home" | "localComputer" | "fence" | "mossHome" | "levelOf" | "runsLaterByName" | "runsLater" | "shellRoots"> {
   const homes = { os: o.os, userHome: o.userHomeReal, mossHome: o.mossHome };
+  const sandboxOf = o.sandboxOf;
+  const denyWriteOf = o.denyWriteOf;
+  const refuse = (): never => { throw new Error("no sandbox to draw the run-later places from"); };
+  // Inside one check (`oneCheck`) the session's sandbox is drawn once for all its uses; outside one, at each call.
+  const denyNow = (ctx: BotSessionContext): readonly string[] => (sandboxOf !== undefined ? drawnOnce(ctx, sandboxOf).filesystem?.denyWrite ?? []
+    : denyWriteOf !== undefined ? drawnOnce(ctx, denyWriteOf) : refuse());
   return {
     home: o.userHome, localComputer: o.localComputer, fence: o.fence, mossHome: o.mossHome, levelOf: o.levelOf,
     runsLaterByName: (_ctx, path) => runLaterByName(path, homes),
     // Fails closed: a sandbox that can't be drawn refuses.
     runsLater: (ctx, path) => {
       const at = isAbsolute(path) ? path : resolve(ctx.paths.scratch, path);
-      try { return runsLaterPlace(at, o.denyWriteOf(ctx), homes, o.folderClass); } catch { return true; }
+      try { return runsLaterPlace(at, denyNow(ctx), homes, o.folderClass); } catch { return true; }
     },
+    ...(sandboxOf === undefined ? {} : {
+      shellRoots: (ctx: BotSessionContext) => { try { return drawnOnce(ctx, sandboxOf).filesystem?.allowWrite ?? []; } catch { return []; } },
+    }),
   };
 }

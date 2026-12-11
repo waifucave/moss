@@ -250,7 +250,8 @@ export function sandboxSettingsOf(policy: SandboxPolicy, home: string, o: Sandbo
   // Under the roots as drawn, never a root the home was written out of: a pattern under the whole home would have
   // Linux's runtime walk all of it at every command (past its budget, so every root inside the home, the bot's own
   // scratch too, would be left unwritable: lane XC, the 0.0.89 e2e). The home's entries are roots of their own here.
-  const drawn = [...allowWrite.filter((a) => !listedRoots.some((l) => same(l, a))), ...listedRoots];
+  const listedKeys = new Set(listedRoots.map((l) => pathKey(l, keyOs))); // `same`, each key worked out once
+  const drawn = [...allowWrite.filter((a) => !listedKeys.has(pathKey(a, keyOs))), ...listedRoots];
   const hookRoots = [...drawn, ...writeKeep.filter((k) => !drawn.some((a) => inside(k, a)))];
   // The runtime renders a glob deny recursively (the folder and all under it). Under folders only: a root that is a file
   // (one the home's entries listed) holds nothing, and a name under it would never resolve.
@@ -374,7 +375,8 @@ export function botSandboxSettings(policy: SandboxPolicy, o: {
   // Windows (lane PW, run 46661513296's missing note): a root that IS one of the PATH folders stays in the list here, so
   // the Windows leg drops it itself (`windowsRoots`' `onPath`) and tells the command why (`onPathNote`); its deny stays.
   const coverDenies = o.windows ? runLater.filter((d) => !(o.pathFolders ?? []).some((f) => fold(f) === fold(d))) : runLater;
-  const covered = (out.filesystem?.allowWrite ?? []).filter((r) => !rootCovered(r, coverDenies, os) && !holdsFolded(r, o.mossHome, os));
+  const coveredBy = denyMatcher(coverDenies, os); // `rootCovered`, the denies compiled once for every root
+  const covered = (out.filesystem?.allowWrite ?? []).filter((r) => !coveredBy(r) && !holdsFolded(r, o.mossHome, os));
   // Linux: every root is handed; the agent runtime (0.0.90) drops, for that command, the ones its walk can't finish,
   // largest first, and says so (the owner's ruling, 2026-11-27: the whole home stays the shell's reach at fully
   // automatic, the largest may drop per command, the bot is told: driver.ts `droppedRootsNote`).
@@ -660,9 +662,99 @@ export function denyRegex(glob: string, os: Os): RegExp {
 
 /** Whether a deny covers `root` (the root itself, or a folder that holds it). */
 export function rootCovered(root: string, denies: readonly string[], os: Os): boolean {
+  return denyMatcher(denies, os)(root);
+}
+
+/** One deny as `denyMatcher` compares it: its key (`pathKey`); for a glob, its regex and the folder its fixed start names
+ *  (`lead`), or why it has no regex (`denyRegex` would never end on it, or throws). */
+interface CompiledDeny { key: string; glob: boolean; re?: RegExp; lead: string; endless?: true; error?: unknown }
+/** Each deny's compiled form by system and spelling: `pathKey` and `denyRegex` are pure, so a deny compiles the same at
+ *  every draw. Emptied whole past `COMPILED_MAX`. */
+const COMPILED = new Map<string, CompiledDeny>();
+const COMPILED_MAX = 50_000;
+
+/** ASCII letters lowered, nothing else: how a regex with the `i` flag (and no `u`) compares an ASCII character. */
+const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+
+function compiledDeny(d: string, os: Os): CompiledDeny {
+  const id = `${os}\0${d}`;
+  const kept = COMPILED.get(id);
+  if (kept !== undefined) return kept;
+  const key = pathKey(d, os);
+  const c: CompiledDeny = { key, glob: d.includes("*"), lead: "" };
+  if (c.glob) {
+    // `denyRegex` walks a `[` to its `]`: one with none after it never ends.
+    for (let i = 0; i < key.length && c.endless === undefined; i++) {
+      if (key[i] !== "[") continue;
+      const end = key.indexOf("]", i);
+      if (end < 0) c.endless = true;
+      else i = end;
+    }
+    if (c.endless === undefined) {
+      try { c.re = denyRegex(key, os); } catch (err) { c.error = err; }
+    }
+    // The regex starts with the key's characters up to its first wildcard or class, each matched as itself (the `i` flag
+    // folds an ASCII letter only with an ASCII letter, so the fixed start ends at the first non-ASCII character too). A
+    // path it matches starts with that, and so with its folder up to the last `/` in it.
+    let fixed = 0;
+    while (fixed < key.length && !"*?[".includes(key[fixed]!) && key.charCodeAt(fixed) < 0x80) fixed++;
+    const start = key.slice(0, fixed);
+    c.lead = start.slice(0, start.lastIndexOf("/") + 1);
+    if (os !== "linux") c.lead = asciiLower(c.lead);
+  }
+  if (COMPILED.size >= COMPILED_MAX) COMPILED.clear();
+  COMPILED.set(id, c);
+  return c;
+}
+
+/** Whether a key is `deny`'s or inside it (`isInsideOrSame` by key). */
+function keyWithin(key: string, deny: string): boolean {
+  return key === deny || key.startsWith(deny.endsWith("/") ? deny : `${deny}/`);
+}
+
+/** `rootCovered` for many roots against one list of denies: the denies compiled once, and each root compared only with
+ *  the denies that could cover it (a plain deny that is the root or one of its folders, by key; a glob whose fixed folder
+ *  is one of the root's), which gives the same answer as comparing it with each of them in turn. */
+export function denyMatcher(denies: readonly string[], os: Os): (root: string) => boolean {
   // Both sides by key (lane WS8): `denyRegex` knows only `/`, so on Windows a path strictly under a glob-denied folder
   // (`C:\Users\u\proj\.git\hooks\x` under `…\**\.git\hooks`) didn't match before; keys are `/`-joined and folded.
-  return denies.some((d) => (d.includes("*") ? denyRegex(pathKey(d, os), os).test(pathKey(root, os)) : isInsideOrSame(root, d, os)));
+  const compiled = denies.map((d) => compiledDeny(d, os));
+  // A glob with no regex: each root goes through the list in its order, as before, so it throws, or never ends, exactly
+  // where it did.
+  if (compiled.some((c) => c.glob && c.re === undefined)) {
+    return (root) => {
+      const key = pathKey(root, os);
+      return compiled.some((c) => {
+        if (!c.glob) return keyWithin(key, c.key);
+        if (c.re !== undefined) return c.re.test(key);
+        if (c.endless) return denyRegex(c.key, os).test(key);
+        throw c.error;
+      });
+    };
+  }
+  const exact = new Set<string>(); // each plain deny's key
+  const folders = new Set<string>(); // and as a folder, ending in `/`
+  const globsByLead = new Map<string, RegExp[]>();
+  const anywhere: RegExp[] = []; // globs with no fixed folder: compared with every root
+  for (const c of compiled) {
+    if (!c.glob) { exact.add(c.key); folders.add(c.key.endsWith("/") ? c.key : `${c.key}/`); continue; }
+    if (c.lead === "") { anywhere.push(c.re!); continue; }
+    const list = globsByLead.get(c.lead);
+    if (list === undefined) globsByLead.set(c.lead, [c.re!]);
+    else list.push(c.re!);
+  }
+  return (root) => {
+    const key = pathKey(root, os);
+    if (exact.has(key)) return true;
+    // Every prefix of the key that ends at a `/`: a plain deny's folder, or a glob's fixed folder.
+    const folded = os === "linux" ? key : asciiLower(key);
+    for (let i = key.indexOf("/"); i >= 0; i = key.indexOf("/", i + 1)) {
+      if (folders.has(key.slice(0, i + 1))) return true;
+      const globs = globsByLead.get(folded.slice(0, i + 1));
+      if (globs !== undefined && globs.some((re) => re.test(key))) return true;
+    }
+    return anywhere.some((re) => re.test(key));
+  };
 }
 
 /** The folder in the MOSS home that holds each session's copies of other computers' pictures and PDFs (lane XC):
