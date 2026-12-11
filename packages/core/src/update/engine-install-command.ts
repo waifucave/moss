@@ -76,7 +76,10 @@ export async function runEngineInstall(argv: readonly string[], env: EngineInsta
         const sidecars = engineSidecars(platform).map((s) => join(dirname(exec), s.file));
         placeEngine(env.home, { binary: exec, sidecars, ...(existsSync(tree) ? { tree } : {}) }, copy, platform, (staged) => (env.verify ?? ((s, r) => verifyStagedEngine(s, r, policy)))(staged, copy.release), (staged, file) => verifyStagedSidecar(staged, file, policy));
       },
-      intact: () => installedSetProblem(env.home, { ...policy, check: placedCheck }) === undefined,
+      // Whole: every file of the set is there and passes, and no optional file this bundle carries is missing from it (a copy of the
+      // same release and build placed by a bundle without srt-win.exe, the mount helper or the installer is placed again from one with them).
+      intact: () => installedSetProblem(env.home, { ...policy, check: placedCheck }) === undefined
+        && !engineSidecars(platform).some((s) => s.optional === true && existsSync(join(dirname(exec), s.file)) && !existsSync(join(dirname(dest), s.file))),
     });
     // Already running from the home's own copy: there is nothing to put anywhere.
     let installed = false;
