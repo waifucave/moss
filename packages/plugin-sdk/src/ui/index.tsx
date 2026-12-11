@@ -31,6 +31,7 @@ import { FaceCanvas, makeBot } from "./faces";
 export * from "./bridge";
 // A channel to this plugin's host half (`openChannel`): messages and requests of any size, in order (src/channel/).
 export * from "../channel/index";
+export { writeLarge, WRITE_LARGE_PIECE, type WriteLargeFiles, type WriteLargeOptions } from "../api/write-large";
 export { agentMark, AGENT_MARK_NEUTRAL, isChromatic, type AgentMarkLook, type AgentMarkProps, type BotFaceProps } from "./marks";
 // Mouth levels from speech (./mouth), for any part that moves a mouth: the five vowel weights from a speech feed, and
 // `TimedSpeech` (./speech), a feed made from mouth levels stamped in epoch milliseconds.

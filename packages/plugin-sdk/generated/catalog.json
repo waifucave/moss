@@ -3200,6 +3200,18 @@
       "capability": "files",
       "where": "both"
     },
+    "files.writeBegin": {
+      "capability": "files",
+      "where": "both"
+    },
+    "files.writePiece": {
+      "capability": "files",
+      "where": "both"
+    },
+    "files.writeEnd": {
+      "capability": "files",
+      "where": "both"
+    },
     "files.list": {
       "capability": "files",
       "where": "both"

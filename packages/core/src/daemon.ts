@@ -79,6 +79,7 @@ import { startIpcServer, type InternalSessionCreator, type IpcServer, type IpcSe
 import { MossFence } from "./fence/fence";
 import { sessionSockets } from "./fence/socket-table";
 import { grantFiles, pluginGrantMethods, PluginGrants } from "./fence/plugin-grants";
+import { closeAllPiecedWrites, dropPluginPiecedWrites, usePiecedRecord } from "./files-pieced/pieced";
 import { dropPluginServers, pruneDroppedTools, toolPermissionMethods, toolSettingFor } from "./approvals/tool-permissions";
 import { EngineToolSettings } from "./approvals/tool-settings";
 import { createMossServer, isWindowConn, laneMethodHandlers, MossRpcError, type MossHandler, type MossServer } from "./ipc/moss";
@@ -1751,6 +1752,12 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
   });
   const pickedFiles = grantFiles(pluginGrants);
+  // Pieced writes (`files.writeBegin`…): the temps a crash left on this disk go now, and the record of the open ones
+  // is kept in the run folder from here on.
+  try {
+    const gone = usePiecedRecord(dirs.runDir);
+    if (gone > 0) console.error(`[files] removed ${gone} unfinished pieced write${gone === 1 ? "" : "s"} a previous run left`);
+  } catch (err) { console.error(`[files] the pieced writes' record wasn't read: ${(err as Error).message}`); }
   let grantRegistry: { get(id: string): unknown } | undefined;
   try {
     // 2g: a hook or MCP server of a plugin reaches the network only through its tree's proxy (none before the host starts).
@@ -4625,6 +4632,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     // A removed plugin's picked files go with it.
     grantRegistry = opened.registry;
     const stopGrantDrops = opened.registry.watch((change) => {
+      // A plugin stopped, switched off or removed: its unfinished pieced writes end, their temps removed.
+      if (change.type === "removed" || (change.type === "plugin" && (change.state === "stopped" || change.state === "off"))) {
+        void dropPluginPiecedWrites(change.id).catch((err: unknown) => console.error(`[files] ${change.id}'s pieced writes: ${(err as Error).message}`));
+      }
       if (change.type !== "removed") return;
       pluginGrants.dropPlugin(change.id);
       // An uninstalled plugin's tool choices (Settings, Tools) go with it; a stop or a switch-off keeps them.
@@ -5472,6 +5483,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     stopFeedEvents();
     // The plugins' hooks went with the bot side: an in-process delegation still running is refused until they're back.
     agentTurnHooks = undefined;
+    // Unfinished pieced writes end with the engine: their temps go now (the node and the links still
+    // up, for another computer's), not at the next start.
+    await closeAllPiecedWrites().catch((err: unknown) => { console.error(`[files] ending the pieced writes failed: ${(err as Error).message}`); });
     if (parts !== undefined) await tracked("the parts' close (the approval broker, the sync, the bot side and its agents, the node)", parts.close());
     offBotKeysWatch?.();
     offBotKeysWatch = undefined;

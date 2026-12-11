@@ -1,0 +1,48 @@
+// A pieced write to a tree path (`pieced.ts`): the temp is made, written and moved over the target by the holder of
+// the target's folder (this computer's `LocalHolder`, another's `RemoteHolder` over the link), as the caller, with the
+// holder's own operations: `create` (exclusive), `writeAt`, `move` with `replace`, `remove`. Each is judged and fenced
+// by that holder exactly as a write there is.
+import { lstatSync } from "node:fs";
+import type { Caller } from "@waifucave/moss-protocol";
+import { ContractError } from "../contracts/common";
+import { splitTreePath } from "../contracts/tree";
+import { LocalHolder } from "../tree/holder";
+import type { CoreTree } from "../tree/tree";
+import { piecedTempName, type PiecedBackend } from "./pieced";
+
+export async function treePiecedBackend(tree: CoreTree, target: string, as: Caller, o: { executable?: boolean; createDirs?: boolean } = {}): Promise<PiecedBackend> {
+  const parts = splitTreePath(target);
+  if (!parts || parts.rest === "") throw new ContractError("invalid", `${target} isn't a file's path in the folder tree`);
+  const cut = target.lastIndexOf("/");
+  const dir = target.slice(0, cut), name = target.slice(cut + 1);
+  const { holder, call } = tree.mountReach(target, { as });
+  const st = await holder.stat(target, call);
+  if (st?.type === "dir") throw new ContractError("invalid", `${target} is a folder`, { errno: "EISDIR" });
+  const local = holder instanceof LocalHolder;
+  // A file with other names (a hard link) is refused here, before any bytes are sent, as the commit's rename would be
+  // (this computer's disk; another computer's holder refuses it at the commit).
+  if (local && st?.type === "file") {
+    let links = 1;
+    try { links = lstatSync(tree.resolve(target, as).path).nlink; } catch { /* gone meanwhile: a new file */ }
+    if (links > 1) throw new ContractError("refused", `${target} has other names (hard links)`, { errno: "EPERM" });
+  }
+  // A rename doesn't keep the old file's mode as a write does: the executable bit is carried over unless the call says.
+  const executable = o.executable ?? st?.executable === true;
+  if (o.createDirs === true) await holder.mkdir(dir, call);
+  const temp = `${dir}/${piecedTempName(name)}`;
+  await holder.create(temp, { ...call, exclusive: true, ...(executable ? { executable: true } : {}) });
+  return {
+    ...(local ? { local: tree.resolve(temp, as).path } : {}),
+    async piece(offset, bytes) {
+      await holder.writeAt(temp, offset, { encoding: "base64", data: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("base64") }, call);
+    },
+    async commit(length) {
+      // Cut to the length written: a piece that failed part way may have left bytes past it.
+      await holder.setattr(temp, { ...call, size: length });
+      await holder.move(temp, target, { ...call, replace: true });
+    },
+    async abort() {
+      await holder.remove(temp, { ...call, kind: "file" });
+    },
+  };
+}
