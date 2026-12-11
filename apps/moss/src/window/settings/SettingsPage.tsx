@@ -6,6 +6,7 @@
 // (`bot.pluginSettings`). A bot's voice is one of those, not a field of the bot. No control here is one plugin's.
 //
 // Every change calls the bridge straight from the person's click, change or Enter (main takes it only after a press).
+import { addedLine, renewsLine } from "../../shared/key-origin-text";
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import { bridge, shortTime } from "../bridge";
 import { OpenSourceCard } from "./OpenSourceCard";
@@ -320,6 +321,8 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
     setNote((await bridge().signOut(r.pluginId, r.index)) ? `Look for the card to confirm ${r.method === "api-key" ? "removing the key" : "signing out"}.` : "The engine didn't take it.");
   };
   const askKey = r.method === "api-key" && (!signedIn || editing);
+  const added = addedLine(r.from, Date.now());
+  const renews = renewsLine(r.renewsOn);
   return (
     <li className="ma2-key" data-sign-in={`${r.pluginId}#${r.index}`} data-method={r.method}>
       <span className="ma2-key__who">
@@ -341,6 +344,13 @@ export function SignInRow(props: { row: SignIn; onChanged: () => void }) {
         {(r.method === "oauth-pkce" || r.method === "custom") && !signedIn ? <button type="button" className="text-button text-button--solid" onClick={() => void browser()}>Sign in…</button> : null}
         {signedIn && r.method !== "core" && !editing ? <button type="button" className="text-button" onClick={() => void signOut()}>{r.method === "api-key" ? "Remove key" : "Sign out"}</button> : null}
       </span>
+      {added !== undefined ? <p className="add__note ma2-key__note" data-key-from>{added}</p> : null}
+      {renews !== undefined ? (
+        <p className="add__note ma2-key__note" data-key-renews>
+          {renews.text}
+          {renews.signInHere === true ? <button type="button" className="text-button" data-key-sign-in-here onClick={() => void browser()}>Sign in here</button> : null}
+        </p>
+      ) : null}
       {note !== undefined ? <p className="add__note ma2-key__note" role="status">{note}</p> : null}
     </li>
   );

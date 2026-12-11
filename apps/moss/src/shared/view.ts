@@ -292,7 +292,7 @@ export interface PluginRow {
 export interface SettingsView {
   account: { signedIn: boolean; name?: string; email?: string } | "waiting";
   /** The keys and sign-ins of the plugins that have any (models, voices): their state, never a key. */
-  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string }[] | "waiting";
+  signIns: { pluginId: string; name: string; index: number; method: "api-key" | "oauth-pkce" | "custom" | "core"; state: string; account?: string; from?: { computer: string; at: number }; renewsOn?: { computer: string; self: boolean; waiting?: "off" } }[] | "waiting";
   /** The approval level of each computer (this one first). */
   computers: { name: string; level: string }[] | "waiting";
   devices: { id: string; name: string; kind: string; here?: boolean; online?: boolean; lastSeen?: number }[] | "waiting";
