@@ -1,7 +1,7 @@
 // An app's updates (spec §3.1, plan §4 M-M2; shared by MOSS and MOSS Code since lane PK, each reading its OWN update files from
 // the same release: MOSS Code's as electron-builder names them, MOSS's with `MOSS_APP_FEED_PREFIX` in front, `startUpdater`'s
 // `feedPrefix`): electron-updater over the GitHub releases electron-builder publishes to
-// (apps/desktop/electron-builder.yml's `publish`; the channel is the person's `updates.channel` setting, not the baked one), with one change: every update
+// (apps/desktop/electron-builder.yml's `publish`; the channel: `readUpdateChannel`), with one change: every update
 // file it reads (`latest-mac.yml`, `beta.yml`, …) must carry a good Ed25519 signature in the `.sig` beside it,
 // checked against the key the app carries (packages/update-feed), before electron-updater parses a byte of it. The
 // update's own SHA-512 is in that file, so the download is trusted only once the file is: the Linux AppImage has no OS
@@ -131,17 +131,40 @@ export function parseUpdateConfig(text: string): { owner: string; repo: string; 
   return { owner, repo, channel: fields.get("channel") || "latest" };
 }
 
-/** The person's update channel: `updates.channel` in `<home>/settings.json`. `beta` is beta; anything else, or a file that is
- *  missing or unreadable, is latest. The channel the build was baked with (app-update.yml) is not consulted: a full release and
- *  a promoted beta carry each other's feed names, so a baked channel would move people between channels at an update. */
-export function readUpdateChannel(home: string): "latest" | "beta" {
+/** The sticky channel file the app owns (`<home>/update-channel`: `beta` or `latest`); settings.json belongs to the engine. */
+export const UPDATE_CHANNEL_FILE = "update-channel";
+
+/**
+ * The update channel, in this order: (1) the person's `updates.channel` in `<home>/settings.json` (`beta` is beta, `stable` is latest);
+ * (2) the sticky file `<home>/update-channel` (`beta` or `latest`); (3) the channel the build was baked with (app-update.yml), written to
+ * that file ONCE and used from then on. So an install stays on its channel through a full release or a promoted beta, whatever the newer
+ * build was baked with, and the person's own setting always wins. Known edge: a fresh install of promoted beta bytes seeds beta.
+ * The app never writes settings.json.
+ */
+export function readUpdateChannel(home: string, baked: string = "latest"): "latest" | "beta" {
   try {
     const parsed: unknown = JSON.parse(readFileSync(join(home, "settings.json"), "utf8"));
-    const updates = (parsed as { updates?: { channel?: unknown } } | null)?.updates;
-    return updates?.channel === "beta" ? "beta" : "latest";
+    const set = (parsed as { updates?: { channel?: unknown } } | null)?.updates?.channel;
+    if (set === "beta") return "beta";
+    if (set === "stable") return "latest";
   } catch {
-    return "latest";
+    // no readable settings: the sticky file
   }
+  try {
+    const kept = readFileSync(join(home, UPDATE_CHANNEL_FILE), "utf8").trim();
+    if (kept === "beta" || kept === "latest") return kept;
+  } catch {
+    // none yet, or unreadable: seed from the bake
+  }
+  const seeded = baked === "beta" ? "beta" : "latest";
+  try {
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(home, `${UPDATE_CHANNEL_FILE}.tmp`), `${seeded}\n`, { mode: 0o600 });
+    renameSync(join(home, `${UPDATE_CHANNEL_FILE}.tmp`), join(home, UPDATE_CHANNEL_FILE));
+  } catch {
+    // not written: the bake still decides this time
+  }
+  return seeded;
 }
 
 /** The part of `autoUpdater` the channel is set on. */
@@ -154,8 +177,8 @@ export interface ChannelTarget {
 /** Points `au` at the person's channel (read now). Beta takes the newest release of either kind (a beta is a GitHub
  *  prerelease; a full release carries both feed names); latest only full releases. Setting the channel turns downgrades
  *  on in electron-updater, so they are switched off after it: a signed older file must never take the app back. */
-export function applyUpdateChannel(au: ChannelTarget, home: string): "latest" | "beta" {
-  const channel = readUpdateChannel(home);
+export function applyUpdateChannel(au: ChannelTarget, home: string, baked?: string): "latest" | "beta" {
+  const channel = readUpdateChannel(home, baked);
   au.channel = channel;
   au.allowPrerelease = channel === "beta";
   au.allowDowngrade = false;
@@ -306,7 +329,7 @@ export class InstallGate {
 
 export interface UpdaterDeps {
   packaged: boolean;
-  /** The engine's home: `<home>/settings.json`'s `updates.channel` is the person's update channel (read at every check). */
+  /** The engine's home: the update channel is kept here (`readUpdateChannel`: the setting, else `<home>/update-channel`, else the bake once). */
   home: string;
   /** Whose update files: MOSS Code's (`""`, the default) or MOSS's (`MOSS_APP_FEED_PREFIX`). */
   feedPrefix?: FeedPrefix;
@@ -369,7 +392,8 @@ export async function startUpdater(deps: UpdaterDeps): Promise<Updater> {
   autoUpdater.logger = { info: (m: unknown) => deps.log(`updater: ${String(m)}`), warn: (m: unknown) => deps.log(`updater: ${String(m)}`), error: (m: unknown) => deps.log(`updater: ${String(m)}`), debug: () => {} };
   const updateProvider = deps.feedPrefix === MOSS_APP_FEED_PREFIX ? VerifiedMossGitHubProvider : VerifiedGitHubProvider;
   autoUpdater.setFeedURL({ provider: "custom", updateProvider, owner: config.owner, repo: config.repo } as never);
-  const applyChannel = (): void => { applyUpdateChannel(autoUpdater, deps.home); };
+  const baked = config.channel;
+  const applyChannel = (): void => { applyUpdateChannel(autoUpdater, deps.home, baked); };
   applyChannel();
   autoUpdater.autoDownload = true;
   // Never at an arbitrary quit (a crash's restart, a restart into safe mode): only through InstallGate.
