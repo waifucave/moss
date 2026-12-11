@@ -11,6 +11,7 @@ import { isContractError } from "../../contracts/common";
 import { FakeSessionDriver, FakeSessionHost } from "../../contracts/fakes/session-host";
 import { AgentManager, REATTACH_RETRY_MS } from "../manager";
 import { BridgeTokens } from "../bridge/tokens";
+import { agentToolDefs } from "../tools";
 import { bridgeCommand } from "../bridge/main";
 import { StallWatchdog } from "../watchdog";
 import { AgentPeers, cutOffText, pendingStopsFile } from "../remote";
@@ -133,6 +134,9 @@ describe("a stop or an interrupt to a computer that is off is given up after the
     expect(Date.now() - at).toBeLessThan(1_500);
     expect(isContractError(err, "computer_offline")).toBe(true);
     expect((err as Error).message).toBe(`Not delivered: Laptop is off, so ${r.sessionId} wasn't stopped and may still be running there`);
+    // The bot's TaskStop says the same, in those words alone.
+    const taskStop = agentToolDefs(p.a.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { backends: () => ["fake"] }).find((t) => t.name === "TaskStop")!;
+    expect(await taskStop.run({ id: r.sessionId })).toEqual({ text: `Not delivered: Laptop is off, so ${r.sessionId} wasn't stopped and may still be running there.`, isError: true });
     // Nothing stopped here, and nothing kept to stop it later.
     expect(p.a.host.get(r.sessionId)?.status).not.toBe("stopped");
     expect(existsSync(pendingStopsFile(p.a.mossHome))).toBe(false);
