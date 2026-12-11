@@ -35,6 +35,8 @@ export interface CoreToolDef {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  /** Changes nothing: listed with `readOnlyHint` (the runtime-facing `CoreToolDef`'s field of the same name). */
+  readOnly?: boolean;
   run(input: unknown): Promise<{ text: string; isError: boolean }>;
 }
 
