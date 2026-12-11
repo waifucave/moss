@@ -179,7 +179,7 @@ export const API_CALLS = {
   "pictures.publish": { where: "host" },
   /** The archives its own manifest names (`downloads`), in both halves, with no capability: the OK card names each one,
    *  and a plugin reaches only its own. */
-  "downloads.status": both(), "downloads.fetch": both(),
+  "downloads.status": both(), "downloads.fetch": both(), "downloads.list": both(),
   /** A file of its own ready download, read by its host half (a page's `index.html`, up to 4 MiB). */
   "downloads.read": { where: "host" },
   /** A component's import of a module of its own ready download, made in the layer by the SDK (its own origin, under the

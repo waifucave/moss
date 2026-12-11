@@ -479,8 +479,10 @@ export const HELPER_PERMISSIONS = ["accessibility", "screen-recording", "input-m
 
 /** A download's name: what `api.downloads.status` and `fetch` take, and the folder under `/_x/<plugin id>/`. */
 export const DOWNLOAD_NAME_RE = /^[a-z][a-z0-9-]{0,31}$/;
-/** The most downloads one plugin names. */
+/** The most downloads one plugin offers on one platform (an entry with no `platform` counts for every one). */
 export const DOWNLOADS_MAX = 8;
+/** The most downloads one plugin names in all (8 for each of the four platforms). */
+export const DOWNLOADS_TOTAL_MAX = 32;
 /** The most one archive may be, in bytes (its `size`). */
 export const DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
 /** How an archive is unpacked: a zip, a gzipped tar, or `none` (one file, kept under its URL's last path segment). */
@@ -503,7 +505,16 @@ export const DownloadSchema = z.strictObject({
   root: utf16(1024, 1).optional(),
   /** What its OK card line and the plugin's lists call it; the name when absent. */
   title: Text.optional(),
+  /** The platforms it is for (`darwin-arm64`, `windows-x64`, `linux-x64`, `linux-arm64`); every one when absent. On
+   *  another, the engine says it isn't for this computer, and its OK card doesn't name it. */
+  platform: z.union([Platform, z.array(Platform).min(1).max(4)]).optional(),
 });
+
+/** Whether a download is for `platform` (every platform when it names none). */
+export function downloadIsFor(d: { platform?: unknown }, platform: string): boolean {
+  if (d.platform === undefined) return true;
+  return Array.isArray(d.platform) ? d.platform.includes(platform) : d.platform === platform;
+}
 export const DownloadsSchema = z.record(utf16(32, 1).regex(DOWNLOAD_NAME_RE), DownloadSchema);
 
 export const ManifestSchema = z.strictObject({

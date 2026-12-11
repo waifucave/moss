@@ -378,6 +378,21 @@
           },
           "title": {
             "$ref": "#/$defs/__schema0"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/__schema3"
+              },
+              {
+                "minItems": 1,
+                "maxItems": 4,
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema3"
+                }
+              }
+            ]
           }
         },
         "required": [

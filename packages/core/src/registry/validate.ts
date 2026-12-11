@@ -10,6 +10,7 @@ import { folderLoaderReach, loaderOutsideIssues } from "./loader-config";
 import { outsideHomeIssues } from "./outside-homes";
 import { agentEnvLines } from "./folders";
 import { pluginFenceAvailable } from "./plugin-fence";
+import { thisPlatform } from "./core";
 import { TreeProblem, folderReader, folderTreeHash, treeEntries } from "./tree";
 
 export interface PluginSummaryReport {
@@ -72,7 +73,7 @@ export async function validatePluginFolder(folder: string, opts: { os?: "macos" 
   // holds it (macOS with the sandbox on, as `openPluginRegistry` decides); checked for another OS, the fence isn't known.
   const here = opts.os === undefined || opts.os === (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
   const hostNetworkHeld = here && opts.os === "macos" && pluginFenceAvailable();
-  const okText = tree.top.manifest ? [...describeOk(tree.top, { ...(opts.os ? { os: opts.os } : {}), restylesCards: tree.restylesCards, restylesWindow: tree.restylesWindow, hostNetworkHeld, ...(here ? { sandboxed: pluginFenceAvailable() } : {}) }), ...fillsOkLines([tree.top, ...tree.children.map((c) => c.report)]), ...hookOkLines([tree.top, ...tree.children.map((c) => c.report)]), ...backgroundOkLines([tree.top, ...tree.children.map((c) => c.report)]), ...agentEnvLines(folder, tree)] : [];
+  const okText = tree.top.manifest ? [...describeOk(tree.top, { ...(opts.os ? { os: opts.os } : {}), restylesCards: tree.restylesCards, restylesWindow: tree.restylesWindow, hostNetworkHeld, ...(here ? { sandboxed: pluginFenceAvailable(), platform: thisPlatform() } : {}) }), ...fillsOkLines([tree.top, ...tree.children.map((c) => c.report)]), ...hookOkLines([tree.top, ...tree.children.map((c) => c.report)]), ...backgroundOkLines([tree.top, ...tree.children.map((c) => c.report)]), ...agentEnvLines(folder, tree)] : [];
   return {
     folder,
     ok: hash !== undefined && tree.ok && issues.every((i) => i.severity !== "error"),
