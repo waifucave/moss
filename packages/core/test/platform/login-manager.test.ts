@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { launchdPlistToLoad, loginDisable, loginEnable, loginRemove, loginStatus, type LoginOsDeps, type TaskDef } from "../../src/platform/login/manager";
+import { enableWouldChangeNothing, launchdPlistToLoad, loginDisable, loginEnable, loginRemove, loginStatus, type LoginOsDeps, type TaskDef } from "../../src/platform/login/manager";
 import { appUnitPath, loginUnitPath, parkedPlistPath, xdgAutostartPath, type LoginSpec } from "../../src/platform/login/render";
 
 function fakeOs() {
@@ -25,6 +25,22 @@ function spec(os: "darwin" | "linux" | "win32", app = false): LoginSpec {
 }
 
 describe("login manager", () => {
+  test("an enable that would write nothing new is said as such (macOS, Linux); a different binary, a parked item or a missing file is a change", async () => {
+    const s = spec("darwin");
+    const f = fakeOs();
+    expect(enableWouldChangeNothing(s)).toBe(false); // nothing written yet
+    await loginEnable(s, f.os);
+    expect(enableWouldChangeNothing(s)).toBe(true);
+    expect(enableWouldChangeNothing({ ...s, bin: "/elsewhere/moss-core" })).toBe(false);
+    await loginDisable(s, f.os);
+    expect(enableWouldChangeNothing(s)).toBe(false); // parked: an enable moves it back
+    const l = spec("linux", true);
+    await loginEnable(l, f.os);
+    expect(enableWouldChangeNothing(l)).toBe(true);
+    expect(enableWouldChangeNothing({ ...l, host: { bin: "/opt/moss/host" } })).toBe(false);
+    expect(enableWouldChangeNothing(spec("win32"))).toBeUndefined();
+  });
+
   test("macOS: enable writes the login item; disable parks it, so the daemon stays startable", async () => {
     const s = spec("darwin");
     const f = fakeOs();

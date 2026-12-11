@@ -32,7 +32,7 @@ import { buttonAt, inWindow, MISS_BOUND_MS, MissWatch, type Box } from "./sealed
 import { coverAdvice, coverName, isOurProgram, loadWindowList, pressCoverRead, windowIdOfMediaSource, type WindowList } from "./overlap";
 import { HANG_COMPOSITOR_MS, HANG_PING_MS, HangWatch, hangVerdict, type PingResult } from "./hang";
 import { appIdentity, daemonHome, parseLaunchArgs, resolveAppProfile, SMOKE_PREFIX, UI_PARTITION } from "./identity";
-import { adoptHomeEngine, cliLauncher, installEngineCopy, locateDaemonBinary, startEngineThroughOs } from "./pair/login";
+import { adoptHomeEngine, afterAdopt, cliLauncher, installEngineCopy, locateDaemonBinary, engineAnswered, prepareHomeEngine, preparedNoLoginUnit, startEngineThroughOs, TakeOnce, type AutostartStatus, type LoginResult } from "./pair/login";
 import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./release";
 import { Pair, type PairState } from "./pair/pair";
 import { quitQuestion, type QuitChoice } from "./pair/quit";
@@ -49,6 +49,7 @@ import { AppLog, appLogPath, LineLimiter } from "./app-log";
 import { fileLine } from "./file-log";
 import { appOwnLoad, StallWatch } from "@waifucave/moss-app-release/stall-watch";
 import { installGpuGuard, nodeGpuFiles } from "@waifucave/moss-app-release/gpu-guard";
+import { StartClock } from "@waifucave/moss-app-release/start-time";
 import { LAYER_CALL_MAX, LayerLinks } from "./layer-links";
 import { placeWindow, TitleDrag } from "./ui/window-drag";
 import { KeyLog, PasteModes, keyBytes, preparePaste } from "./terminal-input";
@@ -251,6 +252,9 @@ function log(line: string): void {
   process.stdout.write(`[moss-app] ${line}\n`);
   appLog.write(rawFileLines ? line : fileLine(line));
 }
+// Where the start's seconds go: one line per step with its milliseconds since the process started (start-time.ts).
+const startClock = new StartClock(log);
+startClock.at("main process running");
 
 // A packaged app never shows Electron's "A JavaScript error occurred in the main process" box: an uncaught exception or
 // an unhandled rejection is one line in the process's output with its stack (the file gets its kind only, `fileLine`), and the app goes on. A test-marked or acceptance build
@@ -426,6 +430,7 @@ async function microphoneProblem(): Promise<string | undefined> {
 }
 
 async function ready(): Promise<void> {
+  startClock.at("ready");
   // The acceptance run's end-of-run report reads these: the app started muted, and no page made sound unmuted.
   if (visibleXvfb.line !== undefined) log(visibleXvfb.line);
   if (silent) log(app.commandLine.hasSwitch("mute-audio") ? "audio: muted (a headless run or a test build)" : "audio: NOT muted in a headless run or a test build");
@@ -446,6 +451,7 @@ async function ready(): Promise<void> {
   await hardenSession(session.defaultSession, log);
   const ui = session.fromPartition(UI_PARTITION);
   await hardenSession(ui, log);
+  startClock.at("session hardened");
   // The microphone (ui/microphone.ts): a frame whose own layer holds `microphone` may open it, for audio alone, by one rule
   // for every layer. `hardenSession` refused every permission to
   // every frame; these two handlers (the request and the check, Chromium asks both) are the only exception, for this session
@@ -1047,14 +1053,28 @@ async function ready(): Promise<void> {
   // lane HS: the host is no app of its own: it records nothing and puts no engine under the home.
   if (program === "code" && (app.isPackaged || typeof __MOSS_TEST_BUILD__ === "string")) writeOwnRecord(home, { program: "code", bundlePath: ownBundle, release: ownRelease }, log);
   const bundledEngine = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+  // It runs beside the first dial (below): an engine that already answers is connected at once, and the pair's login commands wait for it.
   if (program === "code" && bundledEngine !== undefined && app.isPackaged && typeof __MOSS_TEST_BUILD__ !== "string") {
-    const placed = await adoptHomeEngine(identity.profile, {
-      install: () => installEngineCopy({ binary: bundledEngine, home, profile: identity.profile, bundlePath: ownBundle }),
-      launcherFor: (binary) => cliLauncher({ binary, home, profile: identity.profile }),
-      log,
+    // One run of the engine for all of it (`engine prepare`: placement, login item, start); the older steps only if it gave no answer.
+    adopted = startClock.time("engine prepare", () => prepareHomeEngine({ binary: bundledEngine, home, profile: identity.profile, bundlePath: ownBundle, signal: prepareStop.signal })).then(async (prep) => {
+      // Quitting: the placement finished in the engine's own run; nothing more is asked of the OS for an app that leaves.
+      if (prepareStop.signal.aborted) return;
+      const placed = prep !== undefined
+        ? (prep.placed === undefined ? undefined : { ...prep.placed, reregistered: prep.reregistered, status: prep.status })
+        : await adoptHomeEngine(identity.profile, {
+          install: () => startClock.time("engine install", () => installEngineCopy({ binary: bundledEngine, home, profile: identity.profile, bundlePath: ownBundle })),
+          launcherFor: (binary) => startClock.launcher(cliLauncher({ binary, home, profile: identity.profile })),
+          log,
+        });
+      // Kept for the first OS start only while not yet connected (a dial that connected meanwhile needs neither).
+      if (pair === undefined || !engineAnswered(pair.state.kind)) {
+        adoptedStatus.put(prep !== undefined ? prep.status : placed?.status);
+        adoptedStart.put(prep?.start);
+        adoptedNoUnit.put(identity.profile === "dev" && preparedNoLoginUnit(prep));
+      }
+      if (placed === undefined) log("release: the engine wasn't put under the home; this app starts its own copy");
+      else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
     });
-    if (placed === undefined) log("release: the engine wasn't put under the home; this app starts its own copy");
-    else { installedEngine = placed.binary; log(`release: the engine starts from the home's copy (release ${placed.release}${placed.reregistered ? ", the login item re-registered from it" : ""})`); }
   }
   pair = makePair();
   setMenu();
@@ -1088,6 +1108,7 @@ async function ready(): Promise<void> {
   }
   // A start by the user opens the window; a start by the daemon or at login doesn't. A headless run opens it hidden.
   if (start.by === "user" || headless) void openMainWindow();
+  startClock.at("first dial");
   await pair.start();
   if (args.smoke) await smoke();
 }
@@ -1565,9 +1586,20 @@ function showInvisible(win: BrowserWindow): void {
 
 /** The engine binary under the home (`engine install`'s answer), which the login item and every start use when there is one. */
 let installedEngine: string | undefined;
+/** The engine's placement under the home (`adoptHomeEngine`), run beside the first dial: every login command waits for it. */
+let adopted: Promise<void> = Promise.resolve();
+/** The login item's status the placement read: the first OS start uses it instead of asking the binary again. */
+const adoptedStatus = new TakeOnce<AutostartStatus>();
+/** The start `engine prepare` already asked the OS for (nothing answered), and how it went: the first OS start answers with it. */
+const adoptedStart = new TakeOnce<LoginResult>();
+/** Stopped once the app really quits (`will-quit`: a quit the person called off doesn't count): an `engine prepare` still running is told to start nothing (its SIGTERM). */
+const prepareStop = new AbortController();
+app.on?.("will-quit", () => prepareStop.abort());
+/** The dev profile's `engine prepare` found no login unit: the pair's first `autostart enable` is skipped (it registers none there). */
+const adoptedNoUnit = new TakeOnce<boolean>();
 
 function makePair(): Pair {
-  const binary = installedEngine ?? locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
+  const bundled = locateDaemonBinary({ env, packaged: app.isPackaged, resourcesPath: process.resourcesPath });
   const p = new Pair({
     endpoint: daemonEndpoint(home),
     hello: () => {
@@ -1578,7 +1610,8 @@ function makePair(): Pair {
     // A test-marked build never registers a login item or starts the daemon through the OS (its core is started by
     // the test itself): no launcher.
     // lane HS: the host never starts the engine (the engine starts it; an app opening starts the engine, §3.1).
-    ...(binary !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: cliLauncher({ binary, home, profile: identity.profile }) } : {}),
+    // The home's copy once the placement beside the first dial is done (`afterAdopt`), else this app's own.
+    ...(bundled !== undefined && program === "code" && typeof __MOSS_TEST_BUILD__ !== "string" ? { launcher: startClock.launcher(afterAdopt(adopted, () => cliLauncher({ binary: installedEngine ?? bundled, home, profile: identity.profile }), () => adoptedStatus.take(), () => adoptedStart.take(), () => adoptedNoUnit.take() === true)) } : {}),
     // The token goes only to this user's own daemon, which proves it holds it (lane C's protocol.prove): on Windows a
     // pipe's name is in a namespace every user shares.
     prove: { pid: process.pid },
@@ -1597,7 +1630,10 @@ function makePair(): Pair {
       // growing wait while the core can't take it yet (try 8: a daemon whose links were still starting answered "not
       // served yet" once, nothing asked again, and every press on a card was refused). A press waits on it.
       keyRegistration?.stop();
+      // Its first try reads the key from the OS's store before its first await: the time that takes is this step's.
+      const keyBegan = Date.now();
       keyRegistration = new KeyRegistration(answerKey(), client, hello.device, () => pair.client === client, log);
+      startClock.took("answer key read and signed", Date.now() - keyBegan);
       signedDevice = hello.device;
       // The pending cards, and their outcomes as they come: subscribed first, then listed (`subscribeThenListCards`: listed
       // first, a card raised the moment the core's parts came up was told to no connection, the upgrade pair's step 2).
@@ -1632,6 +1668,7 @@ function makePair(): Pair {
       });
     },
     onState: (s) => stateChanged(s),
+    onStep: (step, ms) => startClock.took(`pair ${step}`, ms),
     onDaemonQuit: (reason) => {
       log(`the daemon asked the app to quit (${reason})`);
       exitApp();
@@ -2051,6 +2088,7 @@ async function loadRegistry(client: DaemonClient): Promise<void> {
   syncSurfaces();
   syncBackgrounds();
   log(`layers: ${plugins.length} plugin(s) with UI`);
+  startClock.at("layers listed");
   const again = (ms: number, what: string): void => {
     registryRetry = setTimeout(() => {
       const c = pair.client;
@@ -2152,6 +2190,9 @@ async function maybeWelcome(client: DaemonClient): Promise<void> {
 }
 
 function stateChanged(s: PairState): void {
+  // What the placement read at launch is for the first start only: once an engine answered (connected, ahead or behind: an update's
+  // engine swap comes through the last two), a later start asks the OS afresh.
+  if (engineAnswered(s.kind)) { adoptedStatus.clear(); adoptedStart.clear(); adoptedNoUnit.clear(); }
   // Through a release switch the engine goes away and the new one comes up: watched (release.ts `BringWatch.connection`).
   bringWatch.connection(s.kind === "connected" || s.kind === "ahead" || s.kind === "behind");
   // The layers' connections go with the pair's; each opens again on its plugin's next call.
@@ -2162,6 +2203,7 @@ function stateChanged(s: PairState): void {
     openingRetryMs = 250;
   }
   log(`pair: ${s.kind}${s.kind === "unavailable" ? ` (${s.reason})` : ""}`);
+  startClock.at(`pair ${s.kind}`);
   // lane HV: an engine on the other end (on its release, or older and serving the release door only) is the host's engine.
   engineWatch?.connected(s.kind === "connected" || s.kind === "ahead");
   // The root draws "Starting MOSS…" until the shell comes; once the pair has gone a long time with no daemon (and
@@ -2411,6 +2453,7 @@ async function openMainWindow(): Promise<BrowserWindow | undefined> {
   win.on("focus", () => runtime.focusReturned(id));
   win.webContents.on("before-input-event", (event, input) => shortcut(event, input, win));
   win.once("ready-to-show", () => showMainWindow(win));
+  win.once("ready-to-show", () => startClock.at("window ready to show"));
   // The preview says what it is: its title stays as set (the page's own title never replaces it), and one small plain line sits at the
   // window's bottom right, on top of the page and deaf to the mouse, so it can never be taken for the installed app.
   if (typeof __MOSS_PREVIEW_BUILD__ === "string" && previewBanner !== undefined) {

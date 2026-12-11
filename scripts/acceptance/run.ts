@@ -7781,7 +7781,14 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
     const bin = join(home, "bin");
     rmSync(bin, { recursive: true, force: true });
     try {
+      // Timed (the start-up lane's evidence): one run of the engine binary that places a fresh copy, and one that only loads and says
+      // its version, so the cost of loading the engine for a command is a number in this row.
+      const installAt = Date.now();
       const installed = spawnSync(join(bundleDaemon, "moss-core"), ["engine", "install", "--app", appBundle!], { env: baseEnv(), encoding: "utf8", timeout: 120_000 });
+      const installMs = Date.now() - installAt;
+      const versionAt = Date.now();
+      spawnSync(join(bundleDaemon, "moss-core"), ["--version"], { env: baseEnv(), encoding: "utf8", timeout: 60_000 });
+      const versionMs = Date.now() - versionAt;
       const said = (installed.stdout ?? "").trim().split("\n").at(-1) ?? "";
       let result: { installed?: boolean; unsafe?: boolean; binary?: string; build?: string } = {};
       try { result = JSON.parse(said) as typeof result; } catch { /* named below */ }
@@ -7821,7 +7828,7 @@ async function releaseSteps(app: { exe: string; args: string[] }): Promise<void>
         try { called = await callTurn({ requests: () => fake!.requests, turn: (s: string, t: string, ms?: number) => turn(c, s, t, ms) } as unknown as ExampleCtx, session, "figure_status", {}); } finally { appless = wasAppless; }
         // The plugin's own words: its code ran in the plugin Bun beside the engine (no avatar is shown in a run, and it says so).
         if (!/no avatar is shown/.test(called.result.text)) fail(`${called.called} answered, but not with the plugin's own words: ${called.result.text.slice(0, 200)}`);
-        record(installN, "PASS", `engine install placed ${bundled.join(", ")} and the plugin tree in the home (marker build ${marker.build}), the engine started from there found the process holder and the link sidecar (no missing-file line), "${listed.replace(/^\[plugins\] /, "").slice(0, 90)}", and ${called.called} answered in the plugin's words`);
+        record(installN, "PASS", `engine install placed ${bundled.join(", ")} and the plugin tree in the home (marker build ${marker.build}; that run took ${installMs} ms, a --version run ${versionMs} ms), the engine started from there found the process holder and the link sidecar (no missing-file line), "${listed.replace(/^\[plugins\] /, "").slice(0, 90)}", and ${called.called} answered in the plugin's words`);
       } finally {
         c.close();
       }

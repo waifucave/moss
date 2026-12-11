@@ -45,9 +45,13 @@ export function startOutcome(r: LoginResult): string {
   return r.ok ? "ok" : `failed, ${r.code}, ${startFailureWord(r.out)}`;
 }
 
+/** `autostart status`'s answer: whether the login item is installed, whether an engine answers, and whether an `enable` run now from
+ *  the binary asked would write nothing new (`unchanged`; an older engine, or Windows, doesn't say). */
+export interface AutostartStatus { registered: boolean; running?: boolean; unchanged?: boolean; /** Login start is on (false: the person turned it off). */ loginStart?: boolean }
+
 export interface DaemonLauncher {
   /** Is the login item registered? `undefined` when the binary can't say. */
-  status(): Promise<{ registered: boolean; running?: boolean } | undefined>;
+  status(): Promise<AutostartStatus | undefined>;
   enable(): Promise<LoginResult>;
   start(): Promise<LoginResult>;
 }
@@ -72,13 +76,46 @@ function run(cfg: LauncherConfig, args: string[], timeoutMs?: number): Promise<L
   });
 }
 
+/**
+ * `run` for a command that is told two different things: the app's quit (`signal`) sends SIGTERM, which `engine prepare` takes as "finish
+ * the placement, start nothing"; the app's own timeout sends SIGKILL, which no command can take or ignore, so a prepare stuck in an OS
+ * command is always cut there (and the app then takes the older steps). Never throws.
+ */
+export function runStoppable(cfg: Pick<LauncherConfig, "binary" | "home" | "profile" | "env">, args: string[], timeoutMs: number, signal?: AbortSignal): Promise<LoginResult> {
+  return new Promise((resolve) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, ...cfg.env, MOSS_HOME: cfg.home, MOSS_PROFILE: cfg.profile };
+    delete env.ELECTRON_RUN_AS_NODE;
+    let done = false;
+    const finish = (r: LoginResult): void => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", quit);
+      resolve(r);
+    };
+    const child = execFile(cfg.binary, args, { env, windowsHide: true, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 }, (err, stdout, stderr) => {
+      const code = err === null ? 0 : typeof (err as NodeJS.ErrnoException & { code?: unknown }).code === "number" ? ((err as unknown as { code: number }).code) : null;
+      finish({ ok: err === null, code, out: `${stdout ?? ""}${stderr ?? ""}`.trim().slice(0, 2000) });
+    });
+    // Cut at once: the answer is given now, not when the pipes close (a process the command left behind could hold them open).
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      finish({ ok: false, code: null, out: `killed after ${timeoutMs} ms` });
+    }, timeoutMs);
+    const quit = (): void => { child.kill("SIGTERM"); };
+    signal?.addEventListener("abort", quit, { once: true });
+  });
+}
+
 /** `autostart status`'s answer: JSON when the command gives it, else lane C's line ("… [registered]"). */
-export function parseAutostartStatus(out: string): { registered: boolean; running?: boolean } | undefined {
+export function parseAutostartStatus(out: string): AutostartStatus | undefined {
   const json = out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("{")).pop();
   if (json !== undefined) {
     try {
-      const parsed = JSON.parse(json) as { registered?: unknown; running?: unknown };
-      if (typeof parsed.registered === "boolean") return { registered: parsed.registered, ...(typeof parsed.running === "boolean" ? { running: parsed.running } : {}) };
+      const parsed = JSON.parse(json) as { registered?: unknown; running?: unknown; unchanged?: unknown; loginStart?: unknown };
+      if (typeof parsed.registered === "boolean") return { registered: parsed.registered, ...(typeof parsed.running === "boolean" ? { running: parsed.running } : {}), ...(typeof parsed.unchanged === "boolean" ? { unchanged: parsed.unchanged } : {}), ...(typeof parsed.loginStart === "boolean" ? { loginStart: parsed.loginStart } : {}) };
     } catch {
       /* the text form */
     }
@@ -90,7 +127,7 @@ export function parseAutostartStatus(out: string): { registered: boolean; runnin
 export function cliLauncher(cfg: LauncherConfig): DaemonLauncher {
   return {
     async status() {
-      const r = await run(cfg, ["autostart", "status"]);
+      const r = await run(cfg, ["autostart", "status", "--json"]);
       return r.ok ? parseAutostartStatus(r.out) : undefined;
     },
     enable: () => run(cfg, ["autostart", "enable"]),
@@ -178,14 +215,19 @@ export interface AdoptDeps {
  * one that isn't registered is left to the pair, which asks for it (through the same copy) when no engine answers. The dev
  * profile's own item is left alone. Never throws; returns the installed engine's binary, or undefined when none was placed.
  */
-export async function adoptHomeEngine(profile: "dist" | "dev", d: AdoptDeps): Promise<{ binary: string; release: string; reregistered: boolean } | undefined> {
+export async function adoptHomeEngine(profile: "dist" | "dev", d: AdoptDeps): Promise<{ binary: string; release: string; reregistered: boolean; status?: AutostartStatus } | undefined> {
   const placed = await d.install();
   if (placed === undefined) return undefined;
   if (profile === "dev") return { binary: placed.binary, release: placed.release, reregistered: false };
   let reregistered = false;
+  let status: AutostartStatus | undefined;
   try {
     const l = d.launcherFor(placed.binary);
-    if ((await l.status())?.registered === true) {
+    status = await l.status();
+    // Registered again only when that would change it: an item that already names the home's copy, word for word, is left as it is
+    // (`unchanged`; an engine too old to say is registered again, as before).
+    // An item the person turned off (`loginStart: false`) stays off on every OS.
+    if (status?.registered === true && status.unchanged !== true && status.loginStart !== false) {
       const r = await l.enable();
       reregistered = r.ok;
       if (!r.ok) d.log(`release: the login item was not re-registered from the home's engine (exit ${r.code})`);
@@ -193,7 +235,7 @@ export async function adoptHomeEngine(profile: "dist" | "dev", d: AdoptDeps): Pr
   } catch (err) {
     d.log(`release: the login item was not re-registered from the home's engine: ${err instanceof Error ? err.message : String(err)}`);
   }
-  return { binary: placed.binary, release: placed.release, reregistered };
+  return { binary: placed.binary, release: placed.release, reregistered, ...(status !== undefined ? { status } : {}) };
 }
 
 /**
@@ -218,4 +260,100 @@ export async function startEngineThroughOs(profile: "dist" | "dev", l: DaemonLau
     log(`release: starting the new engine failed: ${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
+}
+
+/**
+ * A launcher for an app that dials before its engine is placed under the home: the first dial goes out at once (an engine that
+ * already runs answers it, and the app never waited on `engine install` for nothing), while every login command waits for the
+ * placement (`adopted`) and then runs from the binary `binary()` names then (the home's copy once placed, else the app's own). So
+ * the OS is never asked to start an engine before the home's copy is in place, exactly as when the dial came after the install.
+ */
+/** A value the app keeps until it is used once: `take()` hands it out and forgets it; `put()` keeps a new one, `clear()` drops it. The
+ *  app's own state (not one launcher's), so a launcher made afresh for each start still hands out what the placement read only once. */
+export class TakeOnce<T> {
+  private value: T | undefined;
+  put(v: T | undefined): void { this.value = v; }
+  take(): T | undefined { const v = this.value; this.value = undefined; return v; }
+  clear(): void { this.value = undefined; }
+}
+
+/** Whether a connection state means an engine answered (on this release, or ahead of or behind it): from then on, what the launch's
+ *  placement read and did is stale, and a later start asks the OS afresh. */
+export function engineAnswered(kind: string): boolean {
+  return kind === "connected" || kind === "ahead" || kind === "behind";
+}
+
+export function afterAdopt(adopted: Promise<unknown>, binary: () => DaemonLauncher, known: () => AutostartStatus | undefined = () => undefined, started: () => LoginResult | undefined = () => undefined, skipEnable: () => boolean = () => false): DaemonLauncher {
+  const settled = adopted.then(() => undefined, () => undefined);
+  // The status the placement just read (`adoptHomeEngine`'s), taken once instead of asking the binary again; later asks are fresh.
+  let used = false;
+  // The start `engine prepare` already asked for, and its outcome: the first start answers with it; a later one asks the OS again.
+  let startUsed = false;
+  return {
+    status: async () => {
+      await settled;
+      const k = used ? undefined : known();
+      used = true;
+      return k ?? binary().status();
+    },
+    // The dev profile with no login item: `engine prepare` already found none and registers none there, so no `autostart enable` is run
+    // only to come to the same (the dev profile's item is never registered by an app).
+    enable: async () => { await settled; return skipEnable() ? { ok: false, code: null, out: "the dev profile registers no login item" } : binary().enable(); },
+    start: async () => {
+      await settled;
+      const k = startUsed ? undefined : started();
+      startUsed = true;
+      return k ?? binary().start();
+    },
+  };
+}
+
+/** What `moss-core engine prepare` did, in the app's terms: the home's copy to start from (none: the app's own), the login item's
+ *  status as it read it, whether it registered it again, and its start's outcome as `autostart start` would have said it. */
+export interface PreparedEngine {
+  placed?: { binary: string; release: string };
+  status?: AutostartStatus;
+  reregistered: boolean;
+  start?: LoginResult;
+}
+
+/** Whether a prepared start found no login unit (the dev profile's own case: the app registers none). */
+export function preparedNoLoginUnit(p: PreparedEngine | undefined): boolean {
+  return p?.start?.out === "moss-core has no login unit for this profile";
+}
+
+/** `engine prepare`'s line, or undefined when it isn't one (then the app takes the older steps, `adoptHomeEngine`). */
+export function parseEnginePrepare(out: string, exists: (path: string) => boolean = existsSync): PreparedEngine | undefined {
+  const line = out.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("{")).pop();
+  if (line === undefined) return undefined;
+  let p: Record<string, unknown>;
+  try { p = JSON.parse(line) as Record<string, unknown>; } catch { return undefined; }
+  if (typeof p.installed !== "boolean" || typeof p.binary !== "string" || typeof p.release !== "string") return undefined;
+  const usable = p.binary !== "" && p.unsafe !== true && exists(p.binary);
+  const words: Record<string, LoginResult> = {
+    running: { ok: true, code: 0, out: "moss-core is already running" },
+    answered: { ok: true, code: 0, out: "moss-core started" },
+    refused: { ok: false, code: 1, out: "the OS refused to start moss-core" },
+    timeout: { ok: false, code: 1, out: "moss-core did not answer in time" },
+    "no-login-unit": { ok: false, code: 1, out: "moss-core has no login unit for this profile" },
+  };
+  const start = typeof p.start === "string" ? words[p.start] : undefined;
+  return {
+    ...(usable ? { placed: { binary: p.binary, release: p.release } } : {}),
+    ...(typeof p.registered === "boolean" ? { status: { registered: p.registered, ...(typeof p.unchanged === "boolean" ? { unchanged: p.unchanged } : {}) } } : {}),
+    reregistered: p.reregistered === true,
+    ...(start !== undefined ? { start } : {}),
+  };
+}
+
+/** How long the app waits for `engine prepare`: a placement after an install, then `autostart start`'s own wait. */
+export const PREPARE_COMMAND_TIMEOUT_MS = START_COMMAND_TIMEOUT_MS + 30_000;
+
+/** `moss-core engine prepare --app <bundle> [--build <id>] --start`, run with the app's own engine: one run instead of three or four.
+ *  Undefined when it gave no answer the app can read (the app then takes the older steps). */
+export async function prepareHomeEngine(cfg: LauncherConfig & { bundlePath: string; build?: string; signal?: AbortSignal }): Promise<PreparedEngine | undefined> {
+  // A quit while it runs (`signal`) sends it SIGTERM: it finishes its placement and starts nothing (`gone`, like the pair's kick).
+  if (cfg.signal?.aborted === true) return undefined;
+  const r = await runStoppable(cfg, ["engine", "prepare", "--app", cfg.bundlePath, ...(cfg.build !== undefined ? ["--build", cfg.build] : []), "--start"], cfg.timeoutMs ?? PREPARE_COMMAND_TIMEOUT_MS, cfg.signal);
+  return r.ok ? parseEnginePrepare(r.out) : undefined;
 }

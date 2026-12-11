@@ -54,7 +54,7 @@ function fakeLauncher(home: string, opts: { startDelayMs?: number } = {}): Daemo
   return l;
 }
 
-function pairFor(home: string, launcher: DaemonLauncher | undefined, extra: { onDaemonQuit?: (r: string) => void; log?: (line: string) => void; prove?: boolean } = {}): { pair: Pair; states: PairState["kind"][] } {
+function pairFor(home: string, launcher: DaemonLauncher | undefined, extra: { onDaemonQuit?: (r: string) => void; log?: (line: string) => void; prove?: boolean; onStep?: (step: string, ms: number) => void } = {}): { pair: Pair; states: PairState["kind"][] } {
   const states: PairState["kind"][] = [];
   const pair = new Pair({
     endpoint: daemonEndpoint(home),
@@ -68,6 +68,7 @@ function pairFor(home: string, launcher: DaemonLauncher | undefined, extra: { on
     ...(extra.onDaemonQuit ? { onDaemonQuit: extra.onDaemonQuit } : {}),
     ...(extra.log ? { log: extra.log } : {}),
     ...(extra.prove ? { prove: { pid: process.pid } } : {}),
+    ...(extra.onStep ? { onStep: extra.onStep } : {}),
   });
   pairs.push(pair);
   return { pair, states };
@@ -242,6 +243,16 @@ describe("quitting", () => {
 });
 
 describe("the daemon's proof before the hello (lane C's protocol.prove, on the same connection)", () => {
+  test("the dial, the proof and the hello are each timed, in that order (the start's timing lines)", async () => {
+    const home = tempHome();
+    fakes.push(await startFakeDaemon({ home }));
+    const steps: string[] = [];
+    const { pair } = pairFor(home, fakeLauncher(home), { prove: true, onStep: (step, ms) => { if (ms >= 0) steps.push(step); } });
+    await pair.start();
+    expect(pair.state.kind).toBe("connected");
+    expect(steps).toEqual(["dial", "prove", "hello"]);
+  });
+
   test("this user's daemon proves it holds the token and sees this process: the hello goes, and the pair connects", async () => {
     const home = tempHome();
     fakes.push(await startFakeDaemon({ home }));
