@@ -267,6 +267,17 @@ describe("an outside agent's start follows the level: the backend, the whole tas
 });
 
 describe("budgets the bot can't reset itself", () => {
+  test("a start the person declines, or the level refuses, uses none of the turn's starts; one past the budget raises no card", async () => {
+    const starts = fresh("bot");
+    for (let i = 0; i < AGENT_STARTS_PER_TURN + 2; i++) expect(await startAt("ask-risky", "bot", "codex", { starts, answer: "none" })).toMatchObject({ behavior: "deny" });
+    for (let i = 0; i < AGENT_STARTS_PER_TURN + 2; i++) expect(await startAt("read-only", "bot", "codex", { starts })).toMatchObject({ behavior: "deny", cards: [] });
+    // Every start of the turn is still there.
+    for (let i = 0; i < AGENT_STARTS_PER_TURN; i++) expect((await startAt("ask-risky", "bot", "codex", { starts, answer: "approve" })).behavior).toBe("allow");
+    const past = await startAt("ask-risky", "bot", "codex", { starts, answer: "approve" });
+    expect(past).toMatchObject({ behavior: "deny", cards: [] });
+    expect(past.message).toContain(`at most ${AGENT_STARTS_PER_TURN} agents start in one turn`);
+  });
+
   test(`the chain: a user's turn starts ${AGENT_STARTS_PER_TURN}, the reports' turns ${AGENT_STARTS_PER_USER_MESSAGE - AGENT_STARTS_PER_TURN} more, then nothing until the user speaks again`, async () => {
     const starts = new AgentStarts();
     const go = (origin: TurnOrigin) => startAt("ask-risky", "bot", "moss-code", { starts, origin });

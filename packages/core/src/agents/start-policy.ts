@@ -74,8 +74,23 @@ export class AgentStarts {
     try { return this.#rootOf(session); } catch { return undefined; }
   }
 
+  /** Whether one more start for `session` would be taken, without taking it (a card is raised only for a start the
+   *  budgets still allow; the start is taken once it really goes ahead). */
+  check(session: string, routine: boolean): { ok: true } | { ok: false; why: string } {
+    return this.#judge(session, routine);
+  }
+
   /** One more start for `session`, or why not. `routine`: the session is a routine's run (its own budget). */
   take(session: string, routine: boolean): { ok: true } | { ok: false; why: string } {
+    const v = this.#judge(session, routine);
+    if (!v.ok) return v;
+    const root = this.#rootOfSafe(session)!;
+    this.#turn.set(session, (this.#turn.get(session) ?? 0) + 1);
+    this.#root.set(root, (this.#root.get(root) ?? 0) + 1);
+    return { ok: true };
+  }
+
+  #judge(session: string, routine: boolean): { ok: true } | { ok: false; why: string } {
     const root = this.#rootOfSafe(session);
     if (root === undefined) return { ok: false, why: "its conversation can't be told apart, so nothing is started from it" };
     const inTurn = this.#turn.get(session) ?? 0;
@@ -88,8 +103,6 @@ export class AgentStarts {
     if (sinceUser >= limit) {
       return { ok: false, why: routine ? `at most ${AGENT_STARTS_PER_ROUTINE_RUN} agents start in one routine's run` : `at most ${AGENT_STARTS_PER_USER_MESSAGE} agents start between two of the person's messages; ask them before starting more` };
     }
-    this.#turn.set(session, inTurn + 1);
-    this.#root.set(root, sinceUser + 1);
     return { ok: true };
   }
 }
@@ -131,9 +144,13 @@ export function agentStartPolicy(o: AgentStartPolicyOptions): (ctx: BotSessionCo
       const took = o.starts.take(ctx.sessionId, ctx.kind === "side-thread");
       return took.ok ? undefined : `Agent was refused: ${took.why}`;
     };
-    // An outside agent's start is taken from the budgets by the approval check, once its own refusals (a task too long for
-    // its card) have passed: a refused start never uses one up.
-    if (!contained) return { kind: "card", backend, text, take };
+    const check = (): string | undefined => {
+      const v = o.starts.check(ctx.sessionId, ctx.kind === "side-thread");
+      return v.ok ? undefined : `Agent was refused: ${v.why}`;
+    };
+    // An outside agent's start is checked against the budgets before its card, and taken from them by the approval check
+    // only once it is allowed: a refused or declined start never uses one up.
+    if (!contained) return { kind: "card", backend, text, take, check };
     const over = take();
     return over === undefined ? { kind: "contained" } : refused(over);
   };
