@@ -17,6 +17,8 @@ import type { SecretKeySource } from "@waifucave/moss-protocol";
 import type { Clock } from "../contracts/clock";
 import { ContractError, Listeners } from "../contracts/common";
 import { osSecretsBackend } from "../auth/secret-store";
+import { privateBus, underTest } from "../auth/test-isolation";
+import { secretServiceState, type SecretServiceState } from "./secret-service-state";
 import { flushFile, present, readFileRetrying, renameDurably, withSecretsLock, writePrivateFile, type PrivateFileDeps } from "./private-file";
 import {
   SECRETS_BACKUP_SEGMENTS, SECRETS_FILE_NAME, SECRETS_INDEX_COPY_SEGMENTS, SECRETS_INDEX_LOCK_SEGMENTS, SECRETS_INDEX_MADE_SEGMENTS,
@@ -320,6 +322,8 @@ export interface MossSecretStoreOptions {
   clock?: Pick<Clock, "now">;
   /** Starts locked with this reason (a keyring still locked at the login screen). */
   locked?: string;
+  /** Linux: asks again whether the key can be reached now; the values and status of a store that can be used, or undefined while it can't. */
+  reopen?: () => Promise<{ values: ValueBackend; status: SecretStoreStatus } | undefined>;
   /** Says when the index was read from its second copy (the daemon's log by default). */
   log?: (line: string) => void;
 }
@@ -365,13 +369,16 @@ export class MossSecretStore implements SecretStore {
   readonly #madePath: string;
   readonly #lockPath: string;
   readonly #disk: PrivateFileDeps;
-  readonly #unlockedStatus: SecretStoreStatus;
+  #unlockedStatus: SecretStoreStatus;
   #status: SecretStoreStatus;
+  #values: ValueBackend;
+  #retrying: Promise<boolean> | undefined;
   #toldCopy = false;
   #notedMade = false;
 
   constructor(o: MossSecretStoreOptions) {
     this.#o = o;
+    this.#values = o.values;
     this.#indexPath = join(o.home, ...SECRETS_INDEX_SEGMENTS);
     this.#copyPath = join(o.home, ...SECRETS_INDEX_COPY_SEGMENTS);
     this.#madePath = join(o.home, ...SECRETS_INDEX_MADE_SEGMENTS);
@@ -392,6 +399,25 @@ export class MossSecretStore implements SecretStore {
   unlock(): void {
     this.#status = { ...this.#unlockedStatus };
     this.#listeners.emit({ status: this.status() });
+  }
+
+  /** Whether this store can ask again for a key it could not reach (it was opened with a way to: Linux's keyring). */
+  canRetryUnlock(): boolean { return this.#o.reopen !== undefined; }
+
+  /** A store that opened locked asks again: when its key can now be reached, it takes the key's values and says it unlocked (its status event),
+   *  and the answer is true; while the keyring still can't be reached, false. Never raises a prompt (`reopen` reads the keyring's state first). */
+  retryUnlock(): Promise<boolean> {
+    if (this.#status.state !== "locked" || this.#o.reopen === undefined) return Promise.resolve(this.#status.state !== "locked");
+    return this.#retrying ??= (async () => {
+      try {
+        const again = await this.#o.reopen!();
+        if (again === undefined || this.#status.state !== "locked") return this.#status.state !== "locked";
+        this.#values = again.values;
+        this.#unlockedStatus = { ...again.status };
+        this.unlock();
+        return true;
+      } catch { return false; }
+    })().finally(() => { this.#retrying = undefined; });
   }
 
   /** The index: the file, else its second copy (said once), else empty on a home where none was ever made. Throws
@@ -446,7 +472,7 @@ export class MossSecretStore implements SecretStore {
     this.#unlocked();
     const key = secretRefKey(ref);
     // The value is the authority; the index only gives its generation (0 when it can't).
-    const value = await this.#o.values.get(key);
+    const value = await this.#values.get(key);
     if (value === null) return null;
     let generation = 0;
     try { generation = (await this.#index()).items[key]?.generation ?? 0; } catch { /* the index can't be read: the value still can */ }
@@ -483,7 +509,7 @@ export class MossSecretStore implements SecretStore {
       updatedAt: this.#o.clock?.now() ?? Date.now(),
       synced: ref.owner.kind === "device" ? false : (opts.synced ?? true),
     };
-    await this.#o.values.set(key, value instanceof Secret ? value.reveal() : value);
+    await this.#values.set(key, value instanceof Secret ? value.reveal() : value);
     index.items[key] = meta;
     await this.#save(index);
     this.#listeners.emit({ meta: { ...meta }, deleted: false });
@@ -496,10 +522,10 @@ export class MossSecretStore implements SecretStore {
       const key = secretRefKey(ref);
       const index = await this.#index();
       // An item the index doesn't know (a crash after its value was written) is still removed: the values are the authority.
-      const meta = index.items[key] ?? ((await this.#o.values.get(key)) === null ? undefined
+      const meta = index.items[key] ?? ((await this.#values.get(key)) === null ? undefined
         : { ref: { owner: { ...ref.owner }, name: ref.name }, generation: 0, updatedAt: this.#o.clock?.now() ?? Date.now(), synced: false });
       if (!meta) return false;
-      await this.#o.values.delete(key);
+      await this.#values.delete(key);
       delete index.items[key];
       await this.#save(index);
       this.#listeners.emit({ meta: { ...meta }, deleted: true });
@@ -539,7 +565,20 @@ export interface FileStoreChoice {
   readonly locked?: string;
 }
 
+/** How long the fallback probe of a keyring whose state could not be read may take before the keyring counts as locked. */
+const PROBE_LIMIT_MS = 8_000;
+
+/** The Linux keyring's state when the caller names none: read off the session bus without prompting (`secretServiceState`) when the OS store is
+ *  the real one; a vault a caller injected, or a process under a test that is not on the private bus (its store is in memory), says `unknown`,
+ *  which takes the vault's own probe as before. */
+export function defaultServiceState(o: { vault?: unknown }): () => Promise<SecretServiceState> {
+  if (o.vault !== undefined || (underTest() && !privateBus())) return async () => "unknown";
+  return () => secretServiceState();
+}
+
 export interface FileStoreOptions {
+  /** Linux: the keyring's state, read without asking it for anything that prompts (tests; `secretServiceState` by default). */
+  serviceState?: () => Promise<SecretServiceState>;
   /** The MOSS home: the file is `secrets.enc` there. */
   home: string;
   /** The daemon's Keychain service (`keychainService(profile, home)`): the file's key is `<service>.key`. */
@@ -597,7 +636,11 @@ async function chooseFileStoreInner(o: FileStoreOptions, seen: { osStore?: "abse
   }
 
   // Linux. A file already made keeps its key's source, and is locked while that source can't be reached (#205's S3).
-  const service = await probeSecretService(keys);
+  // The keyring's state is read first WITHOUT asking it for anything that could raise a prompt (`secretServiceState`): a write to a locked
+  // or not yet made login keyring starts an unlock prompt, and on a login nobody can answer (a server, an auto-login desktop) the call
+  // never returns, and the engine with it. Only a keyring seen open is then used; one that can't be told is probed with a time limit.
+  const state = await (o.serviceState ?? defaultServiceState(o))();
+  const service = state === "unknown" ? await probeSecretService(keys, PROBE_LIMIT_MS) : state;
   seen.osStore = service;
   const interactive = o.interactive ?? Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
   // A file that claims a weaker key than this computer keeps (a planted secrets.enc saying `key-file`, with a planted
@@ -612,7 +655,8 @@ async function chooseFileStoreInner(o: FileStoreOptions, seen: { osStore?: "abse
   if (recorded !== null) {
     const rank: Record<SecretKeySource, number> = { "key-file": 0, "systemd-creds": 1, "secret-service": 2, "credential-manager": 2 };
     let vaultHasKey = false;
-    try { vaultHasKey = (await keys.get("secrets-file-key")) !== null; } catch { /* unreachable: no evidence either way */ }
+    // Only an open keyring is read: a read of a shut one would prompt (and a keyring that is not there has no key to find).
+    if (service === "unlocked") { try { vaultHasKey = (await keys.get("secrets-file-key")) !== null; } catch { /* unreachable: no evidence either way */ } }
     const strongest = vaultHasKey ? 2 : present(sealedFile) ? 1 : 0;
     if (rank[recorded] < strongest) {
       return { source: recorded, key: async () => { throw new ContractError("locked", "the secrets file may have been replaced"); }, locked: "the secrets file claims a weaker key than this computer keeps: it may have been replaced, so saved logins stay locked" };
@@ -676,15 +720,25 @@ export async function openMossSecretStore(o: {
   /** Linux: what `systemd-creds` offers (`probeSystemdCreds`); probed when not given. */
   systemdCreds?: SystemdCreds | null;
   credsRunner?: CredsRunner;
+  /** Linux: the keyring's state (tests; read off the session bus without a prompt by default). */
+  serviceState?: () => Promise<SecretServiceState>;
 }): Promise<MossSecretStore> {
   const os = o.os ?? (process.platform === "darwin" ? "macos" : process.platform === "win32" ? "windows" : "linux");
   const vault = o.vault ?? bunVault;
   const clock = o.clock ? { clock: o.clock } : {};
   if (os === "macos") return new MossSecretStore({ home: o.home, values: new KeychainValues(vault(`${o.service}.items`)), status: { backend: "keychain", plaintext: false, state: "unlocked" }, ...clock });
-  const c = await chooseFileStore({ ...o, os, vault });
+  // The OS vault is the real one unless the caller gave one: the keyring's state is then read without a prompt (`defaultServiceState`).
+  const serviceState = o.serviceState ?? defaultServiceState({ vault: o.vault });
+  const c = await chooseFileStore({ ...o, os, vault, serviceState });
+  const valuesFor = (choice: FileStoreChoice) => new EncryptedFileValues(join(o.home, SECRETS_FILE_NAME), choice.key, choice.source, undefined, choice.headless !== undefined ? { headless: choice.headless } : {});
+  // Linux: a keyring that was shut when the engine started is asked again later (the person signs in at the desktop), and the store then takes
+  // its key without the engine restarting. Where the key can't be reached by asking again (Windows, a key file), nothing is asked.
+  const reopen = os === "linux" && c.locked !== undefined
+    ? async () => { const again = await chooseFileStore({ ...o, os, vault, serviceState }); return again.locked === undefined ? { values: valuesFor(again) as ValueBackend, status: fileStoreStatus(again) } : undefined; }
+    : undefined;
   return new MossSecretStore({
-    home: o.home, values: new EncryptedFileValues(join(o.home, SECRETS_FILE_NAME), c.key, c.source, undefined, c.headless !== undefined ? { headless: c.headless } : {}), status: fileStoreStatus(c),
-    ...(c.locked !== undefined ? { locked: c.locked } : {}), ...clock,
+    home: o.home, values: valuesFor(c), status: fileStoreStatus(c),
+    ...(c.locked !== undefined ? { locked: c.locked } : {}), ...(reopen !== undefined ? { reopen } : {}), ...clock,
   });
 }
 
@@ -696,10 +750,19 @@ async function vaultAnswers(v: Vault): Promise<"yes" | "no"> {
 /** The Secret Service, probed by a write (a service with no login collection answers reads and refuses writes, measured
  *  on the Ubuntu 26.04 VM). `absent` only when the session bus says no such service is there (or there's no bus);
  *  any other refusal is `locked`, never taken for "no keyring" (#205's S3). */
-export async function probeSecretService(keys: Vault): Promise<"unlocked" | "locked" | "absent"> {
-  try { await keys.set("probe", "1"); await keys.delete("probe"); return "unlocked"; }
-  catch (e) {
+export async function probeSecretService(keys: Vault, limitMs?: number): Promise<"unlocked" | "locked" | "absent"> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const probe = (async () => { await keys.set("probe", "1"); await keys.delete("probe"); })();
+    // A limit: a service whose prompt nobody answers never returns, and that is "locked", not a wait with no end.
+    if (limitMs === undefined) await probe;
+    else {
+      probe.catch(() => undefined);
+      await Promise.race([probe, new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("the keyring didn't answer in time (locked)")), limitMs); timer.unref?.(); })]);
+    }
+    return "unlocked";
+  } catch (e) {
     const m = String(e);
     return /ServiceUnknown|was not provided by any|NoServer|Cannot autolaunch|DBUS_SESSION_BUS_ADDRESS|Failed to connect to socket|No such file or directory|not supported on this platform/i.test(m) ? "absent" : "locked";
-  }
+  } finally { if (timer !== undefined) clearTimeout(timer); }
 }

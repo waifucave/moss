@@ -16,9 +16,10 @@ import { join } from "node:path";
 import { ContractError } from "../contracts/common";
 import { MIGRATION_B_SECRET_NAMES } from "../auth/legacy-secret-names";
 import { osSecretsBackend } from "../auth/secret-store";
-import { chooseFileStore, EncryptedFileValues, type BatchValues, type CredsRunner, type SystemdCreds, type Vault } from "./moss-secret-store";
+import { chooseFileStore, defaultServiceState, EncryptedFileValues, type BatchValues, type CredsRunner, type SystemdCreds, type Vault } from "./moss-secret-store";
 import type { PrivateFileStep } from "./private-file";
 import { SECRETS_FILE_NAME } from "./secret-files";
+import type { SecretServiceState } from "./secret-service-state";
 
 export type SecretsBackend = Pick<typeof Bun.secrets, "get" | "set" | "delete">;
 /** The file's backend also reads, or makes and writes, an item in one hold of the file's lock. */
@@ -58,12 +59,14 @@ export type MoveResult = "moved" | "nothing" | "unreachable" | "partial" | "done
  *  commit window can lose only a copy that was never deleted. With the OS store unreachable (a locked keyring with no
  *  display, no Secret Service at all) nothing is written and the next start tries again; `o.pending` then holds the names
  *  that may still be there, so the caller never answers "nothing" for them (a missing token would be made anew). */
-export async function moveOsStoreItems(o: { values: BatchValues; from: SecretsBackend; service: string; names: readonly string[]; log?: (line: string) => void; pending?: Set<string>; probeMs?: number }): Promise<MoveResult> {
+export async function moveOsStoreItems(o: { values: BatchValues; from: SecretsBackend; service: string; names: readonly string[]; log?: (line: string) => void; pending?: Set<string>; probeMs?: number; skipRead?: boolean }): Promise<MoveResult> {
   const mark = movedMarkKey(o.service);
   o.pending?.clear();
   if ((await o.values.get(mark)) !== null) return "done-before";
   const first = o.names[0];
   if (first === undefined) return "nothing";
+  // The OS store is known to be shut (or not there): it is not asked, and its names wait as they do when it gives no answer.
+  if (o.skipRead === true) { for (const n of o.names) o.pending?.add(n); return "unreachable"; }
   try {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([
@@ -111,6 +114,8 @@ export interface FileBackendOptions {
   interactive?: boolean;
   systemdCreds?: SystemdCreds | null;
   credsRunner?: CredsRunner;
+  /** Linux: the keyring's state, read without asking it for anything that prompts (tests; the session bus's own answer by default). */
+  serviceState?: () => Promise<SecretServiceState>;
   /** What the one-time move reads: the raw OS store by default; null for no move (a home that never had one). */
   moveFrom?: SecretsBackend | null;
   names?: () => readonly string[];
@@ -142,7 +147,10 @@ export function fileSecretsBackend(o: FileBackendOptions): FileSecretsBackend {
   const runMove = async (st: Open): Promise<void> => {
     const from = o.moveFrom === undefined ? osSecretsBackend() : o.moveFrom;
     if (from === null) return;
-    const r = await moveOsStoreItems({ values: st.values, from, service: o.service, names: (o.names ?? osStoreItemNames)(), log, pending: st.pending, ...(o.probeMs !== undefined ? { probeMs: o.probeMs } : {}) })
+    // Linux: the OS store is read only while it is seen open. A read of a shut keyring starts an unlock prompt (nobody may be there to answer
+    // it), and the older logins it may hold are waited for exactly as when the read gave no answer.
+    const shut = os === "linux" && o.moveFrom === undefined && o.vault === undefined && ["locked", "absent"].includes(await (o.serviceState ?? defaultServiceState({}))());
+    const r = await moveOsStoreItems({ values: st.values, from, service: o.service, names: (o.names ?? osStoreItemNames)(), log, pending: st.pending, ...(shut ? { skipRead: true } : {}), ...(o.probeMs !== undefined ? { probeMs: o.probeMs } : {}) })
       .catch((e: unknown) => { if (e instanceof ContractError) throw e; st.pending.clear(); return "nothing" as MoveResult; /* any other failure: the file works without the move */ });
     // No Secret Service at all (a headless computer): nothing was ever there to move, and nothing waits. The same where the keyring is
     // there but locked and the file's header says this home was FRESH when the key file was chosen (`headless: "fresh"`: no session
@@ -162,7 +170,7 @@ export function fileSecretsBackend(o: FileBackendOptions): FileSecretsBackend {
   };
   const open = (): Promise<Open> => {
     ready ??= (async () => {
-      const c = await chooseFileStore({ home: o.home, service: o.service, os, ...(o.vault ? { vault: o.vault } : {}), ...(o.interactive !== undefined ? { interactive: o.interactive } : {}), ...(o.systemdCreds !== undefined ? { systemdCreds: o.systemdCreds } : {}), ...(o.credsRunner ? { credsRunner: o.credsRunner } : {}) });
+      const c = await chooseFileStore({ home: o.home, service: o.service, os, ...(o.serviceState ? { serviceState: o.serviceState } : {}), ...(o.vault ? { vault: o.vault } : {}), ...(o.interactive !== undefined ? { interactive: o.interactive } : {}), ...(o.systemdCreds !== undefined ? { systemdCreds: o.systemdCreds } : {}), ...(o.credsRunner ? { credsRunner: o.credsRunner } : {}) });
       if (c.locked !== undefined) throw new ContractError("locked", `the secrets file is locked: ${c.locked}`);
       const st: Open = { values: new EncryptedFileValues(join(o.home, SECRETS_FILE_NAME), c.key, c.source, undefined, { log, ...(o.step ? { step: o.step } : {}), ...(c.headless !== undefined ? { headless: c.headless } : {}) }), pending: new Set(), osStore: c.osStore, headless: c.headless, retryAt: 0 };
       await runMove(st);

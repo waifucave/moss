@@ -429,6 +429,8 @@ async function stopWithinOnce(daemon: Pick<RunningDaemon, "stop"> & Partial<Pick
 }
 /** How often the links try a locked secret store again when it says nothing on unlocking. */
 const LOCKED_RETRY_MS = 30_000;
+/** The same for a store that asks its keyring again itself (Linux): a look is cheap, and the person signing in is what it waits for. */
+const LOCKED_REOPEN_MS = 10_000;
 /** The longest a call to a door not in yet waits for the daemon's late parts (`lateDoors`); past it, "not served yet". */
 const LATE_DOORS_MAX_MS = 60_000;
 
@@ -1095,7 +1097,9 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   const authority = new TokenAuthority(secrets);
   // A store whose key can't be reached (`locked`) does not end the boot: the engine starts without its tokens, says so (below, once the
   // notices exist) and asks again, backed off, until it is answered (`secrets/boot-tokens.ts`).
-  const tokenWait = await ensureTokensOrWait(authority, { log: (line) => console.error(line), ...(opts.tokenAskMsForTests ?? {}) });
+  // Linux: the first read never holds the boot up past 20 s (a keyring whose unlock prompt nobody answers), and a keyring that is shut is looked at
+  // again often (a look is a short read on the session bus, never a prompt), so the saved keys come back soon after the person signs in.
+  const tokenWait = await ensureTokensOrWait(authority, { log: (line) => console.error(line), ...(process.platform === "linux" ? { startLimitMs: 20_000, firstMs: 5_000, maxMs: 30_000 } : {}), ...(opts.tokenAskMsForTests ?? {}) });
   const { tokens, minted } = tokenWait;
   if (appTokens !== undefined && !tokenWait.waiting()) {
     const { kc, trust, access } = appTokens;
@@ -5632,8 +5636,11 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     if (links !== undefined) await tracked("the links' close", links.close());
   };
   /** A locked store: until it says it unlocked (its status event), a retry for a keyring that says nothing, or the stop. */
-  const untilStoreAnswers = (waitMs = LOCKED_RETRY_MS): Promise<void> => new Promise((resolve) => {
-    const timer = setTimeout(done, waitMs);
+  // A store that can ask its keyring again (Linux) does so at each retry, and takes the key when the keyring has opened: no restart.
+  const storeAsk = contractSecrets as { canRetryUnlock?: () => boolean; retryUnlock?: () => Promise<boolean> };
+  const reopenable = storeAsk.canRetryUnlock?.() === true;
+  const untilStoreAnswers = (waitMs = reopenable ? LOCKED_REOPEN_MS : LOCKED_RETRY_MS): Promise<void> => new Promise((resolve) => {
+    const timer = setTimeout(() => { if (reopenable) void storeAsk.retryUnlock!().catch(() => false).then(done); else done(); }, waitMs);
     timer.unref?.();
     const off = contractSecrets.watch((c) => { if ("status" in c && c.status.state !== "locked") done(); });
     void stopSignal.then(done);
