@@ -6,6 +6,7 @@
 // The 3D plugin is the point's filler and this plugin its declarer, so only this plugin calls its handlers.
 import type { HandlerContext, HostPluginApi } from "@waifucave/moss-plugin-sdk";
 import { serveMcp, type McpServerTransport } from "./mcp";
+import { MeshSaves, type SaveMeshAnswer } from "./save-mesh";
 import { exportBytes, exportFormatOf, FILE_TOOLS, runFileTool, SCENES_POINT, type Deps, type Entry, type Scope } from "./tools";
 
 const SCENE_PLUGIN = "scene";
@@ -80,6 +81,16 @@ export async function* read(args: unknown, ctx: HandlerContext): AsyncGenerator<
     left -= piece.length;
     if (piece.length < n) return;
   }
+}
+
+let saveApi: HostPluginApi | undefined;
+const meshSaves = new MeshSaves(() => filesOf(saveApi!));
+
+/** The `scene.models` entry's `saveMesh`: a piece of an edited mesh (a glb) from the panel; the last writes it next to the
+ *  original as `<name>-edited.glb` and answers with the path (save-mesh.ts). */
+export async function saveMesh(args: unknown, ctx: HandlerContext): Promise<SaveMeshAnswer> {
+  saveApi = ctx.api;
+  return meshSaves.piece(args);
 }
 
 let started: HostPluginApi | undefined;

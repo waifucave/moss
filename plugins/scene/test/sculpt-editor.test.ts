@@ -5,7 +5,7 @@ import { BoxGeometry, Group, IcosahedronGeometry, Mesh, MeshStandardMaterial, Pe
 import { MeshEditor, TOOLS, type EditorHooks } from "../client/sculpt/editor";
 import { Editors } from "../client/sculpt/editors";
 import { partsOf } from "../client/sculpt/parts";
-import { exportNodeAlone, siblingPath } from "../client/sculpt/save";
+import { exportNodeAlone } from "../client/sculpt/save";
 import { SceneGraph } from "../client/graph";
 import { DOC_VERSION } from "../shared/doc";
 import { applyOp } from "../shared/ops";
@@ -239,16 +239,6 @@ describe("saving", () => {
     const json = JSON.parse(new TextDecoder().decode(bytes.slice(20, 20 + dv.getUint32(12, true))));
     expect(json.meshes[0].primitives[0].attributes.COLOR_0).toBeDefined();
     editors.dispose();
-  });
-
-  test("the new file goes next to the original and never over it", async () => {
-    const taken = new Set<string>(["home/Mac/m/chair-sculpt.glb"]);
-    const exists = async (p: string) => taken.has(p);
-    expect(await siblingPath("home/Mac/m/chair.glb", exists)).toBe("home/Mac/m/chair-sculpt-2.glb");
-    expect(await siblingPath("home/Mac/m/table.obj", exists)).toBe("home/Mac/m/table-sculpt.glb");
-    expect(await siblingPath("home/Mac/m/chair-sculpt.glb", exists)).toBe("home/Mac/m/chair-sculpt-2.glb");
-    expect(await siblingPath("grant:abc", exists)).toBeUndefined(); // a picked file: the person chooses the place
-    expect(await siblingPath(undefined, exists)).toBeUndefined();
   });
 
   test("setModel points the node at the new file and keeps its place, children and material", () => {

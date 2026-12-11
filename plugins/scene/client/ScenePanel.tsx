@@ -274,7 +274,7 @@ function ScenePanelFor({ scope }: { scope: Scope }) {
         <Spot name={TOOLBAR_SPOT} props={{ scope, formats: MODEL_FORMATS.map((f) => f.ext), exports: EXPORT_FORMATS.map((f) => f.ext) }} />
       </div>
       {editOpen && gpu ? (
-        <SculptBar ctx={{ graph: graphRef.current, view: viewRef.current, editors: editorsRef.current, node, tick: editTick, send, say: setMessage, files: api.files, writer }} />
+        <SculptBar ctx={{ graph: graphRef.current, view: viewRef.current, editors: editorsRef.current, node, tick: editTick, send, say: setMessage, points: api.points as never }} />
       ) : null}
       {message !== null ? <p className="moss-scene__note" role="status">{message}</p> : null}
       <div className="moss-scene__view" ref={boxRef}>

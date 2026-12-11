@@ -1,6 +1,5 @@
 // The mesh-editing bar of the 3D panel: sculpt, paint, simplify and save for the selected node. It holds no mesh state of
 // its own: the meshes' editors live in `Editors` (editors.ts), and this draws their controls and starts and stops them.
-import type { FilesApi } from "@waifucave/moss-plugin-sdk";
 import { useEffect, useMemo, useState } from "react";
 import type { ApplyResult } from "../../shared/contract";
 import type { SceneNode } from "../../shared/doc";
@@ -8,11 +7,13 @@ import type { Op } from "../../shared/ops";
 import { RATIO_MAX, RATIO_MIN } from "../../shared/mesh-ops";
 import type { SceneGraph } from "../graph";
 import type { SceneView } from "../view";
-import { writeOut, type WriteDeps } from "../write-out";
+import { chunkBytes, sendPaced } from "../chunks";
+import { S as ES } from "../strings";
+import { MODELS_POINT, type SaveMeshAnswer } from "../../shared/points";
 import { TOOLS, type SculptTool } from "./editor";
 import type { Editors } from "./editors";
 import { partsOf } from "./parts";
-import { exportNodeAlone, siblingPath } from "./save";
+import { exportNodeAlone } from "./save";
 import { E } from "./strings";
 
 export type EditMode = "sculpt" | "paint" | "simplify";
@@ -26,8 +27,10 @@ export interface SculptCtx {
   tick: number;
   send(op: Op): Promise<ApplyResult | undefined>;
   say(message: string | null): void;
-  files: Pick<FilesApi, "stat" | "pickSave"> | undefined;
-  writer: WriteDeps;
+  points: {
+    entries(point: string): Promise<{ pluginId: string; entryId: string }[]>;
+    call<R = unknown>(point: string, entry: { pluginId: string; entryId: string }, field: string, args?: unknown): Promise<R>;
+  };
 }
 
 export function SculptBar({ ctx }: { ctx: SculptCtx }) {
@@ -104,27 +107,27 @@ export function SculptBar({ ctx }: { ctx: SculptCtx }) {
 
   async function save(): Promise<void> {
     if (graph === undefined || editors === undefined || object === undefined || node === undefined) return;
-    if (ctx.files === undefined) return void ctx.say(E.noFiles);
     setBusy(true);
     try {
       editors.deactivateAll();
       const bytes = await exportNodeAlone(object, node.id);
-      const from = node.kind.type === "model" ? node.kind.path : undefined;
-      let target = await siblingPath(from, async (p) => (await ctx.files?.stat(p).catch(() => null)) != null);
-      if (target === undefined) {
-        // A shape, or a model opened by picking it: the person says where the new file goes.
-        const pick = ctx.files?.pickSave;
-        if (pick === undefined) return void ctx.say(E.saveFailed);
-        const r = await pick({ suggestedName: `${node.name.replace(/[^\w.-]+/g, "-") || "mesh"}.glb`, filters: [{ name: "GLB", extensions: ["glb"] }] });
-        if (!("grants" in r) || r.grants[0] === undefined) return void ctx.say(E.cancelled);
-        target = r.grants[0].token;
-      }
-      const out = await writeOut(ctx.writer, `save-${Date.now().toString(36)}`, target, bytes);
-      if (!out.ok) return void ctx.say(out.error);
+      // The files plugin writes it next to the original (this plugin holds no file access) and says where.
+      const entry = (await ctx.points.entries(MODELS_POINT))[0];
+      if (entry === undefined) return void ctx.say(ES.noFilesPlugin);
+      const id = `mesh-${Date.now().toString(36)}`;
+      const from = node.kind.type === "model" ? node.kind.path : null;
+      let answer: SaveMeshAnswer | undefined;
+      const sent = await sendPaced(chunkBytes(bytes), async (data, seq, last) => {
+        const r = await ctx.points.call<SaveMeshAnswer>(MODELS_POINT, { pluginId: entry.pluginId, entryId: entry.entryId }, "saveMesh", { id, seq, last, data, path: from });
+        if (!r.ok) throw new Error(r.error);
+        if (last) answer = r;
+      });
+      if (!sent.ok) return void ctx.say(sent.error);
+      if (answer?.ok !== true || answer.path === undefined) return void ctx.say(E.saveFailed);
       // The edits are in the file now: the node loads it from there, so the old objects (and their editors) go.
       editors.release(object, node.id);
-      const done = await ctx.send({ op: "setModel", ref: node.id, path: target });
-      if (done?.ok === true) ctx.say(E.savedAs(target.startsWith("grant:") ? "the file you chose" : (target.split("/").at(-1) ?? target)));
+      const done = await ctx.send({ op: "setModel", ref: node.id, path: answer.path });
+      if (done?.ok === true) ctx.say(E.savedAs(answer.path.split("/").at(-1) ?? answer.path));
     } catch (e) {
       ctx.say(e instanceof Error && e.message !== "" ? e.message : E.saveFailed);
     } finally {

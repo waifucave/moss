@@ -23,11 +23,12 @@
           "required": ["id", "read"],
           "properties": {
             "id": { "type": "string" },
-            "read": { "type": "string", "format": "handler" }
+            "read": { "type": "string", "format": "handler" },
+            "saveMesh": { "type": "string", "format": "handler" }
           }
         },
         "title": "3D model files",
-        "doc": "Where the 3D panel and the model preview read model files from. `read` answers `{ path, offset?, length? }` with that part of the file's bytes as a stream (a path in the file tree, or a `grant:` token the entry's own plugin holds). The 3D plugin itself holds no file access.",
+        "doc": "Where the 3D panel and the model preview read model files from. `read` answers `{ path, offset?, length? }` with that part of the file's bytes as a stream (a path in the file tree, or a `grant:` token the entry's own plugin holds). `saveMesh` (optional) takes an edited mesh as the bytes of a glb in pieces `{ id, seq, last, data (base64), path? }` and, on the last, writes it next to the model at `path` (never over a file) and answers `{ ok, path }` or `{ ok: false, error }`. The 3D plugin itself holds no file access.",
         "fills": {
           "ok": "the 3D panel asks it for the bytes of every model file the person or a bot puts in a scene, and shows what it reads"
         }

@@ -46,7 +46,8 @@
     "scene.models": [
       {
         "id": "files",
-        "read": "read"
+        "read": "read",
+        "saveMesh": "saveMesh"
       }
     ],
     "mcpServers": {

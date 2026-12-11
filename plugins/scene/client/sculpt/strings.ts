@@ -32,11 +32,10 @@ export const E = {
   boolean: "Combine with another mesh",
   booleanNone: "Union, subtract and intersect are not available yet.",
   save: "Save edited mesh",
-  saveTitle: "Writes the edited mesh as a new .glb file and points this node at it. The original file is not changed.",
+  saveTitle: "Writes the edited mesh as a new .glb file next to the original (name-edited.glb) and points this node at it. The original file is not changed.",
   unsaved: "Edits not saved yet",
   savedAs: (name: string) => `Saved the edited mesh as ${name}; this node now shows it.`,
   saveFailed: "Couldn't save the edited mesh.",
   cancelled: "Not saved.",
-  noFiles: "This plugin holds no file access since the 3D files plugin took over opening and saving, so the edited mesh can't be written from here yet. The edit stays in the view; Save as in the bar writes the whole scene, edits included.",
   working: "Working…",
 } as const;

@@ -15,3 +15,8 @@ export const SCENES_POINT = "scene-files.scenes";
 export interface OpenedModel { token: string; name: string }
 /** The files plugin's point message to the panel: models the person opened or dropped, for one scene. */
 export interface OpenedMessage { scope: { session: string } | { bot: string }; models: OpenedModel[]; refused?: string }
+
+/** One piece of an edited mesh the panel hands the files plugin's `saveMesh` (`scene.models`): the glb's bytes as base64, in order,
+ *  the last marked; `path` is the model's path in the file tree when it has one. The answer to the last names the new file. */
+export interface SaveMeshPiece { id: string; seq: number; last: boolean; data: string; path?: string | null }
+export type SaveMeshAnswer = { ok: true; path?: string; bytes?: number } | { ok: false; error: string };

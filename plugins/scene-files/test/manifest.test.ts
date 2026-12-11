@@ -22,7 +22,8 @@ describe("moss.json", () => {
   test("it holds files, fills the 3D plugin's spot and point, declares the point the 3D plugin fills, and names code that exists", () => {
     expect(manifest.capabilities).toEqual(["files"]);
     expect(manifest.contributes.ui).toEqual([{ spot: "scene.toolbar", id: "buttons", component: "SceneFileButtons" }]);
-    expect(manifest.contributes["scene.models"]).toEqual([{ id: "files", read: "read" }]);
+    expect(manifest.contributes["scene.models"]).toEqual([{ id: "files", read: "read", saveMesh: "saveMesh" }]);
+    expect(typeof host.saveMesh).toBe("function");
     expect(Object.keys(manifest.host.declares)).toEqual(["scene-files.scenes"]);
     expect(typeof SceneFileButtons).toBe("function");
     expect(existsSync(join(root, manifest.host.entry))).toBe(true);
