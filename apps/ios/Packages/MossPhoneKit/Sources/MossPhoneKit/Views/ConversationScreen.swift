@@ -68,7 +68,7 @@ public struct ConversationScreen: View {
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 16).padding(.top, 8)
-                .environment(\.visualReply, visualReply)
+                .environment(\.replyInterface, replyInterface)
                 .cardContent()
             }
             }
@@ -159,9 +159,9 @@ public struct ConversationScreen: View {
     }
     /// What the replies' interfaces read: the newest reply (its controls wait while the turn runs), whether a press may
     /// send now, and the press's send.
-    private var visualReply: VisualReplyContext {
+    private var replyInterface: ReplyInterfaceContext {
         let model = self.model
-        return VisualReplyContext(newestReplyID: model.messages.last { $0.role == .bot || $0.role == .agent }?.id,
+        return ReplyInterfaceContext(newestReplyID: model.messages.last { $0.role == .bot || $0.role == .agent }?.id,
                                   running: model.isRunning, canPress: model.canPress,
                                   send: { await model.sendPress($0) })
     }
@@ -177,7 +177,7 @@ struct MessageRow: View {
     let botName: String
     /// The question a message answers, by call id: its text, for the answer bubble's caption.
     var answered: [String: String] = [:]
-    @Environment(\.visualReply) private var visual
+    @Environment(\.replyInterface) private var visual
 
     /// The reply cut at its top-level `openui-lang` blocks (nil outside a conversation that draws them).
     private var visualSegments: [MarkdownSegment]? {
@@ -211,7 +211,7 @@ struct MessageRow: View {
 
     /// A reply with interface: its prose in bubbles and each `openui-lang` block in its own slot outside them, in order.
     /// VoiceOver reads each bubble as one element (the first led by who says it) and enters each block's controls.
-    private func visualReply(_ segments: [MarkdownSegment], _ context: VisualReplyContext) -> some View {
+    private func drawnReply(_ segments: [MarkdownSegment], _ context: ReplyInterfaceContext) -> some View {
         let firstProse = segments.firstIndex { if case .prose = $0 { return true }; return false }
         let nested = nestedFence
         return VStack(alignment: .leading, spacing: 8) {
@@ -262,7 +262,7 @@ struct MessageRow: View {
             .accessibilityLabel(message.answersQuestion == nil ? "You: \(message.text)" : "Your answer: \(message.text)")
         case .bot, .agent:
             if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
-                visualReply(segments, visual)
+                drawnReply(segments, visual)
             } else {
                 botReply
             }
