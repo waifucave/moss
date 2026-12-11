@@ -509,19 +509,19 @@ describe("one send per press, and buttons wait for the turn", () => {
   });
 
   test("the buttons are enabled again when the turn changes", () => {
-    const onVisualPress = mock((_: string) => undefined);
-    // The turn is state inside the layer (the layer keeps the children it first drew), flipped by the test.
+    const onAction = mock((_: string) => undefined);
+    // The turn is state in a wrapper around the reply's text (no layer: the block reads it from its context), flipped by the test.
     let setTurn: (live: boolean) => void = () => undefined;
     function Turn() {
       const [live, set] = useState(false);
       setTurn = set;
       return (
         <TurnLiveContext.Provider value={live}>
-          <ConversationView bot={BOT} now={NOW} device={DEVICE} format={FORMAT} items={items} onVisualPress={onVisualPress} />
+          <MarkdownText text={`Pick:\n\n${openuiBlock(`root = Card([Buttons([Button("Monday"), Button("Tuesday")])])`)}`} renderFence={openUIFence} onAction={onAction} />
         </TurnLiveContext.Provider>
       );
     }
-    render(<TestLayer runtime={mockRuntime()}><Turn /></TestLayer>);
+    render(<Turn />);
     press(screen.getByRole("button", { name: "Monday" }));
     expect(disabled("Monday")).toBe(true);
     act(() => setTurn(true));
@@ -529,7 +529,7 @@ describe("one send per press, and buttons wait for the turn", () => {
     act(() => setTurn(false));
     expect(disabled("Monday")).toBe(false);
     press(screen.getByRole("button", { name: "Tuesday" }));
-    expect(onVisualPress.mock.calls).toEqual([["Monday"], ["Tuesday"]]);
+    expect(onAction.mock.calls).toEqual([["Monday"], ["Tuesday"]]);
   });
 
   test("a send the host refuses (it settles false) lets the person press again", async () => {
