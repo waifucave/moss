@@ -78,6 +78,9 @@ export const BotRecord = z.object({
   /** A qualified catalog id; unset: the user's default model (§6.1). */
   model: utf16(200).optional(),
   effort: utf16(32).optional(),
+  /** The "visual answers" switch: the bot's instructions carry the catalogue of buttons, charts and forms it may draw in
+   *  a reply. Absent reads as on; only an explicit `false` turns it off. */
+  visualAnswers: z.boolean().optional(),
   greeting: utf16(20_000).optional(),
   face: BotFace.optional(),
   madeBy: BotMaker,
@@ -100,6 +103,8 @@ export const BotPatch = z.object({
   instructions: utf16(200_000).optional(),
   model: utf16(200).nullable().optional(),
   effort: utf16(32).nullable().optional(),
+  /** `null` clears it back to on. */
+  visualAnswers: z.boolean().nullable().optional(),
   greeting: utf16(20_000).nullable().optional(),
   face: BotFace.nullable().optional(),
 });

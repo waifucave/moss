@@ -39,6 +39,16 @@ export function runBotRecordsConformance(make: BotRecordsFactory): void {
       expect(bots.get("bad")).toBeUndefined();
     });
 
+    test("the visual answers switch: absent until set, false and true are kept, null clears it", async () => {
+      const bots = setup();
+      const made = await bots.create({ name: "Nova" }, user);
+      expect(made.visualAnswers).toBeUndefined();
+      expect((await bots.edit("nova", { visualAnswers: false })).visualAnswers).toBe(false);
+      expect((await bots.edit("nova", { name: "Nova Prime" })).visualAnswers).toBe(false);
+      expect((await bots.edit("nova", { visualAnswers: true })).visualAnswers).toBe(true);
+      expect((await bots.edit("nova", { visualAnswers: null })).visualAnswers).toBeUndefined();
+    });
+
     test("the user's edit sets and clears fields; the next read has it", async () => {
       const bots = setup();
       await bots.create({ name: "Nova", model: "acme/large", effort: "high" }, user);

@@ -14,6 +14,7 @@ import { sessionLogPath } from "../../sessions/ids";
 import { projectRecords } from "../../sessions/wire";
 import { activitySubjectOf, botHasCodingWork } from "../activity";
 import { instructionsFile, recordFile } from "../records";
+import { withVisualAnswers } from "../visual-answers";
 import { EDIT_BOT_INSTRUCTIONS_TOOL } from "../records-tools";
 import { botSource, DEFAULT_BOT_SOURCE } from "../source";
 import { boot, removeTemps, tempDir } from "./fixtures";
@@ -95,7 +96,8 @@ describe("a bot as engine data", () => {
     // The service lists it; its conversation is open on the record's model, with its instructions.
     expect(b.bots.get("nova")).toMatchObject({ id: "nova", name: "Nova", model: "acme/large", mainSession: "b_nova", state: "idle" });
     const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_nova")!.ctx;
-    expect(ctx.current()).toMatchObject({ instructions: "You are Nova.", model: "acme/large", modelFrom: "user" });
+    // The switch is on unless the record says no: the catalogue section follows the person's text.
+    expect(ctx.current()).toMatchObject({ instructions: withVisualAnswers("You are Nova.", true), model: "acme/large", modelFrom: "user" });
     // One turn in its one conversation.
     await b.host.sendUser("b_nova", user("hi Nova"));
     await flush();
@@ -127,15 +129,15 @@ describe("a bot as engine data", () => {
     const b = await recordsBoot(home);
     await b.bots.createBot({ name: "Nova", instructions: "v1" }, { kind: "user" });
     const ctx = b.drivers.made.find((m) => m.ctx.sessionId === "b_nova")!.ctx;
-    expect(ctx.current().instructions).toBe("v1");
+    expect(ctx.current().instructions).toBe(withVisualAnswers("v1", true));
     writeFileSync(instructionsFile(home, "nova"), "v2, as the bot wrote it");
-    expect(ctx.current().instructions).toBe("v2, as the bot wrote it");
+    expect(ctx.current().instructions).toBe(withVisualAnswers("v2, as the bot wrote it", true));
     await b.bots.editBot("nova", { instructions: "v3", model: "acme/small", name: "Nova Prime" });
-    expect(ctx.current()).toMatchObject({ instructions: "v3", model: "acme/small", name: "Nova Prime" });
+    expect(ctx.current()).toMatchObject({ instructions: withVisualAnswers("v3", true), model: "acme/small", name: "Nova Prime" });
     expect(b.host.get("b_nova")).toMatchObject({ title: "Nova Prime", model: "acme/small" });
     // Today's Edit page (bot.setUserLayer) changes the record too.
     await b.bots.setUserLayer("nova", { model: null, instructions: "v4" }, USER);
-    expect(ctx.current()).toMatchObject({ instructions: "v4", model: "fireworks/kimi-k3", modelFrom: "default" });
+    expect(ctx.current()).toMatchObject({ instructions: withVisualAnswers("v4", true), model: "fireworks/kimi-k3", modelFrom: "default" });
     await b.shutdown();
   });
 

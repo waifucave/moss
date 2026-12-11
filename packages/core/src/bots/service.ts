@@ -48,6 +48,7 @@ import { DELIVERY_ID_MAX, type DeliveredInput, type Disposition, type SessionDri
 import type { DurableSessionHost } from "../sessions/durable-host";
 import type { BotGate } from "./gate";
 import { memoryBlock } from "./prompt";
+import { visualAnswersOn, withVisualAnswers } from "./visual-answers";
 import { botSegment, mainSessionIdFor, mintSessionId } from "../sessions/ids";
 import { readJson, writeJsonAtomic } from "../sessions/atomic-file";
 import { mkdirSync, rmSync } from "node:fs";
@@ -1303,6 +1304,15 @@ export class BotService {
     return { ...rest, model: pin.model, modelFrom: pin.modelFrom, ...(pin.modelBundled ? { modelBundled: true as const } : {}) };
   }
 
+  /** A record bot's conversation (never a side thread, a plugin bot or a coding session) with its "visual answers" switch
+   *  on: its instructions carry the catalogue section. Read at each turn start, so the switch reaches the next turn. */
+  #withVisualAnswers(live: Live, kind: "bot" | "side-thread", bot: EffectiveBot): EffectiveBot {
+    if (kind !== "bot" || live.plugin !== undefined) return bot;
+    const rec = this.#records?.record(live.id);
+    if (rec === undefined || !visualAnswersOn(rec)) return bot;
+    return { ...bot, instructions: withVisualAnswers(bot.instructions, true) };
+  }
+
   #context(live: Live, sessionId: string, kind: "bot" | "side-thread", computer: string, level?: Level): BotSessionContext {
     const paths = botPaths(this.#o.home, live.id);
     const gate = this.#o.gate;
@@ -1314,7 +1324,7 @@ export class BotService {
       computer,
       paths,
       caller: { kind: "session", sessionId, sessionKind: kind, bot: live.id },
-      current: () => this.#current(live, sessionId),
+      current: () => this.#withVisualAnswers(live, kind, this.#current(live, sessionId)),
       ...(this.#o.providerConsent === undefined ? {} : {
         providerCheck: (model: string, origin?: TurnOrigin) => this.#o.providerConsent!.checkAgentModel(
           this.#current(live, sessionId), model, live.mainSession, { asker: sessionId, ...(origin === undefined ? {} : { origin }) },
