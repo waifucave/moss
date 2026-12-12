@@ -5,7 +5,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { channelPair } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
 import { SaveGuards } from "../host/files";
@@ -26,12 +26,14 @@ const edited = (format: "docx" | "xlsx" | "pptx" = "xlsx", keep = true) => makeP
 
 function fakeFiles(initial: Record<string, Uint8Array>) {
   const store = new Map(Object.entries(initial));
+  const pieced = fakePiecedWrites(store, () => false);
   return {
     store,
     write: async (path: string, data: string | Uint8Array) => { store.set(path, typeof data === "string" ? new TextEncoder().encode(data) : data.slice()); },
-    writeBegin: async () => { throw new Error("no pieced writes here"); },
-    writePiece: async () => { throw new Error("no pieced writes here"); },
-    writeEnd: async () => { throw new Error("no pieced writes here"); },
+    // Every save is a pieced write (the plugin's writeDocument).
+    writeBegin: async (path: string) => pieced.writeBegin(path),
+    writePiece: pieced.writePiece,
+    writeEnd: pieced.writeEnd,
     stat: async (path: string): Promise<FileStat | null> => (store.has(path) ? ({ path, type: "file", size: store.get(path)!.length, modifiedAt: 0, executable: false } as FileStat) : null),
     readBytes: async (path: string, o?: { offset?: number; length?: number }) => {
       const b = store.get(path);
@@ -186,6 +188,29 @@ describe("the program is asked for on first use (row b)", () => {
     expect(programPath("wordcraft", "linux")).toBe("bin/wordcraft-cli");
     expect(programPath("wordcraft", "darwin")).toBe("wordcraft-cli");
     expect(programPath("wordcraft", "win32")).toBe("wordcraft-cli.exe");
+  });
+});
+
+describe("a read-only call never raises the card (row b)", () => {
+  test("OfficeCommands and OfficeInspect with no panel and no program say it isn't downloaded yet: no card, no download, no run", async () => {
+    const s = setup("gridcraft", { files: { "home/B.xlsx": await original() } });
+    const cmds = await runTool(s.d, "OfficeCommands", { app: "sheets" });
+    expect(cmds.isError).toBe(true);
+    expect(textOf(cmds)).toBe("GridCraft's command-line program isn't downloaded yet; it is asked for at the first OfficeOpen or OfficeExecute without the Sheets panel.");
+    const withFile = await runTool(s.d, "OfficeCommands", { app: "sheets", path: "home/B.xlsx" });
+    expect(textOf(withFile)).toContain("isn't downloaded yet");
+    const insp = await runTool(s.d, "OfficeInspect", { app: "sheets", path: "home/B.xlsx" });
+    expect(textOf(insp)).toContain("isn't downloaded yet");
+    expect((await runTool(s.d, "OfficeStatus", {})).isError).toBeUndefined();
+    expect(s.cards).toEqual([]);
+    expect(s.downloads.calls).toEqual([]);
+    expect(s.ran).toEqual([]);
+  });
+
+  test("with the program on disk, OfficeCommands lists its commands without a card", async () => {
+    const s = setup("gridcraft", { ready: true });
+    expect(textOf(await runTool(s.d, "OfficeCommands", { app: "sheets" }))).toContain("cell.set");
+    expect(s.cards).toEqual([]);
   });
 });
 

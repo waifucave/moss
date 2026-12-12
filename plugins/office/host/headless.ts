@@ -114,12 +114,14 @@ export class Headless {
   }
 
   /** The program's file, asking the person (once, with a sealed card) before it is downloaded. */
-  async program(app: OfficeApp): Promise<string> {
+  async program(app: OfficeApp, mayAsk = true): Promise<string> {
     const cached = this.#ready.get(app.id);
     if (cached !== undefined) return cached;
     const name = await this.#nameOf(app);
     const st = await this.d.downloads.status(name);
     if (st.state !== "ready") {
+      // A read-only call never raises the card: the program is asked for at the first call that reads or edits a document.
+      if (!mayAsk) refuse(`${app.editor}'s command-line program isn't downloaded yet; it is asked for at the first OfficeOpen or OfficeExecute without the ${app.title} panel.`);
       let ask = this.#asking.get(app.id);
       if (ask === undefined) {
         ask = this.d.confirm(cardText(app, CLI_SIZES[name] ?? 0)).finally(() => this.#asking.delete(app.id));
@@ -152,10 +154,10 @@ export class Headless {
   }
 
   /** The copy of the document the program works on: the one open, or `path` opened now. */
-  async #copyFor(app: OfficeApp, path: unknown): Promise<Copy> {
+  async #copyFor(app: OfficeApp, path: unknown, ask = true): Promise<Copy> {
     if (typeof path === "string" && path !== "") {
       const have = this.#copies.get(app.id);
-      if (have?.target === undefined || !(samePath(have.target, path) || (await sameFile(this.d.files, have.target, path)))) await this.open(app, path, false);
+      if (have?.target === undefined || !(samePath(have.target, path) || (await sameFile(this.d.files, have.target, path)))) await this.open(app, path, false, ask);
     }
     return this.#copies.get(app.id) ?? refuse(`no ${app.title} document is open without the panel: pass the file's path (or OfficeOpen it first).`);
   }
@@ -179,7 +181,7 @@ export class Headless {
     rmSync(c.dir, { recursive: true, force: true });
   }
 
-  async open(app: OfficeApp, path: string, discard: boolean): Promise<string> {
+  async open(app: OfficeApp, path: string, discard: boolean, ask = true): Promise<string> {
     const e = ext(path);
     if (![...app.writes, ...app.importOnly].includes(e)) refuse(`${app.title} doesn't open .${e || "(no extension)"} files`);
     const old = this.#copies.get(app.id);
@@ -187,7 +189,7 @@ export class Headless {
     // The file is read before the program is asked for: a path that isn't a file is refused without a card.
     const data = await readWhole(this.d.files, path);
     const prep = await this.d.guards.prepare(path, data);
-    const prog = await this.program(app);
+    const prog = await this.program(app, ask);
     const root = this.d.tmpRoot ?? tmpdir();
     mkdirSync(root, { recursive: true });
     const dir = mkdtempSync(join(root, `office-${app.id}-`));
@@ -226,14 +228,14 @@ export class Headless {
   }
 
   async inspect(app: OfficeApp, path: unknown): Promise<string> {
-    const c = await this.#copyFor(app, path);
-    const prog = await this.program(app);
+    const c = await this.#copyFor(app, path, false);
+    const prog = await this.program(app, false);
     return this.#exec(prog, [...CLI[app.id].inspect, c.file], c.dir);
   }
 
   async commands(app: OfficeApp, search: string, path: unknown): Promise<string> {
-    const have = typeof path === "string" && path !== "" ? await this.#copyFor(app, path) : this.#copies.get(app.id);
-    const prog = await this.program(app);
+    const have = typeof path === "string" && path !== "" ? await this.#copyFor(app, path, false) : this.#copies.get(app.id);
+    const prog = await this.program(app, false);
     const own = have === undefined ? mkdtempSync(join(this.d.tmpRoot ?? tmpdir(), `office-${app.id}-cmds-`)) : undefined;
     let all: string;
     try {
