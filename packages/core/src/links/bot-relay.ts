@@ -88,13 +88,18 @@ export function linkDeliverySender(o: { transport: Pick<LinkTransport, "connect"
     async sendUser(computer, session, p, x) {
       const id = deviceOfComputer(o.registry, computer);
       if (!id) throw new ContractError("refused", `Not delivered: ${computer} was removed from your computers`);
+      // The time the try may take counts from here, the dial included: what the dial used is not given to the request again.
+      const began = performance.now();
       const link = await o.transport.connect(id).catch((err: unknown) => {
         if (err instanceof ContractError && err.detail?.["revoked"] === true) throw new ContractError("refused", `Not delivered: ${computer} has removed this computer from your computers`);
         throw err;
       });
+      const left = x?.timeoutMs === undefined ? timeoutMs : Math.min(timeoutMs, x.timeoutMs - (performance.now() - began));
+      // Nothing was sent: the dial took the whole time, so it can't have landed.
+      if (left < 1) throw new ContractError("computer_offline", `${computer} couldn't be reached in time`);
       try {
         // Bounded as every try is: a hung answer is a try that may have landed, and the window then decides.
-        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, relayParams(session, p), { timeoutMs: x?.timeoutMs === undefined ? timeoutMs : Math.min(timeoutMs, x.timeoutMs) });
+        return await link.request<{ seq: number }>(DEVICES_METHODS.peerSessionDeliver.name, relayParams(session, p), { timeoutMs: Math.floor(left) });
       } catch (err) {
         // An older MOSS takes this door for a bot's conversation only, and says so.
         if (err instanceof ContractError && err.code === "refused" && err.message.includes("reaches only a bot's main conversation")) {

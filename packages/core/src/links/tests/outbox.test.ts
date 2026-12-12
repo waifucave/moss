@@ -909,4 +909,19 @@ describe("the person's own message, tried through the window and never kept", ()
     const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
     expect((err as Error).message).toBe("Not delivered: Studio's MOSS is older and can't take a message for c_studio1 from another computer; update MOSS on Studio, then send it again");
   });
+
+  test("a slow dial and a request that hangs still answer within the limit, the request given only what the dial left", async () => {
+    const asked: number[] = [];
+    const link = { request: (_m: string, _p: unknown, o?: { timeoutMs?: number }) => new Promise<never>((_r, reject) => { asked.push(o?.timeoutMs ?? -1); setTimeout(() => reject(new ContractError("timeout", "no answer")), o?.timeoutMs ?? 60_000); }) };
+    const transport = { connect: async () => { await Bun.sleep(300); return link; } } as unknown as Parameters<typeof linkDeliverySender>[0]["transport"];
+    const registry = { list: () => [{ id: "devstudio000000000", runsCore: true, computer: "Studio" }] } as unknown as Parameters<typeof linkDeliverySender>[0]["registry"];
+    const outbox = new LinkOutbox({ dir: tempDir(), now: () => clock.now(), offlineWindowMs: 10_000, userAnswerMs: 600, send: linkDeliverySender({ transport, registry, self: () => "Laptop" }) });
+    stops.push(() => outbox.close());
+    const at = Date.now();
+    const err = await outbox.sendUser("Studio", "c_studio1", params).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not confirmed: Studio went off while it was sent; it may or may not have arrived");
+    expect(Date.now() - at).toBeLessThan(800);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!).toBeLessThanOrEqual(300);
+  });
 });

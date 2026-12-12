@@ -390,8 +390,12 @@ export class LinkOutbox {
     const limit = first + (this.#o.userAnswerMs ?? OUTBOX_USER_ANSWER_MS);
     let maybe = false;
     let delay = this.#o.retryFirstMs ?? OUTBOX_RETRY_FIRST_MS;
+    /** Where the last failed try left it: when its answer is due, and what that answer is. */
+    let due: { at: number; answer: () => unknown } | undefined;
     for (;;) {
       if (this.#closed) throw new ContractError("closed", `${maybe ? "Not confirmed" : "Not delivered"}: MOSS stopped before ${computer} answered`, { computer, notDelivered: true });
+      // The wait ended at or past the answer's time: it is given now, with no further try.
+      if (due !== undefined && this.#o.now() >= due.at) throw due.answer();
       try {
         const r = await send.call(this.#o.send, computer, session, p, { timeoutMs: Math.max(1, limit - this.#o.now()) });
         this.#offSince.delete(key);
@@ -407,10 +411,9 @@ export class LinkOutbox {
         const now = this.#o.now();
         if (kind === "computer" && !this.#offSince.has(key)) this.#offSince.set(key, now);
         const deadline = Math.min((kind === "computer" ? this.#offSince.get(key)! : first) + this.#window(), limit);
-        if (now >= deadline) {
-          if (kind === "computer") throw notDeliveredOff(computer, err, { mayHaveLanded: maybe });
-          throw err;
-        }
+        const answer = () => (kind === "computer" ? notDeliveredOff(computer, err, { mayHaveLanded: maybe }) : err);
+        if (now >= deadline) throw answer();
+        due = { at: deadline, answer };
         await new Promise<void>((resolve) => {
           const wake = { key, wake: () => done() };
           const timer = setTimeout(() => done(), Math.min(delay, Math.max(1, deadline - now)));
