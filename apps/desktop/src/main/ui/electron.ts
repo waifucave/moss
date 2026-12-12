@@ -12,7 +12,7 @@ import { type LayerMessage, type OpenTarget, type SurfaceEnvironment } from "@wa
 import { APP_SCHEME, CORE_CSP, CORE_SCHEME, LAYER_SCHEME, SEALED_SCHEME, WEB_SCHEME, commonHeaders, layerDocument, layerHeaders, layerMicrophone, withMicrophone } from "./documents";
 import { checkMenu, frameGesture, openRefusal, mayPlaceView, menuPoint, openTarget, viewRect, type MenuItem, type Rect } from "./brokers";
 import { openLinkFor } from "./open-link";
-import { isServerPageUrl, serverPageAllowed, type FrameLink } from "./server-frames";
+import { isServerPageUrl, serverOptInHeaders, serverPageAllowed, type FrameLink } from "./server-frames";
 import { builtClientFile, dataFile, DOWNLOAD_FILE_MAX_BYTES, downloadFile, rangeResponse, entryIcon, isInside, mediaType, modelResponse, ownDataFile, ownDataPlugin, ownDataRequest, pluginFile } from "./files";
 import { SEALED_PRESS_WORDS } from "../sealed-pages";
 import { LayerError, isInstanceId, type FrameRef, type UiRuntime } from "./runtime";
@@ -376,6 +376,14 @@ export function installUiSession(ses: Session, runtime: UiRuntime, dirs: { core:
       log(`layers: refused a request to the network from ${origin} (no layer declares a host yet)`);
     }
     callback({ cancel: true });
+  });
+  // A declaring plugin's server page is framed inside a layer document, and the app's documents are COEP `credentialless`: a
+  // response that doesn't opt in (CORP, COEP) is blocked, and a page that nests frames or workers from its own origin (an editor's
+  // webviews) needs every one of them to. The request filter above has already refused whatever wasn't admitted, so only admitted
+  // pages get here; the headers a server didn't send are added, never changed (`server-frames.ts`).
+  ses.webRequest.onHeadersReceived((details, callback) => {
+    const added = serverOptInHeaders(details.url, details.responseHeaders);
+    callback(added === undefined ? {} : { responseHeaders: added });
   });
 }
 

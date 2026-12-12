@@ -5,7 +5,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { IMPORT_MAP, SERVER_FRAME_SOURCES, connectionAllowlist, layerCsp, layerHeaders } from "../src/main/ui/documents";
 import { readUiPlugins } from "../src/main/ui/model";
-import { isServerPageUrl, serverPageAllowed, type FrameLink } from "../src/main/ui/server-frames";
+import { isServerPageUrl, serverOptInHeaders, serverPageAllowed, type FrameLink } from "../src/main/ui/server-frames";
 
 mock.module("electron", () => ({ app: {}, ipcMain: {}, protocol: {}, webFrameMain: {}, BrowserWindow: class {} }));
 
@@ -110,7 +110,7 @@ describe("a declaring plugin's frames load its loopback pages; nothing else does
   test("the app's request filter and frame guard answer the same way", async () => {
     const { installUiSession, guardContents } = await import("../src/main/ui/electron");
     let filter: ((d: unknown, cb: (r: { cancel?: boolean }) => void) => void) | undefined;
-    const ses = { protocol: { handle: () => {} }, webRequest: { onBeforeRequest: (fn: typeof filter) => { filter = fn; } } };
+    const ses = { protocol: { handle: () => {} }, webRequest: { onBeforeRequest: (fn: typeof filter) => { filter = fn; }, onHeadersReceived: () => {} } };
     const v = windowOf();
     installUiSession(ses as never, v.runtime as never, { core: "/nonexistent", layer: "/nonexistent" }, () => {}, {} as never);
     const ask = (url: string, f: Frame | null, resourceType: string) => new Promise<boolean>((resolve) => filter!({ url, frame: f, resourceType, initiatorOrigin: "x" }, (r) => resolve(r.cancel !== true)));
@@ -155,5 +155,44 @@ describe("a declaring plugin's frames load its loopback pages; nothing else does
     expect(readUiPlugins([view({ servesPages: true })])[0]?.servesPages).toBe(true);
     expect(readUiPlugins([view({})])[0]?.servesPages).toBeUndefined();
     expect(readUiPlugins([view({ servesPages: "yes" })])[0]?.servesPages).toBeUndefined();
+  });
+});
+
+describe("a server page's responses opt in to being framed", () => {
+  const url = "http://127.0.0.1:41234/";
+  const both = { "Cross-Origin-Resource-Policy": ["cross-origin"], "Cross-Origin-Embedder-Policy": ["credentialless"] };
+
+  test("both headers are added when the server sent neither, and what it did send stays", () => {
+    expect(serverOptInHeaders(url, { "Content-Type": ["text/html"] })).toEqual({ "Content-Type": ["text/html"], ...both });
+    expect(serverOptInHeaders(url, undefined)).toEqual(both);
+  });
+
+  test("a header the server sent is kept, whatever the case of its name; only the one it lacks is added", () => {
+    expect(serverOptInHeaders(url, { "cross-origin-resource-policy": ["same-site"] })).toEqual({ "cross-origin-resource-policy": ["same-site"], "Cross-Origin-Embedder-Policy": ["credentialless"] });
+    expect(serverOptInHeaders(url, { "CROSS-ORIGIN-EMBEDDER-POLICY": ["require-corp"] })).toEqual({ "CROSS-ORIGIN-EMBEDDER-POLICY": ["require-corp"], "Cross-Origin-Resource-Policy": ["cross-origin"] });
+    expect(serverOptInHeaders(url, { "cross-origin-resource-policy": ["same-origin"], "cross-origin-embedder-policy": ["require-corp"] })).toBeUndefined();
+  });
+
+  test("every path and query on the server's own host and port is covered, `localhost` too; nothing else is", () => {
+    for (const u of ["http://127.0.0.1:41234/", "http://127.0.0.1:41234/webview/abc/index.html?id=1&parentOrigin=x", "http://127.0.0.1:41234/static/out/worker.js", "http://localhost:41234/a/b/c", "ws://127.0.0.1:41234/socket"]) {
+      expect([u, serverOptInHeaders(u, {})]).toEqual([u, both]);
+    }
+    for (const u of ["https://example.com/", "http://example.com:80/", "https://127.0.0.1:41234/", "http://127.0.0.1/", "moss-plugin://editor/x", "moss-core://app/", "file:///etc/hosts"]) {
+      expect([u, serverOptInHeaders(u, {})]).toEqual([u, undefined]);
+    }
+  });
+
+  test("the app's session answers with them: a nested frame's and a worker's response from the same server get them, another host's response is untouched", async () => {
+    const { installUiSession } = await import("../src/main/ui/electron");
+    let received: ((d: unknown, cb: (r: { responseHeaders?: Record<string, string[]> }) => void) => void) | undefined;
+    const ses = { protocol: { handle: () => {} }, webRequest: { onBeforeRequest: () => {}, onHeadersReceived: (fn: typeof received) => { received = fn; } } };
+    const v = windowOf();
+    installUiSession(ses as never, v.runtime as never, { core: "/nonexistent", layer: "/nonexistent" }, () => {}, {} as never);
+    const answer = (u: string, resourceType: string, responseHeaders: Record<string, string[]>) => new Promise<{ responseHeaders?: Record<string, string[]> }>((resolve) => received!({ url: u, resourceType, responseHeaders }, resolve));
+    expect(await answer("http://127.0.0.1:41234/", "subFrame", { "content-type": ["text/html"] })).toEqual({ responseHeaders: { "content-type": ["text/html"], ...both } });
+    expect(await answer("http://127.0.0.1:41234/webview/x/index.html?id=2", "subFrame", {})).toEqual({ responseHeaders: both });
+    expect(await answer("http://127.0.0.1:41234/worker.js", "script", {})).toEqual({ responseHeaders: both });
+    expect(await answer("https://example.com/", "subFrame", {})).toEqual({});
+    expect(await answer("http://127.0.0.1:41234/", "subFrame", { "cross-origin-resource-policy": ["cross-origin"], "cross-origin-embedder-policy": ["credentialless"] })).toEqual({});
   });
 });

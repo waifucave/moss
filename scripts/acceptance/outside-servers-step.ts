@@ -18,8 +18,12 @@ export const SERVERS_NAME = "page";
 /** What the server prints once it listens, and what its page says. */
 export const SERVERS_READY = "acc-servers listening";
 export const SERVERS_BODY = "ACCEPTANCE-SERVERS-PAGE";
+/** What the page it nests from its own origin (`/nested`) says. */
+export const NESTED_BODY = "ACCEPTANCE-SERVERS-NESTED";
 
-/** The server: answers its page to a request that carries its token (`?token=`), 401 to any other. */
+/** The server: answers its page to a request that carries its token (`?token=`), 401 to any other. It sends no headers about being
+ *  framed: the app adds them (the app's documents are cross-origin isolatable, and a page framed in one must opt in). Its page
+ *  nests a frame to another path on its own origin, as an editor's webviews do, and that one draws its own body. */
 const SERVER = [
   "// The acceptance run's server fixture (written by the run).",
   "import { readFileSync } from \"node:fs\";",
@@ -28,8 +32,9 @@ const SERVER = [
   "Bun.serve({ hostname: \"127.0.0.1\", port: Number(port), fetch(req) {",
   "  const u = new URL(req.url);",
   `  if (u.searchParams.get("token") !== token) return new Response("no", { status: 401 });`,
-  `  // The app's documents are cross-origin isolatable (embedder policy credentialless): a page framed in one opts in with both headers, or the frame is blocked (ERR_BLOCKED_BY_RESPONSE).`,
-  `  return new Response("<!doctype html><title>acc</title><body>${SERVERS_BODY}</body>", { headers: { "content-type": "text/html; charset=utf-8", "cross-origin-resource-policy": "cross-origin", "cross-origin-embedder-policy": "credentialless" } });`,
+  `  const html = (body) => new Response("<!doctype html><title>acc</title><body>" + body + "</body>", { headers: { "content-type": "text/html; charset=utf-8" } });`,
+  `  if (u.pathname === "/nested") return html("${NESTED_BODY}");`,
+  `  return html("${SERVERS_BODY}<iframe title=\\"nested\\" src=\\"/nested?token=" + token + "\\" style=\\"width:100%;height:80px;border:0\\"></iframe>");`,
   "} });",
   `console.log("${SERVERS_READY} on " + port);`,
   "",
@@ -115,7 +120,7 @@ export function writeServers(src: string, bin: string, bun: string): ServersFixt
 /** What `report` answered: the server's address and its token's length, or why `serve` was refused. */
 export interface ServeReport { url?: string; token?: number; error?: string }
 /** What the run read of the panel's frame through DevTools: its address and its body's text (undefined: no such frame). */
-export interface FrameRead { url: string; body: string }
+export interface FrameRead { url: string; body: string; /** The nested frame the page holds from its own origin: its address (no query) and body. */ nested?: { url: string; body: string } }
 
 /** What is wrong with the row; empty when the OK card said the server runs as you outside the sandbox and that its
  *  panel shows its servers' pages, `serve` answered a loopback address and a token, and a frame on that address showed
@@ -135,6 +140,8 @@ export function serversWrong(o: { card: string; report: ServeReport | undefined;
   else {
     if (r?.url !== undefined && !o.frame.url.startsWith(r.url)) wrong.push(`the frame shows ${o.frame.url.slice(0, 120)}, not the server's address`);
     if (!o.frame.body.includes(SERVERS_BODY)) wrong.push(`the frame's page says ${JSON.stringify(o.frame.body.slice(0, 120))}, not the server's page`);
+    if (o.frame.nested === undefined) wrong.push("the page's own nested frame (another path of its origin) was not drawn");
+    else if (!o.frame.nested.body.includes(NESTED_BODY)) wrong.push(`the nested frame says ${JSON.stringify(o.frame.nested.body.slice(0, 120))}, not its own page`);
   }
   return wrong;
 }
@@ -165,9 +172,10 @@ export async function outsideServersStep(ctx: ExampleCtx): Promise<string> {
     let lastPress = 0;
     let dump = "";
     const frame = await until("a frame on the server's address with its page", 90_000, async () => {
-      for (const d of await cdp.documents()) {
-        if (report?.url !== undefined && d.url.startsWith(report.url) && d.text.includes(SERVERS_BODY)) return { url: d.url.split("?")[0]!, body: d.text } satisfies FrameRead;
-      }
+      const docs = await cdp.documents();
+      const page = report?.url === undefined ? undefined : docs.find((d) => d.url.startsWith(report.url!) && d.text.includes(SERVERS_BODY));
+      const nested = report?.url === undefined ? undefined : docs.find((d) => d.url.startsWith(`${report.url}nested`) && d.text.includes(NESTED_BODY));
+      if (page !== undefined && nested !== undefined) return { url: page.url.split("?")[0]!, body: page.text, nested: { url: nested.url.split("?")[0]!, body: nested.text } } satisfies FrameRead;
       // The window reloads to frame a layer installed after it was served: the app button is pressed again until the page is drawn.
       if (Date.now() - lastPress > 6_000) {
         lastPress = Date.now();
@@ -183,7 +191,7 @@ export async function outsideServersStep(ctx: ExampleCtx): Promise<string> {
     }).catch((err: unknown) => { dump = ` (${(err as Error).message.slice(0, 600)})`; return undefined; });
     const wrong = serversWrong({ card: text, report, frame });
     if (wrong.length > 0) fail(`${wrong.join("; ")}${dump}`);
-    done.push(`outside.serve answered ${report!.url} and a ${report!.token}-character token; a frame on it drew the server's page`);
+    done.push(`outside.serve answered ${report!.url} and a ${report!.token}-character token; a frame on it drew the server's page and the frame that page nests from its own origin drew its own`);
     return done.join("; ");
   } finally {
     await leave(ctx, SERVERS_ID);
