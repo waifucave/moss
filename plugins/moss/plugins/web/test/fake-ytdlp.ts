@@ -25,6 +25,9 @@ export interface FakeConfig {
    *  each moment, so a test lets it go with `set`). */
   partBytes?: number;
   hold?: boolean;
+  /** The site refuses for want of the person's sign-in unless the run carries a `--cookies` jar holding this value:
+   *  at the `-J` run (`info`) or at the download (`download`). */
+  needsCookie?: { at: "info" | "download"; value: string };
 }
 
 const SCRIPT = `
@@ -35,14 +38,20 @@ const args = process.argv.slice(2);
 const live = () => JSON.parse(readFileSync(cfgPath, "utf8"));
 const cfg = live();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-appendFileSync(logPath, JSON.stringify({ args, deno: process.env.DENO_DIR ?? null, xdg: process.env.XDG_CACHE_HOME ?? null }) + "\\n");
+const jarAt = args.indexOf("--cookies") >= 0 ? args[args.indexOf("--cookies") + 1] : null;
+// Whether the jar held the wanted value: only a yes or no is logged, never what the jar says.
+const signedIn = cfg.needsCookie !== undefined && jarAt !== null && existsSync(jarAt) && readFileSync(jarAt, "utf8").includes(cfg.needsCookie.value);
+appendFileSync(logPath, JSON.stringify({ args, deno: process.env.DENO_DIR ?? null, xdg: process.env.XDG_CACHE_HOME ?? null, signedIn }) + "\\n");
+const refuse = () => { process.stderr.write("ERROR: [youtube] abc123: Sign in to confirm you're not a bot\\n"); process.exit(1); };
 if (cfg.hangMs) await sleep(cfg.hangMs);
 if (args.includes("-J")) {
+  if (cfg.needsCookie?.at === "info" && !signedIn) refuse();
   if (cfg.infoExit) { process.stderr.write(cfg.infoStderr ?? "ERROR: failed\\n"); process.exit(cfg.infoExit); }
   if (cfg.infoSilentStderr) { process.stderr.write(cfg.infoSilentStderr); process.exit(0); }
   process.stdout.write(JSON.stringify(cfg.info) + "\\n");
   process.exit(0);
 }
+if (cfg.needsCookie?.at === "download" && !signedIn) refuse();
 if (cfg.dlExit) { process.stderr.write(cfg.dlStderr ?? "ERROR: failed\\n"); process.exit(cfg.dlExit); }
 const dir = args[args.indexOf("-P") + 1];
 const tpl = args[args.indexOf("-o") + 1];
@@ -67,7 +76,7 @@ renameSync(part, final);
 process.stdout.write(final + "\\n");
 `;
 
-type Run = { args: string[]; deno: string | null; xdg: string | null };
+type Run = { args: string[]; deno: string | null; xdg: string | null; signedIn: boolean };
 
 export interface Fake {
   /** The script `programs().ytDlp` names; it is run through the test's interpreter (never a shebang or a .cmd). */
@@ -76,7 +85,7 @@ export interface Fake {
   env: Record<string, string>;
   set(cfg: FakeConfig): void;
   /** Every run's argv, in order, and what the helper cache variables were. */
-  runs(): { args: string[]; deno: string | null; xdg: string | null }[];
+  runs(): Run[];
   /** The runs that downloaded (not the `-J` ones), and how many bytes of a partial file each carried on from. */
   downloads(): Run[];
   resumes(): number[];

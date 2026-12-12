@@ -1,9 +1,13 @@
 // MIT License, Copyright (c) 2026 yanlingLabs (the WeChat session types are ported from video-extract-mcp).
 //
-// The sign-in seam. Using the person's own sign-in (a cookie export from their browser, a sign-in page opened in it,
-// a WeChat session) runs as the person and needs a core change and a ruling, so in this slice every question about
-// it answers "not available yet". The code that would answer it (`./signin/**`) is ported, but nothing at run time
-// imports it: the next slice puts it in a small child of MOSS's tree that WebFetch reaches by a cross-plugin call.
+// The sign-in seam. Using the person's own sign-in runs as the person, so it is not this plugin's: a small child of
+// MOSS's tree, `moss/sign-in`, names the programs it runs outside its sandbox and is the only part judged to run
+// outside; WebFetch reaches it through a private point (`../signin.ts`, `SIGN_IN_POINT`). After a site refused without
+// the person's sign-in, never before, `cookies` asks it for that one site's cookies from the person's browser; refused
+// again with them, `signIn` has it open the site's sign-in page in their browser. WeChat Channels' session stays "not
+// available yet": the core's public fetch drops a request's Cookie header (`public-fetch.ts`, `PUBLIC_DROPPED_HEADERS`),
+// so its yuanbao.tencent.com calls can't carry one; the ported session code (`signin/wechatSession.ts` at 0a8d000d8)
+// returns with a ruling on that.
 import type { CookieUse, ResolveFailure, ResolveStatus } from './types';
 
 export const YUANBAO_HOME = 'https://yuanbao.tencent.com/';
@@ -29,9 +33,16 @@ export interface SessionSource {
   forget(header: string): void;
 }
 
+/** What the sign-in child answered for one site: its cookies as a Netscape jar (that site's alone), or what to say. */
+export type SiteCookies = { kind: 'jar'; jar: string } | { kind: 'stopped'; text: string };
+
 export interface SignInSeam {
-  /** The line WebFetch gives when a site refused without the person's sign-in. */
+  /** The line WebFetch gives when a site refused without the person's sign-in and nothing else can be tried. */
   refusedText(host: string): string;
+  /** After the site refused (never before): that one site's cookies from the person's browser. Absent: none is tried. */
+  cookies?(url: string): Promise<SiteCookies>;
+  /** Refused again with them: the site's sign-in page opened in the person's browser; the words for the answer. */
+  signIn?(url: string): Promise<string>;
   wechat: SessionSource;
 }
 
