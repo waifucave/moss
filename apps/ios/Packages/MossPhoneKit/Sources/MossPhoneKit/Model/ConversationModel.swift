@@ -54,6 +54,13 @@ public final class ConversationModel {
         }
     }
     public var isRunning: Bool { statusLine != nil }
+    /// A press in a reply's interface is on its way.
+    public private(set) var pressInFlight = false
+    /// Whether a press in a reply's interface may send now: as the composer could (not gone, no turn running, no
+    /// question in the composer's place) and no other press on its way.
+    public var canPress: Bool { !gone && !isRunning && question == nil && !pressInFlight }
+    /// What a press that didn't go says under the conversation.
+    public static let pressNotSent = "Your choice wasn't sent."
     public var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     public var placeholder: String {
         switch source {
@@ -173,6 +180,25 @@ public final class ConversationModel {
 
     /// The watching of the conversation's tab, for the Browser screen.
     public func watchModel() -> TabWatchModel? { browserTab.map { TabWatchModel(tab: $0, client: client) } }
+
+    /// Sends a press in a reply's interface (a button's label, a form's lines) as the person's next message. The draft,
+    /// the staged pictures and files and a failed send's words stay as they are; the person's bubble comes back from
+    /// the engine like any message. A press that didn't go says so, and the control can be pressed again.
+    @discardableResult
+    public func sendPress(_ text: String) async -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty, !gone, !pressInFlight else { return false }
+        pressInFlight = true
+        defer { pressInFlight = false }
+        do {
+            try await client.send(session: sessionID, text: words, clientMessageId: makeID(), images: [], files: [])
+            if errorText == Self.pressNotSent { errorText = nil }
+            return true
+        } catch {
+            errorText = Self.pressNotSent
+            return false
+        }
+    }
 
     // MARK: Composer
 

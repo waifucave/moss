@@ -68,6 +68,7 @@ public struct ConversationScreen: View {
                     Color.clear.frame(height: 1).id("end")
                 }
                 .padding(.horizontal, 16).padding(.top, 8)
+                .environment(\.replyInterface, replyInterface)
                 .cardContent()
             }
             }
@@ -156,6 +157,15 @@ public struct ConversationScreen: View {
         if case .session(let s) = model.source { return AgentLook.of(s.backend).name }
         return ""
     }
+    /// What the replies' interfaces read: the newest reply (its controls wait while the turn runs), whether a press may
+    /// send now, and the press's send.
+    private var replyInterface: ReplyInterfaceContext {
+        let model = self.model
+        return ReplyInterfaceContext(newestReplyID: model.messages.last { $0.role == .bot || $0.role == .agent }?.id,
+                                  running: model.isRunning, canPress: model.canPress,
+                                  send: { await model.sendPress($0) })
+    }
+
     private var emptyText: String {
         if case .bot(let b) = model.source { return "This is the start of your conversation with \(b.name)." }
         return "Nothing has been said in this session yet."
@@ -167,6 +177,68 @@ struct MessageRow: View {
     let botName: String
     /// The question a message answers, by call id: its text, for the answer bubble's caption.
     var answered: [String: String] = [:]
+    @Environment(\.replyInterface) private var visual
+
+    /// The reply cut at its top-level `openui-lang` blocks (nil outside a conversation that draws them).
+    private var visualSegments: [MarkdownSegment]? {
+        visual == nil ? nil : Markdown.segments(Markdown.cachedBlocks(message.text))
+    }
+
+    /// A conversation's `openui-lang` fence inside a quote or a list, drawn in place (nil outside a conversation).
+    private var nestedFence: ((MarkdownBlock) -> AnyView?)? {
+        guard let visual else { return nil }
+        let id = message.id
+        return { b in AnyView(visualSlot(code: String(b.text.characters), block: b, messageID: id, context: visual)) }
+    }
+
+    /// A reply as one bubble (no top-level interface in it).
+    private var botReply: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if !message.text.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    // An agent's report names the agent and how it ended ("Codex finished") above its words.
+                    if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
+                    MarkdownText(message.text, speaker: message.title ?? botName, renderFence: nestedFence).tint(Theme.link)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            if let f = message.file { FileCard(file: f) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 64)
+    }
+
+    /// A reply with interface: its prose in bubbles and each `openui-lang` block in its own slot outside them, in order.
+    /// VoiceOver reads each bubble as one element (the first led by who says it) and enters each block's controls.
+    private func drawnReply(_ segments: [MarkdownSegment], _ context: ReplyInterfaceContext) -> some View {
+        let firstProse = segments.firstIndex { if case .prose = $0 { return true }; return false }
+        let nested = nestedFence
+        return VStack(alignment: .leading, spacing: 8) {
+            if firstProse == nil, let title = message.title {
+                Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true)
+            }
+            ForEach(segments.indices, id: \.self) { i in
+                switch segments[i] {
+                case .prose(let blocks):
+                    VStack(alignment: .leading, spacing: 4) {
+                        if i == firstProse, let title = message.title {
+                            Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true)
+                        }
+                        MarkdownText(blocks: blocks, speaker: i == firstProse ? (message.title ?? botName) : nil, readAsOne: true,
+                                     renderFence: nested).tint(Theme.link)
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                case .visual(let code, let block):
+                    visualSlot(code: code, block: block, messageID: message.id, context: context)
+                }
+            }
+            if let f = message.file { FileCard(file: f) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.trailing, 64)
+    }
 
     var body: some View {
         switch message.role {
@@ -189,20 +261,11 @@ struct MessageRow: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel(message.answersQuestion == nil ? "You: \(message.text)" : "Your answer: \(message.text)")
         case .bot, .agent:
-            VStack(alignment: .leading, spacing: 4) {
-                if !message.text.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        // An agent's report names the agent and how it ended ("Codex finished") above its words.
-                        if let title = message.title { Text(title).font(.footnote.weight(.semibold)).foregroundStyle(Theme.subtle).accessibilityHidden(true) }
-                        MarkdownText(message.text, speaker: message.title ?? botName).tint(Theme.link)
-                    }
-                    .padding(.horizontal, 14).padding(.vertical, 9)
-                    .background(Theme.botBubble, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-                if let f = message.file { FileCard(file: f) }
+            if let visual, let segments = visualSegments, segments.contains(where: { if case .visual = $0 { return true }; return false }) {
+                drawnReply(segments, visual)
+            } else {
+                botReply
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.trailing, 64)
         case .note:
             Text(message.text).font(.footnote).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .center).padding(.vertical, 4)

@@ -44,6 +44,9 @@ public actor FakeEngineClient: EngineClient {
         case pluginOK
         /// Paired; Alpha has a tab open on the computer that the phone may watch (the Browser button).
         case browserTab
+        /// Paired; Alpha's conversation (and MOSS Code's session c2) holds replies with interface: the desktop
+        /// gallery's table and chart, form, calculator and a block that can't be drawn, and last a choice to press.
+        case visualReply
     }
 
     public struct Failure: Error, Equatable, Sendable { public var message: String; public init(_ m: String) { message = m } }
@@ -132,6 +135,11 @@ public actor FakeEngineClient: EngineClient {
         case .browserTab:
             paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
             cardList = []
+        case .visualReply:
+            paired = PairedComputer(name: SampleData.computerName, deviceName: SampleData.phoneName)
+            cardList = []
+            conversations["s_alpha"] = SampleData.visualConversation(role: .bot)
+            conversations["c2"] = SampleData.visualConversation(role: .agent)
         }
         if paired != nil, scenario != .unreachable, scenario != .empty { paired?.lastSeen = SampleData.now - 20_000 }
     }

@@ -7,8 +7,13 @@ LABEL="$1"; IOS="$2"; SIM="$3"; DD="$4"; OUT="$5"
 mkdir -p "$OUT"
 cd "$IOS"
 xcodegen generate || exit 1
+# The apps resolve the shared package's dependencies as it pins them (OpenUI and swift-syntax), when it pins any.
+if [ -f Packages/MossPhoneKit/Package.resolved ]; then
+  mkdir -p MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+  cp Packages/MossPhoneKit/Package.resolved MOSSPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+fi
 for S in MOSS MOSSCode; do
-  xcodebuild -project MOSSPhone.xcodeproj -scheme "$S" -sdk iphonesimulator -destination "id=$SIM" -derivedDataPath "$DD" -skipMacroValidation CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
+  xcodebuild -project MOSSPhone.xcodeproj -scheme "$S" -destination "id=$SIM" -derivedDataPath "$DD" -skipMacroValidation -clonedSourcePackagesDirPath "$DD-spm" CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error:|BUILD (SUCCEEDED|FAILED)"
   [ "${PIPESTATUS[0]}" -eq 0 ] || exit 1
 done
 xcrun simctl boot "$SIM" 2>/dev/null || true
@@ -66,6 +71,13 @@ for AP in light dark; do
   shoot $AP moss $MOSS settings -screen settings
   shoot $AP moss $MOSS new-bot -screen home -newBot
   shoot $AP moss $MOSS new-bot-try -screen home -newBotTry
+  # Replies with interface (openui-lang blocks): the phone's own choice (also at the largest text size), the desktop
+  # gallery's table and chart, form, calculator, and a block that can't be drawn (shown as its code).
+  shoot $AP moss $MOSS visual-reply -screen conversation -scenario visualReply
+  shoot $AP moss $MOSS visual-reply-largest -screen conversation -scenario visualReply -UIPreferredContentSizeCategoryName UICTContentSizeCategoryAccessibilityXXXL
+  shoot $AP moss $MOSS visual-trip -screen conversation -scenario visualReply -scrollTo v2
+  shoot $AP moss $MOSS visual-tip -screen conversation -scenario visualReply -scrollTo v4
+  shoot $AP moss $MOSS visual-fallback -screen conversation -scenario visualReply -scrollTo v6
   # MOSS Code
   shoot $AP code $CODE sessions -screen sessions
   shoot $AP code $CODE sessions-unreachable -screen sessions -scenario unreachable
@@ -82,6 +94,8 @@ for AP in light dark; do
   shoot $AP code $CODE pair-words -screen pairWords
   shoot $AP code $CODE settings -screen settings
   shoot $AP code $CODE new-session -screen newSession
+  shoot $AP code $CODE visual-reply -screen session -scenario visualReply
+  shoot $AP code $CODE visual-trip -screen session -scenario visualReply -scrollTo v2
 done
 
 # Print every PNG in the log, in the format decode-pictures.py reads.

@@ -11,12 +11,14 @@ enum AuditRunner {
             ("settings", ["-screen", "settings"]), ("unreachable", ["-screen", "home", "-scenario", "unreachable"]),
             ("empty", ["-screen", "home", "-scenario", "empty"]), ("cardStates", ["-screen", "cards", "-scenario", "cardStates"]), ("providerConsent", ["-screen", "cards", "-scenario", "providerConsent"]), ("manyPaths", ["-screen", "cards", "-scenario", "manyPaths"]),
             ("sendFails", ["-screen", "conversation", "-scenario", "sendFails"]),
+            ("visualReply", ["-screen", "conversation", "-scenario", "visualReply"]),
         ],
         "com.waifucave.moss.code.ios": [
             ("sessions", ["-screen", "sessions"]), ("session", ["-screen", "session"]), ("cards", ["-screen", "cards"]),
             ("pairScan", ["-screen", "pairScan"]), ("pairWords", ["-screen", "pairWords"]), ("settings", ["-screen", "settings"]),
             ("newSession", ["-screen", "newSession"]), ("longQuestion", ["-screen", "session", "-open", "c5"]), ("unreachable", ["-screen", "sessions", "-scenario", "unreachable"]),
             ("empty", ["-screen", "sessions", "-scenario", "empty"]),
+            ("visualReply", ["-screen", "session", "-scenario", "visualReply"]),
         ],
     ]
 
@@ -185,7 +187,12 @@ enum AuditRunner {
             for q in [app.buttons, app.staticTexts, app.textFields, app.switches] {
                 for e in q.allElementsBoundByIndex where e.exists && !e.label.isEmpty { labels.append(e.label) }
             }
-            let unlabelled = app.buttons.allElementsBoundByIndex.filter { $0.exists && $0.label.isEmpty }.count
+            let unlabelledButtons = app.buttons.allElementsBoundByIndex.filter { $0.exists && $0.label.isEmpty }
+            let unlabelled = unlabelledButtons.count
+            // Where each one is, so a red names the control to label.
+            for b in unlabelledButtons {
+                print("AUDIT UNLABELLED \(name) \(size ?? "default"): frame \(b.frame) id '\(b.identifier)' value '\(String(describing: b.value ?? ""))'")
+            }
             print("AUDIT \(bundleID) \(name) \(size ?? "default"): unlabelled buttons \(unlabelled); spoken: \(labels.joined(separator: " | "))")
             XCTAssertEqual(unlabelled, 0, "\(name): a button with no label")
             // Dynamic type is checked at the large size; contrast and the rest at both.
