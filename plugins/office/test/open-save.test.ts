@@ -35,6 +35,8 @@ class FakeCraft {
   /** How long the editor takes to show a file it was handed (ms). */
   openDelay = 2;
   saveEvents: { name: string; saveAs: boolean }[] = [];
+  /** An editor that says a document is clean only in its list, never by a `dirty` event (nothing says it after a save). */
+  quiet = false;
   #next = 1;
   constructor(readonly app: OfficeApp, readonly canvas: HTMLCanvasElement) {
     this.add("Untitled", "blank");
@@ -42,7 +44,7 @@ class FakeCraft {
     // `<app>:saved`: the file was stored under this name: the shown document is now that file.
     canvas.addEventListener(`${app.id}:saved`, (e) => {
       Object.assign(this.shown, { title: String((e as CustomEvent).detail.name), dirty: false });
-      this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:dirty`, { detail: { dirty: false } }));
+      if (!this.quiet) this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:dirty`, { detail: { dirty: false } }));
     });
     (globalThis as Record<string, unknown>)[app.id] = this.api();
   }
@@ -326,6 +328,24 @@ for (const appId of ["wordcraft", "gridcraft", "deckcraft"] as const) {
         expect(w.fs.store.get(B)).toEqual(b0);
       }
       expect(textOf(w.fs.store.get(A))).toBe("A-original+edit");
+    });
+
+    test("the panel is clean once the second document is shown and saved, though the editor never says so by an event: no unsaved-changes prompt for a document Office replaced", async () => {
+      const w = await world(appId, { [A]: a0, [B]: b0 });
+      await w.tool("OfficeOpen", { path: A, app: appId });
+      w.craft.quiet = true;
+      w.craft.edit("+edit");
+      expect(w.editor.dirty).toBe(true);
+      expect((await w.tool("OfficeOpen", { path: B, app: appId, discard: true })).error).toBe(false);
+      expect(w.editor.dirty).toBe(false);
+      expect(w.ctl.view.dirty).toBe(false);
+      expect((await w.tool("OfficeSave", { app: appId })).error).toBe(false);
+      expect(w.editor.dirty).toBe(false);
+      expect(w.ctl.view.dirty).toBe(false);
+      // The editor's own new (clean) document shown: still clean.
+      await w.tool("OfficeExecute", { app: appId, command: "file.new" });
+      for (let i = 0; i < 100 && w.editor.dirty; i++) await new Promise((r) => setTimeout(r, 5));
+      expect(w.ctl.view.dirty).toBe(false);
     });
 
     test("a Save while the editor shows another document writes nothing, and says so", async () => {

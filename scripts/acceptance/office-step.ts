@@ -344,12 +344,26 @@ async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
   return fail(`the ${p.title} panel didn't open (${why})`);
 }
 
-async function closePanel(ctx: ExampleCtx, p: PanelSel): Promise<void> {
+const CONFIRM = "[role=alertdialog].cl-confirm__box";
+
+/** Closes a panel as a person does. A panel with unsaved changes asks first ("Close X? It has changes that aren't saved."): the
+ *  row answers "Close anyway" so it goes on, prints that it was asked, and, unless the row says the panel may be dirty (`dirty`),
+ *  FAILS afterwards: a panel whose document was saved or replaced must not still say it has unsaved changes. */
+async function closePanel(ctx: ExampleCtx, p: PanelSel, o: { dirty?: boolean } = {}): Promise<void> {
+  let asked: string | undefined;
   for (let attempt = 0; attempt < 3 && (await isOpen(ctx, p)); attempt++) {
     await togglePanel(ctx, p, 10_000).catch(async (e: Error) => out(`${p.key} close_press_failed: ${e.message.slice(0, 500)} busy=${await busyFacts(ctx)}`));
     // The view goes a moment after the press: pressed again too soon it would open the panel again.
-    for (let i = 0; i < 10 && (await isOpen(ctx, p)); i++) await sleep(400);
+    for (let i = 0; i < 10 && (await isOpen(ctx, p)); i++) {
+      if (await inTreeHas(ctx, CONFIRM)) {
+        asked = (await coverFacts(ctx, CONFIRM)).slice(0, 300);
+        out(`${p.key} close_asked_to_confirm ${o.dirty === true ? "(expected: the row left it unsaved)" : "(unexpected)"}: ${asked}; answering Close anyway`);
+        await pressInTree(ctx, "Close anyway", `${CONFIRM} button`, "=Close anyway", 10_000);
+      }
+      await sleep(400);
+    }
   }
+  if (asked !== undefined && o.dirty !== true) fail(`closing the ${p.title} panel asked to confirm unsaved changes, though its document was saved or replaced (${asked})`);
 }
 
 /** The editor of a panel fetched (on "Get the editor", if it isn't there) and started. */
@@ -946,9 +960,25 @@ async function cross(ctx: ExampleCtx, c: Crossing, notes: string[]): Promise<voi
   const refused = await callTurn(ctx, run.session!, "OfficeSave", { app });
   out(`${c.label} save_over_other isError=${refused.result.isError} text=${refused.result.text.slice(0, 260)}`);
   if (!refused.result.isError || !refused.result.text.includes("showing a different document")) fail(`${c.label}: a Save while the editor shows another document wasn't refused with the different-document line: ${refused.result.text.slice(0, 200)}`);
+  out(`${c.label} before_close documents: ${await docsCompact(ctx, p)}; the panel shows unsaved dot=${(await inLayer<boolean>(ctx, `!!document.querySelector('${p.root} [data-office-dirty]')`))?.value === true}`);
   const afterRefusal = sha(new Uint8Array(readFileSync(targetFile)));
   out(`${c.label} ${target}_sha_before=${before} after=${afterRefusal}`);
   if (afterRefusal !== before) fail(`${c.label}: ${target} changed on disk though the Save was refused`);
+}
+
+/** A compact line of the editor's documents (title, unsaved, shown) read through the bot tools, for the line before a close. */
+async function docsCompact(ctx: ExampleCtx, p: PanelSel): Promise<string> {
+  const raw = p.app === "wordcraft" ? await toolSoft(ctx, "OfficeExecute", { app: p.key, command: "view.switchWindows", params: {} }, 20_000)
+    : p.app === "gridcraft" ? await toolSoft(ctx, "OfficeRequest", { app: p.key, method: "window.list", params: {} }, 20_000)
+      : await toolSoft(ctx, "OfficeInspect", { app: p.key, what: "ui" }, 20_000);
+  try {
+    const v = JSON.parse(raw) as unknown;
+    const list = Array.isArray(v) ? v : (v as { documents?: unknown[] }).documents;
+    if (!Array.isArray(list)) return `(no list: ${raw.slice(0, 100)})`;
+    return (list as { title?: string; path?: string; dirty?: boolean; active?: boolean; hidden?: boolean }[]).map((d) => `${d.title ?? d.path ?? "?"}${d.dirty === true ? " UNSAVED" : ""}${d.active === true ? " shown" : ""}${d.hidden === true ? " hidden" : ""}`).join(" | ") || "(none)";
+  } catch {
+    return `(unreadable: ${raw.slice(0, 100)})`;
+  }
 }
 
 /** Row 8: with one document open and edited, a second is opened over it (OfficeOpen). Either the editor shows the second and Save

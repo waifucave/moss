@@ -211,7 +211,11 @@ export class Editor implements EditorLike {
     if (this.doc.hidden) throw new Error(`the ${this.app.title} panel isn't showing, and its editor answers only while it shows`);
     const api = this.#api();
     const fn = api[method] as (...a: unknown[]) => Promise<unknown>;
-    return within(fn.apply(api, args), CALL_MS, `${this.app.title}: ${method}`);
+    const answer = await within(fn.apply(api, args), CALL_MS, `${this.app.title}: ${method}`);
+    // A bot's file or window command (File > New, a close, a switch) may change which document is shown, and an editor says
+    // so by its list, not always by a `dirty` event: the panel's unsaved state follows the shown document.
+    if ((method === "execute" || method === "request") && typeof args[0] === "string" && /^(file|window|view)\./.test(args[0])) void this.#snapshot().catch(() => undefined);
+    return answer;
   }
 
   /** One call into the editor's page API, bounded. */
@@ -221,8 +225,20 @@ export class Editor implements EditorLike {
     return within(fn.apply(api, args), Math.max(500, ms), `${this.app.title}: ${method}`);
   }
 
-  #snapshot(ms = SNAPSHOT_MS): Promise<Snapshot> {
-    return readSnapshot(this.app.id, (method, args) => this.#askWithin(method, args, ms));
+  async #snapshot(ms = SNAPSHOT_MS): Promise<Snapshot> {
+    const s = await readSnapshot(this.app.id, (method, args) => this.#askWithin(method, args, ms));
+    this.#syncDirty(s);
+    return s;
+  }
+
+  /** The panel's unsaved state is the shown document's, as the editor's own list says it: a `dirty` event only says the last
+   *  change, and an editor that replaced or switched documents (an open, a close, a new one) may not say a clean one is shown. */
+  #syncDirty(s: Snapshot): void {
+    const d = s.active?.dirty;
+    if (typeof d === "boolean" && d !== this.dirty) {
+      this.dirty = d;
+      this.#tell();
+    }
   }
 
   open(name: string, bytes: Uint8Array, discard = false): Promise<OpenResult> {
@@ -316,6 +332,8 @@ export class Editor implements EditorLike {
     this.name = name;
     this.#bound?.names.add(nameKey(name));
     this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:saved`, { detail: { name } }));
+    // What was written is what the editor shows: clean until the next change says otherwise.
+    this.dirty = false;
     this.#tell();
   }
 
