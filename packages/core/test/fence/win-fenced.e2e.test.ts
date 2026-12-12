@@ -2912,7 +2912,9 @@ describe.skipIf(!run)("the Windows fence, end to end (windows-latest)", () => {
   }, 300_000);
 
   test("a bot's command sees ProgramFiles, SystemDrive and USERNAME", async () => {
-    const r = await call(tools.Bash!, { command: 'echo "pf=$ProgramFiles|sd=$SystemDrive|un=$USERNAME|arch=$PROCESSOR_ARCHITECTURE|cpus=$NUMBER_OF_PROCESSORS|data=$ProgramData"; whoami', timeout: 120_000 });
+    // Git Bash (the MSYS runtime) takes a few Windows variables in under upper-case names, ProgramFiles and SystemDrive among
+    // them (as it does PATH and TEMP): the command reads each under either spelling, as a script for Git Bash does.
+    const r = await call(tools.Bash!, { command: 'echo "pf=$(printenv PROGRAMFILES || printenv ProgramFiles)|sd=$(printenv SYSTEMDRIVE || printenv SystemDrive)|un=$USERNAME|arch=$PROCESSOR_ARCHITECTURE|cpus=$NUMBER_OF_PROCESSORS|data=$ProgramData"; whoami', timeout: 120_000 });
     console.log(`[e2e] system variables in a bot's command: ${JSON.stringify(r.text.slice(0, 300))}`);
     const m = /pf=([^|]*)\|sd=([^|]*)\|un=([^|]*)\|arch=([^|]*)\|cpus=([^|]*)\|data=([^\r\n]*)/.exec(r.text);
     expect(m).not.toBeNull();
