@@ -593,6 +593,11 @@ describe("the library and its catalogue", () => {
     expect(library.toJSONSchema()).toEqual(catalog.toJSONSchema());
   });
 
+  test("openui-spec.json, the catalogue the phones draw, is the catalogue's spec (scripts/pinned-bun apps/ios/Scripts/openui-spec.ts writes it)", () => {
+    const committed = JSON.parse(readFileSync(join(import.meta.dir, "../openui-spec.json"), "utf8"));
+    expect(committed).toEqual(JSON.parse(JSON.stringify(catalog.toSpec())));
+  });
+
   test("visualAnswersPrompt: OpenUI's own prompt over the catalogue, with the fence, bindings and no tools", () => {
     const prompt = visualAnswersPrompt();
     expect(prompt).toContain("```openui-lang");

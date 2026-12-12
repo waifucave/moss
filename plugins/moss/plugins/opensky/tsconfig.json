@@ -11,7 +11,9 @@
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    // The release's staging scripts are imported by file (`….ts`), so CI's map of what a test reads names each file.
+    "allowImportingTsExtensions": true
   },
   "include": ["scripts", "test"]
 }

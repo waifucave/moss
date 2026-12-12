@@ -87,6 +87,7 @@ import type { PersonReadRules as SharedReadRules } from "./person-reads";
 import { mossHomeIn, NewFolderWatch, parseRecordedPaths, type ChildrenFs } from "./win-new-folders";
 import { mossHomeItems, mossHomesRegistryDirWin, mossHomesRegistryFile, registryStateWin, touchesRegisteredHome, type RegistryState } from "./win-home-registry";
 import { ffiLib, ffiPtr } from "../platform/ffi";
+import { findGitBash, gitBashSourcesFor, type GitBashSources } from "./git-bash";
 /** Whether the person (this process) can change a file's permissions (WRITE_DAC): the test for a moved store's credential file a
  *  deny can be stamped on. `fs.access(W_OK)` on Windows reads only the read-only attribute, never the ACL, so the file is opened
  *  for WRITE_DAC itself; only "access denied" is a no (`canChangePermissions`: a lock is tried again, then the stamp decides and a failed
@@ -127,11 +128,11 @@ export function onUndeniedCredential(sink: ((path: string) => void) | undefined)
 /** The two shells a fenced command runs in on Windows. */
 export type WinShell = "bash" | "powershell";
 
-/** Where the shells are: Git Bash from its two standard installs (all users, then this user) and Windows PowerShell
- *  from System32, never found through PATH (which a command could change). Null where it isn't installed. */
-export function windowsShells(env: Readonly<Record<string, string | undefined>> = process.env, exists: (p: string) => boolean = existsSync): { bash: string | null; powershell: string | null } {
-  const bash = [env.ProgramFiles && win32.join(env.ProgramFiles, "Git", "bin", "bash.exe"), env.LOCALAPPDATA && win32.join(env.LOCALAPPDATA, "Programs", "Git", "bin", "bash.exe")]
-    .find((p): p is string => typeof p === "string" && exists(p)) ?? null;
+/** Where the shells are: Git Bash by the one lookup (`findGitBash`: the setting, the two standard installs, the registry's
+ *  install folder, Scoop) and Windows PowerShell from System32, never found through PATH (which a command could change).
+ *  Null where it isn't installed. */
+export function windowsShells(env: Readonly<Record<string, string | undefined>> = process.env, exists: (p: string) => boolean = existsSync, sources?: GitBashSources): { bash: string | null; powershell: string | null } {
+  const bash = findGitBash(env, exists, sources);
   const ps = env.SystemRoot ? win32.join(env.SystemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe") : null;
   return { bash, powershell: ps !== null && exists(ps) ? ps : null };
 }
@@ -628,7 +629,8 @@ export function windowsDeps(mossHome: string, o: { ownerSid: string | null; prog
     ownerSid: o.ownerSid,
     programData: o.programData,
     systemRoot: process.env.SystemRoot ?? "C:\\Windows",
-    shells: windowsShells(),
+    // Looked up at each command (the setting and a Git installed meanwhile apply without a restart).
+    get shells() { return windowsShells(process.env, existsSync, process.platform === "win32" ? gitBashSourcesFor(mossHome) : undefined); },
     leases: () => (store ??= createWindowsLockStore(leasesDir, { poolState: o.ownerSid !== null && o.programData !== null })),
     leasesDir,
     sddlOf,

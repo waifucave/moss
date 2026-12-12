@@ -227,6 +227,17 @@
             "$ref": "#/$defs/__schema1"
           }
         },
+        "identifier": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/__schema3"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
         "permissions": {
           "maxItems": 5,
           "type": "array",
@@ -409,6 +420,14 @@
           "unpack"
         ],
         "additionalProperties": false
+      }
+    },
+    "botCode": {
+      "minItems": 1,
+      "maxItems": 8,
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/__schema1"
       }
     },
     "contributes": {

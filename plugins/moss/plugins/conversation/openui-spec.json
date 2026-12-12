@@ -1,0 +1,939 @@
+{
+  "root": "Card",
+  "components": {
+    "Card": {
+      "signature": "Card(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider | Stack)[])",
+      "description": "The box everything sits in: the root of every program."
+    },
+    "CardHeader": {
+      "signature": "CardHeader(title: string, subtitle?: string)",
+      "description": "A card's title, with an optional line under it."
+    },
+    "TextContent": {
+      "signature": "TextContent(text: string, size?: \"small\" | \"default\" | \"large\")",
+      "description": "A paragraph of plain text (no Markdown)."
+    },
+    "Callout": {
+      "signature": "Callout(title: string, description?: string, variant?: \"info\" | \"success\" | \"warning\" | \"error\")",
+      "description": "A short highlighted note."
+    },
+    "Stat": {
+      "signature": "Stat(label: string, value: string | number)",
+      "description": "One figure with its label, e.g. a total or a result."
+    },
+    "Separator": {
+      "signature": "Separator()",
+      "description": "A thin line between sections."
+    },
+    "Stack": {
+      "signature": "Stack(children: (CardHeader | TextContent | Callout | Stat | Separator | List | Table | BarChart | LineChart | Buttons | Button | Form | FormControl | Input | Slider)[], direction?: \"row\" | \"column\")",
+      "description": "Lays its children out in a row or a column."
+    },
+    "List": {
+      "signature": "List(items: ListItem[], ordered?: boolean)",
+      "description": "A list of rows."
+    },
+    "ListItem": {
+      "signature": "ListItem(title: string, subtitle?: string, action?: ActionExpression)",
+      "description": "One row of a List; with an action it is pressable."
+    },
+    "Table": {
+      "signature": "Table(headers: string[], rows: (string | number | boolean | any)[][])",
+      "description": "A table: column headers, then rows of cells in the same order."
+    },
+    "BarChart": {
+      "signature": "BarChart(labels: string[], series: Series[], title?: string)",
+      "description": "Bars per label; several series sit side by side."
+    },
+    "LineChart": {
+      "signature": "LineChart(labels: string[], series: Series[], title?: string)",
+      "description": "Lines across the labels, one per series."
+    },
+    "Series": {
+      "signature": "Series(name: string, values: number[])",
+      "description": "One named row of numbers for a chart, one per label."
+    },
+    "Button": {
+      "signature": "Button(label: string, action?: ActionExpression, variant?: \"primary\" | \"secondary\")",
+      "description": "A button. Pressing it sends its label as the person's message unless its action says otherwise."
+    },
+    "Buttons": {
+      "signature": "Buttons(buttons: Button[])",
+      "description": "A row of buttons."
+    },
+    "Form": {
+      "signature": "Form(name: string, fields: FormControl[], buttons: Buttons)",
+      "description": "Fields and the buttons that send them: a press sends each field as a 'Label: value' line."
+    },
+    "FormControl": {
+      "signature": "FormControl(label: string, input: Input | TextArea | Select | RadioGroup | CheckBoxGroup | Slider, hint?: string)",
+      "description": "A labelled field of a Form."
+    },
+    "Input": {
+      "signature": "Input(name: string, placeholder?: string, type?: \"text\" | \"email\" | \"number\", value?: $binding<string | number>)",
+      "description": "A one-line text field; type number keeps a number, for sums."
+    },
+    "TextArea": {
+      "signature": "TextArea(name: string, placeholder?: string, value?: $binding<string>)",
+      "description": "A text field of several lines."
+    },
+    "Select": {
+      "signature": "Select(name: string, options: Option[], placeholder?: string, value?: $binding<string>)",
+      "description": "A drop-down of options."
+    },
+    "RadioGroup": {
+      "signature": "RadioGroup(name: string, options: Option[], value?: $binding<string>)",
+      "description": "Options of which one is picked."
+    },
+    "CheckBoxGroup": {
+      "signature": "CheckBoxGroup(name: string, options: Option[], value?: $binding<string[]>)",
+      "description": "Options of which any number are ticked."
+    },
+    "Option": {
+      "signature": "Option(value: string, label: string)",
+      "description": "A choice for Select, RadioGroup or CheckBoxGroup."
+    },
+    "Slider": {
+      "signature": "Slider(name: string, min: number, max: number, step?: number, value?: $binding<number>)",
+      "description": "A number picked on a scale, for sums."
+    }
+  },
+  "componentGroups": [
+    {
+      "name": "Layout and text",
+      "components": [
+        "Card",
+        "CardHeader",
+        "TextContent",
+        "Callout",
+        "Stat",
+        "Separator",
+        "Stack"
+      ]
+    },
+    {
+      "name": "Lists, tables and charts",
+      "components": [
+        "List",
+        "ListItem",
+        "Table",
+        "BarChart",
+        "LineChart",
+        "Series"
+      ]
+    },
+    {
+      "name": "Buttons and forms",
+      "components": [
+        "Button",
+        "Buttons",
+        "Form",
+        "FormControl",
+        "Input",
+        "TextArea",
+        "Select",
+        "RadioGroup",
+        "CheckBoxGroup",
+        "Option",
+        "Slider"
+      ]
+    }
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "Card": {
+        "$ref": "#/$defs/Card"
+      },
+      "CardHeader": {
+        "$ref": "#/$defs/CardHeader"
+      },
+      "TextContent": {
+        "$ref": "#/$defs/TextContent"
+      },
+      "Callout": {
+        "$ref": "#/$defs/Callout"
+      },
+      "Stat": {
+        "$ref": "#/$defs/Stat"
+      },
+      "Separator": {
+        "$ref": "#/$defs/Separator"
+      },
+      "Stack": {
+        "$ref": "#/$defs/Stack"
+      },
+      "List": {
+        "$ref": "#/$defs/List"
+      },
+      "ListItem": {
+        "$ref": "#/$defs/ListItem"
+      },
+      "Table": {
+        "$ref": "#/$defs/Table"
+      },
+      "BarChart": {
+        "$ref": "#/$defs/BarChart"
+      },
+      "LineChart": {
+        "$ref": "#/$defs/LineChart"
+      },
+      "Series": {
+        "$ref": "#/$defs/Series"
+      },
+      "Button": {
+        "$ref": "#/$defs/Button"
+      },
+      "Buttons": {
+        "$ref": "#/$defs/Buttons"
+      },
+      "Form": {
+        "$ref": "#/$defs/Form"
+      },
+      "FormControl": {
+        "$ref": "#/$defs/FormControl"
+      },
+      "Input": {
+        "$ref": "#/$defs/Input"
+      },
+      "TextArea": {
+        "$ref": "#/$defs/TextArea"
+      },
+      "Select": {
+        "$ref": "#/$defs/Select"
+      },
+      "RadioGroup": {
+        "$ref": "#/$defs/RadioGroup"
+      },
+      "CheckBoxGroup": {
+        "$ref": "#/$defs/CheckBoxGroup"
+      },
+      "Option": {
+        "$ref": "#/$defs/Option"
+      },
+      "Slider": {
+        "$ref": "#/$defs/Slider"
+      }
+    },
+    "required": [
+      "Card",
+      "CardHeader",
+      "TextContent",
+      "Callout",
+      "Stat",
+      "Separator",
+      "Stack",
+      "List",
+      "ListItem",
+      "Table",
+      "BarChart",
+      "LineChart",
+      "Series",
+      "Button",
+      "Buttons",
+      "Form",
+      "FormControl",
+      "Input",
+      "TextArea",
+      "Select",
+      "RadioGroup",
+      "CheckBoxGroup",
+      "Option",
+      "Slider"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+      "Card": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CardHeader"
+                },
+                {
+                  "$ref": "#/$defs/TextContent"
+                },
+                {
+                  "$ref": "#/$defs/Callout"
+                },
+                {
+                  "$ref": "#/$defs/Stat"
+                },
+                {
+                  "$ref": "#/$defs/Separator"
+                },
+                {
+                  "$ref": "#/$defs/List"
+                },
+                {
+                  "$ref": "#/$defs/Table"
+                },
+                {
+                  "$ref": "#/$defs/BarChart"
+                },
+                {
+                  "$ref": "#/$defs/LineChart"
+                },
+                {
+                  "$ref": "#/$defs/Buttons"
+                },
+                {
+                  "$ref": "#/$defs/Button"
+                },
+                {
+                  "$ref": "#/$defs/Form"
+                },
+                {
+                  "$ref": "#/$defs/FormControl"
+                },
+                {
+                  "$ref": "#/$defs/Input"
+                },
+                {
+                  "$ref": "#/$defs/Slider"
+                },
+                {
+                  "$ref": "#/$defs/Stack"
+                }
+              ]
+            }
+          }
+        },
+        "required": [
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "The box everything sits in: the root of every program."
+      },
+      "CardHeader": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "A card's title, with an optional line under it."
+      },
+      "TextContent": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "small",
+              "default",
+              "large"
+            ]
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "additionalProperties": false,
+        "description": "A paragraph of plain text (no Markdown)."
+      },
+      "Callout": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "info",
+              "success",
+              "warning",
+              "error"
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "A short highlighted note."
+      },
+      "Stat": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "value"
+        ],
+        "additionalProperties": false,
+        "description": "One figure with its label, e.g. a total or a result."
+      },
+      "Separator": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false,
+        "description": "A thin line between sections."
+      },
+      "List": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/ListItem"
+            }
+          },
+          "ordered": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false,
+        "description": "A list of rows."
+      },
+      "ListItem": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "action": {
+            "$ref": "#/$defs/ActionExpression"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false,
+        "description": "One row of a List; with an action it is pressable."
+      },
+      "ActionExpression": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "open_url"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "url"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "continue_conversation"
+              },
+              "context": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "params": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "Table": {
+        "type": "object",
+        "properties": {
+          "headers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "required": [
+          "headers",
+          "rows"
+        ],
+        "additionalProperties": false,
+        "description": "A table: column headers, then rows of cells in the same order."
+      },
+      "BarChart": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ],
+        "additionalProperties": false,
+        "description": "Bars per label; several series sit side by side."
+      },
+      "Series": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "values"
+        ],
+        "additionalProperties": false,
+        "description": "One named row of numbers for a chart, one per label."
+      },
+      "LineChart": {
+        "type": "object",
+        "properties": {
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Series"
+            }
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "labels",
+          "series"
+        ],
+        "additionalProperties": false,
+        "description": "Lines across the labels, one per series."
+      },
+      "Buttons": {
+        "type": "object",
+        "properties": {
+          "buttons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Button"
+            }
+          }
+        },
+        "required": [
+          "buttons"
+        ],
+        "additionalProperties": false,
+        "description": "A row of buttons."
+      },
+      "Button": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "action": {
+            "$ref": "#/$defs/ActionExpression"
+          },
+          "variant": {
+            "type": "string",
+            "enum": [
+              "primary",
+              "secondary"
+            ]
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "additionalProperties": false,
+        "description": "A button. Pressing it sends its label as the person's message unless its action says otherwise."
+      },
+      "Form": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/FormControl"
+            }
+          },
+          "buttons": {
+            "$ref": "#/$defs/Buttons"
+          }
+        },
+        "required": [
+          "name",
+          "fields",
+          "buttons"
+        ],
+        "additionalProperties": false,
+        "description": "Fields and the buttons that send them: a press sends each field as a 'Label: value' line."
+      },
+      "FormControl": {
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Input"
+              },
+              {
+                "$ref": "#/$defs/TextArea"
+              },
+              {
+                "$ref": "#/$defs/Select"
+              },
+              {
+                "$ref": "#/$defs/RadioGroup"
+              },
+              {
+                "$ref": "#/$defs/CheckBoxGroup"
+              },
+              {
+                "$ref": "#/$defs/Slider"
+              }
+            ]
+          },
+          "hint": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "input"
+        ],
+        "additionalProperties": false,
+        "description": "A labelled field of a Form."
+      },
+      "Input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "email",
+              "number"
+            ]
+          },
+          "value": {
+            "type": [
+              "string",
+              "number"
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "description": "A one-line text field; type number keeps a number, for sums."
+      },
+      "TextArea": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false,
+        "description": "A text field of several lines."
+      },
+      "Select": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Option"
+            }
+          },
+          "placeholder": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "options"
+        ],
+        "additionalProperties": false,
+        "description": "A drop-down of options."
+      },
+      "Option": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "additionalProperties": false,
+        "description": "A choice for Select, RadioGroup or CheckBoxGroup."
+      },
+      "RadioGroup": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Option"
+            }
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "options"
+        ],
+        "additionalProperties": false,
+        "description": "Options of which one is picked."
+      },
+      "CheckBoxGroup": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Option"
+            }
+          },
+          "value": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "name",
+          "options"
+        ],
+        "additionalProperties": false,
+        "description": "Options of which any number are ticked."
+      },
+      "Slider": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "step": {
+            "type": "number"
+          },
+          "value": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "min",
+          "max"
+        ],
+        "additionalProperties": false,
+        "description": "A number picked on a scale, for sums."
+      },
+      "Stack": {
+        "type": "object",
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CardHeader"
+                },
+                {
+                  "$ref": "#/$defs/TextContent"
+                },
+                {
+                  "$ref": "#/$defs/Callout"
+                },
+                {
+                  "$ref": "#/$defs/Stat"
+                },
+                {
+                  "$ref": "#/$defs/Separator"
+                },
+                {
+                  "$ref": "#/$defs/List"
+                },
+                {
+                  "$ref": "#/$defs/Table"
+                },
+                {
+                  "$ref": "#/$defs/BarChart"
+                },
+                {
+                  "$ref": "#/$defs/LineChart"
+                },
+                {
+                  "$ref": "#/$defs/Buttons"
+                },
+                {
+                  "$ref": "#/$defs/Button"
+                },
+                {
+                  "$ref": "#/$defs/Form"
+                },
+                {
+                  "$ref": "#/$defs/FormControl"
+                },
+                {
+                  "$ref": "#/$defs/Input"
+                },
+                {
+                  "$ref": "#/$defs/Slider"
+                }
+              ]
+            }
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "row",
+              "column"
+            ]
+          }
+        },
+        "required": [
+          "children"
+        ],
+        "additionalProperties": false,
+        "description": "Lays its children out in a row or a column."
+      }
+    }
+  },
+  "id": "moss-visual-answers"
+}

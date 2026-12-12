@@ -14,13 +14,17 @@ export interface Frame {
 /** A file to open in an editor once its panel's editor is up: the latest one per editor. */
 export interface PendingOpen { name: string; path?: string; bytes: Uint8Array; at: number }
 
-/** What came of an open: handed to a frame and opened, refused by it (unsaved work), or kept for the panel. */
-export type OpenResult = { delivered: true; frame: Frame } | { delivered: false; refused: string; frame: Frame } | { delivered: false; kept: true; frame?: Frame };
+/** What came of an open: handed to a frame and opened (the editor showed it), refused by it (unsaved work), not opened (the
+ *  editor didn't show it: nothing in the panel changed), or kept for the panel. */
+export type OpenResult = { delivered: true; frame: Frame } | { delivered: false; refused: string; frame: Frame } | { delivered: false; failed: string; frame: Frame } | { delivered: false; kept: true; frame?: Frame };
 
 /** How long the host half waits for a frame to claim a bot's call as its own tab's. */
 export const CLAIM_WAIT_MS = 400;
 /** How long a call relayed to a panel may take: under the editors' own 30 s. */
 export const RELAY_TIMEOUT_MS = 25_000;
+/** An open is answered when the editor has shown the file, which takes a big one a while (the panel waits up to
+ *  OPEN_CONFIRM_MAX_MS, 120 s, plus its close of the document it replaces). */
+export const OPEN_RELAY_MS = 150_000;
 
 export class Frames {
   readonly #frames = new Map<string, Frame>();
@@ -72,9 +76,11 @@ export class Frames {
    *  `discard` says it may be replaced. */
   async open(app: OfficeApp, file: Omit<PendingOpen, "at">, frame?: Frame, discard = false): Promise<OpenResult> {
     const target = frame ?? this.mostRecent(app.id, true);
-    if (target?.state?.ready === true) {
+    // A panel that isn't showing can't confirm an open (its editor answers only while it shows): the file waits for it.
+    if (target?.state?.ready === true && target.state.hidden !== true) {
       const a = await this.#send(target, file, { discard });
-      return a.opened ? { delivered: true, frame: target } : { delivered: false, refused: a.reason, frame: target };
+      if (a.opened) return { delivered: true, frame: target };
+      return a.unsaved === true ? { delivered: false, refused: a.reason, frame: target } : { delivered: false, failed: a.reason, frame: target };
     }
     this.#pending.set(app.id, { ...file, at: this.#now() });
     return { delivered: false, kept: true, ...(target !== undefined ? { frame: target } : {}) };
@@ -84,7 +90,7 @@ export class Frames {
    *  never over unsaved work, and never over a document opened after it was asked for (the frame says so). */
   async deliver(frame: Frame): Promise<void> {
     const p = this.pending(frame.app);
-    if (p === undefined || frame.state?.dirty === true) return;
+    if (p === undefined || frame.state?.dirty === true || frame.state?.hidden === true) return;
     this.#pending.delete(frame.app);
     try {
       await this.#send(frame, p, { at: p.at });
@@ -96,9 +102,10 @@ export class Frames {
 
   async #send(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
     const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}) };
-    const a = (await frame.channel.request(msg, file.bytes, { timeoutMs: RELAY_TIMEOUT_MS })).msg as Partial<OpenAnswer> & { ok?: boolean } | null;
-    if (a?.opened === false) return { opened: false, reason: typeof a.reason === "string" ? a.reason : "the panel refused it" };
-    return { opened: true };
+    const a = (await frame.channel.request(msg, file.bytes, { timeoutMs: OPEN_RELAY_MS })).msg as { opened?: unknown; reason?: unknown; unsaved?: unknown } | null;
+    // Only the panel's own word that its editor shows the file counts as an open.
+    if (a?.opened === true) return { opened: true };
+    return { opened: false, reason: typeof a?.reason === "string" ? a.reason : "the panel didn't confirm it", ...(a?.unsaved === true ? { unsaved: true as const } : {}) };
   }
 
   /** The frame of this editor the person used last; with `readyFirst`, one whose editor is up wins over one that isn't. */

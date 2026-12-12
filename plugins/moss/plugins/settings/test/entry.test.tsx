@@ -5,7 +5,8 @@ import type { PluginDetail, PluginSummary } from "@waifucave/moss-plugin-sdk";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { NOT_AVAILABLE_YET as PROTOCOL_REASON } from "@waifucave/moss-plugin-sdk";
-import { NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
+import { BOT_CODE_WORDS, NOT_AVAILABLE_YET, okWords, SettingsEntry } from "../client/entry";
+import { BOT_CODE_LINE } from "@waifucave/moss-plugin-sdk";
 
 /** A running plugin's UI as `plugin.ui` lists it: its themes and string tables, the rest left plain. */
 const uiPluginView = (pluginId: string, themes: { id: string; file: string }[] = [], locales: { lang: string; file: string }[] = []) =>
@@ -135,6 +136,11 @@ describe("settings on the runtime", () => {
     expect(okWords({ capabilities: ["conversation.read", "call:tarot", "network:x.example", "something.new"], networkHosts: ["x.example"] })).toEqual([
       "Reads your bots' conversations", "Runs tarot's commands", "something.new", "Reaches x.example",
     ]);
+    // A plugin whose manifest names botCode folders runs code the bot writes.
+    expect(okWords({ capabilities: [], networkHosts: [], manifest: { botCode: ["runtime"] } })).toEqual(["Runs code the bot writes"]);
+    expect(okWords({ capabilities: [], networkHosts: [], manifest: {} })).toEqual([]);
+    // Word for word the OK card's line.
+    expect(BOT_CODE_WORDS).toBe(BOT_CODE_LINE);
   });
 
   test("the plugins page: each plugin's state and reason from one plugin.list; the switch, details, the logs and the plugin index", async () => {

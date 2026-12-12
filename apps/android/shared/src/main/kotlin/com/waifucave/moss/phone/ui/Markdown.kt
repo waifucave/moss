@@ -58,7 +58,8 @@ data class MdInline(
 object MarkdownParser {
     private val ALLOWED = setOf("http", "https", "mailto")
 
-    /** The target if its scheme is http, https or mailto, else `null`. */
+    /** The target if its scheme is http, https or mailto (in any letter case), else `null`. The scheme comes back in lower
+     *  case, the one form the system opens for every app. */
     fun safeLink(target: String): String? {
         val t = target.trim()
         val scheme = t.substringBefore(':', "").lowercase()
@@ -67,7 +68,7 @@ object MarkdownParser {
         // http and https need `//` and a host; mailto needs an address.
         // A backslash in a web address is read as `/` by browsers, so the host it names can't be told: not a link.
         val ok = if (scheme == "mailto") rest.isNotEmpty() else rest.length > 2 && rest.startsWith("//") && rest[2] != '/' && !t.contains('\\')
-        return t.takeIf { ok }
+        return if (ok) scheme + t.substring(scheme.length) else null
     }
 
     /** Where a link goes, for the note beside it: a web link's host (any `user@` before it left out), a mailto's address. */
@@ -144,8 +145,29 @@ object MarkdownParser {
     fun parse(text: String): List<MdBlock> {
         if (text.isBlank()) return emptyList()
         // Past the cap the reply is text, so a huge one costs one pass and nothing more.
-        if (text.length > MAX_CHARS) return listOf(MdBlock.Paragraph(listOf(MdInline(text))))
+        // Its web addresses stay links: one cheap scan, no Markdown.
+        if (text.length > MAX_CHARS) return listOf(MdBlock.Paragraph(bareLinks(text)))
         return blocks(text.replace("\r\n", "\n").replace('\r', '\n').split('\n'), 0)
+    }
+
+    /** At most this many bare addresses are linked in a reply past [MAX_CHARS]. */
+    private const val MAX_BARE_LINKS = 500
+
+    /** A long reply as plain text with its bare http and https addresses linked (the scan a reply had before Markdown). */
+    private fun bareLinks(text: String): List<MdInline> {
+        val runs = ArrayList<MdInline>()
+        var at = 0
+        var n = 0
+        for (m in URL.findAll(text)) {
+            if (n >= MAX_BARE_LINKS) break
+            val link = safeLink(m.value) ?: continue
+            if (m.range.first > at) runs.add(MdInline(text.substring(at, m.range.first)))
+            runs.add(MdInline(m.value, link = link))
+            at = m.range.last + 1
+            n++
+        }
+        if (at < text.length) runs.add(MdInline(text.substring(at)))
+        return runs
     }
 
     private fun indentOf(s: String): Int {
@@ -264,7 +286,7 @@ object MarkdownParser {
 
     // Inline.
 
-    private val URL = Regex("""https?://[^\s<>]+[^\s<>.,;:!?)"'*_~\]]""")
+    private val URL = Regex("""https?://[^\s<>]+[^\s<>.,;:!?)"'*_~\]]""", RegexOption.IGNORE_CASE)
 
     fun inlines(text: String, depth: Int = 0): List<MdInline> {
         val out = ArrayList<MdInline>()
@@ -355,11 +377,14 @@ object MarkdownParser {
                         flush(); inline(s.substring(i + 2, close), style.copy(strike = true), out, depth + 1); i = close + 2
                     }
                 }
-                (c == 'h') && style.link == null && !style.code && (i == 0 || !s[i - 1].isLetterOrDigit()) && URL.matchAt(s, i) != null -> {
+                (c == 'h' || c == 'H') && style.link == null && !style.code && (i == 0 || !s[i - 1].isLetterOrDigit()) && URL.matchAt(s, i) != null -> {
                     val m = URL.matchAt(s, i)!!
-                    flush()
-                    out.add(style.copy(text = m.value, link = m.value))
-                    i += m.value.length
+                    val link = safeLink(m.value)
+                    if (link == null) { buf.append(m.value); i += m.value.length } else {
+                        flush()
+                        out.add(style.copy(text = m.value, link = link))
+                        i += m.value.length
+                    }
                 }
                 else -> { buf.append(c); i++ }
             }

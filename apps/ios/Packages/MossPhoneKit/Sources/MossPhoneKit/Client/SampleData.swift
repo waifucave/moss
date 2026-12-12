@@ -55,6 +55,14 @@ public enum SampleData {
                 ChatMessage(id: "m6", role: .bot, text: "One approval is waiting: I would like to clear the old build folder.", at: ago(150)),
                 ChatMessage(id: "m7", role: .bot, text: "The release notes are written up at https://example.com/notes", at: ago(140)),
                 ChatMessage(id: "m8", role: .bot, text: "", at: ago(130), file: ChatFile(name: "Release notes.pdf", detail: "12 pages · 1.2 MB")),
+                // A background agent's message while it works, then each way an agent's end is told.
+                AgentReport.message(id: "m9", backend: nil, text: "Tests pass; opening the PR next.", at: ago(125), agent: "s_agent_1")!,
+                AgentReport.finished(id: "m10", backend: "codex", end: .finished, text: "Fixed the login bug; PR #12.\n\n- 3 files changed\n- the tests pass", at: ago(120), agent: "s_agent_1"),
+                AgentReport.finished(id: "m11", backend: "claude-code", end: .finished, text: "", at: ago(115)),
+                AgentReport.finished(id: "m12", backend: "opencode", end: AgentEnd(reason: "stopped"), text: "", at: ago(110)),
+                AgentReport.finished(id: "m13", backend: "gemini", end: AgentEnd(reason: "sign-in"), text: "", at: ago(105)),
+                AgentReport.finished(id: "m14", backend: "codex", end: AgentEnd(reason: "crashed"), text: "It ran out of memory while building.", at: ago(100)),
+                AgentReport.finished(id: "m15", backend: "claude-code", end: AgentEnd(reason: "a-new-end"), text: "", at: ago(95)),
             ]
         case "luna":
             return [
@@ -125,6 +133,72 @@ public enum SampleData {
         .init(header: "Trip", text: "Which day should I book the train for?", options: [.init(label: "Friday"), .init(label: "Saturday")]),
         .init(header: "Seat", text: "Which seats do you want?", options: [.init(label: "Window"), .init(label: "Aisle"), .init(label: "Table")], multiSelect: true),
     ])
+
+    // MARK: Replies with interface (`-scenario visualReply`)
+
+    /// The desktop gallery's programs (plugins/moss/plugins/conversation/gallery/fixtures.ts), word for word.
+    static let visualTrip = """
+        root = Card([header, table, chart, choose])
+        header = CardHeader("Three weekends in May", "Forecast and prices for two")
+        table = Table(["Weekend", "Sun", "Rain", "Price"], [["May 3", "6 h", "10%", 420], ["May 10", "4 h", "35%", 380], ["May 17", "7 h", "5%", 455]])
+        chart = BarChart(["May 3", "May 10", "May 17"], [Series("Sun (h)", [6, 4, 7]), Series("Rain (%)", [10, 35, 5])], "Sun and rain")
+        choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Show more dates")])
+        """
+    static let visualForm = """
+        root = Card([title, form])
+        title = CardHeader("Your booking")
+        form = Form("booking", [name, guests, room, extras, nights], Buttons([Button("Book", null, "primary")]))
+        name = FormControl("Name", Input("name", "Your name"))
+        guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two"), Option("3", "Three")], "How many?"))
+        room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+        extras = FormControl("Extras", CheckBoxGroup("extras", [Option("bfast", "Breakfast"), Option("park", "Parking")]))
+        nights = FormControl("Nights", Slider("nights", 1, 7, 1))
+        """
+    static let visualTip = """
+        $bill = 84
+        $tip = 15
+        root = Card([bill, tip, total, trend])
+        bill = FormControl("Bill", Input("bill", "0", "number", $bill))
+        tip = FormControl("Tip %", Slider("tip", 0, 30, 1, $tip))
+        total = Stat("Each of two pays", @Round($bill * (1 + $tip / 100) / 2, 2))
+        trend = LineChart(["Mon", "Tue", "Wed", "Thu", "Fri"], [Series("Lunch", [12, 14, 11, 16, 15]), Series("Dinner", [28, 31, 25, 36, 40])], "This week")
+        """
+    static let visualFallback = """
+        root = Card([map])
+        map = CoastMap("Brittany", 12)
+        """
+    /// The phone's own reply: a list, buttons (one opens a link) and a short form.
+    static let visualChoice = """
+        root = Card([header, days, choose, form])
+        header = CardHeader("Three weekends in May", "Forecast and prices for two")
+        days = List([ListItem("May 3", "6 h sun, 10% rain"), ListItem("May 10", "4 h sun, 35% rain"), ListItem("May 17", "7 h sun, 5% rain")])
+        choose = Buttons([Button("Book May 3"), Button("Book May 17"), Button("Docs", @OpenUrl("https://example.com/coast"))])
+        form = Form("booking", [name, guests, room], Buttons([Button("Book", null, "primary")]))
+        name = FormControl("Name", Input("name", "Your name"))
+        guests = FormControl("Guests", Select("guests", [Option("1", "One"), Option("2", "Two")], "How many?"))
+        room = FormControl("Room", RadioGroup("room", [Option("sea", "Sea view"), Option("garden", "Garden")]))
+        """
+
+    static func fenced(_ program: String) -> String { "```openui-lang\n\(program)\n```" }
+
+    /// A conversation whose replies draw interface: the desktop's gallery replies (a table and a bar chart, a form, a
+    /// calculator with a line chart, a block that can't be drawn), and last the phone's own choice. `role` is the
+    /// replies' (a bot's or a coding agent's).
+    public static func visualConversation(role: MessageRole) -> [ChatMessage] {
+        [
+            ChatMessage(id: "v1", role: .user, text: "Which weekend in May is best for the coast? Then help me book it.", at: ago(900)),
+            ChatMessage(id: "v2", role: role, text: ["Here are the three May weekends side by side:", "", fenced(visualTrip), "",
+                                                     "May 17 has the most sun and the least rain. When you've picked, fill this in:", "",
+                                                     fenced(visualForm)].joined(separator: "\n"), at: ago(880)),
+            ChatMessage(id: "v3", role: .user, text: "And split the dinner bill?", at: ago(700)),
+            ChatMessage(id: "v4", role: role, text: ["Move the tip and it adds up as you go:", "", fenced(visualTip)].joined(separator: "\n"), at: ago(690)),
+            ChatMessage(id: "v5", role: .user, text: "Show me a map of the coast.", at: ago(500)),
+            ChatMessage(id: "v6", role: role, text: ["I can't draw a map here, so here is the program as written:", "", fenced(visualFallback), "",
+                                                     "The towns, north to south: Saint-Malo, Dinard, Erquy."].joined(separator: "\n"), at: ago(490)),
+            ChatMessage(id: "v7", role: .user, text: "Which one should I book?", at: ago(120)),
+            ChatMessage(id: "v8", role: role, text: ["Pick a weekend, or fill in the booking:", "", fenced(visualChoice)].joined(separator: "\n"), at: ago(110)),
+        ]
+    }
 
     public static func sessionMessages(for id: String) -> [ChatMessage] {
         switch id {
@@ -271,7 +345,10 @@ public enum SampleData {
                                   defaultModel: "gpt-5-codex", defaultEffort: "medium")
         case "moss-code":
             return BackendOptions(backend: backend, models: [ModelOption(id: "kimi-k3", name: "Kimi K3", efforts: ["medium", "high"], defaultEffort: "medium"),
-                                                             ModelOption(id: "gpt-5", name: "GPT-5", efforts: ["low", "medium", "high"], defaultEffort: "medium")],
+                                                             ModelOption(id: "gpt-5", name: "GPT-5", efforts: ["low", "medium", "high"], defaultEffort: "medium"),
+                                                             // A faster mode is its own row with `variantOf`; one whose base isn't listed shows as a row of its own.
+                                                             ModelOption(id: "gpt-5-fast", name: "GPT-5 Fast", efforts: ["low", "medium", "high"], defaultEffort: "medium", variantOf: ModelVariant(model: "gpt-5", label: "fast")),
+                                                             ModelOption(id: "kimi-k3-turbo", name: "Kimi K3 Turbo", efforts: ["medium"], defaultEffort: "medium", variantOf: ModelVariant(model: "kimi-k3-base", label: "turbo"))],
                                   defaultModel: "kimi-k3", defaultEffort: "medium")
         default:
             // An agent whose models are unknown until it starts.

@@ -33,7 +33,8 @@ import type { PluginDownloads } from "../../plugin-downloads";
 import { RestartTracker, type RestartRules } from "../../registry/restarts";
 import { HELPER_CRASH_LIMIT, HELPER_CRASH_WINDOW_MS, HELPER_RESTART_DELAYS_MS } from "../../registry/plugin-helper";
 import { pluginPath } from "../paths";
-import { outsideOf, resolveOutsideProgram, userEnv } from "./outside";
+import { envValue, outsideOf, resolveOutsideProgram, userEnv } from "./outside";
+import { spawnPlan } from "../../agents/process/spawn-plan";
 
 /** The loopback address a server is given and must answer on. */
 export const SERVER_HOST = "127.0.0.1";
@@ -73,13 +74,22 @@ export interface ServerWorld {
 
 export const realServerWorld: ServerWorld = {
   spawn(argv, o) {
-    const child = Bun.spawn([...argv], { cwd: o.cwd, env: o.env, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+    // Windows: a `.cmd` or `.bat` (an npm bin's shim) runs through `cmd.exe` (`spawnPlan`); anything else as it is.
+    const plan = spawnPlan(argv[0]!, argv.slice(1));
+    const child = Bun.spawn([plan.file, ...plan.args], { cwd: o.cwd, env: o.env, stdin: "ignore", stdout: "pipe", stderr: "pipe", windowsVerbatimArguments: plan.verbatim });
     return {
       pid: child.pid,
       stdout: child.stdout,
       stderr: child.stderr,
       exited: child.exited.then((code) => (child.signalCode !== null && child.signalCode !== undefined ? null : code)),
-      kill: (signal) => child.kill(signal),
+      kill: (signal) => {
+        // A `.cmd` plan's process is `cmd.exe`: ending it alone leaves the program under it listening with the old token, so its whole tree
+        // is ended first (`taskkill /T /F`), then the process itself as everywhere else. Every other program is signalled as before.
+        if (plan.verbatim && child.pid > 0) {
+          try { Bun.spawnSync([join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe"), "/PID", String(child.pid), "/T", "/F"], { stdin: "ignore", stdout: "ignore", stderr: "ignore", windowsHide: true, timeout: 10_000 }); } catch { /* the kill below is the fallback */ }
+        }
+        child.kill(signal);
+      },
     };
   },
   freePort: () => new Promise((resolve, reject) => {
@@ -254,7 +264,7 @@ export class PluginServers {
       throw new ContractError("refused", `${name}'s args or env don't name \${tokenFile}: a server is given a token file and must require its token on every request, so it doesn't start`);
     }
     const resolved = resolveOutsideProgram(program, { pluginId, record: r }, {
-      mossHome: this.#o.home, path: this.#o.path?.() ?? process.env.PATH, writable: this.#o.writable?.(pluginId) ?? [],
+      mossHome: this.#o.home, path: this.#o.path?.() ?? envValue(process.env, "PATH"), writable: this.#o.writable?.(pluginId) ?? [],
       ...(this.#o.downloads !== undefined ? { downloads: this.#o.downloads } : {}),
     });
     // A download's files are placed without the execute bit: its declared program gets it (its size and time stay).

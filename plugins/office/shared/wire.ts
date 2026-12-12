@@ -30,7 +30,9 @@ export interface PanelState {
   activeAt: number;
 }
 
-export type OpenAnswer = { opened: true } | { opened: false; reason: string };
+/** A panel's answer to `{ op: "open" }`: `opened: true` only once its editor showed the file as a document of its own. Otherwise
+ *  why not (`unsaved`: because the open document has unsaved changes, which `discard` may replace). */
+export type OpenAnswer = { opened: true } | { opened: false; reason: string; unsaved?: true };
 
 export type ToPanel =
   /** `discard`: the open may replace unsaved work; `at`: when it was asked for (a waiting open never replaces a document

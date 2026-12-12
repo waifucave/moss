@@ -126,10 +126,15 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
     public var answersQuestion: String?
     /// That question's words, when the client knows them (from any page it read, or one it read back for them).
     public var answersQuestionText: String?
+    /// An agent's report: who it is from and how it ended ("Codex finished"), drawn above its words.
+    public var title: String?
+    /// An agent's report: the agent's session id, and its backend when the event or another one of the same agent says it.
+    public var agent: String?
+    public var backend: String?
     public init(id: String, role: MessageRole, text: String, at: Int64, device: String? = nil, file: ChatFile? = nil,
-                question: AskedQuestion? = nil, answersQuestion: String? = nil) {
+                question: AskedQuestion? = nil, answersQuestion: String? = nil, title: String? = nil, agent: String? = nil, backend: String? = nil) {
         self.id = id; self.role = role; self.text = text; self.at = at; self.device = device; self.file = file
-        self.question = question; self.answersQuestion = answersQuestion
+        self.question = question; self.answersQuestion = answersQuestion; self.title = title; self.agent = agent; self.backend = backend
     }
 }
 
@@ -488,9 +493,13 @@ public struct ModelOption: Identifiable, Hashable, Sendable {
     public var name: String
     public var efforts: [String]
     public var defaultEffort: String?
-    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil) {
-        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort
+    /// Set when this row is a faster mode of another of the backend's models (`variantOf`).
+    public var variantOf: ModelVariant?
+    public init(id: String, name: String, efforts: [String] = [], defaultEffort: String? = nil, variantOf: ModelVariant? = nil) {
+        self.id = id; self.name = name; self.efforts = efforts; self.defaultEffort = defaultEffort; self.variantOf = variantOf
     }
+    /// The same row for the pickers' grouping.
+    public var choice: ModelChoice { ModelChoice(id: id, name: name, efforts: efforts, variantOf: variantOf) }
 }
 
 /// What a backend offers to start with (`AgentBackendOptions`). `known: false` means unknown until it starts.
@@ -553,7 +562,76 @@ public struct ModelChoice: Identifiable, Hashable, Sendable {
     public var id: String
     public var name: String
     public var efforts: [String]
-    public init(id: String, name: String, efforts: [String] = []) { self.id = id; self.name = name; self.efforts = efforts }
+    /// Set when this row is a faster mode of another listed model (`variantOf`, never read from the id or the name).
+    public var variantOf: ModelVariant?
+    public init(id: String, name: String, efforts: [String] = [], variantOf: ModelVariant? = nil) {
+        self.id = id; self.name = name; self.efforts = efforts; self.variantOf = variantOf
+    }
+}
+
+/// `variantOf`: the base model's id and the provider's own word for the mode ("fast").
+public struct ModelVariant: Hashable, Sendable {
+    public var model: String
+    public var label: String
+    public init(model: String, label: String) { self.model = model; self.label = label }
+}
+
+/// One speed of a model: the model row to set, and its label.
+public struct ModelSpeed: Identifiable, Hashable, Sendable {
+    public var choice: ModelChoice
+    public var label: String
+    public var id: String { choice.id }
+}
+
+/// One model of a picker, shown once: its modes (faster speeds) are choices inside it. A mode whose base isn't listed is a
+/// group of its own with no modes. Grouping follows `variantOf` only, never a name.
+public struct ModelGroup: Identifiable, Hashable, Sendable {
+    /// The base model, or an orphan mode's own row.
+    public var base: ModelChoice
+    public var modes: [ModelChoice]
+    public var id: String { base.id }
+
+    /// What the row says: the model's name, and for an orphan mode its label too (unless the name already says it).
+    public var title: String {
+        guard let v = base.variantOf, !base.name.localizedCaseInsensitiveContains(v.label) else { return base.name }
+        return "\(base.name) \u{00B7} \(ModelGroup.shown(v.label))"
+    }
+    public var hasModes: Bool { !modes.isEmpty }
+    /// The model is this group's base or one of its modes.
+    public func contains(_ model: String?) -> Bool { model != nil && (base.id == model || modes.contains { $0.id == model }) }
+    /// What the person chose in the group, as words: "Standard" or the mode's label.
+    public func speed(of model: String?) -> String? {
+        guard hasModes, contains(model) else { return nil }
+        return modes.first { $0.id == model }.flatMap { $0.variantOf.map { ModelGroup.shown($0.label) } } ?? "Standard"
+    }
+    /// The choice inside the row: Standard (the base), then each mode by its label.
+    public var speeds: [ModelSpeed] {
+        [ModelSpeed(choice: base, label: "Standard")] + modes.map { ModelSpeed(choice: $0, label: ModelGroup.shown($0.variantOf?.label ?? $0.name)) }
+    }
+    /// A label as drawn: its first letter capital ("fast" is "Fast").
+    public static func shown(_ label: String) -> String { label.prefix(1).uppercased() + label.dropFirst() }
+
+    /// Each base model once, in the order listed, with its modes; a mode with no listed base stays a row of its own.
+    public static func groups(_ models: [ModelChoice]) -> [ModelGroup] {
+        let baseIDs = Set(models.filter { $0.variantOf == nil }.map(\.id))
+        var out: [ModelGroup] = []
+        var at: [String: Int] = [:]
+        for m in models where m.variantOf == nil || !baseIDs.contains(m.variantOf!.model) {
+            at[m.id] = out.count
+            out.append(ModelGroup(base: m, modes: []))
+        }
+        for m in models { if let v = m.variantOf, baseIDs.contains(v.model), let i = at[v.model] { out[i].modes.append(m) } }
+        return out
+    }
+
+    /// The row that holds the model, and the model's own choice in it.
+    public static func group(of model: String?, in groups: [ModelGroup]) -> ModelGroup? { groups.first { $0.contains(model) } }
+    /// "GPT-5 \u{00B7} Fast": what a collapsed row says for the current model.
+    public static func summary(of model: String?, in models: [ModelChoice]) -> String? {
+        guard let g = group(of: model, in: groups(models)) else { return nil }
+        if let s = g.speed(of: model), s != "Standard" { return "\(g.title) \u{00B7} \(s)" }
+        return g.title
+    }
 }
 
 /// What the composer of one conversation or session may offer, read from the doors a phone may call today. A kind with nothing
@@ -671,12 +749,70 @@ public struct NewBotOptions: Hashable, Sendable {
     public init(models: [ModelChoice], defaultModel: String? = nil) { self.models = models; self.defaultModel = defaultModel }
 }
 
-/// An agent's report as the conversation draws it. A report with no words still says the agent is done: a short line,
-/// as a note. (The phone core passes no end reason for a report, so the line is always "finished"; a stopped, crashed
-/// or declined agent shows that once the core carries it.)
+/// How a background agent ended, as the desktop tells it (`agent-end.ts`): each end its own words. An end this build doesn't
+/// know is `ended`, never `finished`.
+public enum AgentEnd: Hashable, Sendable {
+    case finished, stopped, declined, stalled, signIn, crashed, failed, ended
+
+    /// The end a protocol stop reason names (`agent_finished.stopReason`).
+    public init(reason: String?) {
+        switch reason {
+        case "end_turn": self = .finished
+        case "stopped", "cancelled", "aborted": self = .stopped
+        case "refusal": self = .declined
+        case "stalled": self = .stalled
+        case "sign-in": self = .signIn
+        case "crashed": self = .crashed
+        case "error": self = .failed
+        default: self = .ended
+        }
+    }
+
+    /// The words after the agent's name: "Codex finished", "Codex needs sign-in".
+    public var phrase: String {
+        switch self {
+        case .finished: return "finished"
+        case .stopped: return "was stopped"
+        case .declined: return "declined (the model refused)"
+        case .stalled: return "stopped making progress"
+        case .signIn: return "needs sign-in"
+        case .crashed: return "crashed"
+        case .failed: return "failed"
+        case .ended: return "ended"
+        }
+    }
+}
+
+/// An agent's report as the conversation draws it: its title (the agent's name, and how it ended when it did), then its words
+/// as the agent's reply. A report with no words is the title alone, a short centred note.
 public enum AgentReport {
-    public static let finishedLine = "Agent finished"
-    public static func message(id: String, text: String, at: Int64) -> ChatMessage {
-        ChatMessage(id: id, role: .note, text: text.isEmpty ? finishedLine : text, at: at)
+    /// "Codex finished", "Codex needs sign-in"; with no end (an agent's message while it works), the name alone.
+    public static func title(backend: String?, end: AgentEnd?) -> String {
+        let name = AgentLook.of(backend).name
+        return end.map { "\(name) \($0.phrase)" } ?? name
+    }
+
+    /// A background agent's end (`agent_finished`).
+    public static func finished(id: String, backend: String?, end: AgentEnd, text: String, at: Int64, agent: String? = nil) -> ChatMessage {
+        let title = title(backend: backend, end: end)
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return ChatMessage(id: id, role: .note, text: title, at: at, agent: agent, backend: backend) }
+        return ChatMessage(id: id, role: .agent, text: text, at: at, title: title, agent: agent, backend: backend)
+    }
+
+    /// A background agent's message while it works (`agent_message`): its words with its name and no end; none, nothing to draw.
+    public static func message(id: String, backend: String?, text: String, at: Int64, agent: String? = nil) -> ChatMessage? {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : ChatMessage(id: id, role: .agent, text: text, at: at, title: title(backend: backend, end: nil), agent: agent, backend: backend)
+    }
+
+    /// An agent's message names no backend; one of the same agent's other items on the page (its end) may. Such a message
+    /// takes that backend's name; with none, it stays "Agent".
+    public static func named(_ messages: [ChatMessage]) -> [ChatMessage] {
+        var backends: [String: String] = [:]
+        for m in messages { if let a = m.agent, let b = m.backend { backends[a] = b } }
+        guard !backends.isEmpty else { return messages }
+        return messages.map { m in
+            guard m.role == .agent, m.backend == nil, let a = m.agent, let b = backends[a] else { return m }
+            var n = m; n.backend = b; n.title = title(backend: b, end: nil); return n
+        }
     }
 }

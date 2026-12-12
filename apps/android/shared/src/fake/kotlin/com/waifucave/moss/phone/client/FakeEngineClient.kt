@@ -210,7 +210,7 @@ class FakeEngineClient(
             ConversationKind.codingSession -> {
                 val row = sessionList.firstOrNull { it.id == session }
                 val options = SampleData.options(row?.backend ?: "claude-code")
-                val choices = options.models.map { ModelChoice(it.id, it.name, it.efforts) }
+                val choices = options.models.map { it.choice }
                 val current = models[session] ?: row?.model ?: choices.firstOrNull()?.id
                 val levels = choices.firstOrNull { it.id == current }?.efforts ?: choices.firstOrNull()?.efforts ?: emptyList()
                 ComposerOffers(pictures = true, commands = listOf(PluginCommand("tests.run", "Run the tests"), PluginCommand("review.diff", "Review the diff")),
@@ -241,7 +241,7 @@ class FakeEngineClient(
     }
     override suspend fun newBotOptions(): NewBotOptions {
         maybeFail()
-        val models = SampleData.options("moss-code").models.map { ModelChoice(it.id, it.name, it.efforts) }
+        val models = SampleData.options("moss-code").models.map { it.choice }
         return NewBotOptions(models, models.firstOrNull()?.id)
     }
     override suspend fun createBot(name: String, model: String?): Bot {

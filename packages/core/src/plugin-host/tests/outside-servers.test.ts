@@ -11,6 +11,7 @@ import type { PluginRecord, RegistryChange } from "../../contracts/plugin-regist
 import { DOWNLOAD_STAMP, downloadFolder, PluginDownloads } from "../../plugin-downloads";
 import { outsideApi, outsideServersApi } from "../api/outside";
 import { uiPluginViews } from "../ui";
+import { spawnPlan } from "../../agents/process/spawn-plan";
 import { PluginServers, realServerWorld, type ServerChild, type ServerWorld } from "../api/outside-servers";
 
 const temps: string[] = [];
@@ -126,6 +127,26 @@ describe("a plugin's own servers (outside.serve)", () => {
     const ok = await fetch(answer.url, { headers: { "x-token": answer.token } });
     expect([ok.status, await ok.text()]).toEqual([200, "hello editor"]);
     expect((await fetch(answer.url)).status).toBe(401);
+    servers.close();
+    expect(await ended(w.started[0]!)).toBe(true);
+  });
+
+  test("a server whose program is not a .cmd starts exactly as before: its resolved program and arguments, no cmd.exe, no verbatim arguments", async () => {
+    const r = record("editor", { servers: [{ name: "web", program: bun }] });
+    const seen: string[][] = [];
+    const base = world();
+    const w = { ...base, spawn: (argv: readonly string[], opts: { cwd: string; env: Record<string, string> }) => { seen.push([...argv]); return base.spawn(argv, opts); } };
+    const { servers, home } = setup([r], { world: w });
+    const answer = await servers.serve(ctxOf(r), bun, [echo, ...ARGS], { readyLine: "echo listening" });
+    expect((await fetch(answer.url, { headers: { "x-token": answer.token } })).status).toBe(200);
+    // What the world was asked to start: the program, then the arguments with `${port}` and `${tokenFile}` filled; nothing wrapped.
+    expect(seen).toHaveLength(1);
+    expect(seen[0]![0]).toBe(bun);
+    expect(seen[0]!.slice(1, 2)).toEqual([echo]);
+    expect(seen[0]!.slice(2)).toEqual([String(new URL(answer.url).port), join(home, "plugin-data", "editor", ".moss-servers", "web.token")]);
+    // And the plan the real world makes of it keeps the file, the arguments, and no verbatim flag.
+    expect(spawnPlan(seen[0]![0]!, seen[0]!.slice(1), "win32")).toEqual({ file: bun, args: seen[0]!.slice(1), verbatim: false });
+    expect(spawnPlan(seen[0]![0]!, seen[0]!.slice(1))).toEqual({ file: bun, args: seen[0]!.slice(1), verbatim: false });
     servers.close();
     expect(await ended(w.started[0]!)).toBe(true);
   });

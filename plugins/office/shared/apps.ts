@@ -100,6 +100,26 @@ export function baseName(path: string): string {
   return path.slice(path.lastIndexOf("/") + 1);
 }
 
+/** A file name as the editors and the save events compare it: its last part, lower case, a window's ":2" suffix cut off. */
+export function nameKey(name: string): string {
+  return baseName(name.replace(/\\/g, "/")).trim().toLowerCase().replace(/:\d+$/, "");
+}
+
+/** Whether two tree paths name the same file: slashes, `.` and `..` resolved, case ignored (the disks here are
+ *  case-insensitive), so a path spelled another way is still the open document's own file. */
+export function samePath(a: string, b: string): boolean {
+  const canon = (p: string): string => {
+    const out: string[] = [];
+    for (const part of p.replace(/\\/g, "/").split("/")) {
+      if (part === "" || part === ".") continue;
+      if (part === "..") out.pop();
+      else out.push(part.trim().toLowerCase());
+    }
+    return out.join("/");
+  };
+  return canon(a) !== "" && canon(a) === canon(b);
+}
+
 /** A name with its extension changed (or added). */
 export function withExt(name: string, ext: string): string {
   const base = baseName(name);
@@ -128,10 +148,10 @@ export function creditOf(app: OfficeApp): string {
   return `Based on ${app.editor} ${app.version} by the ArtCraft team (MIT or Apache-2.0), downloaded unmodified from its GitHub release.`;
 }
 
-/** The most one save writes: MOSS's files write a file in one piece of at most 16 MiB (a pieced write comes later). */
-export const WRITE_MAX = 16 * 1024 * 1024 - 64 * 1024;
-/** What the panel says of a file it can't save yet, when it opens and when Save or Save as… is pressed. */
-export const TOO_BIG_TO_SAVE = "Files over 16 MB can be edited here but not saved yet.";
+/** The most one `files.write` call carries (MOSS's files write a file in one call of at most 16 MiB). A save up to it is one
+ *  in-place write; a bigger one goes by the pieced write. */
+export const WRITE_ONE_MAX = 16 * 1024 * 1024 - 64 * 1024;
+
 /** The most a document the plugin opens may be: one message on the panel's channel (CHANNEL_MESSAGE_MAX_BYTES). */
 export const OPEN_MAX = 128 * 1024 * 1024 - 64 * 1024;
 /** How long an open waiting for its panel is kept: a later one, or one older than this, never replaces a document. */

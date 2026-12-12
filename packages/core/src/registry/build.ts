@@ -245,14 +245,17 @@ const literal = String.raw`\s*(["'])([^"'\\\n]*)\1\s*\)`;
 
 /** The loads in a module the scan can't check (see the file's header); `allowed` says which literal specifiers
  *  `require` may name (a client may name none). */
-export function runtimeLoadProblems(source: string, file: string, o: { client: boolean; allowed: (spec: string) => boolean }): string[] {
+export function runtimeLoadProblems(source: string, file: string, o: { client: boolean; allowed: (spec: string) => boolean; botCode?: boolean }): string[] {
   const problems: string[] = [];
   const count = (re: RegExp) => [...source.matchAll(re)].length;
   const say = (n: number, what: string) => {
     if (n > 0) problems.push(`${file}: ${n} ${what}, which can't be checked`);
   };
   // import(): a string literal only (its specifier is checked with the static imports).
-  say(count(/(?<![\w$.])import\s*\(/g) - count(new RegExp(String.raw`(?<![\w$.])import\s*\(${literal}`, "g")), "import() of a computed specifier");
+  // In a folder the manifest declares as holding a runtime for code the bot writes (`botCode`), three loads are that
+  // runtime's own work and go through: import() of a computed specifier, createRequire() and a Worker from a path.
+  const botCode = o.botCode === true;
+  if (!botCode) say(count(/(?<![\w$.])import\s*\(/g) - count(new RegExp(String.raw`(?<![\w$.])import\s*\(${literal}`, "g")), "import() of a computed specifier");
   // require: a literal the module may import; the bundler's own shims are assignments, not calls.
   const requireCall = String.raw`(?<![\w$.])(?:require|__require|import\.meta\.require)\s*\(`;
   const literals = [...source.matchAll(new RegExp(requireCall + literal, "g"))];
@@ -262,13 +265,13 @@ export function runtimeLoadProblems(source: string, file: string, o: { client: b
     if (o.client || !o.allowed(spec)) problems.push(`${file}: requires ${spec} at run time, which ${o.client ? "a client module never does" : "the build neither bundled nor ships"}`);
   }
   // createRequire: only the bundler's `var __require = createRequire(import.meta.url);` (a Node target's shim).
-  say(count(/(?<![\w$])createRequire\s*\(/g) - count(/var __require = (?:\/\* @__PURE__ \*\/ )?createRequire\(import\.meta\.url\);/g), "createRequire() call(s)");
+  if (!botCode) say(count(/(?<![\w$])createRequire\s*\(/g) - count(/var __require = (?:\/\* @__PURE__ \*\/ )?createRequire\(import\.meta\.url\);/g), "createRequire() call(s)");
   const builtins = [...source.matchAll(new RegExp(String.raw`process\s*\.\s*getBuiltinModule\s*\(${literal}`, "g"))];
   say(count(/process\s*\.\s*getBuiltinModule\s*\(/g) - builtins.length, "process.getBuiltinModule() of a computed name");
   for (const m of builtins) if (m[2] === "module" || m[2] === "node:module") problems.push(`${file}: takes node:module through process.getBuiltinModule, a way to load anything`);
   // A host's Worker loads a file the scan never saw. A client's runs only what the layer's CSP lets a plugin origin
   // start (its own files, or a blob of code already in the bundle, as Mochi2D's decoder is), so it is the layer's rule.
-  if (!o.client) say(count(/(?<![\w$.])new\s+(?:[\w$]+\s*\.\s*)?Worker\s*\(/g), "Worker(s) started from a path or URL");
+  if (!o.client && !botCode) say(count(/(?<![\w$.])new\s+(?:[\w$]+\s*\.\s*)?Worker\s*\(/g), "Worker(s) started from a path or URL");
   say(count(/(?<![\w$])Bun\s*\.\s*resolve(?:Sync)?\s*\(/g) + count(/import\.meta\.resolve\s*\(/g), "module resolution call(s)");
   say(count(/(?<![\w$])process\s*\.\s*dlopen\s*\(/g), "process.dlopen() call(s)");
   return problems;

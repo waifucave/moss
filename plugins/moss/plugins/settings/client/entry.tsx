@@ -65,7 +65,11 @@ const OK_WORDS: Record<string, string> = {
   "devices.relay": "Chooses the relay your devices connect through when you press its controls (a relay sees which devices are online, which talk and how much)",
 };
 
-export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHosts">): string[] {
+/** The OK card's line for a plugin with `botCode`, word for word the SDK's `BOT_CODE_LINE` (a test pins it). Written
+ *  here, since a value from the SDK's root would bring its validator into the window's bundle. */
+export const BOT_CODE_WORDS = "Runs code the bot writes";
+
+export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHosts"> & Partial<Pick<PluginDetail, "manifest">>): string[] {
   const out: string[] = [];
   for (const c of detail.capabilities) {
     if (c.startsWith("network:")) continue;
@@ -73,6 +77,9 @@ export function okWords(detail: Pick<PluginDetail, "capabilities" | "networkHost
     else out.push(OK_WORDS[c] ?? c);
   }
   for (const h of detail.networkHosts) out.push(`Reaches ${h}`);
+  // A runtime that runs code the bot writes (the manifest's `botCode`), as its OK card says.
+  const botCode = detail.manifest?.botCode;
+  if (Array.isArray(botCode) && botCode.length > 0) out.push(BOT_CODE_WORDS);
   return out;
 }
 
