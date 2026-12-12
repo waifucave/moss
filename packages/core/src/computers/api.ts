@@ -12,6 +12,7 @@
 import type { Caller, ComputerView, HoldTarget, HoldView } from "@waifucave/moss-protocol";
 import { ContractError, isContractError, type Unsubscribe } from "../contracts/common";
 import type { ComputerRegistry } from "../contracts/computer-registry";
+import { withOwnCommand } from "./own-command";
 import { mayRelease, type HoldRouter } from "./holds";
 import { strictText } from "../tree/holder";
 import type { CoreTree } from "../tree/tree";
@@ -36,15 +37,17 @@ const target = (v: unknown): HoldTarget => {
 };
 
 /** `holds` routes a hold to the computer whose screen it is (review minor 4); without it, holds are kept here. */
-export function computersApiRoutes(registry: ComputerRegistry, holds?: HoldRouter): Record<string, ApiRoute> {
+/** `command` is this engine's own command line (own-command.ts), put on this computer's row of an answer and nowhere else. */
+export function computersApiRoutes(registry: ComputerRegistry, holds?: HoldRouter, command: () => string | undefined = () => undefined): Record<string, ApiRoute> {
+  const answer = (c: ComputerView): ComputerView => withOwnCommand(c, registry.self().name, command);
   const must = (name: string): ComputerView => {
     const c = registry.get(name);
     if (!c) throw new ContractError("not_found", `no computer ${name}`);
     return c;
   };
   return {
-    "computers.list": async () => registry.list(),
-    "computers.get": async ([name]) => must(s(name, "name")),
+    "computers.list": async () => registry.list().map(answer),
+    "computers.get": async ([name]) => answer(must(s(name, "name"))),
     "computers.holds": async ([name]) => {
       const c = must(s(name, "computer"));
       if (holds) return holds.holds(c.name);

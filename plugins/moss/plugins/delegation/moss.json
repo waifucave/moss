@@ -1,0 +1,13 @@
+{
+  "manifest": 1,
+  "name": "Other apps",
+  "description": "A section of Settings that tells you how other apps on this computer can hand work to MOSS: the command, copyable setup for Claude Desktop, Claude Code, Cursor, Codex and VS Code, and a `moss task` example.",
+  "engines": { "moss": "^1.0.0" },
+  "capabilities": ["computers.read"],
+  "client": { "entry": "client/index.tsx" },
+  "contributes": {
+    "ui": [
+      { "spot": "settings.section", "id": "settings", "component": "DelegationSection", "title": "Other apps", "order": 900 }
+    ]
+  }
+}

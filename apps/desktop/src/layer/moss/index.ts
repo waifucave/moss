@@ -22,6 +22,7 @@ import * as sidebar from "@waifucave/moss-plugin-sidebar/client";
 import * as usage from "@waifucave/moss-plugin-usage/client";
 import * as voice from "@waifucave/moss-plugin-voice/client";
 import * as devices from "@waifucave/moss-plugin-devices/client";
+import * as delegation from "@waifucave/moss-plugin-delegation/client";
 import * as vrm from "@waifucave/moss-plugin-vrm/client";
 import type { MossChildId } from "./ids";
 
@@ -47,6 +48,7 @@ export const modules: Record<MossChildId, Record<string, unknown>> = {
   // MOSS Voice's parts: its player (a background part), Settings › Voice, a bot's editor section and the stage's chip.
   "moss/voice": voice,
   "moss/devices": devices,
+  "moss/delegation": delegation,
   "moss/vrm": vrm,
   "moss/live2d": live2d,
 };

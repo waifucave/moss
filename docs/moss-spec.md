@@ -479,7 +479,7 @@ The network hosts a plugin talks to are listed separately, whatever its class: i
   | `memory.read` | Read bots' memories |
   | `bots.read` | Read the list of every bot and their settings |
   | `routines.read` | Read the list of routines and their runs (§7) |
-  | `computers.read` | Read the computer registry: each computer's folders, level and state (§9.1) |
+  | `computers.read` | Read the computer registry: each computer's folders, level and state (§9.1). An answer (`computers.list`, `get`, `watch`) puts `command` on the row of the computer the answering engine runs on and no other: the engine's own home copy (`<home>/bin/daemon/moss-core`), only while the running engine is that copy; it is never stored in the registry, never synced and never in what another computer is told of this one |
   | `computers.control` | Take and release holds and the user-working mark, learn where the product's windows are, and say when an action is running (§9.2). The OK says it "controls the screen and input of your computers" |
   | `approvals` | Hear which cards are pending, never their text, and place their sealed frames (§5.5). The OK says it "restyles approval cards" |
   | `approvals.all` | **[P]** Needs `approvals` too (the validator refuses it alone; the core and the app check both): hear the meta of every pending card (a plugin's OK card, a change from Settings, any bot's), place their sealed frames in a surface of its own and give them the look of its own `card.*` tokens. The card's words never reach it and the press stays the sealed frame's own. The OK says it "shows all your approval cards, whichever bot or plugin asks, and takes your yes or no on them". What the island and the pill hold; any plugin may ask for it (F4) |

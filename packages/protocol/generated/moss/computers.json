@@ -96,6 +96,11 @@
                 "isMain": {
                   "type": "boolean"
                 },
+                "command": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1024
+                },
                 "secrets": {
                   "type": "object",
                   "properties": {
@@ -338,6 +343,11 @@
               },
               "isMain": {
                 "type": "boolean"
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
               },
               "secrets": {
                 "type": "object",
@@ -14637,6 +14647,11 @@
               },
               "isMain": {
                 "type": "boolean"
+              },
+              "command": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
               },
               "secrets": {
                 "type": "object",

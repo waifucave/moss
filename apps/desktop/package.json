@@ -27,6 +27,7 @@
     "@waifucave/moss-plugin-character": "workspace:*",
     "@waifucave/moss-plugin-composer": "workspace:*",
     "@waifucave/moss-plugin-conversation": "workspace:*",
+    "@waifucave/moss-plugin-delegation": "workspace:*",
     "@waifucave/moss-plugin-devices": "workspace:*",
     "@waifucave/moss-plugin-island": "workspace:*",
     "@waifucave/moss-plugin-live2d": "workspace:*",

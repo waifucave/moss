@@ -176,3 +176,24 @@ describe("a peer's command at a level that asks", () => {
     expect((await studio.node.tools.run("Bash", { command: "touch made" }, { ...ctx, callId: "c3", answer: good })).isError).toBe(true);
   });
 });
+
+describe("ComputerView.command (the engine's own command, in an answer only)", () => {
+  test("present on this computer's own row, absent on the others, absent from the registry; B's answer shows A's row without it", async () => {
+    cluster = new Cluster();
+    const a = await cluster.add("Studio");
+    const b = await cluster.add("Laptop1");
+    await cluster.join();
+    const onA = computersApiRoutes(a.node.registry, undefined, () => "/h/a/.moss/bin/daemon/moss-core");
+    const onB = computersApiRoutes(b.node.registry, undefined, () => undefined);
+    const listA = (await onA["computers.list"]!([], PLUGIN)) as { name: string; command?: string }[];
+    expect(listA.find((c) => c.name === "Studio")?.command).toBe("/h/a/.moss/bin/daemon/moss-core");
+    expect(listA.find((c) => c.name === "Laptop1")?.command).toBeUndefined();
+    expect(((await onA["computers.get"]!(["Studio"], PLUGIN)) as { command?: string }).command).toBe("/h/a/.moss/bin/daemon/moss-core");
+    expect(((await onA["computers.get"]!(["Laptop1"], PLUGIN)) as { command?: string }).command).toBeUndefined();
+    // B (which has no command: from source) shows A's row without one; A's own command never reached B's registry.
+    const listB = (await onB["computers.list"]!([], PLUGIN)) as { name: string; command?: string }[];
+    expect(listB.every((c) => c.command === undefined)).toBe(true);
+    expect(b.node.registry.list().every((c) => !("command" in c))).toBe(true);
+    expect(a.node.registry.self()).not.toHaveProperty("command");
+  });
+});

@@ -36,6 +36,7 @@ import { browserApiHandlers } from "../../browser/api-handlers";
 import type { BrowserService } from "../../browser/service";
 import { computersApiRoutes, filesApiRoutes, filesWatch, type ApiRoute } from "../../computers/api";
 import type { ComputerNode } from "../../computers/node";
+import { ownEngineCommand, withOwnCommand } from "../../computers/own-command";
 import { deviceView } from "../../devices/rpc";
 import type { DeviceLinks } from "../../links/node";
 import type { TerminalOutput } from "../../tree/terminals";
@@ -191,7 +192,8 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       if (r === undefined) throw new ContractError("refused", `${path} is not served on this computer`);
       return r([...args], { pluginId: ctx.pluginId, caller: ctx.caller });
     };
-  const computers = (n: ComputerNode) => computersApiRoutes(n.registry, n.holds);
+  const ownCommand = () => ownEngineCommand(s.home);
+  const computers = (n: ComputerNode) => computersApiRoutes(n.registry, n.holds, ownCommand);
   const files = (n: ComputerNode) => filesApiRoutes(n.tree, () => s.grants?.());
 
   // ---- terminals: each one its opener's ----
@@ -408,7 +410,7 @@ export function areasParts(s: AreaServices): { handlers: ApiHandlers; forget(plu
       const listener = listenerArg<unknown>(args, 0);
       const registry = node().registry;
       return watch(ctx, () => registry.watch((c) => {
-        if (c.type === "computer") listener(c.computer);
+        if (c.type === "computer") listener(withOwnCommand(c.computer, registry.self().name, ownCommand));
       }));
     },
 
