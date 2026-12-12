@@ -432,7 +432,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     watchLapse(sessionId, callId);
   };
 
-  /** Sends the answer of `callId` to the bot, once: a decline, or an approval of a command outside the sandbox. Never when
+  /** Sends the answer of `callId` to the bot, once: a decline, or an approval that is a grant to run it again (`rerunGrant`). Never when
    *  the log already holds its delivery. An ordinary command's approval is told by its run's end instead. */
   const deliver = async (sessionId: string, callId: string): Promise<boolean> => {
     const state = stateOf(sessionId);
@@ -636,7 +636,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
   /** Each allowed command's lapse timer in this run (a command outside the sandbox). */
   const timers = new Map<string, TimerHandle>();
 
-  /** An allowed command outside the sandbox not run again in time: recorded as lapsed (once), then the bot is told once. */
+  /** A grant to run a command again (`rerunGrant`) not used in time: recorded as lapsed (once), then the bot is told once. */
   const lapse = async (sessionId: string, callId: string): Promise<boolean> => {
     timers.delete(cardKey(sessionId, callId));
     if (o.host.get(sessionId) === undefined) return false;
@@ -661,7 +661,7 @@ export function deferredCommands(o: DeferredCommandsOptions): DeferredCommands {
     }
   };
 
-  /** Starts (or restarts) the lapse timer of an allowed, unused grant outside the sandbox; one past its time lapses now. */
+  /** Starts (or restarts) the lapse timer of an allowed, unused grant to run it again (`rerunGrant`); one past its time lapses now. */
   const watchLapse = (sessionId: string, callId: string): void => {
     const state = stateOf(sessionId);
     const answer = state.answers.get(callId);

@@ -21,6 +21,7 @@ import type { Caller, Os } from "@waifucave/moss-protocol";
 import type { Fence, FenceContext, SandboxPolicy } from "../contracts/fence";
 import { fencedPath } from "../computers/fenced-executor";
 import { mkdirNoLinks } from "../fence/fenced-process";
+import { GLOB_MASK_CAP } from "../fence/linux-bwrap";
 import { withPersonReads } from "../fence/person-fence";
 import type { PersonReadRules } from "../fence/person-reads";
 import type { FencedRun, FencedSpawner } from "../fence/spawn";
@@ -161,8 +162,9 @@ export interface PatternWalkOptions {
 }
 
 /** How far one run's pattern walk goes, as the bot's own Bash's walk on Linux: entries looked at, folders deep, time, and
- *  how many folders it didn't reach are hidden one by one before their parents are hidden instead. */
-export const PATTERN_WALK = { maxVisited: 400_000, maxDepth: 16, maxMs: 3_000, maxUnwalked: 512 } as const;
+ *  how many folders it didn't reach, and how many places it found, are hidden one by one before their parents are hidden
+ *  instead. */
+export const PATTERN_WALK = { maxVisited: 400_000, maxDepth: 16, maxMs: 3_000, maxUnwalked: 512, maxFound: GLOB_MASK_CAP } as const;
 
 const walkDisk: PatternWalkFs = {
   kind(path) {
@@ -218,14 +220,20 @@ export function linuxPatternReads(patterns: readonly string[], roots: readonly s
       }
     }
   }
-  // Past the bound, a folder not reached is hidden; past `maxUnwalked` of them, their parents instead (fewer mounts).
-  let hide = [...new Set(unwalked)];
-  while (hide.length > bound.maxUnwalked) {
-    const up = [...new Set(hide.map((d) => (roots.includes(d) || [...byPlace.keys()].includes(d) ? d : dirname(d))))];
-    if (up.length === hide.length) break;
-    hide = up.filter((d, _i, all) => !all.some((a) => a !== d && within(d, a)));
-  }
-  return [...found, ...hide];
+  // Each place is one mount: past `maxUnwalked` folders not reached, or `maxFound` places found, their parents are
+  // hidden instead (as the fence's own glob masks, `GLOB_MASK_CAP`), never above the folder a walk started in.
+  const starts = new Set(byPlace.keys());
+  const fewer = (list: string[], cap: number): string[] => {
+    let out = [...new Set(list)];
+    while (out.length > cap) {
+      const up = [...new Set(out.map((d) => (starts.has(d) ? d : dirname(d))))].filter((d, _i, all) => !all.some((a) => a !== d && within(d, a)));
+      if (up.length === out.length && up.every((d, i) => d === out[i])) break; // every one is a folder a walk started in
+      out = up;
+    }
+    return out;
+  };
+  const hide = fewer(unwalked, bound.maxUnwalked);
+  return fewer([...found, ...hide], bound.maxFound);
 }
 
 /** The room the line between the start and the end of a cut output takes (it is shorter than this). */

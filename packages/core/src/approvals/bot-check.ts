@@ -995,8 +995,9 @@ export function botApprovalCheck(
     let decision: Awaited<ReturnType<typeof broker.request>> | undefined;
     if (deferred !== undefined) {
       const levelNow = ctx.level ?? opts.levelOf?.(ctx.computer);
-      // The person allowed exactly this command outside the sandbox, in this folder, while it waited: it runs once, under the
-      // checks that hold now. (An ordinary command the person allowed has no grant: it ran by itself.)
+      // The person allowed exactly this command outside the sandbox (or one asked before allowed commands ran by themselves),
+      // in this folder, while it waited: it runs once, under the checks that hold now. (Any other command the person allowed
+      // has no grant: it ran by itself.)
       const used = deferred.use(ctx, tool, input, levelNow);
       if (used !== undefined) return used.ok ? { behavior: "allow", updatedInput: input } : { behavior: "deny", message: used.message };
       // Decided with no card (the level, a saved rule, the reviewer): as before. Left to a card: raised without waiting.

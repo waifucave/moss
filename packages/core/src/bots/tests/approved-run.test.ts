@@ -2,7 +2,7 @@
 // session, in the recorded folder, with an environment built whole; output cut to the Bash tool's size with the whole of it
 // copied into the bot's scratch folder; a fence held to the bot's own reach. A fake spawner records what it was given.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SandboxPolicy } from "../../contracts/fence";
 import type { FencedRun, FencedRunResult, FencedSpawner } from "../../fence/spawn";
@@ -185,7 +185,13 @@ describe("on Linux, the read-deny patterns are held as the bot's own Bash holds 
     const rules = personReadRules({ user: ["Read(**/.env)"], userHome: user, sdkHome: join(moss, "sdk"), os: "linux" });
     expect(rules.patterns).toHaveLength(1);
     const ctx = fence.contextFor?.(caller as never);
-    const policy = approvedRunFence(fence, reach, () => rules, "linux").policy(ctx);
+    // The walk reads this row's own folders only (the reach also names places under the account's real home).
+    const mine = (p: string) => [user, elsewhere].some((r) => p === r || p.startsWith(`${r}/`));
+    const fs = {
+      kind: (p: string) => { if (!mine(p)) return null; try { const s = lstatSync(p); return s.isDirectory() ? "dir" as const : s.isFile() ? "file" as const : "other" as const; } catch { return null; } },
+      list: (d: string) => (mine(d) ? readdirSync(d) : []),
+    };
+    const policy = approvedRunFence(fence, reach, () => rules, "linux", { fs }).policy(ctx);
     expect(policy.allowWrite).toContain(join(user, "project"));
     for (const f of [join(user, "project", ".env"), join(user, "project", "sub", ".env"), join(paths.scratch, ".env")]) expect(policy.denyRead).toContain(f);
     expect(policy.denyRead).not.toContain(join(user, "project", "ok.txt"));
@@ -220,5 +226,9 @@ describe("on Linux, the read-deny patterns are held as the bot's own Bash holds 
     expect(out.sort()).toEqual([join(w, "a"), join(w, "b"), join(w, "c")]);
     // With room, nothing is hidden where no place matches.
     expect(linuxPatternReads(["/**/.env"], [w])).toEqual([]);
+    // Past its cap of places found, their parents are hidden instead, never above the folder the walk started in.
+    for (const d of ["a", "b", "c"]) writeFileSync(join(w, d, ".env"), "dummy");
+    expect(linuxPatternReads(["/**/.env"], [w]).sort()).toEqual([join(w, "a", ".env"), join(w, "b", ".env"), join(w, "c", ".env")]);
+    expect(linuxPatternReads(["/**/.env"], [w], { bound: { maxFound: 2 } })).toEqual([w]);
   });
 });
