@@ -322,9 +322,10 @@ export function ConversationEntry({ props }: { props: ConversationEntryProps }) 
             })}
       />
       {pressNotice !== undefined && (
-        <p role="status" style={{ flex: "none", margin: 0, padding: "6px 16px", fontSize: "var(--moss-font-size-small, 12px)" }}>
-          {pressNotice}
-        </p>
+        // In the reading column, in the words' colour the composer gives a refused send (styles.css `.cl-conv__notice`).
+        <div className="cl-conv__notice">
+          <p role="status">{pressNotice}</p>
+        </div>
       )}
       </div>
      </TurnLiveContext.Provider>
