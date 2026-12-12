@@ -253,6 +253,7 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
       status: async () => ({ state: "ready", size: app.size, base: `http://localhost/_x/creative/${appId}/` }),
       list: async () => [], fetch: async () => ({ base: "x" }),
       read: (async () => { throw new Error("no read"); }) as never,
+      program: (async () => { throw new Error("no program"); }) as never,
       import: (async () => ({ default: async () => void (appId === "pdfcraft" ? editor.canvas.dispatchEvent(new Event(`${appId}:ready`)) : undefined) })) as never,
     },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },

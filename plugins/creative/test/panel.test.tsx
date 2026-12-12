@@ -39,7 +39,7 @@ function api(app: CreativeApp, status: DownloadStatus, fetch?: () => Promise<{ b
   acceptChannels({ streams: streams.host }, "creative", () => undefined);
   return fakeApi({
     pluginId: "creative",
-    downloads: { status: async () => status, list: async () => [], fetch: fetch ?? (async () => ({ base: `/_x/creative/${app.id}/` })), read: (async () => { throw new Error("no read"); }) as never, import: (async () => { throw new Error("no import"); }) as never },
+    downloads: { status: async () => status, list: async () => [], fetch: fetch ?? (async () => ({ base: `/_x/creative/${app.id}/` })), program: (async () => { throw new Error("no program"); }) as never, read: (async () => { throw new Error("no read"); }) as never, import: (async () => { throw new Error("no import"); }) as never },
     host: { call: async () => ({ ok: true }) as never, on: () => () => undefined },
     streams: streams.frame(),
     files: fakeFiles({ pickSave: async () => ({ cancelled: true }), pickOpen: async () => ({ cancelled: true }), url: (t) => `https://files.invalid/${t}` }),
