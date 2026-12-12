@@ -43,3 +43,12 @@ test("no watch set: a timeout still rejects as before", async () => {
   expect(String(err)).toContain("protocol.hello: no answer within");
   c.close();
 });
+
+test("a watch that throws: the timeout still rejects", async () => {
+  if (process.platform === "win32") return;
+  watchTimeouts(() => { throw new Error("the look broke"); });
+  const c = await MossClient.connect(await silentEngine());
+  const err = await c.request("session.list", {}, 60).catch((e: unknown) => e);
+  expect(String(err)).toContain("session.list: no answer within");
+  c.close();
+});

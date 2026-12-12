@@ -25,6 +25,10 @@ let timeoutWatch: ((what: string) => void) | undefined;
 export function watchTimeouts(fn: ((what: string) => void) | undefined): void {
   timeoutWatch = fn;
 }
+/** Tells the watch; a watch that throws never keeps the timeout from rejecting. */
+function tellTimeout(what: string): void {
+  try { timeoutWatch?.(what); } catch { /* the look is extra; the timeout is what counts */ }
+}
 
 export class MossClient {
   private seq = 0;
@@ -50,7 +54,7 @@ export class MossClient {
       const s = createConnection({ path: target });
       const t = setTimeout(() => {
         s.destroy();
-        if (watched) timeoutWatch?.(`a connect to the engine's socket (no answer within ${timeoutMs} ms)`);
+        if (watched) tellTimeout(`a connect to the engine's socket (no answer within ${timeoutMs} ms)`);
         reject(new Error(`no answer on the socket within ${timeoutMs} ms`));
       }, timeoutMs);
       s.once("connect", () => { clearTimeout(t); resolve(new MossClient(s)); });
@@ -72,7 +76,7 @@ export class MossClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         if (slow !== undefined) clearTimeout(slow);
-        timeoutWatch?.(`${method} (no answer within ${timeoutMs} ms)`);
+        tellTimeout(`${method} (no answer within ${timeoutMs} ms)`);
         reject(new RpcError(method, -2, `no answer within ${timeoutMs} ms`));
       }, timeoutMs);
       this.pending.set(id, { method, resolve: resolve as (v: unknown) => void, reject, timer, ...(slow === undefined ? {} : { slow }) });
