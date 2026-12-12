@@ -68,7 +68,7 @@ beforeEach(() => {
 });
 
 function mount(f: { api: any }) {
-  const runtime = runtimeWith({ api: () => f.api as never, t: (_id: string, key: string) => en.strings[key] });
+  const runtime = runtimeWith({ api: () => f.api as never, t: (_id: string, key: string) => en.strings[key] ?? key });
   return render(<TestLayer runtime={runtime}><PreviewPanel props={{ session: "s1" }} /></TestLayer>);
 }
 

@@ -15,7 +15,6 @@ export const TOKENS: readonly string[] = [
   "font.size.body",
   "font.size.control",
   "font.size.label",
-  "radius.medium",
   "radius.small",
   "space.m",
   "space.s",

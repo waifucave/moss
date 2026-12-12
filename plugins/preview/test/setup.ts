@@ -1,9 +1,12 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 
-// The panel's frame points at a server that isn't there in a test: the document is told not to load it, and that is no news.
+// The panel's frame points at nothing in a test, and the document is told not to load a page; that is no news.
 const error = console.error.bind(console);
 console.error = (...args: unknown[]) => {
   if (String(args[0]).includes("Iframe page loading is disabled")) return;
   error(...args);
 };
+// The document stands in for the window; the byte streams stay Bun's own, which the host half and the panel read and write.
+const { ReadableStream, WritableStream, TransformStream } = globalThis;
 GlobalRegistrator.register();
+Object.assign(globalThis, { ReadableStream, WritableStream, TransformStream });
