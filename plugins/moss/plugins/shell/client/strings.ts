@@ -1,4 +1,5 @@
 // Every string the window frame shows, in one place, for the move to `moss.` keys (plan, F-M3).
+import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 export const S = {
   /** A session with no title yet (the canvas's wording, as the sidebar shows it). */
   untitled: "Untitled session",
@@ -70,8 +71,8 @@ export const S = {
     prompting: "Working",
     cancelling: "Stopping",
     idle: "Waiting for you",
-    stopped: "Stopped",
-    failed: "Failed",
+    stopped: END_LABEL.stopped,
+    failed: END_LABEL.failed,
   } as Record<string, string>,
   interrupt: "Interrupt",
   stop: "Stop",

@@ -270,6 +270,8 @@ export interface WorldOptions {
   transcripts?: Record<string, { items: readonly ConversationItem[]; running?: boolean }>;
   /** Cards waiting now. */
   cards?: CardMeta[];
+  /** Sessions this world lists beyond the usual ones (a screen's own, so no other screen changes). */
+  extraSessions?: SessionView[];
   /** The computers the core lists, instead of the usual three. */
   computers?: ComputerView[];
   /** The engine's sentence for a refused send: every send of the user's words is then refused as the app hands it to a part
@@ -351,7 +353,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
     cards = [...cards, card(id, { issuedAt: NOW })];
     for (const l of listeners) l();
   };
-  const sessions = SESSIONS.map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s));
+  const sessions = [...SESSIONS, ...(options.extraSessions ?? [])].map((s) => (transcripts[s.id]?.running ? { ...s, status: "prompting" as const } : s));
 
   const core: CoreClient = {
     call(method, params) {

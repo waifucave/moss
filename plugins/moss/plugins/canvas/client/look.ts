@@ -2,6 +2,7 @@
 // carries no protocol code; test/look.test.ts holds the two equal for every status), its agent's colour, a model's label
 // and the one status line. Pure.
 import type { SessionView } from "@waifucave/moss-plugin-sdk";
+import { END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import { S } from "./strings";
 
 /** How a block moves (spec §9.5: running wins over waiting). */
@@ -89,7 +90,7 @@ export function metaLine(parts: readonly (string | undefined)[]): string {
 
 /** How a session that ended reads: the same words the conversation's agent report and the sidebar use. Only the engine's
  *  own failure kinds name a cause; a stop is "Stopped"; anything else ended reads "Ended". */
-const END_WORDS = { stopped: "Stopped", stalled: "Stalled", "sign-in": "Needs sign-in", crashed: "Crashed", failed: "Failed" } as const;
+const END_WORDS = { stopped: END_LABEL.stopped, stalled: END_LABEL.stalled, "sign-in": END_LABEL["sign-in"], crashed: END_LABEL.crashed, failed: END_LABEL.failed } as const;
 function endLabel(view: Pick<SessionView, "status" | "failure">): string {
   if (view.failure === "sign-in" || view.failure === "crashed" || view.failure === "stalled") return END_WORDS[view.failure];
   if (view.failure === "error" || view.status === "failed") return END_WORDS.failed;
