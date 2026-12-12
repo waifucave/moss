@@ -6013,7 +6013,12 @@ function exampleCtxFor(cdp: Cdp, rpc: MossClient, log: string, pickFile: string,
     // Its cards pressed in this app's window (the app that drew them logs to its own log, not the first app's).
     turn: (s, text, ms) => turn(rpc, s, text, ms, { press: { cdp, log } }),
     alwaysTurn: (s, text, ms) => turn(rpc, s, text, ms, { always: true, log }),
-    denyTurn: (s, text, ms) => turn(rpc, s, text, ms, { deny: true, log }),
+    // The tool's own card is approved; the plugin's own question (a `confirm` card) is answered no.
+    denyTurn: (s, text, ms) => turn(rpc, s, text, ms, { log, answer: async (card) => {
+      if (card.kind === "confirm") { await deny(rpc, card, log); return `a ${card.kind} card, denied`; }
+      const how = await approve(rpc, card, { log });
+      return `a ${card.kind} card, approved${how === "always" ? " (Always allow)" : ""}`;
+    } }),
     inspectTurn: (s, text, ms, inspect) => turn(rpc, s, text, ms, { press: { cdp, log }, inspect: async () => inspect() }),
     history: (s) => history(rpc, s),
     appCli: (words) => appCli(words),

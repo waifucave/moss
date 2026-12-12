@@ -1462,7 +1462,7 @@ export async function officeHeadlessNoStep(ctx: ExampleCtx): Promise<string> {
   if (programPlaced(ctx, "wordcraft")) fail("WordCraft's command-line program is already placed: the first use can't be asked");
   const r = await callTurn(ctx, run.session!, "OfficeOpen", { path, app: "documents" }, { deny: true });
   out(`no isError=${r.result.isError} cards=${JSON.stringify(r.cards).slice(0, 400)} text=${r.result.text.slice(0, 300)}`);
-  if (r.cards.length === 0) fail("no card asked before the program was downloaded");
+  if (!r.cards.some((c) => /confirm card, denied/.test(c))) fail(`no confirm card was asked and denied before the program was downloaded (cards: ${r.cards.join("; ").slice(0, 300)})`);
   if (!r.result.isError || !/you said no to WordCraft's command-line program\. Nothing was downloaded/.test(r.result.text)) fail(`the bot wasn't told plainly: ${r.result.text.slice(0, 240)}`);
   if (programPlaced(ctx, "wordcraft")) fail("WordCraft's command-line program was downloaded after a no");
   return `office ${osName()}: with Documents closed, the bot's OfficeOpen raised a card naming the command-line program (${r.cards[0]!.slice(0, 120)}); answered no, the bot was told "${r.result.text.slice(0, 100)}" and nothing was downloaded`;
