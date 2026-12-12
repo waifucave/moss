@@ -64,6 +64,13 @@ public struct LinkPage: Sendable {
     public init(session: String, items: [(seq: UInt64, item: LinkItem)], hasMore: Bool) { self.session = session; self.items = items; self.hasMore = hasMore }
 }
 
+/// What the computer's `browser.phone` stream brings (`PhoneBrowserItem`).
+public enum PhoneLinkItem: Sendable, Equatable {
+    case request(String)
+    /// The stream ended, or a newer one replaced it: the tabs its bot opened are no longer the computer's.
+    case streamEnded
+}
+
 /// What a connection tells, in order (`ConnEvent`).
 public enum LinkEvent: Sendable {
     case connecting
@@ -160,6 +167,10 @@ public protocol ConnectionLink: AnyObject, Sendable {
     func runCommand(name: String) async throws
     /// `browser.watchable`: the tabs on the computer this phone may watch.
     func watchable() async throws -> [ViewableTab]
+    /// The next request the computer made of the phone's own browser (JSON, on its `browser.phone` stream); nil once closed.
+    func nextPhoneItem() async -> PhoneLinkItem?
+    /// Sends the computer one JSON message on that stream (an answer or a tab event); throws while it has none open.
+    func sendPhoneMessage(_ json: String) throws
     /// `browser.stream`: starts watching a tab, H.264 or pictures; the core's `TabWatch`, in the screens' terms.
     func watchTab(id: String, maxKbps: Int?) async throws -> TabWatching
 

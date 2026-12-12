@@ -40,8 +40,15 @@ public actor CoreEngineClient: EngineClient {
     /// goes only where it is offered, within the limits it names.
     private var offers: [String: ComposerOffers] = [:]
 
+    /// The phone's own browser tabs, when this app serves them to the computer (`browser.phone`).
+    private let phoneBrowser: PhoneBrowserBackend?
+    private let phoneName: String
+
     public init(factory: CoreFactory, app: MossPhoneKit.PhoneApp, clientName: String? = nil,
+                phoneBrowser: PhoneBrowserBackend? = nil, phoneName: String = "iPhone",
                 now: @escaping @Sendable () -> Int64 = { Int64(Date().timeIntervalSince1970 * 1000) }) {
+        self.phoneBrowser = phoneBrowser
+        self.phoneName = phoneName
         self.factory = factory
         self.app = app
         self.clientName = clientName ?? (app == .moss ? "MOSS on iPhone" : "MOSS Code on iPhone")
@@ -85,6 +92,22 @@ public actor CoreEngineClient: EngineClient {
                 while let e = await link.nextEvent() {
                     guard let self else { return }
                     await self.handle(e, gen: gen)
+                }
+            }
+            // The computer's tabs on this phone: its requests served by the web views, one at a time, in order.
+            if let backend = phoneBrowser {
+                let server = PhoneBrowserServer(backend: backend, computer: phoneName) { try link.sendPhoneMessage($0) }
+                Task {
+                    await server.start()
+                    while let item = await link.nextPhoneItem() {
+                        switch item {
+                        case .request(let r): await server.receive(r)
+                        // The computer's stream is over (or a newer one replaced it): the tabs its bot opened go.
+                        case .streamEnded: await server.streamEnded()
+                        }
+                    }
+                    await server.streamEnded()
+                    await server.stop()
                 }
             }
         } catch {}
