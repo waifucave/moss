@@ -20,7 +20,7 @@ export const CREATIVE_VECTOR_STEP = "creative: the Vector panel's editor fetched
 export const CREATIVE_REFUSAL_STEP = "creative: an .ai, an .eps and a .pdf opened in Vector are never saved in place: the bot's CreativeSave to the file's own path is refused and the file on disk is byte-identical, while a Save as .svg beside it is written";
 export const CREATIVE_SVG_STEP = "creative: an .svg opened in Vector: the panel's Save as… shows the sheet \"The artwork is kept; the file's markup is rewritten: shapes, transforms, layers and ids may change\", and on Continue writes over the same file; the bot's CreativeSave to the same path overwrites it too";
 export const CREATIVE_DISCARD_STEP = "creative: in each panel, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true, and the editor's own list holds B and not A";
-export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .pdf offers \"Open in PDF\" and that of an .svg and an .ai offer none of the plugin's (only the PDF has a preview)";
+export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .pdf offers \"Open in PDF\" and that of an .svg and an .ai offer none of the plugin's (only the PDF has a preview); the .ai's way in, \"Open in Vector\", opens it in the Vector panel";
 export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
 export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP] as const;
 
@@ -510,16 +510,20 @@ export async function creativePreviewStep(ctx: ExampleCtx): Promise<string> {
     out("pdf_preview=Open in PDF offered");
     await selectInFiles(ctx, LOGO);
     await sleep(2000);
-    const svg = await inLayerHas(ctx, "[data-creative-preview]");
+    // The stock preview stays: no plugin PREVIEW draws for an .svg (a way in from `file.open` sits in its own row).
+    const svg = (await inLayer<boolean>(ctx, "[...document.querySelectorAll('[data-creative-preview]')].some((e) => !e.closest('[data-open-with]'))")) !== undefined;
     out(`svg_preview_from_creative=${svg}`);
     if (svg) fail("the plugin offers a preview for an .svg (the stock preview must stay)");
-    // Vector registers no preview: an .ai offers none of the plugin's.
+    // An .ai has no preview of the plugin's, but Files offers its way in: "Open in Vector", pressed.
     await selectInFiles(ctx, ART_AI);
-    await sleep(2000);
-    const ai = await inLayerHas(ctx, "[data-creative-preview]");
-    out(`ai_preview_from_creative=${ai}`);
-    if (ai) fail("the plugin offers a preview for an .ai (only the PDF has one)");
-    return `creative ${osName()}: the Files preview of ${PLAN} offered "Open in PDF"; the previews of ${LOGO} and ${ART_AI} offered none of the plugin's`;
+    const aiPreview = (await inLayer<boolean>(ctx, "[...document.querySelectorAll('[data-creative-preview]')].some((e) => !e.closest('[data-open-with]'))")) !== undefined;
+    out(`ai_preview_from_creative=${aiPreview}`);
+    if (aiPreview) fail("the plugin offers a preview for an .ai (only the PDF has one)");
+    await pressInLayer(ctx, "the Files panel's Open in Vector for the .ai", "[data-open-with] [data-creative-preview=vectorcraft] button", "Open in Vector", 30_000);
+    out("ai_open_with=Open in Vector pressed");
+    await editorUp(ctx, VECTOR);
+    await named(ctx, VECTOR, ART_AI);
+    return `creative ${osName()}: the Files preview of ${PLAN} offered "Open in PDF"; the previews of ${LOGO} and ${ART_AI} offered none of the plugin's, and the Files panel's "Open in Vector" for ${ART_AI} opened it in the Vector panel`;
   })();
 }
 

@@ -77,6 +77,27 @@
         "id": "preview-pdf",
         "key": "application/pdf",
         "component": "CreativePreview"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-vector",
+        "title": "Vector",
+        "extensions": [
+          "ai",
+          "eps",
+          "vectorcraft",
+          "svg"
+        ],
+        "component": "VectorOpen"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-pdf",
+        "title": "PDF",
+        "extensions": [
+          "pdf"
+        ],
+        "component": "PdfOpen"
       }
     ]
   }

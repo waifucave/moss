@@ -160,7 +160,7 @@ describe("the Files preview", () => {
     (a.host as { call: unknown }).call = async (m: string, args: unknown) => { calls.push([m, args]); return { delivered: true, app: "pdfcraft" }; };
     render(<TestLayer runtime={runtimeWith({ api: () => a })} pluginId="creative"><CreativePreview props={{ path: "home/S/A.pdf", mediaType: "application/pdf" }} /></TestLayer>);
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Open in PDF" })); await settle(); await new Promise((r) => setTimeout(r, 20)); });
-    expect(calls[0]).toEqual(["open", { path: "home/S/A.pdf", mediaType: "application/pdf" }]);
+    expect(calls[0]).toEqual(["open", { path: "home/S/A.pdf", app: "pdfcraft", mediaType: "application/pdf" }]);
   });
   test("an unknown media type says no Creative editor opens it", async () => {
     const a = api(pdf, { state: "absent", size: 1 });

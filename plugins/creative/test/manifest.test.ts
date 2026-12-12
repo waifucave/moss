@@ -46,6 +46,19 @@ describe("the Creative manifest", () => {
     expect(typeof client.CreativePreview).toBe("function");
   });
 
+  test("Files offers a way in for each type: \"Open in Vector\" for .ai, .eps, .vectorcraft and .svg, \"Open in PDF\" for .pdf, each titled as its panel", () => {
+    const opens = m.contributes.ui.filter((u) => u.spot === "file.open") as unknown as { title: string; extensions: string[]; component: string }[];
+    const vector = APPS.find((a) => a.id === "vectorcraft")!;
+    const pdf = APPS.find((a) => a.id === "pdfcraft")!;
+    const panelTitle = (key: string) => (m.contributes.ui.find((u) => u.spot === "panel" && u.key === key) as unknown as { title: string }).title;
+    expect(opens.map((o) => [o.title, o.extensions, o.component])).toEqual([["Vector", ["ai", "eps", "vectorcraft", "svg"], "VectorOpen"], ["PDF", ["pdf"], "PdfOpen"]]);
+    expect(opens.map((o) => o.title)).toEqual([panelTitle(vector.panel), panelTitle(pdf.panel)]);
+    for (const o of opens) expect(typeof (client as Record<string, unknown>)[o.component]).toBe("function");
+    // Every extension an entry names is one its editor opens.
+    for (const e of opens[0]!.extensions) expect(vector.opens).toContain(e);
+    expect(pdf.opens).toContain("pdf");
+  });
+
   test("the downloads are the two pinned releases, each unpacked from its root folder", () => {
     expect(Object.keys(m.downloads).sort()).toEqual(APPS.map((a) => a.id).sort());
     for (const app of APPS) {

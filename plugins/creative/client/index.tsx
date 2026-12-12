@@ -109,8 +109,20 @@ export const PdfPanel = panelFor("pdfcraft");
 
 /** The Files panel's preview of a file the plugin opens: its name and a button that opens it in its panel. */
 export function CreativePreview({ props }: { props: { path: string; mediaType: string } }) {
+  return <OpenIn app={appForMediaType(props.mediaType)} path={props.path} mediaType={props.mediaType} />;
+}
+
+/** The Files panel's `file.open` ways in: "Open in Vector" for the files Vector opens, "Open in PDF" for a .pdf. */
+export function VectorOpen({ props }: { props: { path: string; extension?: string } }) {
+  return <OpenIn app={appById("vectorcraft")} path={props.path} />;
+}
+export function PdfOpen({ props }: { props: { path: string; extension?: string } }) {
+  return <OpenIn app={appById("pdfcraft")} path={props.path} />;
+}
+
+function OpenIn({ app, path, mediaType }: { app: CreativeApp | undefined; path: string; mediaType?: string }) {
   const api = usePluginApi();
-  const app = appForMediaType(props.mediaType);
+  const props = { path, ...(mediaType !== undefined ? { mediaType } : {}) };
   const [said, setSaid] = useState<{ text: string; error?: boolean } | undefined>(undefined);
   if (app === undefined) return <p className="creative__line">No Creative editor opens {baseName(props.path)}.</p>;
   const press = () => {
@@ -122,7 +134,7 @@ export function CreativePreview({ props }: { props: { path: string; mediaType: s
       refusedPanel = panelRefused(e);
       setSaid({ text: refusedPanel, error: true });
     });
-    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string }>("open", { path: props.path, mediaType: props.mediaType, ...(discard ? { discard: true } : {}) }, { timeoutMs: 160_000 });
+    const send = (discard: boolean) => api.host.call<{ delivered: boolean; unsaved?: string; failed?: string; session?: string }>("open", { path: props.path, app: app.id, ...(props.mediaType !== undefined ? { mediaType: props.mediaType } : {}), ...(discard ? { discard: true } : {}) }, { timeoutMs: 160_000 });
     setSaid({ text: `Opening in ${app.title}…` });
     void (async () => {
       try {
