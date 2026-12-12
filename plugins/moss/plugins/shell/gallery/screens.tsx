@@ -9,7 +9,7 @@
 // opens in the panel as a live tab of its own (the owner's item 90).
 import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import type { EntryComponent } from "../client/local";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
 import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, at, bot, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
@@ -118,6 +118,9 @@ const TAROT: NonNullable<WorldOptions["extra"]>[number] = {
 interface ScreenConfig {
   start: ShellStart;
   world?: WorldOptions;
+  /** Words typed into the composer and sent with its Send button once the screen has drawn: the screen then shows what the real
+   *  composer does with the refusal the world gives (the page that takes the pictures can't press anything itself). */
+  pressSend?: string;
 }
 
 const CODE_TAB = { route: "agent", params: { session: "session-panels" } };
@@ -125,10 +128,32 @@ const code = (panels: string[], items: readonly ConversationItem[] = CODE_ITEMS)
 function Screen({ config }: { config: ScreenConfig }) {
   // One world per screen for its life: a new one each render would start every part's loads again.
   const [runtime] = useState(() => world(config.world));
+  const holder = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const words = config.pressSend;
+    if (words === undefined) return;
+    let press: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The composer comes when its plugin has drawn: looked for every 200 ms (for up to 10 s), then typed into and sent once.
+    const attempt = (left: number): void => {
+      timer = setTimeout(() => {
+        const box = holder.current?.querySelector<HTMLTextAreaElement>(".cl-composer textarea");
+        if (!box) { if (left > 0) attempt(left - 1); return; }
+        // The same typing and the same click a person makes: React hears the input event, and Send is the composer's own button.
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(box, words);
+        box.dispatchEvent(new Event("input", { bubbles: true }));
+        press = setTimeout(() => holder.current?.querySelector<HTMLButtonElement>('.cl-composer button[aria-label="Send"]')?.click(), 50);
+      }, 200);
+    };
+    attempt(50);
+    return () => { if (timer !== undefined) clearTimeout(timer); if (press !== undefined) clearTimeout(press); };
+  }, [config.pressSend]);
   return (
-    <TestLayer runtime={runtime}>
-      <Spot name="app.root" props={{ translucent: true, start: config.start }} />
-    </TestLayer>
+    <div ref={holder} style={{ display: "contents" }}>
+      <TestLayer runtime={runtime}>
+        <Spot name="app.root" props={{ translucent: true, start: config.start }} />
+      </TestLayer>
+    </div>
   );
 }
 
@@ -199,6 +224,16 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
           computerView("Laptop", { device: "dev_laptop", level: "ask", link: "self", agents: ["opencode"] }),
         ],
       },
+    },
+  },
+  {
+    id: "send-refused",
+    title: "A send the engine refused, with its reason",
+    notes: "Under the message, the engine's own sentence for why it wasn't sent (here: the computer the agent runs on is off), and the words stay in the box. The gallery's world refuses the send as the app hands a refusal to the composer; the composer is the real one.",
+    config: {
+      start: { route: CODE_TAB, panels: ["session"] },
+      world: { transcripts: { "session-panels": { items: CODE_ITEMS } }, sendRefusedBecause: "Not delivered: Laptop is off" },
+      pressSend: "Run the tests again on the new branch",
     },
   },
   {

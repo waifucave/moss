@@ -37,6 +37,7 @@ import { appRelease, bundlePathOf, createRelease, writeOwnRecord } from "./relea
 import { Pair, type PairState } from "./pair/pair";
 import { quitQuestion, type QuitChoice } from "./pair/quit";
 import { appHello, devOverridesAllowed, pairEnv, readAppToken, readStartInfo } from "./pair/start";
+import { requestUserSend } from "./ui/engine-send";
 import { daemonEndpoint, dial as dialDaemon, RpcCallError, type DaemonClient } from "./protocol/client";
 import { FileGrants, answersFor } from "./ui/file-grants";
 import { OptionalCalls } from "./pair/optional-calls";
@@ -862,12 +863,8 @@ async function ready(): Promise<void> {
         await sends.settle(windowId);
         if (!sends.takeIn(windowId, frameId, arrived)) return refuse(`the main process saw no key press or click land in this frame just before (${sends.whyNot(windowId, frameId, arrived)})`, "the user's words go only right after their own key press or click");
       }
-      try {
-        return await client.request<{ seq?: number }>("user.send", { to: target, text: message.text, ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, 30_000);
-      } catch (err) {
-        log(`send: the core refused user.send (${why(err)})`);
-        throw err;
-      }
+      // A refusal of the engine's with a sentence for the person reaches the composer as that sentence, marked (ui/engine-send.ts).
+      return requestUserSend(client, { to: target, text: message.text, ...(images.length > 0 ? { images } : {}), clientMessageId: randomUUID() }, log, why);
     },
     windowDrag: (windowId, shell) => {
       const win = BrowserWindow.fromId(windowId);

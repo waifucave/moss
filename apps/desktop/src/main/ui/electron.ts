@@ -27,6 +27,7 @@ import { isComponentCall } from "@waifucave/moss-plugin-sdk";
 import type { AppNote } from "./web-views";
 import { mayPlaceAppView } from "./app-page";
 import { parsePressRef, type PressRef } from "../press-bound";
+import { ENGINE_SAID } from "./engine-send";
 
 /** Registers the app's schemes as standard and secure origins, before the app is ready. Service workers and
  *  `bypassCSP` are never granted. */
@@ -971,7 +972,7 @@ export function installIpc(runtime: UiRuntime, hooks: IpcHooks, log: (line: stri
     return hooks.userSend(windowId, a.to, { text: m.text, ...(m.images !== undefined ? { images: m.images } : {}) }, a.active === true, `${s.frame.processId}:${s.frame.routingId}`);
     } catch (err) {
       // Refused before the core's own checks (the part, the target, the words): the reason, never the words.
-      if (err instanceof LayerError) log(`send: refused (${err.message})`);
+      if (err instanceof LayerError && !err.message.startsWith(ENGINE_SAID)) log(`send: refused (${err.message})`); // the engine's own sentence was logged by its kind where it came
       throw err;
     }
   });
