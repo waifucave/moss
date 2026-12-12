@@ -449,6 +449,20 @@ describe("session.setDirs (working-directories T3)", () => {
     c.close();
   });
 
+  test.skipIf(process.platform === "win32")("a Windows drive path is refused with INVALID_PARAMS on a host that does not read it as absolute", async () => {
+    const { store, socketPath, harnessToken } = await boot();
+    const c = await TestClient.connect(socketPath);
+    await c.hello(harnessToken, "dirs-setter");
+    const sessionId = store.createSession("global");
+
+    const res = await c.request(METHODS.sessionSetDirs, { sessionId, op: "setPrimary", path: "C:\\Users\\x\\proj" });
+    expect(res.error).toBeTruthy();
+    expect(res.error.code).toBe(ERR.INVALID_PARAMS);
+    expect(res.error.message).toBe("invalid params: path");
+    expect(store.dirs(sessionId)).toEqual([]);
+    c.close();
+  });
+
   // -------------------------------------------------------------------------------------------
   // Remote role gating — the same `assertRemoteMayUseSession` guard every other bare-sessionId
   // remote-allowlisted verb uses.
