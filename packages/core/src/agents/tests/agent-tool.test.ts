@@ -421,6 +421,17 @@ describe("the bot keeps control", () => {
     expect(passed).toEqual(["bash_7", "monitor_2"]);
   });
 
+  test("TaskStop's description promises only what it reaches: on macOS and Linux an approved command's run, not the bot's own background commands", () => {
+    const w = make({ script: [] });
+    const stopRuntimeTask = async (taskId: string) => ({ text: `stopped ${taskId}`, isError: false });
+    const [, , approved] = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { stopRuntimeTask, stopReaches: "approved" });
+    expect(approved!.description).toContain("a command the person allowed that MOSS is running for you in the background");
+    expect(approved!.description).toContain("It doesn't stop your own background Bash commands or monitors.");
+    expect(approved!.description).not.toContain("one of your background commands or monitors by its task id");
+    const [, , windows] = agentToolDefs(w.manager, { bot: "alpha", session: "s_alpha", origin: "user" }, { stopRuntimeTask, stopReaches: "background" });
+    expect(windows!.description).toContain("one of your background commands or monitors by its task id");
+  });
+
   test("a message from the bot is the agent's next prompt, queued while a turn runs", async () => {
     const w = make({ script: [[{ wait: true }, { say: "first" }], [{ say: "second" }]] });
     const r = await w.delegate();
