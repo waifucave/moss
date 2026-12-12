@@ -281,6 +281,17 @@ describe("contributes", () => {
     expect(has(validateManifest({ ...base, contributes: { ui: [{ spot: "status", component: "S", window: { type: "overlay" } }] } }), "ui_window_not_surface")).toBe(true);
   });
 
+  test("a `file.open` entry names its panel's title and the extensions it opens, lower case without the dot", () => {
+    const base = { ...min(), id: "vectors", engines: { moss: "^1.0.0" }, client: { entry: "c.tsx" } };
+    const ui = (...entries: Record<string, unknown>[]) => validateManifest({ ...base, contributes: { ui: entries } });
+    expect(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: ["ai", "eps"] }).issues).toEqual([]);
+    expect(has(ui({ spot: "file.open", component: "OpenAi", extensions: ["ai"] }), "schema", "entry")).toBe(true);
+    expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors" }), "schema", "entry")).toBe(true);
+    expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: [] }), "schema", "entry")).toBe(true);
+    expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: [".ai"] }), "schema", "entry")).toBe(true);
+    expect(has(ui({ spot: "file.open", component: "OpenAi", title: "Vectors", extensions: ["AI"] }), "schema", "entry")).toBe(true);
+  });
+
   test("a `panel` entry whose key isn't a stock panel's adds a panel: it needs a title and a plain key; inside a bot it is the bot's tab's (§5.5)", () => {
     const base = { ...min(), id: "sheets", engines: { moss: "^1.0.0" }, client: { entry: "c.tsx" } };
     const ui = (...entries: Record<string, unknown>[]) => validateManifest({ ...base, contributes: { ui: entries } });

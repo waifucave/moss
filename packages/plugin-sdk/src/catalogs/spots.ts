@@ -46,6 +46,9 @@ export interface SpotInfo {
   readonly doc: string;
 }
 
+/** A file extension a `file.open` entry names: lower case, no dot. */
+export const FILE_EXTENSION_RE = /^[a-z0-9][a-z0-9+_-]{0,15}$/;
+
 const none = z.object({});
 const BotRef = z.object({ id: z.string(), name: Text });
 const titled = z.object({ title: Text, icon: Path.optional() });
@@ -128,6 +131,10 @@ export const SPOTS: readonly SpotInfo[] = [
   { name: "file.preview", shape: "keyed", declaredBy: "file-view", botsOffer: true, fields: none,
     props: z.object({ path: z.string(), mediaType: z.string() }),
     doc: "A file's preview wherever one shows, keyed by media type (`image/*`); in a bot's plugin, only inside its tab." },
+  { name: "file.open", shape: "list", declaredBy: "file-view", botsOffer: false,
+    fields: z.object({ title: Text, extensions: z.array(z.string().regex(FILE_EXTENSION_RE)).min(1).max(64) }),
+    props: z.object({ path: z.string(), extension: z.string() }),
+    doc: "A way to open a file in a plugin's own panel, for the file extensions it names (`extensions`: lower case, no dot, such as `ai` or `docx`). A list, not keyed: several plugins may open one extension and the Files panel offers each of them. `title` is the title of the plugin's own panel: the Files panel draws each matching entry's component with the file's `path` and `extension`, and the component draws \"Open in <title>\", opens the panel and hands it the file (as a `file.preview` component does). A file with no preview and a binary body shows its entries where the preview would be; a plugin whose own `file.preview` already draws for the file is not offered twice." },
   // Surfaces.
   { name: "island.tab", shape: "list", declaredBy: "island", botsOffer: false, context: ["surface"],
     fields: z.object({ title: Text, icon: Path.optional(), size: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).optional(), idle: z.boolean().optional(), attention: z.enum(["never", "badge", "expand"]).optional() }),

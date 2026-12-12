@@ -10,7 +10,16 @@ export interface FileEntry {
   type: "file" | "dir" | "symlink" | "other";
 }
 
+/** One `file.open` entry as the panel needs it: its ref (to draw it), its plugin and its fields (`extensions`). */
+export interface OpenEntry {
+  readonly ref: string;
+  readonly pluginId: string;
+  readonly fields: Readonly<Record<string, unknown>>;
+}
+
 export interface FilesPanelProps {
+  /** Every `file.open` entry (plugins that open a file in a panel of their own); the panel offers those naming the open file's extension. */
+  openers?: readonly OpenEntry[];
   /** The session's folder, by its tree path (`home/<Computer>/…`): the tree shows it and what's inside it, nothing
    *  more. The computer that holds it serves it over the link (lane J); nothing is mounted. */
   root: string;

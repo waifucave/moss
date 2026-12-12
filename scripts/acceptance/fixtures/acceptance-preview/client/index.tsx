@@ -8,3 +8,13 @@ export function ImagePreview({ props }: { props: { path: string; mediaType: stri
     </div>
   );
 }
+
+// The `file.open` filler: the spot's props are the file's path and extension; it draws the way in the Files panel offers for a file
+// type with no preview. TSX importing React only; it holds no capability, so it only draws the button.
+export function OpenInPanel({ props }: { props: { path: string; extension: string } }) {
+  return (
+    <button type="button" data-acceptance-open={props.extension} data-path={props.path}>
+      Open in Acceptance panel
+    </button>
+  );
+}
