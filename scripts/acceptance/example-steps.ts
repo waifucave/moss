@@ -76,6 +76,9 @@ export interface ExampleCtx {
   pressKey?(key: string, modifiers: string[], type?: "down" | "repeat" | "up"): void;
   /** Says whether MOSS's window is in front (the app's test seam: a headless window is never the focused one). */
   setMainFront?(front: boolean): void;
+  /** Asks the test build's window seam to say in the app's log how Electron has the main window (window-read.ts); runs that start the
+   *  app with the seam give one. */
+  readWindow?(): void;
   /** Lets the fake provider's turns `ACCEPTANCE-FAIL-<id>` succeed from now on (Try again, on the conversation copy). */
   healFake?(id: string): void;
   /** Sends a message in a session and waits for the turn; its events and the cards it raised (answered yes over RPC). */
