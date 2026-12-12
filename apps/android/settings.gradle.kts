@@ -10,22 +10,16 @@ pluginManagement {
                 includeGroupByRegex("androidx.*")
             }
         }
-        // Kotlin's plugins come from Maven Central only (its Google mirror first, against Central's 429s on CI, then Central
-        // itself), never the Gradle Plugin Portal: the Portal serves its own plugin marker poms, whose bytes differ from
-        // Central's (org.jetbrains.kotlin.android and .plugin.compose 2.1.20), so a run that fell through to it failed
-        // dependency verification. One repository per plugin: what verification-metadata.xml recorded. With Kotlin built
-        // into AGP 9 the kotlin-android plugin is gone; what is still resolved here is the Compose compiler plugin's marker
-        // and the Kotlin Gradle plugin AGP runs, both group org.jetbrains.kotlin*, so the same rule covers them.
-        // Roborazzi's plugin is taken from the mirror too: Central answered its marker pom with 429 on CI, on every cold run
-        // of a day. The mirror serves the same bytes; Central stays its fallback.
-        maven("https://maven-central.storage-download.googleapis.com/maven2") {
-            name = "MavenCentralMirror"
-            content {
-                includeGroupByRegex("org\\.jetbrains\\.kotlin(\\..*)?")
-                includeGroup("io.github.takahirom.roborazzi")
-            }
-        }
+        // Everything Maven Central serves is asked of Google's mirror of it first, then of Central itself: Central answers
+        // the shared CI runners with 429 (a plugin marker, kotlin-stdlib, the Kotlin Gradle plugin), the mirror serves the
+        // same bytes, so verification-metadata.xml holds for both. What the mirror lacks answers 404 and falls through.
+        maven("https://maven-central.storage-download.googleapis.com/maven2") { name = "MavenCentralMirror" }
         mavenCentral()
+        // Kotlin's plugins never come from the Gradle Plugin Portal: it serves its own plugin marker poms, whose bytes
+        // differ from Central's (org.jetbrains.kotlin.android and .plugin.compose 2.1.20), so a run that fell through to it
+        // failed dependency verification. With Kotlin built into AGP 9, what is still resolved is the Compose compiler
+        // plugin's marker and the Kotlin Gradle plugin AGP runs, both group org.jetbrains.kotlin*. The Portal stays last for
+        // the plugins only it serves.
         gradlePluginPortal {
             content { excludeGroupByRegex("org\\.jetbrains\\.kotlin(\\..*)?") }
         }
@@ -35,15 +29,9 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        // Google's mirror of Maven Central, for Robolectric's and Roborazzi's artifacts only (the ones Central throttled on
-        // CI with 429): every other group comes from Google's and Central's own repositories. Central stays their fallback.
-        maven("https://maven-central.storage-download.googleapis.com/maven2") {
-            name = "MavenCentralMirror"
-            content {
-                includeGroup("org.robolectric")
-                includeGroup("io.github.takahirom.roborazzi")
-            }
-        }
+        // Google's mirror of Maven Central first for everything Central serves (Central answers CI's runners with 429;
+        // the mirror serves the same bytes), Central itself as the fallback.
+        maven("https://maven-central.storage-download.googleapis.com/maven2") { name = "MavenCentralMirror" }
         mavenCentral()
     }
 }

@@ -135,6 +135,21 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - name: Where the dependencies come from (downloads per host)
+        working-directory: native/phone-core/android
+        run: |
+          # The runner's shell is `bash -e`; the counts are printed whether or not the resolve passes, then its exit is kept.
+          set +e -o pipefail
+          log="$RUNNER_TEMP/resolve.log"
+          gradle --no-daemon --info dependencies > "$log" 2>&1
+          status=$?
+          echo "resolve: exit $status"
+          echo "downloads per host:"
+          grep -o -E 'Downloading https?://[^/]+' "$log" | sed 's/^Downloading //' | sort | uniq -c | sort -rn
+          echo "first mirror downloads:"
+          grep -E 'Downloading https://maven-central\.storage-download\.googleapis\.com/' "$log" | sed 's/ to .*//' | head -n 8
+          echo "429 answers: $(grep -c -E 'HTTP 429|429 Too Many' "$log")"
+          exit "$status"
       - name: The instrumented test in an emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
