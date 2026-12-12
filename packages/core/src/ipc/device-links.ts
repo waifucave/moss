@@ -260,7 +260,7 @@ export async function startDaemonLinks(input: DaemonLinksInput): Promise<DaemonL
     if (input.emit) {
       offs.push(devicesEvents({ registry: links.registry, transport: links.transport, pairing: links.pairing, clock: links.clock, ...(links.main ? { main: links.main } : {}) }, input.emit));
     }
-    if (links.main) offs.push(mountMainChoiceRequests({ transport: links.transport, registry: links.registry, main: links.main, openCard }));
+    if (links.main) offs.push(mountMainChoiceRequests({ transport: links.transport, registry: links.registry, main: links.main, openCard, log }));
     const self = links.key.id;
     offs.push(mountPeerCall(links.transport, {
       computer: () => links.registry.get(self)?.computer ?? self,

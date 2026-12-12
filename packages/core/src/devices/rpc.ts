@@ -474,7 +474,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       // one of the person's apps or phones is connected it raises this computer's card too; with none, it applies at once
       // and is kept as a terminal change, shown when an app or phone next connects.
       const atOnce = inTerminal(ctx) && deps.personAt?.() !== true;
-      const r = await chooseHere(main, deps.openCard, d.name, atOnce);
+      const r = await chooseHere(main, deps.openCard, d.name, atOnce, deps.log);
       if (atOnce && r.applied) noteTerminal({ kind: "main", device: d.id, name: d.name, at: deps.clock.now() });
       return r;
     }),
@@ -604,7 +604,7 @@ const mainCard = (name: string): ApprovalRequest => ({
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */
-async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean): Promise<ChangeResult> {
+async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean, log?: (line: string) => void): Promise<ChangeResult> {
   if (terminal) {
     await main.coordinator.chooseSelf();
     return { applied: true };
@@ -615,7 +615,10 @@ async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCar
     await main.coordinator.chooseSelf();
     return { applied: true };
   }
-  void opened.allowed.then((ok) => (ok ? main.coordinator.chooseSelf() : undefined)).catch(() => undefined);
+  // After the person's yes the call has long answered: when the lease can't move here, the plain line says why.
+  void opened.allowed.then((ok) => (ok ? main.coordinator.chooseSelf() : undefined)).catch((err: unknown) => {
+    log?.(`[devices] this computer couldn't become the main computer after the card's yes: ${err instanceof Error ? err.message : String(err)}`);
+  });
   return { applied: false, card: opened.card };
 }
 
@@ -623,12 +626,14 @@ async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCar
  *  shows its own sealed card, since a peer's word never makes the choice by itself (review N7, `main-computer`). */
 export function mountMainChoiceRequests(o: {
   transport: Pick<LinkTransport, "handle">; registry: FileDeviceRegistry; main: NonNullable<DevicesMethodsDeps["main"]>; openCard: CardOpener;
+  /** Where a choice that couldn't move the lease after its card's yes says why. */
+  log?: (line: string) => void;
 }): Unsubscribe {
   return o.transport.handle(MAIN_CHOOSE, async (_raw, from) => {
     const d = o.registry.get(from);
     if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired computer asks");
     const self = o.registry.self();
-    return chooseHere(o.main, o.openCard, self.name, false);
+    return chooseHere(o.main, o.openCard, self.name, false, o.log);
   });
 }
 

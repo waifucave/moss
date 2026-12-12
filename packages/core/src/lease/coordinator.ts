@@ -123,6 +123,9 @@ export class LeaseCoordinator {
   #yieldedAt: number | undefined;
   /** The holder and epoch the main last asked to hand back, so it asks once each. */
   #askedBack = "";
+  /** Per linked computer, the lease record it last named that isn't this computer's (an account's or a group's while
+   *  this one has neither): a computer that runs the bots on a record this one can't reach. */
+  readonly #peerScopes = new Map<string, string>();
 
   constructor(o: LeaseCoordinatorOptions) {
     this.#o = o;
@@ -144,16 +147,20 @@ export class LeaseCoordinator {
       // Since when each link has been up without a break: only those up since before the deadline count (mayOutlast).
       if (!v.up) this.#upSince.delete(v.peer);
       else if (!this.#upSince.has(v.peer)) this.#upSince.set(v.peer, o.clock.monotonic());
+      if (!v.up) this.#peerScopes.delete(v.peer);
       this.lease.recheck();
       if (v.up) this.#announceTo(v.peer);
+      // A link that comes up hears the lease record this computer is on, and its newest epoch there.
+      if (v.up) this.#announceEpochTo(v.peer);
       this.#kick();
     }));
     this.#offs.push(t.handle(LEASE_LINK.ready, async (_p, from) => {
       if (!this.#isComputer(from)) throw new ContractError("refused", "only a paired computer asks");
       await this.lease.refresh().catch(() => undefined);
       // A computer that just handed its bots over (it's quitting or about to sleep) doesn't take them back.
-      // Nor does one that doesn't vote in the group yet: the service would refuse it the lease (lane I's rule).
-      return { ready: this.lease.reachable && this.#yieldedAt === undefined && this.#mayStartTenure() };
+      // Nor does one that doesn't vote in the group yet: the service would refuse it the lease (lane I's rule). Nor one
+      // with no account and no group: it has no lease record to take the lease on.
+      return { ready: this.lease.hasScope() && this.lease.reachable && this.#yieldedAt === undefined && this.#mayStartTenure() };
     }));
     this.#offs.push(t.onNotify(LEASE_LINK.take, (_p, from) => {
       if (!this.#isComputer(from)) return;
@@ -166,6 +173,7 @@ export class LeaseCoordinator {
       if (!this.#isComputer(from)) return;
       const { scope, epoch } = (p ?? {}) as { scope?: unknown; epoch?: unknown };
       if (typeof scope !== "string" || typeof epoch !== "number" || !Number.isSafeInteger(epoch) || epoch <= 0) return;
+      if (!this.lease.hasScope() && scope !== "local") this.#peerScopes.set(from, scope);
       this.peerEpoch(epoch, scope, from);
     }));
     this.#offs.push(t.handle(LEASE_LINK.handBack, (p, from) => {
@@ -281,14 +289,31 @@ export class LeaseCoordinator {
     }
   }
 
-  /** The user made this computer the main one (`main.set` here). */
+  /** The user made this computer the main one (`main.set` here). When the lease can't move here, it says so and why,
+   *  and nothing changes: not the lease, and not the main computer the others know. */
   async chooseSelf(): Promise<LeaseState> {
+    if (!this.lease.hasScope()) {
+      // No account and no group: a lease held here would be this computer's own. Beside a linked computer that runs the
+      // bots on a lease record (an account's or a group's), it would run them a second time.
+      const beside = [...this.#peerScopes.keys()].filter((p) => this.#linkUp(p) && this.#isComputer(p));
+      if (beside.length > 0) {
+        throw new ContractError("refused", `this computer has no account and no group with ${this.#nameOf(beside[0]!)}, so it can't take the main computer's lease from it, and ${this.#nameOf(beside[0]!)} keeps running the bots. Sign this computer in to the same account to choose it.`);
+      }
+    } else {
+      await this.lease.refresh().catch(() => undefined);
+      // The lease moves only through its record at the handshake: out of reach, nothing can move it here now.
+      if (!this.lease.reachable && !this.#holdsLive()) {
+        const holder = this.lease.state().holder ?? this.lease.known().holder;
+        const keeps = holder !== null && holder !== this.#o.self ? `${this.#nameOf(holder)} keeps running the bots` : "the bots stay where they are";
+        throw new ContractError("offline", `the handshake service can't be reached from this computer, so the main computer's lease can't move here now; ${keeps}. Try again once this computer reaches it.`);
+      }
+    }
     const rec = this.choice.chooseSelf(this.#o.clock.now());
     for (const l of this.#o.transport.links()) if (l.up) this.#announceTo(l.peer, rec.at);
     // A hand-back to the main this computer had before (one chosen automatically, or by another computer) may be on its
     // way: it stops at once if it hasn't released yet (#handBackTo), and if it has, the lease is taken back below.
     if (this.#handingBack) await this.#handingBack.catch(() => undefined);
-    await this.lease.refresh().catch(() => undefined);
+    if (this.lease.hasScope()) await this.lease.refresh().catch(() => undefined);
     const k = this.lease.known();
     const live = k.holderRaw !== null && k.expiresAt !== null && this.#o.clock.now() < k.expiresAt;
     if (live && k.holder !== this.#o.self) {
@@ -590,6 +615,25 @@ export class LeaseCoordinator {
 
   #hasScope(): boolean {
     return this.lease.hasScope();
+  }
+
+  /** Whether this computer holds the lease by a record that hasn't run out (or one held here alone). */
+  #holdsLive(): boolean {
+    if (!this.lease.holds()) return false;
+    const k = this.lease.known();
+    return !this.lease.hasScope() || (k.expiresAt !== null && this.#o.clock.now() < k.expiresAt);
+  }
+
+  /** A computer's name, for what the person reads. */
+  #nameOf(id: string): string {
+    return this.#o.registry.get(id)?.name ?? "another computer";
+  }
+
+  /** Tells a linked computer the lease record this computer is on and its newest epoch there (when it has one). */
+  #announceEpochTo(peer: string): void {
+    if (!this.lease.hasScope() || !this.#isComputer(peer)) return;
+    const epoch = this.lease.highestEpoch();
+    if (epoch > 0) this.#notify(peer, LEASE_LINK.epoch, { scope: this.lease.scopeId(), epoch });
   }
 
   #isComputer(id: string): boolean {
