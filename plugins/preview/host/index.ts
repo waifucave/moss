@@ -53,8 +53,8 @@ export class PreviewHost {
   readonly #queues = new Map<string, Promise<unknown>>();
   /** The simulators as last listed, for the scale of a device a touch is sent to. */
   #known: Device[] = [];
-  /** The screen profile by device type bundle, as read (undefined: it couldn't be). */
-  readonly #profiles = new Map<string, { scale: number; width: number; height: number } | undefined>();
+  /** The screen profile by device type bundle, for the reads that worked. */
+  readonly #profiles = new Map<string, { scale: number; width: number; height: number }>();
   /** How long the exit status is waited for once the output has ended. Far above anything the pipe does (a 225 KB key frame crosses it in 44-64 ms,
    *  a steady frame gains about 3 ms at the 95th percentile, 17 ms at worst), so it only ever waits for a program that really is slow to end. */
   static readonly EXIT_WAIT_MS = 2000;
@@ -134,7 +134,8 @@ export class PreviewHost {
         if (Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0) out = { scale, width, height };
       }
     } catch { /* the product family's scale stands */ }
-    this.#profiles.set(bundlePath, out);
+    // Only a good read is kept: a failed one is tried again at the next listing.
+    if (out !== undefined) this.#profiles.set(bundlePath, out);
     return out;
   }
 

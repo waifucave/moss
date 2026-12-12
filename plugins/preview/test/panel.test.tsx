@@ -18,7 +18,7 @@ const flush = () => act(async () => void (await new Promise((r) => setTimeout(r,
 
 const READY_STATUS: StatusAnswer = { tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2", scale: 3, scaleSource: "profile" }] };
 
-interface Fakes { replies: Record<string, unknown>; hold(name: string): void; release(): void; calls: { name: string; args: any }[]; push(bytes: Uint8Array): Promise<void>; accepted(): string[]; reattach(): Promise<void>; emit(event: string, data: unknown): Promise<void> }
+interface Fakes { fail(err: Error): Promise<void>; replies: Record<string, unknown>; hold(name: string): void; release(): void; calls: { name: string; args: any }[]; push(bytes: Uint8Array): Promise<void>; accepted(): string[]; reattach(): Promise<void>; emit(event: string, data: unknown): Promise<void> }
 
 function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
   const calls: { name: string; args: any }[] = [];
@@ -48,7 +48,7 @@ function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
     },
     streams: { accept: (name: string, cb: any) => { accepting.set(name, cb); return Object.assign(() => accepting.delete(name), { opened: Promise.resolve() }); } },
   };
-  return { api, calls, replies, hold: (n: string) => void held.add(n), release: () => { const g = gates; gates = []; for (const r of g) r(); }, push: async (b) => { controller?.enqueue(b); await new Promise((r) => setTimeout(r, 10)); }, accepted: () => [...accepting.keys()], reattach: () => act(async () => { attach(); await new Promise((r) => setTimeout(r, 10)); }), emit: (event, data) => act(async () => void listeners.get(event)?.(data)) };
+  return { api, calls, replies, fail: async (err: Error) => { controller?.error(err); await new Promise((r) => setTimeout(r, 10)); }, hold: (n: string) => void held.add(n), release: () => { const g = gates; gates = []; for (const r of g) r(); }, push: async (b) => { controller?.enqueue(b); await new Promise((r) => setTimeout(r, 10)); }, accepted: () => [...accepting.keys()], reattach: () => act(async () => { attach(); await new Promise((r) => setTimeout(r, 10)); }), emit: (event, data) => act(async () => void listeners.get(event)?.(data)) };
 }
 
 /** Decoders of ours: a "decoded" picture is always 1206 x 2622; each decoded chunk and seed is recorded. */
@@ -277,19 +277,40 @@ describe("touch and typing", () => {
     expect(order.slice(-2)).toEqual(["type:x", "key:Enter"]);
   });
 
-  test("a command the tool refuses (text it can't type) is said beside the live screen: the screen stays", async () => {
+  test("a command the tool refuses is said beside the live screen: the screen stays; the next command that works takes the line away", async () => {
     const f = await ready();
-    f.replies.type = { ok: false, message: "the tool types plain US-ASCII text only" };
-    fireEvent.keyDown(document.querySelector("canvas")!, { key: "\u00e9" });
-    await flush();
-    expect(document.querySelector('[data-preview="notice"]')?.textContent).toBe("the tool types plain US-ASCII text only");
-    expect(document.querySelector("canvas")).not.toBeNull();
-    expect(status()).toBeNull();
-    // The next command that works takes the line away.
-    f.replies.type = { ok: true };
+    f.replies.type = { ok: false, message: "the tool types at most 1024 characters at a time" };
     fireEvent.keyDown(document.querySelector("canvas")!, { key: "a" });
     await flush();
+    expect(document.querySelector('[data-preview="notice"]')?.textContent).toBe("the tool types at most 1024 characters at a time");
+    expect(document.querySelector("canvas")).not.toBeNull();
+    expect(status()).toBeNull();
+    f.replies.type = { ok: true };
+    fireEvent.keyDown(document.querySelector("canvas")!, { key: "b" });
+    await flush();
     expect(document.querySelector('[data-preview="notice"]')).toBeNull();
+  });
+
+  test("typing 'café' fast types 'caf' and '!' and refuses only the é, said beside the screen", async () => {
+    const f = await ready();
+    f.hold("type");
+    const canvas = document.querySelector("canvas")!;
+    for (const key of ["c", "a", "f", "\u00e9", "!"]) fireEvent.keyDown(canvas, { key });
+    await act(async () => f.release());
+    await flush();
+    await act(async () => f.release());
+    await flush();
+    expect(f.calls.filter((c) => c.name === "type").map((c) => c.args.text)).toEqual(["c", "af", "!"]);
+    expect(document.querySelector('[data-preview="notice"]')?.textContent).toBe(text("preview.cantType").replace("{chars}", "\u00e9"));
+    expect(document.querySelector("canvas")).not.toBeNull();
+  });
+
+  test("a character the tool can't type, typed alone, is refused beside the screen with no call to the host half", async () => {
+    const f = await ready();
+    fireEvent.keyDown(document.querySelector("canvas")!, { key: "\u00e9" });
+    await flush();
+    expect(f.calls.filter((c) => c.name === "type")).toEqual([]);
+    expect(document.querySelector('[data-preview="notice"]')?.textContent).toBe(text("preview.cantType").replace("{chars}", "\u00e9"));
   });
 
   test("a refused tap is said the same way, and the screen stays", async () => {
@@ -307,6 +328,14 @@ describe("touch and typing", () => {
     const f = await ready();
     await act(async () => { await f.push(new Uint8Array([0, 0, 0, 0, 9])); });
     expect(status()?.textContent).toBe(text("preview.garbled"));
+    expect(document.querySelector("canvas")).toBeNull();
+  });
+
+  test("a stream that fails for another reason than its framing stops the screen with the plain stopped text and the reason, not 'garbled'", async () => {
+    const f = await ready();
+    await f.fail(new Error("the link closed"));
+    expect(status()?.textContent).toBe(text("preview.endedReason").replace("{reason}", "the link closed"));
+    expect(status()?.textContent).not.toContain(text("preview.garbled"));
     expect(document.querySelector("canvas")).toBeNull();
   });
 

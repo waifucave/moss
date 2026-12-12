@@ -24,6 +24,8 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
   const [note, setNote] = useState<Note | null>(null);
   /** A command the tool refused (text it can't type, a touch it rejected): said beside the live screen, which stays. */
   const [notice, setNotice] = useState<string | null>(null);
+  /** The characters the tool can't type, said beside the screen until the next typing that has none. */
+  const [charNotice, setCharNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const gen = useRef(0);
   const shownUdid = useRef("");
@@ -119,7 +121,7 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
     <div className="pv">
       <div className="pv__bar">
         <label className="pv__label" htmlFor="pv-device">{t("preview.device")}</label>
-        <select id="pv-device" className="pv__select" value={udid} onChange={(e) => { setUdid(e.target.value); setStream(null); setNote(null); setNotice(null); void api.host.call("close", { udid: shownUdid.current }).catch(() => undefined); }}>
+        <select id="pv-device" className="pv__select" value={udid} onChange={(e) => { setUdid(e.target.value); setStream(null); setNote(null); setNotice(null); setCharNotice(null); void api.host.call("close", { udid: shownUdid.current }).catch(() => undefined); }}>
           {status.devices.map((d) => <option key={d.udid} value={d.udid}>{`${d.name} (${d.runtime})`}</option>)}
         </select>
         {on && <button type="button" className="pv__button" disabled={busy} onClick={() => void show()}>{t("preview.show")}</button>}
@@ -130,10 +132,10 @@ export function PreviewPanel(_p: { props: PreviewPanelProps }) {
         <>
           <div className="pv__stage">
             <div className="pv__bezel" data-preview="bezel" data-device="phone">
-              <Screen key={stream.gen} stream={stream.body} udid={shownUdid.current} label={t("preview.screen")} call={call} onEnded={() => { setStream(null); setNote((n) => n ?? { text: t("preview.ended") }); }} onProblem={(m) => setNote({ text: m === "no decoder" ? t("preview.noDecoder") : m === "garbled" ? t("preview.garbled") : t("preview.failed", { message: m }), problem: true })} />
+              <Screen key={stream.gen} stream={stream.body} udid={shownUdid.current} label={t("preview.screen")} call={call} onEnded={(reason) => { setStream(null); setNote((n) => n ?? { text: reason !== undefined ? t("preview.endedReason", { reason }) : t("preview.ended") }); }} onNotice={(m) => setCharNotice(m === "" ? null : m)} cantType={(chars) => t("preview.cantType", { chars })} onProblem={(m) => setNote({ text: m === "no decoder" ? t("preview.noDecoder") : m === "garbled" ? t("preview.garbled") : t("preview.failed", { message: m }), problem: true })} />
             </div>
           </div>
-          {notice !== null && <div className="pv__notice" data-preview="notice" role="alert">{notice}</div>}
+          {(notice ?? charNotice) !== null && <div className="pv__notice" data-preview="notice" role="alert">{notice ?? charNotice}</div>}
           <div className="pv__hint">{t("preview.hint")}</div>
         </>
       ) : (

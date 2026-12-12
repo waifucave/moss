@@ -2,7 +2,7 @@
 // and a printable key is typed; each goes to the host half as a point of the picture's own pixels (the host half turns them into the device's points).
 import { browserDecoders, displayPoint, type Decoders } from "@waifucave/moss-plugin-sdk/screen-viewer";
 import { useEffect, useRef, type KeyboardEvent, type MouseEvent } from "react";
-import { AvccReader } from "../shared/avcc";
+import { AvccFramingError, AvccReader } from "../shared/avcc";
 import { KEY_CODES } from "../shared/protocol";
 import { FrameDecoder } from "./decode";
 
@@ -12,20 +12,33 @@ export const screenDecoders: { current: () => Decoders } = { current: () => brow
 /** A drag longer than this many CSS pixels is a swipe, not a tap. */
 const SWIPE_PX = 10;
 
+/** The tool types plain US-ASCII only: what it can type, in runs, and the characters it can't (each once). */
+export function typable(text: string): { runs: string[]; refused: string } {
+  const ascii = /[\t\n\x20-\x7e]+/g;
+  return { runs: text.match(ascii) ?? [], refused: [...new Set(text.replace(ascii, "").split(""))].join("") };
+}
+
 export interface ScreenProps {
   stream: ReadableStream<Uint8Array>;
   udid: string;
   label: string;
   call(name: string, args: unknown): Promise<unknown>;
-  onEnded(): void;
+  /** The stream ended or failed: `reason` is what the failure said, when it said anything. */
+  onEnded(reason?: string): void;
+  /** A line to say beside the live screen (the characters the tool can't type); empty takes it away. */
+  onNotice(message: string): void;
   onProblem(message: string): void;
+  /** How the panel says which characters were refused. */
+  cantType(chars: string): string;
 }
 
-export function Screen({ stream, udid, label, call, onEnded, onProblem }: ScreenProps) {
+export function Screen({ stream, udid, label, call, onEnded, onProblem, onNotice, cantType }: ScreenProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useRef({ width: 0, height: 0 });
   const down = useRef<{ x: number; y: number } | null>(null);
   const ended = useRef(onEnded);
+  const notice = useRef(onNotice);
+  notice.current = onNotice;
   const problem = useRef(onProblem);
   ended.current = onEnded;
   problem.current = onProblem;
@@ -50,6 +63,7 @@ export function Screen({ stream, udid, label, call, onEnded, onProblem }: Screen
     const avcc = new AvccReader();
     let live = true;
     void (async () => {
+      let reason: string | undefined;
       try {
         for (;;) {
           const { done, value } = await reader.read();
@@ -57,10 +71,14 @@ export function Screen({ stream, udid, label, call, onEnded, onProblem }: Screen
           for (const c of avcc.push(value)) decoder.push(c);
         }
       } catch (err) {
-        // The bytes weren't baguette's AVCC (or the stream broke): say so, instead of a screen that silently stops.
-        if (live) { problem.current("garbled"); return; }
+        // Only a framing error is "garbled": the bytes weren't baguette's. Any other failure is the stream stopping, with its reason.
+        if (err instanceof AvccFramingError) {
+          if (live) problem.current("garbled");
+          return;
+        }
+        reason = err instanceof Error && err.message !== "" ? err.message : undefined;
       }
-      if (live) ended.current();
+      if (live) ended.current(reason);
     })();
     return () => {
       live = false;
@@ -101,8 +119,11 @@ export function Screen({ stream, udid, label, call, onEnded, onProblem }: Screen
     if (inflight.current || pending.current === "") return;
     const text = pending.current;
     pending.current = "";
+    const { runs, refused } = typable(text);
+    notice.current(refused === "" ? "" : cantType(refused));
+    if (runs.length === 0) return;
     inflight.current = true;
-    void Promise.resolve(call("type", { udid, text })).finally(() => {
+    void Promise.all(runs.map((run) => Promise.resolve(call("type", { udid, text: run })))).finally(() => {
       inflight.current = false;
       flush();
     });
@@ -113,9 +134,14 @@ export function Screen({ stream, udid, label, call, onEnded, onProblem }: Screen
     // The keys a field needs besides text go as keys, after the text typed before them; any other special key is dropped quietly.
     if ((KEY_CODES as readonly string[]).includes(e.key)) {
       e.preventDefault();
+      // Text typed before it goes first, through the same split.
       const text = pending.current;
       pending.current = "";
-      if (text !== "") void call("type", { udid, text });
+      if (text !== "") {
+        const { runs, refused } = typable(text);
+        notice.current(refused === "" ? "" : cantType(refused));
+        for (const run of runs) void call("type", { udid, text: run });
+      }
       void call("key", { udid, code: e.key });
       return;
     }

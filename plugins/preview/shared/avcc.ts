@@ -5,6 +5,14 @@ export const AVCC_TAG = { config: 1, key: 2, delta: 3, seed: 4 } as const;
 /** A chunk longer than this is a broken stream. */
 export const AVCC_CHUNK_MAX = 16 * 1024 * 1024;
 
+/** The bytes weren't baguette's AVCC framing (a length of none, or longer than a frame can be). Any other error reading a stream is not this. */
+export class AvccFramingError extends Error {
+  constructor() {
+    super("not an AVCC stream");
+    this.name = "AvccFramingError";
+  }
+}
+
 export interface AvccChunk { tag: number; payload: Uint8Array }
 
 /** Cuts bytes that arrive in any pieces into whole chunks. A broken length throws. */
@@ -19,7 +27,7 @@ export class AvccReader {
     let at = 0;
     while (all.byteLength - at >= 4) {
       const length = new DataView(all.buffer, all.byteOffset + at, 4).getUint32(0);
-      if (length < 1 || length > AVCC_CHUNK_MAX) throw new Error("not an AVCC stream");
+      if (length < 1 || length > AVCC_CHUNK_MAX) throw new AvccFramingError();
       if (all.byteLength - at - 4 < length) break;
       out.push({ tag: all[at + 4]!, payload: all.slice(at + 5, at + 4 + length) });
       at += 4 + length;

@@ -235,6 +235,17 @@ describe("touch and typing", () => {
     ]);
   });
 
+  test("a profile that couldn't be read is not remembered: the next listing tries again, and a good read is kept", async () => {
+    let failing = true;
+    const t = make({ run: fakeRun((c) => (c.program === PLUTIL ? (failing ? { code: 1, stderr: "busy" } : simctlAnswer(c)) : simctlAnswer(c))) });
+    expect((await t.host.status()).devices.map((d) => d.scaleSource)).toEqual(["productFamily", "productFamily", "productFamily", "productFamily"]);
+    failing = false;
+    expect((await t.host.status()).devices.map((d) => d.scaleSource)).toEqual(["profile", "profile", "profile", "profile"]);
+    const reads = t.run.calls.filter((c) => c.program === PLUTIL).length;
+    await t.host.status();
+    expect(t.run.calls.filter((c) => c.program === PLUTIL).length).toBe(reads);
+  });
+
   test("a scale plutil prints that is no scale is not used", async () => {
     const t = make({ run: fakeRun((c) => (c.program === PLUTIL ? { stdout: "banana\n" } : simctlAnswer(c))) });
     expect((await t.host.status()).devices.map((d) => d.scaleSource)).toEqual(["productFamily", "productFamily", "productFamily", "productFamily"]);

@@ -23,6 +23,8 @@
     "preview.retry": "Try again",
     "preview.refresh": "Refresh",
     "preview.garbled": "The screen's video stream was garbled, so it stopped.",
-    "preview.endedSignal": "The screen stopped: the tool was ended by the signal {signal}."
+    "preview.endedSignal": "The screen stopped: the tool was ended by the signal {signal}.",
+    "preview.cantType": "The tool can't type {chars}: it types plain US-ASCII text only.",
+    "preview.endedReason": "The screen stopped: {reason}"
   }
 }

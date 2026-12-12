@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AVCC_TAG, AvccReader } from "../shared/avcc";
+import { AVCC_TAG, AvccFramingError, AvccReader } from "../shared/avcc";
 import { devicePoint } from "../shared/geometry";
 import { bytes, chunk } from "./fake-tool";
 
@@ -24,8 +24,8 @@ describe("the AVCC reader", () => {
   });
 
   test("a chunk longer than a frame can be, or of no length, is a broken stream", () => {
-    expect(() => new AvccReader().push(new Uint8Array([0xff, 0xff, 0xff, 0xff, 2]))).toThrow();
-    expect(() => new AvccReader().push(new Uint8Array([0, 0, 0, 0, 2]))).toThrow();
+    expect(() => new AvccReader().push(new Uint8Array([0xff, 0xff, 0xff, 0xff, 2]))).toThrow(AvccFramingError);
+    expect(() => new AvccReader().push(new Uint8Array([0, 0, 0, 0, 2]))).toThrow(AvccFramingError);
   });
 });
 
