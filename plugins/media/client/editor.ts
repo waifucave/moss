@@ -39,6 +39,8 @@ export interface EditorLike {
   importMedia(name: string, bytes: Uint8Array): Promise<{ path: string; items: number[] }>;
   /** Links a project item to a file the editor holds (`path`), and says whether it is online now. */
   relink(item: number, path: string): Promise<{ online: boolean; why?: string }>;
+  /** Takes out the items an import made (the project's own item for the file is the one linked). */
+  dropImported(items: number[]): Promise<void>;
   /** Takes the project as it is now as the clean one: what the panel loaded for it (the media it linked) isn't the person's edit. */
   settle(): Promise<void>;
   /** Starts the editor frame again (see BaseEditor.restart). */
@@ -452,6 +454,10 @@ export class FilmEditor implements EditorLike {
     return { path: paths[0], items };
   }
 
+  async dropImported(items: number[]): Promise<void> {
+    if (items.length > 0) await this.execute("project.delete", { items });
+  }
+
   async relink(item: number, path: string): Promise<{ online: boolean; why?: string }> {
     try {
       await this.execute("media.relink", { item, path, relinkOthers: false });
@@ -520,7 +526,7 @@ export class FilmEditor implements EditorLike {
       const name = baseName(path);
       const bytes = await this.#produce([name], () => this.execute("file.save", {}, SAVE_EVENT_MS), (a) => ((a as { path?: unknown } | null)?.path as string | undefined) ?? path);
       // The project must still be the bound one after the editor's save.
-      await this.#assertBound();
+      if (this.#bound !== undefined) await this.#assertBound();
       if (!looksLike("fcproj", bytes)) throw new Error("the editor's file isn't a .fcproj project, so nothing was written");
       return { name, bytes };
     });
@@ -529,11 +535,11 @@ export class FilmEditor implements EditorLike {
   copy(name: string): Promise<{ name: string; bytes: Uint8Array }> {
     return this.#inLine(async () => {
       if (this.status !== "ready") throw new Error(`${this.app.title}'s editor isn't ready`);
-      await this.#assertBound();
+      if (this.#bound !== undefined) await this.#assertBound();
       const file = `${++this.#copies}-${baseName(name)}`;
       const at = `/copies/${file}`;
       const bytes = await this.#produce([file], () => this.execute("file.saveCopy", { path: at }, SAVE_EVENT_MS), (a) => ((a as { path?: unknown } | null)?.path as string | undefined) ?? at);
-      await this.#assertBound();
+      if (this.#bound !== undefined) await this.#assertBound();
       if (!looksLike("fcproj", bytes)) throw new Error("the editor's file isn't a .fcproj project, so nothing was written");
       return { name, bytes };
     });

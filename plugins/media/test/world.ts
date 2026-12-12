@@ -61,6 +61,9 @@ export class FakeFilm {
           this.#bump();
           return { relinked: [m.id] };
         }
+        case "project.delete":
+          this.items = this.items.filter((m) => !(params.items as number[]).includes(m.id));
+          return {};
         case "sequence.inspect":
           return { video: [{ items: Array.from({ length: this.clips }, (_, i) => ({ clip: i })) }], settings: { width: 64, height: 48 } };
         case "file.newSequenceFromClip":

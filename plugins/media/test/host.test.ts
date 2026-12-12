@@ -149,12 +149,12 @@ describe("saving and exporting through MOSS's files", () => {
     expect(files.store.has("home/S/Cut.mp4")).toBe(false);
   });
 
-  test("a project with no file yet takes the path it is saved to", async () => {
+  test("a project with no file yet is saved as a copy there, and nothing adopts the path", async () => {
     const files = fakeFiles();
     const frames = new Frames();
-    const p = await panel(frames, { answer: (m) => (m.op === "copy" ? PROJECT : m.op === "adopt" ? { ok: true } : undefined) });
-    expect(textOf(await runTool(deps(frames, files), "MediaSave", { path: "home/S/New.fcproj" }))).toContain("The project's Save now writes there.");
-    expect(p.asked.map((m) => m.op)).toContain("adopt");
+    const p = await panel(frames, { answer: (m) => (m.op === "copy" ? PROJECT : undefined) });
+    expect(textOf(await runTool(deps(frames, files), "MediaSave", { path: "home/S/New.fcproj" }))).toContain("has no file of its own yet: this is a copy");
+    expect(p.asked.map((m) => m.op)).not.toContain("adopt");
   });
 
   test("a save to a media file the project loaded is refused: media files are read-only", async () => {

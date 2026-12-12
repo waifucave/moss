@@ -331,6 +331,8 @@ export class PanelController {
         const file = await this.#readMedia(project, recorded);
         const imp = await e.importMedia(baseName(verdict.rel), file.bytes);
         const linked = await e.relink(row.item, imp.path);
+        // The import made an item of its own for the file; the project already has the one it records, now linked to the same file.
+        if (linked.online) await e.dropImported(imp.items.filter((id) => id !== row.item)).catch(() => undefined);
         if (linked.online) loaded.push({ virtual: imp.path, tree: file.path, recorded: findRecorded(projectText, verdict.rel) ?? recorded });
         else missing.push({ name: row.name || baseName(recorded), recorded, why: linked.why ?? "the editor didn't take the file" });
       } catch (err) {

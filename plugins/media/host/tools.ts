@@ -43,7 +43,7 @@ export const TOOLS: readonly ToolDef[] = [
   { name: "MediaCommands", description: "The editor's commands (ids, titles and parameters), optionally only those matching `search`. Use them with MediaExecute.", inputSchema: obj({ app: APP_PARAM, search: { type: "string" } }), annotations: { readOnlyHint: true } },
   { name: "MediaInspect", description: "The open project: `what: \"project\"` (the default: its name, path, unsaved state and tree) with its media's status (online or missing) and why each missing one is missing; `\"sequence\"` the active sequence; `\"ui\"` the editor's interface state; `\"files\"` the files the editor holds (paths and sizes: what it was handed and what it exported). As JSON.", inputSchema: obj({ app: APP_PARAM, what: { type: "string", enum: ["project", "sequence", "ui", "files"] } }), annotations: { readOnlyHint: true } },
   { name: "MediaExecute", description: "Runs one of the editor's commands (from MediaCommands) on the open project, with its parameters.", inputSchema: obj({ app: APP_PARAM, command: { type: "string" }, params: { type: "object" } }, ["command"]) },
-  { name: "MediaSave", description: "Saves the open project. With no path: to its own .fcproj. With a path ending .fcproj: a copy there (a project with no file yet then takes it as its file). A media file is never written.", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }) },
+  { name: "MediaSave", description: "Saves the open project. With no path: to its own .fcproj. With a path ending .fcproj: a copy there (the open project keeps its own file). A media file is never written.", inputSchema: obj({ app: APP_PARAM, path: { type: "string" } }) },
   { name: "MediaScreenshot", description: "A picture of the editor as it is drawn now.", inputSchema: obj({ app: APP_PARAM }), annotations: { readOnlyHint: true } },
   { name: "MediaExport", description: `Exports the active sequence to one file of an offered format (${exportNames().join(", ")}) at \`path\`, which ends with the format's extension. H.264 isn't offered: this build can't encode it.`, inputSchema: obj({ app: APP_PARAM, format: { type: "string", enum: exportNames() }, path: { type: "string" } }, ["format", "path"]) },
 ];
@@ -254,11 +254,7 @@ async function save(d: ToolDeps, args: Record<string, unknown>): Promise<string>
   } catch (e) {
     return refuse(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
   }
-  let after = " The open project keeps its own file.";
-  if (target === undefined) {
-    const adopted = await relay(d, frame, { op: "adopt", path }).then(() => true, () => false);
-    after = adopted ? " The project's Save now writes there." : " The panel didn't take the path.";
-  }
+  const after = target === undefined ? " The project has no file of its own yet: this is a copy." : " The open project keeps its own file.";
   return `Saved ${baseName(path)} (${got.bytes!.length} bytes) at ${path}.${after}`;
 }
 

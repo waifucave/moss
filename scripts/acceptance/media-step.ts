@@ -473,8 +473,8 @@ export async function mediaFenceStep(ctx: ExampleCtx): Promise<string> {
     if (missing.length !== 2) fail(`the panel reports ${missing.length} missing, not the two outside ones (${JSON.stringify(missing).slice(0, 300)})`);
     const dots = missing.find((m) => m.recorded === outsideUp);
     const abs = missing.find((m) => m.recorded === outsideAbs);
-    if (dots === undefined || !dots.why.includes("..")) fail(`the .. path isn't refused as such (${JSON.stringify(missing).slice(0, 300)})`);
-    if (abs === undefined || !abs.why.includes("absolute")) fail(`the absolute path isn't refused as such (${JSON.stringify(missing).slice(0, 300)})`);
+    if (dots === undefined || !dots.why.includes("..")) return fail(`the .. path isn't refused as such (${JSON.stringify(missing).slice(0, 300)})`);
+    if (abs === undefined || !abs.why.includes("absolute")) return fail(`the absolute path isn't refused as such (${JSON.stringify(missing).slice(0, 300)})`);
     // The panel offers Import… for them.
     const items = await inLayer<string>(ctx, "[...document.querySelectorAll('[data-media-missing] li')].map((e) => e.textContent).join(' | ')");
     out(`panel_missing_list=${items?.value ?? "none shown"}`);
@@ -484,8 +484,8 @@ export async function mediaFenceStep(ctx: ExampleCtx): Promise<string> {
     const log = st.lastProjectMedia;
     out(`host_read=${JSON.stringify(log?.read ?? [])} host_refused=${JSON.stringify(log?.refused ?? [])}`);
     const inside = await treePath(ctx, CLIP_IN);
-    if (log === undefined || log.read.length !== 1 || log.read[0] !== inside) fail(`the host half read ${JSON.stringify(log?.read)}, not only ${inside}`);
-    if (log.refused.length !== 2) fail(`the host half refused ${log.refused.length} names, not the two outside ones`);
+    if (log === undefined || log.read.length !== 1 || log.read[0] !== inside) return fail(`the host half read ${JSON.stringify(log?.read)}, not only ${inside}`);
+    if (log.refused.length !== 2) return fail(`the host half refused ${log.refused.length} names, not the two outside ones`);
     return `media ${osName()}: ${FENCE} opened: ${CLIP_IN} loaded from beside it (online); ${UP_NAME} ("${outsideUp}") refused as "${dots.why}" and ${ABS_NAME} (an absolute path) as "${abs.why}", both missing with the Import… choice; the host half read only ${inside}`;
   })();
 }
