@@ -485,6 +485,65 @@ describe("in the conversation", () => {
     await act(() => settle());
     expect(calls).toBe(2);
   });
+
+  // The app's refusal as the frame receives it over Electron's IPC: the prefix, then the app's mark and the engine's own sentence.
+  const ipc = (sentence: string) => new Error(`Error invoking remote method 'moss:user-send': LayerError: the engine said: ${sentence}`);
+  // The notice under the conversation: a status line with exactly these words.
+  const notice = (words: string) => screen.queryAllByRole("status").some((el) => el.textContent === words);
+  async function pressRefused(fail: () => Error) {
+    const reply = { type: "assistant_message", seq: 2, ts: 1_002, text: `Pick:\n\n${openuiBlock(`root = Card([Button("Monday")])`)}` };
+    const api = fakeApi({
+      sessions: {
+        list: async () => [],
+        watch: () => () => undefined,
+        get: async (session: string) => ({ id: session, kind: "code" }) as never,
+        history: async () => ({ events: [{ type: "user_message", seq: 1, ts: 1_001, text: "When?" }, reply] as never, hasMore: false }),
+        follow: () => () => undefined,
+      },
+    });
+    let calls = 0;
+    const runtime = runtimeWith({
+      api: () => api,
+      core: () => fakeCore({} as never),
+      spot: (name) => (name === "conversation.message" ? { shape: "keyed", keep: ["approval"] } : name === "conversation.message.extra" || name === "conversation.message.action" ? { shape: "list" } : undefined),
+      userSend: () => async () => {
+        calls += 1;
+        throw fail();
+      },
+    });
+    render(
+      <TestLayer runtime={runtime}>
+        <ConversationEntry props={{ bot: { id: "alpha", name: "Alpha" }, session: "s_alpha", now: 2_000 }} />
+      </TestLayer>,
+    );
+    await act(() => settle());
+    press(screen.getByRole("button", { name: "Monday" }));
+    await act(() => settle());
+    return { calls: () => calls, button: () => screen.getByRole("button", { name: "Monday" }) as HTMLButtonElement };
+  }
+
+  test.each([
+    ["a computer that is off (computer_offline)", "Not delivered: Laptop is off", "Not delivered: Laptop is off. You can press it again."],
+    ["an agent that runs on another computer (not_main)", "Not delivered: Docs site study notes runs on Laptop; send it there.", "Not delivered: Docs site study notes runs on Laptop; send it there. You can press it again."],
+  ])("a press the engine refused for %s shows the engine's own sentence, and can be pressed again", async (_name, sentence, shown) => {
+    const p = await pressRefused(() => ipc(sentence));
+    expect(notice(shown)).toBe(true);
+    expect(p.button().disabled).toBe(false);
+    press(p.button());
+    await act(() => settle());
+    expect(p.calls()).toBe(2);
+  });
+
+  test("the engine's sentence wins over the stopped and gesture lines; an unmarked failure says only that the choice wasn't sent", async () => {
+    await pressRefused(() => ipc("Not delivered: Laptop is off. The app isn't running."));
+    expect(notice("Not delivered: Laptop is off. The app isn't running. You can press it again.")).toBe(true);
+    cleanup();
+    await pressRefused(() => new Error("Error invoking remote method 'moss:user-send': Error: socket closed"));
+    expect(notice("Your choice wasn't sent.")).toBe(true);
+    cleanup();
+    await pressRefused(() => new Error("MOSS isn't running"));
+    expect(notice("MOSS isn't running, so your choice wasn't sent.")).toBe(true);
+  });
 });
 
 describe("one send per press, and buttons wait for the turn", () => {

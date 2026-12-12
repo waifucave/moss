@@ -97,9 +97,17 @@ const PRESS_REFUSED = {
   stopped: "MOSS isn't running, so your choice wasn't sent.",
   gesture: "Your choice wasn't sent: press it again.",
   other: "Your choice wasn't sent.",
+  /** After the engine's own sentence: the choice stays on the screen. */
+  again: "You can press it again.",
 };
+/** What the app puts in front of the sentence the engine gave for a refused send. A literal here: a plugin imports from neither the app
+ *  (apps/desktop/src/main/ui/engine-send.ts) nor the composer (its client/strings.ts `engineSaid`), which both say the same text. */
+const ENGINE_SAID = "the engine said: ";
 export function pressRefusal(err: unknown): string {
   const text = err instanceof Error ? err.message : "";
+  const at = text.indexOf(ENGINE_SAID);
+  const said = at < 0 ? "" : text.slice(at + ENGINE_SAID.length).trim();
+  if (said !== "") return `${/[.!?…]$/.test(said) ? said : `${said}.`} ${PRESS_REFUSED.again}`;
   return /isn't running/.test(text) ? PRESS_REFUSED.stopped : /key press or click/.test(text) ? PRESS_REFUSED.gesture : PRESS_REFUSED.other;
 }
 

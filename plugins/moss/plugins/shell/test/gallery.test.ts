@@ -108,8 +108,8 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(37);
-    expect(M2_SCREENS).toHaveLength(14);
+    expect(screenStories.length).toBe(38);
+    expect(M2_SCREENS).toHaveLength(15);
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
     for (const story of tabScreens) {
@@ -167,7 +167,7 @@ describe("the gallery", () => {
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 30]);
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 31]);
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
@@ -262,6 +262,16 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(f().querySelector('.cl-composer [role="alert"]')?.textContent).toBe("Not delivered: Laptop is off. Your message is still here.");
     expect(f().querySelector<HTMLTextAreaElement>(".cl-composer textarea")?.value).toBe("Run the tests again on the new branch");
     expect(frame("code").querySelector('.cl-composer [role="alert"]')).toBeNull();
+  });
+
+  test("a refused choice: the real conversation shows the engine's own sentence under it, the choice can be pressed again; the other screens show no such notice", async () => {
+    const f = () => frame("choice-refused");
+    const notice = () => [...f().querySelectorAll('.cl-conversation [role="status"], [role="status"]')].find((el) => el.textContent?.startsWith("Not delivered")) as HTMLElement | undefined;
+    await until(() => notice() !== undefined, 5_000);
+    expect(notice()?.textContent).toBe("Not delivered: Laptop is off. You can press it again.");
+    const choice = [...f().querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Open the pull request");
+    expect(choice?.disabled).toBe(false);
+    expect([...frame("send-refused").querySelectorAll('[role="status"]')].some((el) => el.textContent?.startsWith("Not delivered"))).toBe(false);
   });
 
   test("add-ons: reactions under answers, a status line and an app button, beside the parts", () => {
