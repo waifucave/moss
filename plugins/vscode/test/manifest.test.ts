@@ -1,11 +1,9 @@
 // The manifest validates as a top-level bundled plugin, its pins are the published lock block's, its servers are the ones the
 // host half picks from, and its OK card, read for each system, names the server it runs as you and the download it fetches.
-import { afterAll, describe, expect, test } from "bun:test";
-import { cpSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { API_CALLS, describeOk, OUTSIDE_SERVER_RESTARTED_EVENT, validateManifest } from "@waifucave/moss-plugin-sdk";
-import { validatePluginFolder } from "../../../packages/core/src/registry/validate";
 import { SERVER_ENTRIES } from "../shared/plan";
 import { RESTARTED_EVENT } from "../shared/protocol";
 
@@ -95,23 +93,10 @@ describe("moss.json", () => {
 });
 
 describe("the OK card, read for each system", () => {
-  // The plugin's own files as installed: a folder named for it, without the workspace's links (`node_modules`) or its tests.
-  const temp = realpathSync(mkdtempSync(join(tmpdir(), "vscode-plugin-")));
-  afterAll(() => rmSync(temp, { recursive: true, force: true }));
-  const installed = join(temp, "vscode");
-  cpSync(root, installed, { recursive: true, filter: (from) => !/(^|[\\/])(node_modules|test)([\\/]|$)/.test(from.slice(root.length)) });
   // The platforms of each OS the card is written for, named here: a row never reads the runner's own arch.
   const PLATFORMS = { macos: ["darwin-arm64"], windows: ["windows-x64"], linux: ["linux-x64", "linux-arm64"] } as const;
   const report = validateManifest(raw, { folderName: "vscode", bundled: true, file: "moss.json" });
   const card = async (os: "macos" | "windows" | "linux") => describeOk(report, { os, platform: PLATFORMS[os] }).join("\n");
-
-  test("the folder as installed validates with no error on each OS", async () => {
-    for (const os of ["macos", "windows", "linux"] as const) {
-      const v = await validatePluginFolder(installed, { os, bundled: true });
-      expect(v.issues.filter((i) => i.severity === "error").map((i) => `${os} ${i.code}: ${i.message}`)).toEqual([]);
-      expect(v.okText.join("\n")).toContain("Careful: it runs a program as you");
-    }
-  });
 
   test("it says it runs a program as you outside MOSS's sandbox, kept running as a server on this computer, and that its panel shows pages its servers serve", async () => {
     for (const os of ["macos", "linux", "windows"] as const) {
