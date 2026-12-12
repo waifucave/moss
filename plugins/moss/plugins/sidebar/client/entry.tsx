@@ -125,17 +125,21 @@ export function SidebarEntry({ props }: { props: SidebarEntryProps }) {
 
   useEffect(() => {
     let live = true;
-    // The link to the main computer: its mark on the computers list, read once and kept by the watch (`computers.read`).
+    // The link to the main computer: its mark on the computers list, read once and kept by the watch (`computers.read`). What
+    // the watch said is newer than the listing, so a listing that lands after it never puts an older view of that computer back.
     const known = new Map<string, ComputerView>();
+    const fromWatch = new Set<string>();
     const showLink = (): void => setLink(linkOf([...known.values()]));
-    void api.computers?.list?.().then((all) => { if (!live) return; for (const c of all) known.set(c.name, c); showLink(); }, () => undefined);
+    const listed = api.computers?.list?.().catch(() => [] as ComputerView[]);
+    void listed?.then((all) => { if (!live) return; for (const c of all) if (!fromWatch.has(c.device)) known.set(c.name, c); showLink(); });
     const stopComputers = api.computers?.watch?.((c: ComputerView) => {
       for (const [k, v] of known) if (v.device === c.device && k !== c.name) known.delete(k);
       known.set(c.name, c);
+      fromWatch.add(c.device);
       showLink();
     });
     // The account row: who is signed in, and which computer this is.
-    void Promise.all([core?.call("account.status", {}).catch(() => undefined), api.computers?.list?.().catch(() => [])]).then(([a, computers]) => {
+    void Promise.all([core?.call("account.status", {}).catch(() => undefined), listed]).then(([a, computers]) => {
       if (!live) return;
       const here = computers?.find((c) => c.link === "self");
       const name = a?.user?.name ?? a?.user?.email ?? here?.name ?? "";

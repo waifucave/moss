@@ -18,11 +18,11 @@ const SESSIONS = [
   s("code-3", { kind: "coding", root: "home/Laptop/code/tarot", title: "Spreads" }),
 ];
 
-async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void } = {}) {
+async function mount(route: ShellRoute = { route: "agent", params: { session: "code-1" } }, opts: { list?: () => Promise<SessionView[]>; entries?: Parameters<typeof runtimeWith>[0]["entries"]; component?: EntryComponent; onWatch?: (listener: (s: SessionView) => void) => void; onClose?: (id: string) => Promise<boolean> | boolean; computers?: ComputerView[]; onComputers?: (listener: (c: ComputerView) => void) => void; listGate?: Promise<void> } = {}) {
   const core = fakeCore({ "account.status": () => ({ signedIn: true, user: { id: "u1", name: "Sam" } }), "session.delete": () => ({ applied: false, card: "card-del" }) });
   const api = fakeApi({
     sessions: { list: opts.list ?? (async () => SESSIONS), get: async (id) => SESSIONS.find((x) => x.id === id)!, watch: (l) => { opts.onWatch?.(l); return () => undefined; }, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined },
-    computers: { list: async () => opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })], watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
+    computers: { list: async () => { await opts.listGate; return opts.computers ?? [computerView("Studio", { device: "d1", level: "ask", link: "self", isMain: true })]; }, watch: (l) => { opts.onComputers?.(l); return () => undefined; } },
   });
   const routes: ShellRoute[] = [];
   const runtime = runtimeWith({
@@ -235,6 +235,17 @@ describe("the link to the main computer", () => {
     expect(banner()).toBeNull();
     await act(async () => { push(studio({ state: "asleep" })); await settle(); });
     expect(banner()?.textContent).toContain("Studio");
+  });
+
+  test("a listing that lands after the watch doesn't put the older view of the main back", async () => {
+    let push: (c: ComputerView) => void = () => undefined;
+    let release: () => void = () => undefined;
+    const late = new Promise<void>((r) => { release = r; });
+    // The listing answers only after the watch has said the main is back online.
+    await mount(undefined, { computers: [laptop, studio({ state: "offline" })], onComputers: (l) => { push = l; }, listGate: late });
+    await act(async () => { push(studio({ state: "online" })); await settle(); });
+    await act(async () => { release(); await settle(); });
+    expect(banner()).toBeNull();
   });
 
   test("a single computer that is its own main shows none", async () => {
