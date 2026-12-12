@@ -327,7 +327,11 @@ export const MAX_CHILD_PLUGINS = 1024;
 export const KeyFromView = z.object({ computer: ComputerName, at: z.number().int().min(0) });
 export type KeyFromView = z.infer<typeof KeyFromView>;
 
+/** A synced sign-in's record id (`named:<slot>`, `plugin:<plugin id>:<secret>`): its name, never a value. */
+export const SignInRecordId = z.string().min(7).max(600).regex(/^(named|plugin):\S+$/);
+export type SignInRecordId = z.infer<typeof SignInRecordId>;
+
 /** Which computer renews a synced sign-in, whether that is this one, and `waiting: "off"` when it can't be reached and no
- *  main lease lets this computer take over. */
-export const KeyRenewsOnView = z.object({ computer: ComputerName, self: z.boolean(), waiting: z.literal("off").optional() });
+ *  main lease lets this computer take over; then also `id`, the sign-in's record id `signins.renewHere` takes. */
+export const KeyRenewsOnView = z.object({ computer: ComputerName, self: z.boolean(), waiting: z.literal("off").optional(), id: SignInRecordId.optional() });
 export type KeyRenewsOnView = z.infer<typeof KeyRenewsOnView>;

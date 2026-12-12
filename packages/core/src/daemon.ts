@@ -265,7 +265,7 @@ import { SessionCleaner } from "./sessions/cleaner";
 import { pickerModels } from "./ipc/picker-models";
 import { ANTHROPIC_CONSOLE_CREDENTIAL_SECRET_NAME, credentialPresenceFrom } from "./runtime-sdk/keychain";
 import { createMemoryMcpOAuthStore, mcpOAuthTokenAccount, type McpOAuthStore } from "@waifucave/clover-agent-runtime/mcp-auth";
-import { oauthMaterialGrant, SignInGate, startSignInSync, type SignInSync } from "./sync/refresher";
+import { oauthMaterialGrant, SignInGate, signInMethods, startSignInSync, type SignInSync } from "./sync/refresher";
 import { notifyingMcpStore } from "./sync/sign-ins";
 import { launcherBwrapPath } from "@waifucave/clover-agent-runtime/sandbox";
 import { RUNTIME_VERSION } from "@waifucave/clover-agent-runtime/version";
@@ -3914,6 +3914,8 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
     },
   };
   Object.assign(mossLaneHandlers, laneMethodHandlers(modelsMethods(modelsDeps)));
+  // Lead L12: the person's "Renew here instead" on a sign-in row whose renewing computer is off.
+  Object.assign(mossLaneHandlers, laneMethodHandlers(signInMethods(signInGate)));
   // The setup guide's questions (`setup.state`, `setup.dismiss`, `models.setDefault`), any client's.
   if (settings) Object.assign(mossLaneHandlers, laneMethodHandlers(setupMethods(setup)));
   // The Windows sandbox's first-run setup (`sandbox.state`, `sandbox.setup`): the apps' guide step and Settings row; any other system answers `supported: false`.

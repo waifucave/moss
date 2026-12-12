@@ -16,6 +16,10 @@
 // * **The refresher is off** (no link reaches it, relays included): a computer holding the main lease now takes the
 //   role (a version naming itself, pushed) and renews; without the lease it never renews, and `renewsOn` says
 //   `waiting: "off"`.
+// * **Renew here instead** (`renewHere`, the person's button on a row whose refresher is off): the same takeover as the
+//   lease's, without the lease: this computer takes the role and renews at once, through the single flight. A token that
+//   is dead (the refresher renewed it meanwhile, or it ended) is taken nothing for: the role goes back and the answer
+//   is `sign-in`. Only the person's click calls it: no timer, no retry.
 // * **Hand over and quit** (`handOver`): each sign-in this computer renews goes to a linked computer that is on (the
 //   main first), and that computer is asked to pull it before this one goes.
 // * **A revoked refresher** (`claimFrom`, called by the door where the person revokes, not on every computer that
@@ -25,7 +29,7 @@
 //   adopted and nothing is signed out. Only with none does the sign-in end as it does today (a plugin's or an MCP
 //   server's is removed, and the removal syncs; Codex keeps its record, as before).
 //
-// Exported: `startSignInSync(deps)`, `SignInRouter`, `SIGNIN_LINK`, `oauthMaterialGrant`.
+// Exported: `startSignInSync(deps)`, `SignInRouter`, `SignInGate`, `signInMethods`, `SIGNIN_LINK`, `oauthMaterialGrant`.
 import type { CredentialStore } from "@waifucave/clover-provider-runtime";
 import { refreshOauthMaterial } from "@waifucave/clover-provider-runtime";
 import {
@@ -36,9 +40,11 @@ import {
   type RefreshMcpOAuthTokenOptions,
   type RefreshMcpOAuthTokenResult,
 } from "@waifucave/clover-agent-runtime/mcp-auth";
+import { PLUGINS_METHODS } from "@waifucave/moss-protocol";
 import { ContractError, type Unsubscribe } from "../contracts/common";
 import type { DeviceRecord } from "../contracts/device-registry";
 import type { LinkTransport } from "../contracts/link-transport";
+import { handler, requireUser, type MethodHandler } from "../rpc/handler";
 import { oauthKeptRef } from "../runtime-sdk/model-plugins/oauth-renewal";
 import type { KeyItemId, KeyRenewsOn } from "./key-origin";
 import { isSyncComputer, RecordStream, type RecordLimits, type RecordStreamOptions } from "./record-stream";
@@ -73,6 +79,10 @@ export type RenewOutcome =
 
 type PluginResult = "renewed" | "none" | "refused" | "failed";
 
+/** `renewHere`'s answer: `renewed` (a newer token is here, and unless the refresher answered, this computer renews it from
+ *  now on); `sign-in` (its refresh token is dead: only signing in again helps); `failed` (nothing changed; try again). */
+export type RenewHereState = "renewed" | "sign-in" | "failed";
+
 interface RenewOpts {
   /** Renew even if the token isn't due (a 401). */
   force?: boolean;
@@ -81,6 +91,8 @@ interface RenewOpts {
   /** An MCP sign-in: the generation the asker last read. */
   generation?: number;
   stepUpScope?: string;
+  /** The person's "Renew here instead": a takeover without the main lease. */
+  person?: true;
 }
 
 /** A named slot's grant that posts the refresh-token grant ITSELF, through a store without `refresh`. Its ref names
@@ -134,6 +146,10 @@ export class SignInRouter {
   readonly #tentative = new Map<string, string>();
   /** A takeover whose grant was refused, with the items it was refused for: not tried again until they change. */
   readonly #failedTakeover = new Map<string, string | undefined>();
+  /** Sign-ins whose grant here just met a dead refresh token (for `renewHere`'s answer). */
+  readonly #dead = new Set<string>();
+  /** A takeover that met a dead refresh token, with the items it met it for: the person's click doesn't post them again. */
+  readonly #deadTakeover = new Map<string, string | undefined>();
   readonly #watchers = new Set<() => void>();
   readonly #offs: Unsubscribe[] = [];
   /** MCP token accounts whose removal waits for the dead-token check (a routed refresh is in flight). */
@@ -254,6 +270,22 @@ export class SignInRouter {
     return this.#route(id, opts);
   }
 
+  /** The person's "Renew here instead" (`signins.renewHere`): this computer takes the role from a refresher that can't be
+   *  reached, by the lease takeover's path without the lease, and renews at once. A renewal of `id` already in the air
+   *  finishes first; this one never joins it (it may be a seam's, answered "off"). */
+  async renewHere(id: string): Promise<RenewHereState> {
+    if (this.#closed || !signInRefOf(id)) return "failed";
+    // Waits, then starts in the same tick it sees none running, so nothing slips in between.
+    while (this.#running.has(id)) await this.#running.get(id)!.catch(() => undefined);
+    this.#dead.delete(id);
+    const o = await this.#route(id, { force: true, person: true });
+    const dead = this.#dead.delete(id);
+    this.#emit();
+    this.#log(`${id}: renewing here, as the person asked: ${o}${dead ? " (its refresh token is dead)" : ""}`);
+    if (o === "renewed" || o === "current") return "renewed";
+    return o === "refused" || dead ? "sign-in" : "failed";
+  }
+
   /** Takes what the linked computers hold (bounded) and says whether `id` changed from what it was before this
    *  renewal began. */
   async adoptNewer(id: string): Promise<boolean> {
@@ -325,7 +357,8 @@ export class SignInRouter {
     if (ref?.kind === "named" && this.#o.grants?.[ref.account] === undefined) return undefined;
     if (r === this.#o.self) return { computer: this.#nameOf(r), self: true };
     const off = !this.#linkUp(r) && (!this.#o.holdsLease() || this.#off.has(id));
-    return { computer: this.#nameOf(r), self: false, ...(off ? { waiting: "off" as const } : {}) };
+    // Off: the row's "Renew here instead" names the sign-in back by its record id.
+    return { computer: this.#nameOf(r), self: false, ...(off ? { waiting: "off" as const, id } : {}) };
   }
 
   /** Called whenever `renewsOn` may answer differently. */
@@ -369,15 +402,24 @@ export class SignInRouter {
     }
     const asked = await this.#ask(r, id, opts);
     if (asked === "unreachable") {
-      if (!this.#o.holdsLease()) return this.#markOff(id);
+      // The person's click takes over without the lease; nothing else does.
+      if (opts.person !== true && !this.#o.holdsLease()) return this.#markOff(id);
       // A revoked refresher's sign-ins are the revoking computer's to claim (`claimFrom`), never a takeover's.
       if (!isSyncComputer(this.#o.registry.get(r))) {
         this.#log(`${id}: its refresher was revoked; the computer that revoked it renews it`);
         return "failed";
       }
       const items = textOf(await this.#o.source.peek(id));
-      if (this.#failedTakeover.has(id) && this.#failedTakeover.get(id) === items) return this.#markOff(id);
-      this.#log(`${id}: its refresher can't be reached; this computer holds the main lease and renews it from now on`);
+      // A takeover already refused for these items isn't tried again on its own. The person's click tries again after a
+      // failure, but never posts a refresh token a takeover found dead.
+      if (opts.person !== true && this.#failedTakeover.has(id) && this.#failedTakeover.get(id) === items) return this.#markOff(id);
+      if (opts.person === true && this.#deadTakeover.has(id) && this.#deadTakeover.get(id) === items) {
+        this.#dead.add(id);
+        return this.#markOff(id);
+      }
+      this.#log(opts.person === true
+        ? `${id}: its refresher can't be reached; the person asked this computer to renew it, from now on`
+        : `${id}: its refresher can't be reached; this computer holds the main lease and renews it from now on`);
       if (!(await this.#o.source.assign(id, this.#o.self))) return "none";
       this.#tentative.set(id, r);
       try {
@@ -423,13 +465,20 @@ export class SignInRouter {
     if (from !== undefined) {
       const after = textOf(await this.#o.source.peek(id).catch(() => undefined));
       if (outcome !== "renewed" || after === before) {
+        // A plugin's grant answers "renewed" with nothing new only when its token was dead (the takeover kept it).
+        if (ref.kind === "plugin" && outcome === "renewed") this.#dead.add(id);
         // The takeover gave no new token: the role goes back unannounced (no version of this computer's), and this
         // token isn't posted again until the items change.
         await this.#o.source.assign(id, from);
         this.#failedTakeover.set(id, after);
+        if (this.#dead.has(id)) this.#deadTakeover.set(id, after);
+        else this.#deadTakeover.delete(id);
         this.#log(`${id}: taking it over gave no new token; it waits for its refresher`);
         outcome = this.#markOff(id);
-      } else this.#failedTakeover.delete(id);
+      } else {
+        this.#failedTakeover.delete(id);
+        this.#deadTakeover.delete(id);
+      }
     }
     await this.#o.stream.changed(id);
     if (outcome === "renewed") this.#renewedAt.set(id, this.#now());
@@ -446,6 +495,7 @@ export class SignInRouter {
       } catch (e) {
         // Any refused grant: a computer holding a newer version wins. Codex signs nothing out on a refusal (as before).
         if (await this.adoptNewer(id)) return "renewed";
+        if (refreshTokenDeadError(e)) this.#dead.add(id);
         this.#log(`${id}: renewing failed (${errCode(e)})`);
         return "failed";
       }
@@ -477,7 +527,10 @@ export class SignInRouter {
     if (dead) {
       if (await this.adoptNewer(id)) return "renewed";
       // Taking over, the unreachable refresher may hold a newer sign-in: nothing is signed out.
-      if (this.#tentative.has(id)) return "failed";
+      if (this.#tentative.has(id)) {
+        this.#dead.add(id);
+        return "failed";
+      }
       await base.remove(ref.account);
       return "refused";
     }
@@ -691,6 +744,14 @@ function expiryOf(ref: SignInRef, parts: { a: string; b?: string }): number | un
   } catch {
     return undefined;
   }
+}
+
+/** A named slot's grant met a dead refresh token: the token endpoint answered 401, or 400 `invalid_grant` (the provider
+ *  runtime's `CredentialResolutionError` says only the status, in its message). Read for `renewHere`'s answer alone. */
+function refreshTokenDeadError(e: unknown): boolean {
+  const x = e as { status?: unknown; oauthError?: unknown } | undefined;
+  if (x?.status === 401 || (x?.status === 400 && x.oauthError === "invalid_grant")) return true;
+  return e instanceof Error && /\bfailed with HTTP 40[01]\b/.test(e.message);
 }
 
 /** An error's code or class: never its message, which could carry what a token endpoint sent. */
@@ -946,7 +1007,16 @@ export class SignInGate {
     const r = recordedRefresherOf(this.#o.home, id);
     if (r === undefined) return undefined;
     const self = this.#o.self();
-    return r === self ? { computer: nameOf(r), self: true } : { computer: nameOf(r), self: false, waiting: "off" };
+    return r === self ? { computer: nameOf(r), self: true } : { computer: nameOf(r), self: false, waiting: "off", id };
+  }
+
+  /** The person's "Renew here instead" (`signins.renewHere`): through the router once the sync is up. Without the sync no
+   *  role can move, so nothing is posted: the answer is `failed`. */
+  async renewHere(id: string): Promise<RenewHereState> {
+    const sync = await this.#current();
+    if (sync !== undefined) return sync.router.renewHere(id);
+    this.#o.log?.(`[signins] ${id}: renewing here needs the sign-in sync, which isn't up; not renewed`);
+    return "failed";
   }
 
   async #current(): Promise<SignInSync | undefined> {
@@ -975,4 +1045,17 @@ export class SignInGate {
   #now(): number {
     return this.#o.now?.() ?? Date.now();
   }
+}
+
+/** `signins.renewHere`, the person's "Renew here instead": the protocol lets only the app and the CLI call it, and the
+ *  caller must be the user (never a bot's or agent's session, a plugin's layer or another computer). */
+export function signInMethods(gate: Pick<SignInGate, "renewHere">): Record<string, MethodHandler> {
+  const M = PLUGINS_METHODS.signinsRenewHere;
+  return {
+    [M.name]: handler(M, async (p, ctx) => {
+      requireUser(ctx, "renew a sign-in here");
+      if (!signInRefOf(p.id)) throw new ContractError("not_found", "no such sign-in");
+      return { state: await gate.renewHere(p.id) };
+    }),
+  };
 }

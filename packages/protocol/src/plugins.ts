@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { utf16 } from "./strings";
 import {
-  AnyPluginId, BotId, KeyFromView, KeyRenewsOnView, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, Scope, SemverVersion, Text,
+  AnyPluginId, BotId, KeyFromView, KeyRenewsOnView, SignInRecordId, Caller, MAX_CHILD_PLUGINS, CardId, ChangeResult, ComputerName, Empty, HostProcess, Ok, Scope, SemverVersion, Text,
   SessionId, SessionKind, Timestamp, TopPluginId, TreeHash,
 } from "./common";
 import { coreEvent, defineEvent, defineMethod } from "./rpc";
@@ -590,6 +590,14 @@ export const PLUGINS_METHODS = {
     }),
     result: z.union([Ok, z.object({ applied: z.literal(false), card: CardId })]),
     doc: "Signs out of one `auth` entry and deletes its secret everywhere. With `card`, only after the user's yes on a sealed card.",
+  }),
+  signinsRenewHere: defineMethod({
+    /** The person's "Renew here instead" on a sign-in row whose renewing computer is off (`renewsOn.waiting: "off"`):
+     *  the app or CLI of the person alone, never a bot's session, a plugin's layer or another computer. */
+    name: "signins.renewHere", owner: "A", roles: ["app", "cli"], userOnly: true,
+    params: z.object({ id: SignInRecordId }),
+    result: z.object({ state: z.enum(["renewed", "sign-in", "failed"]) }),
+    doc: "Renews one synced sign-in on this computer, which renews it from then on, when the computer that renewed it is off. `sign-in`: its token is dead; sign in again. `failed`: nothing changed.",
   }),
   pluginInstall: defineMethod({
     /** Whoever installs and from wherever (the app's plugin index, the CLI, a bot, a paste), the plugin lands `found`

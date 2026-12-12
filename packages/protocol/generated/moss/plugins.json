@@ -2025,6 +2025,12 @@
                     "waiting": {
                       "type": "string",
                       "const": "off"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 7,
+                      "maxLength": 600,
+                      "pattern": "^(named|plugin):\\S+$"
                     }
                   },
                   "required": [
@@ -2194,6 +2200,49 @@
             "additionalProperties": false
           }
         ]
+      }
+    },
+    "signins.renewHere": {
+      "doc": "Renews one synced sign-in on this computer, which renews it from then on, when the computer that renewed it is off. `sign-in`: its token is dead; sign in again. `failed`: nothing changed.",
+      "owner": "A",
+      "direction": "to-daemon",
+      "roles": [
+        "app",
+        "cli"
+      ],
+      "userOnly": true,
+      "params": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 7,
+            "maxLength": 600,
+            "pattern": "^(named|plugin):\\S+$"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "result": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "renewed",
+              "sign-in",
+              "failed"
+            ]
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "additionalProperties": false
       }
     },
     "plugin.install": {
@@ -6146,6 +6195,12 @@
                   "waiting": {
                     "type": "string",
                     "const": "off"
+                  },
+                  "id": {
+                    "type": "string",
+                    "minLength": 7,
+                    "maxLength": 600,
+                    "pattern": "^(named|plugin):\\S+$"
                   }
                 },
                 "required": [
