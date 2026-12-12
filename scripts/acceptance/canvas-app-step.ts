@@ -125,6 +125,7 @@ export async function canvasAppUnit(x: CanvasAppUnitCtx): Promise<void> {
       keep: (name, png) => { writeFileSync(join(x.logs, name), png); return `logs/${name}`; },
       // The session row 5 made works in canvas-work (its preselected folder): the figure goes there.
       session: cp.made ?? "", folder: join(x.userHome, "canvas-work"), treeFolder: `home/${await computerOf(c)}/canvas-work`,
+      appLog: () => x.readLog(app.log),
     }));
   } catch (err) {
     const why = `the canvas unit's app couldn't be started and driven: ${x.why(err)}`;

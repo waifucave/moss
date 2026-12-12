@@ -35,6 +35,8 @@ export interface SceneRowCtx {
    *  added by its tree path. */
   session: string;
   folder: string;
+  /** MOSS Code's own log so far (its `sealed:` and `card:` lines say what became of a press). */
+  appLog?(): string;
   treeFolder: string;
 }
 
@@ -66,8 +68,15 @@ async function pressInWindow(s: SceneRowCtx, card: Card): Promise<string> {
   await s.cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: btn.x, y: btn.y, button: "none", buttons: 0 }, page.session).catch(() => undefined);
   await s.until("the card's sealed page ready to answer", 15_000, async () => ((await s.cdp.evaluate(page.session, "document.body.dataset.ready ?? 'none'").catch(() => "gone")) === "yes" ? true : undefined), 100);
   await sleep(300);
+  const from = s.appLog?.().length ?? 0;
   await s.cdp.click(page.session, btn.x, btn.y);
-  await s.until(`the ${card.kind} card answered by the press`, 10_000, async () => ((await s.c.request<{ cards: Card[] }>("card.list")).cards.some((c) => c.id === card.id) ? undefined : true), 300);
+  try {
+    await s.until(`the ${card.kind} card answered by the press`, 10_000, async () => ((await s.c.request<{ cards: Card[] }>("card.list")).cards.some((c) => c.id === card.id) ? undefined : true), 300);
+  } catch (err) {
+    // What the app said of the press: its sealed: verdict and card lines since the click.
+    const said = (s.appLog?.() ?? "").slice(from).split("\n").filter((l) => /sealed:|card:/.test(l)).map((l) => l.trim().slice(0, 200)).slice(0, 6);
+    throw new Error(`${err instanceof Error ? err.message : String(err)}; pressed at ${Math.round(btn.x)},${Math.round(btn.y)} in ${page.url.split("?")[0]!.slice(0, 80)}; the app's lines since: ${said.length > 0 ? said.join(" | ") : s.appLog === undefined ? "(no app log here)" : "none"}`);
+  }
   return `pressed Approve on the ${card.kind} card in the window`;
 }
 
