@@ -458,7 +458,8 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     this.#o.log?.(`plugins sync: ${id} wasn't applied here: ${why}`);
     this.#o.show?.(id, why);
     try {
-      this.#o.notices?.add({ kind: "plugin-sync", text: `The plugin ${id} from your other computer wasn't added here: ${why}`, where: { folder: `plugins/${id}` } });
+      const here = this.#o.registry.get(id) !== undefined;
+      this.#o.notices?.add({ kind: "plugin-sync", text: `The plugin ${id} from your other computer wasn't ${here ? "updated" : "added"} here: ${why}`, where: { folder: `plugins/${id}` } });
     } catch {
       // A notice that can't be kept never stops the list.
     }
@@ -673,6 +674,9 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
     const reg = this.#o.registry;
     const pluginsDir = join(this.#o.home, "plugins");
     const os = this.#o.os;
+    // The OK this computer held for the old tree came from another computer: its new tree's, which the registry carries
+    // over when the update adds nothing that asks again, says the same.
+    const wasCarried = this.#file.plugins[id]?.okFrom?.treeHash === r.okHash && okdHere(r);
     const stage = newStage(installStagingDir(this.#o.home));
     try {
       const { root, prov } = await this.#fetchTree(id, v, from, stage.dir, pluginsDir);
@@ -696,8 +700,11 @@ export class SyncedPluginList implements RecordSource<SyncedPlugin> {
       await this.#o.folders.refresh(join(pluginsDir, id));
     }
     await this.#countOk(id, v);
+    const now = reg.get(id);
+    const carried = this.#carried(v);
+    if (wasCarried && carried !== undefined && now !== undefined && okdHere(now) && now.treeHash === want) this.#setOkFrom(id, { treeHash: want, device: carried.device });
     // Not OK'd (no OK for it counts here): its own OK card, as a new install's.
-    if (reg.get(id)?.state === "found") await reg.installed(id, "app");
+    if (now?.state === "found") await reg.installed(id, "app");
   }
 
   /** The record's tree staged under `stageDir`: an index or npm plugin fetched from its source (the index entry's hash or

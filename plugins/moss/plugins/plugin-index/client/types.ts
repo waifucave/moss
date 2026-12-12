@@ -121,6 +121,8 @@ export interface DetailSignIn {
 export interface PluginDetailView extends InstalledPlugin {
   /** Who added it and how ("You added it in the app."), from the core's record. */
   provenance: string;
+  /** The computer its OK here came from, when it was carried from there and not given on this computer. */
+  okFrom?: string;
   /** What its OK granted, in plain words. */
   oks: string[];
   /** The tools it gives the bots, by name. */
