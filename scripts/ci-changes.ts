@@ -143,7 +143,7 @@ export const CI_AREAS: Readonly<Record<CiArea, readonly Pattern[]>> = {
   // workflows build them), the brand assets, the relay's infrastructure files, the release notes and feed, and the vendored patches: the
   // scripts' tests (the brand icons, the release and packaging checks, the rename scan) read them, so a change to one runs that one Linux job.
   scripts: ["scripts/", "packages/core/", "packages/cli/", "packages/*/src/**/*", "apps/desktop/", "apps/moss/", "apps/ios/", "apps/android/", "apple/", "packaging/", "VERSION", "VERSIONS.json", ".github/",
-    "native/sandbox/", "native/input/", "native/link-sidecar/", "native/phone-core/", "native/mount/", "native/README.md", "assets/", "infra/", "releases/", "vendor/", ...READ_BY_SCRIPTS],
+    "native/sandbox/", "native/input/", "native/link-sidecar/", "native/phone-core/", "native/mount/", "native/screen/", "native/README.md", "assets/", "infra/", "releases/", "vendor/", ...READ_BY_SCRIPTS],
   // the scripts' few macOS-only tests (scripts/**/*.darwin.test.ts, on a macOS runner): the scripts themselves only, so
   // a change under apple/ alone takes no macOS runner for them (a push to main still runs every area)
   // (not the acceptance harness and CI's own scripts: no `*.darwin.test.ts` reads them, and a macOS job per leg is the dear part of a lane's run)

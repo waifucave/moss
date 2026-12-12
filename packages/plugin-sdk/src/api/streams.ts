@@ -56,6 +56,18 @@ export function openStream(t: StreamsTransport, name: string, options?: StreamOp
   return writableWatch(t, "streams.open", [name, wire, undefined], 2, options?.signal, onEvent);
 }
 
+/** `streams.fromEngine`: the readable end of a named stream a core feature offers (the engine writes). */
+export function openFromEngine(t: StreamsTransport, name: string, options?: { meta?: unknown; signal?: AbortSignal }, onEvent?: (event: StreamReadEvent) => void): Promise<ReadableStream<Uint8Array>> {
+  const wire = options?.meta !== undefined ? { meta: options.meta } : {};
+  return readableWatch(t, "streams.fromEngine", [name, wire, undefined], 2, options?.signal, onEvent);
+}
+
+/** `streams.intoEngine`: the writable end of a named stream a core feature offers (the engine reads). */
+export function openIntoEngine(t: StreamsTransport, name: string, options?: { meta?: unknown; signal?: AbortSignal }, onEvent?: (event: StreamOpenEvent) => void): Promise<WritableStream<Uint8Array>> {
+  const wire = options?.meta !== undefined ? { meta: options.meta } : {};
+  return writableWatch(t, "streams.intoEngine", [name, wire, undefined], 2, options?.signal, onEvent);
+}
+
 /** `pictures.publish`: the writable end of a live picture's frames (each a 4-byte big-endian length and one image), once
  *  the engine took the picture. Its watch is the picture's: the stream ending ends the picture. */
 export function publishPicture(t: StreamsTransport, meta: unknown, options?: { signal?: AbortSignal }, onEvent?: (event: StreamOpenEvent) => void): Promise<WritableStream<Uint8Array>> {

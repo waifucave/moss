@@ -1,0 +1,131 @@
+name: spike-screen
+
+# Spike A0: what a hosted runner lets a program do for a screen-watch-and-control feature:
+# capture the screen, inject input, encode H.264 in hardware with low-latency rate control.
+# Each probe prints `[screen] <runner> <row>=<value>` lines in the job log; nothing is uploaded.
+# The probes only read what the image already allows; none asks for or changes a permission.
+
+on:
+  push:
+    branches: ['lane/l9-a0-*', 'lane/l9-a2-*']
+    paths:
+      - spikes/screen/**
+      - native/screen/**
+      - packages/core/src/screen/**
+      - packages/core/test/screen/**
+      - .github/workflows/spike-screen.yml
+  workflow_dispatch:
+
+concurrency:
+  group: spike-screen-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: screen probe · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: image facts
+        timeout-minutes: 2
+        run: |
+          echo "[screen] $SCREEN_RUNNER macos_version=$(sw_vers -productVersion)"
+          echo "[screen] $SCREEN_RUNNER arch=$(uname -m)"
+          echo "[screen] $SCREEN_RUNNER cpu=$(sysctl -n machdep.cpu.brand_string 2>/dev/null || echo unknown)"
+          echo "[screen] $SCREEN_RUNNER launchd_manager=$(launchctl managername 2>&1 | head -1)"
+          echo "[screen] $SCREEN_RUNNER swift=$(swiftc --version 2>&1 | head -1)"
+      - name: build the probe
+        timeout-minutes: 5
+        run: swiftc -O -swift-version 5 spikes/screen/macos/main.swift -o "$RUNNER_TEMP/screen-probe"
+      - name: run the probe
+        timeout-minutes: 3
+        run: "$RUNNER_TEMP/screen-probe"
+
+  host:
+    name: host core · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: build
+        timeout-minutes: 8
+        run: swift build -c release --package-path native/screen/macos
+      - name: unit tests
+        timeout-minutes: 8
+        run: swift test --package-path native/screen/macos
+      - name: glass-to-glass harness, in process and through the helper
+        timeout-minutes: 14
+        run: native/screen/macos/.build/release/screen-harness all
+
+  # The engine's own side (packages/core/src/screen) against the real helper: ScreenHost over an in-memory link, a fake
+  # viewer that acknowledges what it gets. Config, keyframe, a keyframe on request and the stop, printed as rows.
+  engine:
+    name: engine host · ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    env:
+      SCREEN_RUNNER: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Install dependencies
+        timeout-minutes: 6
+        run: bun install --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: build the helper
+        timeout-minutes: 8
+        run: swift build -c release --package-path native/screen/macos --product moss-screen
+      - name: the engine's ScreenHost against the real helper
+        timeout-minutes: 5
+        run: bun packages/core/test/screen/real-helper.row.ts native/screen/macos/.build/release/moss-screen
+
+  windows:
+    name: screen probe · windows-2025
+    runs-on: windows-2025
+    timeout-minutes: 10
+    env:
+      SCREEN_RUNNER: windows-2025
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: run the probe
+        timeout-minutes: 3
+        shell: powershell
+        run: ./spikes/screen/windows/probe.ps1
+
+  linux:
+    name: screen probe · ubuntu-24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      SCREEN_RUNNER: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: run the probe
+        timeout-minutes: 5
+        run: bash spikes/screen/linux/probe.sh

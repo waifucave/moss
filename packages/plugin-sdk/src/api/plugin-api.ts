@@ -1047,6 +1047,12 @@ export interface StreamsApi {
    *  `meta`. The readable acknowledges the bytes as they are read, so a slow reader slows the writer; `cancel()` cancels
    *  the stream. The returned function stops accepting and aborts the streams still being read. */
   accept(name: string, onStream: (stream: ReadableStream<Uint8Array>, meta: StreamMeta) => void): StreamsAcceptHandle;
+  /** A named stream a core feature offers (`StreamHub.offer`), read by this half: the engine writes, the readable gives the bytes
+   *  (and acknowledges them as they are read). Needs the capability the offer names (the screen's: `screen.remote`); a plugin that
+   *  doesn't hold it is refused, and a name nothing offers is not found. Any core feature can offer one: nothing here knows what flows. */
+  fromEngine(name: string, options?: { meta?: unknown; signal?: AbortSignal }): Promise<ReadableStream<Uint8Array>>;
+  /** The same, the other way: this half writes (`write` any number of `Uint8Array`s, `close()` ends it) and the engine reads. */
+  intoEngine(name: string, options?: { meta?: unknown; signal?: AbortSignal }): Promise<WritableStream<Uint8Array>>;
   /** What `open`'s writable stands on: one piece (at most 32 KiB) of stream `id`, resolving once the daemon has room. Only the writing end's half. */
   write(id: string, bytes: Uint8Array): Promise<void>;
   /** What `close()` stands on: no more pieces; the reader's stream ends once it has them all. */
