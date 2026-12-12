@@ -160,7 +160,7 @@ export function browserApiHandlers(getService: () => BrowserService | undefined,
       const filter = obj(args[0]);
       if (a.own !== undefined) {
         if (filter.owner !== undefined) assertOwn(a.session!, filter.owner);
-        if (typeof filter.computer === "string" && filter.computer !== svc().computerName) throw new ContractError("refused", "the Browser tool works on this computer's tabs only", { code: "not_yours" });
+        if (typeof filter.computer === "string" && filter.computer !== svc().computerName && !isPhonePlace(svc(), filter.computer)) throw new ContractError("refused", "the Browser tool works on this computer's tabs and the person's phone's only", { code: "not_yours" });
         return run(() => svc().list(a.caller, { owner: a.own! }));
       }
       const computer = typeof filter.computer === "string" ? filter.computer : undefined;
@@ -179,11 +179,12 @@ export function browserApiHandlers(getService: () => BrowserService | undefined,
       }
       if (o.owner !== undefined) assertOwn(a.session!, o.owner);
       // A tab on another computer (no peers are served), or shown at once in a view, is not the tool's to ask for; this
-      // computer, named as the tool names it, is the one place it opens.
-      if ((o.computer !== undefined && o.computer !== svc().computerName) || o.show !== undefined) throw new ContractError("refused", "the Browser tool opens a tab on this computer, drawn out of sight");
+      // computer, named as the tool names it, or the person's phone, named by its place name, are the places it opens.
+      const phoneName = typeof o.computer === "string" && isPhonePlace(svc(), o.computer) ? o.computer : undefined;
+      if ((o.computer !== undefined && o.computer !== svc().computerName && phoneName === undefined) || o.show !== undefined) throw new ContractError("refused", `the Browser tool opens a tab on this computer or on the person's phone, drawn out of sight${svc().phonePlaces().length > 0 ? ` (the phone's name: ${svc().phonePlaces().map((p) => p.name).join(", ")})` : " (no phone is paired)"}`);
       const mine = await run(() => svc().list(a.caller, { owner: a.own! }));
       if (mine.length > 0) throw new ContractError("refused", `${a.session!.bot !== undefined ? `${a.session!.bot} has` : "this session has"} a tab open already (${mine[0]!.id}): navigate it instead of opening another`, { code: "one_tab" });
-      const tab: TabView = await run(() => svc().open(a.caller, { owner: a.own!, ...(url !== undefined ? { url } : {}) }));
+      const tab: TabView = await run(() => svc().open(a.caller, { owner: a.own!, ...(url !== undefined ? { url } : {}), ...(phoneName !== undefined ? { computer: phoneName } : {}) }));
       drives?.(ctx, tab.id);
       return tab;
     },
@@ -240,6 +241,11 @@ export function browserApiHandlers(getService: () => BrowserService | undefined,
       }));
     },
   };
+}
+
+/** Whether `name` picks one of the person's paired phones as a place for tabs. */
+function isPhonePlace(svc: BrowserService, name: string): boolean {
+  return svc.phonePlaces().some((p) => p.name === name) || svc.isPhoneNamed(name);
 }
 
 /** A tab owner a call names must be the caller's own (the tool says it; the core doesn't take its word for another). */

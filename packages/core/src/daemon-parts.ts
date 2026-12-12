@@ -866,6 +866,8 @@ export async function startDaemonParts(input: DaemonPartsInput): Promise<DaemonP
       let takeHandlers: Record<string, (conn: MossConn, params: unknown) => unknown> | undefined;
       if (links) {
         br.service.serveStreams({ transport: links.transport, devices: links.registry });
+        // The person's paired phones are places for the Browser tool's tabs (`browser.phone`, browser/phone.ts).
+        br.service.servePhones({ transport: links.transport, devices: links.registry, list: () => links.registry.list().filter((d) => d.kind === "phone" && d.revokedAt === undefined).map((d) => ({ device: d.id, name: d.name })), log: (line) => log(line) });
         const take = new RemoteTake({ service: br.service, transport: links.transport, ...(o.hostInput !== undefined ? { hostInput: o.hostInput } : {}), log: (line) => log(`[browser] ${line}`) });
         closers.push(() => take.dispose());
         takeHandlers = laneMethodHandlers(browserTakeHandlers({ take }));
