@@ -737,12 +737,22 @@ export async function creativeDesignKeyStep(ctx: ExampleCtx): Promise<string> {
       }
       return undefined;
     });
-    await ctx.cdp.evaluate(at.session, "(() => { window.__keys = []; document.addEventListener('keydown', (e) => window.__keys.push(`${e.key}/${e.code}/meta=${e.metaKey}/ctrl=${e.ctrlKey}`), true); return true; })()");
+    // What the page sees: the key events, and every message the editor sends its host (a managed save, a failure, the unsaved state).
+    await ctx.cdp.evaluate(at.session, `(() => {
+      window.__keys = []; window.__fig = [];
+      document.addEventListener('keydown', (e) => window.__keys.push(e.key + '/' + e.code + '/meta=' + e.metaKey + '/ctrl=' + e.ctrlKey), true);
+      for (const t of ['save', 'failed', 'dirty']) window.addEventListener('figcraft:' + t, (e) => { const d = e.detail || {}; window.__fig.push('figcraft:' + t + ' id=' + d.id + ' name=' + d.name + ' saveAs=' + d.saveAs + ' dirty=' + d.dirty + ' bytes=' + (d.bytes ? (d.bytes.byteLength ?? d.bytes.length) : '-') + ' error=' + d.error); }, true);
+      return true;
+    })()`);
+    out(`open_route=${(await ctx.cdp.evaluate(at.session, "(document.getElementById('figcraft_canvas') || document.createElement('i')).getAttribute('data-open-route') || 'none'").catch(() => "unreadable"))}`);
     await ctx.cdp.click(at.session, at.c.x, at.c.y);
     await sleep(500);
     const key = await pressSave(ctx, at.session);
     const seen = await ctx.cdp.evaluate(at.session, "(window.__keys || []).join(' | ')").catch(() => "unreadable");
     out(`key_pressed=${key}+s keys_seen_by_the_page=${String(seen).slice(0, 200)}`);
+    await sleep(3000);
+    const events = await ctx.cdp.evaluate(at.session, "(window.__fig || []).join(' | ')").catch(() => "unreadable");
+    out(`editor_events_after_key=${String(events).slice(0, 500)}`);
     const changed = await until("the .figcraft on disk to change after the key press", 40_000, async () => (same(before, bytesOf(file)) ? undefined : true)).then(() => true, () => false);
     const note = (await inLayer<string>(ctx, `(document.querySelector('${DESIGN.root} [data-creative-note]') || {}).textContent || ''`))?.value ?? "";
     out(`after_key changed=${changed} note=${note} sha_before=${sha(before)} sha_after=${sha(bytesOf(file))}`);

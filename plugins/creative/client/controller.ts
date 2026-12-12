@@ -438,13 +438,17 @@ export class PanelController {
         if (!looksLike(extOf(name), s.bytes)) throw new Error(`the editor's file isn't a .${extOf(name)} file, so nothing was written`);
         const t = this.view.target;
         let to: Target | undefined;
-        if (t !== undefined && !s.saveAs && nameKey(name) === nameKey(targetName(t)) && !(t.kind === "grant" && !t.writable) && a.inPlace.includes(extOf(name))) to = t;
-        else if (t?.kind === "path") to = { kind: "path", path: `${t.path.slice(0, Math.max(t.path.lastIndexOf("/"), t.path.lastIndexOf("\\")) + 1)}${name}` };
-        else if (t?.kind === "grant" && t.writable && nameKey(name) === nameKey(t.name)) to = t;
+        // The editor's save of the document's own file under its own name (a first Save of a file it was handed comes as a Save as
+        // with that same name) is that file's save. A document that has no file to write in place (a .fig, a .json, a new one) is
+        // saved where the person says: the editor names it by what the file holds, so a name of its own is never written unasked.
+        if (t !== undefined && nameKey(name) === nameKey(targetName(t)) && !(t.kind === "grant" && !t.writable) && a.inPlace.includes(extOf(name))) to = t;
+        else if (t?.kind === "path" && a.inPlace.includes(extOf(targetName(t)))) to = { kind: "path", path: `${t.path.slice(0, Math.max(t.path.lastIndexOf("/"), t.path.lastIndexOf("\\")) + 1)}${name}` };
         else {
           const files = this.#o.api.files;
           if (files?.pickSave === undefined) throw new Error("Save as… isn't available here");
-          const picked = await files.pickSave({ suggestedName: name, filters: [{ name: a.title, extensions: [...a.copies] }] });
+          const from = t !== undefined ? targetName(t) : this.view.name;
+          const suggested = from !== undefined && from !== "" ? `${baseName(from).replace(/\.[^.]*$/, "")}.${a.copies[0]}` : name;
+          const picked = await files.pickSave({ suggestedName: suggested, filters: [{ name: a.title, extensions: [...a.copies] }] });
           if ("cancelled" in picked || picked.grants[0] === undefined) throw new Error("no place was chosen");
           const g = picked.grants[0];
           if (!a.copies.includes(extOf(g.name))) throw new Error(`${a.title} saves ${a.copies.map((c) => `.${c}`).join(" or ")} files; ${g.name} isn't one`);

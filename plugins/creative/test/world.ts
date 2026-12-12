@@ -236,12 +236,17 @@ export class FakeFig extends FakeBase {
   confirmed: string[] = [];
   /** An editor whose `file.markSaved` doesn't clear the unsaved flag. */
   markSavedWorks = true;
+  /** Whether the editor opens a file sent as its host message (`figcraft:open`); off: only its own `openFile` does. */
+  viaEvent = true;
+  #land(name: string, bytes: Uint8Array): void {
+    const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+    this.landed(ext === "figcraft" ? name.replace(/\.figcraft$/i, "") : this.nameless, bytes);
+  }
   constructor(app: CreativeApp, canvas: HTMLCanvasElement) {
     super(app, canvas);
     canvas.addEventListener("figcraft:open", (e) => {
       const d = (e as CustomEvent).detail as { name: string; bytes: Uint8Array };
-      const ext = d.name.slice(d.name.lastIndexOf(".") + 1).toLowerCase();
-      this.landed(ext === "figcraft" ? d.name.replace(/\.figcraft$/i, "") : this.nameless, d.bytes);
+      if (this.viaEvent) this.#land(d.name, d.bytes);
     });
     canvas.addEventListener("figcraft:saved", (e) => {
       const id = String(((e as CustomEvent).detail as { id?: unknown }).id);
@@ -321,6 +326,7 @@ export class FakeFig extends FakeBase {
       },
       uiInspect: async () => ({ documents: this.docs.length }),
       screenshot: async () => ({ data: "iVBORw0KGgo=", format: "png", width: 1, height: 1 }),
+      openFile: async (name: string, bytes: Uint8Array) => { this.calls.push(`openFile ${name}`); this.#land(name, bytes); return { index: this.docs.length }; },
     };
   }
 }
@@ -374,7 +380,7 @@ export async function world(appId: AppId, files: Record<string, Uint8Array>, o: 
     if (frames.add(ch, meta ?? ch.meta) !== undefined) servePanel(ch, () => fs);
   });
   const picks: World["picks"] = {};
-  const opts = { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: o.nudgeMs ?? 10, ...(o.reload !== undefined ? { reload: o.reload } : {}) };
+  const opts = { confirmMs: 700, pollMs: 5, watchMs: 0, startMs: 700, nudgeMs: o.nudgeMs ?? 10, eventMs: 150, ...(o.reload !== undefined ? { reload: o.reload } : {}) };
   const editor = appId === "vectorcraft" ? new VectorEditor(app, document, opts) : appId === "figcraft" ? new FigEditor(app, document, opts) : new PdfEditor(app, document, opts);
   const craft = appId === "vectorcraft" ? new FakeVector(app, editor.canvas) : appId === "figcraft" ? new FakeFig(app, editor.canvas) : new FakePdf(app, editor.canvas);
   if (craft instanceof FakePdf && o.needsInput === true) craft.needsInput = true;

@@ -145,7 +145,7 @@ export abstract class BaseEditor implements EditorLike {
   #busy = 0;
   readonly #change = new Set<() => void>();
 
-  constructor(readonly app: CreativeApp, protected readonly doc: Document = document, protected readonly o: { confirmMs?: number; pollMs?: number; watchMs?: number; startMs?: number; nudgeMs?: number; reload?: () => void } = {}) {
+  constructor(readonly app: CreativeApp, protected readonly doc: Document = document, protected readonly o: { confirmMs?: number; pollMs?: number; watchMs?: number; startMs?: number; nudgeMs?: number; eventMs?: number; reload?: () => void } = {}) {
     const c = doc.createElement("canvas");
     c.id = app.canvasId;
     c.className = "creative-canvas";
@@ -762,6 +762,8 @@ type FigApi = {
 
 /** FigCraft's start (the page host mode with `?control` and `?save=managed`): its own `figcraft:ready` and then `window.figcraft`. */
 export const FIG_START_MS = 60_000;
+/** How long a file sent with `figcraft:open` has to show before `openFile` is tried. */
+export const FIG_OPEN_EVENT_MS = 8_000;
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -869,8 +871,10 @@ export class FigEditor extends BaseEditor {
         const deadline = Date.now() + (this.o.startMs ?? FIG_START_MS);
         while (this.status === "loading" && !(this.#readySeen && this.#raw() !== undefined) && Date.now() < deadline) await sleep(100);
         if (this.status === "loading") {
-          if (this.#readySeen && this.#raw() !== undefined) this.set("ready");
-          else {
+          if (this.#readySeen && this.#raw() !== undefined) {
+            this.#notes?.[0]?.remove();
+            this.set("ready");
+          } else {
             this.error = `${this.app.title} didn't start in ${Math.round((this.o.startMs ?? FIG_START_MS) / 1000)} s`;
             this.set("failed");
           }
@@ -926,9 +930,47 @@ export class FigEditor extends BaseEditor {
     return a !== undefined && isFresh(a, before, after) ? { confirmed: a } : { none: true };
   }
 
-  /** `figcraft:open` on the canvas: the editor opens it as a file the host sent, so its Save of that file (under its own name) is the host's. */
+  /** The editor's page has a loading note and a "stopped" note beside its canvas (its start looks them up by id): they are made
+   *  here, empty, and the loading one goes once the editor runs. */
+  override attach(el: HTMLElement): void {
+    super.attach(el);
+    if (this.#notes !== undefined) return;
+    const loading = this.doc.createElement("div");
+    loading.id = `${this.app.id}_loading`;
+    loading.style.cssText = "position:absolute;inset:0;pointer-events:none";
+    const stopped = this.doc.createElement("div");
+    stopped.id = `${this.app.id}_stopped`;
+    stopped.hidden = true;
+    const detail = this.doc.createElement("p");
+    detail.id = `${this.app.id}_stopped_detail`;
+    stopped.append(detail);
+    this.#notes = [loading, stopped];
+    el.append(loading, stopped);
+  }
+  #notes?: HTMLElement[];
+
+  /** How the last open reached the editor: `event` (its documented host message) or `openFile` (its own control call, when the event showed nothing). */
+  openRoute?: string;
+
+  /** The file goes in with `figcraft:open` on the canvas, the editor's documented host message: it opens as a file picked, and
+   *  its Save of that file under its own name is the host's. If the editor shows nothing within a few seconds, `openFile` (the
+   *  control call the editor's own measurements used) is tried; whichever lands is the document, and the open is confirmed by the report. */
   protected async sendOpen(name: string, bytes: Uint8Array): Promise<void> {
+    const api = this.#api();
+    const had = await this.snapshot(SNAPSHOT_MS, true).catch(() => undefined);
     (this.doc.getElementById(this.app.canvasId) ?? this.canvas).dispatchEvent(new CustomEvent(`${this.app.id}:open`, { detail: { name, bytes } }));
+    this.openRoute = "event";
+    this.canvas.setAttribute("data-open-route", "event");
+    const until = Date.now() + (this.o.eventMs ?? FIG_OPEN_EVENT_MS);
+    while (Date.now() < until) {
+      await sleep(this.o.pollMs ?? OPEN_POLL_MS);
+      const now = await this.snapshot(SNAPSHOT_MS, true).catch(() => undefined);
+      if (had !== undefined && now !== undefined && "confirmed" in this.judge(had, now, name)) return;
+    }
+    this.openRoute = "openFile";
+    this.canvas.setAttribute("data-open-route", "openFile");
+    const r = await this.#ask(() => (api as unknown as { openFile(n: string, b: Uint8Array): Promise<unknown> }).openFile(name, bytes), CALL_MS, "openFile");
+    if (r === false) throw new Error("it didn't take the file");
   }
 
   /** Closes the shown document (`file.close`); an unsaved one is never closed here (a discard restarts the frame). */

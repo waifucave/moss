@@ -59,6 +59,24 @@ describe("design: a .figcraft opens and saves in place", () => {
     expect(textOf(w.fs.store.get(A))).toContain('<rect x="1"/>');
   });
 
+  test("a file the editor doesn't open from its host message is opened with its own openFile, and the open is still the editor's word", async () => {
+    const w = await start();
+    fig(w).viaEvent = false;
+    const o = await w.tool("CreativeOpen", { path: A, app: "design" });
+    expect(o.error).toBe(false);
+    expect(fig(w).calls).toContain("openFile A.figcraft");
+    expect((w.editor as { openRoute?: string }).openRoute).toBe("openFile");
+    expect(w.ctl.view).toMatchObject({ name: "A.figcraft", target: { kind: "path", path: A } });
+  });
+
+  test("a file the editor opens from its host message is not opened twice", async () => {
+    const w = await start();
+    await w.tool("CreativeOpen", { path: A, app: "design" });
+    expect(fig(w).calls.filter((c) => c.startsWith("openFile"))).toEqual([]);
+    expect((w.editor as { openRoute?: string }).openRoute).toBe("event");
+    expect(w.craft.docs.length).toBe(1);
+  });
+
   test("an editor that gives no document id is told from its names", async () => {
     const w = await start();
     fig(w).noId = true;
@@ -155,15 +173,44 @@ describe("design: the person's Save in the editor (managed)", () => {
     expect(w.ctl.view.note?.text).toBe(`Saved to ${A}.`);
   });
 
-  test("a Save as the editor hands over (another name) is written beside the opened file and becomes its file; a .fig's save lands as .figcraft", async () => {
+  test("a first Save of the file it was handed, which the editor calls a Save as under the same name, is that file's own save", async () => {
+    const w = await start();
+    await w.tool("CreativeOpen", { path: A, app: "design" });
+    await w.tool("CreativeExecute", { app: "design", command: "shape.rectangle", params: { x: 11 } });
+    const id = fig(w).pressSave({ name: "A.figcraft", saveAs: true });
+    await until("the save confirmed", () => fig(w).confirmed.includes(id));
+    expect(textOf(w.fs.store.get(A))).toContain('<rect x="11"/>');
+    expect(w.ctl.state().target).toBe(A);
+  });
+
+  test("a Save as the person names in the editor, for a .figcraft, is written beside the opened file and becomes its file", async () => {
+    const w = await start();
+    await w.tool("CreativeOpen", { path: A, app: "design" });
+    await w.tool("CreativeExecute", { app: "design", command: "shape.rectangle", params: { x: 12 } });
+    const id = fig(w).pressSave({ name: "Other.figcraft", saveAs: true });
+    await until("the save confirmed", () => fig(w).confirmed.includes(id));
+    expect(textOf(w.fs.store.get("home/S/Other.figcraft"))).toContain('<rect x="12"/>');
+    expect(w.fs.store.get(A)).toEqual(a0);
+    expect(w.ctl.state().target).toBe("home/S/Other.figcraft");
+  });
+
+  test("a document opened from a .fig is saved where the person picks, never under the name the editor gives it", async () => {
     const w = await start();
     await w.tool("CreativeOpen", { path: D, app: "design" });
     await w.tool("CreativeExecute", { app: "design", command: "shape.rectangle", params: { x: 6 } });
-    const id = fig(w).pressSave({ name: "D.figcraft", saveAs: true });
+    w.picks.save = grant("Mine.figcraft") as never;
+    const id = fig(w).pressSave({ name: "Untitled.figcraft", saveAs: true });
     await until("the save confirmed", () => fig(w).confirmed.includes(id));
-    expect(textOf(w.fs.store.get("home/S/D.figcraft"))).toContain('<rect x="6"/>');
+    expect(textOf(w.fs.store.get("grant:Mine.figcraft"))).toContain('<rect x="6"/>');
+    expect(w.fs.store.get("home/S/Untitled.figcraft")).toBeUndefined();
     expect(w.fs.store.get(D)).toEqual(d0);
-    expect(w.ctl.state().target).toBe("home/S/D.figcraft");
+    // With no pick, nothing is written and nothing is confirmed.
+    await w.tool("CreativeExecute", { app: "design", command: "shape.rectangle", params: { x: 7 } });
+    w.picks.save = undefined;
+    const id2 = fig(w).pressSave({ name: "Untitled.figcraft", saveAs: true });
+    await tick(150);
+    expect(fig(w).confirmed).not.toContain(id2);
+    expect(w.fs.store.get("home/S/Untitled.figcraft")).toBeUndefined();
   });
 
   test("a file that can't be written is never confirmed: the document stays unsaved and the panel says why", async () => {
@@ -219,7 +266,7 @@ describe("design: the panel's own Save, Save as… and Export…", () => {
     w.picks.save = grant("D.fig") as never;
     const same = await w.ctl.saveAs(undefined, "export");
     expect(same).toEqual({ saved: false, reason: FIG_COPY });
-    expect(w.fs.store.get("D.fig")).toBeUndefined();
+    expect(w.fs.store.get("grant:D.fig")).toBeUndefined();
     w.picks.save = grant("pic.png") as never;
     const ok = await w.ctl.saveAs(undefined, "export");
     expect(ok).toMatchObject({ saved: true, name: "pic.png" });
