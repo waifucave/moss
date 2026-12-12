@@ -64,6 +64,8 @@ export interface PluginSpawnsOptions {
   world?: SpawnWorld;
   restart?: Partial<RestartRules>;
   stopGraceMs?: number;
+  /** How long its output has to be read out after the program ended (a grandchild may hold the pipe open): default 500 ms. */
+  drainMs?: number;
 }
 
 /** What `spawn` answers (the runtime opens the two streams and hands the plugin Web streams): the manifest's name for it and the
@@ -123,6 +125,8 @@ interface Spawn {
 }
 
 const keyOf = (pluginId: string, name: string) => `${pluginId}\u0000${name}`;
+/** After the program ended, its output has this long to be read out: a program that left a grandchild holding the pipe is not waited for. */
+export const OUTPUT_DRAIN_MS = 500;
 const startable = (r: PluginRecord): boolean => r.enabled && RUNNING_STATES.has(r.state);
 
 /** The program's output, read only when asked: one read in flight at most, shared by whoever asks while it is, so an attachment
@@ -133,6 +137,11 @@ class StdoutSource {
 
   constructor(stream: ReadableStream<Uint8Array> | null) {
     this.#reader = stream?.getReader();
+  }
+
+  /** The reader lets go of the pipe. */
+  release(): void {
+    void this.#reader?.cancel().catch(() => undefined);
   }
 
   /** The next bytes the program wrote, or null at its end. */
@@ -224,17 +233,18 @@ export class PluginSpawns {
   }
 
   async #spawn(who: { pluginId: string; process: HostProcess }, r: PluginRecord, name: string, program: string, args: string[], env: Record<string, string>, fresh: boolean): Promise<SpawnAnswer> {
-    if (this.#closed) throw new ContractError("refused", "MOSS is stopping, so no program starts");
-    const now = this.#o.registry.get(who.pluginId);
-    if (now === undefined || !startable(now)) throw new ContractError("refused", `${who.pluginId} is ${now === undefined ? "gone" : now.enabled ? now.state : "off"}, so ${name} doesn't start`);
+    let now = this.#startableNow(who.pluginId, name);
     const key = keyOf(who.pluginId, name);
     let s = this.#spawns.get(key);
+    // Every wait below can outlast the engine or the plugin: what lets a program start is checked again after each.
     if (s !== undefined && fresh) {
       await this.#halt(s, "restart: true stopped it to start it afresh");
+      now = this.#startableNow(who.pluginId, name);
       s = undefined;
     }
     if (s !== undefined && (!s.wanted || s.restarts.gaveUp)) {
       await this.#halt(s, "it is started afresh");
+      now = this.#startableNow(who.pluginId, name);
       s = undefined;
     }
     if (s === undefined) {
@@ -246,7 +256,7 @@ export class PluginSpawns {
       }
       const values: Record<string, string> = resolved.downloadDir !== undefined ? { downloadDir: resolved.downloadDir } : {};
       s = {
-        pluginId: who.pluginId, name, program, treeHash: r.treeHash,
+        pluginId: who.pluginId, name, program, treeHash: now.treeHash,
         argv: [resolved.at, ...args.map((a) => fill(a, values))],
         env: { ...userEnv(), ...Object.fromEntries(Object.entries(env).map(([k, v]) => [k, fill(v, values)])) },
         wanted: true, restarts: new RestartTracker(), waiters: [],
@@ -262,9 +272,18 @@ export class PluginSpawns {
     } else if (s.run === undefined) {
       // It is restarting: this waits for that start.
       await new Promise<void>((resolve, reject) => s!.waiters.push({ resolve, reject }));
+      this.#startableNow(who.pluginId, name);
     }
     if (this.#spawns.get(key) !== s || s.run === undefined) throw new ContractError("failed", `${name} was stopped while it started`);
     return this.#attach(s, who);
+  }
+
+  /** The plugin's record now, when the engine is running and the plugin is on and running; else throws why no program starts. */
+  #startableNow(pluginId: string, name: string): PluginRecord {
+    if (this.#closed) throw new ContractError("refused", "MOSS is stopping, so no program starts");
+    const now = this.#o.registry.get(pluginId);
+    if (now === undefined || !startable(now)) throw new ContractError("refused", `${pluginId} is ${now === undefined ? "gone" : now.enabled ? now.state : "off"}, so ${name} doesn't start`);
+    return now;
   }
 
   /** The host half takes the run's input and output: the earlier attachment's streams are aborted. */
@@ -386,7 +405,8 @@ export class PluginSpawns {
     const { run } = a;
     try {
       for (;;) {
-        const bytes = await run.stdout.take();
+        // The program's output ends when its pipe does; or, once it has ended, a grace after (a grandchild may still hold the pipe).
+        const bytes = await this.#read(run);
         if (a.over !== undefined || a.out !== id) return;
         if (bytes === null) break;
         for (let at = 0; at < bytes.length; at += STREAM_CHUNK_MAX) {
@@ -397,6 +417,7 @@ export class PluginSpawns {
       // The output is at its end: the program has ended, or closed its output (then this waits for its end).
       const exit = await run.ended;
       if (a.over !== undefined) return;
+      run.stdout.release();
       this.#o.hub.end(id, ENGINE, { code: exit.code, signal: exit.signal });
     } catch {
       // The stream ended under the writer (its host half went, or this attachment was aborted): nothing more to write.
@@ -404,6 +425,18 @@ export class PluginSpawns {
       a.outDone = true;
       if (run.exit !== undefined) this.#forget(a);
     }
+  }
+
+  /** The program's next bytes, or null at the end of its output. While it runs, a read waits as long as the program does; once it
+   *  has ended, a read waits only the grace for more (a grandchild that still holds the pipe is not waited for). */
+  #read(run: Run): Promise<Uint8Array | null> {
+    const read = run.stdout.take();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const idle = run.ended.then(() => new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), this.#o.drainMs ?? OUTPUT_DRAIN_MS);
+      (timer as { unref?: () => void }).unref?.();
+    }));
+    return Promise.race([read, idle]).finally(() => clearTimeout(timer));
   }
 
   /** An attachment of a run that ended, whose output is over: forgotten. */
@@ -417,7 +450,10 @@ export class PluginSpawns {
     const child = this.#world.spawn(s.argv, { cwd: this.#o.userHome, env: s.env });
     const ring = new Ring();
     let finish!: (x: { code: number | null; signal: string | null }) => void;
-    const run: Run = { child, stdout: new StdoutSource(child.stdout), ring, errDone: readInto(ring, child.stderr), inputClosed: false, ended: new Promise((resolve) => { finish = resolve; }) };
+    const ended = new Promise<{ code: number | null; signal: string | null }>((resolve) => { finish = resolve; });
+    const run: Run = {
+      child, stdout: new StdoutSource(child.stdout), ring, errDone: readInto(ring, child.stderr), inputClosed: false, ended,
+    };
     s.run = run;
     s.restarts.started(Date.now());
     this.#log(`[plugins] ${s.pluginId}: spawn ${s.name} ${again ? "started again" : "started"} (pid ${child.pid})`);

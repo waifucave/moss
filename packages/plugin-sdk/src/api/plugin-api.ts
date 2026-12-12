@@ -457,7 +457,7 @@ export interface OutsideApi {
    *
    *  One attachment per running program: `spawn` of a running name attaches anew, and the earlier attachment's streams are
    *  aborted (bytes it had not read are lost); `restart: true` stops the program first and starts it afresh. `exited`
-   *  resolves after the last byte of `stdout` with how the program ended, or, when the attachment was aborted (another
+   *  resolves when the run's end arrives, after the last byte of `stdout` was sent, with how the program ended, or, when the attachment was aborted (another
    *  attach, a stop, the plugin stopping), with a null code and signal and `why`. Host halves in a process of their own only. */
   spawn(program: string, args?: readonly string[], opts?: { name?: string; env?: Readonly<Record<string, string>>; restart?: boolean }): Promise<OutsideProcess>;
   /** Stops its server or spawned program `name`, if it runs; nothing restarts it until the next `serve` or `spawn`. */
@@ -469,8 +469,9 @@ export interface OutsideProcess {
   name: string;
   stdout: ReadableStream<Uint8Array>;
   stdin: WritableStream<Uint8Array>;
-  /** After `stdout`'s last byte: its exit code (null when a signal ended it) and the signal's name. When this attachment was
-   *  aborted instead: both null, and `why`. */
+  /** When the run's end arrives, which is after its last byte was sent: its exit code (null when a signal ended it) and the signal's
+   *  name. When this attachment was aborted instead (another attach, a stop, the plugin stopping or cancelling `stdout`): both null,
+   *  and `why`. */
   exited: Promise<OutsideExit>;
 }
 

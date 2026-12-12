@@ -21,7 +21,7 @@ import { areasParts } from "../api/areas";
 import { confirmApi } from "../api/confirm";
 import { keysApi } from "../api/keys";
 import { logsApi } from "../api/logs";
-import { outsideApi, outsideServersApi } from "../api/outside";
+import { outsideApi, outsideServersApi, outsideSpawnsApi } from "../api/outside";
 import { pointsApi } from "../api/points";
 import { settingsApi } from "../api/settings";
 import { storageApi } from "../api/storage";
@@ -52,6 +52,7 @@ function served(): Set<string> {
     keysApi(f),
     outsideApi({ mossHome: "/nonexistent" }),
     outsideServersApi(f),
+    outsideSpawnsApi(f),
     new PointMessages({ registry: { entries: () => [], points: () => [] } }).handlers(),
     new NotifyService({ registry: { entries: () => [] }, home: "/nonexistent" } as never).apiHandlers(),
     modelPluginApiHandlers(f),
@@ -129,7 +130,7 @@ describe("every call the catalog lists for host code is served", () => {
     const host = read("plugin-host/daemon-host.ts");
     const list = host.slice(host.indexOf("const handlers: ApiHandlers[] = ["), host.indexOf("const recordOf ="));
     const factories = [...list.matchAll(/\b([a-z][A-Za-z]*Api)\(/g)].map((m) => m[1]);
-    expect(factories.sort()).toEqual(["activityApi", "commandsApi", "confirmApi", "downloadsApi", "keysApi", "outsideApi", "outsideServersApi", "picturesApi", "pointsApi", "settingsApi", "storageApi", "streamsApi", "toolsApi", "turnsApi"]);
+    expect(factories.sort()).toEqual(["activityApi", "commandsApi", "confirmApi", "downloadsApi", "keysApi", "outsideApi", "outsideServersApi", "outsideSpawnsApi", "picturesApi", "pointsApi", "settingsApi", "storageApi", "streamsApi", "toolsApi", "turnsApi"]);
     expect(list).toContain("areas.handlers");
     expect(list).toContain("logs.handlers");
     expect(list).toContain("...(o.handlers ?? [])");

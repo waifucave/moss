@@ -79,7 +79,7 @@ export async function openOutsideProcess(t: StreamsTransport, args: unknown[]): 
     if (e.type === "end") {
       const d = e.detail ?? {};
       settle({ code: typeof d.code === "number" ? d.code : null, signal: typeof d.signal === "string" ? d.signal : null });
-    } else if (e.type === "aborted") settle({ code: null, signal: null, why: reasonText(e.reason, "the stream was aborted") });
+    } else if (e.type === "aborted") settle({ code: null, signal: null, why: reasonText(e.reason, "the stream was aborted") }); // also when the plugin cancelled its own stdout
   });
   let stdin: WritableStream<Uint8Array>;
   try {
@@ -192,7 +192,7 @@ class Incoming {
   #wake: (() => void) | undefined;
   #controller!: ReadableStreamDefaultController<Uint8Array>;
 
-  constructor(readonly t: StreamsTransport, readonly id: string, readonly finish: () => void) {
+  constructor(readonly t: StreamsTransport, readonly id: string, readonly finish: () => void, readonly cancelled?: (why: string) => void) {
     // A high-water mark of 0: `pull` runs only while a read waits, so a piece is acknowledged when it is read.
     this.stream = new ReadableStream<Uint8Array>({
       start: (c) => void (this.#controller = c),
@@ -220,7 +220,9 @@ class Incoming {
         this.#done = true;
         this.#queue.length = 0;
         // Cancelled first, then the watch's end (the daemon would hear the reader go).
-        await this.t.call("streams.cancel", [this.id, reasonText(reason, "cancelled by the reader")]).catch(() => undefined);
+        const why = reasonText(reason, "cancelled by the reader");
+        this.cancelled?.(why);
+        await this.t.call("streams.cancel", [this.id, why]).catch(() => undefined);
         this.finish();
       },
     }, new CountQueuingStrategy({ highWaterMark: 0 }));
@@ -352,7 +354,14 @@ function readableWatch(t: StreamsTransport, path: string, args: unknown[], at: n
     const listener = (raw: unknown) => {
       const e = raw as StreamReadEvent;
       if (e.type === "opened" && incoming === undefined && typeof e.id === "string") {
-        incoming = new Incoming(t, e.id, finish);
+        // The reader leaving is told to the plugin's own listener too, as an abort of its own making.
+        incoming = new Incoming(t, e.id, finish, (why) => {
+          try {
+            onEvent?.({ type: "aborted", id: e.id, reason: `the plugin cancelled the stream: ${why}` });
+          } catch {
+            // the plugin's own listener
+          }
+        });
         resolve(incoming.stream);
       } else if (incoming === undefined) {
         if (e.type === "aborted") {

@@ -93,7 +93,7 @@ class FakeChild implements SpawnChild {
   #signal: string | null = null;
   #ended = false;
 
-  constructor(private readonly ignoreTerm: boolean) {
+  constructor(private readonly ignoreTerm: boolean, private readonly holdOutput = false) {
     // High-water mark 0: `pull` runs only while a read waits, so `pulled` is what the engine asked for.
     this.stdout = new ReadableStream<Uint8Array>({
       pull: async (c) => {
@@ -135,7 +135,8 @@ class FakeChild implements SpawnChild {
     if (this.#ended) return;
     this.#ended = true;
     this.#signal = signal;
-    this.#closed = true;
+    // A program that left a grandchild holding its output: the pipe stays open after it ends.
+    if (!this.holdOutput) this.#closed = true;
     this.#wake?.();
     try { this.#errC.close(); } catch { /* closed */ }
     this.#resolveExit(code);
@@ -151,10 +152,11 @@ class FakeWorld implements SpawnWorld {
   readonly starts: { argv: string[]; cwd: string; env: Record<string, string> }[] = [];
   failWith: string | undefined;
   ignoreTerm = false;
+  holdOutput = false;
   spawn(argv: readonly string[], o: { cwd: string; env: Record<string, string> }): SpawnChild {
     if (this.failWith !== undefined) throw new Error(this.failWith);
     this.starts.push({ argv: [...argv], cwd: o.cwd, env: o.env });
-    const c = new FakeChild(this.ignoreTerm);
+    const c = new FakeChild(this.ignoreTerm, this.holdOutput);
     this.children.push(c);
     return c;
   }
@@ -184,7 +186,7 @@ function registryOf(...records: PluginRecord[]) {
   };
 }
 
-function rig(o: { userHome?: string; world?: SpawnWorld; resolve?: (program: string) => { at: string; downloadDir?: string }; restart?: { delaysMs?: number[]; crashLimit?: number }; graceMs?: number; declared?: { name: string; program: string }[] } = {}) {
+function rig(o: { userHome?: string; world?: SpawnWorld; resolve?: (program: string) => { at: string; downloadDir?: string }; restart?: { delaysMs?: number[]; crashLimit?: number }; graceMs?: number; drainMs?: number; declared?: { name: string; program: string }[] } = {}) {
   const logs: string[] = [];
   const serverStops: string[] = [];
   const hub = new StreamHub();
@@ -197,6 +199,7 @@ function rig(o: { userHome?: string; world?: SpawnWorld; resolve?: (program: str
     log: (l) => logs.push(l),
     restart: { delaysMs: [30], crashLimit: 3, crashWindowMs: 60_000, ...o.restart },
     stopGraceMs: o.graceMs ?? 100,
+    ...(o.drainMs !== undefined ? { drainMs: o.drainMs } : {}),
   });
   closers.push(() => spawns.close());
   const plugins = new LoopbackPluginHost({ clock: new FakeClock({ start: 1_000_000 }) });
@@ -387,6 +390,40 @@ describe("outside.spawn: a plugin talks to a program the engine runs", () => {
     expect(r.world.children.length).toBe(4);
   });
 
+  test("a program that exits while a grandchild holds its output ends stdout within the grace, with its code, after the bytes it wrote", async () => {
+    const world = new FakeWorld();
+    world.holdOutput = true;
+    const r = rig({ world, drainMs: 80 });
+    const { p } = await r.start();
+    const proc = await p.outside!.spawn("cat", [], { name: "cat" });
+    const child = world.children[0]!;
+    child.emit(fill(10, 1));
+    child.exit(7);
+    const started = Date.now();
+    const out = reader(proc.stdout);
+    expect((await out.readUntil(10)).length).toBe(10);
+    expect((await out.next()).done).toBe(true);
+    expect(await proc.exited).toEqual({ code: 7, signal: null });
+    expect(Date.now() - started).toBeLessThan(1_000);
+  });
+
+  test("a slow reader still gets everything the program wrote before it exited: the grace is for output that never comes, not for output that waits", async () => {
+    const world = new FakeWorld();
+    world.holdOutput = true;
+    const r = rig({ world, drainMs: 60 });
+    const { p } = await r.start();
+    const proc = await p.outside!.spawn("cat", [], { name: "cat" });
+    const child = world.children[0]!;
+    for (let i = 0; i < 30; i++) child.emit(fill(STREAM_CHUNK_MAX, i));
+    child.exit(0);
+    await Bun.sleep(300);
+    const out = reader(proc.stdout);
+    const got = await out.readUntil(30 * STREAM_CHUNK_MAX);
+    expect(got.length).toBe(30 * STREAM_CHUNK_MAX);
+    expect((await out.next()).done).toBe(true);
+    expect(await proc.exited).toEqual({ code: 0, signal: null });
+  });
+
   test("a spawn that cannot launch is refused with why, and nothing is left running under its name", async () => {
     const r = rig();
     const { p } = await r.start();
@@ -443,6 +480,17 @@ describe("outside.spawn: attachments", () => {
     expect((await reader(second.stdout).readUntil(5)).length).toBe(5);
   });
 
+  test("a plugin that cancels its stdout settles exited with why, and the program keeps running", async () => {
+    const r = rig();
+    const { p } = await r.start();
+    const proc = await p.outside!.spawn("cat", [], { name: "cat" });
+    await proc.stdout.cancel("done reading");
+    const gone = await proc.exited;
+    expect(gone.code).toBeNull();
+    expect(gone.why).toContain("the plugin cancelled the stream: done reading");
+    expect(r.spawns.has("pa", "cat")).toBe(true);
+  });
+
   test("restart: true stops the run first and starts afresh: a new process, the old one signalled, the old attachment aborted", async () => {
     const r = rig();
     const { p } = await r.start();
@@ -455,6 +503,35 @@ describe("outside.spawn: attachments", () => {
     expect((await first.exited).why).toContain("restart: true");
     r.world.children[1]!.emit(fill(2, 2));
     expect((await reader(second.stdout).readUntil(2)).length).toBe(2);
+  });
+
+  test("close() while restart: true waits for a child that ignores SIGTERM starts nothing, and no child is left", async () => {
+    const world = new FakeWorld();
+    world.ignoreTerm = true;
+    const r = rig({ world, graceMs: 120 });
+    const { p } = await r.start();
+    await p.outside!.spawn("cat", [], { name: "cat" });
+    const second = outcome(r.spawnCat(p, { restart: true }));
+    await until(() => world.children[0]!.signals.includes("SIGTERM"), "the old program to be signalled");
+    r.spawns.close();
+    expect(await second).toContain("MOSS is stopping");
+    expect(world.children.length).toBe(1);
+    await until(() => world.children[0]!.signals.includes("SIGKILL"), "the old program to be killed");
+    expect(r.spawns.pidsOf("pa")).toEqual([]);
+  });
+
+  test("the plugin turned off while restart: true waits for the old program starts nothing", async () => {
+    const world = new FakeWorld();
+    world.ignoreTerm = true;
+    const r = rig({ world, graceMs: 120 });
+    const { p } = await r.start();
+    await p.outside!.spawn("cat", [], { name: "cat" });
+    const second = outcome(r.spawnCat(p, { restart: true }));
+    await until(() => world.children[0]!.signals.includes("SIGTERM"), "the old program to be signalled");
+    r.reg.set("pa", { enabled: false });
+    expect(await second).toContain("pa is off");
+    expect(world.children.length).toBe(1);
+    expect(r.spawns.has("pa", "cat")).toBe(false);
   });
 
   test("the host half going (a reload or a restart) ends its streams but keeps the program: the new host half attaches to the same one", async () => {

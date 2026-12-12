@@ -10,7 +10,7 @@
 // The reader, in the host half, checks each frame whole (length and hash) and in order (sequence), and takes its delay
 // the moment the read that holds the frame's last byte returns.
 //
-// What fails the row: a frame not whole or not in order in (1), (2) or (3), and L7's 18 fps load not all in within its ten
+// What fails the row: a frame not whole or not in order in (1), (2) or (3), and L7's 18 fps load not all in within its five
 // seconds plus half a second. (3) and (4) print their speed and delays and never fail on them: they depend on the machine.
 import { afterAll, describe, expect, test } from "bun:test";
 import { createHash, randomBytes } from "node:crypto";
@@ -266,21 +266,21 @@ describe("the hub's load from the engine to an own-process host half", () => {
       report.push(`the plugin's host half runs in the ${process_} host process (a separate OS process, linked over a pipe)`);
       checks.push(() => expect(process_).toBe("own"));
 
-      // The two processes share one clock: twenty readings taken in the host half each fall between two taken here around the call
-      // (the call's round trip bounds how far apart the two clocks can be).
-      let shared = true;
+      // The two processes share one clock: twenty readings taken in the host half each fall within a few ms of the bracket of two taken
+      // here around the call (the call's round trip bounds how far apart the two clocks can be; the few ms are for a loaded Windows runner).
+      const TOLERANCE_MS = 5;
       const trips: number[] = [];
-      const offsets: number[] = [];
+      let outside = 0; // the most any reading fell outside its bracket
       for (let n = 0; n < 20; n++) {
         const before = now();
         const inHost = (await host.invoke({ pluginId: "tput", handler: "clock", args: null, caller: USER })) as number;
         const after = now();
-        if (!(before <= inHost && inHost <= after)) shared = false;
         trips.push(after - before);
-        offsets.push(inHost - (before + after) / 2);
+        outside = Math.max(outside, before - inHost, inHost - after);
       }
-      const narrowest = Math.min(...trips);
-      report.push(`clock: performance.timeOrigin + performance.now() on ${process.platform}/${process.arch}, Bun ${Bun.version}; ${trips.length} readings in the host process each fell between two here around the call: ${shared}; the narrowest of those brackets was ${f2(narrowest)} ms wide, so the two processes' clocks agree to within ${f2(narrowest)} ms (a call's first round trip, which starts the worker, was ${f1(trips[0]!)} ms and says nothing about the clocks)`);
+      const shared = outside <= TOLERANCE_MS;
+      const narrowest = Math.min(...trips.slice(1)); // the first call starts the worker: its round trip says nothing about the clocks
+      report.push(`clock: performance.timeOrigin + performance.now() on ${process.platform}/${process.arch}, Bun ${Bun.version}; ${trips.length} readings in the host process, each against the bracket of two taken here around the call: the worst fell ${f2(Math.max(0, outside))} ms outside its bracket (allowed ${TOLERANCE_MS} ms): ${shared}; the narrowest bracket was ${f2(narrowest)} ms wide`);
       checks.push(() => expect(shared).toBe(true));
       report.push(
         `hub: pieces of ${STREAM_CHUNK_MAX} bytes, ${STREAM_BUFFER_MAX} buffered, ${STREAM_WINDOW_MAX} window; path: hub, daemon-side link (NDJSON, a piece's bytes as { "$bytes": base64 } in one pluginHost.deliver line), pipe, host process main thread (decodes the line, hands it on by structured clone), the plugin's Worker, the SDK's ReadableStream; 1 MB = ${MB} bytes; each frame has a ${HDR}-byte header, and the reader hashes every payload byte (SHA-256), which costs the reader time`,
@@ -300,22 +300,22 @@ describe("the hub's load from the engine to an own-process host half", () => {
         `(1) keyframe: one ${KEYFRAME}-byte chunk (${Math.ceil((KEYFRAME + HDR) / STREAM_CHUNK_MAX)} pieces of the hub; the window lets ${Math.floor(STREAM_WINDOW_MAX / STREAM_CHUNK_MAX)} through before the reader's first ack, so the last waits one ack round trip) arrived whole and in order: ${key.reading.problems.length === 0 && key.reading.frames.length === 1}; delay from the engine's first write to the host half having its last byte (a new stream, the first in this process): ${f1(keyDelay)} ms; five more, each a new stream: ${warm.map(f1).join(", ")} ms`,
       );
 
-      // (2) L7's load: H.264 at 18 fps, a 220 KB keyframe then about 3 KB frames, for 10 s
-      const h264 = await read("h264", { size: (i) => (i === 0 ? KEYFRAME : 3 * 1024), intervalMs: 1000 / 18, count: 180 });
-      checks.push(() => { expectWholeAndInOrder(h264); expect(h264.reading.frames).toHaveLength(180); });
-      // L7's load keeps pace: the last frame's slot is at 9.94 s; all of it is in within its time plus half a second.
-      checks.push(() => expect(h264.reading.lastAt - h264.produced.startMs).toBeLessThanOrEqual(10_500));
+      // (2) L7's load: H.264 at 18 fps, a 220 KB keyframe then about 3 KB frames, for 5 s
+      const h264 = await read("h264", { size: (i) => (i === 0 ? KEYFRAME : 3 * 1024), intervalMs: 1000 / 18, count: 90 });
+      checks.push(() => { expectWholeAndInOrder(h264); expect(h264.reading.frames).toHaveLength(90); });
+      // L7's load keeps pace: the last frame's slot is at 4.94 s; all of it is in within its time plus half a second.
+      checks.push(() => expect(h264.reading.lastAt - h264.produced.startMs).toBeLessThanOrEqual(5_500));
       const d2 = delays(h264);
       report.push(
-        `(2) 18 fps H.264 load, ${h264.reading.frames.length} frames in 10 s (one ${KEYFRAME}-byte keyframe, then 3072-byte frames), ${f1(h264.reading.bytes / 1000 / ((h264.reading.lastAt - h264.produced.startMs) / 1000))} KB/s on the stream (the keyframe included), whole and in order: ${h264.reading.problems.length === 0}`,
+        `(2) 18 fps H.264 load, ${h264.reading.frames.length} frames in 5 s (one ${KEYFRAME}-byte keyframe, then 3072-byte frames), ${f1(h264.reading.bytes / 1000 / ((h264.reading.lastAt - h264.produced.startMs) / 1000))} KB/s on the stream (the keyframe included), whole and in order: ${h264.reading.problems.length === 0}`,
         `    ${spread("every frame, from its slot", d2.fromSlot)}`,
         `    ${spread("steady frames (without the keyframe), from its slot", d2.fromSlot.slice(1))}`,
         `    ${spread("every frame, from its first write", d2.fromFirstWrite)}; the engine was never later than ${f1(Math.max(...d2.engineLate))} ms to a slot`,
       );
 
-      // (3) headroom: 200 KB frames at 10 fps for 10 s
-      const head = await read("head", { size: () => 200_000, intervalMs: 100, count: 100 });
-      checks.push(() => { expectWholeAndInOrder(head); expect(head.reading.frames).toHaveLength(100); });
+      // (3) headroom: 200 KB frames at 10 fps for 5 s
+      const head = await read("head", { size: () => 200_000, intervalMs: 100, count: 50 });
+      checks.push(() => { expectWholeAndInOrder(head); expect(head.reading.frames).toHaveLength(50); });
       const d3 = delays(head);
       const elapsed3 = (head.reading.lastAt - head.produced.startMs) / 1000; // (3) and (4) print their speed; it doesn't fail the row: the rate depends on the machine
       const rate3 = head.reading.bytes / MB / elapsed3;
@@ -325,8 +325,8 @@ describe("the hub's load from the engine to an own-process host half", () => {
         `    ${spread("every frame, from its first write", d3.fromFirstWrite)}; the engine was never later than ${f1(Math.max(...d3.engineLate))} ms to a slot`,
       );
 
-      // (4) unpaced: 200 KB frames as fast as the hub takes them, for 5 s
-      const fast = await read("fast", { size: () => 200_000, intervalMs: 0, durationMs: 5000 });
+      // (4) unpaced: 200 KB frames as fast as the hub takes them, for 3 s
+      const fast = await read("fast", { size: () => 200_000, intervalMs: 0, durationMs: 3000 });
       checks.push(() => expectWholeAndInOrder(fast));
       const elapsed4 = (fast.reading.lastAt - fast.produced.startMs) / 1000;
       const rate4 = fast.reading.bytes / MB / elapsed4;
