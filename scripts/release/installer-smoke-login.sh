@@ -68,6 +68,8 @@ retire_lines() { sudo journalctl --no-pager -o cat _UID="$UIDN" 2>/dev/null | gr
 # first time and unlocked with it after each simulated login (a login restarts the manager, and its bus, without a PAM step to unlock it).
 # Without it nothing in the session answers the keyring's own prompt, and the engine's first look at the Secret Service waits on it.
 kpw="$(mktemp)"; chmod 600 "$kpw"; od -An -N16 -tx1 /dev/urandom | tr -d ' \n' > "$kpw"; sudo chown "$U" "$kpw"
+# Every keyring_unlock reads it, so it goes when the script ends, not after the first use.
+trap 'sudo rm -f -- "$kpw"' EXIT
 keyring_locked() { asu busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets/collection/login org.freedesktop.Secret.Collection Locked 2>/dev/null | head -1; }
 keyring_unlock() {
   asu sh -c 'gnome-keyring-daemon --replace --daemonize --unlock --components=secrets < "$1" >/dev/null 2>&1' sh "$kpw"
