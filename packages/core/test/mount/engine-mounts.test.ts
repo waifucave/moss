@@ -1,6 +1,6 @@
 // The engine's mounts wired to the computer registry (src/mount/engine-mounts.ts, lane XC's engine slice 2): a change
 // of the computers reaches the manager; this computer no longer main ends every mount; what each OS can have now.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,9 @@ import { setOtherMossHomes, TOO_MANY_HOMES_LINE } from "../../src/fence/mount-ho
 
 const dirs: string[] = [];
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
+// The other MOSS homes known are process-wide, and a daemon an earlier test file started sets them: each row starts and ends with none.
+beforeEach(() => setOtherMossHomes([]));
+afterEach(() => setOtherMossHomes([]));
 
 const view = (name: string, o: Partial<ComputerView> = {}) => ({ name, state: "online", isMain: false, ...o }) as unknown as ComputerView;
 
