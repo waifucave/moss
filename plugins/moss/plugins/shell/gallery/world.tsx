@@ -270,6 +270,8 @@ export interface WorldOptions {
   transcripts?: Record<string, { items: readonly ConversationItem[]; running?: boolean }>;
   /** Cards waiting now. */
   cards?: CardMeta[];
+  /** The computers the core lists, instead of the usual three. */
+  computers?: ComputerView[];
   /** Plugins beyond MOSS's own: their entries and components. */
   extra?: { pluginId: string; entries: Omit<UiEntry, "pluginId" | "source" | "enabledAt">[]; components: Record<string, EntryComponent>; capabilities?: string[] }[];
 }
@@ -417,7 +419,7 @@ export function world(options: WorldOptions = {}): UiRuntime {
             },
           }
         : {}),
-      ...(has("computers.read") ? { computers: { list: () => later(COMPUTERS), watch: () => () => undefined } } : {}),
+      ...(has("computers.read") ? { computers: { list: () => later(options.computers ?? COMPUTERS), watch: () => () => undefined } } : {}),
       ...(has("devices.read") ? { devices: { list: () => later(DEVICES), watch: () => () => undefined } } : {}),
       // No `approvals` area: a plugin doesn't read the cards that wait (the catalog's `notYet`); parts hear cards through
       // the runtime's own approvals (the `approvals` below).

@@ -108,8 +108,8 @@ describe("the gallery", () => {
   });
 
   test("every whole-window screen holds the sidebar; every tab's, the toggles, the conversation and the composer", () => {
-    expect(screenStories.length).toBe(35);
-    expect(M2_SCREENS).toHaveLength(12);
+    expect(screenStories.length).toBe(36);
+    expect(M2_SCREENS).toHaveLength(13);
     expect(screenStories.filter((s) => s.width === 1512 && s.height === 950)).toHaveLength(3);
     for (const story of screenStories) expect([story.id, root!.querySelector(`[data-story="${story.id}"] .cl-window .cl-sidebar`) !== null]).toEqual([story.id, true]);
     for (const story of tabScreens) {
@@ -167,7 +167,7 @@ describe("the gallery", () => {
       }
     }
     const kinds = (k: string) => screenStories.filter((s) => root!.querySelector(`[data-story="${s.id}"] .cl-panel-toggles[data-kind="${k}"]`)).length;
-    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 28]);
+    expect([kinds("bot"), kinds("agent"), kinds("coding")]).toEqual([0, 1, 29]);
   });
 
   test("the card-under-bar screen has a waiting card with more of the transcript after it", () => {
@@ -249,6 +249,11 @@ describe("F-M2's screens: the pages the runtime adds, and add-ons", () => {
     expect(frame("agent-tab").querySelector(".cl-window__toggles .cl-agent-tab__status")?.textContent).toContain("Codex on Studio");
     expect(tab.querySelector(".cl-agent-tab__status")).toBeNull();
     expect(tab.querySelector(".cl-composer")).toBeTruthy();
+  });
+
+  test("the main computer can't be reached: the real sidebar says so and names it; the other screens show no such banner", () => {
+    expect(frame("main-unreachable").querySelector(".cl-sidebar")?.textContent).toContain("Can't reach your main computer, Studio");
+    expect(frame("code").querySelector(".cl-sidebar")?.textContent).not.toContain("Can't reach your main computer");
   });
 
   test("add-ons: reactions under answers, a status line and an app button, beside the parts", () => {
