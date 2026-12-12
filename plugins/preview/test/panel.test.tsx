@@ -1,0 +1,206 @@
+// The panel, with a fake plugin API and fake decoders: the states (loading, needs the tool, can't stream yet, streaming), frames that arrive over the
+// stream and are drawn, a tap and a swipe on the picture as points of the picture, typing, and the beat of release on close.
+import { runtimeWith, TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { PreviewPanel, screenDecoders } from "../client";
+import { AVCC_TAG } from "../shared/avcc";
+import { FRAMES_STREAM, type OpenAnswer, type StatusAnswer } from "../shared/protocol";
+import { bytes, chunk, UDID } from "./fake-tool";
+
+const en = JSON.parse(readFileSync(join(import.meta.dir, "../locales/en.json"), "utf8")) as { strings: Record<string, string> };
+const text = (key: string) => en.strings[key] ?? `MISSING ${key}`;
+
+afterEach(cleanup);
+const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 10))));
+
+const READY_STATUS: StatusAnswer = { tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Booted", runtime: "iOS 26.2" }] };
+
+interface Fakes { calls: { name: string; args: any }[]; push(bytes: Uint8Array): Promise<void>; accepted(): string[] }
+
+function fakes(status: StatusAnswer, open: OpenAnswer): { api: any } & Fakes {
+  const calls: { name: string; args: any }[] = [];
+  const accepting = new Map<string, (s: ReadableStream<Uint8Array>, meta: Record<string, unknown>) => void>();
+  let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const api = {
+    sessions: { get: async (id: string) => ({ id }) },
+    host: {
+      call: async (name: string, args: any) => {
+        calls.push({ name, args });
+        if (name === "status") return status;
+        if (name === "open") {
+          if (open.kind === "streaming") {
+            const s = new ReadableStream<Uint8Array>({ start: (c) => { controller = c; } });
+            accepting.get(FRAMES_STREAM)?.(s, { udid: UDID });
+          }
+          return open;
+        }
+        return { ok: true };
+      },
+      on: () => () => undefined,
+    },
+    streams: { accept: (name: string, cb: any) => { accepting.set(name, cb); return Object.assign(() => accepting.delete(name), { opened: Promise.resolve() }); } },
+  };
+  return { api, calls, push: async (b) => { controller?.enqueue(b); await new Promise((r) => setTimeout(r, 10)); }, accepted: () => [...accepting.keys()] };
+}
+
+/** Decoders of ours: a "decoded" picture is always 1206 x 2622; each decoded chunk and seed is recorded. */
+const decoded: { kind: string; bytes: number[] }[] = [];
+beforeEach(() => {
+  decoded.length = 0;
+  class FakeChunk { constructor(public init: { type: string; data: Uint8Array }) {} }
+  class FakeDecoder {
+    constructor(private init: { output: (f: unknown) => void }) {}
+    configure(c: { codec: string }) { decoded.push({ kind: `configure ${c.codec}`, bytes: [] }); }
+    decode(c: FakeChunk) { decoded.push({ kind: c.init.type, bytes: [...c.init.data] }); this.init.output({ displayWidth: 1206, displayHeight: 2622, codedWidth: 1206, codedHeight: 2622, close() {} }); }
+    close() {}
+  }
+  screenDecoders.current = () => ({
+    decodeImage: async (jpeg: Uint8Array) => { decoded.push({ kind: "seed", bytes: [...jpeg] }); return { image: {} as CanvasImageSource, width: 1206, height: 2622, close() {} }; },
+    VideoDecoder: FakeDecoder as never,
+    EncodedVideoChunk: FakeChunk as never,
+  });
+  (HTMLCanvasElement.prototype as any).getBoundingClientRect = () => ({ left: 10, top: 20, width: 402, height: 874, right: 412, bottom: 894, x: 10, y: 20 });
+  (HTMLCanvasElement.prototype as any).getContext = () => ({ drawImage() {}, clearRect() {} });
+});
+
+function mount(f: { api: any }) {
+  const runtime = runtimeWith({ api: () => f.api as never, t: (_id: string, key: string) => en.strings[key] });
+  return render(<TestLayer runtime={runtime}><PreviewPanel props={{ session: "s1" }} /></TestLayer>);
+}
+
+const STREAMING: OpenAnswer = { kind: "streaming", udid: UDID };
+const status = () => document.querySelector('[data-preview="status"]');
+
+describe("the panel's states", () => {
+  test("it asks the host half for its status first, and says so while it waits", async () => {
+    const f = fakes(READY_STATUS, STREAMING);
+    mount(f);
+    expect(status()?.textContent).toBe(text("preview.loading"));
+    await flush();
+    expect(f.calls[0]?.name).toBe("status");
+  });
+
+  test("until the download exists it shows a plain 'needs the tool' state, with its size and a button to get it", async () => {
+    const f = fakes({ tool: { kind: "needs-tool", state: "absent", size: 45_994_033 }, devices: [] }, STREAMING);
+    mount(f);
+    await flush();
+    expect(status()?.textContent).toContain(text("preview.needsTool").replace("{size}", "44 MB"));
+    expect(document.querySelector("canvas")).toBeNull();
+    fireEvent.click(screen.getByText(text("preview.getTool")));
+    await flush();
+    expect(f.calls.map((c) => c.name)).toContain("fetchTool");
+  });
+
+  test("a failed fetch shows its reason", async () => {
+    const f = fakes({ tool: { kind: "needs-tool", state: "failed", size: 1, error: "checksum did not match" }, devices: [] }, STREAMING);
+    mount(f);
+    await flush();
+    expect(status()?.textContent).toContain("checksum did not match");
+  });
+
+  test("with the tool and a booted device it opens the screen: the panel accepts the frames stream before it asks for it", async () => {
+    const f = fakes(READY_STATUS, STREAMING);
+    mount(f);
+    await flush();
+    expect(f.accepted()).toEqual([FRAMES_STREAM]);
+    fireEvent.click(screen.getByText(text("preview.show")));
+    await flush();
+    expect(f.calls.find((c) => c.name === "open")?.args).toMatchObject({ udid: UDID });
+    expect(document.querySelector('[data-preview="bezel"] canvas')).not.toBeNull();
+  });
+
+  test("while this MOSS can't run the stream it says what the host half said, as text, and draws no screen", async () => {
+    const f = fakes(READY_STATUS, { kind: "cannot-stream", message: "this MOSS can't run the stream yet" });
+    mount(f);
+    await flush();
+    fireEvent.click(screen.getByText(text("preview.show")));
+    await flush();
+    expect(status()?.textContent).toContain("this MOSS can't run the stream yet");
+    expect(document.querySelector("canvas")).toBeNull();
+  });
+
+  test("a device that is off has a Boot button; there is no screen to show until it is on", async () => {
+    const f = fakes({ tool: { kind: "ready" }, devices: [{ udid: UDID, name: "iPhone 17", state: "Shutdown", runtime: "iOS 26.2" }] }, STREAMING);
+    mount(f);
+    await flush();
+    expect(screen.queryByText(text("preview.show"))).toBeNull();
+    fireEvent.click(screen.getByText(text("preview.boot")));
+    await flush();
+    expect(f.calls.find((c) => c.name === "boot")?.args).toEqual({ udid: UDID });
+  });
+});
+
+async function streaming() {
+  const f = fakes(READY_STATUS, STREAMING);
+  mount(f);
+  await flush();
+  fireEvent.click(screen.getByText(text("preview.show")));
+  await flush();
+  return f;
+}
+
+describe("frames", () => {
+  test("the stream's chunks are decoded as they arrive: the config, then the seed picture, then a key frame and a delta", async () => {
+    const f = await streaming();
+    await act(async () => {
+      await f.push(chunk(AVCC_TAG.config, bytes(1, 100, 0, 30)));
+      await f.push(chunk(AVCC_TAG.seed, bytes(0xff, 0xd8)));
+      await f.push(chunk(AVCC_TAG.key, bytes(5, 5)));
+      await f.push(chunk(AVCC_TAG.delta, bytes(6)));
+    });
+    expect(decoded.map((d) => d.kind)).toEqual(["configure avc1.640014", "seed", "key", "delta"]);
+    expect(decoded[2]!.bytes).toEqual([5, 5]);
+  });
+});
+
+describe("touch and typing", () => {
+  async function ready() {
+    const f = await streaming();
+    await act(async () => {
+      await f.push(chunk(AVCC_TAG.config, bytes(1, 100, 0, 30)));
+      await f.push(chunk(AVCC_TAG.key, bytes(5)));
+    });
+    return f;
+  }
+
+  test("a press and release on the same point is a tap, sent as a point of the picture's own pixels with the picture's size", async () => {
+    const f = await ready();
+    const canvas = document.querySelector("canvas")!;
+    fireEvent.pointerDown(canvas, { clientX: 211, clientY: 457, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 211, clientY: 457, pointerId: 1 });
+    await flush();
+    const tap = f.calls.find((c) => c.name === "tap")!;
+    // (211 - 10) / 402 of 1206 = 603; (457 - 20) / 874 of 2622 = 1311.
+    expect(tap.args).toEqual({ udid: UDID, x: 603, y: 1311, frameWidth: 1206, frameHeight: 2622 });
+  });
+
+  test("a drag is a swipe from where it began to where it ended", async () => {
+    const f = await ready();
+    const canvas = document.querySelector("canvas")!;
+    fireEvent.pointerDown(canvas, { clientX: 211, clientY: 720, pointerId: 1 });
+    fireEvent.pointerUp(canvas, { clientX: 211, clientY: 320, pointerId: 1 });
+    await flush();
+    expect(f.calls.find((c) => c.name === "swipe")!.args).toEqual({ udid: UDID, fromX: 603, fromY: 2100, toX: 603, toY: 900, frameWidth: 1206, frameHeight: 2622 });
+    expect(f.calls.some((c) => c.name === "tap")).toBe(false);
+  });
+
+  test("a printable key on the screen is typed; Enter is a new line; a key with Control or Command is not typed", async () => {
+    const f = await ready();
+    const canvas = document.querySelector("canvas")!;
+    fireEvent.keyDown(canvas, { key: "h" });
+    fireEvent.keyDown(canvas, { key: "Enter" });
+    fireEvent.keyDown(canvas, { key: "c", metaKey: true });
+    await flush();
+    expect(f.calls.filter((c) => c.name === "type").map((c) => c.args)).toEqual([{ udid: UDID, text: "h" }, { udid: UDID, text: "\n" }]);
+  });
+
+  test("closing the panel tells the host half to close the screen", async () => {
+    const f = await streaming();
+    cleanup();
+    await flush();
+    expect(f.calls.some((c) => c.name === "close")).toBe(true);
+  });
+});
