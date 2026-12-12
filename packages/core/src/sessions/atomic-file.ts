@@ -2,9 +2,10 @@
 // beside the target, flushed to the drive, then renamed over it, and the folder flushed, so a crash or a power cut
 // leaves either the old file or the new one, never half of one. Owner: lane D.
 import { randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, unlinkSync, writeSync } from "node:fs";
 import { dirname } from "node:path";
 import { syncDir, syncFile } from "./durable-io";
+import { renameOverSync } from "../platform/rename-retry";
 
 /** `mode`: the file's permissions (before the umask); 0600 for one that holds a conversation, as its log is. */
 export function writeJsonAtomic(path: string, value: unknown, opts: { mode?: number } = {}): void {
@@ -23,7 +24,7 @@ export function writeJsonAtomic(path: string, value: unknown, opts: { mode?: num
   }
   closeSync(fd);
   try {
-    renameSync(tmp, path);
+    renameOverSync(tmp, path);
   } catch (err) {
     rmSync(tmp, { force: true });
     throw err;

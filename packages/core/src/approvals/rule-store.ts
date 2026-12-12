@@ -5,7 +5,8 @@
 // is read back without following a link and strictly, so a damaged file loads as no rules (every call asks again)
 // rather than as rules no one saved.
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, unlinkSync, writeSync } from "node:fs";
+import { renameOverSync } from "../platform/rename-retry";
 import { join } from "node:path";
 import type { RuleStore, StoredRule } from "./broker";
 
@@ -76,7 +77,7 @@ export function fileRuleStore(mossHome: string): RuleStore {
       }
       try {
         if (process.platform !== "win32") chmodSync(tmp, 0o600);
-        renameSync(tmp, path);
+        renameOverSync(tmp, path);
       } catch (err) {
         try { unlinkSync(tmp); } catch { /* best effort */ }
         throw err;
