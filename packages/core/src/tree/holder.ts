@@ -62,6 +62,19 @@ import { isHereJudge, type HereJudge } from "./here-judge";
 import { peerReadRefusal, peerWriteRefusal } from "../fence/peer-floor";
 import { personReadDeniedMoving, personReadDenied, type PersonReadRules, type RuleIdentMemo } from "../fence/person-reads";
 import { mountTrace, mountTraceOn } from "../mount/trace";
+import { botFolders } from "../fence/layout";
+
+/** How long a peer's allowed fence verdict for one file is reused by its next writes or reads to that same file (ms, from
+ *  the verdict the fence itself gave), and the most such verdicts kept. */
+const VERDICT_REUSE_MS = 1000;
+const VERDICT_REUSE_MAX = 256;
+
+/** A fence verdict kept for a run of writes or reads (`#keptVerdict`): the opened file's identity it was given for, when
+ *  the fence gave it, and the settings it was given under. */
+interface KeptVerdict { id: string; at: number; settings: string }
+
+/** What `#openChecked` saw of the file it opened: its real path and its identity (`dev:ino`, read from the handle). */
+interface Opened { real?: string; id?: string }
 
 /** How many entries of a listing, walk, glob or grep are judged together, the fence's set worked out once for them. */
 const CHECK_CHUNK = 128;
@@ -150,7 +163,7 @@ export interface LocalHolderOptions {
   runsBot?: (bot: string) => boolean;
   os?: Os;
   /** This computer's fence. Calls for the user and the core never ask it. */
-  fence?: Pick<Fence, "check" | "fencedSet" | "contextFor"> & Partial<Pick<Fence, "oneFencedSet">>;
+  fence?: Pick<Fence, "check" | "fencedSet" | "contextFor"> & Partial<Pick<Fence, "oneFencedSet" | "watch">>;
   /** The MOSS home, where a fenced caller may make no name that isn't ASCII (B-M1's contract review): a name the
    *  disk folds where no fold here does can't reach a fenced item. */
   mossHome?: string;
@@ -327,7 +340,14 @@ export class LocalHolder implements Holder {
     this.#answers = opts.answers ?? { devices: NO_DEVICES, ledger: NEVER, render: () => undefined };
     this.watches = opts.watches ?? new FolderWatches();
     this.mountGrants = new MountGrants({ os: this.os, now: () => this.#o.clock.now() });
+    // A change the fence tells of (its development folders, the plugin registry's records, a bot's workshop) ends every
+    // kept verdict at once.
+    opts.fence?.watch?.(() => { this.#fenceGen++; this.#verdicts.clear(); });
   }
+
+  /** The fence verdicts kept for runs of writes and reads (`#keptVerdict`), by `#reuseKey`. */
+  readonly #verdicts = new Map<string, KeptVerdict>();
+  #fenceGen = 0;
 
   /** This computer's name in the tree. */
   /** The home folder `home/<name>/` is. */
@@ -480,13 +500,15 @@ export class LocalHolder implements Holder {
     } else {
       const r = await this.#resolve(path, call, { follow: true });
       laps?.lap("resolve");
-      this.#fenced({ op: "read", path: r.real }, call, laps);
+      const v = this.#fenceOrKept("read", r, call, laps);
       laps?.lap("fence");
       await this.#sessionRead(call, [r.real]);
       laps?.lap("session");
       if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
       // A read is never judged (no card): only a session's own check may have awaited between.
-      fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", path, laps, call.as.kind !== "session" ? r.real : undefined);
+      const seen: Opened = {};
+      fh = await this.#openChecked(r, FS.O_RDONLY, call, "read", path, laps, call.as.kind !== "session" ? r.real : undefined, seen);
+      await this.#confirmVerdict(v, "read", r, call, seen, fh);
       laps?.lap("open");
     }
     let got = 0;
@@ -533,6 +555,7 @@ export class LocalHolder implements Holder {
 
   async write(path: string, data: TreeData, call: HolderCall & { executable?: boolean }): Promise<void> {
     this.#caller(call);
+    this.#namesChanged();
     const bytes = data.encoding === "utf8" ? new TextEncoder().encode(data.text) : Buffer.from(data.data, "base64");
     if (bytes.length > TREE_IO_MAX) throw new ContractError("invalid", `${path}: a write carries at most ${TREE_IO_MAX} bytes`);
     const r = await this.#resolve(path, call, { follow: true, create: true });
@@ -578,7 +601,7 @@ export class LocalHolder implements Holder {
     if (!Number.isSafeInteger(offset) || offset < 0) throw new ContractError("invalid", `${path}: not an offset`);
     const r = await this.#resolve(path, call, { follow: true });
     laps?.lap("resolve");
-    this.#fenced({ op: "write", path: r.real }, call, laps);
+    const v = this.#fenceOrKept("write", r, call, laps);
     laps?.lap("fence");
     await this.#sessionChange(call, "write", [r.real]);
     laps?.lap("session");
@@ -586,7 +609,9 @@ export class LocalHolder implements Holder {
     laps?.lap("judge");
     if (!r.exists) throw new ContractError("not_found", `${path} doesn't exist`);
     if (r.st?.isDirectory()) throw new ContractError("invalid", `${path} is a folder`, { errno: "EISDIR" });
-    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path, laps, this.#fencedJustNow(call) ? r.real : undefined);
+    const seen: Opened = {};
+    const fh = await this.#openChecked(r, FS.O_WRONLY, call, "write", path, laps, v.kept !== undefined || this.#fencedJustNow(call) ? r.real : undefined, seen);
+    await this.#confirmVerdict(v, "write", r, call, seen, fh);
     laps?.lap("open");
     // Measured, the file's stat (below) still runs beside the close as it always does: each is timed from its own start.
     let stated: Promise<boolean> | undefined;
@@ -642,6 +667,7 @@ export class LocalHolder implements Holder {
 
   async create(path: string, call: HolderCall & { exclusive: boolean; executable?: boolean }): Promise<FileStat> {
     this.#caller(call);
+    this.#namesChanged();
     const r = await this.#resolve(path, call, { follow: false, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
@@ -666,6 +692,7 @@ export class LocalHolder implements Holder {
 
   async setattr(path: string, call: HolderCall & { size?: number; mtime?: number; atime?: number; executable?: boolean }): Promise<FileStat> {
     this.#caller(call);
+    this.#namesChanged();
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
@@ -721,6 +748,7 @@ export class LocalHolder implements Holder {
 
   async mkdir(path: string, call: HolderCall & { exact?: boolean }): Promise<void> {
     this.#caller(call);
+    this.#namesChanged();
     const r = await this.#resolve(path, call, { follow: false, create: true });
     this.#fenced({ op: "write", path: r.real }, call);
     await this.#sessionChange(call, "write", [r.real]);
@@ -844,6 +872,7 @@ export class LocalHolder implements Holder {
 
   async remove(path: string, call: HolderCall & { recursive?: boolean; kind?: "file" | "dir" }): Promise<void> {
     this.#caller(call);
+    this.#namesChanged();
     const r = await this.#resolve(path, call, { follow: false });
     this.#fenced({ op: "delete", path: r.real }, call);
     await this.#sessionChange(call, "delete", [r.real]);
@@ -877,6 +906,7 @@ export class LocalHolder implements Holder {
 
   async move(from: string, to: string, call: HolderCall & { replace?: boolean }): Promise<void> {
     this.#caller(call);
+    this.#namesChanged();
     const src = await this.#resolve(from, call, { follow: false });
     const dst = await this.#resolve(to, call, { follow: false, create: true });
     this.#fenced({ op: "move", path: src.real, to: dst.real }, call);
@@ -993,6 +1023,7 @@ export class LocalHolder implements Holder {
 
   async symlink(path: string, target: string, call: HolderCall): Promise<void> {
     this.#caller(call);
+    this.#namesChanged();
     if (target === "" || target.includes("\0") || isAbsolute(target) || /^[A-Za-z]:/.test(target) || target.includes("\\")) {
       throw new ContractError("invalid", "a link's target is a relative path inside the tree");
     }
@@ -1325,7 +1356,7 @@ export class LocalHolder implements Holder {
   /** `fenced`: the real path this same call fenced for this same `op` just before, with nothing awaited between that waits
    *  on a person (`#fencedJustNow`). When the opened file's real path is exactly it, the fence was just asked this very
    *  question and isn't asked it again; any other real path (a link swapped in, another spelling) is fenced here as always. */
-  async #openChecked(r: Resolved, flags: number, call: HolderCall, op: "read" | "write", path: string, laps?: Laps, fenced?: string): Promise<fsp.FileHandle> {
+  async #openChecked(r: Resolved, flags: number, call: HolderCall, op: "read" | "write", path: string, laps?: Laps, fenced?: string, seen?: Opened): Promise<fsp.FileHandle> {
     const nofollow = this.os === "windows" ? 0 : FS.O_NOFOLLOW ?? 0;
     let fh: fsp.FileHandle;
     let t = laps === undefined ? 0 : performance.now();
@@ -1351,6 +1382,7 @@ export class LocalHolder implements Holder {
       const now = await fsp.stat(real, { bigint: true });
       if (laps !== undefined) laps.part("oStat", t);
       if (now.dev !== opened.dev || now.ino !== opened.ino) throw new ContractError("refused", `${path} changed while it was being opened`);
+      if (seen !== undefined) { seen.real = real; seen.id = `${opened.dev}:${opened.ino}`; }
       return fh;
     } catch (e) {
       await fh.close().catch(() => {});
@@ -1506,6 +1538,68 @@ export class LocalHolder implements Holder {
       case "peer": return call.approved === true || call.grant !== undefined || call.noCard === true;
       default: return false;
     }
+  }
+
+  /** A run of a peer's writes (or reads) to one file, the way a live folder's copy sends them: the fence's verdict on the
+   *  run's first call is reused by the next ones for at most `VERDICT_REUSE_MS` from that verdict, and only while all of
+   *  this holds, else the fence is asked as always:
+   *  - the same computer and session (`as.device`, `as.sessionId`), the same operation and the same real path;
+   *  - the same file, by the identity read from the OPENED file's handle (`dev:ino`, `#confirmVerdict`; a file replaced
+   *    under the path is fenced again before a byte goes through it);
+   *  - the same settings by value (`#reuseSettings`): this computer's level and the call's, the person's read rules, the
+   *    bots' folders, and no change the fence told of since;
+   *  - only an allowed verdict, for a call that never raises a card (a mount's request: a write grant or `noCard`; a
+   *    read, which is never judged); a refusal is never kept;
+   *  - no change of a name through this holder since (`#namesChanged`: a move, removal, create, setattr, folder or link).
+   *  The judge (`#judge`, a write grant's check) and the session's own check still run for every call. */
+  #fenceOrKept(op: "read" | "write", r: Resolved, call: HolderCall, laps?: Laps): { key?: string; settings?: string; kept?: KeptVerdict; at: number } {
+    const key = this.#reuseKey(call, op, r.real);
+    const settings = key === undefined ? undefined : this.#reuseSettings(call);
+    const held = key === undefined ? undefined : this.#verdicts.get(key);
+    const kept = held !== undefined && held.settings === settings && performance.now() - held.at <= VERDICT_REUSE_MS ? held : undefined;
+    if (kept === undefined) this.#fenced({ op, path: r.real }, call, laps);
+    laps?.phases.push(["kept", kept === undefined ? 0 : 1]);
+    return { ...(key === undefined ? {} : { key }), ...(settings === undefined ? {} : { settings }), ...(kept === undefined ? {} : { kept }), at: performance.now() };
+  }
+
+  /** After the open: a kept verdict holds only for the file it was given for, at the real path it was given for; else the
+   *  fence is asked now, before anything is read or written (the handle closed if it refuses). An allowed verdict the
+   *  fence gave for this call is kept for the run. */
+  async #confirmVerdict(v: { key?: string; settings?: string; kept?: KeptVerdict; at: number }, op: "read" | "write", r: Resolved, call: HolderCall, seen: Opened, fh: fsp.FileHandle): Promise<void> {
+    let at = v.at;
+    if (v.kept !== undefined) {
+      if (seen.real === r.real && seen.id === v.kept.id) return;
+      try {
+        this.#fenced({ op, path: r.real }, call);
+      } catch (e) {
+        await fh.close().catch(() => {});
+        throw e;
+      }
+      at = performance.now();
+    }
+    if (v.key === undefined || v.settings === undefined || seen.id === undefined || seen.real !== r.real) return;
+    if (this.#verdicts.size >= VERDICT_REUSE_MAX) this.#verdicts.clear();
+    this.#verdicts.set(v.key, { id: seen.id, at, settings: v.settings });
+  }
+
+  /** The key a call's fence verdict is kept under, or undefined when it is never kept (`#fenceOrKept`). */
+  #reuseKey(call: HolderCall, op: "read" | "write", real: string): string | undefined {
+    const as = call.as;
+    if (as.kind !== "peer" || typeof as.device !== "string" || typeof as.sessionId !== "string") return undefined;
+    if (op === "write" && call.approved !== true && call.grant === undefined && call.noCard !== true) return undefined;
+    return JSON.stringify([as.device, as.sessionId, op, real]);
+  }
+
+  /** The settings a kept verdict was given under, by value. */
+  #reuseSettings(call: HolderCall): string {
+    const rules = this.#o.personReads?.();
+    const bots = this.#o.mossHome === undefined ? [] : [...botFolders(this.#o.mossHome)].sort();
+    return JSON.stringify([this.#fenceGen, this.#o.level?.() ?? null, call.level ?? null, rules?.signature ?? null, rules?.unreadable ?? null, bots]);
+  }
+
+  /** A name changed through this holder: no kept verdict outlives it. */
+  #namesChanged(): void {
+    this.#verdicts.clear();
   }
 
   /** Every caller but the user on this computer and the core meets the fence; a peer always (review N2). */
