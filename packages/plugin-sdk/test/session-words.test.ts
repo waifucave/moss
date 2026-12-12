@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { END_LABEL, endOfFailure, endOfSession, failureEndWhenIdle, turnRunning } from "../src/session-words";
 import type { SessionView } from "../src/views";
 
@@ -62,7 +62,8 @@ describe("the words for how a session ended", () => {
       }
     };
     for (const r of roots) walk(join(here, r));
-    const holding = files.filter((f) => /["'`](Needs sign-in|Crashed)["'`]/.test(readFileSync(f, "utf8"))).map((f) => relative(here, f));
+    // Compared with "/" between folders on every system (Windows' relative() gives "\").
+    const holding = files.filter((f) => /["'`](Needs sign-in|Crashed)["'`]/.test(readFileSync(f, "utf8"))).map((f) => relative(here, f).split(sep).join("/"));
     expect(holding).toEqual(["packages/plugin-sdk/src/session-words.ts"]);
   });
 });
