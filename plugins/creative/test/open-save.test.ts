@@ -382,6 +382,7 @@ describe("pdf: the document's own save, copies, the frame loop", () => {
   test("a discard closes an edited document through the editor's own question: file.close, then \"Don't save\" clicked; a refused open clicks nothing", async () => {
     const w = await world("pdfcraft", { [A]: a0, [B]: b0 });
     const craft = w.craft as FakePdf;
+    craft.treeOnInspect = true;
     await w.tool("CreativeOpen", { path: A, app: "pdf" });
     craft.edit("+edit");
     await w.editor.refresh();
@@ -394,6 +395,23 @@ describe("pdf: the document's own save, copies, the frame loop", () => {
     expect(craft.prompt).toBe(false);
     expect(craft.docs.map((d) => d.title)).toEqual(["B.pdf"]);
     expect(w.fs.store.get(A)).toEqual(a0);
+  });
+
+  test("a close the editor applies only on a frame: input keeps going between the requests until the document is gone (clean) or its question is up (edited)", async () => {
+    const w = await world("pdfcraft", { [A]: a0, [B]: b0 });
+    const craft = w.craft as FakePdf;
+    craft.closeNeedsInputs = 4;
+    await w.tool("CreativeOpen", { path: A, app: "pdf" });
+    const clean = await w.tool("CreativeOpen", { path: B, app: "pdf" });
+    expect(clean.error).toBe(false);
+    expect(craft.docs.map((d) => d.title)).toEqual(["B.pdf"]);
+    craft.edit("+edit");
+    await w.editor.refresh();
+    craft.treeOnInspect = true;
+    const yes = await w.tool("CreativeOpen", { path: A, app: "pdf", discard: true });
+    expect(yes.error).toBe(false);
+    expect(craft.clicks).toEqual(["Don't save"]);
+    expect(craft.docs.map((d) => d.title)).toEqual(["A.pdf"]);
   });
 
   test("its frame loop draws only on input: with input required, every request is answered because pointer input is sent while it waits", async () => {

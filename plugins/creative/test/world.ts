@@ -129,6 +129,12 @@ export class FakePdf extends FakeBase {
   activeNull = false;
   /** The unsaved-changes question is open (a dirty document asked to close). */
   prompt = false;
+  /** A close is applied only after this many inputs reached the canvas since it was queued (egui applies commands on a frame). */
+  closeNeedsInputs = 0;
+  #queued?: number;
+  /** Clicks are refused until `ui.inspect` has asked for the accessibility tree (as the real editor does). */
+  treeOnInspect = false;
+  #tree = false;
   /** The labels that answer the question, as clicked. */
   clicks: string[] = [];
   /** An editor whose `active` names a document id that is not listed. */
@@ -145,6 +151,14 @@ export class FakePdf extends FakeBase {
     canvas.addEventListener(`${app.id}:open`, (e) => { const d = (e as CustomEvent).detail as { name: string; bytes: Uint8Array }; this.landed(this.landAs ?? d.name, d.bytes); });
     (globalThis as Record<string, unknown>)[app.id] = Object.assign(canvas, { request: (m: string, p?: unknown) => this.request(m, p) });
   }
+  #applyClose(): void {
+    if (this.#queued === undefined || this.inputs - this.#queued < this.closeNeedsInputs) return;
+    this.#queued = undefined;
+    const d = this.shown;
+    if (d === undefined) return;
+    if (d.dirty) this.prompt = true;
+    else this.removeShown();
+  }
   async request(method: string, params: unknown = {}): Promise<unknown> {
     const p = (params ?? {}) as Record<string, unknown>;
     if (this.needsInput) {
@@ -154,14 +168,19 @@ export class FakePdf extends FakeBase {
     }
     switch (method) {
       case "ui.state":
+        this.#applyClose();
         return { active: this.active === 0 || this.activeNull ? null : this.activeUnlisted ? { doc: 999 } : { doc: this.active }, close_prompt: this.prompt, documents: this.docs.map((d) => (this.noFlag ? { id: d.id, name: d.title } : { id: d.id, name: d.title, dirty: d.dirty })), pending_opens: [] };
       case "document.inspect": {
         if (this.inspect !== "flag") throw new Error("unknown method document.inspect");
         const d = this.shown;
         return d === undefined ? null : { name: d.title, dirty: d.dirty };
       }
+      case "ui.inspect":
+        this.#tree = true;
+        return { widgets: [] };
       case "ui.click": {
         const label = String(p.label);
+        if (this.treeOnInspect && !this.#tree) throw new Error("no accessibility tree yet; draw a frame first");
         this.clicks.push(label);
         if (!this.prompt) throw new Error(`no widget labelled ${label}`);
         if (label === "Don't save") { this.prompt = false; this.removeShown(); } else if (label === "Cancel") this.prompt = false;
@@ -186,8 +205,8 @@ export class FakePdf extends FakeBase {
         } else if (id === "file.close") {
           if (d === undefined) throw new Error("no document");
           if (this.refuseClose) return { ran: id, kept: true };
-          if (d.dirty) { this.prompt = true; return { ran: id }; }
-          this.removeShown();
+          this.#queued = this.inputs;
+          this.#applyClose();
         } else if (id === "file.revert") {
           if (d !== undefined) d.dirty = false;
         } else if (id === "view.rotate.cw") {

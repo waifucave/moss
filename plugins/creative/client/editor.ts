@@ -524,6 +524,16 @@ export class PdfEditor extends BaseEditor {
    *  goes to the canvas every NUDGE_MS (a resize event alone doesn't do it). */
   async #ask(method: string, params: unknown, ms: number): Promise<unknown> {
     const api = this.#api();
+    this.#draw();
+    try {
+      return await this.within(api.request(method, params), ms, method);
+    } finally {
+      this.#rest();
+    }
+  }
+
+  /** Starts the pointer input that makes the editor draw frames (a command or a click is applied on a frame). */
+  #draw(): void {
     if (this.#pending++ === 0) {
       let i = 0;
       this.#nudge = setInterval(() => {
@@ -534,13 +544,12 @@ export class PdfEditor extends BaseEditor {
         c.dispatchEvent(new MouseEvent("mousemove", o));
       }, this.o.nudgeMs ?? NUDGE_MS);
     }
-    try {
-      return await this.within(api.request(method, params), ms, method);
-    } finally {
-      if (--this.#pending === 0 && this.#nudge !== undefined) {
-        clearInterval(this.#nudge);
-        this.#nudge = undefined;
-      }
+  }
+
+  #rest(): void {
+    if (--this.#pending === 0 && this.#nudge !== undefined) {
+      clearInterval(this.#nudge);
+      this.#nudge = undefined;
     }
   }
 
@@ -627,6 +636,23 @@ export class PdfEditor extends BaseEditor {
     (this.doc.getElementById(this.app.canvasId) ?? this.canvas).dispatchEvent(new CustomEvent(`${this.app.id}:open`, { detail: { name, bytes } }));
   }
 
+  /** A click on a widget by its label. The editor builds its accessibility tree on request: a click before it exists is refused
+   *  ("no accessibility tree yet; draw a frame first", seen on CI), so `ui.inspect` asks for it and the click is tried again. */
+  async #click(label: string, ms: number): Promise<string> {
+    let last = "";
+    for (let i = 0; i < 6; i++) {
+      try {
+        return JSON.stringify(await this.#ask("ui.click", { label }, ms));
+      } catch (e) {
+        last = `refused: ${msg(e)}`;
+        if (!/accessibility tree|draw a frame/i.test(last)) return last;
+        await this.#ask("ui.inspect", { query: label, limit: 5 }, ms).catch(() => undefined);
+        await sleep(300);
+      }
+    }
+    return last;
+  }
+
   /** Closes the shown document the way the editor's own source does (pdfcraft v0.23.2): `file.close` is `request_close_tab`
    *  (crates/ui-egui/src/commands.rs:427): a clean document closes at once, one with unsaved work opens the unsaved-changes
    *  dialog (crates/ui-egui/src/editing/close.rs:19-37, 256-283; `ui.state.close_prompt` is true while it asks). It has no
@@ -640,12 +666,15 @@ export class PdfEditor extends BaseEditor {
     const listed = (st: State): number => (Array.isArray(st?.documents) ? st!.documents.length : 0);
     const settle = async (before: number): Promise<State> => {
       let st = await state();
-      for (let i = 0; i < 20 && listed(st) >= before && st?.close_prompt !== true; i++) {
+      const until = Date.now() + (this.o.confirmMs ?? 10_000);
+      while (Date.now() < until && listed(st) >= before && st?.close_prompt !== true) {
         await sleep(100);
         st = await state();
       }
       return st;
     };
+    // A queued command or a click is applied on a frame, and the editor draws only on input: the input goes on between the requests too.
+    this.#draw();
     try {
       const before = listed(await state());
       answer = JSON.stringify(await this.#ask("ui.command", { id: "file.close" }, ms)) ?? "";
@@ -653,7 +682,7 @@ export class PdfEditor extends BaseEditor {
       if (st?.close_prompt === true) {
         const labels = force ? ["Don't save", "Don\u2019t save"] : ["Cancel"];
         for (const label of labels) {
-          const r = await this.#ask("ui.click", { label }, ms).then((v) => JSON.stringify(v), (e: unknown) => `refused: ${msg(e)}`);
+          const r = await this.#click(label, ms);
           answer += ` click ${JSON.stringify(label)}: ${r}`;
           st = await settle(before);
           if (st?.close_prompt !== true) break;
@@ -663,6 +692,8 @@ export class PdfEditor extends BaseEditor {
       return { answer };
     } catch (e) {
       return { threw: msg(e), answer };
+    } finally {
+      this.#rest();
     }
   }
 
