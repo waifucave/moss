@@ -6,7 +6,7 @@
 // Both halves share this code: the host runtime (a watch over `pluginHost.api`) and a component (a watch over the layer
 // connection) each give it a `StreamsTransport`. Types only besides the bounds, so a plugin-host process loads it
 // without the rest of the SDK (`@waifucave/moss-plugin-sdk/streams`).
-import type { StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent, StreamsAcceptHandle } from "./plugin-api";
+import type { OutsideExit, OutsideProcess, StreamMeta, StreamOpenEvent, StreamOpenOptions, StreamReadEvent, StreamsAcceptHandle } from "./plugin-api";
 
 /** A piece of a stream, at most (raw bytes): a component's piece crosses its connection as base64 in one watch value
  *  (`LAYER_WATCH_VALUE_MAX_BYTES`, 256 KiB) and as one call's arguments (`LAYER_CALL_MAX_BYTES`, 64 KiB). The SDK's
@@ -66,6 +66,29 @@ export function openFromEngine(t: StreamsTransport, name: string, options?: { me
 export function openIntoEngine(t: StreamsTransport, name: string, options?: { meta?: unknown; signal?: AbortSignal }, onEvent?: (event: StreamOpenEvent) => void): Promise<WritableStream<Uint8Array>> {
   const wire = options?.meta !== undefined ? { meta: options.meta } : {};
   return writableWatch(t, "streams.intoEngine", [name, wire, undefined], 2, options?.signal, onEvent);
+}
+
+/** `outside.spawn`: the call answers the names of the engine's two streams for the program (its output, its input), and the
+ *  plugin gets the Web streams made from them, with `exited`: how the program ended (the output's `end` carries it), or, when
+ *  the attachment was aborted instead, null for both and why. `args` are the call's: the program, its arguments, its options. */
+export async function openOutsideProcess(t: StreamsTransport, args: unknown[]): Promise<OutsideProcess> {
+  const answer = (await t.call("outside.spawn", args)) as { name: string; out: string; in: string };
+  let settle!: (x: OutsideExit) => void;
+  const exited = new Promise<OutsideExit>((resolve) => { settle = resolve; });
+  const stdout = await openFromEngine(t, answer.out, {}, (e) => {
+    if (e.type === "end") {
+      const d = e.detail ?? {};
+      settle({ code: typeof d.code === "number" ? d.code : null, signal: typeof d.signal === "string" ? d.signal : null });
+    } else if (e.type === "aborted") settle({ code: null, signal: null, why: reasonText(e.reason, "the stream was aborted") });
+  });
+  let stdin: WritableStream<Uint8Array>;
+  try {
+    stdin = await openIntoEngine(t, answer.in, {});
+  } catch (err) {
+    await stdout.cancel(reasonText(err, "its input could not be opened")).catch(() => undefined);
+    throw err;
+  }
+  return { name: answer.name, stdout, stdin, exited };
 }
 
 /** `pictures.publish`: the writable end of a live picture's frames (each a 4-byte big-endian length and one image), once

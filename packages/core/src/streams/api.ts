@@ -20,7 +20,12 @@ function engineOpen(o: StreamsApiOptions, dir: "from" | "into", ctx: ApiCallCont
   if (opts !== undefined && opts !== null && (typeof opts !== "object" || Array.isArray(opts))) throw new ContractError("invalid", "a stream's options are an object: { meta? }");
   const found = o.hub.offerFor(name);
   if (found === undefined) throw new ContractError("not_found", `no stream named "${name}" is offered`);
-  if (!ctx.record.granted.includes(found.offer.capability)) throw new ContractError("refused", `a stream named "${name}" is for a plugin that holds ${found.offer.capability}; its OK doesn't`);
+  const { capability, allows } = found.offer;
+  if (allows !== undefined) {
+    if (!allows.call(found.offer, who(ctx), found.rest)) throw new ContractError("refused", `the stream "${name}" isn't open to this caller`);
+  } else if (capability === undefined || !ctx.record.granted.includes(capability)) {
+    throw new ContractError("refused", `a stream named "${name}" is for a plugin that holds ${capability ?? "a capability"}; its OK doesn't`);
+  }
   const open = dir === "from" ? found.offer.from : found.offer.into;
   if (open === undefined) throw new ContractError("not_found", `the stream "${name}" isn't offered ${dir === "from" ? "to read" : "to write"}`);
   return open.call(found.offer, who(ctx), found.rest, listenerArg<StreamEvent>(args, 2));
@@ -39,7 +44,7 @@ export function streamsApi(o: StreamsApiOptions): ApiHandlers {
     },
     "streams.write": (ctx, args) => o.hub.write(stringArg(args, 0, "a stream's id", 128), who(ctx), args[1]),
     "streams.end": (ctx, args) => {
-      o.hub.end(stringArg(args, 0, "a stream's id", 128), who(ctx));
+      o.hub.end(stringArg(args, 0, "a stream's id", 128), who(ctx), args[1]);
     },
     "streams.cancel": (ctx, args) => {
       const reason = args[1];

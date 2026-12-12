@@ -3101,6 +3101,9 @@
     "outside.stop": {
       "where": "own"
     },
+    "outside.spawn": {
+      "where": "own"
+    },
     "ui.send": {
       "where": "host"
     },
