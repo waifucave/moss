@@ -9,7 +9,7 @@ import { Spot } from "@waifucave/moss-plugin-sdk/ui";
 import { afterEach, describe, expect, test } from "bun:test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
-import { AgentTab } from "../client/Tabs";
+import { AgentStatus, AgentTab } from "../client/Tabs";
 import { keptRouteOf, newestCoding, Shell, startRoute, type ShellStart } from "../client/Shell";
 import { agentsHere } from "../client/NewSession";
 
@@ -127,6 +127,24 @@ async function mount(start?: ShellStart, extra: UiEntry[] = [], sessions: Sessio
 
 const toggles = () => [...document.querySelectorAll(".cl-panel-toggles .cl-panel-toggle")].map((b) => b.getAttribute("aria-label"));
 const stubText = (label: string) => document.querySelector(`[data-stub="${label}"]`)?.textContent ?? null;
+
+describe("an agent's live tab, its state", () => {
+  const state = (extra: Partial<SessionView>) => {
+    cleanup();
+    render(<TestLayer runtime={runtimeWith({ api: () => fakeApi({}) })}><AgentStatus session={s("a", extra)} /></TestLayer>);
+    return document.querySelector(".cl-agent-tab__state")!.textContent;
+  };
+  test("a failure is named before the status; a plain idle one waits for you", () => {
+    expect(state({ failure: "crashed" })).toBe("Crashed");
+    expect(state({ failure: "sign-in" })).toBe("Needs sign-in");
+    expect(state({ failure: "error" })).toBe("Failed");
+    expect(state({})).toBe("Waiting for you");
+    // The failure stays on the session while its next turn runs: that reads as the live word; `ready` is no turn.
+    expect(state({ status: "prompting", failure: "crashed" })).toBe("Working");
+    expect(state({ status: "ready", failure: "sign-in" })).toBe("Needs sign-in");
+    expect(state({ status: "prompting" })).toBe("Working");
+  });
+});
 
 describe("the shell's session list", () => {
   test("a coding session started outside the window is known without a tab change: its tab gets the coding panels", async () => {

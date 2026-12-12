@@ -474,7 +474,7 @@ export function devicesMethods(deps: DevicesMethodsDeps): Record<string, MethodH
       // one of the person's apps or phones is connected it raises this computer's card too; with none, it applies at once
       // and is kept as a terminal change, shown when an app or phone next connects.
       const atOnce = inTerminal(ctx) && deps.personAt?.() !== true;
-      const r = await chooseHere(main, deps.openCard, d.name, atOnce);
+      const r = await chooseHere(main, deps.openCard, d.name, atOnce, deps.log);
       if (atOnce && r.applied) noteTerminal({ kind: "main", device: d.id, name: d.name, at: deps.clock.now() });
       return r;
     }),
@@ -604,31 +604,50 @@ const mainCard = (name: string): ApprovalRequest => ({
 });
 
 /** Makes this computer the main one: at once from the user's terminal, otherwise once its card is approved. */
-async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean): Promise<ChangeResult> {
+async function chooseHere(main: NonNullable<DevicesMethodsDeps["main"]>, openCard: CardOpener, name: string, terminal: boolean, log?: (line: string) => void, fromPeer = false): Promise<ChangeResult> {
+  // A choice that can't move the lease here is refused where it was made, with the sentence saying why and what to do,
+  // before any card opens (the person's yes would move nothing). Made on another computer, the sentence is read there,
+  // so it names this one.
+  await said(main.coordinator.checkChooseSelf(fromPeer ? name : undefined));
   if (terminal) {
-    await main.coordinator.chooseSelf();
+    await said(main.coordinator.chooseSelf());
     return { applied: true };
   }
   const opened = await openCard(mainCard(name));
   if (!opened.card) {
     if (!(await opened.allowed)) throw new MethodError(ERR.INVALID_REQUEST, "refused");
-    await main.coordinator.chooseSelf();
+    await said(main.coordinator.chooseSelf());
     return { applied: true };
   }
-  void opened.allowed.then((ok) => (ok ? main.coordinator.chooseSelf() : undefined)).catch(() => undefined);
+  // After the person's yes the call has long answered: when the lease can't move here, the plain line says why.
+  void opened.allowed.then((ok) => (ok ? main.coordinator.chooseSelf() : undefined)).catch((err: unknown) => {
+    log?.(`[devices] this computer couldn't become the main computer after the card's yes: ${err instanceof Error ? err.message : String(err)}`);
+  });
   return { applied: false, card: opened.card };
+}
+
+/** The lease's own refusal of the choice, as the method's error: its sentence is what the person reads. */
+async function said<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p;
+  } catch (err) {
+    if (isContractError(err, "offline") || isContractError(err, "refused")) throw new MethodError(ERR.INVALID_REQUEST, err.message);
+    throw err;
+  }
 }
 
 /** Takes another computer's request that this one become the main computer (the user chose it there): this computer
  *  shows its own sealed card, since a peer's word never makes the choice by itself (review N7, `main-computer`). */
 export function mountMainChoiceRequests(o: {
   transport: Pick<LinkTransport, "handle">; registry: FileDeviceRegistry; main: NonNullable<DevicesMethodsDeps["main"]>; openCard: CardOpener;
+  /** Where a choice that couldn't move the lease after its card's yes says why. */
+  log?: (line: string) => void;
 }): Unsubscribe {
   return o.transport.handle(MAIN_CHOOSE, async (_raw, from) => {
     const d = o.registry.get(from);
     if (!d || d.revokedAt !== undefined || !d.runsCore) throw new ContractError("refused", "only a paired computer asks");
     const self = o.registry.self();
-    return chooseHere(o.main, o.openCard, self.name, false);
+    return chooseHere(o.main, o.openCard, self.name, false, o.log, true);
   });
 }
 

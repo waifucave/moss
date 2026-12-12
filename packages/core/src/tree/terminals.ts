@@ -454,7 +454,7 @@ export function serveTerminals(o: {
   offs.push(t.handle("terminal.open", async (raw, from) => {
     guard(from);
     const p = parse(PeerOpen, raw, "terminal.open");
-    checkActFence(o.fence, p.fence, "terminal.open");
+    checkActFence(o.fence, p.fence, "terminal.open", from);
     // Stamped as tool.run is (review N2): a peer, for the session it names, fenced at the folder.
     const as: Caller = { kind: "peer", device: from, ...(p.session ? { sessionId: p.session } : {}) };
     // At most `TERMINALS_PER_DEVICE` open for one computer here (#177's review).
@@ -475,7 +475,7 @@ export function serveTerminals(o: {
   offs.push(t.handle("terminal.write", async (raw, from) => {
     guard(from);
     const p = parse(PeerWrite, raw, "terminal.write");
-    checkActFence(o.fence, p.fence, "terminal.write");
+    checkActFence(o.fence, p.fence, "terminal.write", from);
     await o.terminals.write(p.terminalId, p.data, { paste: p.paste === true, owner: { device: from, session: p.session }, ...(p.pasteId !== undefined ? { pasteId: p.pasteId } : {}) });
     return { ok: true };
   }));
@@ -489,21 +489,21 @@ export function serveTerminals(o: {
   offs.push(t.handle("terminal.resize", (raw, from) => {
     guard(from);
     const p = parse(PeerResize, raw, "terminal.resize");
-    checkActFence(o.fence, p.fence, "terminal.resize");
+    checkActFence(o.fence, p.fence, "terminal.resize", from);
     o.terminals.resize(p.terminalId, p.cols, p.rows, { device: from, session: p.session });
     return { ok: true };
   }));
   offs.push(t.handle("terminal.close", (raw, from) => {
     guard(from);
     const p = parse(PeerClose, raw, "terminal.close");
-    checkActFence(o.fence, p.fence, "terminal.close");
+    checkActFence(o.fence, p.fence, "terminal.close", from);
     o.terminals.close(p.terminalId, { device: from, session: p.session });
     return { ok: true };
   }));
   offs.push(t.handle("terminal.closeSession", (raw, from) => {
     guard(from);
     const p = parse(z.object({ session: SessionId, ...Fence }), raw, "terminal.closeSession");
-    checkActFence(o.fence, p.fence, "terminal.closeSession");
+    checkActFence(o.fence, p.fence, "terminal.closeSession", from);
     return { closed: o.terminals.closeSession(p.session, from) };
   }));
   offs.push(t.watch((view) => { if (!view.up) o.terminals.closeDevice(view.peer); }));

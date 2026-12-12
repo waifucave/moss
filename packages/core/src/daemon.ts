@@ -4737,7 +4737,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
       // A plugin's own question (`confirm`, `confirmCard`): a sealed card through the same broker. Without it every
       // host half's confirm answered "not served on this computer" (the acceptance's add-ons row, 2026-11-13).
       approvals: pluginsBroker,
-      ...(bundled !== undefined ? { bundledDigests: bundled.digests } : {}),
+      ...(bundled !== undefined ? { bundledDigests: bundled.digests, bundledStagedDir: bundled.dir } : {}),
       activity: activityFeed, pictures: livePictures, pictureSessions,
       log: (line) => console.error(line), emit: (event) => void mossServer?.coreEvent(event),
       // The API's areas on the other lanes' services, which come up with the links after this: read at each call.
@@ -6413,7 +6413,8 @@ export async function startDaemon(opts: Parameters<typeof startDaemonInner>[1] =
   // A test daemon (a test's own, in-process or spawned from source, by the variables it inherits): `Bun.secrets`
   // reaches only an isolated store, and throws for any other (auth/test-isolation.ts). A no-op outside a test.
   guardBunSecrets();
-  startLoopWatch();
+  // The watch ends with the daemon that started it (below: a failed start, and the end of its stop).
+  const stopWatch = startLoopWatch();
   // C-M1 (review B1): before anything is spawned, so every child stays the daemon's: Linux's subreaper, the
   // daemon's own job on Windows.
   const claimed = claimDaemonChildren();
@@ -6425,8 +6426,18 @@ export async function startDaemon(opts: Parameters<typeof startDaemonInner>[1] =
   let embedded: { shutdown(budgetMs?: number): Promise<void> } | undefined;
   // Until the socket serves, every read of the saved keys is a re-check: the boot never asks a locked keyring to unlock (`keyring-ask.ts`).
   const endBoot = markBoot();
-  try { return await startDaemonInner(host => { embedded = host; }, opts, endBoot); }
-  catch (error) { void embedded?.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS).catch(() => {}); throw error; }
+  try {
+    const daemon = await startDaemonInner(host => { embedded = host; }, opts, endBoot);
+    const stop = daemon.stop.bind(daemon);
+    daemon.stop = (o) => {
+      let done: void | Promise<void>;
+      try { done = stop(o); } catch (error) { stopWatch(); throw error; }
+      if (done === undefined) { stopWatch(); return; }
+      return done.finally(stopWatch);
+    };
+    return daemon;
+  }
+  catch (error) { stopWatch(); void embedded?.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS).catch(() => {}); throw error; }
   finally { endBoot(); }
 }
 

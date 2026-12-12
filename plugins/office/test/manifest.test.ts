@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateManifest } from "@waifucave/moss-plugin-sdk";
-import { APPS } from "../shared/apps";
+import { APPS, appForFile } from "../shared/apps";
 import { READ_ONLY_TOOLS, TOOLS } from "../host/tools";
 import * as client from "../client/index";
 import * as host from "../host/index";
@@ -41,6 +41,19 @@ describe("the Office manifest", () => {
     const previews = m.contributes.ui.filter((u) => u.spot === "file.preview");
     for (const app of APPS) for (const t of app.mediaTypes) expect(previews.some((p) => p.key === t && p.component === "OfficePreview")).toBe(true);
     expect(previews.length).toBe(APPS.flatMap((a) => a.mediaTypes).length);
+  });
+
+  test("each editor's formats are offered through file.open, under its panel's title, and reach the same component", () => {
+    const opens = m.contributes.ui.filter((u) => u.spot === "file.open");
+    const panels = m.contributes.ui.filter((u) => u.spot === "panel");
+    expect(opens.map((o) => o.title)).toEqual(panels.map((p) => p.title));
+    for (const [i, app] of APPS.entries()) {
+      const o = opens[i] as unknown as { title: string; extensions: string[]; component: string };
+      expect(o.title).toBe(app.title);
+      expect(o.component).toBe("OfficePreview");
+      for (const ext of [...app.writes, ...app.importOnly.filter((e) => e !== "csv" && e !== "tsv")]) expect(o.extensions).toContain(ext);
+      for (const ext of o.extensions) expect(appForFile(`a.${ext}`)?.id).toBe(app.id);
+    }
   });
 
   test("the downloads are the three pinned releases, each unpacked from its root folder", () => {

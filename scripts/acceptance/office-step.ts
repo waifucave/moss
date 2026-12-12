@@ -545,12 +545,15 @@ export async function officeSaveStep(ctx: ExampleCtx): Promise<string> {
   const read = await tool(ctx, "OfficeRequest", { app: "sheets", method: "cell.get", params: { cell: "A2" } });
   out(`cell_get_A2_has_mark=${read.text.includes(MARK)}`);
   const saved = await callTurn(ctx, run.session!, "OfficeSave", { app: "sheets" });
-  // How the save was written (one files.write, or the pieced write), as the host half says it, whether or not it succeeded.
+  // How the save was written, as the host half says it, whether or not it succeeded: every save goes by the pieced write.
   const how = await toolSoft(ctx, "OfficeStatus", {}, 20_000);
   let wrote = "(none reported)";
   try { wrote = (JSON.parse(how) as { lastSave?: { wrote?: string } }).lastSave?.wrote ?? wrote; } catch { /* not JSON */ }
-  out(`save_write_path ${wrote}; OfficeSave isError=${saved.result.isError} text=${saved.result.text.slice(0, 200)}`);
-  if (saved.result.isError || !saved.result.text.startsWith("Saved")) fail(`OfficeSave: ${saved.result.text.slice(0, 200)}`);
+  const via = wrote.includes("pieced write") ? "pieced" : wrote.includes("one write") ? "single" : wrote;
+  out(`save_write_path ${via}; OfficeSave isError=${saved.result.isError} text=${saved.result.text.slice(0, 600)}`);
+  // The engine's own line, unchanged (on Windows it names the program holding the file).
+  if (saved.result.isError || !saved.result.text.startsWith("Saved")) fail(`OfficeSave: ${saved.result.text.slice(0, 600)}`);
+  if (via !== "pieced") fail(`the save didn't go by the pieced write (OfficeStatus said: ${wrote})`);
   const { after, line } = onDisk(run.workbook!, before, MARK, "xl/workbook.xml", CELL_PARTS);
   run.savedSha = sha(after);
   return `office ${osName()}: with Sheets closed, the Files preview's "Open in Sheets" opened the panel with ${WORKBOOK}; the coding session's OfficeExecute set A2 to ${MARK} and its OfficeSave said "${saved.result.text.slice(0, 80)}"; on disk ${line}`;

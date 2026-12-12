@@ -204,7 +204,7 @@ export async function status(d: ToolDeps): Promise<unknown> {
     };
   }
   const w = lastWrite();
-  if (w !== undefined) out.lastSave = { wrote: `${w.bytes} bytes by ${w.via === "single" ? "one write" : "the pieced write"}` };
+  if (w !== undefined) out.lastSave = { wrote: `${w.bytes} bytes by the pieced write` };
   return out;
 }
 

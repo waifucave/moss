@@ -95,6 +95,26 @@
   padding-left: var(--cl-axis-shift, 0px);
 }
 
+/* Why a press in a reply's interface wasn't sent, under the conversation: its words start where the messages' words start
+   (the reading column, with the frame's axis shift), in the colour and size the composer gives a refused send
+   (`.cl-composer__error`). It sits outside `.cl-conv`, so it names its own face. */
+.cl-conv__notice {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  padding-left: var(--cl-axis-shift, 0px);
+}
+
+.cl-conv__notice > p {
+  box-sizing: border-box;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: var(--moss-space-xs) 36px;
+  color: var(--moss-color-danger);
+  font-family: var(--moss-font-sans);
+  font-size: var(--moss-font-size-control);
+  line-height: var(--moss-font-line-body);
+}
+
 .cl-conv__jump {
   display: inline-flex;
   align-items: center;
@@ -1784,6 +1804,12 @@ span.cl-conv-user__open {
   padding: 4px 10px;
   border-top: 1px solid var(--moss-color-hairline-raised);
   color: var(--moss-color-text-muted);
+}
+
+.cl-conv-result--agent[data-state="failed"] .cl-conv-result__state,
+.cl-conv-result--agent[data-state="crashed"] .cl-conv-result__state,
+.cl-conv-result--agent[data-state="sign-in"] .cl-conv-result__state {
+  color: var(--moss-color-danger);
 }
 
 .cl-conv-result__status[data-state="failed"] {

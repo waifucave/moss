@@ -93,6 +93,7 @@ export type ComputerView = {
   state: "online" | "offline" | "asleep";
   link?: "self" | "lan" | "direct" | "relay";
   isMain: boolean;
+  command?: string;
   secrets?: {
     backend: "keychain" | "encrypted-file" | "memory";
     keySource?: "credential-manager" | "secret-service" | "systemd-creds" | "key-file";

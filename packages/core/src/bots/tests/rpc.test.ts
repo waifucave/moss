@@ -360,6 +360,21 @@ describe("the sessions area's methods", () => {
     await b.shutdown();
   });
 
+  test("session.interrupt reaches the host as the person's Stop", async () => {
+    const { b, call } = await setup();
+    const seen: unknown[] = [];
+    const interrupt = b.host.interrupt.bind(b.host);
+    b.host.interrupt = (id: string, o?: { by?: "user" }) => {
+      seen.push(o);
+      return interrupt(id, o);
+    };
+    await call(M.sessionSend, { id: "b_alpha", message: { text: "go", clientMessageId: "g" } });
+    await flush();
+    await call(M.sessionInterrupt, { id: "b_alpha" });
+    expect(seen).toEqual([{ by: "user" }]);
+    await b.shutdown();
+  });
+
   test("memory.list shows MEMORY.md first; memory.read stays inside the bot's memory", async () => {
     const { home, b, call, fails } = await setup();
     const dir = botPaths(home, "alpha").memory;

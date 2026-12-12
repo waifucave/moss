@@ -29,6 +29,8 @@ export const ComputerView = z.object({
   /** How this computer reaches it. */
   link: z.enum(["self", "lan", "direct", "relay"]).optional(),
   isMain: z.boolean(),
+  /** The command other apps on this computer use to reach MOSS (`moss task`, `moss mcp serve`): the engine's own home copy. Put in a plugin's answer on the answering engine's own row only; never in the registry, never synced, never in a hello. */
+  command: utf16(1024, 1).optional(),
   /** Where it keeps its secrets, for Settings: a headless one may show the plaintext label (§8.5). */
   secrets: SecretStoreView.optional(),
   /** A cloud computer's VM (§9.2); its state lives in the registry, not in the plugin folder. */

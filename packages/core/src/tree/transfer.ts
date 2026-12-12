@@ -534,14 +534,16 @@ async function refuseStream(stream: LinkStream, e: unknown): Promise<void> {
  *  `tree.judge`: whether this computer's level needs the user's answer for its part, with its card if so. */
 export function serveTransfer(o: TransferOptions): {
   receiveHere: (p: ReceiveParams, as: Caller, here?: HereJudge) => Promise<TransferResult>;
-  /** A session's move out of this computer is about to go: its judgement, for the removals later. */
+  /** A session's copy or move out of this computer is about to go: its judgement, for a move's removals later, and the
+   *  mark that the destination's stream back here is the return leg of this computer's own call. */
   expectSource: (session: string, from: string, here: HereJudge) => Unsubscribe;
   close: Unsubscribe;
 } {
   const t = o.transport;
   const pending = new Map<string, { device: string; real: string; entries: Sent[]; timer: ReturnType<typeof setTimeout>; here?: HereJudge }>();
-  /** A session's move out of this computer, by session and source path: its judgement, for the removals the
-   *  destination's `tree.sent` asks for later (`expectSource`). In-process only. */
+  /** A session's copy or move out of this computer, by session and source path: its judgement, for the removals the
+   *  destination's `tree.sent` asks for later after a move, and the mark of the call this computer began
+   *  (`expectSource`). In-process only. */
   const sources = new Map<string, HereJudge>();
   const sourceKey = (session: string, from: string) => `${session}\u0000${from}`;
   const offs: Unsubscribe[] = [];
@@ -603,7 +605,7 @@ export function serveTransfer(o: TransferOptions): {
     if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
     const p = ReceiveParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", `tree.receive: ${p.error.issues[0]?.message ?? "bad params"}`);
-    checkActFence(o.fence, p.data.fence, "tree.receive");
+    checkActFence(o.fence, p.data.fence, "tree.receive", from);
     // The receiver stamps who the call is for (review N2): a peer, for the session it names.
     const as: Caller = { kind: "peer", device: from, ...(p.data.session ? { sessionId: p.data.session } : {}) };
     return o.bulk.run(from, () => receiveHere(p.data, as));
@@ -616,7 +618,9 @@ export function serveTransfer(o: TransferOptions): {
         const parsed = SendMeta.safeParse(meta);
         if (!parsed.success) throw new ContractError("invalid", "tree.send: bad params");
         const m = parsed.data;
-        checkActFence(o.fence, m.fence, "tree.send");
+        // The stream of a copy or move this computer began from these files (the session's call it keeps by session and
+        // source path, `expectSource`): the holder takes it in the exception's window too.
+        checkActFence(o.fence, m.fence, "tree.send", from, m.session !== undefined && sources.has(sourceKey(m.session, m.from)));
         if (o.deviceFor(m.from).device !== null) throw new ContractError("invalid", `${m.from} isn't on this computer`);
         const as: Caller = { kind: "peer", device: from, ...(m.session ? { sessionId: m.session } : {}) };
         const call: HolderCall = { as, level: m.level, ...(m.answer ? { answer: m.answer } : {}) };
@@ -643,7 +647,7 @@ export function serveTransfer(o: TransferOptions): {
     if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
     const p = JudgeParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", `tree.judge: ${p.error.issues[0]?.message ?? "bad params"}`);
-    checkActFence(o.fence, p.data.fence, "tree.judge");
+    checkActFence(o.fence, p.data.fence, "tree.judge", from);
     const as: Caller = { kind: "peer", device: from, ...(p.data.session ? { sessionId: p.data.session } : {}) };
     // No answer goes with it, so none is spent: allowed, refused, or a refusal that names this computer's card.
     const d = p.data;
@@ -655,7 +659,8 @@ export function serveTransfer(o: TransferOptions): {
     if (!o.mayCall(from)) throw new ContractError("refused", "this computer isn't paired with yours");
     const p = SentParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", `tree.sent: ${p.error.issues[0]?.message ?? "bad params"}`);
-    checkActFence(o.fence, p.data.fence, "tree.sent");
+    // For a send this computer served that device (its id): the holder takes it in the exception's window too.
+    checkActFence(o.fence, p.data.fence, "tree.sent", from, pending.get(p.data.sendId)?.device === from);
     const id = p.data.sendId;
     const s = pending.get(id);
     if (!s || s.device !== from) return { kept: 0 };
@@ -733,7 +738,8 @@ export async function transferAsking(o: {
   /** `serveTransfer`'s, for a session's move out of this computer. */
   expectSource?: (session: string, from: string, here: HereJudge) => Unsubscribe;
 }): Promise<TransferResult> {
-  const offSource = o.here !== undefined && o.params.move && o.params.session !== undefined && o.source.device === null && o.expectSource !== undefined
+  // A copy's too, not only a move's: its source is told which stream is the one this session's call began here.
+  const offSource = o.here !== undefined && o.params.session !== undefined && o.source.device === null && o.expectSource !== undefined
     ? o.expectSource(o.params.session, o.params.from, o.here) : undefined;
   try {
     return await transferAskingOnce(o);

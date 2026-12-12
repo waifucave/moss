@@ -330,6 +330,9 @@ export class AgentDriver implements SessionDriver {
     ctl.signal.addEventListener("abort", onAbort, { once: true });
     try {
       const prompt = await this.#opts.promptOf(input);
+      // Stopped while the prompt was made: nothing is sent (the cancel above found no prompt to cancel).
+      if (this.#stopping) return { reason: "stopped" };
+      if (ctl.signal.aborted) return { reason: "interrupted" };
       const end = await session.prompt(prompt);
       flusher.flush();
       if (this.#stalled) return await this.#failStalled();

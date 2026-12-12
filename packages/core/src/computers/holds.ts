@@ -46,7 +46,7 @@ export function serveHolds(o: { transport: LinkTransport; registry: CoreComputer
     guard(from);
     const p = TakeParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", `computer.takeHold: ${p.error.issues[0]?.message ?? "bad params"}`);
-    checkActFence(o.fence, p.data.fence, "computer.takeHold");
+    checkActFence(o.fence, p.data.fence, "computer.takeHold", from);
     const hold = o.registry.takeHold({ computer: o.registry.self().name, target: p.data.target, pluginId: p.data.pluginId, ...(p.data.session ? { session: p.data.session } : {}) });
     takenBy.set(hold.id, from);
     return { hold };
@@ -55,7 +55,7 @@ export function serveHolds(o: { transport: LinkTransport; registry: CoreComputer
     guard(from);
     const p = ReleaseParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "computer.releaseHold takes an id");
-    checkActFence(o.fence, p.data.fence, "computer.releaseHold");
+    checkActFence(o.fence, p.data.fence, "computer.releaseHold", from);
     if (takenBy.get(p.data.id) !== from) return { ok: true };
     takenBy.delete(p.data.id);
     o.registry.releaseHold(p.data.id);
@@ -65,7 +65,7 @@ export function serveHolds(o: { transport: LinkTransport; registry: CoreComputer
     guard(from);
     const p = SessionParams.safeParse(raw);
     if (!p.success) throw new ContractError("invalid", "computer.releaseSession takes a session");
-    checkActFence(o.fence, p.data.fence, "computer.releaseSession");
+    checkActFence(o.fence, p.data.fence, "computer.releaseSession", from);
     let n = 0;
     for (const h of o.registry.holds(o.registry.self().name)) {
       if (h.session !== p.data.session || takenBy.get(h.id) !== from) continue;
@@ -79,7 +79,7 @@ export function serveHolds(o: { transport: LinkTransport; registry: CoreComputer
     guard(from);
     const p = HoldsParams.safeParse(raw ?? {});
     if (!p.success) throw new ContractError("invalid", "computer.holds takes no params but `fence`");
-    checkActFence(o.fence, p.data.fence, "computer.holds");
+    checkActFence(o.fence, p.data.fence, "computer.holds", from);
     const self = o.registry.self().name;
     return { holds: o.registry.holds(self), userWorking: o.registry.userWorking(self).length > 0 };
   }));

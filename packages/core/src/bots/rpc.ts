@@ -247,7 +247,10 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
       sessions: host.list(bot === undefined ? {} : { bot }).filter((s) => kinds === undefined || kinds.includes(s.kind)),
     })),
 
-    [M.sessionGet.name]: handler(M.sessionGet, async ({ id }) => ({ session: view(id) })),
+    [M.sessionGet.name]: handler(M.sessionGet, async ({ id }) => ({
+      // A bot listed from its record while its conversation's copy is on the way: shown from what is known here.
+      session: host.get(id) === undefined ? bots.awaitingView(id) ?? view(id) : view(id),
+    })),
 
     // The record of links between sessions (§9.5), heard as the live `session_link` is: a plugin learns of a pair only
     // when it may read both sessions' kinds; the person (app, terminal, phone, web) hears every one.
@@ -260,6 +263,7 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     // The open `AskUserQuestion`s of a session or a bot's conversation, for a phone (which would otherwise scan the newest events of a
     // busy log for one). The same session check as the other reads; the answer is `session.answer`'s.
     [M.sessionOpenQuestions.name]: handler(M.sessionOpenQuestions, async ({ id }) => {
+      if (bots.awaitingConversation(id) && host.get(id) === undefined) return { open: [] };
       view(id);
       return { open: openQuestionsOf(host.openQuestions(id)) };
     }),
@@ -461,7 +465,8 @@ export function sessionsMethods(deps: SessionsMethodsDeps): Record<string, Metho
     [M.sessionInterrupt.name]: handler(M.sessionInterrupt, async ({ id }, ctx) => {
       requireUser(ctx, "interrupt a session");
       view(id);
-      await host.interrupt(id);
+      // The person's Stop: the stopped turn's messages don't start it again (`DurableSessionHost.interrupt`).
+      await host.interrupt(id, { by: "user" });
       return { ok: true as const };
     }),
 

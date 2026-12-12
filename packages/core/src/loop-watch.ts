@@ -76,12 +76,25 @@ export function createLoopWatch(o: LoopWatchOptions = {}): LoopWatch {
 const shared = createLoopWatch();
 let timer: ReturnType<typeof setInterval> | undefined;
 
-/** The engine's own watch: a tick every 250 ms, once per process (a second call does nothing). */
-export function startLoopWatch(): void {
-  if (timer !== undefined) return;
+/** The engine's own watch: a tick every 250 ms, once per process. It belongs to the call that started it: that call gets
+ *  its stop, and a call while it runs gets a stop that does nothing, so a test process that started a daemon and stopped it
+ *  prints no `[loop]` line for its own waits afterwards. */
+export function startLoopWatch(): () => void {
+  if (timer !== undefined) return () => {};
   shared.reset();
-  timer = setInterval(() => shared.tick(), TICK_MS);
-  timer.unref?.();
+  const mine = setInterval(() => shared.tick(), TICK_MS);
+  mine.unref?.();
+  timer = mine;
+  return () => {
+    if (timer !== mine) return;
+    clearInterval(mine);
+    timer = undefined;
+  };
+}
+
+/** Whether the engine's own watch is running. */
+export function loopWatchRunning(): boolean {
+  return timer !== undefined;
 }
 
 /** `fn`, a step with no `await` in it, noted by name when it holds the loop 200 ms or more. */

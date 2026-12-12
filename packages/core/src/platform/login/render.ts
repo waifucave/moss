@@ -258,18 +258,31 @@ Restart=no
 `;
 }
 
-/** The XDG autostart entry: starts the app's unit with the desktop session (§3.1: "On Linux the app
- *  … starts with the desktop session"). It names the unit, not the binary, so the app always runs in
+/** One argument of a Desktop Entry `Exec=` line: bare when it holds only plain characters, else double-quoted with `"`, `` ` ``, `$` and `\`
+ *  escaped for the Exec syntax and each backslash doubled again for the entry's string syntax, and `%` doubled (a field code otherwise). */
+export function xdgExecArg(s: string): string {
+  const v = noControl(s);
+  if (/^[A-Za-z0-9_\-./+@:,=]+$/.test(v)) return v;
+  const quoted = v.replace(/[\\"`$]/g, (c) => `\\${c}`).replace(/%/g, "%%");
+  return `"${quoted.replace(/\\/g, "\\\\")}"`;
+}
+
+/** The XDG autostart entry: starts the app with the desktop session (§3.1: "On Linux the app
+ *  … starts with the desktop session"). With a user service manager it names the app's unit, not the binary, so the app always runs in
  *  its own unit, the daemon's start of an app that is already running is a no-op, and no path needs
- *  Exec quoting. `TryExec` names the app, so the session skips the entry once the app is gone. */
-export function renderXdgAutostart(spec: LoginSpec): string {
+ *  Exec quoting. `direct` (no user service manager on this system): the entry starts the app's executable itself, with the
+ *  environment its unit would set. `TryExec` names the app, so the session skips the entry once the app is gone. */
+export function renderXdgAutostart(spec: LoginSpec, direct = false): string {
   // A Desktop Entry string value: backslash escaped; a leading space would need \s (an absolute path has none).
   const tryExec = spec.app ? `TryExec=${noControl(spec.app.bin).replace(/\\/g, "\\\\")}\n` : "";
+  const exec = direct && spec.app
+    ? `env ${[`MOSS_HOME=${spec.home}`, ...(spec.profile === "dev" ? ["MOSS_PROFILE=dev"] : [])].map(xdgExecArg).join(" ")} ${xdgExecArg(spec.app.bin)}`
+    : `systemctl --user start ${appUnitName(spec.profile)}`;
   return `[Desktop Entry]
 Type=Application
 Name=${spec.profile === "dev" ? "MOSS Code Dev" : "MOSS Code"}
 Comment=Starts MOSS with the desktop session
-${tryExec}Exec=systemctl --user start ${appUnitName(spec.profile)}
+${tryExec}Exec=${exec}
 NoDisplay=true
 X-GNOME-Autostart-enabled=true
 `;

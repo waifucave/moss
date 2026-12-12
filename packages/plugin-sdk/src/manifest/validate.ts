@@ -32,7 +32,7 @@ import { hookOptionEnvName, parseInterpolation, SETTING_FED_PARTS, usesHelper, u
 import { fetchesCodeAtRunTime, toolWireName } from "./names";
 import { CORE_CONTRIBUTION_KEYS, CORE_CONTRIBUTION_SCHEMAS, DOWNLOAD_MAX_BYTES, DOWNLOAD_NAME_RE, DOWNLOAD_SHA256_RE, DOWNLOAD_UNPACK, DOWNLOADS_MAX, DOWNLOADS_TOTAL_MAX, downloadIsFor, ManifestSchema, isToolKey, type CoreContributionKey } from "./schema";
 import type { Manifest, PointDecl } from "./types";
-import { DOWNLOAD_PROGRAM_PREFIX, outsideProgramLabel, outsideServerProblems, outsideServersOf, outsideServersOkLines, type OutsideServer } from "./servers";
+import { DOWNLOAD_PROGRAM_PREFIX, STAGED_PROGRAM_PREFIX, outsideProgramLabel, outsideServerProblems, outsideServersOf, outsideServersOkLines, type OutsideServer } from "./servers";
 
 /** The OK card's line for a plugin whose tools publish a live picture (spec revision 19, item 115's words). */
 export const PICTURE_OK_LINE = "It shows a live picture of what it is doing.";
@@ -623,9 +623,12 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   if (!mayRunPrograms && isObject(top.host) && top.host.programs === true) {
     f.error("plugin", "host_programs_top_only", ["host", "programs"], "only a top-level plugin's host runs programs; move it to the top plugin");
   }
-  // P5: programs and folders of the user's outside the sandbox, each named (the OK card lists them).
+  // P5: programs and folders of the user's outside the sandbox, each named (the OK card lists them). A top-level
+  // plugin's, whose card names them; or a child of the app's own trees (`opts.bundled`, the staged copy's mark, never an
+  // id), which has no card of its own: the build's copy judges such a child alone as running outside, its siblings' tools
+  // as their manifests say (the core's `treeRunsOutside`).
   const outsideField = isObject(top.host) && isObject(top.host.outside) ? top.host.outside : undefined;
-  if (outsideField !== undefined && isChild) {
+  if (outsideField !== undefined && isChild && opts.bundled !== true) {
     f.error("plugin", "outside_top_only", ["host", "outside"], "only a top-level plugin names programs and folders outside its sandbox; move it to the top plugin");
   }
   // Its own process: the folders it reads go in that process's fence alone, never a shared one's.
@@ -634,7 +637,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
   }
   if (outsideField !== undefined) {
     (Array.isArray(outsideField.programs) ? outsideField.programs as unknown[] : []).forEach((p, i) => {
-      if (typeof p === "string" && p.startsWith(DOWNLOAD_PROGRAM_PREFIX)) return; // a download's file: outsideServerProblems below
+      if (typeof p === "string" && (p.startsWith(DOWNLOAD_PROGRAM_PREFIX) || p.startsWith(STAGED_PROGRAM_PREFIX))) return; // a download's or the build's file: outsideServerProblems below
       if (typeof p !== "string" || !outsideProgramOk(p)) f.error("plugin", "outside_program_invalid", ["host", "outside", "programs", i], `"${String(p)}" isn't a program: a name found on the PATH (letters, digits, ".", "_", "+", "-") or an absolute path, with no ".."`);
     });
     (Array.isArray(outsideField.read) ? outsideField.read as unknown[] : []).forEach((p, i) => {
@@ -642,7 +645,7 @@ export function validateManifest(input: unknown, opts: ValidateOptions = {}): Ma
     });
     // Its download programs (`download:<name>/<path>`, in `programs` and `servers`) and its servers (`servers`).
     const downloadNames = isObject(top.downloads) ? Object.keys(top.downloads) : [];
-    for (const problem of outsideServerProblems(outsideField as { programs?: unknown[]; servers?: unknown[] }, downloadNames, (p) => outsideProgramOk(p))) {
+    for (const problem of outsideServerProblems(outsideField as { programs?: unknown[]; servers?: unknown[] }, downloadNames, (p) => outsideProgramOk(p), { bundled: opts.bundled === true })) {
       f.error("plugin", problem.code, ["host", "outside", ...problem.path], problem.message);
     }
   }
@@ -1046,6 +1049,15 @@ function checkCoreContribution(f: Findings, key: CoreContributionKey, value: unk
         uiIds.set(uid, i);
         if (spot === "app.background" && e.hide !== true && ++backgrounds > BACKGROUND_PARTS_MAX) {
           f.error("entry", "ui_background_cap", eat, `a plugin may keep at most ${BACKGROUND_PARTS_MAX} parts running in the background (\`app.background\`)`);
+          return;
+        }
+      }
+      // A `file.open` entry's title is its plugin's own panel's title (the Files panel offers "Open in <title>"): it names one of the
+      // plugin's own `panel` entries' titles, never free text.
+      if (key === "ui" && e.spot === "file.open" && e.hide !== true) {
+        const titles = value.flatMap((o) => (isObject(o) && o.spot === "panel" && o.hide !== true && o.title !== undefined ? [panelTitleWords(o.title)] : [])).flat();
+        if (!panelTitleWords(e.title).some((t) => titles.includes(t))) {
+          f.error("entry", "file_open_title", [...eat, "title"], "a `file.open` entry's `title` is the title of one of this plugin's own panels (a `panel` entry with a `title`), which the Files panel shows as \"Open in <title>\"");
           return;
         }
       }
@@ -1687,6 +1699,11 @@ export function botPartLines(manifest: Manifest | undefined): string[] {
   }
   for (const key of replaced) lines.push(`It replaces the ${PANEL_LABELS[key]} panel on ${bot}'s tab.`);
   return lines;
+}
+
+/** A title (text, or text by language) as the plain strings it can be read as. */
+function panelTitleWords(title: unknown): string[] {
+  return typeof title === "string" ? [title] : isObject(title) ? Object.values(title).filter((v): v is string => typeof v === "string") : [];
 }
 
 /** The tab kinds an added panel's `when.session` names, as the OK card says them. */

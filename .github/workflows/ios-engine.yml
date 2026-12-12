@@ -41,6 +41,9 @@ jobs:
           SIM="$(apps/ios/Scripts/pick-sim.sh "iPhone 17")"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
       # The Swift-only client first: a Swift error fails here in minutes, before any Rust is built.
+      - name: Runner load (client tests)
+        if: success()
+        run: apps/ios/Scripts/runner-load.sh
       - name: The engine client's own tests (no core)
         working-directory: apps/ios/Packages/MossEngineClient
         run: xcodebuild test -scheme MossEngineClient -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd-client" CODE_SIGNING_ALLOWED=NO -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -skipPackagePluginValidation 2>&1 | tail -60 ; exit ${PIPESTATUS[0]}
@@ -103,12 +106,18 @@ jobs:
           for i in $(seq 1 120); do grep -q "engine ready" "$RUNNER_TEMP/engine.log" && break; sleep 1; done
           cat "$RUNNER_TEMP/engine.log"
           grep -q "engine ready" "$RUNNER_TEMP/engine.log"
+      - name: Runner load (MOSS hosted test)
+        if: success()
+        run: apps/ios/Scripts/runner-load.sh
       - name: MOSS on the real engine (hosted test)
         working-directory: apps/ios
         env:
           TEST_RUNNER_MOSS_IW_ENGINE: "1"
         run: |
           xcodebuild test-without-building -skipMacroValidation -clonedSourcePackagesDirPath "$RUNNER_TEMP/spm" -project MOSSPhone.xcodeproj -scheme MOSSEngineTests -destination "id=$SIM" -derivedDataPath "$RUNNER_TEMP/dd" -resultBundlePath "$RUNNER_TEMP/moss.xcresult" 2>&1 | grep -E "Test Case|error|XCTAssert|skipped|Executed|TEST (SUCC|FAIL)|IW |VISUAL " | cut -c1-400 ; test ${PIPESTATUS[0]} -eq 0
+      - name: Runner load (MOSS Code hosted test)
+        if: always()
+        run: apps/ios/Scripts/runner-load.sh
       - name: MOSS Code on the real engine (hosted test)
         if: always()
         working-directory: apps/ios

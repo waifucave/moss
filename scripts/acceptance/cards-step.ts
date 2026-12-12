@@ -12,6 +12,7 @@ import { ownTurnCompleted } from "./turn-end";
 import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 import { clickTree, escape, fail, installFromPage, leave, SIDEBAR_ITEMS, sleep, treeDocs, until, type ExampleCtx } from "./example-steps";
+import { mainWindowRead } from "./window-read";
 
 export const CARDS_STEP = "a third-party plugin with `approvals` places the card its own tool's call raised in a code session in a page of its own and the run presses Approve in that frame (the tool runs); a second plugin with `approvals` and no claim on that card is mounted, lists its cards, and is never told of it; with the page out of the window the card is still pressable (the island's buttons or the app's fallback card)";
 
@@ -143,7 +144,9 @@ async function run(ctx: ExampleCtx): Promise<string> {
       })())`).catch(() => "gone");
       inA = `${d.url.slice(0, 60)} ${String(v)}`;
     }
-    return `sealed doc: ${String(inSealed)}; A's doc: ${inA}`;
+    // The window the frame is drawn in, both its page's view and Electron's (window-read.ts): try 30's step 58 read "not visible" with
+    // no word on whether the main window was drawing at all.
+    return `sealed doc: ${String(inSealed)}; A's doc: ${inA}; ${await mainWindowRead(cdp, { appLog: ctx.appLog, ...(ctx.readWindow !== undefined ? { ask: ctx.readWindow } : {}) })}`;
   };
   await until("the sealed page ready to answer", 10_000, async () => {
     const v = await cdp.evaluate((await nowSealed()).session, "document.body.dataset.ready ?? 'none'").catch(() => "gone");

@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Cdp } from "./cdp";
 import type { MossClient } from "./client";
-import { EXAMPLES, fail, layerDocs, sleep, treeDocs, until } from "./example-steps";
+import { closeOwnPanel, EXAMPLES, fail, layerDocs, openOwnPanel, sleep, treeDocs, until } from "./example-steps";
 
 export const GENERAL_POINTS_STEP = "a plugin's point carries messages and files, for any plugin (a metronome and a dancer, nothing about figures): the filler's OK card names the declarer's line; the declarer's message reaches the filler and its answer comes back, in order; a plugin with no entry is refused; the files the dancer's entry brings are served by the declared kinds, and nothing else of its folder";
 export const FIGURE_PACK_STEP = "a home made by an earlier MOSS with the person's own models chosen draws them after the figure moved to the avatar plugin (the pick and a Live2D and a VRM own model came over into its own data; beside a coding session the bundled 2D renderer draws the one and the 3D renderer the other, from its own shared files); then the avatar plugin's figure beside a coding session in MOSS Code's window: a third-party avatar pack (the placeholder Live2D files) picked in the avatar plugin's own setting, drawn by the bundled 2D renderer in the session's Avatar panel, with no \"can't be shown\" note";
@@ -41,7 +41,10 @@ export interface FigureCtx {
 
 /** The sidebar back on its Bots switch, the Avatar panel closed (where the rows after these expect the window). */
 export async function backToBots(f: FigureCtx): Promise<void> {
-  for (const [selector, text] of [["button.cl-panel-toggle[aria-label=Avatar][aria-pressed=true]", undefined], [".cl-sidebar__switch-option", "Bots"]] as const) {
+  // The Avatar panel closed, wherever the bar shows it (a button of its own or the Other panels menu), when it is open.
+  await closeOwnPanel(f.cdp, "Avatar", 10_000).catch(() => undefined);
+  await sleep(500);
+  for (const [selector, text] of [[".cl-sidebar__switch-option", "Bots"]] as const) {
     for (const d of await treeDocs(f.cdp)) {
       const c = await f.cdp.centerOf(d.session, selector, text).catch(() => undefined);
       if (c !== undefined) { await f.cdp.click(d.session, c.x, c.y); await sleep(500); break; }
@@ -91,10 +94,7 @@ export async function figureBesideCode(f: FigureCtx, docs: () => Promise<{ sessi
     for (const d of await docs()) {
       if (await f.cdp.evaluate(d.session, "!!document.querySelector('.cl-figure[data-place=panel]')").catch(() => false)) return d.session;
     }
-    for (const d of await treeDocs(f.cdp)) {
-      const c = await f.cdp.centerOf(d.session, "button.cl-panel-toggle[aria-label=Avatar][aria-pressed=false]").catch(() => undefined);
-      if (c !== undefined) { await f.cdp.click(d.session, c.x, c.y); await sleep(700); break; }
-    }
+    await openOwnPanel(f.cdp, "Avatar", 10_000).catch(() => undefined);
     return undefined;
   }, async () => `the toggles: ${(await Promise.all((await treeDocs(f.cdp)).map((d) => f.cdp.evaluate(d.session, "[...document.querySelectorAll('.cl-panel-toggle')].map((b) => b.getAttribute('aria-label') + '=' + b.getAttribute('aria-pressed')).join(',')").catch(() => "")))).filter(Boolean).join(" | ")}`);
   return { session: at, code };

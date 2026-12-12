@@ -2,6 +2,7 @@
 // opened in the panel): the conversation over the composer. MOSS Code's window has no bot's tab (spec §9.4, G8).
 import type { BotRef } from "./local";
 import type { EntryProps, SessionView } from "@waifucave/moss-plugin-sdk";
+import { failureEndWhenIdle, END_LABEL } from "@waifucave/moss-plugin-sdk/session-words";
 import { Spot, useBackendNames, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useLoad } from "./data";
 import { S } from "./strings";
@@ -15,10 +16,12 @@ const speaker = (s: SessionView, nameOf: (backend: string | undefined) => string
  *  window). */
 export function AgentStatus({ session }: { session: SessionView }) {
   const nameOf = useBackendNames();
+  // A failure is named before the live word when no turn runs (the engine keeps it while the next turn runs): a crashed session that sits idle is not "Waiting for you".
+  const named = failureEndWhenIdle(session);
   return (
     <div className="cl-agent-tab__status">
       <span className="cl-agent-tab__dot" data-status={session.status} aria-hidden="true" />
-      <span className="cl-agent-tab__state">{S.agentStatus[session.status] ?? session.status}</span>
+      <span className="cl-agent-tab__state">{named ? END_LABEL[named] : (S.agentStatus[session.status] ?? session.status)}</span>
       {session.backend && <span className="cl-agent-tab__where" title={S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}>{S.agentOn(nameOf(session.backend) ?? session.backend, session.computer)}</span>}
     </div>
   );

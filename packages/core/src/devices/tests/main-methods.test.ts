@@ -46,6 +46,8 @@ const STEP_TIMINGS = { nudgeWaitMs: 200, takeoverDelayMs: 300, retryMs: 200, rea
 async function daemon(net: MemoryNetwork, hs: { url: string }, name: string, o: { personAt?: () => boolean } = {}) {
   const store = new MemorySecretStore();
   const home = mkdtempSync(join(tmpdir(), "moss-h-main-"));
+  /** The plain lines the devices' methods write. */
+  const logs: string[] = [];
   const terminalChanges = new TerminalChanges(home);
   const links = await startDeviceLinks({
     home, store, clock, self: { name }, wire: (k) => net.endpoint(k.publicKey),
@@ -58,12 +60,13 @@ async function daemon(net: MemoryNetwork, hs: { url: string }, name: string, o: 
   const methods = devicesMethods({
     registry: links.registry, pairing: links.pairing, transport: links.transport, clock: links.clock, openCard, revoke: { store }, main: links.main!,
     ...(o.personAt ? { personAt: o.personAt, terminalChanges } : {}),
+    log: (l: string) => void logs.push(l),
   });
   stops.push(mountMainChoiceRequests({ transport: links.transport, registry: links.registry, main: links.main!, openCard }));
   const events: { type: string; lease?: { holder: string | null } }[] = [];
   stops.push(devicesEvents({ registry: links.registry, transport: links.transport, pairing: links.pairing, clock: links.clock, main: links.main! }, (e) => events.push(e)));
   const call = (method: string, params: unknown, caller: Caller) => methods[method]!(params, { caller });
-  return { links, broker, call, events, terminalChanges };
+  return { links, broker, call, events, terminalChanges, logs };
 }
 
 async function pair(a: DeviceLinks, b: DeviceLinks) {
@@ -142,5 +145,75 @@ describe("the main computer's methods", () => {
       console.error(["hand-over not taken:", JSON.stringify({ a: a.links.main!.lease.state(), b: b.links.main!.lease.state(), lease: [...hs.groups.values()].map((g) => g.lease) }), ...notes].join("\n"));
       throw e;
     });
+  }, 45_000);
+});
+
+describe("main.set when the lease can't move", () => {
+  /** Studio holds the lease and Laptop's link to it is up; `o.personAt` for Laptop. */
+  async function heldByStudio(o: { personAt?: () => boolean } = {}) {
+    const hs = startFakeHandshake();
+    const state = { up: true };
+    stops.push(() => (state.up ? hs.stop() : undefined));
+    const net = new MemoryNetwork();
+    const a = await daemon(net, hs, "Studio");
+    const b = await daemon(net, hs, "Laptop", o);
+    await pair(a.links, b.links);
+    await b.links.transport.connect(a.links.key.id);
+    expect(await a.call("main.set", { device: a.links.key.id }, terminal)).toEqual({ applied: true });
+    await waitFor(() => a.links.main!.lease.canAct() && b.links.main!.lease.state().holder === a.links.key.id);
+    const stop = () => { hs.stop(); state.up = false; };
+    return { a, b, stop };
+  }
+  const mainCards = (d: Awaited<ReturnType<typeof daemon>>) => d.broker.cards().filter((c) => c.change === "main-computer");
+  const refusal = (p: Promise<unknown>) => p.then((r) => ({ answered: r }), (e: unknown) => ({ refused: (e as Error).message }));
+
+  test("Make main pressed in the app while this computer can't reach the handshake is refused at the press with a sentence saying what to do, and no card opens", async () => {
+    const { a, b, stop } = await heldByStudio();
+    stop();
+    const r = await refusal(b.call("main.set", { device: b.links.key.id }, app));
+    console.log(`Laptop's answer: ${JSON.stringify(r)}`);
+    const text = "refused" in r ? r.refused : "";
+    expect(r).toMatchObject({ refused: expect.stringContaining("can't reach the handshake service") });
+    expect(text).toContain("Try again once this computer reaches the service");
+    expect(mainCards(b)).toEqual([]);
+    expect(a.links.main!.lease.canAct()).toBe(true);
+    expect(b.links.main!.choice.current()).toBe(a.links.key.id);
+  }, 45_000);
+
+  test("main set from a terminal while an app is connected, and this computer can't reach the handshake, is refused with the same sentence, and no card opens", async () => {
+    const { b, stop } = await heldByStudio({ personAt: () => true });
+    stop();
+    const r = await refusal(b.call("main.set", { device: b.links.key.id }, terminal));
+    console.log(`Laptop's answer: ${JSON.stringify(r)}`);
+    expect(r).toMatchObject({ refused: expect.stringContaining("can't reach the handshake service") });
+    expect(mainCards(b)).toEqual([]);
+  }, 45_000);
+
+  test("Make main pressed on Studio for Laptop, while Laptop can't reach the handshake, is refused with a sentence naming Laptop, and no card opens on either", async () => {
+    const { a, b, stop } = await heldByStudio();
+    stop();
+    // Through the real request over the link (MAIN_CHOOSE): Laptop decides, and its sentence comes back to Studio.
+    const r = await refusal(a.call("main.set", { device: b.links.key.id }, app));
+    console.log(`Studio's answer: ${JSON.stringify(r)}`);
+    const text = "refused" in r ? r.refused : "";
+    expect(text).toContain("Laptop can't become the main computer now: Laptop can't reach the handshake service");
+    expect(text).toContain("Try again once Laptop reaches the service");
+    expect(text).not.toContain("This computer");
+    expect([...mainCards(a), ...mainCards(b)]).toEqual([]);
+    expect(a.links.main!.lease.canAct()).toBe(true);
+  }, 45_000);
+
+  test("when the handshake stops answering between Make main's card and the person's yes, nothing moves and a plain line says why", async () => {
+    const { a, b, stop } = await heldByStudio();
+    const r = (await b.call("main.set", { device: b.links.key.id }, app)) as { applied: boolean; card?: string };
+    expect(r.applied).toBe(false);
+    stop();
+    await approve(b, r.card!);
+    await waitFor(() => b.logs.some((l) => l.includes("couldn't become the main computer")), 15_000).catch((e: unknown) => {
+      console.error(`Laptop's lines: ${JSON.stringify(b.logs)}; Laptop's lease: ${JSON.stringify(b.links.main!.lease.state())}`);
+      throw e;
+    });
+    expect(b.logs.find((l) => l.includes("couldn't become the main computer"))).toContain("can't reach the handshake service");
+    expect(a.links.main!.lease.canAct()).toBe(true);
   }, 45_000);
 });

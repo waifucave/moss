@@ -6,6 +6,7 @@
 // The shell hands it where `main` is (`route`) and a way to go elsewhere (`navigate`): B's catalog gives `sidebar` no
 // props, so how the sidebar moves the shell is a question for B and E.
 import type { ComputerView, SessionView } from "@waifucave/moss-plugin-sdk";
+import { endOfSession } from "@waifucave/moss-plugin-sdk/session-words";
 import { fieldText } from "./local";
 import { Spot, useCore, useSpotEntries, usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState } from "react";
@@ -62,25 +63,18 @@ export function toShellRoute(r: SidebarRoute): ShellRoute {
   }
 }
 
-/** A session's status as the sidebar draws it. */
+/** A session's status as the sidebar draws it: what waits for the user first, then how it ended (`endOfSession`: a failure
+ *  first, and an idle session that has one reads failed), else running. */
 export function agentStatus(s: SessionView): AgentStatus {
   if (s.needsYou && s.needsYou.cards + s.needsYou.questions > 0) return "needs-you";
-  if (s.failure === "stalled") return "stalled";
-  if (s.failure === "sign-in") return "sign-in";
-  if (s.failure === "crashed") return "crashed";
-  switch (s.status) {
-    case "starting":
-    case "ready":
-    case "prompting":
-    case "cancelling":
-      return "running";
-    case "failed":
-      return "failed";
-    case "stopped":
-      return "stopped";
-    case "idle":
-      // A coding session whose last turn failed stays open (idle), and reads failed until a turn ends well.
-      return s.failure !== undefined ? "failed" : "completed";
+  switch (endOfSession(s)) {
+    case undefined: return "running";
+    case "finished": return "completed";
+    case "stopped": return "stopped";
+    case "stalled": return "stalled";
+    case "sign-in": return "sign-in";
+    case "crashed": return "crashed";
+    default: return "failed";
   }
 }
 

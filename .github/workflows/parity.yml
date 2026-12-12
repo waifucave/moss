@@ -68,6 +68,17 @@ jobs:
         working-directory: packages/core
         run: bun test --timeout 120000 ./test/parity/windows/
 
+  # The fence's own end-to-end rows (the bot's Bash for real under the sandbox: .github/workflows/windows-fence.yml's `e2e` job, both parts),
+  # on a push to a rows branch only, so a fix lane shows those rows red on today's code. In a called workflow `github.ref` and
+  # `github.event_name` are the CALLER's: a push to a rows branch runs this file itself; ci.yml calls it too, and ci.yml runs `windows fence` and
+  # `windows fence guard` itself, so a ci.yml run (a push to another branch, or a dispatch, which is not a push) skips this job.
+  fence-e2e:
+    name: parity · windows fence e2e (rows branches)
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/lane/l13-rows-')
+    uses: ./.github/workflows/windows-fence.yml
+    with:
+      only: e2e
+
   windows-user:
     name: parity · windows (standard user)
     runs-on: windows-latest
@@ -246,3 +257,38 @@ jobs:
         env:
           MOSS_HEADLESS_TESTS: "1"
         run: bun test --timeout 300000 ./test/parity/linux/headless-userns-live.test.ts
+
+  # A Linux with no systemd: a bare Debian container, where there is no systemctl and no user manager to reach (as on WSL without systemd,
+  # Alpine, or a login with no user bus). Login start is set up, and the real engine (from source, a throwaway HOME and MOSS_HOME) is
+  # started directly by the same core calls `autostart enable|start|status` make, answers on its socket, and is stopped.
+  linux-no-systemd:
+    name: parity · linux (no systemd)
+    runs-on: ubuntu-24.04
+    container: debian:trixie@sha256:9c6e381421d0f48d1b8133e573f33c185ee16cbf505eda9c4a8a4791b25ea8a6
+    timeout-minutes: 20
+    steps:
+      # Before the checkout and Bun: in a bare container, setup-bun needs unzip and the downloads need CA certificates.
+      - name: Tools a bare container lacks
+        run: |
+          apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates unzip git
+          printf 'systemctl: %s\n' "$(command -v systemctl || echo missing)"
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install dependencies
+        shell: bash
+        run: bash scripts/ci/bun-install-retry.sh --frozen-lockfile
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Parity rows
+        working-directory: packages/core
+        env:
+          MOSS_NO_SYSTEMD_ROWS: "1"
+        run: bun test --timeout 150000 ./test/parity/linux/no-systemd.test.ts
