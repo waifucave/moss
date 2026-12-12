@@ -39,18 +39,13 @@ final class CardGateUITests: XCTestCase {
         guardrail()
     }
 
-    /// The drag's release speed in points per second, one per run of the tall-card test, cycling (runs share the process).
-    private static let nudgeSpeeds: [CGFloat] = [20, 60, 150]
-    // Only the test's own serial runs touch it.
-    nonisolated(unsafe) private static var tallRuns = 0
-    private static var nudgeSpeed: CGFloat { nudgeSpeeds[(tallRuns - 1) % nudgeSpeeds.count] }
-
     /// One short drag that lands where it stops (no coasting): towards the top of the content when `towardsTop`.
     private func nudge(_ app: XCUIApplication, towardsTop: Bool) {
         let w = app.windows.firstMatch
         let start = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.45 : 0.5))
         let end = w.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: towardsTop ? 0.5 : 0.45))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: Self.nudgeSpeed), thenHoldForDuration: 0.2)
+        // An explicit speed: the `.slow` preset sometimes moved the content about five times as far as the finger.
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: XCUIGestureVelocity(rawValue: 60), thenHoldForDuration: 0.2)
         usleep(400_000)
     }
 
@@ -186,7 +181,6 @@ final class CardGateUITests: XCTestCase {
         }
         // Down towards the heading in short steps that don't coast, so it passes through the bar: while any of it is
         // under the bar Allow still waits, and it answers only once the heading is wholly below the bar.
-        Self.tallRuns += 1
         var underBarSeen = false
         var steps = 0
         func span(_ f: CGRect) -> String { String(format: "%.1f..%.1f", f.minY, f.maxY) }
@@ -197,7 +191,7 @@ final class CardGateUITests: XCTestCase {
             usleep(500_000)
             let second: CGRect? = title.exists ? title.frame : nil
             let heading = (first != nil && second != nil) ? "heading \(span(first!)) then \(span(second!))" : "heading absent"
-            print("IW tall step \(i) v \(Self.nudgeSpeed): \(heading) bar \(span(bar.frame)) allow \(allow.isEnabled)")
+            print("IW tall step \(i): \(heading) bar \(span(bar.frame)) allow \(allow.isEnabled)")
             if title.exists {
                 let t = title.frame, b = bar.frame
                 if t.maxY > b.minY && t.minY < b.maxY - 1 {
