@@ -10,7 +10,7 @@
 //   deletes it; a later version of an archived bot brings it back. The person's own delete stays on the computer it was
 //   made on: the others keep it archived. A bot the person deleted here is never taken again (`accepts`).
 // * **What stays on each computer**: the user layer (`user-layers/<seg>.json`), saved rules, levels, development folders,
-//   routines, the archive and the deleted list. A bot's memory has its own sync (`memory.ts`); its agents aren't synced here.
+//   routines, the archive and the deleted list. A bot's memory has its own sync (`memory.ts`); its background agents' transcripts (`bots/<seg>/agents/`) stay on the computer that ran them.
 // * **Instructions a bot writes itself** (a plain Write in its folder) raise no event: the stream looks every minute.
 // * **An instructions file that can't be read** is left as it is: the bot's version isn't made from it, so it is never sent
 //   blank to the other computers, and nothing here is blanked by it (`BotRecordStore.syncedInstructions` throws).
