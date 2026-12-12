@@ -313,8 +313,8 @@ describe("a record bot's definition on the person's two computers", () => {
 
   test("session.get on a session nobody has still answers not_found", async () => {
     const w = await computers({ linked: false });
-    const err = await w.laptop.methods[SESSIONS_METHODS.sessionGet.name]!({ id: "no-such-session" }, { caller: theApp }).then(() => undefined, (e: unknown) => e as { code?: string });
-    expect(err?.code).toBe("not_found");
+    await expect(w.laptop.methods[SESSIONS_METHODS.sessionGet.name]!({ id: "no-such-session" }, { caller: theApp }))
+      .rejects.toMatchObject({ message: "no session no-such-session", data: { code: "not_found" } });
   });
 
   test("a message to such a bot while the computer running the bots stays out of reach is answered as an asleep bot's, never as a missing conversation", async () => {

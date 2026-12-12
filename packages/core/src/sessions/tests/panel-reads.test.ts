@@ -222,8 +222,7 @@ describe("the session panels' reads", () => {
     });
     test("a session nobody has still answers not_found", async () => {
       for (const name of ["session.diff", "session.outputs", "session.context", "session.connectors"]) {
-        const err = await m()[name]!({ id: "s_nobody" }, USER).then(() => undefined, (e: unknown) => e as { code?: string });
-        expect(err?.code).toBe("not_found");
+        await expect(m()[name]!({ id: "s_nobody" }, USER)).rejects.toMatchObject({ message: "no session s_nobody", data: { code: "not_found" } });
       }
     });
   });
