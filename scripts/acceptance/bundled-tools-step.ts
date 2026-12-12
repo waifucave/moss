@@ -21,6 +21,7 @@ import { WEB_TOOLS } from "../../plugins/moss/plugins/web/src/tools";
 import { TOOLS as BUILDER_TOOLS, TOOL_NEW } from "../../plugins/moss/plugins/plugin-builder/src/tools";
 import { TOOLS as CREATIVE_TOOLS } from "../../plugins/creative/host/tools";
 import { TOOLS as OFFICE_TOOLS } from "../../plugins/office/host/tools";
+import { TOOLS as MEDIA_TOOLS } from "../../plugins/media/host/tools";
 import { callTurn, type ExampleCtx } from "./example-steps";
 import { FAKE_PUBLIC_SITE } from "./fake-exa";
 
@@ -40,6 +41,7 @@ const SERVERS: Record<string, readonly string[]> = {
   "moss/web/web": WEB_TOOLS.map((t) => t.name),
   "office/office": OFFICE_TOOLS.map((t) => t.name),
   "creative/creative": CREATIVE_TOOLS.map((t) => t.name),
+  "media/media": MEDIA_TOOLS.map((t) => t.name),
 };
 const WEB: ReadonlySet<string> = new Set(WEB_TOOLS.map((t) => t.name));
 /** Servers only a bot is offered: not called in a code session. */
@@ -113,6 +115,7 @@ const INPUTS: Record<string, Record<string, unknown>> = {
   PhotoInspect: {},
   PhotoExecute: { command: "acceptance.smoke" },
   PhotoSave: {},
+  // The Media tools with no Video panel open (plugins/media/host/tools.ts): each reads, or is refused before it reaches anything.
 };
 
 /** The honest refusals a harmless call may get, by tool: the avatar plugin's tools (plugins/moss/plugins/character/server)
@@ -130,6 +133,7 @@ const HONEST: Record<string, RegExp> = {
   ...Object.fromEntries(["CreativeOpen", "CreativeCommands", "CreativeInspect", "CreativeExecute", "CreativeRequest", "CreativeScreenshot", "CreativeSave"].map((t) => [t, /panel isn't open|isn't downloaded yet|still (?:downloading|starting)|open but not showing|no Creative editor opens/])),
   // The Photo tools say so when the program isn't downloaded yet, no picture is open, or the file isn't one it opens.
   ...Object.fromEntries(["PhotoOpen", "PhotoCommands", "PhotoInspect", "PhotoExecute", "PhotoSave"].map((t) => [t, /isn't downloaded yet|no picture is open|doesn't open \.txt files|doesn't exist/])),
+  // The Media tools when no Video panel is open, or its editor isn't downloaded or started.
   // The 3D tools that need the panel's view say so when no panel is open (plugins/scene/host/tools.ts).
   scene_look: /Open the 3D panel to let me look/,
   scene_export: /Open the 3D panel to let me export/,

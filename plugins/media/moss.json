@@ -1,0 +1,87 @@
+{
+  "manifest": 1,
+  "id": "media",
+  "name": "Media",
+  "description": "A Video panel beside a session: an open-source video editor for .fcproj projects, downloaded unmodified from its GitHub release when you first ask for it. Projects open from the Files panel or with Open…, load their media only from beside the project, and save back through MOSS; bots read and edit the open project with its tools. Video never writes a media file.",
+  "version": "1.0.0",
+  "engines": {
+    "moss": "^1.0.0"
+  },
+  "host": {
+    "entry": "host/index.ts",
+    "runtime": "bun"
+  },
+  "client": {
+    "entry": "client/index.tsx",
+    "css": [
+      "client/styles.css"
+    ]
+  },
+  "capabilities": [
+    "files",
+    "shell.control"
+  ],
+  "downloads": {
+    "filmcraft": {
+      "url": "https://github.com/storytold/filmcraft/releases/download/v0.21.1/filmcraft-web-0.21.1.zip",
+      "sha256": "76ac2218397c3a1452dd3b9c7f434be1040820e9d4eff0d6c25f272276200854",
+      "size": 23528275,
+      "unpack": "zip",
+      "root": "filmcraft-web-0.21.1",
+      "title": "FilmCraft 0.21.1 (video editor)"
+    }
+  },
+  "contributes": {
+    "mcpServers": {
+      "media": {
+        "type": "host",
+        "tools": {
+          "*": "preload"
+        },
+        "instructions": "host/instructions.md",
+        "readOnly": [
+          "MediaStatus",
+          "MediaCommands",
+          "MediaInspect",
+          "MediaScreenshot"
+        ]
+      }
+    },
+    "ui": [
+      {
+        "spot": "panel",
+        "id": "video",
+        "key": "video",
+        "title": "Video",
+        "icon": "assets/video.svg",
+        "component": "VideoPanel"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-video",
+        "title": "Video",
+        "extensions": [
+          "fcproj",
+          "mp4",
+          "m4v",
+          "mov",
+          "mkv",
+          "webm",
+          "avi",
+          "wav",
+          "mp3",
+          "m4a",
+          "aac",
+          "flac",
+          "ogg",
+          "aif",
+          "aiff",
+          "tif",
+          "tiff",
+          "tga"
+        ],
+        "component": "MediaOpen"
+      }
+    ]
+  }
+}
