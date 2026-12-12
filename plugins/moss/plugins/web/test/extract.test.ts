@@ -500,7 +500,8 @@ describe("the person's sign-in: only after a refusal, through MOSS's sign-in chi
       const { t } = tools(cfg, { [YT]: () => page("<p>x</p>") }, { video: vopts({}, { signIn: seam }) });
       await t.call("WebFetch", { url: YT }, plain);
       expect(asked).toEqual({ cookies: [], signIn: [] });
-      expect(fake.runs().every((r) => !r.args.join(" ").includes("cookies"))).toBe(true);
+      // No cookie flag (a folder's own name may hold the word, so the flags are matched, not the text).
+      expect(fake.runs().every((r) => !r.args.includes("--cookies") && !r.args.includes("--cookies-from-browser"))).toBe(true);
     }
   });
 
