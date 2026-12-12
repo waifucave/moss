@@ -18,6 +18,11 @@ describe("reading the editor's documents", () => {
     expect(deck.active).toEqual({ path: "Talk.pptx", title: "Talk.pptx", dirty: true, active: true });
     await expect(readSnapshot("wordcraft", async () => ({ nope: true }))).rejects.toThrow("listed no documents");
   });
+
+  test("DeckCraft: the shown deck's file under another field name still identifies it", async () => {
+    const deck = await readSnapshot("deckcraft", async (m) => (m === "docInspect" ? { file: "Talk.pptx" } : { documents: [] }));
+    expect(deck.active).toMatchObject({ path: "Talk.pptx", title: "Talk.pptx" });
+  });
 });
 
 describe("what confirms an open", () => {

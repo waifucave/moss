@@ -222,7 +222,7 @@ export class PanelController {
           // Unsaved work is never replaced unasked, and a waiting open never replaces a document opened after it was asked for.
           if (this.view.dirty && m.discard !== true) return { opened: false, reason: `${this.view.name ?? "the open document"} has unsaved changes`, unsaved: true };
           if (m.at !== undefined && this.#openedAt > m.at) return { opened: false, reason: `${this.view.name ?? "another document"} was opened since` };
-          return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined);
+          return this.#openBytes(m.name, file, m.path !== undefined ? { kind: "path", path: m.path } : undefined, m.discard === true);
         }));
       }
       case "call":
@@ -251,10 +251,10 @@ export class PanelController {
   }
 
 
-  async #openBytes(name: string, bytes: Uint8Array, target?: Target): Promise<OpenAnswer> {
+  async #openBytes(name: string, bytes: Uint8Array, target?: Target, discard = false): Promise<OpenAnswer> {
     this.#opening++;
     try {
-      const r = await this.#o.editor.open(name, bytes);
+      const r = await this.#o.editor.open(name, bytes, discard);
       if (!r.opened) {
         this.#update({ note: { text: `${name} wasn't opened: ${r.reason}`, error: true } });
         return r;

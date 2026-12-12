@@ -22,6 +22,9 @@ export type OpenResult = { delivered: true; frame: Frame } | { delivered: false;
 export const CLAIM_WAIT_MS = 400;
 /** How long a call relayed to a panel may take: under the editors' own 30 s. */
 export const RELAY_TIMEOUT_MS = 25_000;
+/** An open is answered when the editor has shown the file, which takes a big one a while (the panel waits up to
+ *  OPEN_CONFIRM_MAX_MS, 120 s, plus its close of the document it replaces). */
+export const OPEN_RELAY_MS = 150_000;
 
 export class Frames {
   readonly #frames = new Map<string, Frame>();
@@ -99,7 +102,7 @@ export class Frames {
 
   async #send(frame: Frame, file: Omit<PendingOpen, "at">, o: { discard?: boolean; at?: number }): Promise<OpenAnswer> {
     const msg: ToPanel = { op: "open", name: file.name, ...(file.path !== undefined ? { path: file.path } : {}), ...(o.discard === true ? { discard: true } : {}), ...(o.at !== undefined ? { at: o.at } : {}) };
-    const a = (await frame.channel.request(msg, file.bytes, { timeoutMs: RELAY_TIMEOUT_MS })).msg as { opened?: unknown; reason?: unknown; unsaved?: unknown } | null;
+    const a = (await frame.channel.request(msg, file.bytes, { timeoutMs: OPEN_RELAY_MS })).msg as { opened?: unknown; reason?: unknown; unsaved?: unknown } | null;
     // Only the panel's own word that its editor shows the file counts as an open.
     if (a?.opened === true) return { opened: true };
     return { opened: false, reason: typeof a?.reason === "string" ? a.reason : "the panel didn't confirm it", ...(a?.unsaved === true ? { unsaved: true as const } : {}) };

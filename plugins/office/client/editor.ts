@@ -31,7 +31,7 @@ export interface EditorLike {
   call(method: "commands" | "docInspect" | "uiInspect" | "execute" | "request" | "screenshot", args: unknown[]): Promise<unknown>;
   /** Hands the editor a file and answers only once the editor's own list of documents shows it, as a document it didn't
    *  hold before, and as the one it shows. Until then nothing about the open document (its name) changes. */
-  open(name: string, bytes: Uint8Array): Promise<OpenResult>;
+  open(name: string, bytes: Uint8Array, discard?: boolean): Promise<OpenResult>;
   /** Takes the document the editor shows now as the one the panel's Save writes (after a Save as…, or a copy that became
    *  the document's file), going by `name` too. */
   bindActive(name: string): Promise<void>;
@@ -54,8 +54,13 @@ export const SAVE_EVENT_MS = 15_000;
 export const EDITOR_SAVE_MAX_MS = 2 * (22_000 + 15_000);
 /** An editor call's limit here: under the host half's relay limit (25 s), itself under the editors' own 30 s. */
 export const CALL_MS = 22_000;
-/** How long an open waits for the editor to show the file: under the host half's relay limit, every step inside it. */
+/** How long an open waits for the editor to show a small file; each MB more adds OPEN_CONFIRM_PER_MB_MS, up to
+ *  OPEN_CONFIRM_MAX_MS. The host half's open relay (OPEN_RELAY_MS) is longer than the most. */
 export const OPEN_CONFIRM_MS = 18_000;
+export const OPEN_CONFIRM_PER_MB_MS = 3_000;
+export const OPEN_CONFIRM_MAX_MS = 120_000;
+/** How long the editor is given to close the document an open replaces. */
+export const CLOSE_MS = 10_000;
 /** How long one read of the editor's documents may take, and how often an open looks again. */
 export const SNAPSHOT_MS = 4_000;
 export const OPEN_POLL_MS = 250;
@@ -220,19 +225,20 @@ export class Editor implements EditorLike {
     return readSnapshot(this.app.id, (method, args) => this.#askWithin(method, args, ms));
   }
 
-  open(name: string, bytes: Uint8Array): Promise<OpenResult> {
-    return this.#inLine(() => this.#open(name, bytes));
+  open(name: string, bytes: Uint8Array, discard = false): Promise<OpenResult> {
+    return this.#inLine(() => this.#open(name, bytes, discard));
   }
 
   /** The editor takes a file by an event that answers nothing, and may put the document BESIDE the one shown, so the open
    *  is known only from the editor's own list of documents: a document it didn't hold before, called `name`, that it
    *  shows (made the shown one by the editor's own switch where it is beside). Anything less is no open. */
-  async #open(name: string, bytes: Uint8Array): Promise<OpenResult> {
+  async #open(name: string, bytes: Uint8Array, discard: boolean): Promise<OpenResult> {
     const title = this.app.title;
-    const no = (reason: string): OpenResult => ({ opened: false, reason });
+    let closed: string | undefined;
+    const no = (reason: string): OpenResult => ({ opened: false, reason: closed === undefined ? reason : `${reason}; ${closed} was closed in the editor first, and its file on disk is as it was last saved` });
     if (this.doc.hidden) return no(`the ${title} panel isn't showing, and its editor answers only while it shows`);
     if (this.status !== "ready") return no(`${title}'s editor isn't ready`);
-    const total = this.o.confirmMs ?? OPEN_CONFIRM_MS;
+    const total = this.o.confirmMs ?? Math.min(OPEN_CONFIRM_MAX_MS, OPEN_CONFIRM_MS + Math.ceil(bytes.length / 1_048_576) * OPEN_CONFIRM_PER_MB_MS);
     const deadline = Date.now() + total;
     const left = () => Math.min(SNAPSHOT_MS, deadline - Date.now());
     let before: Snapshot;
@@ -240,6 +246,28 @@ export class Editor implements EditorLike {
       before = await this.#snapshot(left());
     } catch (e) {
       return no(`${title} didn't say which documents it holds, so the open couldn't be confirmed and wasn't tried (${msg(e)})`);
+    }
+    // WordCraft puts a file it is handed in the place of a blank document nobody has used, and otherwise doesn't show it
+    // (a second open beside the first never appeared), so the document Office opened is closed first: by the editor's own
+    // close, which refuses unsaved work unless the open was asked to discard it.
+    const held = this.app.id === "wordcraft" && this.#bound?.key !== undefined ? before.docs.find((d) => d.key === this.#bound?.key) : undefined;
+    if (held !== undefined) {
+      const was = held.title ?? held.path ?? "the open document";
+      let answer = "";
+      try {
+        answer = JSON.stringify(await this.#askWithin("execute", ["file.closeDocument", { id: Number(held.key), ...(discard ? { force: true } : {}) }], CLOSE_MS)) ?? "";
+      } catch (e) {
+        answer = msg(e);
+      }
+      let now: Snapshot | undefined;
+      try {
+        now = await this.#snapshot(left());
+      } catch {
+        now = undefined;
+      }
+      if (now === undefined || now.docs.some((d) => d.key === held.key)) return no(`${title} didn't close ${was} to make room (${answer.replace(/\s+/g, " ").slice(0, 160)}), so ${name} wasn't opened and the open document is unchanged`);
+      closed = was;
+      before = now;
     }
     this.canvas.dispatchEvent(new CustomEvent(`${this.app.id}:open`, { detail: { name, bytes } }));
     let after: Snapshot | undefined;

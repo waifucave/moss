@@ -19,6 +19,8 @@ export type Ask = (method: "execute" | "request" | "docInspect" | "uiInspect", a
 
 const obj = (v: unknown): Record<string, unknown> | undefined => (v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 const str = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
+/** The file a document came from, under the names the editors give it (DeckCraft's `document.inspect` says `path`). */
+const pathOf = (o: Record<string, unknown> | undefined): string | undefined => str(o?.path) ?? str(o?.file) ?? str(o?.fileName);
 const idOf = (v: unknown): string | undefined => (typeof v === "number" || typeof v === "string" ? String(v) : undefined);
 
 const stem = (key: string): string => {
@@ -42,7 +44,7 @@ function refOf(v: unknown, keyOf: (o: Record<string, unknown>) => string | undef
   if (o === undefined) return undefined;
   const key = keyOf(o);
   const title = str(o.title) ?? str(o.name);
-  const path = str(o.path);
+  const path = pathOf(o);
   return { ...(key !== undefined ? { key } : {}), ...(title !== undefined ? { title } : {}), ...(path !== undefined ? { path } : {}), ...(typeof o.dirty === "boolean" ? { dirty: o.dirty } : {}), ...(typeof o.active === "boolean" ? { active: o.active } : {}) };
 }
 
@@ -76,7 +78,7 @@ export async function readSnapshot(app: AppId, ask: Ask): Promise<Snapshot> {
     return fromList(list.filter((w) => obj(w)?.hidden !== true), (o) => idOf(o.window) ?? idOf(o.doc), "window.list");
   }
   const inspected = obj(await ask("docInspect", []));
-  const path = str(inspected?.path);
+  const path = pathOf(inspected);
   const shown: DocRef = { ...(path !== undefined ? { path, title: baseName(path) } : {}), ...(typeof inspected?.dirty === "boolean" ? { dirty: inspected.dirty } : {}), active: true };
   const listedDocs = listOf(obj(await ask("uiInspect", []).catch(() => undefined))?.documents, "documents") ?? [];
   const docs = listedDocs.map((x) => refOf(x, () => undefined)).filter((d): d is DocRef => d !== undefined);

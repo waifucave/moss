@@ -273,7 +273,7 @@ async function openPanel(ctx: ExampleCtx, p: PanelSel): Promise<string> {
       if (!(await isOpen(ctx, p))) out(`${p.key} toggled_from=${await togglePanel(ctx, p, attempt === 0 ? 45_000 : 15_000)}`);
       return await until(`the ${p.title} panel's frame`, 20_000, async () => (await stateOf(ctx, p))?.value);
     } catch (e) {
-      why = String((e as Error).message ?? e).slice(0, 200);
+      why = String((e as Error).message ?? e).slice(0, 600);
     }
   }
   return fail(`the ${p.title} panel didn't open (${why})`);
@@ -648,31 +648,25 @@ export function lostMedia(before: Map<string, string>, after: Map<string, string
   return [...before].filter(([, h]) => !have.has(h)).map(([n]) => n);
 }
 
-/** The editor's own list of its documents (and the shown one), read inside the panel's frame: what an open is confirmed by,
- *  printed so a run says what each editor reported. */
-const LIST_CALL: Record<string, string> = {
-  wordcraft: `globalThis.wordcraft.execute("view.switchWindows", {})`,
-  gridcraft: `globalThis.gridcraft.request("window.list", {})`,
-  deckcraft: `(async () => ({ docInspect: await globalThis.deckcraft.docInspect(), documents: (await globalThis.deckcraft.uiInspect()).documents }))()`,
-};
+/** A bot tool answered as text, an error included (the editor's frame can't be reached from here: the bot tools are the way in). */
+async function toolSoft(ctx: ExampleCtx, name: string, input: Record<string, unknown>): Promise<string> {
+  const r = await callTurn(ctx, run.session ?? fail("no coding session"), name, input);
+  return `${r.result.isError ? "error: " : ""}${r.result.text}`.replace(/\s+/g, " ").slice(0, 700);
+}
 
-/** Reads the editor's documents inside `p`'s frame. */
+/** The editor's own list of its documents (and the shown one), as it answers through the bot tools: what an open is
+ *  confirmed by, printed so a run says what each editor reported. */
 async function editorList(ctx: ExampleCtx, p: PanelSel): Promise<string> {
-  const call = LIST_CALL[p.app]!;
-  const r = await inLayer<string>(ctx, `(async () => { try { return JSON.stringify(await (${call})); } catch (e) { return 'ERR ' + String((e && e.message) || e); } })()`);
-  return (r?.value ?? "no frame answered").replace(/\s+/g, " ").slice(0, 700);
+  if (p.app === "wordcraft") return `view.switchWindows ${await toolSoft(ctx, "OfficeExecute", { app: p.key, command: "view.switchWindows", params: {} })}`;
+  if (p.app === "gridcraft") return `window.list ${await toolSoft(ctx, "OfficeRequest", { app: p.key, method: "window.list", params: {} })}`;
+  return `docInspect ${(await toolSoft(ctx, "OfficeInspect", { app: p.key })).slice(0, 350)} | ui ${(await toolSoft(ctx, "OfficeInspect", { app: p.key, what: "ui" })).slice(0, 350)}`;
 }
 
-/** Starts counting the files the editor hands over (`<app>:save`: name, saveAs, size) in the panel's frame. */
-async function watchSaves(ctx: ExampleCtx, p: PanelSel): Promise<void> {
-  const r = await inLayer<string>(ctx, `(() => { const c = document.getElementById(${JSON.stringify(`${p.app}_canvas`)}); if (!c) return "no canvas"; if (!c.__officeWatch) { c.__officeWatch = true; globalThis.__officeSaves = []; c.addEventListener(${JSON.stringify(`${p.app}:save`)}, (e) => { const d = e.detail || {}; globalThis.__officeSaves.push({ name: d.name, saveAs: d.saveAs, export: d.export, bytes: d.bytes && d.bytes.byteLength }); }); } return "watching"; })()`);
-  out(`${p.key} save_events=${r?.value ?? "no frame"}`);
-}
-
-/** The files the editor handed over since the last read, as it named them. */
-async function savesSeen(ctx: ExampleCtx, p: PanelSel): Promise<string> {
-  const r = await inLayer<string>(ctx, `(() => { const s = JSON.stringify(globalThis.__officeSaves || []); globalThis.__officeSaves = []; return s; })()`);
-  return r?.value ?? "no frame";
+/** Makes the editor show a document of its own (File > New), not through Office: what a Save must then refuse to write over
+ *  the file Office opened. Says what the editor answered; `ok` is false where it has no such command. */
+async function showOtherDocument(ctx: ExampleCtx, p: PanelSel): Promise<{ ok: boolean; text: string }> {
+  const text = await toolSoft(ctx, "OfficeExecute", { app: p.key, command: "file.new", params: {} });
+  return { ok: !text.startsWith("error: "), text: text.slice(0, 200) };
 }
 
 /** Row 7: each editor opens a file with a picture in it (a Word-style .docx small and big, an .xlsx, a .pptx), the open
@@ -707,15 +701,13 @@ export async function officePicturesStep(ctx: ExampleCtx): Promise<string> {
       const inspect = (await tool(ctx, "OfficeInspect", { app })).text;
       out(`picture_probe ${label} fixture_media=${fmtMedia(want)} bytes=${bytes.length} inspect_hits=${(inspect.match(/image|picture|drawing|media|blip/gi) ?? []).length} inspect=${inspect.replace(/\s+/g, " ").slice(0, 400)}`);
       if (app === "documents") {
-        out(`picture_probe ${label} file.info=${(await inLayer<string>(ctx, `(async () => { try { return JSON.stringify(await globalThis.wordcraft.execute("file.info", {})); } catch (e) { return 'ERR ' + String((e && e.message) || e); } })()`))?.value?.replace(/\s+/g, " ").slice(0, 600)}`);
+        out(`picture_probe ${label} file.info=${await toolSoft(ctx, "OfficeExecute", { app, command: "file.info", params: {} })}`);
         // WordCraft's own record of the pictures an open left out (#6005): file.strictReport's missing_pictures.
         const report = await tool(ctx, "OfficeExecute", { app, command: "file.strictReport", params: {} }).then((r) => r.text, (e: Error) => `error ${e.message}`);
         out(`picture_probe ${label} strict_report=${report.replace(/\s+/g, " ").slice(0, 500)}`);
       }
-      await savesSeen(ctx, p);
       const saved = await tool(ctx, "OfficeSave", { app });
       if (!saved.text.startsWith("Saved")) fail(`OfficeSave: ${saved.text.slice(0, 160)}`);
-      out(`picture_probe ${label} save_events=${await savesSeen(ctx, p)}`);
       const after = new Uint8Array(readFileSync(path));
       const got = mediaOf(after);
       out(`picture_probe ${label} saved bytes=${after.length} media=${fmtMedia(got)} parts=${listEntries(after).map((e) => e.name).join("|")}`);
@@ -726,26 +718,26 @@ export async function officePicturesStep(ctx: ExampleCtx): Promise<string> {
   };
   const small = (type: 0 | 2) => noisePng(64, 64, type);
   // Documents.
-  await attempt("docx_editor", async () => { await editorUp(ctx, DOCS); await watchSaves(ctx, DOCS); return "up"; });
+  await attempt("docx_editor", async () => { await editorUp(ctx, DOCS); return "up"; });
   await probe("docx_rgb_small", DOCS, "documents", "Pic-rgb.docx", docxWithPictures([{ name: "p1.png", bytes: small(2) }]));
   await probe("docx_grey_small", DOCS, "documents", "Pic-grey.docx", docxWithPictures([{ name: "p1.png", bytes: small(0) }]));
   await probe("docx_rgb_big", DOCS, "documents", "Pic-big.docx", docxWithPictures([{ name: "big.png", bytes: noisePng(2048, 3400, 2) }]));
   // The editor's own picture insert, saved: printed for the record, not judged (its parameters are the editor's own).
   await attempt("docx_own_insert", async () => {
     const png = Buffer.from(small(2)).toString("base64");
-    const answer = (await inLayer<string>(ctx, `(async () => { try { return JSON.stringify(await globalThis.wordcraft.execute("insert.picture", { data: ${JSON.stringify(png)}, alt: "probe" })); } catch (e) { return 'ERR ' + String((e && e.message) || e); } })()`))?.value;
-    out(`picture_probe docx_own_insert insert.picture=${(answer ?? "none").replace(/\s+/g, " ").slice(0, 300)}`);
+    const answer = await toolSoft(ctx, "OfficeExecute", { app: "documents", command: "insert.picture", params: { data: png, alt: "probe" } });
+    out(`picture_probe docx_own_insert insert.picture=${answer.slice(0, 300)}`);
     const saved = await tool(ctx, "OfficeSave", { app: "documents" }).then((r) => r.text, (e: Error) => `error ${e.message}`);
     out(`picture_probe docx_own_insert OfficeSave=${saved.slice(0, 200)} file_media=${fmtMedia(mediaOf(new Uint8Array(readFileSync(join(run.folder!, "Pic-big.docx")))))}`);
     return "printed";
   });
   // Sheets.
   await closePanel(ctx, DOCS);
-  await attempt("xlsx_editor", async () => { await editorUp(ctx, SHEETS); await watchSaves(ctx, SHEETS); return "up"; });
+  await attempt("xlsx_editor", async () => { await editorUp(ctx, SHEETS); return "up"; });
   await probe("xlsx_rgb_small", SHEETS, "sheets", "Pic.xlsx", xlsxWithPicture(small(2)));
   // Slides.
   await closePanel(ctx, SHEETS);
-  await attempt("pptx_editor", async () => { await editorUp(ctx, DECKS); await watchSaves(ctx, DECKS); return "up"; });
+  await attempt("pptx_editor", async () => { await editorUp(ctx, DECKS); return "up"; });
   await probe("pptx_rgb_small", DECKS, "slides", "Pic.pptx", pptxWithPicture(small(2)));
   out(`picture_probe summary ok=[${found.map((f) => f.split(":")[0]).join(",")}] failed=[${lost.map((f) => f.split(":")[0]).join(",")}]`);
   if (lost.length > 0) fail(`pictures not kept or a variant failed: ${lost.join(" | ")}`);
@@ -789,7 +781,6 @@ interface Crossing {
   hasEdit(bytes: Uint8Array): boolean;
   /** The edit to A, and how this editor is made to show another document of its own (not through Office). */
   edit: { command: string; params: Record<string, unknown> };
-  showOther(): Promise<string>;
 }
 
 const EDIT_MARK = "OFFICE-CROSS-EDIT";
@@ -825,9 +816,7 @@ async function cross(ctx: ExampleCtx, c: Crossing, notes: string[]): Promise<voi
   out(`${c.label} second_open=${secondOpened ? "opened" : "refused"} panel_name=${shownName} documents=${await editorList(ctx, p)}`);
   if (secondOpened && shownName !== c.b.file) fail(`${c.label}: OfficeOpen said B opened, but the panel's file is ${shownName}`);
   if (!secondOpened && shownName !== c.a.file) fail(`${c.label}: OfficeOpen said B wasn't opened, but the panel's file is ${shownName}, not ${c.a.file}`);
-  await savesSeen(ctx, p);
   const saved = await tool(ctx, "OfficeSave", { app });
-  out(`${c.label} save_events=${await savesSeen(ctx, p)}`);
   if (!saved.text.startsWith("Saved")) fail(`${c.label}: OfficeSave: ${saved.text.slice(0, 200)}`);
   const a1 = new Uint8Array(readFileSync(fileA));
   const b1 = new Uint8Array(readFileSync(fileB));
@@ -847,7 +836,13 @@ async function cross(ctx: ExampleCtx, c: Crossing, notes: string[]): Promise<voi
   const target = secondOpened ? c.b.file : c.a.file;
   const targetFile = secondOpened ? fileB : fileA;
   const before = sha(new Uint8Array(readFileSync(targetFile)));
-  out(`${c.label} show_other=${await c.showOther()}`);
+  const other = await showOtherDocument(ctx, p);
+  out(`${c.label} show_other ok=${other.ok} ${other.text}`);
+  if (!other.ok) {
+    // The editor has no File > New to make it show a document of its own: the refusal can't be exercised here (the row says so).
+    notes.push(`${c.label}: no second document could be made to show another, so the refusal wasn't exercised (${other.text.slice(0, 80)})`);
+    return;
+  }
   await sleep(1500);
   out(`${c.label} documents_after_other=${await editorList(ctx, p)}`);
   const refused = await callTurn(ctx, run.session!, "OfficeSave", { app });
@@ -868,38 +863,10 @@ export async function officeOpenSaveStep(ctx: ExampleCtx): Promise<string> {
   const failures: string[] = [];
   const notes: string[] = [];
   const png = (n: number) => noisePng(32 + n, 32 + n, 2);
-  const otherDirect = (p: PanelSel, name: string, bytes: Uint8Array) => async () => (await inLayer<string>(ctx, `(() => { const c = document.getElementById(${JSON.stringify(`${p.app}_canvas`)}); if (!c) return "no canvas"; c.dispatchEvent(new CustomEvent(${JSON.stringify(`${p.app}:open`)}, { detail: { name: ${JSON.stringify(name)}, bytes: Uint8Array.from(atob(${JSON.stringify(Buffer.from(bytes).toString("base64"))}), (ch) => ch.charCodeAt(0)) } })); return "event sent"; })()`))?.value ?? "no frame";
   const sections: { label: string; before?: () => Promise<void>; c: Crossing }[] = [
     {
-      label: "docx",
-      before: async () => { await closePanel(ctx, SHEETS); await closePanel(ctx, DECKS); await editorUp(ctx, DOCS); await watchSaves(ctx, DOCS); },
-      c: {
-        label: "docx", panel: DOCS, app: "documents", ext: "docx",
-        a: { file: "Cross-A.docx", bytes: docxOf("CROSS-A-BASE") }, b: { file: "Cross-B.docx", bytes: docxOf("CROSS-B-BASE") },
-        isA: (b) => zipFacts(b, "CROSS-A-BASE", "word/document.xml", DOC_PARTS).has,
-        isB: (b) => zipFacts(b, "CROSS-B-BASE", "word/document.xml", DOC_PARTS).has,
-        hasEdit: (b) => zipFacts(b, EDIT_MARK, "word/document.xml", DOC_PARTS).has,
-        edit: { command: "text.insert", params: { text: ` ${EDIT_MARK}` } },
-        // The editor's own new document: shown instead of the one Office opened.
-        showOther: async () => await tool(ctx, "OfficeExecute", { app: "documents", command: "file.new", params: {} }).then((r) => r.text.slice(0, 160), (e: Error) => `error ${e.message}`),
-      },
-    },
-    {
-      label: "xlsx",
-      before: async () => { await closePanel(ctx, DOCS); await editorUp(ctx, SHEETS); await watchSaves(ctx, SHEETS); },
-      c: {
-        label: "xlsx", panel: SHEETS, app: "sheets", ext: "xlsx",
-        a: { file: "Cross-A.xlsx", bytes: xlsxOf("CROSS-A-BASE") }, b: { file: "Cross-B.xlsx", bytes: xlsxOf("CROSS-B-BASE") },
-        isA: (b) => xlsxFacts(b, "CROSS-A-BASE").has,
-        isB: (b) => xlsxFacts(b, "CROSS-B-BASE").has,
-        hasEdit: (b) => xlsxFacts(b, EDIT_MARK).has,
-        edit: { command: "cell.set", params: { cell: "A2", input: EDIT_MARK } },
-        showOther: otherDirect(SHEETS, "Cross-C.xlsx", xlsxOf("CROSS-C-BASE")),
-      },
-    },
-    {
       label: "pptx",
-      before: async () => { await closePanel(ctx, SHEETS); await editorUp(ctx, DECKS); await watchSaves(ctx, DECKS); },
+      before: async () => { await closePanel(ctx, SHEETS); await closePanel(ctx, DOCS); await editorUp(ctx, DECKS); },
       c: ((): Crossing => {
         const a = pptxWithPicture(png(1));
         const b = pptxWithPicture(png(2));
@@ -911,9 +878,32 @@ export async function officeOpenSaveStep(ctx: ExampleCtx): Promise<string> {
           isA: (x) => has(x, a), isB: (x) => has(x, b),
           hasEdit: (x) => zipFacts(x, EDIT_MARK, "ppt/slides/slide1.xml", ["ppt/slides/slide1.xml"]).has,
           edit: { command: "shape.insert", params: { preset: "roundRect", rect: [100, 100, 240, 120], text: EDIT_MARK } },
-          showOther: otherDirect(DECKS, "Cross-C.pptx", pptxWithPicture(png(3))),
         };
       })(),
+    },
+    {
+      label: "docx",
+      before: async () => { await closePanel(ctx, SHEETS); await closePanel(ctx, DECKS); await editorUp(ctx, DOCS); },
+      c: {
+        label: "docx", panel: DOCS, app: "documents", ext: "docx",
+        a: { file: "Cross-A.docx", bytes: docxOf("CROSS-A-BASE") }, b: { file: "Cross-B.docx", bytes: docxOf("CROSS-B-BASE") },
+        isA: (b) => zipFacts(b, "CROSS-A-BASE", "word/document.xml", DOC_PARTS).has,
+        isB: (b) => zipFacts(b, "CROSS-B-BASE", "word/document.xml", DOC_PARTS).has,
+        hasEdit: (b) => zipFacts(b, EDIT_MARK, "word/document.xml", DOC_PARTS).has,
+        edit: { command: "text.insert", params: { text: ` ${EDIT_MARK}` } },
+      },
+    },
+    {
+      label: "xlsx",
+      before: async () => { await closePanel(ctx, DOCS); await closePanel(ctx, DECKS); await editorUp(ctx, SHEETS); },
+      c: {
+        label: "xlsx", panel: SHEETS, app: "sheets", ext: "xlsx",
+        a: { file: "Cross-A.xlsx", bytes: xlsxOf("CROSS-A-BASE") }, b: { file: "Cross-B.xlsx", bytes: xlsxOf("CROSS-B-BASE") },
+        isA: (b) => xlsxFacts(b, "CROSS-A-BASE").has,
+        isB: (b) => xlsxFacts(b, "CROSS-B-BASE").has,
+        hasEdit: (b) => xlsxFacts(b, EDIT_MARK).has,
+        edit: { command: "cell.set", params: { cell: "A2", input: EDIT_MARK } },
+      },
     },
   ];
   for (const s of sections) {
