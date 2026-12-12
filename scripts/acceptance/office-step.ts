@@ -604,6 +604,20 @@ export async function officePanelSaveStep(ctx: ExampleCtx): Promise<string> {
   return `office ${osName()}: a bot's OfficeExecute set A3 to ${MARK2}, the panel's own Save said "${note}"; on disk ${line}`;
 }
 
+/** Where the editor's round trip of `file` stands, by OfficeStatus: `checking` (also while the status names no such panel or no
+ *  state yet: the rows' deadline fails that), `made`, `not made` or `skipped`, and why when it wasn't. */
+async function roundTripOf(ctx: ExampleCtx, file: string): Promise<{ state: string; why?: string }> {
+  const status = await tool(ctx, "OfficeStatus", {});
+  try {
+    for (const v of Object.values(JSON.parse(status.text) as Record<string, unknown>)) {
+      const panels = (v as { panels?: { file?: string; roundTrip?: string; roundTripFailed?: string }[] } | null)?.panels;
+      const p = Array.isArray(panels) ? panels.find((x) => x.file === file) : undefined;
+      if (p !== undefined) return { state: p.roundTrip ?? "checking", ...(p.roundTripFailed !== undefined ? { why: p.roundTripFailed } : {}) };
+    }
+  } catch { /* not JSON: said below */ }
+  return { state: "checking", why: `OfficeStatus names no panel with ${file}` };
+}
+
 /** Row 5: the Documents panel; a .docx opened, edited and saved by the bot; a copy at a path of its own. */
 export async function officeDocsStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
@@ -616,6 +630,16 @@ export async function officeDocsStep(ctx: ExampleCtx): Promise<string> {
   const path = await treePath(ctx, DOCUMENT);
   const opened = await tool(ctx, "OfficeOpen", { path, app: "documents", discard: true });
   if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 200)}`);
+  // The editor's round trip of the untouched document is made after the open: a plain document's is made, not given up and not
+  // still going at the deadline.
+  const trip = await until(`the round trip of ${DOCUMENT} to settle`, 100_000, async () => {
+    const t = await roundTripOf(ctx, DOCUMENT);
+    return t.state === "checking" ? undefined : t;
+  }).catch(async () => ({ state: "checking", why: undefined as string | undefined }));
+  out(`round_trip=${trip.state}${trip.why !== undefined ? ` why=${JSON.stringify(trip.why)}` : ""} open_said=${JSON.stringify(opened.text.slice(0, 240))}`);
+  out(`docx_open_note=${JSON.stringify(await noteOf(ctx, DOCS))}`);
+  if (trip.state !== "made") fail(`the editor's round trip of ${DOCUMENT} was ${trip.state === "checking" ? "still going after 100 s" : "not made"}${trip.why !== undefined ? ` (${trip.why})` : ""}`);
+  if (/couldn't check what the editor kept/.test(opened.text)) fail(`OfficeOpen says the editor's round trip couldn't be made: ${opened.text.slice(0, 240)}`);
   await until(`${DOCUMENT} in the Documents panel`, 30_000, async () => ((await inLayer<boolean>(ctx, `(document.querySelector('${DOCS.root} .office__name') || {}).textContent === ${JSON.stringify(DOCUMENT)}`))?.value === true ? true : undefined));
   await tool(ctx, "OfficeExecute", { app: "documents", command: "text.insert", params: { text: ` ${DOC_MARK}` } });
   const saved = await tool(ctx, "OfficeSave", { app: "documents" });
@@ -1217,6 +1241,7 @@ export async function officeGuardStep(ctx: ExampleCtx): Promise<string> {
       const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app, discard: true });
       if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 200)}`);
       await nameShown(p, file);
+      out(`guard ${label} round_trip=${(await tool(ctx, "OfficeStatus", {})).text.match(/"roundTripFailed":\s*"[^"]*"/)?.[0] ?? "made"}`);
       // OfficeOpen waits for the editor's round trip of the untouched document and says what the editor failed to take in.
       const said = opened.text.includes(SAVE_REFUSED_LINE);
       out(`guard ${label} fixture bytes=${before.length} sha=${sha(before)} parts=${listEntries(before).map((e) => e.name).join("|")} open_says_the_line=${said} opened_says=${opened.text.slice(0, 400)}`);
@@ -1260,6 +1285,52 @@ export async function officeGuardStep(ctx: ExampleCtx): Promise<string> {
   // Documents: a picture and a 3D model.
   if ((await inLayer<boolean>(ctx, `!!document.querySelector('${DOCS.root}')`))?.value !== true) await editorUp(ctx, DOCS);
   await probe("docx_3d_model", DOCS, "documents", "Guard-model.docx", docxWithModel(png, model), "refused-or-kept", (z) => listEntries(z).some((e) => !e.isDir && e.size === model.length && sha(entryData(z, e, (d) => Bun.hash.crc32(d), e.size)) === sha(model)));
+  // Documents: a picture the person (or a bot, through the editor) deletes is the person's own deletion: with the editor's round trip
+  // passed, the save is written in place, the picture gone from the file, and nothing is refused.
+  try {
+    if ((await inLayer<boolean>(ctx, `!!document.querySelector('${DOCS.root}')`))?.value !== true) {
+      await closePanel(ctx, SHEETS);
+      await editorUp(ctx, DOCS);
+    }
+    const file = "Guard-delete.docx";
+    const path = join(run.folder!, file);
+    writeFileSync(path, docxWithPictures([{ name: "p1.png", bytes: png }]));
+    const before = new Uint8Array(readFileSync(path));
+    const mediaOf = (b: Uint8Array) => listEntries(b).filter((e) => !e.isDir && /^word\/media\//.test(e.name)).map((e) => e.name);
+    const opened = await tool(ctx, "OfficeOpen", { path: await treePath(ctx, file), app: "documents", discard: true });
+    if (!opened.text.startsWith("Opened")) fail(`OfficeOpen: ${opened.text.slice(0, 200)}`);
+    await nameShown(DOCS, file);
+    const trip = await until(`the round trip of ${file} to settle`, 100_000, async () => {
+      const t = await roundTripOf(ctx, file);
+      return t.state === "checking" ? undefined : t;
+    }).catch(() => ({ state: "checking", why: undefined as string | undefined }));
+    out(`guard docx_delete_picture round_trip=${trip.state}${trip.why !== undefined ? ` why=${JSON.stringify(trip.why)}` : ""} media_before=${mediaOf(before).join("|")}`);
+    if (trip.state !== "made") fail(`the editor's round trip was ${trip.state === "checking" ? "still going after 100 s" : "not made"}${trip.why !== undefined ? ` (${trip.why})` : ""}`);
+    // The editor's own commands: the row asks which ones select everything and delete it, and prints what it was told.
+    const found = async (search: string) => (await tool(ctx, "OfficeCommands", { app: "documents", search })).text;
+    const names = (text: string) => [...new Set(text.match(/\b[a-z][A-Za-z]*\.[A-Za-z]+\b/g) ?? [])];
+    const selectors = names(await found("select all"));
+    const deleters = names(await found("delete"));
+    out(`guard docx_delete_picture select_candidates=${selectors.join("|")} delete_candidates=${deleters.join("|")}`);
+    const selectAll = selectors.find((n) => /^(select|edit|selection)\.(selectAll|all)$/i.test(n)) ?? selectors.find((n) => /select.*all/i.test(n));
+    const deleteIt = deleters.find((n) => /^(text|edit|selection)\.(delete|deleteSelection|deleteContent|remove|clear)$/i.test(n)) ?? deleters.find((n) => /^(text|edit|selection)\./i.test(n) && /delete|remove|clear/i.test(n));
+    if (selectAll === undefined || deleteIt === undefined) fail(`no select-all or delete command found in the editor's own list (select: ${selectors.join(", ") || "none"}; delete: ${deleters.join(", ") || "none"})`);
+    for (const command of [selectAll!, deleteIt!]) {
+      const r = await toolAnswer(ctx, "OfficeExecute", { app: "documents", command, params: {} });
+      if (r.isError) fail(`OfficeExecute ${command}: ${r.text.slice(0, 200)}`);
+    }
+    const saved = await toolAnswer(ctx, "OfficeSave", { app: "documents" });
+    const after = new Uint8Array(readFileSync(path));
+    out(`guard docx_delete_picture save isError=${saved.isError} text=${saved.text.slice(0, 300)} disk_sha=${sha(after)} bytes=${after.length} media_after=${mediaOf(after).join("|")} picture_absent=${mediaOf(after).length === 0}`);
+    if (saved.isError) fail(`the person's own deletion was refused: ${saved.text.slice(0, 200)}`);
+    if (same(before, after)) fail("the save said it wrote but the file is byte-identical");
+    if (!listEntries(after).some((e) => !e.isDir && e.name === "word/document.xml")) fail(`the saved file holds no word/document.xml (${listEntries(after).map((e) => e.name).join("|")}): not a document with the picture removed`);
+    if (mediaOf(after).length > 0) fail(`the saved file still holds ${mediaOf(after).join(", ")}: the deletion didn't reach it`);
+    good.push(`docx_delete_picture: the deleted picture saved in place (${mediaOf(before).length} picture, then ${mediaOf(after).length}; ${after.length} bytes), nothing refused`);
+  } catch (e) {
+    bad.push(`docx_delete_picture: ${(e as Error).message.slice(0, 240)}`);
+    out(`guard docx_delete_picture ERROR ${(e as Error).message.slice(0, 300)}`);
+  }
   // Sheets: a Strict workbook (refused whatever the editor writes), and a slicer.
   await closePanel(ctx, DOCS);
   await editorUp(ctx, SHEETS);
