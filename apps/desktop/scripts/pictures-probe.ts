@@ -629,7 +629,8 @@ export async function run(ctx: Ctx): Promise<void> {
       say(`seeded ${what}: ${id}, titled "${title}"`);
       return id;
     };
-    await seed(join(userHome, "work", "docs-site"), [table[3]!.phrase], "a plain answer (docs-site)");
+    // The README's canvas holds four sessions (a fifth would be cut off at the window's foot).
+    if (!README) await seed(join(userHome, "work", "docs-site"), [table[3]!.phrase], "a plain answer (docs-site)");
     await seed(api, [table[2]!.phrase], "a Read (api-server)");
     const navSession = await seed(mobile, [table[4]!.phrase], "a Bash (mobile-app)");
     if (README) {
