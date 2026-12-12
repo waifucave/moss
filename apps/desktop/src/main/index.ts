@@ -1449,6 +1449,8 @@ function restack(): void {
   if (next !== undefined) { expiryRestack = setTimeout(restack, Math.min(Math.max(0, next - Date.now()) + 50, 2 ** 31 - 1)); expiryRestack.unref?.(); }
 }
 let expiryRestack: ReturnType<typeof setTimeout> | undefined;
+/** Holds the setup guide's read-again message back until the engine's sign-in events pause. */
+let guideKeysTimer: ReturnType<typeof setTimeout> | undefined;
 /** The setup guide steps aside while a card waits in this window (or the old home's copy does), and is back after. */
 let guideAsideNow = false;
 function tellGuideAside(): void {
@@ -1781,6 +1783,16 @@ function makePair(): Pair {
       } else log("pair: ignored a ui_settings_changed event that isn't one");
     }
     // The engine's notices changed: the window's small pill reads them again (the main window only; the host draws none).
+    // A key's origin or a sign-in changed (key sync: the engine announces each sign-in once after a quiet moment): the setup
+    // guide's rows read again, once however many arrive.
+    if (type === "plugin_auth_changed" && program === "code") {
+      if (guideKeysTimer !== undefined) clearTimeout(guideKeysTimer);
+      guideKeysTimer = setTimeout(() => {
+        guideKeysTimer = undefined;
+        if (mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-keys" });
+      }, 250);
+      (guideKeysTimer as { unref?: () => void }).unref?.();
+    }
     if (type === "notice_changed" && program === "code" && mainWindow !== undefined && !mainWindow.isDestroyed()) runtime.rootMessage(mainWindow.id, { type: "core-notices" });
     if (type === "release_changed") {
       const parsed = ReleaseChangedEvent.safeParse(params);

@@ -1,0 +1,421 @@
+// Settings sync between a person's computers (lead L12, lane KS4; spec §8.5 "Settings and access", §5.4). One signed
+// record stream (`sync/record-stream.ts`, prefix `settings:`, state file `sync/settings-records.json`) over one source
+// with three kinds of record: `s:<path>` one per synced settings key (`SYNCED_SETTINGS_KEYS`), `p:<json>` one per
+// plugin account/bot setting, `t:<plugin id>` one per plugin synced store. Nothing here signs, orders or sends: the stream
+// does (the later write on the shared clock wins, then the writer id), and calls `apply` for a record that won. A remote value is written through the same doors a local
+// edit uses (`loadSettings`/`saveSettings`, `PluginSettings.set`, `SyncedStores.replaceFromSync`), so the file watcher's live
+// reload and the plugins' own change events fire as for any change; there is no second reader of settings.json.
+import { settingTemplated, SYNCED_STORE_LIMIT_BYTES } from "@waifucave/moss-plugin-sdk";
+import type { Unsubscribe } from "../contracts/common";
+import { AnyPluginId, BotId } from "@waifucave/moss-protocol";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { randomUUID } from "node:crypto";
+import type { PluginRegistry } from "../contracts/plugin-registry";
+import type { PluginSettings, PluginSettingsBackend } from "../plugin-host/api/settings";
+import type { SyncedStores } from "../plugin-host/api/storage";
+import { loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../settings";
+import { RecordStream, type RecordFrom, type RecordSource, type RecordStreamOptions } from "./record-stream";
+
+/** One kind of record's side of the source: ids, current value, and writing a version that won. */
+export interface PartSource<V> {
+  list(): string[];
+  read(id: string): V | undefined;
+  apply(id: string, value: V | undefined, from: string): void;
+}
+
+/** Stable JSON: object keys sorted, so the same value always encodes the same. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (typeof value === "object" && value !== null) {
+    const o = value as Record<string, unknown>;
+    return `{${Object.keys(o).sort().filter((k) => o[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+const isPlain = (v: unknown): v is string | number | boolean => typeof v === "string" || typeof v === "number" || typeof v === "boolean";
+const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+function getPath(root: unknown, path: string): unknown {
+  let cur = root;
+  for (const part of path.split(".")) {
+    if (!isObject(cur) || !Object.hasOwn(cur, part)) return undefined;
+    cur = cur[part];
+  }
+  return cur;
+}
+
+function setPath(root: Record<string, unknown>, path: string, value: unknown): void {
+  const parts = path.split(".");
+  let cur = root;
+  for (const part of parts.slice(0, -1)) {
+    if (!isObject(cur[part])) {
+      if (value === undefined) return;
+      cur[part] = {};
+    }
+    cur = cur[part] as Record<string, unknown>;
+  }
+  const last = parts[parts.length - 1]!;
+  if (value === undefined) delete cur[last];
+  else cur[last] = value;
+}
+
+// ---- settings.json ----------------------------------------------------------------------------------------------------
+
+export interface SettingsSourceDeps {
+  settingsPath: string;
+  load?(path: string): Settings;
+  save?(path: string, s: Settings): void;
+  log?(msg: string): void;
+}
+
+export type SettingsSource = PartSource<unknown>;
+
+/** One record per synced key: the id is the dotted path, the value what sits there. */
+export function settingsSource(d: SettingsSourceDeps): SettingsSource {
+  const load = d.load ?? ((p: string) => loadSettings(p));
+  const save = d.save ?? saveSettings;
+  const log = d.log ?? (() => {});
+  let lastGood: Settings | undefined;
+  // A torn or unreadable file keeps answering with its last good read, so a bad moment never reads as "everything deleted".
+  const current = (): Settings => {
+    try {
+      lastGood = load(d.settingsPath);
+    } catch (err) {
+      // Never read yet: the stream must not take "nothing" for "everything removed", so this throws (list/read throw while
+      // the items can't be read). Once read, a torn file keeps answering with the last good read.
+      if (lastGood === undefined) throw err;
+    }
+    return lastGood;
+  };
+  const synced = new Set<string>(SYNCED_SETTINGS_KEYS);
+  const read = (id: string): unknown => (synced.has(id) ? getPath(current(), id) : undefined);
+  return {
+    list: () => SYNCED_SETTINGS_KEYS.filter((k) => read(k) !== undefined),
+    read,
+    apply(id, value, from) {
+      if (!synced.has(id)) {
+        log(`settings sync: ${from} sent ${JSON.stringify(id.slice(0, 64))}, which doesn't sync; ignored`);
+        return;
+      }
+      const cur = current();
+      const next = structuredClone(cur) as unknown as Record<string, unknown>;
+      setPath(next, id, value === undefined ? undefined : structuredClone(value));
+      const parsed = Settings.safeParse(next);
+      if (!parsed.success) {
+        log(`settings sync: ${id} from ${from} isn't a valid setting here; not applied`);
+        return;
+      }
+      if (canonicalJson(getPath(cur, id)) === canonicalJson(value)) return;
+      save(d.settingsPath, next as unknown as Settings);
+      lastGood = next as unknown as Settings;
+    },
+  };
+}
+
+// ---- plugin settings (account and bot values) --------------------------------------------------------------------------
+
+type Slot = "account" | "bot";
+/** A plugin setting record's id: `[pluginId, "account", key]` or `[pluginId, "bot", botId, key]`, as JSON. */
+const settingId = (pluginId: string, slot: Slot, key: string, bot?: string): string => JSON.stringify(slot === "bot" ? [pluginId, slot, bot, key] : [pluginId, slot, key]);
+function parseSettingId(id: string): { pluginId: string; slot: Slot; key: string; bot?: string } | undefined {
+  try {
+    const a: unknown = JSON.parse(id);
+    if (!Array.isArray(a) || !a.every((x) => typeof x === "string")) return undefined;
+    if (a.length === 3 && a[1] === "account") return { pluginId: a[0]!, slot: "account", key: a[2]! };
+    if (a.length === 4 && a[1] === "bot") return { pluginId: a[0]!, slot: "bot", bot: a[2]!, key: a[3]! };
+  } catch {
+    /* not an id of ours */
+  }
+  return undefined;
+}
+
+export interface PluginSettingsSourceDeps {
+  registry: Pick<PluginRegistry, "list" | "get">;
+  backend: PluginSettingsBackend;
+  /** The plugin host's settings once it is up: a value goes in only through its `set` (the field's checks, change events). */
+  settings(): Pick<PluginSettings, "set"> | undefined;
+  /** Where values for a plugin or field this computer doesn't know yet wait (plain values only, never a secret): a file under
+   *  the settings folder. Absent: they wait in memory only. */
+  pendingPath?: string;
+  log?(msg: string): void;
+}
+
+/** A plugin settings source that also settles what waited for a manifest. */
+export interface PluginSettingsPart extends PartSource<unknown> {
+  /** Whether this id may sync at all (a record for a field known here to be a secret, device-scoped or templated may not). */
+  accepts(id: string): boolean;
+  /** Applies each parked value whose plugin and field are known now, with the full checks, and drops the ones that fail them.
+   *  Returns the ids it settled or dropped. */
+  settle(): string[];
+}
+
+/** The most a plugin setting's value may hold, as JSON, from another computer (a string field holds up to 8,192 characters). */
+const REMOTE_SETTING_MAX = 8_300;
+/** The most values that wait for a plugin this computer doesn't know. */
+const PENDING_MAX = 512;
+
+export function pluginSettingsSource(d: PluginSettingsSourceDeps): PluginSettingsPart {
+  const log = d.log ?? (() => {});
+  /** The manifest's field when it syncs: not a `secret` (keys travel in the keys stream), not one that feeds a host or a
+   *  program (`settingTemplated`: only the user, on a sealed card, changes those), scope `account` or `bot`. */
+  const syncing = (pluginId: string, key: string): { scope: Slot } | "unknown" | undefined => {
+    const record = d.registry.get(pluginId);
+    const fields = record?.manifest?.settings;
+    if (record === undefined || fields === undefined) return "unknown";
+    const f = Object.hasOwn(fields, key) ? fields[key] : undefined;
+    if (f === undefined) return "unknown";
+    const scope = f.scope ?? "account";
+    if (f.type === "secret" || scope === "device" || settingTemplated(record.manifest, key)) return undefined;
+    return { scope };
+  };
+  // Values for a plugin or field not known here yet: plain settings values only, kept apart from the plugin's own settings
+  // file until its manifest says what the field is. Never a secret (a secret doesn't sync here at all).
+  let pending: Record<string, unknown> | undefined;
+  const loadPending = (): Record<string, unknown> => {
+    if (pending !== undefined) return pending;
+    pending = {};
+    if (d.pendingPath !== undefined && existsSync(d.pendingPath)) {
+      try {
+        const v: unknown = JSON.parse(readFileSync(d.pendingPath, "utf8"));
+        if (isObject(v)) for (const [k, x] of Object.entries(v)) if (isPlain(x) && parseSettingId(k) !== undefined) pending[k] = x;
+      } catch {
+        /* a torn file holds nothing */
+      }
+    }
+    return pending;
+  };
+  const savePending = (): void => {
+    if (d.pendingPath === undefined) return;
+    const tmp = `${d.pendingPath}.${process.pid}.${randomUUID()}.tmp`;
+    mkdirSync(dirname(d.pendingPath), { recursive: true, mode: 0o700 });
+    writeFileSync(tmp, JSON.stringify(pending ?? {}), { mode: 0o600 });
+    renameSync(tmp, d.pendingPath);
+  };
+  const setValue = (p: NonNullable<ReturnType<typeof parseSettingId>>, value: unknown, from: string): void => {
+    try {
+      d.settings()!.set(p.pluginId, p.key, value, p.bot);
+    } catch (err) {
+      log(`plugin settings sync: ${p.pluginId}'s ${p.key} from ${from} refused: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+  return {
+    list() {
+      const out: string[] = [];
+      for (const r of d.registry.list()) {
+        if (r.manifest?.settings === undefined) continue;
+        const values = d.backend.read(r.id);
+        for (const key of Object.keys(r.manifest.settings)) {
+          const s = syncing(r.id, key);
+          if (s === undefined || s === "unknown") continue;
+          if (s.scope === "account" && Object.hasOwn(values.account, key)) out.push(settingId(r.id, "account", key));
+          if (s.scope === "bot") for (const [bot, slot] of Object.entries(values.bot)) if (Object.hasOwn(slot, key)) out.push(settingId(r.id, "bot", key, bot));
+        }
+      }
+      // What waits for its manifest is still this computer's copy of the record: left out, a scan would take it for removed.
+      for (const id of Object.keys(loadPending())) if (!out.includes(id)) out.push(id);
+      return out;
+    },
+    read(id) {
+      const p = parseSettingId(id);
+      if (p === undefined) return undefined;
+      const s = syncing(p.pluginId, p.key);
+      if (s === "unknown") return loadPending()[id];
+      if (s === undefined || s.scope !== p.slot) return undefined;
+      const values = d.backend.read(p.pluginId);
+      const slot = p.slot === "account" ? values.account : values.bot[p.bot!];
+      return slot !== undefined && Object.hasOwn(slot, p.key) ? slot[p.key] : undefined;
+    },
+    accepts(id) {
+      const p = parseSettingId(id);
+      if (p === undefined) return false;
+      const s = syncing(p.pluginId, p.key);
+      return s === "unknown" || (s !== undefined && s.scope === p.slot);
+    },
+    apply(id, value, from) {
+      const p = parseSettingId(id);
+      if (p === undefined) return log(`plugin settings sync: ${from} sent an id this computer doesn't know; ignored`);
+      const s = syncing(p.pluginId, p.key);
+      if (s === undefined) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} doesn't sync; ${from}'s value ignored`);
+      if (s !== "unknown" && s.scope !== p.slot) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} isn't a ${p.slot} setting here; ignored`);
+      let size = Infinity;
+      try { size = JSON.stringify(value ?? null).length; } catch { /* not JSON */ }
+      if (size > REMOTE_SETTING_MAX) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} from ${from} is too large; ignored`);
+      if (s !== "unknown" && d.settings() !== undefined) return setValue(p, value, from);
+      // The plugin or the field isn't known here yet (the plugin list syncs separately), or the plugin host isn't up: the
+      // value waits apart, and goes in through `set` with the full checks once the manifest is there.
+      if (value !== undefined && !isPlain(value)) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} from ${from} isn't a plain value; ignored`);
+      if (p.slot === "bot" && !BotId.safeParse(p.bot).success) return log(`plugin settings sync: ${p.pluginId}'s ${p.key} names a bot that isn't one; ignored`);
+      const w = loadPending();
+      if (value === undefined) delete w[id];
+      else if (Object.hasOwn(w, id) || Object.keys(w).length < PENDING_MAX) w[id] = value;
+      else return log("plugin settings sync: too many values wait for plugins this computer doesn't have; one was ignored");
+      savePending();
+    },
+    settle() {
+      const w = loadPending();
+      const done: string[] = [];
+      for (const [id, value] of Object.entries(w)) {
+        const p = parseSettingId(id)!;
+        const s = syncing(p.pluginId, p.key);
+        if (s === "unknown") continue; // still no manifest, or no such field yet
+        if (s !== undefined && s.scope === p.slot && d.settings() !== undefined) setValue(p, value, "a waiting value");
+        else if (s !== undefined && d.settings() === undefined) continue; // the host isn't up: wait on
+        else log(`plugin settings sync: ${p.pluginId}'s ${p.key} doesn't sync here; its waiting value was dropped`);
+        delete w[id];
+        done.push(id);
+      }
+      if (done.length > 0) savePending();
+      return done;
+    },
+  };
+}
+
+// ---- plugin synced stores -----------------------------------------------------------------------------------------------
+
+export interface PluginStoresSourceDeps {
+  registry: Pick<PluginRegistry, "list">;
+  stores: Pick<SyncedStores, "syncedView" | "replaceFromSync">;
+  log?(msg: string): void;
+}
+
+/** One record per plugin: its whole store (minus the `moss.` keys that stay on each computer), up to 1 MB. A store just under
+ *  1 MB can still be refused on the receiver: its own `moss.` keys are merged back before the limit is checked. */
+export function pluginStoresSource(d: PluginStoresSourceDeps): PartSource<Record<string, unknown>> {
+  const log = d.log ?? (() => {});
+  const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+  return {
+    list: () => d.registry.list().map((r) => r.id).filter((id) => Object.keys(d.stores.syncedView(id)).length > 0),
+    read(id) {
+      const v = d.stores.syncedView(id);
+      return Object.keys(v).length === 0 || bytes(v) > SYNCED_STORE_LIMIT_BYTES ? undefined : v;
+    },
+    apply(id, value, from) {
+      if (value !== undefined && (!isObject(value) || bytes(value) > SYNCED_STORE_LIMIT_BYTES)) return log(`plugin store sync: ${id}'s store from ${from} is over ${SYNCED_STORE_LIMIT_BYTES} bytes or not an object; refused`);
+      try {
+        d.stores.replaceFromSync(id, value ?? {});
+      } catch (err) {
+        log(`plugin store sync: ${id}'s store from ${from} refused: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    },
+  };
+}
+
+
+// ---- one source over the three kinds, and the wiring ---------------------------------------------------------------------
+
+/** The stream's prefix on the sync methods and its state file (`<home>/sync/settings-records.json`). */
+export const SETTINGS_STREAM_PREFIX = "settings:";
+export const SETTINGS_STREAM_FILE = "settings-records";
+/** The most a plugin's store may hold as a record: the store's own limit and the JSON around it. */
+const STORE_RECORD_BYTES = SYNCED_STORE_LIMIT_BYTES + 4_096;
+
+type Kind = "s" | "p" | "t";
+const kindOf = (id: string): Kind | undefined => (id.startsWith("s:") ? "s" : id.startsWith("p:") ? "p" : id.startsWith("t:") ? "t" : undefined);
+
+export interface SettingsParts {
+  settings: SettingsSource;
+  plugin: Pick<PluginSettingsPart, "list" | "read" | "apply"> & Partial<Pick<PluginSettingsPart, "accepts">>;
+  stores: PartSource<Record<string, unknown>>;
+}
+
+/** The three kinds as the one `RecordSource` the stream takes. `list` and `read` throw while settings.json has never been
+ *  readable. A part's `apply` never awaits the stream (the stream's queue runs it). */
+export function settingsRecordSource(parts: SettingsParts): RecordSource<unknown> {
+  return {
+    list: () => [
+      ...parts.settings.list().map((k) => `s:${k}`),
+      ...parts.plugin.list().map((i) => `p:${i}`),
+      ...parts.stores.list().map((i) => `t:${i}`),
+    ],
+    read(id) {
+      switch (kindOf(id)) {
+        case "s": return parts.settings.read(id.slice(2));
+        case "p": return parts.plugin.read(id.slice(2));
+        case "t": return parts.stores.read(id.slice(2));
+        default: return undefined;
+      }
+    },
+    apply(id, value, from: RecordFrom) {
+      switch (kindOf(id)) {
+        case "s": return parts.settings.apply(id.slice(2), value, from.writer);
+        case "p": return parts.plugin.apply(id.slice(2), value, from.writer);
+        case "t": return parts.stores.apply(id.slice(2), value as Record<string, unknown> | undefined, from.writer);
+        default: return undefined;
+      }
+    },
+    encode: canonicalJson,
+    decode(text, id) {
+      try {
+        const v: unknown = JSON.parse(text);
+        if (kindOf(id) === "t" && !isObject(v)) return undefined;
+        return v;
+      } catch {
+        return undefined;
+      }
+    },
+    accepts(id) {
+      switch (kindOf(id)) {
+        case "s": return (SYNCED_SETTINGS_KEYS as readonly string[]).includes(id.slice(2));
+        case "p": return parts.plugin.accepts?.(id.slice(2)) ?? parseSettingId(id.slice(2)) !== undefined;
+        case "t": return AnyPluginId.safeParse(id.slice(2)).success;
+        default: return false;
+      }
+    },
+  };
+}
+
+export interface SettingsSyncDeps extends SettingsSourceDeps {
+  registry: Pick<PluginRegistry, "list" | "get"> & Partial<Pick<PluginRegistry, "watch">>;
+  pluginSettings: PluginSettingsBackend;
+  pluginSettingsHost(): Pick<PluginSettings, "set" | "watch"> | undefined;
+  /** Values for plugins this computer doesn't know yet wait in this file (under the settings folder). */
+  pendingPath?: string;
+  stores: Pick<SyncedStores, "syncedView" | "replaceFromSync" | "watchAll">;
+  /** Calls `fn` after each settled change of settings.json (the settings watcher's apply). */
+  onSettingsChanged(fn: () => void): Unsubscribe;
+  /** What `RecordStream.start` needs besides the source and the prefix: home, self, key, store, transport, registry, now,
+   *  and optionally entitled, scanEveryMs, onConflict. */
+  stream: Omit<RecordStreamOptions<unknown>, "source" | "prefix" | "fileName" | "limits">;
+}
+
+export interface SettingsSync {
+  stream: RecordStream<unknown>;
+  stop(): void;
+}
+
+/** Starts the stream over this computer's settings, plugin settings and plugin stores, and tells it of each local change
+ *  (without waiting for it: a change is looked at in the stream's own queue). */
+export async function startSettingsSync(d: SettingsSyncDeps): Promise<SettingsSync> {
+  const settings = settingsSource(d);
+  const plugin = pluginSettingsSource({ registry: d.registry, backend: d.pluginSettings, settings: () => d.pluginSettingsHost(), ...(d.pendingPath ? { pendingPath: d.pendingPath } : {}), ...(d.log ? { log: d.log } : {}) });
+  const stores = pluginStoresSource({ registry: d.registry, stores: d.stores, ...(d.log ? { log: d.log } : {}) });
+  const stream = await RecordStream.start<unknown>({
+    ...d.stream, prefix: SETTINGS_STREAM_PREFIX, fileName: SETTINGS_STREAM_FILE, limits: { valueBytes: STORE_RECORD_BYTES },
+    source: settingsRecordSource({ settings, plugin, stores }),
+  });
+  const offs: Unsubscribe[] = [];
+  // A plugin that arrives (or whose manifest changes) settles what waited for it.
+  if (d.registry.watch !== undefined) offs.push(d.registry.watch(() => void plugin.settle()));
+  plugin.settle();
+  // A change is only ever "looked at": the stream makes a new version when the value's digest differs, so what it applied
+  // itself never comes back as one.
+  offs.push(d.onSettingsChanged(() => { for (const k of SYNCED_SETTINGS_KEYS) void stream.changed(`s:${k}`); }));
+  const host = d.pluginSettingsHost();
+  if (host !== undefined) {
+    offs.push(host.watch((c) => {
+      const f = d.registry.get(c.pluginId)?.manifest?.settings?.[c.key];
+      const slot: Slot | undefined = f?.scope === "bot" ? "bot" : f?.scope === "device" ? undefined : "account";
+      if (slot !== undefined) void stream.changed(`p:${settingId(c.pluginId, slot, c.key, c.bot)}`);
+    }));
+  }
+  offs.push(d.stores.watchAll((pluginId) => void stream.changed(`t:${pluginId}`)));
+  return {
+    stream,
+    stop() {
+      for (const off of offs.splice(0)) off();
+      stream.close();
+    },
+  };
+}

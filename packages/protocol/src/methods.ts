@@ -1,5 +1,6 @@
 import { COWORK_METHODS, CoworkSessionCreate, CoworkSessionRef } from "./cowork";
 import { z } from "zod";
+import { KeyFromView, KeyRenewsOnView } from "./common";
 import { utf16 } from "./strings";
 // `SessionActivity` is defined in ./events (not here, where its first consumer `SessionListResult`
 // lives): the `session_activity` EVENT variant needs the same enum, and events.ts cannot import
@@ -2772,6 +2773,10 @@ export const CredentialRow = z.object({
   kind: z.enum(["api-key", "oauth", "bearer"]).optional(),
   risk: z.enum(["approved", "review-required"]),
   door: z.enum(["credential.set", "provider.login", "cli-oauth"]),
+  /** Where the value now stored was written, when another computer wrote it (key sync). Absent for a value written here. */
+  from: KeyFromView.optional(),
+  /** For a synced sign-in: which computer renews it, and whether that is this one. */
+  renewsOn: KeyRenewsOnView.optional(),
 });
 
 export const CredentialListParams = z.object({});

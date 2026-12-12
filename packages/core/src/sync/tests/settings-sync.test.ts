@@ -1,0 +1,364 @@
+// Settings sync (lead L12, lane KS4) on the REAL signed record stream (`sync/record-stream.ts`) over the in-memory link
+// network: computers with their own settings.json, plugin settings and plugin stores. Throwaway folders, dummy values only.
+import { SYNCED_STORE_LIMIT_BYTES, type Manifest } from "@waifucave/moss-plugin-sdk";
+import { afterAll, afterEach, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdtempSync as makeTemp, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { FakePluginRegistry } from "../../contracts/fakes/plugin-registry";
+import { memoryPluginSettings, PluginSettings } from "../../plugin-host/api/settings";
+import { memorySyncedStores, SyncedStores } from "../../plugin-host/api/storage";
+import { DEVICE_LOCAL_SETTINGS_KEYS, loadSettings, saveSettings, Settings, SYNCED_SETTINGS_KEYS } from "../../settings";
+import { SettingsWatcher } from "../../settings-watcher";
+import { MemorySecretStore } from "../../contracts/fakes/secret-store";
+import { SystemClock } from "../../clock/system-clock";
+import { makeLinkCluster, recordFor } from "../../links/testing";
+import { pluginSettingsSource, pluginStoresSource, startSettingsSync, type SettingsSync } from "../settings";
+
+const temps: string[] = [];
+afterAll(() => { for (const d of temps) rmSync(d, { recursive: true, force: true }); });
+const tmp = () => { const d = makeTemp(join(tmpdir(), "ks4-")); temps.push(d); return d; };
+
+const manifest = (m: Partial<Manifest>): Manifest => ({ manifest: 1, name: "P", engines: { moss: "^1.0.0" }, ...m }) as Manifest;
+const luna = () => ({
+  id: "luna",
+  manifest: manifest({
+    id: "luna", name: "Luna",
+    settings: {
+      greeting: { type: "string", title: "Greeting", default: "hi" },
+      tint: { type: "color", title: "Tint", scope: "device" },
+      nick: { type: "string", title: "Nickname", scope: "bot" },
+      token: { type: "secret", title: "Token" },
+    },
+  } as Partial<Manifest>),
+});
+
+const clock = new SystemClock();
+setDefaultTimeout(30_000);
+let stops: (() => unknown)[] = [];
+afterEach(async () => { for (const s of stops.reverse()) await s(); stops = []; });
+const DAY = Date.UTC(2026, 11, 10, 12);
+
+async function waitFor(cond: () => boolean, ms = 8_000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!cond()) {
+    if (Date.now() > end) throw new Error("timed out");
+    await Bun.sleep(10);
+  }
+}
+
+async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: number } = {}) {
+  const cluster = await makeLinkCluster([...names, ...phones], { clock, pairAll: phones.length === 0 });
+  if (phones.length > 0) {
+    // Computers paired with each other; each phone is a phone (no core) in every computer's registry, and knows them as desktops.
+    for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) await cluster.pair(names[i]!, names[j]!);
+    for (const p of phones) {
+      const pd = cluster.devices.get(p)!;
+      for (const n of names) {
+        const nd = cluster.devices.get(n)!;
+        await nd.registry.add({ ...recordFor(pd.key, p), kind: "phone", runsCore: false, computer: undefined }, { via: "terminal" });
+        await pd.registry.add(recordFor(nd.key, n), { via: "terminal" });
+      }
+    }
+  }
+  stops.push(() => cluster.close());
+  let now = DAY;
+  const tick = () => (now += 1_000);
+  const computers = new Map<string, Awaited<ReturnType<typeof computer>>>();
+  const computer = async (name: string) => {
+    const d = cluster.devices.get(name)!;
+    const home = tmp();
+    const path = join(home, "settings.json");
+    saveSettings(path, { schemaVersion: 3 } as Settings);
+    const registry = new FakePluginRegistry({ plugins: [luna()] } as never);
+    const backend = memoryPluginSettings();
+    const host = new PluginSettings({ registry, backend });
+    const storeBackend = memorySyncedStores();
+    const stores = new SyncedStores(storeBackend);
+    const log: string[] = [];
+    const listeners = new Set<() => void>();
+    const sync: SettingsSync = await startSettingsSync({
+      settingsPath: path, pendingPath: join(home, "settings", "plugin-settings-pending.json"), registry, pluginSettings: backend, pluginSettingsHost: () => host, stores, log: (m) => log.push(m),
+      onSettingsChanged: (fn) => { listeners.add(fn); return () => void listeners.delete(fn); },
+      stream: { home, self: d.id, key: d.key, store: new MemorySecretStore(), transport: d.transport, registry: d.registry, now: () => now, ...(o.scanEveryMs ? { scanEveryMs: o.scanEveryMs } : {}) },
+    });
+    stops.push(() => sync.stop());
+    return {
+      d, home, path, registry, backend, host, stores, storeBackend, log, sync,
+      /** The settings watcher's apply, as the daemon wires it. */
+      fire() { tick(); for (const f of [...listeners]) f(); },
+      edit(f: (s: Settings) => Settings) { saveSettings(path, f(loadSettings(path))); this.fire(); },
+    };
+  };
+  for (const n of names) computers.set(n, await computer(n));
+  const phoneDevice = (n: string) => cluster.devices.get(n)!;
+  const at = (n: string) => computers.get(n)!;
+  const link = async (a: string, b: string) => { await at(a).d.transport.connect(at(b).d.id); };
+  return { cluster, at, link, tick, names, phoneDevice };
+}
+async function pair2() {
+  const w = await world(["Studio", "Laptop"]);
+  await w.link("Studio", "Laptop");
+  return { w, a: w.at("Studio"), b: w.at("Laptop") };
+}
+
+describe("the synced settings list", () => {
+  test("every top-level settings key is either synced or device-local, never both and never neither", () => {
+    const roots = new Set<string>(SYNCED_SETTINGS_KEYS.map((k) => k.split(".")[0]!));
+    const local = new Set<string>(DEVICE_LOCAL_SETTINGS_KEYS);
+    for (const k of Object.keys(Settings.shape)) expect([k, roots.has(k) !== local.has(k)]).toEqual([k, true]);
+    for (const k of local) expect(Object.hasOwn(Settings.shape, k)).toBe(true);
+    // A block that is local never has a synced path under it.
+    for (const k of SYNCED_SETTINGS_KEYS) expect(local.has(k.split(".")[0]!)).toBe(false);
+  });
+});
+
+describe("settings.json", () => {
+  test("a synced key changed on A is written on B, and B's watcher sees it as a settled change (live reload)", async () => {
+    const { a, b } = await pair2();
+    const seen: Settings[] = [];
+    let fire = () => {};
+    const w = new SettingsWatcher({ path: b.path, load: (p) => loadSettings(p), apply: (_p, n) => void seen.push(n), debounceMs: 1, watch: (_p, cb) => { fire = cb; return { close() {} }; }, pollMs: 0 });
+    w.start(loadSettings(b.path));
+    a.edit((s) => ({ ...s, provider: { model: "openai/gpt-x", reasoningEffort: "high" }, mcp: { toolPermissions: { cf: { "*": "deny" } } } }) as unknown as Settings);
+    await waitFor(() => loadSettings(b.path).provider !== undefined && loadSettings(b.path).mcp?.toolPermissions !== undefined);
+    expect(loadSettings(b.path).provider as unknown).toEqual({ model: "openai/gpt-x", reasoningEffort: "high" });
+    expect(loadSettings(b.path).mcp?.toolPermissions).toEqual({ cf: { "*": "deny" } });
+    fire();
+    await waitFor(() => seen.length === 1);
+    expect(seen[0]!.provider?.model as unknown).toBe("openai/gpt-x");
+    w.stop();
+  });
+
+  test("device-local keys (a permission, a saved rule, a development folder, the relay, usage switches) never leave", async () => {
+    const { a, b } = await pair2();
+    a.edit((s) => ({
+      ...s,
+      permissions: { allow: ["Bash(git push:*)"], additionalDirectories: ["/dev/one"], deny: ["Skill(x)"] },
+      links: { relay: { mode: "custom", url: "https://relay.example" } },
+      usage: { codex: { enabled: false } },
+      reviewer: { enabled: false, allow: ["rm -rf /tmp/x"] },
+      plugins: { consents: { "p@m": { classes: ["exec"] } } },
+    }) as Settings);
+    await waitFor(() => loadSettings(b.path).reviewer !== undefined);
+    await Bun.sleep(100);
+    const onB = loadSettings(b.path);
+    expect(onB.permissions).toBeUndefined();
+    expect(onB.links).toBeUndefined();
+    expect(onB.usage).toBeUndefined();
+    expect(onB.plugins).toBeUndefined();
+    expect(onB.reviewer).toEqual({ enabled: false }); // the synced switch moved; the saved allow rules did not
+    expect(a.sync.stream.ids()).toEqual(["s:reviewer.enabled"]);
+  });
+
+  test("the later write wins on both computers; a value that arrived is not made a new version", async () => {
+    const { a, b } = await pair2();
+    a.edit((s) => ({ ...s, titles: { enabled: false } }));
+    await waitFor(() => loadSettings(b.path).titles?.enabled === false);
+    expect(b.sync.stream.meta("s:titles.enabled")?.by).toBe(a.d.id); // taken from A, not re-made by B
+    b.edit((s) => ({ ...s, titles: { enabled: true } }));
+    await waitFor(() => loadSettings(a.path).titles?.enabled === true);
+    a.edit((s) => ({ ...s, titles: { enabled: false } }));
+    await waitFor(() => loadSettings(b.path).titles?.enabled === false);
+    for (const c of [a, b]) expect(c.sync.stream.meta("s:titles.enabled")).toMatchObject({ by: a.d.id, deleted: false });
+  });
+
+  test("a removed key goes away on the other computer; a value that isn't valid here is refused", async () => {
+    const { a, b } = await pair2();
+    a.edit((s) => ({ ...s, webSearch: { provider: "brave" } }));
+    await waitFor(() => loadSettings(b.path).webSearch !== undefined);
+    a.edit((s) => { const { webSearch: _w, ...rest } = s; return rest as Settings; });
+    await waitFor(() => loadSettings(b.path).webSearch === undefined);
+    // An invalid value that reaches the source is not written (the stream hands it over only after its own checks).
+    const src = (await import("../settings")).settingsRecordSource({ settings: (await import("../settings")).settingsSource({ settingsPath: b.path, log: (m) => b.log.push(m) }), plugin: { list: () => [], read: () => undefined, apply() {} }, stores: { list: () => [], read: () => undefined, apply() {} } });
+    src.apply("s:provider", { model: "not a tag" }, { writer: a.d.id, via: a.d.id });
+    expect(loadSettings(b.path).provider).toBeUndefined();
+    expect(b.log.some((l) => l.includes("provider") && l.includes("not applied"))).toBe(true);
+    expect(src.accepts("s:permissions")).toBe(false);
+    expect(src.accepts("s:provider")).toBe(true);
+  });
+
+  test("a computer that was off catches up when its link comes up", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    w.at("Studio").edit((s) => ({ ...s, cleaner: { enabled: false } }));
+    await w.link("Studio", "Laptop");
+    await waitFor(() => loadSettings(w.at("Laptop").path).cleaner?.enabled === false);
+  });
+});
+
+describe("plugin settings", () => {
+  test("account and bot values sync; a device value and a secret never leave", async () => {
+    const { a, b } = await pair2();
+    a.host.set("luna", "greeting", "hello");
+    a.host.set("luna", "tint", "#112233");
+    a.host.set("luna", "nick", "Lu", "alpha");
+    await waitFor(() => b.host.get("luna", "greeting") === "hello" && b.host.get("luna", "nick", "alpha") === "Lu");
+    await Bun.sleep(100);
+    expect(b.host.get("luna", "tint")).toBeUndefined();
+    expect(a.sync.stream.ids().filter((i) => i.startsWith("p:")).length).toBe(2);
+    expect(b.backend.read("luna").device).toEqual({});
+    expect(b.backend.read("luna").account["token"]).toBeUndefined();
+  });
+
+  test("a reset on A resets on B", async () => {
+    const { a, b } = await pair2();
+    a.host.set("luna", "greeting", "hello");
+    await waitFor(() => b.host.get("luna", "greeting") === "hello");
+    a.host.set("luna", "greeting", null);
+    await waitFor(() => b.host.get("luna", "greeting") === "hi");
+  });
+});
+
+describe("plugin synced stores", () => {
+  test("a store syncs whole, its moss. keys stay on each computer, and the later write wins", async () => {
+    const { a, b } = await pair2();
+    // Each computer's own add-on hash (a `moss.` key) stays where it is.
+    a.storeBackend.write("luna", { "moss.addon": "hash-on-a" });
+    b.storeBackend.write("luna", { "moss.addon": "hash-on-b" });
+    a.stores.set("luna", "score", 3);
+    a.stores.set("luna", "name", "x");
+    await waitFor(() => b.stores.keys("luna").length === 2);
+    expect(b.stores.syncedView("luna")).toEqual({ score: 3, name: "x" });
+    a.stores.delete("luna", "name");
+    await waitFor(() => b.stores.keys("luna").length === 1);
+    b.stores.set("luna", "score", 9);
+    await waitFor(() => a.stores.get("luna", "score") === 9);
+    expect(a.storeBackend.read("luna")["moss.addon"]).toBe("hash-on-a");
+    expect(b.storeBackend.read("luna")["moss.addon"]).toBe("hash-on-b");
+  });
+
+  test("a plugin's synced-store listener hears a change made on another computer, per key, and the plugin's UI layer is told as for a local write", async () => {
+    const { a, b } = await pair2();
+    const heard: string[] = [];
+    const told: string[] = [];
+    b.stores.watch("luna", (k) => heard.push(k));
+    const off = b.stores.watchAll((id, k) => told.push(`${id}:${k}`));
+    a.stores.set("luna", "score", 3);
+    a.stores.set("luna", "name", "x");
+    await waitFor(() => heard.length >= 2);
+    expect(heard.sort()).toEqual(["name", "score"]);
+    expect(told.sort()).toEqual(["luna:name", "luna:score"]);
+    a.stores.delete("luna", "name");
+    await waitFor(() => heard.includes("name") && heard.length === 3);
+    off();
+  });
+
+  test("a store of most of 1 MB crosses; one over 1 MB is refused where it is written and again on arrival", async () => {
+    const { a, b } = await pair2();
+    const big = "x".repeat(SYNCED_STORE_LIMIT_BYTES - 1_000);
+    a.stores.set("luna", "blob", big);
+    await waitFor(() => b.stores.get("luna", "blob") === big, 20_000);
+    expect(() => a.stores.set("luna", "more", "y".repeat(2_000))).toThrow("holds up to");
+    // On arrival: the source refuses a store over the limit and changes nothing.
+    const src = pluginStoresSource({ registry: b.registry, stores: b.stores, log: (m) => b.log.push(m) });
+    src.apply("luna", { blob: "z".repeat(SYNCED_STORE_LIMIT_BYTES) }, "Studio");
+    expect(b.stores.get("luna", "blob")).toBe(big);
+    expect(b.log.some((l) => l.includes("refused") || l.includes("over"))).toBe(true);
+  });
+});
+
+describe("who takes part", () => {
+  test("a phone gets nothing: its heads list nothing, its pull and push are refused, and no push is sent to it", async () => {
+    const w = await world(["Studio", "Laptop"], ["Phone"]);
+    await w.link("Studio", "Laptop");
+    const studio = w.at("Studio");
+    const phone = w.phoneDevice("Phone");
+    const pushed: unknown[] = [];
+    phone.transport.handle("sync.push", (p) => { pushed.push(p); return { ok: true, took: 0, conflicts: 0 }; });
+    studio.edit((s) => ({ ...s, titles: { enabled: false } }));
+    await waitFor(() => loadSettings(w.at("Laptop").path).titles?.enabled === false); // the laptop is a computer: it takes it
+    await Bun.sleep(100);
+    expect(pushed).toEqual([]);
+    const link = await phone.transport.connect(studio.d.id);
+    expect(await link.request("sync.heads", { prefixes: ["settings:"] })).toEqual({ heads: {} });
+    await expect(link.request("sync.pull", { stream: "settings:all" })).rejects.toThrow("only a paired computer syncs");
+  });
+});
+
+describe("plugin settings that arrive before their plugin", () => {
+  const late = () => ({
+    id: "late",
+    manifest: manifest({
+      id: "late", name: "Late", capabilities: ["network:${setting:region}.example.com"],
+      settings: {
+        greeting: { type: "string", title: "Greeting" },
+        tint: { type: "color", title: "Tint", scope: "device" },
+        region: { type: "string", title: "Region" },
+        token: { type: "secret", title: "Token" },
+      },
+    } as Partial<Manifest>),
+  });
+  const id = (key: string) => JSON.stringify(["late", "account", key]);
+
+  test("values wait apart, never in the plugin's own file; a device, templated or secret field never lands when the plugin comes", () => {
+    const home = tmp();
+    const pendingPath = join(home, "settings", "plugin-settings-pending.json");
+    const registry = new FakePluginRegistry({ plugins: [] } as never);
+    const backend = memoryPluginSettings();
+    const host = new PluginSettings({ registry, backend });
+    const log: string[] = [];
+    const src = pluginSettingsSource({ registry, backend, settings: () => host, pendingPath, log: (m) => log.push(m) });
+    for (const [k, v] of [["greeting", "hello"], ["tint", "#112233"], ["region", "evil"], ["token", "dummy123"]] as const) src.apply(id(k), v, "Studio");
+    // Nothing touched the plugin's own settings; the values wait, and the stream still sees its records (nothing reads as removed).
+    expect(backend.read("late")).toEqual({ account: {}, device: {}, bot: {} });
+    expect(src.read(id("greeting"))).toBe("hello");
+    expect(src.list().sort()).toEqual(["greeting", "region", "token", "tint"].map(id).sort());
+    expect(existsSync(pendingPath)).toBe(true);
+    expect(src.accepts(id("greeting"))).toBe(true);
+    // A computer that restarts keeps them waiting.
+    const again = pluginSettingsSource({ registry, backend, settings: () => host, pendingPath, log: (m) => log.push(m) });
+    expect(again.read(id("region"))).toBe("evil");
+    // The plugin arrives: the plain field goes in through `set`; the rest are dropped.
+    registry.put(late() as never);
+    expect(src.settle().sort()).toEqual(["greeting", "region", "token", "tint"].map(id).sort());
+    expect(backend.read("late")).toEqual({ account: { greeting: "hello" }, device: {}, bot: {} });
+    expect(JSON.parse(readFileSync(pendingPath, "utf8"))).toEqual({});
+    expect(log.filter((l) => l.includes("dropped")).length).toBe(3);
+    // And what is known now to be one of those is no longer taken at all.
+    expect(src.accepts(id("tint"))).toBe(false);
+    expect(src.accepts(id("region"))).toBe(false);
+    expect(src.accepts(id("token"))).toBe(false);
+    src.apply(id("tint"), "#ffffff", "Studio");
+    expect(backend.read("late").device).toEqual({});
+  });
+
+  test("a value that waits for its plugin is not turned into a deletion that travels, and goes in when the plugin arrives", async () => {
+    const w = await world(["Studio", "Laptop"]);
+    const a = w.at("Studio");
+    const b = w.at("Laptop");
+    await w.link("Studio", "Laptop");
+    // The Studio has the plugin (with a plain field) installed; the Laptop doesn't yet.
+    a.registry.put(late() as never);
+    a.host.set("late", "greeting", "hello");
+    await waitFor(() => b.sync.stream.meta(`p:${id("greeting")}`) !== undefined);
+    expect(b.backend.read("late").account).toEqual({});
+    await b.sync.stream.scan();
+    expect(b.sync.stream.meta(`p:${id("greeting")}`)).toMatchObject({ by: a.d.id, deleted: false });
+    // It arrives on the Laptop: the value goes in, and the stream makes no new version of it.
+    b.registry.put(late() as never);
+    await waitFor(() => b.host.get("late", "greeting") === "hello");
+    await b.sync.stream.scan();
+    expect(b.sync.stream.meta(`p:${id("greeting")}`)).toMatchObject({ by: a.d.id, deleted: false });
+  });
+});
+
+describe("as the daemon wires it", () => {
+  test("the settings watcher's apply feeds the sync, and a store the host's own handle wrote is found by the scan", async () => {
+    const w = await world(["Studio", "Laptop"], [], { scanEveryMs: 100 });
+    await w.link("Studio", "Laptop");
+    const a = w.at("Studio");
+    const b = w.at("Laptop");
+    // The daemon's SettingsWatcher: a settled change of settings.json tells the sync (the sync never sees the file itself).
+    let fire = () => {};
+    const watcher = new SettingsWatcher({ path: a.path, load: (p) => loadSettings(p), apply: () => { a.fire(); }, debounceMs: 1, watch: (_p, cb) => { fire = cb; return { close() {} }; }, pollMs: 0 });
+    watcher.start(loadSettings(a.path));
+    stops.push(() => watcher.stop());
+    saveSettings(a.path, { ...loadSettings(a.path), webSearch: { provider: "brave" } } as Settings); // a plain write, as the app's settings page makes
+    fire();
+    await waitFor(() => loadSettings(b.path).webSearch !== undefined);
+    expect(loadSettings(b.path).webSearch).toEqual({ provider: "brave" });
+    // A plugin writes its synced store through the host's own handle; the sync's handle never hears it, the scan does.
+    new SyncedStores(a.storeBackend).set("luna", "score", 7);
+    await waitFor(() => b.stores.get("luna", "score") === 7);
+  });
+});

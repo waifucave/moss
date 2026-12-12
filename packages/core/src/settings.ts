@@ -878,6 +878,70 @@ export const Settings = z.object({
 });
 export type Settings = z.infer<typeof Settings>;
 
+/**
+ * Lead L12's settings sync (spec §8.5 "Settings and access"): the ONE list of what syncs between a person's computers, as
+ * dotted paths into settings.json (a path names a whole value: a leaf, or a block that is only ever picked as one). The
+ * sync (`sync/settings.ts`) reads and writes only these, through `loadSettings`/`saveSettings`, so the file watcher's live
+ * reload applies a remote change like any other edit. Everything NOT here stays on its computer; `DEVICE_LOCAL_SETTINGS_KEYS`
+ * names the top-level keys that are wholly local, so a new schema key can't be neither (a test checks the two cover `Settings`).
+ *
+ * Borderline calls, each with its reason:
+ * - `provider` (default model + effort), `pins`, `roleEfforts`, `titles.*`, `reviewer.enabled/model/classes`: the user's model picks.
+ *   `provider` syncs whole (its `model` is required, so the effort alone is no valid block).
+ * - `mcp.toolPermissions`, `mcp.toolAvailability`, `mcp.disabled`: connector permissions and picks (spec). `mcp.toolsSeen` goes
+ *   with them: without it a synced value would read as a "new tool" and fall back to Ask. `mcp.toolsOwner` stays local: it
+ *   tracks which plugin installed on THIS computer gave a server's tools, and is cleared when that plugin goes.
+ * - `reviewer.allow` stays local: it is the reviewer's saved allow rules.
+ * - `toolSearch`, `worktree.baseRef`, `webSearch`, `workflows`, `cleaner.enabled`, `setup.dismissed`: plain preferences.
+ * Local on purpose: `permissions` (levels, saved rules, development folders), `plugins` (trust consents, supervisor tuning; the
+ * plugin list is lane KS3's), `mcpServers`/`outputStyle`/`memory` (moved to the runtime home), `computerUse` (app grants and
+ * screenshot size are this computer's), `runtimes`/`lsp`/`hooks`/`routines`/`subagents`/`peripheral` (paths, executables, hardware
+ * limits, programs run here), `updates` (this install's channel), `usage` (tracking switches), `links` (relay choice),
+ * `providers` (a base URL decides where a key is sent: moves only with the person's yes on this computer), `legacy`.
+ */
+export const SYNCED_SETTINGS_KEYS = [
+  "provider",
+  "pins",
+  "roleEfforts",
+  "titles.enabled",
+  "titles.model",
+  "reviewer.enabled",
+  "reviewer.model",
+  "reviewer.classes",
+  "mcp.toolPermissions",
+  "mcp.toolAvailability",
+  "mcp.toolsSeen",
+  "mcp.disabled",
+  "toolSearch",
+  "worktree.baseRef",
+  "webSearch",
+  "workflows",
+  "cleaner.enabled",
+  "setup.dismissed",
+] as const;
+
+/** The top-level keys that never sync (see `SYNCED_SETTINGS_KEYS`). */
+export const DEVICE_LOCAL_SETTINGS_KEYS = [
+  "schemaVersion",
+  "permissions",
+  "mcpServers",
+  "outputStyle",
+  "plugins",
+  "subagents",
+  "peripheral",
+  "computerUse",
+  "hooks",
+  "routines",
+  "lsp",
+  "updates",
+  "memory",
+  "runtimes",
+  "providers",
+  "legacy",
+  "usage",
+  "links",
+] as const;
+
 /** WS-20 (review round 1, GUARD): the catalog providerId the daemon's SINGLE internal-calls
  *  `Provider` instance is actually bound to — `splitTag(settings.provider.model).providerId`, or
  *  undefined when the settings name no `provider.model` (there is no fixed default provider). Extracted so `pinsFor`'s own `ownProvider` derivation and
