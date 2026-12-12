@@ -9,7 +9,7 @@ import { Listeners } from "../../../src/contracts/common";
 import type { McpChannel } from "../../../src/contracts/plugin-host";
 import type { Contribution, PluginRecord, RegistryChange } from "../../../src/contracts/plugin-registry";
 import { ContractError } from "../../../src/contracts/common";
-import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS, MCP_FIRST_TURN_BUNDLED_WAIT_MS, LIST_RETRY_MS } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
+import { BUNDLED_SERVER, pluginMcpServerKey, PluginMcp, RESULT_MAX_CHARS, serversNamingSetting, MCP_STARTING_PLUGIN_WAIT_MS, MCP_FIRST_TURN_BUNDLED_WAIT_MS, LIST_RETRY_MS, toolsLoadingNote } from "../../../src/runtime-sdk/turn-loop/plugin-mcp";
 import { runtimeReservedServerNames } from "../../../src/runtime-sdk/turn-loop/driver";
 
 const temps: string[] = [];
@@ -1379,7 +1379,8 @@ test("the first turn after a start waits for a bundled plugin whose tools list l
     // No refresh has run (the engine has just started): nothing is listed or listing.
     expect(names(mcp)).toEqual([]);
     const t0 = Date.now();
-    await mcp.settled(5_000);
+    // Every bundled plugin listed inside the bound: nothing is still loading, so the turn carries no line.
+    expect(await mcp.settled(5_000)).toEqual([]);
     const took = Date.now() - t0;
     expect(took).toBeGreaterThanOrEqual(600);
     expect(took).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS);
@@ -1401,7 +1402,10 @@ test("the first turn goes ahead at the bound when a bundled plugin lists later, 
   const mcp = new PluginMcp({ registry, host: fake.host, self: () => "Studio", log: (l) => lines.push(l), listTimeoutMs: 20_000 });
   try {
     const t0 = Date.now();
-    await mcp.settled(1_000);
+    // The turn that went ahead is told which plugins are still loading, once: later turns are told nothing.
+    const loading = await mcp.settled(1_000);
+    expect(loading).toEqual(["moss/web"]);
+    expect(toolsLoadingNote(loading)).toBe("moss/web's tools are still loading; they will be available from your next turn.");
     const took = Date.now() - t0;
     expect(took).toBeGreaterThanOrEqual(MCP_FIRST_TURN_BUNDLED_WAIT_MS - 100);
     expect(took).toBeLessThan(MCP_FIRST_TURN_BUNDLED_WAIT_MS + 1_500);
@@ -1409,7 +1413,7 @@ test("the first turn goes ahead at the bound when a bundled plugin lists later, 
     expect(lines.filter((l) => l.includes("first turn after the start went ahead without the tools of moss/web"))).toHaveLength(1);
     // The next turn is not held by this rule (its own wait is the caller's 100 ms, for the listing still going).
     const t1 = Date.now();
-    await mcp.settled(100);
+    expect(await mcp.settled(100)).toEqual([]);
     expect(Date.now() - t1).toBeLessThan(1_000);
     expect(lines.filter((l) => l.includes("first turn after the start"))).toHaveLength(1);
   } finally {

@@ -336,6 +336,11 @@ export const MCP_STARTING_PLUGIN_WAIT_MS = 2_000;
  *  the tools once they are listed. Only the first turn after a start: later turns never wait on this. */
 export const MCP_FIRST_TURN_BUNDLED_WAIT_MS = 3_000;
 
+/** The one line a first turn that went ahead without some bundled plugins' tools carries: which are still loading. */
+export function toolsLoadingNote(names: readonly string[]): string {
+  return `${names.join(", ")}'s tools are still loading; they will be available from your next turn.`;
+}
+
 /** The plugins' `host` MCP servers for bots: listed, placed and called through the plugin host. */
 /** The most characters of resource body `readUi` passes on (twice the page and result bound, for a base64 blob). */
 const READ_UI_MAX = 2_000_000;
@@ -832,17 +837,18 @@ export class PluginMcp {
   /** Waits, at most `timeoutMs`, for the first listing of every server wanted but not yet listed (one just installed
    *  or enabled), so a turn that starts right after it sees its tools. A server whose last listing failed isn't
    *  waited for. */
-  async settled(timeoutMs: number, signal?: AbortSignal): Promise<void> {
-    if (signal?.aborted) return;
+  async settled(timeoutMs: number, signal?: AbortSignal): Promise<string[]> {
+    if (signal?.aborted) return [];
     const began = Date.now();
     await this.#startingSettled(Math.min(timeoutMs, MCP_STARTING_PLUGIN_WAIT_MS), signal);
-    if (signal?.aborted) return;
+    if (signal?.aborted) return [];
     await this.#settledListings(timeoutMs, signal);
     // The first turn after the start only: the bundled plugins' lists, inside what is left of the first-turn bound.
     if (!this.#firstTurnHeld) {
       this.#firstTurnHeld = true;
-      await this.#bundledFirstTurn(MCP_FIRST_TURN_BUNDLED_WAIT_MS - (Date.now() - began), signal);
+      return this.#bundledFirstTurn(MCP_FIRST_TURN_BUNDLED_WAIT_MS - (Date.now() - began), signal);
     }
+    return [];
   }
 
   async #settledListings(timeoutMs: number, signal?: AbortSignal): Promise<void> {
@@ -874,9 +880,10 @@ export class PluginMcp {
     return out;
   }
 
-  /** The first turn after a start: waits, at most `boundMs`, until every bundled server is listed, then goes ahead and says so once. */
-  async #bundledFirstTurn(boundMs: number, signal?: AbortSignal): Promise<void> {
-    if (this.#closed || boundMs <= 0 || this.#bundledUnlisted().length === 0) return;
+  /** The first turn after a start: waits, at most `boundMs`, until every bundled server is listed, then goes ahead and says so once.
+   *  Answers the display names of the plugins still unlisted when it goes ahead (empty when all are listed). */
+  async #bundledFirstTurn(boundMs: number, signal?: AbortSignal): Promise<string[]> {
+    if (this.#closed || boundMs <= 0 || this.#bundledUnlisted().length === 0) return [];
     // A server not wanted yet (the first refresh has not run) starts listing now; one already listing is joined.
     if (this.#bundledUnlisted().some(({ key }) => !this.#want.has(key))) this.refresh().catch((err: unknown) => this.#o.log?.(`plugin MCP: the first turn's listing failed: ${err instanceof Error ? err.message : String(err)}`));
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -890,9 +897,13 @@ export class PluginMcp {
     });
     clearTimeout(timer);
     for (const off of offs) off();
-    if (signal?.aborted || this.#closed) return;
+    if (signal?.aborted || this.#closed) return [];
     const left = [...new Set(this.#bundledUnlisted().map((x) => x.pluginId))];
     if (left.length > 0) this.#o.log?.(`plugin MCP: the first turn after the start went ahead without the tools of ${left.join(", ")} (not listed after ${MCP_FIRST_TURN_BUNDLED_WAIT_MS} ms); the session opens again with them once they are listed`);
+    return left.map((id) => {
+      const name = this.#o.registry.get(id)?.manifest?.name;
+      return typeof name === "string" ? name : name?.en ?? id;
+    });
   }
 
   /** Servers this computer serves that hold no listing, whose plugin the host says is starting (`HostedState`). */
