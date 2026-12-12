@@ -105,11 +105,78 @@ describe("makeWinfspCheck", () => {
   test("failing and not healed: refused; no second repair within the minute", async () => {
     let t = 0;
     let repairs = 0;
-    const check = makeWinfspCheck({ ...base, now: () => t, sleep: async (ms) => { t += ms; }, repairWaitMs: 3_000, repair: async () => { repairs++; return true; }, exec: execOf(REG_HAS, () => ({ code: 3, stdout: UNSAFE })) });
+    const check = makeWinfspCheck({ ...base, now: () => t, sleep: async (ms) => { t += ms; }, repairWaitMs: 3_000, repair: async () => { repairs++; return true; }, repairStatus: () => ({ outcome: "failed", at: new Date(t).toISOString() }), exec: execOf(REG_HAS, () => ({ code: 3, stdout: UNSAFE })) });
     expect(await check()).toContain("WinFsp+2027");
     t += 5_000;
     expect(await check()).toContain("WinFsp+2027");
     expect(repairs).toBe(1);
+  });
+  describe("a repair that is not done, failed, or could not start", () => {
+    const REPAIRING = "MOSS is repairing its sandbox after a WinFsp change; try again in a moment";
+    const T0 = 1_700_000_000_000;
+    const at = (ms: number) => new Date(ms).toISOString();
+    /** A check on a clock the sleeps move; the helper fails until `healAt` ms after the start (never: null). */
+    const rig = (x: { healAt?: number | null; repair?: (() => Promise<boolean>) | null; status?: (now: number) => { outcome: string; at: string } | null; repairWaitMs?: number }) => {
+      let t = T0;
+      const check = makeWinfspCheck({
+        ...base, now: () => t, sleep: async (ms) => { t += ms; },
+        ...(x.repairWaitMs === undefined ? {} : { repairWaitMs: x.repairWaitMs }),
+        repair: x.repair === undefined ? async () => true : x.repair,
+        repairStatus: () => x.status?.(t) ?? null,
+        exec: execOf(REG_HAS, () => (x.healAt != null && t - T0 >= x.healAt ? { code: 0, stdout: SAFE } : { code: 3, stdout: UNSAFE })),
+      });
+      return { check, time: () => t - T0, advance: (ms: number) => { t += ms; } };
+    };
+    test("started and not finished within the wait: says MOSS is repairing, and does not send the person to setup", async () => {
+      const r = rig({ healAt: null });
+      const v = await r.check();
+      expect(v).toBe(REPAIRING);
+      expect(v).not.toContain("as an administrator");
+    });
+    test("still repairing for a command that comes while it runs (no second start)", async () => {
+      let starts = 0;
+      const r = rig({ healAt: null, repair: async () => { starts++; return true; } });
+      await r.check();
+      r.advance(3_000);
+      expect(await r.check()).toBe(REPAIRING);
+      expect(starts).toBe(1);
+    });
+    test("a status left by an earlier repair does not count as this one's end", async () => {
+      const r = rig({ healAt: null, status: () => ({ outcome: "failed", at: at(T0 - 600_000) }) });
+      expect(await r.check()).toBe(REPAIRING);
+    });
+    test("cannot be started (no task): the setup sentence", async () => {
+      const v = await rig({ healAt: null, repair: null }).check();
+      expect(v).toContain("run `moss-core sandbox setup` again as an administrator");
+      expect(v).not.toContain("repairing");
+    });
+    test("cannot be started (the run of the task fails): the setup sentence", async () => {
+      const v = await rig({ healAt: null, repair: async () => false }).check();
+      expect(v).toContain("run `moss-core sandbox setup` again as an administrator");
+      expect(v).not.toContain("repairing");
+    });
+    test("its status says it failed: the setup sentence", async () => {
+      const r = rig({ healAt: null, status: (now) => (now - T0 >= 5_000 ? { outcome: "failed", at: at(T0 + 5_000) } : null) });
+      const v = await r.check();
+      expect(v).toContain("run `moss-core sandbox setup` again as an administrator");
+      expect(v).not.toContain("repairing");
+    });
+    test("its status says it ended with the check still failing: the setup sentence", async () => {
+      const r = rig({ healAt: null, status: (now) => (now - T0 >= 5_000 ? { outcome: "foreign", at: at(T0 + 5_000) } : null) });
+      expect(await r.check()).toContain("as an administrator");
+    });
+    test("the wait is 60 s: a repair that finishes at 45 s lets the command run", async () => {
+      const r = rig({ healAt: 45_000 });
+      expect(await r.check()).toBeNull();
+      expect(r.time()).toBeGreaterThanOrEqual(45_000);
+      expect(r.time()).toBeLessThan(60_000);
+    });
+    test("a repair that finishes after the 60 s wait is still reported as repairing", async () => {
+      const r = rig({ healAt: 75_000 });
+      expect(await r.check()).toBe(REPAIRING);
+      expect(r.time()).toBeGreaterThanOrEqual(60_000);
+      expect(r.time()).toBeLessThan(70_000);
+    });
   });
   test("present with no helper: refused (reinstall MOSS); with no sandbox group: refused, naming the group and setup", async () => {
     expect(await makeWinfspCheck({ ...base, helper: null, exec: execOf(REG_HAS, () => ({ code: 0, stdout: "" })) })()).toContain("reinstall MOSS");
