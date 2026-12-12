@@ -154,7 +154,7 @@ import { DISTRUST, answerKeyFileFor, keepStateProblem, oldHalfRow, readState, se
 import { FAKE_ARTICLE_TEXT, FAKE_HIT_PATH, FAKE_PRIVATE_ADDRESS, FAKE_PRIVATE_SITE, FAKE_PUBLIC_SITE, FAKE_SEARCH_HIT, serveOutsideWorld, type OutsideWorld } from "./fake-exa";
 import { FAKE_LINKED_PATH, FAKE_LINKS_PATH } from "./fake-exa";
 import { KeyHandover, sessionLockPid } from "./key-handover";
-import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP } from "./mount-step";
+import { hostLiveMountLines, hostLiveMounts, LIVE_FOLDERS_NOT_SET_UP, liveFoldersExpected, MOUNT_CD_STEP, PACKAGED_COMPUTERS_STEPS, packagedComputers, MOUNT_END_STEP, MOUNT_FILES_STEP, MOUNT_LIFE_STEP, MOUNT_NONE_STEP, MOUNT_PORTS_STEP, MOUNT_RESTART_STEP, MOUNT_SLOW_STEP, MOUNT_STEPS, MOUNT_TOOLS_STEP, MOUNT_BIG_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP } from "./mount-step";
 import { BETA_MEMORY_DUMMY, BETA_NOTE, BETA_SECRETS_DUMMY, COMPUTERS_BASH_STEP, COMPUTERS_BOTH_RESTART_STEP, COMPUTERS_CARD_NO_STEP, COMPUTERS_FOLDER_FORGET_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_CARD_STEP, COMPUTERS_LOST_STEP, COMPUTERS_REINSTALL_STEP, COMPUTERS_ROTATE_STEP, COMPUTERS_MOVE_STEP, COMPUTERS_OFFLINE_STEP, COMPUTERS_PAIR_STEP, COMPUTERS_READ_STEP, COMPUTERS_REFUSED_STEP, COMPUTERS_ROUTE_STEP, COMPUTERS_LAST_STEPS, COMPUTERS_STEPS, COMPUTERS_WRITE_STEP, offlineWrong, refusedWrong, type Seen } from "./computers-step";
 import { CODE_ADAPTER_STEP, codeAdapterWrong, GEMINI_MODEL, GEMINI_REPLY, GOOGLE_PLUGIN, OAUTH_MODEL, OAUTH_PLUGIN, OAUTH_REPLY, OAUTH_SIGN_IN_STEP, OPENAI_REPLY, OPENAI_WIRE_PROVIDERS, openAiWireWrong, THIRD_PARTY_KEY, THIRD_PARTY_MODEL, THIRD_PARTY_MODEL_STEP, THIRD_PARTY_PLUGIN, THIRD_PARTY_REPLY } from "./code-adapter-step";
 import { placeModelsFixture, startFakeModels, type FakeModels } from "./fake-models";
@@ -546,6 +546,32 @@ function startChild(name: string, cmd: string, args: string[], env: Record<strin
 
 function alive(proc: ChildProcess): boolean {
   return proc.exitCode === null && proc.signalCode === null;
+}
+
+/** The processes of this machine as (pid, parent pid, name), read from the system's own process table (no name or pattern
+ *  is matched here: the callers walk it from a pid this run started). */
+function processTable(): { pid: number; ppid: number; name: string }[] {
+  const out: { pid: number; ppid: number; name: string }[] = [];
+  if (process.platform === "win32") {
+    const r = spawnSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId) $($_.Name)\" }"], { encoding: "utf8", timeout: 60_000, windowsHide: true });
+    for (const l of (r.stdout ?? "").split(/\r?\n/)) { const m = /^(\d+) (\d+) (.+)$/.exec(l.trim()); if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: m[3]! }); }
+    return out;
+  }
+  const r = spawnSync("ps", ["-A", "-o", "pid=,ppid=,comm="], { encoding: "utf8", timeout: 30_000 });
+  for (const l of (r.stdout ?? "").split("\n")) { const m = /^\s*(\d+)\s+(\d+)\s+(.+)$/.exec(l); if (m) out.push({ pid: Number(m[1]), ppid: Number(m[2]), name: basename(m[3]!.trim()) }); }
+  return out;
+}
+
+/** The pids of the link sidecar (`binary`'s file name) among the descendants of `root`, an engine this run started. */
+function linkSidecarsUnder(root: number, binary: string): number[] {
+  const table = processTable();
+  const below = new Set<number>([root]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const p of table) if (!below.has(p.pid) && below.has(p.ppid)) { below.add(p.pid); grew = true; }
+  }
+  const want = basename(binary).toLowerCase();
+  return table.filter((p) => p.pid !== root && below.has(p.pid) && p.name.toLowerCase() === want).map((p) => p.pid);
 }
 
 /** Ends a child: SIGTERM, then SIGKILL after `graceMs`. True when it exited by itself before the kill. */
@@ -4426,7 +4452,7 @@ async function computersRun(): Promise<void> {
     /** A live-folder row: run where the job set live folders up; elsewhere recorded with the mark (listed apart, never a pass). */
     const handover = new KeyHandover();
     /** The rows that need Beta to hold Alpha's new key (the key hand-over row's work): after a failed hand-over they fail at once, naming it. */
-    const needsNewKey = new Set<string>([MOUNT_RESTART_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_FORGET_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, COMPUTERS_OFFLINE_STEP]);
+    const needsNewKey = new Set<string>([MOUNT_RESTART_STEP, COMPUTERS_FOLDER_STEP, COMPUTERS_FOLDER_HELD_STEP, COMPUTERS_FOLDER_LINK_STEP, COMPUTERS_FOLDER_FORGET_STEP, MOUNT_LIFE_STEP, MOUNT_END_STEP, MOUNT_DROP_STEP, MOUNT_OFF_STEP, COMPUTERS_OFFLINE_STEP]);
     const skipped = (name: string): boolean => {
       const line = needsNewKey.has(name) ? handover.skipLine(row(COMPUTERS_REINSTALL_STEP), rows.find((r) => r.n === row(COMPUTERS_REINSTALL_STEP))?.detail) : undefined;
       if (line === undefined) return false;
@@ -5497,6 +5523,62 @@ async function computersRun(): Promise<void> {
       if (again !== bot) fail(`the restored bot's session is ${again}, not ${bot}`);
       return `the mount table showed "${at(live)[0]!.slice(0, 160)}" while the bot's session had it; once the bot was archived (its session ended) it was gone, and no live folder is left mounted; the bot restored after`;
     });
+    // The link drops and comes back while both engines keep running: the file tools on the live folder's own path make the
+    // folder again by themselves (no command in between), as a command does. The link's own process (`moss-link`) of one
+    // engine is ended by its exact pid, found in the process tree under an engine THIS run started; the engine starts it
+    // again (links/sidecar-wire.ts, half a second later), its link closes with it and dials again. What it proves: a file
+    // tool brings the folder back after the link's process restarts. Not what it proves: a 13 s stall of the engine's loop.
+    let dropPoint: string | undefined;
+    await mstep(MOUNT_DROP_STEP, async () => {
+      await betaRunning();
+      await bothAt("automatic");
+      await toOwnFolder();
+      const point = livePoint();
+      if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      dropPoint = point;
+      const r0 = await callOn("Bash", { command: "cat home/Beta/project/notes.md", description: "read Beta's note" });
+      if (r0 === undefined || r0.isError || !r0.text.includes(BETA_NOTE)) fail(`not read through home/Beta before the drop (${r0?.text.slice(0, 300) ?? "no result"})`);
+      const from = readLog(alpha.log).length;
+      const ended = () => /mount: ending Beta at /.test(readLog(alpha.log).slice(from));
+      const sidecar = (who: string, root: number | undefined): number => {
+        const found = root === undefined ? [] : linkSidecarsUnder(root, bin!);
+        if (found.length !== 1) fail(`${who}'s engine (pid ${root}) has ${found.length} link process(es) under it, not one`);
+        return found[0]!;
+      };
+      // Beta's link process first; when Alpha's own engine never sees the link end (it takes the new connection of the same peer
+      // for the old one's successor), Alpha's own is ended too. The row says which ended it.
+      const betaPid = sidecar("Beta", betaProc.pid);
+      process.kill(betaPid, "SIGKILL");
+      let by = `Beta's link process (pid ${betaPid})`;
+      let seen = await until("Alpha's engine to end Beta's live folder", 40_000, () => (ended() ? true : undefined), 250).then(() => true, () => false);
+      if (!seen) {
+        const alphaPid = sidecar("Alpha", alpha.proc.pid);
+        process.kill(alphaPid, "SIGKILL");
+        by = `Beta's link process (pid ${betaPid}), then Alpha's (pid ${alphaPid})`;
+        seen = await until("Alpha's engine to end Beta's live folder", 60_000, () => (ended() ? true : undefined), 250).then(() => true, () => false);
+      }
+      if (!seen) fail(`Alpha's engine never ended Beta's live folder after the link's process was ended (${by}); its lines since: ${readLog(alpha.log).slice(from).split(/\r?\n/).filter((l) => /mount|links:/.test(l)).slice(-12).join(" | ")}`);
+      const endLine = readLog(alpha.log).slice(from).split(/\r?\n/).find((l) => /mount: ending Beta at /.test(l)) ?? "";
+      await until("Beta online on Alpha again", 120_000, async () => {
+        const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+        return got !== undefined && (got.computer.online === true || got.computer.state === "online") ? true : undefined;
+      }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
+      // No command from here: only file tools, on the live folder's own path.
+      const name = `after-drop-${Date.now().toString(36)}.md`;
+      const rd = await callOn("Read", { file_path: join(point, "project", "notes.md") });
+      const gl = await callOn("Glob", { pattern: "*.md", path: join(point, "project") });
+      const wr = await callOn("Write", { file_path: join(point, "project", name), content: "after the drop\n" });
+      const disk = existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent";
+      const bad = [
+        rd === undefined || rd.isError || !rd.text.includes(BETA_NOTE) ? `Read: ${rd?.text.slice(0, 240) ?? "no result"}` : undefined,
+        gl === undefined || gl.isError || !gl.text.includes("notes.md") ? `Glob: ${gl?.text.slice(0, 240) ?? "no result"}` : undefined,
+        wr === undefined || wr.isError ? `Write: ${wr?.text.slice(0, 240) ?? "no result"}` : undefined,
+        disk !== "after the drop\n" ? `Beta's disk holds ${JSON.stringify(disk.slice(0, 60))}` : undefined,
+      ].filter((x): x is string => x !== undefined);
+      if (bad.length > 0) fail(`after the link's drop and return: ${bad.join("; ")} (${await linkState()})`);
+      const again = /mount: Beta live at /.test(readLog(alpha.log).slice(from)) ? "the engine made the folder again" : "the engine's log shows no new live folder";
+      return `the link's process ended (${by}); Alpha's engine ended the live folder ("${endLine.trim().slice(0, 200)}"), Beta was online again, and with no command in between Read, Glob and Write on the live folder's own path worked (${again}; the file is on Beta's disk)`;
+    });
     await step(COMPUTERS_OFFLINE_STEP, async () => {
       betaProc.kill("SIGTERM");
       await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
@@ -5509,6 +5591,34 @@ async function computersRun(): Promise<void> {
       const w = offlineWrong(r, Date.now() - t0);
       if (w !== undefined) fail(w);
       return `"computer offline" in ${Date.now() - t0} ms`;
+    });
+    // Beta's engine stopped (the row above): a file tool on the live folder's own path fails at once, as a path in
+    // home/Beta/… does, and nothing waits for the computer to come back.
+    await mstep(MOUNT_OFF_STEP, async () => {
+      if (alive(betaProc)) {
+        betaProc.kill("SIGTERM");
+        await until("Beta's engine to stop", 30_000, () => (alive(betaProc) ? undefined : true));
+        await until("Beta offline on Alpha", 60_000, async () => {
+          const got = await c.request<{ computer: { online?: boolean; state?: string } }>("computer.get", { name: "Beta" }).catch(() => undefined);
+          return got !== undefined && got.computer.online !== true && got.computer.state !== "online" ? true : undefined;
+        });
+      }
+      const point = dropPoint ?? livePoint();
+      if (point === undefined) fail("no home/Beta folder in the bot's scratch on Alpha");
+      const took: string[] = [];
+      for (const [tool, input] of [
+        ["Read", { file_path: join(point!, "project", "notes.md") }],
+        ["Glob", { pattern: "*.md", path: join(point!, "project") }],
+        ["Write", { file_path: join(point!, "project", "while-off.md"), content: "off\n" }],
+      ] as [string, Record<string, unknown>][]) {
+        const t0 = Date.now();
+        const r = await callOn(tool, input);
+        const w = offlineWrong(r, Date.now() - t0);
+        if (w !== undefined) fail(`${tool} on the live folder's own path: ${w}`);
+        took.push(`${tool} ${Date.now() - t0} ms`);
+      }
+      if (existsSync(onBeta("while-off.md"))) fail("the Write on the off computer left a file on Beta's disk");
+      return `"computer offline" at once for each: ${took.join(", ")}`;
     });
     // Over the whole unit: no synchronous file call of the engine's own went into a live folder (sync-open-trace.ts).
     await mstep(ENGINE_NO_LIVE_OPEN_STEP, async () => {
