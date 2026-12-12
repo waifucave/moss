@@ -28,7 +28,7 @@ function mount(entries: UiEntry[]) {
     sessions: { list: async () => [], watch: () => () => undefined, history: async () => ({ events: [], hasMore: false }), follow: () => () => undefined, get: async () => CODE },
     files: fakeFiles({
       list: async () => [stat("art.ai"), stat("notes.txt"), stat("plain.zzz"), stat("report.docx")],
-      readText: async (path) => (path.endsWith(".ai") ? "%PDF-1.5\u0000\u0001binary" : "some notes"),
+      readText: async (path) => { if (path.endsWith(".ai")) throw new Error("not_text"); return "some notes"; },
       grep: async () => ({ matches: [], truncated: false }),
       watch: async () => () => undefined,
     }),
@@ -69,11 +69,11 @@ describe("file.open in the files panel", () => {
     expect(screen.getAllByRole("button").map((b) => b.textContent).sort()).toEqual(["Open in Paint", "Open in Vectors"]);
   });
 
-  test("an entry for another extension is not offered, and a binary file with none shows its text as before", async () => {
+  test("an entry for another extension is not offered, and a file the read refuses with no entry opens nothing, as before", async () => {
     mount([opener("vector", "eps", "Vectors")]);
     await pick("art.ai");
     expect(screen.queryByRole("button", { name: "Open in Vectors" })).toBeNull();
-    expect(screen.getByLabelText(`Contents of ${ROOT}/art.ai`)).toBeTruthy();
+    expect(screen.queryByLabelText(`Contents of ${ROOT}/art.ai`)).toBeNull();
   });
 
   test("a text file keeps its lines and gets the entry above them", async () => {
