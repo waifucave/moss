@@ -1466,6 +1466,34 @@ describe("DurableSessionHost: an agent's report and a sender's message are never
     expect(stopped()).toHaveLength(2);
   });
 
+  test("a resumed agent is its parent's child in the session graph again: waited for once while its turn runs, not after it stops", async () => {
+    const { host } = botAndAgent();
+    host.setResumer(async (view) => {
+      host.reopenStopped(view.id, new FakeSessionDriver({ canFold: false }));
+      return true;
+    });
+    const waiting = () => host.graph.fields("b_alpha").waiting;
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "first" });
+    await flush();
+    expect(waiting()).toEqual({ tasks: 0, children: 1 });
+    await host.stop("a_one", "stopped");
+    await flush();
+    expect(waiting()).toBeUndefined();
+    // A message after the stop starts it again: its parent waits for it again, for the one child, however often it was stopped and resumed.
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "second" });
+    await flush();
+    expect(host.get("a_one")?.status).not.toBe("stopped");
+    expect(waiting()).toEqual({ tasks: 0, children: 1 });
+    await host.stop("a_one", "stopped");
+    await flush();
+    await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "third" });
+    await flush();
+    expect(waiting()).toEqual({ tasks: 0, children: 1 });
+    await host.stop("a_one", "stopped");
+    await flush();
+    expect(waiting()).toBeUndefined();
+  });
+
   test("a message queued to an agent that is stopped: its sender is told, and the stopped agent's refusal says why", async () => {
     const { host } = botAndAgent();
     await host.deliver("a_one", { from: "bot", bot: "alpha", session: "b_alpha", text: "first" });

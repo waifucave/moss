@@ -441,7 +441,7 @@ export const DEVICES_METHODS = {
       sentAt: Timestamp,
     }),
     result: z.object({ seq: z.number().int().nonnegative() }),
-    doc: "A user's message from another device, for a bot that thinks here (§6.4). The receiver verifies the sending device's signature over the session, message id, message hash and send time; without a good one the turn it starts isn't the user's (review N3).",
+    doc: "A user's message from another device, for a session that runs here: a bot's conversation that thinks here, or an agent or a coding session (§6.4). The receiver verifies the sending device's signature over the session, message id, message hash and send time; without a good one the turn it starts isn't the user's (review N3).",
   }),
   syncHeads: defineMethod({
     name: "sync.heads", owner: "H", roles: ["peer"],
