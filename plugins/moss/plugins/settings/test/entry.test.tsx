@@ -37,7 +37,7 @@ const sandboxCalls: string[] = [];
 let accountNow: { signedIn: boolean; provider?: string; user?: { id: string; name?: string } } = { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
 let signInRefusal: string | undefined;
 
-async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string } = {}) {
+async function mount(params: { section?: string; item?: string } = {}, extra: { component?: EntryComponent; holdReads?: Promise<void>; seed?: Record<string, unknown>; timers?: { waitMs?: number; pollMs?: number }; account?: typeof accountNow; refuse?: string; computers?: ReturnType<typeof computerView>[]; devices?: ReturnType<typeof deviceView>[] } = {}) {
   uiAppearance = undefined;
   accountNow = extra.account ?? { signedIn: true, provider: "email", user: { id: "u1", name: "Sam" } };
   signInRefusal = extra.refuse;
@@ -73,8 +73,8 @@ async function mount(params: { section?: string; item?: string } = {}, extra: { 
   });
   const api = fakeApi({
     ...(extra.seed ? { settings: extra.seed } : {}),
-    computers: { list: async () => [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
-    devices: { list: async () => [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true, keys: [{ program: "moss", words: ["cedar", "quill", "basin", "otter"] }] }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
+    computers: { list: async () => extra.computers ?? [computerView("Studio", { device: "d1", level: "ask-risky", link: "self", isMain: true }), computerView("Laptop", { device: "d2", level: "ask", link: "lan" })] },
+    devices: { list: async () => extra.devices ?? [deviceView("d1", "Studio", { kind: "desktop", runsCore: true, isThis: true, isMain: true, keys: [{ program: "moss", words: ["cedar", "quill", "basin", "otter"] }] }), deviceView("d2", "Laptop", { kind: "desktop", runsCore: true }), deviceView("d3", "iPhone", { kind: "phone", runsCore: false })], watch: () => () => undefined },
     bots: { list: async () => [{ id: "alpha", name: "Alpha", model: "m", userLayer: [], state: "idle", mainSession: "s" }], get: async () => { throw new Error("x"); }, watch: () => () => undefined },
   });
   // A read the page asked for before a press and that is answered after it (a slow runner's first read): the value as it was asked.
@@ -164,6 +164,19 @@ describe("settings on the runtime", () => {
     expect(screen.getByText("Weather routine")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open the plugin manager" }));
     expect(routes).toEqual([{ route: "plugins", params: {} }]);
+  });
+
+  test("Account and Devices name the same main computer: the chosen one, even while another holds the bots", async () => {
+    // The lease's main is Studio, its holder Laptop: the computers list marks the holder, the devices list marks the choice.
+    const computers = [computerView("Studio", { device: "d1", link: "lan" }), computerView("Laptop", { device: "d2", link: "self", isMain: true })];
+    const devices = [deviceView("d1", "Studio", { runsCore: true, isMain: true }), deviceView("d2", "Laptop", { runsCore: true, isThis: true })];
+    await mount({ section: "account" }, { computers, devices });
+    const row = screen.getByText("Main computer").closest(".cl-settings__row") ?? screen.getByText("Main computer").parentElement!.parentElement!;
+    expect(row.querySelector(".cl-settings__value")?.textContent).toBe("Studio");
+    cleanup();
+    await mount({ section: "devices" }, { computers, devices });
+    expect(screen.queryByRole("button", { name: "Make Studio the main computer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Make Laptop the main computer" })).toBeTruthy();
   });
 
   test("a computer's level is not offered; Make main is, and opening the page calls neither", async () => {

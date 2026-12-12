@@ -306,7 +306,10 @@ export function SettingsEntry({ props }: { props: SettingsEntryProps }) {
     return { id: ref, title: fieldText(e.fields?.title) ?? e.pluginId, render: () => <Spot name="settings.section" only={ref} /> };
   });
 
-  const main = computers.find((c) => c.isMain)?.name ?? "";
+  // One source for "the main computer" on both pages: the devices list's mark, the computer the person chose (what "Make X the
+  // main computer" sets, and what the CLI and the sidebar's banner name). The computers list's mark follows who runs the bots
+  // right now (a takeover, an outage), so it only stands in while no device is marked (a single computer with no choice made).
+  const main = devices.find((d) => d.isMain)?.name ?? (devices.some((d) => d.isMain) ? "" : computers.find((c) => c.isMain)?.name ?? "");
   const accountControls = useAccount({
     call: core ? (m, p) => (core.call as (m: string, p: unknown) => Promise<unknown>)(m, p) : undefined,
     signedIn: loaded?.signedIn,

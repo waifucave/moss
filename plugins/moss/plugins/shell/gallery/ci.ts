@@ -2,6 +2,8 @@
 // installs Playwright's Chromium and renders every story to PNG, light and dark, under $MOSS_GALLERY_OUT/shell/
 // (`site/`, the page, and `png/<theme>/<part>--<state>.png`). CI only: it downloads and runs a browser.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.env.MOSS_GALLERY_OUT;
@@ -25,3 +27,18 @@ function run(cmd: string[]): void {
 run(["bun", "gallery/build.ts", join(out, "site")]);
 run(["node", "node_modules/playwright/cli.js", "install", "--with-deps", "chromium"]);
 run(["node", "gallery/shoot.mjs", join(out, "site"), join(out, "png")]);
+
+// The job's artifact can't be downloaded, so the one screen the owner looks at (the main computer can't be reached) is also
+// printed into the log, in the format of pictures-code.yml's PRINT_PICTURES: a manifest, then per picture a BEGIN line
+// (label, name, bytes, sha256), its base64 in `@@D ` lines of 3000 characters, and an END line; and DONE.
+const label = "shell-gallery";
+const shown = ["light", "dark"].map((theme) => ({ name: `${theme}_screen--main-unreachable-1440.png`, path: join(out, "png", theme, "screen--main-unreachable-1440.png") })).filter((f) => existsSync(f.path));
+console.log(`@@MANIFEST ${label} ${shown.length}`);
+for (const f of shown) {
+  const bytes = readFileSync(f.path);
+  console.log(`@@BEGIN ${label} ${f.name} ${bytes.length} ${createHash("sha256").update(bytes).digest("hex")}`);
+  const b64 = bytes.toString("base64");
+  for (let i = 0; i < b64.length; i += 3000) console.log(`@@D ${b64.slice(i, i + 3000)}`);
+  console.log(`@@END ${label} ${f.name}`);
+}
+console.log(`@@DONE ${label} ${shown.length}`);
