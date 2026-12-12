@@ -8,7 +8,7 @@
 //   ui                     what the panel calls: open (answers the page to frame), beat (it is still open: it serves the editor
 //                          again, with the page to frame, when the server isn't running), release (it closed)
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { posix, win32 } from "node:path";
 import { IDLE_STOP_MS, LEASE_MS, type OpenAnswer, type OpenArgs } from "../shared/protocol";
 import { nativeFolder, panelUrl, SERVE_ENV, serveArgs, serverEntryFor, type ServerEntry } from "../shared/plan";
 import { IdleStop, realIdleClock, type IdleClock } from "./idle";
@@ -35,7 +35,7 @@ export interface EditorWorld {
   leaseMs?: number;
 }
 
-export const realEditorWorld = (): EditorWorld => ({ platform: process.platform, arch: process.arch, userHome: process.env.HOME || homedir(), clock: realIdleClock });
+export const realEditorWorld = (): EditorWorld => ({ platform: process.platform, arch: process.arch, userHome: homedir(), clock: realIdleClock });
 
 const text = (v: unknown, max: number): string | undefined => (typeof v === "string" && v !== "" && v.length <= max ? v : undefined);
 
@@ -86,7 +86,7 @@ export class EditorHost {
         await this.#api.downloads.fetch(this.#entry.name);
         this.#fetched = true;
       }
-      const { url, token } = await this.#api.outside.serve(this.#entry.program, serveArgs(data, join), { env: SERVE_ENV, name: this.#entry.name });
+      const { url, token } = await this.#api.outside.serve(this.#entry.program, serveArgs(data, this.#world.platform === "win32" ? win32.join : posix.join), { env: SERVE_ENV, name: this.#entry.name });
       const folder = computer === undefined ? undefined : nativeFolder(text(a.root, 4096), computer, this.#world.userHome, this.#world.platform);
       return { kind: "ready", src: panelUrl(url, token, folder), server: url };
     } catch (err) {

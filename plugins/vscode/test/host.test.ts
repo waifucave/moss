@@ -71,6 +71,13 @@ describe("a panel opens", () => {
     expect(answer).toEqual({ kind: "ready", server: "http://127.0.0.1:43111", src: "http://127.0.0.1:43111/?tkn=tok%2Fen%2B1&folder=%2FUsers%2Fme%2Fproj%2Fmy%20app" });
   });
 
+  test("on Windows the data folder is a Windows path and the server's data folder is joined to it with backslashes", async () => {
+    const t = setup({ platform: "win32", arch: "x64", data: "C:\\Users\\me\\.moss\\plugin-data\\vscode" });
+    await t.host.open({ lease: "p", computer: "Mac", root: "home/Mac/proj" });
+    const args = t.served[0]!.args;
+    expect(args[args.indexOf("--server-data-dir") + 1]).toBe("C:\\Users\\me\\.moss\\plugin-data\\vscode\\server");
+  });
+
   test("each system serves its own entry: Linux on x64 and arm64, Windows with node.exe", async () => {
     const linux = setup({ platform: "linux", arch: "x64" });
     await linux.host.open({ lease: "p", computer: "Mac", root: "home/Mac" });

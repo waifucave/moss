@@ -8,7 +8,7 @@
 // unit-tested.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { clickTree, fail, installFromPage, leave, SIDEBAR_ITEMS, until, type ExampleCtx } from "./example-steps";
+import { clickTree, fail, leave, SIDEBAR_ITEMS, until, type ExampleCtx } from "./example-steps";
 
 export const OUTSIDE_SERVERS_STEP = "a plugin's own server in its panel: its OK card says it runs a program as you outside MOSS's sandbox, kept running as a server on this computer, and that its panel shows pages its own servers serve; pressed, its host half's outside.serve answers a 127.0.0.1 address and a 64-character token (the engine picked the port, wrote the token file, waited for the ready line and found the port closed on every other address), and the page its sidebar app frames from that address is the server's own, which needs the token on every request";
 
@@ -138,7 +138,9 @@ export function serversWrong(o: { card: string; report: ServeReport | undefined;
   return wrong;
 }
 
-/** The row: installs the fixture from its folder (the run's own Bun is the server's program), reads what `outside.serve`
+const stateOf = async (ctx: ExampleCtx, id: string) => (await ctx.rpc.request<{ plugin: { state: string } }>("plugin.get", { id }).catch(() => undefined))?.plugin.state;
+
+/** The row: installs the fixture from its folder over the core's door (the run's own Bun is the server's program), reads what `outside.serve`
  *  answered through the plugin's own command, opens the plugin's sidebar page and reads the frame it draws from the
  *  server's address (a document of DevTools: its body is the server's). The token is never printed: the frame's address is
  *  read without its query. */
@@ -147,8 +149,15 @@ export async function outsideServersStep(ctx: ExampleCtx): Promise<string> {
   const done: string[] = [];
   const fixture = writeServers(join(ctx.root, "servers-src"), join(ctx.root, "servers-bin"), process.execPath);
   try {
-    const { card, text } = await installFromPage(ctx, fixture.dir, SERVERS_ID);
-    done.push(`installed from its folder behind one OK card ${card}`);
+    // Installed from its folder over the core's door, as the units before it do: the window is on a coding session's tab here (the
+    // Mochi Maker row's), where the sidebar's Plugins entry doesn't open the Add page (run 48901736611, row 182).
+    const installed = await rpc.request<{ id: string }>("plugin.install", { source: { from: "folder", path: fixture.dir } }, 60_000);
+    if (installed.id !== SERVERS_ID) fail(`the fixture installed as ${installed.id}`);
+    const ok = await until(`${SERVERS_ID}'s OK card`, 60_000, async () => (await rpc.request<{ cards: { id: string; kind: string; pluginId?: string }[] }>("card.list", {})).cards.find((c) => c.kind === "plugin-ok" && c.pluginId === SERVERS_ID));
+    const text = JSON.stringify((await rpc.request<{ card: unknown }>("card.get", { id: ok.id })).card);
+    await ctx.pressCard(`${SERVERS_ID}'s OK card`, (c) => c.id === ok.id);
+    await until(`${SERVERS_ID} running after its OK`, 60_000, async () => ((await stateOf(ctx, SERVERS_ID)) === "running" ? true : undefined));
+    done.push(`installed from its folder behind one OK card ${ok.id}`);
     const ran = await rpc.request<{ result?: ServeReport }>("command.run", { name: `${SERVERS_ID}.report`, args: { program: fixture.program, script: fixture.script } }, 90_000);
     const report = ran.result;
     let lastPress = 0;
