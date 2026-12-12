@@ -77,14 +77,16 @@ async function world(names: string[], phones: string[] = [], o: { scanEveryMs?: 
     const stores = new SyncedStores(storeBackend);
     const log: string[] = [];
     const listeners = new Set<() => void>();
+    const notices: { kind: string; text: string }[] = [];
     const sync: SettingsSync = await startSettingsSync({
+      notices: { add: (n) => void notices.push({ kind: n.kind, text: n.text }) }, conflictBurstMs: 150,
       settingsPath: path, pendingPath: join(home, "settings", "plugin-settings-pending.json"), registry, pluginSettings: backend, pluginSettingsHost: () => host, stores, log: (m) => log.push(m),
       onSettingsChanged: (fn) => { listeners.add(fn); return () => void listeners.delete(fn); },
       stream: { home, self: d.id, key: d.key, store: new MemorySecretStore(), transport: d.transport, registry: d.registry, now: () => now, ...(o.scanEveryMs ? { scanEveryMs: o.scanEveryMs } : {}) },
     });
     stops.push(() => sync.stop());
     return {
-      d, home, path, registry, backend, host, stores, storeBackend, log, sync,
+      d, home, path, registry, backend, host, stores, storeBackend, log, sync, notices,
       /** The settings watcher's apply, as the daemon wires it. */
       fire() { tick(); for (const f of [...listeners]) f(); },
       edit(f: (s: Settings) => Settings) { saveSettings(path, f(loadSettings(path))); this.fire(); },
@@ -183,6 +185,59 @@ describe("settings.json", () => {
     w.at("Studio").edit((s) => ({ ...s, cleaner: { enabled: false } }));
     await w.link("Studio", "Laptop");
     await waitFor(() => loadSettings(w.at("Laptop").path).cleaner?.enabled === false);
+  });
+});
+
+describe("a setting changed on both computers while apart", () => {
+  const tree = (c: { d: { registry: { self(): { computer?: string; name: string } } } }) => c.d.registry.self().computer ?? c.d.registry.self().name;
+
+  /** Studio and Laptop each change `edits` before they are linked; Laptop's change is the later. */
+  async function apart(edits: (s: Settings, who: "a" | "b") => Settings) {
+    const w = await world(["Studio", "Laptop"]);
+    const a = w.at("Studio");
+    const b = w.at("Laptop");
+    const keys = ["s:titles.enabled", "s:cleaner.enabled", "s:workflows"];
+    a.edit((s) => edits(s, "a"));
+    for (const k of keys) await a.sync.stream.changed(k);
+    b.edit((s) => edits(s, "b"));
+    for (const k of keys) await b.sync.stream.changed(k);
+    await w.link("Studio", "Laptop");
+    return { w, a, b };
+  }
+
+  test("a setting changed on both computers while apart tells the person once, naming the computer whose version was kept", async () => {
+    const { a, b } = await apart((s, who) => ({ ...s, titles: { enabled: who === "b" } }));
+    await waitFor(() => a.notices.length > 0);
+    await Bun.sleep(300);
+    const text = `Your automatic titles setting was changed on ${tree(b)} and ${tree(a)} at about the same time; the one from ${tree(b)} is kept.`;
+    console.log(`row: Studio's notice: ${a.notices[0]!.text}`);
+    expect(a.notices).toEqual([{ kind: "settings-sync-conflict", text }]);
+    expect(b.notices.every((n) => n.text === text)).toBe(true);
+    expect(loadSettings(a.path).titles?.enabled).toBe(true);
+    expect(loadSettings(b.path).titles?.enabled).toBe(true);
+  });
+
+  test("several settings that clash at once give one notice", async () => {
+    const { a, b } = await apart((s, who) => ({
+      ...s, titles: { enabled: who === "b" }, cleaner: { enabled: who === "b" }, workflows: { enabled: who === "b" },
+    }));
+    await waitFor(() => a.notices.length > 0);
+    await Bun.sleep(400);
+    console.log(`row: Studio's notice: ${a.notices.map((n) => n.text).join(" | ")}`);
+    expect(a.notices).toHaveLength(1);
+    expect(a.notices[0]!.kind).toBe("settings-sync-conflict");
+    expect(a.notices[0]!.text).toMatch(new RegExp(`^Your .*, .* and 1 more were changed on ${tree(b)} and ${tree(a)} at about the same time; the ones from ${tree(b)} are kept\\.$`));
+  });
+
+  test("a change made on one computer only tells nothing", async () => {
+    const { a, b } = await pair2();
+    a.edit((s) => ({ ...s, titles: { enabled: false } }));
+    await waitFor(() => loadSettings(b.path).titles?.enabled === false);
+    b.edit((s) => ({ ...s, titles: { enabled: true } }));
+    await waitFor(() => loadSettings(a.path).titles?.enabled === true);
+    await Bun.sleep(400);
+    expect(a.notices).toEqual([]);
+    expect(b.notices).toEqual([]);
   });
 });
 

@@ -77,7 +77,7 @@ async function computers(o: { linked?: boolean; defaultBot?: boolean; secrets?: 
     const logs: string[] = [];
     const sync: BotSync = await startBotSync({
       home, records: b.bots.records!, bots: b.bots, self: dev.id, key: dev.key, secrets: o.secrets?.[name] === undefined ? new MemorySecretStore() : { get: (r) => o.secrets![name]!.get(r), set: (r, v, opts) => o.secrets![name]!.set(r, v, opts) }, transport: dev.transport,
-      devices: dev.registry, now: () => now + (o.ahead?.[name] ?? 0), notices: { add: (n) => notices.push(n) }, scanEveryMs: 0, log: (l) => logs.push(l),
+      devices: dev.registry, now: () => now + (o.ahead?.[name] ?? 0), notices: { add: (n) => notices.push(n) }, conflictBurstMs: 100, scanEveryMs: 0, log: (l) => logs.push(l),
     });
     stops.push(() => sync.stop());
     const call = (method: string, params: unknown) => b.side.methods({ localDevice: dev.id })[method]!(params, { caller: theApp } as never) as Promise<Record<string, unknown>>;
@@ -181,7 +181,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(instructionsOn(w.laptop, made.id)).toBe("Kept.");
   });
 
-  test("the same bot made on both before they met: the later one is kept, this computer's replaced instructions are kept in a file, and the person is told once", async () => {
+  test("the same bot made on both before they met: the later one is kept, this computer's replaced instructions are kept in a file, and the person is told once, not twice (at the first meeting, a bot whose replaced instructions were kept gives one notice)", async () => {
     const w = await computers({ linked: false });
     const s = (await w.studio.call("bot.create", { name: "Nova", instructions: "Studio's own words." })).bot as { id: string };
     await w.studio.sync.stream.changed(s.id);
@@ -195,12 +195,14 @@ describe("a record bot's definition on the person's two computers", () => {
     await until("the kept file", () => existsSync(keptDir) && readdirSync(keptDir).length === 1);
     const [kept] = readdirSync(keptDir);
     expect(readFileSync(join(keptDir, kept!), "utf8")).toBe("Studio's own words.");
+    await Bun.sleep(300); // a clash notice, if one were to come, comes within the burst window
     expect(w.studio.notices.map((n) => n.kind)).toEqual(["bot-instructions-kept"]);
-    console.log(`[first meeting] Studio's notice: ${w.studio.notices[0]!.text}`);
+    console.log(`[first meeting] one notice, not two: Studio's notice: ${w.studio.notices[0]!.text}`);
     expect(w.studio.notices[0]!.text).toContain(`bots/${s.id}/${KEPT_DIR}/${kept}`);
     // The one that was kept keeps nothing.
     expect(existsSync(join(w.laptop.home, "bots", s.id, KEPT_DIR))).toBe(false);
-    expect(w.laptop.notices).toEqual([]);
+    // The computer whose version stayed copies nothing; it says only which version was kept, once.
+    expect(w.laptop.notices.map((n) => n.kind)).toEqual(["bot-sync-conflict"]);
     // In step now: a later edit on Studio is plain last-writer-wins, no copy and no second notice anywhere.
     w.tick();
     await w.studio.call("bot.edit", { id: s.id, patch: { instructions: "Studio's later words." } });
@@ -211,7 +213,7 @@ describe("a record bot's definition on the person's two computers", () => {
     expect(readdirSync(keptDir)).toHaveLength(1);
     expect(existsSync(join(w.laptop.home, "bots", s.id, KEPT_DIR))).toBe(false);
     expect(w.studio.notices).toHaveLength(1);
-    expect(w.laptop.notices).toEqual([]);
+    expect(w.laptop.notices.map((n) => n.kind)).toEqual(["bot-sync-conflict"]);
   });
 
   test("an instructions file that can't be read, or isn't there, is sent as nothing: neither computer's instructions are blanked", async () => {
@@ -461,6 +463,41 @@ describe("ruling (a) after the first meeting, and the edges", () => {
     await Bun.sleep(100);
     expect(existsSync(join(w.laptop.home, "bots", made.id, KEPT_DIR))).toBe(false);
     expect(existsSync(join(w.studio.home, "bots", made.id, KEPT_DIR))).toBe(false);
+    // The only word is the clash notice (the next row reads it); no kept-instructions notice.
+    expect([...w.laptop.notices, ...w.studio.notices].filter((n) => n.kind !== "bot-sync-conflict")).toEqual([]);
+  });
+
+  test("a bot's instructions changed on both computers while apart tell the person, and no copy is kept", async () => {
+    const w = await computers();
+    const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "In step." })).bot as { id: string };
+    await until("Nova on Laptop", () => instructionsOn(w.laptop, made.id) === "In step.");
+    w.c.net.partition(w.laptop.dev.key.publicKey, w.studio.dev.key.publicKey);
+    await until("the link down", () => !w.laptop.dev.transport.links().some((x) => x.peer === w.studio.dev.id && x.up));
+    await w.laptop.call("bot.edit", { id: made.id, patch: { instructions: "Laptop's edit." } });
+    w.tick();
+    await w.studio.call("bot.edit", { id: made.id, patch: { instructions: "Studio's later edit." } });
+    w.c.net.heal(w.laptop.dev.key.publicKey, w.studio.dev.key.publicKey);
+    await until("linked again", () => w.link().then(() => true, () => false));
+    await w.laptop.sync.stream.catchUpFrom(w.studio.dev.id);
+    await w.studio.sync.stream.catchUpFrom(w.laptop.dev.id);
+    await until("Laptop takes the later edit", () => instructionsOn(w.laptop, made.id) === "Studio's later edit.");
+    await until("Laptop is told", () => w.laptop.notices.length > 0);
+    await Bun.sleep(300);
+    const text = "Your Nova was changed on Studio and Laptop at about the same time; the one from Studio is kept.";
+    console.log(`[apart] Laptop's notice: ${w.laptop.notices[0]!.text}`);
+    expect(w.laptop.notices).toEqual([{ kind: "bot-sync-conflict", text, where: { bot: made.id } }]);
+    expect(existsSync(join(w.laptop.home, "bots", made.id, KEPT_DIR))).toBe(false);
+    expect(existsSync(join(w.studio.home, "bots", made.id, KEPT_DIR))).toBe(false);
+  });
+
+  test("a change made on one computer only tells nothing", async () => {
+    const w = await computers();
+    const made = (await w.studio.call("bot.create", { name: "Nova", instructions: "In step." })).bot as { id: string };
+    await until("Nova on Laptop", () => instructionsOn(w.laptop, made.id) === "In step.");
+    w.tick();
+    await w.studio.call("bot.edit", { id: made.id, patch: { instructions: "Only Studio edited." } });
+    await until("Laptop takes it", () => instructionsOn(w.laptop, made.id) === "Only Studio edited.");
+    await Bun.sleep(300);
     expect([...w.laptop.notices, ...w.studio.notices]).toEqual([]);
   });
 
