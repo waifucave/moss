@@ -461,9 +461,6 @@ describe.skipIf(!built)("link sidecar (iroh on loopback)", () => {
         await Bun.sleep(25);
       }
     })();
-    // `asking` and `sampling` are awaited only after the transfer, so one that fails before then (the link closing under
-    // the transfer) has a handler from here on: the failure still reaches the awaits below, and is never also an unhandled rejection.
-    for (const loop of [writing, asking, sampling]) loop.catch(() => undefined);
     await writing;
     done = true;
     await Promise.all([asking, sampling]);

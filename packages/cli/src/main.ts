@@ -3793,10 +3793,12 @@ if (import.meta.main) {
       try {
         const door = await openPluginDaemonDoor();
         if (!door) return;
+        let timer: ReturnType<typeof setTimeout> | undefined;
         try {
-          const s = await Promise.race([door.daemonStatus(), new Promise<undefined>((r) => setTimeout(() => r(undefined), 3000))]);
+          const s = await Promise.race([door.daemonStatus(), new Promise<undefined>((r) => { timer = setTimeout(() => r(undefined), 3000); })]);
           if (s?.unhandledErrors !== undefined) console.log(`${AQUA}Unhandled errors since start:${RESET} ${s.unhandledErrors}`);
         } finally {
+          if (timer) clearTimeout(timer);
           door.close();
         }
       } catch { /* doctor never crashes on a diagnostic */ }
