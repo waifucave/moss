@@ -611,10 +611,10 @@ async function roundTripOf(ctx: ExampleCtx, file: string): Promise<{ state: stri
     for (const v of Object.values(JSON.parse(status.text) as Record<string, unknown>)) {
       const panels = (v as { panels?: { file?: string; roundTrip?: string; roundTripFailed?: string }[] } | null)?.panels;
       const p = Array.isArray(panels) ? panels.find((x) => x.file === file) : undefined;
-      if (p !== undefined) return { state: p.roundTrip ?? "made", ...(p.roundTripFailed !== undefined ? { why: p.roundTripFailed } : {}) };
+      if (p !== undefined) return { state: p.roundTrip ?? "not made", ...(p.roundTripFailed !== undefined ? { why: p.roundTripFailed } : {}) };
     }
   } catch { /* not JSON: said below */ }
-  return { state: "checking", why: `OfficeStatus names no panel with ${file}` };
+  return { state: "not made", why: `OfficeStatus names no panel with ${file}` };
 }
 
 /** Row 5: the Documents panel; a .docx opened, edited and saved by the bot; a copy at a path of its own. */
@@ -1323,6 +1323,7 @@ export async function officeGuardStep(ctx: ExampleCtx): Promise<string> {
     out(`guard docx_delete_picture save isError=${saved.isError} text=${saved.text.slice(0, 300)} disk_sha=${sha(after)} bytes=${after.length} media_after=${mediaOf(after).join("|")} picture_absent=${mediaOf(after).length === 0}`);
     if (saved.isError) fail(`the person's own deletion was refused: ${saved.text.slice(0, 200)}`);
     if (same(before, after)) fail("the save said it wrote but the file is byte-identical");
+    if (!listEntries(after).some((e) => !e.isDir && e.name === "word/document.xml")) fail(`the saved file holds no word/document.xml (${listEntries(after).map((e) => e.name).join("|")}): not a document with the picture removed`);
     if (mediaOf(after).length > 0) fail(`the saved file still holds ${mediaOf(after).join(", ")}: the deletion didn't reach it`);
     good.push(`docx_delete_picture: the deleted picture saved in place (${mediaOf(before).length} picture, then ${mediaOf(after).length}; ${after.length} bytes), nothing refused`);
   } catch (e) {

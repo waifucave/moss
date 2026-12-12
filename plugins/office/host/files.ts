@@ -70,7 +70,7 @@ export async function writeDocument(files: FileCalls, path: string, bytes: Uint8
  *     original is the manifest read at open; with none (the host half started after the open) it is read from the file;
  *   - `unchecked`: the file couldn't be read well enough to compare a write with it: a write back is refused.
  *  `id` says which open it is for (the panel tells it back with its round trip). */
-interface Baseline { id: string; manifest?: Manifest; notes: string[]; mode: "diff" | "passed" | "blocked" | "unchecked"; kinds?: string; why?: string; settled: boolean }
+interface Baseline { id: string; manifest?: Manifest; notes: string[]; mode: "diff" | "passed" | "blocked" | "unchecked"; kinds?: string; why?: string; settled: boolean; atOpen?: true }
 
 /** What a panel says of its round trip (`{ op: "checked" }`): what the editor didn't keep, that it kept it all, or that it couldn't be made. */
 export type RoundTrip = { kinds: string } | { passed: true } | { fallback: true; why?: string };
@@ -141,13 +141,13 @@ export class SaveGuards {
     }
     if (manifest === undefined || manifest.partial) {
       const note = manifest === undefined ? UNREADABLE_NOTE : TOO_BIG_NOTE;
-      return done({ id, notes: [note], mode: "unchecked", settled: true }, { notes: [note] });
+      return done({ id, notes: [note], mode: "unchecked", settled: true, atOpen: true }, { notes: [note] });
     }
     const found = scanOpen(manifest);
     const notes = openNotes(found);
     const blocked = found.cannotKeep.length > 0 ? found.cannotKeep.join(", ") : undefined;
     // A file refused at open needs no round trip: it is settled.
-    return done({ id, manifest, notes, mode: blocked !== undefined ? "blocked" : "diff", ...(blocked !== undefined ? { kinds: blocked } : {}), settled: blocked !== undefined }, { notes, ...(blocked !== undefined ? { blocked } : {}) });
+    return done({ id, manifest, notes, mode: blocked !== undefined ? "blocked" : "diff", ...(blocked !== undefined ? { kinds: blocked, atOpen: true as const } : {}), settled: blocked !== undefined }, { notes, ...(blocked !== undefined ? { blocked } : {}) });
   }
 
   /** `prepare` and `accept` at once: for an open the panel has taken already. */
@@ -168,10 +168,12 @@ export class SaveGuards {
   }
 
   /** Where the editor's round trip of the document read from `path` stands, for OfficeStatus: `checking` until the panel has
-   *  said, then `made` (what it kept is known) or `not made` (the save is compared with the original instead). */
-  roundTrip(path: string | undefined): "checking" | "made" | "not made" | undefined {
+   *  said, then `made` (what it kept is known) or `not made` (the save is compared with the original instead); `skipped` for a
+   *  document refused or unreadable at open, for which none is made. */
+  roundTrip(path: string | undefined): "checking" | "made" | "not made" | "skipped" | undefined {
     const b = path === undefined ? undefined : this.#by.get(keyOf(path));
     if (b === undefined) return undefined;
+    if (b.atOpen) return "skipped";
     if (!b.settled) return "checking";
     return b.mode === "passed" || b.mode === "blocked" ? "made" : "not made";
   }
