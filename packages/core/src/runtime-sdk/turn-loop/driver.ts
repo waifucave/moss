@@ -1666,20 +1666,27 @@ export class BotSessionDriver implements SessionDriver {
     // Both spellings are judged, the one written and the one opened: either refused is refused.
     const writtenInput = changedInput ? r.input : input.tool_input;
     const openedInput = windowsFileToolInput(name, writtenInput, this.#ctx.paths.scratch);
+    const shell = name === "Bash" || name === "PowerShell";
+    // A file tool on a live folder's own path: the folder made (or waited for) BEFORE the fence looks at the path, so the
+    // fence meets it as it meets a live mount's (listed: it is the other computer's, which its holder judges) and the engine
+    // never looks into the folder on this disk; a computer that is off is refused at once. One rule with the shell's
+    // (`#liveFoldersBefore`), whose own call comes after the fence below, as it always did.
+    if (!shell) {
+      const live = await this.#liveFoldersBefore(name, writtenInput);
+      if ("offline" in live) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: live.offline } };
+      if (live.ran) {
+        // The folder's mount is listed again now: the same path goes to its computer through the tree, as with a live mount.
+        route = this.#route(name, routedInput);
+        if (route.kind === "refused") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: route.reason } };
+        if (route.kind === "other") return this.#toOtherComputer(route, r, input, callId);
+      }
+    }
     const fenced = this.#fileFenceRefusal({ tool_name: name, tool_input: writtenInput })
       ?? (openedInput === undefined ? undefined : this.#fileFenceRefusal({ tool_name: name, tool_input: openedInput }));
     if (fenced !== undefined) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: fenced } };
-    // A command that runs here, or a file tool on a live folder's own path: the other computers' live folders in the
-    // scratch folder made first (lane XC's mount; never throws: what can't be had is told once after the command), or
-    // waited for while they are made or ended. One rule for both (`#liveFoldersBefore`); the fence above decided first.
-    const live = await this.#liveFoldersBefore(name, writtenInput);
-    if ("offline" in live) return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: live.offline } };
-    if (live.ran && name !== "Bash" && name !== "PowerShell") {
-      // The folder's mount is listed again now: the same path goes to its computer through the tree, as with a live mount.
-      route = this.#route(name, routedInput);
-      if (route.kind === "refused") return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: route.reason } };
-      if (route.kind === "other") return this.#toOtherComputer(route, r, input, callId);
-    }
+    // A command that runs here: the other computers' live folders in the scratch folder made first (lane XC's mount; never
+    // throws: what can't be had is told once after the command), or waited for while they are made or ended.
+    if (shell) await this.#liveFoldersBefore(name, writtenInput);
     if (name === "Bash" || name === "PowerShell") {
       // Its write grants on the other computers, asked now, where a card may wait for the person (never in the
       // runtime's per-command callback); for exactly this call's command text.

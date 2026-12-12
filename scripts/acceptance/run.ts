@@ -5528,6 +5528,14 @@ async function computersRun(): Promise<void> {
     // engine is ended by its exact pid, found in the process tree under an engine THIS run started; the engine starts it
     // again (links/sidecar-wire.ts, half a second later), its link closes with it and dials again. What it proves: a file
     // tool brings the folder back after the link's process restarts. Not what it proves: a 13 s stall of the engine's loop.
+    /** One call on the live folder's own path and everything the model was given for it: the result and any hook's line beside it
+     *  (a Glob's list and a refusal's words can come in a hook's line, as the tools row reads them). */
+    const toolAll = async (tool: string, input: Record<string, unknown>): Promise<{ r: Seen | undefined; all: string }> => {
+      const from = fake!.requests.length;
+      const r = await callOn(tool, input);
+      const all = fake!.requests.slice(from).flatMap((q) => [q.toolResult?.text, ...(q.toolResults ?? []).map((t) => t.text), q.afterResults]).filter((t): t is string => t !== undefined && t !== "").join("\n");
+      return { r, all };
+    };
     let dropPoint: string | undefined;
     await mstep(MOUNT_DROP_STEP, async () => {
       await betaRunning();
@@ -5566,14 +5574,14 @@ async function computersRun(): Promise<void> {
       }).catch(async (e: unknown) => fail(`${why(e)} (${await linkState()})`));
       // No command from here: only file tools, on the live folder's own path.
       const name = `after-drop-${Date.now().toString(36)}.md`;
-      const rd = await callOn("Read", { file_path: join(point!, "project", "notes.md") });
-      const gl = await callOn("Glob", { pattern: "*.md", path: join(point!, "project") });
-      const wr = await callOn("Write", { file_path: join(point!, "project", name), content: "after the drop\n" });
+      const rd = await toolAll("Read", { file_path: join(point!, "project", "notes.md") });
+      const gl = await toolAll("Glob", { pattern: "*.md", path: join(point!, "project") });
+      const wr = await toolAll("Write", { file_path: join(point!, "project", name), content: "after the drop\n" });
       const disk = existsSync(onBeta(name)) ? readFileSync(onBeta(name), "utf8") : "absent";
       const bad = [
-        rd === undefined || rd.isError || !rd.text.includes(BETA_NOTE) ? `Read: ${rd?.text.slice(0, 240) ?? "no result"}` : undefined,
-        gl === undefined || gl.isError || !gl.text.includes("notes.md") ? `Glob: ${gl?.text.slice(0, 240) ?? "no result"}` : undefined,
-        wr === undefined || wr.isError ? `Write: ${wr?.text.slice(0, 240) ?? "no result"}` : undefined,
+        rd.r === undefined || rd.r.isError || !rd.all.includes(BETA_NOTE) ? `Read: ${JSON.stringify(rd.all.slice(0, 240))}` : undefined,
+        gl.r === undefined || gl.r.isError || !gl.all.includes("notes.md") ? `Glob: ${JSON.stringify(gl.all.slice(0, 240))}` : undefined,
+        wr.r === undefined || wr.r.isError ? `Write: ${JSON.stringify(wr.all.slice(0, 240))}` : undefined,
         disk !== "after the drop\n" ? `Beta's disk holds ${JSON.stringify(disk.slice(0, 60))}` : undefined,
       ].filter((x): x is string => x !== undefined);
       if (bad.length > 0) fail(`after the link's drop and return: ${bad.join("; ")} (${await linkState()})`);
@@ -5613,8 +5621,8 @@ async function computersRun(): Promise<void> {
         ["Write", { file_path: join(point!, "project", "while-off.md"), content: "off\n" }],
       ] as [string, Record<string, unknown>][]) {
         const t0 = Date.now();
-        const r = await callOn(tool, input);
-        const w = offlineWrong(r, Date.now() - t0);
+        const got = await toolAll(tool, input);
+        const w = offlineWrong(got.r === undefined ? undefined : { text: got.all || got.r.text, isError: got.r.isError }, Date.now() - t0);
         if (w !== undefined) fail(`${tool} on the live folder's own path: ${w}`);
         took.push(`${tool} ${Date.now() - t0} ms`);
       }
