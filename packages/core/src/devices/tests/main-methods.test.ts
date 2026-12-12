@@ -46,6 +46,8 @@ const STEP_TIMINGS = { nudgeWaitMs: 200, takeoverDelayMs: 300, retryMs: 200, rea
 async function daemon(net: MemoryNetwork, hs: { url: string }, name: string, o: { personAt?: () => boolean } = {}) {
   const store = new MemorySecretStore();
   const home = mkdtempSync(join(tmpdir(), "moss-h-main-"));
+  /** The plain lines the devices' methods write. */
+  const logs: string[] = [];
   const terminalChanges = new TerminalChanges(home);
   const links = await startDeviceLinks({
     home, store, clock, self: { name }, wire: (k) => net.endpoint(k.publicKey),
@@ -58,12 +60,13 @@ async function daemon(net: MemoryNetwork, hs: { url: string }, name: string, o: 
   const methods = devicesMethods({
     registry: links.registry, pairing: links.pairing, transport: links.transport, clock: links.clock, openCard, revoke: { store }, main: links.main!,
     ...(o.personAt ? { personAt: o.personAt, terminalChanges } : {}),
+    log: (l: string) => void logs.push(l),
   });
   stops.push(mountMainChoiceRequests({ transport: links.transport, registry: links.registry, main: links.main!, openCard }));
   const events: { type: string; lease?: { holder: string | null } }[] = [];
   stops.push(devicesEvents({ registry: links.registry, transport: links.transport, pairing: links.pairing, clock: links.clock, main: links.main! }, (e) => events.push(e)));
   const call = (method: string, params: unknown, caller: Caller) => methods[method]!(params, { caller });
-  return { links, broker, call, events, terminalChanges };
+  return { links, broker, call, events, terminalChanges, logs };
 }
 
 async function pair(a: DeviceLinks, b: DeviceLinks) {
@@ -142,5 +145,32 @@ describe("the main computer's methods", () => {
       console.error(["hand-over not taken:", JSON.stringify({ a: a.links.main!.lease.state(), b: b.links.main!.lease.state(), lease: [...hs.groups.values()].map((g) => g.lease) }), ...notes].join("\n"));
       throw e;
     });
+  }, 45_000);
+});
+
+describe("main.set by its card when the lease can't move", () => {
+  test("the person's yes on the card, while this computer can't reach the handshake and the holder runs the bots, ends in a plain line saying the lease couldn't move and why", async () => {
+    const hs = startFakeHandshake();
+    let up = true;
+    stops.push(() => (up ? hs.stop() : undefined));
+    const net = new MemoryNetwork();
+    const a = await daemon(net, hs, "Studio");
+    const b = await daemon(net, hs, "Laptop");
+    await pair(a.links, b.links);
+    await b.links.transport.connect(a.links.key.id);
+    expect(await a.call("main.set", { device: a.links.key.id }, terminal)).toEqual({ applied: true });
+    await waitFor(() => a.links.main!.lease.canAct() && b.links.main!.lease.state().holder === a.links.key.id);
+    // The handshake stops answering; the two computers' link stays up.
+    hs.stop();
+    up = false;
+    const r = (await b.call("main.set", { device: b.links.key.id }, app)) as { applied: boolean; card?: string };
+    expect(r.applied).toBe(false);
+    await approve(b, r.card!);
+    await waitFor(() => b.logs.some((l) => l.includes("couldn't become the main computer")), 15_000).catch((e: unknown) => {
+      console.error(`Laptop's lines: ${JSON.stringify(b.logs)}; Laptop's lease: ${JSON.stringify(b.links.main!.lease.state())}`);
+      throw e;
+    });
+    expect(b.logs.find((l) => l.includes("couldn't become the main computer"))).toContain("can't be reached");
+    expect(a.links.main!.lease.canAct()).toBe(true);
   }, 45_000);
 });

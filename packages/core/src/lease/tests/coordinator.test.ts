@@ -34,15 +34,18 @@ interface Node {
 
 type Scope = ReturnType<MemoryLeaseService["scope"]>;
 
-async function computers(names: string[], wrap?: (name: string, scope: Scope) => Scope, pairs?: [string, string][]) {
+/** `scopeless`: picks, once the devices' ids are known, the computers that have no account and no group (no lease
+ *  record to ask: `scope()` is undefined for them, as for such a computer in the daemon). */
+async function computers(names: string[], wrap?: (name: string, scope: Scope) => Scope, pairs?: [string, string][], scopeless?: (ids: Record<string, string>) => string[]) {
   const c = await makeLinkCluster(names, { clock, transport: { failFastMs: 300, dialTimeoutMs: 500 }, ...(pairs ? { pairAll: false } : {}) });
   if (pairs) for (const [a, b] of pairs) await c.pair(a, b);
   stops.push(() => c.close());
   const service = new MemoryLeaseService(clock, { minTtlSec: 0 });
   const nodes = new Map<string, Node>();
+  const none = new Set(scopeless?.(Object.fromEntries(names.map((n) => [n, c.devices.get(n)!.id]))) ?? []);
   for (const name of names) {
     const device = c.devices.get(name)!;
-    const scope = wrap ? wrap(name, service.scope(device.id)) : service.scope(device.id);
+    const scope: Scope | undefined = none.has(name) ? undefined : wrap ? wrap(name, service.scope(device.id)) : service.scope(device.id);
     const node: Node = { name, device, handBacks: 0, active: false, mc: undefined as unknown as MainComputerHandle };
     node.mc = startMainComputer({
       home: mkdtempSync(join(tmpdir(), "moss-h-lease-")), self: device.id, registry: device.registry, transport: device.transport,
@@ -536,5 +539,55 @@ describe("the main computer", () => {
     w.service.cutOff(w.id("Studio"), false);
     await waitFor(() => w.n("Studio").mc.lease.canAct());
     expect(w.service.record.epoch).toBe(1);
+  }, 20_000);
+});
+
+describe("the user's choice that can't move the lease", () => {
+  test("the user's choice while this computer can't reach the handshake and the holder answers over its link says the lease couldn't move, and why; the holder keeps the bots and the main stays as it was", async () => {
+    const w = await computers(["Studio", "Server"]);
+    await w.n("Server").mc.coordinator.chooseSelf();
+    await waitFor(() => w.holder() === "Server" && w.n("Server").mc.lease.canAct() && w.n("Studio").mc.choice.current() === w.id("Server"));
+    // The studio alone is cut off from the handshake; its link to the server stays up.
+    w.service.cutOff(w.id("Studio"));
+    const answer = await w.n("Studio").mc.coordinator.chooseSelf().then((s) => ({ resolved: s }), (e: unknown) => ({ rejected: e }));
+    expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "offline", message: expect.stringContaining("can't be reached") });
+    // Nothing moved: the server holds and acts, and the main is still the server on both.
+    await Bun.sleep(1_000);
+    expect(w.holder()).toBe("Server");
+    expect(w.n("Server").mc.lease.canAct()).toBe(true);
+    expect(w.n("Studio").mc.lease.canAct()).toBe(false);
+    expect([w.n("Studio").mc.choice.current(), w.n("Server").mc.choice.current()]).toEqual([w.id("Server"), w.id("Server")]);
+  }, 20_000);
+
+  test("the user's choice on a computer with no account and no group, linked to a computer that holds the lease, takes no lease of its own and says why", async () => {
+    const w = await computers(["Studio", "Laptop"], undefined, undefined, () => ["Laptop"]);
+    await waitFor(() => w.holder() === "Studio" && w.n("Studio").mc.lease.canAct());
+    const answer = await w.n("Laptop").mc.coordinator.chooseSelf().then((s) => ({ resolved: s }), (e: unknown) => ({ rejected: e }));
+    expect("rejected" in answer ? { code: (answer.rejected as ContractError).code, message: (answer.rejected as Error).message } : answer).toMatchObject({ code: "refused", message: expect.stringContaining("no account and no group") });
+    expect(w.n("Laptop").mc.lease.holds()).toBe(false);
+    expect(w.n("Laptop").mc.lease.canAct()).toBe(false);
+    expect(w.holder()).toBe("Studio");
+  }, 20_000);
+
+  test("a holder does not hand the bots back to a main computer with no account and no group: it can't take the lease, and says so when asked", async () => {
+    // The laptop has the lower id, so it is the main chosen automatically on both; it has no lease record to ask.
+    let laptopFirst = false;
+    const w = await computers(["Studio", "Laptop"], undefined, undefined, (ids) => {
+      laptopFirst = ids["Laptop"]! < ids["Studio"]!;
+      return [laptopFirst ? "Laptop" : "Studio"];
+    });
+    const [main, holder] = laptopFirst ? ["Laptop", "Studio"] : ["Studio", "Laptop"];
+    expect(w.n(holder).mc.choice.current()).toBe(w.id(main));
+    // The holder takes the lease (the main can't), and keeps it: over a few rounds it never lets it go.
+    await waitFor(() => w.holder() === holder && w.n(holder).mc.lease.canAct());
+    let let_go = 0;
+    for (let i = 0; i < 20; i++) {
+      await Bun.sleep(100);
+      if (!w.n(holder).mc.lease.canAct()) let_go++;
+    }
+    expect({ letGo: let_go, holder: w.holder() }).toEqual({ letGo: 0, holder });
+    // Asked over the link whether it can take the lease, the main says no.
+    const link = await w.n(holder).device.transport.connect(w.id(main));
+    expect(await link.request<{ ready?: boolean }>("link.lease.ready", {}, { timeoutMs: 2_000 })).toEqual({ ready: false });
   }, 20_000);
 });
