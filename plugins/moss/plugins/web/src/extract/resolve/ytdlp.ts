@@ -231,12 +231,28 @@ async function fetchWith(url: string, want: Wanted, d: YtDlpDeps, jar: { dir?: s
   let cookieArgs: string[] = [];
   /** After the site refused without the person's sign-in (never before): its cookies from their browser, once. 'retry'
    *  when there are some to try; otherwise what to answer. Refused again with them: their browser's sign-in page. */
-  const afterRefusal = async (f: ResolveFailure): Promise<'retry' | Extract<YtDlpOutcome, { kind: 'stopped' }>> => {
+  /** `p`, or `undefined` at once when the job's signal is raised first: a late answer is dropped, never written. */
+  const unlessStopped = <T>(p: Promise<T>): Promise<T | undefined> => {
+    if (d.signal.aborted) return Promise.resolve(undefined);
+    return new Promise<T | undefined>((resolve, reject) => {
+      const onAbort = () => resolve(undefined);
+      d.signal.addEventListener('abort', onAbort, { once: true });
+      p.then(
+        (v) => { d.signal.removeEventListener('abort', onAbort); resolve(v); },
+        (e: unknown) => { d.signal.removeEventListener('abort', onAbort); reject(e); },
+      );
+    });
+  };
+  const afterRefusal = async (f: ResolveFailure): Promise<'retry' | 'aborted' | Extract<YtDlpOutcome, { kind: 'stopped' }>> => {
     if (jar.dir !== undefined) {
-      return { kind: 'stopped', text: signIn.signIn !== undefined ? await signIn.signIn(url, jar.browser) : failureText(f, url, signIn), failure: f };
+      if (signIn.signIn === undefined) return { kind: 'stopped', text: failureText(f, url, signIn), failure: f };
+      const text = await unlessStopped(signIn.signIn(url, jar.browser));
+      return text === undefined || d.signal.aborted ? 'aborted' : { kind: 'stopped', text, failure: f };
     }
     if (signIn.cookies === undefined) return { kind: 'stopped', text: failureText(f, url, signIn), failure: f };
-    const got = await signIn.cookies(url);
+    // The person may take minutes to answer the system's question; a stop of the job ends the wait at once.
+    const got = await unlessStopped(signIn.cookies(url));
+    if (got === undefined || d.signal.aborted) return 'aborted';
     if (got.kind === 'stopped') return { kind: 'stopped', text: got.text, failure: f };
     jar.dir = await mkdtemp(join(d.tmpDir, 'signin-'));
     if (got.browser !== undefined) jar.browser = got.browser;
@@ -272,6 +288,7 @@ async function fetchWith(url: string, want: Wanted, d: YtDlpDeps, jar: { dir?: s
     if (f.status === 'unsupported' && f.reason === 'extractor_unsupported') return { kind: 'not_video' };
     if (f.status !== 'auth_required') return { kind: 'stopped', text: failureText(f, url, signIn), failure: f };
     const next = await afterRefusal(f);
+    if (next === 'aborted') return stoppedBy(info);
     if (next !== 'retry') return next;
     info = await exec([...base, ...cookieArgs, '-J', '--', url], { timeoutMs: YT_DLP_INFO_MS });
   }
@@ -350,6 +367,7 @@ async function fetchWith(url: string, want: Wanted, d: YtDlpDeps, jar: { dir?: s
     if (f.status === 'auth_required') {
       // The site refused the media itself without the person's sign-in: once with it, the partial carried on.
       const next = await afterRefusal(f);
+      if (next === 'aborted') return stoppedBy(out);
       if (next !== 'retry') return { ...next, keep: true };
       out = await take();
       continue;

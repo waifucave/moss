@@ -19,7 +19,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HostPluginApi } from "@waifucave/moss-plugin-sdk";
-import { browserLabel, browserOrder, CHROMIUM, defaultBrowser, exportCookies, openInBrowser, READ_BROWSERS, type Browser, type Files, type Outside } from "../src/browsers";
+import { browserLabel, browserOrder, defaultBrowser, exportCookies, openInBrowser, READ_BROWSERS, type Browser, type Files, type Outside } from "../src/browsers";
 import { refusedSite, siteHost } from "../src/sites";
 
 /** What a handler uses of its context (`HandlerContext` in the plugin SDK). */
@@ -87,11 +87,9 @@ function outsideOf(ctx: SignInContext): Outside | undefined {
   return run === undefined ? undefined : (program, args, opts) => run(program, args, opts);
 }
 
-/** The line the conversation gets before any browser is read. */
-export function noteText(site: string, platform: NodeJS.Platform, order: readonly Browser[]): string {
-  const chromium = order.find((b) => CHROMIUM.includes(b));
-  const ask = platform === "darwin" && chromium !== undefined ? ` If ${browserLabel(chromium)} is the one read, your Mac may ask once to let MOSS read its cookies.` : "";
-  return `${site} refused this video without your sign-in, so MOSS is reading ${site}'s cookies from your browser for this one download. Only that site's cookies are used, and they aren't kept.${ask}`;
+/** The line the conversation gets first, before anything runs outside the sandbox (it can't name the browser yet). */
+export function noteText(site: string): string {
+  return `${site} needs your sign-in for this video. MOSS reads this one site's cookies from your browser and doesn't keep them; your computer may ask once for access to the browser's saved keys.`;
 }
 
 /** Opens the site's sign-in page (in `browser` when it is one MOSS reads and not the default, on a Mac) and says so:
@@ -118,17 +116,17 @@ export async function cookies(args: unknown, ctx: SignInContext): Promise<{ jar:
   const site = siteHost(u.toString());
   const outside = outsideOf(ctx);
   if (outside === undefined) return { text: `MOSS can't read the person's browser here, so ${site} couldn't be given their sign-in.` };
-  const def = await defaultBrowser(machine.platform, outside);
-  const order = browserOrder(def);
-  // A plain line in the conversation comes first, before any browser is read; with no conversation to say it in (the
-  // download ran on past its call), nothing is read.
+  // A plain line in the conversation comes first, before anything runs outside the sandbox; with no conversation to
+  // say it in (the download ran on past its call), nothing runs.
   const note = ctx.api.conversation?.note;
   if (ctx.session === undefined || note === undefined) return { text: ranPast(site) };
   try {
-    await note(ctx.session, { label: "Sign-in", text: noteText(site, machine.platform, order) });
+    await note(ctx.session, { label: "Sign-in", text: noteText(site) });
   } catch {
     return { text: `${site} needs the person's sign-in for this video, and MOSS couldn't say so in the conversation first, so their browser wasn't read.` };
   }
+  const def = await defaultBrowser(machine.platform, outside);
+  const order = browserOrder(def);
   const got = await exportCookies(u.toString(), { platform: machine.platform, outside, files: machine.files, nowSec: machine.nowSec(), order });
   if (got.kind === "jar") return { jar: got.jar, browser: got.browser };
   if (got.kind === "failed") return { text: got.text };
