@@ -1285,10 +1285,6 @@ export async function officeGuardStep(ctx: ExampleCtx): Promise<string> {
   // Documents: a picture and a 3D model.
   if ((await inLayer<boolean>(ctx, `!!document.querySelector('${DOCS.root}')`))?.value !== true) await editorUp(ctx, DOCS);
   await probe("docx_3d_model", DOCS, "documents", "Guard-model.docx", docxWithModel(png, model), "refused-or-kept", (z) => listEntries(z).some((e) => !e.isDir && e.size === model.length && sha(entryData(z, e, (d) => Bun.hash.crc32(d), e.size)) === sha(model)));
-  // Sheets: a Strict workbook (refused whatever the editor writes), and a slicer.
-  await closePanel(ctx, DOCS);
-  await editorUp(ctx, SHEETS);
-  await probe("xlsx_strict", SHEETS, "sheets", GUARD_STRICT, strictXlsx(), "refused", () => false);
   // Documents: a picture the person (or a bot, through the editor) deletes is the person's own deletion: with the editor's round trip
   // passed, the save is written in place, the picture gone from the file, and nothing is refused.
   try {
@@ -1331,6 +1327,10 @@ export async function officeGuardStep(ctx: ExampleCtx): Promise<string> {
     bad.push(`docx_delete_picture: ${(e as Error).message.slice(0, 240)}`);
     out(`guard docx_delete_picture ERROR ${(e as Error).message.slice(0, 300)}`);
   }
+  // Sheets: a Strict workbook (refused whatever the editor writes), and a slicer.
+  await closePanel(ctx, DOCS);
+  await editorUp(ctx, SHEETS);
+  await probe("xlsx_strict", SHEETS, "sheets", GUARD_STRICT, strictXlsx(), "refused", () => false);
   await probe("xlsx_slicer", SHEETS, "sheets", "Guard-slicer.xlsx", xlsxWithSlicer(), "refused-or-kept", (z) => listEntries(z).some((e) => /slicer/i.test(e.name)));
   // Slides: an equation.
   await closePanel(ctx, SHEETS);
