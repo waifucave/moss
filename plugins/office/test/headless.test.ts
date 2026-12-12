@@ -2,14 +2,14 @@
 // it is downloaded, the file written back through the save guard, and a file a panel holds is never touched. The program is a
 // stand-in that edits the copy the way a real one would; one test starts a real process to see what it is given.
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { channelPair, fakePiecedWrites } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { Channel, DownloadStatus, FileStat } from "@waifucave/moss-plugin-sdk";
 import { Frames } from "../host/frames";
 import { SaveGuards } from "../host/files";
-import { Headless, programPath, spawnProgram, type Runner } from "../host/headless";
+import { Headless, OUTPUT_CAP, programPath, spawnProgram, spawnWith, type RunResult, type Runner } from "../host/headless";
 import { runTool, type ToolDeps, type ToolResult } from "../host/tools";
 import { CLI_SIZES, type AppId } from "../shared/apps";
 import type { PanelState } from "../shared/wire";
@@ -81,13 +81,13 @@ function runner(o: { dropPicture?: boolean } = {}) {
   return { ran, run };
 }
 
-function setup(app: AppId, o: { ready?: boolean; answer?: boolean; files?: Record<string, Uint8Array>; dropPicture?: boolean; frames?: Frames } = {}) {
+function setup(app: AppId, o: { ready?: boolean; answer?: boolean; files?: Record<string, Uint8Array>; dropPicture?: boolean; frames?: Frames; run?: Runner; tmpRoot?: string; timeoutMs?: number } = {}) {
   const files = fakeFiles(o.files ?? {});
   const downloads = fakeDownloads(app, o.ready === true);
   const cards: string[] = [];
   const r = runner({ dropPicture: o.dropPicture });
   const guards = new SaveGuards();
-  const headless = new Headless({ files, guards, downloads, confirm: async (t) => { cards.push(t); return o.answer !== false; }, run: r.run, tmpRoot: temp(), platform: "linux" });
+  const headless = new Headless({ files, guards, downloads, confirm: async (t) => { cards.push(t); return o.answer !== false; }, run: o.run ?? r.run, tmpRoot: o.tmpRoot ?? temp(), platform: "linux", ...(o.timeoutMs !== undefined ? { timeoutMs: o.timeoutMs } : {}) });
   const frames = o.frames ?? new Frames();
   const d: ToolDeps = { frames, files, guards, checkWaitMs: 0, downloads: { status: async () => ({ state: "absent", size: 1 }) }, headless };
   return { d, files, downloads, cards, ran: r.ran, headless, frames };
@@ -297,20 +297,128 @@ describe("OfficeStatus", () => {
 });
 
 describe("the process the program runs in", () => {
-  test("it is given a folder of its own and no display; its output and exit code come back", async () => {
-    const dir = temp();
-    const script = join(dir, "prog.sh");
-    writeFileSync(script, '#!/bin/sh\necho "display=${DISPLAY:-none} wayland=${WAYLAND_DISPLAY:-none} home=$HOME cwd=$(pwd) args=$*"\nexit 3\n');
-    chmodSync(script, 0o755);
+  // A shell script stands in for the program: not on Windows.
+  const unix = process.platform === "win32" ? test.skip : test;
+  const script = (body: string): { dir: string; file: string } => {
+    const dir = realpathSync(temp());
+    const file = join(dir, "prog.sh");
+    writeFileSync(file, `#!/bin/sh\n${body}\n`);
+    chmodSync(file, 0o755);
+    return { dir, file };
+  };
+
+  unix("it is given a folder of its own and no display; its output and exit code come back", async () => {
+    const { dir, file } = script('echo "display=${DISPLAY:-none} wayland=${WAYLAND_DISPLAY:-none} home=$HOME cwd=$(pwd) args=$*"\nexit 3');
     const old = { d: process.env.DISPLAY, w: process.env.WAYLAND_DISPLAY };
     process.env.DISPLAY = ":0"; process.env.WAYLAND_DISPLAY = "wayland-0";
     try {
-      const r = await spawnProgram(script, ["a", "b"], dir, 10_000);
+      const r = await spawnProgram(file, ["a", "b"], dir, 10_000);
       expect(r.code).toBe(3);
-      expect(r.stdout.trim()).toBe(`display=none wayland=none home=${dir} cwd=${dir} args=a b`);
+      expect(r.stdout.trim()).toBe(`display=none wayland=none home=${dir} cwd=${realpathSync(dir)} args=a b`);
     } finally {
       if (old.d === undefined) delete process.env.DISPLAY; else process.env.DISPLAY = old.d;
       if (old.w === undefined) delete process.env.WAYLAND_DISPLAY; else process.env.WAYLAND_DISPLAY = old.w;
     }
   }, 20_000);
+
+  unix("a program past its time limit is stopped (SIGTERM, then SIGKILL after the grace) and says so, even when it ignores the polite stop", async () => {
+    const { dir, file } = script("trap '' TERM\nwhile true; do sleep 1; done");
+    const t0 = Date.now();
+    const r = await spawnWith({ grace: 300 })(file, [], dir, 400);
+    expect(r.timedOut).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(8_000);
+  }, 20_000);
+
+  unix("a program that prints past the cap is stopped, with what it printed kept to the cap", async () => {
+    const { dir, file } = script("exec yes aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    const r = await spawnWith({ cap: 64 * 1024, grace: 300 })(file, [], dir, 20_000);
+    expect(r.overCap).toBe(true);
+    expect(r.stdout.length).toBeLessThanOrEqual(64 * 1024);
+  }, 30_000);
+});
+
+describe("a run that fails, times out or prints too much changes nothing (row a)", () => {
+  const cases: [string, RunResult][] = [
+    ["a non-zero exit", { code: 2, stdout: "", stderr: "bad parameters for cell.set" }],
+    ["a timeout", { code: 143, stdout: "", stderr: "", timedOut: true }],
+    ["output over the cap", { code: 0, stdout: "x", stderr: "", overCap: true }],
+  ];
+  for (const [what, result] of cases) {
+    test(`${what}: the answer says why; the file on disk and the copy are as they were, and nothing is written`, async () => {
+      const before = await original();
+      const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": before }, run: async (_p, args, cwd) => { if (args[0] === "run") { writeFileSync(join(cwd, "next.xlsx"), new Uint8Array([1, 2, 3])); return result; } return { code: 0, stdout: "", stderr: "" }; }, timeoutMs: 7_000 });
+      await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx" });
+      const r = await runTool(s.d, "OfficeExecute", { app: "sheets", command: "cell.set", params: { cell: "A1" } });
+      expect(r.isError).toBe(true);
+      const said = textOf(r);
+      if (what === "a timeout") expect(said).toContain("timed out after 7 s");
+      else if (what === "output over the cap") expect(said).toContain(`printed more than ${Math.round(OUTPUT_CAP / 1024 / 1024)} MB`);
+      else expect(said).toContain("failed (exit 2): bad parameters for cell.set");
+      expect(s.files.store.get("home/B.xlsx")).toEqual(before);
+      const st = JSON.parse(textOf(await runTool(s.d, "OfficeStatus", {}))) as { withoutPanel: { sheets: { unsaved: boolean } } };
+      expect(st.withoutPanel.sheets.unsaved).toBe(false);
+      // The copy is the file as opened: saving it writes the same package.
+      expect(textOf(await runTool(s.d, "OfficeSave", { app: "sheets" }))).toContain("Saved B.xlsx");
+    });
+  }
+});
+
+describe("OfficeCommands called first, in a fresh plugin process", () => {
+  test("its folder is made for it: the bot gets the commands, not a missing-folder error", async () => {
+    const root = join(temp(), "not", "made", "yet");
+    const s = setup("gridcraft", { ready: true, tmpRoot: root });
+    expect(textOf(await runTool(s.d, "OfficeCommands", { app: "sheets" }))).toContain("cell.set");
+  });
+});
+
+describe("never two writers, with or without a path (row c)", () => {
+  test("the bot has unsaved program edits to B.xlsx, then the person opens B.xlsx in the panel and hides it: a path-less OfficeExecute and OfficeSave are refused plainly, and nothing is written", async () => {
+    const before = await original();
+    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": before } });
+    await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold", path: "home/B.xlsx" });
+    await panel(s.frames, "gridcraft", { hidden: true, target: "home/B.xlsx", name: "B.xlsx" });
+    const sentence = `B.xlsx is open in the Sheets panel, which isn't showing, so the command-line program won't touch it (two editors on one file). Bring the panel into view (its "Sheets" button in the session's bar) or close the file there.`;
+    for (const [tool, args] of [["OfficeExecute", { app: "sheets", command: "home.bold" }], ["OfficeSave", { app: "sheets" }], ["OfficeInspect", { app: "sheets" }]] as const) {
+      const r = await runTool(s.d, tool, args);
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toBe(sentence);
+    }
+    expect(s.files.store.get("home/B.xlsx")).toEqual(before);
+  });
+
+  test("the panel is showing the file the bot has unsaved program edits to: refused plainly, naming the panel and the unsaved edits; the edits are kept, and OfficeOpen with discard drops them", async () => {
+    const before = await original();
+    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": before } });
+    await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold", path: "home/B.xlsx" });
+    const p = await panel(s.frames, "gridcraft", { target: "home/B.xlsx", name: "B.xlsx" });
+    for (const [tool, args] of [["OfficeSave", { app: "sheets" }], ["OfficeExecute", { app: "sheets", command: "home.bold" }]] as const) {
+      const r = await runTool(s.d, tool, args);
+      expect(r.isError).toBe(true);
+      expect(textOf(r)).toContain("B.xlsx is open in the Sheets panel, and the edits made to it without the panel aren't saved: nothing is written under the panel.");
+    }
+    expect(p.asked).toEqual([]);
+    expect(s.files.store.get("home/B.xlsx")).toEqual(before);
+    // The edits are still there to be kept: with the file closed in the panel they save; or the bot drops them on purpose.
+    const kept = JSON.parse(textOf(await runTool(s.d, "OfficeStatus", {}))) as { withoutPanel: { sheets: { unsaved: boolean } } };
+    expect(kept.withoutPanel.sheets.unsaved).toBe(true);
+    await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx", app: "sheets", discard: true });
+    const after = JSON.parse(textOf(await runTool(s.d, "OfficeStatus", {}))) as { withoutPanel: { sheets: { unsaved?: boolean; file?: string } } };
+    expect(after.withoutPanel.sheets.file).toBeUndefined();
+  });
+
+  test("a showing panel with the file and no program edits: the copy is let go and the panel is used", async () => {
+    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": await original() } });
+    await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx" });
+    const p = await panel(s.frames, "gridcraft", { target: "home/B.xlsx", name: "B.xlsx" });
+    const r = await runTool(s.d, "OfficeExecute", { app: "sheets", command: "home.bold" });
+    expect(r.isError).toBeUndefined();
+    expect(p.asked.length).toBe(1);
+  });
+});
+
+describe("which program ran", () => {
+  test("the open answer names the program's file in its download, by platform", async () => {
+    const s = setup("gridcraft", { ready: true, files: { "home/B.xlsx": await original() } });
+    expect(textOf(await runTool(s.d, "OfficeOpen", { path: "home/B.xlsx" }))).toContain("(bin/gridcraft-cli; no panel;");
+  });
 });

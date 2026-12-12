@@ -68,7 +68,6 @@ const json = (v: unknown): string => {
 const message = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 class Refusal extends Error {}
-export { Refusal };
 const refuse = (m: string): never => {
   throw new Refusal(m);
 };
@@ -93,16 +92,28 @@ async function readyFrame(d: ToolDeps, app: OfficeApp): Promise<Frame> {
   return frame;
 }
 
-/** Whether a tool's call goes to the app's showing panel or to its command-line program; refuses when the file is held by a panel that isn't showing. */
-async function route(d: ToolDeps, app: OfficeApp, path?: unknown): Promise<"panel" | "headless"> {
+/** Whether a tool's call goes to the app's showing panel or to its command-line program. Never two writers on one file: a file
+ *  that a panel holds (the file named, or the one the program's own copy was made from) is never worked on by the program; a
+ *  panel that isn't showing is refused plainly, and a showing panel that holds the file a copy with unsaved program edits was made
+ *  from is refused too, so neither the panel's file nor those edits are lost or written under it. */
+async function route(d: ToolDeps, app: OfficeApp, path?: unknown, discard = false): Promise<"panel" | "headless"> {
   if (d.headless === undefined) return "panel";
   const frames = d.frames.list(app.id);
-  if (frames.some((f) => f.state?.ready === true && f.state.hidden !== true && f.state.fetched === "ready")) return "panel";
-  if (typeof path === "string" && path !== "") {
-    const held = [...frames.map((f) => f.state?.target), d.frames.pending(app.id)?.path].filter((t): t is string => typeof t === "string");
-    for (const t of held) {
-      if (samePath(t, path) || (await sameFile(d.files, t, path))) return refuse(`${baseName(path)} is open in the ${app.title} panel, which isn't showing, so the command-line program won't touch it (two editors on one file). Bring the panel into view (${button(app)}) or close the file there.`);
-    }
+  const showing = frames.some((f) => f.state?.ready === true && f.state.hidden !== true && f.state.fetched === "ready");
+  const held = [...frames.map((f) => f.state?.target), d.frames.pending(app.id)?.path].filter((t): t is string => typeof t === "string");
+  const holds = async (file: string): Promise<boolean> => {
+    for (const t of held) if (samePath(t, file) || (await sameFile(d.files, t, file))) return true;
+    return false;
+  };
+  const copy = d.headless.copyOf(app.id);
+  if (copy !== undefined && (await holds(copy.target))) {
+    if (!showing) return refuse(`${baseName(copy.target)} is open in the ${app.title} panel, which isn't showing, so the command-line program won't touch it (two editors on one file). Bring the panel into view (${button(app)}) or close the file there.`);
+    if (copy.dirty && !discard) return refuse(`${baseName(copy.target)} is open in the ${app.title} panel, and the edits made to it without the panel aren't saved: nothing is written under the panel. Close the file in the panel and OfficeSave to keep those edits, or OfficeOpen it with discard: true to drop them.`);
+    d.headless.forget(app.id);
+  }
+  if (showing) return "panel";
+  if (typeof path === "string" && path !== "" && (await holds(path))) {
+    return refuse(`${baseName(path)} is open in the ${app.title} panel, which isn't showing, so the command-line program won't touch it (two editors on one file). Bring the panel into view (${button(app)}) or close the file there.`);
   }
   return "headless";
 }
@@ -133,8 +144,8 @@ export async function runTool(d: ToolDeps, name: string, raw: unknown): Promise<
       case "OfficeOpen": {
         const path = typeof args.path === "string" ? args.path : refuse("OfficeOpen needs a path");
         const app = typeof args.app === "string" && args.app !== "" ? appOf(args) : appForFile(path) ?? refuse(`${baseName(path)}: no Office editor opens .${extOf(path) || "(no extension)"} files`);
-        if (await route(d, app, path) === "headless") return text(await d.headless!.open(app, path, args.discard === true));
-        const mine = d.headless?.dirtyCopy(app.id);
+        if (await route(d, app, path, args.discard === true) === "headless") return text(await d.headless!.open(app, path, args.discard === true));
+        const mine = args.discard === true ? undefined : d.headless?.dirtyCopy(app.id);
         if (mine !== undefined) refuse(`${app.title} has changes made without the panel${mine.target !== undefined ? ` to ${baseName(mine.target)}` : ""} that aren't saved: OfficeSave first, so the panel doesn't open an older file.`);
         d.headless?.forget(app.id);
         return text(await open(d, args));

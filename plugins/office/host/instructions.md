@@ -18,7 +18,7 @@ The Documents, Sheets and Slides panels beside a session run real editors (.docx
 
 ## Without the panel
 
-- If an app's panel is showing, the tools act on it, live. If it isn't, the same tools (OfficeOpen, OfficeCommands, OfficeInspect, OfficeExecute, OfficeSave) run that app's command-line program on a copy of the file: one process per call, no window. The first use asks the person to download the program; if they say no, nothing is downloaded and you say so.
+- If an app's panel is showing, the tools act on it, live. If it isn't, the same tools (OfficeOpen, OfficeCommands, OfficeInspect, OfficeExecute, OfficeSave) run that app's command-line program on a copy of the file: one process per call, no window. The first call that reads or edits a document without the panel (OfficeOpen, or OfficeExecute with a path) asks the person to download the program; OfficeCommands and OfficeInspect never ask. If they say no, nothing is downloaded: say so, and don't ask again unless they want it.
 - OfficeOpen {path} copies the file in. OfficeExecute {app, command, params} changes the copy (`path` also opens the file); only OfficeSave {app} writes it back (the same guard as a panel save), or OfficeSave {app, path} makes a copy (e.g. a .pdf).
 - A file that is open in a panel that isn't showing is refused (never two editors on one file): ask the person to show the panel or close the file.
 - OfficeScreenshot, OfficeRequest and OfficeInspect {what: "ui"} need the panel showing. The editors' MCP servers are not used.
