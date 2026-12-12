@@ -171,11 +171,24 @@ export async function outsideServersStep(ctx: ExampleCtx): Promise<string> {
     const report = ran.result;
     let lastPress = 0;
     let dump = "";
-    const frame = await until("a frame on the server's address with its page", 90_000, async () => {
+    // What was seen so far, so that a failure names the part that was missing (the top page, or the frame it nests).
+    let seenPage: { url: string; body: string } | undefined;
+    let seenNested: { url: string; body: string } | undefined;
+    const frame = await until("a frame on the server's address with its page, and the frame it nests", 90_000, async () => {
       const docs = await cdp.documents();
       const page = report?.url === undefined ? undefined : docs.find((d) => d.url.startsWith(report.url!) && d.text.includes(SERVERS_BODY));
-      const nested = report?.url === undefined ? undefined : docs.find((d) => d.url.startsWith(`${report.url}nested`) && d.text.includes(NESTED_BODY));
-      if (page !== undefined && nested !== undefined) return { url: page.url.split("?")[0]!, body: page.text, nested: { url: nested.url.split("?")[0]!, body: nested.text } } satisfies FrameRead;
+      if (page !== undefined) {
+        seenPage = { url: page.url.split("?")[0]!, body: page.text };
+        // The nested frame is a same-site child of the page, so it shares the page's process and is usually no target of its own: it is read
+        // from the page's own session (same origin, so its document is reachable), and from a target of its own if it ever shows up as one.
+        const own = docs.find((d) => d.url.startsWith(`${report!.url}nested`) && d.text.includes(NESTED_BODY));
+        const inPage = own !== undefined ? undefined : await cdp.evaluate(page.session, `(() => { const f = document.querySelector('iframe[title="nested"]'); const d = f && f.contentDocument; return d ? JSON.stringify({ u: d.location.href, t: (d.body && d.body.innerText || '').slice(0, 400) }) : ''; })()`).catch(() => "");
+        const read = own !== undefined ? { url: own.url, text: own.text } : typeof inPage === "string" && inPage !== "" ? (() => { const o = JSON.parse(inPage) as { u: string; t: string }; return { url: o.u, text: o.t }; })() : undefined;
+        if (read !== undefined) {
+          seenNested = { url: read.url.split("?")[0]!, body: read.text };
+          if (read.url.startsWith(`${report!.url}nested`) && read.text.includes(NESTED_BODY)) return { ...seenPage, nested: seenNested } satisfies FrameRead;
+        }
+      }
       // The window reloads to frame a layer installed after it was served: the app button is pressed again until the page is drawn.
       if (Date.now() - lastPress > 6_000) {
         lastPress = Date.now();
@@ -189,7 +202,7 @@ export async function outsideServersStep(ctx: ExampleCtx): Promise<string> {
       const logged = ctx.appLog().split("\n").filter((l) => /layers: (refused|cancelled|a frame tried)|127\.0\.0\.1|localhost/.test(l)).slice(-6).map((l) => l.replace(/^\S+\s+/, "").replace(/([?&](token|tkn)=)[^&\s]*/g, "$1…").slice(0, 200));
       return `serve said ${JSON.stringify(report === undefined ? null : { url: report.url, error: report.error })}; documents: ${docs.map((d) => d.url.split("?")[0]!.slice(0, 60)).join(" | ")}; error pages say: ${errors.join(" | ") || "none"}; the app log: ${logged.join(" || ") || "nothing"}`;
     }).catch((err: unknown) => { dump = ` (${(err as Error).message.slice(0, 600)})`; return undefined; });
-    const wrong = serversWrong({ card: text, report, frame });
+    const wrong = serversWrong({ card: text, report, frame: frame ?? (seenPage === undefined ? undefined : { ...seenPage, nested: seenNested }) });
     if (wrong.length > 0) fail(`${wrong.join("; ")}${dump}`);
     done.push(`outside.serve answered ${report!.url} and a ${report!.token}-character token; a frame on it drew the server's page and the frame that page nests from its own origin drew its own`);
     return done.join("; ");

@@ -74,8 +74,8 @@ does.
 The app's documents are cross-origin isolatable (`Cross-Origin-Embedder-Policy: credentialless`), and a page framed in one
 must opt in to it. The app does that for the server's pages: on every response from a server page's own address (any path
 and query on that loopback host and port, so the page, the frames it nests from its own origin and its workers) it adds
-`Cross-Origin-Resource-Policy: cross-origin` and `Cross-Origin-Embedder-Policy: credentialless` when the server sent none.
-A header the server sent is kept as it is, so a server need not send either.
+`Cross-Origin-Resource-Policy: cross-origin` and `Cross-Origin-Embedder-Policy: credentialless`, each only when the server did
+not send that header. A header the server sent is kept as it is, so a server need not send either.
 
 ## Restarts
 
