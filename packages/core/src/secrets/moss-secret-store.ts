@@ -297,7 +297,7 @@ export function systemdCredsKey(path: string, creds: SystemdCreds, secretsFile: 
 /** What `moss doctor` and the daemon's log say about a store's status: a warning when the key sits unsealed, so a
  *  plaintext key is never a silent default (the controller's condition); null when there's nothing to warn of. */
 export function secretStoreWarning(status: SecretStoreStatus): string | null {
-  if (status.state === "locked") return `saved logins are locked: ${status.reason ?? "unlock the keyring"}`;
+  if (status.state === "locked") return status.reason === KEYS_LOCKED ? KEYS_LOCKED : `saved logins are locked: ${status.reason ?? "unlock the keyring"}`;
   if (status.plaintext) return "saved logins are encrypted with a key kept unsealed in a file (no keyring, no systemd-creds here): anyone who can read your files can read them";
   return null;
 }
@@ -682,7 +682,7 @@ async function chooseFileStoreInner(o: FileStoreOptions, seen: { osStore?: "abse
   // that locked keyring (its header says so: `headless`) while nothing in this session can unlock it (no display): it was never
   // sealed under a keyring key, so there is none to wait for. With a display present the person can unlock, and it waits as before.
   if (recorded === "key-file" && service === "locked" && !(recordedHeadless !== undefined && !interactive)) {
-    return { source: "key-file", key: async () => { throw new ContractError("locked", "the keyring is locked"); }, locked: "the keyring is locked, and the secrets file claims an unsealed key: saved logins stay locked until the keyring answers" };
+    return { source: "key-file", key: async () => { throw new ContractError("locked", "the keyring is locked"); }, locked: KEYS_LOCKED };
   }
   if (recorded !== null) {
     const rank: Record<SecretKeySource, number> = { "key-file": 0, "systemd-creds": 1, "secret-service": 2, "credential-manager": 2 };
@@ -696,7 +696,7 @@ async function chooseFileStoreInner(o: FileStoreOptions, seen: { osStore?: "abse
   }
   const credsOf = async () => (o.systemdCreds !== undefined ? o.systemdCreds : await probeSystemdCreds(o.credsRunner));
   const sealed = (creds: SystemdCreds): FileStoreChoice => ({ source: "systemd-creds", key: systemdCredsKey(sealedFile, creds, file, o.credsRunner), tpm: creds.tpm });
-  if (recorded === "secret-service") return { source: "secret-service", key: vaultKey(keys, file), ...(service === "unlocked" ? {} : { locked: service === "absent" ? "the keyring that holds the key isn't running" : "the keyring is locked: unlock it to use saved logins" }) };
+  if (recorded === "secret-service") return { source: "secret-service", key: vaultKey(keys, file), ...(service === "unlocked" ? {} : { locked: service === "absent" ? "the keyring that holds the key isn't running" : KEYS_LOCKED }) };
   if (recorded === "systemd-creds") {
     const creds = await credsOf();
     return creds ? sealed(creds) : { source: "systemd-creds", key: async () => { throw missingKey("systemd-creds"); }, locked: "systemd-creds, which holds the key, isn't available here" };
@@ -710,7 +710,7 @@ async function chooseFileStoreInner(o: FileStoreOptions, seen: { osStore?: "abse
   const needCreds = service !== "unlocked" && !(service !== "absent" && interactive);
   const creds = needCreds ? await credsOf() : null;
   const pick = secretKeySourceFor({ os: "linux", secretService: service, interactive, systemdCreds: creds !== null, tpm: creds?.tpm ?? false, fresh: service === "locked" ? homeIsFresh(o.home) : false });
-  if ("locked" in pick) return { source: "secret-service", key: vaultKey(keys, file), locked: pick.locked };
+  if ("locked" in pick) return { source: "secret-service", key: vaultKey(keys, file), locked: service === "locked" ? KEYS_LOCKED : pick.locked };
   if (pick.source === "secret-service") return { source: "secret-service", key: vaultKey(keys, file) };
   if (pick.source === "systemd-creds") return sealed(creds!);
   return { source: "key-file", key: keyFileKey(keyFile, file), ...(pick.headless !== undefined ? { headless: pick.headless } : {}) };

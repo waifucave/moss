@@ -45,6 +45,23 @@ export interface KeyringAskerOptions {
 
 const rechecks = new AsyncLocalStorage<true>();
 
+/** The engine is starting: every read of the saved keys until its socket serves is a re-check, whichever store it goes through (the boot reads the
+ *  presence of its credentials and moves older ones, none of them under one call to wrap). A count, so a second daemon of a test process cannot
+ *  clear the first's; the one flag is not an async-local one because callbacks that start during the boot would inherit that and keep it. */
+let booting = 0;
+export function markBoot(): () => void {
+  booting++;
+  let ended = false;
+  return () => { if (!ended) { ended = true; booting--; } };
+}
+
+/** How long the contract store waits before it looks at a shut keyring again: 10 s, doubling up to 60 s while it stays shut, and 10 s again once
+ *  it opened (each look is a new connection to the session bus). */
+export function reopenBackoff(first = 10_000, max = 60_000): { next(): number; reset(): void } {
+  let wait = first;
+  return { next: () => { const w = wait; wait = Math.min(wait * 2, max); return w; }, reset: () => { wait = first; } };
+}
+
 /** Run a periodic re-check: any ask made inside it is `recheck`, never a prompt. */
 export function asRecheck<T>(fn: () => T): T { return rechecks.run(true, fn); }
 
@@ -70,9 +87,12 @@ export function keyringAsker(o: KeyringAskerOptions): KeyringAsker {
   let blockedUntil = 0;
   let noDisplayUntil = 0;
   let inflight: Promise<KeyringAsk> | undefined;
+  // The read that raised the prompt, until it ends: one that outlived its limit is still waiting on the person, and a later ask awaits it
+  // rather than starting a second read, which would stack a second prompt.
+  let pending: Promise<"read" | "refused"> | undefined;
   return {
     ask(): Promise<KeyringAsk> {
-      if (rechecks.getStore() === true) return Promise.resolve("recheck");
+      if (rechecks.getStore() === true || booting > 0) return Promise.resolve("recheck");
       if (inflight !== undefined) return inflight;
       const t = now();
       if (t < blockedUntil) return Promise.resolve("backoff");
@@ -81,7 +101,7 @@ export function keyringAsker(o: KeyringAskerOptions): KeyringAsker {
         if (!(await display().catch(() => false))) { noDisplayUntil = now() + NO_DISPLAY_MEMORY_MS; return "no-display"; }
         log("[secrets] the keyring is locked and something needs a saved key: asking it to unlock (the system's prompt on the desktop)");
         let timer: ReturnType<typeof setTimeout> | undefined;
-        const read = o.read().then(() => "read" as const, () => "refused" as const);
+        const read = pending ??= o.read().then(() => "read" as const, () => "refused" as const).finally(() => { pending = undefined; });
         const ended = await Promise.race([read, new Promise<"timeout">((r) => { timer = setTimeout(() => r("timeout"), limitMs); timer.unref?.(); })]);
         if (timer !== undefined) clearTimeout(timer);
         const after = await o.stateAfter().catch((): SecretServiceState => "unknown");

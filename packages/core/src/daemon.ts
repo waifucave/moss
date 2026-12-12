@@ -59,7 +59,7 @@ import { applyStagedCopy } from "./migration/old-home/swap";
 import { manifestFileState, manifestPath } from "./migration/manifest";
 import { TOKEN_NAMES, TokenAuthority } from "./auth/tokens";
 import { ensureTokensOrWait } from "./secrets/boot-tokens";
-import { asRecheck } from "./secrets/keyring-ask";
+import { asRecheck, markBoot, reopenBackoff } from "./secrets/keyring-ask";
 import { appTokenAclBootTrust, migrateAppTokenAcl, prepareAppTokenAccess, recoverAppTokenShadows, type AppTokenAccess, type AppTokenKeychain, type AppTokenTrust } from "./auth/app-token-acl";
 import { applicationPathsForBundleId, keychainUnlocked, withKeychainUserInteractionDisabled } from "./auth/keychain-ffi";
 import { loginKeychain } from "./auth/login-keychain";
@@ -854,7 +854,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   /** TEST SEAM for the offer (`migration/old-home/offer.ts`): the old engine's liveness, its login item and its
    *  `autostart disable`. Absent: the real checks (read-only; the old home's location is `oldHomeFor`'s alone). */
   oldHome?: Partial<Pick<OfferDeps, "alive" | "loginItem" | "disableLoginItem">>;
-} = {}): Promise<RunningDaemon> {
+} = {}, endBoot: () => void = () => {}): Promise<RunningDaemon> {
   const startedAt = Date.now();
   // C0 (review S1): the daemon's own provider calls (titles, the reviewer, the dreamer, the cleaner) present as
   // MOSS, not as the SDK's default (`runtime-sdk/process-identity.ts`; already installed when core loaded).
@@ -4394,6 +4394,7 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   opts.bootOrderForTests?.("socket-bound");
 
   console.error(`moss-core ${CORE_VERSION} listening on ${dirs.socketPath}`);
+  endBoot(); // the socket serves: the first USE that needs a key a shut keyring holds may now ask it
   try {
     browserHostServer.start();
   } catch (err) {
@@ -5641,8 +5642,10 @@ async function startDaemonInner(onEmbeddedHost: (host: { shutdown(budgetMs?: num
   // A store that can ask its keyring again (Linux) does so at each retry, and takes the key when the keyring has opened: no restart.
   const storeAsk = contractSecrets as { canRetryUnlock?: () => boolean; retryUnlock?: () => Promise<boolean> };
   const reopenable = storeAsk.canRetryUnlock?.() === true;
-  const untilStoreAnswers = (waitMs = reopenable ? LOCKED_REOPEN_MS : LOCKED_RETRY_MS): Promise<void> => new Promise((resolve) => {
-    const timer = setTimeout(() => { if (reopenable) void storeAsk.retryUnlock!().catch(() => false).then(done); else done(); }, waitMs);
+  // A look at a shut keyring is a new connection to the session bus: 10 s apart, then twice as far up to 60 s while it stays shut.
+  const reopenWaits = reopenBackoff(LOCKED_REOPEN_MS);
+  const untilStoreAnswers = (waitMs = reopenable ? reopenWaits.next() : LOCKED_RETRY_MS): Promise<void> => new Promise((resolve) => {
+    const timer = setTimeout(() => { if (reopenable) void storeAsk.retryUnlock!().catch(() => false).then((opened) => { if (opened) reopenWaits.reset(); done(); }); else done(); }, waitMs);
     timer.unref?.();
     const off = contractSecrets.watch((c) => { if ("status" in c && c.status.state !== "locked") done(); });
     void stopSignal.then(done);
@@ -6252,8 +6255,11 @@ export async function startDaemon(opts: Parameters<typeof startDaemonInner>[1] =
   // (empty outside a compiled core; one that doesn't parse leaves nothing bundled, and says why).
   await loadBundledManifest().catch((err: unknown) => console.error(`[caller] the bundled-plugins manifest is unreadable, so nothing is bundled: ${err instanceof Error ? err.message : String(err)}`));
   let embedded: { shutdown(budgetMs?: number): Promise<void> } | undefined;
-  try { return await startDaemonInner(host => { embedded = host; }, opts); }
+  // Until the socket serves, every read of the saved keys is a re-check: the boot never asks a locked keyring to unlock (`keyring-ask.ts`).
+  const endBoot = markBoot();
+  try { return await startDaemonInner(host => { embedded = host; }, opts, endBoot); }
   catch (error) { void embedded?.shutdown(EMBEDDED_SHUTDOWN_BUDGET_MS).catch(() => {}); throw error; }
+  finally { endBoot(); }
 }
 
 // Direct execution: `bun run src/daemon.ts` (also the compiled binary's `daemon run` path).
