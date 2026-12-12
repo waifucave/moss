@@ -114,6 +114,16 @@
           "pdf"
         ],
         "component": "PdfOpen"
+      },
+      {
+        "spot": "file.open",
+        "id": "open-design",
+        "title": "Design",
+        "extensions": [
+          "figcraft",
+          "fig"
+        ],
+        "component": "DesignOpen"
       }
     ]
   }

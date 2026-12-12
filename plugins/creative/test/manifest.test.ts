@@ -46,17 +46,21 @@ describe("the Creative manifest", () => {
     expect(typeof client.CreativePreview).toBe("function");
   });
 
-  test("Files offers a way in for each type: \"Open in Vector\" for .ai, .eps, .vectorcraft and .svg, \"Open in PDF\" for .pdf, each titled as its panel", () => {
+  test("Files offers a way in for each type: \"Open in Vector\" for .ai, .eps, .vectorcraft and .svg, \"Open in PDF\" for .pdf, \"Open in Design\" for .figcraft and .fig, each titled as its panel", () => {
     const opens = m.contributes.ui.filter((u) => u.spot === "file.open") as unknown as { title: string; extensions: string[]; component: string }[];
     const vector = APPS.find((a) => a.id === "vectorcraft")!;
     const pdf = APPS.find((a) => a.id === "pdfcraft")!;
     const panelTitle = (key: string) => (m.contributes.ui.find((u) => u.spot === "panel" && u.key === key) as unknown as { title: string }).title;
-    expect(opens.map((o) => [o.title, o.extensions, o.component])).toEqual([["Vector", ["ai", "eps", "vectorcraft", "svg"], "VectorOpen"], ["PDF", ["pdf"], "PdfOpen"]]);
-    expect(opens.map((o) => o.title)).toEqual([panelTitle(vector.panel), panelTitle(pdf.panel)]);
+    const design = APPS.find((a) => a.id === "figcraft")!;
+    expect(opens.map((o) => [o.title, o.extensions, o.component])).toEqual([["Vector", ["ai", "eps", "vectorcraft", "svg"], "VectorOpen"], ["PDF", ["pdf"], "PdfOpen"], ["Design", ["figcraft", "fig"], "DesignOpen"]]);
+    expect(opens.map((o) => o.title)).toEqual([panelTitle(vector.panel), panelTitle(pdf.panel), panelTitle(design.panel)]);
     for (const o of opens) expect(typeof (client as Record<string, unknown>)[o.component]).toBe("function");
     // Every extension an entry names is one its editor opens.
     for (const e of opens[0]!.extensions) expect(vector.opens).toContain(e);
     expect(pdf.opens).toContain("pdf");
+    for (const e of opens[2]!.extensions) expect(design.opens).toContain(e);
+    // A .json opens in Design too, but only by a bot or Open…: Files doesn't offer every .json to a design editor.
+    expect(opens[2]!.extensions).not.toContain("json");
   });
 
   test("the downloads are the three pinned releases, each unpacked from its root folder", () => {

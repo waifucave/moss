@@ -24,9 +24,10 @@ export const CREATIVE_PREVIEW_STEP = "creative: the Files panel's preview of a .
 export const CREATIVE_CLOSE_STEP = "creative: a panel with an edited document asks the shell's \"Close X? It has changes that aren't saved\" when closed; after a save it doesn't (no stale question); each panel closed and opened again starts its editor again";
 export const CREATIVE_DESIGN_STEP = "creative: the Design panel's editor fetched by the engine and started; a REST .json opened by the bot and saved as a .figcraft beside it, a shape added (CreativeExecute) and saved in place (CreativeSave): the file on disk changed, no unsaved dot, and it re-opens holding the shape";
 export const CREATIVE_DESIGN_FIG_STEP = "creative: a .fig opened in Design is never saved in place: the bot's CreativeSave to its own path (and with none) is refused with \"a .fig is opened as a copy; save as .figcraft, or export a .fig under another name\" and the file is byte-identical, while a Save as .figcraft beside it is written";
+export const CREATIVE_DESIGN_OPEN_STEP = "creative: the Files panel offers \"Open in Design\" for a .fig (a way in, never a preview of the plugin's), and pressing it opens the .fig in the Design panel as a copy";
 export const CREATIVE_DESIGN_KEY_STEP = "creative: the person's own Cmd+S (macOS, a real Meta key press) or Ctrl+S (Linux) in the Design editor saves the open .figcraft through the managed save: the file on disk changes and the panel shows no unsaved dot";
 export const CREATIVE_DESIGN_DISCARD_STEP = "creative: in Design, opening B over an edited A is refused (\"A has unsaved changes. Save it first, or pass discard: true\"), then opens with discard: true";
-export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP] as const;
+export const CREATIVE_STEPS = [CREATIVE_PDF_STEP, CREATIVE_VECTOR_STEP, CREATIVE_REFUSAL_STEP, CREATIVE_SVG_STEP, CREATIVE_DISCARD_STEP, CREATIVE_PREVIEW_STEP, CREATIVE_CLOSE_STEP, CREATIVE_DESIGN_STEP, CREATIVE_DESIGN_FIG_STEP, CREATIVE_DESIGN_OPEN_STEP, CREATIVE_DESIGN_KEY_STEP, CREATIVE_DESIGN_DISCARD_STEP] as const;
 
 /** What a save of a .fig opened in Design says (word for word; the plugin's `FIG_COPY`). */
 export const FIG_SENTENCE = "a .fig is opened as a copy; save as .figcraft, or export a .fig under another name";
@@ -708,6 +709,31 @@ export async function creativeDesignFigStep(ctx: ExampleCtx): Promise<string> {
   })();
 }
 
+/** Row 10: Files offers "Open in Design" for a .fig and pressing it opens the file in the Design panel. */
+export async function creativeDesignOpenStep(ctx: ExampleCtx): Promise<string> {
+  if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
+  return guard("design-open", async () => {
+    need();
+    await editorUp(ctx, DESIGN);
+    await selectInFiles(ctx, DESIGN_FIG);
+    // A way in from `file.open` (never a preview of the plugin's: only the PDF has one).
+    const way = await until("the Files panel's way in for the .fig", 30_000, async () => ((await inLayerHas(ctx, "[data-creative-open][data-creative-preview=figcraft]")) ? true : undefined), () => dumpFrames(ctx.cdp));
+    out(`fig_way_in_offered=${way}`);
+    const preview = (await inLayer<boolean>(ctx, "!!document.querySelector('[data-creative-preview]:not([data-creative-open])')")) !== undefined;
+    out(`fig_preview_from_creative=${preview}`);
+    if (preview) fail("the plugin offers a preview for a .fig (only the PDF has one)");
+    await pressInLayer(ctx, "the Files panel's Open in Design for the .fig", "[data-creative-open][data-creative-preview=figcraft] button", "Open in Design", 30_000);
+    out("fig_open_with=Open in Design pressed");
+    await named(ctx, DESIGN, DESIGN_FIG);
+    const said = await tool(ctx, "CreativeStatus", {});
+    out(`status_names_fig=${said.text.includes(DESIGN_FIG)}`);
+    if (!said.text.includes(DESIGN_FIG)) fail(`CreativeStatus doesn't name ${DESIGN_FIG} as open in Design`);
+    const refused = await tool(ctx, "CreativeSave", { app: "design" }, true);
+    if (!refused.isError || refused.text !== FIG_SENTENCE) fail(`a save of the .fig opened from Files isn't the exact sentence: ${refused.text.slice(0, 200)}`);
+    return `creative ${osName()}: the Files panel offered "Open in Design" for ${DESIGN_FIG} (a way in, no preview of the plugin's); pressing it opened the file in the Design panel, which saves it only as a copy (the exact sentence)`;
+  })();
+}
+
 /** The trusted key presses of a save: the platform's own command key (Meta on macOS, Control elsewhere) held with S. */
 async function pressSave(ctx: ExampleCtx, session: string): Promise<string> {
   const mac = process.platform === "darwin";
@@ -720,7 +746,7 @@ async function pressSave(ctx: ExampleCtx, session: string): Promise<string> {
   return mod.key;
 }
 
-/** Row 10: the person's Cmd+S / Ctrl+S in the editor: the managed save writes the open .figcraft. */
+/** Row 11: the person's Cmd+S / Ctrl+S in the editor: the managed save writes the open .figcraft. */
 export async function creativeDesignKeyStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("design-key", async () => {
@@ -769,7 +795,7 @@ export async function creativeDesignKeyStep(ctx: ExampleCtx): Promise<string> {
   })();
 }
 
-/** Row 11: Design: B over an edited A is refused, then opens with discard. */
+/** Row 12: Design: B over an edited A is refused, then opens with discard. */
 export async function creativeDesignDiscardStep(ctx: ExampleCtx): Promise<string> {
   if (!onRunner()) { console.error(SKIPPED_OFF_GITHUB); return SKIPPED_OFF_GITHUB; }
   return guard("design-discard", async () => {

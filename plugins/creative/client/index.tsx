@@ -122,6 +122,10 @@ export function PdfOpen({ props }: { props: { path: string; extension?: string }
   return <OpenIn app={appById("pdfcraft")} path={props.path} wayIn />;
 }
 
+export function DesignOpen({ props }: { props: { path: string; extension?: string } }) {
+  return <OpenIn app={appById("figcraft")} path={props.path} wayIn />;
+}
+
 function OpenIn({ app, path, mediaType, wayIn }: { app: CreativeApp | undefined; path: string; mediaType?: string; wayIn?: boolean }) {
   const api = usePluginApi();
   const props = { path, ...(mediaType !== undefined ? { mediaType } : {}) };

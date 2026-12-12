@@ -151,7 +151,7 @@ const OTHERS: readonly Unit[] = [
   // the editor can't keep refused in four editors' fixtures, and Save as) add about 60 s each, not yet measured: 770.
   { id: "office", rows: OFFICE_STEPS, phase: "parallel", estimate: 770 },
   // The Creative plugin (creative-step.ts): its Vector, PDF and Design panels, each editor downloaded by the engine on the runner
-  // (the four Design rows add about 300 s to the seven before them, not yet measured).
+  // (the five Design rows add about 350 s to the seven before them, not yet measured).
   { id: "creative", rows: CREATIVE_STEPS, phase: "parallel", estimate: 1200 },
   { id: "cold", rows: [COLD_START_STEP], phase: "serial", estimate: 16 },
   { id: "idle", rows: [IDLE_STEP], phase: "serial", estimate: 45 },
