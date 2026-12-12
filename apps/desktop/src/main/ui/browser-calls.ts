@@ -6,6 +6,10 @@
 //   reads the history list and runs no page script; the bundled panel asks it to turn its Back and Forward on), and a
 //   picture of the tab the calling part's own view is bound to, live or paused (the tab the user put in that panel;
 //   another panel taking the live view doesn't unbind it: `ViewBindings`).
+// * PRESENTING needs no press either, on the tab the calling part is showing in its own view: the device preview's three
+//   `browser.cdp` methods (`PRESENTING_CDP_METHODS`, the core's `PANEL_CDP_METHODS`: touch input, mouse as touch, a
+//   mobile user agent). They change how the page is presented, run no page script and read nothing, and the app undoes
+//   them when the tab leaves the view (`tab.ts`), so a bot's next use sees a desktop's page. On any other tab they act.
 // * ACTING needs the user's own press in that part's frame: every other `browser.cdp` method (`Runtime.evaluate` and
 //   `Input.*` among them), `browser.navigate`, `browser.open` for any owner (it takes an address: a signed-in navigation
 //   as the person), `browser.close` (it destroys the person's page state), a picture of any other tab, and any
@@ -18,6 +22,11 @@
 //
 // Each reaches the core two ways: as the core's own method (`browser.cdp` on the plugin's connection) or through the
 // plugin API's layer door (`plugin.layer.call`/`plugin.layer.watch` naming `browser.cdp`); both are read here.
+
+import { PRESENTING_CDP_METHODS } from "../browser/presenting";
+
+/** The `browser.cdp` methods a part may call with no press on the tab it shows: its device preview's. */
+export { PRESENTING_CDP_METHODS };
 
 /** The `browser.cdp` methods a part may call with no press: they read, and run no page script. */
 export const LOOKING_CDP_METHODS: ReadonlySet<string> = new Set(["Page.getNavigationHistory"]);
@@ -56,6 +65,7 @@ export function browserReach(method: string, params: unknown, o: { showing?: (ta
   if (LOOKING_CALLS.has(call)) return { kind: "look", call };
   if (call === "browser.cdp" && typeof cdpMethod === "string" && LOOKING_CDP_METHODS.has(cdpMethod)) return { kind: "look", call };
   if (call === "browser.screenshot" && typeof tab === "string" && o.showing?.(tab) === true) return { kind: "look", call };
+  if (call === "browser.cdp" && typeof cdpMethod === "string" && PRESENTING_CDP_METHODS.has(cdpMethod) && typeof tab === "string" && o.showing?.(tab) === true) return { kind: "look", call };
   const why = call === "browser.cdp" ? `${call} ${typeof cdpMethod === "string" ? cdpMethod : ""}`.trim()
     : call === "browser.screenshot" ? "a picture of a tab this part isn't showing" : call;
   return { kind: "act", call, why };

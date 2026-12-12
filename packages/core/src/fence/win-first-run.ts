@@ -13,6 +13,7 @@
 import { createHash } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { posix, win32 } from "node:path";
+import { WINFSP_PIN } from "../mount/winfsp-pin";
 import { installMarkerPath, installerTargetSid, launcherProblem, minimalChildEnv, parseInstallMarker, psEncodedArgs, SANDBOX_EXIT, srtWinArch } from "./win-sandbox";
 
 /** This code touches the real disk: the platform's own path rules (the tests run it on any system). */
@@ -258,7 +259,8 @@ export async function runFirstRun(args: readonly string[], d: RunFirstRunDeps): 
   const problem = d.problemOf(launcher);
   if (problem !== null) { say(`sandbox first-run refused: ${problem}`); return SANDBOX_EXIT.HASH_MISMATCH; }
   const dir = P.join(d.programFiles, "MOSS Sandbox", owner);
-  const extras = readdirSync(from).filter((f) => OPTIONAL_COPY.test(f));
+  // Only the pinned installer (an older one left beside the engine is not carried on).
+  const extras = readdirSync(from).filter((f) => f === WINFSP_PIN.file);
   try {
     mkdirSync(dir, { recursive: true });
     for (const f of [...FIRST_RUN_FILES, ...extras]) {

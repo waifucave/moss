@@ -1,0 +1,31 @@
+name: nightly lane-int
+
+# The checks that are too big for every push to the integration branch and still must not go unrun: the Windows acceptance (25 units,
+# about half an hour each on a Windows runner, a run's 700 runner minutes). A schedule fires from the DEFAULT branch's copy of a
+# workflow (main), so this file starts the run that matters by dispatching ci.yml on lane-int/moss, as `scripts/ci/lane start` does by
+# hand: `only=acceptance-windows` (the units of the acceptance run, on Windows, and nothing else). The run's own result is that run's;
+# this workflow ends when it has started it. A run still going from the night before is replaced by the new one (ci.yml's concurrency
+# group of a manual run). In no gate, called by no other workflow.
+on:
+  schedule:
+    - cron: "41 2 * * *"   # every night, 02:41 UTC
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  windows-acceptance:
+    name: dispatch the Windows acceptance on lane-int/moss
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Start ci.yml with only=acceptance-windows on lane-int/moss
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run ci.yml --repo "$REPO" --ref lane-int/moss -f only=acceptance-windows
+          echo "dispatched ci.yml on lane-int/moss with only=acceptance-windows"

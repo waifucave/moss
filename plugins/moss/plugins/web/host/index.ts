@@ -1,7 +1,9 @@
 // The web plugin's host half (moss/web): serves the `web` MCP server, whose tools are `WebSearch` and `WebFetch`
 // (mcp__moss__WebSearch, mcp__moss__WebFetch). The tools live in src/tools.ts; this file hands each transport to
 // a server over them, with the plugin API's fetch (the core's, which keeps the network floors; search runs on Exa's
-// anonymous tier, since the plugin declares no key).
+// anonymous tier, since the plugin declares no key). A video site's address, or a page that shows a video, is saved by
+// the helper programs in src/extract (yt-dlp, started by command line through the `programs()` seam), which is why
+// this host runs in a process of its own with `programs: true`.
 //
 // Exports (lane B's `HostModule`):
 //   start(api) / stop(reason)   the host half's lifecycle

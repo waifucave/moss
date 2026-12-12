@@ -71,6 +71,21 @@ describe("engine install", () => {
     expect(JSON.parse(readFileSync(join(home, "bin", "engine.json"), "utf8")).build).toBe("7");
   });
 
+  test("a same-release home copy without srt-win.exe gets it from a bundle that has it", async () => {
+    const home = join(root, "h-opt");
+    const lean = app("1.0.0");
+    for (const f of ["srt-win.exe", "moss-mount.exe"]) rmSync(join(dirname(lean.exec), f));
+    expect((await run(home, lean, "1.0.0", ["--build", "7"], { platform: "win32" })).out[0]).toMatchObject({ installed: true });
+    expect(existsSync(join(home, "bin", "daemon", "srt-win.exe"))).toBe(false);
+    const full = app("1.0.0");
+    const r = await run(home, full, "1.0.0", ["--build", "7"], { platform: "win32" });
+    console.log(`[parity] same release, bundle with srt-win.exe: ${JSON.stringify(r.out[0])}`);
+    expect(r.out[0]).toMatchObject({ installed: true });
+    for (const f of ["srt-win.exe", "moss-mount.exe"]) expect(existsSync(join(home, "bin", "daemon", f))).toBe(true);
+    // And a bundle with nothing more to give leaves the whole copy alone.
+    expect((await run(home, full, "1.0.0", ["--build", "7"], { platform: "win32" })).out[0]).toMatchObject({ installed: false });
+  });
+
   test("an engine that is already running is never swapped under: nothing is placed, and it says it was deferred", async () => {
     const home = join(root, "h5");
     await run(home, app("1.0.0"), "1.0.0");

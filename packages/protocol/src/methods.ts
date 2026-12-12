@@ -11,8 +11,28 @@ import { SessionEvent, SessionModeSchema, UserMessageImageRef, UserMessageFileRe
 
 export const PROTOCOL_VERSION = 0;
 
-/** An absolute directory path that is not the filesystem root (guards against a whole-fs writable fence). */
-export const AbsoluteDirPath = z.string().startsWith("/").refine((p) => p !== "/", { message: "path must not be the filesystem root '/'" });
+/**
+ * What is wrong with `p` as an absolute directory path, or `null` when it is one: a POSIX path (`/x`), a Windows drive path
+ * (`C:\x` or `C:/x`) or a UNC path (`\\server\share\x`), with something below the root. The root in any form (`/`, `C:\`, `C:/`,
+ * a share's own root) is refused (it would be a whole-filesystem writable fence), and so is a relative or drive-relative path
+ * (`C:x`, `\x`, `\\server`). This is the wire shape only: a daemon also refuses a path that is not absolute on ITS host.
+ */
+export function absoluteDirPathProblem(p: string): string | null {
+  if (p.startsWith("/")) return /^\/+$/.test(p) ? "path must not be the filesystem root '/'" : null;
+  if (/^[A-Za-z]:[\\/]/.test(p)) return /^[\\/]*$/.test(p.slice(3)) ? "path must not be the root of a drive" : null;
+  if (p.startsWith("\\\\")) {
+    const unc = /^\\\\[^\\/]+[\\/]+[^\\/]+(.*)$/.exec(p);
+    if (!unc) return "a UNC path names a server and a share";
+    return /^[\\/]*$/.test(unc[1]!) ? "path must not be the root of a share" : null;
+  }
+  return "path must be absolute";
+}
+
+/** An absolute directory path that is not the filesystem root (guards against a whole-fs writable fence): POSIX, Windows drive or UNC. */
+export const AbsoluteDirPath = z.string().superRefine((p, ctx) => {
+  const problem = absoluteDirPathProblem(p);
+  if (problem !== null) ctx.addIssue({ code: "custom", message: problem });
+});
 
 export const Role = z.enum(["harness", "plugin", "admin", "remote"]);
 export type Role = z.infer<typeof Role>;

@@ -243,8 +243,8 @@ function senderOfInput(input: DeliveredInput): string | undefined {
 }
 
 /** The core record in a sending session's own log of a message it sent that waits for another computer (the outbox's
- *  `onState`): `{ state: "waiting", computer, toSession, delivery }`, then `taken` or `not_delivered` with `why`. Not on the
- *  wire yet (sessions/wire.ts drops a type it doesn't know). */
+ *  `onState`): `{ state: "waiting", computer, toSession, delivery }`, then `taken` or `not_delivered` with `why`. Core-only: never sent to clients
+ *  (the person's signal is the "Not delivered" notice and the SendMessage result). */
 export const OUTBOUND_DELIVERY_EVENT = "outbound_delivery";
 
 /** The label of an agent's report carried as the engine's notice (`placedAgentReport`): the outbox holds it as a report. */
@@ -262,6 +262,22 @@ export function placedAgentReport(host: Pick<DurableSessionHost, "get" | "runsEl
   const tokens = input.usage === undefined ? "" : `, ${input.usage.inputTokens} tokens in, ${input.usage.outputTokens} out`;
   const text = `${TASK_NOTIFICATION_FRAME}\nThe report of your agent ${agent.title === undefined ? agent.id : `${agent.title} (${agent.id})`}, which ran on ${agent.computer} (${input.backend}): ${input.stopReason}${tokens}. Its transcript is kept on ${computer}, at ${input.transcript}.\n\n${input.text}`;
   return { from: "notice", label: AGENT_REPORT_LABEL, text, ...(meta.deliveryId === undefined ? {} : { deliveryId: meta.deliveryId }) } as DeliveredInput;
+}
+
+/** The label of a placed agent's own message carried as the engine's notice (`placedAgentMessage`). */
+export const AGENT_MESSAGE_LABEL = "Message from your agent";
+
+/** An agent's `SendMessage` to its own bot, when this computer keeps the agent's session but another computer runs the agent and the
+ *  bot's conversation runs on a third: that third computer has no record of the agent and couldn't confirm the sender, so it goes
+ *  as this engine's notice (as `placedAgentReport` does), the words framed as data, the delivery id kept so it lands once.
+ *  Undefined for any other delivery (a session this computer runs sends unchanged). */
+export function placedAgentMessage(host: Pick<DurableSessionHost, "get" | "runsElsewhere">, computer: string, input: DeliveredInput, meta: { deliveryId?: string } | undefined): DeliveredInput | undefined {
+  if (input.from !== "agent") return undefined;
+  const agent = host.get(input.agent);
+  if (agent === undefined || agent.kind === "bot" || agent.computer.toLowerCase() === computer.toLowerCase() || host.runsElsewhere(agent.id)) return undefined;
+  const id = meta?.deliveryId ?? (input as { deliveryId?: string }).deliveryId;
+  const text = `${TASK_NOTIFICATION_FRAME}\nA message from your agent ${agent.title === undefined ? agent.id : `${agent.title} (${agent.id})`}, which runs on ${agent.computer}:\n\n${input.text}`;
+  return { from: "notice", label: AGENT_MESSAGE_LABEL, text, ...(id === undefined ? {} : { deliveryId: id }) } as DeliveredInput;
 }
 
 /** The outbox's hooks into this side's host (links/outbox.ts): where a waiting delivery's session runs now (a bot's
@@ -359,7 +375,7 @@ export function createBotSide(o: BotSideOptions): BotSide {
           const runner = main.runner();
           if (runner === undefined || runner === o.computer) throw new ContractError("bot_asleep", `no computer runs ${view.bot ?? view.id}'s conversation now`);
           // The report of an agent this computer keeps but another runs goes as the engine's notice (`placedAgentReport`).
-          return relay.deliver(runner, view.id, placedAgentReport(host, o.computer, input, meta) ?? sent);
+          return relay.deliver(runner, view.id, placedAgentReport(host, o.computer, input, meta) ?? placedAgentMessage(host, o.computer, input, meta) ?? sent);
         }
         if (view.computer === o.computer) throw new ContractError("closed", `session ${view.id} isn't running on this computer`);
         // An agent this computer keeps for one of its bots, run on another computer (its view names that computer), has no

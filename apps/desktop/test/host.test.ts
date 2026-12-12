@@ -9,7 +9,7 @@ import { CLIENT_BARE_IMPORTS } from "@waifucave/moss-plugin-sdk";
 import { CORE_CSP, IMPORT_MAP, connectionAllowlist, layerCsp, layerDocument, layerHeaders } from "../src/main/ui/documents";
 import { appShortcut, fallbackMayShow, fallbackOnVisibility, sealedInputAllowed } from "../src/main/shortcuts";
 import { builtClientFile, builtClientUrl, mediaType, pluginFile } from "../src/main/ui/files";
-import { trayMenu } from "../src/main/tray-menu";
+import { pairStatusLine, trayMenu } from "../src/main/tray-menu";
 import { linuxSession, mainWindowPlan, surfaceDrawsOffscreen, surfaceWindowPlan, webPreferences, windowsHasAcrylic } from "../src/main/window";
 
 describe("documents and headers (S9, decision 94)", () => {
@@ -156,6 +156,20 @@ describe("the windows (decision 86)", () => {
     expect(p.material).toBe("none");
     expect(p.options).toMatchObject({ backgroundColor: "#F5F5F5", titleBarStyle: "hidden" });
   });
+
+  test("Linux on Wayland (which ignores setPosition): the system frame, no overlay; X11, Windows and macOS are as they were", () => {
+    const base = { acrylic: false, title: "MOSS Code", dark: false, solid: "#F5F5F5", symbol: "#1F1F1F", webPreferences: prefs };
+    const w = mainWindowPlan({ ...base, platform: "linux", wayland: true });
+    expect(w.material).toBe("none");
+    expect(w.options).toMatchObject({ frame: true, backgroundColor: "#F5F5F5", show: false });
+    expect(w.options.titleBarStyle).toBeUndefined();
+    expect(w.options.titleBarOverlay).toBeUndefined();
+    expect(mainWindowPlan({ ...base, platform: "linux", wayland: false })).toEqual(mainWindowPlan({ ...base, platform: "linux" }));
+    expect(mainWindowPlan({ ...base, platform: "linux", wayland: false }).options).toMatchObject({ titleBarStyle: "hidden", titleBarOverlay: { height: 45 } });
+    // The flag means nothing off Linux.
+    expect(mainWindowPlan({ ...base, platform: "win32", wayland: true }).options).toMatchObject({ titleBarStyle: "hidden" });
+    expect(mainWindowPlan({ ...base, platform: "darwin", wayland: true }).options).toMatchObject({ titleBarStyle: "hiddenInset" });
+  });
 });
 
 describe("the tray", () => {
@@ -202,6 +216,15 @@ describe("the tray", () => {
     expect(safe.map((m) => m.label ?? m.type)).toEqual(["Open MOSS Code", "Manage Plugins…", "Restart Normally", "separator", "Quit MOSS Code"]);
     // In the app's language.
     expect(trayMenu({ safeMode: false }, actions, { lang: "fr", strings: { "moss.core.tray.quit": "Quitter MOSS" } }).at(-1)?.label).toBe("Quitter MOSS");
+  });
+
+  test("while the app is still dialing (a first hello that timed out, say) the tray says MOSS is starting, as the window does; only once the pair is stuck, that it isn't running", () => {
+    const failed = { kind: "unavailable", reason: "the daemon refused the app (timeout)" } as const;
+    expect(pairStatusLine(failed, false)).toBe("Starting MOSS…");
+    expect(pairStatusLine({ kind: "starting-daemon" }, false)).toBe("Starting MOSS…");
+    expect(pairStatusLine(failed, true)).toBe("MOSS Code isn't running");
+    expect(pairStatusLine({ kind: "reconnecting", since: 0 }, false)).toBe("Reconnecting to MOSS…");
+    expect(pairStatusLine({ kind: "connecting" }, false)).toBeUndefined();
   });
 });
 

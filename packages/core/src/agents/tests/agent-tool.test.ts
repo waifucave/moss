@@ -791,6 +791,26 @@ describe("models and sessions", () => {
     expect(programMissingRefusal(r.sessionId, "fake")).toBe(`Not delivered: ${r.sessionId} can't run here: its program fake isn't installed on this computer`);
   });
 
+  test("the program check on a send gives up after 3 s and the send goes on", async () => {
+    const w = make({ script: [[{ say: "first done" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    const view = w.host.get(r.sessionId)!;
+    const { m2, backend2 } = await restart(w, WELL_BEHAVED_QUIRKS);
+    expect(m2.reattach({ ...view, status: "idle" })).toBe(true);
+    // A detection that never answers.
+    backend2.detect = () => new Promise(() => {});
+    let settled: string | undefined | "pending" = "pending";
+    void m2.missingProgram(r.sessionId).then((v) => { settled = v; });
+    await advanceAndSettle(w.clock, 2_000);
+    expect(settled).toBe("pending");
+    await advanceAndSettle(w.clock, 1_500);
+    expect(settled).toBeUndefined();
+    // One that throws at once counts as present too.
+    backend2.detect = () => { throw new Error("no"); };
+    expect(await m2.missingProgram(r.sessionId)).toBeUndefined();
+  });
+
   test("a dormant agent whose backend isn't there says it waits for it, until the backend arrives and it reattaches", async () => {
     const w = make({ script: [[{ say: "first done" }]] });
     const r = await w.delegate();
@@ -1151,6 +1171,92 @@ describe("K-M2 review", () => {
     await waitFor(() => w.parentInputs("task-notification").length === 2, "the second notification");
     expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
     expect(notification(w)).toBeDefined();
+  });
+
+  test("a message to a stopped agent starts its next turn on its saved session, once; with nothing sent it stays stopped", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+    // Nothing sent: it stays stopped and no process starts.
+    await flush();
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new"]);
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+    // A message after the stop starts its next turn in the saved conversation.
+    await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Go on." });
+    await waitFor(() => w.report("session").length === 2 ? true : undefined, "the resumed session");
+    await waitFor(() => w.host.get(r.sessionId)?.status === "idle" ? true : undefined, "idle again");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    expect(w.report("prompt").filter((x) => String(x["text"]).includes("Go on."))).toHaveLength(1);
+  });
+
+  test("the person's message to a stopped agent starts its next turn on its saved session, once; with no record it is refused as stopped before this version", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    const message = { text: "Go on.", device: "dev-phone", sentAt: w.clock.now(), clientMessageId: "c_one" };
+    await w.host.sendUser(r.sessionId, message);
+    await waitFor(() => w.report("session").length === 2 ? true : undefined, "the resumed session");
+    await waitFor(() => w.host.get(r.sessionId)?.status === "idle" ? true : undefined, "idle again");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    // Sent again, it is the first one's answer: no second turn.
+    await w.host.sendUser(r.sessionId, message);
+    await flush();
+    expect(w.report("prompt").filter((x) => String(x["text"]).includes("Go on."))).toHaveLength(1);
+    // Stopped again, with nothing naming its saved session: refused, saying why.
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    rmSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`));
+    const err = await w.host.sendUser(r.sessionId, { ...message, clientMessageId: "c_two" }).catch((e: unknown) => e);
+    expect((err as Error).message).toContain("it was stopped before this version: start a new agent");
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+  });
+
+  test("a stopped agent with no daemon record, or one this computer holds no record of on another computer, is not resumable and keeps the refusal", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    expect(w.manager.canResume(r.sessionId)).toBe(true);
+    // Stopped before records were kept: nothing names its saved session.
+    rmSync(join(w.mossHome, "run", "agents", `${r.sessionId}.json`));
+    expect(w.manager.canResume(r.sessionId)).toBe(false);
+    const err = await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Go on." }).catch((e: unknown) => e);
+    expect(isContractError(err, "closed")).toBe(true);
+    expect(w.host.get(r.sessionId)?.status).toBe("stopped");
+    // An agent this computer keeps but another runs.
+    w.host.open({ id: "a_far", kind: "agent", bot: "alpha", parent: "s_alpha", computer: "Laptop", backend: "fake", root: "home/Laptop/app" }, new FakeSessionDriver());
+    await w.host.stop("a_far", "stopped");
+    expect(w.manager.canResume("a_far")).toBe(false);
+  });
+
+  test("a message to a stopped agent whose program is missing is refused at send time, naming it", async () => {
+    const w = make({ durableHost: true, script: [[{ say: "one" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    await w.manager.stop(r.sessionId, { bot: "alpha" });
+    expect(await w.manager.missingProgram(r.sessionId)).toBeUndefined();
+    const detect = w.backend.detect.bind(w.backend);
+    w.backend.detect = async () => ({ ...(await detect()), installed: false });
+    expect(await w.manager.missingProgram(r.sessionId)).toBe("fake");
+  });
+
+  test("a message to an idle agent whose real process was killed restarts it on its saved session and is answered", async () => {
+    const w = make({ script: [[{ say: "one" }], [{ say: "two" }]] });
+    const r = await w.delegate();
+    await waitFor(() => notification(w), "the first notification");
+    // The scripted agent is a real child process this test started; it reports its own pid.
+    const pid = Number(w.report("started")[0]!["pid"]);
+    expect(pid).toBeGreaterThan(0);
+    process.kill(pid, "SIGKILL");
+    await waitFor(() => (alive(pid) ? undefined : true), "the process to be gone");
+    await waitFor(() => (["failed", "stopped"].includes(w.manager.sessionOptions(r.sessionId)?.session?.state() ?? "failed") ? true : undefined), "the session to notice");
+    await w.host.deliver(r.sessionId, { from: "bot", bot: "alpha", session: "s_alpha", text: "Two." });
+    await waitFor(() => w.parentInputs("task-notification").length === 2, "the second notification");
+    expect(w.report("session").map((x) => x["how"])).toEqual(["new", "resume"]);
+    expect(w.report("started")).toHaveLength(2);
+    expect((w.parentInputs("task-notification")[1]!.input as Notification).stopReason).toBe("end_turn");
   });
 
   test("a session outliving its bridge token is restarted under a new one at a turn boundary (minor 12)", async () => {

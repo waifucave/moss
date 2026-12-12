@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { FakeClock } from "../../src/contracts/fakes/clock";
 import { engineSidecars } from "../../src/bundled-identities";
+import { WINFSP_PIN } from "../../src/mount/winfsp-pin";
 import { compareBuilds, engineBinaryPath, engineVersionEnv, engineSidecarPaths, installedSetProblem, isNewerCopy, isSameCopy, locateEngineIn, placeEngine, readEngineMarker, verifyBundleEngine, verifyStagedEngine, verifyStagedSidecar, type CopyPolicy } from "../../src/update/engine-copy";
 import { EngineReleaseHome } from "../../src/update/release-home";
 import { writeSidecars } from "./fixtures/sidecars";
@@ -50,7 +51,7 @@ describe("the set a copy places", () => {
     for (const platform of ["linux", "darwin", "win32"] as const) {
       const home = homeOf();
       place(home, bundle("1.0.0", "a", platform), { release: "1.0.0", build: "20261120100000" }, platform);
-      expect(engineSidecars(platform).map((s) => s.file)).toEqual(platform === "darwin" ? ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount"] : platform === "win32" ? ["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe"] : ["moss-plugin-bun", "moss-link"]);
+      expect(engineSidecars(platform).map((s) => s.file)).toEqual(platform === "darwin" ? ["moss-plugin-bun", "moss-link", "moss-process-holder", "moss-mount"] : platform === "win32" ? ["moss-plugin-bun.exe", "moss-link.exe", "moss-conpty.exe", "srt-win.exe", "moss-mount.exe", WINFSP_PIN.file] : ["moss-plugin-bun", "moss-link"]);
       expect(tagsOf(home, platform)).toEqual(Array(engineSidecars(platform).length + 2).fill("a"));
       for (const p of [engineBinaryPath(home, platform), ...engineSidecarPaths(home, platform)]) expect(lstatSync(p).mode & 0o111).not.toBe(0);
       expect(readEngineMarker(home)).toMatchObject({ release: "1.0.0", build: "20261120100000" });

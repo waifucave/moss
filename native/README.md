@@ -12,5 +12,6 @@ MOSS's per-OS helpers (plan §7), one area per folder. Each area is built by its
 | `conpty/` | `moss-conpty`, the terminal's pseudo-console helper on Windows (ConPTY), shipped beside the core | CT |
 | `mount/` | `moss-mount`, the cross-computer mount helper: another computer's folder inside a bot's command (Linux FUSE launcher, macOS NFS loopback) | FS |
 | `phone-core/` | the phone apps' shared core: keys, pairing, the link and its RPC, card answers (Swift and Kotlin bindings) | PC |
+| `screen/` | `moss-screen`, the built-in remote-control host (capture, encode, input; macOS first) | L9 |
 
 Each area arrives with its lane; until then its folder may be missing or hold only its README.

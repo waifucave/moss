@@ -11,7 +11,7 @@ import { BOTS_METHODS, PHONE_BOT_CREATES_PER_DAY } from "../src/bots";
 import { IROH_MAX_FRAME_BYTES, STAGE_IMAGE_B64_MAX_LENGTH, STAGE_IMAGE_MAX_BYTES } from "../src/methods";
 import { SESSIONS_METHODS, STAGE_FILE_CHUNK_B64_MAX_LENGTH, STAGE_FILE_MAX_BYTES, STAGE_FILE_PENDING_MAX_BYTES, STAGE_FILE_DAY_MAX_BYTES, STAGE_FILES_PER_MESSAGE_MAX } from "../src/sessions";
 import { MOSS_METHODS, allowedMethods, peerCallVerdict } from "../src/moss";
-import { BROWSER_METHODS } from "../src/browser";
+import { BROWSER_INPUT_LABEL, BROWSER_INPUT_LINE_MAX, BROWSER_METHODS, BrowserInputReply } from "../src/browser";
 
 const BEFORE = [
   "account.status", "activity.list", "bot.conversation", "bot.get", "bot.instructions.get", "bot.list", "bot.markRead", "bot.records",
@@ -23,10 +23,10 @@ const BEFORE = [
 ];
 
 describe("the remote role's calls", () => {
-  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions and browser.watchable (the list of tabs a viewer may watch, beside browser.stream)", () => {
+  test("are the 47 they were, plus agent.start and the three reads of its sheet, bot.create, session.stageFile, session.stagePicture, session.composerOffers, session.openQuestions, browser.watchable (the list of tabs a viewer may watch, beside browser.stream), browser.take and browser.giveBack (the person takes a tab they watch over, and gives it back), and the three of screen control (`screen.displays`, `screen.watch`, `screen.stop`)", () => {
     expect(BEFORE).toHaveLength(47);
-    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "browser.watchable"].sort());
-    expect(allowedMethods("remote").size).toBe(57);
+    expect([...allowedMethods("remote")].sort()).toEqual([...BEFORE, "agent.backends", "agent.options", "agent.recent", "agent.start", "bot.create", "session.stageFile", "session.stagePicture", "session.composerOffers", "session.openQuestions", "browser.watchable", "browser.take", "browser.giveBack", "screen.displays", "screen.watch", "screen.stop"].sort());
+    expect(allowedMethods("remote").size).toBe(62);
   });
 
   test("bot.create, session.stageFile, session.stagePicture and session.composerOffers are the person's own calls (userOnly) with no `change` class; the file and picture doors and the offers are the phone's alone", () => {
@@ -111,27 +111,45 @@ describe("watching a computer's browser from another of the person's devices", (
     expect([...BROWSER_METHODS.browserTabs.roles]).toEqual(["app", "layer"]);
   });
 
-  test("browser.hold stays the app's and the person's own call; a layer holding browser can only give a tab back, which is no userOnly call and never takes one", () => {
+  test("browser.hold stays the app's and the person's own call; browser.giveBack only releases (a layer's Give back, and a device's that took the tab), is no userOnly call and never takes one; browser.take is the person's own, a device's alone", () => {
     const hold = BROWSER_METHODS.browserHold;
     expect([...hold.roles]).toEqual(["app"]);
     expect([(hold as { capability?: unknown }).capability, hold.userOnly === true]).toEqual([undefined, true]);
     const back = BROWSER_METHODS.browserGiveBack;
-    expect([...back.roles]).toEqual(["layer"]);
+    expect([...back.roles]).toEqual(["layer", "remote", "peer"]);
     expect([back.capability, back.userOnly === true, (back as { change?: unknown }).change === undefined]).toEqual(["browser", false, true]);
     expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1" }).success).toBe(true);
     expect(BROWSER_METHODS.browserGiveBack.params.safeParse({ id: "tab_1", held: true }).success).toBe(true); // an extra field is ignored: it can only release
-    expect(allowedMethods("layer").has("browser.giveBack")).toBe(true);
+    const take = BROWSER_METHODS.browserTake;
+    expect([...take.roles]).toEqual(["remote", "peer"]);
+    expect([take.capability, take.noSessions === true, take.userOnly === true]).toEqual(["browser", true, false]);
+    expect(take.params.safeParse({ id: "tab_1", stream: "bs_1" }).success).toBe(true);
+    expect(take.params.safeParse({ id: "tab_1" }).success).toBe(false);
+    expect(take.params.safeParse({ tab: "tab_1", stream: "bs_1" }).success).toBe(false);
+    for (const role of ["layer", "remote", "peer"] as const) expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, true]);
+    for (const role of ["remote", "peer"] as const) expect([role, allowedMethods(role).has("browser.take")]).toEqual([role, true]);
+    for (const role of ["web", "app", "cli", "layer"] as const) expect([role, allowedMethods(role).has("browser.take")]).toEqual([role, false]);
+    for (const role of ["web", "app", "cli"] as const) expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, false]);
     expect(allowedMethods("layer").has("browser.hold")).toBe(false);
-    for (const role of ["remote", "web", "peer", "app", "cli"] as const) {
-      expect([role, allowedMethods(role).has("browser.giveBack")]).toEqual([role, false]);
-      expect([role, allowedMethods(role).has("browser.hold")]).toEqual([role, role === "app"]);
-    }
+    for (const role of ["remote", "web", "peer", "app", "cli"] as const) expect([role, allowedMethods(role).has("browser.hold")]).toEqual([role, role === "app"]);
+  });
+
+  test("the one line the engine writes back on a device's browser.input stream is an error and the code input_failed, and nothing else", () => {
+    expect(BrowserInputReply.safeParse({ error: "The page isn't taking your input right now.", code: "input_failed" }).success).toBe(true);
+    expect(BrowserInputReply.safeParse({ error: "x", code: "other" }).success).toBe(false);
+    expect(BrowserInputReply.safeParse({ code: "input_failed" }).success).toBe(false);
+    expect(BROWSER_INPUT_LABEL).toBe("browser.input");
+    expect(BROWSER_INPUT_LINE_MAX).toBe(4096);
   });
 
   test("another computer reaches both through peer.call as the person's own call, with no signed answer", () => {
     expect(peerCallVerdict("browser.watchable", "remote", { kind: "user" })).toBe("allowed");
     expect(peerCallVerdict("browser.stream", "remote", { kind: "user" })).toBe("allowed");
     expect(peerCallVerdict("browser.stream.data", "remote", { kind: "user" })).toBe("refused");
+    // Taking a tab over is the person's own call on the other computer, never a session's, a plugin's or the core's there.
+    expect(peerCallVerdict("browser.take", "remote", { kind: "user" })).toBe("allowed");
+    expect(peerCallVerdict("browser.giveBack", "remote", { kind: "user" })).toBe("allowed");
+    for (const as of [{ kind: "session" }, { kind: "plugin" }, { kind: "core" }] as const) expect([as.kind, peerCallVerdict("browser.take", "remote", as as never)]).toEqual([as.kind, "refused"]);
   });
 
   test("the window is optional: an older receiver's params are as they were, and the answer's window is optional too", () => {

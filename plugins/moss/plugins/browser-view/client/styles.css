@@ -166,6 +166,11 @@
   cursor: pointer;
 }
 
+.cl-browser__button[aria-pressed="true"] {
+  background: var(--moss-color-accent-soft);
+  color: var(--moss-color-accent-text);
+}
+
 .cl-browser__button:hover:not(:disabled) {
   background: var(--moss-color-hover);
   color: var(--moss-color-text);
@@ -219,6 +224,42 @@
 .cl-browser__address[aria-invalid="true"] {
   outline: 1px solid var(--moss-color-danger);
   outline-offset: -1px;
+}
+
+/* The device menu: a line of the flow under the bar while it is open (the live view covers anything over the frame). */
+.cl-browser__device {
+  display: flex;
+  align-items: center;
+  gap: var(--moss-space-xs);
+  padding: 0 var(--moss-space-s) var(--moss-space-s);
+}
+
+.cl-browser__device-kind {
+  height: 28px;
+  padding: 0 var(--moss-space-m);
+  border: none;
+  border-radius: var(--moss-radius-medium);
+  background: transparent;
+  color: var(--moss-color-text-secondary);
+  font-size: var(--moss-font-size-label);
+  cursor: pointer;
+}
+
+.cl-browser__device-kind:hover {
+  background: var(--moss-color-hover);
+  color: var(--moss-color-text);
+}
+
+.cl-browser__device-kind[aria-pressed="true"] {
+  background: var(--moss-color-accent-soft);
+  color: var(--moss-color-accent-text);
+}
+
+.cl-browser__device-size {
+  flex: none;
+  color: var(--moss-color-text-muted);
+  font-size: var(--moss-font-size-label);
+  font-variant-numeric: tabular-nums;
 }
 
 /* A failure, in plain words, attached to the bar. A line of the flow above the frame, never over it. */
@@ -295,6 +336,41 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+
+/* A device: the stage is the room the panel leaves it (measured, so the page's size can be cut to fit), the bezel is
+   drawn AROUND the frame, and the frame is exactly the page's size. The live view covers the frame, so nothing is ever
+   drawn inside it: only the bezel's outer corners are round. */
+.cl-browser__stage {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  padding: var(--moss-space-s);
+  overflow: hidden;
+  background: var(--moss-color-raised);
+}
+
+.cl-browser__bezel {
+  box-sizing: content-box;
+  flex: none;
+  background: var(--moss-color-text-secondary);
+}
+
+.cl-browser__bezel[data-device="phone"] {
+  border-radius: 32px;
+}
+
+.cl-browser__bezel[data-device="tablet"] {
+  border-radius: 24px;
+}
+
+.cl-browser__frame[data-device] {
+  flex: none;
+  background: var(--moss-color-surface);
 }
 
 .cl-browser__placeholder {

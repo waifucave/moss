@@ -21,13 +21,13 @@ test("a program is a name on the PATH or an absolute path; a folder is ~/… or 
 test("the validator: valid lists pass and are reported; a bad entry, a child, or no process of its own is refused", () => {
   const good = validateManifest(manifest({ process: "own", outside: { programs: ["codex", "/usr/bin/true"], read: ["~/.codex"] } }), { folderName: "reader" });
   expect(good.issues.filter((i) => i.severity === "error")).toEqual([]);
-  expect(good.outside).toEqual({ programs: ["codex", "/usr/bin/true"], read: ["~/.codex"] });
+  expect(good.outside).toEqual({ programs: ["codex", "/usr/bin/true"], read: ["~/.codex"], servers: [] });
   expect(codes({ process: "own", outside: { programs: ["a b"] } })).toEqual(["outside_program_invalid"]);
   expect(codes({ process: "own", outside: { read: ["~"] } })).toEqual(["outside_folder_invalid"]);
   expect(codes({ outside: { programs: ["codex"] } })).toEqual(["outside_own_process"]);
   const child = validateManifest({ manifest: 1, name: "Kid", engines: { moss: "^1.0.0" }, host: { entry: "host/index.ts", process: "own", outside: { programs: ["codex"] } } }, { parent: { id: "acme", namespace: "acme" }, folderName: "kid" });
   expect(child.issues.filter((i) => i.severity === "error").map((i) => i.code)).toContain("outside_top_only");
-  expect(validateManifest(manifest({ process: "own" }), { folderName: "reader" }).outside).toEqual({ programs: [], read: [] });
+  expect(validateManifest(manifest({ process: "own" }), { folderName: "reader" }).outside).toEqual({ programs: [], read: [], servers: [] });
 });
 
 test("the OK card names every program and folder with its warning; none when it names none", () => {

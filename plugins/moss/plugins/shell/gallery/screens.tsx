@@ -8,13 +8,13 @@
 // L's, so the host's placeholder for now). A bot's tab has its slim column and the browser; one of its coding agents
 // opens in the panel as a live tab of its own (the owner's item 90).
 import { Spot } from "@waifucave/moss-plugin-sdk/ui";
-import { TestLayer } from "@waifucave/moss-plugin-sdk/ui/testing";
 import type { EntryComponent } from "../client/local";
 import { useState } from "react";
 import type { ConversationItem } from "../../conversation/client/types";
 import { APPROVAL_PENDING, APPROVAL_PENDING_CARD, at, bot, tool, user } from "../../conversation/gallery/fixtures";
 import type { ShellStart } from "../client/Shell";
 import type { Story } from "./story";
+import { TestLayer, computerView } from "@waifucave/moss-plugin-sdk/ui/testing";
 import { waitingCard, world, type WorldOptions } from "./world";
 
 /** A coding session: the user's ask, one run of work folded into a line, and the answer. */
@@ -186,6 +186,21 @@ const M2: { id: string; title: string; notes: string; config: ScreenConfig }[] =
   { id: "archive", title: "The archive of old sessions", notes: "Readable, never a bot's history; it has its own button in the sidebar.", config: { start: { route: { route: "archive", params: {} } } } },
   { id: "archive-session", title: "An old session, read", notes: "The conversation part draws it, read only. Its approvals read as notes, since no sealed card exists for them.", config: { start: { route: { route: "archive", params: { session: "w-1" } } } } },
   { id: "agent-tab", title: "An agent's live tab", notes: "Opened from the sidebar: watch it, type to it, interrupt it, stop it. Its column and the browser are its panels.", config: { start: { route: { route: "agent", params: { session: "agent-export" } }, panels: ["session"] }, world: { transcripts: { "agent-export": { items: AGENT_ITEMS, running: true } } } } },
+  {
+    id: "main-unreachable",
+    title: "The main computer can't be reached",
+    notes: "The sidebar's banner names the main computer when its computers list shows it offline: \"Can't reach your main computer, Studio. Your bots wait for it.\" The real sidebar plugin draws it from the computers the core lists.",
+    config: {
+      start: { route: CODE_TAB, panels: ["session"] },
+      world: {
+        transcripts: { "session-panels": { items: CODE_ITEMS } },
+        computers: [
+          computerView("Studio", { device: "dev_studio", level: "ask-risky", link: "lan", state: "offline", isMain: true, agents: ["codex"] }),
+          computerView("Laptop", { device: "dev_laptop", level: "ask", link: "self", agents: ["opencode"] }),
+        ],
+      },
+    },
+  },
   {
     id: "addons",
     title: "Add-ons from another plugin",

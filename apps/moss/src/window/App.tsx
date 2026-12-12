@@ -13,7 +13,7 @@ import { PluginsPage } from "./plugins/PluginsPage";
 import { SettingsPage } from "./settings/SettingsPage";
 import { SetupGuide, SignedOutLine, type SetupStep } from "./setup/SetupGuide";
 import { faceMotion } from "./faces/Face";
-import type { MossView } from "../shared/view";
+import type { MossView, ShowWhat } from "../shared/view";
 
 declare const __MOSS_TEST_BUILD__: string | false;
 
@@ -52,7 +52,7 @@ export function App() {
   }, []);
   // A bot's conversation the engine asked this window to show ("Open in MOSS" from MOSS Code): the one waiting at load, then each.
   useEffect(() => {
-    const show = (w: { bot: string }) => { setSettingsBot(undefined); setPage({ bot: w.bot }); };
+    const show = (w: ShowWhat) => { setSettingsBot(undefined); setPage("page" in w ? { page: w.page } : { bot: w.bot }); };
     void bridge().pendingShow().then((w) => { if (w !== undefined) show(w); });
     return bridge().onShow(show);
   }, []);

@@ -514,9 +514,10 @@ export class AgentPeers {
     // A: a turn it ended at the grace is interrupted there first, then its pause state goes again, which lets the
     // agents there go on.
     const drivers = [...this.#drivers.values()].filter((d) => d.device === device);
+    // A new link epoch, with or without agents there now (an agent opened or opened again later, as a message to a stopped one does,
+    // says its state on this link): what this side says from now on is told apart from anything the old link still delivers.
+    this.#bumpEpoch(device);
     if (drivers.length > 0 || this.#stopsFor(device)) {
-      // A new link epoch: what this side says from now on is told apart from anything the old link still delivers.
-      this.#bumpEpoch(device);
       // A failed closing interrupt or owed stop sends no state: that computer stays held (fail closed), and the next
       // link-up, or the agent's next turn, tries it again. Each driver then asks after the turn it waits on.
       void Promise.all([this.#sendStops(device), ...drivers.map((d) => d.linkUp())]).then((ok) => {
@@ -725,10 +726,26 @@ export class AgentPeers {
   driver(entry: RemoteAgentEntry): RemoteAgentDriver {
     let d = this.#drivers.get(entry.id);
     if (!d) {
-      d = new RemoteAgentDriver(this, entry);
+      // A driver for an id whose agent was stopped (a message starts it again): a stop still being tried for the old one never
+      // lands on the new, and its turns count on from the old one's.
+      this.#stops.delete(entry.id);
+      this.#stopping.delete(entry.id);
+      this.#stopFail.delete(entry.id);
+      d = new RemoteAgentDriver(this, entry, this.#lastTurn.get(entry.id) ?? 0);
       this.#drivers.set(entry.id, d);
     }
     return d;
+  }
+
+  /** A: an agent was opened again there: a stop given up for it earlier is moot (kept until then, so a refused open leaves it retryable). */
+  opened(id: string): void {
+    this.#stopGivenUp.delete(id);
+  }
+
+  /** A: the number of each agent's latest turn, kept across its drivers (this daemon's run). */
+  readonly #lastTurn = new Map<string, number>();
+  noteTurn(id: string, turn: number): void {
+    this.#lastTurn.set(id, turn);
   }
 
   forget(id: string): void {
@@ -1110,9 +1127,10 @@ export class RemoteAgentDriver implements SessionDriver {
   #stopped = false;
   device: string;
 
-  constructor(peers: AgentPeers, entry: RemoteAgentEntry) {
+  constructor(peers: AgentPeers, entry: RemoteAgentEntry, turnsSoFar = 0) {
     this.#peers = peers;
     this.#e = entry;
+    this.#turn = turnsSoFar;
     this.device = entry.device;
   }
 
@@ -1133,6 +1151,7 @@ export class RemoteAgentDriver implements SessionDriver {
     });
     if (typeof reply?.pluginId === "string") e.pinned(reply.pluginId);
     this.#opened = true;
+    this.#peers.opened(e.id);
   }
 
   async turn(input: TurnInput, ctl: TurnControl): Promise<TurnEnd> {
@@ -1146,6 +1165,7 @@ export class RemoteAgentDriver implements SessionDriver {
       return { reason: "failed", failure: "error", text: err instanceof Error ? err.message : String(err) };
     }
     const turn = ++this.#turn;
+    this.#peers.noteTurn(this.#e.id, turn);
     let act!: ActiveTurn;
     const done = new Promise<TurnEnd>((resolve) => {
       act = { turn, ctl, resolve, streamed: 0, truncated: false, sent: false };

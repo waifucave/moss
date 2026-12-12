@@ -2,14 +2,13 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.roborazzi)
 }
 
 android {
     namespace = "com.waifucave.moss.phone"
-    compileSdk = 35
+    compileSdk = 37
     defaultConfig {
         // Android 8.0. See apps/android/README.md for why.
         minSdk = 26
@@ -28,6 +27,9 @@ android {
         create("fake") { dimension = "engine" }
     }
     testOptions {
+        // The tests' own target, unchanged by AGP 9 (which would default it to compileSdk): minSdk, as before. Robolectric
+        // runs the SDK each test's @Config names (35).
+        targetSdk = 26
         unitTests {
             isIncludeAndroidResources = true
             all {

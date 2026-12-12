@@ -4,15 +4,16 @@
 //
 // * who may reach it: the app's own connection (the person), and the layer of any plugin that holds `browser` now (F5:
 //   by capability, never by a plugin's id), acting for the person. A layer whose plugin doesn't hold it has no tabs.
-// * what a call can do: the nine DevTools methods the browser passes (`TOOL_CDP_METHODS`), whatever the protocol lets
-//   through; the tool's own door (`api-handlers.ts`) keeps a bot to its own tab.
+// * what a call can do: the nine DevTools methods the browser passes (`TOOL_CDP_METHODS`) and the live view's three
+//   for its device preview (`PANEL_CDP_METHODS`), whatever the protocol lets through; the tool's own door
+//   (`api-handlers.ts`) keeps a bot to its own tab and to the nine.
 // * what a live view hears: the tab changes arrive as core events (`daemon.ts` sends `tab_changed` and `tab_closed` to
 //   the app and to the layers of plugins holding `browser`, never to another plugin).
 import { BROWSER_METHODS, MOSS_ERR, ERR } from "@waifucave/moss-protocol";
 import { MossRpcError, type MossConn, type MossHandler } from "../ipc/moss";
 import { BrowserError } from "./policy";
 import type { BrowserCaller, BrowserService } from "./service";
-import { TOOL_CDP_METHODS } from "./api-handlers";
+import { cdpMethodsFor } from "./api-handlers";
 
 /** Whether a plugin holds `browser` now (its grant in force: on, running, OK'd). */
 export type HoldsBrowser = (pluginId: string) => boolean;
@@ -30,7 +31,12 @@ export const hearsTabsOf = (holds: HoldsBrowser) => (conn: Pick<MossConn, "role"
 
 const M = BROWSER_METHODS;
 
-export function browserRpcHandlers(getService: () => BrowserService | undefined, bundled: HoldsBrowser): Record<string, MossHandler> {
+export function browserRpcHandlers(
+  getService: () => BrowserService | undefined,
+  bundled: HoldsBrowser,
+  /** `browser.giveBack` from any role but a layer: another device that took the tab (`methods.ts`, `browserTakeHandlers`). */
+  deviceGiveBack?: MossHandler,
+): Record<string, MossHandler> {
   const svc = (): BrowserService => {
     const s = getService();
     if (s === undefined) throw new MossRpcError(ERR.RETRY, "the browser isn't up yet");
@@ -86,6 +92,7 @@ export function browserRpcHandlers(getService: () => BrowserService | undefined,
     // take a tab (taking is `browser.hold`, the app's own); like the other verbs it acts for the person through `panelCaller`, so
     // a plugin without `browser` has no tab to give back.
     [M.browserGiveBack.name]: (conn, raw) => {
+      if (conn.role !== "layer" && deviceGiveBack !== undefined) return deviceGiveBack(conn, raw);
       panelCaller(conn, bundled);
       const p = parse(M.browserGiveBack.params, raw) as { id: string };
       return guard(async () => { svc().hold(p.id, false); return { ok: true }; });
@@ -98,7 +105,7 @@ export function browserRpcHandlers(getService: () => BrowserService | undefined,
     [M.browserCdp.name]: (conn, raw) => {
       const caller = panelCaller(conn, bundled);
       const p = parse(M.browserCdp.params, raw) as { id: string; method: string; params?: Record<string, unknown>; viewport?: { width: number; height: number } };
-      if (!TOOL_CDP_METHODS.includes(p.method)) throw new MossRpcError(ERR.INVALID_PARAMS, `${p.method} isn't one the Browser uses`, { code: "method_refused" });
+      if (!cdpMethodsFor(true).includes(p.method)) throw new MossRpcError(ERR.INVALID_PARAMS, `${p.method} isn't one the Browser uses`, { code: "method_refused" });
       return guard(async () => ({ result: await svc().cdp(caller, p.id, p.method, p.params, p.viewport !== undefined ? { viewport: p.viewport } : {}) }));
     },
   };

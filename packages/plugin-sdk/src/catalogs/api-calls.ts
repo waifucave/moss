@@ -36,6 +36,14 @@ export const NOTIFY_PER_MINUTE = 3;
 export const OUTSIDE_OUTPUT_MAX = 1_048_576;
 export const OUTSIDE_TIMEOUT_MS = 60_000;
 export const OUTSIDE_TIMEOUT_MAX_MS = 600_000;
+/** `outside.serve`: how long a server has to print its ready line, or take a connection on its port. */
+export const OUTSIDE_SERVE_READY_MS = 60_000;
+/** The event a plugin's components hear on `host.on` each time one of its servers was started again after an exit nobody
+ *  asked for: `{ name, url }`. */
+export const OUTSIDE_SERVER_RESTARTED_EVENT = "moss.outside.server-restarted";
+/** Why `outside.serve` and `outside.stop` aren't served yet: the engine's supervisor of plugins' servers is built and
+ *  tested, and joins the engine's plugin host in a change of its own. */
+const OUTSIDE_SERVERS_NOT_YET = "the engine's supervisor of plugin servers isn't part of the plugin host yet";
 export const NOTIFY_PER_HOUR = 20;
 /** Point messages (`points.send`): the most one may carry, serialized, and how many a plugin may send a second (its host
  *  half and its parts together, every point). */
@@ -81,6 +89,9 @@ export const API_CALLS = {
   /** P5: the programs its manifest names (`host.outside.programs`, each on its OK card with a warning), run outside the
    *  sandbox with the user's own access; the list is the grant, so no capability. Host halves only. */
   "outside.run": { where: "host" },
+  /** Its manifest's servers (`host.outside.servers`), started as the person and kept running; the list is the grant.
+   *  Only a host half in a process of its own. */
+  "outside.serve": { where: "own", notYet: OUTSIDE_SERVERS_NOT_YET }, "outside.stop": { where: "own", notYet: OUTSIDE_SERVERS_NOT_YET },
   "ui.send": { where: "host" },
   /** A layer reads its own store (`plugin.layer.call`) and hears its changes (`plugin_store_changed`); only its host half
    *  writes it, so what a component hands over is checked by the plugin's own code first. */
@@ -166,7 +177,7 @@ export const API_CALLS = {
   /** Byte streams between a plugin's own two halves (§5.4 "Streams"), in both halves, with no capability: a stream
    *  connects only one plugin's own halves, or (`points.stream`) a caller to a handler it may already `points.call`. */
   "points.stream": both(),
-  "streams.open": both(), "streams.accept": both(), "streams.write": both(), "streams.end": both(), "streams.cancel": both(), "streams.ack": both(),
+  "streams.open": both(), "streams.accept": both(), "streams.fromEngine": both(), "streams.intoEngine": both(), "streams.write": both(), "streams.end": both(), "streams.cancel": both(), "streams.ack": both(),
   /** Spec revision 19 (§3.6, G4 to G6), shapes pinned by lane SP; lane AF serves them. Code sessions by `sessions.read`;
    *  the activity feed and live pictures by kind; `pictures.publish` by the server's manifest (`picture: true`) and the
    *  tool call it serves, with no capability. */
@@ -182,6 +193,9 @@ export const API_CALLS = {
   "downloads.status": both(), "downloads.fetch": both(), "downloads.list": both(),
   /** A file of its own ready download, read by its host half (a page's `index.html`, up to 4 MiB). */
   "downloads.read": { where: "host" },
+  /** A program file of its own ready download, checked and made executable, for a host half that runs programs (a
+   *  process of its own with `host.programs`). */
+  "downloads.program": { where: "own" },
   /** A component's import of a module of its own ready download, made in the layer by the SDK (its own origin, under the
    *  download's base), never sent to the core: a host half reads files with `read`. */
   "downloads.import": { where: "ui" },

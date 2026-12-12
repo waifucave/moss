@@ -113,6 +113,9 @@ console.log(\`\${ok.length - failed} passed, \${failed} failed\`);
 process.exit(failed === 0 ? 0 : 1);
 `;
 
+const STUDY_PHRASE = "Read through the docs site and write me study notes";
+const HELD_PHRASE = "Could the same burst happen in the login limiter as well";
+
 function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
   const calls = (list: { tool: string; input: Record<string, unknown> }[]) => `ACCEPTANCE-CALLS ${J(list)}`;
   return [
@@ -169,6 +172,9 @@ function scripts(dirs: { web: string; api: string; mobile: string }): Script[] {
       reply: "Editing the notes.",
       afterTools: "Updated the notes: the river paragraph now reads in the right season.",
     },
+    // README only: a session that messages another (a line on the canvas; its directive is set once the other's id is known), and one held open (working).
+    { phrase: STUDY_PHRASE, title: "Docs site study notes", reply: "Passing that on.", afterTools: "I let the navigation session know where the docs notes will be." },
+    { phrase: HELD_PHRASE, title: "Rate limiter bursts", directive: "ACCEPTANCE-SLOW", reply: "Drafting the release notes." },
   ];
 }
 
@@ -519,7 +525,7 @@ export async function run(ctx: Ctx): Promise<void> {
   const table = scripts({ web, api, mobile });
 
   // The relay takes the fake's own port (the engine's settings already name it): a fake of this run's own answers behind it.
-  const upstream = startFakeAnthropic({ key: ctx.dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n" });
+  const upstream = startFakeAnthropic({ key: ctx.dummyKey, writePath: join(userHome, ".acceptance", "w.txt"), writeContent: "x\n", slowHoldMs: 15 * 60_000 });
   const port = Number(new URL(ctx.fake.url).port);
   ctx.fake.close();
   await sleep(300);
@@ -623,10 +629,26 @@ export async function run(ctx: Ctx): Promise<void> {
       say(`seeded ${what}: ${id}, titled "${title}"`);
       return id;
     };
-    await seed(join(userHome, "work", "docs-site"), [table[3]!.phrase], "a plain answer (docs-site)");
+    // The README's canvas holds four sessions (a fifth would be cut off at the window's foot).
+    if (!README) await seed(join(userHome, "work", "docs-site"), [table[3]!.phrase], "a plain answer (docs-site)");
     await seed(api, [table[2]!.phrase], "a Read (api-server)");
-    await seed(mobile, [table[4]!.phrase], "a Bash (mobile-app)");
+    const navSession = await seed(mobile, [table[4]!.phrase], "a Bash (mobile-app)");
+    if (README) {
+      // One session messages the one just made (the canvas draws a line between them, the two side by side in its column).
+      const study = table.find((t) => t.phrase === STUDY_PHRASE);
+      if (study === undefined) throw new Error("no study script");
+      study.directive = `ACCEPTANCE-CALLS ${J([{ tool: "SendMessage", input: { to: navSession, message: "I am checking the docs site too: the navigation notes will be in docs-site/NOTES.md." } }])}`;
+      const id = await start(join(userHome, "work", "docs-site"), STUDY_PHRASE);
+      made.push({ id, what: "a session that messages another (docs-site)" });
+      await turnEnded(id, 1);
+      await turnEnded(navSession, 2).catch(() => say("02: the navigation session did not answer the message"));
+    }
     webSession = await seed(web, [table[0]!.phrase, table[1]!.phrase], "Read, Bash, then Edit and Bash (web-app)");
+    if (README) {
+      // A second question to the api-server session, its turn held open: that block is working (it kept its title from the first).
+      const apiId = made.find((m) => m.what.includes("api-server"))?.id;
+      if (apiId !== undefined) { await send(apiId, HELD_PHRASE); await sleep(5_000); }
+    }
     say(`the relay saw ${relay!.seen()} model requests; the cards answered while seeding: ${sweeper.answered().join(", ") || "none"}`);
     const after = readFileSync(join(web, "src", "auth", "session.ts"), "utf8");
     say(`the web-app Edit ${after.includes("session.clear();\n  redirect(res, \"/login\")") ? "applied" : "did NOT apply"} on disk`);

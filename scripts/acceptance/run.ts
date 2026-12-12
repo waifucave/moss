@@ -86,6 +86,7 @@ import { USAGE_INERT_ENV } from "../../packages/core/src/usage/wiring";
 import { NOT_AVAILABLE_YET } from "../../packages/protocol/src/plugins";
 import { PRESENCE_REFRESH_MS } from "../../packages/protocol/src/surfaces";
 import { MossClient, RpcError, hello, watchSlowRequests } from "./client";
+import { engineLogTailsIn } from "./log-tail";
 import { coreEndpoint, killTree } from "./win";
 import { BRIDGE_ECHO, CHILD_REPORT, netCommand, newestDirective as newestDirectiveOf, REVIEW_MARK, startFakeAnthropic, type FakeProvider } from "./fake-anthropic";
 import { Cdp } from "./cdp";
@@ -5525,6 +5526,8 @@ async function computersRun(): Promise<void> {
     });
   } catch (err) {
     for (const s of unitSteps) if (!done.has(s)) record(row(s), statusOf(err), `the computers unit's setup: ${why(err)}`);
+    // Print only: what each engine's own log ends with (the logs are otherwise only in the run's artifact). No row changes.
+    try { for (const t of engineLogTailsIn(logs)) console.error(t); } catch { /* nothing to print */ }
   } finally {
     watchSlowRequests(undefined);
     if (packaged === undefined) { try { console.error(traceReport(judgeTrace(readTrace(logs)), "the computers unit's end")); } catch { /* said by the row */ } }

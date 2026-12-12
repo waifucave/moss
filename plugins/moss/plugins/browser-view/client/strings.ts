@@ -9,6 +9,15 @@ export const S = {
   address: "Address",
   annotate: "Mark up the page",
   tools: { pointer: "Point at something", pen: "Draw", box: "Draw a box", text: "Write a note" } as const,
+  device: {
+    label: "Device",
+    fit: "Fit",
+    phone: "Phone",
+    tablet: "Tablet",
+    rotate: "Rotate",
+    size: (width: number, height: number) => `${width} × ${height}`,
+    sizeHint: "The page's size in CSS pixels",
+  },
   stopAnnotating: "Stop marking up",
   view: (title: string) => `Page: ${title}`,
   placeholderTitle: "The live page shows here",
@@ -32,6 +41,7 @@ export const S = {
     reload: "Couldn't reload the page.",
     show: "Couldn't show the page here.",
     giveBack: "Couldn't give the tab back.",
+    device: "Couldn't set the device preview.",
   },
   /** The browser view's plugin has no browser to drive (the plugin API has no `browser`). */
   unavailable: "The browser isn't available here.",

@@ -12,9 +12,10 @@ import { ContractError, isContractError } from "../../contracts/common";
 import type { DeliveredInput } from "../../contracts/session-host";
 import type { MainComputer } from "../../bots/main-computer";
 import { ALPHA_FOLDER, boot, pluginFromFolder, removeTemps, tempDir } from "../../bots/tests/fixtures";
-import { AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks } from "../../bots/wiring";
+import { AGENT_MESSAGE_LABEL, AGENT_REPORT_LABEL, OUTBOUND_DELIVERY_EVENT, outboxHooks, placedAgentMessage } from "../../bots/wiring";
 import { linkBotRelay, linkDeliverySender, mountSessionDelivery, mountSessionDoors, outboxRelay, sessionDeliveryCheck } from "../bot-relay";
 import { LinkOutbox } from "../outbox";
+import { projectRecords } from "../../sessions/wire";
 import { botToolDefs } from "../../bots/tools";
 import { makeLinkCluster } from "../testing";
 
@@ -244,6 +245,32 @@ describe("a session's message to a session another computer runs", () => {
     expect(desk.host.history("b_alpha").some((x) => x.type === "input" && x.input.from === "task-notification")).toBe(false);
   });
 
+  test("a placed agent's message to its own bot, whose conversation runs on a third computer, is taken there once, as the engine's notice", async () => {
+    const w = await computers(["Studio", "Laptop", "Desk"], { runner: "Desk" });
+    const desk = w.at("Desk");
+    w.laptop.host.open({ id: "a_remote1", kind: "agent", bot: "alpha", parent: "b_alpha", computer: "Studio", title: "remote", backend: "fake" }, new FakeSessionDriver());
+    const sent: DeliveredInput = { from: "agent", agent: "a_remote1", text: "half way there", depth: 1 };
+    await w.laptop.host.deliver("b_alpha", sent);
+    const notices = () => desk.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "notice" && (x.input as { label: string }).label === AGENT_MESSAGE_LABEL);
+    await until(() => notices().length > 0);
+    const first = notices()[0]!;
+    const text = first.type === "input" ? (first.input as { text: string }).text : "";
+    expect(text).toContain("a_remote1");
+    expect(text).toContain("half way there");
+    await until(() => w.laptop.outbox.waiting === 0);
+    await Bun.sleep(100);
+    expect(notices()).toHaveLength(1);
+    expect(desk.host.history("b_alpha").some((x) => x.type === "input" && x.input.from === "agent")).toBe(false);
+  });
+
+  test("a message from a session this computer runs goes on unchanged", () => {
+    const host = { get: () => ({ id: "c_here", kind: "coding", computer: "Laptop" }), runsElsewhere: () => false } as never;
+    const fromSession: DeliveredInput = { from: "session", session: "c_here", text: "hi", depth: 1 };
+    const fromAgent: DeliveredInput = { from: "agent", agent: "c_here", text: "hi", depth: 1 };
+    expect(placedAgentMessage(host, "Laptop", fromSession, undefined)).toBeUndefined();
+    expect(placedAgentMessage(host, "Laptop", fromAgent, undefined)).toBeUndefined();
+  });
+
   test("TaskStop of a session that runs on the other computer stops it there", async () => {
     const w = await twoComputers();
     await w.laptop.host.stop("c_project1", "stopped");
@@ -306,6 +333,88 @@ describe("a session's message to a session another computer runs", () => {
   });
 });
 
+describe("the person's message to a session another computer runs", () => {
+  const typed = { text: "from the copy", device: "dev-phone", sentAt: Date.now(), clientMessageId: "c_copy" };
+
+  test("the person's message to a session another computer runs, sent where only a copy is kept, is refused saying where it runs, and nothing is written", async () => {
+    const w = await twoComputers();
+    const err = await w.laptop.host.sendUser("c_project1", typed).catch((e: unknown) => e);
+    expect(isContractError(err, "not_main")).toBe(true);
+    expect((err as Error).message).toBe("Not delivered: Project runs on Studio; send it there.");
+    await flush();
+    expect(w.laptop.host.history("c_project1").filter((x) => x.type === "input")).toEqual([]);
+    expect(w.studio.host.history("c_project1").filter((x) => x.type === "input")).toEqual([]);
+    expect(w.driver.turns).toEqual([]);
+    expect(w.laptop.outbox.waiting).toBe(0);
+    // Sent where it runs, it goes in.
+    expect((await w.studio.host.sendUser("c_project1", typed)).disposition).toBe("turn");
+  });
+
+  test("the same for a stopped session: it is not answered as ended, and nothing is written", async () => {
+    const w = await computers(["Studio", "Laptop"]);
+    await w.studio.host.stop("c_project1", "stopped");
+    w.laptop.host.ingest(w.studio.host.get("c_project1")!, w.studio.host.history("c_project1"), { from: w.studio.dev.id, late: false });
+    const before = w.laptop.host.history("c_project1").length;
+    const err = await w.laptop.host.sendUser("c_project1", typed).catch((e: unknown) => e);
+    expect((err as Error).message).toBe("Not delivered: Project runs on Studio; send it there.");
+    expect(w.laptop.host.history("c_project1")).toHaveLength(before);
+  });
+});
+
+describe("a message to a stopped session another computer keeps", () => {
+  /** The coding session on Studio is stopped there, and Laptop's copy of it reads stopped too. */
+  async function stoppedElsewhere(o: { resumes: boolean; windowMs?: number }) {
+    const w = await computers(["Studio", "Laptop"], o.windowMs === undefined ? {} : { windowMs: o.windowMs });
+    const second = new FakeSessionDriver();
+    if (o.resumes) w.studio.host.setResumer(async (view) => { w.studio.host.reopenStopped(view.id, second); return true; });
+    await w.studio.host.stop("c_project1", "stopped");
+    w.laptop.host.ingest(w.studio.host.get("c_project1")!, w.studio.host.history("c_project1"), { from: w.studio.dev.id, late: false });
+    expect(w.laptop.host.get("c_project1")?.status).toBe("stopped");
+    return { ...w, second };
+  }
+  const sentTexts = (d: FakeSessionDriver) => d.turns.map((t) => (t.input as { text: string }).text);
+
+  test("a message from a third computer to a stopped agent resumes it on its keeper", async () => {
+    const w = await stoppedElsewhere({ resumes: true });
+    // Laptop's copy doesn't answer "has ended": the message goes to Studio, which starts the session again, once.
+    const [send] = botToolDefs({ host: w.laptop.host, bots: w.laptop.bots }, "b_alpha");
+    const said = await send!.run({ to: "c_project1", message: "please go on" });
+    expect(said.isError).toBe(false);
+    await flush();
+    expect(sentTexts(w.second)).toEqual(["please go on"]);
+    expect(w.studio.host.get("c_project1")?.status).not.toBe("stopped");
+    expect(w.laptop.outbox.waiting).toBe(0);
+    // The same delivery sent again lands nowhere new.
+    const again = await w.laptop.host.deliver("c_project1", { ...fromAlpha("one more"), deliveryId: "d_once" });
+    await w.laptop.host.deliver("c_project1", { ...fromAlpha("one more"), deliveryId: "d_once" }).catch(() => undefined);
+    await flush();
+    expect(again.seq).toBeGreaterThanOrEqual(0);
+    const landed = w.studio.host.history("c_project1").filter((x) => x.type === "input" && (x.input as { text?: string }).text === "one more");
+    expect(landed).toHaveLength(1);
+  });
+
+  test("its keeper that can't start it again refuses, and the sender is told why", async () => {
+    const w = await stoppedElsewhere({ resumes: false });
+    const err = await w.laptop.host.deliver("c_project1", fromAlpha("please go on")).catch((e: unknown) => e);
+    expect(isContractError(err, "closed")).toBe(true);
+    expect((err as Error).message).toContain("has ended");
+    expect(w.laptop.outbox.waiting).toBe(0);
+    expect(w.second.turns).toEqual([]);
+  });
+
+  test("its keeper being off is the M9 answer: Not delivered, and nothing waits", async () => {
+    const w = await stoppedElsewhere({ resumes: true });
+    w.c.net.partition(w.studio.dev.key.publicKey);
+    const [send] = botToolDefs({ host: w.laptop.host, bots: w.laptop.bots }, "b_alpha");
+    expect(await send!.run({ to: "c_project1", message: "please go on" })).toEqual({ text: "Not delivered: Studio is off.", isError: true });
+    expect(w.laptop.outbox.waiting).toBe(0);
+    w.c.net.heal(w.studio.dev.key.publicKey);
+    await Bun.sleep(300);
+    expect(w.second.turns).toEqual([]);
+    expect(w.studio.host.get("c_project1")?.status).toBe("stopped");
+  });
+});
+
 describe("the outbox's hooks into this computer's bot side", () => {
   const report: DeliveredInput = { from: "task-notification", agent: "a_one", backend: "fake", stopReason: "end_turn", text: "The build passed.", transcript: "t" };
 
@@ -317,6 +426,19 @@ describe("the outbox's hooks into this computer's bot side", () => {
     await flush();
     const got = b.host.history("b_alpha").filter((x) => x.type === "input" && x.input.from === "task-notification");
     expect(got.map((x) => (x.type === "input" ? (x.input as { text: string }).text : ""))).toEqual(["The build passed."]);
+  });
+
+  test("a message held for a slow computer is recorded in its sending session, and no client event comes of that record", async () => {
+    const b = await boot({ home: tempDir(), clock: new FakeClock(), computer: "Studio", plugins: (await pluginFromFolder(ALPHA_FOLDER, { bundled: true })).inputs, main: alphaOn("Studio")("Studio") });
+    stops.push(() => b.shutdown());
+    const hooks = outboxHooks(b.host, alphaOn("Studio")("Studio"), "Studio");
+    const entry = { kind: "deliver" as const, id: "d_slow000000000000000001", computer: "Laptop", session: "c_far1", input: { from: "bot", bot: "alpha", session: "b_alpha", text: "hello", depth: 1 } as DeliveredInput, at: 0 };
+    hooks.onState!(entry, { state: "waiting", computer: "Laptop" });
+    hooks.onState!(entry, { state: "taken" });
+    const written = () => b.host.history("b_alpha").filter((x) => x.type === "driver" && x.event.type === OUTBOUND_DELIVERY_EVENT);
+    expect(written().map((x) => (x.type === "driver" ? x.event["state"] : ""))).toEqual(["waiting", "taken"]);
+    const shown = projectRecords(b.host.history("b_alpha"), { kind: "bot" });
+    expect(shown.some((e) => e.type === "outbound_delivery" || e.type === "message_delivery")).toBe(false);
   });
 
   test("a computer that holds the lease but can't act on it yet never sends a bot's conversation's message to itself", async () => {

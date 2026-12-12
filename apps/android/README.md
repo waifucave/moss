@@ -31,7 +31,7 @@ module's tests and uploads a picture of every screen in light and dark (`android
 `real` build of both apps and uploads the two APKs as the artifact `android-real-apks`. They are debug-signed with the runner's own
 debug key, which is different every run, so a newer one cannot be installed over an older one: uninstall the older app first.
 Locally, with a JDK 21 and the Android SDK, the fake build and its pictures:
-`gradle -p apps/android :moss:assembleFakeDebug :code:assembleFakeDebug :shared:recordRoborazziFakeDebug` (Gradle 8.13, the
+`gradle -p apps/android :moss:assembleFakeDebug :code:assembleFakeDebug :shared:recordRoborazziFakeDebug` (Gradle 9.8.2, the
 version the workflows pin; no wrapper jar is committed). The real build also needs the core's native libraries and binding
 (the first steps of `android-engine.yml`).
 

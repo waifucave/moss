@@ -3553,6 +3553,10 @@
                   "type": "boolean",
                   "const": true
                 },
+                "servesPages": {
+                  "type": "boolean",
+                  "const": true
+                },
                 "clientBuild": {
                   "type": "object",
                   "properties": {

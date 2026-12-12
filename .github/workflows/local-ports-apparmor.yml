@@ -48,7 +48,7 @@ jobs:
       - name: bubblewrap, and MOSS's AppArmor entry for it exactly as the package installs it (the sysctl is NOT touched)
         run: |
           set -e
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap python3
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-retry.sh" update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap python3
           echo "machine: $(uname -m), kernel $(uname -r); apparmor enabled: $(cat /sys/module/apparmor/parameters/enabled 2>&1)"
           missing=""
           for t in bwrap nsenter readlink aa-status unshare; do command -v "$t" >/dev/null 2>&1 || missing="$missing $t"; done

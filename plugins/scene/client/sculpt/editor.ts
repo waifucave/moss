@@ -8,6 +8,7 @@
 // The source geometry it was given is left alone, which is what makes undo cheap: the geometry before a step is kept.
 import { Raycaster, Vector2, Vector3, type BufferGeometry, type Camera, type Material, type Mesh } from "three";
 import { Sculptor } from "three/examples/jsm/misc/Sculptor.js";
+import { ORIGINAL } from "../graph";
 import { colorAttribute, enableVertexColors, linearOf, meshOps, paintDab, paintFill, triangleCount, whyNotEditable, type MeshOps } from "../../shared/mesh-ops";
 
 export const TOOLS = ["clay", "brush", "inflate", "smooth", "flatten", "pinch", "crease", "drag", "scale"] as const;
@@ -33,6 +34,9 @@ export interface EditorHooks {
   changed(): void;
   /** The edited state, or what can be undone, changed. */
   state?(): void;
+  /** Sculpting stopped by something other than the person's own choice (a paint-all from the bot's tool): the panel
+   *  moves its bar to Paint, whose brush works on the colours just made (the sculptor would drop them). */
+  leftSculpt?(): void;
 }
 
 export interface SculptSettings { tool: SculptTool; size: number; strength: number; negative: boolean; detail: number }
@@ -46,6 +50,8 @@ export class MeshEditor {
   private redoSteps: Step[] = [];
   private readonly ownGeometries = new Set<BufferGeometry>();
   private readonly ownMaterials = new Set<Material>();
+  /** The geometry (with its uv and colours) a sculpt began from, held until its first stroke is the first undo step. */
+  private pendingOriginal: Extract<Step, { kind: "geometry" }> | undefined;
   private disposed = false;
   /** The mesh has been changed since the editor was given it (or since `markSaved`). */
   dirty = false;
@@ -110,9 +116,10 @@ export class MeshEditor {
     this.stopSculpt();
     const geometry = mesh.geometry;
     const lost = ["uv", "uv1", "color", "skinIndex", "tangent"].filter((n) => geometry.getAttribute(n) !== undefined);
-    // The geometry Sculptor is given stays as it is: it is the first undo step, so nothing is lost for good until the history is.
-    if (lost.length > 0) this.push({ kind: "geometry", geometry, bytes: bytesOf(geometry), own: this.ownGeometries.has(geometry) });
+    // The geometry Sculptor is given stays as it is: it is the undo step of the first stroke (one undo gets it all back).
+    this.pendingOriginal = lost.length > 0 ? { kind: "geometry", geometry, bytes: bytesOf(geometry), own: this.ownGeometries.has(geometry) } : undefined;
     this.sculptor = this.build(mesh, element);
+    this.syncVertexColors();
     this.hooks.changed();
     return lost.length === 0 ? undefined : "Sculpting keeps the shape only: this part's colours and texture coordinates are dropped from it (undo brings them back).";
   }
@@ -122,7 +129,11 @@ export class MeshEditor {
     const s = this.settings;
     sculptor.setTool(s.tool).setSize(s.size).setStrength(s.strength).setNegative(s.negative).setDetail(s.detail);
     sculptor.addEventListener("start", () => {
-      // The state before this stroke: a copy of what Sculptor holds now.
+      // The state before this stroke: the geometry sculpting began from (first stroke, when it had attributes Sculptor drops),
+      // else a copy of what Sculptor holds now.
+      const first = this.pendingOriginal;
+      this.pendingOriginal = undefined;
+      if (first !== undefined) return void this.push(first);
       const geometry = sculptor.getGeometry();
       this.push({ kind: "geometry", geometry, bytes: bytesOf(geometry), own: true });
     });
@@ -145,13 +156,17 @@ export class MeshEditor {
     sculptor.endStroke();
     // Hand the mesh a compact geometry of its own (Sculptor's has spare room), so what is saved and drawn is just the surface.
     const mesh = this.target;
-    const compact = sculptor.getGeometry();
+    const untouched = this.pendingOriginal;
+    this.pendingOriginal = undefined;
+    const compact = untouched !== undefined ? untouched.geometry : sculptor.getGeometry();
     sculptor.dispose();
     this.sculptor = undefined;
     this.element = undefined;
-    mesh.geometry.dispose();
+    // No stroke was made: the mesh goes back to what it was, with its uv and colours.
+    if (mesh.geometry !== compact) mesh.geometry.dispose();
     mesh.geometry = compact;
-    this.ownGeometries.add(compact);
+    if (untouched === undefined || untouched.own) this.ownGeometries.add(compact);
+    this.syncVertexColors();
     this.hooks.changed();
   }
 
@@ -220,6 +235,7 @@ export class MeshEditor {
   /** Paints the whole mesh one colour (one undo step). */
   fill(hex: string, originalKey = "originalMaterial"): number {
     this.need(false);
+    const wasSculpting = this.sculptor !== undefined;
     this.stopSculpt();
     const geometry = this.preparePaint(originalKey);
     this.push(this.colorStep(geometry));
@@ -227,6 +243,7 @@ export class MeshEditor {
     this.dirty = true;
     this.hooks.changed();
     this.hooks.state?.();
+    if (wasSculpting) this.hooks.leftSculpt?.();
     return n;
   }
 
@@ -306,6 +323,36 @@ export class MeshEditor {
     this.hooks.state?.();
   }
 
+  /** The material draws vertex colours exactly when the geometry has some (a mesh sculpted loses its `color` attribute, and a
+   *  material still asking for it draws black). A shared material is copied first: its other users keep theirs. */
+  private syncVertexColors(): void {
+    const mesh = this.target;
+    if (Array.isArray(mesh.material)) return;
+    const want = mesh.geometry.getAttribute("color") !== undefined;
+    const m = mesh.material as Material & { vertexColors?: boolean };
+    if ((m.vertexColors === true) === want) return;
+    let own = m;
+    if (!this.ownMaterials.has(m)) {
+      own = m.clone();
+      this.ownMaterials.add(own);
+      mesh.material = own;
+    }
+    (own as Material & { vertexColors?: boolean }).vertexColors = want;
+    own.needsUpdate = true;
+    // The graph puts `userData.originalMaterial` back on a reset and exports it: it must agree too, or a colour override
+    // reset (or a save) brings back a material that asks for colours the mesh no longer has.
+    const orig = mesh.userData[ORIGINAL] as (Material & { vertexColors?: boolean }) | Material[] | undefined;
+    if (orig !== undefined && !Array.isArray(orig) && (orig.vertexColors === true) !== want) {
+      if (orig === m) mesh.userData[ORIGINAL] = own;
+      else {
+        const copy = orig.clone() as Material & { vertexColors?: boolean };
+        copy.vertexColors = want;
+        this.ownMaterials.add(copy);
+        mesh.userData[ORIGINAL] = copy;
+      }
+    }
+  }
+
   /** A step leaves the history for good: a geometry of ours it held is freed (a shared model's is not ours to free). */
   private forget(step: Step): void {
     if (step.kind === "geometry" && step.own && this.ownGeometries.delete(step.geometry) && step.geometry !== this.target.geometry) step.geometry.dispose();
@@ -333,7 +380,9 @@ export class MeshEditor {
       if (was || this.ownGeometries.delete(old)) old.dispose();
       if (step.own) this.ownGeometries.add(step.geometry);
       // Sculptor copies what it is given into a geometry of its own, so the step's stays whole.
+      this.pendingOriginal = undefined;
       if (was) this.sculptor = this.build(mesh, element);
+      this.syncVertexColors();
     } else {
       const a = colorAttribute(mesh.geometry);
       if (step.color === null) for (let i = 0; i < a.count; i++) a.setXYZ(i, 1, 1, 1);

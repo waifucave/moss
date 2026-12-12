@@ -126,8 +126,75 @@ export const StreamChunkWire = z.discriminatedUnion("kind", [
 ]);
 export type StreamChunkWire = z.infer<typeof StreamChunkWire>;
 
+// -------------------------------------------------------------------------------------------------
+// The person's phone as a place for tabs (`browser.phone`)
+// -------------------------------------------------------------------------------------------------
+//
+// The engine opens a link stream labelled `browser.phone` (priority `control`) to a paired phone and asks it to run tabs
+// in the phone's own browser view; the phone serves it while MOSS is open on it. One JSON message per stream write; a
+// message larger than `PHONE_BROWSER_FRAME_BYTES` is cut into consecutive parts (`PhoneBrowserPart`, never interleaved
+// with another message) and one over `PHONE_BROWSER_MESSAGE_BYTES` is a broken stream. The phone says first
+// `{ ev: "ready", v: 1 }`; with no ready in a few seconds, or no stream at all, the phone is asleep to the engine.
+//
+//   engine -> phone   { id, method, params }          method: tab.open | tab.command | tab.list
+//   phone -> engine   { id, ok: true, value }  or  { id, ok: false, error: { code, message } }
+//   phone -> engine   { ev: "tab.changed", tab } | { ev: "tab.closed", id, by } | { ev: "tab.held", id, held } | { ev: "tab.stalled", id, sinceMs }
+//
+// `tab.open` takes `{ id, owner, url? }` and answers the tab; `tab.command` takes `{ id, command }` where `command` is one of
+// `close`, `navigate`, `screenshot` and `cdp` of `app.tab.command`, the `cdp` ones being the Browser tool's nine DevTools
+// methods only (`Input.dispatchKeyEvent`, `Input.dispatchMouseEvent`, `Input.insertText`, `Page.createIsolatedWorld`,
+// `Page.getFrameTree`, `Page.getNavigationHistory`, `Page.navigateToHistoryEntry`, `Page.reload`, `Runtime.evaluate`), which
+// the phone carries out with its own web view; `tab.list` answers `{ tabs }`. `tab.held` is the person taking a tab on the
+// phone (`held: true`) or leaving it (`false`): while held, the bot's commands are refused as on a desktop.
+export const PHONE_BROWSER_LABEL = "browser.phone";
+export const PHONE_BROWSER_FRAME_BYTES = 512 * 1024;
+export const PHONE_BROWSER_MESSAGE_BYTES = 8 * 1024 * 1024;
+/** What the Browser tool tells a bot (and the person) about a tab on the phone, plainly. */
+export const PHONE_BROWSER_LIMITS =
+  "A tab on the phone runs in the phone's own web view, only while MOSS is open on the phone. Its clicks and typing are JavaScript events, so pages see them as untrusted, and a few pages refuse them.";
+/** What a call on a phone that isn't serving says. */
+export const PHONE_BROWSER_ASLEEP = "the phone's browser is asleep: MOSS isn't open on it";
+
+export const PhoneBrowserRequest = z.object({
+  id: z.number().int().nonnegative(),
+  method: z.enum(["tab.open", "tab.command", "tab.list"]),
+  params: z.record(z.string(), z.unknown()),
+});
+export type PhoneBrowserRequest = z.infer<typeof PhoneBrowserRequest>;
+
+export const PhoneBrowserReply = z.discriminatedUnion("ok", [
+  z.object({ id: z.number().int().nonnegative(), ok: z.literal(true), value: z.unknown() }),
+  z.object({ id: z.number().int().nonnegative(), ok: z.literal(false), error: z.object({ code: utf16(64, 1), message: utf16(2048) }) }),
+]);
+export type PhoneBrowserReply = z.infer<typeof PhoneBrowserReply>;
+
+export const PhoneBrowserEvent = z.discriminatedUnion("ev", [
+  z.object({ ev: z.literal("ready"), v: z.literal(1) }),
+  z.object({ ev: z.literal("tab.changed"), tab: z.unknown() }),
+  z.object({ ev: z.literal("tab.closed"), id: utf16(128, 1), by: z.enum(["user", "page", "crash"]).optional() }),
+  z.object({ ev: z.literal("tab.held"), id: utf16(128, 1), held: z.boolean() }),
+  z.object({ ev: z.literal("tab.stalled"), id: utf16(128, 1), sinceMs: z.number().nonnegative() }),
+]);
+export type PhoneBrowserEvent = z.infer<typeof PhoneBrowserEvent>;
+
+/** One piece of a message too large for one write. */
+export const PhoneBrowserPart = z.object({ part: z.number().int().nonnegative(), of: z.number().int().positive().max(64), data: z.string() });
+export type PhoneBrowserPart = z.infer<typeof PhoneBrowserPart>;
+
 const Tab = z.object({ id: utf16(128, 1) });
 const API = { roles: ["app", "layer"] as const, capability: "browser" };
+
+/** The link stream a device that took a tab (`browser.take`) sends its input on, and its meta. */
+export const BROWSER_INPUT_LABEL = "browser.input";
+export const BrowserInputMeta = z.object({ stream: utf16(128, 1) });
+export type BrowserInputMeta = z.infer<typeof BrowserInputMeta>;
+/** The most bytes one line of input (one `TabInputEvent` as JSON) may be. */
+export const BROWSER_INPUT_LINE_MAX = 4096;
+/** The one reply line the engine may write back on the `browser.input` stream (the other direction, UTF-8 JSON plus `\n`):
+ *  the page isn't taking the device's input (the host that runs it failed or timed out). Sent once for a run of failures, so a
+ *  viewer shows it once and drops it when its next input is taken (nothing says so: the next failure says it again). */
+export const BrowserInputReply = z.object({ error: utf16(200), code: z.literal("input_failed") });
+export type BrowserInputReply = z.infer<typeof BrowserInputReply>;
 
 export const BROWSER_METHODS = {
   // For plugins with `browser`, and the browser view.
@@ -174,11 +241,40 @@ export const BROWSER_METHODS = {
     params: z.object({ id: utf16(128, 1), held: z.boolean() }), result: Ok,
     doc: "The user takes or gives back a tab in the view; an agent's commands on it are refused while held.",
   }),
+  browserTake: defineMethod({
+    /** The person takes over a computer's tab from another of their devices (the owner's ruling of 2026-12-10, "take over
+     *  the browser the agent is controlling", for the phone and the person's other computers). The device is already
+     *  watching the tab (`browser.stream`): `stream` is that stream's id, and it must be THIS device's own (the engine reads
+     *  the device from the authenticated link, never from the params, and refuses a stream another device opened or a
+     *  stream of another tab). Taking sets the tab held as the person: the agents' commands on it are refused, and the
+     *  session that owns it is told in its own conversation ("The person took over the browser tab …"). Only the person's
+     *  own call (`noSessions`: never a session's, a plugin's or the core's, here or on the calling computer).
+     *
+     *  What follows is the input, on a link stream and not a call: the viewer opens a stream labelled `browser.input`
+     *  (`BROWSER_INPUT_LABEL`) at `control` priority, with meta `{ stream }` (`BrowserInputMeta`), the `stream` it took with.
+     *  The engine takes it only from the device that holds the tab through that stream, and aborts it otherwise. Its body is
+     *  UTF-8 JSON lines, one `TabInputEvent` (host.ts: mouse, wheel, key, ime) per line ending in `\n`, each line at most
+     *  `BROWSER_INPUT_LINE_MAX` bytes with its newline (one event per link frame is the sender's usual shape, but the engine
+     *  also takes several lines in one chunk and a line split across chunks), Enter and Backspace as key `down` and `up` alone
+     *  (the engine adds what the page needs to submit and to delete), in the tab's own CSS pixels (the stream's config width and height). A wheel's `dx`
+     *  and `dy` are in the sign MOSS Code's browser view sends them (negative `dy` scrolls the page down). A line that is
+     *  not an event, or that comes after the device lost the tab, is dropped. The engine writes at most one line back on the same
+     *  stream: `{"error":"<a plain sentence>","code":"input_failed"}` (`BrowserInputReply`) when the page isn't taking the input
+     *  (once for a run of failures). The hold ends when the device gives the tab
+     *  back (`browser.giveBack`), when its watch stream ends, its link drops or the device is revoked, and when the tab
+     *  closes or leaves the view. */
+    name: "browser.take", owner: "L", roles: ["remote", "peer"], capability: "browser", noSessions: true,
+    params: z.object({ id: utf16(128, 1), stream: utf16(128, 1) }),
+    result: Ok,
+    doc: "The person takes over a tab they are watching from another device (`id`, as the other browser verbs name it); their input follows on a `browser.input` link stream.",
+  }),
   browserGiveBack: defineMethod({
-    /** From a plugin's layer holding `browser` (the browser view panel's Give back button). It only RELEASES a hold the
-     *  person had taken (`held: false`): giving back can never take a tab, and taking stays `browser.hold`'s, the person's
-     *  own gesture seen by the app (a layer's calls are a plugin's, which `userOnly` refuses). */
-    name: "browser.giveBack", owner: "L", roles: ["layer"], capability: "browser",
+    /** From a plugin's layer holding `browser` (the browser view panel's Give back button), and from the device that took a
+     *  tab with `browser.take` (a phone's link, or another computer's `peer.call`; only the person's own call there, which
+     *  the handler checks, since a `noSessions` flag would refuse the layer's plugin caller too). It only RELEASES a hold the
+     *  person had taken (`held: false`): giving back can never take a tab, and taking stays `browser.hold`'s (the app) and
+     *  `browser.take`'s (another device). A device can give back only a tab it took itself. */
+    name: "browser.giveBack", owner: "L", roles: ["layer", "remote", "peer"], capability: "browser",
     params: Tab, result: Ok,
     doc: "Gives a held tab back to the agents: the hold ends; it never takes a tab.",
   }),
@@ -220,7 +316,12 @@ export const BROWSER_METHODS = {
      *  `window` asks for more frames in flight before the sender waits for an ack (default 2, at most 8: a longer
      *  round trip needs a larger one, as the frame rate is about window/RTT). A receiver that doesn't send it gets 2, as
      *  before; the answer's `window` and the link stream's `meta.window` say what the sender uses. It applies to the
-     *  stream this call starts: a stream already running for the tab and the device keeps its window. */
+     *  stream this call starts: a stream already running for the tab and the device keeps its window.
+     *  On a link that runs through a relay (the link's path is `relay`) there is no video: whatever `codecs` and
+     *  `maxKbps` say, the stream is whole JPEG pictures about once a second, scaled to at most 960 px wide, sent when the
+     *  page changed and at least every 5 s, and the answer says `relayed: true, mode: "stills"` (so does the link
+     *  stream's `meta`). A stream that starts on a direct link and then falls back to a relay becomes stills too, as a
+     *  new jpeg config on the same link stream. The viewer says "Connected through a slow relay: video is not available". */
     name: "browser.stream", owner: "L", roles: ["remote", "peer"], capability: "browser",
     params: z.object({
       id: utf16(128, 1),
@@ -229,7 +330,12 @@ export const BROWSER_METHODS = {
       codecs: z.array(z.enum(["h264", "vp8", "jpeg"])).min(1).max(3).optional(),
       window: z.number().int().min(1).max(64).optional(),
     }),
-    result: z.object({ stream: utf16(128).optional(), window: z.number().int().positive().optional() }),
+    result: z.object({
+      stream: utf16(128).optional(), window: z.number().int().positive().optional(),
+      /** The link to this device runs through a relay, so the stream is `mode: "stills"`, not video. Absent otherwise: an
+       *  older receiver ignores both. */
+      relayed: z.literal(true).optional(), mode: z.literal("stills").optional(),
+    }),
     doc: "Streams a tab to another device as video on a link stream of its own (S7 edit 3).",
   }),
   browserStreamData: defineMethod({

@@ -36,13 +36,15 @@ export interface BrowserArgs {
   option?: string;
   selector?: string;
   timeoutMs?: number;
+  /** open: where, when not on this computer: the person's phone, by its name. */
+  computer?: string;
 }
 
 export const DESCRIPTION = [
   "Use the MOSS Browser: web pages in tabs of your own, drawn out of sight at 1280×800. The person can watch your tabs live and take one over; while they hold it, only tabs and screenshot work on it. You are told in your conversation when they take it and when they give it back (an idle conversation wakes for the give-back), and after it you must read the page again before acting.",
   "Pick a verb:",
   "• tabs: your open tabs.",
-  "• open: a new tab, on url if you give one. Open once, then navigate that tab instead of opening more.",
+  "• open: a new tab, on url if you give one. Open once, then navigate that tab instead of opening more. computer opens it on the person's phone instead, by the phone's name (a wrong name is answered with the names there are): it runs in the phone's own web view, only while MOSS is open on it.",
   "• close: close the tab you name with tab.",
   "• navigate (url), back, forward, reload: move a tab.",
   "• screenshot: a picture of the tab. The x and y that click and scroll take are this picture's pixels.",
@@ -75,6 +77,7 @@ export const INPUT_SCHEMA = {
     amount: { type: "integer", minimum: 1, maximum: SCROLL_MAX_PX, description: "scroll: how far, in pixels. Default most of a screen." },
     option: { type: "string", description: "select: the option's text, or its value." },
     selector: { type: "string", description: "wait: a CSS selector, made of tags, #id, .class, [attr] and structure only." },
+    computer: { type: "string", description: "open: the person's phone, by its name, to open the tab there instead of on this computer." },
     timeoutMs: { type: "integer", minimum: 100, maximum: WAIT_MAX_MS, description: "wait: the longest to wait, in milliseconds. Default 10000." },
   },
   required: ["verb"],
@@ -149,6 +152,8 @@ export function parseArgs(raw: unknown): BrowserArgs {
   if (option !== undefined) out.option = option;
   const selector = str("selector", 500);
   if (selector !== undefined) out.selector = selector;
+  const computer = str("computer", 128);
+  if (computer !== undefined) out.computer = computer.trim();
   const timeoutMs = numeric("timeoutMs", 100, WAIT_MAX_MS, true);
   if (timeoutMs !== undefined) out.timeoutMs = timeoutMs;
   if ((out.x === undefined) !== (out.y === undefined)) throw new ToolFailure("x and y go together: give both, or neither.");

@@ -13,7 +13,7 @@ import type {
 } from "@waifucave/clover-provider-runtime";
 import type { SecretStore } from "../auth/secret-store";
 import { CREDENTIAL_MATERIAL_NAMES } from "../auth/credential-material";
-import { credentialStoreOverSecretStore } from "./credential-store";
+import { credentialStoreOverSecretStore, type RoutedRenewal } from "./credential-store";
 // WS-20 L3.6: `CODEX_MODELS` is deleted — the pinned catalog is the one source for which models a
 // provider serves, and `daemon.ts`'s `spawnModelIds`/`knownModels` are superseded by
 // `pickerModels()` (ipc/picker-models.ts), which does not call this adapter's `.models()` at all.
@@ -325,10 +325,13 @@ export function createCodexOauthRuntimeProvider(
    *  (every test, and any future one-shot construction that has no `QuotaManager` to report to)
    *  is unaffected. */
   onSubscriptionQuota?: (info: Record<string, unknown>) => void,
+  /** Where a 401's renewal goes (`credentialStoreOverSecretStore`'s `refresh`): with it, this process posts no
+   *  refresh-token grant itself (lead L12: only the computer that renews a sign-in ever does). */
+  renewal?: RoutedRenewal,
 ): Provider {
   const context: ProviderContext = {
     connection: { providerId: "codex-oauth", ...(testBackendUrl ? { baseUrl: testBackendUrl, local: true } : {}) },
-    credentials: credentialStoreOverSecretStore(secrets),
+    credentials: credentialStoreOverSecretStore(secrets, renewal),
     authRef: codexCredentialRef("default"),
     stallTimeoutMs: STALL_TIMEOUT_MS,
     log: () => {},

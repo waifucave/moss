@@ -93,6 +93,12 @@
       "warns": false
     },
     {
+      "name": "screen.remote",
+      "lets": "Read and write the streams of a screen session the person started on another of their computers (`streams.fromEngine`, `streams.intoEngine` on `screen.remote/<session>/<viewer>`, the viewer token its own window was given): the picture of that computer's display, and the clicks and keys sent to it",
+      "ok": "watches the screens of your other computers and clicks and types on them for you",
+      "warns": true
+    },
+    {
       "name": "files",
       "lets": "Read and write files through the folder tree, inside the fence",
       "ok": "reads and writes files on your computers",
@@ -3026,6 +3032,14 @@
     "outside.run": {
       "where": "host"
     },
+    "outside.serve": {
+      "where": "own",
+      "notYet": "the engine's supervisor of plugin servers isn't part of the plugin host yet"
+    },
+    "outside.stop": {
+      "where": "own",
+      "notYet": "the engine's supervisor of plugin servers isn't part of the plugin host yet"
+    },
     "ui.send": {
       "where": "host"
     },
@@ -3444,6 +3458,12 @@
     "streams.accept": {
       "where": "both"
     },
+    "streams.fromEngine": {
+      "where": "both"
+    },
+    "streams.intoEngine": {
+      "where": "both"
+    },
     "streams.write": {
       "where": "both"
     },
@@ -3510,6 +3530,9 @@
     },
     "downloads.read": {
       "where": "host"
+    },
+    "downloads.program": {
+      "where": "own"
     },
     "downloads.import": {
       "where": "ui"

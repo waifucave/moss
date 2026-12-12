@@ -296,6 +296,9 @@ export const UiPluginView = z.object({
   clientEntry: utf16(4096).optional(),
   /** The manifest's `client.isolated`, present only when true: the plugin's layer is cross-origin isolated (SharedArrayBuffer). */
   isolated: z.literal(true).optional(),
+  /** Present only when true: the plugin declares servers of its own (`host.outside.servers`), so its layer's frames may
+   *  show the pages they serve on this computer's loopback. */
+  servesPages: z.literal(true).optional(),
   /** The registry's load-time build of a TypeScript or TSX `client.entry` (core `registry/client-builds.ts`), once it
    *  has landed: the folder it is in (outside the plugin's), the module's name there, and its SHA-256 (hex), which the
    *  app checks before serving the file on the plugin's own layer origin. Absent while it builds. */

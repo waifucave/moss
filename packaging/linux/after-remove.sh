@@ -3,8 +3,9 @@
 # the AppArmor profile. electron-builder fills in the executable's and the product's names.
 #
 # A user's login start (a systemd user unit running moss-core supervise, lane C's) is out of reach here: this runs
-# as root, outside every user's session. The unit has to stay inert once its binary is gone (packaging/installer-
-# hooks.ts), and `moss autostart remove` removes it for good.
+# as root, outside every user's session. The unit runs the engine copy in the user's MOSS home, which stays: once no
+# MOSS app is installed, the next login start retires the unit itself (packages/core/src/platform/login/retire.ts),
+# and `moss autostart remove` removes it at once.
 
 # Only on a real removal. An upgrade runs the old package's script too: the deb's postrm with `upgrade`, and the rpm's
 # %postun with 1 after the new package's %post, which would delete the link and the profile the new version just made.

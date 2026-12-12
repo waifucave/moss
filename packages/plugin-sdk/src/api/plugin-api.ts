@@ -423,6 +423,32 @@ export interface OutsideRun {
  *  (`timedOut`), unless the program ends first. Without it the input is written and closed at once. */
 export interface OutsideApi {
   run(program: string, args?: readonly string[], opts?: { cwd?: string; input?: string; timeoutMs?: number; closeInputAfter?: string }): Promise<OutsideRun>;
+  /** Starts one of its manifest's servers (`host.outside.servers`), or answers the one already running under that
+   *  name. The engine starts `program` as the person, outside the sandbox, as `run` does, but keeps it running: it is
+   *  stopped by `stop`, when the plugin stops, is turned off or removed, and when MOSS stops; an exit nobody asked for
+   *  starts it again after a delay that grows (each restart reaches the plugin's components as the event
+   *  `OUTSIDE_SERVER_RESTARTED_EVENT` on `host.on`, with `{ name, url }`).
+   *
+   *  In `args` and in `env`'s values the engine puts: `${port}`, a loopback port it picked (the server's last one when it is free, so its page keeps its origin; else a new one); `${host}`,
+   *  `127.0.0.1`; `${tokenFile}`, a file in the plugin's own data folder holding a fresh random token (mode 0600);
+   *  `${downloadDir}`, for a program in one of its downloads, that download's folder. The args or env must name
+   *  `${tokenFile}`: requiring the token on every request is the program's own business (for example
+   *  `--connection-token-file ${tokenFile}`), and so is listening on `${host}` only.
+   *
+   *  It resolves once `readyLine` (plain text) shows on the program's output, or without one once its port takes a
+   *  connection, within `OUTSIDE_SERVE_READY_MS`; and only when the port answers on 127.0.0.1 and on no other address
+   *  of this computer (one that does is stopped and refused). `name`: the server's name in the manifest; without it,
+   *  the first server the manifest lists with this program. The token is for the host half: a component asks its host
+   *  half for it. Host halves in a process of their own only. */
+  serve(program: string, args?: readonly string[], opts?: { env?: Readonly<Record<string, string>>; readyLine?: string; name?: string }): Promise<OutsideServe>;
+  /** Stops its server `name`, if it runs; nothing restarts it until the next `serve`. */
+  stop(name: string): Promise<void>;
+}
+
+/** A running server of the plugin's (`outside.serve`): where its pages are, on this computer only, and its token. */
+export interface OutsideServe {
+  url: string;
+  token: string;
 }
 
 /** A host half reaches its components' `host.on` (§5.4 "Its components"). */
@@ -951,6 +977,13 @@ export interface DownloadsApi {
   read(name: string, path: string, opts: { encoding: "utf8" }): Promise<string>;
   read(name: string, path: string, opts?: { encoding?: undefined }): Promise<Uint8Array>;
   read(name: string, path: string, opts?: { encoding?: "utf8" }): Promise<string | Uint8Array>;
+  /** A program file of its own ready download, for its host half to run itself (`host.process: "own"` with
+   *  `host.programs: true`, whose fence reads its own downloads for this computer, never writes them). `path` is a plain
+   *  path inside the files `base` serves: the file the download placed, still of the size and time it had then, reached
+   *  through no link; it is made executable (0755). Answers its real `path` and `dir`, the download's files folder (a
+   *  program's own folder to run in). Refused with why otherwise: not ready, changed, another platform's, or a host half
+   *  that doesn't run programs. A host half in a process of its own only. */
+  program(name: string, path: string): Promise<{ path: string; dir: string }>;
   /** A component's import of an ES module (`.js` or `.mjs`) of its own download, once it is ready (waiting as `fetch`
    *  does): a web build's glue code, which a built client can't `import()` by a computed name. `path` is relative to the
    *  download's `base`: no `..`, `.` or empty part, no `\`, `?`, `#` or scheme. The module's own relative imports resolve
@@ -1021,6 +1054,12 @@ export interface StreamsApi {
    *  `meta`. The readable acknowledges the bytes as they are read, so a slow reader slows the writer; `cancel()` cancels
    *  the stream. The returned function stops accepting and aborts the streams still being read. */
   accept(name: string, onStream: (stream: ReadableStream<Uint8Array>, meta: StreamMeta) => void): StreamsAcceptHandle;
+  /** A named stream a core feature offers (`StreamHub.offer`), read by this half: the engine writes, the readable gives the bytes
+   *  (and acknowledges them as they are read). Needs the capability the offer names (the screen's: `screen.remote`); a plugin that
+   *  doesn't hold it is refused, and a name nothing offers is not found. Any core feature can offer one: nothing here knows what flows. */
+  fromEngine(name: string, options?: { meta?: unknown; signal?: AbortSignal }): Promise<ReadableStream<Uint8Array>>;
+  /** The same, the other way: this half writes (`write` any number of `Uint8Array`s, `close()` ends it) and the engine reads. */
+  intoEngine(name: string, options?: { meta?: unknown; signal?: AbortSignal }): Promise<WritableStream<Uint8Array>>;
   /** What `open`'s writable stands on: one piece (at most 32 KiB) of stream `id`, resolving once the daemon has room. Only the writing end's half. */
   write(id: string, bytes: Uint8Array): Promise<void>;
   /** What `close()` stands on: no more pieces; the reader's stream ends once it has them all. */
@@ -1118,7 +1157,7 @@ export interface PluginApi {
   /** Only in a process of the plugin's own (§5.2). */
   readonly secrets?: SecretsApi;
   /** In host halves: the programs its manifest names, run outside the sandbox (P5). */
-  readonly outside?: OutsideApi;
+  readonly outside?: NotYet<OutsideApi, "serve" | "stop">;
   /** The `moss` process's per-computer keys: the plugin's own X25519 pairs, whose private half stays in the core. */
   readonly keys?: KeysApi;
   readonly settings: SettingsApi;

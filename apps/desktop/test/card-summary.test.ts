@@ -247,6 +247,16 @@ describe("a long path", () => {
     expect(shortenPath("~/Projects/aaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbb/Foo.app/cccccccccccccccccccccc/dddd/e.txt")).toContain("/Foo.app/");
     expect(shortenPath("~/Projects/aaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbb/repo.git/cccccccccccccccccccccc/dddd/e.txt")).toContain("/repo.git/");
   });
+  test("a long Windows path is cut on its own backslashes, by its shape and not this computer's", () => {
+    const long = "C:\\Users\\me\\Projects\\some-very-long-client-name\\another-long-folder\\yet-another-folder\\.git\\modules\\x\\config";
+    expect(shortenPath(long)).toBe("C:\\Users\\me\\…(4 folders)\\.git\\…(1 folder)\\x\\config");
+    const unc = "\\\\fileserver\\share\\Projects\\some-very-long-client-name\\another-long-folder\\yet-another-folder\\deep\\a.md";
+    expect(shortenPath(unc)).toBe("\\\\fileserver\\share\\…(4 folders)\\deep\\a.md");
+    expect(shortenPath("~\\Projects\\some-very-long-client-name\\another-long-folder\\yet-another-folder\\deep\\a.md")).toBe("~\\Projects\\some-very-long-client-name\\…(2 folders)\\deep\\a.md");
+    expect(shortenPath("C:\\Users\\me\\a.md")).toBe("C:\\Users\\me\\a.md");
+    // A POSIX path is cut as before.
+    expect(shortenPath("/Users/me/Projects/some-very-long-client-name/another-long-folder/yet-another-folder/deep/a.md")).toBe("/Users/me/…(4 folders)/deep/a.md");
+  });
   test("\"asked as\" keeps its marker when it is cut", () => {
     const long = `~/${"d".repeat(120)}/config`;
     const s = summarize(card("Edit", { file_path: long, old_string: "a", new_string: "b" }, { paths: { type: "code", code: "/Users/k/.ssh/config" } }), "Alpha", HOME)!;

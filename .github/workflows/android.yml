@@ -11,6 +11,20 @@ on:
   pull_request:
     paths: ["apps/android/**", ".github/workflows/android.yml"]
   workflow_dispatch:
+    inputs:
+      print_pictures:
+        description: "Also print every picture into the job's log (base64, between @@BEGIN and @@END lines), to compare two runs without downloading an artifact"
+        type: boolean
+        default: false
+      probe_plugin_lookup:
+        description: "Before the build, resolve the build's plugins three times, each in a fresh Gradle home, and print what each repository answered (diagnosis only)"
+        type: boolean
+        default: false
+      pictures_label:
+        description: "The label each printed picture carries: `before` (the run a change is compared against) or `after`"
+        type: choice
+        options: ["after", "before"]
+        default: "after"
 
 permissions:
   contents: read
@@ -39,7 +53,7 @@ jobs:
           java-version: "21"
       - uses: gradle/actions/setup-gradle@ac638b010cf58a27ee6c972d7336334ccaf61c96 # v4.4.1
         with:
-          gradle-version: "8.13"
+          gradle-version: "9.8.2"
       # setup-gradle caches Gradle's own dependencies. Robolectric fetches its Android jar itself, outside Gradle, into
       # ~/.m2: that is cached here, keyed on the runner's OS and the Robolectric version.
       - name: Robolectric's version
@@ -80,11 +94,55 @@ jobs:
           set -euo pipefail
           jar="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$ANDROID_ALL/android-all-instrumented-$ANDROID_ALL.jar"
           echo "$ANDROID_ALL_SHA256  $jar" | sha256sum -c -
+      # Only on a by-hand run that asks for it: the build's plugins resolved three times (`gradle help`), each in a fresh
+      # Gradle home so nothing is cached, with --info and --stacktrace. Printed: the lines that name a repository URL, an
+      # HTTP status or a failed lookup, and each attempt's result. It never fails the job; the build below runs as always.
+      - name: Probe the plugin lookup (by hand only)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.probe_plugin_lookup }}
+        run: |
+          # The runner's shell is `bash -e`; a failed probe must not end the step before the next one.
+          set +e -uo pipefail
+          for i in 1 2 3; do
+            home="$RUNNER_TEMP/probe-gradle-home-$i"
+            log="$RUNNER_TEMP/probe-$i.log"
+            rm -rf "$home"
+            gradle --no-daemon --info --stacktrace --gradle-user-home "$home" help > "$log" 2>&1
+            status=$?
+            echo "::group::probe $i: gradle help in a fresh Gradle home, exit $status"
+            grep -n -i -E 'https?://|HTTP|status code|Could not (GET|HEAD|resolve)|Resource missing|Received status|\b(429|5[0-9][0-9])\b|could not resolve plugin artifact|Caused by' "$log" | head -n 300 || true
+            echo "::endgroup::"
+            if grep -Fq 'could not resolve plugin artifact' "$log"; then echo "probe $i: plugin lookup FAILED (exit $status)"; else echo "probe $i: plugin lookup ok (exit $status)"; fi
+          done
+          exit 0
       - name: Build both apps
         # The fake variants: the real ones need the shared core's native library and binding, built by android-engine.yml.
         run: gradle --no-daemon --stacktrace :moss:assembleFakeDebug :code:assembleFakeDebug
       - name: Tests and pictures
         run: gradle --no-daemon --stacktrace :shared:recordRoborazziFakeDebug
+      # Only on a by-hand run that asks for it: every picture printed whole, so two runs (a `before` and an `after`) can be
+      # compared from their logs alone. Per picture: `@@BEGIN <label> <name>.png <size> <sha256>`, its base64 in lines that
+      # start `@@D `, then `@@END <name>.png`; `@@DONE` after the last. A missing or empty folder fails the step.
+      - name: Print the pictures into the log
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && inputs.print_pictures }}
+        env:
+          LABEL: ${{ inputs.pictures_label }}
+        run: |
+          set -euo pipefail
+          case "$LABEL" in before|after) ;; *) echo "::error::pictures_label is neither before nor after"; exit 1 ;; esac
+          dir=shared/build/outputs/roborazzi
+          [ -d "$dir" ] || { echo "::error::no $dir"; exit 1; }
+          n=0
+          while IFS= read -r -d '' png; do
+            name=$(basename "$png")
+            case "$name" in *" "*) echo "::error::a picture name holds a space: $name"; exit 1 ;; esac
+            echo "@@BEGIN $LABEL $name $(stat -c %s "$png") $(sha256sum "$png" | cut -d' ' -f1)"
+            base64 -w 76 "$png" | sed 's/^/@@D /'
+            echo "@@END $name"
+            n=$((n+1))
+          done < <(find "$dir" -maxdepth 1 -type f -name '*.png' -print0 | sort -z)
+          echo "@@MANIFEST $LABEL $n pictures"
+          echo "@@DONE"
+          [ "$n" -gt 0 ] || { echo "::error::no picture in $dir"; exit 1; }
       - name: Upload the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
