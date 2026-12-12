@@ -3,7 +3,7 @@
 // the file is open in another program). The rows that hold a file open run on Windows only (the `tree · windows-latest`
 // job runs this folder); the read-then-write row runs everywhere.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { filesApiRoutes } from "../../src/computers/api";
@@ -118,10 +118,26 @@ describe("a pieced write over a file", () => {
     expect(line).toContain(`(pid ${held.pid})`);
     console.log(`held open elsewhere: refused after ${took} ms with ${JSON.stringify(e?.message)} (code ${e?.code})`);
     expect(e?.code).toBe("refused");
-    expect(e?.message).toContain("open in another program");
+    expect(e?.message).toMatch(/^home\/Studio\/work\/Budget\.xlsx is open in another program on this computer \(.*(powershell|pwsh).*\)/i);
     expect(took).toBeGreaterThan(1000);
     expect(Buffer.compare(readFileSync(file), OLD)).toBe(0);
     expect(temps(dir)).toEqual([]);
+  }, 60_000);
+
+  winTest("a read-only target that no program holds: the write fails with the plain refusal (no 'open in another program'), the target is unchanged and no temp is left", async () => {
+    const { files, dir, file } = await setup();
+    chmodSync(file, 0o444);
+    try {
+      const handle = await begin(files, NEW);
+      const e = await rejection(commit(files, handle));
+      console.log(`read-only target: ${JSON.stringify(e?.message)} (code ${e?.code})`);
+      expect(e?.code).toBe("refused");
+      expect(e?.message).toBe("this computer refused home/Studio/work/Budget.xlsx");
+      expect(Buffer.compare(readFileSync(file), OLD)).toBe(0);
+      expect(temps(dir)).toEqual([]);
+    } finally {
+      chmodSync(file, 0o666);
+    }
   }, 60_000);
 
   winTest("the same handle released within the retry window: the write lands whole and no temp is left", async () => {

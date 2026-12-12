@@ -952,9 +952,12 @@ export class LocalHolder implements Holder {
         const code = (e as NodeJS.ErrnoException).code ?? "";
         if (code !== "EPERM" && code !== "EACCES" && code !== "EBUSY") throw e;
         if (i >= waits.length) {
-          // Only a line for the engine log, for whoever reads it to see what held the file; the person's sentence is below.
-          console.error(`tree: replacing ${to} was refused (${code}) after ${waits.length} retries; held by ${holdersOfFile(to)}`);
-          throw new ContractError("refused", `${shown} is open in another program on this computer, so it can't be replaced now; close it there and try again`, { errno: code });
+          // A line for the engine log, for whoever reads it to see what held the file. The person's sentence says "open in another
+          // program" only when Windows named a holder: EPERM and EACCES also come from a read-only file or an access list.
+          const holders = holdersOfFile(to);
+          console.error(`tree: replacing ${to} was refused (${code}) after ${waits.length} retries; held by ${holders}`);
+          if (holders === "holder unknown") throw new ContractError("refused", `this computer refused ${shown}`, { errno: code });
+          throw new ContractError("refused", `${shown} is open in another program on this computer (${holders}), so it can't be replaced now; close it there and try again`, { errno: code });
         }
         await new Promise((r) => setTimeout(r, waits[i]));
       }
