@@ -225,7 +225,7 @@ export function idOf(res: any): number | string | undefined {
 interface SaveTools {
   files(): Promise<string[]>;
   read(name: string): Promise<Uint8Array | undefined>;
-  attempt(cmd: string, params: Record<string, unknown>): Promise<{ answer: string; bytes?: Uint8Array; where?: string }>;
+  attempt(cmd: string, params: Record<string, unknown>): Promise<{ answer: string; bytes?: Uint8Array; where?: string; name?: string }>;
   capture(on: boolean): void;
 }
 
@@ -972,11 +972,20 @@ export class Probe {
       return toBytes(await within(Promise.resolve(ed.readFile(n)), 15_000, "readFile"));
     };
     /** One save attempt: the command, then whatever the editor handed back (a captured file, else a save event). */
-    const attempt = async (cmd: string, params: Record<string, unknown>): Promise<{ answer: string; bytes?: Uint8Array; where?: string }> => {
+    const attempt = async (cmd: string, params: Record<string, unknown>): Promise<{ answer: string; bytes?: Uint8Array; where?: string; name?: string }> => {
       const nSaves = seen.saves.length;
       const known = new Set(await files().catch(() => [] as string[]));
       let answer: string;
-      try { answer = json(await exec(cmd, params, 30_000), 900); } catch (e) { return { answer: `ERROR ${errText(e)}` }; }
+      try {
+        const res: any = await exec(cmd, params, 30_000);
+        // A command with no path answers with the file itself as base64 `data` (the browser build has no file system): the bytes are taken from there.
+        if (res !== null && typeof res === "object" && typeof res.data === "string" && res.data.length > 0) {
+          const bytes = b64ToBytes(res.data);
+          const shown = { ...res, data: `<base64 ${res.data.length} chars = ${bytes.length} bytes>` };
+          return { answer: json(shown, 900), bytes, where: "the command's own answer (base64 data)", ...(typeof res.name === "string" ? { name: res.name } : {}) };
+        }
+        answer = json(res, 900);
+      } catch (e) { return { answer: `ERROR ${errText(e)}` }; }
       await sleep(1000);
       const want = String(params.path ?? "");
       const names = await files().catch(() => [] as string[]);
@@ -1153,7 +1162,8 @@ export class Probe {
       const el = await tryCmds("ellipse", [["shape.ellipse", withParent({ x: 170, y: 20, width: 80, height: 80 })], ["shape.ellipse", { x: 170, y: 20, width: 80, height: 80 }], ["node.create", withParent({ type: "ellipse", x: 170, y: 20, width: 80, height: 80 })]]);
       const eid = idOf(el);
       if (eid !== undefined) await tryCmds("ellipse.style", [["node.set", { ids: [eid], props: { fill: "#3366FF", name: "Blue dot" } }]]);
-      const tx = await tryCmds("text", [["text.create", withParent({ x: 30, y: 140, characters: "Hello FigCraft", fontSize: 24 })], ["node.create", withParent({ type: "text", x: 30, y: 140, characters: "Hello FigCraft", fontSize: 24 })], ["shape.text", withParent({ x: 30, y: 140, characters: "Hello FigCraft" })]]);
+      // text.create takes: text, characters, x, y, parent, index, name, width, props, select (its own error message lists them): the size goes in `props`.
+      const tx = await tryCmds("text", [["text.create", withParent({ x: 30, y: 140, characters: "Hello FigCraft", name: "Greeting", props: { fontSize: 24 } })], ["text.create", withParent({ x: 30, y: 140, characters: "Hello FigCraft", name: "Greeting" })], ["text.create", withParent({ x: 30, y: 140, text: "Hello FigCraft" })]]);
       const tid = idOf(tx);
       if (tid !== undefined) await tryCmds("text.style", [["node.set", { ids: [tid], props: { name: "Greeting" } }]]);
       await sleep(800);
@@ -1180,7 +1190,7 @@ export class Probe {
         const a = await t.attempt(cmd, params);
         const where = a.where ?? "";
         if (a.bytes !== undefined && a.bytes.length > 0) {
-          outs[key] = { cmd: `${cmd} ${json(params, 100)}`, name: String(params.path ?? ""), bytes: a.bytes, answer: `${a.answer} | ${where}` };
+          outs[key] = { cmd: `${cmd} ${json(params, 100)}`, name: a.name ?? String(params.path ?? ""), bytes: a.bytes, answer: `${a.answer} | ${where}` };
           f(`write.${key}`, `${cmd} ${json(params, 100)} -> size=${a.bytes.length} magic=${JSON.stringify(ascii(a.bytes, 8))} format=${magicOf(a.bytes) || "unknown"} via ${where} | the editor's answer (warnings of what it left out would be here): ${a.answer}`);
           return;
         }
@@ -1188,16 +1198,58 @@ export class Probe {
       }
       f(`write.${key}`, `NOT WRITTEN: ${errors.join(" || ").slice(0, 700)}`);
     };
-    await write("figcraft", [["file.saveAs", { path: "probe-doc.figcraft" }], ["file.save", { path: "probe-doc.figcraft" }], ["file.export", { format: "figcraft", path: "probe-doc.figcraft" }]]);
-    await write("fig", [["file.export", { format: "fig", path: "probe-doc.fig" }], ["file.saveAs", { path: "probe-doc2.fig" }]]);
-    await write("png", [["file.export", { format: "png", path: "probe-export.png" }]]);
-    await write("svg", [["file.export", { format: "svg", path: "probe-export.svg" }]]);
-    await write("pdf", [["file.export", { format: "pdf", path: "probe-export.pdf" }]]);
-    await write("jpg", [["file.export", { format: "jpg", path: "probe-export.jpg" }]]);
+    // No path: the browser build has no file system, so a command that names a path fails ("no file system in the browser"); one without a path answers with the file as base64 `data`.
+    await write("figcraft", [["file.saveAs", { data: true }], ["file.saveAs", { path: "probe-doc.figcraft" }]]);
+    await write("fig", [["file.export", { format: "fig" }], ["file.export", { format: "fig", path: "probe-doc.fig" }]]);
+    await write("png", [["file.export", { format: "png" }]]);
+    await write("svg", [["file.export", { format: "svg" }]]);
+    await write("pdf", [["file.export", { format: "pdf" }]]);
+    await write("jpg", [["file.export", { format: "jpg" }]]);
+    await write("webp", [["file.export", { format: "webp" }]]);
+    await write("xml", [["file.export", { format: "xml" }]]);
+    await write("json", [["file.export", { format: "json" }], ["file.saveAs", { data: true, format: "json" }]]);
     for (const [k, o2] of Object.entries(outs)) {
       const z = o2.bytes && magicOf(o2.bytes) === "zip" ? zipNames(o2.bytes) : undefined;
       if (z !== undefined) f(`write.${k}.zip_entries`, `${z.length}: ${z.slice(0, 14).join(",")}`);
     }
+
+    // The UI's own Save: Ctrl/Cmd+S on the canvas (Enter for a dialog it may show), captured in files() or sent as the editor's `figcraft:save`.
+    const press = (k: string, code: string, mods: { ctrl?: boolean } = {}): void => {
+      const init = { key: k, code, bubbles: true, cancelable: true, ctrlKey: mods.ctrl === true, metaKey: mods.ctrl === true };
+      canvas.dispatchEvent(new KeyboardEvent("keydown", init));
+      canvas.dispatchEvent(new KeyboardEvent("keyup", init));
+    };
+    const uiSave = async (): Promise<{ bytes?: Uint8Array; name?: string; note: string }> => {
+      t.capture(true);
+      const n0 = seen.saves.length;
+      const known = new Set(await t.files().catch(() => [] as string[]));
+      const got = async (ms: number): Promise<{ bytes: Uint8Array; name: string } | undefined> => {
+        const end = performance.now() + ms;
+        while (performance.now() < end) {
+          await sleep(400);
+          const names = await t.files().catch(() => [] as string[]);
+          const hit = names.find((n) => !known.has(n));
+          if (hit !== undefined) { const b = await t.read(hit).catch(() => undefined); if (b !== undefined) return { bytes: b, name: `${hit} (files())` }; }
+          if (seen.saves.length > n0) { const sv = seen.saves[seen.saves.length - 1]!; return { bytes: sv.bytes, name: `${sv.name} (figcraft:save, saveAs=${String(sv.saveAs)})` }; }
+        }
+        return undefined;
+      };
+      canvas.focus();
+      press("s", "KeyS", { ctrl: true });
+      let r1 = await got(5000);
+      for (let i = 0; i < 2 && r1 === undefined; i++) { press("Enter", "Enter"); r1 = await got(4000); }
+      return r1 === undefined ? { note: "no file kept and no figcraft:save within about 13 s of Ctrl+S (and Enter twice)" } : { bytes: r1.bytes, name: r1.name, note: "ok" };
+    };
+    const saveAll = async (label: string): Promise<{ viaData?: Uint8Array }> => {
+      const a = await t.attempt("file.save", {});
+      f(`${label}.save_command`, `file.save {} -> ${a.answer}${a.bytes ? ` | size=${a.bytes.length} format=${magicOf(a.bytes) || "unknown"}` : ""}`);
+      const b = await t.attempt("file.saveAs", { data: true });
+      const zn = b.bytes && magicOf(b.bytes) === "zip" ? zipNames(b.bytes) : undefined;
+      f(`${label}.saveAs_data`, `${b.answer}${b.bytes ? ` | name=${b.name ?? "?"} size=${b.bytes.length} format=${magicOf(b.bytes) || "unknown"}${zn ? ` entries=${zn.slice(0, 8).join(",")}` : ""}` : ""}`);
+      const c = await uiSave();
+      f(`${label}.ctrl_s`, c.bytes ? `kept ${c.name} size=${c.bytes.length} format=${magicOf(c.bytes) || "unknown"}` : `NOT KEPT: ${c.note}`);
+      return b.bytes ? { viaData: b.bytes } : {};
+    };
 
     // Phase 2: each written file opened again and compared with the built document. A comparison counts only when the open did not fail AND the active document is the file just opened (its name changed to it).
     const findId = (raw: any, re: RegExp): number | string | undefined => {
@@ -1218,7 +1270,7 @@ export class Probe {
       if (tr !== undefined) activeName = nowName;
       return { nodes: tr?.nodes, raw: tr?.raw, ok: opened, why: how.startsWith("ERROR") ? how : opened ? "" : "the open answered but the active document is not the file just opened" };
     };
-    for (const key of ["figcraft", "fig", "svg", "png", "jpg"]) {
+    for (const key of ["figcraft", "fig", "svg", "png", "jpg", "webp"]) {
       const w = outs[key];
       if (w?.bytes === undefined) { f(`inplace.${key}`, "NOT MEASURED: it was not written"); continue; }
       await this.guard(`fig.inplace.${key}`, async () => {
@@ -1230,9 +1282,7 @@ export class Probe {
         const id = findId(re.raw, /RECT|ELLIPSE|TEXT|IMAGE|VECTOR/i) ?? findId(re.raw, /FRAME/i);
         if (id === undefined) { f(`inplace.${key}.save`, "NOT MEASURED: no layer id to edit in the reopened document"); return; }
         try { await exec("node.set", { ids: [id], props: { name: "Edited" } }, 20_000); } catch (e) { f(`inplace.${key}.edit`, `ERROR ${errText(e)}`); }
-        const sv = await t.attempt("file.save", {});
-        const zn = sv.bytes && magicOf(sv.bytes) === "zip" ? zipNames(sv.bytes) : undefined;
-        f(`inplace.${key}.save`, `${sv.answer}${sv.bytes ? ` | size=${sv.bytes.length} format=${magicOf(sv.bytes) || "unknown"}${zn ? ` entries=${zn.slice(0, 8).join(",")}` : ""} ${sv.where}` : " | nothing kept"} (Save of a document opened from .${key}: the answer says what file it writes)`);
+        await saveAll(`inplace.${key}`);
       });
     }
     // The page's PDF: whether the editor opens one back.
@@ -1245,14 +1295,13 @@ export class Probe {
       const re = await reopen("figcraft_for_save", "probe-open-save.figcraft", w.bytes);
       if (!re.ok || re.nodes === undefined) { f("inplace.save", `NOT MEASURED: ${re.why}`); return; }
       const id = findId(re.raw, /RECT/i);
-      const a = await t.attempt("file.save", {});
-      f("inplace.save.no_edit", `${a.answer}${a.bytes ? ` | size=${a.bytes.length} format=${magicOf(a.bytes) || "unknown"} ${a.where}` : ""} (nothing edited: what Save writes for an unmodified document)`);
+      const a = await saveAll("inplace.save.no_edit");
+      f("inplace.save.no_edit.bytes", a.viaData ? `${a.viaData.length} bytes against the ${w.bytes.length} opened (a zip written twice need not be byte-equal; the layers are compared below)` : "no bytes");
       if (id !== undefined) {
         await exec("node.set", { ids: [id], props: { name: "Edited in place" } }, 20_000).catch((e: unknown) => f("inplace.save.edit", `ERROR ${errText(e)}`));
-        const b = await t.attempt("file.save", {});
-        f("inplace.save.after_edit", `${b.answer}${b.bytes ? ` | size=${b.bytes.length} format=${magicOf(b.bytes) || "unknown"} ${b.where}` : " | nothing kept"}`);
-        if (b.bytes !== undefined) {
-          const again = await reopen("figcraft_after_edit_save", "probe-resaved-edit.figcraft", b.bytes);
+        const b = await saveAll("inplace.save.after_edit");
+        if (b.viaData !== undefined) {
+          const again = await reopen("figcraft_after_edit_save", "probe-resaved-edit.figcraft", b.viaData);
           if (again.ok && again.nodes !== undefined) f("inplace.save.layers", `${compareTrees(re.nodes, again.nodes).text} (the one layer renamed on purpose: its name is the one expected difference)`);
           else f("inplace.save.layers", `NOT MEASURED: ${again.why}`);
         }
@@ -1266,9 +1315,9 @@ export class Probe {
         const bytes = b64ToBytes(sampleJson.b64);
         const re = await reopen("json", sampleJson.name, bytes);
         f("json.open", `${re.ok ? "OPENED" : `NOT counted as opened (${re.why})`} | layers=${re.nodes?.length ?? "?"}: ${(re.nodes ?? []).map((n) => `${n.type}:${n.props.name ?? ""}`).join(" ").slice(0, 300)}`);
-        const a = await t.attempt("file.save", {});
-        f("json.save", `${a.answer}${a.bytes ? ` | size=${a.bytes.length} format=${magicOf(a.bytes) || "unknown"} ${a.where}` : ""}`);
-        for (const [cmd, params] of [["file.saveAs", { path: "probe-out.json" }], ["file.export", { format: "json", path: "probe-out.json" }]] as [string, Record<string, unknown>][]) {
+        const a = await saveAll("json.save");
+        f("json.save.bytes", a.viaData ? `a document opened from .json saves (saveAs data) as ${magicOf(a.viaData) || "unknown"}, ${a.viaData.length} bytes` : "nothing came back from saveAs data");
+        for (const [cmd, params] of [["file.export", { format: "json" }], ["file.saveAs", { data: true, format: "json" }]] as [string, Record<string, unknown>][]) {
           const b = await t.attempt(cmd, params);
           f("json.write_try", `${cmd} ${json(params, 80)} -> ${b.answer}${b.bytes ? ` | size=${b.bytes.length} format=${magicOf(b.bytes) || "unknown"} first=${JSON.stringify(ascii(b.bytes, 24))}` : ""}`);
         }
@@ -1285,31 +1334,43 @@ export class Probe {
   /** `?save=managed`: a save is held until the page answers `figcraft:saved` with its id; an unanswered one fails after 30 s. Capture is off, so the saves arrive as the editor's own `figcraft:save`. */
   async #figManaged(ed: any, exec: (cmd: string, params?: unknown, ms?: number) => Promise<any>, seen: { saves: { name: string; bytes: Uint8Array; saveAs: unknown }[]; saveIds: string[]; failed: string[]; dirty: string[] }, canvas: HTMLElement, rectId: number | string | undefined, f: (k: string, v: unknown) => void): Promise<void> {
     if (typeof ed.captureDownloads === "function") ed.captureDownloads(false);
+    const press = (k: string, code: string, ctrl = false): void => {
+      const init = { key: k, code, bubbles: true, cancelable: true, ctrlKey: ctrl, metaKey: ctrl };
+      canvas.dispatchEvent(new KeyboardEvent("keydown", init));
+      canvas.dispatchEvent(new KeyboardEvent("keyup", init));
+    };
+    /** The person's Save: Ctrl/Cmd+S, then (a document with no file yet asks for a name) the Save As dialog's own default with Enter. */
+    const userSave = async (after: number): Promise<boolean> => {
+      canvas.focus();
+      press("s", "KeyS", true);
+      if (await waitFor("figcraft:save", 6_000, () => seen.saves.length > after)) return true;
+      await exec("file.saveAs", {}, 10_000).catch((e: unknown) => f("managed.dialog_command", `file.saveAs {} -> ERROR ${errText(e)} (expected: it opens the app's Save As dialog)`));
+      await sleep(1500);
+      for (let i = 0; i < 2; i++) { press("Enter", "Enter"); if (await waitFor("figcraft:save", 5_000, () => seen.saves.length > after)) return true; }
+      return false;
+    };
     const n0 = seen.saves.length;
     const dirty0 = seen.dirty.length;
     f("managed.dirty_before", `[${seen.dirty.join(",")}]`);
-    // Edit so the document is dirty, then Save As.
-    if (rectId === undefined) f("managed.edit", "NOT DONE: the build gave no rectangle id, so the document is saved as built (it may not be dirty)");
+    if (rectId === undefined) f("managed.edit", "NOT DONE: the build gave no rectangle id, so the document is saved as built (it is already dirty from the build)");
     else await exec("node.set", { ids: [rectId], props: { name: "Renamed" } }).catch((e: unknown) => f("managed.edit", `ERROR ${errText(e)}`));
-    const pending = exec("file.saveAs", { path: "managed-1.figcraft" }, 45_000).then((x: unknown) => `answered ${json(x, 160)}`, (e: unknown) => `ERROR ${errText(e)}`);
-    const got = await waitFor("figcraft:save", 15_000, () => seen.saves.length > n0);
+    const got = await userSave(n0);
     const s1 = seen.saves[n0];
-    f("managed.save1", got ? `figcraft:save name=${s1!.name} saveAs=${String(s1!.saveAs)} id=${seen.saveIds[n0] || "(none)"} bytes=${s1!.bytes.length} format=${magicOf(s1!.bytes) || "unknown"}` : "NO figcraft:save event within 15 s (with capture off)");
+    f("managed.save1", got ? `figcraft:save name=${s1!.name} saveAs=${String(s1!.saveAs)} id=${seen.saveIds[n0] || "(none)"} bytes=${s1!.bytes.length} format=${magicOf(s1!.bytes) || "unknown"}` : "NO figcraft:save event after Ctrl+S, the Save As dialog and Enter (capture off)");
     if (!got) return;
     await sleep(2500);
-    f("managed.dirty_while_waiting", `dirty events since: [${seen.dirty.slice(dirty0).join(",")}] (managed: the document stays dirty until figcraft:saved)`);
+    f("managed.dirty_while_waiting", `dirty events since the save: [${seen.dirty.slice(dirty0).join(",")}] (managed: the document stays dirty until figcraft:saved)`);
     const id = seen.saveIds[n0];
     if (id) {
       canvas.dispatchEvent(new CustomEvent("figcraft:saved", { detail: { id } }));
       await sleep(3000);
-      f("managed.dirty_after_saved", `dirty events since: [${seen.dirty.slice(dirty0).join(",")}]; command ${await Promise.race([pending, sleep(2000).then(() => "still pending")])}`);
+      f("managed.dirty_after_saved", `dirty events since the save: [${seen.dirty.slice(dirty0).join(",")}] (after figcraft:saved with id ${id})`);
     } else f("managed.saved_reply", "no id on the save event: nothing to confirm (managed mode not in effect?)");
     // A second save never confirmed: after 30 s the editor says so.
     if (rectId !== undefined) await exec("node.set", { ids: [rectId], props: { name: "Renamed again" } }).catch(() => undefined);
     const n1 = seen.saves.length;
     const fail0 = seen.failed.length;
-    void exec("file.save", {}, 60_000).catch(() => undefined);
-    const got2 = await waitFor("second figcraft:save", 15_000, () => seen.saves.length > n1);
+    const got2 = await userSave(n1);
     f("managed.save2", got2 ? `figcraft:save id=${seen.saveIds[n1] || "(none)"} name=${seen.saves[n1]!.name} saveAs=${String(seen.saves[n1]!.saveAs)} (not confirmed on purpose)` : "no second save event");
     if (got2) {
       await waitFor("figcraft:failed", 40_000, () => seen.failed.length > fail0);
