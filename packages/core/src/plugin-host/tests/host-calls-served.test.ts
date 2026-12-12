@@ -104,6 +104,9 @@ describe("every call the catalog lists for host code is served", () => {
       for (const part of parts) expect([call, HARMLESS_KEYS.has(part)]).toEqual([call, false]);
     }
     expect(apiMember([], "env")).toBe("unknown");
+    // The keyed WebSocket door the host does not offer yet reads as absent (adapter code tests `typeof api.net.socket`).
+    expect(apiMember(["net"], "socket")).toBe("harmless");
+    expect(apiHas(["net"], "socket")).toBe(false);
     expect(apiMember(["settings", "get"], "bind")).toBe("function");
     expect(apiMember(["settings", "get"], "_isMockFunction")).toBe("harmless");
     // `in`: true for what a host half can call, false for a not-yet call (and its area when nothing in it is served),
