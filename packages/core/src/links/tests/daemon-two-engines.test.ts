@@ -264,6 +264,24 @@ async function exactlyOneThroughout(ms: number, look: () => string, sides: [BotS
   }
 }
 
+/** The bot's provider card on this engine, answered yes as the person does on it (the sealed frame's click), as the add
+ *  card is in `pairEngines`: the Alpha fixture's model comes from its plugin, so its first turn asks once whether the bot
+ *  may use that provider (bots/provider-consent.ts), and the yes is kept for its next turns. How many it answered. */
+async function answerProviderCards(e: Engine): Promise<number> {
+  const broker = e.daemon.mossParts.broker();
+  if (broker === undefined) return 0;
+  let n = 0;
+  for (const card of broker.cards().filter((k) => JSON.stringify(k).includes("Let this bot use a provider its plugin chose?"))) {
+    const frame = broker.frameChannel(card.id);
+    if (frame === undefined) continue;
+    if (await broker.answer(card.id, { optionId: "approve", hash: card.hash, proof: { via: "sealed-frame", frame, input: "click", at: Date.now() } }, { role: "app" }) === "accepted") n++;
+  }
+  return n;
+}
+
+/** The turns a session's drivers ran whose input, or an input folded into it, is `text`. */
+const turnsWith = (d: Drivers, text: string) => d.made.flatMap((m) => m.driver.turns).filter((t) => [t.input, ...t.folded].some((i) => (i as { text?: string }).text === text));
+
 describe.skipIf(!built || process.platform === "win32")("two engines over the real link sidecar (lane XC)", () => {
   test("they pair through the product's own path on loopback, and one reads a file on the other's disk through the tree", async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "moss-xc-link-")));
@@ -477,14 +495,16 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       const [holder, other, holderSide, otherSide, holderDrivers, otherDrivers] = runsAlpha(sideA)
         ? [a, b, sideA, sideB, drivers.Alpha, drivers.Beta] as const
         : [b, a, sideB, sideA, drivers.Beta, drivers.Alpha] as const;
-      const turnsWith = (d: Drivers, text: string) => d.made.flatMap((m) => m.driver.turns).filter((t) => [t.input, ...t.folded].some((i) => (i as { text?: string }).text === text));
       const send = async (text: string, id: string) => {
         const r = await holder.app.request("session.send", { id: "b_alpha", message: { text, clientMessageId: id } });
         if (r["error"] !== undefined) throw new Error(`session.send: ${JSON.stringify(r["error"])} (${look()})`);
       };
       // 2. With the service up, the holder's own IPC starts the bot's turn there.
       await send("before the outage", "m-m13-1");
-      await wait("the holder's turn for the message sent before the outage", () => (turnsWith(holderDrivers, "before the outage").length === 1 ? true : undefined), 30_000);
+      // The bot's first turn asks once whether it may use the provider its plugin chose: the person says yes on the card.
+      let cards = 0;
+      await wait("the holder's turn for the message sent before the outage", async () => { cards += await answerProviderCards(holder); return turnsWith(holderDrivers, "before the outage").length === 1 ? true : undefined; }, 30_000);
+      console.log(`[outage] provider cards answered before the outage: ${cards}`);
       for (const m of holderDrivers.made) if (m.driver.running) m.driver.end();
       // 3. The handshake service stops answering; the engines' own link stays up.
       services.splice(services.indexOf(hs), 1);
@@ -502,7 +522,10 @@ describe.skipIf(!built || process.platform === "win32")("two engines over the re
       expect({ holderRuns: runsAlpha(holderSide), otherRuns: runsAlpha(otherSide) }).toEqual({ holderRuns: true, otherRuns: false });
       // 6. The person's message through the holder's own IPC starts the bot's turn there.
       await send("during the outage", "m-m13-2");
-      await wait("the holder's turn for the message sent during the outage", () => (turnsWith(holderDrivers, "during the outage").length === 1 ? true : undefined), 30_000);
+      // The yes is kept for the bot's next turns; one asked again would be answered the same way, and is printed.
+      let cardsAfter = 0;
+      await wait("the holder's turn for the message sent during the outage", async () => { cardsAfter += await answerProviderCards(holder); return turnsWith(holderDrivers, "during the outage").length === 1 ? true : undefined; }, 30_000);
+      console.log(`[outage] provider cards answered during the outage: ${cardsAfter}`);
       console.log(`[outage] after the turn: ${look()}`);
       expect(turnsWith(otherDrivers, "during the outage")).toHaveLength(0);
       expect(runsAlpha(otherSide)).toBe(false);
