@@ -606,6 +606,7 @@ describe("the scope a run states", () => {
     expect(alsoDispatchFor(["packages/core/src/secrets/moss-secret-store.ts"])).toEqual(["deb mount"]);
     expect(alsoDispatchFor(["scripts/release/headless-keyring-check.sh"])).toEqual(["deb mount"]);
     expect(alsoDispatchFor(["native/mount/src/main.rs"])).toEqual(["deb mount", "fedora mount"]);
+    expect(alsoDispatchFor(["packaging/linux/after-install.sh"])).toEqual(["deb mount", "fedora mount"]);
     expect(alsoDispatchFor(["apps/desktop/electron-builder.yml"])).toEqual(["deb mount", "fedora mount"]);
     expect(alsoDispatchFor([".github/workflows/fedora-mount.yml"])).toEqual(["fedora mount"]);
     expect(alsoDispatchFor(["apps/desktop/src/main/index.ts", "scripts/acceptance/router-step.ts"])).toEqual([]);

@@ -282,7 +282,8 @@ export function alsoDispatchFor(changed: readonly string[] | undefined, root = r
   if (changed === undefined || changed.length === 0) return [];
   return ALSO_DISPATCH.flatMap((file) => {
     const doc = Bun.YAML.parse(readFileSync(join(root, ".github", "workflows", file), "utf8")) as { name?: string; on?: { push?: { paths?: string[] } }; true?: { push?: { paths?: string[] } } };
-    const paths = (doc.on ?? doc.true)?.push?.paths ?? [];
+    // GitHub's `dir/**` is everything under dir: here that is the prefix `dir/` (this file's `**` stands only between segments).
+    const paths = ((doc.on ?? doc.true)?.push?.paths ?? []).map((g) => g.replace(/\/\*\*$/, "/"));
     return paths.length > 0 && changed.some((p) => matchesAny(p, paths)) ? [doc.name ?? file] : [];
   });
 }
