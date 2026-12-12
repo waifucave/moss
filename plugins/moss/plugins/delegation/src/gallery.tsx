@@ -1,6 +1,7 @@
 // The "Other apps" section in light and dark, for the gallery (rendered to PNGs in CI, never on a desk).
 import type { ReactElement, ReactNode } from "react";
 import { DelegationView } from "./DelegationView";
+import { t } from "./strings";
 
 export interface DelegationStory {
   id: string;
@@ -14,7 +15,7 @@ export interface DelegationStory {
 function Page({ children }: { children: ReactNode }): ReactElement {
   return (
     <div style={{ boxSizing: "border-box", width: "100%", height: "100%", padding: 24, background: "var(--moss-color-surface, #FFFFFF)", overflow: "hidden" }}>
-      <h3 style={{ margin: "0 0 12px", font: "400 15px var(--moss-font-sans, system-ui, sans-serif)", color: "var(--moss-color-text, #1C1B22)" }}>Other apps</h3>
+      <h3 style={{ margin: "0 0 12px", font: "400 15px var(--moss-font-sans, system-ui, sans-serif)", color: "var(--moss-color-text, #1C1B22)" }}>{t("moss.delegation.title")}</h3>
       {children}
     </div>
   );

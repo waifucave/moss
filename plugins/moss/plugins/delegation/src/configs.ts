@@ -34,14 +34,5 @@ export function appConfigs(command: string): AppConfig[] {
 /** The `moss task` example, with the command that reaches it. */
 export const taskExample = (command: string): string => `${shellWord(command)} task start --bot <name> "Summarise today's notes"`;
 
-/** The tools another app gets, in the words the section shows. */
-export const TOOLS: readonly { name: string; does: string }[] = [
-  { name: "list_bots", does: "List your bots" },
-  { name: "list_agents", does: "List your coding agents" },
-  { name: "ask_bot", does: "Ask a bot something" },
-  { name: "start_coding_task", does: "Start a coding task" },
-  { name: "task_status", does: "Follow a task" },
-  { name: "task_result", does: "Get a task's result" },
-  { name: "send_followup", does: "Send a follow-up" },
-  { name: "cancel_task", does: "Cancel a task" },
-];
+/** The tools another app gets, by MCP name; the words for each are `moss.delegation.tool.<name>` in locales/en.json. */
+export const TOOLS: readonly string[] = ["list_bots", "list_agents", "ask_bot", "start_coding_task", "task_status", "task_result", "send_followup", "cancel_task"];

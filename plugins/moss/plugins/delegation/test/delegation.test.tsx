@@ -4,7 +4,10 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { LocaleSchema } from "@waifucave/moss-plugin-sdk";
+import en from "../locales/en.json" with { type: "json" };
 import manifest from "../moss.json" with { type: "json" };
+import { EN, setTranslator } from "../src/strings";
 import { appConfigs, PLAIN_COMMAND, taskExample, TOOLS } from "../src/configs";
 import { DelegationView } from "../src/DelegationView";
 
@@ -60,7 +63,7 @@ describe("the text agrees with `moss mcp serve --help`", () => {
   });
   test("the tools named are the CLI's", () => {
     const named = /Tools: ([a-z_, ]+)\./.exec(usage)![1]!.split(", ");
-    expect(TOOLS.map((x) => x.name)).toEqual(named);
+    expect([...TOOLS]).toEqual(named);
   });
 });
 
@@ -92,5 +95,25 @@ describe("the section", () => {
     render(<DelegationView command={SAMPLE} copy={(t) => { copied.push(t); }} />);
     fireEvent.click(screen.getByLabelText("Copy Codex"));
     expect(copied).toEqual([byId("codex").text]);
+  });
+});
+
+describe("the words", () => {
+  test("the manifest declares locales/en.json, every key asked for is in it, every tool has a line", () => {
+    expect((manifest.contributes as { locales?: unknown }).locales).toEqual([{ lang: "en", file: "locales/en.json" }]);
+    expect(LocaleSchema.safeParse(en).success).toBe(true);
+    for (const key of Object.keys(EN)) expect(key.startsWith("moss.")).toBe(true);
+    for (const x of TOOLS) expect(`moss.delegation.tool.${x}` in EN).toBe(true);
+    const root = join(import.meta.dir, "..");
+    for (const file of ["src/DelegationView.tsx", "src/gallery.tsx"]) {
+      for (const [, key] of readFileSync(join(root, file), "utf8").matchAll(/\bt\(\s*"(moss\.[A-Za-z0-9_.-]+)"/g)) expect(key! in EN).toBe(true);
+    }
+  });
+  test("an installed translator's words win, and English is the fallback", () => {
+    setTranslator((k) => (k === "moss.delegation.disclosure" ? "«traduit»" : k));
+    const { container } = render(<DelegationView copy={() => undefined} />);
+    expect(container.textContent).toContain("«traduit»");
+    expect(container.textContent).toContain("Add MOSS to an app");
+    setTranslator(null);
   });
 });

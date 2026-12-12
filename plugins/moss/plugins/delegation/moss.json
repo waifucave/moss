@@ -6,6 +6,7 @@
   "capabilities": ["computers.read"],
   "client": { "entry": "client/index.tsx" },
   "contributes": {
+    "locales": [{ "lang": "en", "file": "locales/en.json" }],
     "ui": [
       { "spot": "settings.section", "id": "settings", "component": "DelegationSection", "title": "Other apps", "order": 900 }
     ]

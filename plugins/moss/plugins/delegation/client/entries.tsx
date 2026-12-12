@@ -1,10 +1,12 @@
 // The `settings.section` entry: it reads this computer's row through the plugin API (`computers.read`) and shows its `command`.
-import { usePluginApi } from "@waifucave/moss-plugin-sdk/ui";
+import { usePluginApi, useT } from "@waifucave/moss-plugin-sdk/ui";
 import { useEffect, useState, type ReactElement } from "react";
 import { DelegationView } from "../src/DelegationView";
+import { setTranslator, type Translator } from "../src/strings";
 
 export function DelegationSection(_: Record<string, unknown>): ReactElement {
   const api = usePluginApi();
+  setTranslator(useT() as unknown as Translator);
   const [command, setCommand] = useState<string | undefined>(undefined);
   useEffect(() => {
     let live = true;

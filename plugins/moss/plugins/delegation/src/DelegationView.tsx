@@ -3,6 +3,7 @@
 
 import { useState, type CSSProperties, type ReactElement } from "react";
 import { appConfigs, PLAIN_COMMAND, taskExample, TOOLS } from "./configs";
+import { t } from "./strings";
 
 export interface DelegationViewProps {
   /** `ComputerView.command` of this computer's row; absent when the engine reported none. */
@@ -33,7 +34,7 @@ function CopyBlock({ label, where, text, copy }: { label: string; where?: string
     <div data-block={label}>
       <div style={row}>
         <span><strong style={{ fontWeight: 600 }}>{label}</strong>{where ? <span style={{ color: color.muted }}>{`  ${where}`}</span> : null}</span>
-        <button type="button" style={btn} aria-label={`Copy ${label}`} onClick={() => { void Promise.resolve(copy(text)).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? "Copied" : "Copy"}</button>
+        <button type="button" style={btn} aria-label={t("moss.delegation.copyLabel", { name: label })} onClick={() => { void Promise.resolve(copy(text)).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }); }}>{done ? t("moss.delegation.copied") : t("moss.delegation.copy")}</button>
       </div>
       <pre style={pre}>{text}</pre>
     </div>
@@ -44,28 +45,28 @@ export function DelegationView({ command, copy = (t) => navigator.clipboard.writ
   const cmd = command ?? PLAIN_COMMAND;
   return (
     <div style={box} data-section="other-apps">
-      <p style={{ margin: 0 }}>Any app you run on this computer can use these commands as you.</p>
+      <p style={{ margin: 0 }}>{t("moss.delegation.disclosure")}</p>
       <div>
-        <h4 style={h}>What other apps can do</h4>
-        <ul style={{ margin: 0, paddingLeft: 18 }}>{TOOLS.map((x) => <li key={x.name}><code style={{ font: `400 12px ${mono}` }}>{x.name}</code>{`: ${x.does}`}</li>)}</ul>
-        <p style={{ margin: "6px 0 0", color: color.muted }}>A task that needs a card answered waits until you answer it in MOSS or on your phone. MOSS must be running.</p>
+        <h4 style={h}>{t("moss.delegation.can")}</h4>
+        <ul style={{ margin: 0, paddingLeft: 18 }}>{TOOLS.map((x) => <li key={x}><code style={{ font: `400 12px ${mono}` }}>{x}</code>{`: ${t(`moss.delegation.tool.${x}`)}`}</li>)}</ul>
+        <p style={{ margin: "6px 0 0", color: color.muted }}>{t("moss.delegation.cards")}</p>
       </div>
       <div>
-        <h4 style={h}>The command</h4>
-        <CopyBlock label="Command" text={cmd} copy={copy} />
+        <h4 style={h}>{t("moss.delegation.command")}</h4>
+        <CopyBlock label={t("moss.delegation.commandLabel")} text={cmd} copy={copy} />
         <p style={{ margin: "6px 0 0", color: color.muted }}>
           {command === undefined
-            ? "This engine did not report a command, so the setup below uses plain moss, which must be on your PATH."
-            : "The path of this computer's engine; it stays the same when MOSS updates."}
+            ? t("moss.delegation.commandPlain")
+            : t("moss.delegation.commandKnown")}
         </p>
-        <p style={{ margin: "6px 0 0", color: color.muted }}>MOSS Code installed with Homebrew, and the Linux package, also put a moss command on the PATH, which a terminal can use.</p>
+        <p style={{ margin: "6px 0 0", color: color.muted }}>{t("moss.delegation.pathNote")}</p>
       </div>
       <div>
-        <h4 style={h}>Add MOSS to an app</h4>
+        <h4 style={h}>{t("moss.delegation.add")}</h4>
         <div style={{ display: "grid", gap: 12 }}>{appConfigs(cmd).map((c) => <CopyBlock key={c.id} label={c.app} where={c.where} text={c.text} copy={copy} />)}</div>
       </div>
       <div>
-        <h4 style={h}>From a terminal</h4>
+        <h4 style={h}>{t("moss.delegation.terminal")}</h4>
         <CopyBlock label="moss task" text={taskExample(cmd)} copy={copy} />
       </div>
     </div>

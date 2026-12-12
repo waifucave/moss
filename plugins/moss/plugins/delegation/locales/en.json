@@ -1,0 +1,28 @@
+{
+  "locale": 1,
+  "lang": "en",
+  "strings": {
+    "moss.delegation.title": "Other apps",
+    "moss.delegation.disclosure": "Any app you run on this computer can use these commands as you.",
+    "moss.delegation.can": "What other apps can do",
+    "moss.delegation.tool.list_bots": "List your bots",
+    "moss.delegation.tool.list_agents": "List your coding agents",
+    "moss.delegation.tool.ask_bot": "Ask a bot something",
+    "moss.delegation.tool.start_coding_task": "Start a coding task",
+    "moss.delegation.tool.task_status": "Follow a task",
+    "moss.delegation.tool.task_result": "Get a task's result",
+    "moss.delegation.tool.send_followup": "Send a follow-up",
+    "moss.delegation.tool.cancel_task": "Cancel a task",
+    "moss.delegation.cards": "A task that needs a card answered waits until you answer it in MOSS or on your phone. MOSS must be running.",
+    "moss.delegation.command": "The command",
+    "moss.delegation.commandLabel": "Command",
+    "moss.delegation.commandKnown": "The path of this computer's engine; it stays the same when MOSS updates.",
+    "moss.delegation.commandPlain": "This engine did not report a command, so the setup below uses plain moss, which must be on your PATH.",
+    "moss.delegation.pathNote": "MOSS Code installed with Homebrew, and the Linux package, also put a moss command on the PATH, which a terminal can use.",
+    "moss.delegation.add": "Add MOSS to an app",
+    "moss.delegation.terminal": "From a terminal",
+    "moss.delegation.copy": "Copy",
+    "moss.delegation.copied": "Copied",
+    "moss.delegation.copyLabel": "Copy {name}"
+  }
+}
