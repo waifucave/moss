@@ -101,6 +101,24 @@ export function sniff(format: string, b: Uint8Array): string {
   }
 }
 
+/** Where two project texts differ: both lengths, the first differing offset with the text around it on each side, and the top-level and
+ *  `project` keys each holds that the other doesn't (the shape of a re-save, if the editor writes its own order and fields). */
+export function describeDiff(a: string, b: string): string {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  const around = (t: string) => JSON.stringify(t.slice(Math.max(0, i - 60), i + 90));
+  const keys = (t: string): string[] => {
+    try {
+      const j = JSON.parse(t) as Record<string, unknown>;
+      return [...Object.keys(j), ...Object.keys((j.project ?? {}) as object).map((k) => `project.${k}`)];
+    } catch {
+      return [];
+    }
+  };
+  const ka = keys(a), kb = keys(b);
+  return `lengths ${a.length}/${b.length} first_difference_at=${i} before=${around(a)} after=${around(b)} only_before=[${ka.filter((k) => !kb.includes(k))}] only_after=[${kb.filter((k) => !ka.includes(k))}] same_keys_same_order=${JSON.stringify(ka) === JSON.stringify(kb)}`;
+}
+
 const sha = (b: Uint8Array) => createHash("sha256").update(b).digest("hex").slice(0, 16);
 const bytesOf = (file: string): Uint8Array => new Uint8Array(readFileSync(file));
 const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && sha(a) === sha(b);
@@ -424,6 +442,7 @@ export async function mediaOpenSaveStep(ctx: ExampleCtx): Promise<string> {
     const unchanged = bytesOf(join(folder, EDIT));
     out(`no_change_save text=${same0.text.slice(0, 80)} sha_before=${sha(projectBefore)} sha_after=${sha(unchanged)} recorded_paths_before=${JSON.stringify(recordedPaths(new TextDecoder().decode(projectBefore)))} after=${JSON.stringify(recordedPaths(new TextDecoder().decode(unchanged)))}`);
     if (same0.isError) fail(`MediaSave with no change: ${same0.text.slice(0, 200)}`);
+    if (!same(projectBefore, unchanged)) out(`no_change_diff ${describeDiff(new TextDecoder().decode(projectBefore), new TextDecoder().decode(unchanged))}`);
     if (!same(projectBefore, unchanged)) fail("a save with no change wrote a different .fcproj (sha before and after are printed above)");
     const edit = await editProject(ctx);
     const clips1 = await clipCount(ctx);
@@ -543,7 +562,10 @@ async function tryEveryFormat(ctx: ExampleCtx): Promise<void> {
   const listed = await tool(ctx, "MediaInspect", { what: "exports" }, true);
   let formats: { id: string; extension: string; available?: boolean; imageSequence?: boolean }[] = [];
   try {
-    formats = JSON.parse(listed.text) as typeof formats;
+    formats = (JSON.parse(listed.text) as string[]).map((x) => {
+      const [id = "", extension = "", ...flags] = x.split(":");
+      return { id, extension, available: !flags.includes("unavailable"), imageSequence: flags.includes("sequence") };
+    });
   } catch {
     out(`export_formats_unreadable=${listed.text.slice(0, 200)}`);
   }
@@ -557,6 +579,10 @@ async function tryEveryFormat(ctx: ExampleCtx): Promise<void> {
     }
   };
   for (const f of formats) {
+    if (f.available === false) {
+      out(`try format=${f.id} NOT TRIED: the editor lists it as unavailable`);
+      continue;
+    }
     if (f.imageSequence === true) {
       out(`try format=${f.id} NOT TRIED: an image sequence writes many files`);
       continue;

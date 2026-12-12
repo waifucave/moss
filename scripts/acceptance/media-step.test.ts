@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { MEDIA_STEPS, recordedPaths, smallPng, sniff } from "./media-step";
+import { MEDIA_STEPS, describeDiff, recordedPaths, smallPng, sniff } from "./media-step";
 
 describe("the media unit's helpers", () => {
   test("four rows, each named for the plugin", () => {
@@ -31,5 +31,11 @@ describe("the media unit's helpers", () => {
     expect(sniff("aaf", new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 0]))).toBe("ok");
     expect(sniff("aaf", enc("nope"))).toContain("found");
     expect(sniff("gif", enc("<html"))).toContain("found");
+  });
+
+  test("a difference between two project texts is placed and described", () => {
+    const d = describeDiff('{"a":1,"project":{"x":1}}', '{"a":1,"project":{"x":2,"y":3}}');
+    expect(d).toContain("first_difference_at=22");
+    expect(d).toContain("only_after=[project.y]");
   });
 });

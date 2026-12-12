@@ -341,7 +341,7 @@ export class FilmEditor implements EditorLike {
           // What the editor lists (its own word: it lists H.264 as available and then can't encode it), short.
           const list = (await this.execute("export.formats", {})) as unknown;
           const rows = Array.isArray(list) ? list : [];
-          answer = rows.map((r) => { const o = (r ?? {}) as Record<string, unknown>; return { id: o.id, extension: o.extension, available: o.available, imageSequence: o.imageSequence }; });
+          answer = rows.map((r) => { const o = (r ?? {}) as Record<string, unknown>; return `${String(o.id)}:${String(o.extension)}${o.available === false ? ":unavailable" : ""}${o.imageSequence === true ? ":sequence" : ""}`; });
         } else if (what === "media") {
           // Short: each media file's own line, none of the editor's identity and proxy fields.
           const rows = await this.mediaRows();
