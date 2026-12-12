@@ -34,6 +34,14 @@ test("the validator: valid lists pass and are reported; a bad entry, a child, or
   expect(validateManifest(kid, { parent: { id: "moss", namespace: "moss" }, folderName: "kid", bundled: true }).outside.programs).toEqual(["codex"]);
   expect(errors({ parent: { id: "moss", namespace: "moss" }, folderName: "kid" })).toContain("outside_top_only");
   expect(errors({ parent: { id: "acme", namespace: "acme" }, folderName: "kid", bundled: false })).toContain("outside_top_only");
+  // A file the build staged for the tree (`staged:<path>`): accepted like `download:` for the app's own plugins only.
+  const staged = (programs: string[]) => ({ ...kid, host: { entry: "host/index.ts", process: "own", outside: { programs } } });
+  const stagedErrors = (programs: string[], bundled: boolean) => validateManifest(staged(programs), { parent: { id: "moss", namespace: "moss" }, folderName: "kid", ...(bundled ? { bundled } : {}) }).issues.filter((i) => i.severity === "error").map((i) => i.code);
+  expect(stagedErrors(["staged:bin/tool/tool", "staged:bin/tool/tool.exe"], true)).toEqual([]);
+  expect(validateManifest(staged(["staged:bin/tool/tool"]), { parent: { id: "moss", namespace: "moss" }, folderName: "kid", bundled: true }).outside.programs).toEqual(["staged:bin/tool/tool"]);
+  for (const bad of ["staged:", "staged:../tool", "staged:bin/../tool", "staged:/bin/tool", "staged:bin//tool", "staged:bin\\tool", "staged:C:/tool"]) expect([bad, stagedErrors([bad], true)]).toEqual([bad, ["staged_program_invalid"]]);
+  expect(codes({ process: "own", outside: { programs: ["staged:bin/tool/tool"] } })).toEqual(["staged_program_bundled_only"]);
+  expect(outsideOkLines({ programs: ["staged:bin/tool/tool"], read: [] })[0]).toContain("bin/tool/tool, which MOSS's build ships");
   // The other rules still hold for the bundled child: a process of its own.
   const shared = { ...kid, host: { entry: "host/index.ts", outside: { programs: ["codex"] } } };
   expect(validateManifest(shared, { parent: { id: "moss", namespace: "moss" }, folderName: "kid", bundled: true }).issues.map((i) => i.code)).toContain("outside_own_process");

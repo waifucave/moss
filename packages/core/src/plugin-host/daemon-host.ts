@@ -46,7 +46,8 @@ import { confirmApi } from "./api/confirm";
 import { keysApi } from "./api/keys";
 import { logsApi } from "./api/logs";
 import { toolsApi } from "./api/tools";
-import { noUserHome, outsideApi, outsideReadFolders } from "./api/outside";
+import { noUserHome, outsideApi, outsideReadFolders, type StagedPrograms } from "./api/outside";
+import { builtCopy } from "../approvals/bundled-tools";
 import { pointChanges, pointsApi, type CoreLineEntry } from "./api/points";
 import { createApiRouter, handlerOf, type ApiHandlers } from "./api/router";
 import { filePluginSettings, PluginSettings, settingsApi } from "./api/settings";
@@ -222,6 +223,9 @@ export interface StartPluginHostOptions {
   /** The bundled plugins' files as staging verified them (`stageBundledPlugins`' `digests`): a bundled plugin's entry
    *  runs only from bytes matching its digest, and not at all without one. */
   bundledDigests?: ReadonlyMap<string, string>;
+  /** The staged copy's folder those digests are of (`stagedBundledDir`): with them, a plugin of the build's copy runs a
+   *  file the build staged for its tree outside its sandbox (`staged:<path>`, `outside.run`). */
+  bundledStagedDir?: string;
   /** False runs plugin processes unfenced (tests of what the fence doesn't cover). Default: fenced where the OS has one. */
   fence?: false;
   /** The origin the USER set for a plugin's provider (`providers.<id>.baseUrl`, runtime-sdk/model-plugins/
@@ -381,6 +385,12 @@ export function hostedRecordOf(registry: Pick<PluginRegistry, "get">, home: stri
     // A bundled plugin runs only the entry bytes its staging verified (S2); with no digest recorded, it doesn't run.
     ...(r.source === "bundled" ? { verified: verifiedTree(verified, top?.folder ?? r.folder) } : {}),
   };
+}
+
+/** The build's verified copy for `outside.run`'s staged programs: its folder, its digests, and which plugins are of it
+ *  (`builtCopy`, by each manifest's digest). */
+function stagedProgramsOf(registry: Pick<PluginRegistry, "get">, dir: string, digests: ReadonlyMap<string, string>): StagedPrograms {
+  return { dir, digests, built: builtCopy({ record: (id) => registry.get(id), staged: { dir, digests } }) };
 }
 
 function verifiedTree(verified: ReadonlyMap<string, string> | undefined, tree: string): VerifiedFiles {
@@ -685,7 +695,11 @@ export async function startPluginHost(o: StartPluginHostOptions): Promise<Daemon
     toolsApi(),
     keysApi({ secrets: o.secrets }),
     // P5: the programs a plugin's manifest names, run by the daemon outside its sandbox with the user's own access.
-    outsideApi({ userHome: o.userHome ?? noUserHome(), mossHome: o.home, log, writable: (id) => o.picked?.(id)?.write ?? [] }),
+    outsideApi({
+      userHome: o.userHome ?? noUserHome(), mossHome: o.home, log, writable: (id) => o.picked?.(id)?.write ?? [],
+      // A file the build staged for a tree (`staged:`): only for a plugin of the build's verified copy, checked at each start.
+      ...(o.bundledDigests !== undefined && o.bundledStagedDir !== undefined ? { staged: stagedProgramsOf(o.registry, o.bundledStagedDir, o.bundledDigests) } : {}),
+    }),
     ...(areas !== undefined ? [areas.handlers] : []),
     pointMessages.handlers(),
     turnsApi({ queues: turns, record: (id) => o.registry.get(id) }),

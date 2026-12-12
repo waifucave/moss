@@ -19,12 +19,22 @@
 // * A program in one of the plugin's own downloads (`download:<name>/<path>`): the file that download placed, only while
 //   its hash matched and the file is still the one checked (its size and modification time, `plugin-downloads/
 //   program.ts`), reached through no link. It is the plugin's own file, so "of yours" doesn't apply; the list is the grant.
+// * A file the build staged for the plugin's tree (`staged:<path>`, from the tree's top folder, the app's own plugins
+//   only): it runs only for a plugin of the build's verified copy (`StagedPrograms.built`, by its manifest's digest, never
+//   an id), only from that copy (`<MOSS home>/run/bundled-plugins/<top>/`, which the fence denies every tool and runner
+//   to write), and only while EVERY file of the program's own folder (a helper sits in `bin/<helper>/`) hashes to the
+//   digest staging measured, checked at each start: so a file changed after staging (on Windows, where a plugin may run
+//   with no fence, too) is refused, and nothing planted beside it runs. It is MOSS's own file, so "of yours" doesn't
+//   apply; the manifest's list and the digests are the grant.
 // * `outside.serve` / `outside.stop`: the servers its manifest lists (`host.outside.servers`), started as the person and
 //   kept running by the engine (`outside-servers.ts`).
 // * Everything else the plugin does stays fenced as before.
-import { existsSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join, resolve, sep, win32 } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
+import { parseStagedProgram, STAGED_PROGRAM_PREFIX } from "@waifucave/moss-plugin-sdk";
+import { topPluginIdOf } from "@waifucave/moss-protocol";
 import { OUTSIDE_OUTPUT_MAX, OUTSIDE_TIMEOUT_MAX_MS, OUTSIDE_TIMEOUT_MS } from "@waifucave/moss-plugin-sdk/api-calls";
 import { ContractError } from "../../contracts/common";
 import type { PluginRecord } from "../../contracts/plugin-registry";
@@ -43,14 +53,78 @@ export function outsideOf(record: Pick<PluginRecord, "manifest"> | undefined): {
   return { programs: list(o?.programs), read: list(o?.read), servers };
 }
 
+/** The build's verified copy, for a program the build staged for a plugin's tree (`staged:<path>`). */
+export interface StagedPrograms {
+  /** Whether a plugin is of the build's copy (`builtCopy`: installed as bundled, in the staged copy, its manifest the one
+   *  staging measured). */
+  built: (pluginId: string) => boolean;
+  /** The staged copy's folder (`stagedBundledDir`: `<MOSS home>/run/bundled-plugins`). */
+  dir: string;
+  /** Every staged file's SHA-256, by its path in the staged copy, as staging measured it (`stageBundledPlugins`). */
+  digests: ReadonlyMap<string, string>;
+}
+
+/** Where a staged program is: `path` (from the tree's top folder) in the build's verified copy of `pluginId`'s tree,
+ *  after every file of its own folder is hashed against the digests staging measured. Throws a `ContractError` saying
+ *  why not: not a plugin of the build's copy, not a staged file, a folder of its own missing, a link, a file changed,
+ *  missing or added. */
+export function resolveStagedProgram(program: string, path: string, pluginId: string, staged: StagedPrograms | undefined): string {
+  if (staged === undefined || !staged.built(pluginId)) {
+    throw new ContractError("refused", `${program} is a file MOSS's build stages, and ${pluginId} isn't of MOSS's verified build here, so it doesn't run`);
+  }
+  let copy: string;
+  let tree: string;
+  try {
+    copy = realpathSync(staged.dir);
+    tree = realpathSync(join(staged.dir, topPluginIdOf(pluginId)));
+  } catch {
+    throw new ContractError("refused", `${program} isn't staged on this computer, so it doesn't run`);
+  }
+  if (tree === copy || !inside(tree, copy)) throw new ContractError("refused", `${program} isn't in MOSS's verified build, so it doesn't run`);
+  const at = join(tree, ...path.split("/"));
+  const folder = dirname(at);
+  const notStaged = () => new ContractError("refused", `${program} isn't a file MOSS's build staged, so it doesn't run`);
+  if (!staged.digests.has(at)) throw notStaged();
+  // A program sits in a folder of its own (`bin/<helper>/`): that folder is what is checked at each start.
+  if (folder === tree) throw new ContractError("refused", `${program} isn't in a folder of its own in MOSS's build (bin/<helper>/), so it doesn't run`);
+  const changed = (rel: string) => new ContractError("refused", `${program} was changed after MOSS staged it (${rel} isn't what the build shipped), so it doesn't run`);
+  const prefix = folder + sep;
+  const seen = new Set<string>();
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      const st = lstatSync(p);
+      const rel = relative(tree, p).split(sep).join("/");
+      if (st.isDirectory()) { walk(p); continue; }
+      // No link, nothing but a plain file the build staged, with the bytes it measured.
+      const want = st.isFile() ? staged.digests.get(p) : undefined;
+      if (want === undefined || createHash("sha256").update(readFileSync(p)).digest("hex") !== want) throw changed(rel);
+      seen.add(p);
+    }
+  };
+  try {
+    walk(folder);
+  } catch (err) {
+    if (err instanceof ContractError) throw err;
+    throw changed(relative(tree, folder).split(sep).join("/"));
+  }
+  // A staged file of that folder that is gone is a change too.
+  for (const p of staged.digests.keys()) if (p.startsWith(prefix) && !seen.has(p)) throw changed(relative(tree, p).split(sep).join("/"));
+  return at;
+}
+
 /** Where a program named in `host.outside` is, for the engine to start it as the person: a file of one of the plugin's
- *  own downloads (checked, `downloadDir` its download's folder), or a program of the user's (found on the PATH or by its
- *  absolute path, never in MOSS's folder, the plugin's own or one it can write). Throws a `ContractError` saying why not. */
+ *  own downloads (checked, `downloadDir` its download's folder), a file the build staged for its tree (checked,
+ *  `resolveStagedProgram`), or a program of the user's (found on the PATH or by its absolute path, never in MOSS's
+ *  folder, the plugin's own or one it can write). Throws a `ContractError` saying why not. */
 export function resolveOutsideProgram(
   program: string,
   ctx: { pluginId: string; record: Pick<PluginRecord, "manifest" | "folder"> | undefined },
-  o: { mossHome: string; path: string | undefined; writable: readonly string[]; downloads?: Pick<PluginDownloads, "program"> },
+  o: { mossHome: string; path: string | undefined; writable: readonly string[]; downloads?: Pick<PluginDownloads, "program">; staged?: StagedPrograms },
 ): { at: string; downloadDir?: string } {
+  const s = parseStagedProgram(program);
+  if (s !== undefined) return { at: resolveStagedProgram(program, s.path, ctx.pluginId, o.staged) };
+  if (program.startsWith(STAGED_PROGRAM_PREFIX)) throw new ContractError("invalid", `${program} isn't a file the build staged: "staged:" and a plain path from the tree's top folder`);
   const d = parseDownloadProgram(program);
   if (d !== undefined) {
     const all = (ctx.record?.manifest as { downloads?: Record<string, { sha256?: unknown }> } | undefined)?.downloads;
@@ -198,6 +272,8 @@ export function outsideApi(o: {
   userHome?: string; mossHome: string; log?: (line: string) => void; path?: () => string | undefined; writable?: (pluginId: string) => readonly string[];
   /** The engine's download store: a program in one of the plugin's downloads (`download:<name>/<path>`) runs only with it. */
   downloads?: Pick<PluginDownloads, "program">;
+  /** The build's verified copy: a file the build staged for a plugin's tree (`staged:<path>`) runs only with it. */
+  staged?: StagedPrograms;
 }): ApiHandlers {
   const userHome = o.userHome ?? noUserHome();
   const moss = real(o.mossHome);
@@ -217,7 +293,7 @@ export function outsideApi(o: {
       if (inside(real(cwd), moss)) throw new ContractError("refused", `outside.run doesn't run a program in MOSS's own folder (${opts.cwd as string})`);
       const timeoutMs = typeof opts.timeoutMs === "number" && Number.isFinite(opts.timeoutMs) ? Math.min(OUTSIDE_TIMEOUT_MAX_MS, Math.max(1_000, Math.floor(opts.timeoutMs))) : OUTSIDE_TIMEOUT_MS;
       const env = userEnv();
-      const { at } = resolveOutsideProgram(program, ctx, { mossHome: o.mossHome, path: o.path?.() ?? envValue(env, "PATH"), writable: o.writable?.(ctx.pluginId) ?? [], ...(o.downloads !== undefined ? { downloads: o.downloads } : {}) });
+      const { at } = resolveOutsideProgram(program, ctx, { mossHome: o.mossHome, path: o.path?.() ?? envValue(env, "PATH"), writable: o.writable?.(ctx.pluginId) ?? [], ...(o.downloads !== undefined ? { downloads: o.downloads } : {}), ...(o.staged !== undefined ? { staged: o.staged } : {}) });
       // `closeInputAfter`: the program's input stays open after `input` is written, until its output holds this text.
       const closeAfter = opts.closeInputAfter;
       if (closeAfter !== undefined) {

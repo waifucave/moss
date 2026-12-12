@@ -572,8 +572,12 @@ export const ManifestSchema = z.strictObject({
      *  access (their sign-ins, their Keychain, their files, their network), each a bare name found on the user's PATH or
      *  an absolute path; only these leave the sandbox. `read`: folders of the user's (`~/…` or an absolute path) its
      *  host process reads, read only. The OK card names every one with a warning; a change to either list asks for the
-     *  OK again. A top-level plugin's only. A program may also be a file of one of the plugin's own downloads,
-     *  `download:<name>/<path>`: it runs only while the download's hash matched and the file is still the one checked.
+     *  OK again. A top-level plugin's only, or a child of the app's own trees (which has no card of its own; the build's
+     *  copy judges that child alone as running outside). A program may also be a file of one of the plugin's own
+     *  downloads, `download:<name>/<path>`: it runs only while the download's hash matched and the file is still the one
+     *  checked; or, for the app's own plugins only, a file the build staged for the plugin's tree, `staged:<path>` (from
+     *  the tree's top folder): it runs only from the build's verified copy, while every file of its folder still has
+     *  the digest staging measured.
      *
      *  `servers`: the long-running programs its host half starts through `api.outside.serve`, each by `name` (at most one
      *  running per name) and its `program` (named as in `programs`). The engine starts each as the person, outside the

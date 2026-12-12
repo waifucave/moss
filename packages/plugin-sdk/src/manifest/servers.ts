@@ -5,6 +5,10 @@
 // * `download:<name>/<path>` names a file of the plugin's own download `<name>` (the manifest's `downloads`): a plain
 //   relative path, no `..`, no empty or `.` part, no backslash. The engine starts it only while that download's hash
 //   matched and the file is still the one it checked (its size and modification time).
+// * `staged:<path>` names a file the build staged for the plugin's TREE, a plain relative path from the tree's top folder
+//   as the release staged it (`bin/<helper>/<file>`): only a plugin of the app's own trees may name one (`bundled`), and
+//   the engine starts it only for a plugin of the build's verified copy, from that copy, while every file of the
+//   program's own folder still has the digest staging measured.
 // * `servers` lists each long-running program its host half starts with `api.outside.serve`: a `name` (lower-case
 //   letters, digits and `-`, unique in the list) and a `program`, named as in `programs` (a name on the PATH, an absolute
 //   path, or a download's file). A server not listed doesn't start.
@@ -15,6 +19,8 @@ export const OUTSIDE_SERVER_NAME_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
 export const OUTSIDE_SERVERS_MAX = 4;
 /** The prefix of a program named inside one of the plugin's own downloads. */
 export const DOWNLOAD_PROGRAM_PREFIX = "download:";
+/** The prefix of a program named as a file the build staged for the plugin's tree. */
+export const STAGED_PROGRAM_PREFIX = "staged:";
 /** A download's name, as the manifest's `downloads` keys it (`DOWNLOAD_NAME_RE` in the schema). */
 const DOWNLOAD_NAME = /^[a-z][a-z0-9-]{0,31}$/;
 
@@ -33,27 +39,45 @@ export function parseDownloadProgram(program: string): { name: string; path: str
   const name = rest.slice(0, slash);
   const path = rest.slice(slash + 1);
   if (!DOWNLOAD_NAME.test(name)) return undefined;
-  if (path === "" || path.includes("\0") || path.includes("\\") || path.startsWith("/") || /^[A-Za-z]:/.test(path)) return undefined;
-  if (path.split("/").some((p) => p === "" || p === "." || p === "..")) return undefined;
-  return { name, path };
+  return plainRelative(path) ? { name, path } : undefined;
+}
+
+/** A plain relative path: no empty, `.` or `..` part, no backslash, nothing absolute. */
+function plainRelative(path: string): boolean {
+  if (path === "" || path.includes("\0") || path.includes("\\") || path.startsWith("/") || /^[A-Za-z]:/.test(path)) return false;
+  return !path.split("/").some((p) => p === "" || p === "." || p === "..");
+}
+
+/** `staged:<path>` split into its path from the tree's top folder, or undefined when it isn't one. */
+export function parseStagedProgram(program: string): { path: string } | undefined {
+  if (!program.startsWith(STAGED_PROGRAM_PREFIX)) return undefined;
+  const path = program.slice(STAGED_PROGRAM_PREFIX.length);
+  return plainRelative(path) ? { path } : undefined;
 }
 
 /** One problem with `host.outside`'s download programs or servers: where (below `host.outside`), a code and the reason. */
 export interface OutsideServerProblem {
   path: (string | number)[];
-  code: "download_program_invalid" | "download_program_unknown" | "server_name_taken" | "server_program_invalid";
+  code: "download_program_invalid" | "download_program_unknown" | "staged_program_invalid" | "staged_program_bundled_only" | "server_name_taken" | "server_program_invalid";
   message: string;
 }
 
-/** The problems of a manifest's `host.outside` download programs (in `programs` and `servers`) and its `servers`.
- *  `downloads`: the download names the manifest has. `programOk`: whether a program in another form (a name on the
- *  PATH, an absolute path) is one a manifest may name (the validator's own rule). */
+/** The problems of a manifest's `host.outside` download programs (in `programs` and `servers`), its staged programs (in
+ *  `programs`) and its `servers`. `downloads`: the download names the manifest has. `programOk`: whether a program in
+ *  another form (a name on the PATH, an absolute path) is one a manifest may name (the validator's own rule).
+ *  `bundled`: the plugin is one of the app's own (`ValidateOptions.bundled`), the only kind that may name a staged file. */
 export function outsideServerProblems(
   outside: { programs?: readonly unknown[]; servers?: readonly unknown[] } | undefined,
   downloads: readonly string[],
   programOk: (p: string) => boolean,
+  o: { bundled?: boolean } = {},
 ): OutsideServerProblem[] {
   const out: OutsideServerProblem[] = [];
+  (outside?.programs ?? []).forEach((p, i) => {
+    if (typeof p !== "string" || !p.startsWith(STAGED_PROGRAM_PREFIX)) return;
+    if (parseStagedProgram(p) === undefined) out.push({ path: ["programs", i], code: "staged_program_invalid", message: `"${p}" isn't a file the build staged: "staged:" and a plain path from the tree's top folder (no "..", no empty part)` });
+    else if (o.bundled !== true) out.push({ path: ["programs", i], code: "staged_program_bundled_only", message: `"${p}" names a file MOSS's build stages, which only the plugins MOSS ships have` });
+  });
   const downloadProblem = (p: string, at: (string | number)[]): void => {
     const parsed = parseDownloadProgram(p);
     if (parsed === undefined) {
@@ -88,6 +112,8 @@ export function outsideServersOf(outside: { servers?: unknown } | undefined): Ou
 
 /** How a program reads on the OK card: a download's file names its download. */
 export function outsideProgramLabel(program: string): string {
+  const staged = parseStagedProgram(program);
+  if (staged !== undefined) return `${staged.path}, which MOSS's build ships`;
   const d = parseDownloadProgram(program);
   return d === undefined ? program : `${d.path} from its download ${d.name}`;
 }
