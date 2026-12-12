@@ -165,7 +165,7 @@ export interface PageDeps {
 }
 
 /** The calls the root's pages make, by name. Anything else is refused. */
-export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
+export const PAGE_CALLS = ["page.current", "registry.state", "page.close", "welcome.providers", "welcome.signIn", "welcome.renewHere", "welcome.openTerms", "welcome.done", "welcome.skip", "welcome.setup", "welcome.sandbox", "welcome.sandboxSetup", "welcome.models", "welcome.setDefault", "welcome.relay", "welcome.setRelay", "plugins.list", "plugins.turnOff", "plugins.remove", "key.view", "key.save", "key.remove", "release.switchNow", "release.retry", "notices.list", "notices.seen", "notices.dismiss"] as const;
 export type PageCall = (typeof PAGE_CALLS)[number];
 
 const ID_RE = /^[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/;
@@ -286,6 +286,13 @@ export async function pageCall(name: string, params: unknown, deps: PageDeps): P
         opened = true;
       }
       return { state: r.state, opened };
+    }
+    case "welcome.renewHere": {
+      // "Renew here instead" on a sign-in whose renewing computer is off: the sign-in's record id, as the core named it.
+      const signIn = typeof p.signIn === "string" && p.signIn.length <= 600 && /^(named|plugin):\S+$/.test(p.signIn) ? p.signIn : undefined;
+      if (signIn === undefined) throw new Error("which sign-in?");
+      const r = await client.request<{ state: string }>("signins.renewHere", { id: signIn }, 90_000);
+      return { state: r.state };
     }
     case "plugins.list":
       return { plugins: await listManaged(client, deps.lang()) };

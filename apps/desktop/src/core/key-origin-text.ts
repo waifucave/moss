@@ -1,7 +1,7 @@
 // The words under a key or sign-in row that came from another computer (lead L12's key sync). Plain data in, plain data out;
 // the page puts the words through its own strings.
 export interface RowFrom { computer: string; at: number }
-export interface RowRenewsOn { computer: string; self: boolean; waiting?: "off" }
+export interface RowRenewsOn { computer: string; self: boolean; waiting?: "off"; id?: string }
 
 /** "5 minutes ago", "3 hours ago", "2 days ago" (the reader's own language), then the date after a month. */
 export function relativeTime(at: number, now: number, locale?: string): string {

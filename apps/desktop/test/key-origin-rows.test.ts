@@ -1,11 +1,13 @@
 // MOSS Code's setup guide, under happy-dom (no window): a sign-in row that came from another computer says so (lead L12's
-// key sync): "Added on <Computer> · <time>", "Renews on <Computer>", and the off case with the row's own sign-in action.
+// key sync): "Added on <Computer> · <time>", "Renews on <Computer>", and the off case: "Renew here instead" (the page's
+// welcome.renewHere, which main sends as signins.renewHere) or the row's own sign-in action.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
 
 GlobalRegistrator.register();
 const { showWelcome } = await import("../src/core/pages");
 const { relativeTime, renewsKind } = await import("../src/core/key-origin-text");
+const { pageCall, PAGE_CALLS } = await import("../src/main/core-pages");
 afterAll(async () => { await GlobalRegistrator.unregister(); });
 
 const t = (key: string, vars?: Record<string, unknown>) => (vars === undefined ? key : `${key} ${JSON.stringify(vars)}`);
@@ -20,6 +22,7 @@ async function draw(auth: unknown[]): Promise<{ host: HTMLElement; calls: { name
     if (name === "welcome.providers") return { providers: [{ id: "moss/model-x", name: "X", auth }] };
     if (name === "welcome.setup") return { ready: false, missing: ["provider"], providers: [], dismissed: false };
     if (name === "welcome.signIn") return { state: "signed-out", opened: true };
+    if (name === "welcome.renewHere") return { state: "renewed" };
     return {};
   };
   await showWelcome(host, t as never, call as never, () => {});
@@ -52,7 +55,33 @@ describe("key origin on the setup guide's sign-in rows", () => {
     host.remove();
   });
 
-  test("the renewing computer is off: the line names it, and Sign in here makes the row's own sign-in call", async () => {
+  test("the renewing computer is off: Renew here instead, or sign in here; the button asks for that sign-in by its record id", async () => {
+    const off = { computer: "Studio", self: false, waiting: "off", id: "named:codex-oauth:default" };
+    const { host, calls } = await draw([{ index: 0, method: "oauth-pkce", state: "signed-in", renewsOn: off }]);
+    expect(host.querySelector("[data-moss-key-renews]")?.textContent).toBe('welcome.renews-off-here {"computer":"Studio"}welcome.renew-herewelcome.renew-orwelcome.sign-in-here-inlinewelcome.renew-end');
+    (host.querySelector("[data-moss-renew-here]") as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.filter((c) => c.name === "welcome.renewHere").map((c) => c.params)).toEqual([{ signIn: "named:codex-oauth:default" }]);
+    expect(host.querySelector(".moss-page__status")?.textContent).toBe("welcome.renewed-here");
+    // Sign in here is still the row's own sign-in call.
+    (host.querySelector("[data-moss-sign-in-here]") as HTMLButtonElement).click();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(calls.filter((c) => c.name === "welcome.signIn").map((c) => c.params)).toEqual([{ id: "moss/model-x", index: 0 }]);
+    host.remove();
+  });
+
+  test("main sends the page's welcome.renewHere as signins.renewHere, and only for a sign-in's record id", async () => {
+    expect(PAGE_CALLS).toContain("welcome.renewHere");
+    const seen: [string, unknown][] = [];
+    const client = { request: async (m: string, p: unknown) => { seen.push([m, p]); return { state: "sign-in" }; } };
+    const deps = { client: () => client, lang: () => "en" } as never;
+    expect(await pageCall("welcome.renewHere", { signIn: "plugin:moss/model-x:X_TOKEN" }, deps)).toEqual({ state: "sign-in" });
+    await expect(pageCall("welcome.renewHere", { signIn: "not a sign-in" }, deps)).rejects.toThrow();
+    await expect(pageCall("welcome.renewHere", {}, deps)).rejects.toThrow();
+    expect(seen).toEqual([["signins.renewHere", { id: "plugin:moss/model-x:X_TOKEN" }]]);
+  });
+
+  test("an engine that doesn't name the sign-in: the off line, and Sign in here makes the row's own sign-in call", async () => {
     const { host, calls } = await draw([{ index: 0, method: "oauth-pkce", state: "signed-in", renewsOn: { computer: "Studio", self: false, waiting: "off" } }]);
     expect(host.querySelector("[data-moss-key-renews]")?.textContent).toBe('welcome.renews-off {"computer":"Studio"}welcome.sign-in-here');
     (host.querySelector("[data-moss-sign-in-here]") as HTMLButtonElement).click();
