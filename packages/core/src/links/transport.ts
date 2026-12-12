@@ -134,6 +134,14 @@ const SAID_KINDS = 8;
 const LATE_SAID_EVERY_MS = 60_000;
 const offline = (peer: string) => new ContractError("offline", `${peer} can't be reached`, { peer });
 /** A call that was sent when the link was closed as silent: the peer may have run it (`offlineAs`, tree/remote.ts, words it so). */
+/** A promise this transport hands a caller (a request's answer, a stream write) belongs to that caller: the caller that
+ *  waits on it gets its rejection, a plain "can't be reached" when the link ends, as before. One that let go of it (a call
+ *  made for its side effect) must not turn the link's end into the process's unhandled rejection, so it is marked as
+ *  looked at here. This hides nothing from a caller that waits: it adds a handler beside theirs, never in place of it. */
+function owned<T>(p: Promise<T>): Promise<T> {
+  p.catch(() => undefined);
+  return p;
+}
 const lostInFlight = (peer: string) => new ContractError("offline", `the link to ${peer} was lost while a call was in flight`, { peer, lostInFlight: true });
 
 function errorToWire(err: unknown): { code: string; message: string; detail?: unknown } {
@@ -495,7 +503,7 @@ class PeerLink implements Link {
     } catch (err) {
       return Promise.reject(err);
     }
-    return this.ready(opts.signal).then((s) => {
+    return owned(this.ready(opts.signal).then((s) => {
       // A peer on an older protocol would drop what it doesn't know (a `noFollow` read, and follow links): refused here,
       // judged by what the peer's hello named on the connection the call would take, never trusted to the peer.
       if (!peerTakesTreeCall(method, params, s.peerFeatures)) {
@@ -503,7 +511,7 @@ class PeerLink implements Link {
         throw new ContractError("unsupported", `${this.peer} speaks tree protocol ${has.major}.${has.minor}, which can't take ${method} as asked`, { peer: this.peer, method });
       }
       return s.request<R>(method, payload, opts);
-    });
+    }));
   }
 
   notify(method: string, params: unknown, opts: { priority?: LinkPriority } = {}): void {
@@ -873,7 +881,7 @@ class Session {
       return;
     }
     if (!PEER_PROTOCOL_VERSION_RANGE.accepts(h.protocolVersion)) {
-      void this.#reply(lane, id, false, { code: "refused", message: `protocol version ${String(h.protocolVersion)} isn't supported` }).finally(() => this.close(CLOSE_PROTOCOL, "unsupported protocol version"));
+      void this.#reply(lane, id, false, { code: "refused", message: `protocol version ${String(h.protocolVersion)} isn't supported` }).catch(() => undefined).then(() => this.close(CLOSE_PROTOCOL, "unsupported protocol version"));
       return;
     }
     this.peerFeatures = featuresOf(h.features);
@@ -1090,10 +1098,10 @@ class Session {
   }
 
   request<R>(method: string, payload: Uint8Array, opts: LinkRequestOptions): Promise<R> {
-    if (this.#ended) return Promise.reject(offline(this.#link.peer));
+    if (this.#ended) return owned(Promise.reject(offline(this.#link.peer)));
     const id = this.#nextId++;
     const priority = opts.priority ?? "control";
-    return new Promise<R>((resolve, reject) => {
+    return owned(new Promise<R>((resolve, reject) => {
       const clock = this.#t.opts.clock;
       const p: Pending = { resolve: resolve as (v: unknown) => void, reject };
       const settle = () => {
@@ -1113,7 +1121,7 @@ class Session {
       opts.signal?.addEventListener("abort", () => p.reject(new ContractError("cancelled", "the request was cancelled")), { once: true });
       this.#pending.set(id, p);
       this.#sendRaw(priority, ["q", id, method], payload).catch((e: unknown) => p.reject(e instanceof Error ? e : offline(this.#link.peer)));
-    });
+    }));
   }
 
   notify(method: string, params: unknown, priority: LinkPriority): void {
@@ -1374,7 +1382,11 @@ class SessionStream implements LinkStream {
     this.#writes = this.#ws.write(frame(header)).catch(() => undefined);
   }
 
-  async write(chunk: Uint8Array): Promise<void> {
+  write(chunk: Uint8Array): Promise<void> {
+    return owned(this.#write(chunk));
+  }
+
+  async #write(chunk: Uint8Array): Promise<void> {
     if (!this.#writeOpen) throw this.#endError ?? new ContractError("closed", "the stream has ended");
     this.#stopLinger();
     const bytes = frame(chunk);
